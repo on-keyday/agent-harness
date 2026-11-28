@@ -73,7 +73,7 @@ func (a *App) applyWorkspace() tea.Cmd {
 			a.cmdresult.Append(fmt.Sprintf("workspace %s: resuming %s (%s, %s)",
 				ws.Name, pfShortID(decl.ID), decl.Resume, decl.Runner))
 			cmds = append(cmds, DoResumeSessionDetached(a.client, info.AssignedTo,
-				decl.Runner == workspace.RunnerAny, decl.ID, a.authority(),
+				decl.Runner == workspace.RunnerAny, resumeArgs(info, string(info.AgentProfile)), decl.ID, a.authority(),
 				decl.Resume == workspace.ResumeContinue, string(info.AgentProfile),
 				TermSize{Rows: uint16(a.height), Cols: uint16(a.width)}))
 		case info == nil && decl.Resume != workspace.ResumeNo && decl.Resume != "":

@@ -1058,7 +1058,7 @@ func ScheduleDetailParts(d protocol.ScheduleDetail, now time.Time) ScheduleDetai
 	} else {
 		line("prompt: %q", string(d.Prompt))
 	}
-	line("extra-args: %s", quotedList(d.ExtraArgs.AsStrings()))
+	line("extra-args: %s", ExtraArgsLabel(d.ExtraArgs.AsStrings()))
 	line("resume-conversation: %v", d.ResumeConversation())
 	line("kind: %s", ScheduleKindWord(d.Kind))
 	line("record: %s", schedTriState(d.RecordSet(), d.Record(), "server default"))
@@ -1104,7 +1104,11 @@ func ScheduleDetailParts(d protocol.ScheduleDetail, now time.Time) ScheduleDetai
 	return p
 }
 
-func quotedList(l []string) string {
+// ExtraArgsLabel is a list of per-task agent args for display: each Go-quoted,
+// so an arg holding a space stays one item, or "none". The schedule detail and
+// the task listings use it; a line to be parsed back (the TUI's prefills)
+// uses ShellQuoteArgs instead.
+func ExtraArgsLabel(l []string) string {
 	if len(l) == 0 {
 		return "none"
 	}

@@ -737,6 +737,21 @@ function taskResumeActionsModel(t) {
   return out;
 }
 
+// resumeArgsModel is the agent args a one-click resume of t sends: the ones
+// its current run was opened with (t.extraArgs), mirroring the TUI's r
+// (tui resumeArgs). Only under the task's own agent: the args belong to that
+// agent, and a sandbox wrapper flag is an unknown option to another. agent ""
+// leaves the profile to the server, which takes the task's (A-D5).
+function resumeArgsModel(t, agent) {
+  if (!t || (agent && agent !== (t.agentProfile || ""))) return [];
+  return t.extraArgs || [];
+}
+
+// extraArgsLabel mirrors cli.ExtraArgsLabel: each arg quoted, or "none".
+function extraArgsLabel(args) {
+  return args && args.length ? args.map((a) => JSON.stringify(a)).join(" ") : "none";
+}
+
 // parseDurationMs reads Go's duration grammar ("90s", "5m", "1h30m"); blank
 // is 0, which the server reads as "its default" (none for a deadline). name
 // heads the error.
@@ -772,6 +787,8 @@ function resumeDialogDefaults(t, connectedRunnerIds) {
   const boxes = composeBoxesFromTask(t);
   const c = t.conditions || {};
   return {
+    // The task's own agent args, for the dialog's args box (editable).
+    args: t.extraArgs || [],
     kind: boxes.stream ? "stream" : boxes.oneshot ? "oneshot" : "interactive",
     runMode: t.runMode === "background" ? "background" : "foreground",
     runner: typeof t.assignedTo === "string" && t.assignedTo && (connectedRunnerIds || []).includes(t.assignedTo) ? "assigned" : "any",

@@ -83,6 +83,13 @@ function tokenize(line) {
   return out;
 }
 
+// argsLine is tokenize's inverse for an args box: an arg holding a space, a
+// quote or a backslash is JSON-quoted (tokenize reads the escapes back), any
+// other is left bare.
+function argsLine(args) {
+  return (args || []).map((a) => (/[\s"'\\]/.test(a) ? JSON.stringify(a) : a)).join(" ");
+}
+
 
 // --- file ops dispatch -------------------------------------------------
 

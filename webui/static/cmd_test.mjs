@@ -1092,11 +1092,28 @@ test("taskResumeActionsModel: assigned pair only with a runner, then any runner"
 test("resumeDialogDefaults: the task's last run, conversation on", () => {
   const bg = { id: ID, runMode: "background", oneshot: true, kind: "Interactive", assignedTo: "f".repeat(32), agentProfile: "claude",
     conditions: { deadlineMs: 1800000, turnEnd: "quiet", quietMs: 120000, blockedMs: 0, queueTimeoutMs: 0 } };
-  eq(page.resumeDialogDefaults(bg, ["f".repeat(32)]), { kind: "oneshot", runMode: "background", runner: "assigned", conversation: true,
+  eq(page.resumeDialogDefaults(bg, ["f".repeat(32)]), { args: [], kind: "oneshot", runMode: "background", runner: "assigned", conversation: true,
     agent: "claude", cond: { deadline: "30m", turnEnd: "quiet", quiet: "2m", blocked: "", queueTimeout: "" } });
   const st = page.resumeDialogDefaults({ id: ID, runMode: "foreground", kind: "Stream", assignedTo: "" });
   eq([st.kind, st.runMode, st.runner, st.cond.deadline], ["stream", "foreground", "any", "1h"]);
   eq(page.resumeDialogDefaults({ id: ID, runMode: "foreground", oneshot: true, kind: "Interactive" }).kind, "oneshot");
+});
+
+// A resume starts from the task's own agent args
+// (specs/2026-11-29-resume-agent-args-design.md): the dialog's box shows them, a one-click resume sends them --
+// under the task's own agent only -- and argsLine writes a line tokenize reads
+// back to the same args.
+test("resume args: the task's own, under its own agent, round-tripping through the args box", () => {
+  const t = { id: ID, runMode: "foreground", kind: "Interactive", agentProfile: "sandbox-claude",
+    extraArgs: ["--toolchain=go", "--add-dir", "/a dir/it's", 'q"uote', "back\\slash"] };
+  eq(page.resumeDialogDefaults(t, []).args, t.extraArgs);
+  eq(page.resumeArgsModel(t, ""), t.extraArgs);
+  eq(page.resumeArgsModel(t, "sandbox-claude"), t.extraArgs);
+  eq(page.resumeArgsModel(t, "claude"), []);
+  eq(page.resumeArgsModel({ id: ID }, ""), []);
+  eq(page.tokenize(page.argsLine(t.extraArgs)), t.extraArgs);
+  eq(page.extraArgsLabel([]), "none");
+  eq(page.extraArgsLabel(["--toolchain=go"]), '"--toolchain=go"');
 });
 
 // The override re-grants only when it is open (resumeRegrantFlags reads null

@@ -113,3 +113,19 @@ func x11OpenAction(t *protocol.TaskInfo, held bool) taskAction {
 	}
 	return taskAction{Kind: actionX11Restart}
 }
+
+// resumeArgs is the agent args a resume of t sends: the ones its current run
+// was opened with (TaskInfo.extra_args), so a sandbox task keeps its
+// --toolchain or --history-window across r without retyping them. The server
+// reuses nothing on a plain resume (pillar A A-D7); this is the front-end
+// prefill A-D15 allows, extended to the args (specs/2026-11-29-resume-agent-args-design.md).
+//
+// Only under the task's own agent profile: the args belong to that agent, and
+// a wrapper flag such as --toolchain=go is an unknown option to another one.
+// agent "" leaves the profile to the server, which takes the task's (A-D5).
+func resumeArgs(t *protocol.TaskInfo, agent string) []string {
+	if t == nil || (agent != "" && agent != string(t.AgentProfile)) {
+		return nil
+	}
+	return t.ExtraArgs.AsStrings()
+}

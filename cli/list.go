@@ -473,6 +473,10 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo) st
 	caps += "  granter=" + AuthorityLabel(t)
 	// The kind column is fixed-width; a one-shot run's longer label pushes
 	// only its own row's repo= right.
+	// The current run's per-task agent args, none included: "this task was
+	// opened without args" is what an operator checks before resuming it
+	// (TaskInfo.extra_args; specs/2026-11-29-resume-agent-args-design.md).
+	caps += "  extra-args=" + ExtraArgsLabel(t.ExtraArgs.AsStrings())
 	return fmt.Sprintf("%s  %s  %-11s  repo=%s  from=%s%s%s%s%s%s%s%s%s  prompt=%q%s",
 		taskIDStr(t.Id.Id[:]),
 		taskStatusStr(t.Status),
@@ -706,13 +710,16 @@ type taskJSON struct {
 	Descendants    uint32  `json:"descendants"`
 	CreatedBy      string  `json:"created_by,omitempty"`
 	Prompt         string  `json:"prompt"`
-	ExitCode       int32   `json:"exit_code"`
-	ErrorMessage   string  `json:"error_message,omitempty"`
-	CreatedAt      uint64  `json:"created_at"`
-	StartedAt      uint64  `json:"started_at"`
-	EndedAt        uint64  `json:"ended_at"`
-	LastOutputAt   uint64  `json:"last_output_at"`
-	OutputIdleMs   uint64  `json:"output_idle_ms"`
+	// ExtraArgs is the current run's per-task agent args, [] when none: what a
+	// front-end resumes with (specs/2026-11-29-resume-agent-args-design.md).
+	ExtraArgs    []string `json:"extra_args"`
+	ExitCode     int32    `json:"exit_code"`
+	ErrorMessage string   `json:"error_message,omitempty"`
+	CreatedAt    uint64   `json:"created_at"`
+	StartedAt    uint64   `json:"started_at"`
+	EndedAt      uint64   `json:"ended_at"`
+	LastOutputAt uint64   `json:"last_output_at"`
+	OutputIdleMs uint64   `json:"output_idle_ms"`
 	// The self-reported progress line and its server stamp / age, and the
 	// live window title. All present at zero: progress_at == 0 is "never
 	// written", live_terminal false is "no title to report".
@@ -898,6 +905,7 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 		Descendants:          t.Descendants,
 		CreatedBy:            taskIDHexOrEmpty(t.CreatorTaskId.Id[:]),
 		Prompt:               string(t.Prompt),
+		ExtraArgs:            nonNilArgs(t.ExtraArgs.AsStrings()),
 		ExitCode:             t.ExitCode,
 		ErrorMessage:         string(t.ErrorMessage),
 		CreatedAt:            t.CreatedAt,
@@ -1284,4 +1292,13 @@ func runnerLinkTargetSuffix(r protocol.RunnerInfo) string {
 		return ""
 	}
 	return "  target=" + string(r.LinkTarget)
+}
+
+// nonNilArgs turns an empty arg list into [] so `extra_args` is never null in
+// JSON: "no args" is a value, not an absent field.
+func nonNilArgs(a []string) []string {
+	if a == nil {
+		return []string{}
+	}
+	return a
 }

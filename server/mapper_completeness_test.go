@@ -123,6 +123,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		SpawnDepth:      authority.LimitOf(2),
 		MaxDescendants:  authority.LimitOf(5),
 		AgentProfile:    "codex",
+		ExtraArgs:       []string{"--toolchain=go", "--history-window"},
 		Status:          protocol.TaskStatus_Running,
 		AssignedTo:      testRunnerID("ws:127.0.0.1:8539-1"),
 		WorktreeDir:     "/wt",

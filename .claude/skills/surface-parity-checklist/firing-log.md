@@ -4661,3 +4661,32 @@ omitted: 9/26 (`caps set-defaults` takes no condition: a condition belongs to
          when exec_run actions exist — ledgered), what-if (predicts targets,
          not objects)
 missed:  none found by this walk
+
+### 2026-11-29 (pre-landing) — `TaskInfo.extra_args`: a TUI/WebUI resume sends the task's agent args
+
+done:    4 (`y` ResumeEdit: the resume `r` sends, as a `session new` line on
+         the command line, one `--agent-arg` per recorded arg), 5 (background
+         form gains an `agent args` field — new open empty, resume prefilled,
+         shell-quoted), 6 (WebUI Resume… args box prefilled; task sheet
+         `extra args:` line), 11 (`extra-args=` on the `ls` row, `none`
+         included), 12/14 (`extra_args` in the shared taskJSON, `[]` included),
+         17 (TUI detail `extra args:`), 21, 22/23 (wasm snapshot `extraArgs`),
+         24 (per path: r/R/u/U, D, workspace apply and WebUI one-click send the
+         recorded args under the task's own agent only; TUI cmdline, CLI and
+         the one-shot popup send what is typed; `--exact` unchanged), 26 (the
+         WebUI one-click resumes and the feed's quick resume stopped sending
+         Compose's args box), 27/28a (every TUI resume build enumerated: r
+         pinned and its picker retry, u/U, D, workspace, background form),
+         31 (`none` printed, never elided; the redacted parent row drops the
+         args like the prompt), 32 (Go `cli.ShellQuoteArgs` for shlex lines,
+         JS `argsLine` as `tokenize`'s inverse, each round-trip tested), 35
+         (README orientation keys, sandbox README "Resuming keeps the args"),
+         37 (new spec 2026-11-29-resume-agent-args-design.md), 39 (its
+         Surfaces table walked live on a dummy: TUI d / y / r / background
+         form, WebUI sheet / Resume… / one-click, CLI ls / --json).
+omitted: 16 (TUI task table: no launch-settings column), 20 (WebUI row meta
+         carries neither prompt nor flags; the sheet shows them), the TUI
+         one-shot popup's resume field (typed id; refilling a field the
+         operator may have typed into is a different control), the TUI
+         schedule form (had no args field before; not a resume).
+missed:  none found by this walk

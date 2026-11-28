@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/google/shlex"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -41,6 +42,10 @@ const (
 	bgFieldTarget
 	bgFieldKind // interactive | oneshot | stream: one kind, as the WebUI's radio
 	bgFieldConv
+	// The per-task agent args (--agent-arg), one shell-quoted line: a new
+	// background open and a background resume only. A resume prefills the
+	// task's own (TaskInfo.extra_args): the server reuses none (A-D7).
+	bgFieldArgs
 	bgFieldCount
 )
 
@@ -49,7 +54,7 @@ const (
 const bgFocusAuthority = -2
 
 var bgFieldLabels = [bgFieldCount]string{"agent", "deadline", "turn end", "quiet", "blocked", "queue timeout", "record", "pty",
-	"cron", "zone", "repo", "task", "kind", "conversation"}
+	"cron", "zone", "repo", "task", "kind", "conversation", "agent args"}
 
 // defaultBgDeadline is the deadline the form starts with: the front-end
 // prefill G41 allows (the server has no default).
@@ -150,6 +155,8 @@ func (m *BgFormModel) reset(purpose bgFormPurpose) {
 	m.fields[bgFieldDeadline].SetValue(defaultBgDeadline)
 	m.fields[bgFieldRecord].Placeholder = "default (default|on|off)"
 	m.fields[bgFieldPty].Placeholder = "default (default|on|off)"
+	m.fields[bgFieldArgs].Placeholder = "none (shell-quoted, e.g. --toolchain=go --history-window)"
+	m.fields[bgFieldArgs].CharLimit = 4096
 	m.setFocus(-1)
 	if purpose == bgSwitch {
 		m.setFocus(bgFieldDeadline)
@@ -164,8 +171,8 @@ func (m *BgFormModel) OpenNew(repo, agent string) {
 }
 
 // OpenResume starts a background resume of t, prefilled from its last run:
-// prompt, agent and conditions (the deadline from the run, 1h when it had
-// none). pin is the runner to resume on, zero for any.
+// prompt, agent, agent args and conditions (the deadline from the run, 1h when
+// it had none). pin is the runner to resume on, zero for any.
 func (m *BgFormModel) OpenResume(t protocol.TaskInfo, idHex string, resumeConversation bool, pin protocol.RunnerID) {
 	m.reset(bgResume)
 	m.resumeID = idHex
@@ -174,6 +181,7 @@ func (m *BgFormModel) OpenResume(t protocol.TaskInfo, idHex string, resumeConver
 	m.stream = t.Kind == protocol.TaskKind_Stream
 	m.prompt.SetValue(string(t.Prompt))
 	m.fields[bgFieldAgent].SetValue(string(t.AgentProfile))
+	m.fields[bgFieldArgs].SetValue(cli.ShellQuoteArgs(t.ExtraArgs.AsStrings()))
 	c := t.Conditions
 	if c.DeadlineMs != 0 {
 		m.fields[bgFieldDeadline].SetValue(msDuration(c.DeadlineMs))
@@ -348,7 +356,7 @@ func (m *BgFormModel) order() []int {
 		return []int{bgFieldCron, bgFieldZone, bgFieldRepo, bgFieldTarget, -1, bgFieldAgent, bgFieldDeadline, bgFieldTurnEnd,
 			bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty, bgFieldKind, bgFieldConv, bgFocusAuthority}
 	}
-	return []int{-1, bgFieldAgent, bgFieldDeadline, bgFieldTurnEnd, bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty}
+	return []int{-1, bgFieldAgent, bgFieldArgs, bgFieldDeadline, bgFieldTurnEnd, bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty}
 }
 
 func (m *BgFormModel) setFocus(f int) {
@@ -454,6 +462,20 @@ func (m *BgFormModel) Values() (cli.RunModeFlags, string, error) {
 		return f, "", fmt.Errorf("agent: a new background session names one")
 	}
 	return f, agent, nil
+}
+
+// ExtraArgs is the agent args field split as the TUI's command line splits
+// (shlex), nil when empty.
+func (m *BgFormModel) ExtraArgs() ([]string, error) {
+	raw := strings.TrimSpace(m.fields[bgFieldArgs].Value())
+	if raw == "" {
+		return nil, nil
+	}
+	args, err := shlex.Split(raw)
+	if err != nil {
+		return nil, fmt.Errorf("agent args: %v", err)
+	}
+	return args, nil
 }
 
 // ScheduleArgs is the schedule form as the argument line of `schedule new`,

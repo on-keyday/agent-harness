@@ -610,6 +610,15 @@ func harnessOnConnectionChange(this js.Value, args []js.Value) any {
 // surfaces cannot drift on the grammar. Absent or empty = the subtree default.
 // scopeIDStrings renders a scope's explicit id list as hex strings for the
 // snapshot JSON ([]any so js.ValueOf accepts it).
+// stringsJS is a []string as js.ValueOf takes a list: a []any, [] when empty.
+func stringsJS(l []string) []any {
+	out := make([]any, 0, len(l))
+	for _, v := range l {
+		out = append(out, v)
+	}
+	return out
+}
+
 func scopeIDStrings(s protocol.TaskScope) []any {
 	out := make([]any, 0, len(s.Ids))
 	for _, id := range s.Ids {
@@ -1755,7 +1764,7 @@ func harnessOrderTasks(this js.Value, args []js.Value) any {
 //	  finishedOmitted: number,
 //	  runners:  [{id, cid, hostname, goos, status, tasks, maxTasks, roots, connectedAt, lastSeen, agentBin, agentProfiles, skillsInjected}],
 //	  tasks:    [{id, status, kind, repoPath, prompt, assignedTo, exitCode,
-//	              createdAt, startedAt, endedAt, agentProfile, skillsInjected,
+//	              createdAt, startedAt, endedAt, agentProfile, extraArgs, skillsInjected,
 //	              viewers, cowriters, execCount, errorMsg}],
 //	  conns:    [{cid, role, remoteAddr, principalTask, principalRunner,
 //	             connectedAt, identified}],
@@ -1939,6 +1948,10 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// (empty = runner default); the resume action sheet's agent
 					// dropdown defaults to this (multi-agent-profile design §4b).
 					"agentProfile": string(t.AgentProfile),
+					// extraArgs is the current run's per-task agent args, []
+					// when none: what the one-click resumes send and the
+					// Resume… dialog starts from (specs/2026-11-29-resume-agent-args-design.md).
+					"extraArgs": stringsJS(t.ExtraArgs.AsStrings()),
 					// skillsInjected says the runner this task was assigned to
 					// declares it injects the harness skill + inbox hook. It
 					// rides on the task, not on the runners array, because a

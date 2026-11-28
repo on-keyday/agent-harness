@@ -471,8 +471,10 @@ The wrapper (`agent-in-podman.sh`) bind-mounts, at identical host paths:
   `--agent-arg --allow-domain=docs.example.com[,…]` (repeatable; a domain
   covers its subdomains; also honoured by `--firewall`, which resolves each
   name; ignored with a warning under `--no-firewall`; a value that is not a
-  host name exits 2; like every `--agent-arg`, a plain resume does not carry
-  it, only `--exact` does), or for every task of a runner with
+  host name exits 2; like every `--agent-arg`, a resume from the TUI or WebUI
+  sends it again, while the CLI's plain `session new --resume` does not and
+  `--exact` does — see "Resuming keeps the args" below), or for every task of
+  a runner with
   `SANDBOX_PROXY_ALLOW=domain1,domain2` in the runner env (proxy mode only).
   The runner log line shows a task's additions as `allow+=…`, and
   `probe.sh`'s `config_firewall` line the agent's whole list.
@@ -512,6 +514,25 @@ The wrapper (`agent-in-podman.sh`) bind-mounts, at identical host paths:
   The redirect lives in `entrypoint.sh`, so it takes effect only after
   `build.sh` rebuilds the image.
 
+### Resuming keeps the args
+
+Every wrapper control above is a per-task `--agent-arg`, and the server reuses
+none of them on a plain resume. The front-ends send them again: a task lists
+its args (`extra-args=` in `ls`, `extra args:` in the TUI's `d` and the WebUI's
+task sheet), and
+
+- TUI `r`/`R`/`u`/`U`, `D`, a workspace resume and the WebUI's one-click
+  resumes send the task's args as they are — under the task's own agent only,
+  since a wrapper flag means nothing to another agent;
+- TUI `y` puts that resume on the command line, one `--agent-arg` per arg, to
+  add or drop one before Enter; the WebUI's Resume… and the TUI's background
+  resume form prefill an args field the same way (empty it to resume without
+  them);
+- the CLI's `session new --resume` sends only the `--agent-arg`s typed, and
+  `--exact` reuses the recorded ones.
+
+Design: `docs/superpowers/specs/2026-11-29-resume-agent-args-design.md`.
+
 ### Selected memory (`--memory-seed=DIR`, opt-in)
 
 Pass an existing memory/wiki directory for this task with
@@ -545,8 +566,9 @@ its own instruction file should include the same pointer. A shell or an agent
 that does not load those instructions must be told to read the entry index.
 
 Prepare a task-specific copy if the input must stay fixed while the parent
-updates shared memory. A plain resume does not carry agent args: pass the flag
-again, or use `--exact`. The wrapper's summary names `memory=seed:<host path>`
+updates shared memory. A resume from the TUI or WebUI sends the flag again; a
+CLI resume needs it again, or `--exact` (see "Resuming keeps the args"). The
+wrapper's summary names `memory=seed:<host path>`
 or `memory=none`, so the input is visible in the runner log.
 
 Use `harness-cli skill memory-maintenance` for the verification/organization
@@ -635,10 +657,13 @@ read-only memory seed can be supplied separately (below).
 
 - **Enabling it:** per task, `--agent-arg --history-window` (the CLI, the TUI
   session popup's args field, the WebUI). A slot's `--agent-args` does not work:
-  it reaches the default profile only. **A plain resume does not carry it**:
-  only `--exact` reuses a task's recorded args, so resuming without the flag
-  runs that turn shared. Nothing fails; the runner log's `history=shared` is the
-  only trace.
+  it reaches the default profile only. To add it to an existing task, resume
+  it with the flag: TUI `y` puts the resume on the command line with the
+  task's args, to append `--agent-arg --history-window` to; the WebUI's
+  Resume… has an args box prefilled the same way. **A CLI plain resume does
+  not carry it** (see "Resuming keeps the args"): resuming that way without the
+  flag runs that turn shared. Nothing fails; the runner log's
+  `history=shared` is the only trace.
 - **Refused (exit 2, no container):** opencode (one SQLite DB for every
   session), agy (not measured), bash; a cwd that is not a linked worktree
   (under `--no-worktree` the window would hold every task's conversations);

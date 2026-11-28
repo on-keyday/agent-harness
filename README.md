@@ -2423,7 +2423,9 @@ credential as `Active` with an About text `credential <name|id8> expires <time>`
 
 Keys for orientation — `Tab` cycles focus, `s` the one-shot popup (a
 detached `session new --oneshot`), `S` opens
-a detachable session, `r`/`R` reattach/resume the selected task, `d`
+a detachable session, `r`/`R` reattach/resume the selected task (a resume
+sends the task's own agent args again), `y` puts that resume on the command
+line, its args spelled out as `--agent-arg`s, to edit before Enter, `d`
 detail (`Enter` on the task table does nothing: it followed the task log,
 which is retired), `c` cancel, `a` re-grant caps/scope, `i`
 who holds which capability (`caps audit`), `w`/`W` arm a watcher on the

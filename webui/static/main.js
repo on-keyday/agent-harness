@@ -6412,8 +6412,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // resumeDirect is a one-click resume of t (taskResumeActionsModel's a). A
   // background task resumes in background, and the server reuses nothing of
   // its last run (A-D7): it goes to the resume form instead of an open the
-  // server would refuse prompt_required. The args are Compose's box, as the
-  // sheet's buttons have always taken them.
+  // server would refuse prompt_required. The args are the task's own
+  // (resumeArgsModel), as the TUI's r sends them; Compose's box is for fresh
+  // spawns (checklist 26) and no longer reaches a resume.
   // Function declarations, not consts: the sheets are built by the first
   // snapshot's render, which runs before this point in the file.
   async function resumeDirect(t, agent, a) {
@@ -6421,7 +6422,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       openResumeDialog(t);
       return;
     }
-    const req = sessionReq({ agent, agentArgs: currentAgentArgs(), resumeTaskId: t.id, resumeConversation: a.conversation, runner: a.runner });
+    const req = sessionReq({ agent, agentArgs: resumeArgsModel(t, agent), resumeTaskId: t.id, resumeConversation: a.conversation, runner: a.runner });
     try {
       const id = await window.harness.startInteractive(req);
       showTerminalView();
@@ -6461,7 +6462,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     $("resume-runner-assigned").hidden = !t.assignedTo;
     $("resume-conv").checked = d.conversation;
     populateAgentSelect($("resume-agent"), knownAgentProfiles, d.agent, t.agentProfile);
-    $("resume-args").value = "";
+    $("resume-args").value = argsLine(d.args);
     $("resume-prompt").value = "";
     $("resume-deadline").value = d.cond.deadline;
     $("resume-turn-end").value = d.cond.turnEnd;
@@ -6549,12 +6550,14 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       openResumeDialog(known);
       return;
     }
-    const args = currentAgentArgs();
     // agent reuses the Compose dropdown's current selection (this quick-resume
     // path — from the notification feed — only has the task id, not the task's
     // own AgentProfile, so it can't default per-task the way buildTaskSheet's
-    // per-row dropdown does).
+    // per-row dropdown does). The args are the task's own when the listing has
+    // it (resumeArgsModel), none when it does not: Compose's box is for fresh
+    // spawns (checklist 26).
     const agent = agentSelect ? (agentSelect.value || "") : "";
+    const args = known ? resumeArgsModel(known, agent) : [];
     const req = sessionReq({ agent, agentArgs: args, resumeTaskId: id, resumeConversation: true });
     try {
       const taskID = await window.harness.startInteractive(req);
@@ -6779,7 +6782,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     hostSelect.value = f.host;
     ensureOption(agentSelect, f.agent);
     agentSelect.value = f.agent;
-    agentArgs.value = (f.agentArgs || []).map((a) => (/[\s"'\\]/.test(a) ? JSON.stringify(a) : a)).join(" ");
+    agentArgs.value = argsLine(f.agentArgs);
     // A prompt the editor may not read stays empty; typing one replaces it.
     composePrompt.value = f.prompt;
     composePrompt.placeholder = f.promptHidden ? "(hidden: you could not read the bound task's prompt; type to replace it)" : "エージェントの最初のターン";
@@ -8229,6 +8232,13 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     }
 
     const liveSession = t.status === "Running" || t.status === "Detached";
+
+    // The current run's agent args, none included: what the one-click resumes
+    // below send, and what Resume… starts from.
+    const argsRow = document.createElement("div");
+    argsRow.className = "task-id";
+    argsRow.textContent = `extra args: ${extraArgsLabel(t.extraArgs)}`;
+    sheet.appendChild(argsRow);
 
     // Grid include/exclude toggle (default included), for both live kinds — the
     // grid tiles both. Updates its own label in place so the whole sheet need

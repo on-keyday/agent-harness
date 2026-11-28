@@ -2752,6 +2752,9 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 	// without this, operator surfaces fall back to the runner's default AgentBin
 	// and never show that a task was resumed under a different agent.
 	info.SetAgentProfile([]byte(t.AgentProfile))
+	// The current run's per-task agent args, for a front-end resuming with
+	// them (specs/2026-11-29-resume-agent-args-design.md); a plain resume still reuses none.
+	info.ExtraArgs = protocol.AgentArgsFromStrings(t.ExtraArgs)
 	info.AssignedTo = t.AssignedTo
 
 	if t.StartedAt != nil {
@@ -2808,8 +2811,8 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 //   - RepoPath / WorktreeDir — filesystem paths outside the caller's sandbox
 //   - AssignedTo — runner identity, which the RUNNERS gate in handleList
 //     already withholds from this same caller
-//   - Prompt / ErrorMessage / AgentProfile — task content (ErrorMsg routinely
-//     embeds paths)
+//   - Prompt / ErrorMessage / AgentProfile / ExtraArgs — task content
+//     (ErrorMsg routinely embeds paths, and so can an --agent-arg)
 //   - SkillsInjected — a property of the parent's RUNNER, dropped for the same
 //     reason as AssignedTo. A confined caller reads this bit off the tasks in
 //     its own scope, which arrive unredacted; the upward hop exists to show
@@ -2832,6 +2835,7 @@ func redactParentTaskInfo(info *protocol.TaskInfo) {
 	info.SetPrompt(nil)
 	info.SetErrorMessage(nil)
 	info.SetAgentProfile(nil)
+	info.ExtraArgs = protocol.AgentArgs{}
 	info.SetSkillsInjected(false)
 	info.AssignedTo = protocol.RunnerID{}
 	// Content, not liveness: what the parent says it is doing and what its

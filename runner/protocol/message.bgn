@@ -1428,6 +1428,11 @@ format TaskInfo:
     # the server, which holds the whole task tree (authority.ActionOverlap);
     # 0 when exec_run is not ActionSet-conditioned.
     action_overlap :Capability
+    # Appended (specs/2026-11-29-resume-agent-args-design.md): the per-task agent args the
+    # current run was opened with (TaskEntry.ExtraArgs), so a front-end can
+    # resume with them. The server still reuses nothing on a plain resume
+    # (A-D7): a resume carries only what its own request sends.
+    extra_args :AgentArgs
 
 format ListResult:
     # Server-initiated send-stream id; client reads ListResultBody bytes

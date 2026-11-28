@@ -414,6 +414,11 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	// exec, so the lines about those are not printed for it -- the subject
 	// does not exist, which is not the same as a zero (checklist 31).
 	proc := t.Kind != protocol.TaskKind_Credential
+	// The current run's per-task agent args, none included: what r/R resume
+	// with (resumeArgs) and what y puts on the command line to edit.
+	if proc {
+		fmt.Fprintf(&sb, "extra args:    %s\n", cli.ExtraArgsLabel(t.ExtraArgs.AsStrings()))
+	}
 	// Spelled out rather than folded into the agent line's "+skills" suffix:
 	// the table has no room to distinguish "the runner declares no injection"
 	// from "no runner has been assigned yet", and a detail view is where that

@@ -227,10 +227,11 @@ func workspaceResumeOpts(assignedTo protocol.RunnerID, unpinned bool) cli.Select
 // DoResumeSessionDetached resumes a terminal task into a detachable session
 // without attaching to it, so nothing takes over the operator's terminal. This is what a workspace apply uses: the screen is restored by the
 // grid, not by a handover.
-func DoResumeSessionDetached(c *cli.Client, assignedTo protocol.RunnerID, unpinned bool, resumeTaskID string, auth Authority, resumeConversation bool, agentProfile string, size TermSize) tea.Cmd {
+func DoResumeSessionDetached(c *cli.Client, assignedTo protocol.RunnerID, unpinned bool, extraArgs []string, resumeTaskID string, auth Authority, resumeConversation bool, agentProfile string, size TermSize) tea.Cmd {
 	return func() tea.Msg {
 		_, taskID, err := openResumeWithRetry(c, workspaceResumeOpts(assignedTo, unpinned), sessionRequest{
 			Detached:           true,
+			ExtraArgs:          extraArgs,
 			ResumeTaskID:       resumeTaskID,
 			ResumeConversation: resumeConversation,
 			AgentProfile:       agentProfile,

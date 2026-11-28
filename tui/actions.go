@@ -644,23 +644,70 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 		// use Any instead, which can reopen the ambiguous runner picker.
 		c, id, auth, conv := a.client, a.tasks.SelectedID(), a.authority(), act.ResumeConversation
 		retry := func(c *cli.Client, sel cli.SelectorOpts, agent string) tea.Cmd {
-			return DoOpenDetachableSession(c, "", sel, nil, id, auth, false, conv, false, agent, cli.RunModeFlags{})
+			return DoOpenDetachableSession(c, "", sel, resumeArgs(t, agent), id, auth, false, conv, false, agent, cli.RunModeFlags{})
 		}
 		if unpinnedResume {
 			// Unpinned (u/U): leave agentProfile unresolved — the
 			// (runner, profile) picker (§4a) supplies both when the
 			// combo set is ambiguous, exactly like the Any-selector
 			// runner pin above.
-			return withRetry(DoOpenDetachableSession(c, "", cli.SelectorOpts{}, nil, id, auth, false, conv, false, "", cli.RunModeFlags{}), retry), true
+			return withRetry(DoOpenDetachableSession(c, "", cli.SelectorOpts{}, resumeArgs(t, ""), id, auth, false, conv, false, "", cli.RunModeFlags{}), retry), true
 		}
 		// Pinned (r/R): default to the task's own recorded profile
 		// (§4b) so the pinned path stays one keypress — no picker.
-		return withRetry(DoResumeSession(c, t.AssignedTo, nil, id, auth, false, conv, false, string(t.AgentProfile)), retry), true
+		return withRetry(DoResumeSession(c, t.AssignedTo, resumeArgs(t, string(t.AgentProfile)), id, auth, false, conv, false, string(t.AgentProfile)), retry), true
 	case actionNone:
 		a.cmdresult.Append(WarnStyle.Render(act.Hint))
 		return nil, true
 	}
 	return nil, false
+}
+
+// onResumeEdit is y: r's resume as a command line to edit. r sends the task's
+// agent args as they are (resumeArgs); changing them used to mean typing the
+// whole `session new --resume` by hand, so this writes it out — the agent and,
+// while it is connected, the runner r would pin to, the conversation kept, and
+// one --agent-arg per recorded arg, shell-quoted for the command line's
+// splitter. A background task's resume needs a prompt and a deadline, which
+// its form has fields for, so y opens that form, as r does.
+func (a *App) onResumeEdit(msg tea.KeyMsg) (tea.Cmd, bool) {
+	t := a.tasks.SelectedTask()
+	act := resumeReattachAction(t, true)
+	if act.Kind != actionResume {
+		a.cmdresult.Append(WarnStyle.Render("y: pick a finished task to resume with edited args"))
+		return nil, true
+	}
+	if t.RunMode == protocol.RunMode_Background {
+		var pin protocol.RunnerID
+		if a.runners.Connected(t.AssignedTo) {
+			pin = t.AssignedTo
+		}
+		a.bgform.OpenResume(*t, a.tasks.SelectedID(), true, pin)
+		return nil, true
+	}
+	var pin protocol.RunnerID
+	if a.runners.Connected(t.AssignedTo) {
+		pin = t.AssignedTo
+	}
+	a.prefillCmdline(resumeEditLine(t, a.tasks.SelectedID(), pin))
+	return nil, true
+}
+
+// resumeEditLine is the `session new` line y prefills for t. pin is zero when
+// the task's runner is not connected, leaving placement to the server.
+func resumeEditLine(t *protocol.TaskInfo, id string, pin protocol.RunnerID) string {
+	var sb strings.Builder
+	sb.WriteString("session new --resume " + id + " --resume-conversation")
+	if len(t.AgentProfile) > 0 {
+		sb.WriteString(" --agent " + cli.ShellQuoteArgs([]string{string(t.AgentProfile)}))
+	}
+	if pin != (protocol.RunnerID{}) {
+		sb.WriteString(" --runner " + pin.Hex())
+	}
+	for _, arg := range t.ExtraArgs.AsStrings() {
+		sb.WriteString(" --agent-arg " + cli.ShellQuoteArgs([]string{arg}))
+	}
+	return sb.String() + " "
 }
 
 // `v` view-attaches the selected live session in read-only mode (no input sent).

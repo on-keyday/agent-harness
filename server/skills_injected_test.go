@@ -119,3 +119,16 @@ func TestRedactParentClearsSkillsInjected(t *testing.T) {
 		t.Error("the redacted parent row still reports its runner's skills_injected")
 	}
 }
+
+// The parent's agent args are task content, like its prompt: an --agent-arg
+// can name a path or a host the confined caller has no business seeing.
+func TestRedactParentClearsExtraArgs(t *testing.T) {
+	info := toTaskInfo(TaskEntry{ID: "00112233445566778899aabbccddeeff", ExtraArgs: []string{"--memory-seed=/home/x/mem"}}, nil)
+	if got := info.ExtraArgs.AsStrings(); len(got) != 1 {
+		t.Fatalf("toTaskInfo ExtraArgs = %q, want the one arg", got)
+	}
+	redactParentTaskInfo(&info)
+	if got := info.ExtraArgs.AsStrings(); got != nil {
+		t.Errorf("the redacted parent row still carries agent args %q", got)
+	}
+}

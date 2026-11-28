@@ -60,7 +60,11 @@ type mainKeyMap struct {
 	ResumeAssignedFresh    string
 	ResumeAnyContinue      string
 	ResumeAnyFresh         string
-	BackgroundOpen         string
+	// ResumeEdit yanks the resume r would send onto the command line, its
+	// agent args spelled out, for the operator to edit and send. Not m: that
+	// was the old watch key, kept unbound on the tasks pane on purpose.
+	ResumeEdit     string
+	BackgroundOpen string
 	RunMode                string
 	X11Open                string
 	ViewOnly               string
@@ -113,6 +117,7 @@ var mainKeys = mainKeyMap{
 	ResumeAssignedFresh:    "R",
 	ResumeAnyContinue:      "u",
 	ResumeAnyFresh:         "U",
+	ResumeEdit:             "y",
 	BackgroundOpen:         "N",
 	RunMode:                "E",
 	X11Open:                "D",
@@ -371,6 +376,8 @@ var mainKeyBindings = []keyBinding{
 		Short: "r/R assigned resume", Long: "reattach / resume on the assigned runner (r keeps the agent's conversation, R starts fresh). On a live EVENT-STREAM task it opens the chat view instead — that kind has no terminal to take over, but it is driven from there"},
 	{Keys: []string{mainKeys.ResumeAnyContinue, mainKeys.ResumeAnyFresh}, Scope: scopeTasks, Do: (*App).onResume,
 		Short: "u/U any resume", Long: "same as r/R but unpinned — any runner may take it"},
+	{Keys: []string{mainKeys.ResumeEdit}, Scope: scopeTasks, Do: (*App).onResumeEdit,
+		Short: "y resume with args", Long: "put the resume r would send on the command line — `session new --resume <id> --resume-conversation`, the task's agent and runner, and each of its agent args as --agent-arg — to edit (add --history-window, drop a --toolchain) and send with Enter; a background task opens the resume form instead, whose agent args field is prefilled the same way"},
 	{Keys: []string{mainKeys.ViewOnly}, Scope: scopeTasks, Do: (*App).onViewOnly, Short: "v view-only", Long: "attach read-only (no input forwarded)"},
 	{Keys: []string{mainKeys.Cancel}, Scope: scopeTasks, Do: (*App).onCancel, Short: "c cancel", Long: "cancel the selected task"},
 	{Keys: []string{mainKeys.ReGrant}, Scope: scopeTasks, Do: (*App).onReGrant, Short: "a re-grant", Long: "open the re-grant picker for the selected task's caps/scope (operator-only)"},

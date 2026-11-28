@@ -1464,6 +1464,11 @@ func (a *App) inBgForm(msg tea.KeyMsg) tea.Cmd {
 			a.bgform.Answered(err)
 			return nil
 		}
+		args, err := a.bgform.ExtraArgs()
+		if err != nil {
+			a.bgform.Answered(err)
+			return nil
+		}
 		// The form stays open until the answer (SessionStartedMsg /
 		// SessionModeResultMsg), so a refusal does not lose what was typed.
 		f := a.bgform
@@ -1472,7 +1477,7 @@ func (a *App) inBgForm(msg tea.KeyMsg) tea.Cmd {
 			return DoSessionMode(a.client, f.SwitchID(), true, flags.Conditions())
 		}
 		size := TermSize{Rows: uint16(a.height), Cols: uint16(a.width)}
-		return DoStartDetachedSession(a.client, f.Repo(), resumeSelectorOpts(f.Pin()), nil, f.ResumeID(), a.authority(),
+		return DoStartDetachedSession(a.client, f.Repo(), resumeSelectorOpts(f.Pin()), args, f.ResumeID(), a.authority(),
 			false, f.ResumeConversation(), false, agent, size, f.Stream(), flags)
 	}
 	return a.bgform.Update(msg)
