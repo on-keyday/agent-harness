@@ -43,8 +43,11 @@ const (
 	bgFieldKind // interactive | oneshot | stream: one kind, as the WebUI's radio
 	bgFieldConv
 	// The per-task agent args (--agent-arg), one shell-quoted line: a new
-	// background open and a background resume only. A resume prefills the
-	// task's own (TaskInfo.extra_args): the server reuses none (A-D7).
+	// background open, a background resume and the schedule form (not a
+	// switch). A resume prefills the task's own (TaskInfo.extra_args): the
+	// server reuses none (A-D7). A schedule edit prefills the stored list and
+	// sends it only when changed (cli.ScheduleEditArgs: --agent-arg replaces
+	// it, an emptied field --no-agent-args).
 	bgFieldArgs
 	bgFieldCount
 )
@@ -234,6 +237,7 @@ func (m *BgFormModel) OpenScheduleEdit(id string, f cli.ScheduleForm, auth Autho
 		bgFieldQueue: f.QueueTimeout, bgFieldRecord: orDefault(f.Record), bgFieldPty: orDefault(f.Pty),
 		bgFieldKind: f.Kind,
 		bgFieldConv: yesNo(f.ResumeConversation),
+		bgFieldArgs: cli.ShellQuoteArgs(f.AgentArgs),
 	} {
 		m.fields[i].SetValue(v)
 	}
@@ -254,6 +258,11 @@ func (m *BgFormModel) scheduleFormValue() (cli.ScheduleForm, error) {
 	au := m.auth
 	f.SetAuthority(au.Caps, au.Scope, au.Overrides, au.GrantConditions, au.DelegateCaps, au.DelegateScope, au.SpawnDepth, au.MaxDescendants)
 	f.Cron, f.Tz, f.Agent, f.Prompt = val(bgFieldCron), val(bgFieldZone), val(bgFieldAgent), m.prompt.Value()
+	args, err := m.ExtraArgs()
+	if err != nil {
+		return f, err
+	}
+	f.AgentArgs = args
 	f.Deadline, f.TurnEnd, f.Quiet, f.Blocked, f.QueueTimeout =
 		val(bgFieldDeadline), val(bgFieldTurnEnd), val(bgFieldQuiet), val(bgFieldBlocked), val(bgFieldQueue)
 	for _, t := range []struct {
@@ -349,11 +358,11 @@ func (m *BgFormModel) order() []int {
 	}
 	if m.purpose == bgSchedule && m.editID != "" {
 		// An edit cannot move a schedule to another repo or task.
-		return []int{bgFieldCron, bgFieldZone, -1, bgFieldAgent, bgFieldDeadline, bgFieldTurnEnd,
+		return []int{bgFieldCron, bgFieldZone, -1, bgFieldAgent, bgFieldArgs, bgFieldDeadline, bgFieldTurnEnd,
 			bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty, bgFieldKind, bgFieldConv, bgFocusAuthority}
 	}
 	if m.purpose == bgSchedule {
-		return []int{bgFieldCron, bgFieldZone, bgFieldRepo, bgFieldTarget, -1, bgFieldAgent, bgFieldDeadline, bgFieldTurnEnd,
+		return []int{bgFieldCron, bgFieldZone, bgFieldRepo, bgFieldTarget, -1, bgFieldAgent, bgFieldArgs, bgFieldDeadline, bgFieldTurnEnd,
 			bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty, bgFieldKind, bgFieldConv, bgFocusAuthority}
 	}
 	return []int{-1, bgFieldAgent, bgFieldArgs, bgFieldDeadline, bgFieldTurnEnd, bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty}
@@ -517,6 +526,13 @@ func (m *BgFormModel) ScheduleArgs(resolve func(string) (string, error)) ([]stri
 	}
 	if agent != "" {
 		args = append(args, "--agent", agent)
+	}
+	agentArgs, err := m.ExtraArgs()
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range agentArgs {
+		args = append(args, "--agent-arg", a)
 	}
 	args = append(args, "--prompt", prompt)
 	for _, f := range []struct {

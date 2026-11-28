@@ -4690,3 +4690,22 @@ omitted: 16 (TUI task table: no launch-settings column), 20 (WebUI row meta
          operator may have typed into is a different control), the TUI
          schedule form (had no args field before; not a resume).
 missed:  none found by this walk
+
+### 2026-11-29 (pre-landing, continuation) — TUI schedule form gains `agent args`
+
+A continuation of the walk above, re-asked of the new field rather than
+carried over.
+done:    5 (schedule form `N`/`E`: the background form's `agent args` field,
+         now in both schedule Tab orders), 24 (new: one `--agent-arg` per arg
+         on `schedule new`; edit: prefilled from `ScheduleForm.AgentArgs`,
+         sent only when changed — replace, or `--no-agent-args` when emptied
+         — through the existing `cli.ScheduleEditArgs`, no second builder),
+         25 (edit presence: untouched field sends nothing, as the other edit
+         fields), 28a (the form's two builds, `ScheduleArgs` and
+         `scheduleFormValue`, both read the field), 33 (an unparsable field
+         errors before sending), 37/39 (spec Surfaces row flipped from
+         omitted, M8 measured live on a dummy: new, change, empty).
+omitted: none new. The previous walk's "TUI schedule form" omission is
+         withdrawn by this one.
+missed:  the previous walk's omission was a missing field, not a design
+         choice — found when the operator asked which surfaces take args

@@ -63,7 +63,7 @@ conditions a front-end prefills from, but not the args.
 | TUI detail popup (`d`) | `extra args:` line, `none` included |
 | TUI command line `session new --resume` | unchanged: the args typed |
 | TUI one-shot popup's resume field | unchanged: its own args field, not prefilled. **Omitted**: the popup names a task by a typed id, and refilling a field the operator may already have typed into on each keystroke of the id is a different control |
-| TUI schedule form | **Omitted**: has no args field before this change either (`cli.ScheduleForm.AgentArgs` exists, the TUI form does not edit it); unrelated to a resume |
+| TUI schedule form (`N` / `E` on the schedules table) | the same `agent args` field (added 2026-11-29 at the operator's request; the form had none before, though `cli.ScheduleForm.AgentArgs` existed). New: one `--agent-arg` per arg on `schedule new`. Edit: prefilled with the stored list, sent only when changed (`cli.ScheduleEditArgs`: `--agent-arg`s replace it, an emptied field sends `--no-agent-args`) |
 | WebUI one-click resumes (task sheet, id dialog) | send the task's args (R2, R4) |
 | WebUI Resume… dialog | the args box is prefilled with the task's |
 | WebUI feed's quick resume (`resumeTaskById`) | the task's args when the listing has the task, none otherwise |
@@ -88,7 +88,9 @@ together (`make build`, browser reload for the WebUI). No runner restart.
 - `cli`: `TestShellQuoteArgsRoundTripsThroughShlex`.
 - `tui`: `TestResumeArgsFollowTheTasksOwnAgent`,
   `TestResumeEditLineParsesBackToTheResume` (through `ParseCommand`),
-  `TestBgFormResumePrefillsAgentArgs`, `TestDetailShowsExtraArgs`.
+  `TestBgFormResumePrefillsAgentArgs`, `TestDetailShowsExtraArgs`,
+  `TestScheduleArgsCarryAgentArgs` (through `verb.ParseCmdScheduleNew`),
+  `TestScheduleEditAgentArgs`.
 - WebUI (`cmd_test.mjs`): `resumeArgsModel`, the dialog's prefill, and
   `argsLine` round-tripping through `tokenize`.
 - A dummy harness: a task opened with `--agent-arg`s, resumed with `r` from
@@ -109,3 +111,4 @@ A `bash`-profile interactive task opened with
 | M5 | cancelled, WebUI task sheet | `extra args: "--norc" "--noprofile" "--posix"`; Resume…'s args box read `--norc --noprofile --posix` |
 | M6 | WebUI "▶ Resume conversation assigned" | `resumed_by=webui`; `bash --norc --noprofile --posix` |
 | M7 | a background task opened with `--agent-arg --norc --agent-arg '--rcfile=/a b'`, TUI `r` | the form's `agent args:` read `--norc '--rcfile=/a b'`; Ctrl+J resumed it with `extra-args="--norc" "--rcfile=/a b"`, `resumed_by=tui` (the run itself fails `prompt_unsupported`: the bash profile has no `{prompt}` in its interactive template, which is beside this check) |
+| M8 | TUI schedules table: `N` with `agent args: --norc '--rcfile=/a b'`, then `E` | `schedule show`: `extra-args: "--norc" "--rcfile=/a b"`; the edit form prefilled that line; changed to `--norc --posix` → `changed agent-arg`, `extra-args: "--norc" "--posix"`; emptied → `extra-args: none` |
