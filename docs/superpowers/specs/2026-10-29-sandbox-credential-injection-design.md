@@ -318,3 +318,25 @@ opposite, in both modes, and the ip mode's self-check no longer warns about
 api.github.com. With injection, claude (running a Bash tool) and pi answered
 through an empty proxy allowlist; claude's plugin update check was refused
 (`DENY registry.npmjs.org` ×4) without affecting the answer.
+
+## Amendment 4 (2026-11-29): the shared hosts are off by default
+
+DECIDED (operator, 2026-11-29). **Reverses Amendment 3's opt-in**: Amendment 3
+made the shared hosts' removal opt-in because it stops git remotes and
+package installs inside the container; the operator now wants that by default.
+
+- The wrapper passes `SANDBOX_NO_DEFAULT_DOMAINS=1` unless the task gives
+  `--default-domains`, which puts the shared hosts back in both firewall modes.
+  The container side (`defaultAllow`, `init-firewall.sh`) is unchanged, so no
+  image rebuild is needed for the new default.
+- `--no-default-domains` is still accepted and states the default, so a
+  recorded `--agent-arg` keeps parsing. Together with `--default-domains` it
+  exits 2, like the wrapper's other contradictory pairs. Either flag under
+  `--no-firewall` is ignored with a warning.
+- The runner log line always names the choice under a firewall,
+  `default-domains=off` or `=on`, instead of only `off`.
+
+What Amendment 3 measured (claude and pi answering through an empty proxy
+allowlist under injection) is the new default's configuration. No agent's own
+`A_DOMAINS` relies on a shared host, and the shipped `go` toolchain reaches
+none (read-only module cache).

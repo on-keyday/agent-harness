@@ -428,8 +428,9 @@ The wrapper (`agent-in-podman.sh`) bind-mounts, at identical host paths:
   `--agent-arg --no-firewall` for an open network (exits 2 together with
   either firewall flag). Before 2026-10-25 the network was open unless a flag
   asked otherwise. `--firewall` applies a
-  default-deny iptables+ipset allowlist inside the container — GitHub IP ranges
-  (api.github.com/meta) + the shared dev hosts (npm / pypi) + **the running
+  default-deny iptables+ipset allowlist inside the container — under
+  `--default-domains` only, GitHub IP ranges (api.github.com/meta) + the
+  shared dev hosts (npm / pypi); always **the running
   agent's own endpoints** (`SANDBOX_AGENT_DOMAINS`, from the agent table — so a
   codex container allowlists chatgpt.com and not anthropic's API) + the harness
   server (**its one port**) + the default-route gateway (**/32**), IPv6 blocked, everything else
@@ -438,8 +439,9 @@ The wrapper (`agent-in-podman.sh`) bind-mounts, at identical host paths:
   what the default-DROP closes) is dropped, and the harness server is allowed as
   an `ip:proto:port` rule rather than a bare ipset address, which had left every
   other port on that machine — its sshd included — reachable from the sandbox
-  (measured 2026-08-18). git-over-ssh to GitHub still works: github.com is in the
-  ipset by address, like every other allowlisted service. If the port can't be
+  (measured 2026-08-18). git-over-ssh to GitHub works under `--default-domains`:
+  github.com is then in the ipset by address, like every other allowlisted
+  service. If the port can't be
   parsed out of `HARNESS_SERVER_CID` the carve-out is skipped entirely
   (harness-cli then fails) rather than widened back to the host.
   Upstream allowlists that gateway's whole /24, which stays inside the bridge
@@ -462,9 +464,10 @@ The wrapper (`agent-in-podman.sh`) bind-mounts, at identical host paths:
   API/WebFetch are forced through it via `HTTPS_PROXY`. Wins over `--firewall`:
   client-side **WebFetch works** (routed through the proxy), domain-based allowlist
   (no CDN-IP rotation / ipset), and injected code cannot open a raw socket at all.
-  Default proxy allowlist = github/npm/pypi (shared) + the agent's own
-  domains from the table (none for an agent whose credential is injected: its
-  API is reached by the injector, not the agent). Extend it for one task with
+  Default proxy allowlist = the agent's own domains from the table (none for
+  an agent whose credential is injected: its API is reached by the injector,
+  not the agent); the shared dev hosts are off unless the task passes
+  `--default-domains` (below). Extend it for one task with
   `--agent-arg --allow-domain=docs.example.com[,…]` (repeatable; a domain
   covers its subdomains; also honoured by `--firewall`, which resolves each
   name; ignored with a warning under `--no-firewall`; a value that is not a
@@ -473,22 +476,27 @@ The wrapper (`agent-in-podman.sh`) bind-mounts, at identical host paths:
   `SANDBOX_PROXY_ALLOW=domain1,domain2` in the runner env (proxy mode only).
   The runner log line shows a task's additions as `allow+=…`, and
   `probe.sh`'s `config_firewall` line the agent's whole list.
-  `--agent-arg --no-default-domains` takes the shared hosts (GitHub — by name
-  in proxy mode, by its published ranges in `--firewall` — npm and PyPI) off
-  as well, in both modes, so the task reaches only what it named; under
-  credential injection that leaves the agent no host at all but the harness
-  server, its model API being reached by the injector (measured: claude and pi
-  answered with an empty proxy allowlist). Inside, `git fetch`/`push` to
-  GitHub and package installs fail, and claude's plugin update check is
-  refused (four `DENY registry.npmjs.org` per start, harmless). `--firewall`
-  keeps its default-route gateway rule, which is an address, not a domain.
-  Shown as `default-domains=off` in the runner log line and
-  `shared_defaults=off` in `probe.sh`. harness-cli is unaffected (direct L3 carve-out to the harness
+  **The shared dev hosts are off by default** (since 2026-11-29; before, every
+  task got them and `--no-default-domains` took them away). They are GitHub —
+  by name in proxy mode, by its published ranges in `--firewall` — npm and
+  PyPI. `--agent-arg --default-domains` adds them back for one task, in both
+  modes; `--no-default-domains` is still accepted and states the default
+  (the two together exit 2). Without them a task reaches only what it named;
+  under credential injection that leaves the agent no host at all but the
+  harness server, its model API being reached by the injector (measured:
+  claude and pi answered with an empty proxy allowlist). Inside, `git
+  fetch`/`push` to GitHub and package installs fail, and claude's plugin
+  update check is refused (four `DENY registry.npmjs.org` per start,
+  harmless). `--firewall` keeps its default-route gateway rule, which is an
+  address, not a domain. The runner log line carries `default-domains=off` or
+  `=on` (absent under `--no-firewall`), and `probe.sh` `shared_defaults=off`
+  or `=on`. harness-cli is unaffected (direct L3 carve-out to the harness
   server's own `ip:proto:port`; it doesn't use `HTTPS_PROXY`). Residual: a CONNECT proxy sees SNI/host
   only (no TLS-body inspection without MITM) — it closes raw-socket and
   non-allowlisted exfil, but cannot stop exfil *to an allowlisted domain* (e.g. a
-  GitHub gist, since `github.com` is allowlisted). Trim the allowlist for
-  sensitive tasks; full DLP would need a MITM proxy (out of scope).
+  GitHub gist, once `--default-domains` puts `github.com` on the list). Trim
+  the allowlist for sensitive tasks; full DLP would need a MITM proxy (out of
+  scope).
   The proxy logs every connection (`ALLOW` / `DENY` / `BUSY`), by default to
   a host file, `${TMPDIR:-/tmp}/sandbox-proxy-<task-id>.log`, or to PATH with
   `--proxy-log=PATH`. **`--no-proxy-log`** sends them to the container's stderr
@@ -799,7 +807,8 @@ harness-cli session new -d --oneshot --agent sandbox-bash --repo <sandbox-root> 
   120x40" for a session opened with no attached terminal; that is the
   renderer's fallback, not the container's PTY.
 - **egress firewall (`--firewall`):** default-deny iptables+ipset allowlist
-  (GitHub ranges + npm/pypi + the agent's own endpoints + the harness server),
+  (the agent's own endpoints + the harness server, and GitHub ranges +
+  npm/pypi under `--default-domains`),
   IPv6 blocked, applied
   as container-root then dropped to the agent user. Adapted from Anthropic's
   `init-firewall.sh`; fail-closed. Verified end-to-end (blocked domains rejected,

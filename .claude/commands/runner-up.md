@@ -74,7 +74,8 @@ Arguments: $ARGUMENTS
    (`${TMPDIR:-/tmp}/sandbox-proxy-<task-id>.log`) rather than on the session's
    terminal, in mount auth (host agent config mounted, resume/`--continue`
    works; pi and claude: injection, resume works too), and with user namespaces refused (a
-   seccomp profile derived from podman's). Wrapper controls that change this, passed per task with
+   seccomp profile derived from podman's), and without the shared GitHub/npm/
+   PyPI hosts on the allowlist (off by default since 2026-11-29). Wrapper controls that change this, passed per task with
    `--agent-arg` (any profile) or per slot with runner `--agent-args` (the
    DEFAULT profile only): `--firewall` (default-deny IP allowlist instead of
    the proxy), `--no-firewall` (open network), `--proxy-log=PATH` (another log
@@ -83,11 +84,11 @@ Arguments: $ARGUMENTS
    setup-token, no `~/.claude` mount, no resume), `--allow-userns` (podman's
    default seccomp profile, for a task that runs bubblewrap, rootless podman
    or `unshare`), `--allow-domain=D[,D…]` (let the task reach more hosts, in
-   either firewall mode), `--no-default-domains` (drop the shared GitHub/npm/
-   PyPI hosts too), and `--omit-harness-cli` (drop the control-plane
+   either firewall mode), `--default-domains` (put the shared GitHub/npm/PyPI
+   hosts back on the allowlist; `--no-default-domains` states the default), and `--omit-harness-cli` (drop the control-plane
    bridge for full isolation). A contradictory pair
    (`--no-firewall` with either firewall flag, `--no-proxy-log` with
-   `--proxy-log`, any two of `--token-auth` / `--mount-auth` / `--inject-auth`)
+   `--proxy-log`, `--default-domains` with `--no-default-domains`, any two of `--token-auth` / `--mount-auth` / `--inject-auth`)
    exits 2, and so do pi and claude under `--firewall` or `--no-firewall`
    without `--mount-auth`, since only the proxy can inject — see
    `scripts/sandbox/README.md`.

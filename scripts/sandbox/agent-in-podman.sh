@@ -117,13 +117,16 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 #                       build and test. Repeatable and comma-separated. A name
 #                       the config does not define exits 2; the config's own
 #                       allow_domains join the allowlist. See "Toolchains" below.
-#   --no-default-domains  drop the hosts every task gets (GitHub, npm, PyPI)
-#                       from the allowlist in both firewall modes, leaving only
-#                       the agent's own and --allow-domain's. Under injection
-#                       the agent's own are none, so the agent reaches no host
-#                       but the harness server, with its model API reached by
-#                       the injector. Ignored (with a warning) under
-#                       --no-firewall.
+#   --default-domains  add the shared dev hosts (GitHub, npm, PyPI) to the
+#                       allowlist in both firewall modes. Without it (the
+#                       default since 2026-11-29) the allowlist is only the
+#                       agent's own and --allow-domain's; under injection the
+#                       agent's own are none, so the agent reaches no host but
+#                       the harness server, with its model API reached by the
+#                       injector. Ignored (with a warning) under --no-firewall.
+#   --no-default-domains  the default, stated; accepted so a recorded
+#                       --agent-arg keeps working. Exits 2 together with
+#                       --default-domains.
 #   --allow-userns      let processes in the container create user namespaces,
 #                       as podman's default seccomp profile does. Without it
 #                       they cannot (see "User namespaces" below), which also
@@ -162,7 +165,8 @@ history_window=0
 memory_seed=""
 image_agent=0
 allow_userns=0
-no_default_domains=0
+default_domains=0
+no_default_domains_flag=0
 default_proxy_log="${TMPDIR:-/tmp}/sandbox-proxy-${HARNESS_TASK_ID:-$$}.log"
 proxy_log=""
 no_proxy_log=0
@@ -194,7 +198,8 @@ for a in "$@"; do
       echo "[agent-in-podman] --memory-seed needs a value: --memory-seed=DIR" >&2; exit 2 ;;
     --image-agent|--image-claude) image_agent=1 ;;
     --allow-userns)     allow_userns=1 ;;
-    --no-default-domains) no_default_domains=1 ;;
+    --default-domains)  default_domains=1 ;;
+    --no-default-domains) no_default_domains_flag=1 ;;
     --allow-domain=?*)  IFS=, read -r -a _d <<<"${a#*=}"; allow_domains+=( "${_d[@]}" ) ;;
     --allow-domain|--allow-domain=) echo "[agent-in-podman] --allow-domain needs a value: --allow-domain=example.com" >&2; exit 2 ;;
     --toolchain=?*)     toolchain_names="${toolchain_names:+$toolchain_names,}${a#*=}" ;;
@@ -244,6 +249,7 @@ conflict() { echo "[agent-in-podman] $1 and $2 contradict each other" >&2; exit 
 [ "$token_auth" = 1 ] && [ "$mount_auth" = 1 ] && conflict --token-auth --mount-auth
 [ "$inject_auth" = 1 ] && [ "$mount_auth" = 1 ] && conflict --inject-auth --mount-auth
 [ "$inject_auth" = 1 ] && [ "$token_auth" = 1 ] && conflict --inject-auth --token-auth
+[ "$default_domains" = 1 ] && [ "$no_default_domains_flag" = 1 ] && conflict --default-domains --no-default-domains
 fw_mode=proxy
 if [ "$firewall_proxy" = 1 ]; then fw_mode=proxy
 elif [ "$firewall" = 1 ]; then fw_mode=ip
@@ -277,9 +283,10 @@ if [ "${#allow_domains[@]}" -gt 0 ] && [ "$fw_mode" = none ]; then
   echo "[agent-in-podman] --allow-domain ignored: --no-firewall allows every host" >&2
   allow_domains=()
 fi
-if [ "$no_default_domains" = 1 ] && [ "$fw_mode" = none ]; then
-  echo "[agent-in-podman] --no-default-domains ignored: --no-firewall allows every host" >&2
-  no_default_domains=0
+if [ "$fw_mode" = none ]; then
+  [ "$default_domains" = 1 ] && echo "[agent-in-podman] --default-domains ignored: --no-firewall allows every host" >&2
+  [ "$no_default_domains_flag" = 1 ] && echo "[agent-in-podman] --no-default-domains ignored: --no-firewall allows every host" >&2
+  default_domains=0
 fi
 
 # --- agent table -------------------------------------------------------------
@@ -1084,7 +1091,7 @@ if [ "$fw_mode" != none ]; then
   # modes read instead of carrying a hard-coded provider list.
   for e in "${A_FW_ENV[@]}"; do FW+=( --env "$e" ); done
   FW+=( --env SANDBOX_AGENT_DOMAINS="$A_DOMAINS" )
-  [ "$no_default_domains" = 1 ] && FW+=( --env SANDBOX_NO_DEFAULT_DOMAINS=1 )
+  [ "$default_domains" = 1 ] || FW+=( --env SANDBOX_NO_DEFAULT_DOMAINS=1 )
   if [ "$fw_mode" = proxy ]; then
     FW+=( --env SANDBOX_FIREWALL_PROXY=1 )
     # Extend the proxy's domain allowlist (comma-separated) for WebFetch research
@@ -1205,7 +1212,7 @@ if [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$([ "$no_default_domains" = 1 ] && echo " default-domains=off")${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
+echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
 
 # Container lifecycle. We MUST `exec` podman so it stays the foreground owner of
 # the TTY — otherwise interactive keystrokes never reach claude. But with exec,

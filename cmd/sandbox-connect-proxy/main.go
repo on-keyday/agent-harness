@@ -83,8 +83,8 @@ func normalizeDomain(d string) string {
 func loadAllow(env string) []string { return loadAllowFrom(defaultAllow, env) }
 
 // loadAllowFrom is loadAllow with the shared defaults chosen by the caller:
-// none under SANDBOX_NO_DEFAULT_DOMAINS (the wrapper's --no-default-domains),
-// for a task that should reach nothing it did not name.
+// none under SANDBOX_NO_DEFAULT_DOMAINS, which the wrapper sets unless the task
+// passed --default-domains, so a task reaches nothing it did not name.
 func loadAllowFrom(defaults []string, env string) []string {
 	seen := map[string]bool{}
 	var out []string

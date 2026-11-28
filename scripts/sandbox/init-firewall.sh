@@ -45,16 +45,17 @@ iptables -A OUTPUT -o lo -j ACCEPT
 
 ipset create allowed-domains hash:net 2>/dev/null || true
 
-# The shared dev hosts below (GitHub's ranges, npm, PyPI) are on for every
-# task unless the wrapper's --no-default-domains turned them off, leaving only
-# what the task named (SANDBOX_AGENT_DOMAINS). The gateway and harness-server
+# The shared dev hosts below (GitHub's ranges, npm, PyPI) are on only when the
+# wrapper got --default-domains; otherwise (its default) it sets
+# SANDBOX_NO_DEFAULT_DOMAINS=1, leaving only what the task named
+# (SANDBOX_AGENT_DOMAINS). The gateway and harness-server
 # rules further down are not domains and stay either way.
 no_defaults=0
 [ "${SANDBOX_NO_DEFAULT_DOMAINS:-0}" = 1 ] && no_defaults=1
 
 # GitHub IP ranges (web + api + git), aggregated — best-effort.
 if [ "$no_defaults" = 1 ]; then
-  echo "Shared default hosts (GitHub ranges, npm, PyPI) NOT allowlisted (--no-default-domains)"
+  echo "Shared default hosts (GitHub ranges, npm, PyPI) NOT allowlisted (the wrapper's --default-domains adds them)"
   gh_ranges=""
 else
   echo "Fetching GitHub IP ranges..."

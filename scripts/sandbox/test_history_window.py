@@ -654,18 +654,41 @@ class WrapperTests(unittest.TestCase):
                 self.assertIn("--allow-domain", err)
                 self.assertIsNone(argv)
 
-    def test_no_default_domains(self):
-        err, argv = self.ok("pi", "--no-default-domains", "--allow-domain=docs.example.com")
+    def test_default_domains_off_by_default(self):
+        # Off unless asked for, in both firewall modes, and the log line says
+        # which (an "on" that is the default must not read as absent).
+        for args in ((), ("--firewall",)):
+            with self.subTest(args=args):
+                err, argv = self.ok("bash", *args)
+                self.assertIn("SANDBOX_NO_DEFAULT_DOMAINS=1", argv)
+                self.assertIn("default-domains=off", err)
+        err, argv = self.ok("pi", "--allow-domain=docs.example.com")
         self.assertIn("SANDBOX_NO_DEFAULT_DOMAINS=1", argv)
         self.assertEqual(self.domains(argv), "docs.example.com")
-        self.assertIn("default-domains=off", err)
+        # The old opt-out still parses: a recorded --agent-arg keeps working.
         _, argv = self.ok("bash", "--firewall", "--no-default-domains")
         self.assertIn("SANDBOX_NO_DEFAULT_DOMAINS=1", argv)
-        _, argv = self.ok("bash")
-        self.assertNotIn("SANDBOX_NO_DEFAULT_DOMAINS=1", argv)
-        err, argv = self.ok("bash", "--no-firewall", "--no-default-domains")
-        self.assertIn("--no-default-domains ignored", err)
-        self.assertNotIn("SANDBOX_NO_DEFAULT_DOMAINS=1", argv)
+
+    def test_default_domains_opt_in(self):
+        for args in (("--default-domains",), ("--firewall", "--default-domains")):
+            with self.subTest(args=args):
+                err, argv = self.ok("bash", *args)
+                self.assertNotIn("SANDBOX_NO_DEFAULT_DOMAINS=1", argv)
+                self.assertIn("default-domains=on", err)
+
+    def test_default_domains_contradiction(self):
+        rc, err, argv = self.wrap("bash", "--default-domains", "--no-default-domains")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("--default-domains and --no-default-domains contradict", err)
+        self.assertIsNone(argv)
+
+    def test_default_domains_under_no_firewall_warns(self):
+        for flag in ("--default-domains", "--no-default-domains"):
+            with self.subTest(flag=flag):
+                err, argv = self.ok("bash", "--no-firewall", flag)
+                self.assertIn(f"{flag} ignored", err)
+                self.assertNotIn("SANDBOX_NO_DEFAULT_DOMAINS=1", argv)
+                self.assertNotIn("default-domains=", err)
 
     def test_allow_domain_under_no_firewall_warns(self):
         err, argv = self.ok("bash", "--no-firewall", "--allow-domain=docs.example.com")
