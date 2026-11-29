@@ -1,0 +1,268 @@
+package gate
+
+import (
+	"testing"
+	"time"
+
+	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+func portRange(t *testing.T, lo, hi uint16) *authority.Condition {
+	t.Helper()
+	cond, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: lo, Hi: hi}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cond
+}
+
+func wantVerdict(t *testing.T, name string, got Verdict, kind VerdictKind, report protocol.Capability) {
+	t.Helper()
+	if got.Kind != kind || got.Report != report {
+		t.Errorf("%s: verdict %+v, want {%d %v}", name, got, kind, report)
+	}
+}
+
+// RequireForward keeps KillPortForward's order: visibility, then the bit and
+// its scope with the condition left out, then the condition.
+func TestRequireForwardOrder(t *testing.T) {
+	f, _, c, g, u := family()
+	f.forwards[1] = ForwardFacts{ID: 1, TaskHex: hexOf(u), Direction: protocol.PortForwardDirection_Remote, BindPort: 9000}
+	f.forwards[2] = ForwardFacts{ID: 2, TaskHex: hexOf(g), Direction: protocol.PortForwardDirection_Remote, BindPort: 9000}
+	p := Resolve(f, TaskIdentity(c, noKey))
+
+	// Invisible and without the bit: not found, never denied (no oracle).
+	withCaps(f, c, protocol.Capability_Cancel)
+	_, v := p.RequireForward(1)
+	wantVerdict(t, "invisible, bit missing", v, NotFound, 0)
+	_, v = p.RequireForward(99)
+	wantVerdict(t, "unknown id", v, NotFound, 0)
+
+	// Visible, bit missing: denied naming the direction's bit.
+	_, v = p.RequireForward(2)
+	wantVerdict(t, "visible, bit missing", v, Denied, protocol.Capability_ForwardRemote)
+
+	// The bit, its port outside the condition.
+	withCaps(f, c, protocol.Capability_ForwardRemote)
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_ForwardRemote, Base: protocol.ScopeBase_Subtree, Cond: portRange(t, 8000, 8010)}}})
+	_, v = p.RequireForward(2)
+	wantVerdict(t, "port outside the condition", v, OutsideCondition, 0)
+
+	// Inside: a permit for that forward only.
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree})
+	pm, v := p.RequireForward(2)
+	wantVerdict(t, "allowed", v, Allowed, 0)
+	if !pm.Covers(hexOf(g), 2) || pm.Covers(hexOf(g), 1) {
+		t.Error("the permit does not cover exactly forward 2 of g")
+	}
+}
+
+func TestRequireExecAnswersNotFoundForEveryRefusal(t *testing.T) {
+	f, _, c, g, u := family()
+	f.execs[1] = ExecFacts{ID: 1, TaskHex: hexOf(u)}
+	f.execs[2] = ExecFacts{ID: 2, TaskHex: hexOf(g)}
+	f.execs[3] = ExecFacts{ID: 3, TaskHex: hexOf(g), HasAction: true, Action: [16]byte{5}}
+	p := Resolve(f, TaskIdentity(c, noKey))
+	withCaps(f, c, protocol.Capability_Cancel)
+	for _, id := range []uint64{1, 2, 99} {
+		if _, v := p.RequireExec(id); v.Kind != NotFound {
+			t.Errorf("exec %d without exec_run: %+v", id, v)
+		}
+	}
+	withCaps(f, c, protocol.Capability_ExecRun)
+	if _, v := p.RequireExec(1); v.Kind != NotFound {
+		t.Errorf("exec of a stranger: %+v", v)
+	}
+	if pm, v := p.RequireExec(2); v.Kind != Allowed || !pm.Covers(hexOf(g), 2) {
+		t.Errorf("exec in reach: %+v", v)
+	}
+	// An ActionSet-conditioned exec_run stops only the actions it may run,
+	// and never a raw argv.
+	cond, err := authority.NewCondition(protocol.ConditionKind_ActionSet, [][16]byte{{5}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_ExecRun, Base: protocol.ScopeBase_Subtree, Cond: cond}}})
+	if _, v := p.RequireExec(3); v.Kind != Allowed {
+		t.Errorf("an action in the set: %+v", v)
+	}
+	if _, v := p.RequireExec(2); v.Kind != NotFound {
+		t.Errorf("a raw argv under an ActionSet condition: %+v", v)
+	}
+}
+
+// RequireRetention keeps RecordKeep's order: reach before the record is
+// looked at, so an out-of-reach caller learns nothing about it.
+func TestRequireRetentionOrder(t *testing.T) {
+	f, _, c, g, u := family()
+	keep := permitFor[RecordKeepClause]("", 0)
+	keep.anyTarget = true
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RecordKeep}}
+	req.SetRecordKeep(protocol.RecordKeepRequest{})
+	p := Resolve(f, TaskIdentity(c, noKey))
+	withCaps(f, c, protocol.Capability_RecordPersist)
+
+	_, v := p.RequireRetention(keep, req, hexOf(u), 1, true, 0)
+	wantVerdict(t, "out of reach", v, NotFound, 0)
+	if f.retReads != 0 {
+		t.Fatalf("the record was looked at for an out-of-reach task (%d reads)", f.retReads)
+	}
+	_, v = p.RequireRetention(keep, req, hexOf(g), 1, true, 0)
+	wantVerdict(t, "no record", v, NotFound, 0)
+
+	// A record kept an hour: shortening it needs record_delete.
+	f.retention[retKey(hexOf(g), 1)] = fakeRetention{ttl: time.Hour}
+	_, v = p.RequireRetention(keep, req, hexOf(g), 1, false, time.Minute)
+	wantVerdict(t, "earlier expiry without record_delete", v, Denied, protocol.Capability_RecordDelete)
+	pm, v := p.RequireRetention(keep, req, hexOf(g), 1, true, 0)
+	wantVerdict(t, "to forever", v, Allowed, 0)
+	if !pm.Covers(hexOf(g), 1) || pm.Covers(hexOf(g), 2) {
+		t.Error("the permit does not cover exactly run 1 of g")
+	}
+	if _, v := p.RequireRetention(Permit[RecordKeepClause]{}, req, hexOf(g), 1, true, 0); v.Kind != NotFound {
+		t.Errorf("without the clause's permit: %+v", v)
+	}
+}
+
+func TestRequireUnbindReportsBothFacts(t *testing.T) {
+	f, _, c, g, u := family()
+	p := Resolve(f, TaskIdentity(c, noKey))
+	withCaps(f, c, protocol.Capability_Cancel)
+	if pm, has, reach := p.RequireUnbind(p.Held(), hexOf(g)); has || !reach || pm.Covers(hexOf(g), 0) {
+		t.Errorf("no schedule bit, in reach: has=%t reach=%t", has, reach)
+	}
+	withCaps(f, c, authority.UnbindCap)
+	if pm, has, reach := p.RequireUnbind(p.Held(), hexOf(u)); !has || reach || pm.Covers(hexOf(u), 0) {
+		t.Errorf("the bit, out of reach: has=%t reach=%t", has, reach)
+	}
+	if pm, has, reach := p.RequireUnbind(p.Held(), hexOf(g)); !has || !reach || !pm.Covers(hexOf(g), 0) {
+		t.Errorf("the bit, in reach: has=%t reach=%t", has, reach)
+	}
+	// The held snapshot decides the bit, not the live grant.
+	if _, has, _ := p.RequireUnbind(p.Held().Narrow(protocol.Capability_Cancel), hexOf(g)); has {
+		t.Error("RequireUnbind read the live grant instead of held")
+	}
+}
+
+func TestRequireRegrant(t *testing.T) {
+	f, par, c, g, u := family()
+	op := Resolve(f, OperatorIdentity())
+	if pm, ok := op.RequireRegrant(hexOf(u)); !ok || !pm.Covers(hexOf(u), 0) || pm.Covers(hexOf(g), 0) {
+		t.Error("operator: a permit for exactly the named target")
+	}
+	p := Resolve(f, TaskIdentity(c, noKey))
+	if _, ok := p.RequireRegrant(hexOf(g)); !ok {
+		t.Error("a strict descendant in resume scope: refused")
+	}
+	for name, id := range map[string]protocol.TaskID{"self": c, "its parent": par, "a stranger": u} {
+		if _, ok := p.RequireRegrant(hexOf(id)); ok {
+			t.Errorf("%s: admitted", name)
+		}
+	}
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_Resume, Base: protocol.ScopeBase_None}}})
+	if _, ok := p.RequireRegrant(hexOf(g)); ok {
+		t.Error("a descendant outside the resume scope: admitted")
+	}
+}
+
+func TestRequireRekey(t *testing.T) {
+	f, par, c, g, u := family()
+	if _, ok := Resolve(f, OperatorIdentity()).RequireRekey(hexOf(u)); !ok {
+		t.Error("operator refused")
+	}
+	p := Resolve(f, TaskIdentity(c, noKey))
+	if _, ok := p.RequireRekey(hexOf(g)); !ok {
+		t.Error("a descendant in scope: refused")
+	}
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Global})
+	if _, ok := p.RequireRekey(hexOf(u)); ok {
+		t.Error("a stranger reached only through a global scope: admitted (no exception for global)")
+	}
+	if _, ok := p.RequireRekey(hexOf(par)); ok {
+		t.Error("an ancestor: admitted")
+	}
+	if _, ok := Resolve(f, Identity{}).RequireRekey(hexOf(g)); ok {
+		t.Error("no identity: admitted")
+	}
+}
+
+func TestRequireOperator(t *testing.T) {
+	f, _, c, _, _ := family()
+	if pm, ok := Resolve(f, OperatorIdentity()).RequireOperator(); !ok || !pm.Covers("anything", 0) {
+		t.Error("operator refused, or the permit is bounded")
+	}
+	if _, ok := Resolve(f, TaskIdentity(c, noKey)).RequireOperator(); ok {
+		t.Error("a task admitted")
+	}
+}
+
+// callOn admits req through a one-route router and returns the Call its
+// handler got (nil when the Router refused).
+func callOn(f Facts, rt Route[*recConn], kind protocol.TaskControlKind, id Identity, req *protocol.TaskControlRequest) *Call[*recConn] {
+	var got *Call[*recConn]
+	rt.Handle = func(c *Call[*recConn]) { got = c }
+	serve(f, testRoutes{kind: rt}, id, req)
+	return got
+}
+
+func TestRequireObjectAppliesTheCondition(t *testing.T) {
+	f, _, c, _, _ := family()
+	withCaps(f, c, protocol.Capability_ForwardLocal)
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Subtree, Cond: portRange(t, 8000, 8010)}}})
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenPortForward}}
+	req.SetOpenPortForward(protocol.OpenPortForwardRequest{TaskId: c})
+	call := callOn(f, forwardRoute(&handled{}, ConditionedTarget), protocol.TaskControlKind_OpenPortForward, TaskIdentity(c, noKey), req)
+	if call == nil {
+		t.Fatal("the router refused a conditioned bit in reach")
+	}
+	if _, v := call.RequireObject(protocol.Capability_ForwardLocal, ForwardObject(9000)); v.Kind != OutsideCondition {
+		t.Errorf("port outside: %+v", v)
+	}
+	if _, v := call.RequireUnconditioned(protocol.Capability_ForwardLocal); v.Kind != OutsideCondition {
+		t.Errorf("no object through a conditioned bit: %+v", v)
+	}
+	pm, v := call.RequireObject(protocol.Capability_ForwardLocal, ForwardObject(8005))
+	if v.Kind != Allowed || !pm.Covers(hexOf(c), 0) || pm.Covers("other", 0) {
+		t.Errorf("port inside: %+v", v)
+	}
+	if call.TargetPermit().Covers(hexOf(c), 0) != true || call.TargetPermit().Covers("other", 0) {
+		t.Error("TargetPermit does not cover exactly the admitted task")
+	}
+}
+
+func TestRequireClause(t *testing.T) {
+	f, _, c, g, u := family()
+	on := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RecordSwitch}}
+	var rs protocol.RecordSwitchRequest
+	rs.SetOn(true)
+	on.SetRecordSwitch(rs)
+	rt := Route[*recConn]{Target: Lookup(), Deferred: []authority.ClauseID{authority.ClauseRecordSwitch}}
+	withCaps(f, c, protocol.Capability_Cancel)
+	call := callOn(f, rt, protocol.TaskControlKind_RecordSwitch, TaskIdentity(c, noKey), on)
+	if call == nil {
+		t.Fatal("the router checked a deferred clause")
+	}
+	_, v := RequireClause[RecordSwitchClause](call, hexOf(g))
+	wantVerdict(t, "bit missing", v, Denied, protocol.Capability_RecordPersist)
+
+	withCaps(f, c, protocol.Capability_RecordPersist)
+	_, v = RequireClause[RecordSwitchClause](call, hexOf(u))
+	wantVerdict(t, "out of scope", v, NotFound, 0)
+	pm, v := RequireClause[RecordSwitchClause](call, hexOf(g))
+	wantVerdict(t, "in scope", v, Allowed, 0)
+	if !pm.Covers(hexOf(g), 0) || pm.Covers(hexOf(u), 0) {
+		t.Error("the permit does not cover exactly g")
+	}
+	if pm, v := RequireClause[RecordSwitchClause](call, ""); v.Kind != Allowed || !pm.Covers("any", 0) {
+		t.Errorf("no target: %+v", v)
+	}
+	// A clause the request does not need is a caller bug: refused.
+	if _, v := RequireClause[RecordKeepClause](call, ""); v.Kind != NotFound {
+		t.Errorf("a clause the request does not carry: %+v", v)
+	}
+}

@@ -1,0 +1,259 @@
+package gate
+
+import (
+	"encoding/hex"
+	"log/slog"
+	"time"
+
+	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+// The checks a requirement decided after a lookup needs (spec §5.4). Each
+// runs the check its handler ran inline before phase 2, in the same order,
+// and answers with a Verdict the handler maps to its kind's own answer; an
+// allowed check also returns the permit the guarded effect takes. The
+// methods that need only the caller are the Principal's (a Principal exists
+// only from the Router or a Resolve caller listed in callers.go); those that
+// need the admitted target or the request are the Call's.
+
+// TargetPermit is the task the Router admitted, as a permit. It panics on a
+// route whose target names no task, as Target does.
+func (c *Call[C]) TargetPermit() TaskPermit { return permitFor[Admitted](c.Target(), 0) }
+
+// ForwardObject is the object a forward's grant condition is checked against:
+// its port.
+func ForwardObject(port uint16) authority.Object {
+	return authority.Object{Kind: protocol.ConditionKind_PortRange, Port: port}
+}
+
+// RegistrationPort is the port a forward registration's grant condition
+// bounds (grant conditions C14): what the runner dials for -L (target_port),
+// what the runner listens on for -R (bind_port). A link has neither and its
+// bit carries no PortRange; 0 is returned and nothing reads it.
+func RegistrationPort(d protocol.PortForwardDirection, targetPort, bindPort uint16) uint16 {
+	switch d {
+	case protocol.PortForwardDirection_Local:
+		return targetPort
+	case protocol.PortForwardDirection_Remote:
+		return bindPort
+	}
+	return 0
+}
+
+// RequireForward is KillPortForward's check of the forward it names.
+// Visibility FIRST, then the capability: denying on a missing bit for a
+// forward the caller cannot see would answer "exists, but not yours" — and
+// with ids coming from a dense next++ counter, that is exactly the
+// enumeration oracle the no_such_forward rule exists to close. The bit's
+// scope is checked with its condition left out (a forward VISIBLE through
+// the visibility rank may still belong to a task outside the ACTION scope,
+// and the two are deliberately different sets), then the condition against
+// the registration's port (grant conditions C14).
+func (p Principal) RequireForward(id uint64) (Permit[ForwardDirection], Verdict) {
+	f, ok := p.f.ForwardOf(id)
+	if !ok || !p.Visible(f.TaskHex) {
+		return Permit[ForwardDirection]{}, notFound()
+	}
+	need := authority.ForwardCap(f.Direction)
+	if !p.Has(need) || !p.InScopeIgnoringCondition(need, f.TaskHex) {
+		return Permit[ForwardDirection]{}, denied(need)
+	}
+	if !p.AuthorizeObject(need, f.TaskHex, ForwardObject(RegistrationPort(f.Direction, f.TargetPort, f.BindPort))) {
+		return Permit[ForwardDirection]{}, outsideCondition()
+	}
+	return permitFor[ForwardDirection](f.TaskHex, id), allowed()
+}
+
+// RequireExec is ExecRunKill's check of the exec it names: exec_run against
+// the exec's TASK rather than who started it (the bit that runs commands in a
+// tree stops them), and the object is what the exec was started with
+// (grant conditions C7): an ActionSet-conditioned exec_run stops the actions
+// it may run, and an exec started from a raw argv only through an
+// unconditioned one. Every refusal is NotFound, so an exec the caller may not
+// see is not confirmed to exist.
+func (p Principal) RequireExec(id uint64) (Permit[ExecKill], Verdict) {
+	e, ok := p.f.ExecOf(id)
+	if !ok {
+		return Permit[ExecKill]{}, notFound()
+	}
+	want := authority.KindNeed(protocol.TaskControlKind_ExecRunKill).Clauses[0].AnyOf
+	var admitted bool
+	if e.HasAction {
+		admitted = p.AuthorizeObject(want, e.TaskHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: e.Action})
+	} else {
+		admitted = p.Authorize(want, e.TaskHex)
+	}
+	if !admitted {
+		return Permit[ExecKill]{}, notFound()
+	}
+	return permitFor[ExecKill](e.TaskHex, id), allowed()
+}
+
+// RequireObject admits obj inside the target of a ConditionedTarget route:
+// the Router admitted the task with bit's condition left out, so this is the
+// check the condition gets. A refusal is about an object on a target already
+// in reach, so it is named (OutsideCondition) rather than hidden.
+func (c *Call[C]) RequireObject(bit protocol.Capability, obj authority.Object) (Permit[Condition], Verdict) {
+	if !c.AuthorizeObject(bit, c.Target(), obj) {
+		return Permit[Condition]{}, outsideCondition()
+	}
+	return Permit[Condition]{target: c.Target(), anyObject: true, ok: true}, allowed()
+}
+
+// RequireUnconditioned admits a request that names no object: only an
+// unconditioned bit reaches the target (InScope reaches nothing through a
+// conditioned one), so an object-bounded holder is refused OutsideCondition.
+func (c *Call[C]) RequireUnconditioned(bit protocol.Capability) (Permit[Condition], Verdict) {
+	if !c.InScope(bit, c.Target()) {
+		return Permit[Condition]{}, outsideCondition()
+	}
+	return Permit[Condition]{target: c.Target(), anyObject: true, ok: true}, allowed()
+}
+
+// RequireClause checks the clause the route deferred to its handler (D11),
+// where the handler checked it before phase 2: a missing bit is Denied naming
+// the clause's Report; with targetHex set, the target must be in the scope of
+// a bit of the clause the caller holds, else NotFound. "" checks the bit
+// alone, and the permit then covers every target.
+func RequireClause[M ClauseMarker, C Conn](c *Call[C], targetHex string) (Permit[M], Verdict) {
+	var m M
+	for _, cl := range authority.RequestNeed(c.req).Clauses {
+		if cl.ID != m.clauseID() {
+			continue
+		}
+		if !c.HasAny(cl.AnyOf) {
+			return Permit[M]{}, denied(cl.Report)
+		}
+		if targetHex == "" {
+			return Permit[M]{anyTarget: true, ok: true}, allowed()
+		}
+		held := c.Held()
+		for b := protocol.Capability(1); b != 0 && b <= cl.AnyOf; b <<= 1 {
+			if cl.AnyOf&b != 0 && held.Has(b) && c.InScope(b, targetHex) {
+				return permitFor[M](targetHex, 0), allowed()
+			}
+		}
+		return Permit[M]{}, notFound()
+	}
+	slog.Error("gate: RequireClause of a clause the request does not need", "kind", c.req.Header.Kind, "clause", m.clauseID())
+	return Permit[M]{}, notFound()
+}
+
+// RequireRetention is RecordKeep's lookup, after its clause: the caller must
+// act on the task with a bit it holds before the record is looked at —
+// otherwise which denial comes back tells an out-of-scope caller whether a
+// record exists and how long it is kept. Then the direction decides the bit:
+// a later expiry keeps (record_persist), an earlier one deletes sooner
+// (record_delete).
+func (p Principal) RequireRetention(k Permit[RecordKeepClause], req *protocol.TaskControlRequest, taskHex string, run uint32, forever bool, ttl time.Duration) (Permit[RecordRetention], Verdict) {
+	if !k.ok {
+		slog.Error("gate: RequireRetention without the record keep clause's permit")
+		return Permit[RecordRetention]{}, notFound()
+	}
+	held := p.Held()
+	reach := false
+	scopes, _ := authority.ScopeBit(req, held.Caps()) // RecordKeep: always answered
+	for b := protocol.Capability(1); b != 0 && b <= scopes; b <<= 1 {
+		if scopes&b != 0 && held.Has(b) && p.InScope(b, taskHex) {
+			reach = true
+		}
+	}
+	if !reach {
+		return Permit[RecordRetention]{}, notFound()
+	}
+	curForever, curTTL, ok := p.f.RecordRetention(taskHex, run)
+	if !ok {
+		return Permit[RecordRetention]{}, notFound()
+	}
+	bit := authority.RecordKeepCap(forever, ttl, curForever, curTTL)
+	if !p.Has(bit) {
+		return Permit[RecordRetention]{}, denied(bit)
+	}
+	if !p.InScope(bit, taskHex) {
+		return Permit[RecordRetention]{}, notFound()
+	}
+	return permitFor[RecordRetention](taskHex, uint64(run)), allowed()
+}
+
+// RequireUnbind is S-D15's requirement for a switch of taskHex that unbinds
+// it from its schedule: the schedule bit in held, and the task within that
+// bit's reach. Both facts are returned so each kind keeps its own answer
+// order; the permit is valid only when both hold.
+func (p Principal) RequireUnbind(held Held, taskHex string) (permit Permit[ScheduleBinding], hasBit, reach bool) {
+	hasBit = held.Has(authority.UnbindCap)
+	reach = p.InScope(authority.UnbindCap, taskHex)
+	if hasBit && reach {
+		permit = permitFor[ScheduleBinding](taskHex, 0)
+	}
+	return permit, hasBit, reach
+}
+
+// actorHex is the hex of the task the caller acts as, "" for the operator
+// and for no identity.
+func (p Principal) actorHex() string {
+	if p.id.kind != identityTask {
+		return ""
+	}
+	return hex.EncodeToString(p.id.task.Id[:])
+}
+
+// RequireRegrant is R1 of delegated re-grant (SetCaps, TaskRename): the
+// operator may, and a task only on a STRICT descendant — never itself, an
+// ancestor or a task outside its subtree, which would let it act through that
+// task's tree position (credential D18a) — and only one inside the scope of
+// its resume bit, the power a re-granting resume already exercises.
+// Descendants are read from the live creator index.
+func (p Principal) RequireRegrant(targetHex string) (Permit[Regrant], bool) {
+	if p.IsOperator() {
+		return permitFor[Regrant](targetHex, 0), true
+	}
+	self := p.actorHex()
+	if self == "" || self == targetHex || !p.ResumeTargetAllowed(false, targetHex) {
+		return Permit[Regrant]{}, false
+	}
+	descendants := map[string]bool{}
+	authority.DescendantsOf(p.f.Children(), self, descendants)
+	if !descendants[targetHex] {
+		return Permit[Regrant]{}, false
+	}
+	return permitFor[Regrant](targetHex, 0), true
+}
+
+// RequireRekey is a credential re-key's reach: idHex in credential_rekey's
+// scope, and the creator tree. The operator always; a task only when idHex is
+// its descendant in the live creator index. A fresh issue makes the credential
+// the issuer's child, so the issuer's own reach covers the credential's
+// subtree and its spawn limits count the credential's spawns. A caller that
+// reaches the credential only through an id in its scope has neither: holding
+// the new key would hand it the credential's subtree reach and spawn room. No
+// exception for a global scope: the spawn limits are counts, which no scope
+// covers. An operator hands someone else's credential over by reparenting it.
+// Out of reach answers no_such_task, as an id outside the scope does.
+func (p Principal) RequireRekey(idHex string) (Permit[Rekey], bool) {
+	central, _ := authority.CentralCap(protocol.TaskControlKind_CredentialRekey)
+	if !p.InScope(central, idHex) {
+		return Permit[Rekey]{}, false
+	}
+	if !p.IsOperator() {
+		self := p.actorHex()
+		if self == "" {
+			return Permit[Rekey]{}, false
+		}
+		descendants := map[string]bool{}
+		authority.DescendantsOf(p.f.Children(), self, descendants)
+		if !descendants[idHex] {
+			return Permit[Rekey]{}, false
+		}
+	}
+	return permitFor[Rekey](idHex, 0), true
+}
+
+// RequireOperator is an operator-only kind's check (SetParent): operator
+// identity is the one ungrantable predicate, established at the handshake.
+func (p Principal) RequireOperator() (Permit[OperatorOnly], bool) {
+	if !p.IsOperator() {
+		return Permit[OperatorOnly]{}, false
+	}
+	return Permit[OperatorOnly]{anyTarget: true, ok: true}, true
+}

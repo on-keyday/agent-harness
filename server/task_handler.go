@@ -711,7 +711,7 @@ func (h *TaskHandler) serveOpenPortForward(c *call) {
 	// port and open any other through it (grant conditions C14).
 	openNeed := authority.ForwardCap(protocol.PortForwardDirection_Local)
 	presp := protocol.OpenPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
-	if c.AuthorizeObject(openNeed, c.Target(), forwardObject(pf.RemotePort)) {
+	if c.AuthorizeObject(openNeed, c.Target(), gate.ForwardObject(pf.RemotePort)) {
 		presp = h.handleOpenPortForward(conn, pf)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenPortForward, RequestId: req.Header.RequestId}
@@ -735,7 +735,7 @@ func (h *TaskHandler) serveRegisterPortForward(c *call) {
 	// RegisterPortForwardResponse shares OpenPortForwardStatus.
 	need := authority.ForwardCap(rf.Direction)
 	rresp := protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
-	if c.AuthorizeObject(need, c.Target(), forwardObject(registrationPort(rf.Direction, rf.TargetPort, rf.BindPort))) {
+	if c.AuthorizeObject(need, c.Target(), gate.ForwardObject(gate.RegistrationPort(rf.Direction, rf.TargetPort, rf.BindPort))) {
 		rresp = h.handleRegisterPortForward(conn, rf, cid)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: req.Header.RequestId}
@@ -777,7 +777,7 @@ func (h *TaskHandler) serveKillPortForward(c *call) {
 			// visibility rank may still belong to a task outside its ACTION
 			// scope, and the two are deliberately different sets. The
 			// object is the registration's port (grant conditions C14).
-			obj := forwardObject(registrationPort(pf.direction, pf.targetPort, pf.bindPort))
+			obj := gate.ForwardObject(gate.RegistrationPort(pf.direction, pf.targetPort, pf.bindPort))
 			if !c.Has(need) || !c.InScopeIgnoringCondition(need, pf.taskIDHex) {
 				h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, need)
 				return
