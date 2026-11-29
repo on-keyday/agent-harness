@@ -11,6 +11,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // TaskEntry holds the current state of a task throughout its lifecycle.
@@ -581,8 +582,13 @@ func (s *TaskStore) restoreProgress(l progressLine) bool {
 // request (see TaskHandler.callerCaps / scopeSet), so the new authority is in
 // force from the target's next RPC with nothing restarted.
 //
-// Returns the post-change entry and whether the task existed.
-func (s *TaskStore) SetCaps(id string, u GrantUpdate, by AuthorityWrite) (TaskEntry, bool) {
+// Returns the post-change entry and whether the task existed. p is the
+// re-grant permit for id (RequireRegrant, or a cascade's CascadeFrom); a
+// task it does not cover is answered as a missing one.
+func (s *TaskStore) SetCaps(p gate.Permit[gate.Regrant], id string, u GrantUpdate, by AuthorityWrite) (TaskEntry, bool) {
+	if !p.Covers(id, 0) {
+		return TaskEntry{}, false
+	}
 	s.mu.Lock()
 	e, ok := s.tasks[id]
 	if !ok {
@@ -639,7 +645,12 @@ func (s *TaskStore) writeParentChangedLocked(e *TaskEntry) {
 // SetParent re-points a live task's parent link. Operator-only at the handler;
 // the store itself only refuses a missing task. Cycle prevention is the
 // HANDLER's job (authority.DescendantsOf) — by the time this runs the request is valid.
-func (s *TaskStore) SetParent(id string, parent protocol.TaskID) (TaskEntry, bool) {
+//
+// p is the operator's permit (RequireOperator); without it nothing moves.
+func (s *TaskStore) SetParent(p gate.Permit[gate.OperatorOnly], id string, parent protocol.TaskID) (TaskEntry, bool) {
+	if !p.Covers(id, 0) {
+		return TaskEntry{}, false
+	}
 	s.mu.Lock()
 	e, ok := s.tasks[id]
 	if !ok {
@@ -668,7 +679,12 @@ var (
 // check. A's grandparent link is deliberately not validated: a dangling
 // creator (pruned) is a state the store already reaches today, and rejecting
 // it would make an unrelated prune block a reparent.
-func (s *TaskStore) SwapWithParent(id string) (target, former TaskEntry, err error) {
+//
+// op is the operator's permit (RequireOperator); without it, ErrSwapNotFound.
+func (s *TaskStore) SwapWithParent(op gate.Permit[gate.OperatorOnly], id string) (target, former TaskEntry, err error) {
+	if !op.Covers(id, 0) {
+		return TaskEntry{}, TaskEntry{}, ErrSwapNotFound
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]

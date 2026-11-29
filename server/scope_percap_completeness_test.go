@@ -101,8 +101,8 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	protocol.Capability_ExecResize: {kind: capResolvedVia, via: ".ResizeAllowed("},
 	// Issuing names no task; re-key resolves its target, the credential task,
 	// through this bit's scope, among the caller's own descendants
-	// (credential-tasks D18).
-	protocol.Capability_CredentialIssue: {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_CredentialRekey)"},
+	// (credential-tasks D18): gate.Principal.RequireRekey.
+	protocol.Capability_CredentialIssue: {kind: capResolvedVia, via: ".RequireRekey("},
 	protocol.Capability_ActionAdmin: {
 		kind:   capNoTargetResolution,
 		reason: "an action is server configuration, not a task; an edit's per-holder gate (C11) uses the editor's resume and exec_run scopes, not this bit's",
@@ -198,7 +198,8 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".AuthorizeObject(") || strings.Contains(line, ".InScopeIgnoringCondition(") ||
 			strings.Contains(line, ".ResumeTargetAllowed(") || strings.Contains(line, ".ResizeAllowed(") ||
 			// The same resolutions returning a permit (authz gate P2a).
-			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") {
+			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") ||
+			strings.Contains(line, ".RequireRekey(") {
 			out = append(out, line)
 		}
 	}

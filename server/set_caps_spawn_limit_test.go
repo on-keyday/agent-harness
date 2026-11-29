@@ -5,6 +5,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 func limitReq(t *testing.T, target string, depth, max *protocol.SpawnLimit) protocol.SetCapsRequest {
@@ -47,7 +48,7 @@ func TestSetCapsLimitsAlone(t *testing.T) {
 // call writes caps or a limit.
 func TestCascadeLeavesLimits(t *testing.T) {
 	h, _, c, g, _ := scopeFixture(t)
-	h.Tasks.SetCaps(g, GrantUpdate{SpawnDepth: true, MaxDescendants: true,
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), g, GrantUpdate{SpawnDepth: true, MaxDescendants: true,
 		To: authority.Grant{SpawnDepth: authority.LimitOf(2), MaxDescendants: authority.LimitOf(4)}}, AuthorityWrite{})
 
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_FileRead}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -60,7 +61,7 @@ func TestDeadCredentialConnWritesNoOwnRow(t *testing.T) {
 	for name, end := range map[string]func(t *testing.T, h *TaskHandler, id string){
 		"rekey": func(t *testing.T, h *TaskHandler, id string) {
 			_, newPub := newCredentialKey(t)
-			if _, err := h.Tasks.RekeyCredential(id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
+			if _, err := h.Tasks.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
 				t.Fatal(err)
 			}
 		},

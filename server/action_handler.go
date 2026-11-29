@@ -157,10 +157,10 @@ func (h *TaskHandler) handleActionList(conn ConnHandle, requestID uint32) {
 // actionEditRefusals is C11's gate on an edit of id. The holders are every
 // task in the store, whatever its status (a finished task can be resumed with
 // its recorded caps), and every schedule, whose grant names id. The operator
-// passes. A task editor passes a task holder through R1 (regrantReaches) and
+// passes. A task editor passes a task holder through R1 (RequireRegrant) and
 // R2 (execRunCovers), and a schedule holder through scheduleRewritable.
 // selfHolder: the editor's own grant names id, which is always refused —
-// editing it would change the editor's own authority, as regrantReaches
+// editing it would change the editor's own authority, as RequireRegrant
 // refuses a caller's own task.
 func (h *TaskHandler) actionEditRefusals(who caller, id [16]byte) (refused uint32, selfHolder bool) {
 	if who.IsOperator() {
@@ -176,7 +176,7 @@ func (h *TaskHandler) actionEditRefusals(who caller, id [16]byte) (refused uint3
 			selfHolder = true
 			continue
 		}
-		if !h.regrantReaches(who.Principal, t.ID) || !h.execRunCovers(who, t, children) {
+		if _, reach := who.RequireRegrant(t.ID); !reach || !h.execRunCovers(who, t, children) {
 			refused++
 		}
 	}

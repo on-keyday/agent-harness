@@ -32,8 +32,12 @@ func taskNameProblem(name []byte) string {
 }
 
 // SetName stores a task's display name and records it as task_renamed
-// (delegated-regrant R10). false when the task does not exist.
-func (s *TaskStore) SetName(id, name string) bool {
+// (delegated-regrant R10). false when the task does not exist, or p (the
+// re-grant permit, RequireRegrant) does not cover it.
+func (s *TaskStore) SetName(p gate.Permit[gate.Regrant], id, name string) bool {
+	if !p.Covers(id, 0) {
+		return false
+	}
 	s.mu.Lock()
 	e, ok := s.tasks[id]
 	if !ok {
@@ -52,7 +56,7 @@ func (s *TaskStore) SetName(id, name string) bool {
 
 // handleTaskRename is session rename (delegated-regrant R3). The operator may
 // rename any task. A task may rename a strict descendant inside its resume
-// scope (regrantReaches, R1) and never itself: the name is the board sender
+// scope (RequireRegrant, R1) and never itself: the name is the board sender
 // label, so a self-rename would let a task pose as another to readers who go
 // by the name. Every refusal of the gate is not_found, so the answer is no
 // existence oracle.
@@ -63,8 +67,12 @@ func (h *TaskHandler) handleTaskRename(conn ConnHandle, requestID uint32, cid ob
 		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 	}
 	targetHex := hex.EncodeToString(req.TaskId.Id[:])
-	if _, ok := h.Tasks.Get(targetHex); !ok ||
-		(!p.IsOperator() && !h.regrantReaches(p, targetHex)) {
+	if _, ok := h.Tasks.Get(targetHex); !ok {
+		respond(protocol.TaskRenameStatus_NotFound)
+		return
+	}
+	permit, ok := p.RequireRegrant(targetHex)
+	if !ok {
 		respond(protocol.TaskRenameStatus_NotFound)
 		return
 	}
@@ -73,7 +81,7 @@ func (h *TaskHandler) handleTaskRename(conn ConnHandle, requestID uint32, cid ob
 		respond(protocol.TaskRenameStatus_BadName)
 		return
 	}
-	if !h.Tasks.SetName(targetHex, string(req.Name)) {
+	if !h.Tasks.SetName(permit, targetHex, string(req.Name)) {
 		respond(protocol.TaskRenameStatus_NotFound)
 		return
 	}

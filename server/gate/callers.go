@@ -46,5 +46,6 @@ var InternalPermitCallers = map[string][]string{
 	"OnRunnerGone":    {"port_forward_list.go:DropRunnerStateForwards"},
 	"OnRunnerForward": {"port_forward_list.go:handleForwardEnded"},
 	"OnRunnerExec":    {"exec_run.go:handleExecRunFinished"},
+	"CascadeFrom":     {"set_caps_handler.go:finishSetCaps"},
 	"TestPermit":      {},
 }

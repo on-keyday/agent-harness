@@ -12,6 +12,7 @@ import (
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -265,7 +266,7 @@ func TestCredentialBoardRefusedAfterRotation(t *testing.T) {
 	}
 
 	_, newPub := newCredentialKey(t)
-	if _, err := s.Tasks().RekeyCredential(id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
+	if _, err := s.Tasks().RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
 		t.Fatal(err)
 	}
 

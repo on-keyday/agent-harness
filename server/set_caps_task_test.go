@@ -21,7 +21,7 @@ func taskCaller(t *testing.T, h *TaskHandler, taskHex string, dcaps protocol.Cap
 	taskCallerSeq++
 	cid := objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:9800-%d", taskCallerSeq))
 	h.recordIdentity(cid, gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
-	if _, ok := h.Tasks.SetCaps(taskHex, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: dcaps}}, AuthorityWrite{}); !ok {
+	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), taskHex, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: dcaps}}, AuthorityWrite{}); !ok {
 		t.Fatalf("set bound on %s", taskHex)
 	}
 	return &fakeConn{id: cid}
@@ -87,7 +87,7 @@ func TestTaskSetCapsRefusesSelfAncestorSiblingNonDescendant(t *testing.T) {
 func TestTaskSetCapsNeedsResumeOverTarget(t *testing.T) {
 	h, _, c, g, _ := scopeFixture(t)
 	conn := taskCaller(t, h, c, protocol.Capability_All)
-	if _, ok := h.Tasks.SetCaps(c, GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_All &^ protocol.Capability_Resume}}, AuthorityWrite{}); !ok {
+	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_All &^ protocol.Capability_Resume}}, AuthorityWrite{}); !ok {
 		t.Fatal("drop resume")
 	}
 	if got := sendSetCaps(t, h, conn, capsReq(t, g, protocol.Capability_None)); got.Status != protocol.SetCapsStatus_NotFound {
@@ -168,10 +168,10 @@ func TestTaskSetCapsCascadeAndTeardown(t *testing.T) {
 // grandchild's.
 func TestTaskSetCapsCannotWidenSpawnDepth(t *testing.T) {
 	h, p, c, g, _ := scopeFixture(t)
-	if _, ok := h.Tasks.SetCaps(p, GrantUpdate{SpawnDepth: true, To: authority.Grant{SpawnDepth: authority.LimitOf(2)}}, AuthorityWrite{}); !ok {
+	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), p, GrantUpdate{SpawnDepth: true, To: authority.Grant{SpawnDepth: authority.LimitOf(2)}}, AuthorityWrite{}); !ok {
 		t.Fatal("limit p")
 	}
-	if _, ok := h.Tasks.SetCaps(g, GrantUpdate{SpawnDepth: true, To: authority.Grant{SpawnDepth: authority.LimitOf(0)}}, AuthorityWrite{}); !ok {
+	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), g, GrantUpdate{SpawnDepth: true, To: authority.Grant{SpawnDepth: authority.LimitOf(0)}}, AuthorityWrite{}); !ok {
 		t.Fatal("limit g")
 	}
 	_ = c

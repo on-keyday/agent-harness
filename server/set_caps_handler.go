@@ -21,7 +21,7 @@ import (
 //
 // A TASK caller gets the bounded re-grant a re-granting resume already gives it
 // (docs/superpowers/specs/2026-11-22-delegated-regrant-and-rename-design.md):
-// only on a strict descendant inside its resume scope (regrantReaches, R1), and
+// only on a strict descendant inside its resume scope (RequireRegrant, R1), and
 // the update is grantFor's with the caller as granter (R2) — its own caps and
 // delegation bound bound every half, so nothing here lets a task raise itself
 // or anyone outside its subtree. Every refusal of R1 is not_found, so the
@@ -53,7 +53,12 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 	operator := p.IsOperator()
 	targetHex := hex.EncodeToString(req.TaskId.Id[:])
 	before, ok := h.Tasks.Get(targetHex)
-	if !ok || (!operator && !h.regrantReaches(p, targetHex)) {
+	if !ok {
+		respond(protocol.SetCapsStatus_NotFound, nil, 0)
+		return
+	}
+	permit, ok := p.RequireRegrant(targetHex)
+	if !ok {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
 		return
 	}
@@ -99,13 +104,13 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 		by = AuthorityWrite{Source: protocol.AuthoritySource_TaskCapsSet, Actor: caller}
 	}
 
-	after, ok := h.Tasks.SetCaps(targetHex, u, by)
+	after, ok := h.Tasks.SetCaps(permit, targetHex, u, by)
 
 	if !ok {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
 		return
 	}
-	h.finishSetCaps(conn, req, before, after, u, respond)
+	h.finishSetCaps(permit, conn, req, before, after, u, respond)
 }
 
 // operatorCapsUpdate builds the operator's update: every present half written
@@ -177,24 +182,11 @@ func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantCondi
 	return r, nil
 }
 
-// regrantReaches is R1: a task may re-grant (or rename) only a STRICT
-// descendant — never itself, an ancestor or a task outside its subtree, which
-// would let it act through that task's tree position (credential D18a) — and
-// only one inside the scope of its resume bit, the power a re-granting resume
-// already exercises. Descendants are read from the live creator index.
-func (h *TaskHandler) regrantReaches(p gate.Principal, targetHex string) bool {
-	callerHex := actorHex(p)
-	if callerHex == "" || callerHex == targetHex || !p.ResumeTargetAllowed(false, targetHex) {
-		return false
-	}
-	descendants := map[string]bool{}
-	authority.DescendantsOf(h.childIndex(), callerHex, descendants)
-	return descendants[targetHex]
-}
-
 // finishSetCaps runs everything after the target's write, for either caller:
-// the cascade, the narrowing teardown and the answer.
-func (h *TaskHandler) finishSetCaps(conn ConnHandle, req *protocol.SetCapsRequest, before, after TaskEntry, u GrantUpdate,
+// the cascade, the narrowing teardown and the answer. p is the permit the
+// target was written under; each cascade write derives its own from it
+// (gate.CascadeFrom: a strict descendant of the target, read live).
+func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle, req *protocol.SetCapsRequest, before, after TaskEntry, u GrantUpdate,
 	respond func(protocol.SetCapsStatus, []string, uint32)) {
 	targetHex := after.ID
 	affected := []string{targetHex}
@@ -226,9 +218,13 @@ func (h *TaskHandler) finishSetCaps(conn ConnHandle, req *protocol.SetCapsReques
 			if !ok {
 				continue
 			}
+			cp, ok := gate.CascadeFrom(gateFacts{h}, p, childHex)
+			if !ok {
+				continue
+			}
 			cu := GrantUpdate{Caps: true, Scope: true, DelegateCaps: boundWritten, DelegateScope: boundWritten,
 				To: authority.CascadeClamp(target, cBefore.Grant(), childHex, boundWritten, children)}
-			cAfter, ok := h.Tasks.SetCaps(childHex, cu, AuthorityWrite{Source: protocol.AuthoritySource_Cascade, Actor: req.TaskId})
+			cAfter, ok := h.Tasks.SetCaps(cp, childHex, cu, AuthorityWrite{Source: protocol.AuthoritySource_Cascade, Actor: req.TaskId})
 
 			if !ok {
 				continue

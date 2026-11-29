@@ -8,6 +8,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -201,7 +202,7 @@ func TestResumePresenceBitsWriteOneHalf(t *testing.T) {
 			{"neither", false, false, recorded.DelegateCaps, recorded.DelegateScope},
 		} {
 			h, _, cid, r := delegFixture(t, authority.Scope{}, protocol.Capability_Cancel, authority.Scope{Base: protocol.ScopeBase_Global})
-			h.Tasks.SetCaps(r, GrantUpdate{DelegateCaps: true, DelegateScope: true, To: recorded}, AuthorityWrite{})
+			h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), r, GrantUpdate{DelegateCaps: true, DelegateScope: true, To: recorded}, AuthorityWrite{})
 			a := ask
 			a.dcapsPresent, a.dscopePresent = tc.dcaps, tc.dscop
 			e, msg, ok := site.do(t, h, cid, r, delegHeld, a)

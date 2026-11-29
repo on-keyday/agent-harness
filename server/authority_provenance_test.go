@@ -58,7 +58,7 @@ func TestProvenanceSetCaps(t *testing.T) {
 	s, _ := provenanceStore(t)
 	id := createTask(s, protocol.TaskID{})
 	before, _ := s.Get(id)
-	s.SetCaps(id, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}},
+	s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}},
 		AuthorityWrite{Source: protocol.AuthoritySource_OperatorCapsSet})
 
 	wantProvenance(t, s, id, protocol.AuthoritySource_OperatorCapsSet, protocol.TaskID{})
@@ -97,11 +97,11 @@ func TestProvenanceReparentKeepsTheGranter(t *testing.T) {
 	p := createTask(s, protocol.TaskID{})
 	c := createTask(s, taskIDFromHex(p))
 	other := createTask(s, protocol.TaskID{})
-	s.SetParent(c, taskIDFromHex(other))
+	s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), c, taskIDFromHex(other))
 	wantProvenance(t, s, c, protocol.AuthoritySource_Spawn, taskIDFromHex(p))
 
 	g := createTask(s, taskIDFromHex(c))
-	if _, _, err := s.SwapWithParent(g); err != nil {
+	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.OperatorOnly]("", 0), g); err != nil {
 		t.Fatalf("swap: %v", err)
 	}
 	wantProvenance(t, s, g, protocol.AuthoritySource_Spawn, taskIDFromHex(c))
@@ -115,10 +115,10 @@ func TestProvenanceSurvivesReplay(t *testing.T) {
 	p := createTask(s, protocol.TaskID{})
 	c := createTask(s, taskIDFromHex(p))
 	g := createTask(s, taskIDFromHex(c))
-	s.SetCaps(c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}},
+	s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}},
 		AuthorityWrite{Source: protocol.AuthoritySource_Cascade, Actor: taskIDFromHex(p)})
 
-	s.SetParent(g, taskIDFromHex(p))
+	s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), g, taskIDFromHex(p))
 
 	events, _, err := ReadWAL(path)
 	if err != nil {
@@ -247,7 +247,7 @@ func TestListHidesUnseenActor(t *testing.T) {
 func TestListAuthorityAge(t *testing.T) {
 	h, _, c, _, _ := scopeFixture(t)
 	h.Registry = NewRegistry()
-	h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}},
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}},
 		AuthorityWrite{Source: protocol.AuthoritySource_OperatorCapsSet})
 
 	h.Tasks.tasks[c].AuthorityAt = time.Now().Add(-2 * time.Second)

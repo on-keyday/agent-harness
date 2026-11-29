@@ -8,6 +8,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // Credential tasks (docs/superpowers/specs/2026-11-21-credential-tasks-design.md):
@@ -131,8 +132,8 @@ func (s *TaskStore) CreateCredential(creator protocol.TaskID, origin protocol.Cl
 // narrows the authority through the same write SetCaps makes; its record is
 // written BEFORE task_rekeyed, so a crash between the two leaves a narrowed
 // credential under its old key, never the new key under the wider authority.
-func (s *TaskStore) RekeyCredential(id string, pub [32]byte, expiresAt time.Time, u *GrantUpdate, by AuthorityWrite) (TaskEntry, error) {
-	after, publish, err := s.RekeyCredentialDeferred(id, pub, expiresAt, u, by)
+func (s *TaskStore) RekeyCredential(p gate.Permit[gate.Rekey], id string, pub [32]byte, expiresAt time.Time, u *GrantUpdate, by AuthorityWrite) (TaskEntry, error) {
+	after, publish, err := s.RekeyCredentialDeferred(p, id, pub, expiresAt, u, by)
 	if err == nil {
 		publish()
 	}
@@ -144,9 +145,13 @@ func (s *TaskStore) RekeyCredential(id string, pub [32]byte, expiresAt time.Time
 // which no blocking I/O may run (TaskHandler.credentialMu): the publication
 // writes to every tasks.status subscriber's stream and waits on its flow
 // control. The caller runs publish after releasing that lock. publish is a
-// no-op func when err != nil.
-func (s *TaskStore) RekeyCredentialDeferred(id string, pub [32]byte, expiresAt time.Time, u *GrantUpdate, by AuthorityWrite) (TaskEntry, func(), error) {
+// no-op func when err != nil. p is the re-key permit for id (RequireRekey); a
+// task it does not cover is answered ErrNoSuchTask, as a missing one is.
+func (s *TaskStore) RekeyCredentialDeferred(p gate.Permit[gate.Rekey], id string, pub [32]byte, expiresAt time.Time, u *GrantUpdate, by AuthorityWrite) (TaskEntry, func(), error) {
 	noop := func() {}
+	if !p.Covers(id, 0) {
+		return TaskEntry{}, noop, ErrNoSuchTask
+	}
 	now := time.Now()
 	s.mu.Lock()
 	e, ok := s.tasks[id]

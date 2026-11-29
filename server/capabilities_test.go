@@ -1190,7 +1190,7 @@ func bindPrincipal(t *testing.T, h *TaskHandler, taskHex string) objproto.Connec
 
 func setScope(t *testing.T, h *TaskHandler, taskHex string, sc authority.Scope) {
 	t.Helper()
-	if _, ok := h.Tasks.SetCaps(taskHex, GrantUpdate{Caps: false, Scope: true, To: authority.Grant{Caps: 0, Scope: sc}}, AuthorityWrite{}); !ok {
+	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), taskHex, GrantUpdate{Caps: false, Scope: true, To: authority.Grant{Caps: 0, Scope: sc}}, AuthorityWrite{}); !ok {
 		t.Fatalf("SetCaps on %s: task not found", taskHex)
 	}
 }
@@ -1242,12 +1242,12 @@ func TestAuthorizeRequiresBothCapAndScope(t *testing.T) {
 		t.Error("authorized a stranger while scope is subtree")
 	}
 	// Target in scope, cap missing.
-	h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.Scope{}}}, AuthorityWrite{}) //nolint:errcheck
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.Scope{}}}, AuthorityWrite{}) //nolint:errcheck
 	if pOf(h, cid).Authorize(protocol.Capability_Cancel, c) {
 		t.Error("authorized cancel without the cancel bit")
 	}
 	// Both.
-	h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}}, AuthorityWrite{}) //nolint:errcheck
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}}, AuthorityWrite{}) //nolint:errcheck
 	if !pOf(h, cid).Authorize(protocol.Capability_Cancel, c) {
 		t.Error("denied a self-target with the cap held")
 	}
@@ -1264,7 +1264,7 @@ func TestAuthorizeRequiresBothCapAndScope(t *testing.T) {
 func TestVisBaseWidensVisibilityNotAction(t *testing.T) {
 	h, _, c, _, u := scopeFixture(t)
 	cid := bindPrincipal(t, h, c)
-	h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{
 		Base: protocol.ScopeBase_Subtree, VisBasePresent: true, VisBase: protocol.ScopeBase_Global,
 	}}},
 
@@ -1570,7 +1570,7 @@ func TestOverrideForAnUnheldBitIsInertUntilGranted(t *testing.T) {
 		Base:      protocol.ScopeBase_Subtree,
 		Overrides: []authority.ScopeOverride{{Caps: protocol.Capability_Cancel, Base: protocol.ScopeBase_None}},
 	}
-	if _, ok := h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: protocol.Capability_ExecView, Scope: withOverride}}, AuthorityWrite{}); !ok {
+	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: protocol.Capability_ExecView, Scope: withOverride}}, AuthorityWrite{}); !ok {
 		t.Fatal("SetCaps: task not found")
 	}
 
@@ -1589,7 +1589,7 @@ func TestOverrideForAnUnheldBitIsInertUntilGranted(t *testing.T) {
 
 	// Granting the bit makes the standing override apply immediately, without
 	// the operator having to restate it.
-	if _, ok := h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_ExecView | protocol.Capability_Cancel, Scope: authority.Scope{}}}, AuthorityWrite{}); !ok {
+	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_ExecView | protocol.Capability_Cancel, Scope: authority.Scope{}}}, AuthorityWrite{}); !ok {
 		t.Fatal("SetCaps: task not found")
 	}
 	if pOf(h, cid).Authorize(protocol.Capability_Cancel, g) {

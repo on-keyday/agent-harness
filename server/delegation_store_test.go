@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 var boundX = "0123456789abcdef0123456789abcdef"
@@ -37,14 +38,14 @@ func TestSetCapsEachHalfAlone(t *testing.T) {
 	to := authority.Grant{Caps: protocol.Capability_None, DelegateCaps: protocol.Capability_Cancel,
 		DelegateScope: authority.Scope{Base: protocol.ScopeBase_None}}
 
-	e, _ := s.SetCaps(id, GrantUpdate{DelegateCaps: true, To: to}, AuthorityWrite{})
+	e, _ := s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, GrantUpdate{DelegateCaps: true, To: to}, AuthorityWrite{})
 	wantBound(t, "delegate caps only", e, protocol.Capability_Cancel, authority.Scope{})
 	if e.Capabilities != protocol.Capability_All {
 		t.Errorf("caps changed to %s on a bound-only write", e.Capabilities)
 	}
-	e, _ = s.SetCaps(id, GrantUpdate{DelegateScope: true, To: to}, AuthorityWrite{})
+	e, _ = s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, GrantUpdate{DelegateScope: true, To: to}, AuthorityWrite{})
 	wantBound(t, "delegate scope only", e, protocol.Capability_Cancel, authority.Scope{Base: protocol.ScopeBase_None})
-	e, _ = s.SetCaps(id, GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_FileRead}}, AuthorityWrite{})
+	e, _ = s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_FileRead}}, AuthorityWrite{})
 	wantBound(t, "caps only", e, protocol.Capability_Cancel, authority.Scope{Base: protocol.ScopeBase_None})
 }
 
@@ -54,7 +55,7 @@ func TestSetCapsEachHalfAlone(t *testing.T) {
 func TestBoundSurvivesReplay(t *testing.T) {
 	s, path := provenanceStore(t)
 	a := createWithBound(s, protocol.Capability_FileRead, authority.Scope{Base: protocol.ScopeBase_Global})
-	s.SetCaps(a, GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_Cancel}}, AuthorityWrite{})
+	s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), a, GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_Cancel}}, AuthorityWrite{})
 
 	b := createWithBound(s, protocol.Capability_FileRead, authority.Scope{})
 	s.Finish(b, 0, nil)

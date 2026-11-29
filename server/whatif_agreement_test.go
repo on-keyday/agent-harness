@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 func storeAsAuthorityTasks(s *TaskStore) []authority.Task {
@@ -74,7 +75,7 @@ func TestWhatIfAgreesWithSetCaps(t *testing.T) {
 			}
 			all := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true, To: wide}
 			for _, id := range []string{p, c, g} {
-				h.Tasks.SetCaps(id, all, AuthorityWrite{})
+				h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, all, AuthorityWrite{})
 			}
 
 			before := map[string]authority.Grant{}

@@ -47,7 +47,7 @@ func newRecFixture(t *testing.T) *recFixture {
 
 func (f *recFixture) grant(t *testing.T, caps protocol.Capability, sc authority.Scope) {
 	t.Helper()
-	if _, ok := f.h.Tasks.SetCaps(f.caller, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: caps, Scope: sc}}, AuthorityWrite{}); !ok {
+	if _, ok := f.h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), f.caller, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: caps, Scope: sc}}, AuthorityWrite{}); !ok {
 		t.Fatal("SetCaps failed")
 	}
 }
@@ -243,7 +243,7 @@ func TestRecordSwitchGates(t *testing.T) {
 func TestExcludeSelfProtectsOwnRecord(t *testing.T) {
 	f := newRecFixture(t)
 	// The target becomes the caller's child, so a subtree covers it.
-	if _, ok := f.h.Tasks.SetParent(f.target, hexToTaskID(t, f.caller)); !ok {
+	if _, ok := f.h.Tasks.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), f.target, hexToTaskID(t, f.caller)); !ok {
 		t.Fatal("SetParent failed")
 	}
 	f.grant(t, protocol.Capability_RecordDelete|protocol.Capability_ExecView, authority.Scope{

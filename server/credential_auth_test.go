@@ -18,6 +18,7 @@ import (
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/pubsub"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/agent-harness/topics"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -559,7 +560,7 @@ func TestRotatedKeyConnectionHoldsNothing(t *testing.T) {
 	}
 
 	_, newPub := newCredentialKey(t)
-	if _, err := tasks.RekeyCredential(id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
+	if _, err := tasks.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -593,7 +594,7 @@ func TestOldKeyRecordedAfterRotationIsRefused(t *testing.T) {
 	_, oldPub := newCredentialKey(t)
 	id, tid := issueCredential(t, tasks, authority.Grant{Caps: protocol.Capability_Cancel}, oldPub, time.Now().Add(time.Hour))
 	_, newPub := newCredentialKey(t)
-	if _, err := tasks.RekeyCredential(id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
+	if _, err := tasks.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
 		t.Fatal(err)
 	}
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9322-1")}
@@ -743,7 +744,7 @@ func TestDropStaleCredentialConnsKeepsTheNewKey(t *testing.T) {
 	e.serverCIDOf(ctx, t, tid)
 
 	newPriv, newPub := newCredentialKey(t)
-	if _, err := e.s.Tasks().RekeyCredential(id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
+	if _, err := e.s.Tasks().RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), id, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
 		t.Fatal(err)
 	}
 	newConn := e.dialCredential(ctx, t, tid, newPriv)

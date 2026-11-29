@@ -8,6 +8,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 func sameSpawnLimit(a, b protocol.SpawnLimit) bool {
@@ -135,7 +136,7 @@ func TestCreateWithinLimitsReparentOverLimit(t *testing.T) {
 	a := mustChild(t, s, "", authority.Unbounded(), authority.LimitOf(1))
 	mustChild(t, s, a, authority.Unbounded(), authority.Unbounded())
 	stray := mustChild(t, s, "", authority.Unbounded(), authority.Unbounded())
-	if _, ok := s.SetParent(stray, taskIDFromHex(a)); !ok {
+	if _, ok := s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), stray, taskIDFromHex(a)); !ok {
 		t.Fatal("set parent failed")
 	}
 	_, err := limitedChild(s, a, authority.Unbounded(), authority.Unbounded())
@@ -171,7 +172,7 @@ func TestCreateWithinLimitsRace(t *testing.T) {
 func TestLimitsSurviveReplay(t *testing.T) {
 	s, path := provenanceStore(t)
 	a := mustChild(t, s, "", authority.LimitOf(3), authority.LimitOf(5))
-	s.SetCaps(a, GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_Cancel}}, AuthorityWrite{})
+	s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), a, GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_Cancel}}, AuthorityWrite{})
 
 	b := mustChild(t, s, "", authority.LimitOf(3), authority.Unbounded())
 	s.Finish(b, 0, nil)
@@ -252,7 +253,7 @@ func TestSwapKeepsSpawnDepth(t *testing.T) {
 	s := NewTaskStore()
 	p := mustChild(t, s, "", authority.LimitOf(3), authority.Unbounded())
 	c := mustChild(t, s, p, authority.LimitOf(1), authority.Unbounded())
-	if _, _, err := s.SwapWithParent(c); err != nil {
+	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.OperatorOnly]("", 0), c); err != nil {
 		t.Fatal(err)
 	}
 	ep, _ := s.Get(p)

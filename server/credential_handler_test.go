@@ -634,7 +634,7 @@ func TestSpawnFromCredentialCarriesNoMaskedBit(t *testing.T) {
 	h := newTestHandler(t)
 	_, pub := newCredentialKey(t)
 	cred := mustCreateCredential(t, h.Tasks, protocol.TaskID{}, protocol.Capability_All, pub, time.Now().Add(time.Hour))
-	h.Tasks.SetCaps(cred, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: protocol.Capability_All}}, AuthorityWrite{})
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), cred, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: protocol.Capability_All}}, AuthorityWrite{})
 	conn := recordCredentialConn(t, h, taskIDFromHex(cred), pub, 9510)
 	cid := conn.ConnectionID()
 	child := pOf(h, cid).Granter(heldOf(h, cid, pOf(h, cid).Held().Caps())).ChildCaps(protocol.Capability_All)
@@ -659,7 +659,7 @@ func TestControlSeatOfReplacedCredentialKey(t *testing.T) {
 		t.Fatal("a live credential with a subtree scope has no seat for a new child")
 	}
 	_, newPub := newCredentialKey(t)
-	if _, err := h.Tasks.RekeyCredential(cred, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
+	if _, err := h.Tasks.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), cred, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
 		t.Fatal(err)
 	}
 	if pOf(h, cid).ControlSeatAllowed("") {

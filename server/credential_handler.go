@@ -196,12 +196,13 @@ func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.ClientKi
 // credentialRekey is a credential's resume (D18): a new key and a new expiry
 // under the same id, gated as issue rather than as resume. The caller must
 // reach the credential through its credential_issue scope, must be its
-// creator-tree ancestor (rekeyReaches), and must be able to issue the
+// creator-tree ancestor (RequireRekey), and must be able to issue the
 // credential's authority now — the recorded grant, or the narrowed one the
 // request writes — so a re-key confers nothing a fresh issue would not.
 func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.CredentialRekeyRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
 	idHex := hex.EncodeToString(req.TaskId.Id[:])
-	if !p.InScope(requiredCentral(protocol.TaskControlKind_CredentialRekey), idHex) || !h.rekeyReaches(p, idHex) {
+	permit, ok := p.RequireRekey(idHex)
+	if !ok {
 		return credentialRefusal(protocol.CredentialStatus_NoSuchTask, "")
 	}
 	rec, ok := h.Tasks.Get(idHex)
@@ -264,7 +265,7 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 	}
 
 	expiresAt := now.Add(ttl)
-	after, publish, err := h.rekeyLocked(idHex, req.Pubkey, expiresAt, &u,
+	after, publish, err := h.rekeyLocked(permit, idHex, req.Pubkey, expiresAt, &u,
 		AuthorityWrite{Source: protocol.AuthoritySource_Resume, Actor: p.Actor()})
 	switch {
 	case errors.Is(err, ErrNoSuchTask):
@@ -306,10 +307,10 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 // re-key the old key is live, and an old-key connection could build the state
 // up again for the new holder to inherit. The store's publication is handed
 // back to run after the unlock (RekeyCredentialDeferred).
-func (h *TaskHandler) rekeyLocked(idHex string, pub [32]byte, expiresAt time.Time, u *GrantUpdate, by AuthorityWrite) (TaskEntry, func(), error) {
+func (h *TaskHandler) rekeyLocked(p gate.Permit[gate.Rekey], idHex string, pub [32]byte, expiresAt time.Time, u *GrantUpdate, by AuthorityWrite) (TaskEntry, func(), error) {
 	h.credentialMu.Lock()
 	defer h.credentialMu.Unlock()
-	after, publish, err := h.Tasks.RekeyCredentialDeferred(idHex, pub, expiresAt, u, by)
+	after, publish, err := h.Tasks.RekeyCredentialDeferred(p, idHex, pub, expiresAt, u, by)
 	if err != nil {
 		return after, publish, err
 	}
@@ -318,31 +319,6 @@ func (h *TaskHandler) rekeyLocked(idHex string, pub [32]byte, expiresAt time.Tim
 	}
 	boardRevokeCredential(h.Board, idHex)
 	return after, publish, nil
-}
-
-// rekeyReaches reports whether cid's principal may re-key the task idHex as
-// far as the creator tree goes: the operator always; a task only when idHex is
-// its descendant in the live creator index. A fresh issue makes the credential
-// the issuer's child, so the issuer's own reach covers the credential's
-// subtree and its spawn limits count the credential's spawns. A caller that
-// reaches the credential only through an id in its scope has neither: holding
-// the new key would hand it the credential's subtree reach and spawn room. No
-// exception for a global scope: the spawn limits are counts, which no scope
-// covers. An operator hands someone else's credential over by reparenting it.
-//
-// Out of reach answers no_such_task, as an id outside the scope does: an
-// answer saying "exists, but not yours" would be an existence oracle.
-func (h *TaskHandler) rekeyReaches(p gate.Principal, idHex string) bool {
-	if p.IsOperator() {
-		return true
-	}
-	self := actorHex(p)
-	if self == "" {
-		return false
-	}
-	descendants := map[string]bool{}
-	authority.DescendantsOf(h.childIndex(), self, descendants)
-	return descendants[idHex]
 }
 
 // credentialResumeRefusal is the answer every generic resume path gives a

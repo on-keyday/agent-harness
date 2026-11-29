@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -150,7 +151,7 @@ func TestSetCapsCannotAddMaskedBitsToCredential(t *testing.T) {
 
 	// The store is the single writer for both paths; a cascade write naming
 	// every bit is masked there too.
-	after, ok := h.Tasks.SetCaps(cred, GrantUpdate{Caps: true, DelegateCaps: true,
+	after, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), cred, GrantUpdate{Caps: true, DelegateCaps: true,
 		To: authority.Grant{Caps: protocol.Capability_All, DelegateCaps: protocol.Capability_All}},
 		AuthorityWrite{Source: protocol.AuthoritySource_Cascade, Actor: hexToTaskID(t, p)})
 	if !ok || after.Capabilities&CredentialMaskedCaps != 0 || after.DelegateCaps&CredentialMaskedCaps != 0 {
@@ -199,7 +200,7 @@ func TestCredentialExpiresThroughDeadlineScan(t *testing.T) {
 	if len(due) != 1 || due[0].ID != racer {
 		t.Fatalf("due = %v, want the racer", due)
 	}
-	if _, err := s.RekeyCredential(racer, credKey(4), time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
+	if _, err := s.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), racer, credKey(4), time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
 		t.Fatal(err)
 	}
 	h.endDeadlineHit(due[0])
@@ -300,7 +301,7 @@ func TestRekeyRevivesRevokedAndExpired(t *testing.T) {
 			// Narrowing rides the re-key; a masked bit in it is dropped.
 			u = &GrantUpdate{Caps: true, To: authority.Grant{Caps: protocol.Capability_ScheduleRun | protocol.Capability_CredentialIssue}}
 		}
-		e, err := s.RekeyCredential(id, credKey(9), newExpiry, u, AuthorityWrite{Source: protocol.AuthoritySource_Resume})
+		e, err := s.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), id, credKey(9), newExpiry, u, AuthorityWrite{Source: protocol.AuthoritySource_Resume})
 		if err != nil {
 			t.Fatalf("rekey %s: %v", id[:8], err)
 		}
@@ -331,7 +332,7 @@ func TestRekeyReplacesKeyOnLiveCredential(t *testing.T) {
 	id := mustCreateCredential(t, s, protocol.TaskID{}, protocol.Capability_Spawn, credKey(1), now.Add(time.Hour))
 	woke := 0
 	s.OnDeadlineSet = func() { woke++ }
-	if _, err := s.RekeyCredential(id, credKey(2), now.Add(3*time.Hour), nil, AuthorityWrite{}); err != nil {
+	if _, err := s.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), id, credKey(2), now.Add(3*time.Hour), nil, AuthorityWrite{}); err != nil {
 		t.Fatal(err)
 	}
 	if pub, _, _ := s.CredentialLive(id, now); pub == credKey(1) {
@@ -350,11 +351,11 @@ func TestRekeyReplacesKeyOnLiveCredential(t *testing.T) {
 func TestRekeyRefusesNonCredential(t *testing.T) {
 	s := NewTaskStore()
 	plain := createTask(s, protocol.TaskID{})
-	if _, err := s.RekeyCredential(plain, credKey(1), time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != ErrNotCredential {
+	if _, err := s.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), plain, credKey(1), time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != ErrNotCredential {
 		t.Fatalf("rekey of a session task: err = %v, want ErrNotCredential", err)
 	}
 	missing := newTaskID()
-	if _, err := s.RekeyCredential(missing, credKey(1), time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != ErrNoSuchTask {
+	if _, err := s.RekeyCredential(gate.TestPermit[gate.Rekey]("", 0), missing, credKey(1), time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != ErrNoSuchTask {
 		t.Fatalf("rekey of a missing task: err = %v, want ErrNoSuchTask", err)
 	}
 	for _, id := range []string{plain, missing} {

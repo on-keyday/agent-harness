@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // SetCaps is the store half of the operator's live re-grant. Unlike Resume it
@@ -32,7 +33,7 @@ func TestSetCapsRewritesRunningTaskAndPersistsBoth(t *testing.T) {
 	}
 
 	peer := strings.Repeat("ab", 16)
-	e, ok := s.SetCaps(id, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{peer}}}},
+	e, ok := s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{peer}}}},
 		AuthorityWrite{})
 
 	if !ok {
@@ -46,7 +47,7 @@ func TestSetCapsRewritesRunningTaskAndPersistsBoth(t *testing.T) {
 	}
 
 	// Half-writes must leave the other half alone.
-	if e2, _ := s.SetCaps(id, GrantUpdate{Caps: false, Scope: true, To: authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{Base: protocol.ScopeBase_Global}}}, AuthorityWrite{}); true {
+	if e2, _ := s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, GrantUpdate{Caps: false, Scope: true, To: authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{Base: protocol.ScopeBase_Global}}}, AuthorityWrite{}); true {
 		if e2.Capabilities != protocol.Capability_Cancel {
 			t.Errorf("caps changed on a scope-only write: %v", e2.Capabilities)
 		}
@@ -54,7 +55,7 @@ func TestSetCapsRewritesRunningTaskAndPersistsBoth(t *testing.T) {
 			t.Errorf("scope = %v, want global", e2.Scope.Base)
 		}
 	}
-	if _, ok := s.SetCaps("no-such-task", GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, AuthorityWrite{}); ok {
+	if _, ok := s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), "no-such-task", GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, AuthorityWrite{}); ok {
 		t.Error("SetCaps on a missing task reported ok")
 	}
 

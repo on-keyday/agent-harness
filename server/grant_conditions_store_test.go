@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // Grant conditions are stored with the override they belong to, in the WAL and
@@ -54,7 +55,7 @@ func TestReplayKeepsConditions(t *testing.T) {
 	id := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: scope}, "")
 	narrowed := condScope(portsCond(t, authority.PortSpan{Lo: 8050, Hi: 8060}), actionsCond(t, 1))
-	if _, ok := s.SetCaps(id, GrantUpdate{Scope: true, To: authority.Grant{Scope: narrowed}}, AuthorityWrite{}); !ok {
+	if _, ok := s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, GrantUpdate{Scope: true, To: authority.Grant{Scope: narrowed}}, AuthorityWrite{}); !ok {
 		t.Fatal("SetCaps refused")
 	}
 

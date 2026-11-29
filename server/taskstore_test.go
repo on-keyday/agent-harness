@@ -8,6 +8,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 var hexRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -1187,16 +1188,16 @@ func TestSetParentRepoints(t *testing.T) {
 	b, _ := reparentCreate(t, s, aID)
 
 	// detach
-	got, ok := s.SetParent(b, protocol.TaskID{})
+	got, ok := s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), b, protocol.TaskID{})
 	if !ok || got.CreatorTaskID.Id != ([16]byte{}) {
 		t.Fatalf("detach: ok=%v creator=%x", ok, got.CreatorTaskID.Id)
 	}
 	// re-point a under b
-	got, ok = s.SetParent(a, taskIDFromHex(b))
+	got, ok = s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), a, taskIDFromHex(b))
 	if !ok || got.CreatorTaskID != taskIDFromHex(b) {
 		t.Fatalf("repoint: ok=%v creator=%x", ok, got.CreatorTaskID.Id)
 	}
-	if _, ok := s.SetParent("00000000000000000000000000000000", protocol.TaskID{}); ok {
+	if _, ok := s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), "00000000000000000000000000000000", protocol.TaskID{}); ok {
 		t.Fatal("missing task should return ok=false")
 	}
 }
@@ -1208,7 +1209,7 @@ func TestSwapWithParent(t *testing.T) {
 	b, bID := reparentCreate(t, s, aID)
 	c, _ := reparentCreate(t, s, aID) // sibling stays under a
 
-	target, former, err := s.SwapWithParent(b)
+	target, former, err := s.SwapWithParent(gate.TestPermit[gate.OperatorOnly]("", 0), b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1223,19 +1224,19 @@ func TestSwapWithParent(t *testing.T) {
 		t.Fatal("sibling c moved; must stay under a")
 	}
 	// error paths
-	if _, _, err := s.SwapWithParent(p); err != ErrSwapNoParent {
+	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.OperatorOnly]("", 0), p); err != ErrSwapNoParent {
 		t.Fatalf("root swap: %v", err)
 	}
-	if _, _, err := s.SwapWithParent("00000000000000000000000000000000"); err != ErrSwapNotFound {
+	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.OperatorOnly]("", 0), "00000000000000000000000000000000"); err != ErrSwapNotFound {
 		t.Fatalf("missing: %v", err)
 	}
 	// dangling parent link: point c at a pruned id, then swap
 	var ghost protocol.TaskID
 	ghost.Id[15] = 0xEE
-	if _, ok := s.SetParent(c, ghost); !ok {
+	if _, ok := s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), c, ghost); !ok {
 		t.Fatal("SetParent to dangling id must succeed at the store layer")
 	}
-	if _, _, err := s.SwapWithParent(c); err != ErrSwapParentMissing {
+	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.OperatorOnly]("", 0), c); err != ErrSwapParentMissing {
 		t.Fatalf("dangling parent swap: %v", err)
 	}
 	_ = a
@@ -1257,10 +1258,10 @@ func TestWALReplayRestoresParentChange(t *testing.T) {
 	d, _ := reparentCreate(t, s, aID)
 
 	// swap b with a, then detach d.
-	if _, _, err := s.SwapWithParent(b); err != nil {
+	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.OperatorOnly]("", 0), b); err != nil {
 		t.Fatalf("SwapWithParent: %v", err)
 	}
-	if _, ok := s.SetParent(d, protocol.TaskID{}); !ok {
+	if _, ok := s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), d, protocol.TaskID{}); !ok {
 		t.Fatal("SetParent detach failed")
 	}
 	wal.Close() //nolint:errcheck

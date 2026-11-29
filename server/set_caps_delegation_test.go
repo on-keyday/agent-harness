@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -77,8 +78,8 @@ func TestCascadeWithBoundClampsTwoLevels(t *testing.T) {
 		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Subtree, VisIDs: []string{u}},
 	}
 	all := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true, To: wide}
-	h.Tasks.SetCaps(c, all, AuthorityWrite{})
-	h.Tasks.SetCaps(g, all, AuthorityWrite{})
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, all, AuthorityWrite{})
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), g, all, AuthorityWrite{})
 
 	req := boundReq(t, p, capsPtr(protocol.Capability_FileRead), scopePtr(authority.Scope{}))
 	req.SetCascade(true)
@@ -98,7 +99,7 @@ func TestCascadeWithBoundClampsTwoLevels(t *testing.T) {
 // writes no bound half must not clamp anyone to it.
 func TestCascadeCapsOnlyLeavesBoundUntouched(t *testing.T) {
 	h, _, c, g, _ := scopeFixture(t)
-	h.Tasks.SetCaps(g, GrantUpdate{Caps: true, DelegateCaps: true,
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), g, GrantUpdate{Caps: true, DelegateCaps: true,
 		To: authority.Grant{Caps: protocol.Capability_FileRead, DelegateCaps: protocol.Capability_FileRead}}, AuthorityWrite{})
 
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_Spawn | protocol.Capability_FileRead}
@@ -119,7 +120,7 @@ func TestBoundOnlyChangeClosesNoConns(t *testing.T) {
 	h, _, c, g, _ := scopeFixture(t)
 	var dropped []string
 	h.DropConnsForPrincipal = func(id string) int { dropped = append(dropped, id); return 1 }
-	h.Tasks.SetCaps(c, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: protocol.Capability_All}}, AuthorityWrite{})
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: protocol.Capability_All}}, AuthorityWrite{})
 
 	got := sendSetCaps(t, h, opConnAt(h, "9975"), boundReq(t, c, capsPtr(protocol.Capability_None), scopePtr(authority.Scope{Base: protocol.ScopeBase_None})))
 	if got.ConnsClosed != 0 || len(dropped) != 0 {

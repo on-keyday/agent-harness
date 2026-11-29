@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -93,7 +94,7 @@ func TestRenameSurvivesReplay(t *testing.T) {
 	s, path := storeWithWAL(t)
 	id := s.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-	if !s.SetName(id, "renamed") {
+	if !s.SetName(gate.TestPermit[gate.Regrant]("", 0), id, "renamed") {
 		t.Fatal("SetName: no such task")
 	}
 	if got, _ := replayInto(t, path).Get(id); got.Name != "renamed" {

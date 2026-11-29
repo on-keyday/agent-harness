@@ -36,7 +36,8 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 	}
 	var zero protocol.TaskID
 
-	if !p.IsOperator() {
+	permit, ok := p.RequireOperator()
+	if !ok {
 		slog.Warn("set_parent denied: caller is not an operator", "cid", cid)
 		respond(protocol.SetParentStatus_NotOperator, zero, zero, zero)
 		return
@@ -48,7 +49,7 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 			respond(protocol.SetParentStatus_SwapTakesNoParent, zero, zero, zero)
 			return
 		}
-		target, former, err := h.Tasks.SwapWithParent(targetHex)
+		target, former, err := h.Tasks.SwapWithParent(permit, targetHex)
 		switch err {
 		case nil:
 		case ErrSwapNotFound:
@@ -97,7 +98,7 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 			return
 		}
 	}
-	after, ok := h.Tasks.SetParent(targetHex, req.ParentId)
+	after, ok := h.Tasks.SetParent(permit, targetHex, req.ParentId)
 	if !ok {
 		respond(protocol.SetParentStatus_NotFound, zero, zero, zero)
 		return
