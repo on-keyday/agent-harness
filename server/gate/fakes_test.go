@@ -2,9 +2,11 @@ package gate
 
 import (
 	"encoding/hex"
+	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // fakeTask is one task as fakeFacts holds it: its record, the credential key a
@@ -16,9 +18,56 @@ type fakeTask struct {
 	dead bool
 }
 
-type fakeFacts struct{ tasks map[string]fakeTask }
+type fakeRetention struct {
+	forever bool
+	ttl     time.Duration
+}
 
-func newFakeFacts() *fakeFacts { return &fakeFacts{tasks: map[string]fakeTask{}} }
+type fakeFacts struct {
+	tasks      map[string]fakeTask
+	ended      map[string]bool
+	forwards   map[uint64]ForwardFacts
+	execs      map[uint64]ExecFacts
+	retention  map[string]fakeRetention // key: task hex + "/" + run
+	retReads   int                      // how many RecordRetention calls were made
+	identified map[objproto.ConnectionID]bool
+	runners    map[objproto.ConnectionID]protocol.RunnerID // current runner connections
+}
+
+func newFakeFacts() *fakeFacts {
+	return &fakeFacts{tasks: map[string]fakeTask{}, ended: map[string]bool{},
+		forwards: map[uint64]ForwardFacts{}, execs: map[uint64]ExecFacts{},
+		retention: map[string]fakeRetention{}, identified: map[objproto.ConnectionID]bool{},
+		runners: map[objproto.ConnectionID]protocol.RunnerID{}}
+}
+
+func (f *fakeFacts) ForwardOf(id uint64) (ForwardFacts, bool) {
+	fw, ok := f.forwards[id]
+	return fw, ok
+}
+func (f *fakeFacts) ExecOf(id uint64) (ExecFacts, bool) { e, ok := f.execs[id]; return e, ok }
+
+func retKey(task string, run uint32) string { return task + "/" + string(rune('0'+run)) }
+
+func (f *fakeFacts) RecordRetention(task string, run uint32) (bool, time.Duration, bool) {
+	f.retReads++
+	r, ok := f.retention[retKey(task, run)]
+	return r.forever, r.ttl, ok
+}
+
+func (f *fakeFacts) TaskEnded(task string) bool { return f.ended[task] }
+
+func (f *fakeFacts) ConnIdentified(cid objproto.ConnectionID) bool { return f.identified[cid] }
+
+func (f *fakeFacts) RunnerConnCurrent(cid objproto.ConnectionID) bool {
+	_, ok := f.runners[cid]
+	return ok
+}
+
+func (f *fakeFacts) RunnerCurrentFor(cid objproto.ConnectionID, r protocol.RunnerID) bool {
+	cur, ok := f.runners[cid]
+	return ok && cur == r
+}
 
 func (f *fakeFacts) LiveRecord(task protocol.TaskID, credKey [32]byte) (Record, bool) {
 	t, ok := f.tasks[hexOf(task)]

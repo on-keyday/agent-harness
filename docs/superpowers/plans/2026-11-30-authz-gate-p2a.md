@@ -12,8 +12,8 @@ verifies, and a static test (G4) restricts who may mint those.
 and `Call.Require*` methods that run today's inline check against `Facts` and
 return a permit. The check logic is moved, not rewritten. An effect reached
 both from a request and from internal paths (forward and exec teardown) takes
-a sealed interface (`gate.ForwardEnd`, `gate.ExecEnd`). Both the request
-permit and the internal permit types implement it, and its `Covers` is checked
+a sealed interface (`gate.ForwardEnd`, `gate.ExecEnd`). The internal permit
+types implement it, the request permit through `EndForward` / `EndExec`, and its `Covers` is checked
 against the object the effect is about to touch. The callers of the internal
 constructors are listed in `server/gate/callers.go` and guarded by G4.
 
@@ -259,9 +259,13 @@ watcher fire are P4, with the board wrappers (spec §7 P4).
   RunnerCurrentFor(cid objproto.ConnectionID, r protocol.RunnerID) bool // Registry.isCurrentRunner
 
   // internal.go
-  type ForwardEnd interface{ Covers(ForwardFacts) bool; sealed() }
-  type ExecEnd    interface{ Covers(ExecFacts) bool; sealed() }
-  // Permit[ForwardDirection] implements ForwardEnd; Permit[ExecKill] implements ExecEnd.
+  type ForwardEnd interface{ CoversForward(ForwardFacts) bool; sealed() }
+  type ExecEnd    interface{ CoversExec(ExecFacts) bool; sealed() }
+  // A request's permit becomes one through a wrapper: Go has no methods on one
+  // instantiation of Permit[L], and a method on every Permit[L] would let
+  // Permit[Regrant] end a forward.
+  func EndForward(p Permit[ForwardDirection]) ForwardEnd
+  func EndExec(p Permit[ExecKill]) ExecEnd
   type TaskEnd struct{ /* task */ }            // ForwardEnd: f.TaskHex == task
   type ConnEnd struct{ /* cid */ }             // ForwardEnd: f.ClientCID == cid; ExecEnd: e.ClientCID == cid
   type RunnerEnd struct{ /* cid */ }           // ForwardEnd: f.RunnerCID == cid.String()

@@ -43,6 +43,72 @@ func (f gateFacts) TaskExists(taskHex string) bool {
 	return ok
 }
 
+func (f gateFacts) ForwardOf(id uint64) (gate.ForwardFacts, bool) {
+	pf, ok := f.h.pforwards().get(id)
+	if !ok {
+		return gate.ForwardFacts{}, false
+	}
+	return forwardFacts(pf), true
+}
+
+// forwardFacts is what a ForwardEnd is asked about one forward.
+func forwardFacts(pf *portForward) gate.ForwardFacts {
+	return gate.ForwardFacts{ID: pf.forwardID, TaskHex: pf.taskIDHex, Direction: pf.direction,
+		TargetPort: pf.targetPort, BindPort: pf.bindPort, ClientCID: pf.clientCID, RunnerCID: pf.runnerCID}
+}
+
+func (f gateFacts) ExecOf(id uint64) (gate.ExecFacts, bool) {
+	e, ok := f.h.execs().get(id)
+	if !ok {
+		return gate.ExecFacts{}, false
+	}
+	return execFacts(e), true
+}
+
+// execFacts is what an ExecEnd is asked about one exec.
+func execFacts(e *execRun) gate.ExecFacts {
+	ef := gate.ExecFacts{ID: e.execID, TaskHex: e.taskIDHex, RunnerID: e.runnerID, ClientCID: e.clientCID}
+	if e.action != nil {
+		ef.HasAction, ef.Action = true, e.action.id
+	}
+	return ef
+}
+
+func (f gateFacts) RecordRetention(taskHex string, run uint32) (bool, time.Duration, bool) {
+	if f.h.Records == nil {
+		return false, 0, false
+	}
+	return f.h.Records.Retention(taskHex, run)
+}
+
+// TaskEnded is the rule visiblePortForwards reaps by: a forward lives only
+// while its task is Running or Detached.
+func (f gateFacts) TaskEnded(taskHex string) bool {
+	t, ok := f.h.Tasks.Get(taskHex)
+	return !ok || (t.Status != protocol.TaskStatus_Running && t.Status != protocol.TaskStatus_Detached)
+}
+
+func (f gateFacts) ConnIdentified(cid objproto.ConnectionID) bool {
+	f.h.clientKindsMu.Lock()
+	defer f.h.clientKindsMu.Unlock()
+	_, ok := f.h.identities[cid]
+	return ok
+}
+
+func (f gateFacts) RunnerConnCurrent(cid objproto.ConnectionID) bool {
+	if f.h.Registry == nil {
+		return false
+	}
+	if _, ok := f.h.Registry.Get(cid); !ok {
+		return false
+	}
+	return !f.h.Registry.displaced(cid)
+}
+
+func (f gateFacts) RunnerCurrentFor(cid objproto.ConnectionID, r protocol.RunnerID) bool {
+	return f.h.Registry != nil && f.h.Registry.isCurrentRunner(cid, r)
+}
+
 // identityOf is who cid authenticated as; a connection whose handshake
 // recorded nothing is gate.Identity{}, which holds nothing.
 func (h *TaskHandler) identityOf(cid objproto.ConnectionID) gate.Identity {

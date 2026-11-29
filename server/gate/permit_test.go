@@ -1,0 +1,173 @@
+package gate
+
+import (
+	"testing"
+
+	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/objtrsf/objproto"
+)
+
+var (
+	cidA = objproto.ConnectionID{Transport: "ws", ID: 1}
+	cidB = objproto.ConnectionID{Transport: "ws", ID: 2}
+	rA   = protocol.RunnerID{Id: [16]byte{0xa}}
+)
+
+func fullForward() ForwardFacts {
+	return ForwardFacts{ID: 7, TaskHex: "t1", Direction: protocol.PortForwardDirection_Remote,
+		TargetPort: 80, BindPort: 8080, ClientCID: cidA, RunnerCID: cidB.String()}
+}
+
+func fullExec() ExecFacts {
+	return ExecFacts{ID: 9, TaskHex: "t1", RunnerID: rA, ClientCID: cidA}
+}
+
+// The absence of a permit authorizes nothing: every zero value refuses.
+func TestZeroPermitsCoverNothing(t *testing.T) {
+	f, e := fullForward(), fullExec()
+	for name, end := range map[string]ForwardEnd{
+		"EndForward(zero)": EndForward(Permit[ForwardDirection]{}), "TaskEnd": TaskEnd{},
+		"ConnEnd": ConnEnd{}, "RunnerEnd": RunnerEnd{}, "RunnerForwardReport": RunnerForwardReport{},
+		"ForwardOwner": ForwardOwner{},
+	} {
+		if end.CoversForward(f) {
+			t.Errorf("%s covers a forward", name)
+		}
+	}
+	for name, end := range map[string]ExecEnd{
+		"EndExec(zero)": EndExec(Permit[ExecKill]{}), "ConnEnd": ConnEnd{},
+		"RunnerExecReport": RunnerExecReport{}, "ExecRollback": ExecRollback{},
+	} {
+		if end.CoversExec(e) {
+			t.Errorf("%s covers an exec", name)
+		}
+	}
+	if (Permit[Regrant]{}).Covers("", 0) || (Permit[Regrant]{}).Covers("t1", 0) {
+		t.Error("the zero Permit covers something")
+	}
+	if RegisteredBy(Permit[Condition]{}, 7).CoversForward(f) || RollbackOf(Permit[Condition]{}, 9).CoversExec(e) {
+		t.Error("an owner or rollback derived from the zero Permit covers something")
+	}
+}
+
+// Review Focus 5: a permit for one object does not end another.
+func TestPermitCoversOnlyItsObject(t *testing.T) {
+	p := permitFor[ForwardDirection]("t1", 7)
+	if !p.Covers("t1", 7) || p.Covers("t1", 8) || p.Covers("t2", 7) {
+		t.Errorf("permit (t1, 7): covers (t1,7)=%t (t1,8)=%t (t2,7)=%t", p.Covers("t1", 7), p.Covers("t1", 8), p.Covers("t2", 7))
+	}
+	f := fullForward()
+	if !EndForward(p).CoversForward(f) {
+		t.Error("EndForward(t1, 7) does not cover forward 7 of t1")
+	}
+	f.ID = 8
+	if EndForward(p).CoversForward(f) {
+		t.Error("EndForward(t1, 7) covers forward 8")
+	}
+	e := fullExec()
+	if EndExec(permitFor[ExecKill]("t1", 8)).CoversExec(e) {
+		t.Error("EndExec(t1, 8) covers exec 9")
+	}
+	if !TestPermit[Regrant]("", 0).Covers("any", 0) || TestPermit[Regrant]("t1", 0).Covers("t2", 0) {
+		t.Error("TestPermit: \"\" must cover every target and a named one only itself")
+	}
+}
+
+func TestInternalConstructorsCheckTheirFact(t *testing.T) {
+	f := newFakeFacts()
+	fw := fullForward()
+	f.forwards[fw.ID] = fw
+	ex := fullExec()
+	f.execs[ex.ID] = ex
+
+	if _, ok := OnTaskEnded(f, "t1"); ok {
+		t.Error("OnTaskEnded on a live task")
+	}
+	f.ended["t1"] = true
+	if te, ok := OnTaskEnded(f, "t1"); !ok || !te.CoversForward(fw) {
+		t.Error("OnTaskEnded on an ended task: not minted, or does not cover its forward")
+	} else if other := (ForwardFacts{ID: 1, TaskHex: "t2"}); te.CoversForward(other) {
+		t.Error("TaskEnd(t1) covers a forward of t2")
+	}
+
+	f.identified[cidA] = true
+	if _, ok := OnConnGone(f, cidA); ok {
+		t.Error("OnConnGone on an identified connection")
+	}
+	delete(f.identified, cidA)
+	if ce, ok := OnConnGone(f, cidA); !ok || !ce.CoversForward(fw) || !ce.CoversExec(ex) {
+		t.Error("OnConnGone on a forgotten connection: not minted, or does not cover what it registered")
+	} else if ce2, _ := OnConnGone(f, cidB); ce2.CoversForward(fw) {
+		t.Error("ConnEnd(B) covers a forward A registered")
+	}
+
+	f.runners[cidB] = rA
+	if _, ok := OnRunnerGone(f, cidB); ok {
+		t.Error("OnRunnerGone on a current runner connection")
+	}
+	delete(f.runners, cidB)
+	if re, ok := OnRunnerGone(f, cidB); !ok || !re.CoversForward(fw) {
+		t.Error("OnRunnerGone on a gone runner connection: not minted, or does not cover its forward")
+	}
+
+	if _, ok := OnRunnerForward(f, cidA, fw.ID); ok {
+		t.Error("OnRunnerForward from a connection that does not hold the forward")
+	}
+	if rr, ok := OnRunnerForward(f, cidB, fw.ID); !ok || !rr.CoversForward(fw) {
+		t.Error("OnRunnerForward from the forward's runner connection: not minted, or does not cover it")
+	}
+
+	if _, ok := OnRunnerExec(f, cidB, ex.ID); ok {
+		t.Error("OnRunnerExec from a connection that is not the exec's runner")
+	}
+	f.runners[cidB] = rA
+	if rx, ok := OnRunnerExec(f, cidB, ex.ID); !ok || !rx.CoversExec(ex) {
+		t.Error("OnRunnerExec from the exec's current runner: not minted, or does not cover it")
+	}
+	f.runners[cidB] = protocol.RunnerID{Id: [16]byte{0xb}}
+	if _, ok := OnRunnerExec(f, cidB, ex.ID); ok {
+		t.Error("OnRunnerExec from a connection now carrying another runner")
+	}
+
+	cond := permitFor[Condition]("t1", 0)
+	if o := RegisteredBy(cond, 7); !o.CoversForward(fw) {
+		t.Error("RegisteredBy(7) does not cover forward 7")
+	} else if other := (ForwardFacts{ID: 8, TaskHex: "t1"}); o.CoversForward(other) {
+		t.Error("RegisteredBy(7) covers forward 8")
+	}
+	if rb := RollbackOf(cond, 9); !rb.CoversExec(ex) {
+		t.Error("RollbackOf(t1, 9) does not cover exec 9 of t1")
+	} else if other := (ExecFacts{ID: 9, TaskHex: "t2"}); rb.CoversExec(other) {
+		t.Error("RollbackOf(t1, 9) covers an exec 9 of t2")
+	}
+}
+
+// Review Focus 4: a cascade reaches only the target's strict descendants.
+func TestCascadeFromCoversOnlyDescendants(t *testing.T) {
+	f, p, c, g, u := family() // p → c → g, u a stranger
+	from := permitFor[Regrant](hexOf(c), 0)
+	if cp, ok := CascadeFrom(f, from, hexOf(g)); !ok || !cp.Covers(hexOf(g), 0) {
+		t.Error("a child of the target: refused")
+	}
+	for name, id := range map[string]protocol.TaskID{"the target itself": c, "its parent": p, "a stranger": u} {
+		if _, ok := CascadeFrom(f, from, hexOf(id)); ok {
+			t.Errorf("%s: admitted", name)
+		}
+	}
+	if _, ok := CascadeFrom(f, Permit[Regrant]{}, hexOf(g)); ok {
+		t.Error("from the zero Permit: admitted")
+	}
+}
+
+func TestEveryDeferredClauseIDHasAMarker(t *testing.T) {
+	for _, id := range []authority.ClauseID{authority.ClauseControlSeat, authority.ClauseRecordOn,
+		authority.ClauseRecordKeep, authority.ClauseRecordSwitch, authority.ClauseScheduleSpawn, authority.ClauseScheduleResume} {
+		if !HasClauseMarker(id) {
+			t.Errorf("clause %d: no marker", id)
+		}
+	}
+	if HasClauseMarker(authority.ClauseCentral) {
+		t.Error("the central clause has a marker: it is never deferred")
+	}
+}

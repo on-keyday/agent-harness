@@ -1,8 +1,11 @@
 package gate
 
 import (
+	"time"
+
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // Record is what a task holds and who created it.
@@ -22,4 +25,43 @@ type Facts interface {
 	// Children is the creator index: creator hex → its children's hexes.
 	Children() map[string][]string
 	TaskExists(taskHex string) bool
+
+	// The registered forward / exec with this id, as its registry holds it.
+	ForwardOf(id uint64) (ForwardFacts, bool)
+	ExecOf(id uint64) (ExecFacts, bool)
+	// The retention of a task's recorded run; false when there is none (or
+	// no record store).
+	RecordRetention(taskHex string, run uint32) (forever bool, ttl time.Duration, ok bool)
+	// TaskEnded: the task is gone, or no longer Running or Detached.
+	TaskEnded(taskHex string) bool
+	// ConnIdentified: an identity is recorded for cid (its handshake recorded
+	// one and its teardown has not forgotten it).
+	ConnIdentified(cid objproto.ConnectionID) bool
+	// RunnerConnCurrent: a runner is registered on cid and no newer
+	// connection of the same runner has displaced it.
+	RunnerConnCurrent(cid objproto.ConnectionID) bool
+	// RunnerCurrentFor: cid is runner r's current connection.
+	RunnerCurrentFor(cid objproto.ConnectionID, r protocol.RunnerID) bool
+}
+
+// ForwardFacts is one registered port forward: what a forward permit is
+// checked against and what a ForwardEnd covers.
+type ForwardFacts struct {
+	ID         uint64
+	TaskHex    string
+	Direction  protocol.PortForwardDirection
+	TargetPort uint16
+	BindPort   uint16
+	ClientCID  objproto.ConnectionID // the client connection that registered it
+	RunnerCID  string                // the runner connection holding its runner-side state; "" for none
+}
+
+// ExecFacts is one registered exec.
+type ExecFacts struct {
+	ID        uint64
+	TaskHex   string
+	RunnerID  protocol.RunnerID
+	ClientCID objproto.ConnectionID
+	HasAction bool
+	Action    [16]byte
 }
