@@ -711,8 +711,8 @@ func (h *TaskHandler) serveOpenPortForward(c *call) {
 	// port and open any other through it (grant conditions C14).
 	openNeed := authority.ForwardCap(protocol.PortForwardDirection_Local)
 	presp := protocol.OpenPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
-	if c.AuthorizeObject(openNeed, c.Target(), gate.ForwardObject(pf.RemotePort)) {
-		presp = h.handleOpenPortForward(conn, pf)
+	if p, v := c.RequireObject(openNeed, gate.ForwardObject(pf.RemotePort)); v.Kind == gate.Allowed {
+		presp = h.handleOpenPortForward(p, conn, pf)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenPortForward, RequestId: req.Header.RequestId}
 	resp.SetOpenPortForward(presp)
@@ -735,8 +735,8 @@ func (h *TaskHandler) serveRegisterPortForward(c *call) {
 	// RegisterPortForwardResponse shares OpenPortForwardStatus.
 	need := authority.ForwardCap(rf.Direction)
 	rresp := protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
-	if c.AuthorizeObject(need, c.Target(), gate.ForwardObject(gate.RegistrationPort(rf.Direction, rf.TargetPort, rf.BindPort))) {
-		rresp = h.handleRegisterPortForward(conn, rf, cid)
+	if p, v := c.RequireObject(need, gate.ForwardObject(gate.RegistrationPort(rf.Direction, rf.TargetPort, rf.BindPort))); v.Kind == gate.Allowed {
+		rresp = h.handleRegisterPortForward(p, conn, rf, cid)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: req.Header.RequestId}
 	resp.SetRegisterPortForward(rresp)
@@ -765,29 +765,19 @@ func (h *TaskHandler) serveKillPortForward(c *call) {
 		slog.Error("TaskHandler: KillPortForward variant is nil")
 		return
 	}
-	// Visibility FIRST, then the capability. Denying on a missing bit for a
-	// forward the caller cannot see would answer "exists, but not yours" —
-	// and with ids coming from a dense next++ counter, that is exactly the
-	// enumeration oracle the no_such_forward rule exists to close.
-	outside := false
-	if pf, ok := h.pforwards().get(kr.ForwardId); ok {
-		if c.Visible(pf.taskIDHex) {
-			need := authority.ForwardCap(pf.direction)
-			// authorize, not hasCap: a forward VISIBLE through the caller's
-			// visibility rank may still belong to a task outside its ACTION
-			// scope, and the two are deliberately different sets. The
-			// object is the registration's port (grant conditions C14).
-			obj := gate.ForwardObject(gate.RegistrationPort(pf.direction, pf.targetPort, pf.bindPort))
-			if !c.Has(need) || !c.InScopeIgnoringCondition(need, pf.taskIDHex) {
-				h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, need)
-				return
-			}
-			outside = !c.AuthorizeObject(need, pf.taskIDHex, obj)
-		}
-	}
-	killStatus := protocol.KillPortForwardStatus_OutsideCondition
-	if !outside {
-		killStatus = h.killPortForward(c.Principal, kr.ForwardId)
+	// The check (visibility first, then the bit, then the condition) is
+	// RequireForward's; the kill touches only the forward it admitted (B1).
+	var killStatus protocol.KillPortForwardStatus
+	switch p, v := c.RequireForward(kr.ForwardId); v.Kind {
+	case gate.Allowed:
+		killStatus = h.killPortForward(p, kr.ForwardId)
+	case gate.Denied:
+		h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, v.Report)
+		return
+	case gate.OutsideCondition:
+		killStatus = protocol.KillPortForwardStatus_OutsideCondition
+	default:
+		killStatus = protocol.KillPortForwardStatus_NoSuchForward
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_KillPortForward, RequestId: req.Header.RequestId}
 	resp.SetKillPortForward(protocol.KillPortForwardResponse{Status: killStatus})

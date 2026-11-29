@@ -1,0 +1,141 @@
+package server
+
+import (
+	"encoding/hex"
+	"testing"
+	"time"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
+)
+
+// B1 (spec I8, V3): KillPortForward used to look the forward up twice. When
+// the first lookup missed, no bit was checked, and killPortForward's own
+// lookup found a forward registered in between and killed it on visibility
+// alone. The kill now touches only the forward its permit was checked
+// against. The registration is injected between the two lookups through the
+// registry's afterGet hook, so the race is deterministic.
+func TestKillPortForwardKillsOnlyTheForwardItChecked(t *testing.T) {
+	h, conn := makeAgentConn(t, protocol.Capability_FileRead) // no forward bit
+	own := h.lookupPrincipal(conn.ConnectionID())
+	ownHex := hex.EncodeToString(own.Id[:])
+	reg := h.pforwards()
+	const id = 1 // the id the next registration gets
+	injected := false
+	reg.afterGet = func(got uint64, found bool) {
+		if got == id && !found && !injected {
+			injected = true
+			reg.add(&portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: ownHex})
+		}
+	}
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_KillPortForward, RequestId: 5}}
+	req.SetKillPortForward(protocol.KillPortForwardRequest{ForwardId: id})
+	h.Handle(conn, encodeTaskControlRequest(t, req))
+	reg.afterGet = nil
+
+	if !injected {
+		t.Fatal("the hook never injected the forward: the kill did not miss its first lookup")
+	}
+	resp := lastTaskControlResponse(t, conn)
+	if kr := resp.KillPortForward(); kr == nil || kr.Status != protocol.KillPortForwardStatus_NoSuchForward {
+		t.Errorf("answer %+v, want no_such_forward: the forward did not exist when it was checked", resp)
+	}
+	if _, still := reg.get(id); !still {
+		t.Error("the forward registered after the check was killed by a caller holding no forward bit")
+	}
+}
+
+// forwardPermit is the permit RequireForward gives p for forward id, or the
+// zero permit when it refuses: how a test reaches killPortForward through the
+// same check the request does.
+func forwardPermit(p gate.Principal, id uint64) gate.Permit[gate.ForwardDirection] {
+	pm, _ := p.RequireForward(id)
+	return pm
+}
+
+// Review Focus 2: on takeover the old runner connection is still registered
+// but displaced, and the forwards whose runner-side state lived on it end.
+// While it is the current connection, nothing does.
+func TestDisplacedRunnerEndsItsStateForwards(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
+	taskHex := addRunningTask(t, h, 0x73, "runner-1")
+	oldConn, newConn := tcid("runner-old"), tcid("runner-new")
+	h.Registry.Add(&RunnerEntry{ID: oldConn, Identity: testRunnerID("runner-1"), Conn: &fakeConn{id: oldConn}})
+	ctrl := newRecordingBidiStream(1)
+	pf := &portForward{direction: protocol.PortForwardDirection_Remote, protocolKind: protocol.ForwardProtocol_Tcp,
+		taskIDHex: taskHex, runnerID: testRunnerID("runner-1"), runnerCID: oldConn.String(), control: ctrl}
+	id := h.pforwards().add(pf)
+
+	h.DropRunnerStateForwards(oldConn)
+	if _, ok := h.pforwards().get(id); !ok {
+		t.Fatal("a forward was dropped while its runner connection is still the current one")
+	}
+
+	h.Registry.Add(&RunnerEntry{ID: newConn, Identity: testRunnerID("runner-1"), Conn: &fakeConn{id: newConn}})
+	h.DropRunnerStateForwards(oldConn)
+	if _, ok := h.pforwards().get(id); ok {
+		t.Fatal("the displaced connection's forward survived")
+	}
+	if recs := closedRecords(t, ctrl); len(recs) != 1 || recs[0].Reason != protocol.PortForwardCloseReason_RunnerGone {
+		t.Fatalf("closed records = %+v, want one runner_gone", recs)
+	}
+}
+
+// Review Focus 3: a client that closes its control stream while its
+// connection is still up (RunForward returning, Ctrl-C) ends its forward
+// through the owner permit its registration stored; OnConnGone cannot, the
+// connection still has its identity.
+func TestClosedControlStreamEndsTheForwardOnALiveConnection(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	taskHex := addRunningTask(t, h, 0x74, "runner-1")
+	clientCID := tcid("client-live")
+	recordOperator(h, clientCID) // the connection is alive: it has its identity
+	ctrl := newRecordingBidiStream(778)
+	clientConn := &fakeConn{id: clientCID, nextBidi: ctrl}
+	var tid protocol.TaskID
+	copyHexToID(t, taskHex, &tid)
+	req := &protocol.RegisterPortForwardRequest{TaskId: tid, Direction: protocol.PortForwardDirection_Local,
+		TargetPort: 5432, BindPort: 18081}
+	cond := gate.TestPermit[gate.Condition](taskHex, 0)
+	resp := h.handleRegisterPortForward(cond, clientConn, req, clientCID)
+	if resp.Status != protocol.OpenPortForwardStatus_Ok {
+		t.Fatalf("register: %v", resp.Status)
+	}
+	_ = ctrl.CloseBoth()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, ok := h.pforwards().get(resp.ForwardId); !ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the forward survived its control stream's close on a live connection")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The internal teardowns act only on their fact: a reap of a task still
+// running, and a drop for a connection that still has its identity, leave
+// the forward registered.
+func TestInternalTeardownRefusedWithoutItsFact(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	taskHex := addRunningTask(t, h, 0x75, "runner-1")
+	clientCID := tcid("client-still-up")
+	recordOperator(h, clientCID)
+	pf := &portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: taskHex,
+		control: newRecordingBidiStream(1), clientCxn: &fakeConn{nextStreamID: 1}, clientCID: clientCID}
+	id := h.pforwards().add(pf)
+
+	h.reapTaskPortForwards(taskHex)
+	h.DropPortForwardsForConn(clientCID)
+	if _, ok := h.pforwards().get(id); !ok {
+		t.Fatal("a forward was torn down without the fact its teardown is minted from")
+	}
+	h.ForgetIdentity(clientCID)
+	h.DropPortForwardsForConn(clientCID)
+	if _, ok := h.pforwards().get(id); ok {
+		t.Fatal("the connection's drop after its identity was forgotten left the forward")
+	}
+}

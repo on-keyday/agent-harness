@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -30,6 +31,11 @@ type portForward struct {
 	clientCxn  ConnHandle
 	clientCID  objproto.ConnectionID
 	clientKind protocol.ClientKind
+	// owner is what the registering client's own withdrawal (closing its
+	// control stream, watchRemoteForwardControl) ends the forward with; set
+	// from the registration's permit once the id is assigned, before the
+	// watcher starts.
+	owner      gate.ForwardOwner
 	bindAddr   string
 	bindPort   uint16
 	targetHost string
@@ -104,6 +110,10 @@ type portForwardRegistry struct {
 	next    uint64
 	m       map[uint64]*portForward
 	pending map[uint64]chan setupResult
+	// afterGet runs after every get, outside the lock. Tests only (nil in
+	// production): it lets a test register a forward between a check's
+	// lookup and the effect's, the race a permit closes (B1).
+	afterGet func(id uint64, found bool)
 }
 
 // setupResult is the runner's answer to a forward's setup: whether it worked
@@ -205,8 +215,12 @@ func (r *portForwardRegistry) list() []*portForward {
 
 func (r *portForwardRegistry) get(id uint64) (*portForward, bool) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	pf, ok := r.m[id]
+	hook := r.afterGet
+	r.mu.Unlock()
+	if hook != nil {
+		hook(id, ok)
+	}
 	return pf, ok
 }
 

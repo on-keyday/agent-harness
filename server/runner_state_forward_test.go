@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -68,7 +69,7 @@ func TestTeardownTellsRunnerWhenItHoldsState(t *testing.T) {
 		pf := &portForward{direction: c.d, protocolKind: c.p, taskIDHex: taskHex,
 			runnerID: testRunnerID("runner-1"), control: newRecordingBidiStream(1)}
 		id := h.pforwards().add(pf)
-		h.closePortForward(pf, protocol.PortForwardCloseReason_Killed, "")
+		h.closePortForward(gate.EndForward(gate.TestPermit[gate.ForwardDirection]("", 0)), pf, protocol.PortForwardCloseReason_Killed, "")
 		ids := closePortForwardIDs(t, runnerConn)
 		got := len(ids) == 1 && ids[0] == id
 		if got != c.want {
@@ -86,13 +87,13 @@ func TestDropRunnerStateForwards(t *testing.T) {
 		h.pforwards().add(pf)
 		return pf, ctrl
 	}
-	link, linkCtrl := mk(protocol.ForwardProtocol_Ip, protocol.PortForwardDirection_Link, "A")
-	udpL, udpLCtrl := mk(protocol.ForwardProtocol_Udp, protocol.PortForwardDirection_Local, "A")
-	tcpR, tcpRCtrl := mk(protocol.ForwardProtocol_Tcp, protocol.PortForwardDirection_Remote, "A")
+	link, linkCtrl := mk(protocol.ForwardProtocol_Ip, protocol.PortForwardDirection_Link, tcid("A").String())
+	udpL, udpLCtrl := mk(protocol.ForwardProtocol_Udp, protocol.PortForwardDirection_Local, tcid("A").String())
+	tcpR, tcpRCtrl := mk(protocol.ForwardProtocol_Tcp, protocol.PortForwardDirection_Remote, tcid("A").String())
 	tcpL, tcpLCtrl := mk(protocol.ForwardProtocol_Tcp, protocol.PortForwardDirection_Local, "")
-	other, _ := mk(protocol.ForwardProtocol_Ip, protocol.PortForwardDirection_Link, "B")
+	other, _ := mk(protocol.ForwardProtocol_Ip, protocol.PortForwardDirection_Link, tcid("B").String())
 
-	h.DropRunnerStateForwards("A")
+	h.DropRunnerStateForwards(tcid("A"))
 
 	for _, gone := range []struct {
 		pf   *portForward

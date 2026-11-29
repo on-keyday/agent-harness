@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // The sweep publishes only what MOVED. An idle server must emit nothing at all
@@ -100,7 +101,7 @@ func TestForwardRegisteredAndClosedAreAnnounced(t *testing.T) {
 	pf := &portForward{taskIDHex: "aa", conns: map[uint64]connBytes{}}
 	h.pforwards().add(pf)
 	h.emitForwardEvent(protocol.StatusEventKind_ForwardRegistered, pf)
-	h.teardownPortForward(pf, protocol.PortForwardCloseReason_Killed, "", false)
+	h.teardownPortForward(gate.EndForward(gate.TestPermit[gate.ForwardDirection]("", 0)), pf, protocol.PortForwardCloseReason_Killed, "", false)
 
 	if len(kinds) != 2 ||
 		kinds[0] != protocol.StatusEventKind_ForwardRegistered ||

@@ -90,9 +90,8 @@ func (h *TaskHandler) visiblePortForwards(p gate.Principal, filter protocol.Task
 	}
 	var out []protocol.PortForwardInfo
 	for _, pf := range h.pforwards().list() {
-		task, ok := h.Tasks.Get(pf.taskIDHex)
-		if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
-			h.closePortForward(pf, protocol.PortForwardCloseReason_TaskGone, "")
+		if ended, ok := gate.OnTaskEnded(gateFacts{h}, pf.taskIDHex); ok {
+			h.closePortForward(ended, pf, protocol.PortForwardCloseReason_TaskGone, "")
 			continue
 		}
 		if !all && !allowed[pf.taskIDHex] {
@@ -155,8 +154,8 @@ func portForwardInfo(pf *portForward) protocol.PortForwardInfo {
 // runner listener for remote forwards. Reports whether THIS call removed it:
 // registry.remove is the single point of arbitration, so two concurrent killers
 // cannot both be told they succeeded.
-func (h *TaskHandler) closePortForward(pf *portForward, reason protocol.PortForwardCloseReason, detail string) bool {
-	return h.teardownPortForward(pf, reason, detail, true)
+func (h *TaskHandler) closePortForward(by gate.ForwardEnd, pf *portForward, reason protocol.PortForwardCloseReason, detail string) bool {
+	return h.teardownPortForward(by, pf, reason, detail, true)
 }
 
 // teardownPortForward is the single tail shared by every path that ends a
@@ -170,8 +169,13 @@ func (h *TaskHandler) closePortForward(pf *portForward, reason protocol.PortForw
 // EOF'd, so the client already knows it hung up and reason is unused.
 // Reports whether THIS call removed it: registry.remove is the single point
 // of arbitration, so two concurrent teardowns cannot both be told they
-// succeeded.
-func (h *TaskHandler) teardownPortForward(pf *portForward, reason protocol.PortForwardCloseReason, detail string, notify bool) bool {
+// succeeded. by is what may end it (spec §5.4, §5.5); a forward by does not
+// cover is left alone and reported as not removed.
+func (h *TaskHandler) teardownPortForward(by gate.ForwardEnd, pf *portForward, reason protocol.PortForwardCloseReason, detail string, notify bool) bool {
+	if by == nil || !by.CoversForward(forwardFacts(pf)) {
+		slog.Error("port_forward: teardown without a permit covering the forward", "forward_id", pf.forwardID, "task_id", pf.taskIDHex)
+		return false
+	}
 	if _, ok := h.pforwards().remove(pf.forwardID); !ok {
 		return false
 	}
@@ -219,11 +223,16 @@ func (h *TaskHandler) teardownPortForward(pf *portForward, reason protocol.PortF
 //
 // notify=false: there is no one left to tell, and the control stream is dead.
 func (h *TaskHandler) DropPortForwardsForConn(connID objproto.ConnectionID) {
+	gone, ok := gate.OnConnGone(gateFacts{h}, connID)
+	if !ok {
+		slog.Error("port_forward: drop for a connection that still has an identity", "cid", connID)
+		return
+	}
 	for _, pf := range h.pforwards().list() {
 		if pf.clientCID != connID {
 			continue
 		}
-		h.teardownPortForward(pf, protocol.PortForwardCloseReason_Killed, "", false)
+		h.teardownPortForward(gone, pf, protocol.PortForwardCloseReason_Killed, "", false)
 	}
 }
 
@@ -249,15 +258,18 @@ func (pf *portForward) runnerHoldsState() bool {
 // Called from a runner connection's teardown and from a takeover (Registry.Add
 // displacing the old connection), whose teardown would otherwise arrive only
 // at the server's ping timeout.
-func (h *TaskHandler) DropRunnerStateForwards(runnerCID string) {
-	if runnerCID == "" {
+func (h *TaskHandler) DropRunnerStateForwards(runnerConn objproto.ConnectionID) {
+	gone, ok := gate.OnRunnerGone(gateFacts{h}, runnerConn)
+	if !ok {
+		slog.Error("port_forward: runner-state drop for a connection that still carries a current runner", "cid", runnerConn)
 		return
 	}
+	runnerCID := runnerConn.String()
 	for _, pf := range h.pforwards().list() {
 		if pf.runnerCID != runnerCID {
 			continue
 		}
-		h.teardownPortForward(pf, protocol.PortForwardCloseReason_RunnerGone, "", true)
+		h.teardownPortForward(gone, pf, protocol.PortForwardCloseReason_RunnerGone, "", true)
 	}
 }
 
@@ -272,9 +284,14 @@ func (h *TaskHandler) DropRunnerStateForwards(runnerCID string) {
 // alive. The lazy reap stays as the backstop for a registration that races the
 // end.
 func (h *TaskHandler) reapTaskPortForwards(taskIDHex string) {
+	ended, ok := gate.OnTaskEnded(gateFacts{h}, taskIDHex)
+	if !ok {
+		slog.Error("port_forward: reap for a task that has not ended", "task_id", taskIDHex)
+		return
+	}
 	for _, pf := range h.pforwards().list() {
 		if pf.taskIDHex == taskIDHex {
-			h.closePortForward(pf, protocol.PortForwardCloseReason_TaskGone, "")
+			h.closePortForward(ended, pf, protocol.PortForwardCloseReason_TaskGone, "")
 		}
 	}
 }
@@ -284,26 +301,30 @@ func (h *TaskHandler) reapTaskPortForwards(taskIDHex string) {
 // connection holding the forward may say so: a forward_id is an identifier,
 // not an authorisation, the same rule the datagram relay applies.
 func (h *TaskHandler) handleForwardEnded(conn ConnHandle, msg *protocol.ForwardEnded) {
-	pf, ok := h.pforwards().get(msg.ForwardId)
-	if !ok || conn == nil || pf.runnerCID == "" || pf.runnerCID != conn.ConnectionID().String() {
+	if conn == nil {
 		return
 	}
-	h.teardownPortForward(pf, protocol.PortForwardCloseReason_EndpointFailed, "runner: "+string(msg.Detail), true)
+	report, ok := gate.OnRunnerForward(gateFacts{h}, conn.ConnectionID(), msg.ForwardId)
+	if !ok {
+		return
+	}
+	pf, ok := h.pforwards().get(msg.ForwardId)
+	if !ok {
+		return
+	}
+	h.teardownPortForward(report, pf, protocol.PortForwardCloseReason_EndpointFailed, "runner: "+string(msg.Detail), true)
 }
 
-// killPortForward closes one registration on request. An id the caller cannot see
-// answers no_such_forward, identical to an unknown id: a distinct "denied" would
-// let a confined agent probe ids to learn which forwards exist.
-func (h *TaskHandler) killPortForward(p gate.Principal, id uint64) protocol.KillPortForwardStatus {
+// killPortForward closes the one registration p was checked against
+// (RequireForward). Any other forward, including one registered under the
+// same id after the check, answers no_such_forward, identical to an unknown
+// id (B1).
+func (h *TaskHandler) killPortForward(p gate.Permit[gate.ForwardDirection], id uint64) protocol.KillPortForwardStatus {
 	pf, ok := h.pforwards().get(id)
-	if !ok {
+	if !ok || !p.Covers(pf.taskIDHex, id) {
 		return protocol.KillPortForwardStatus_NoSuchForward
 	}
-	all, allowed := p.VisibleSet()
-	if !all && !allowed[pf.taskIDHex] {
-		return protocol.KillPortForwardStatus_NoSuchForward
-	}
-	if !h.closePortForward(pf, protocol.PortForwardCloseReason_Killed, "") {
+	if !h.closePortForward(gate.EndForward(p), pf, protocol.PortForwardCloseReason_Killed, "") {
 		// Someone else removed it between the get and the remove.
 		return protocol.KillPortForwardStatus_NoSuchForward
 	}

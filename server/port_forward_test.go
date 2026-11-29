@@ -28,7 +28,7 @@ func TestHandleOpenPortForward_NoSuchTask(t *testing.T) {
 	recordOperator(h, objproto.ConnectionID{})
 	req := &protocol.OpenPortForwardRequest{TaskId: protocol.TaskID{Id: [16]byte{9, 9, 9}}}
 	req.SetRemoteHost([]byte("127.0.0.1"))
-	resp := h.handleOpenPortForward(nil, req)
+	resp := h.handleOpenPortForward(gate.TestPermit[gate.Condition]("", 0), nil, req)
 	if resp.Status != protocol.OpenPortForwardStatus_NoSuchTask {
 		t.Fatalf("got status %v, want NoSuchTask", resp.Status)
 	}
@@ -62,7 +62,7 @@ func TestHandleOpenPortForward_DetachedTaskAccepted(t *testing.T) {
 	req := &protocol.OpenPortForwardRequest{TaskId: protocol.TaskID{Id: rawID}}
 	req.SetRemoteHost([]byte("127.0.0.1"))
 	req.RemotePort = 8080
-	resp := h.handleOpenPortForward(nil, req)
+	resp := h.handleOpenPortForward(gate.TestPermit[gate.Condition]("", 0), nil, req)
 	if resp.Status == protocol.OpenPortForwardStatus_NoSuchTask {
 		t.Fatalf("detached task must not be rejected as NoSuchTask")
 	}
@@ -111,7 +111,7 @@ func TestHandleOpenPortForward_LocalDialsRunner(t *testing.T) {
 	}
 	req.SetRemoteHost([]byte("db.internal"))
 
-	resp := h.handleOpenPortForward(clientConn, req)
+	resp := h.handleOpenPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req)
 	if resp.Status != protocol.OpenPortForwardStatus_Ok {
 		t.Fatalf("status = %v, want Ok", resp.Status)
 	}
@@ -235,7 +235,7 @@ func TestHandleRegisterPortForward_LocalNoSuchTask(t *testing.T) {
 		Direction: protocol.PortForwardDirection_Local,
 	}
 	req.SetTargetHost([]byte("db.internal"))
-	resp := h.handleRegisterPortForward(nil, req, objproto.ConnectionID{})
+	resp := h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), nil, req, objproto.ConnectionID{})
 	if resp.Status != protocol.OpenPortForwardStatus_NoSuchTask {
 		t.Fatalf("got status %v, want NoSuchTask", resp.Status)
 	}
@@ -281,7 +281,7 @@ func TestHandleRegisterPortForward_LocalRegisters(t *testing.T) {
 	req.SetTargetHost([]byte("db.internal"))
 	req.SetBindAddr([]byte("127.0.0.1"))
 
-	resp := h.handleRegisterPortForward(clientConn, req, clientConn.ConnectionID())
+	resp := h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req, clientConn.ConnectionID())
 	if resp.Status != protocol.OpenPortForwardStatus_Ok {
 		t.Fatalf("status = %v, want Ok", resp.Status)
 	}
@@ -366,7 +366,7 @@ func TestVisiblePortForwards_ReapsDeadTaskAndListsRest(t *testing.T) {
 func TestKillPortForward_UnknownIDAndDoubleKill(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
 	recordOperator(h, objproto.ConnectionID{})
-	if st := h.killPortForward(pOf(h, objproto.ConnectionID{}), 9999); st != protocol.KillPortForwardStatus_NoSuchForward {
+	if st := h.killPortForward(forwardPermit(pOf(h, objproto.ConnectionID{}), 9999), 9999); st != protocol.KillPortForwardStatus_NoSuchForward {
 		t.Fatalf("unknown id: status = %v, want no_such_forward", st)
 	}
 
@@ -376,7 +376,7 @@ func TestKillPortForward_UnknownIDAndDoubleKill(t *testing.T) {
 		control: ctrl, clientCxn: &fakeConn{nextStreamID: 200}}
 	id := h.pforwards().add(pf)
 
-	if st := h.killPortForward(pOf(h, objproto.ConnectionID{}), id); st != protocol.KillPortForwardStatus_Ok {
+	if st := h.killPortForward(forwardPermit(pOf(h, objproto.ConnectionID{}), id), id); st != protocol.KillPortForwardStatus_Ok {
 		t.Fatalf("first kill: status = %v, want ok", st)
 	}
 
@@ -395,7 +395,7 @@ func TestKillPortForward_UnknownIDAndDoubleKill(t *testing.T) {
 	}
 
 	// Exactly one caller may win: the second kill must not also report ok.
-	if st := h.killPortForward(pOf(h, objproto.ConnectionID{}), id); st != protocol.KillPortForwardStatus_NoSuchForward {
+	if st := h.killPortForward(forwardPermit(pOf(h, objproto.ConnectionID{}), id), id); st != protocol.KillPortForwardStatus_NoSuchForward {
 		t.Fatalf("second kill: status = %v, want no_such_forward", st)
 	}
 }
@@ -498,7 +498,7 @@ func TestKillPortForward_InvisibleForwardNoSuchForward(t *testing.T) {
 		control: newRecordingBidiStream(10), clientCxn: &fakeConn{nextStreamID: 700}}
 	id := h.pforwards().add(pf)
 
-	if st := h.killPortForward(pOf(h, callerCID), id); st != protocol.KillPortForwardStatus_NoSuchForward {
+	if st := h.killPortForward(forwardPermit(pOf(h, callerCID), id), id); st != protocol.KillPortForwardStatus_NoSuchForward {
 		t.Fatalf("invisible forward: status = %v, want no_such_forward", st)
 	}
 	if _, ok := h.pforwards().get(id); !ok {
@@ -517,6 +517,7 @@ func TestPortForwardControlEOFDeregisters(t *testing.T) {
 	pf := &portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: taskHex,
 		control: ctrl, clientCxn: &fakeConn{nextStreamID: 300}}
 	id := h.pforwards().add(pf)
+	pf.owner = gate.RegisteredBy(gate.TestPermit[gate.Condition]("", 0), id) // as registration sets it
 	go h.watchRemoteForwardControl(pf)
 
 	_ = ctrl.CloseBoth() // client went away
@@ -625,7 +626,9 @@ func runSetupRegister(t *testing.T, h *TaskHandler, clientConn *fakeConn, req *p
 	t.Helper()
 	respCh := make(chan protocol.RegisterPortForwardResponse, 1)
 	cid := clientConn.ConnectionID()
-	go func() { respCh <- h.handleRegisterPortForward(clientConn, req, cid) }()
+	go func() {
+		respCh <- h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req, cid)
+	}()
 	br := &protocol.ForwardSetupResult{ForwardId: 1}
 	br.SetOk(ok)
 	br.SetDetail([]byte(detail))
@@ -756,7 +759,7 @@ func TestKillPortForward_Remote(t *testing.T) {
 		t.Fatalf("register status = %v, want Ok", resp.Status)
 	}
 
-	if st := h.killPortForward(pOf(h, objproto.ConnectionID{}), resp.ForwardId); st != protocol.KillPortForwardStatus_Ok {
+	if st := h.killPortForward(forwardPermit(pOf(h, objproto.ConnectionID{}), resp.ForwardId), resp.ForwardId); st != protocol.KillPortForwardStatus_Ok {
 		t.Fatalf("kill: status = %v, want ok", st)
 	}
 	if _, ok := h.pforwards().get(resp.ForwardId); ok {
@@ -858,7 +861,7 @@ func TestHandleRegisterPortForward_LocalInProcess(t *testing.T) {
 	}
 	req.SetTargetHost([]byte("127.0.0.1"))
 
-	resp := h.handleRegisterPortForward(clientConn, req, clientConn.ConnectionID())
+	resp := h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req, clientConn.ConnectionID())
 	if resp.Status != protocol.OpenPortForwardStatus_Ok {
 		t.Fatalf("status = %v, want Ok", resp.Status)
 	}
@@ -906,7 +909,7 @@ func TestHandleRegisterPortForward_RemoteInProcessRejected(t *testing.T) {
 	req.SetBindAddr([]byte("127.0.0.1"))
 	req.SetTargetHost([]byte("127.0.0.1"))
 
-	resp := h.handleRegisterPortForward(clientConn, req, clientConn.ConnectionID())
+	resp := h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req, clientConn.ConnectionID())
 	if resp.Status != protocol.OpenPortForwardStatus_InternalError {
 		t.Fatalf("status = %v, want InternalError", resp.Status)
 	}
@@ -947,7 +950,7 @@ func TestOpenPortForwardRefusesUnattributedStream(t *testing.T) {
 			ForwardId:  id,
 		}
 		req.SetRemoteHost([]byte("db.internal"))
-		resp := h.handleOpenPortForward(clientConn, req)
+		resp := h.handleOpenPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req)
 		if resp.Status != protocol.OpenPortForwardStatus_NoSuchForward {
 			t.Fatalf("forward_id=%d: status = %v, want no_such_forward", id, resp.Status)
 		}
@@ -978,6 +981,7 @@ func TestReapTaskPortForwards_ClosesOnlyThatTasks(t *testing.T) {
 	liveID := h.pforwards().add(live)
 	deadID := h.pforwards().add(dead)
 
+	h.Tasks.MarkFailed(deadHex, "test: ended") // reaped at task_ended, after the task ends
 	h.reapTaskPortForwards(deadHex)
 
 	if _, ok := h.pforwards().get(deadID); ok {

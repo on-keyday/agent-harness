@@ -28,3 +28,19 @@ var ResolveCallers = []string{
 	// Closing a credential's connections that hold nothing any more.
 	"server.go:dropStaleCredentialConns",
 }
+
+// InternalPermitCallers may mint each internal permit (spec §5.5): the server
+// paths that end a forward or an exec, or write a grant, without a request.
+// The key is the gate function's name. Each constructor can only check its
+// fact; this list is what keeps a request handler from calling it. TestPermit
+// has no caller outside tests.
+var InternalPermitCallers = map[string][]string{
+	"OnTaskEnded": {
+		"port_forward_list.go:reapTaskPortForwards",
+		"port_forward_list.go:visiblePortForwards",
+	},
+	"OnConnGone":      {"port_forward_list.go:DropPortForwardsForConn"},
+	"OnRunnerGone":    {"port_forward_list.go:DropRunnerStateForwards"},
+	"OnRunnerForward": {"port_forward_list.go:handleForwardEnded"},
+	"TestPermit":      {},
+}

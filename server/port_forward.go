@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -20,11 +21,14 @@ import (
 // guaranteed both-EOF request/response. The actual net.Dial happens on the
 // runner. Local-forward only: -R registration goes through
 // handleRegisterPortForward instead.
-func (h *TaskHandler) handleOpenPortForward(conn ConnHandle, req *protocol.OpenPortForwardRequest) protocol.OpenPortForwardResponse {
+func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn ConnHandle, req *protocol.OpenPortForwardRequest) protocol.OpenPortForwardResponse {
 	errResp := func(s protocol.OpenPortForwardStatus) protocol.OpenPortForwardResponse {
 		return protocol.OpenPortForwardResponse{Status: s}
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
+	if !p.Covers(taskIDHex, 0) {
+		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
+	}
 	task, ok := h.Tasks.Get(taskIDHex)
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
@@ -87,11 +91,14 @@ func (h *TaskHandler) handleOpenPortForward(conn ConnHandle, req *protocol.OpenP
 // handleRegisterPortForward registers one forward and returns its id plus the
 // server-created control stream. Local registrations never contact the runner:
 // the listener is already bound client-side, so only task liveness is checked.
-func (h *TaskHandler) handleRegisterPortForward(conn ConnHandle, req *protocol.RegisterPortForwardRequest, cid objproto.ConnectionID) protocol.RegisterPortForwardResponse {
+func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], conn ConnHandle, req *protocol.RegisterPortForwardRequest, cid objproto.ConnectionID) protocol.RegisterPortForwardResponse {
 	errResp := func(s protocol.OpenPortForwardStatus) protocol.RegisterPortForwardResponse {
 		return protocol.RegisterPortForwardResponse{Status: s}
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
+	if !p.Covers(taskIDHex, 0) {
+		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
+	}
 	task, ok := h.Tasks.Get(taskIDHex)
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
@@ -173,7 +180,7 @@ func (h *TaskHandler) handleRegisterPortForward(conn ConnHandle, req *protocol.R
 		if !ok || runner.Conn == nil {
 			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
 		}
-		return h.registerRemoteForward(pf, req, runner)
+		return h.registerRemoteForward(p, pf, req, runner)
 	}
 	ctrl := conn.CreateBidirectionalStream()
 	if ctrl == nil {
@@ -207,6 +214,7 @@ func (h *TaskHandler) handleRegisterPortForward(conn ConnHandle, req *protocol.R
 			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
 		}
 	}
+	pf.owner = gate.RegisteredBy(p, fid)
 	h.emitForwardEvent(protocol.StatusEventKind_ForwardRegistered, pf)
 	go h.watchRemoteForwardControl(pf)
 	return protocol.RegisterPortForwardResponse{
@@ -221,7 +229,7 @@ func (h *TaskHandler) handleRegisterPortForward(conn ConnHandle, req *protocol.R
 // for an ip link -- waits for the answer, and returns the control stream id +
 // assigned forwardId. For -R, per-connection data streams are created later in
 // handleRemoteForwardConn when the runner reports an accepted connection.
-func (h *TaskHandler) registerRemoteForward(pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry) protocol.RegisterPortForwardResponse {
+func (h *TaskHandler) registerRemoteForward(p gate.Permit[gate.Condition], pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry) protocol.RegisterPortForwardResponse {
 	errResp := func(s protocol.OpenPortForwardStatus) protocol.RegisterPortForwardResponse {
 		return protocol.RegisterPortForwardResponse{Status: s}
 	}
@@ -298,6 +306,7 @@ func (h *TaskHandler) registerRemoteForward(pf *portForward, req *protocol.Regis
 	// Announced only once the listener is known to have bound: a registration
 	// that fails its bind is removed again below, and a registered/closed pair
 	// for something that never existed is noise a subscriber has to filter.
+	pf.owner = gate.RegisteredBy(p, fid)
 	h.emitForwardEvent(protocol.StatusEventKind_ForwardRegistered, pf)
 	// Tear the forward down when the client closes the control stream.
 	go h.watchRemoteForwardControl(pf)
@@ -424,7 +433,7 @@ func (h *TaskHandler) watchRemoteForwardControl(pf *portForward) {
 	// we're here), so it already knows it hung up — pushing a `closed`
 	// record onto a stream the client has already walked away from would be
 	// a no-op at best. The reason argument is unused on this path.
-	h.teardownPortForward(pf, protocol.PortForwardCloseReason_Killed, "", false)
+	h.teardownPortForward(pf.owner, pf, protocol.PortForwardCloseReason_Killed, "", false)
 }
 
 // sendUDPForwardInstruction tells the runner which target a udp forward dials.
@@ -446,4 +455,3 @@ func (h *TaskHandler) sendUDPForwardInstruction(pf *portForward, req *protocol.R
 	rreq.SetOpenPortForward(body)
 	return sendRunnerRequest(runner.Conn, &rreq)
 }
-
