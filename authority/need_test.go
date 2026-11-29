@@ -74,7 +74,7 @@ func TestMapKindsNeedTheirCentralBit(t *testing.T) {
 			t.Errorf("%v: not in the central map", k)
 			continue
 		}
-		want := Need{Class: NeedBits, Clauses: []Clause{{AnyOf: bit, Report: bit}}}
+		want := Need{Class: NeedBits, Clauses: []Clause{{ID: ClauseCentral, AnyOf: bit, Report: bit}}}
 		if got := RequestNeed(reqOf(k)); !reflect.DeepEqual(got, want) {
 			t.Errorf("%v: RequestNeed = %+v, want %+v", k, got, want)
 		}
@@ -90,7 +90,7 @@ func TestCentralClauseComesFirst(t *testing.T) {
 			continue
 		}
 		n := RequestNeed(reqOf(k))
-		if n.Class != NeedBits || len(n.Clauses) == 0 || n.Clauses[0] != (Clause{AnyOf: bit, Report: bit}) {
+		if n.Class != NeedBits || len(n.Clauses) == 0 || n.Clauses[0] != (Clause{ID: ClauseCentral, AnyOf: bit, Report: bit}) {
 			t.Errorf("%v: first clause %+v, want the central %v", k, n.Clauses, bit)
 		}
 	}

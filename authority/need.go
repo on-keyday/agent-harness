@@ -17,12 +17,43 @@ import "github.com/on-keyday/agent-harness/runner/protocol"
 // all have to hold -- an AND of ORs -- because a request can need two
 // unrelated powers at once: an attached open needs spawn AND exec_control.
 type Clause struct {
+	// ID names what the clause means (spawn-or-resume, the control seat, …),
+	// so a caller can say which clause it checks itself instead of before
+	// the handler. Never ClauseUnset.
+	ID    ClauseID
 	AnyOf protocol.Capability
 	// Report is what PermissionDenied names when this clause fails. It is not
 	// always AnyOf: ListFiles is satisfied by file_read or file_write and has
 	// always reported file_read alone.
 	Report protocol.Capability
 }
+
+// ClauseID names one meaning a Clause can have. Two clauses with the same
+// meaning share an ID whatever bits the request picked for it (an attach
+// mode's bit is ClauseAttachMode for every mode).
+type ClauseID uint8
+
+const (
+	ClauseUnset             ClauseID = iota // never returned
+	ClauseCentral                           // the kind's CentralCap
+	ClauseAttachMode                        // AttachModeCap(mode)
+	ClauseFileDirection                     // FileTransferCap(direction)
+	ClauseFileList                          // ListFiles: file_read or file_write
+	ClauseForwardOpen                       // OpenPortForward: forward_local
+	ClauseForwardRegister                   // ForwardCap(direction)
+	ClauseActionRead                        // ActionList: action_admin or exec_run
+	ClauseRecordSwitch                      // RecordSwitchCap(on)
+	ClauseRestore                           // RestoreCap(list_only)
+	ClauseSpawnOrResume                     // ResumeCap(resume id, exact)
+	ClauseControlSeat                       // an attached open's AttachModeCap(control)
+	ClauseRecordOn                          // RecordOnCap, asked by an open or a schedule
+	ClauseNotify                            // an await's sink=notify
+	ClauseExecRunKill                       // exec_run, answered not_found
+	ClauseRecordKeep                        // record_persist or record_delete
+	ClauseScheduleSpawn                     // SchedulePower / ScheduleRunPower: spawn
+	ClauseScheduleResume                    // SchedulePower: resume
+	ClauseScheduleRunResume                 // ScheduleRunPower: resume or resume_exact
+)
 
 // Later is a requirement the request alone cannot decide; the handler decides
 // it after a lookup (the forward's direction, the schedule's binding, the
@@ -144,9 +175,9 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_ActionPut:    protocol.Capability_ActionAdmin,
 	protocol.TaskControlKind_ActionRemove: protocol.Capability_ActionAdmin,
 	// Host process logs (pillar C, C-D2): server log and runner log. No scope (G19).
-	protocol.TaskControlKind_HostLog: protocol.Capability_HostLog,
-	protocol.TaskControlKind_PruneTasks:   protocol.Capability_Prune,
-	protocol.TaskControlKind_Notify:       protocol.Capability_Notify,
+	protocol.TaskControlKind_HostLog:    protocol.Capability_HostLog,
+	protocol.TaskControlKind_PruneTasks: protocol.Capability_Prune,
+	protocol.TaskControlKind_Notify:     protocol.Capability_Notify,
 	// Emptying another task's progress line: whoever may end the task may
 	// empty its status line, which is the weaker act. Target-gated on
 	// cancel's scope in handleProgressClear.
@@ -280,7 +311,7 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	protocol.TaskControlKind_TaskRename: NeedIdentity,
 }
 
-func same(c protocol.Capability) Clause { return Clause{AnyOf: c, Report: c} }
+func same(id ClauseID, c protocol.Capability) Clause { return Clause{ID: id, AnyOf: c, Report: c} }
 
 // The later requirements more than one kind shares.
 var (
@@ -307,48 +338,50 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	n := Need{Class: NeedBits}
 	bit, central := centralCap[k]
 	if central {
-		n.Clauses = append(n.Clauses, same(bit))
+		n.Clauses = append(n.Clauses, same(ClauseCentral, bit))
 	}
 	switch k {
 	case protocol.TaskControlKind_AttachSession:
-		n.Clauses = append(n.Clauses, same(AttachModeCap(bodyOf(req.Attach()).Mode)))
+		n.Clauses = append(n.Clauses, same(ClauseAttachMode, AttachModeCap(bodyOf(req.Attach()).Mode)))
 	case protocol.TaskControlKind_OpenFileTransfer:
-		n.Clauses = append(n.Clauses, same(FileTransferCap(bodyOf(req.OpenFileTransfer()).Direction)))
+		n.Clauses = append(n.Clauses, same(ClauseFileDirection, FileTransferCap(bodyOf(req.OpenFileTransfer()).Direction)))
 	case protocol.TaskControlKind_ListFiles:
 		// Either bit lists a directory; a refusal has always named file_read.
 		n.Clauses = append(n.Clauses, Clause{
+			ID:     ClauseFileList,
 			AnyOf:  protocol.Capability_FileRead | protocol.Capability_FileWrite,
 			Report: protocol.Capability_FileRead,
 		})
 	case protocol.TaskControlKind_OpenPortForward:
-		n.Clauses = append(n.Clauses, same(protocol.Capability_ForwardLocal))
+		n.Clauses = append(n.Clauses, same(ClauseForwardOpen, protocol.Capability_ForwardLocal))
 	case protocol.TaskControlKind_ActionList:
 		// Who may define actions, and who may run them, may read them (C13).
 		n.Clauses = append(n.Clauses, Clause{
+			ID:     ClauseActionRead,
 			AnyOf:  protocol.Capability_ActionAdmin | protocol.Capability_ExecRun,
 			Report: protocol.Capability_ExecRun,
 		})
 	case protocol.TaskControlKind_RegisterPortForward:
-		n.Clauses = append(n.Clauses, same(ForwardCap(bodyOf(req.RegisterPortForward()).Direction)))
+		n.Clauses = append(n.Clauses, same(ClauseForwardRegister, ForwardCap(bodyOf(req.RegisterPortForward()).Direction)))
 	case protocol.TaskControlKind_RecordSwitch:
 		rs := bodyOf(req.RecordSwitch())
-		n.Clauses = append(n.Clauses, same(RecordSwitchCap(rs.On())))
+		n.Clauses = append(n.Clauses, same(ClauseRecordSwitch, RecordSwitchCap(rs.On())))
 	case protocol.TaskControlKind_RestoreTasks:
 		c := RestoreCap(bodyOf(req.RestoreTasks()).ListOnly)
 		if c == 0 {
 			return Need{Class: NeedNone}
 		}
-		n.Clauses = append(n.Clauses, same(c))
+		n.Clauses = append(n.Clauses, same(ClauseRestore, c))
 	case protocol.TaskControlKind_OpenInteractive:
 		oi := bodyOf(req.OpenInteractive())
-		n.Clauses = append(n.Clauses, same(ResumeCap(oi.ResumeTaskId, oi.ResumeExact())))
+		n.Clauses = append(n.Clauses, same(ClauseSpawnOrResume, ResumeCap(oi.ResumeTaskId, oi.ResumeExact())))
 		// An attached open hands the opener the control seat.
 		if !oi.Detached() {
-			n.Clauses = append(n.Clauses, same(AttachModeCap(protocol.AttachMode_Control)))
+			n.Clauses = append(n.Clauses, same(ClauseControlSeat, AttachModeCap(protocol.AttachMode_Control)))
 		}
 		// Refused with RecordNotPermitted, not PermissionDenied.
 		if OpenAsksRecord(oi) {
-			n.Clauses = append(n.Clauses, Clause{AnyOf: RecordOnCap})
+			n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordOn, AnyOf: RecordOnCap})
 		}
 		if oi.ResumeTaskId.Id != ([16]byte{}) {
 			n.Later = append(n.Later, scheduleBinding)
@@ -367,21 +400,21 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_ExecRunKill:
 		// Never PermissionDenied: a missing bit answers NotFound, so a refusal
 		// cannot confirm that an exec the caller may not see exists.
-		n.Clauses = append(n.Clauses, Clause{AnyOf: protocol.Capability_ExecRun})
+		n.Clauses = append(n.Clauses, Clause{ID: ClauseExecRunKill, AnyOf: protocol.Capability_ExecRun})
 	case protocol.TaskControlKind_RecordKeep:
 		both := protocol.Capability_RecordPersist | protocol.Capability_RecordDelete
-		n.Clauses = append(n.Clauses, Clause{AnyOf: both, Report: protocol.Capability_RecordPersist})
+		n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordKeep, AnyOf: both, Report: protocol.Capability_RecordPersist})
 		n.Later = append(n.Later, Later{What: "record retention", Possible: both})
 	case protocol.TaskControlKind_ScheduleCreate:
 		s := bodyOf(req.ScheduleCreate()).Spec
 		n.Clauses = append(n.Clauses, SchedulePower(true, false, SpecBinds(&s))...)
 		if SpecAsksRecord(&s) {
-			n.Clauses = append(n.Clauses, Clause{AnyOf: RecordOnCap})
+			n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordOn, AnyOf: RecordOnCap})
 		}
 	case protocol.TaskControlKind_ScheduleEdit:
 		s := bodyOf(req.ScheduleEdit()).Spec
 		if SpecAsksRecord(&s) {
-			n.Clauses = append(n.Clauses, Clause{AnyOf: RecordOnCap})
+			n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordOn, AnyOf: RecordOnCap})
 		}
 		n.Later = append(n.Later, scheduleState(protocol.Capability_Spawn|protocol.Capability_Resume))
 	case protocol.TaskControlKind_ScheduleRun:
@@ -409,7 +442,7 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 // body decides (one variants enumerates more than once): reading the zero body
 // there would answer one branch for all of them.
 func KindNeed(kind protocol.TaskControlKind) Need {
-	if len(variants(kind)) > 1 {
+	if len(Variants(kind)) > 1 {
 		panic("authority.KindNeed: the body decides " + kind.String() + "'s need; use RequestNeed")
 	}
 	return RequestNeed(&protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: kind}})
@@ -420,7 +453,7 @@ func KindNeed(kind protocol.TaskControlKind) Need {
 func awaitNeed(n Need, sink protocol.AwaitSink) Need {
 	switch sink {
 	case protocol.AwaitSink_Notify:
-		n.Clauses = append(n.Clauses, same(protocol.Capability_Notify))
+		n.Clauses = append(n.Clauses, same(ClauseNotify, protocol.Capability_Notify))
 	case protocol.AwaitSink_Board:
 		n.Later = append(n.Later, boardReach(protocol.Capability_BoardPeer))
 	default:
@@ -505,12 +538,12 @@ func ScopeBit(req *protocol.TaskControlRequest, held protocol.Capability) (proto
 // FileTransferDirection is Push, so it would answer file_write alone and hide
 // `file pull` from a file_read holder.
 //
-// It is computed by running RequestNeed over variants(k), so a branch cannot
+// It is computed by running RequestNeed over Variants(k), so a branch cannot
 // be added to RequestNeed and missed here as long as the field it reads is
 // enumerated by variants.
 func Possible(kind protocol.TaskControlKind) protocol.Capability {
 	var out protocol.Capability
-	for _, r := range variants(kind) {
+	for _, r := range Variants(kind) {
 		n := RequestNeed(r)
 		for _, c := range n.Clauses {
 			out |= c.AnyOf
@@ -529,7 +562,7 @@ func Possible(kind protocol.TaskControlKind) protocol.Capability {
 // list's rule, so every imprecision in it shows too much rather than hiding a
 // tool the caller could use -- a model does not call what it was not shown.
 func MaySatisfy(kind protocol.TaskControlKind, held protocol.Capability) bool {
-	for _, r := range variants(kind) {
+	for _, r := range Variants(kind) {
 		n := RequestNeed(r)
 		if n.Class != NeedBits {
 			return true
@@ -548,10 +581,10 @@ func MaySatisfy(kind protocol.TaskControlKind, held protocol.Capability) bool {
 	return false
 }
 
-// variants are requests of kind k covering every value of every field
+// Variants are requests of kind k covering every value of every field
 // RequestNeed reads for it: the whole u8 domain of each enum field, so a new
 // enum value is covered without an edit here, and both values of each flag.
-func variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
+func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 	mk := func(set func(*protocol.TaskControlRequest)) *protocol.TaskControlRequest {
 		r := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: k}}
 		set(r)

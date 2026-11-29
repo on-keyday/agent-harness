@@ -105,10 +105,10 @@ const UnbindCap = protocol.Capability_ScheduleEdit
 func SchedulePower(pendingOrNew, bound, binds bool) []Clause {
 	var out []Clause
 	if pendingOrNew && !binds {
-		out = append(out, Clause{AnyOf: protocol.Capability_Spawn, Report: protocol.Capability_Spawn})
+		out = append(out, Clause{ID: ClauseScheduleSpawn, AnyOf: protocol.Capability_Spawn, Report: protocol.Capability_Spawn})
 	}
 	if bound || binds {
-		out = append(out, Clause{AnyOf: protocol.Capability_Resume, Report: protocol.Capability_Resume})
+		out = append(out, Clause{ID: ClauseScheduleResume, AnyOf: protocol.Capability_Resume, Report: protocol.Capability_Resume})
 	}
 	return out
 }
@@ -120,10 +120,10 @@ func SchedulePower(pendingOrNew, bound, binds bool) []Clause {
 func ScheduleRunPower(state protocol.ScheduleTaskState) []Clause {
 	switch state {
 	case protocol.ScheduleTaskState_PendingCreate:
-		return []Clause{{AnyOf: protocol.Capability_Spawn, Report: protocol.Capability_Spawn}}
+		return []Clause{{ID: ClauseScheduleSpawn, AnyOf: protocol.Capability_Spawn, Report: protocol.Capability_Spawn}}
 	case protocol.ScheduleTaskState_Bound:
 		c := ResumeCap(protocol.TaskID{Id: [16]byte{1}}, true)
-		return []Clause{{AnyOf: c, Report: c}}
+		return []Clause{{ID: ClauseScheduleRunResume, AnyOf: c, Report: c}}
 	}
 	return nil
 }
