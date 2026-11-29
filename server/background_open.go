@@ -44,7 +44,7 @@ type backgroundOpen struct {
 	// (resume is nil on a create; rec nil when the run does not record).
 	resume gate.ResumeAuth
 	rec    gate.RecordAuth
-	noPTY     bool // the run's child has no PTY, as resolved (A-D33)
+	noPTY  bool // the run's child has no PTY, as resolved (A-D33)
 }
 
 // openBackground queues a background session task (A-D4): it never chooses a
