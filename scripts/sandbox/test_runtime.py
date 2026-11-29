@@ -21,7 +21,14 @@ STUB = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps([os.path.basename(sys.argv[0])] + sys.argv[1:]) + "\\n")
-sys.exit(int(os.environ.get("STUB_SYSTEMD_RC", "0")) if sys.argv[0].endswith("systemd-run") else 0)
+if sys.argv[0].endswith("systemd-run"):
+    rc = int(os.environ.get("STUB_SYSTEMD_RC", "0"))
+    # The wrapper's probe reads memory.max back from inside the scope; the stub
+    # answers for it (the podman exec carries no `sh`).
+    if rc == 0 and "sh" in sys.argv[1:]:
+        print(os.environ.get("STUB_MEMORY_MAX", "3221225472"))
+    sys.exit(rc)
+sys.exit(0)
 """
 
 
@@ -198,7 +205,18 @@ class RuntimeTests(unittest.TestCase):
     def test_gvisor_probe_runs_first(self):
         result, calls = self.run_wrapper("--runtime=gvisor")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.systemd_calls(calls)[0], ["--user", "--scope", "--quiet", "--collect", "true"])
+        probe = self.systemd_calls(calls)[0]
+        self.assertEqual(probe[:4], ["--user", "--scope", "--quiet", "--collect"])
+        self.assertIn("MemoryMax=3G", probe)
+        self.assertNotIn("podman", probe)
+
+    def test_gvisor_unenforced_bound_refused(self):
+        # A user manager without the memory controller takes MemoryMax= and
+        # enforces nothing: memory.max reads "max" (or the file is absent).
+        for readback in ("max", ""):
+            with self.subTest(readback=readback):
+                result = self.refused("--runtime=gvisor", env_extra={"STUB_MEMORY_MAX": readback})
+                self.assertIn("HARNESS_SANDBOX_MEMORY=none", result.stderr)
 
     def test_gvisor_scope_wraps_podman(self):
         result, calls = self.run_wrapper("--runtime=gvisor")

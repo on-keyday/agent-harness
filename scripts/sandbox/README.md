@@ -680,12 +680,17 @@ it, and the entrypoint will not start the agent.
   Reaching it ends the **whole session** (measured: a 4 GiB allocation under
   the default 3g, scope `oom-kill`, wrapper exit 137, nothing left), where runc
   kills only the largest process. The sandbox's own processes count too; an
-  idle one measured 48 MB. No user manager reachable → exit 2;
+  idle one measured 48 MB. Before starting, the wrapper creates a scope with
+  the same bound and reads `memory.max` back from inside it; a user manager
+  that cannot enforce it (no memory controller delegated: the bound would be
+  accepted and ignored) or is unreachable → exit 2.
   `HARNESS_SANDBOX_MEMORY=none` starts without a bound.
 - **A runner restart still ends the task.** The scope is `BindsTo=` the
   `.service` unit the wrapper runs in (read from `/proc/self/cgroup`), so
-  stopping the unit stops the sandbox (measured: no container or sentry left).
-  Started outside a unit, there is no binding.
+  stopping or restarting the unit stops the sandbox (measured both with a
+  stand-in unit: no container or sentry left; `systemctl --user restart`
+  returned 0 and the unit came back). Started outside a unit, there is no
+  binding.
 - The runner log's line adds `runtime=gvisor` and, with a bound,
   `mem=<size>(scope) bind=<unit>|none`.
 

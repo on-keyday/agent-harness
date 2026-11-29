@@ -80,7 +80,9 @@ Lifecycle measurements for §3.5 / §3.6:
   that unit stops. With a stand-in for a runner unit (`KillMode=control-group`)
   running `exec systemd-run --scope -p BindsTo=… podman … run --rm …` under
   gVisor, `systemctl --user stop` of the unit left no container record and no
-  sentry.
+  sentry. `systemctl --user restart` (what `scripts/restart.py` runs) did the
+  same for the old sandbox, returned 0, and the unit came back active
+  (measured at final review).
 
 krun and kata were evaluated and rejected; see §9.
 
@@ -172,7 +174,11 @@ them would make the log line claim a bound that does not exist).
   `<mem>` to itself. The value is not adjusted; the overhead is measured once
   during implementation and written in the README.
 - Before the exec, the wrapper probes with the operation it is about to rely
-  on: `systemd-run --user --scope --quiet --collect true`. Non-zero → exit 2:
+  on: a scope with the same `MemoryMax=` whose command reads `memory.max` back
+  from its own cgroup. Anything but a number (the scope could not be created,
+  or the user manager has no memory controller delegated and would accept the
+  bound without enforcing it) → exit 2. Changed at final review from a bare
+  `systemd-run … true`, which could not detect the second case. Message:
   `--runtime=gvisor bounds memory with a
   systemd user scope and cannot create one; set
   HARNESS_SANDBOX_MEMORY=none to start without a bound`.

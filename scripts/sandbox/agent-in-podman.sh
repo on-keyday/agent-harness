@@ -351,8 +351,13 @@ case "$runtime" in
         exit 2
       fi
       mem_systemd=$(printf %s "$mem_limit" | sed 's/[bB]$//; s/k$/K/; s/m$/M/; s/g$/G/')
-      if ! systemd-run --user --scope --quiet --collect true; then
-        echo "[agent-in-podman] --runtime=gvisor bounds memory with a systemd user scope and cannot create one; set HARNESS_SANDBOX_MEMORY=none to start without a bound" >&2
+      # The probe creates a scope with the same bound and reads memory.max back
+      # from inside it: a user manager without the memory controller delegated
+      # accepts MemoryMax= and enforces nothing, which must not pass as a bound.
+      mem_max=$(systemd-run --user --scope --quiet --collect -p "MemoryMax=$mem_systemd" -p MemorySwapMax=0 \
+        sh -c 'cat "/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)/memory.max"') || mem_max=""
+      if [[ ! "$mem_max" =~ ^[0-9]+$ ]]; then
+        echo "[agent-in-podman] --runtime=gvisor bounds memory with a systemd user scope and could not create one that enforces it (memory.max read '$mem_max'); set HARNESS_SANDBOX_MEMORY=none to start without a bound" >&2
         exit 2
       fi
       scope_unit=$(sed -n 's|^0::.*/\([^/]*\.service\)$|\1|p' /proc/self/cgroup)
