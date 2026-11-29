@@ -662,7 +662,12 @@ phase is decided with P2b:
 - `Router.Serve` accepts any `Identity`; today its only caller is `Handle`,
   and no guard enforces that.
 
-Before its plan:
+Both questions below are **DECIDED (operator, 2026-11-30): Q1 (a), Q2 add**.
+Either way, every request is answered as today. Q2 "add" means the effect
+always takes `FromSchedule`, whose permit carries the stored grant that the
+effect uses, and `schedule run` additionally requires its `FireCheck`'s
+permit. So "a firing acts with the stored grant" is held by the types on
+both paths.
 
 - **Q1.** Which permit does an effect take when its guards differ by request?
   `CreateWithinLimits` on a fresh detached open with no recording has no
