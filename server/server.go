@@ -1622,6 +1622,8 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 			s.taskHandler.DropRunnerStateForwards(session.ConnectionID().String())
 			s.taskHandler.DropExecRunsForConn(session.ConnectionID())
 			s.taskHandler.DropIdleWatchersForConn(session.ConnectionID())
+			// Last: the conn_closed event above still names the principal.
+			s.taskHandler.ForgetIdentity(session.ConnectionID())
 		}
 	}()
 

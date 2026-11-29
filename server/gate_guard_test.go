@@ -12,9 +12,11 @@ import (
 	"github.com/on-keyday/agent-harness/server/gate"
 )
 
-// gateCallSites is every call to gate.<one of names> in the server's non-test
-// sources, as "file.go:Func" of the top-level function it sits in (a closure
-// counts as its enclosing function).
+// gateCallSites is every reference to gate.<one of names> in the server's
+// non-test sources -- a call, or the function taken as a value, under whatever
+// name the file imports the package as -- as "file.go:Func" of the top-level
+// function it sits in (a closure counts as its enclosing function). A
+// reference outside any function (a package-level var) is "file.go:package-level".
 func gateCallSites(t *testing.T, names ...string) map[string]bool {
 	t.Helper()
 	want := map[string]bool{}
@@ -36,22 +38,30 @@ func gateCallSites(t *testing.T, names ...string) map[string]bool {
 		if err != nil {
 			t.Fatalf("parse %s: %v", name, err)
 		}
-		for _, d := range f.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Body == nil {
-				continue
+		local := ""
+		for _, imp := range f.Imports {
+			if strings.Trim(imp.Path.Value, `"`) == "github.com/on-keyday/agent-harness/server/gate" {
+				local = "gate"
+				if imp.Name != nil {
+					local = imp.Name.Name
+				}
 			}
-			ast.Inspect(fd.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
+		}
+		if local == "" {
+			continue
+		}
+		for _, d := range f.Decls {
+			where := name + ":package-level"
+			if fd, ok := d.(*ast.FuncDecl); ok {
+				where = name + ":" + fd.Name.Name
+			}
+			ast.Inspect(d, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
 				if !ok {
 					return true
 				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "gate" && want[sel.Sel.Name] {
-					sites[name+":"+fd.Name.Name] = true
+				if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == local && want[sel.Sel.Name] {
+					sites[where] = true
 				}
 				return true
 			})

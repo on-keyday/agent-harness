@@ -10,8 +10,8 @@ package gate
 // IdentityCallers may call OperatorIdentity / TaskIdentity: the handshake
 // functions that record who a connection authenticated as.
 var IdentityCallers = []string{
-	"task_handler.go:RecordClientIdentity",
-	"task_handler.go:RecordCredentialIdentity",
+	"gate_facts.go:RecordClientIdentity",
+	"gate_facts.go:RecordCredentialIdentity",
 }
 
 // ResolveCallers may call Resolve: the server paths that need a connection's

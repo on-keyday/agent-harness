@@ -125,12 +125,20 @@ class LandTest(unittest.TestCase):
             rc, out, err = self.run_land()
         self.assertEqual(rc, 0, err)
         lines = out.splitlines()
-        first = ("land: authorization boundary changed (server/gate/) -- copy this block "
-                 "verbatim into your reply to the operator:")
+        first = ("land: authorization boundary changed (server/gate/, server/gate_facts.go) -- "
+                 "copy this block verbatim into your reply to the operator:")
         self.assertIn(first, lines)
         block = "\n".join(lines[lines.index(first):])
         self.assertIn("server/gate/x.go", block)
         self.assertIn("change server/gate/x.go", block)  # the commit's subject
+
+    def test_a_gate_facts_change_prints_the_notice(self) -> None:
+        commit(self.wt, "server/gate_facts.go", "package server\n")
+        with mock.patch.object(land, "go_deps", return_value=set()):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("authorization boundary changed", out)
+        self.assertIn("server/gate_facts.go", out.split("authorization boundary changed", 1)[1])
 
     def test_no_gate_change_prints_nothing(self) -> None:
         with mock.patch.object(land, "go_deps", return_value=set()):

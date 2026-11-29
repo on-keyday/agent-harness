@@ -203,3 +203,40 @@ func TestUnrecordedConnectionListsNoConnections(t *testing.T) {
 		t.Fatalf("no identity listed %d connections, want none", body.ConnsLen)
 	}
 }
+
+// A connection id names (transport, peer address, a 16-bit id the peer
+// picks), so a later connection can carry the id of one that ended. Its
+// handshake records who IT is: an agent handshaking on the id an operator
+// connection used is its task, not the operator.
+func TestAReusedConnectionIDDoesNotInheritAnIdentity(t *testing.T) {
+	h := newTestHandler(t)
+	weak := h.Tasks.Create("repo", "w", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9838-7")}
+	if st := h.RecordClientIdentity(conn.ConnectionID(), conn, &protocol.ClientHello{Kind: protocol.ClientKind_Cli}); st != protocol.ClientHelloStatus_Ok {
+		t.Fatal(st)
+	}
+	h.ForgetIdentity(conn.ConnectionID()) // the operator connection ends
+	if id := h.identityOf(conn.ConnectionID()); id != (gate.Identity{}) {
+		t.Fatalf("after the connection ended its id still names %+v", id)
+	}
+	var agent protocol.ClientHello
+	agent.Kind = protocol.ClientKind_Agent
+	agent.SetAgentInfo(protocol.AgentInfo{TaskId: hexToTaskID(t, weak)})
+	if st := h.RecordClientIdentity(conn.ConnectionID(), conn, &agent); st != protocol.ClientHelloStatus_Ok {
+		t.Fatal(st)
+	}
+	if id := h.identityOf(conn.ConnectionID()); id.IsOperator() || id.Task() != hexToTaskID(t, weak) {
+		t.Fatalf("the agent on a reused id is %+v, want its task", id)
+	}
+	// Even if a teardown were missed, a handshake records who it proved.
+	if st := h.RecordClientIdentity(conn.ConnectionID(), conn, &protocol.ClientHello{Kind: protocol.ClientKind_Cli}); st != protocol.ClientHelloStatus_Ok {
+		t.Fatal(st)
+	}
+	if st := h.RecordClientIdentity(conn.ConnectionID(), conn, &agent); st != protocol.ClientHelloStatus_Ok {
+		t.Fatal(st)
+	}
+	if id := h.identityOf(conn.ConnectionID()); id.IsOperator() {
+		t.Fatal("a handshake on an id with a stale operator identity kept the operator")
+	}
+}

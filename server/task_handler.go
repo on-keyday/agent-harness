@@ -364,117 +364,7 @@ func (h *TaskHandler) lookupPrincipal(connID objproto.ConnectionID) protocol.Tas
 	return h.identityOf(connID).Task()
 }
 
-// RecordClientIdentity records the client kind and (for agent connections) the
-// principal TaskID for the given connection, calling OnAgentHello when wired.
-// It does NOT send any wire response — the caller is responsible for that.
-// Returns the resulting ClientHelloStatus (Ok on success, or a failure code if
-// OnAgentHello rejected the agent ticket).
-//
-// This method is the recording-only half of the ClientHello case in Handle.
-// The standalone ClientHello path calls it then sends a TaskControlResponse.
-// The merged-PSK gate path calls it directly (no response — the gate's own
-// PskAuthResponse is the sole client handshake ack).
-func (h *TaskHandler) RecordClientIdentity(cid objproto.ConnectionID, conn ConnHandle, hello *protocol.ClientHello) protocol.ClientHelloStatus {
-	status := protocol.ClientHelloStatus_Ok
-	// S-D18: ClientKind.schedule is the server's own mark on what a schedule
-	// started (resumed_by_kind / origin_kind); no connection may claim it.
-	// ClientKind.credential is given only by the credential handshake
-	// (RecordCredentialIdentity): a hello claiming it proved no key, and would
-	// be attributed as a credential while holding no principal.
-	if hello.Kind == protocol.ClientKind_Schedule || hello.Kind == protocol.ClientKind_Credential {
-		return protocol.ClientHelloStatus_NotPermitted
-	}
-	if hello.Kind == protocol.ClientKind_Agent {
-		if info := hello.AgentInfo(); info != nil && h.OnAgentHello != nil {
-			status = h.OnAgentHello(conn, info)
-		}
-	}
 
-	// Record kind for task-origin attribution only on success, so a rejected
-	// agent is not attributed as kind=agent.
-	if status == protocol.ClientHelloStatus_Ok {
-		h.clientKindsMu.Lock()
-		if h.clientKinds == nil {
-			h.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
-		}
-		h.clientKinds[cid] = hello.Kind
-		h.clientKindsMu.Unlock()
-		// The handshake's identity is the connection's for good: a later hello
-		// (which AllowsMessage drops in production) never replaces it, so an
-		// agent cannot re-introduce itself as an operator kind. An agent acts
-		// as its task; an agent hello naming no task records nothing (only
-		// test wiring without OnAgentHello gets here) and holds nothing.
-		// Every other kind proved the operator PSK at the handshake.
-		switch {
-		case h.identityOf(cid) != (gate.Identity{}):
-		case hello.Kind == protocol.ClientKind_Agent:
-			if info := hello.AgentInfo(); info != nil && info.TaskId.Id != ([16]byte{}) {
-				h.recordIdentity(cid, gate.TaskIdentity(info.TaskId, [32]byte{}))
-			}
-		default:
-			h.recordIdentity(cid, gate.OperatorIdentity())
-		}
-		// Notify the server that identity is now established so it can
-		// emit a conn_identified event on conns.status.
-		if h.OnConnIdentified != nil {
-			h.OnConnIdentified(conn.ConnectionID())
-		}
-	}
-	return status
-}
-
-// RecordCredentialIdentity records a connection the gate accepted under
-// AuthRole.credential: its kind is ClientKind_Credential and its principal is
-// the credential task tid, exactly as an agent's is its task (D6). pub is the
-// public key the gate verified the signature against; the connection's
-// authority is bound to it (principalRecord), so it ends when the credential
-// is re-keyed even while the connection is still open (D18: a replaced key is
-// never valid again). It sends no wire response; the gate's PskAuthResponse
-// is the handshake's answer.
-//
-// A zero tid is refused before anything is recorded: it names no task, so the
-// credential handshake would have proved nothing. A zero pub is refused too:
-// no live credential has it (CredentialLive), so it can only mean the key
-// never reached here.
-//
-// Liveness is read again AFTER the principal is recorded, against pub. A
-// revoke or re-key landing between the gate's check and this call either
-// finds this connection when it closes the task's connections (it is already
-// recorded), or is seen here: the task ended, or its key is no longer pub.
-// Only an accepted connection gets a board identity (OnCredentialHello), and
-// the re-check and that attach hold credentialMu, so no re-key or end lands
-// between them.
-func (h *TaskHandler) RecordCredentialIdentity(cid objproto.ConnectionID, conn ConnHandle, tid protocol.TaskID, pub [32]byte) protocol.ClientHelloStatus {
-	if tid.Id == ([16]byte{}) || pub == ([32]byte{}) {
-		return protocol.ClientHelloStatus_NotPermitted
-	}
-	h.clientKindsMu.Lock()
-	if h.clientKinds == nil {
-		h.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
-	}
-	h.clientKinds[cid] = protocol.ClientKind_Credential
-	h.clientKindsMu.Unlock()
-	h.recordIdentity(cid, gate.TaskIdentity(tid, pub))
-
-	idHex := hex.EncodeToString(tid.Id[:])
-	now := time.Now()
-	// The check and the board attach are one step against a re-key or an end
-	// (credentialMu).
-	h.credentialMu.Lock()
-	if cur, state, ok := h.Tasks.CredentialLive(idHex, now); !ok || state != CredentialLive || cur != pub {
-		h.credentialMu.Unlock()
-		return protocol.ClientHelloStatus_NotPermitted
-	}
-	h.Tasks.TouchCredential(idHex, now)
-	if h.OnCredentialHello != nil {
-		h.OnCredentialHello(conn, tid)
-	}
-	h.credentialMu.Unlock()
-	if h.OnConnIdentified != nil {
-		h.OnConnIdentified(conn.ConnectionID())
-	}
-	return protocol.ClientHelloStatus_Ok
-}
 
 // denyTaskControl rejects a capability-gated request with a typed
 // PermissionDenied response carrying the requested kind and the missing cap.
@@ -956,7 +846,13 @@ func (h *TaskHandler) serveClientHello(c *call) {
 	cid := conn.ConnectionID()
 	slog.Info("client hello", "kind", hello.Kind.String(), "cid", cid)
 
-	status := h.RecordClientIdentity(cid, conn, hello)
+	// A connection is who its handshake proved; a second hello on it
+	// (AllowsMessage drops one in production) would let an agent re-introduce
+	// itself as an operator kind, so it is refused and changes nothing.
+	status := protocol.ClientHelloStatus_NotPermitted
+	if h.identityOf(cid) == (gate.Identity{}) {
+		status = h.RecordClientIdentity(cid, conn, hello)
+	}
 
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ClientHello, RequestId: req.Header.RequestId}
 	resp.SetClientHello(protocol.ClientHelloResponse{Status: status})

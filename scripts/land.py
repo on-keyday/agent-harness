@@ -22,7 +22,7 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    else refreshes it.
 6. Print which running parts the landed paths touch: the daemons need a
    restart, the WebUI a browser reload.
-7. When the landed commits change server/gate/ (the authorization boundary),
+7. When the landed commits change the authorization boundary (GATE_PATHS),
    print a block naming the change, for the lander to relay to the operator.
 
 Each step that fails stops the run with nothing after it done, and says which
@@ -109,20 +109,25 @@ def restart_hints(paths: list[str], module: str, server_deps: set[str] | None,
     return out
 
 
-def gate_notice(root: Path, base: str, head: str) -> list[str]:
-    """The lines that show a change to server/gate/ in base..head, or [].
+# The authorization boundary: package gate, where the server decides what a
+# peer may do, and gate_facts.go, the one implementation of its Facts and the
+# handshake functions that record who a connection is. Every widening of it (an
+# exception, a listed caller, an identity rule) is a change to one of these.
+GATE_PATHS = ["server/gate/", "server/gate_facts.go"]
 
-    server/gate/ is where the server decides what a peer may do, and every
-    widening of it (an exception, a listed caller) is a change to that
-    directory. Landing is not blocked; the change is shown. The block says to
-    relay itself because a lander's tool output does not reach the operator.
+
+def gate_notice(root: Path, base: str, head: str) -> list[str]:
+    """The lines that show a change to GATE_PATHS in base..head, or [].
+
+    Landing is not blocked; the change is shown. The block says to relay itself
+    because a lander's tool output does not reach the operator.
     """
-    if base == head or not git(root, "diff", "--name-only", f"{base}..{head}", "--", "server/gate/"):
+    if base == head or not git(root, "diff", "--name-only", f"{base}..{head}", "--", *GATE_PATHS):
         return []
-    out = ["land: authorization boundary changed (server/gate/) -- copy this block "
-           "verbatim into your reply to the operator:"]
-    out += ["  " + l for l in git(root, "diff", "--stat", f"{base}..{head}", "--", "server/gate/").splitlines()]
-    out += ["  " + l for l in git(root, "log", "--format=%s", f"{base}..{head}", "--", "server/gate/").splitlines()]
+    out = ["land: authorization boundary changed (" + ", ".join(GATE_PATHS) + ") -- "
+           "copy this block verbatim into your reply to the operator:"]
+    out += ["  " + l for l in git(root, "diff", "--stat", f"{base}..{head}", "--", *GATE_PATHS).splitlines()]
+    out += ["  " + l for l in git(root, "log", "--format=%s", f"{base}..{head}", "--", *GATE_PATHS).splitlines()]
     return out
 
 
