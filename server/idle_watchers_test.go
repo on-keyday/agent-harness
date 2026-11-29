@@ -121,15 +121,15 @@ func TestIdleWatchers_OperatorSeesAllAgentSeesOwn(t *testing.T) {
 	wb := armBoardWatcher(h, target, b, bConn)
 	wo := armBoardWatcher(h, target, protocol.TaskID{}, asOperator(h, objproto.MustParseConnectionID("ws:127.0.0.1:9601-3")))
 
-	if got := h.visibleIdleWatchers(opConn, protocol.TaskID{}); len(got) != 3 {
+	if got := h.visibleIdleWatchers(pOf(h, opConn), protocol.TaskID{}); len(got) != 3 {
 		t.Fatalf("operator sees %d watchers, want 3", len(got))
 	}
-	got := h.visibleIdleWatchers(aConn, protocol.TaskID{})
+	got := h.visibleIdleWatchers(pOf(h, aConn), protocol.TaskID{})
 	if len(got) != 1 || got[0].WatcherId != wa {
 		t.Fatalf("agent A sees %+v, want only watcher %d", got, wa)
 	}
 	for _, id := range []uint64{wb, wo} {
-		r := h.handleAwaitIdleKill(aConn, &protocol.AwaitIdleKillRequest{WatcherId: id})
+		r := h.handleAwaitIdleKill(pOf(h, aConn), &protocol.AwaitIdleKillRequest{WatcherId: id})
 		if r.Status != protocol.AwaitIdleKillStatus_NotFound {
 			t.Fatalf("A killing %d: %v, want NotFound", id, r.Status)
 		}
@@ -137,10 +137,10 @@ func TestIdleWatchers_OperatorSeesAllAgentSeesOwn(t *testing.T) {
 			t.Fatalf("watcher %d gone after a refused kill", id)
 		}
 	}
-	if r := h.handleAwaitIdleKill(aConn, &protocol.AwaitIdleKillRequest{WatcherId: wa}); r.Status != protocol.AwaitIdleKillStatus_Ok {
+	if r := h.handleAwaitIdleKill(pOf(h, aConn), &protocol.AwaitIdleKillRequest{WatcherId: wa}); r.Status != protocol.AwaitIdleKillStatus_Ok {
 		t.Fatalf("A killing its own: %v, want Ok", r.Status)
 	}
-	if r := h.handleAwaitIdleKill(opConn, &protocol.AwaitIdleKillRequest{WatcherId: wb}); r.Status != protocol.AwaitIdleKillStatus_Ok {
+	if r := h.handleAwaitIdleKill(pOf(h, opConn), &protocol.AwaitIdleKillRequest{WatcherId: wb}); r.Status != protocol.AwaitIdleKillStatus_Ok {
 		t.Fatalf("operator killing B's: %v, want Ok", r.Status)
 	}
 }
@@ -157,7 +157,7 @@ func TestIdleWatchers_AgentLosesSightWhenScopeNarrows(t *testing.T) {
 	a := hexToTaskID(t, aHex)
 	h.recordIdentity(objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"), gate.TaskIdentity(a, [32]byte{}))
 	armBoardWatcher(h, "ee000000000000000000000000000000", a, objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"))
-	if got := h.visibleIdleWatchers(objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"), protocol.TaskID{}); len(got) != 0 {
+	if got := h.visibleIdleWatchers(pOf(h, objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")), protocol.TaskID{}); len(got) != 0 {
 		t.Fatalf("agent sees %d watchers on an out-of-scope task, want 0", len(got))
 	}
 }
@@ -204,7 +204,7 @@ func TestHandleAwaitIdle_ReplyKilledAnswersCancelled(t *testing.T) {
 	waitFor(t, func() bool { return len(h.idleWatchers().list("")) == 1 })
 	id := h.idleWatchers().list("")[0].id
 
-	if r := h.handleAwaitIdleKill(objproto.ConnectionID{}, &protocol.AwaitIdleKillRequest{WatcherId: id}); r.Status != protocol.AwaitIdleKillStatus_Ok {
+	if r := h.handleAwaitIdleKill(pOf(h, objproto.ConnectionID{}), &protocol.AwaitIdleKillRequest{WatcherId: id}); r.Status != protocol.AwaitIdleKillStatus_Ok {
 		t.Fatalf("kill: %v", r.Status)
 	}
 	waitFor(t, func() bool { return len(conn.Sent()) == 1 })
@@ -239,7 +239,7 @@ func TestHandleAwaitIdle_BoardKilledPublishesNothing(t *testing.T) {
 	req := protocol.AwaitIdleRequest{TaskId: tid, ThresholdMs: 50, Sink: protocol.AwaitSink_Board}
 	req.SetTopic([]byte("chat.deadbeef"))
 	resp := awaitIdleViaHandle(t, h, conn, req)
-	if r := h.handleAwaitIdleKill(objproto.ConnectionID{}, &protocol.AwaitIdleKillRequest{WatcherId: resp.WatcherId}); r.Status != protocol.AwaitIdleKillStatus_Ok {
+	if r := h.handleAwaitIdleKill(pOf(h, objproto.ConnectionID{}), &protocol.AwaitIdleKillRequest{WatcherId: resp.WatcherId}); r.Status != protocol.AwaitIdleKillStatus_Ok {
 		t.Fatalf("kill: %v", r.Status)
 	}
 	runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte("x")))
@@ -270,7 +270,7 @@ func TestIdleWatcher_FireKillRaceHasOneWinner(t *testing.T) {
 		tcr.SetAwaitIdle(protocol.AwaitIdleRequest{TaskId: tid, ThresholdMs: 1, Sink: protocol.AwaitSink_Reply})
 		h.Handle(conn, tcr.MustAppend(nil))
 		// id is 1: a fresh handler per iteration.
-		kr := h.handleAwaitIdleKill(objproto.ConnectionID{}, &protocol.AwaitIdleKillRequest{WatcherId: 1})
+		kr := h.handleAwaitIdleKill(pOf(h, objproto.ConnectionID{}), &protocol.AwaitIdleKillRequest{WatcherId: 1})
 		waitFor(t, func() bool { return len(conn.Sent()) >= 1 })
 		time.Sleep(2 * idleWatchTick)
 		if n := len(conn.Sent()); n != 1 {

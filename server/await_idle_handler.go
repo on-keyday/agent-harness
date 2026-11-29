@@ -11,6 +11,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -40,7 +41,7 @@ const defaultAwaitIdleThreshold = 2500 * time.Millisecond
 // (request_id correlation makes a delayed TaskControlResponse safe). If the
 // requester's conn is gone by then, the send is a harmless error — the
 // watcher is one-shot and gone either way, no leak.
-func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, p gate.Principal, req *protocol.TaskControlRequest) {
 	ai := req.AwaitIdle()
 	if ai == nil {
 		slog.Error("TaskHandler: AwaitIdle variant is nil")
@@ -92,7 +93,7 @@ func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, req *protocol.TaskControl
 		// publish to itself (reach spec §2). An operator connection has no
 		// principal task and is not reach-checked, like the rest of the
 		// operator face.
-		if h.lookupPrincipal(conn.ConnectionID()).Id != ([16]byte{}) &&
+		if !p.IsOperator() &&
 			!h.Board.Publishable(h.boardState(conn), topic) {
 			h.denyTaskControl(conn, protocol.TaskControlKind_AwaitIdle, requestID, authority.RequestNeed(req).Later[0].Report)
 			return

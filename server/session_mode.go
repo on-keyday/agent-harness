@@ -8,7 +8,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // handleSessionMode switches a running session task between foreground and
@@ -16,7 +16,7 @@ import (
 // target in cancel's scope, as for cancel: an out-of-scope task answers
 // not_found. A task may not switch its own run mode
 // (below).
-func (h *TaskHandler) handleSessionMode(cid objproto.ConnectionID, conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleSessionMode(p gate.Principal, conn ConnHandle, req *protocol.TaskControlRequest) {
 	respond := func(st protocol.SessionModeStatus, msg string) {
 		r := protocol.SessionModeResponse{Status: st}
 		if msg != "" {
@@ -40,7 +40,7 @@ func (h *TaskHandler) handleSessionMode(cid objproto.ConnectionID, conn ConnHand
 
 	// A task may not switch itself, in either direction: to foreground it
 	// would drop its own deadline, to background it could replace it.
-	if self := h.lookupPrincipal(cid); self == sm.TaskId && self.Id != ([16]byte{}) {
+	if self := p.Actor(); self == sm.TaskId && self.Id != ([16]byte{}) {
 		respond(protocol.SessionModeStatus_SelfSwitchRefused, "a task may not switch its own run mode")
 		return
 	}
@@ -50,11 +50,11 @@ func (h *TaskHandler) handleSessionMode(cid objproto.ConnectionID, conn ConnHand
 	// reach. (A task switching itself is refused above.)
 	unbinds := !sm.Background() && h.boundScheduleOf(taskID) != ""
 	if unbinds {
-		if !hasCap(h.callerCaps(cid), authority.UnbindCap) {
+		if !p.Has(authority.UnbindCap) {
 			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, authority.UnbindCap)
 			return
 		}
-		if reach, _ := h.unbindRefusal(h.principalOf(cid), taskID); !reach {
+		if reach, _ := h.unbindRefusal(p, taskID); !reach {
 			respond(protocol.SessionModeStatus_NotFound, "")
 			return
 		}
@@ -109,7 +109,7 @@ func (h *TaskHandler) handleSessionMode(cid objproto.ConnectionID, conn ConnHand
 		h.disarmRunWatcher(taskID)
 	}
 	if unbinds {
-		h.unbindSchedule(taskID, h.lookupClientKind(cid), h.lookupPrincipal(cid))
+		h.unbindSchedule(taskID, h.lookupClientKind(conn.ConnectionID()), p.Actor())
 	}
 	respond(protocol.SessionModeStatus_Ok, "")
 	if h.OnChange != nil {

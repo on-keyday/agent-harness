@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // handleLifecycleSet records the caller's OWN lifecycle state, as reported by
@@ -14,7 +15,7 @@ import (
 // capability is needed and an operator connection is refused. A report whose
 // reporter stamp is older than the stored one is answered stale and publishes
 // nothing: async hooks may land out of order.
-func (h *TaskHandler) handleLifecycleSet(conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleLifecycleSet(conn ConnHandle, p gate.Principal, req *protocol.TaskControlRequest) {
 	respond := func(status protocol.LifecycleSetStatus, at int64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_LifecycleSet, RequestId: req.Header.RequestId}
 		resp.SetLifecycleSet(protocol.LifecycleSetResponse{Status: status, LifecycleAt: uint64(at)})
@@ -25,15 +26,14 @@ func (h *TaskHandler) handleLifecycleSet(conn ConnHandle, req *protocol.TaskCont
 		respond(protocol.LifecycleSetStatus_BadRequest, 0)
 		return
 	}
-	cid := conn.ConnectionID()
-	pid := h.lookupPrincipal(cid)
+	pid := p.Actor()
 	if pid.Id == ([16]byte{}) {
 		respond(protocol.LifecycleSetStatus_NoPrincipal, 0)
 		return
 	}
 	// Only while the principal holds anything (principalRecord), as for
 	// progress_set: an ended or re-keyed-away credential writes nothing.
-	if !h.principalOf(cid).Holds() {
+	if !p.Holds() {
 		respond(protocol.LifecycleSetStatus_NotFound, 0)
 		return
 	}

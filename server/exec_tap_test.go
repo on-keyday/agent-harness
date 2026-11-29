@@ -67,7 +67,7 @@ func TestOpenExecTapRefusalsAreOneAnswer(t *testing.T) {
 
 	for name, id := range map[string]uint64{"unknown": 999, "zero": 0, "invisible": e.execID} {
 		conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9980-1"))
-		got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: id}, cid)
+		got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: id}, pOf(h, cid))
 		if got.Status != protocol.OpenExecTapStatus_NoSuchExec || got.StreamId != 0 {
 			t.Fatalf("%s: status %v stream %d", name, got.Status, got.StreamId)
 		}
@@ -77,7 +77,7 @@ func TestOpenExecTapRefusalsAreOneAnswer(t *testing.T) {
 		VisBase: protocol.ScopeBase_Global, VisBasePresent: true,
 	})
 	conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9981-1"))
-	if got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, cid); got.Status != protocol.OpenExecTapStatus_NoSuchExec {
+	if got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, pOf(h, cid)); got.Status != protocol.OpenExecTapStatus_NoSuchExec {
 		t.Fatalf("visible but out of action scope: %v", got.Status)
 	}
 	if e.tapCount() != 0 {
@@ -94,7 +94,7 @@ func TestOpenExecTapAttachesAndIsCountedOnTheListing(t *testing.T) {
 	// sibling's comment on why noopBidiStream would race this test).
 	conn.nextBidi = newRecordingBidiStream(78)
 
-	got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, conn.ConnectionID())
+	got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, pOf(h, conn.ConnectionID()))
 	if got.Status != protocol.OpenExecTapStatus_Ok {
 		t.Fatalf("status %v", got.Status)
 	}
@@ -116,7 +116,7 @@ func TestEveryRemovalPathEndsTheTapsWithItsOutcome(t *testing.T) {
 			h.onExecRunFinished(&protocol.ExecRunFinished{ExecId: e.execID, ExitCode: 3, Kind: protocol.ExecEventKind_Exited})
 		}, protocol.ExecEventKind_Exited, 3},
 		{"killed", func(h *TaskHandler, e *execRun) {
-			h.handleExecRunKill(objproto.ConnectionID{}, &protocol.ExecRunKillRequest{ExecId: e.execID})
+			h.handleExecRunKill(pOf(h, objproto.ConnectionID{}), &protocol.ExecRunKillRequest{ExecId: e.execID})
 		}, protocol.ExecEventKind_Killed, -1},
 		{"client gone", func(h *TaskHandler, e *execRun) { h.DropExecRunsForConn(e.clientCID) },
 			protocol.ExecEventKind_Killed, -1},
@@ -167,7 +167,7 @@ func TestExecTapStreamEndsWhenTheExecEnds(t *testing.T) {
 	recordOperator(h, conn.ConnectionID())
 	st := newRecordingBidiStream(79)
 	conn.nextBidi = st
-	if got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, conn.ConnectionID()); got.Status != protocol.OpenExecTapStatus_Ok {
+	if got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, pOf(h, conn.ConnectionID())); got.Status != protocol.OpenExecTapStatus_Ok {
 		t.Fatalf("status %v", got.Status)
 	}
 	h.onExecRunFinished(&protocol.ExecRunFinished{ExecId: e.execID, Kind: protocol.ExecEventKind_Exited})
@@ -190,7 +190,7 @@ func TestExecTapIsReapedWhenTheReaderLeavesAQuietExec(t *testing.T) {
 	recordOperator(h, conn.ConnectionID())
 	st := newRecordingBidiStream(80)
 	conn.nextBidi = st
-	h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, conn.ConnectionID())
+	h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, pOf(h, conn.ConnectionID()))
 	if e.tapCount() != 1 {
 		t.Fatal("tap not attached")
 	}

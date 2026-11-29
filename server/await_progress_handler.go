@@ -11,6 +11,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -26,7 +27,7 @@ import (
 // at once, so a write landing between the caller's `ls` and its arm is not
 // missed. That check runs before the terminal check, so a line written just
 // before the task ended is delivered rather than task_ended.
-func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, p gate.Principal, req *protocol.TaskControlRequest) {
 	ap := req.AwaitProgress()
 	requestID := req.Header.RequestId
 	respond := func(status protocol.AwaitProgressStatus, at int64, text string, watcherID uint64) {
@@ -58,7 +59,7 @@ func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, req *protocol.TaskCon
 			respond(protocol.AwaitProgressStatus_BadRequest, 0, "", 0)
 			return
 		}
-		if h.lookupPrincipal(connID).Id != ([16]byte{}) && !h.Board.Publishable(h.boardState(conn), topic) {
+		if !p.IsOperator() && !h.Board.Publishable(h.boardState(conn), topic) {
 			h.denyTaskControl(conn, protocol.TaskControlKind_AwaitProgress, requestID, authority.RequestNeed(req).Later[0].Report)
 			return
 		}

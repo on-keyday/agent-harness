@@ -33,7 +33,7 @@ func TestOpenForwardTapUnknownIDIsNoSuchForward(t *testing.T) {
 	conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9970-1"))
 	_ = p
 
-	got := h.handleOpenForwardTap(conn, &protocol.OpenForwardTapRequest{ForwardId: 999}, conn.ConnectionID())
+	got := h.handleOpenForwardTap(conn, &protocol.OpenForwardTapRequest{ForwardId: 999}, pOf(h, conn.ConnectionID()))
 	if got.Status != protocol.OpenForwardTapStatus_NoSuchForward {
 		t.Fatalf("status %v", got.Status)
 	}
@@ -51,7 +51,7 @@ func TestOpenForwardTapInvisibleForwardIsNotAnOracle(t *testing.T) {
 	cid := bindPrincipal(t, h, c)
 	conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9971-1"))
 
-	got := h.handleOpenForwardTap(conn, &protocol.OpenForwardTapRequest{ForwardId: pf.forwardID}, cid)
+	got := h.handleOpenForwardTap(conn, &protocol.OpenForwardTapRequest{ForwardId: pf.forwardID}, pOf(h, cid))
 	if got.Status != protocol.OpenForwardTapStatus_NoSuchForward {
 		t.Fatalf("an invisible forward must answer no_such_forward, got %v", got.Status)
 	}
@@ -75,7 +75,7 @@ func TestOpenForwardTapRefusesOutOfActionScope(t *testing.T) {
 	})
 	conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9972-1"))
 
-	got := h.handleOpenForwardTap(conn, &protocol.OpenForwardTapRequest{ForwardId: pf.forwardID}, cid)
+	got := h.handleOpenForwardTap(conn, &protocol.OpenForwardTapRequest{ForwardId: pf.forwardID}, pOf(h, cid))
 	if got.Status != protocol.OpenForwardTapStatus_NoSuchForward {
 		t.Fatalf("a forward visible but out of action scope must be refused, got %v", got.Status)
 	}
@@ -100,7 +100,7 @@ func TestOpenForwardTapAttachesAndIsCountedOnTheListing(t *testing.T) {
 	got := h.handleOpenForwardTap(conn, &protocol.OpenForwardTapRequest{
 		ForwardId:       pf.forwardID,
 		DirectionFilter: protocol.ForwardTapFilter_Both,
-	}, conn.ConnectionID())
+	}, pOf(h, conn.ConnectionID()))
 	if got.Status != protocol.OpenForwardTapStatus_Ok {
 		t.Fatalf("status %v", got.Status)
 	}

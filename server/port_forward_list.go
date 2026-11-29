@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -15,7 +16,7 @@ import (
 // TaskControlResponse{ListPortForwards} carries only the stream id, and the
 // actual PortForwardListResultBody is encoded onto the stream so the response
 // fits in any path MTU.
-func (h *TaskHandler) handleListPortForwards(conn ConnHandle, requestID uint32, connID objproto.ConnectionID, filter protocol.TaskID, askEndpoints bool) {
+func (h *TaskHandler) handleListPortForwards(conn ConnHandle, requestID uint32, p gate.Principal, filter protocol.TaskID, askEndpoints bool) {
 	if askEndpoints && h.ForwardEndpointDropsFn != nil {
 		// OFF the receive goroutine, and not as an optimisation. Filling the
 		// endpoint drops asks the forward's own CLIENT, which is very often the
@@ -23,13 +24,13 @@ func (h *TaskHandler) handleListPortForwards(conn ConnHandle, requestID uint32, 
 		// are handled serially, so the answer would arrive on the goroutine
 		// blocked waiting for it. The same deadlock handleTrsfState's client
 		// branch has a comment about.
-		go h.listPortForwards(conn, requestID, connID, filter, true)
+		go h.listPortForwards(conn, requestID, p, filter, true)
 		return
 	}
-	h.listPortForwards(conn, requestID, connID, filter, false)
+	h.listPortForwards(conn, requestID, p, filter, false)
 }
 
-func (h *TaskHandler) listPortForwards(conn ConnHandle, requestID uint32, connID objproto.ConnectionID, filter protocol.TaskID, askEndpoints bool) {
+func (h *TaskHandler) listPortForwards(conn ConnHandle, requestID uint32, p gate.Principal, filter protocol.TaskID, askEndpoints bool) {
 	respond := func(streamID uint64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ListPortForwards, RequestId: requestID}
 		resp.SetListPortForwards(protocol.PortForwardListResult{StreamId: streamID})
@@ -37,7 +38,7 @@ func (h *TaskHandler) listPortForwards(conn ConnHandle, requestID uint32, connID
 		conn.SendMessage(out) //nolint:errcheck
 	}
 
-	forwards := h.visiblePortForwards(connID, filter)
+	forwards := h.visiblePortForwards(p, filter)
 	if askEndpoints && h.ForwardEndpointDropsFn != nil {
 		h.ForwardEndpointDropsFn(context.Background(), forwards)
 	}
@@ -81,8 +82,8 @@ func (h *TaskHandler) listPortForwards(conn ConnHandle, requestID uint32, connID
 // This reap is now the backstop: a task's end reaps its forwards eagerly
 // (reapTaskPortForwards, from the task_ended publication). It still catches a
 // registration that raced the end, at the cost of one status read per row.
-func (h *TaskHandler) visiblePortForwards(connID objproto.ConnectionID, filter protocol.TaskID) []protocol.PortForwardInfo {
-	all, allowed := h.visibleToCaller(connID)
+func (h *TaskHandler) visiblePortForwards(p gate.Principal, filter protocol.TaskID) []protocol.PortForwardInfo {
+	all, allowed := p.VisibleSet()
 	filterHex := ""
 	if filter.Id != ([16]byte{}) {
 		filterHex = hex.EncodeToString(filter.Id[:])
@@ -293,12 +294,12 @@ func (h *TaskHandler) handleForwardEnded(conn ConnHandle, msg *protocol.ForwardE
 // killPortForward closes one registration on request. An id the caller cannot see
 // answers no_such_forward, identical to an unknown id: a distinct "denied" would
 // let a confined agent probe ids to learn which forwards exist.
-func (h *TaskHandler) killPortForward(connID objproto.ConnectionID, id uint64) protocol.KillPortForwardStatus {
+func (h *TaskHandler) killPortForward(p gate.Principal, id uint64) protocol.KillPortForwardStatus {
 	pf, ok := h.pforwards().get(id)
 	if !ok {
 		return protocol.KillPortForwardStatus_NoSuchForward
 	}
-	all, allowed := h.visibleToCaller(connID)
+	all, allowed := p.VisibleSet()
 	if !all && !allowed[pf.taskIDHex] {
 		return protocol.KillPortForwardStatus_NoSuchForward
 	}

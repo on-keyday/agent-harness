@@ -8,6 +8,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // maxProgressBytes bounds a progress line: one line in a task list, and well
@@ -42,7 +43,7 @@ func validateProgressText(text string, clear bool) error {
 // connection's principal, never a task id from the request — the request has
 // none — so no capability is needed: it cannot touch anyone else's row. An
 // operator connection has no principal and is refused.
-func (h *TaskHandler) handleProgressSet(conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleProgressSet(conn ConnHandle, p gate.Principal, req *protocol.TaskControlRequest) {
 	respond := func(status protocol.ProgressSetStatus, at int64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ProgressSet, RequestId: req.Header.RequestId}
 		resp.SetProgressSet(protocol.ProgressSetResponse{Status: status, ProgressAt: uint64(at)})
@@ -53,8 +54,7 @@ func (h *TaskHandler) handleProgressSet(conn ConnHandle, req *protocol.TaskContr
 		respond(protocol.ProgressSetStatus_BadText, 0)
 		return
 	}
-	cid := conn.ConnectionID()
-	pid := h.lookupPrincipal(cid)
+	pid := p.Actor()
 	if pid.Id == ([16]byte{}) {
 		respond(protocol.ProgressSetStatus_NoPrincipal, 0)
 		return
@@ -63,7 +63,7 @@ func (h *TaskHandler) handleProgressSet(conn ConnHandle, req *protocol.TaskContr
 	// (principalRecord): a credential that ended, or whose key this
 	// connection proved was replaced, writes nothing — as if its row were
 	// gone, which for this connection it is.
-	if !h.principalOf(cid).Holds() {
+	if !p.Holds() {
 		respond(protocol.ProgressSetStatus_NotFound, 0)
 		return
 	}

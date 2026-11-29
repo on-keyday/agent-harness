@@ -336,7 +336,7 @@ func TestVisiblePortForwards_ReapsDeadTaskAndListsRest(t *testing.T) {
 	// The dead task leaves Running only AFTER both forwards were registered.
 	h.Tasks.Cancel(deadHex, protocol.EndReason_Cancelled, protocol.TaskID{})
 
-	got := h.visiblePortForwards(objproto.ConnectionID{}, protocol.TaskID{})
+	got := h.visiblePortForwards(pOf(h, objproto.ConnectionID{}), protocol.TaskID{})
 	if len(got) != 1 || got[0].ForwardId != liveID {
 		t.Fatalf("expected only forward %d, got %+v", liveID, got)
 	}
@@ -366,7 +366,7 @@ func TestVisiblePortForwards_ReapsDeadTaskAndListsRest(t *testing.T) {
 func TestKillPortForward_UnknownIDAndDoubleKill(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
 	recordOperator(h, objproto.ConnectionID{})
-	if st := h.killPortForward(objproto.ConnectionID{}, 9999); st != protocol.KillPortForwardStatus_NoSuchForward {
+	if st := h.killPortForward(pOf(h, objproto.ConnectionID{}), 9999); st != protocol.KillPortForwardStatus_NoSuchForward {
 		t.Fatalf("unknown id: status = %v, want no_such_forward", st)
 	}
 
@@ -376,7 +376,7 @@ func TestKillPortForward_UnknownIDAndDoubleKill(t *testing.T) {
 		control: ctrl, clientCxn: &fakeConn{nextStreamID: 200}}
 	id := h.pforwards().add(pf)
 
-	if st := h.killPortForward(objproto.ConnectionID{}, id); st != protocol.KillPortForwardStatus_Ok {
+	if st := h.killPortForward(pOf(h, objproto.ConnectionID{}), id); st != protocol.KillPortForwardStatus_Ok {
 		t.Fatalf("first kill: status = %v, want ok", st)
 	}
 
@@ -395,7 +395,7 @@ func TestKillPortForward_UnknownIDAndDoubleKill(t *testing.T) {
 	}
 
 	// Exactly one caller may win: the second kill must not also report ok.
-	if st := h.killPortForward(objproto.ConnectionID{}, id); st != protocol.KillPortForwardStatus_NoSuchForward {
+	if st := h.killPortForward(pOf(h, objproto.ConnectionID{}), id); st != protocol.KillPortForwardStatus_NoSuchForward {
 		t.Fatalf("second kill: status = %v, want no_such_forward", st)
 	}
 }
@@ -447,7 +447,7 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 	h.pforwards().add(mk(otherHex, 9003))
 
 	// No filter: own + child visible; the unrelated task's forward is filtered out.
-	got := h.visiblePortForwards(callerCID, protocol.TaskID{})
+	got := h.visiblePortForwards(pOf(h, callerCID), protocol.TaskID{})
 	if len(got) != 2 {
 		t.Fatalf("confined caller: expected 2 visible forwards (own+child), got %d: %+v", len(got), got)
 	}
@@ -462,7 +462,7 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 	// are independently visible without it.
 	var filter protocol.TaskID
 	copyHexToID(t, childHex, &filter)
-	filtered := h.visiblePortForwards(callerCID, filter)
+	filtered := h.visiblePortForwards(pOf(h, callerCID), filter)
 	if len(filtered) != 1 || filtered[0].ForwardId != childID {
 		t.Fatalf("--task filter: expected only forward %d, got %+v", childID, filtered)
 	}
@@ -470,7 +470,7 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 	// --task filter to the out-of-subtree task must not resurrect it: still invisible.
 	var otherFilter protocol.TaskID
 	copyHexToID(t, otherHex, &otherFilter)
-	if got := h.visiblePortForwards(callerCID, otherFilter); len(got) != 0 {
+	if got := h.visiblePortForwards(pOf(h, callerCID), otherFilter); len(got) != 0 {
 		t.Fatalf("--task filter to an out-of-subtree task should stay empty, got %+v", got)
 	}
 }
@@ -498,7 +498,7 @@ func TestKillPortForward_InvisibleForwardNoSuchForward(t *testing.T) {
 		control: newRecordingBidiStream(10), clientCxn: &fakeConn{nextStreamID: 700}}
 	id := h.pforwards().add(pf)
 
-	if st := h.killPortForward(callerCID, id); st != protocol.KillPortForwardStatus_NoSuchForward {
+	if st := h.killPortForward(pOf(h, callerCID), id); st != protocol.KillPortForwardStatus_NoSuchForward {
 		t.Fatalf("invisible forward: status = %v, want no_such_forward", st)
 	}
 	if _, ok := h.pforwards().get(id); !ok {
@@ -756,7 +756,7 @@ func TestKillPortForward_Remote(t *testing.T) {
 		t.Fatalf("register status = %v, want Ok", resp.Status)
 	}
 
-	if st := h.killPortForward(objproto.ConnectionID{}, resp.ForwardId); st != protocol.KillPortForwardStatus_Ok {
+	if st := h.killPortForward(pOf(h, objproto.ConnectionID{}), resp.ForwardId); st != protocol.KillPortForwardStatus_Ok {
 		t.Fatalf("kill: status = %v, want ok", st)
 	}
 	if _, ok := h.pforwards().get(resp.ForwardId); ok {

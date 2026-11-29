@@ -98,7 +98,7 @@ func (e *execActEnv) exec(t *testing.T, conn *fakeConn, req protocol.ExecRunRequ
 	e.runner.nextStreamID = trsf.StreamID(100 + 2*e.execs)
 	req.TaskId, req.PayloadStreamId = e.tid, execBodyStreamID
 	c := gcConn{fakeConn: conn, streams: map[trsf.StreamID]trsf.ReceiveStream{execBodyStreamID: &fakeRecv{data: body}}}
-	return e.h.handleOpenExecRun(c, &req)
+	return e.h.handleOpenExecRun(c, pOf(e.h, c.ConnectionID()), &req)
 }
 
 // sentToRunner is the last exec the runner was told about: its envelope, and
@@ -139,7 +139,7 @@ func TestActionRunResolvesOnTheServer(t *testing.T) {
 	if got := argvOf(body); !reflect.DeepEqual(got, []string{"echo", "hello", "world"}) {
 		t.Fatalf("runner argv %q", got)
 	}
-	rows := e.h.visibleExecRuns(e.cid, protocol.TaskID{})
+	rows := e.h.visibleExecRuns(pOf(e.h, e.cid), protocol.TaskID{})
 	if len(rows) != 1 || !rows[0].ActionPresent() || *rows[0].ActionId() != (protocol.ActionID{Id: a}) ||
 		*rows[0].ActionRevision() != 1 || string(*rows[0].ActionName()) != "hello" {
 		t.Fatalf("exec row: %+v", rows)
@@ -249,7 +249,7 @@ func TestEditedActionRunsTheNewTemplate(t *testing.T) {
 	if _, body := e.sentToRunner(t); !reflect.DeepEqual(argvOf(body), []string{"echo", "two"}) {
 		t.Fatalf("argv %q, want the edited template", argvOf(body))
 	}
-	if rows := e.h.visibleExecRuns(e.cid, protocol.TaskID{}); *rows[0].ActionRevision() != 2 {
+	if rows := e.h.visibleExecRuns(pOf(e.h, e.cid), protocol.TaskID{}); *rows[0].ActionRevision() != 2 {
 		t.Fatalf("row revision %d, want 2", *rows[0].ActionRevision())
 	}
 }
@@ -275,10 +275,10 @@ func TestKillActionExecAllowedRawExecRefused(t *testing.T) {
 	raw := e.exec(t, op, protocol.ExecRunRequest{}, rawArgv("sleep", "60"))
 	wantStatus(t, "operator raw start", raw, protocol.ExecRunStatus_Ok)
 
-	if r := e.h.handleExecRunKill(e.cid, &protocol.ExecRunKillRequest{ExecId: raw.ExecId}); r.Status != protocol.ExecRunStatus_NotFound {
+	if r := e.h.handleExecRunKill(pOf(e.h, e.cid), &protocol.ExecRunKillRequest{ExecId: raw.ExecId}); r.Status != protocol.ExecRunStatus_NotFound {
 		t.Fatalf("kill of a raw-argv exec through a conditioned grant: %v, want not_found", r.Status)
 	}
-	if r := e.h.handleExecRunKill(e.cid, &protocol.ExecRunKillRequest{ExecId: started.ExecId}); r.Status != protocol.ExecRunStatus_Ok {
+	if r := e.h.handleExecRunKill(pOf(e.h, e.cid), &protocol.ExecRunKillRequest{ExecId: started.ExecId}); r.Status != protocol.ExecRunStatus_Ok {
 		t.Fatalf("kill of the action exec: %v, want ok", r.Status)
 	}
 }

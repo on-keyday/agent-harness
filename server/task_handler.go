@@ -738,7 +738,7 @@ func (h *TaskHandler) serveOpenExecRun(c *call) {
 	envCopy := *er
 	requestID := req.Header.RequestId
 	go func() {
-		eresp := h.handleOpenExecRun(conn, &envCopy)
+		eresp := h.handleOpenExecRun(conn, c.Principal, &envCopy)
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenExecRun, RequestId: requestID}
 		resp.SetOpenExecRun(eresp)
 		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
@@ -750,7 +750,6 @@ func (h *TaskHandler) serveOpenExecRun(c *call) {
 func (h *TaskHandler) serveExecRunList(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	// No capability: the listing is bounded by task VISIBILITY inside the
 	// handler, like list_port_forwards.
 	el := req.ExecRunList()
@@ -758,14 +757,13 @@ func (h *TaskHandler) serveExecRunList(c *call) {
 		slog.Error("TaskHandler: ExecRunList variant is nil")
 		return
 	}
-	h.handleExecRunList(conn, req.Header.RequestId, cid, el.TaskFilter)
+	h.handleExecRunList(conn, req.Header.RequestId, c.Principal, el.TaskFilter)
 }
 
 // serveExecRunKill serves ExecRunKill.
 func (h *TaskHandler) serveExecRunKill(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	// Gated inline: the target task is only known after the registry
 	// lookup, exactly as kill_port_forward's direction is.
 	ek := req.ExecRunKill()
@@ -774,7 +772,7 @@ func (h *TaskHandler) serveExecRunKill(c *call) {
 		return
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ExecRunKill, RequestId: req.Header.RequestId}
-	resp.SetExecRunKill(h.handleExecRunKill(cid, ek))
+	resp.SetExecRunKill(h.handleExecRunKill(c.Principal, ek))
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 	conn.SendMessage(out) //nolint:errcheck
 }
@@ -783,21 +781,19 @@ func (h *TaskHandler) serveExecRunKill(c *call) {
 func (h *TaskHandler) serveAwaitList(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	// No capability: bounded inside the handler by idleWatcherVisibleTo.
 	al := req.AwaitList()
 	if al == nil {
 		slog.Error("TaskHandler: AwaitIdleList variant is nil")
 		return
 	}
-	h.handleAwaitIdleList(conn, req.Header.RequestId, cid, al.TaskId)
+	h.handleAwaitIdleList(conn, req.Header.RequestId, c.Principal, al.TaskId)
 }
 
 // serveAwaitKill serves AwaitKill.
 func (h *TaskHandler) serveAwaitKill(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	// No capability, and gated inline for exec_run_kill's reason: the
 	// target is only known after the registry lookup.
 	ak := req.AwaitKill()
@@ -806,7 +802,7 @@ func (h *TaskHandler) serveAwaitKill(c *call) {
 		return
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AwaitKill, RequestId: req.Header.RequestId}
-	resp.SetAwaitKill(h.handleAwaitIdleKill(cid, ak))
+	resp.SetAwaitKill(h.handleAwaitIdleKill(c.Principal, ak))
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 	conn.SendMessage(out) //nolint:errcheck
 }
@@ -866,20 +862,18 @@ func (h *TaskHandler) serveRegisterPortForward(c *call) {
 func (h *TaskHandler) serveListPortForwards(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	lp := req.ListPortForwards()
 	if lp == nil {
 		slog.Error("TaskHandler: ListPortForwards variant is nil")
 		return
 	}
-	h.handleListPortForwards(conn, req.Header.RequestId, cid, lp.TaskId, lp.AskEndpoints == 1)
+	h.handleListPortForwards(conn, req.Header.RequestId, c.Principal, lp.TaskId, lp.AskEndpoints == 1)
 }
 
 // serveKillPortForward serves KillPortForward.
 func (h *TaskHandler) serveKillPortForward(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	kr := req.KillPortForward()
 	if kr == nil {
 		slog.Error("TaskHandler: KillPortForward variant is nil")
@@ -891,23 +885,23 @@ func (h *TaskHandler) serveKillPortForward(c *call) {
 	// enumeration oracle the no_such_forward rule exists to close.
 	outside := false
 	if pf, ok := h.pforwards().get(kr.ForwardId); ok {
-		if all, allowed := h.visibleToCaller(cid); all || allowed[pf.taskIDHex] {
+		if c.Visible(pf.taskIDHex) {
 			need := authority.ForwardCap(pf.direction)
 			// authorize, not hasCap: a forward VISIBLE through the caller's
 			// visibility rank may still belong to a task outside its ACTION
 			// scope, and the two are deliberately different sets. The
 			// object is the registration's port (grant conditions C14).
 			obj := forwardObject(registrationPort(pf.direction, pf.targetPort, pf.bindPort))
-			if !hasCap(h.callerCaps(cid), need) || !h.inScopeIgnoringCondition(cid, need, pf.taskIDHex) {
+			if !c.Has(need) || !c.InScopeIgnoringCondition(need, pf.taskIDHex) {
 				h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, need)
 				return
 			}
-			outside = !h.authorizeObject(cid, need, pf.taskIDHex, obj)
+			outside = !c.AuthorizeObject(need, pf.taskIDHex, obj)
 		}
 	}
 	killStatus := protocol.KillPortForwardStatus_OutsideCondition
 	if !outside {
-		killStatus = h.killPortForward(cid, kr.ForwardId)
+		killStatus = h.killPortForward(c.Principal, kr.ForwardId)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_KillPortForward, RequestId: req.Header.RequestId}
 	resp.SetKillPortForward(protocol.KillPortForwardResponse{Status: killStatus})
@@ -919,14 +913,13 @@ func (h *TaskHandler) serveKillPortForward(c *call) {
 func (h *TaskHandler) serveOpenForwardTap(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	tr := req.OpenForwardTap()
 	if tr == nil {
 		slog.Error("TaskHandler: OpenForwardTap variant is nil")
 		return
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenForwardTap, RequestId: req.Header.RequestId}
-	resp.SetOpenForwardTap(h.handleOpenForwardTap(conn, tr, cid))
+	resp.SetOpenForwardTap(h.handleOpenForwardTap(conn, tr, c.Principal))
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 	conn.SendMessage(out) //nolint:errcheck
 }
@@ -935,14 +928,13 @@ func (h *TaskHandler) serveOpenForwardTap(c *call) {
 func (h *TaskHandler) serveOpenExecTap(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	tr := req.OpenExecTap()
 	if tr == nil {
 		slog.Error("TaskHandler: OpenExecTap variant is nil")
 		return
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenExecTap, RequestId: req.Header.RequestId}
-	resp.SetOpenExecTap(h.handleOpenExecTap(conn, tr, cid))
+	resp.SetOpenExecTap(h.handleOpenExecTap(conn, tr, c.Principal))
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 	conn.SendMessage(out) //nolint:errcheck
 }
@@ -1168,14 +1160,14 @@ func (h *TaskHandler) serveBoardRead(c *call) {
 func (h *TaskHandler) serveProgressSet(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleProgressSet(conn, req)
+	h.handleProgressSet(conn, c.Principal, req)
 }
 
 // serveLifecycleSet serves LifecycleSet.
 func (h *TaskHandler) serveLifecycleSet(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleLifecycleSet(conn, req)
+	h.handleLifecycleSet(conn, c.Principal, req)
 }
 
 // serveProgressClear serves ProgressClear.
@@ -1455,14 +1447,14 @@ func (h *TaskHandler) serveSetParent(c *call) {
 func (h *TaskHandler) serveAwaitIdle(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleAwaitIdle(conn, req)
+	h.handleAwaitIdle(conn, c.Principal, req)
 }
 
 // serveAwaitProgress serves AwaitProgress.
 func (h *TaskHandler) serveAwaitProgress(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleAwaitProgress(conn, req)
+	h.handleAwaitProgress(conn, c.Principal, req)
 }
 
 // serveRunnerEnroll serves RunnerEnroll.
@@ -1566,8 +1558,7 @@ func (h *TaskHandler) serveRunnerDialRemove(c *call) {
 func (h *TaskHandler) serveSessionMode(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
-	h.handleSessionMode(cid, conn, req)
+	h.handleSessionMode(c.Principal, conn, req)
 }
 
 // serveSchedule serves ScheduleCreate, ScheduleEdit, ScheduleDelete, ScheduleRun, ScheduleList, ScheduleShow.

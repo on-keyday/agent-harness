@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -125,22 +126,22 @@ func (r *idleWatcherRegistry) list(taskFilter string) []*idleWatcher {
 // why this is narrower than the exec and forward siblings. Target still
 // visible: arming required the target in scope, a later caps set can narrow
 // that, and the rest of the repo then reports the task as absent.
-func (h *TaskHandler) idleWatcherVisibleTo(connID objproto.ConnectionID, w *idleWatcher) bool {
-	all, allowed := h.visibleToCaller(connID)
+func (h *TaskHandler) idleWatcherVisibleTo(p gate.Principal, w *idleWatcher) bool {
+	all, allowed := p.VisibleSet()
 	if all {
 		return true
 	}
-	return h.lookupPrincipal(connID) == w.requester && allowed[w.taskIDHex]
+	return p.Actor() == w.requester && allowed[w.taskIDHex]
 }
 
-func (h *TaskHandler) visibleIdleWatchers(connID objproto.ConnectionID, filter protocol.TaskID) []protocol.AwaitIdleWatcherInfo {
+func (h *TaskHandler) visibleIdleWatchers(p gate.Principal, filter protocol.TaskID) []protocol.AwaitIdleWatcherInfo {
 	taskFilter := ""
 	if filter.Id != ([16]byte{}) {
 		taskFilter = hex.EncodeToString(filter.Id[:])
 	}
 	out := make([]protocol.AwaitIdleWatcherInfo, 0, 8)
 	for _, w := range h.idleWatchers().list(taskFilter) {
-		if !h.idleWatcherVisibleTo(connID, w) {
+		if !h.idleWatcherVisibleTo(p, w) {
 			continue
 		}
 		out = append(out, idleWatcherInfo(w))
@@ -170,7 +171,7 @@ func idleWatcherInfo(w *idleWatcher) protocol.AwaitIdleWatcherInfo {
 // handleAwaitIdleList streams the visible watchers, exactly as
 // handleExecRunList streams execs: the response names a stream, the rows ride
 // it until EOF.
-func (h *TaskHandler) handleAwaitIdleList(conn ConnHandle, requestID uint32, connID objproto.ConnectionID, filter protocol.TaskID) {
+func (h *TaskHandler) handleAwaitIdleList(conn ConnHandle, requestID uint32, p gate.Principal, filter protocol.TaskID) {
 	respond := func(streamID uint64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AwaitList, RequestId: requestID}
 		resp.SetAwaitList(protocol.AwaitIdleListResponse{StreamId: streamID})
@@ -178,7 +179,7 @@ func (h *TaskHandler) handleAwaitIdleList(conn ConnHandle, requestID uint32, con
 		conn.SendMessage(out) //nolint:errcheck
 	}
 	var body protocol.AwaitIdleListBody
-	body.SetWatchers(h.visibleIdleWatchers(connID, filter))
+	body.SetWatchers(h.visibleIdleWatchers(p, filter))
 	bodyBytes, err := body.EncodeCopy(nil)
 	if err != nil {
 		slog.Error("AwaitIdleList: encode body failed", "err", err)
@@ -208,10 +209,10 @@ func (h *TaskHandler) handleAwaitIdleList(conn ConnHandle, requestID uint32, con
 // handleAwaitIdleKill disarms one watcher. A watcher the predicate refuses is
 // reported as absent, as handleExecRunKill does, so the answer does not
 // confirm that someone else's watcher exists.
-func (h *TaskHandler) handleAwaitIdleKill(connID objproto.ConnectionID, req *protocol.AwaitIdleKillRequest) protocol.AwaitIdleKillResponse {
+func (h *TaskHandler) handleAwaitIdleKill(p gate.Principal, req *protocol.AwaitIdleKillRequest) protocol.AwaitIdleKillResponse {
 	notFound := protocol.AwaitIdleKillResponse{Status: protocol.AwaitIdleKillStatus_NotFound}
 	w, ok := h.idleWatchers().get(req.WatcherId)
-	if !ok || !h.idleWatcherVisibleTo(connID, w) {
+	if !ok || !h.idleWatcherVisibleTo(p, w) {
 		return notFound
 	}
 	if _, still := h.idleWatchers().remove(req.WatcherId); !still {

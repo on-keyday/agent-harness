@@ -4,14 +4,14 @@ import (
 	"log/slog"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // forwardVisibleTo reports whether connID may see pf at all. Factored out of
 // visiblePortForwards so the listing and the tap decide visibility with one
 // predicate rather than two that can drift apart.
-func (h *TaskHandler) forwardVisibleTo(connID objproto.ConnectionID, pf *portForward) bool {
-	all, allowed := h.visibleToCaller(connID)
+func (h *TaskHandler) forwardVisibleTo(p gate.Principal, pf *portForward) bool {
+	all, allowed := p.VisibleSet()
 	return all || allowed[pf.taskIDHex]
 }
 
@@ -33,15 +33,15 @@ func (h *TaskHandler) forwardVisibleTo(connID objproto.ConnectionID, pf *portFor
 //
 // Visibility before scope, for the reason in (2): denying on scope for a
 // forward the caller cannot see would leak the same fact.
-func (h *TaskHandler) handleOpenForwardTap(conn ConnHandle, req *protocol.OpenForwardTapRequest, connID objproto.ConnectionID) protocol.OpenForwardTapResponse {
+func (h *TaskHandler) handleOpenForwardTap(conn ConnHandle, req *protocol.OpenForwardTapRequest, p gate.Principal) protocol.OpenForwardTapResponse {
 	errResp := func(s protocol.OpenForwardTapStatus) protocol.OpenForwardTapResponse {
 		return protocol.OpenForwardTapResponse{Status: s}
 	}
 	pf, ok := h.pforwards().get(req.ForwardId)
-	if !ok || !h.forwardVisibleTo(connID, pf) {
+	if !ok || !h.forwardVisibleTo(p, pf) {
 		return errResp(protocol.OpenForwardTapStatus_NoSuchForward)
 	}
-	if !h.inScope(connID, requiredCentral(protocol.TaskControlKind_OpenForwardTap), pf.taskIDHex) {
+	if !p.InScope(requiredCentral(protocol.TaskControlKind_OpenForwardTap), pf.taskIDHex) {
 		return errResp(protocol.OpenForwardTapStatus_NoSuchForward)
 	}
 	if conn == nil {

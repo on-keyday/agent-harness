@@ -4,7 +4,7 @@ import (
 	"log/slog"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // handleOpenExecTap attaches a tap to one exec and answers with the stream its
@@ -21,15 +21,15 @@ import (
 //  3. Scope — an exec visible through a global visibility rank may still belong
 //     to a task outside the caller's ACTION scope. inScope rather than
 //     authorize: the hasCap half has already run in (1).
-func (h *TaskHandler) handleOpenExecTap(conn ConnHandle, req *protocol.OpenExecTapRequest, connID objproto.ConnectionID) protocol.OpenExecTapResponse {
+func (h *TaskHandler) handleOpenExecTap(conn ConnHandle, req *protocol.OpenExecTapRequest, p gate.Principal) protocol.OpenExecTapResponse {
 	errResp := func(s protocol.OpenExecTapStatus) protocol.OpenExecTapResponse {
 		return protocol.OpenExecTapResponse{Status: s}
 	}
 	e, ok := h.execs().get(req.ExecId)
-	if !ok || !h.execVisibleTo(connID, e) {
+	if !ok || !h.execVisibleTo(p, e) {
 		return errResp(protocol.OpenExecTapStatus_NoSuchExec)
 	}
-	if !h.inScope(connID, requiredCentral(protocol.TaskControlKind_OpenExecTap), e.taskIDHex) {
+	if !p.InScope(requiredCentral(protocol.TaskControlKind_OpenExecTap), e.taskIDHex) {
 		return errResp(protocol.OpenExecTapStatus_NoSuchExec)
 	}
 	if conn == nil {

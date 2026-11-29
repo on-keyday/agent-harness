@@ -896,13 +896,13 @@ func New(cfg Config) *Server {
 	s.taskHandler.OnForwardEvent = func(kind protocol.StatusEventKind, pf *portForward) {
 		payload := forwardStatusPayload(kind, pf)
 		s.pubsub.PublishFiltered("server", topics.ForwardsStatus(), payload, func(subCID objproto.ConnectionID) bool {
-			return s.taskHandler.forwardVisibleTo(subCID, pf)
+			return s.taskHandler.forwardVisibleTo(s.taskHandler.principalOf(subCID), pf)
 		})
 	}
 	s.taskHandler.OnExecEvent = func(kind protocol.StatusEventKind, e *execRun) {
 		payload := execStatusPayload(kind, e)
 		s.pubsub.PublishFiltered("server", topics.ExecsStatus(), payload, func(subCID objproto.ConnectionID) bool {
-			return s.taskHandler.execVisibleTo(subCID, e)
+			return s.taskHandler.execVisibleTo(s.taskHandler.principalOf(subCID), e)
 		})
 	}
 

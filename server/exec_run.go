@@ -9,6 +9,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -22,7 +23,7 @@ import (
 // protocol — that protocol has no exit shape and deliberately does not grow
 // one. And it is registered, because it lives long enough to be listed and
 // killed.
-func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, req *protocol.ExecRunRequest) protocol.ExecRunResponse {
+func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, req *protocol.ExecRunRequest) protocol.ExecRunResponse {
 	errResp := func(s protocol.ExecRunStatus) protocol.ExecRunResponse {
 		return protocol.ExecRunResponse{Status: s}
 	}
@@ -33,7 +34,7 @@ func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, req *protocol.ExecRunRe
 	if st != protocol.ExecRunStatus_Ok {
 		return errResp(st)
 	}
-	argv, act, st := h.execGate(conn.ConnectionID(), hex.EncodeToString(req.TaskId.Id[:]), body)
+	argv, act, st := h.execGate(p, hex.EncodeToString(req.TaskId.Id[:]), body)
 	if st != protocol.ExecRunStatus_Ok {
 		return errResp(st)
 	}
@@ -55,13 +56,13 @@ func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, req *protocol.ExecRunRe
 //   - A raw argv: it passes only through an unconditioned exec_run — inScope
 //     reaches nothing through a conditioned bit, so an ActionSet holder is
 //     refused outside_condition.
-func (h *TaskHandler) execGate(cid objproto.ConnectionID, targetHex string, body *protocol.ExecRunBody) ([]string, *execAction, protocol.ExecRunStatus) {
+func (h *TaskHandler) execGate(p gate.Principal, targetHex string, body *protocol.ExecRunBody) ([]string, *execAction, protocol.ExecRunStatus) {
 	run := requiredCentral(protocol.TaskControlKind_OpenExecRun)
 	if !body.ActionPresent() {
 		if body.Argv.ArgvLen == 0 {
 			return nil, nil, protocol.ExecRunStatus_EmptyArgv
 		}
-		if !h.inScope(cid, requiredCentral(protocol.TaskControlKind_OpenExecRun), targetHex) {
+		if !p.InScope(requiredCentral(protocol.TaskControlKind_OpenExecRun), targetHex) {
 			return nil, nil, protocol.ExecRunStatus_OutsideCondition
 		}
 		return execArgvStrings(body.Argv), nil, protocol.ExecRunStatus_Ok
@@ -77,7 +78,7 @@ func (h *TaskHandler) execGate(cid objproto.ConnectionID, targetHex string, body
 	if !ok {
 		return nil, nil, protocol.ExecRunStatus_NoSuchAction
 	}
-	if !h.authorizeObject(cid, run, targetHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: inv.Id.Id}) {
+	if !p.AuthorizeObject(run, targetHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: inv.Id.Id}) {
 		return nil, nil, protocol.ExecRunStatus_OutsideCondition
 	}
 	argv, err := actiondef.Resolve(&rec.Definition, inv.Values)
@@ -390,7 +391,7 @@ func writeExecEvent(e *execRun, kind protocol.ExecEventKind, code int32, detail 
 // The rows travel on their own send stream rather than inline, as
 // ListPortForwards' and ls' do: a listing whose rows carry whole argvs has no
 // bound that fits a UDP path MTU.
-func (h *TaskHandler) handleExecRunList(conn ConnHandle, requestID uint32, connID objproto.ConnectionID, filter protocol.TaskID) {
+func (h *TaskHandler) handleExecRunList(conn ConnHandle, requestID uint32, p gate.Principal, filter protocol.TaskID) {
 	respond := func(streamID uint64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ExecRunList, RequestId: requestID}
 		resp.SetExecRunList(protocol.ExecRunListResponse{StreamId: streamID})
@@ -399,7 +400,7 @@ func (h *TaskHandler) handleExecRunList(conn ConnHandle, requestID uint32, connI
 	}
 
 	var body protocol.ExecRunListBody
-	body.SetExecs(h.visibleExecRuns(connID, filter))
+	body.SetExecs(h.visibleExecRuns(p, filter))
 
 	bodyBytes, err := body.EncodeCopy(nil)
 	if err != nil {
@@ -433,14 +434,14 @@ func (h *TaskHandler) handleExecRunList(conn ConnHandle, requestID uint32, connI
 // visiblePortForwards — and for the reason await_idle needs no cap either:
 // gating a fact `ls` already hands out would make the direct path cost more
 // authority than polling for the same thing.
-func (h *TaskHandler) visibleExecRuns(connID objproto.ConnectionID, filter protocol.TaskID) []protocol.ExecRunInfo {
+func (h *TaskHandler) visibleExecRuns(p gate.Principal, filter protocol.TaskID) []protocol.ExecRunInfo {
 	taskFilter := ""
 	if filter.Id != ([16]byte{}) {
 		taskFilter = hex.EncodeToString(filter.Id[:])
 	}
 	out := make([]protocol.ExecRunInfo, 0, 8)
 	for _, e := range h.execs().list(taskFilter) {
-		if !h.execVisibleTo(connID, e) {
+		if !h.execVisibleTo(p, e) {
 			continue
 		}
 		out = append(out, execRunInfo(e))
@@ -452,8 +453,8 @@ func (h *TaskHandler) visibleExecRuns(connID objproto.ConnectionID, filter proto
 // so execs.status gates delivery with the SAME predicate — a subscriber must
 // not be told about an exec the listing would deny, which is the rule
 // publishConnEvent already states for conns.
-func (h *TaskHandler) execVisibleTo(connID objproto.ConnectionID, e *execRun) bool {
-	all, allowed := h.visibleToCaller(connID)
+func (h *TaskHandler) execVisibleTo(p gate.Principal, e *execRun) bool {
+	all, allowed := p.VisibleSet()
 	return all || allowed[e.taskIDHex]
 }
 
@@ -495,7 +496,7 @@ func execRunInfo(e *execRun) protocol.ExecRunInfo {
 // requiring `cancel` instead would leave a holder able to start what it cannot
 // stop. An out-of-scope target is reported as absent, because answering
 // "denied" would confirm that an exec the caller may not see exists.
-func (h *TaskHandler) handleExecRunKill(connID objproto.ConnectionID, req *protocol.ExecRunKillRequest) protocol.ExecRunKillResponse {
+func (h *TaskHandler) handleExecRunKill(p gate.Principal, req *protocol.ExecRunKillRequest) protocol.ExecRunKillResponse {
 	e, ok := h.execs().get(req.ExecId)
 	if !ok {
 		return protocol.ExecRunKillResponse{Status: protocol.ExecRunStatus_NotFound}
@@ -506,9 +507,9 @@ func (h *TaskHandler) handleExecRunKill(connID objproto.ConnectionID, req *proto
 	want := authority.KindNeed(protocol.TaskControlKind_ExecRunKill).Clauses[0].AnyOf
 	allowed := false
 	if e.action != nil {
-		allowed = h.authorizeObject(connID, want, e.taskIDHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: e.action.id})
+		allowed = p.AuthorizeObject(want, e.taskIDHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: e.action.id})
 	} else {
-		allowed = h.authorize(connID, want, e.taskIDHex)
+		allowed = p.Authorize(want, e.taskIDHex)
 	}
 	if !allowed {
 		return protocol.ExecRunKillResponse{Status: protocol.ExecRunStatus_NotFound}
