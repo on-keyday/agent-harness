@@ -283,7 +283,7 @@ func TestConnEvents_SubtreeGating(t *testing.T) {
 	}()
 
 	// Build the confined viewer's allowed set (subtree of P).
-	_, allowed := s.taskHandler.visibleToCaller(subscriberCID)
+	_, allowed := pOf(s.taskHandler, subscriberCID).VisibleSet()
 
 	// Agent conn with principal=C (child of P): should be visible.
 	agentInfo := s.connInfoFor(agentCSC, allowed, false)

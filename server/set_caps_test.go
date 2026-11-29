@@ -48,7 +48,7 @@ func TestSetCapsIsLive(t *testing.T) {
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9901-1")}
 	victimCID := bindPrincipal(t, h, c)
 
-	if !hasCap(h.callerCaps(victimCID), protocol.Capability_Cancel) {
+	if !hasCap(pOf(h, victimCID).Held().Caps(), protocol.Capability_Cancel) {
 		t.Fatal("fixture precondition: the task should start with cancel")
 	}
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_None}
@@ -57,7 +57,7 @@ func TestSetCapsIsLive(t *testing.T) {
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v, want ok", got.Status)
 	}
-	if hasCap(h.callerCaps(victimCID), protocol.Capability_Cancel) {
+	if hasCap(pOf(h, victimCID).Held().Caps(), protocol.Capability_Cancel) {
 		t.Fatal("the revoked cap is still in force on the next lookup")
 	}
 }

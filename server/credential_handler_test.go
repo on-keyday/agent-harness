@@ -378,7 +378,7 @@ func TestCredentialRekeyGatedAsIssue(t *testing.T) {
 	if len(dropped) != 1 || dropped[0] != cred {
 		t.Fatalf("connections dropped for %v, want the credential's", dropped)
 	}
-	if caps := h.callerCaps(oldConn.ConnectionID()); caps != protocol.Capability_None {
+	if caps := pOf(h, oldConn.ConnectionID()).Held().Caps(); caps != protocol.Capability_None {
 		t.Fatalf("the old key's connection still holds %v", caps)
 	}
 
@@ -425,11 +425,11 @@ func TestCredentialRekeyByNonAncestorRefused(t *testing.T) {
 		Scope:        authority.Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{cred}},
 		DelegateCaps: protocol.Capability_All, DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}})
 	gCID := g.ConnectionID()
-	if !h.inScope(gCID, protocol.Capability_CredentialIssue, cred) {
+	if !pOf(h, gCID).InScope(protocol.Capability_CredentialIssue, cred) {
 		t.Fatal("setup: the caller does not reach the credential through its scope")
 	}
 	for _, bit := range []protocol.Capability{protocol.Capability_Cancel, protocol.Capability_FileRead} {
-		if h.inScope(gCID, bit, child) {
+		if pOf(h, gCID).InScope(bit, child) {
 			t.Fatalf("setup: the caller reaches C's child for %v on its own", bit)
 		}
 	}
@@ -446,7 +446,7 @@ func TestCredentialRekeyByNonAncestorRefused(t *testing.T) {
 		t.Fatal("the caller's key authenticates as the credential")
 	}
 	for _, bit := range []protocol.Capability{protocol.Capability_Cancel, protocol.Capability_FileRead} {
-		if h.inScope(stray.ConnectionID(), bit, child) {
+		if pOf(h, stray.ConnectionID()).InScope(bit, child) {
 			t.Fatalf("C's child is in reach for %v through the caller's key", bit)
 		}
 	}
@@ -637,7 +637,7 @@ func TestSpawnFromCredentialCarriesNoMaskedBit(t *testing.T) {
 	h.Tasks.SetCaps(cred, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: protocol.Capability_All}}, AuthorityWrite{})
 	conn := recordCredentialConn(t, h, taskIDFromHex(cred), pub, 9510)
 	cid := conn.ConnectionID()
-	child := h.granter(cid, h.callerCaps(cid)).ChildCaps(protocol.Capability_All)
+	child := pOf(h, cid).Granter(heldOf(h, cid, pOf(h, cid).Held().Caps())).ChildCaps(protocol.Capability_All)
 	if child&CredentialMaskedCaps != 0 || child&protocol.Capability_Spawn == 0 {
 		t.Fatalf("a credential's child would hold %v", child)
 	}
@@ -655,14 +655,14 @@ func TestControlSeatOfReplacedCredentialKey(t *testing.T) {
 	}
 	conn := recordCredentialConn(t, h, taskIDFromHex(cred), oldPub, 9520)
 	cid := conn.ConnectionID()
-	if !h.controlSeatAllowed(cid, "") {
+	if !pOf(h, cid).ControlSeatAllowed("") {
 		t.Fatal("a live credential with a subtree scope has no seat for a new child")
 	}
 	_, newPub := newCredentialKey(t)
 	if _, err := h.Tasks.RekeyCredential(cred, newPub, time.Now().Add(time.Hour), nil, AuthorityWrite{}); err != nil {
 		t.Fatal(err)
 	}
-	if h.controlSeatAllowed(cid, "") {
+	if pOf(h, cid).ControlSeatAllowed("") {
 		t.Fatal("the replaced key's connection still takes a control seat")
 	}
 }

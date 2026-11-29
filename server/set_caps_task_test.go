@@ -43,7 +43,7 @@ func TestTaskSetCapsMatchesResumeRegrant(t *testing.T) {
 	requested := protocol.Capability_FileRead | protocol.Capability_Spawn
 
 	cid := conn.ConnectionID()
-	want, err := h.grantFor(h.granter(cid, h.callerCaps(cid)),
+	want, err := h.grantFor(pOf(h, cid).Granter(heldOf(h, cid, pOf(h, cid).Held().Caps())),
 		grantRequest{Caps: requested, CapsPresent: true}, g)
 	if err != nil {
 		t.Fatal(err)

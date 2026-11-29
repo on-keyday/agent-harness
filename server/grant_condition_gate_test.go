@@ -61,39 +61,39 @@ func TestConditionedBitReachesNothingThroughEveryGate(t *testing.T) {
 		{Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Subtree, Cond: portRange(t, 8000, 8100)},
 	})
 	for _, bit := range []protocol.Capability{protocol.Capability_ExecRun, protocol.Capability_ForwardLocal} {
-		if e.h.inScope(e.cid, bit, e.target) {
+		if pOf(e.h, e.cid).InScope(bit, e.target) {
 			t.Errorf("%s: inScope reached the target", bit)
 		}
-		if e.h.authorize(e.cid, bit, e.target) {
+		if pOf(e.h, e.cid).Authorize(bit, e.target) {
 			t.Errorf("%s: authorize reached the target", bit)
 		}
-		if all, allowed := e.h.scopeSet(e.cid, bit); all || len(allowed) != 0 {
+		if all, allowed := pOf(e.h, e.cid).ActionSet(bit); all || len(allowed) != 0 {
 			t.Errorf("%s: scopeSet = all %v, %d ids; want nothing", bit, all, len(allowed))
 		}
 	}
 	// The unconditioned bit in the same scope still reaches it: the gate
 	// above is the condition, not a broken fixture.
-	if !e.h.authorize(e.cid, protocol.Capability_ForwardRemote, e.target) {
+	if !pOf(e.h, e.cid).Authorize(protocol.Capability_ForwardRemote, e.target) {
 		t.Fatal("unconditioned forward_remote does not reach the child; the fixture is wrong")
 	}
 }
 
 func TestAuthorizeObjectPassesAnAllowedPort(t *testing.T) {
 	e := newCondGateEnv(t, conditionedForwards(t))
-	if !e.h.authorizeObject(e.cid, protocol.Capability_ForwardLocal, e.target, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8100}) {
+	if !pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, e.target, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8100}) {
 		t.Fatal("an allowed port was refused")
 	}
 }
 
 func TestAuthorizeObjectRefusesAnotherPort(t *testing.T) {
 	e := newCondGateEnv(t, conditionedForwards(t))
-	if e.h.authorizeObject(e.cid, protocol.Capability_ForwardLocal, e.target, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8101}) {
+	if pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, e.target, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8101}) {
 		t.Fatal("a port outside the range passed")
 	}
 	// Out of scope stays out of scope, whatever the object.
 	other := e.h.Tasks.Create("/r", "u", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-	if e.h.authorizeObject(e.cid, protocol.Capability_ForwardLocal, other, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8050}) {
+	if pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, other, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8050}) {
 		t.Fatal("a target outside the scope passed")
 	}
 }

@@ -1067,7 +1067,7 @@ func TestListHidesPrompt(t *testing.T) {
 	child := e.terminal(t, protocol.RunMode_Background, caller)
 	sc := e.seed(t, 1, protocol.ScheduleTaskState_Bound, child, "")
 	// What the caller can see in ls does not include the child.
-	if all, allowed := e.h.visibleToCaller(e.connIDOf(conn)); all || allowed[child] {
+	if all, allowed := pOf(e.h, e.connIDOf(conn)).VisibleSet(); all || allowed[child] {
 		t.Fatalf("test setup: the child is visible (%v %v)", all, allowed)
 	}
 	e.send(t, conn, protocol.TaskControlKind_ScheduleList, func(r *protocol.TaskControlRequest) { r.SetScheduleList(protocol.ScheduleListRequest{}) })

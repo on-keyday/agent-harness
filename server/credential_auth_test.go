@@ -351,7 +351,7 @@ func TestCredentialPrincipalIsNeverZero(t *testing.T) {
 	if p := e.s.taskHandler.lookupPrincipal(cid); p != tid {
 		t.Fatalf("principal %x, want %s", p.Id, id)
 	}
-	if caps := e.s.taskHandler.callerCaps(cid); caps == protocol.Capability_All {
+	if caps := pOf(e.s.taskHandler, cid).Held().Caps(); caps == protocol.Capability_All {
 		t.Fatal("a credential connection resolved to the operator's capability set")
 	}
 
@@ -439,18 +439,18 @@ func recordCredentialConn(t *testing.T, h *TaskHandler, tid protocol.TaskID, pub
 
 func wantSeesNothing(t *testing.T, h *TaskHandler, cid objproto.ConnectionID) {
 	t.Helper()
-	if caps := h.callerCaps(cid); caps != protocol.Capability_None {
+	if caps := pOf(h, cid).Held().Caps(); caps != protocol.Capability_None {
 		t.Errorf("callerCaps = %v, want none", caps)
 	}
-	all, allowed := h.visibleToCaller(cid)
+	all, allowed := pOf(h, cid).VisibleSet()
 	if all || len(allowed) != 0 {
 		t.Errorf("visibleToCaller = all:%v %v, want nothing", all, allowed)
 	}
-	all, allowed, parent := h.listVisibleToCaller(cid)
+	all, allowed, parent := pOf(h, cid).ListVisible()
 	if all || len(allowed) != 0 || parent != "" {
 		t.Errorf("listVisibleToCaller = all:%v %v parent:%q, want nothing", all, allowed, parent)
 	}
-	all, allowed = h.scopeSet(cid, protocol.Capability_Cancel)
+	all, allowed = pOf(h, cid).ActionSet(protocol.Capability_Cancel)
 	if all || len(allowed) != 0 {
 		t.Errorf("scopeSet(cancel) = all:%v %v, want nothing", all, allowed)
 	}
@@ -473,10 +473,10 @@ func TestCredentialDeadBeforeTimerSeesNothing(t *testing.T) {
 	}
 	conn := recordCredentialConn(t, h, taskIDFromHex(id), pub, 9310)
 	cid := conn.id
-	if !h.authorize(cid, protocol.Capability_Cancel, target) {
+	if !pOf(h, cid).Authorize(protocol.Capability_Cancel, target) {
 		t.Fatal("a live credential cannot act on its scoped target")
 	}
-	if _, allowed, p := h.listVisibleToCaller(cid); !allowed[target] || p != parent {
+	if _, allowed, p := pOf(h, cid).ListVisible(); !allowed[target] || p != parent {
 		t.Fatalf("live credential: visible %v parent %q", allowed, p)
 	}
 
@@ -554,7 +554,7 @@ func TestRotatedKeyConnectionHoldsNothing(t *testing.T) {
 		Scope: authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{target}},
 	}, oldPub, time.Now().Add(time.Hour))
 	oldConn := recordCredentialConn(t, h, tid, oldPub, 9320)
-	if !h.authorize(oldConn.id, protocol.Capability_Cancel, target) {
+	if !pOf(h, oldConn.id).Authorize(protocol.Capability_Cancel, target) {
 		t.Fatal("the credential cannot act before the rotation")
 	}
 
@@ -576,10 +576,10 @@ func TestRotatedKeyConnectionHoldsNothing(t *testing.T) {
 
 	// The new key's connection holds the credential's authority.
 	newConn := recordCredentialConn(t, h, tid, newPub, 9321)
-	if !h.authorize(newConn.id, protocol.Capability_Cancel, target) {
+	if !pOf(h, newConn.id).Authorize(protocol.Capability_Cancel, target) {
 		t.Fatal("the new key's connection cannot act on the scoped target")
 	}
-	if _, allowed := h.visibleToCaller(newConn.id); !allowed[target] {
+	if _, allowed := pOf(h, newConn.id).VisibleSet(); !allowed[target] {
 		t.Fatalf("the new key's connection sees %v, want the target", allowed)
 	}
 }
@@ -600,7 +600,7 @@ func TestOldKeyRecordedAfterRotationIsRefused(t *testing.T) {
 	if st := h.RecordCredentialIdentity(conn.id, conn, tid, oldPub); st == protocol.ClientHelloStatus_Ok {
 		t.Fatal("an identity proved with the replaced key was accepted")
 	}
-	if caps := h.callerCaps(conn.id); caps != protocol.Capability_None {
+	if caps := pOf(h, conn.id).Held().Caps(); caps != protocol.Capability_None {
 		t.Fatalf("the refused connection holds %v", caps)
 	}
 }

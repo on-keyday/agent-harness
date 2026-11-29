@@ -62,13 +62,6 @@ func (h *TaskHandler) recordIdentity(cid objproto.ConnectionID, id gate.Identity
 	h.identities[cid] = id
 }
 
-// principalOf is cid's principal. Transitional: the check helpers in
-// capabilities.go delegate through it until each handler takes its principal
-// from the gate.
-func (h *TaskHandler) principalOf(cid objproto.ConnectionID) gate.Principal {
-	return gate.Resolve(gateFacts{h}, h.identityOf(cid))
-}
-
 // actorHex is the hex id of the task p acts as, "" for the operator and for
 // no identity. Attribution and self-comparison only.
 func actorHex(p gate.Principal) string {

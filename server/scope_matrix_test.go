@@ -198,7 +198,7 @@ func TestGrantedIDsAreAlwaysVisible(t *testing.T) {
 		cid := bindPrincipal(t, h, c)
 		setScope(t, h, c, s)
 
-		all, visible := h.scopeSet(cid, protocol.Capability_None)
+		all, visible := pOf(h, cid).ActionSet(protocol.Capability_None)
 		if all {
 			continue // global visibility: inclusion is trivial
 		}

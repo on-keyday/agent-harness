@@ -43,7 +43,7 @@ func TestCallerCaps(t *testing.T) {
 	h := newTestHandler(t)
 
 	// Operator (no principal entry for this connID) → Capability_All.
-	if got := h.callerCaps(asOperator(h, tcid("operator-conn"))); got != protocol.Capability_All {
+	if got := pOf(h, asOperator(h, tcid("operator-conn"))).Held().Caps(); got != protocol.Capability_All {
 		t.Fatalf("operator caps = %#x, want All (%#x)", got, protocol.Capability_All)
 	}
 
@@ -60,7 +60,7 @@ func TestCallerCaps(t *testing.T) {
 	// Set the principal directly on the map (white-box; same package).
 	h.recordIdentity(tcid("agent-conn"), gate.TaskIdentity(tid, [32]byte{}))
 
-	if got := h.callerCaps(tcid("agent-conn")); got != parentCaps {
+	if got := pOf(h, tcid("agent-conn")).Held().Caps(); got != parentCaps {
 		t.Fatalf("agent caps = %#x, want %#x", got, parentCaps)
 	}
 
@@ -68,7 +68,7 @@ func TestCallerCaps(t *testing.T) {
 	var missingTID protocol.TaskID
 	missingTID.Id[0] = 0xFF // non-zero so it's not treated as operator
 	h.recordIdentity(tcid("ghost-conn"), gate.TaskIdentity(missingTID, [32]byte{}))
-	if got := h.callerCaps(tcid("ghost-conn")); got != protocol.Capability_None {
+	if got := pOf(h, tcid("ghost-conn")).Held().Caps(); got != protocol.Capability_None {
 		t.Fatalf("ghost caps = %#x, want None (%#x)", got, protocol.Capability_None)
 	}
 }
@@ -112,7 +112,7 @@ func TestSpawnAttenuation(t *testing.T) {
 		req := detachedOpen(0, 0)
 		req.SetRepoPath([]byte("/x/repo"))
 		req.RequestedCaps = requested
-		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, h.callerCaps(cid)), nil, req, protocol.ClientKind_Cli, "")
+		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, pOf(h, cid).Held().Caps()), nil, req, protocol.ClientKind_Cli, "")
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			t.Fatalf("%s status=%v want Ok (%s)", name, resp.Status, resp.ErrorMsg)
 		}
@@ -563,7 +563,7 @@ func TestVisibleSubtree(t *testing.T) {
 	h.recordIdentity(tcid("b-conn"), gate.TaskIdentity(bTID, [32]byte{}))
 
 	// B lacks InfoGlobal → subtree only.
-	all, allowed := h.visibleToCaller(tcid("b-conn"))
+	all, allowed := pOf(h, tcid("b-conn")).VisibleSet()
 	if all {
 		t.Fatal("B lacks InfoGlobal; all should be false")
 	}
@@ -586,7 +586,7 @@ func TestVisibleSubtree(t *testing.T) {
 	}
 	h.Tasks.mu.Unlock()
 
-	all2, _ := h.visibleToCaller(tcid("b-conn"))
+	all2, _ := pOf(h, tcid("b-conn")).VisibleSet()
 	if !all2 {
 		t.Fatal("B with vis_base=global should have all=true")
 	}
@@ -783,7 +783,7 @@ func TestListIncludesRedactedParent(t *testing.T) {
 
 	// ACCESS scope unchanged: the caller holds exec_view, so this is the
 	// SCOPE refusing the parent the list row made visible.
-	if h.authorize(callerConn.ConnectionID(), protocol.Capability_ExecView, bHex) {
+	if pOf(h, callerConn.ConnectionID()).Authorize(protocol.Capability_ExecView, bHex) {
 		t.Error("the parent row's visibility widened the caller's exec_view scope to the parent")
 	}
 }
@@ -1116,7 +1116,7 @@ func TestResumeCapsOverride(t *testing.T) {
 
 		// Agent requests All caps with override=true.
 		// intersect(agentCaps, All) = agentCaps (agent cannot widen).
-		callerCaps := h.callerCaps(agentConnID)
+		callerCaps := pOf(h, agentConnID).Held().Caps()
 		newCaps := callerCaps & protocol.Capability_All
 		if _, err := h.Tasks.Resume(targetID, "", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Agent, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: newCaps, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 			t.Fatalf("Resume: %v", err)
@@ -1200,35 +1200,35 @@ func TestScopeSetHonoursBaseAndIDs(t *testing.T) {
 	cid := bindPrincipal(t, h, c)
 
 	// subtree (the default): self + descendants, not the parent, not a stranger.
-	all, allowed := h.scopeSet(cid, protocol.Capability_Cancel)
+	all, allowed := pOf(h, cid).ActionSet(protocol.Capability_Cancel)
 	if all || !allowed[c] || !allowed[g] || allowed[p] || allowed[u] {
 		t.Errorf("subtree: all=%v allowed=%v, want {c,g} only", all, allowed)
 	}
 
 	// none: self only. Descendants are NOT reachable.
 	setScope(t, h, c, authority.Scope{Base: protocol.ScopeBase_None})
-	all, allowed = h.scopeSet(cid, protocol.Capability_Cancel)
+	all, allowed = pOf(h, cid).ActionSet(protocol.Capability_Cancel)
 	if all || !allowed[c] || allowed[g] || allowed[p] || allowed[u] {
 		t.Errorf("none: all=%v allowed=%v, want {c} only", all, allowed)
 	}
 
 	// none + ids: self plus exactly the named strangers.
 	setScope(t, h, c, authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{u}})
-	all, allowed = h.scopeSet(cid, protocol.Capability_Cancel)
+	all, allowed = pOf(h, cid).ActionSet(protocol.Capability_Cancel)
 	if all || !allowed[c] || !allowed[u] || allowed[g] {
 		t.Errorf("none+ids: all=%v allowed=%v, want {c,u}", all, allowed)
 	}
 
 	// subtree + ids: both.
 	setScope(t, h, c, authority.Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{u}})
-	all, allowed = h.scopeSet(cid, protocol.Capability_Cancel)
+	all, allowed = pOf(h, cid).ActionSet(protocol.Capability_Cancel)
 	if all || !allowed[c] || !allowed[g] || !allowed[u] {
 		t.Errorf("subtree+ids: all=%v allowed=%v, want {c,g,u}", all, allowed)
 	}
 
 	// global: everything, allowed nil.
 	setScope(t, h, c, authority.Scope{Base: protocol.ScopeBase_Global})
-	if all, allowed = h.scopeSet(cid, protocol.Capability_Cancel); !all || allowed != nil {
+	if all, allowed = pOf(h, cid).ActionSet(protocol.Capability_Cancel); !all || allowed != nil {
 		t.Errorf("global: all=%v allowed=%v, want true/nil", all, allowed)
 	}
 }
@@ -1238,21 +1238,21 @@ func TestAuthorizeRequiresBothCapAndScope(t *testing.T) {
 	cid := bindPrincipal(t, h, c)
 
 	// Cap held, target out of scope.
-	if h.authorize(cid, protocol.Capability_Cancel, u) {
+	if pOf(h, cid).Authorize(protocol.Capability_Cancel, u) {
 		t.Error("authorized a stranger while scope is subtree")
 	}
 	// Target in scope, cap missing.
 	h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.Scope{}}}, AuthorityWrite{}) //nolint:errcheck
-	if h.authorize(cid, protocol.Capability_Cancel, c) {
+	if pOf(h, cid).Authorize(protocol.Capability_Cancel, c) {
 		t.Error("authorized cancel without the cancel bit")
 	}
 	// Both.
 	h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}}, AuthorityWrite{}) //nolint:errcheck
-	if !h.authorize(cid, protocol.Capability_Cancel, c) {
+	if !pOf(h, cid).Authorize(protocol.Capability_Cancel, c) {
 		t.Error("denied a self-target with the cap held")
 	}
 	// Operator: no principal, everything.
-	if !h.authorize(asOperator(h, objproto.MustParseConnectionID("ws:127.0.0.1:1-0")), protocol.Capability_Cancel, u) {
+	if !pOf(h, asOperator(h, objproto.MustParseConnectionID("ws:127.0.0.1:1-0"))).Authorize(protocol.Capability_Cancel, u) {
 		t.Error("denied an operator")
 	}
 }
@@ -1270,13 +1270,13 @@ func TestVisBaseWidensVisibilityNotAction(t *testing.T) {
 
 		AuthorityWrite{})
 
-	if all, _ := h.visibleToCaller(cid); !all {
+	if all, _ := pOf(h, cid).VisibleSet(); !all {
 		t.Error("vis_base=global did not widen visibility")
 	}
-	if all, allowed := h.scopeSet(cid, protocol.Capability_Cancel); all || allowed[u] {
+	if all, allowed := pOf(h, cid).ActionSet(protocol.Capability_Cancel); all || allowed[u] {
 		t.Error("the visibility rank leaked into the ACTION set")
 	}
-	if h.authorize(cid, protocol.Capability_Cancel, u) {
+	if pOf(h, cid).Authorize(protocol.Capability_Cancel, u) {
 		t.Error("vis_base=global + cancel authorized a stranger")
 	}
 }
@@ -1288,7 +1288,7 @@ func TestParentHopSurvivesNoneBaseAndIsNotActionable(t *testing.T) {
 	cid := bindPrincipal(t, h, c)
 	setScope(t, h, c, authority.Scope{Base: protocol.ScopeBase_None})
 
-	all, allowed, parentHex := h.listVisibleToCaller(cid)
+	all, allowed, parentHex := pOf(h, cid).ListVisible()
 	if all {
 		t.Fatal("a scope=none caller should not see everything")
 	}
@@ -1298,7 +1298,7 @@ func TestParentHopSurvivesNoneBaseAndIsNotActionable(t *testing.T) {
 	if allowed[p] {
 		t.Error("the parent leaked into the ACCESS set")
 	}
-	if h.authorize(cid, protocol.Capability_Cancel, p) {
+	if pOf(h, cid).Authorize(protocol.Capability_Cancel, p) {
 		t.Error("the parent hop made the parent actionable")
 	}
 }
@@ -1310,10 +1310,10 @@ func TestParentInIDsIsActionableAndUnredacted(t *testing.T) {
 	cid := bindPrincipal(t, h, c)
 	setScope(t, h, c, authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{p}})
 
-	if !h.authorize(cid, protocol.Capability_Cancel, p) {
+	if !pOf(h, cid).Authorize(protocol.Capability_Cancel, p) {
 		t.Error("an explicit ids:<parent> grant did not authorize the parent")
 	}
-	_, allowed, parentHex := h.listVisibleToCaller(cid)
+	_, allowed, parentHex := pOf(h, cid).ListVisible()
 	if !allowed[p] {
 		t.Error("the parent is not in the ACCESS set despite being named")
 	}
@@ -1336,13 +1336,13 @@ func TestScopeSetPerCapability(t *testing.T) {
 		Overrides: []authority.ScopeOverride{{Caps: protocol.Capability_Cancel, Base: protocol.ScopeBase_None}},
 	})
 
-	if _, allowed := h.scopeSet(cid, protocol.Capability_ExecView); !allowed[g] {
+	if _, allowed := pOf(h, cid).ActionSet(protocol.Capability_ExecView); !allowed[g] {
 		t.Error("exec_view lost the grandchild; only cancel was overridden")
 	}
-	if _, allowed := h.scopeSet(cid, protocol.Capability_Cancel); allowed[g] {
+	if _, allowed := pOf(h, cid).ActionSet(protocol.Capability_Cancel); allowed[g] {
 		t.Error("cancel reached the grandchild despite an override of base none")
 	}
-	if _, allowed := h.visibleToCaller(cid); !allowed[g] {
+	if _, allowed := pOf(h, cid).VisibleSet(); !allowed[g] {
 		t.Error("visibility narrowed by an action override; overrides bind actions only")
 	}
 }
@@ -1359,16 +1359,16 @@ func TestExcludeSelfIsPerCapabilityAndNeverHidesSelf(t *testing.T) {
 		}},
 	})
 
-	if _, allowed := h.scopeSet(cid, protocol.Capability_ExecCowrite); allowed[c] {
+	if _, allowed := pOf(h, cid).ActionSet(protocol.Capability_ExecCowrite); allowed[c] {
 		t.Error("exec_cowrite still reaches self; exclude_self did not apply")
 	}
-	if _, allowed := h.scopeSet(cid, protocol.Capability_ExecCowrite); !allowed[g] {
+	if _, allowed := pOf(h, cid).ActionSet(protocol.Capability_ExecCowrite); !allowed[g] {
 		t.Error("exclude_self also dropped the descendants; it must remove self alone")
 	}
-	if _, allowed := h.scopeSet(cid, protocol.Capability_ExecView); !allowed[c] {
+	if _, allowed := pOf(h, cid).ActionSet(protocol.Capability_ExecView); !allowed[c] {
 		t.Error("exec_view lost self; exclude_self must not leak to another bit")
 	}
-	if _, allowed := h.visibleToCaller(cid); !allowed[c] {
+	if _, allowed := pOf(h, cid).VisibleSet(); !allowed[c] {
 		t.Error("self vanished from ls; seeing your own row is orientation, not authority")
 	}
 }
@@ -1386,13 +1386,13 @@ func TestOverrideIDsAreVisible(t *testing.T) {
 		}},
 	})
 
-	if _, allowed := h.scopeSet(cid, protocol.Capability_Cancel); !allowed[u] {
+	if _, allowed := pOf(h, cid).ActionSet(protocol.Capability_Cancel); !allowed[u] {
 		t.Error("cancel cannot reach the id its own override names")
 	}
-	if _, allowed := h.scopeSet(cid, protocol.Capability_ExecView); allowed[u] {
+	if _, allowed := pOf(h, cid).ActionSet(protocol.Capability_ExecView); allowed[u] {
 		t.Error("exec_view reached an id only cancel was granted")
 	}
-	if _, allowed := h.visibleToCaller(cid); !allowed[u] {
+	if _, allowed := pOf(h, cid).VisibleSet(); !allowed[u] {
 		t.Error("a granted id is not visible; it was disclosed by the granter and must be listed")
 	}
 }
@@ -1405,13 +1405,13 @@ func TestVisIDsAreVisibleButNotActionable(t *testing.T) {
 	cid := bindPrincipal(t, h, c)
 	setScope(t, h, c, authority.Scope{Base: protocol.ScopeBase_Subtree, VisIDs: []string{u}})
 
-	if _, allowed := h.visibleToCaller(cid); !allowed[u] {
+	if _, allowed := pOf(h, cid).VisibleSet(); !allowed[u] {
 		t.Error("vis_ids target is not visible")
 	}
 	for _, bit := range []protocol.Capability{
 		protocol.Capability_Cancel, protocol.Capability_ExecView, protocol.Capability_FileWrite,
 	} {
-		if _, allowed := h.scopeSet(cid, bit); allowed[u] {
+		if _, allowed := pOf(h, cid).ActionSet(bit); allowed[u] {
 			t.Errorf("%v reached a view-only target", bit)
 		}
 	}
@@ -1427,10 +1427,10 @@ func TestVisBaseWidensSightNotAction(t *testing.T) {
 		Base: protocol.ScopeBase_Subtree, VisBasePresent: true, VisBase: protocol.ScopeBase_Global,
 	})
 
-	if all, _ := h.visibleToCaller(cid); !all {
+	if all, _ := pOf(h, cid).VisibleSet(); !all {
 		t.Error("vis_base global did not widen visibility")
 	}
-	if all, allowed := h.scopeSet(cid, protocol.Capability_Cancel); all || allowed[u] {
+	if all, allowed := pOf(h, cid).ActionSet(protocol.Capability_Cancel); all || allowed[u] {
 		t.Errorf("cancel reached an unrelated task: all=%v allowed[u]=%v", all, allowed[u])
 	}
 }
@@ -1575,10 +1575,10 @@ func TestOverrideForAnUnheldBitIsInertUntilGranted(t *testing.T) {
 	}
 
 	// Inert: the denial is the missing capability, not the scope.
-	if h.authorize(cid, protocol.Capability_Cancel, g) {
+	if pOf(h, cid).Authorize(protocol.Capability_Cancel, g) {
 		t.Error("authorized cancel without the bit")
 	}
-	if _, allowed := h.scopeSet(cid, protocol.Capability_ExecView); !allowed[g] {
+	if _, allowed := pOf(h, cid).ActionSet(protocol.Capability_ExecView); !allowed[g] {
 		t.Error("the cancel override leaked onto exec_view")
 	}
 	// It is still STORED — an operator reading the task sees the standing rule.
@@ -1592,10 +1592,10 @@ func TestOverrideForAnUnheldBitIsInertUntilGranted(t *testing.T) {
 	if _, ok := h.Tasks.SetCaps(c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_ExecView | protocol.Capability_Cancel, Scope: authority.Scope{}}}, AuthorityWrite{}); !ok {
 		t.Fatal("SetCaps: task not found")
 	}
-	if h.authorize(cid, protocol.Capability_Cancel, g) {
+	if pOf(h, cid).Authorize(protocol.Capability_Cancel, g) {
 		t.Error("cancel reached a descendant; the standing override should have narrowed it to none")
 	}
-	if !h.authorize(cid, protocol.Capability_ExecView, g) {
+	if !pOf(h, cid).Authorize(protocol.Capability_ExecView, g) {
 		t.Error("exec_view lost the descendant it never had an override for")
 	}
 }
@@ -1632,3 +1632,8 @@ func TestSetCapsValidatesConsistencyNotWidth(t *testing.T) {
 		t.Errorf("refused the board-driven observer shape: %v", err)
 	}
 }
+
+// hasCap and hasAnyCap are the bit tests these tests read with. The server
+// has none: its checks are gate.Principal's and gate.Held's.
+func hasCap(have, want protocol.Capability) bool    { return have&want == want }
+func hasAnyCap(have, want protocol.Capability) bool { return have&want != 0 }

@@ -21,10 +21,10 @@ func TestResizeAllowedFollowsItsOwnScope(t *testing.T) {
 	}
 	f.h.Tasks.mu.Unlock()
 	cid := f.conn.ConnectionID()
-	if !f.h.resizeAllowed(cid, a) {
+	if !pOf(f.h, cid).ResizeAllowed(a) {
 		t.Fatal("A is inside exec_resize's scope but resize was refused")
 	}
-	if f.h.resizeAllowed(cid, b) {
+	if pOf(f.h, cid).ResizeAllowed(b) {
 		t.Fatal("B is outside exec_resize's scope but resize was allowed")
 	}
 }
@@ -32,14 +32,14 @@ func TestResizeAllowedFollowsItsOwnScope(t *testing.T) {
 func TestResizeNeedsTheBit(t *testing.T) {
 	f := newResumeFixture(t, protocol.Capability_ExecCowrite, authority.Scope{Base: protocol.ScopeBase_Global})
 	a := f.terminalTask(t, false)
-	if f.h.resizeAllowed(f.conn.ConnectionID(), a) {
+	if pOf(f.h, f.conn.ConnectionID()).ResizeAllowed(a) {
 		t.Fatal("resize allowed without exec_resize")
 	}
 }
 
 func TestOperatorMayResizeAnywhere(t *testing.T) {
 	h := newTestHandler(t)
-	if !h.resizeAllowed(asOperator(h, tcid("operator-conn")), "ee000000000000000000000000000000") {
+	if !pOf(h, asOperator(h, tcid("operator-conn"))).ResizeAllowed("ee000000000000000000000000000000") {
 		t.Fatal("an operator connection was refused a resize")
 	}
 }
