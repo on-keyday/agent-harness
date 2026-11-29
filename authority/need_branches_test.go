@@ -85,7 +85,20 @@ func withoutIDs(cs []Clause) []Clause {
 	return out
 }
 
-func needWithoutIDs(n Need) Need { n.Clauses = withoutIDs(n.Clauses); return n }
+// needWithoutIDs strips the later requirements' IDs too: those are
+// TestEveryLaterCarriesAnID's and TestLaterIDMatchesWhat's.
+func needWithoutIDs(n Need) Need {
+	n.Clauses = withoutIDs(n.Clauses)
+	if n.Later != nil {
+		ls := make([]Later, len(n.Later))
+		for i, l := range n.Later {
+			l.ID = LaterUnset
+			ls[i] = l
+		}
+		n.Later = ls
+	}
+	return n
+}
 
 func TestRequestNeedBranches(t *testing.T) {
 	someone := protocol.TaskID{Id: [16]byte{7}}

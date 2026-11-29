@@ -59,6 +59,9 @@ const (
 // it after a lookup (the forward's direction, the schedule's binding, the
 // board's reach of a topic).
 type Later struct {
+	// ID names the requirement, so the gate can type the permit that
+	// discharges it. Never LaterUnset.
+	ID   LaterID
 	What string
 	// Possible is every bit this requirement can come to need. It is a fixed
 	// value per kind and never computed from the request: for board reach that
@@ -70,6 +73,19 @@ type Later struct {
 	// with a bit only the lookup decides.
 	Report protocol.Capability
 }
+
+// LaterID names one later requirement; What is its display text.
+type LaterID uint8
+
+const (
+	LaterUnset            LaterID = iota // never returned
+	LaterScheduleBinding                 // "schedule binding"
+	LaterScheduleState                   // "schedule state"
+	LaterBoardReach                      // "board reach"
+	LaterForwardDirection                // "forward direction"
+	LaterRecordRetention                 // "record retention"
+	LaterGrantReach                      // "grant reach"
+)
 
 // NeedClass says what kind of answer a Need is. The zero value is a kind
 // nothing here has classified, which TestEveryKindIsClassified refuses.
@@ -315,15 +331,15 @@ func same(id ClauseID, c protocol.Capability) Clause { return Clause{ID: id, Any
 
 // The later requirements more than one kind shares.
 var (
-	scheduleBinding = Later{What: "schedule binding", Possible: UnbindCap, Report: UnbindCap}
+	scheduleBinding = Later{ID: LaterScheduleBinding, What: "schedule binding", Possible: UnbindCap, Report: UnbindCap}
 	scheduleState   = func(possible protocol.Capability) Later {
-		return Later{What: "schedule state", Possible: possible}
+		return Later{ID: LaterScheduleState, What: "schedule state", Possible: possible}
 	}
 	// Board reach is agentboard's (readableFor / publishableFor), and a
 	// refusal on it is reported as the bit that most often opens it -- even for
 	// a tree.<X> topic that no bit opens (spec §3.4, recorded, not fixed).
 	boardReach = func(reported protocol.Capability) Later {
-		return Later{What: "board reach", Possible: reported, Report: reported}
+		return Later{ID: LaterBoardReach, What: "board reach", Possible: reported, Report: reported}
 	}
 )
 
@@ -395,7 +411,7 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_KillPortForward:
 		// The bit is ForwardCap of the forward's direction, known after the
 		// registry lookup; the refusal names that bit.
-		n.Later = append(n.Later, Later{What: "forward direction", Possible: protocol.Capability_ForwardLocal |
+		n.Later = append(n.Later, Later{ID: LaterForwardDirection, What: "forward direction", Possible: protocol.Capability_ForwardLocal |
 			protocol.Capability_ForwardRemote | protocol.Capability_ForwardLink})
 	case protocol.TaskControlKind_ExecRunKill:
 		// Never PermissionDenied: a missing bit answers NotFound, so a refusal
@@ -404,7 +420,7 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_RecordKeep:
 		both := protocol.Capability_RecordPersist | protocol.Capability_RecordDelete
 		n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordKeep, AnyOf: both, Report: protocol.Capability_RecordPersist})
-		n.Later = append(n.Later, Later{What: "record retention", Possible: both})
+		n.Later = append(n.Later, Later{ID: LaterRecordRetention, What: "record retention", Possible: both})
 	case protocol.TaskControlKind_ScheduleCreate:
 		s := bodyOf(req.ScheduleCreate()).Spec
 		n.Clauses = append(n.Clauses, SchedulePower(true, false, SpecBinds(&s))...)
@@ -422,9 +438,9 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_BoardRetain, protocol.TaskControlKind_BoardFlush, protocol.TaskControlKind_BoardArchive:
 		// A task caller may persist only a topic it may publish to; refused
 		// with NotPublishable, and no bit opens a topic that reach closes.
-		n.Later = append(n.Later, Later{What: "board reach"})
+		n.Later = append(n.Later, Later{ID: LaterBoardReach, What: "board reach"})
 	case protocol.TaskControlKind_BoardMembership:
-		n.Later = append(n.Later, Later{What: "grant reach"})
+		n.Later = append(n.Later, Later{ID: LaterGrantReach, What: "grant reach"})
 	case protocol.TaskControlKind_AgentSend:
 		n.Later = append(n.Later, boardReach(protocol.Capability_BoardPeer))
 	case protocol.TaskControlKind_AgentSubscribe, protocol.TaskControlKind_AgentWait:
