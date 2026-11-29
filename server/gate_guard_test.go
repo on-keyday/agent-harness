@@ -104,3 +104,29 @@ func TestIdentityConstructorsOnlyInHandshake(t *testing.T) {
 func TestResolveOnlyFromListedPaths(t *testing.T) {
 	checkCallers(t, "gate.Resolve", gateCallSites(t, "Resolve"), gate.ResolveCallers)
 }
+
+// G4: an internal permit -- an effect's authority without a request -- is
+// minted only by the server paths listed for it; TestPermit by none.
+func TestInternalPermitConstructorsOnlyFromListedCallers(t *testing.T) {
+	keys := make([]string, 0, len(gate.InternalPermitCallers))
+	for k := range gate.InternalPermitCallers {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		checkCallers(t, "gate."+k, gateCallSites(t, k), gate.InternalPermitCallers[k])
+	}
+}
+
+// G5: a clause a route defers to its handler has a marker, so the effect it
+// guards can take a permit for it.
+func TestEveryDeferredClauseHasAMarker(t *testing.T) {
+	h := &TaskHandler{}
+	for kind, rt := range h.routes() {
+		for _, id := range rt.Deferred {
+			if !gate.HasClauseMarker(id) {
+				t.Errorf("%s defers clause %d, which has no marker in server/gate/permit.go", kind, id)
+			}
+		}
+	}
+}
