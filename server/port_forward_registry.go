@@ -30,6 +30,7 @@ type portForward struct {
 	control    trsf.BidirectionalStream
 	clientCxn  ConnHandle
 	clientCID  objproto.ConnectionID
+	clientGen  uint64 // the connection generation that registered it
 	clientKind protocol.ClientKind
 	// owner is what the registering client's own withdrawal (closing its
 	// control stream, watchRemoteForwardControl) ends the forward with; set

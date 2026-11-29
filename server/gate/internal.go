@@ -61,25 +61,32 @@ func OnTaskEnded(f Facts, taskHex string) (TaskEnd, bool) {
 	return TaskEnd{task: taskHex, ok: true}, true
 }
 
-// ConnEnd ends what a client connection registered, once that connection
-// is gone.
+// ConnEnd ends what one generation of a client connection registered, once
+// that generation is gone.
 type ConnEnd struct {
 	cid objproto.ConnectionID
+	gen uint64
 	ok  bool
 }
 
-func (c ConnEnd) CoversForward(f ForwardFacts) bool { return c.ok && f.ClientCID == c.cid }
-func (c ConnEnd) CoversExec(e ExecFacts) bool       { return c.ok && e.ClientCID == c.cid }
-func (ConnEnd) sealed()                             {}
+func (c ConnEnd) CoversForward(f ForwardFacts) bool {
+	return c.ok && f.ClientCID == c.cid && f.ClientGen == c.gen
+}
+func (c ConnEnd) CoversExec(e ExecFacts) bool {
+	return c.ok && e.ClientCID == c.cid && e.ClientGen == c.gen
+}
+func (ConnEnd) sealed() {}
 
-// OnConnGone is minted only for a connection whose identity has been
-// forgotten: every connection that can register a forward or an exec has
-// one, and the teardown forgets it before it drops what the connection held.
-func OnConnGone(f Facts, cid objproto.ConnectionID) (ConnEnd, bool) {
-	if f.ConnIdentified(cid) {
+// OnConnGone is minted only for a connection generation whose identity is no
+// longer recorded: every connection that can register a forward or an exec
+// has one, and its teardown forgets it before it drops what it held. A new
+// connection on the same id is another generation, so its identity does not
+// keep the old one's forwards and execs alive.
+func OnConnGone(f Facts, cid objproto.ConnectionID, gen uint64) (ConnEnd, bool) {
+	if cur, ok := f.ConnGeneration(cid); ok && cur == gen {
 		return ConnEnd{}, false
 	}
-	return ConnEnd{cid: cid, ok: true}, true
+	return ConnEnd{cid: cid, gen: gen, ok: true}, true
 }
 
 // RunnerEnd ends the forwards whose runner-side state lived on a runner

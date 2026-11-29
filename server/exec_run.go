@@ -203,6 +203,7 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 		argv:       execArgvStrings(body.Argv),
 		control:    ctrlStream,
 		clientCID:  conn.ConnectionID(),
+		clientGen:  h.connGenOf(conn.ConnectionID()),
 		clientKind: h.lookupClientKind(conn.ConnectionID()),
 		pty:        req.Pty(),
 		action:     act,
@@ -574,18 +575,18 @@ func (h *TaskHandler) ExecConnOpened(connID objproto.ConnectionID) {
 //
 // No outcome is written back: the stream it would go on belongs to the
 // connection that just died.
-func (h *TaskHandler) DropExecRunsForConn(connID objproto.ConnectionID) {
+func (h *TaskHandler) DropExecRunsForConn(connID objproto.ConnectionID, gen uint64) {
 	// Marked FIRST: an open still in flight for this connection registers
 	// after this point only to be refused, and one that registered before it
 	// is in the list below.
 	h.execs().markConnGone(connID)
-	gone, ok := gate.OnConnGone(gateFacts{h}, connID)
+	gone, ok := gate.OnConnGone(gateFacts{h}, connID, gen)
 	if !ok {
 		slog.Error("exec_run: drop for a connection that still has an identity", "cid", connID)
 		return
 	}
 	for _, e := range h.execs().list("") {
-		if e.clientCID != connID {
+		if e.clientCID != connID || e.clientGen != gen {
 			continue
 		}
 		if _, still := h.removeExec(gone, e.execID, protocol.ExecEventKind_Killed, -1); !still {

@@ -34,9 +34,10 @@ type Facts interface {
 	RecordRetention(taskHex string, run uint32) (forever bool, ttl time.Duration, resolved uint32, ok bool)
 	// TaskEnded: the task is gone, or no longer Running or Detached.
 	TaskEnded(taskHex string) bool
-	// ConnIdentified: an identity is recorded for cid (its handshake recorded
-	// one and its teardown has not forgotten it).
-	ConnIdentified(cid objproto.ConnectionID) bool
+	// ConnGeneration: the generation of the connection whose identity is
+	// recorded for cid; false when none is (its teardown forgot it, or it
+	// never identified).
+	ConnGeneration(cid objproto.ConnectionID) (uint64, bool)
 	// RunnerConnCurrent: a runner is registered on cid and no newer
 	// connection of the same runner has displaced it.
 	RunnerConnCurrent(cid objproto.ConnectionID) bool
@@ -53,6 +54,7 @@ type ForwardFacts struct {
 	TargetPort uint16
 	BindPort   uint16
 	ClientCID  objproto.ConnectionID // the client connection that registered it
+	ClientGen  uint64                // that connection's generation
 	RunnerCID  string                // the runner connection holding its runner-side state; "" for none
 }
 
@@ -62,6 +64,7 @@ type ExecFacts struct {
 	TaskHex   string
 	RunnerID  protocol.RunnerID
 	ClientCID objproto.ConnectionID
+	ClientGen uint64
 	HasAction bool
 	Action    [16]byte
 }

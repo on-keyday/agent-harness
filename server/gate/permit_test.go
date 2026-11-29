@@ -91,14 +91,21 @@ func TestInternalConstructorsCheckTheirFact(t *testing.T) {
 		t.Error("TaskEnd(t1) covers a forward of t2")
 	}
 
-	f.identified[cidA] = true
-	if _, ok := OnConnGone(f, cidA); ok {
-		t.Error("OnConnGone on an identified connection")
+	fw.ClientGen, ex.ClientGen = 1, 1
+	f.gens[cidA] = 1
+	if _, ok := OnConnGone(f, cidA, 1); ok {
+		t.Error("OnConnGone on a connection generation still identified")
 	}
-	delete(f.identified, cidA)
-	if ce, ok := OnConnGone(f, cidA); !ok || !ce.CoversForward(fw) || !ce.CoversExec(ex) {
+	f.gens[cidA] = 2 // a new connection on the same id
+	if ce, ok := OnConnGone(f, cidA, 1); !ok || !ce.CoversForward(fw) || !ce.CoversExec(ex) {
+		t.Error("OnConnGone for a generation another connection replaced: not minted, or does not cover what it registered")
+	} else if newer := (ForwardFacts{ID: 8, ClientCID: cidA, ClientGen: 2}); ce.CoversForward(newer) {
+		t.Error("the old generation's ConnEnd covers the new generation's forward")
+	}
+	delete(f.gens, cidA)
+	if ce, ok := OnConnGone(f, cidA, 1); !ok || !ce.CoversForward(fw) {
 		t.Error("OnConnGone on a forgotten connection: not minted, or does not cover what it registered")
-	} else if ce2, _ := OnConnGone(f, cidB); ce2.CoversForward(fw) {
+	} else if ce2, _ := OnConnGone(f, cidB, 1); ce2.CoversForward(fw) {
 		t.Error("ConnEnd(B) covers a forward A registered")
 	}
 

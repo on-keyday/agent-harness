@@ -54,7 +54,8 @@ func (f gateFacts) ForwardOf(id uint64) (gate.ForwardFacts, bool) {
 // forwardFacts is what a ForwardEnd is asked about one forward.
 func forwardFacts(pf *portForward) gate.ForwardFacts {
 	return gate.ForwardFacts{ID: pf.forwardID, TaskHex: pf.taskIDHex, Direction: pf.direction,
-		TargetPort: pf.targetPort, BindPort: pf.bindPort, ClientCID: pf.clientCID, RunnerCID: pf.runnerCID}
+		TargetPort: pf.targetPort, BindPort: pf.bindPort, ClientCID: pf.clientCID, ClientGen: pf.clientGen,
+		RunnerCID: pf.runnerCID}
 }
 
 func (f gateFacts) ExecOf(id uint64) (gate.ExecFacts, bool) {
@@ -67,7 +68,7 @@ func (f gateFacts) ExecOf(id uint64) (gate.ExecFacts, bool) {
 
 // execFacts is what an ExecEnd is asked about one exec.
 func execFacts(e *execRun) gate.ExecFacts {
-	ef := gate.ExecFacts{ID: e.execID, TaskHex: e.taskIDHex, RunnerID: e.runnerID, ClientCID: e.clientCID}
+	ef := gate.ExecFacts{ID: e.execID, TaskHex: e.taskIDHex, RunnerID: e.runnerID, ClientCID: e.clientCID, ClientGen: e.clientGen}
 	if e.action != nil {
 		ef.HasAction, ef.Action = true, e.action.id
 	}
@@ -88,11 +89,11 @@ func (f gateFacts) TaskEnded(taskHex string) bool {
 	return !ok || (t.Status != protocol.TaskStatus_Running && t.Status != protocol.TaskStatus_Detached)
 }
 
-func (f gateFacts) ConnIdentified(cid objproto.ConnectionID) bool {
+func (f gateFacts) ConnGeneration(cid objproto.ConnectionID) (uint64, bool) {
 	f.h.clientKindsMu.Lock()
 	defer f.h.clientKindsMu.Unlock()
-	_, ok := f.h.identities[cid]
-	return ok
+	e, ok := f.h.identities[cid]
+	return e.gen, ok
 }
 
 func (f gateFacts) RunnerConnCurrent(cid objproto.ConnectionID) bool {
@@ -109,20 +110,60 @@ func (f gateFacts) RunnerCurrentFor(cid objproto.ConnectionID, r protocol.Runner
 	return f.h.Registry != nil && f.h.Registry.isCurrentRunner(cid, r)
 }
 
+// identityEntry is a recorded identity and the generation of the connection
+// that recorded it.
+type identityEntry struct {
+	id  gate.Identity
+	gen uint64
+}
+
 // identityOf is who cid authenticated as; a connection whose handshake
 // recorded nothing is gate.Identity{}, which holds nothing.
 func (h *TaskHandler) identityOf(cid objproto.ConnectionID) gate.Identity {
 	h.clientKindsMu.Lock()
 	defer h.clientKindsMu.Unlock()
-	return h.identities[cid]
+	return h.identities[cid].id
 }
 
-// ForgetIdentity drops cid's identity when its connection ends, so a later
-// connection carrying the same id starts with none.
+// ConnectionStarted gives a new connection on cid its generation, which its
+// identity, forwards and execs carry and its teardown passes back
+// (ConnectionEnded): a client reconnecting on the same id is a new
+// generation, so the old connection's end touches only its own.
+func (h *TaskHandler) ConnectionStarted(cid objproto.ConnectionID) uint64 {
+	h.clientKindsMu.Lock()
+	defer h.clientKindsMu.Unlock()
+	if h.connGens == nil {
+		h.connGens = make(map[objproto.ConnectionID]uint64)
+	}
+	h.connGens[cid]++
+	return h.connGens[cid]
+}
+
+// connGenOf is cid's current generation, recorded on what a request on it
+// registers (a forward, an exec).
+func (h *TaskHandler) connGenOf(cid objproto.ConnectionID) uint64 {
+	h.clientKindsMu.Lock()
+	defer h.clientKindsMu.Unlock()
+	return h.connGens[cid]
+}
+
+// ForgetIdentity drops cid's identity whatever its generation. Tests only;
+// a connection's teardown forgets its own generation (ConnectionEnded).
 func (h *TaskHandler) ForgetIdentity(cid objproto.ConnectionID) {
 	h.clientKindsMu.Lock()
 	defer h.clientKindsMu.Unlock()
 	delete(h.identities, cid)
+}
+
+// forgetIdentityGen drops cid's identity only if generation gen recorded it,
+// so an ended connection's teardown never wipes the identity of a new
+// connection that came back on the same id.
+func (h *TaskHandler) forgetIdentityGen(cid objproto.ConnectionID, gen uint64) {
+	h.clientKindsMu.Lock()
+	defer h.clientKindsMu.Unlock()
+	if e, ok := h.identities[cid]; ok && e.gen == gen {
+		delete(h.identities, cid)
+	}
 }
 
 // ConnectionEnded releases what a connection held, in the order its permits
@@ -141,11 +182,14 @@ func (h *TaskHandler) ForgetIdentity(cid objproto.ConnectionID) {
 // process on the runner. The other side of the same fact: a RUNNER
 // connection ending takes its session's forward state with it
 // (RunHandle.Close).
-func (h *TaskHandler) ConnectionEnded(cid objproto.ConnectionID) {
-	h.ForgetIdentity(cid)
-	h.DropPortForwardsForConn(cid)
+//
+// gen is the generation ConnectionStarted gave this connection: only its own
+// identity, forwards and execs go.
+func (h *TaskHandler) ConnectionEnded(cid objproto.ConnectionID, gen uint64) {
+	h.forgetIdentityGen(cid, gen)
+	h.DropPortForwardsForConn(cid, gen)
 	h.DropRunnerStateForwards(cid)
-	h.DropExecRunsForConn(cid)
+	h.DropExecRunsForConn(cid, gen)
 	h.DropIdleWatchersForConn(cid)
 }
 
@@ -155,9 +199,9 @@ func (h *TaskHandler) recordIdentity(cid objproto.ConnectionID, id gate.Identity
 	h.clientKindsMu.Lock()
 	defer h.clientKindsMu.Unlock()
 	if h.identities == nil {
-		h.identities = make(map[objproto.ConnectionID]gate.Identity)
+		h.identities = make(map[objproto.ConnectionID]identityEntry)
 	}
-	h.identities[cid] = id
+	h.identities[cid] = identityEntry{id: id, gen: h.connGens[cid]}
 }
 
 // actorHex is the hex id of the task p acts as, "" for the operator and for

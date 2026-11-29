@@ -56,7 +56,7 @@ func TestDropExecRunsForConnDropsOnlyThatConnection(t *testing.T) {
 	theirs := h.execs().add(&execRun{taskIDHex: "aaaa", clientCID: objproto.MustParseConnectionID("ws:5.6.7.8:2-2"),
 		control: newRecordingBidiStream(2)})
 
-	h.DropExecRunsForConn(objproto.MustParseConnectionID("ws:1.2.3.4:1-1"))
+	h.DropExecRunsForConn(objproto.MustParseConnectionID("ws:1.2.3.4:1-1"), 0)
 
 	if _, ok := h.execs().get(mine); ok {
 		t.Error("an exec whose client connection died must be dropped")
@@ -77,8 +77,8 @@ func TestDropExecRunsForConnWithNoRunner(t *testing.T) {
 	recordOperator(h, objproto.ConnectionID{})
 	id := h.execs().add(&execRun{taskIDHex: "bbbb", runnerID: testRunnerID("gone"), clientCID: tcid("c")})
 
-	h.DropExecRunsForConn(tcid("c"))
-	h.DropExecRunsForConn(tcid("c"))
+	h.DropExecRunsForConn(tcid("c"), 0)
+	h.DropExecRunsForConn(tcid("c"), 0)
 
 	if _, ok := h.execs().get(id); ok {
 		t.Error("the registration must be gone even when the runner is unreachable")

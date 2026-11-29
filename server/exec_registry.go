@@ -34,6 +34,7 @@ type execRun struct {
 	startedAt  time.Time
 	control    trsf.SendStream
 	clientCID  objproto.ConnectionID
+	clientGen  uint64 // the connection generation that started it
 	clientKind protocol.ClientKind
 	// pty: the exec runs under a terminal (ExecRunRequest.pty). Fixed at open;
 	// the listing reports it so a row whose stderr stays 0 says why.

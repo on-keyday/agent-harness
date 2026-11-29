@@ -119,7 +119,7 @@ func TestEveryRemovalPathEndsTheTapsWithItsOutcome(t *testing.T) {
 		{"killed", func(h *TaskHandler, e *execRun) {
 			h.handleExecRunKill(pOf(h, objproto.ConnectionID{}), &protocol.ExecRunKillRequest{ExecId: e.execID})
 		}, protocol.ExecEventKind_Killed, -1},
-		{"client gone", func(h *TaskHandler, e *execRun) { h.DropExecRunsForConn(e.clientCID) },
+		{"client gone", func(h *TaskHandler, e *execRun) { h.DropExecRunsForConn(e.clientCID, 0) },
 			protocol.ExecEventKind_Killed, -1},
 		{"never started", func(h *TaskHandler, e *execRun) {
 			h.removeExec(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), e.execID, protocol.ExecEventKind_Failed, -1)

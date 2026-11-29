@@ -126,6 +126,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 		runnerID:       task.AssignedTo,
 		clientCxn:      conn,
 		clientCID:      cid,
+		clientGen:      h.connGenOf(cid),
 		clientKind:     h.lookupClientKind(cid),
 		bindAddr:       string(req.BindAddr),
 		bindPort:       req.BindPort,

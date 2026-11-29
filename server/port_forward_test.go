@@ -818,7 +818,7 @@ func TestDropPortForwardsForConn(t *testing.T) {
 	dyingID := h.pforwards().add(dying)
 	survivorID := h.pforwards().add(survivor)
 
-	h.DropPortForwardsForConn(tcid("ws:127.0.0.1:1-dead"))
+	h.DropPortForwardsForConn(tcid("ws:127.0.0.1:1-dead"), 0)
 
 	if _, ok := h.pforwards().get(dyingID); ok {
 		t.Error("the dead connection's registration should have been dropped")

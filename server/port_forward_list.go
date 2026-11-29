@@ -222,14 +222,14 @@ func (h *TaskHandler) teardownPortForward(by gate.ForwardEnd, pf *portForward, r
 // terminal held it, so I closed the window" leaves exactly this ghost.
 //
 // notify=false: there is no one left to tell, and the control stream is dead.
-func (h *TaskHandler) DropPortForwardsForConn(connID objproto.ConnectionID) {
-	gone, ok := gate.OnConnGone(gateFacts{h}, connID)
+func (h *TaskHandler) DropPortForwardsForConn(connID objproto.ConnectionID, gen uint64) {
+	gone, ok := gate.OnConnGone(gateFacts{h}, connID, gen)
 	if !ok {
 		slog.Error("port_forward: drop for a connection that still has an identity", "cid", connID)
 		return
 	}
 	for _, pf := range h.pforwards().list() {
-		if pf.clientCID != connID {
+		if pf.clientCID != connID || pf.clientGen != gen {
 			continue
 		}
 		h.teardownPortForward(gone, pf, protocol.PortForwardCloseReason_Killed, "", false)

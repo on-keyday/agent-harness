@@ -129,12 +129,12 @@ func TestInternalTeardownRefusedWithoutItsFact(t *testing.T) {
 	id := h.pforwards().add(pf)
 
 	h.reapTaskPortForwards(taskHex)
-	h.DropPortForwardsForConn(clientCID)
+	h.DropPortForwardsForConn(clientCID, 0)
 	if _, ok := h.pforwards().get(id); !ok {
 		t.Fatal("a forward was torn down without the fact its teardown is minted from")
 	}
 	h.ForgetIdentity(clientCID)
-	h.DropPortForwardsForConn(clientCID)
+	h.DropPortForwardsForConn(clientCID, 0)
 	if _, ok := h.pforwards().get(id); ok {
 		t.Fatal("the connection's drop after its identity was forgotten left the forward")
 	}
@@ -155,7 +155,7 @@ func TestConnectionEndedDropsWhatTheConnectionHeld(t *testing.T) {
 		control: newRecordingBidiStream(1), clientCxn: &fakeConn{nextStreamID: 1}, clientCID: cid})
 	eid := h.execs().add(&execRun{taskIDHex: taskHex, clientCID: cid, control: newRecordingBidiStream(2)})
 
-	h.ConnectionEnded(cid)
+	h.ConnectionEnded(cid, 0)
 
 	if h.identityOf(cid) != (gate.Identity{}) {
 		t.Error("the identity outlived the connection")
@@ -229,5 +229,39 @@ func TestConditionPermitIsForItsKind(t *testing.T) {
 	conn := &fakeConn{id: cid, nextBidi: newRecordingBidiStream(9)}
 	if resp := h.handleRegisterPortForward(forExec, conn, req, cid); resp.Status != protocol.OpenPortForwardStatus_NoSuchTask {
 		t.Fatalf("an exec open's Condition permit on a registration: %v, want no_such_task", resp.Status)
+	}
+}
+
+// L2 (Review Focus 4): a client reconnecting on the same cid is a new
+// generation. The old connection's teardown ends only the old generation's
+// exec and forward, and leaves the new connection's identity and forward.
+func TestReusedCIDTeardownEndsOnlyTheOldGeneration(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	taskHex := addRunningTask(t, h, 0x79, "runner-1")
+	cid := tcid("reconnecting-client")
+	old := h.ConnectionStarted(cid)
+	recordOperator(h, cid)
+	oldExec := h.execs().add(&execRun{taskIDHex: taskHex, clientCID: cid, clientGen: h.connGenOf(cid), control: newRecordingBidiStream(1)})
+	oldFwd := h.pforwards().add(&portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: taskHex,
+		control: newRecordingBidiStream(2), clientCxn: &fakeConn{nextStreamID: 1}, clientCID: cid, clientGen: h.connGenOf(cid)})
+
+	h.ConnectionStarted(cid) // the client reconnects before the old teardown runs
+	recordOperator(h, cid)
+	newFwd := h.pforwards().add(&portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: taskHex,
+		control: newRecordingBidiStream(3), clientCxn: &fakeConn{nextStreamID: 1}, clientCID: cid, clientGen: h.connGenOf(cid)})
+
+	h.ConnectionEnded(cid, old)
+
+	if _, ok := h.execs().get(oldExec); ok {
+		t.Error("the old connection's exec outlived it")
+	}
+	if _, ok := h.pforwards().get(oldFwd); ok {
+		t.Error("the old connection's forward outlived it")
+	}
+	if _, ok := h.pforwards().get(newFwd); !ok {
+		t.Error("the new connection's forward was ended by the old one's teardown")
+	}
+	if !h.identityOf(cid).IsOperator() {
+		t.Error("the old connection's teardown wiped the new connection's identity")
 	}
 }

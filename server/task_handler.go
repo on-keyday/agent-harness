@@ -303,9 +303,14 @@ type TaskHandler struct {
 	clientKindsMu sync.Mutex
 	clientKinds   map[objproto.ConnectionID]protocol.ClientKind
 	// identities maps connection ID → who the handshake authenticated it as
-	// (recordIdentity). Every check resolves the caller through it; a
-	// connection with no entry holds nothing. Same lifetime as clientKinds.
-	identities map[objproto.ConnectionID]gate.Identity
+	// (recordIdentity), with the generation of the connection that recorded
+	// it. Every check resolves the caller through it; a connection with no
+	// entry holds nothing. Same lifetime as clientKinds.
+	identities map[objproto.ConnectionID]identityEntry
+	// connGens is each connection id's current generation: a reconnecting
+	// client comes back on the same id, and the generation tells its old
+	// connection's teardown apart from the new connection (ConnectionStarted).
+	connGens map[objproto.ConnectionID]uint64
 
 	// credentialMu serialises the transitions of a credential's identity, so
 	// the board state a connection attaches to always belongs to the key it
