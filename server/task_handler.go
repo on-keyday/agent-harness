@@ -341,6 +341,9 @@ type TaskHandler struct {
 	// establishCredentialBoard) and the board's locks. None of those paths
 	// takes credentialMu.
 	credentialMu sync.Mutex
+	// router authorizes every request (routes.go); built on first use.
+	router routerState
+
 	// afterCredentialRekeyStore is a test seam: when set, rekeyLocked calls
 	// it under credentialMu between the store's re-key and the board revoke.
 	afterCredentialRekeyStore func()
@@ -490,8 +493,9 @@ func requestHeaderOf(payload []byte) (string, uint32) {
 	return h.Kind.String(), h.RequestId
 }
 
-// Handle decodes a TaskControlRequest payload (bytes after the wire-kind byte) and replies via conn.SendMessage.
-// Decode failures are logged and silently dropped (no panic).
+// Handle decodes a TaskControlRequest payload (bytes after the wire-kind byte)
+// and hands it to the gate, which authorizes it and runs its kind's route
+// (routes.go). Decode failures are logged and dropped (no panic).
 func (h *TaskHandler) Handle(conn ConnHandle, payload []byte) {
 	var req protocol.TaskControlRequest
 	if err := req.DecodeExact(payload); err != nil {
@@ -505,984 +509,1149 @@ func (h *TaskHandler) Handle(conn ConnHandle, payload []byte) {
 			"error", err, "kind", kind, "request_id", reqID, "payload_len", len(payload))
 		return
 	}
+	h.gateRouter().Serve(conn, h.identityOf(conn.ConnectionID()), &req)
+}
 
+// serveList serves List.
+func (h *TaskHandler) serveList(c *call) {
+	req := c.Req()
+	conn := c.Conn()
 	cid := conn.ConnectionID()
-	if want, gated := authority.CentralCap(req.Header.Kind); gated {
-		if !hasCap(h.callerCaps(cid), want) {
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, want)
-			// A refused request's body would otherwise sit in the receive
-			// buffer until the connection ends.
-			discardPayloadStreams(conn, &req)
-			return
+	var q protocol.ListQuery
+	if l := req.List(); l != nil {
+		q = *l
+	}
+	h.handleList(conn, req.Header.RequestId, cid, q)
+}
+
+// serveListConns serves ListConns.
+func (h *TaskHandler) serveListConns(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	h.handleListConns(conn, req.Header.RequestId, cid)
+}
+
+// serveCancel ends the task the gate admitted: the cancel bit, and the task
+// in cancel's scope (no_such_task otherwise).
+func (h *TaskHandler) serveCancel(c *call) {
+	conn := c.Conn()
+	h.Tasks.Cancel(c.Target(), protocol.EndReason_Cancelled, h.lookupPrincipal(conn.ConnectionID()))
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_Cancel, RequestId: c.Req().Header.RequestId}
+	resp.SetCancel(protocol.CancelStatus{Status: protocol.CancelResult_Ok})
+	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+	if h.OnChange != nil {
+		h.OnChange()
+	}
+}
+
+// servePruneTasks serves PruneTasks.
+func (h *TaskHandler) servePruneTasks(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	pr := req.Prune()
+	if pr == nil {
+		slog.Error("TaskHandler: Prune variant is nil")
+		return
+	}
+	var removed, skippedActive, skippedMissing uint32
+	if h.PruneFn != nil {
+		// nil allowed = unrestricted (operator, or a global base).
+		var allowed map[string]bool
+		if all, set := h.scopeSet(cid, requiredCentral(protocol.TaskControlKind_PruneTasks)); !all {
+			allowed = set
+		}
+		r, sa, sm := h.PruneFn(allowed, pr)
+		removed = uint32(r)
+		skippedActive = uint32(sa)
+		skippedMissing = uint32(sm)
+	}
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_PruneTasks, RequestId: req.Header.RequestId}
+	resp.SetPrune(protocol.PruneTasksResponse{
+		Removed:        removed,
+		SkippedActive:  skippedActive,
+		SkippedMissing: skippedMissing,
+	})
+
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveOpenInteractive serves OpenInteractive.
+func (h *TaskHandler) serveOpenInteractive(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	oi := req.OpenInteractive()
+	if oi == nil {
+		slog.Error("TaskHandler: OpenInteractive variant is nil")
+		return
+	}
+	// A refused open's prompt body is cancelled, not left buffered until
+	// the connection ends (the central gate does the same, discardPayloadStreams).
+	deny := func(want protocol.Capability) {
+		// Off the receive loop: the stream's frames arrive on the loop
+		// this runs on, as the central gate's discard knows.
+		discardPayloadStreams(conn, req)
+		h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, want)
+	}
+	// The gate checked the request-dependent bit (authority.ResumeCap): spawn
+	// for a fresh task, resume / resume_exact for a resume. The rest are
+	// checked here, in this order (the route defers them).
+	//
+	// S-D15: a foreground resume of a task bound to a schedule unbinds it,
+	// which needs the schedule bit as well as the resume bit.
+	// Only for a caller that reaches the task through the resume gate
+	// (handleOpenInteractive answers resume_not_found otherwise): the bit's
+	// absence must not say whether an unreachable task is bound.
+	if t, unbinds := h.openUnbinds(oi); unbinds && h.resumeTargetAllowed(cid, oi.ResumeExact(), t) &&
+		!hasCap(h.callerCaps(cid), authority.UnbindCap) {
+		deny(authority.UnbindCap)
+		return
+	}
+	// An attached open hands the opener the control seat, so it needs what
+	// an attach --control needs. Detached opens attach nobody.
+	if want := authority.AttachModeCap(protocol.AttachMode_Control); !oi.Detached() && !hasAnyCap(h.callerCaps(cid), want) {
+		deny(want)
+		return
+	}
+	origin := h.lookupClientKind(cid)
+	creator := h.lookupPrincipal(cid)
+	oiCreatorCaps := h.callerCaps(cid)
+	requestID := req.Header.RequestId
+	send := func(r protocol.OpenInteractiveResponse) {
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: requestID}
+		resp.SetOpenInteractive(r)
+		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+	}
+	open := func(oi *protocol.OpenInteractiveRequest, prompt string, conds protocol.GrantConditions) {
+		oresp, body := h.handleOpenInteractiveWith(cid, conn, oi, origin, creator, oiCreatorCaps, prompt, conds)
+		if body != nil {
+			respondWithBody(conn, "open candidates", body, func(streamID uint64) {
+				oresp.SetCandidatesStreamId(streamID)
+				send(oresp)
+			})
+		} else {
+			send(oresp)
 		}
 	}
-
-	switch req.Header.Kind {
-	case protocol.TaskControlKind_List:
-		var q protocol.ListQuery
-		if l := req.List(); l != nil {
-			q = *l
+	condStream := openGrantConditionsStream(oi)
+	if !oi.PromptPresent() && condStream == 0 {
+		open(oi, "", protocol.GrantConditions{})
+		return
+	}
+	// Off the receive loop: the prompt and the grant conditions arrive on
+	// streams the client writes AFTER this request (A-D17, grant
+	// conditions C6), and those streams' frames are delivered by the very
+	// loop this handler runs on — exec_run's shape. The request is the
+	// decoded frame; a re-decoded copy owns its bytes.
+	var oiCopy protocol.OpenInteractiveRequest
+	if err := oiCopy.DecodeExact(oi.MustAppend(nil)); err != nil {
+		for _, id := range payloadStreamsOf(req) {
+			discardPayloadStream(conn, id)
 		}
-		h.handleList(conn, req.Header.RequestId, cid, q)
-
-	case protocol.TaskControlKind_ListConns:
-		h.handleListConns(conn, req.Header.RequestId, cid)
-
-	case protocol.TaskControlKind_Cancel:
-		can := req.Cancel()
-		if can == nil {
-			slog.Error("TaskHandler: Cancel variant is nil")
-			return
-		}
-		taskID := hex.EncodeToString(can.TaskId.Id[:])
-		// The cancel cap was checked centrally; this is the target gate. An
-		// out-of-scope task answers no_such_task, indistinguishable from one
-		// that does not exist.
-		result := protocol.CancelResult_NoSuchTask
-		if h.inScope(cid, requiredCentral(protocol.TaskControlKind_Cancel), taskID) {
-			h.Tasks.Cancel(taskID, protocol.EndReason_Cancelled, h.lookupPrincipal(cid))
-			result = protocol.CancelResult_Ok
-		}
-
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_Cancel, RequestId: req.Header.RequestId}
-		resp.SetCancel(protocol.CancelStatus{Status: result})
-
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-		if result == protocol.CancelResult_Ok && h.OnChange != nil {
-			h.OnChange()
-		}
-
-	case protocol.TaskControlKind_PruneTasks:
-		pr := req.Prune()
-		if pr == nil {
-			slog.Error("TaskHandler: Prune variant is nil")
-			return
-		}
-		var removed, skippedActive, skippedMissing uint32
-		if h.PruneFn != nil {
-			// nil allowed = unrestricted (operator, or a global base).
-			var allowed map[string]bool
-			if all, set := h.scopeSet(cid, requiredCentral(protocol.TaskControlKind_PruneTasks)); !all {
-				allowed = set
+		send(protocol.OpenInteractiveResponse{Status: protocol.OpenInteractiveStatus_InternalError})
+		return
+	}
+	go func() {
+		var prompt string
+		if oiCopy.PromptPresent() {
+			var streamID uint64
+			if id := oiCopy.PromptStreamId(); id != nil {
+				streamID = *id
 			}
-			r, sa, sm := h.PruneFn(allowed, pr)
-			removed = uint32(r)
-			skippedActive = uint32(sa)
-			skippedMissing = uint32(sm)
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_PruneTasks, RequestId: req.Header.RequestId}
-		resp.SetPrune(protocol.PruneTasksResponse{
-			Removed:        removed,
-			SkippedActive:  skippedActive,
-			SkippedMissing: skippedMissing,
-		})
-
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_OpenInteractive:
-		oi := req.OpenInteractive()
-		if oi == nil {
-			slog.Error("TaskHandler: OpenInteractive variant is nil")
-			return
-		}
-		// A refused open's prompt body is cancelled, not left buffered until
-		// the connection ends (the central gate does the same, discardPayloadStreams).
-		deny := func(want protocol.Capability) {
-			// Off the receive loop: the stream's frames arrive on the loop
-			// this runs on, as the central gate's discard knows.
-			discardPayloadStreams(conn, &req)
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, want)
-		}
-		// The request-dependent gate (authority.ResumeCap): spawn for a fresh
-		// task, resume / resume_exact for a resume.
-		if want := authority.ResumeCap(oi.ResumeTaskId, oi.ResumeExact()); !hasAnyCap(h.callerCaps(cid), want) {
-			deny(want)
-			return
-		}
-		// S-D15: a foreground resume of a task bound to a schedule unbinds it,
-		// which needs the schedule bit as well as the resume bit.
-		// Only for a caller that reaches the task through the resume gate
-		// (handleOpenInteractive answers resume_not_found otherwise): the bit's
-		// absence must not say whether an unreachable task is bound.
-		if t, unbinds := h.openUnbinds(oi); unbinds && h.resumeTargetAllowed(cid, oi.ResumeExact(), t) &&
-			!hasCap(h.callerCaps(cid), authority.UnbindCap) {
-			deny(authority.UnbindCap)
-			return
-		}
-		// An attached open hands the opener the control seat, so it needs what
-		// an attach --control needs. Detached opens attach nobody.
-		if want := authority.AttachModeCap(protocol.AttachMode_Control); !oi.Detached() && !hasAnyCap(h.callerCaps(cid), want) {
-			deny(want)
-			return
-		}
-		origin := h.lookupClientKind(cid)
-		creator := h.lookupPrincipal(cid)
-		oiCreatorCaps := h.callerCaps(cid)
-		requestID := req.Header.RequestId
-		send := func(r protocol.OpenInteractiveResponse) {
-			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: requestID}
-			resp.SetOpenInteractive(r)
-			conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
-		}
-		open := func(oi *protocol.OpenInteractiveRequest, prompt string, conds protocol.GrantConditions) {
-			oresp, body := h.handleOpenInteractiveWith(cid, conn, oi, origin, creator, oiCreatorCaps, prompt, conds)
-			if body != nil {
-				respondWithBody(conn, "open candidates", body, func(streamID uint64) {
-					oresp.SetCandidatesStreamId(streamID)
-					send(oresp)
-				})
-			} else {
-				send(oresp)
-			}
-		}
-		condStream := openGrantConditionsStream(oi)
-		if !oi.PromptPresent() && condStream == 0 {
-			open(oi, "", protocol.GrantConditions{})
-			break
-		}
-		// Off the receive loop: the prompt and the grant conditions arrive on
-		// streams the client writes AFTER this request (A-D17, grant
-		// conditions C6), and those streams' frames are delivered by the very
-		// loop this handler runs on — exec_run's shape. The request is the
-		// decoded frame; a re-decoded copy owns its bytes.
-		var oiCopy protocol.OpenInteractiveRequest
-		if err := oiCopy.DecodeExact(oi.MustAppend(nil)); err != nil {
-			for _, id := range payloadStreamsOf(&req) {
-				discardPayloadStream(conn, id)
-			}
-			send(protocol.OpenInteractiveResponse{Status: protocol.OpenInteractiveStatus_InternalError})
-			break
-		}
-		go func() {
-			var prompt string
-			if oiCopy.PromptPresent() {
-				var streamID uint64
-				if id := oiCopy.PromptStreamId(); id != nil {
-					streamID = *id
+			var st protocol.OpenInteractiveStatus
+			var msg string
+			if prompt, st, msg = readOpenPrompt(conn, streamID); st != protocol.OpenInteractiveStatus_Ok {
+				if condStream != 0 {
+					discardPayloadStream(conn, condStream)
 				}
-				var st protocol.OpenInteractiveStatus
-				var msg string
-				if prompt, st, msg = readOpenPrompt(conn, streamID); st != protocol.OpenInteractiveStatus_Ok {
-					if condStream != 0 {
-						discardPayloadStream(conn, condStream)
-					}
-					r := protocol.OpenInteractiveResponse{Status: st}
-					r.SetErrorMsg([]byte(msg))
-					send(r)
-					return
-				}
-			}
-			conds, err := readGrantConditions(conn, condStream)
-			if err != nil {
-				r := protocol.OpenInteractiveResponse{Status: protocol.OpenInteractiveStatus_BadGrantConditions}
-				r.SetErrorMsg([]byte(err.Error()))
+				r := protocol.OpenInteractiveResponse{Status: st}
+				r.SetErrorMsg([]byte(msg))
 				send(r)
 				return
 			}
-			open(&oiCopy, prompt, conds)
-		}()
-
-	case protocol.TaskControlKind_OpenFileTransfer:
-		oft := req.OpenFileTransfer()
-		if oft == nil {
-			slog.Error("TaskHandler: OpenFileTransfer variant is nil")
-			return
 		}
-		need := authority.FileTransferCap(oft.Direction)
-		if !hasCap(h.callerCaps(cid), need) {
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, need)
-			return
-		}
-		oresp := protocol.OpenFileTransferResponse{Status: protocol.OpenFileTransferStatus_NoSuchTask}
-		if h.inScope(cid, need, hex.EncodeToString(oft.TaskId.Id[:])) {
-			oresp = h.handleOpenFileTransfer(conn, oft)
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenFileTransfer, RequestId: req.Header.RequestId}
-		resp.SetOpenFileTransfer(oresp)
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_ListFiles:
-		lf := req.ListFiles()
-		if lf == nil {
-			slog.Error("TaskHandler: ListFiles variant is nil")
-			return
-		}
-		// Either bit satisfies the call, so the SCOPE has to be resolved through
-		// the one the caller actually holds -- the two may carry different
-		// overrides, and resolving through a fixed representative would apply
-		// file_read's target set to a caller that only holds file_write.
-		caps := h.callerCaps(cid)
-		if c := authority.RequestNeed(&req).Clauses[0]; !hasAnyCap(caps, c.AnyOf) {
-			// c.Report is file_read, the representative the denial has always named.
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, c.Report)
-			return
-		}
-		lfNeed, _ := authority.ScopeBit(&req, caps) // ListFiles: always answered
-		lresp := protocol.ListFilesResponse{Status: protocol.ListFilesStatus_NoSuchTask}
-		if h.inScope(cid, lfNeed, hex.EncodeToString(lf.TaskId.Id[:])) {
-			lresp = h.handleListFiles(conn, lf)
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ListFiles, RequestId: req.Header.RequestId}
-		resp.SetListFiles(lresp)
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_GitQuery:
-		// FileRead is enforced centrally via authority.CentralCap before dispatch.
-		gq := req.GitQuery()
-		if gq == nil {
-			slog.Error("TaskHandler: GitQuery variant is nil")
-			return
-		}
-		gresp := protocol.GitQueryResponse{Status: protocol.GitQueryStatus_NoSuchTask}
-		if h.inScope(cid, requiredCentral(protocol.TaskControlKind_GitQuery), hex.EncodeToString(gq.TaskId.Id[:])) {
-			gresp = h.handleGitQuery(conn, gq)
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_GitQuery, RequestId: req.Header.RequestId}
-		resp.SetGitQuery(gresp)
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_OpenExecRun:
-		// ExecRun is enforced centrally via authority.CentralCap before dispatch; the
-		// TARGET is gated here, as GitQuery's is.
-		er := req.OpenExecRun()
-		if er == nil {
-			slog.Error("TaskHandler: OpenExecRun variant is nil")
-			return
-		}
-		// Off the receive loop: the command arrives on a stream the client
-		// writes AFTER this request (ExecRunRequest.payload_stream_id), and
-		// that stream's frames are delivered by the very loop this handler runs
-		// on, so reading it here would wait out its own timeout. board_send's
-		// shape. Copied first: the request is the decoded frame, and the
-		// envelope has only fixed-size fields, so a value copy is the whole of it.
-		envCopy := *er
-		requestID := req.Header.RequestId
-		go func() {
-			eresp := protocol.ExecRunResponse{Status: protocol.ExecRunStatus_NotFound}
-			// The target is admitted with exec_run's grant condition left
-			// unapplied: the object (an action, or a raw argv) is only known
-			// once the body is read, and execGate decides it (C7).
-			if h.inScopeIgnoringCondition(cid, requiredCentral(protocol.TaskControlKind_OpenExecRun), hex.EncodeToString(envCopy.TaskId.Id[:])) {
-				eresp = h.handleOpenExecRun(conn, &envCopy)
-			} else {
-				discardPayloadStream(conn, envCopy.PayloadStreamId)
-			}
-			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenExecRun, RequestId: requestID}
-			resp.SetOpenExecRun(eresp)
-			out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-			conn.SendMessage(out) //nolint:errcheck
-		}()
-
-	case protocol.TaskControlKind_ExecRunList:
-		// No capability: the listing is bounded by task VISIBILITY inside the
-		// handler, like list_port_forwards.
-		el := req.ExecRunList()
-		if el == nil {
-			slog.Error("TaskHandler: ExecRunList variant is nil")
-			return
-		}
-		h.handleExecRunList(conn, req.Header.RequestId, cid, el.TaskFilter)
-
-	case protocol.TaskControlKind_ExecRunKill:
-		// Gated inline: the target task is only known after the registry
-		// lookup, exactly as kill_port_forward's direction is.
-		ek := req.ExecRunKill()
-		if ek == nil {
-			slog.Error("TaskHandler: ExecRunKill variant is nil")
-			return
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ExecRunKill, RequestId: req.Header.RequestId}
-		resp.SetExecRunKill(h.handleExecRunKill(cid, ek))
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_AwaitList:
-		// No capability: bounded inside the handler by idleWatcherVisibleTo.
-		al := req.AwaitList()
-		if al == nil {
-			slog.Error("TaskHandler: AwaitIdleList variant is nil")
-			return
-		}
-		h.handleAwaitIdleList(conn, req.Header.RequestId, cid, al.TaskId)
-
-	case protocol.TaskControlKind_AwaitKill:
-		// No capability, and gated inline for exec_run_kill's reason: the
-		// target is only known after the registry lookup.
-		ak := req.AwaitKill()
-		if ak == nil {
-			slog.Error("TaskHandler: AwaitIdleKill variant is nil")
-			return
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AwaitKill, RequestId: req.Header.RequestId}
-		resp.SetAwaitKill(h.handleAwaitIdleKill(cid, ak))
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_OpenPortForward:
-		pf := req.OpenPortForward()
-		if pf == nil {
-			slog.Error("TaskHandler: OpenPortForward variant is nil")
-			return
-		}
-		// An open is always -L: RegisterPortForward carries -R and --ip.
-		openNeed := authority.ForwardCap(protocol.PortForwardDirection_Local)
-		if !hasCap(h.callerCaps(cid), openNeed) {
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, openNeed)
-			return
-		}
-		// The port is checked on EVERY connection's open, not only at
-		// registration: each open names its own remote_port, so a check at
-		// registration alone would let a PortRange holder register an allowed
-		// port and open any other through it (grant conditions C14).
-		presp := protocol.OpenPortForwardResponse{Status: protocol.OpenPortForwardStatus_NoSuchTask}
-		if target := hex.EncodeToString(pf.TaskId.Id[:]); h.inScopeIgnoringCondition(cid, openNeed, target) {
-			if h.authorizeObject(cid, openNeed, target, forwardObject(pf.RemotePort)) {
-				presp = h.handleOpenPortForward(conn, pf)
-			} else {
-				presp.Status = protocol.OpenPortForwardStatus_OutsideCondition
-			}
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenPortForward, RequestId: req.Header.RequestId}
-		resp.SetOpenPortForward(presp)
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_RegisterPortForward:
-		rf := req.RegisterPortForward()
-		if rf == nil {
-			slog.Error("TaskHandler: RegisterPortForward variant is nil")
-			return
-		}
-		// Hoisted out of the block it used to live in: the scope now resolves
-		// through the same bit the capability check used, so the two cannot
-		// disagree about which direction is being authorised.
-		need := authority.ForwardCap(rf.Direction)
-		if !hasCap(h.callerCaps(cid), need) {
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, need)
-			return
-		}
-		// RegisterPortForwardResponse shares OpenPortForwardStatus.
-		rresp := protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_NoSuchTask}
-		if target := hex.EncodeToString(rf.TaskId.Id[:]); h.inScopeIgnoringCondition(cid, need, target) {
-			if h.authorizeObject(cid, need, target, forwardObject(registrationPort(rf.Direction, rf.TargetPort, rf.BindPort))) {
-				rresp = h.handleRegisterPortForward(conn, rf, cid)
-			} else {
-				rresp.Status = protocol.OpenPortForwardStatus_OutsideCondition
-			}
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: req.Header.RequestId}
-		resp.SetRegisterPortForward(rresp)
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_ListPortForwards:
-		lp := req.ListPortForwards()
-		if lp == nil {
-			slog.Error("TaskHandler: ListPortForwards variant is nil")
-			return
-		}
-		h.handleListPortForwards(conn, req.Header.RequestId, cid, lp.TaskId, lp.AskEndpoints == 1)
-
-	case protocol.TaskControlKind_KillPortForward:
-		kr := req.KillPortForward()
-		if kr == nil {
-			slog.Error("TaskHandler: KillPortForward variant is nil")
-			return
-		}
-		// Visibility FIRST, then the capability. Denying on a missing bit for a
-		// forward the caller cannot see would answer "exists, but not yours" —
-		// and with ids coming from a dense next++ counter, that is exactly the
-		// enumeration oracle the no_such_forward rule exists to close.
-		outside := false
-		if pf, ok := h.pforwards().get(kr.ForwardId); ok {
-			if all, allowed := h.visibleToCaller(cid); all || allowed[pf.taskIDHex] {
-				need := authority.ForwardCap(pf.direction)
-				// authorize, not hasCap: a forward VISIBLE through the caller's
-				// visibility rank may still belong to a task outside its ACTION
-				// scope, and the two are deliberately different sets. The
-				// object is the registration's port (grant conditions C14).
-				obj := forwardObject(registrationPort(pf.direction, pf.targetPort, pf.bindPort))
-				if !hasCap(h.callerCaps(cid), need) || !h.inScopeIgnoringCondition(cid, need, pf.taskIDHex) {
-					h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, need)
-					return
-				}
-				outside = !h.authorizeObject(cid, need, pf.taskIDHex, obj)
-			}
-		}
-		killStatus := protocol.KillPortForwardStatus_OutsideCondition
-		if !outside {
-			killStatus = h.killPortForward(cid, kr.ForwardId)
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_KillPortForward, RequestId: req.Header.RequestId}
-		resp.SetKillPortForward(protocol.KillPortForwardResponse{Status: killStatus})
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_OpenForwardTap:
-		tr := req.OpenForwardTap()
-		if tr == nil {
-			slog.Error("TaskHandler: OpenForwardTap variant is nil")
-			return
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenForwardTap, RequestId: req.Header.RequestId}
-		resp.SetOpenForwardTap(h.handleOpenForwardTap(conn, tr, cid))
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_OpenExecTap:
-		tr := req.OpenExecTap()
-		if tr == nil {
-			slog.Error("TaskHandler: OpenExecTap variant is nil")
-			return
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenExecTap, RequestId: req.Header.RequestId}
-		resp.SetOpenExecTap(h.handleOpenExecTap(conn, tr, cid))
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_AttachSession:
-		a := req.Attach()
-		if a == nil {
-			slog.Error("TaskHandler: AttachSession variant nil")
-			return
-		}
-		// Mode-dependent gate: the authority.CentralCap map is keyed on the kind alone
-		// and cannot see AttachMode, and the three modes are three different
-		// powers. Denied BEFORE the scope check so a caller that may not attach
-		// this way at all gets permission_denied rather than a scope answer
-		// about a task it cannot reach anyway.
-		if want := authority.AttachModeCap(a.Mode); !hasAnyCap(h.callerCaps(cid), want) {
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, want)
-			return
-		}
-		aresp := protocol.AttachSessionResponse{Status: protocol.AttachSessionStatus_NotFound}
-		if h.inScope(cid, authority.AttachModeScopeCap(a.Mode), hex.EncodeToString(a.TaskId.Id[:])) {
-			aresp = h.handleAttachSession(conn, a)
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AttachSession, RequestId: req.Header.RequestId}
-		resp.SetAttach(aresp)
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_ClientHello:
-		hello := req.ClientHello()
-		if hello == nil {
-			slog.Error("TaskHandler: ClientHello variant is nil")
-			return
-		}
-		cid := conn.ConnectionID()
-		slog.Info("client hello", "kind", hello.Kind.String(), "cid", cid)
-
-		status := h.RecordClientIdentity(cid, conn, hello)
-
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ClientHello, RequestId: req.Header.RequestId}
-		resp.SetClientHello(protocol.ClientHelloResponse{Status: status})
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_Notify:
-		h.handleNotify(conn, &req)
-
-	case protocol.TaskControlKind_BoardTopics:
-		h.handleBoardTopics(conn, req.Header.RequestId)
-
-	case protocol.TaskControlKind_BoardPurge:
-		if r := req.BoardPurge(); r != nil {
-			h.handleBoardPurge(conn, req.Header.RequestId, string(r.Topic), r.Seq)
-		} else {
-			slog.Error("board_purge variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardRetract:
-		if r := req.BoardRetract(); r != nil {
-			// The caller's principal is read from the CONNECTION, never from the
-			// request: it is recorded on the withdrawn message as who withdrew
-			// it, and a caller that could name itself could blame another task
-			// for its own retract. An operator client has no principal task, so
-			// this is the zero id — see BoardMessageRow.retracted_by_task.
-			h.handleBoardRetract(conn, req.Header.RequestId, string(r.Topic), r.Seq, h.lookupPrincipal(cid))
-		} else {
-			slog.Error("board_retract variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardContactsClear:
-		if r := req.BoardContactsClear(); r != nil {
-			h.handleBoardContactsClear(conn, req.Header.RequestId, cid, r.Task, string(r.Topic))
-		} else {
-			slog.Error("board_contacts_clear variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardSubscribers:
-		var topic string
-		if bs := req.BoardSubscribers(); bs != nil {
-			topic = string(bs.Topic)
-		}
-		h.handleBoardSubscribers(conn, req.Header.RequestId, topic)
-
-	case protocol.TaskControlKind_BoardSend:
-		bs := req.BoardSend()
-		if bs == nil {
-			slog.Error("TaskHandler: BoardSend variant is nil")
-			return
-		}
-		h.handleBoardSend(conn, req.Header.RequestId, bs, h.lookupPrincipal(cid))
-
-	case protocol.TaskControlKind_BoardWake:
-		bw := req.BoardWake()
-		if bw == nil {
-			slog.Error("TaskHandler: BoardWake variant is nil")
-			return
-		}
-		h.handleBoardWake(conn, req.Header.RequestId, string(bw.Topic))
-
-	case protocol.TaskControlKind_BoardRetain:
-		if r := req.BoardRetain(); r != nil {
-			// The setter is the connection's principal, never a request field:
-			// it is what board topics shows as by=, the operator's lead when a
-			// retention needs undoing.
-			h.handleBoardRetain(conn, req.Header.RequestId, r, h.lookupPrincipal(cid))
-		} else {
-			slog.Error("board_retain variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardFlush:
-		if r := req.BoardFlush(); r != nil {
-			h.handleBoardFlush(conn, req.Header.RequestId, string(r.Topic), h.lookupPrincipal(cid))
-		} else {
-			slog.Error("board_flush variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardArchive:
-		if r := req.BoardArchive(); r != nil {
-			// The creator is the connection's principal, never a request
-			// field: board archives shows it as by=.
-			h.handleBoardArchive(conn, req.Header.RequestId, string(r.Topic), h.lookupPrincipal(cid))
-		} else {
-			slog.Error("board_archive variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardArchives:
-		if r := req.BoardArchives(); r != nil {
-			h.handleBoardArchives(conn, req.Header.RequestId, protocol.TaskControlKind_BoardArchives, string(r.Topic))
-		} else {
-			slog.Error("board_archives variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardArchiveRead:
-		if r := req.BoardArchiveRead(); r != nil {
-			h.handleBoardArchiveRead(conn, req.Header.RequestId, string(r.Id), r.BeforeSeq, r.Limit)
-		} else {
-			slog.Error("board_archive_read variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardArchivePurge:
-		if r := req.BoardArchivePurge(); r != nil {
-			h.handleBoardArchivePurge(conn, req.Header.RequestId, string(r.Id), r.Seq)
-		} else {
-			slog.Error("board_archive_purge variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardMembership:
-		if r := req.BoardMembership(); r != nil {
-			h.handleBoardMembership(conn, req.Header.RequestId, cid, r)
-		} else {
-			slog.Error("board_membership variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_BoardRead:
-		if r := req.BoardRead(); r != nil {
-			h.handleBoardRead(conn, req.Header.RequestId, string(r.Topic), r.BeforeSeq, r.Limit)
-		} else {
-			slog.Error("board_read variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_Whoami:
-		// Self-introspection: report what the SERVER enforces for THIS
-		// connection. No cap gate — the answer is the caller's own identity,
-		// resolved from the connection principal (never from request bytes),
-		// so an unprivileged (Capability_None) agent can still ask.
-		pid := h.lookupPrincipal(cid)
-		caps := h.callerCaps(cid)
-		var creator protocol.TaskID
-		// An operator has no principal task and therefore no stored scope; its
-		// effective one is global, which is what scopeSet already answers.
-		scope := authority.Scope{Base: protocol.ScopeBase_Global}
-		// Likewise its delegation bound is unbounded, as its caps are all.
-		delegCaps, delegScope := protocol.Capability_All, authority.Scope{Base: protocol.ScopeBase_Global}
-		// The root's spawn limits are all unbounded, the zero values.
-		var spawnDepth, maxDesc, room protocol.SpawnLimit
-		var descendants uint32
-		// 0 unless the principal is a credential task (credential-tasks).
-		var credExpires uint64
-		if pid.Id != ([16]byte{}) {
-			delegCaps, delegScope = protocol.Capability_None, authority.Scope{Base: protocol.ScopeBase_None}
-			selfHex := hex.EncodeToString(pid.Id[:])
-			if t, ok := h.Tasks.Get(selfHex); ok {
-				creator = t.CreatorTaskID
-				scope = t.Scope
-				delegCaps, delegScope = t.DelegateCaps, t.DelegateScope
-				spawnDepth, maxDesc = t.SpawnDepth, t.MaxDescendants
-				descendants, room = h.Tasks.SpawnStatus(selfHex)
-				if t.Kind == protocol.TaskKind_Credential {
-					credExpires = unixNano(t.ExpiresAt)
-				}
-			}
-		}
-		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_Whoami, RequestId: req.Header.RequestId}
-		w := protocol.WhoAmIResponse{
-			PrincipalTaskId: pid,
-			CreatorTaskId:   creator,
-			Capabilities:    caps,
-			Scope:           scope.ToWire(),
-			Overrides:       scope.OverridesToWire(),
-			OverridesLen:    uint8(len(scope.Overrides)),
-			DelegateCaps:    delegCaps,
-			DelegateScope:   delegScope.ToWire(),
-			SpawnDepth:      spawnDepth,
-			MaxDescendants:  maxDesc,
-			Descendants:     descendants,
-			SpawnRoom:       room,
-			// The kind of THIS connection, so a script can tell a credential
-			// from an agent: both have a principal task.
-			PrincipalKind:       h.lookupClientKind(cid),
-			CredentialExpiresAt: credExpires,
-		}
-		if pid.Id != ([16]byte{}) {
-			w.ActionOverlap = authority.ActionOverlap(hex.EncodeToString(pid.Id[:]), caps, scope, h.childIndex())
-		}
-		// Which commit THIS server is running. Ungated with the rest of the
-		// answer: a build id is not authority, and the caller who most needs it
-		// is whoever is diagnosing a version skew — including a confined agent
-		// whose own binary is bind-mounted and frozen.
-		w.SetServerRevision([]byte(h.ServerRevision))
-		w.SetServerDirty(h.ServerDirty)
-		resp.SetWhoami(w)
-		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(out) //nolint:errcheck
-
-	case protocol.TaskControlKind_ProgressSet:
-		h.handleProgressSet(conn, &req)
-	case protocol.TaskControlKind_LifecycleSet:
-		h.handleLifecycleSet(conn, &req)
-
-	case protocol.TaskControlKind_ProgressClear:
-		h.handleProgressClear(conn, &req)
-
-	case protocol.TaskControlKind_TrsfState:
-		ts := req.TrsfState()
-		if ts == nil {
-			slog.Error("TaskHandler: TrsfState variant is nil")
-			return
-		}
-		h.handleTrsfState(conn, req.Header.RequestId, cid, ts)
-
-	// The agentboard's agent face. None of these appears in authority.CentralCap: each
-	// is keyed to the caller's own subscriptions or authorship, which is the
-	// line drawn in TaskControlKind's own comment. board_topics and
-	// board_purge, the two that ARE gated, are ordinary entries above.
-	case protocol.TaskControlKind_AgentSend:
-		asend := req.AgentSend()
-		if asend == nil {
-			slog.Error("TaskHandler: AgentSend variant is nil")
-			return
-		}
-		h.handleAgentSend(conn, req.Header.RequestId, asend)
-
-	case protocol.TaskControlKind_AgentSubscribe:
-		as := req.AgentSubscribe()
-		if as == nil {
-			slog.Error("TaskHandler: AgentSubscribe variant is nil")
-			return
-		}
-		h.handleAgentSubscribe(conn, req.Header.RequestId, string(as.Pattern), false)
-
-	case protocol.TaskControlKind_AgentUnsubscribe:
-		au := req.AgentUnsubscribe()
-		if au == nil {
-			slog.Error("TaskHandler: AgentUnsubscribe variant is nil")
-			return
-		}
-		h.handleAgentSubscribe(conn, req.Header.RequestId, string(au.Pattern), true)
-
-	case protocol.TaskControlKind_AgentListContacts:
-		if req.AgentListContacts() == nil {
-			slog.Error("TaskHandler: AgentListContacts variant is nil")
-			return
-		}
-		h.handleAgentListContacts(conn, req.Header.RequestId)
-
-	case protocol.TaskControlKind_AgentListSubscriptions:
-		if req.AgentListSubscriptions() == nil {
-			slog.Error("TaskHandler: AgentListSubscriptions variant is nil")
-			return
-		}
-		h.handleAgentListSubscriptions(conn, req.Header.RequestId)
-
-	case protocol.TaskControlKind_AgentWait:
-		aw := req.AgentWait()
-		if aw == nil {
-			slog.Error("TaskHandler: AgentWait variant is nil")
-			return
-		}
-		// On its own goroutine: this one blocks for the caller's whole timeout,
-		// and the receive loop must stay free for every other request on the
-		// connection.
-		go h.handleAgentWait(conn, req.Header.RequestId, aw)
-
-	case protocol.TaskControlKind_AgentInbox:
-		ai := req.AgentInbox()
-		if ai == nil {
-			slog.Error("TaskHandler: AgentInbox variant is nil")
-			return
-		}
-		h.handleAgentInbox(conn, req.Header.RequestId, ai)
-
-	case protocol.TaskControlKind_AgentInboxAdvance:
-		if req.AgentInboxAdvance() == nil {
-			slog.Error("TaskHandler: AgentInboxAdvance variant is nil")
-			return
-		}
-		h.handleAgentInboxAdvance(conn, req.Header.RequestId)
-
-	case protocol.TaskControlKind_AgentListRetained:
-		alr := req.AgentListRetained()
-		if alr == nil {
-			slog.Error("TaskHandler: AgentListRetained variant is nil")
-			return
-		}
-		h.handleAgentListRetained(conn, req.Header.RequestId, alr)
-
-	case protocol.TaskControlKind_AgentReadSeq:
-		ars := req.AgentReadSeq()
-		if ars == nil {
-			slog.Error("TaskHandler: AgentReadSeq variant is nil")
-			return
-		}
-		h.handleAgentReadSeq(conn, req.Header.RequestId, ars)
-
-	case protocol.TaskControlKind_AgentArchives:
-		if r := req.AgentArchives(); r != nil {
-			h.handleAgentArchives(conn, req.Header.RequestId, string(r.Topic))
-		} else {
-			slog.Error("agent_archives variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_AgentArchiveRead:
-		if r := req.AgentArchiveRead(); r != nil {
-			h.handleAgentArchiveRead(conn, req.Header.RequestId, r)
-		} else {
-			slog.Error("agent_archive_read variant is nil", "request_id", req.Header.RequestId)
-		}
-
-	case protocol.TaskControlKind_AgentReadPage:
-		arp := req.AgentReadPage()
-		if arp == nil {
-			slog.Error("TaskHandler: AgentReadPage variant is nil")
-			return
-		}
-		h.handleAgentReadPage(conn, req.Header.RequestId, arp)
-
-	case protocol.TaskControlKind_AgentRetract:
-		art := req.AgentRetract()
-		if art == nil {
-			slog.Error("TaskHandler: AgentRetract variant is nil")
-			return
-		}
-		h.handleAgentRetract(conn, req.Header.RequestId, art)
-
-	case protocol.TaskControlKind_RestoreTasks:
-		// Gated on prune in handleRestoreTasks, on the restoring half only:
-		// listing (list_only) needs no bit. Not in authority.CentralCap because
-		// the two halves are one kind and only the request tells them apart.
-		rt := req.RestoreTasks()
-		if rt == nil {
-			slog.Error("TaskHandler: RestoreTasks variant is nil")
-			return
-		}
-		h.handleRestoreTasks(conn, req.Header.RequestId, cid, rt)
-
-	case protocol.TaskControlKind_TaskRename:
-		// Gated in the handler like set_caps: operator, or R1 (resume over a
-		// strict descendant), which authority.CentralCap cannot express.
-		tr := req.TaskRename()
-		if tr == nil {
-			slog.Error("TaskHandler: TaskRename variant is nil")
-			return
-		}
-		h.handleTaskRename(conn, req.Header.RequestId, cid, tr)
-	case protocol.TaskControlKind_SetCaps:
-		// Deliberately NOT in authority.CentralCap: the operator path has no bit at all,
-		// and a task's path is R1 + grantFor, checked in the handler.
-		sc := req.SetCaps()
-		if sc == nil {
-			slog.Error("TaskHandler: SetCaps variant is nil")
-			return
-		}
-		// The grant conditions are read first (grant conditions C6), off the
-		// receive loop when a stream is named; that needs an owned copy.
-		requestID := req.Header.RequestId
-		refuse := func(err error) {
-			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_SetCaps, RequestId: requestID}
-			body := protocol.SetCapsResponse{Status: protocol.SetCapsStatus_BadGrantConditions}
-			body.SetMessage([]byte(err.Error()))
-			resp.SetSetCaps(body)
-			conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
-		}
-		own, err := ownCopy(sc)
+		conds, err := readGrantConditions(conn, condStream)
 		if err != nil {
-			discardStream(conn, sc.GrantConditionsStreamId)
-			slog.Error("TaskHandler: SetCaps copy", "err", err)
-			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_SetCaps, RequestId: requestID}
-			resp.SetSetCaps(protocol.SetCapsResponse{Status: protocol.SetCapsStatus_InternalError})
-			conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+			r := protocol.OpenInteractiveResponse{Status: protocol.OpenInteractiveStatus_BadGrantConditions}
+			r.SetErrorMsg([]byte(err.Error()))
+			send(r)
 			return
 		}
-		withGrantConditions(conn, own.GrantConditionsStreamId, refuse, func(conds protocol.GrantConditions) {
-			h.handleSetCaps(conn, requestID, cid, own, conds)
-		})
+		open(&oiCopy, prompt, conds)
+	}()
+}
 
-	case protocol.TaskControlKind_SetParent:
-		// Same operator-identity gate as SetCaps; deliberately NOT in
-		// authority.CentralCap for the same reason.
-		sp := req.SetParent()
-		if sp == nil {
-			slog.Error("TaskHandler: SetParent variant is nil")
-			return
-		}
-		h.handleSetParent(conn, req.Header.RequestId, cid, sp)
+// serveOpenFileTransfer: the gate admitted the direction's bit and the task in
+// that bit's scope.
+func (h *TaskHandler) serveOpenFileTransfer(c *call) {
+	req, conn := c.Req(), c.Conn()
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenFileTransfer, RequestId: req.Header.RequestId}
+	resp.SetOpenFileTransfer(h.handleOpenFileTransfer(conn, req.OpenFileTransfer()))
+	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+}
 
-	case protocol.TaskControlKind_AwaitIdle:
-		h.handleAwaitIdle(conn, &req)
+// serveListFiles: the gate admitted either file bit and the task in the scope
+// of the one held (file_read first), since the two may carry different
+// overrides.
+func (h *TaskHandler) serveListFiles(c *call) {
+	req, conn := c.Req(), c.Conn()
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ListFiles, RequestId: req.Header.RequestId}
+	resp.SetListFiles(h.handleListFiles(conn, req.ListFiles()))
+	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+}
 
-	case protocol.TaskControlKind_AwaitProgress:
-		h.handleAwaitProgress(conn, &req)
+// serveGitQuery: the gate admitted file_read and the task in its scope.
+func (h *TaskHandler) serveGitQuery(c *call) {
+	req, conn := c.Req(), c.Conn()
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_GitQuery, RequestId: req.Header.RequestId}
+	resp.SetGitQuery(h.handleGitQuery(conn, req.GitQuery()))
+	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+}
 
-	case protocol.TaskControlKind_RunnerEnroll:
-		if r := req.RunnerEnroll(); r != nil {
-			h.handleRunnerEnroll(conn, req.Header.RequestId, r)
-		}
-
-	case protocol.TaskControlKind_RunnerUnenroll:
-		if r := req.RunnerUnenroll(); r != nil {
-			h.handleRunnerUnenroll(conn, req.Header.RequestId, r)
-		}
-
-	case protocol.TaskControlKind_RunnerKeys:
-		h.handleRunnerKeys(conn, req.Header.RequestId)
-	case protocol.TaskControlKind_ActionPut:
-		// action_admin is checked centrally before dispatch. Off the receive
-		// loop: the definition arrives on a stream the client writes after this
-		// request, whose frames this loop delivers (OpenExecRun's shape).
-		ap := req.ActionPut()
-		if ap == nil {
-			return
-		}
-		apCopy, requestID := *ap, req.Header.RequestId
-		go func() {
-			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ActionPut, RequestId: requestID}
-			resp.SetActionPut(h.handleActionPut(conn, cid, apCopy))
-			respondAgent(conn, resp)
-		}()
-	case protocol.TaskControlKind_ActionRemove:
-		if r := req.ActionRemove(); r != nil {
-			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ActionRemove, RequestId: req.Header.RequestId}
-			resp.SetActionRemove(h.handleActionRemove(cid, *r))
-			respondAgent(conn, resp)
-		}
-	case protocol.TaskControlKind_ActionList:
-		// Either bit lists actions (C13): who may define them and who may run
-		// them. Not central, as list_files' either-bit clause is not.
-		if c := authority.RequestNeed(&req).Clauses[0]; !hasAnyCap(h.callerCaps(cid), c.AnyOf) {
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, c.Report)
-			return
-		}
-		h.handleActionList(conn, req.Header.RequestId)
-	case protocol.TaskControlKind_RunnerDialAdd:
-		if r := req.RunnerDialAdd(); r != nil {
-			h.handleRunnerDialAdd(conn, req.Header.RequestId, r)
-		}
-	case protocol.TaskControlKind_RunnerDialList:
-		h.handleRunnerDialList(conn, req.Header.RequestId)
-	case protocol.TaskControlKind_RunnerKick:
-		if r := req.RunnerKick(); r != nil {
-			h.handleRunnerKick(conn, req.Header.RequestId, r)
-		}
-	case protocol.TaskControlKind_RunnerDialRemove:
-		if r := req.RunnerDialRemove(); r != nil {
-			h.handleRunnerDialRemove(conn, req.Header.RequestId, r)
-		}
-	case protocol.TaskControlKind_SessionMode:
-		h.handleSessionMode(cid, conn, &req)
-
-	case protocol.TaskControlKind_ScheduleCreate, protocol.TaskControlKind_ScheduleEdit,
-		protocol.TaskControlKind_ScheduleDelete, protocol.TaskControlKind_ScheduleRun,
-		protocol.TaskControlKind_ScheduleList, protocol.TaskControlKind_ScheduleShow:
-		h.handleSchedule(cid, conn, &req)
-
-	case protocol.TaskControlKind_CredentialIssue:
-		ci := req.CredentialIssue()
-		if ci == nil {
-			slog.Error("TaskHandler: CredentialIssue variant is nil")
-			return
-		}
-		h.handleCredentialIssue(conn, req.Header.RequestId, cid, ci)
-
-	case protocol.TaskControlKind_CredentialRekey:
-		cr := req.CredentialRekey()
-		if cr == nil {
-			slog.Error("TaskHandler: CredentialRekey variant is nil")
-			return
-		}
-		h.handleCredentialRekey(conn, req.Header.RequestId, cid, cr)
-
-	case protocol.TaskControlKind_RecordList, protocol.TaskControlKind_RecordGet,
-		protocol.TaskControlKind_RecordDelete, protocol.TaskControlKind_RecordKeep,
-		protocol.TaskControlKind_RecordSwitch:
-		h.handleRecord(cid, conn, &req)
-
-	case protocol.TaskControlKind_TranscriptList, protocol.TaskControlKind_TranscriptGet:
-		h.handleTranscript(cid, conn, &req)
-
-	case protocol.TaskControlKind_HostLog:
-		h.handleHostLog(cid, conn, &req)
-
-	case protocol.TaskControlKind_DialRunner:
-		dr := req.DialRunner()
-		if dr == nil {
-			slog.Error("TaskHandler: DialRunner variant is nil")
-			return
-		}
-		dialCtx := h.Ctx
-		if dialCtx == nil {
-			dialCtx = context.Background()
-		}
-		handler := &DialRunnerHandler{
-			Logger:                slog.Default(),
-			Endpoint:              h.Endpoint,
-			OnDialed:              h.OnDialed,
-			ResolveVia:            h.ResolveVia,
-			ViaSendEstablishRelay: h.ViaSendEstablishRelay,
-		}
-		var dialResp protocol.DialRunnerResponse
-		if dr.Via.IsZero() {
-			dialResp = handler.Handle(dialCtx, dr.Target)
-		} else {
-			dialResp = handler.HandleWithVia(dialCtx, dr.Target, dr.Via)
-		}
-		out := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_DialRunner, RequestId: req.Header.RequestId}
-		out.SetDialRunner(dialResp)
-		bytes := out.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-		conn.SendMessage(bytes) //nolint:errcheck
-
-	default:
-		slog.Error("TaskHandler: unhandled kind", "kind", req.Header.Kind)
+// serveOpenExecRun serves OpenExecRun.
+func (h *TaskHandler) serveOpenExecRun(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	// The gate admitted exec_run and the task in its scope with exec_run's
+	// grant condition left unapplied: the object (an action, or a raw argv) is
+	// only known once the body is read, and execGate decides it (C7).
+	er := req.OpenExecRun()
+	if er == nil {
+		slog.Error("TaskHandler: OpenExecRun variant is nil")
+		return
 	}
+	// Off the receive loop: the command arrives on a stream the client
+	// writes AFTER this request (ExecRunRequest.payload_stream_id), and
+	// that stream's frames are delivered by the very loop this handler runs
+	// on, so reading it here would wait out its own timeout. board_send's
+	// shape. Copied first: the request is the decoded frame, and the
+	// envelope has only fixed-size fields, so a value copy is the whole of it.
+	envCopy := *er
+	requestID := req.Header.RequestId
+	go func() {
+		eresp := h.handleOpenExecRun(conn, &envCopy)
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenExecRun, RequestId: requestID}
+		resp.SetOpenExecRun(eresp)
+		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+		conn.SendMessage(out) //nolint:errcheck
+	}()
+}
+
+// serveExecRunList serves ExecRunList.
+func (h *TaskHandler) serveExecRunList(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// No capability: the listing is bounded by task VISIBILITY inside the
+	// handler, like list_port_forwards.
+	el := req.ExecRunList()
+	if el == nil {
+		slog.Error("TaskHandler: ExecRunList variant is nil")
+		return
+	}
+	h.handleExecRunList(conn, req.Header.RequestId, cid, el.TaskFilter)
+}
+
+// serveExecRunKill serves ExecRunKill.
+func (h *TaskHandler) serveExecRunKill(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// Gated inline: the target task is only known after the registry
+	// lookup, exactly as kill_port_forward's direction is.
+	ek := req.ExecRunKill()
+	if ek == nil {
+		slog.Error("TaskHandler: ExecRunKill variant is nil")
+		return
+	}
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ExecRunKill, RequestId: req.Header.RequestId}
+	resp.SetExecRunKill(h.handleExecRunKill(cid, ek))
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveAwaitList serves AwaitList.
+func (h *TaskHandler) serveAwaitList(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// No capability: bounded inside the handler by idleWatcherVisibleTo.
+	al := req.AwaitList()
+	if al == nil {
+		slog.Error("TaskHandler: AwaitIdleList variant is nil")
+		return
+	}
+	h.handleAwaitIdleList(conn, req.Header.RequestId, cid, al.TaskId)
+}
+
+// serveAwaitKill serves AwaitKill.
+func (h *TaskHandler) serveAwaitKill(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// No capability, and gated inline for exec_run_kill's reason: the
+	// target is only known after the registry lookup.
+	ak := req.AwaitKill()
+	if ak == nil {
+		slog.Error("TaskHandler: AwaitIdleKill variant is nil")
+		return
+	}
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AwaitKill, RequestId: req.Header.RequestId}
+	resp.SetAwaitKill(h.handleAwaitIdleKill(cid, ak))
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveOpenPortForward serves OpenPortForward.
+func (h *TaskHandler) serveOpenPortForward(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	pf := req.OpenPortForward()
+	if pf == nil {
+		slog.Error("TaskHandler: OpenPortForward variant is nil")
+		return
+	}
+	// An open is always -L: RegisterPortForward carries -R and --ip. The gate
+	// admitted the bit and the task with the bit's condition left out; the
+	// port is checked here, on EVERY connection's open, not only at
+	// registration: each open names its own remote_port, so a check at
+	// registration alone would let a PortRange holder register an allowed
+	// port and open any other through it (grant conditions C14).
+	openNeed := authority.ForwardCap(protocol.PortForwardDirection_Local)
+	presp := protocol.OpenPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
+	if h.authorizeObject(cid, openNeed, c.Target(), forwardObject(pf.RemotePort)) {
+		presp = h.handleOpenPortForward(conn, pf)
+	}
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenPortForward, RequestId: req.Header.RequestId}
+	resp.SetOpenPortForward(presp)
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveRegisterPortForward serves RegisterPortForward.
+func (h *TaskHandler) serveRegisterPortForward(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	rf := req.RegisterPortForward()
+	if rf == nil {
+		slog.Error("TaskHandler: RegisterPortForward variant is nil")
+		return
+	}
+	// The gate admitted the direction's bit and the task with the bit's
+	// condition left out; the registration's port is checked here (C14).
+	// RegisterPortForwardResponse shares OpenPortForwardStatus.
+	need := authority.ForwardCap(rf.Direction)
+	rresp := protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
+	if h.authorizeObject(cid, need, c.Target(), forwardObject(registrationPort(rf.Direction, rf.TargetPort, rf.BindPort))) {
+		rresp = h.handleRegisterPortForward(conn, rf, cid)
+	}
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: req.Header.RequestId}
+	resp.SetRegisterPortForward(rresp)
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveListPortForwards serves ListPortForwards.
+func (h *TaskHandler) serveListPortForwards(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	lp := req.ListPortForwards()
+	if lp == nil {
+		slog.Error("TaskHandler: ListPortForwards variant is nil")
+		return
+	}
+	h.handleListPortForwards(conn, req.Header.RequestId, cid, lp.TaskId, lp.AskEndpoints == 1)
+}
+
+// serveKillPortForward serves KillPortForward.
+func (h *TaskHandler) serveKillPortForward(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	kr := req.KillPortForward()
+	if kr == nil {
+		slog.Error("TaskHandler: KillPortForward variant is nil")
+		return
+	}
+	// Visibility FIRST, then the capability. Denying on a missing bit for a
+	// forward the caller cannot see would answer "exists, but not yours" —
+	// and with ids coming from a dense next++ counter, that is exactly the
+	// enumeration oracle the no_such_forward rule exists to close.
+	outside := false
+	if pf, ok := h.pforwards().get(kr.ForwardId); ok {
+		if all, allowed := h.visibleToCaller(cid); all || allowed[pf.taskIDHex] {
+			need := authority.ForwardCap(pf.direction)
+			// authorize, not hasCap: a forward VISIBLE through the caller's
+			// visibility rank may still belong to a task outside its ACTION
+			// scope, and the two are deliberately different sets. The
+			// object is the registration's port (grant conditions C14).
+			obj := forwardObject(registrationPort(pf.direction, pf.targetPort, pf.bindPort))
+			if !hasCap(h.callerCaps(cid), need) || !h.inScopeIgnoringCondition(cid, need, pf.taskIDHex) {
+				h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, need)
+				return
+			}
+			outside = !h.authorizeObject(cid, need, pf.taskIDHex, obj)
+		}
+	}
+	killStatus := protocol.KillPortForwardStatus_OutsideCondition
+	if !outside {
+		killStatus = h.killPortForward(cid, kr.ForwardId)
+	}
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_KillPortForward, RequestId: req.Header.RequestId}
+	resp.SetKillPortForward(protocol.KillPortForwardResponse{Status: killStatus})
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveOpenForwardTap serves OpenForwardTap.
+func (h *TaskHandler) serveOpenForwardTap(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	tr := req.OpenForwardTap()
+	if tr == nil {
+		slog.Error("TaskHandler: OpenForwardTap variant is nil")
+		return
+	}
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenForwardTap, RequestId: req.Header.RequestId}
+	resp.SetOpenForwardTap(h.handleOpenForwardTap(conn, tr, cid))
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveOpenExecTap serves OpenExecTap.
+func (h *TaskHandler) serveOpenExecTap(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	tr := req.OpenExecTap()
+	if tr == nil {
+		slog.Error("TaskHandler: OpenExecTap variant is nil")
+		return
+	}
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenExecTap, RequestId: req.Header.RequestId}
+	resp.SetOpenExecTap(h.handleOpenExecTap(conn, tr, cid))
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveAttachSession: the gate admitted the mode's bit (any stronger mode's
+// satisfies it) and the task in the MODE's own bit's scope.
+func (h *TaskHandler) serveAttachSession(c *call) {
+	req, conn := c.Req(), c.Conn()
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AttachSession, RequestId: req.Header.RequestId}
+	resp.SetAttach(h.handleAttachSession(conn, req.Attach()))
+	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+}
+
+// serveClientHello serves ClientHello.
+func (h *TaskHandler) serveClientHello(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	hello := req.ClientHello()
+	if hello == nil {
+		slog.Error("TaskHandler: ClientHello variant is nil")
+		return
+	}
+	cid := conn.ConnectionID()
+	slog.Info("client hello", "kind", hello.Kind.String(), "cid", cid)
+
+	status := h.RecordClientIdentity(cid, conn, hello)
+
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ClientHello, RequestId: req.Header.RequestId}
+	resp.SetClientHello(protocol.ClientHelloResponse{Status: status})
+	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(out) //nolint:errcheck
+}
+
+// serveNotify serves Notify.
+func (h *TaskHandler) serveNotify(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleNotify(conn, req)
+}
+
+// serveBoardTopics serves BoardTopics.
+func (h *TaskHandler) serveBoardTopics(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleBoardTopics(conn, req.Header.RequestId)
+}
+
+// serveBoardPurge serves BoardPurge.
+func (h *TaskHandler) serveBoardPurge(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.BoardPurge(); r != nil {
+		h.handleBoardPurge(conn, req.Header.RequestId, string(r.Topic), r.Seq)
+	} else {
+		slog.Error("board_purge variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardRetract serves BoardRetract.
+func (h *TaskHandler) serveBoardRetract(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	if r := req.BoardRetract(); r != nil {
+		// The caller's principal is read from the CONNECTION, never from the
+		// request: it is recorded on the withdrawn message as who withdrew
+		// it, and a caller that could name itself could blame another task
+		// for its own retract. An operator client has no principal task, so
+		// this is the zero id — see BoardMessageRow.retracted_by_task.
+		h.handleBoardRetract(conn, req.Header.RequestId, string(r.Topic), r.Seq, h.lookupPrincipal(cid))
+	} else {
+		slog.Error("board_retract variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardContactsClear serves BoardContactsClear.
+func (h *TaskHandler) serveBoardContactsClear(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	if r := req.BoardContactsClear(); r != nil {
+		h.handleBoardContactsClear(conn, req.Header.RequestId, cid, r.Task, string(r.Topic))
+	} else {
+		slog.Error("board_contacts_clear variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardSubscribers serves BoardSubscribers.
+func (h *TaskHandler) serveBoardSubscribers(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	var topic string
+	if bs := req.BoardSubscribers(); bs != nil {
+		topic = string(bs.Topic)
+	}
+	h.handleBoardSubscribers(conn, req.Header.RequestId, topic)
+}
+
+// serveBoardSend serves BoardSend.
+func (h *TaskHandler) serveBoardSend(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	bs := req.BoardSend()
+	if bs == nil {
+		slog.Error("TaskHandler: BoardSend variant is nil")
+		return
+	}
+	h.handleBoardSend(conn, req.Header.RequestId, bs, h.lookupPrincipal(cid))
+}
+
+// serveBoardWake serves BoardWake.
+func (h *TaskHandler) serveBoardWake(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	bw := req.BoardWake()
+	if bw == nil {
+		slog.Error("TaskHandler: BoardWake variant is nil")
+		return
+	}
+	h.handleBoardWake(conn, req.Header.RequestId, string(bw.Topic))
+}
+
+// serveBoardRetain serves BoardRetain.
+func (h *TaskHandler) serveBoardRetain(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	if r := req.BoardRetain(); r != nil {
+		// The setter is the connection's principal, never a request field:
+		// it is what board topics shows as by=, the operator's lead when a
+		// retention needs undoing.
+		h.handleBoardRetain(conn, req.Header.RequestId, r, h.lookupPrincipal(cid))
+	} else {
+		slog.Error("board_retain variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardFlush serves BoardFlush.
+func (h *TaskHandler) serveBoardFlush(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	if r := req.BoardFlush(); r != nil {
+		h.handleBoardFlush(conn, req.Header.RequestId, string(r.Topic), h.lookupPrincipal(cid))
+	} else {
+		slog.Error("board_flush variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardArchive serves BoardArchive.
+func (h *TaskHandler) serveBoardArchive(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	if r := req.BoardArchive(); r != nil {
+		// The creator is the connection's principal, never a request
+		// field: board archives shows it as by=.
+		h.handleBoardArchive(conn, req.Header.RequestId, string(r.Topic), h.lookupPrincipal(cid))
+	} else {
+		slog.Error("board_archive variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardArchives serves BoardArchives.
+func (h *TaskHandler) serveBoardArchives(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.BoardArchives(); r != nil {
+		h.handleBoardArchives(conn, req.Header.RequestId, protocol.TaskControlKind_BoardArchives, string(r.Topic))
+	} else {
+		slog.Error("board_archives variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardArchiveRead serves BoardArchiveRead.
+func (h *TaskHandler) serveBoardArchiveRead(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.BoardArchiveRead(); r != nil {
+		h.handleBoardArchiveRead(conn, req.Header.RequestId, string(r.Id), r.BeforeSeq, r.Limit)
+	} else {
+		slog.Error("board_archive_read variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardArchivePurge serves BoardArchivePurge.
+func (h *TaskHandler) serveBoardArchivePurge(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.BoardArchivePurge(); r != nil {
+		h.handleBoardArchivePurge(conn, req.Header.RequestId, string(r.Id), r.Seq)
+	} else {
+		slog.Error("board_archive_purge variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardMembership serves BoardMembership.
+func (h *TaskHandler) serveBoardMembership(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	if r := req.BoardMembership(); r != nil {
+		h.handleBoardMembership(conn, req.Header.RequestId, cid, r)
+	} else {
+		slog.Error("board_membership variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveBoardRead serves BoardRead.
+func (h *TaskHandler) serveBoardRead(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.BoardRead(); r != nil {
+		h.handleBoardRead(conn, req.Header.RequestId, string(r.Topic), r.BeforeSeq, r.Limit)
+	} else {
+		slog.Error("board_read variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+
+// serveProgressSet serves ProgressSet.
+func (h *TaskHandler) serveProgressSet(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleProgressSet(conn, req)
+}
+
+// serveLifecycleSet serves LifecycleSet.
+func (h *TaskHandler) serveLifecycleSet(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleLifecycleSet(conn, req)
+}
+
+// serveProgressClear serves ProgressClear.
+func (h *TaskHandler) serveProgressClear(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleProgressClear(conn, req)
+}
+
+// serveTrsfState serves TrsfState.
+func (h *TaskHandler) serveTrsfState(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	ts := req.TrsfState()
+	if ts == nil {
+		slog.Error("TaskHandler: TrsfState variant is nil")
+		return
+	}
+	h.handleTrsfState(conn, req.Header.RequestId, cid, ts)
+
+// The agentboard's agent face. None of these appears in authority.CentralCap: each
+// is keyed to the caller's own subscriptions or authorship, which is the
+// line drawn in TaskControlKind's own comment. board_topics and
+// board_purge, the two that ARE gated, are ordinary entries above.
+}
+
+// serveAgentSend serves AgentSend.
+func (h *TaskHandler) serveAgentSend(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	asend := req.AgentSend()
+	if asend == nil {
+		slog.Error("TaskHandler: AgentSend variant is nil")
+		return
+	}
+	h.handleAgentSend(conn, req.Header.RequestId, asend)
+}
+
+// serveAgentSubscribe serves AgentSubscribe.
+func (h *TaskHandler) serveAgentSubscribe(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	as := req.AgentSubscribe()
+	if as == nil {
+		slog.Error("TaskHandler: AgentSubscribe variant is nil")
+		return
+	}
+	h.handleAgentSubscribe(conn, req.Header.RequestId, string(as.Pattern), false)
+}
+
+// serveAgentUnsubscribe serves AgentUnsubscribe.
+func (h *TaskHandler) serveAgentUnsubscribe(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	au := req.AgentUnsubscribe()
+	if au == nil {
+		slog.Error("TaskHandler: AgentUnsubscribe variant is nil")
+		return
+	}
+	h.handleAgentSubscribe(conn, req.Header.RequestId, string(au.Pattern), true)
+}
+
+// serveAgentListContacts serves AgentListContacts.
+func (h *TaskHandler) serveAgentListContacts(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if req.AgentListContacts() == nil {
+		slog.Error("TaskHandler: AgentListContacts variant is nil")
+		return
+	}
+	h.handleAgentListContacts(conn, req.Header.RequestId)
+}
+
+// serveAgentListSubscriptions serves AgentListSubscriptions.
+func (h *TaskHandler) serveAgentListSubscriptions(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if req.AgentListSubscriptions() == nil {
+		slog.Error("TaskHandler: AgentListSubscriptions variant is nil")
+		return
+	}
+	h.handleAgentListSubscriptions(conn, req.Header.RequestId)
+}
+
+// serveAgentWait serves AgentWait.
+func (h *TaskHandler) serveAgentWait(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	aw := req.AgentWait()
+	if aw == nil {
+		slog.Error("TaskHandler: AgentWait variant is nil")
+		return
+	}
+	// On its own goroutine: this one blocks for the caller's whole timeout,
+	// and the receive loop must stay free for every other request on the
+	// connection.
+	go h.handleAgentWait(conn, req.Header.RequestId, aw)
+}
+
+// serveAgentInbox serves AgentInbox.
+func (h *TaskHandler) serveAgentInbox(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	ai := req.AgentInbox()
+	if ai == nil {
+		slog.Error("TaskHandler: AgentInbox variant is nil")
+		return
+	}
+	h.handleAgentInbox(conn, req.Header.RequestId, ai)
+}
+
+// serveAgentInboxAdvance serves AgentInboxAdvance.
+func (h *TaskHandler) serveAgentInboxAdvance(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if req.AgentInboxAdvance() == nil {
+		slog.Error("TaskHandler: AgentInboxAdvance variant is nil")
+		return
+	}
+	h.handleAgentInboxAdvance(conn, req.Header.RequestId)
+}
+
+// serveAgentListRetained serves AgentListRetained.
+func (h *TaskHandler) serveAgentListRetained(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	alr := req.AgentListRetained()
+	if alr == nil {
+		slog.Error("TaskHandler: AgentListRetained variant is nil")
+		return
+	}
+	h.handleAgentListRetained(conn, req.Header.RequestId, alr)
+}
+
+// serveAgentReadSeq serves AgentReadSeq.
+func (h *TaskHandler) serveAgentReadSeq(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	ars := req.AgentReadSeq()
+	if ars == nil {
+		slog.Error("TaskHandler: AgentReadSeq variant is nil")
+		return
+	}
+	h.handleAgentReadSeq(conn, req.Header.RequestId, ars)
+}
+
+// serveAgentArchives serves AgentArchives.
+func (h *TaskHandler) serveAgentArchives(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.AgentArchives(); r != nil {
+		h.handleAgentArchives(conn, req.Header.RequestId, string(r.Topic))
+	} else {
+		slog.Error("agent_archives variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveAgentArchiveRead serves AgentArchiveRead.
+func (h *TaskHandler) serveAgentArchiveRead(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.AgentArchiveRead(); r != nil {
+		h.handleAgentArchiveRead(conn, req.Header.RequestId, r)
+	} else {
+		slog.Error("agent_archive_read variant is nil", "request_id", req.Header.RequestId)
+	}
+}
+
+// serveAgentReadPage serves AgentReadPage.
+func (h *TaskHandler) serveAgentReadPage(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	arp := req.AgentReadPage()
+	if arp == nil {
+		slog.Error("TaskHandler: AgentReadPage variant is nil")
+		return
+	}
+	h.handleAgentReadPage(conn, req.Header.RequestId, arp)
+}
+
+// serveAgentRetract serves AgentRetract.
+func (h *TaskHandler) serveAgentRetract(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	art := req.AgentRetract()
+	if art == nil {
+		slog.Error("TaskHandler: AgentRetract variant is nil")
+		return
+	}
+	h.handleAgentRetract(conn, req.Header.RequestId, art)
+}
+
+// serveRestoreTasks serves RestoreTasks.
+func (h *TaskHandler) serveRestoreTasks(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// Gated on prune in handleRestoreTasks, on the restoring half only:
+	// listing (list_only) needs no bit. Not in authority.CentralCap because
+	// the two halves are one kind and only the request tells them apart.
+	rt := req.RestoreTasks()
+	if rt == nil {
+		slog.Error("TaskHandler: RestoreTasks variant is nil")
+		return
+	}
+	h.handleRestoreTasks(conn, req.Header.RequestId, cid, rt)
+}
+
+// serveTaskRename serves TaskRename.
+func (h *TaskHandler) serveTaskRename(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// Gated in the handler like set_caps: operator, or R1 (resume over a
+	// strict descendant), which authority.CentralCap cannot express.
+	tr := req.TaskRename()
+	if tr == nil {
+		slog.Error("TaskHandler: TaskRename variant is nil")
+		return
+	}
+	h.handleTaskRename(conn, req.Header.RequestId, cid, tr)
+}
+
+// serveSetCaps serves SetCaps.
+func (h *TaskHandler) serveSetCaps(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// Deliberately NOT in authority.CentralCap: the operator path has no bit at all,
+	// and a task's path is R1 + grantFor, checked in the handler.
+	sc := req.SetCaps()
+	if sc == nil {
+		slog.Error("TaskHandler: SetCaps variant is nil")
+		return
+	}
+	// The grant conditions are read first (grant conditions C6), off the
+	// receive loop when a stream is named; that needs an owned copy.
+	requestID := req.Header.RequestId
+	refuse := func(err error) {
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_SetCaps, RequestId: requestID}
+		body := protocol.SetCapsResponse{Status: protocol.SetCapsStatus_BadGrantConditions}
+		body.SetMessage([]byte(err.Error()))
+		resp.SetSetCaps(body)
+		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+	}
+	own, err := ownCopy(sc)
+	if err != nil {
+		discardStream(conn, sc.GrantConditionsStreamId)
+		slog.Error("TaskHandler: SetCaps copy", "err", err)
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_SetCaps, RequestId: requestID}
+		resp.SetSetCaps(protocol.SetCapsResponse{Status: protocol.SetCapsStatus_InternalError})
+		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+		return
+	}
+	withGrantConditions(conn, own.GrantConditionsStreamId, refuse, func(conds protocol.GrantConditions) {
+		h.handleSetCaps(conn, requestID, cid, own, conds)
+	})
+}
+
+// serveSetParent serves SetParent.
+func (h *TaskHandler) serveSetParent(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// Same operator-identity gate as SetCaps; deliberately NOT in
+	// authority.CentralCap for the same reason.
+	sp := req.SetParent()
+	if sp == nil {
+		slog.Error("TaskHandler: SetParent variant is nil")
+		return
+	}
+	h.handleSetParent(conn, req.Header.RequestId, cid, sp)
+}
+
+// serveAwaitIdle serves AwaitIdle.
+func (h *TaskHandler) serveAwaitIdle(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleAwaitIdle(conn, req)
+}
+
+// serveAwaitProgress serves AwaitProgress.
+func (h *TaskHandler) serveAwaitProgress(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleAwaitProgress(conn, req)
+}
+
+// serveRunnerEnroll serves RunnerEnroll.
+func (h *TaskHandler) serveRunnerEnroll(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.RunnerEnroll(); r != nil {
+		h.handleRunnerEnroll(conn, req.Header.RequestId, r)
+	}
+}
+
+// serveRunnerUnenroll serves RunnerUnenroll.
+func (h *TaskHandler) serveRunnerUnenroll(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.RunnerUnenroll(); r != nil {
+		h.handleRunnerUnenroll(conn, req.Header.RequestId, r)
+	}
+}
+
+// serveRunnerKeys serves RunnerKeys.
+func (h *TaskHandler) serveRunnerKeys(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleRunnerKeys(conn, req.Header.RequestId)
+}
+
+// serveActionPut serves ActionPut.
+func (h *TaskHandler) serveActionPut(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	// action_admin is checked centrally before dispatch. Off the receive
+	// loop: the definition arrives on a stream the client writes after this
+	// request, whose frames this loop delivers (OpenExecRun's shape).
+	ap := req.ActionPut()
+	if ap == nil {
+		return
+	}
+	apCopy, requestID := *ap, req.Header.RequestId
+	go func() {
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ActionPut, RequestId: requestID}
+		resp.SetActionPut(h.handleActionPut(conn, cid, apCopy))
+		respondAgent(conn, resp)
+	}()
+}
+
+// serveActionRemove serves ActionRemove.
+func (h *TaskHandler) serveActionRemove(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	if r := req.ActionRemove(); r != nil {
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ActionRemove, RequestId: req.Header.RequestId}
+		resp.SetActionRemove(h.handleActionRemove(cid, *r))
+		respondAgent(conn, resp)
+	}
+}
+
+// serveActionList: the gate admitted either bit (C13): who may define actions
+// and who may run them.
+func (h *TaskHandler) serveActionList(c *call) {
+	h.handleActionList(c.Conn(), c.Req().Header.RequestId)
+}
+
+// serveRunnerDialAdd serves RunnerDialAdd.
+func (h *TaskHandler) serveRunnerDialAdd(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.RunnerDialAdd(); r != nil {
+		h.handleRunnerDialAdd(conn, req.Header.RequestId, r)
+	}
+}
+
+// serveRunnerDialList serves RunnerDialList.
+func (h *TaskHandler) serveRunnerDialList(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	h.handleRunnerDialList(conn, req.Header.RequestId)
+}
+
+// serveRunnerKick serves RunnerKick.
+func (h *TaskHandler) serveRunnerKick(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.RunnerKick(); r != nil {
+		h.handleRunnerKick(conn, req.Header.RequestId, r)
+	}
+}
+
+// serveRunnerDialRemove serves RunnerDialRemove.
+func (h *TaskHandler) serveRunnerDialRemove(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.RunnerDialRemove(); r != nil {
+		h.handleRunnerDialRemove(conn, req.Header.RequestId, r)
+	}
+}
+
+// serveSessionMode serves SessionMode.
+func (h *TaskHandler) serveSessionMode(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	h.handleSessionMode(cid, conn, req)
+}
+
+// serveSchedule serves ScheduleCreate, ScheduleEdit, ScheduleDelete, ScheduleRun, ScheduleList, ScheduleShow.
+func (h *TaskHandler) serveSchedule(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	h.handleSchedule(cid, conn, req)
+}
+
+// serveCredentialIssue serves CredentialIssue.
+func (h *TaskHandler) serveCredentialIssue(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	ci := req.CredentialIssue()
+	if ci == nil {
+		slog.Error("TaskHandler: CredentialIssue variant is nil")
+		return
+	}
+	h.handleCredentialIssue(conn, req.Header.RequestId, cid, ci)
+}
+
+// serveCredentialRekey serves CredentialRekey.
+func (h *TaskHandler) serveCredentialRekey(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	cr := req.CredentialRekey()
+	if cr == nil {
+		slog.Error("TaskHandler: CredentialRekey variant is nil")
+		return
+	}
+	h.handleCredentialRekey(conn, req.Header.RequestId, cid, cr)
+}
+
+// serveRecord serves RecordList, RecordGet, RecordDelete, RecordKeep, RecordSwitch.
+func (h *TaskHandler) serveRecord(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	h.handleRecord(cid, conn, req)
+}
+
+// serveTranscript serves TranscriptList, TranscriptGet.
+func (h *TaskHandler) serveTranscript(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	h.handleTranscript(cid, conn, req)
+}
+
+// serveHostLog serves HostLog.
+func (h *TaskHandler) serveHostLog(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	cid := conn.ConnectionID()
+	h.handleHostLog(cid, conn, req)
+}
+
+// serveDialRunner serves DialRunner.
+func (h *TaskHandler) serveDialRunner(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	dr := req.DialRunner()
+	if dr == nil {
+		slog.Error("TaskHandler: DialRunner variant is nil")
+		return
+	}
+	dialCtx := h.Ctx
+	if dialCtx == nil {
+		dialCtx = context.Background()
+	}
+	handler := &DialRunnerHandler{
+		Logger:                slog.Default(),
+		Endpoint:              h.Endpoint,
+		OnDialed:              h.OnDialed,
+		ResolveVia:            h.ResolveVia,
+		ViaSendEstablishRelay: h.ViaSendEstablishRelay,
+	}
+	var dialResp protocol.DialRunnerResponse
+	if dr.Via.IsZero() {
+		dialResp = handler.Handle(dialCtx, dr.Target)
+	} else {
+		dialResp = handler.HandleWithVia(dialCtx, dr.Target, dr.Via)
+	}
+	out := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_DialRunner, RequestId: req.Header.RequestId}
+	out.SetDialRunner(dialResp)
+	bytes := out.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+	conn.SendMessage(bytes) //nolint:errcheck
 }
 
 // grantRequest is the authority half of an interactive open (fresh or

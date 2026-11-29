@@ -10,9 +10,9 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
-// Per-KIND coverage lives in scope_completeness_test.go: it catches a new
-// TaskControlKind that carries a task id and skips the gate. This file is the
-// other axis, and it opened when scope stopped being one value per task.
+// Per-KIND coverage is the route table's (routes_test.go): a new
+// TaskControlKind has no route until someone says what it names. This file is
+// the other axis, and it opened when scope stopped being one value per task.
 //
 // A capability whose target is never resolved for it resolves through the BASE
 // scope instead, silently — the override an operator wrote for that bit is
@@ -39,16 +39,22 @@ const (
 	// capNoTargetResolution: the bit gates a KIND rather than a target task,
 	// so there is nothing to resolve. Requires a reason.
 	capNoTargetResolution
+	// capResolvedByRoute: the gate resolves it, as the scope bit of a
+	// task-bearing route (routes.go) -- authority.ScopeBit's answer for some
+	// request of that kind, else its CentralCap. Checked against the route
+	// table, not the source.
+	capResolvedByRoute
 )
 
 type capTargetClass struct {
 	kind   capTargetKind
-	via    string // capResolvedVia: the expression that carries it
-	reason string // capNoTargetResolution: why the bit names no task
+	route  protocol.TaskControlKind // capResolvedByRoute
+	via    string                   // capResolvedVia: the expression that carries it
+	reason string                   // capNoTargetResolution: why the bit names no task
 }
 
 var capTargetClasses = map[protocol.Capability]capTargetClass{
-	protocol.Capability_Cancel: {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_Cancel)"},
+	protocol.Capability_Cancel: {kind: capResolvedByRoute, route: protocol.TaskControlKind_Cancel},
 	protocol.Capability_Spawn: {
 		kind:   capNoTargetResolution,
 		reason: "creating a task names no existing one; resuming is the resume bits'",
@@ -62,11 +68,11 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	protocol.Capability_Prune:       {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_PruneTasks)"},
 
 	// Chosen at runtime, so passed as a variable rather than by name.
-	protocol.Capability_FileRead:      {kind: capResolvedVia, via: "lfNeed"},
-	protocol.Capability_FileWrite:     {kind: capResolvedVia, via: "need"},
-	protocol.Capability_ForwardLocal:  {kind: capResolvedVia, via: "need"},
-	protocol.Capability_ForwardRemote: {kind: capResolvedVia, via: "need"},
-	protocol.Capability_ForwardLink:   {kind: capResolvedVia, via: "need"},
+	protocol.Capability_FileRead:      {kind: capResolvedByRoute, route: protocol.TaskControlKind_ListFiles},
+	protocol.Capability_FileWrite:     {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenFileTransfer},
+	protocol.Capability_ForwardLocal:  {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenPortForward},
+	protocol.Capability_ForwardRemote: {kind: capResolvedByRoute, route: protocol.TaskControlKind_RegisterPortForward},
+	protocol.Capability_ForwardLink:   {kind: capResolvedByRoute, route: protocol.TaskControlKind_RegisterPortForward},
 
 	// forward_tap names a FORWARD, which resolves to the task that owns it, and
 	// the handler passes the bit to inScope. Not capNoTargetResolution:
@@ -80,9 +86,9 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 
 	// The attach modes are three powers; the scope that binds one is the
 	// MODE's own bit, not whichever stronger bit satisfied the check.
-	protocol.Capability_ExecView:    {kind: capResolvedVia, via: "authority.AttachModeScopeCap"},
-	protocol.Capability_ExecCowrite: {kind: capResolvedVia, via: "authority.AttachModeScopeCap"},
-	protocol.Capability_ExecControl: {kind: capResolvedVia, via: "authority.AttachModeScopeCap"},
+	protocol.Capability_ExecView:    {kind: capResolvedByRoute, route: protocol.TaskControlKind_AttachSession},
+	protocol.Capability_ExecCowrite: {kind: capResolvedByRoute, route: protocol.TaskControlKind_AttachSession},
+	protocol.Capability_ExecControl: {kind: capResolvedByRoute, route: protocol.TaskControlKind_AttachSession},
 
 	// exec_run names a task in both of its requests: open_exec_run carries a
 	// task id, and exec_run_kill carries an exec id that resolves to one
@@ -147,7 +153,7 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// transcript_read names the task whose transcripts are read; the handler
 	// checks that task against the bit's own scope (pillar B). One handler
 	// serves list and get, so the kind is the request's.
-	protocol.Capability_TranscriptRead: {kind: capResolvedVia, via: "requiredCentral(req.Header.Kind)"},
+	protocol.Capability_TranscriptRead: {kind: capResolvedByRoute, route: protocol.TaskControlKind_TranscriptList},
 	// schedule names the task whose reach decides who may act on a schedule —
 	// its bound task, else its creator — and the task a verb binds; the handler
 	// checks both against this bit's own scope (pillar S, S-D17).
@@ -239,6 +245,10 @@ func TestCapabilityTargetClassesMatchTheSource(t *testing.T) {
 					t.Errorf("%s is resolved via %s, whose central bit is %v", bit, class.via, c)
 				}
 			}
+		case capResolvedByRoute:
+			if !routeResolves(t, class.route, bit) {
+				t.Errorf("%s is classified as resolved by the %v route, but that route's scope bit is never it", bit, class.route)
+			}
 		case capNoTargetResolution:
 			if class.reason == "" {
 				t.Errorf("%s: exempted without a reason — every exemption must be justified", bit)
@@ -295,4 +305,33 @@ func centralKindNamed(via string) (protocol.TaskControlKind, bool) {
 		}
 	}
 	return 0, false
+}
+
+// routeResolves reports whether kind's route is task-bearing and the gate scopes
+// some request of it through bit.
+func routeResolves(t *testing.T, kind protocol.TaskControlKind, bit protocol.Capability) bool {
+	t.Helper()
+	h := newTestHandler(t)
+	rt, ok := h.routes()[kind]
+	if !ok {
+		return false
+	}
+	helds := []protocol.Capability{protocol.Capability_All}
+	helds = append(helds, GrantableCapsForTest()...)
+	for _, v := range authority.Variants(kind) {
+		req := withBody(t, v, protocol.TaskID{Id: [16]byte{1}})
+		if _, bears := rt.Target.TaskOf(req); !bears {
+			return false
+		}
+		for _, held := range helds {
+			b, ok := authority.ScopeBit(req, held)
+			if !ok {
+				b, ok = authority.CentralCap(kind)
+			}
+			if ok && b == bit {
+				return true
+			}
+		}
+	}
+	return false
 }

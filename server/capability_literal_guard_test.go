@@ -22,14 +22,11 @@ import (
 // all-bits, the empty set, the board's own reach source) is allowed by name
 // below, with the reason.
 var capabilityLiteralAllowed = map[string]string{
-	// The empty set asks inScope for the VISIBILITY set, not an action bit.
-	"await_idle_handler.go:handleAwaitIdle:Capability_None":         "visibility query (inScope with no bit)",
-	"await_progress_handler.go:handleAwaitProgress:Capability_None": "visibility query (inScope with no bit)",
 
 	// What a caller HOLDS, not what a request needs.
 	"taskstore_reach.go:CapsOf:Capability_None": "an unknown task holds no bit",
-	"task_handler.go:Handle:Capability_All":     "whoami: the operator's delegation bound is every bit",
-	"task_handler.go:Handle:Capability_None":    "whoami: a task's delegation bound starts empty before its record is read",
+	"whoami.go:handleWhoami:Capability_All":     "whoami: the operator's delegation bound is every bit",
+	"whoami.go:handleWhoami:Capability_None":    "whoami: a task's delegation bound starts empty before its record is read",
 
 	// The bits a credential task can never be granted: a property of the
 	// credential kind (credential-tasks D13), not of any request.

@@ -61,20 +61,12 @@ func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, req *protocol.TaskControl
 		conn.SendMessage(out) //nolint:errcheck
 	}
 
-	// Target gate. This is the ONLY gate for sink=reply/board; there is no
-	// capability half any more (see the doc comment), so this is the
-	// scope half, and an out-of-scope session is reported as absent.
-	// Resolved through the VISIBILITY set, not an action capability. The doc
-	// comment above is the reason: what this observes is last_output_at, which
-	// `ls` already returns to any caller that can see the task. Resolving it
-	// through exec_view would reintroduce exactly what dropping the capability
-	// removed — the edge-triggered route costing more authority than polling
-	// for the same answer, since a narrowed exec_view would refuse here while
-	// `ls` kept answering.
-	if !h.inScope(conn.ConnectionID(), protocol.Capability_None, hex.EncodeToString(ai.TaskId.Id[:])) {
-		respond(protocol.AwaitIdleStatus_NotFound, IdleFire{}, 0)
-		return
-	}
+	// The gate admitted the task through the caller's VISIBILITY set (its
+	// route is a VisibleTarget), not an action capability: what this observes
+	// is last_output_at, which `ls` already returns to any caller that can see
+	// the task. Resolving it through exec_view would make the edge-triggered
+	// route cost more authority than polling for the same answer. An
+	// invisible session was reported as absent.
 
 	topic := string(ai.Topic)
 	switch ai.Sink {
@@ -82,18 +74,14 @@ func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, req *protocol.TaskControl
 	case protocol.AwaitSink_Notify:
 		// The notify sink reaches the operator-notification egress
 		// (notify-hook → e.g. the operator's phone), which the Notify RPC
-		// gates behind Capability_Notify. Require the SAME cap here — this is
-		// now the ONLY gate on await-idle, and without it a confined task
-		// could spam operator notifications through await-idle that it could
-		// not send via `harness-cli notify`. (The fire text is
-		// server-synthesized, so this is a noise vector, not spoofing — but
-		// an egress gate that depends on which RPC you arrive by is not a
-		// gate.) The board sink is a publish, so it takes the requester's
-		// board reach instead (below), as agent send does.
-		if c := authority.RequestNeed(req).Clauses[0]; !hasAnyCap(h.callerCaps(conn.ConnectionID()), c.AnyOf) {
-			h.denyTaskControl(conn, protocol.TaskControlKind_AwaitIdle, requestID, c.Report)
-			return
-		}
+		// gates behind Capability_Notify. The gate requires the SAME cap here
+		// (RequestNeed's notify clause, checked after visibility): without it
+		// a confined task could spam operator notifications through
+		// await-idle that it could not send via `harness-cli notify`. (The
+		// fire text is server-synthesized, so this is a noise vector, not
+		// spoofing — but an egress gate that depends on which RPC you arrive
+		// by is not a gate.) The board sink is a publish, so it takes the
+		// requester's board reach instead (below), as agent send does.
 	case protocol.AwaitSink_Board:
 		if topic == "" || h.Board == nil {
 			respond(protocol.AwaitIdleStatus_BadRequest, IdleFire{}, 0)

@@ -51,9 +51,8 @@ func (h *TaskHandler) handleTranscript(cid objproto.ConnectionID, conn ConnHandl
 	out := protocol.TranscriptResponse{Status: protocol.TranscriptStatus_NoSuchTask}
 	// A name past the bounds answers the status the runner would give, before
 	// a relay that could not fit one datagram (Task 5 review, I2).
+	// The gate admitted transcript_read and the task in its scope.
 	switch {
-	case !h.inScope(cid, requiredCentral(req.Header.Kind), idHex):
-		// no_such_task, as out was initialised: no existence oracle.
 	case len(session) > protocol.TranscriptSessionMax:
 		out.Status = protocol.TranscriptStatus_NoSuchSession
 	case len(file) > protocol.TranscriptFileMax:

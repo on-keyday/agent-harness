@@ -142,10 +142,11 @@ func pointBodyAt(body reflect.Value, target protocol.TaskID) {
 }
 
 // awaitResponse is conn's answer to the request, waiting for a handler that
-// answers from its own goroutine.
+// answers from its own goroutine. Past waitReceiveStream's 2s: an exec open
+// refused out of reach answers once its never-sent body stream is given up on.
 func awaitResponse(t *testing.T, conn *fakeConn) (protocol.TaskControlResponse, bool) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for {
 		conn.sentMu.Lock()
 		n := len(conn.sent)

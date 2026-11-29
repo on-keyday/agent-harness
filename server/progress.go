@@ -87,9 +87,8 @@ func (h *TaskHandler) handleProgressSet(conn ConnHandle, req *protocol.TaskContr
 
 // handleProgressClear empties ANOTHER task's line, as that task's own --clear
 // would: a fresh stamp, the task_progress event, and its armed watchers fire.
-// The cancel bit was checked by the generic gate (authority.CentralCap); the target
-// must be inside cancel's scope, and one outside it is reported as absent, as
-// cancel itself reports it.
+// The gate admitted the cancel bit and the target in cancel's scope; one
+// outside it is reported as absent, as cancel itself reports it.
 func (h *TaskHandler) handleProgressClear(conn ConnHandle, req *protocol.TaskControlRequest) {
 	respond := func(status protocol.ProgressSetStatus, at int64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ProgressClear, RequestId: req.Header.RequestId}
@@ -102,10 +101,6 @@ func (h *TaskHandler) handleProgressClear(conn ConnHandle, req *protocol.TaskCon
 		return
 	}
 	taskHex := hex.EncodeToString(pc.TaskId.Id[:])
-	if !h.inScope(conn.ConnectionID(), requiredCentral(protocol.TaskControlKind_ProgressClear), taskHex) {
-		respond(protocol.ProgressSetStatus_NotFound, 0)
-		return
-	}
 	snap, ok := h.Tasks.SetProgress(taskHex, "", time.Now().UnixNano())
 	if !ok {
 		respond(protocol.ProgressSetStatus_NotFound, 0)

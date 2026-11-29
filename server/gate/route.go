@@ -106,16 +106,19 @@ type Route[C Conn] struct {
 type Router[C Conn] struct {
 	f       Facts
 	routes  map[protocol.TaskControlKind]Route[C]
-	discard func(C, *protocol.TaskControlRequest)
+	discard func(C, *protocol.TaskControlRequest, func())
 }
 
 // NewRouter checks every route against what its kind can need, and panics on
 // one that could answer wrongly: no handler or target; a task-bearing target
 // or a clause whose refusal names no bit (Report 0) without an OutOfReach; a
-// deferred clause the kind never needs; a retired kind. discard cancels a
-// refused request's payload streams, which would otherwise sit in the receive
-// buffer until the connection ends.
-func NewRouter[C Conn](f Facts, routes map[protocol.TaskControlKind]Route[C], discard func(C, *protocol.TaskControlRequest)) *Router[C] {
+// deferred clause the kind never needs; a retired kind.
+//
+// discard cancels a refused request's payload streams, which would otherwise
+// sit in the receive buffer until the connection ends, and then runs done
+// (when non-nil). The streams' frames arrive on the loop Serve runs on, so a
+// request that names one is discarded, and done run, off that loop.
+func NewRouter[C Conn](f Facts, routes map[protocol.TaskControlKind]Route[C], discard func(C, *protocol.TaskControlRequest, func())) *Router[C] {
 	for kind, rt := range routes {
 		bad := func(why string) { panic("gate: route " + kind.String() + ": " + why) }
 		switch {
@@ -183,25 +186,33 @@ func (r *Router[C]) Serve(conn C, id Identity, req *protocol.TaskControlRequest)
 	}
 	p := Resolve(r.f, id)
 	call := &Call[C]{Principal: p, conn: conn, req: req}
-	if rt.Target.bearsTask() {
+	// readTarget is false when the body is absent, which DecodeExact cannot
+	// produce: the generated accessor returns the arm the decoder stored for
+	// this kind. Logged and unanswered, as the kinds' own nil checks were.
+	readTarget := func() bool {
 		tid, ok := rt.Target.id(req)
 		if !ok {
-			// Unreachable after DecodeExact: the generated accessor returns
-			// the arm the decoder stored for this kind.
 			slog.Error("TaskHandler: variant is nil", "kind", kind)
-			return
+			return false
 		}
 		call.target, call.hasTarget = hex.EncodeToString(tid.Id[:]), true
+		return true
 	}
+	// An out-of-reach answer is sent once the body is discarded, as the exec
+	// open answered before the gate; a denial is sent at once, as the central
+	// gate sent it.
 	outOfReach := func() {
-		r.discard(conn, req)
 		resp := rt.OutOfReach(req)
 		resp.RequestId = req.Header.RequestId
-		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
+		r.discard(conn, req, func() { conn.SendMessage(out) }) //nolint:errcheck
 	}
 
 	switch rt.Target.kind {
 	case targetVisible, targetVisibleExisting:
+		if !readTarget() {
+			return
+		}
 		if (rt.Target.kind == targetVisibleExisting && !r.f.TaskExists(call.target)) || !p.Visible(call.target) {
 			outOfReach()
 			return
@@ -220,14 +231,17 @@ func (r *Router[C]) Serve(conn C, id Identity, req *protocol.TaskControlRequest)
 			outOfReach()
 			return
 		}
-		r.discard(conn, req)
 		slog.Warn("capability denied", "kind", kind, "required_cap", cl.Report)
 		conn.SendMessage(EncodeDenied(kind, req.Header.RequestId, cl.Report)) //nolint:errcheck
+		r.discard(conn, req, nil)
 		return
 	}
 
 	switch rt.Target.kind {
 	case targetTask, targetConditioned:
+		if !readTarget() {
+			return
+		}
 		bit, ok := authority.ScopeBit(req, p.Held().Caps())
 		if !ok {
 			bit, ok = authority.CentralCap(kind)

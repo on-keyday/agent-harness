@@ -42,22 +42,17 @@ func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, req *protocol.TaskCon
 	}
 	connID := conn.ConnectionID()
 	taskIDHex := hex.EncodeToString(ap.TaskId.Id[:])
-	if _, ok := h.Tasks.Get(taskIDHex); !ok || !h.inScope(connID, protocol.Capability_None, taskIDHex) {
-		respond(protocol.AwaitProgressStatus_NotFound, 0, "", 0)
-		return
-	}
+	// The gate admitted the task: it exists and is in the caller's visibility
+	// set (a VisibleExistingTarget), as for await-idle.
 
 	topic := string(ap.Topic)
 	switch ap.Sink {
 	case protocol.AwaitSink_Reply:
 	case protocol.AwaitSink_Notify:
 		// The same egress gate as await-idle's notify sink, for the same
-		// reason: without it a confined task could reach the operator's
-		// notification egress by a route `harness-cli notify` refuses it.
-		if c := authority.RequestNeed(req).Clauses[0]; !hasAnyCap(h.callerCaps(connID), c.AnyOf) {
-			h.denyTaskControl(conn, protocol.TaskControlKind_AwaitProgress, requestID, c.Report)
-			return
-		}
+		// reason, checked by the gate: without it a confined task could reach
+		// the operator's notification egress by a route `harness-cli notify`
+		// refuses it.
 	case protocol.AwaitSink_Board:
 		if topic == "" || h.Board == nil {
 			respond(protocol.AwaitProgressStatus_BadRequest, 0, "", 0)

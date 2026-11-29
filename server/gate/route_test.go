@@ -10,13 +10,16 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
-// recConn records what the gate sends and which requests it discarded.
+// recConn records what the gate sends and which requests it discarded, and
+// in what order (events: "discard", "send").
 type recConn struct {
 	sent      [][]byte
 	discarded int
+	events    []string
 }
 
 func (c *recConn) SendMessage(b []byte) (int, uint64, error) {
+	c.events = append(c.events, "send")
 	c.sent = append(c.sent, append([]byte(nil), b...))
 	return len(b), 0, nil
 }
@@ -37,7 +40,15 @@ func (c *recConn) only(t *testing.T) protocol.TaskControlResponse {
 	return r
 }
 
-func discardInto(c *recConn, _ *protocol.TaskControlRequest) { c.discarded++ }
+// discardInto discards synchronously, then runs done (the server's hook does
+// it off the receive loop when the request names a stream).
+func discardInto(c *recConn, _ *protocol.TaskControlRequest, done func()) {
+	c.discarded++
+	c.events = append(c.events, "discard")
+	if done != nil {
+		done()
+	}
+}
 
 type testRoutes = map[protocol.TaskControlKind]Route[*recConn]
 
@@ -388,5 +399,56 @@ func TestTaskOfReadsTheRoutesIDFunction(t *testing.T) {
 	}
 	if _, ok := Lookup().TaskOf(cancelReq(c)); ok {
 		t.Fatal("a Lookup target names a task")
+	}
+}
+
+// A central clause is refused before the body is read, as the dispatch switch
+// refused it before its kinds' nil-body checks.
+func TestClauseRefusalPrecedesAnAbsentBody(t *testing.T) {
+	f, _, c, _, _ := family()
+	withCaps(f, c, protocol.Capability_None)
+	h := &handled{}
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Cancel, RequestId: 3}}
+	r := serve(f, testRoutes{protocol.TaskControlKind_Cancel: cancelRoute(h)}, TaskIdentity(c, noKey), req).only(t)
+	if r.PermissionDenied() == nil || h.ran {
+		t.Fatalf("%+v ran=%v, want permission_denied", r, h.ran)
+	}
+	withCaps(f, c, protocol.Capability_Cancel)
+	if conn := serve(f, testRoutes{protocol.TaskControlKind_Cancel: cancelRoute(h)}, TaskIdentity(c, noKey), req); len(conn.sent) != 0 || h.ran {
+		t.Fatalf("absent body with the bit: sent %d ran=%v, want dropped", len(conn.sent), h.ran)
+	}
+}
+
+// An out-of-reach answer is sent once the request's payload streams are
+// discarded: the exec open answered so before the gate existed, and a client
+// reading the answer finds its body already refused. A permission_denied
+// answer does not wait (the central gate never did).
+func TestOutOfReachIsSentAfterTheDiscard(t *testing.T) {
+	f, _, c, _, u := family()
+	h := &handled{}
+	conn := serve(f, testRoutes{protocol.TaskControlKind_Cancel: cancelRoute(h)}, TaskIdentity(c, noKey), cancelReq(u))
+	if len(conn.events) != 2 || conn.events[0] != "discard" || conn.events[1] != "send" {
+		t.Fatalf("out of reach: events %v, want discard then send", conn.events)
+	}
+	var held func()
+	r := NewRouter(f, testRoutes{protocol.TaskControlKind_Cancel: cancelRoute(h)}, func(c *recConn, _ *protocol.TaskControlRequest, done func()) {
+		c.events = append(c.events, "discard")
+		held = done
+	})
+	conn = &recConn{}
+	r.Serve(conn, TaskIdentity(c, noKey), cancelReq(u))
+	if len(conn.sent) != 0 || held == nil {
+		t.Fatalf("answered before the discard finished: %v", conn.events)
+	}
+	held()
+	if len(conn.sent) != 1 {
+		t.Fatal("no answer once the discard finished")
+	}
+	withCaps(f, c, protocol.Capability_None)
+	conn = &recConn{}
+	held = nil
+	r.Serve(conn, TaskIdentity(c, noKey), cancelReq(u))
+	if len(conn.sent) != 1 || held != nil {
+		t.Fatalf("permission_denied: sent %d, done passed %v; want sent at once, no done", len(conn.sent), held != nil)
 	}
 }

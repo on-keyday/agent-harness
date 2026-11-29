@@ -93,10 +93,7 @@ func (h *TaskHandler) handleRecord(cid objproto.ConnectionID, conn ConnHandle, r
 			status(protocol.RecordStatus_InternalError)
 			return
 		}
-		task := hex.EncodeToString(r.Ref.TaskId.Id[:])
-		if !gate(central, task) {
-			return
-		}
+		task := hex.EncodeToString(r.Ref.TaskId.Id[:]) // admitted by the gate: the bit, and the task in its scope
 		if _, _, ok := h.Records.Retention(task, r.Ref.Run); !ok {
 			status(protocol.RecordStatus_NotFound)
 			return
@@ -127,10 +124,7 @@ func (h *TaskHandler) handleRecord(cid objproto.ConnectionID, conn ConnHandle, r
 			status(protocol.RecordStatus_InternalError)
 			return
 		}
-		task := hex.EncodeToString(r.Ref.TaskId.Id[:])
-		if !gate(central, task) {
-			return
-		}
+		task := hex.EncodeToString(r.Ref.TaskId.Id[:]) // admitted by the gate: the bit, and the task in its scope
 		run := r.Ref.Run
 		if r.AllRuns() {
 			run = 0

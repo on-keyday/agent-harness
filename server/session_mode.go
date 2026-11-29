@@ -12,9 +12,9 @@ import (
 )
 
 // handleSessionMode switches a running session task between foreground and
-// background (pillar A spec, A-D19). The cancel bit is checked centrally
-// (authority.CentralCap); the target is gated here, as the cancel handler gates it: an
-// out-of-scope task answers not_found. A task may not switch its own run mode
+// background (pillar A spec, A-D19). The gate admitted the cancel bit and the
+// target in cancel's scope, as for cancel: an out-of-scope task answers
+// not_found. A task may not switch its own run mode
 // (below).
 func (h *TaskHandler) handleSessionMode(cid objproto.ConnectionID, conn ConnHandle, req *protocol.TaskControlRequest) {
 	respond := func(st protocol.SessionModeStatus, msg string) {
@@ -32,10 +32,6 @@ func (h *TaskHandler) handleSessionMode(cid objproto.ConnectionID, conn ConnHand
 		return
 	}
 	taskID := hex.EncodeToString(sm.TaskId.Id[:])
-	if !h.inScope(cid, requiredCentral(protocol.TaskControlKind_SessionMode), taskID) {
-		respond(protocol.SessionModeStatus_NotFound, "")
-		return
-	}
 	t, ok := h.Tasks.Get(taskID)
 	if !ok {
 		respond(protocol.SessionModeStatus_NotFound, "")
