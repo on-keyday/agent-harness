@@ -107,3 +107,24 @@ func TestUnrecordedConnectionHoldsNothing(t *testing.T) {
 		t.Fatalf("cancel from no identity: %+v, want permission_denied cancel", cr)
 	}
 }
+
+// A connection's identity is the one its handshake recorded: a later hello
+// on it does not replace it. An agent connection that sends a second hello as
+// an operator kind stays its task (it used to keep its principal), and holds
+// what that task holds, not every bit.
+func TestALaterHelloDoesNotReplaceTheIdentity(t *testing.T) {
+	h := newTestHandler(t)
+	weak := h.Tasks.Create("repo", "w", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9834-1")}
+	recordTask(t, h, conn.ConnectionID(), weak)
+	hello := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ClientHello, RequestId: 1}}
+	hello.SetClientHello(protocol.ClientHello{Kind: protocol.ClientKind_Cli})
+	h.Handle(conn, encodeTaskControlRequest(t, hello))
+	if id := h.identityOf(conn.ConnectionID()); id.IsOperator() || id.Task() != hexToTaskID(t, weak) {
+		t.Fatalf("after a second hello the connection is %+v, want still the task", id)
+	}
+	if caps := principal(t, h, conn.ConnectionID()).Held().Caps(); caps != protocol.Capability_None {
+		t.Fatalf("after a second hello the connection holds %v, want none", caps)
+	}
+}

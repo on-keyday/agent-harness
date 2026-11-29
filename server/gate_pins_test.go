@@ -204,7 +204,7 @@ func TestEveryNonDeferredClauseRefusesAsToday(t *testing.T) {
 				cases++
 				if cl.Report == 0 {
 					want, has := outOfReachWant[k]
-					if !has || !want(&resp) {
+					if !has || !want(&resp) || resp.RequestId != 77 {
 						t.Errorf("%s: %+v, want the kind's out-of-reach answer", name, resp)
 					}
 					continue

@@ -399,14 +399,19 @@ func (h *TaskHandler) RecordClientIdentity(cid objproto.ConnectionID, conn ConnH
 		}
 		h.clientKinds[cid] = hello.Kind
 		h.clientKindsMu.Unlock()
-		// An agent acts as its task. An agent hello naming no task records
-		// nothing (only test wiring without OnAgentHello gets here) and holds
-		// nothing. Every other kind proved the operator PSK at the handshake.
-		if hello.Kind == protocol.ClientKind_Agent {
+		// The handshake's identity is the connection's for good: a later hello
+		// (which AllowsMessage drops in production) never replaces it, so an
+		// agent cannot re-introduce itself as an operator kind. An agent acts
+		// as its task; an agent hello naming no task records nothing (only
+		// test wiring without OnAgentHello gets here) and holds nothing.
+		// Every other kind proved the operator PSK at the handshake.
+		switch {
+		case h.identityOf(cid) != (gate.Identity{}):
+		case hello.Kind == protocol.ClientKind_Agent:
 			if info := hello.AgentInfo(); info != nil && info.TaskId.Id != ([16]byte{}) {
 				h.recordIdentity(cid, gate.TaskIdentity(info.TaskId, [32]byte{}))
 			}
-		} else {
+		default:
 			h.recordIdentity(cid, gate.OperatorIdentity())
 		}
 		// Notify the server that identity is now established so it can
