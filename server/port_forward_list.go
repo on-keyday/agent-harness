@@ -176,7 +176,7 @@ func (h *TaskHandler) teardownPortForward(by gate.ForwardEnd, pf *portForward, r
 		slog.Error("port_forward: teardown without a permit covering the forward", "forward_id", pf.forwardID, "task_id", pf.taskIDHex)
 		return false
 	}
-	if _, ok := h.pforwards().remove(pf.forwardID); !ok {
+	if _, ok := h.pforwards().remove(by, pf.forwardID); !ok {
 		return false
 	}
 	if notify {

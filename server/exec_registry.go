@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -161,14 +162,18 @@ func (r *execRegistry) get(id uint64) (*execRun, bool) {
 // remove drops the registration and reports whether it was there. Removing
 // twice is not an error: a runner can report a finish for an exec whose client
 // already went away and took the registration with it.
-func (r *execRegistry) remove(id uint64) (*execRun, bool) {
+//
+// by is what may end it, checked under the lock against the entry removed: an
+// exec by does not cover stays, and reads as absent to the caller.
+func (r *execRegistry) remove(by gate.ExecEnd, id uint64) (*execRun, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	e, ok := r.m[id]
-	if ok {
-		delete(r.m, id)
+	if !ok || by == nil || !by.CoversExec(execFacts(e)) {
+		return nil, false
 	}
-	return e, ok
+	delete(r.m, id)
+	return e, true
 }
 
 // list returns the registrations ascending by id. taskFilter "" means all.

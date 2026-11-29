@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -61,15 +60,7 @@ func (h *TaskHandler) emitExecEvent(kind protocol.StatusEventKind, e *execRun) {
 // by is what may end it (spec §5.4, §5.5): an exec it does not cover is left
 // registered and reported as not removed.
 func (h *TaskHandler) removeExec(by gate.ExecEnd, execID uint64, kind protocol.ExecEventKind, exitCode int32) (*execRun, bool) {
-	cur, ok := h.execs().get(execID)
-	if !ok {
-		return nil, false
-	}
-	if by == nil || !by.CoversExec(execFacts(cur)) {
-		slog.Error("exec_run: removal without a permit covering the exec", "exec_id", execID)
-		return nil, false
-	}
-	e, ok := h.execs().remove(execID)
+	e, ok := h.execs().remove(by, execID)
 	if ok {
 		h.emitExecEvent(protocol.StatusEventKind_ExecEnded, e)
 		e.endTaps(kind, exitCode)

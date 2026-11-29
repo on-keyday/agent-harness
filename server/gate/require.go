@@ -109,7 +109,8 @@ func (p Principal) RequireExec(id uint64) (Permit[ExecKill], Verdict) {
 // left out, so this is the check the condition gets. A refusal is about an
 // object on a target already in reach, so it is named (OutsideCondition)
 // rather than hidden. An admission of another kind admits nothing here. The
-// permit covers the admitted task alone.
+// permit covers the admitted task for kind alone (object = kind), so another
+// kind's effect does not take it.
 func (p Principal) RequireObject(admitted TaskPermit, kind protocol.TaskControlKind, bit protocol.Capability, obj authority.Object) (Permit[Condition], Verdict) {
 	target := admittedTarget(admitted, kind)
 	if target == "" {
@@ -119,7 +120,7 @@ func (p Principal) RequireObject(admitted TaskPermit, kind protocol.TaskControlK
 	if !p.AuthorizeObject(bit, target, obj) {
 		return Permit[Condition]{}, outsideCondition()
 	}
-	return Permit[Condition]{target: target, anyObject: true, ok: true}, allowed()
+	return permitFor[Condition](target, uint64(kind)), allowed()
 }
 
 // RequireUnconditioned admits a request of kind that names no object, on the
@@ -138,7 +139,7 @@ func (p Principal) RequireUnconditioned(admitted TaskPermit, kind protocol.TaskC
 	if !p.InScope(bit, target) {
 		return Permit[Condition]{}, outsideCondition()
 	}
-	return Permit[Condition]{target: target, anyObject: true, ok: true}, allowed()
+	return permitFor[Condition](target, uint64(kind)), allowed()
 }
 
 // RequireClause checks the clause the route deferred to its handler (D11),

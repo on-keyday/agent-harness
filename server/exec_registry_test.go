@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/on-keyday/agent-harness/server/gate"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestExecRegistry(t *testing.T) {
 		t.Errorf("list(aaaa) = %+v, want just the aaaa entry", got)
 	}
 
-	if _, ok := r.remove(id1); !ok {
+	if _, ok := r.remove(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), id1); !ok {
 		t.Error("remove on a live id must report it")
 	}
 	if _, ok := r.get(id1); ok {
@@ -45,7 +46,7 @@ func TestExecRegistry(t *testing.T) {
 	}
 	// Removing twice is not an error: a runner can report a finish for an exec
 	// whose client already went away and took the registration with it.
-	if _, ok := r.remove(id1); ok {
+	if _, ok := r.remove(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), id1); ok {
 		t.Error("removing twice must report not-found, not succeed")
 	}
 	if n := r.countForTask("aaaa"); n != 0 {

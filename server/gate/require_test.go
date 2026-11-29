@@ -226,8 +226,10 @@ func TestRequireObjectAppliesTheCondition(t *testing.T) {
 		t.Errorf("no object through a conditioned bit: %+v", v)
 	}
 	pm, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject(8005))
-	if v.Kind != Allowed || !pm.Covers(hexOf(c), 0) || pm.Covers("other", 0) {
-		t.Errorf("port inside: %+v", v)
+	fwd := uint64(protocol.TaskControlKind_OpenPortForward)
+	if v.Kind != Allowed || !pm.Covers(hexOf(c), fwd) || pm.Covers("other", fwd) ||
+		pm.Covers(hexOf(c), uint64(protocol.TaskControlKind_OpenExecRun)) {
+		t.Errorf("port inside: %+v; the permit must cover the task for its kind alone", v)
 	}
 	if !call.TargetPermit().Covers(hexOf(c), uint64(protocol.TaskControlKind_OpenPortForward)) ||
 		call.TargetPermit().Covers("other", uint64(protocol.TaskControlKind_OpenPortForward)) ||

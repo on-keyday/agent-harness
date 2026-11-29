@@ -224,12 +224,16 @@ func (r *portForwardRegistry) get(id uint64) (*portForward, bool) {
 	return pf, ok
 }
 
-func (r *portForwardRegistry) remove(id uint64) (*portForward, bool) {
+// remove drops the registration by covers, checked under the lock against
+// the entry it removes: a forward by does not cover stays, and reads as
+// absent to the caller.
+func (r *portForwardRegistry) remove(by gate.ForwardEnd, id uint64) (*portForward, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	pf, ok := r.m[id]
-	if ok {
-		delete(r.m, id)
+	if !ok || by == nil || !by.CoversForward(forwardFacts(pf)) {
+		return nil, false
 	}
-	return pf, ok
+	delete(r.m, id)
+	return pf, true
 }

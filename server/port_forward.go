@@ -26,7 +26,7 @@ func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn 
 		return protocol.OpenPortForwardResponse{Status: s}
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	if !p.Covers(taskIDHex, 0) {
+	if !p.Covers(taskIDHex, uint64(protocol.TaskControlKind_OpenPortForward)) {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
 	}
 	task, ok := h.Tasks.Get(taskIDHex)
@@ -96,7 +96,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 		return protocol.RegisterPortForwardResponse{Status: s}
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	if !p.Covers(taskIDHex, 0) {
+	if !p.Covers(taskIDHex, uint64(protocol.TaskControlKind_RegisterPortForward)) {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
 	}
 	task, ok := h.Tasks.Get(taskIDHex)
@@ -208,7 +208,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 	fid := h.pforwards().add(pf)
 	if req.Protocol == protocol.ForwardProtocol_Udp {
 		if err := h.sendUDPForwardInstruction(pf, req, udpRunner); err != nil {
-			h.pforwards().remove(fid)
+			h.pforwards().remove(gate.RegisteredBy(p, fid), fid)
 			_ = ctrl.CloseBoth()
 			slog.Error("udp forward: could not instruct the runner", "task_id", taskIDHex, "err", err)
 			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
@@ -267,7 +267,7 @@ func (h *TaskHandler) registerRemoteForward(p gate.Permit[gate.Condition], pf *p
 	}
 	rreq.SetOpenPortForward(body)
 	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
-		h.pforwards().remove(fid)
+		h.pforwards().remove(gate.RegisteredBy(p, fid), fid)
 		_ = ctrl.CloseBoth()
 		slog.Error("port_forward: send listen request to runner failed", "task_id", pf.taskIDHex, "err", err)
 		return errResp(protocol.OpenPortForwardStatus_InternalError)
@@ -289,7 +289,7 @@ func (h *TaskHandler) registerRemoteForward(p gate.Permit[gate.Condition], pf *p
 		res = setupResult{detail: "connection ended during setup"}
 	}
 	if !res.ok {
-		h.pforwards().remove(fid)
+		h.pforwards().remove(gate.RegisteredBy(p, fid), fid)
 		_ = ctrl.CloseBoth()
 		// In case the runner DID set up but the result was slow/lost, tell it
 		// to release its end so nothing is left behind.

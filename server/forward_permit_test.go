@@ -190,3 +190,44 @@ func TestKillPermitForOneForwardDoesNotKillAnother(t *testing.T) {
 		t.Fatalf("A's permit on A: %v, want ok", st)
 	}
 }
+
+// L3: the registries remove only under a permit covering the entry, checked
+// under their own lock.
+func TestRegistryRemoveRefusesAnUncoveredEntry(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	fid := h.pforwards().add(&portForward{taskIDHex: "aa"})
+	other := gate.EndForward(gate.TestPermit[gate.ForwardDirection]("bb", 0))
+	if _, ok := h.pforwards().remove(other, fid); ok {
+		t.Fatal("a forward permit for task bb removed task aa's forward")
+	}
+	if _, ok := h.pforwards().remove(nil, fid); ok {
+		t.Fatal("a nil permit removed a forward")
+	}
+	if _, ok := h.pforwards().get(fid); !ok {
+		t.Fatal("the forward is gone")
+	}
+	eid := h.execs().add(&execRun{taskIDHex: "aa"})
+	if _, ok := h.execs().remove(gate.EndExec(gate.TestPermit[gate.ExecKill]("bb", 0)), eid); ok {
+		t.Fatal("an exec permit for task bb removed task aa's exec")
+	}
+	if _, ok := h.execs().get(eid); !ok {
+		t.Fatal("the exec is gone")
+	}
+}
+
+// L4: a Condition permit names the kind that admitted it, so an exec open's
+// permit does not register a forward on the same task.
+func TestConditionPermitIsForItsKind(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	taskHex := addRunningTask(t, h, 0x78, "runner-1")
+	cid := tcid("cond-kind")
+	recordOperator(h, cid)
+	var tid protocol.TaskID
+	copyHexToID(t, taskHex, &tid)
+	forExec := gate.TestPermit[gate.Condition](taskHex, uint64(protocol.TaskControlKind_OpenExecRun))
+	req := &protocol.RegisterPortForwardRequest{TaskId: tid, Direction: protocol.PortForwardDirection_Local, TargetPort: 5432, BindPort: 18082}
+	conn := &fakeConn{id: cid, nextBidi: newRecordingBidiStream(9)}
+	if resp := h.handleRegisterPortForward(forExec, conn, req, cid); resp.Status != protocol.OpenPortForwardStatus_NoSuchTask {
+		t.Fatalf("an exec open's Condition permit on a registration: %v, want no_such_task", resp.Status)
+	}
+}

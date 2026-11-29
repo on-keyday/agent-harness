@@ -154,7 +154,7 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 		return errResp(protocol.ExecRunStatus_EmptyArgv)
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	if !p.Covers(taskIDHex, 0) {
+	if !p.Covers(taskIDHex, uint64(protocol.TaskControlKind_OpenExecRun)) {
 		return errResp(protocol.ExecRunStatus_NotFound)
 	}
 	task, ok := h.Tasks.Get(taskIDHex)
