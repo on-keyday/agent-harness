@@ -1331,7 +1331,7 @@ echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-c
 cidfile="$(mktemp -u "${TMPDIR:-/tmp}/sandbox-cid.XXXXXX")"
 setsid bash -c '
   wrapper_pid="$1"; cidfile="$2"; history_root="$3"
-  helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"
+  helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"; runtime="${12}"
   log="${TMPDIR:-/tmp}/sandbox-reaper.log"
   # codex history window: link the rollouts the container created into the
   # host store, every 5s while it runs (so the host can list and resume the
@@ -1364,6 +1364,30 @@ setsid bash -c '
   while [ -e "$cidfile" ] && [ "$SECONDS" -lt "$deadline" ]; do
     err=$(timeout 10 podman rm -f -i -t 1 --cidfile "$cidfile" 2>&1) && { echo "$(date "+%F %T") reaper: removed" >>"$log"; removed=1; break; }
     echo "$(date "+%F %T") reaper: rm rc=$? ${err}" >>"$log"
+    # A wedged gVisor sandbox ignores podman'"'"'s SIGKILL and every rm fails;
+    # killing its sentry (the container'"'"'s State.Pid) from inside podman'"'"'s
+    # user namespace is what stopped one (measured 2026-11-29).
+    # podman'"'"'s own --rm cleanup then removes the container AND the cidfile,
+    # which ends this loop before an rm of ours succeeds; so the kill is followed
+    # by checking for the container itself (exists: 1 = gone, 125 = error).
+    if [ "$runtime" = gvisor ] && [ -e "$cidfile" ]; then
+      scid=$(cat "$cidfile" 2>/dev/null)
+      spid=$(timeout 10 podman inspect --format "{{.State.Pid}}" "$scid" 2>>"$log")
+      if [ -n "$spid" ] && [ "$spid" != 0 ] && [ "$(cat "/proc/$spid/comm" 2>/dev/null)" = gvisor_sentry ]; then
+        timeout 10 podman unshare kill -9 "$spid" >>"$log" 2>&1; krc=$?
+        echo "$(date "+%F %T") reaper: sentry kill pid=$spid rc=$krc" >>"$log"
+        for _ in 1 2 3 4 5; do
+          timeout 10 podman container exists "$scid"; erc=$?
+          if [ "$erc" = 1 ]; then
+            echo "$(date "+%F %T") reaper: removed (gone after the sentry kill)" >>"$log"
+            removed=1
+            break
+          fi
+          sleep 1
+        done
+        if [ "$removed" = 1 ]; then break; fi
+      fi
+    fi
     sleep 1
   done
   rm -f "$cidfile"
@@ -1390,7 +1414,7 @@ setsid bash -c '
       echo "$(date "+%F %T") reaper: kept $history_root" >>"$log"
     fi
   fi
-' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" </dev/null >/dev/null 2>&1 &
+' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" </dev/null >/dev/null 2>&1 &
 
 # --init is load-bearing, not hygiene. Every layer of our command chain execs
 # (entrypoint.sh -> gosu -> agent-launch.sh -> the agent), so the AGENT itself ends
