@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // Ending review I1: a task may not switch ITSELF in either direction — a
@@ -15,7 +16,7 @@ func TestSelfSwitchToBackgroundRefused(t *testing.T) {
 	h := newTestHandler(t)
 	conn, self := modeAgentConn(t, h, "9180")
 	h.Tasks.Assign(self, testRunnerID("r1"), "", false)
-	if _, err := h.Tasks.SwitchRunMode(self, protocol.RunMode_Background, RunConditions{Deadline: time.Hour}, time.Now().UnixNano()); err != nil {
+	if _, err := h.Tasks.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), self, protocol.RunMode_Background, RunConditions{Deadline: time.Hour}, time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := h.Tasks.Get(self)
@@ -81,7 +82,7 @@ func TestDeadlineFireAfterSwitchToForegroundDoesNotCancel(t *testing.T) {
 	if len(due) != 1 {
 		t.Fatalf("due %v", due)
 	}
-	if _, err := h.Tasks.SwitchRunMode(id, protocol.RunMode_Foreground, RunConditions{}, time.Now().UnixNano()); err != nil {
+	if _, err := h.Tasks.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), id, protocol.RunMode_Foreground, RunConditions{}, time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	h.endBackgroundRun(due[0])

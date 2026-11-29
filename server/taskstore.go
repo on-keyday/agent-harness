@@ -1908,7 +1908,13 @@ func (s *TaskStore) SetRecord(id string, on bool) error {
 // background (A-D19). A switch to background resolves the deadline from now;
 // to foreground clears it. Refused for a Queued task (Tick never places a
 // foreground one, so it would never start), a terminal one, and a oneshot.
-func (s *TaskStore) SwitchRunMode(id string, mode protocol.RunMode, cond RunConditions, now int64) (TaskEntry, error) {
+//
+// p is the session-mode request's admitted target (Call.TargetPermit); a task
+// it does not cover is answered ErrSwitchNotFound.
+func (s *TaskStore) SwitchRunMode(p gate.TaskPermit, id string, mode protocol.RunMode, cond RunConditions, now int64) (TaskEntry, error) {
+	if !p.Covers(id, 0) {
+		return TaskEntry{}, ErrSwitchNotFound
+	}
 	e, err := s.switchRunModeLocked(id, mode, cond, now)
 	if err == nil {
 		s.deadlineSet(e.DeadlineAt != 0)

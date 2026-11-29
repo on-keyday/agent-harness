@@ -16,7 +16,8 @@ import (
 // target in cancel's scope, as for cancel: an out-of-scope task answers
 // not_found. A task may not switch its own run mode
 // (below).
-func (h *TaskHandler) handleSessionMode(p gate.Principal, conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleSessionMode(c *call) {
+	p, conn, req := c.Principal, c.Conn(), c.Req()
 	respond := func(st protocol.SessionModeStatus, msg string) {
 		r := protocol.SessionModeResponse{Status: st}
 		if msg != "" {
@@ -49,12 +50,15 @@ func (h *TaskHandler) handleSessionMode(p gate.Principal, conn ConnHandle, req *
 	// schedule bit as well as cancel, and the task within the schedule bit's
 	// reach. (A task switching itself is refused above.)
 	unbinds := !sm.Background() && h.boundScheduleOf(taskID) != ""
+	var unbind gate.Permit[gate.ScheduleBinding]
 	if unbinds {
-		if !p.Has(authority.UnbindCap) {
+		var hasBit, reach bool
+		unbind, hasBit, reach = p.RequireUnbind(p.Held(), taskID)
+		if !hasBit {
 			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, authority.UnbindCap)
 			return
 		}
-		if reach, _ := h.unbindRefusal(p, taskID); !reach {
+		if !reach {
 			respond(protocol.SessionModeStatus_NotFound, "")
 			return
 		}
@@ -86,7 +90,7 @@ func (h *TaskHandler) handleSessionMode(p gate.Principal, conn ConnHandle, req *
 	// foreground one watched).
 	h.runModeMu.Lock()
 	defer h.runModeMu.Unlock()
-	if _, err := h.Tasks.SwitchRunMode(taskID, mode, cond, time.Now().UnixNano()); err != nil {
+	if _, err := h.Tasks.SwitchRunMode(c.TargetPermit(), taskID, mode, cond, time.Now().UnixNano()); err != nil {
 		switch {
 		case errors.Is(err, ErrSwitchQueued):
 			respond(protocol.SessionModeStatus_Queued, "the task is queued: cancel it and resume it in the other mode")
@@ -109,7 +113,7 @@ func (h *TaskHandler) handleSessionMode(p gate.Principal, conn ConnHandle, req *
 		h.disarmRunWatcher(taskID)
 	}
 	if unbinds {
-		h.unbindSchedule(taskID, h.lookupClientKind(conn.ConnectionID()), p.Actor())
+		h.unbindSchedule(unbind, taskID, h.lookupClientKind(conn.ConnectionID()), p.Actor())
 	}
 	respond(protocol.SessionModeStatus_Ok, "")
 	if h.OnChange != nil {

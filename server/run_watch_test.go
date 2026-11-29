@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // bgFixture is newSignalFixture's live session with its task Running in
@@ -13,7 +14,7 @@ func bgFixture(t *testing.T, cond RunConditions) *signalFixture {
 	t.Helper()
 	f := newSignalFixture(t)
 	f.h.Tasks.Assign(f.idHex, testRunnerID("r1"), "", false)
-	if _, err := f.h.Tasks.SwitchRunMode(f.idHex, protocol.RunMode_Background, cond.WithDefaults(protocol.TaskKind_Interactive), time.Now().UnixNano()); err != nil {
+	if _, err := f.h.Tasks.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), f.idHex, protocol.RunMode_Background, cond.WithDefaults(protocol.TaskKind_Interactive), time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Millisecond) // reports below land strictly after the switch

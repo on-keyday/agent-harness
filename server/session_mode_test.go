@@ -124,7 +124,7 @@ func TestSwitchSelfToForegroundRefused(t *testing.T) {
 	h := newTestHandler(t)
 	conn, self := modeAgentConn(t, h, "9162")
 	h.Tasks.Assign(self, testRunnerID("r1"), "", false)
-	if _, err := h.Tasks.SwitchRunMode(self, protocol.RunMode_Background, RunConditions{Deadline: time.Hour}, time.Now().UnixNano()); err != nil {
+	if _, err := h.Tasks.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), self, protocol.RunMode_Background, RunConditions{Deadline: time.Hour}, time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	if r := sessionMode(t, h, conn, self, false, nil); r.Status != protocol.SessionModeStatus_SelfSwitchRefused {

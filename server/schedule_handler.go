@@ -1255,7 +1255,14 @@ func scheduleSelfHex(sc Schedule) string {
 // to a plain background task, the schedule keeps its definition and shows no
 // task, and `unbound` (who, when) joins its history. It holds the schedule's
 // firing mutex, so a firing in flight is not overlapped.
-func (h *TaskHandler) unbindSchedule(taskHex string, by protocol.ClientKind, actor protocol.TaskID) {
+//
+// p is S-D15's unbind permit for taskHex (RequireUnbind); without it nothing
+// is unbound.
+func (h *TaskHandler) unbindSchedule(p gate.Permit[gate.ScheduleBinding], taskHex string, by protocol.ClientKind, actor protocol.TaskID) {
+	if !p.Covers(taskHex, 0) {
+		slog.Error("schedule unbind without a permit covering the task", "task", taskHex)
+		return
+	}
 	ops := h.Sched
 	if ops == nil || ops.Store == nil {
 		return
@@ -1306,15 +1313,6 @@ func (h *TaskHandler) openUnbinds(oi *protocol.OpenInteractiveRequest) (taskHex 
 		return "", false
 	}
 	return taskHex, true
-}
-
-// unbindRefusal is what S-D15 and S-D20 add to a foreground resume or a mode
-// switch of a bound task beyond the bit (checked by the caller): the task must
-// be within the caller's schedule reach, and may not be the caller itself.
-func (h *TaskHandler) unbindRefusal(p gate.Principal, taskHex string) (reach, self bool) {
-	reach = p.InScope(authority.UnbindCap, taskHex)
-	self = actorHex(p) == taskHex
-	return reach, self
 }
 
 // BindBackground writes background as the run mode of a task a schedule is

@@ -1428,11 +1428,7 @@ func (h *TaskHandler) serveRunnerDialRemove(c *call) {
 }
 
 // serveSessionMode serves SessionMode.
-func (h *TaskHandler) serveSessionMode(c *call) {
-	req := c.Req()
-	conn := c.Conn()
-	h.handleSessionMode(c.Principal, conn, req)
-}
+func (h *TaskHandler) serveSessionMode(c *call) { h.handleSessionMode(c) }
 
 // serveSchedule serves ScheduleCreate, ScheduleEdit, ScheduleDelete, ScheduleRun, ScheduleList, ScheduleShow.
 func (h *TaskHandler) serveSchedule(c *call) {
@@ -1871,6 +1867,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	}
 	var existingTaskIDHex string
 	var unbinds bool // the S-D15 gate ran and passed: this resume unbinds its task
+	var unbind gate.Permit[gate.ScheduleBinding]
 	args := req.ExtraArgs.AsStrings()
 	var exactRec *TaskEntry
 	if resuming {
@@ -1898,7 +1895,9 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// schedule's own task cannot do it to itself.
 		if h.resolveRunMode(req, idHex) == protocol.RunMode_Foreground && h.boundScheduleOf(idHex) != "" {
 			unbinds = true
-			reach, self := h.unbindRefusal(p, idHex)
+			var hasBit, reach bool
+			unbind, hasBit, reach = p.RequireUnbind(held, idHex)
+			self := actorHex(p) == idHex
 			switch {
 			case !reach:
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
@@ -1907,7 +1906,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 				resp.SetErrorMsg([]byte("a schedule's own task cannot unbind itself"))
 				return resp, body
 			}
-			if !held.Has(authority.UnbindCap) {
+			if !hasBit {
 				// The dispatch checked the bit against the binding it saw; this
 				// gate reads the binding again, so it checks the bit itself.
 				resp, body := errResp(protocol.OpenInteractiveStatus_ScopeNotPermitted)
@@ -2137,7 +2136,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		}
 		taskIDHex = existingTaskIDHex
 		if unbinds {
-			h.unbindSchedule(taskIDHex, origin, creator)
+			h.unbindSchedule(unbind, taskIDHex, origin, creator)
 		}
 	} else {
 		// The TaskKind_Interactive value is the authoritative marker — empty
