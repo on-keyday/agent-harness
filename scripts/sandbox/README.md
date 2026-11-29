@@ -338,6 +338,14 @@ The wrapper (`agent-in-podman.sh`) bind-mounts, at identical host paths:
   start, and `integration/ip_link_test.go` skips. `--agent-arg --allow-userns`
   gives one task podman's default profile back. The runner log line carries
   `userns=deny|allow`, and `probe.sh`'s `userns_create` measures it.
+- **Kernel: shared with the host under runc, behind gVisor's sentry under
+  `--runtime=gvisor`** (see "gVisor runtime"). The namespaces and seccomp
+  above stop at the host kernel's own bugs; under gVisor the agent's syscalls
+  go to the sentry and only the sentry's go to the host. The seccomp profile
+  still applies there (runsc loads it inside the sandbox). What it loosens:
+  runsc's `net-raw` (proxy mode; the agent uid holds no `CAP_NET_RAW`) and
+  `host-uds=open` when claude's relay socket is mounted (that socket sits in a
+  directory only the proxy uid may enter).
 - **Exposed (intentional):** the mounted repo worktree (that's where edits go),
   plus — under **mount auth** (`--mount-auth` for claude) — `~/.claude` +
   `~/.claude.json`, bind-mounted **read-write** (login/session/config; the
@@ -632,6 +640,62 @@ inside the container instead of taking a host process with it. Measured peaks:
 a cold `go build ./...` ≈ 0.9 GB and the agent itself ≈ 0.6 GB, so 3g leaves
 headroom. The persistent cache is still the mitigation for repeat builds; on a
 memory-tight host also bound the build itself (`GOMAXPROCS=2 go build -p 2 ./...`).
+
+### gVisor runtime (`--runtime=gvisor`, opt-in)
+
+`--agent-arg --runtime=gvisor` runs the container under gVisor's `runsc`
+instead of podman's default runc: the agent's syscalls are served by gVisor's
+sentry, a user-space kernel, so a host kernel bug is no longer one syscall
+away. `--runtime=runc` states the default; the two together exit 2, as does
+any other value. Without the flag nothing changes.
+
+**Install.** Take the release tarball (`gvisor.tar.zstd` from
+`https://storage.googleapis.com/gvisor/releases/release/latest/<arch>/`, with
+its `.sha512`) and unpack it anywhere, keeping `gvisor-bin/` beside `runsc`
+(runsc runs helpers from there). Point the runner at it with
+`HARNESS_SANDBOX_RUNSC=/path/to/runsc` in the runner's environment, or put
+`runsc` on its `PATH`. Neither exits 2. **Rebuild the image** (`build.sh`):
+the firewall script it bakes in gained the gVisor backend. An older image
+fails closed under `--runtime=gvisor`: its script calls nft, gVisor refuses
+it, and the entrypoint will not start the agent.
+
+**What changes** (design and measurements:
+`docs/superpowers/specs/2026-11-29-sandbox-gvisor-runtime-design.md`):
+
+- podman gets `--runtime <runsc> --runtime-flag ignore-cgroups` (rootless
+  runsc cannot create its cgroup through systemd), plus `net-raw` in proxy
+  mode (gVisor's iptables needs it; the agent never holds `CAP_NET_RAW`) and
+  `host-uds=open` when claude's credential relay socket is mounted (runsc
+  refuses host unix sockets otherwise).
+- The proxy firewall switches to `iptables-legacy` (gVisor has no nft), ends
+  with a TCP RST plus DROP instead of an ICMP REJECT, and treats a failed IPv6
+  rule as fatal (the container has live IPv6). A direct DNS lookup by the agent
+  therefore times out instead of failing at once.
+- **`--firewall` (ip mode) exits 2**: gVisor has no ipset. Use the proxy (the
+  default) or `--no-firewall`.
+- **Memory** is bounded by a systemd user scope, not `--memory` (which gVisor
+  ignores): podman is exec'd under `systemd-run --user --scope -p
+  MemoryMax=<HARNESS_SANDBOX_MEMORY> -p MemorySwapMax=0` with
+  `--cgroup-manager=cgroupfs`, so conmon and the sentry are inside the bound.
+  Reaching it ends the **whole session** (measured: a 4 GiB allocation under
+  the default 3g, scope `oom-kill`, wrapper exit 137, nothing left), where runc
+  kills only the largest process. The sandbox's own processes count too; an
+  idle one measured 48 MB. No user manager reachable → exit 2;
+  `HARNESS_SANDBOX_MEMORY=none` starts without a bound.
+- **A runner restart still ends the task.** The scope is `BindsTo=` the
+  `.service` unit the wrapper runs in (read from `/proc/self/cgroup`), so
+  stopping the unit stops the sandbox (measured: no container or sentry left).
+  Started outside a unit, there is no binding.
+- The runner log's line adds `runtime=gvisor` and, with a bound,
+  `mem=<size>(scope) bind=<unit>|none`.
+
+**If a sandbox wedges.** gVisor can hang in its network stack in a way
+SIGKILL does not reach; `podman rm -f` then fails ("given PID did not die").
+An ICMP REJECT did this, which is why the firewall never sends one. The reaper
+handles it: after a failed removal it kills the container's `State.Pid` (the
+`gvisor_sentry` process) from podman's user namespace, and logs `sentry kill`
+then `removed` to `${TMPDIR:-/tmp}/sandbox-reaper.log`. By hand:
+`podman unshare kill -9 $(podman inspect -f '{{.State.Pid}}' <container>)`.
 
 ### History window (`--history-window`, claude / pi / codex, opt-in)
 

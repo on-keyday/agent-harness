@@ -132,8 +132,14 @@ script (§3.4).
   `gvisor` it uses `iptables-legacy` / `ip6tables-legacy` for every call, and
   its final OUTPUT rule becomes `-p tcp -j REJECT --reject-with tcp-reset`
   followed by `-j DROP`. Under anything else the script is byte-for-byte the
-  current behaviour (nft, `icmp-admin-prohibited`). No new image is needed:
-  the image already ships `iptables-legacy` / `ip6tables-legacy`.
+  current behaviour (nft, `icmp-admin-prohibited`). The Containerfile does
+  not change (the image already ships `iptables-legacy` / `ip6tables-legacy`),
+  but the image COPYs this script at build time (`Containerfile:37`), so the
+  image must be rebuilt (`scripts/sandbox/build.sh`) before `--runtime=gvisor`
+  works. With an image built before this change, the old script calls nft,
+  fails, and the entrypoint refuses to start the agent (fail-closed; the §2
+  "as-is" row). Corrected during implementation: an earlier draft said no
+  image rebuild was needed.
 - IPv6 under `gvisor`: the three `ip6tables-legacy -P … DROP` policies and the
   lo / proxy-uid ACCEPT rules are FATAL on failure (`|| exit 1`), not
   `2>/dev/null || true` as today (`init-firewall-proxy.sh:52-59`). The
@@ -270,8 +276,9 @@ syscalls hit the sentry, not the host kernel) and what it loosens
 
 - krun, kata, or a generic runtime table beyond `runc|gvisor`.
 - Making `--firewall` (ip mode) work under gVisor.
-- Changing the sandbox image.
-- Fleet rollout (installing runsc on runner hosts, setting the env).
+- Changing the Containerfile (the image is only rebuilt, §3.4).
+- Fleet rollout (rebuilding the image, installing runsc on runner hosts,
+  setting the env).
 
 ## 9. Approaches considered
 
