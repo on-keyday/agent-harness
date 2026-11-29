@@ -2,6 +2,7 @@ package server
 
 import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -19,7 +20,7 @@ const (
 // tasks.status subscriber is never told about a task its own `ls` would deny,
 // and sees its parent exactly as `ls` shows it — redacted.
 func (h *TaskHandler) taskEventAudience(subCID objproto.ConnectionID, taskHex string) taskAudience {
-	all, allowed, parentHex := h.listVisibleToCaller(subCID)
+	all, allowed, parentHex := gate.Resolve(gateFacts{h}, h.identityOf(subCID)).ListVisible()
 	switch {
 	case all || allowed[taskHex]:
 		return audienceFull

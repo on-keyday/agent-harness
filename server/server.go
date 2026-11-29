@@ -30,6 +30,7 @@ import (
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/pubsub"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/agent-harness/topics"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/transport"
@@ -750,7 +751,7 @@ func New(cfg Config) *Server {
 			// conn the list would deny. visibleToCaller already answers
 			// all=true for an operator and for a global visibility rank, so
 			// neither case needs its own branch here any more.
-			all, allowed := s.taskHandler.visibleToCaller(subCID)
+			all, allowed := gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)).VisibleSet()
 			if all {
 				return true
 			}
@@ -896,13 +897,13 @@ func New(cfg Config) *Server {
 	s.taskHandler.OnForwardEvent = func(kind protocol.StatusEventKind, pf *portForward) {
 		payload := forwardStatusPayload(kind, pf)
 		s.pubsub.PublishFiltered("server", topics.ForwardsStatus(), payload, func(subCID objproto.ConnectionID) bool {
-			return s.taskHandler.forwardVisibleTo(s.taskHandler.principalOf(subCID), pf)
+			return s.taskHandler.forwardVisibleTo(gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)), pf)
 		})
 	}
 	s.taskHandler.OnExecEvent = func(kind protocol.StatusEventKind, e *execRun) {
 		payload := execStatusPayload(kind, e)
 		s.pubsub.PublishFiltered("server", topics.ExecsStatus(), payload, func(subCID objproto.ConnectionID) bool {
-			return s.taskHandler.execVisibleTo(s.taskHandler.principalOf(subCID), e)
+			return s.taskHandler.execVisibleTo(gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)), e)
 		})
 	}
 
@@ -1395,7 +1396,7 @@ func (s *Server) dropConnsForPrincipal(taskIDHex string) int {
 // a live credential is left open: after a re-key it is the new holder's.
 func (s *Server) dropStaleCredentialConns(taskIDHex string) int {
 	return s.dropConnsOf(taskIDHex, func(cid objproto.ConnectionID) bool {
-		return !s.taskHandler.principalOf(cid).Holds()
+		return !gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(cid)).Holds()
 	})
 }
 
