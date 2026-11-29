@@ -132,6 +132,14 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 #                       they cannot (see "User namespaces" below), which also
 #                       stops a sandbox an agent brings along (bubblewrap) from
 #                       starting.
+#   --runtime=NAME      the OCI runtime: runc (podman's default, and ours) or
+#                       gvisor (runsc: the agent's syscalls are served by gVisor's
+#                       sentry instead of the host kernel). runsc is
+#                       HARNESS_SANDBOX_RUNSC in the runner's env, else runsc on
+#                       PATH; neither exits 2. Under gvisor --firewall exits 2 (no
+#                       ipset there) and memory is bounded differently. See
+#                       "gVisor runtime" in README.md and
+#                       docs/superpowers/specs/2026-11-29-sandbox-gvisor-runtime-design.md.
 #
 # Container memory is bounded with --memory/--memory-swap (default 3g) so a
 # runaway build cannot push the host into global OOM. Override the limit with
@@ -165,6 +173,7 @@ history_window=0
 memory_seed=""
 image_agent=0
 allow_userns=0
+runtime_flag=""
 default_domains=0
 no_default_domains_flag=0
 default_proxy_log="${TMPDIR:-/tmp}/sandbox-proxy-${HARNESS_TASK_ID:-$$}.log"
@@ -204,6 +213,14 @@ for a in "$@"; do
     --allow-domain|--allow-domain=) echo "[agent-in-podman] --allow-domain needs a value: --allow-domain=example.com" >&2; exit 2 ;;
     --toolchain=?*)     toolchain_names="${toolchain_names:+$toolchain_names,}${a#*=}" ;;
     --toolchain|--toolchain=) echo "[agent-in-podman] --toolchain needs a value: --toolchain=go" >&2; exit 2 ;;
+    --runtime=?*)
+      # Contradicting values are refused, not settled by order: a slot's
+      # --agent-args and a task's --agent-arg both arrive here (see conflict()).
+      if [ -n "$runtime_flag" ] && [ "$runtime_flag" != "${a#*=}" ]; then
+        echo "[agent-in-podman] --runtime=$runtime_flag and $a contradict each other" >&2; exit 2
+      fi
+      runtime_flag="${a#*=}" ;;
+    --runtime|--runtime=) echo "[agent-in-podman] --runtime needs a value: --runtime=gvisor" >&2; exit 2 ;;
     *)                  ARGS+=( "$a" ) ;;
   esac
 done
@@ -288,6 +305,38 @@ if [ "$fw_mode" = none ]; then
   [ "$no_default_domains_flag" = 1 ] && echo "[agent-in-podman] --no-default-domains ignored: --no-firewall allows every host" >&2
   default_domains=0
 fi
+
+# OCI runtime (--runtime). Decided before anything is created on the host, so a
+# refusal leaves nothing behind. PODMAN_GLOBAL holds podman's GLOBAL flags (they
+# go before `run`); SCOPE, when set, is the command podman is exec'd under.
+runtime="${runtime_flag:-runc}"
+runsc_bin=""
+declare -a PODMAN_GLOBAL=() SCOPE=()
+case "$runtime" in
+  runc) ;;
+  gvisor)
+    if [ "$fw_mode" = ip ]; then
+      echo "[agent-in-podman] --runtime=gvisor: --firewall needs ipset, which gVisor does not have; use the proxy (the default) or --no-firewall" >&2
+      exit 2
+    fi
+    runsc_bin="${HARNESS_SANDBOX_RUNSC:-$(command -v runsc 2>/dev/null || true)}"
+    [ -n "$runsc_bin" ] && runsc_bin=$(readlink -f -- "$runsc_bin" 2>/dev/null || true)
+    if [ -z "$runsc_bin" ] || [ ! -x "$runsc_bin" ]; then
+      echo "[agent-in-podman] --runtime=gvisor: no executable runsc (HARNESS_SANDBOX_RUNSC=${HARNESS_SANDBOX_RUNSC:-<unset>} in the runner's env, and none on PATH)" >&2
+      exit 2
+    fi
+    # ignore-cgroups: rootless runsc otherwise fails creating its cgroup through
+    # systemd ("interactive authentication required"). net-raw: gVisor's
+    # iptables tables exist only with it, and the firewall needs them; the agent
+    # itself never holds CAP_NET_RAW (gosu drops to the keep-id uid).
+    PODMAN_GLOBAL=( --runtime "$runsc_bin" --runtime-flag ignore-cgroups )
+    if [ "$fw_mode" = proxy ]; then PODMAN_GLOBAL+=( --runtime-flag net-raw ); fi
+    ;;
+  *)
+    echo "[agent-in-podman] --runtime: unknown '$runtime' (want: runc|gvisor)" >&2
+    exit 2
+    ;;
+esac
 
 # --- agent table -------------------------------------------------------------
 # The ONE place per-agent differences live.
@@ -986,6 +1035,12 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ]; then
     AUTH+=( --env SANDBOX_SEED_CONFIG=1 --env SANDBOX_SEED_PROJECTS="$(printf '%s\n' "${SEED_PATHS[@]}")" )
   fi
 fi
+# The relay socket is a host unix socket; runsc refuses to connect to one
+# unless told (its default is host-uds=none: measured ConnectionRefusedError).
+if [ "$runtime" = gvisor ] && [ -n "$relay_dir" ]; then
+  PODMAN_GLOBAL+=( --runtime-flag host-uds=open )
+fi
+
 # Pure pass-through: claude args (incl. --dangerously-skip-permissions, which the
 # runner forwards via --agent-args / session new --agent-arg) arrive in "$@". The
 # container is the confinement boundary; the runner owns claude's arg policy.
@@ -1091,6 +1146,8 @@ if [ "$fw_mode" != none ]; then
   # modes read instead of carrying a hard-coded provider list.
   for e in "${A_FW_ENV[@]}"; do FW+=( --env "$e" ); done
   FW+=( --env SANDBOX_AGENT_DOMAINS="$A_DOMAINS" )
+  # The firewall script picks its iptables backend and final rules from this.
+  if [ "$runtime" = gvisor ]; then FW+=( --env SANDBOX_RUNTIME=gvisor ); fi
   [ "$default_domains" = 1 ] || FW+=( --env SANDBOX_NO_DEFAULT_DOMAINS=1 )
   if [ "$fw_mode" = proxy ]; then
     FW+=( --env SANDBOX_FIREWALL_PROXY=1 )
@@ -1207,12 +1264,12 @@ fi
 # overrides; "none" removes the bound.
 mem_limit="${HARNESS_SANDBOX_MEMORY:-3g}"
 declare -a MEMLIMIT=()
-if [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; then
+if [ "$runtime" = runc ] && [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; then
   MEMLIMIT=( --memory "$mem_limit" --memory-swap "$mem_limit" )
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
+echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none} runtime=$runtime$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
 
 # Container lifecycle. We MUST `exec` podman so it stays the foreground owner of
 # the TTY — otherwise interactive keystrokes never reach claude. But with exec,
@@ -1331,7 +1388,7 @@ setsid bash -c '
 # able to start a container (then UTC, as before).
 declare -a TZ_ARGS=()
 [ -e /etc/localtime ] && TZ_ARGS=( --tz=local )
-exec podman run --rm -i "${TTY[@]}" \
+exec "${SCOPE[@]}" podman "${PODMAN_GLOBAL[@]}" run --rm -i "${TTY[@]}" \
   --init \
   "${TZ_ARGS[@]}" \
   --userns=keep-id \

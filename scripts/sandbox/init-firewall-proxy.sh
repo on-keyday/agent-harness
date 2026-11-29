@@ -89,4 +89,4 @@ else
   "$IP6T" -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
 fi
 
-echo "Proxy-broker firewall configured (backend=$IPT,agent egress -> proxy uid=$PROXY_UID + harness server ${SANDBOX_SERVER_IP:-none}:${SANDBOX_SERVER_PORT:-none} only)."
+echo "Proxy-broker firewall configured (backend=$IPT; agent egress -> proxy uid=$PROXY_UID + harness server ${SANDBOX_SERVER_IP:-none}:${SANDBOX_SERVER_PORT:-none} only)."
