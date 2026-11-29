@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -103,7 +104,7 @@ func TestLifecycleSet_SurvivesParentHopRedaction(t *testing.T) {
 	h.Tasks.SetProgress(pHex, "private", 1)
 	h.Tasks.SetLifecycle(pHex, protocol.LifecycleState_Waiting, 1, 5)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9732-1"), nextSendStreamID: 10}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{conn.ConnectionID(): hexToTaskID(t, cHex)}
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 	row, ok := listRowAs(t, h, conn, pHex)
 	if !ok {
 		t.Fatal("child must see its parent's (redacted) row")
@@ -139,6 +140,7 @@ func TestLifecycleSnapshot_RoundTrip(t *testing.T) {
 func TestTaskEvent_CarriesLifecycle(t *testing.T) {
 	s := makeEventServer(t)
 	aHex := s.tasks.Create("/r", "a", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
+	recordOperator(s.taskHandler, objproto.MustParseConnectionID("ws:127.0.0.1:9933-1"))
 	op := subscribeTasksStatus(t, s, "ws:127.0.0.1:9933-1")
 	s.tasks.SetLifecycle(aHex, protocol.LifecycleState_Idle, 3, 9)
 	s.tasks.OnHold(aHex)

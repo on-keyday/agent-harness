@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -24,6 +25,7 @@ func TestHandleOpenPortForward_NoSuchTask(t *testing.T) {
 		Tasks:    NewTaskStore(),
 		Registry: NewRegistry(),
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	req := &protocol.OpenPortForwardRequest{TaskId: protocol.TaskID{Id: [16]byte{9, 9, 9}}}
 	req.SetRemoteHost([]byte("127.0.0.1"))
 	resp := h.handleOpenPortForward(nil, req)
@@ -42,6 +44,7 @@ func TestHandleOpenPortForward_DetachedTaskAccepted(t *testing.T) {
 		Tasks:    NewTaskStore(),
 		Registry: NewRegistry(),
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0xD3
 	idHex := hex.EncodeToString(rawID[:])
@@ -81,6 +84,7 @@ func TestHandleOpenPortForward_DetachedTaskAccepted(t *testing.T) {
 // TestHandleOpenPortForward_RemoteRegisters pins it for -R.
 func TestHandleOpenPortForward_LocalDialsRunner(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0x22
 	idHex := hex.EncodeToString(rawID[:])
@@ -159,6 +163,7 @@ func TestHandleOpenPortForward_LocalDialsRunner(t *testing.T) {
 // earlier to the -L sibling.
 func TestHandleOpenPortForward_RemoteRegisters(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0x5A
 	idHex := hex.EncodeToString(rawID[:])
@@ -224,6 +229,7 @@ func TestHandleRegisterPortForward_LocalNoSuchTask(t *testing.T) {
 		Tasks:    NewTaskStore(),
 		Registry: NewRegistry(),
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	req := &protocol.RegisterPortForwardRequest{
 		TaskId:    protocol.TaskID{Id: [16]byte{9, 9, 9}},
 		Direction: protocol.PortForwardDirection_Local,
@@ -251,6 +257,7 @@ func TestHandleRegisterPortForward_LocalNoSuchTask(t *testing.T) {
 // own h.pforwards().get check.
 func TestHandleRegisterPortForward_LocalRegisters(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0x33
 	idHex := hex.EncodeToString(rawID[:])
@@ -311,6 +318,7 @@ func addRunningTask(t *testing.T, h *TaskHandler, first byte, runnerID string) s
 
 func TestVisiblePortForwards_ReapsDeadTaskAndListsRest(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	liveHex := addRunningTask(t, h, 0x11, "runner-1")
 	deadHex := addRunningTask(t, h, 0x22, "runner-1")
 
@@ -357,6 +365,7 @@ func TestVisiblePortForwards_ReapsDeadTaskAndListsRest(t *testing.T) {
 
 func TestKillPortForward_UnknownIDAndDoubleKill(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	if st := h.killPortForward(objproto.ConnectionID{}, 9999); st != protocol.KillPortForwardStatus_NoSuchForward {
 		t.Fatalf("unknown id: status = %v, want no_such_forward", st)
 	}
@@ -417,6 +426,7 @@ func addRunningTaskWithCreator(t *testing.T, h *TaskHandler, first byte, runnerI
 // not resurrect it).
 func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	ownHex := addRunningTask(t, h, 0x51, "runner-1") // the caller's own task
 	var ownTID protocol.TaskID
 	copyHexToID(t, ownHex, &ownTID)
@@ -424,7 +434,7 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 	otherHex := addRunningTask(t, h, 0x53, "runner-1")                    // unrelated task
 
 	callerCID := tcid("confined-conn-subtree")
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{callerCID: ownTID}
+	h.recordIdentity(callerCID, gate.TaskIdentity(ownTID, [32]byte{}))
 
 	conn := &fakeConn{nextStreamID: 400}
 	mk := func(taskHex string, bindPort uint16) *portForward {
@@ -475,13 +485,14 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 // see a forward must not be able to kill it via a lucky guess.
 func TestKillPortForward_InvisibleForwardNoSuchForward(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	ownHex := addRunningTask(t, h, 0x61, "runner-1")
 	otherHex := addRunningTask(t, h, 0x62, "runner-1")
 	var ownTID protocol.TaskID
 	copyHexToID(t, ownHex, &ownTID)
 
 	callerCID := tcid("confined-conn-kill")
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{callerCID: ownTID}
+	h.recordIdentity(callerCID, gate.TaskIdentity(ownTID, [32]byte{}))
 
 	pf := &portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: otherHex,
 		control: newRecordingBidiStream(10), clientCxn: &fakeConn{nextStreamID: 700}}
@@ -500,6 +511,7 @@ func TestKillPortForward_InvisibleForwardNoSuchForward(t *testing.T) {
 // with no RPC involved.
 func TestPortForwardControlEOFDeregisters(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	taskHex := addRunningTask(t, h, 0x44, "runner-1")
 	ctrl := newRecordingBidiStream(4)
 	pf := &portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: taskHex,
@@ -637,6 +649,7 @@ func runSetupRegister(t *testing.T, h *TaskHandler, clientConn *fakeConn, req *p
 func registerRemoteForwardForTest(t *testing.T, ctrl trsf.BidirectionalStream, bindOK bool) (*TaskHandler, *fakeConn, *fakeConn, protocol.RegisterPortForwardResponse) {
 	t.Helper()
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0x7C
 	idHex := hex.EncodeToString(rawID[:])
@@ -790,6 +803,7 @@ func TestKillPortForward_Remote(t *testing.T) {
 // connection's removal from activeConns and would never have been reclaimed.
 func TestDropPortForwardsForConn(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	taskHex := addRunningTask(t, h, 0x71, "runner-1")
 
 	deadCtrl := newRecordingBidiStream(9)
@@ -821,6 +835,7 @@ func TestDropPortForwardsForConn(t *testing.T) {
 // avoid reporting a bind address that never existed.
 func TestHandleRegisterPortForward_LocalInProcess(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	idHex := addRunningTask(t, h, 0x44, "runner-1")
 	raw, err := hex.DecodeString(idHex)
 	if err != nil {
@@ -869,6 +884,7 @@ func TestHandleRegisterPortForward_LocalInProcess(t *testing.T) {
 // would half-work (the listener binds, nothing answers).
 func TestHandleRegisterPortForward_RemoteInProcessRejected(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	idHex := addRunningTask(t, h, 0x45, "runner-1")
 	raw, err := hex.DecodeString(idHex)
 	if err != nil {
@@ -913,6 +929,7 @@ func TestHandleRegisterPortForward_RemoteInProcessRejected(t *testing.T) {
 // short and fails io.ReadFull before the handler is reached.
 func TestOpenPortForwardRefusesUnattributedStream(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0x33
 	idHex := hex.EncodeToString(rawID[:])
@@ -946,6 +963,7 @@ func TestOpenPortForwardRefusesUnattributedStream(t *testing.T) {
 // relaying connections for a task that no longer existed.
 func TestReapTaskPortForwards_ClosesOnlyThatTasks(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	liveHex := addRunningTask(t, h, 0x11, "runner-1")
 	deadHex := addRunningTask(t, h, 0x22, "runner-1")
 	runnerConn := &fakeConn{}

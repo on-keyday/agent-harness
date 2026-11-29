@@ -404,10 +404,12 @@ func TestPSKGate_AlreadyAuthed(t *testing.T) {
 
 // newTestTaskHandler builds a minimal TaskHandler (no board → nil OnAgentHello).
 func newTestTaskHandler(tasks *TaskStore) *TaskHandler {
-	return &TaskHandler{
+	th := &TaskHandler{
 		Tasks:    tasks,
 		Registry: NewRegistry(),
 	}
+	recordOperator(th, objproto.ConnectionID{})
+	return th
 }
 
 // newTestRunnerHandler builds a minimal RunnerHandler suitable for registration tests.
@@ -480,6 +482,7 @@ func TestPSKDispatchIdentity_AgentPrincipalSet(t *testing.T) {
 			return s.establishAgentIdentity(conn, info)
 		},
 	}
+	recordOperator(th, objproto.ConnectionID{})
 
 	reg := NewRegistry()
 	rh := newTestRunnerHandler(reg)
@@ -498,9 +501,7 @@ func TestPSKDispatchIdentity_AgentPrincipalSet(t *testing.T) {
 	pskDispatchIdentity(d, conn, req, [32]byte{})
 
 	// principals must be set.
-	th.clientKindsMu.Lock()
-	principal := th.principals[conn.ConnectionID()]
-	th.clientKindsMu.Unlock()
+	principal := th.identityOf(conn.ConnectionID()).Task()
 
 	if principal.Id != protoTID.Id {
 		t.Errorf("principal TaskID: got %x, want %x", principal.Id, protoTID.Id)

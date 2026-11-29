@@ -14,7 +14,7 @@ import (
 
 func kickVia(t *testing.T, s *Server, identity protocol.RunnerID) protocol.RunnerKickStatus {
 	t.Helper()
-	conn := keyVerbConn()
+	conn := keyVerbConn(s.taskHandler)
 	r := protocol.RunnerKickRequest{}
 	r.SetPrefix([]byte(identity.Hex()))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RunnerKick, RequestId: 9}}

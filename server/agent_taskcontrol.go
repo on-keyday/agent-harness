@@ -47,8 +47,7 @@ func (h *TaskHandler) boardState(conn ConnHandle) *agentboard.ConnState {
 	}
 	cid := conn.ConnectionID()
 	if h.lookupClientKind(cid) == protocol.ClientKind_Credential {
-		pid := h.lookupPrincipal(cid)
-		if _, ok := h.principalRecord(cid, hex.EncodeToString(pid.Id[:])); !ok {
+		if !h.principalOf(cid).Holds() {
 			return nil
 		}
 	}

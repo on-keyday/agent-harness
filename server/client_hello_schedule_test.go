@@ -13,6 +13,7 @@ import (
 // RecordClientIdentity, so one refusal there covers both.
 func TestClientHelloRefusesScheduleKind(t *testing.T) {
 	h := &TaskHandler{}
+	recordOperator(h, objproto.ConnectionID{})
 	cidStr := objproto.MustParseConnectionID("ws:127.0.0.1:8539-91")
 	fc := &fakeConn{id: cidStr}
 	st := h.RecordClientIdentity(cidStr, fc, &protocol.ClientHello{Kind: protocol.ClientKind_Schedule})

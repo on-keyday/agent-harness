@@ -12,6 +12,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/exec/frame"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -186,6 +187,7 @@ func decodeAwaitIdleResponse(t *testing.T, raw []byte) *protocol.AwaitIdleRespon
 
 func TestHandleAwaitIdle_NotFound(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: NewSessionRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{}
 	var tid protocol.TaskID
 	tid.Id[0] = 0xAA
@@ -197,6 +199,7 @@ func TestHandleAwaitIdle_NotFound(t *testing.T) {
 
 func TestHandleAwaitIdle_BadRequest_BoardWithoutTopic(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: NewSessionRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{}
 	var tid protocol.TaskID
 	req := protocol.AwaitIdleRequest{TaskId: tid, Sink: protocol.AwaitSink_Board}
@@ -236,10 +239,7 @@ func TestHandleAwaitIdle_NotifySinkRequiresNotifyCap(t *testing.T) {
 		"")
 
 	callerConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[callerConn.ConnectionID()] = hexToTaskID(t, pidHex)
+	h.recordIdentity(callerConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, pidHex), [32]byte{}))
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_AwaitIdle, RequestId: 7}}
 	nreq := protocol.AwaitIdleRequest{TaskId: target, Sink: protocol.AwaitSink_Notify}
@@ -290,6 +290,7 @@ func TestHandleAwaitIdle_NotifySinkArmsThenFires(t *testing.T) {
 			notified.Add(1)
 		},
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{}
 
 	runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte("output")))
@@ -322,6 +323,7 @@ func TestHandleAwaitIdle_BoardSinkPublishesOnFire(t *testing.T) {
 	board := agentboard.New(agentboard.Config{RingN: 8, MaxTopics: 16, MaxPayload: 4096})
 	defer board.Close()
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: reg, Board: board}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{}
 
 	runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte("output")))
@@ -368,6 +370,7 @@ func TestHandleAwaitIdle_ReplyLongPollFires(t *testing.T) {
 	reg.Add(idHex, mux)
 
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: reg}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{}
 
 	runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte("turn output")))

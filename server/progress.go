@@ -63,7 +63,7 @@ func (h *TaskHandler) handleProgressSet(conn ConnHandle, req *protocol.TaskContr
 	// (principalRecord): a credential that ended, or whose key this
 	// connection proved was replaced, writes nothing — as if its row were
 	// gone, which for this connection it is.
-	if _, holds := h.principalRecord(cid, hex.EncodeToString(pid.Id[:])); !holds {
+	if !h.principalOf(cid).Holds() {
 		respond(protocol.ProgressSetStatus_NotFound, 0)
 		return
 	}

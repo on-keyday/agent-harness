@@ -33,7 +33,7 @@ func (h *TaskHandler) handleLifecycleSet(conn ConnHandle, req *protocol.TaskCont
 	}
 	// Only while the principal holds anything (principalRecord), as for
 	// progress_set: an ended or re-keyed-away credential writes nothing.
-	if _, holds := h.principalRecord(cid, hex.EncodeToString(pid.Id[:])); !holds {
+	if !h.principalOf(cid).Holds() {
 		respond(protocol.LifecycleSetStatus_NotFound, 0)
 		return
 	}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"github.com/on-keyday/objtrsf/objproto"
 	"testing"
 
 	"github.com/on-keyday/agent-harness/authority"
@@ -9,7 +10,9 @@ import (
 )
 
 func newGitQueryHandler() *TaskHandler {
-	return &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry(), Sessions: NewSessionRegistry()}
+	th := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry(), Sessions: NewSessionRegistry()}
+	recordOperator(th, objproto.ConnectionID{})
+	return th
 }
 
 // seedGitTask creates a task assigned to a runner id that is NOT in the

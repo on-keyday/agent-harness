@@ -13,6 +13,7 @@ import (
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/hostlog"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -301,16 +302,10 @@ type TaskHandler struct {
 	// (the zero value of a missing map entry).
 	clientKindsMu sync.Mutex
 	clientKinds   map[objproto.ConnectionID]protocol.ClientKind
-	// principals maps connection ID → the TaskID of the principal for
-	// kind=agent connections (populated at ClientHello) and kind=credential
-	// ones (RecordCredentialIdentity). Every cap and scope check resolves the
-	// caller through it, and Create records it as CreatorTaskID.
-	principals map[objproto.ConnectionID]protocol.TaskID
-	// credentialKeys maps connection ID → the public key a kind=credential
-	// connection proved at its handshake. principalRecord holds the
-	// connection to it: once the credential's stored key is another, the
-	// connection holds nothing. Same lifetime as principals.
-	credentialKeys map[objproto.ConnectionID][32]byte
+	// identities maps connection ID → who the handshake authenticated it as
+	// (recordIdentity). Every check resolves the caller through it; a
+	// connection with no entry holds nothing. Same lifetime as clientKinds.
+	identities map[objproto.ConnectionID]gate.Identity
 
 	// credentialMu serialises the transitions of a credential's identity, so
 	// the board state a connection attaches to always belongs to the key it
@@ -351,14 +346,6 @@ type TaskHandler struct {
 	afterCredentialRekeyStore func()
 }
 
-// lookupCredentialKey is the key connID's credential handshake proved; zero
-// for any other connection.
-func (h *TaskHandler) lookupCredentialKey(connID objproto.ConnectionID) [32]byte {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
-	return h.credentialKeys[connID]
-}
-
 // lookupClientKind returns the ClientKind associated with connID.
 // Unknown connections return ClientKind_Unspecified (zero value).
 func (h *TaskHandler) lookupClientKind(connID objproto.ConnectionID) protocol.ClientKind {
@@ -367,13 +354,11 @@ func (h *TaskHandler) lookupClientKind(connID objproto.ConnectionID) protocol.Cl
 	return h.clientKinds[connID]
 }
 
-// lookupPrincipal returns the principal TaskID associated with connID: the
-// task of an agent or credential connection. Unknown connections and operator
-// connections return a zero TaskID.
+// lookupPrincipal returns the task connID acts as: an agent's or a
+// credential's. Zero for the operator and for a connection with no identity.
+// Attribution only.
 func (h *TaskHandler) lookupPrincipal(connID objproto.ConnectionID) protocol.TaskID {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
-	return h.principals[connID]
+	return h.identityOf(connID).Task()
 }
 
 // RecordClientIdentity records the client kind and (for agent connections) the
@@ -410,17 +395,17 @@ func (h *TaskHandler) RecordClientIdentity(cid objproto.ConnectionID, conn ConnH
 			h.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
 		}
 		h.clientKinds[cid] = hello.Kind
-		// For agent connections, record the principal TaskID so that
-		// tasks created on this connection can have CreatorTaskID set.
-		if hello.Kind == protocol.ClientKind_Agent {
-			if info := hello.AgentInfo(); info != nil {
-				if h.principals == nil {
-					h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-				}
-				h.principals[cid] = info.TaskId
-			}
-		}
 		h.clientKindsMu.Unlock()
+		// An agent acts as its task. An agent hello naming no task records
+		// nothing (only test wiring without OnAgentHello gets here) and holds
+		// nothing. Every other kind proved the operator PSK at the handshake.
+		if hello.Kind == protocol.ClientKind_Agent {
+			if info := hello.AgentInfo(); info != nil && info.TaskId.Id != ([16]byte{}) {
+				h.recordIdentity(cid, gate.TaskIdentity(info.TaskId, [32]byte{}))
+			}
+		} else {
+			h.recordIdentity(cid, gate.OperatorIdentity())
+		}
 		// Notify the server that identity is now established so it can
 		// emit a conn_identified event on conns.status.
 		if h.OnConnIdentified != nil {
@@ -439,9 +424,8 @@ func (h *TaskHandler) RecordClientIdentity(cid objproto.ConnectionID, conn ConnH
 // never valid again). It sends no wire response; the gate's PskAuthResponse
 // is the handshake's answer.
 //
-// A zero tid is refused before anything is recorded: a connection whose
-// principal reads as zero is the operator (callerCaps), so this is the line
-// that keeps a credential from ever becoming one. A zero pub is refused too:
+// A zero tid is refused before anything is recorded: it names no task, so the
+// credential handshake would have proved nothing. A zero pub is refused too:
 // no live credential has it (CredentialLive), so it can only mean the key
 // never reached here.
 //
@@ -460,16 +444,9 @@ func (h *TaskHandler) RecordCredentialIdentity(cid objproto.ConnectionID, conn C
 	if h.clientKinds == nil {
 		h.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
 	}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	if h.credentialKeys == nil {
-		h.credentialKeys = make(map[objproto.ConnectionID][32]byte)
-	}
 	h.clientKinds[cid] = protocol.ClientKind_Credential
-	h.principals[cid] = tid
-	h.credentialKeys[cid] = pub
 	h.clientKindsMu.Unlock()
+	h.recordIdentity(cid, gate.TaskIdentity(tid, pub))
 
 	idHex := hex.EncodeToString(tid.Id[:])
 	now := time.Now()

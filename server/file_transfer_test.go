@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"github.com/on-keyday/objtrsf/objproto"
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -17,6 +18,7 @@ func TestHandleOpenFileTransfer_NoSuchTask(t *testing.T) {
 		Tasks:    NewTaskStore(),
 		Registry: NewRegistry(),
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	req := &protocol.OpenFileTransferRequest{
 		Direction: protocol.FileTransferDirection_Push,
 	}
@@ -33,6 +35,7 @@ func TestHandleListFiles_NoSuchTask(t *testing.T) {
 		Tasks:    NewTaskStore(),
 		Registry: NewRegistry(),
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	req := &protocol.ListFilesRequest{}
 	resp := h.handleListFiles(nil, req)
 	if resp.Status != protocol.ListFilesStatus_NoSuchTask {
@@ -56,6 +59,7 @@ func TestHandleOpenFileTransfer_DetachedTaskAccepted(t *testing.T) {
 		Tasks:    NewTaskStore(),
 		Registry: NewRegistry(),
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0xD1
 	idHex := hex.EncodeToString(rawID[:])
@@ -91,6 +95,7 @@ func TestHandleListFiles_DetachedTaskAccepted(t *testing.T) {
 		Tasks:    NewTaskStore(),
 		Registry: NewRegistry(),
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0xD2
 	idHex := hex.EncodeToString(rawID[:])

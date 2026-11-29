@@ -97,7 +97,7 @@ func TestWhatIfAgreesWithSetCaps(t *testing.T) {
 				req.SetScopePresent(true)
 			}
 			req.SetCascade(tc.cascade)
-			if got := sendSetCaps(t, h, opConnAt(string(rune('0'+i))+"990"), req); got.Status != protocol.SetCapsStatus_Ok {
+			if got := sendSetCaps(t, h, opConnAt(h, string(rune('0'+i))+"990"), req); got.Status != protocol.SetCapsStatus_Ok {
 				t.Fatalf("status = %v", got.Status)
 			}
 

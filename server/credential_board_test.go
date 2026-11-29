@@ -208,7 +208,7 @@ func TestCredentialBoardStateDroppedOnRevokeAndRekey(t *testing.T) {
 		"rekey": func(t *testing.T, s *Server, _ string, tid protocol.TaskID) {
 			_, newPub := newCredentialKey(t)
 			// The operator re-keys: no principal on this connection id.
-			r := s.taskHandler.credentialRekey(tcid("ws:127.0.0.1:9439-1"),
+			r := s.taskHandler.credentialRekey(asOperator(s.taskHandler, tcid("ws:127.0.0.1:9439-1")),
 				&protocol.CredentialRekeyRequest{TaskId: tid, Pubkey: newPub, TtlMs: uint64(time.Hour / time.Millisecond)}, time.Now(), protocol.GrantConditions{})
 			if r.Status != protocol.CredentialStatus_Ok {
 				t.Fatalf("re-key: %v", r.Status)
@@ -288,8 +288,8 @@ func TestCredentialBoardRefusedAfterRotation(t *testing.T) {
 	if resp := boardRead(8); resp.Kind != protocol.TaskControlKind_PermissionDenied {
 		t.Errorf("board read after the rotation answered %v, want permission_denied", resp.Kind)
 	}
-	if caps := s.agentCallerCaps(s.getOrCreateAgentConn(conn)); caps != protocol.Capability_None {
-		t.Errorf("agentCallerCaps after the rotation = %v, want none", caps)
+	if caps := principal(t, s.taskHandler, conn.ConnectionID()).Held().Caps(); caps != protocol.Capability_None {
+		t.Errorf("the replaced key's connection holds %v after the rotation, want none", caps)
 	}
 
 	// The new key's connection has the board.
@@ -320,7 +320,7 @@ func agentOnBoard(t *testing.T, s *Server, g authority.Grant, port int) (protoco
 // operatorBoardRead is board read of topic from an operator connection.
 func operatorBoardRead(t *testing.T, s *Server, topic string) []protocol.BoardMessageRow {
 	t.Helper()
-	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9499-1"), autoSendStreams: true}
+	op := opFake(s.taskHandler, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9499-1"), autoSendStreams: true})
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_BoardRead, RequestId: 1}}
 	br := protocol.BoardReadRequest{RequestId: 1}
 	br.SetTopic([]byte(topic))
@@ -464,7 +464,7 @@ func TestRekeyRaceNewKeyGetsAFreshBoardState(t *testing.T) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	r := s.taskHandler.credentialRekey(tcid("ws:127.0.0.1:9479-1"),
+	r := s.taskHandler.credentialRekey(asOperator(s.taskHandler, tcid("ws:127.0.0.1:9479-1")),
 		&protocol.CredentialRekeyRequest{TaskId: tid, Pubkey: newPub, TtlMs: uint64(time.Hour / time.Millisecond)}, time.Now(), protocol.GrantConditions{})
 	if r.Status != protocol.CredentialStatus_Ok {
 		t.Fatalf("re-key: %v", r.Status)
@@ -513,7 +513,7 @@ func TestRekeyPublishesOutsideCredentialMu(t *testing.T) {
 		orig(id)
 	}
 	_, newPub := newCredentialKey(t)
-	r := s.taskHandler.credentialRekey(tcid("ws:127.0.0.1:9489-1"),
+	r := s.taskHandler.credentialRekey(asOperator(s.taskHandler, tcid("ws:127.0.0.1:9489-1")),
 		&protocol.CredentialRekeyRequest{TaskId: tid, Pubkey: newPub, TtlMs: uint64(time.Hour / time.Millisecond)}, time.Now(), protocol.GrantConditions{})
 	if r.Status != protocol.CredentialStatus_Ok {
 		t.Fatalf("re-key: %v", r.Status)

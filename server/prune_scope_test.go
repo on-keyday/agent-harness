@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -30,10 +31,7 @@ func TestPruneIsScopedToTheCaller(t *testing.T) {
 	}
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9950-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[conn.ConnectionID()] = hexToTaskID(t, c)
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
 	t.Run("by ids", func(t *testing.T) {
 		req := protocol.PruneTasksRequest{TaskIdsLen: 2, TaskIds: []protocol.TaskID{

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/hex"
+	"github.com/on-keyday/objtrsf/objproto"
 	"net/netip"
 	"strings"
 	"testing"
@@ -42,6 +43,7 @@ func testLinkConfig(t *testing.T, client, runner string) protocol.IpLinkConfig {
 func linkFixture(t *testing.T) (*TaskHandler, *fakeConn, *fakeConn, *recordingBidiStream, *protocol.RegisterPortForwardRequest) {
 	t.Helper()
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	var rawID [16]byte
 	rawID[0] = 0x6C
 	idHex := hex.EncodeToString(rawID[:])

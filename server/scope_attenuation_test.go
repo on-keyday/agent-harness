@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -231,10 +232,7 @@ func TestOpenRejectsUnpermittedScope(t *testing.T) {
 	h, _, c, _, u := scopeFixture(t)
 	h.Registry = NewRegistry()
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9800-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[conn.ConnectionID()] = hexToTaskID(t, c)
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
 	oi := detachedOpen(40, 120)
 	oi.SetRepoPath([]byte("/r"))
@@ -261,10 +259,7 @@ func TestResumeOfOutOfScopeTaskIsNotFound(t *testing.T) {
 	h, _, c, _, u := scopeFixture(t)
 	h.Registry = NewRegistry()
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9801-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[conn.ConnectionID()] = hexToTaskID(t, c)
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
 	// Make u terminal so a missing gate really would resume it.
 	h.Tasks.Assign(u, testRunnerID("runner-x"), "/wt/u", false)

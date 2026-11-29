@@ -43,6 +43,7 @@ func closePortForwardIDs(t *testing.T, c *fakeConn) []uint64 {
 func stateFixture(t *testing.T) (*TaskHandler, string, *fakeConn) {
 	t.Helper()
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	taskHex := addRunningTask(t, h, 0x72, "runner-1")
 	runnerConn := &fakeConn{id: tcid("runner-1")}
 	h.Registry.Add(&RunnerEntry{ID: tcid("runner-1"), Identity: testRunnerID("runner-1"), Conn: runnerConn})

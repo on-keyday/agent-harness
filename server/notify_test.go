@@ -210,6 +210,7 @@ func TestHandleNotify_NoHook_RunsLiveLeg(t *testing.T) {
 	h := &TaskHandler{
 		OnNotify: func(ev protocol.NotifyEvent) { captured = &ev },
 	}
+	recordOperator(h, objproto.ConnectionID{})
 
 	nr := protocol.NotifyRequest{Level: protocol.NotifyLevel_Warn}
 	nr.TextLen = uint16(len("hi"))

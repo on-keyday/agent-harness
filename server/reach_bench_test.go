@@ -13,6 +13,7 @@ package server
 import (
 	"encoding/hex"
 	"fmt"
+	"github.com/on-keyday/objtrsf/objproto"
 	"strings"
 	"testing"
 
@@ -231,6 +232,7 @@ func BenchmarkReachMembershipChildIndex(b *testing.B) {
 	for _, n := range []int{100, 1000, 10000} {
 		f := reachStore(b, n, 4)
 		h := &TaskHandler{Tasks: f.s}
+		recordOperator(h, objproto.ConnectionID{})
 		rootHex := hex.EncodeToString(f.root.Id[:])
 		leafHex := hex.EncodeToString(f.leaf.Id[:])
 		b.Run(fmt.Sprintf("N=%d/d=4", n), func(b *testing.B) {

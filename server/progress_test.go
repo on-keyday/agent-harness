@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -28,7 +29,7 @@ func newProgressFixture(t *testing.T) *progressFixture {
 		"")
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9711-1"), nextSendStreamID: 10}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{conn.ConnectionID(): hexToTaskID(t, tHex)}
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tHex), [32]byte{}))
 	return &progressFixture{h: h, tHex: tHex, conn: conn}
 }
 
@@ -232,7 +233,7 @@ func TestProgressSet_RedactedOnParentHop(t *testing.T) {
 
 	h.Tasks.SetProgress(pHex, "parent's private stage", 1)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9713-1"), nextSendStreamID: 10}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{conn.ConnectionID(): hexToTaskID(t, cHex)}
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 
 	row, ok := listRowAs(t, h, conn, pHex)
 	if !ok {
@@ -251,6 +252,7 @@ func TestProgressSet_EventRedactedForParentHop(t *testing.T) {
 	kHex := s.tasks.Create("/r", "k", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, hexToTaskID(t, aHex), "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	const opCID, kCID = "ws:127.0.0.1:9921-1", "ws:127.0.0.1:9922-1"
 	recordAgent(s, kCID, hexToTaskID(t, kHex))
+	recordOperator(s.taskHandler, objproto.MustParseConnectionID(opCID))
 	op := subscribeTasksStatus(t, s, opCID)
 	k := subscribeTasksStatus(t, s, kCID)
 
@@ -338,10 +340,9 @@ func TestProgressClear_Gates(t *testing.T) {
 	pConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9761-1")}
 	cConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9762-1")}
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9763-1")}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{
-		pConn.ConnectionID(): hexToTaskID(t, parent),
-		cConn.ConnectionID(): hexToTaskID(t, child),
-	}
+	recordOperator(h, op.ConnectionID())
+	h.recordIdentity(pConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, parent), [32]byte{}))
+	h.recordIdentity(cConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, child), [32]byte{}))
 
 	// A parent holding cancel clears its child's line.
 	if r := clear(pConn, child); r.ProgressClear() == nil || r.ProgressClear().Status != protocol.ProgressSetStatus_Ok {
@@ -373,9 +374,9 @@ func TestProgressClear_FiresWatchersAndEvent(t *testing.T) {
 	f.set(t, "stage 1", false)
 	var events []string
 	f.h.OnTaskProgress = func(id string) { events = append(events, id) }
-	watcher := operatorConn("9764")
+	watcher := operatorConn(f.h, "9764")
 	before := armProgress(t, f.h, watcher, f.tHex, 0, protocol.AwaitSink_Reply, "")
-	op := operatorConn("9765")
+	op := operatorConn(f.h, "9765")
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ProgressClear, RequestId: 3}}
 	req.SetProgressClear(protocol.ProgressClearRequest{TaskId: hexToTaskID(t, f.tHex)})
 	f.h.Handle(op, encodeTaskControlRequest(t, req))

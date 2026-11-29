@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/agent-harness/vtgrid"
 	"github.com/on-keyday/objtrsf/exec/frame"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -67,6 +68,7 @@ func TestList_ProgramStatusFromLiveMux(t *testing.T) {
 	h.Sessions.Add(pHex, mux)
 
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9741-1"), nextSendStreamID: 10}
+	recordOperator(h, op.ConnectionID())
 	row, ok := listRowAs(t, h, op, pHex)
 	if !ok || row.ProgramState != protocol.ProgramState_Blocked || row.ProgramKind != protocol.ProgramKind_Permission ||
 		string(row.ProgramMsg) != "approve Write: a.go" {
@@ -74,7 +76,7 @@ func TestList_ProgramStatusFromLiveMux(t *testing.T) {
 	}
 
 	child := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9742-1"), nextSendStreamID: 10}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{child.ConnectionID(): hexToTaskID(t, cHex)}
+	h.recordIdentity(child.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 	hop, ok := listRowAs(t, h, child, pHex)
 	if !ok || hop.ProgramState != protocol.ProgramState_Blocked || hop.ProgramKind != protocol.ProgramKind_Permission || len(hop.ProgramMsg) != 0 {
 		t.Fatalf("parent-hop row program = %v/%v %q; want state/kind kept, msg emptied", hop.ProgramState, hop.ProgramKind, hop.ProgramMsg)
@@ -88,6 +90,7 @@ func TestTaskEvent_CarriesProgramStatus(t *testing.T) {
 	runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte("\x1b]7501;state=working\x07")))
 	waitFor(t, func() bool { st, _, _ := mux.Program(); return st == protocol.ProgramState_Working })
 	s.taskHandler.Sessions.Add(tHex, mux)
+	recordOperator(s.taskHandler, objproto.MustParseConnectionID("ws:127.0.0.1:9743-1"))
 	op := subscribeTasksStatus(t, s, "ws:127.0.0.1:9743-1")
 	s.tasks.OnHold(tHex)
 	evs := op.take()

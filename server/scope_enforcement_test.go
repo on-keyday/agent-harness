@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -20,10 +21,7 @@ func TestOutOfScopeTargetsAnswerNotFound(t *testing.T) {
 	h, _, c, _, u := scopeFixture(t)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9700-1")}
 	cid := conn.ConnectionID()
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[cid] = hexToTaskID(t, c)
+	h.recordIdentity(cid, gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 	utid := hexToTaskID(t, u)
 
 	send := func(t *testing.T, req *protocol.TaskControlRequest) protocol.TaskControlResponse {
@@ -123,10 +121,7 @@ func TestInScopeTargetPassesTheGate(t *testing.T) {
 	h, _, c, g, _ := scopeFixture(t)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9701-1")}
 	cid := conn.ConnectionID()
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[cid] = hexToTaskID(t, c)
+	h.recordIdentity(cid, gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
 	// g is c's grandchild — inside the default subtree scope.
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Cancel, RequestId: 9}}

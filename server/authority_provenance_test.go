@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -195,7 +196,7 @@ func TestResumeWritesResumer(t *testing.T) {
 	wantProvenance(t, f.h.Tasks, byAgent, protocol.AuthoritySource_Resume, hexToTaskID(t, f.selfID))
 
 	byOperator := f.terminalTask(t, true)
-	resumeWith(&fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9931-1")}, byOperator)
+	resumeWith(opFake(f.h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9931-1")}), byOperator)
 	wantProvenance(t, f.h.Tasks, byOperator, protocol.AuthoritySource_Resume, protocol.TaskID{})
 }
 
@@ -206,6 +207,7 @@ func TestListHidesUnseenActor(t *testing.T) {
 	h.Registry = NewRegistry() // the operator's list reads the runners
 	setScope(t, h, g, authority.Scope{Base: protocol.ScopeBase_None})
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9932-1")}
+	recordOperator(h, opConn.ConnectionID())
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, p), Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire()}
 	req.SetScopePresent(true)
 	req.SetCascade(true)
@@ -214,11 +216,8 @@ func TestListHidesUnseenActor(t *testing.T) {
 	}
 	conn := func(port int, task string) *fakeConn {
 		fc := &fakeConn{id: objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:%d-1", port)), nextSendStreamID: 12}
-		h.principals[fc.ConnectionID()] = hexToTaskID(t, task)
+		h.recordIdentity(fc.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, task), [32]byte{}))
 		return fc
-	}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
 	}
 
 	row, ok := listRowAs(t, h, conn(9933, g), g)
@@ -237,7 +236,7 @@ func TestListHidesUnseenActor(t *testing.T) {
 		t.Errorf("c sees g's actor as %x hidden=%v, want p: p is c's one-hop parent", row.AuthorityActor.Id[:2], row.AuthorityActorHidden())
 	}
 
-	row, _ = listRowAs(t, h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9935-1"), nextSendStreamID: 12}, g)
+	row, _ = listRowAs(t, h, opFake(h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9935-1"), nextSendStreamID: 12}), g)
 	if row.AuthorityActor != hexToTaskID(t, p) || row.AuthorityActorHidden() {
 		t.Errorf("operator sees g's actor as %x hidden=%v, want p", row.AuthorityActor.Id[:2], row.AuthorityActorHidden())
 	}
@@ -252,13 +251,14 @@ func TestListAuthorityAge(t *testing.T) {
 
 	h.Tasks.tasks[c].AuthorityAt = time.Now().Add(-2 * time.Second)
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9936-1"), nextSendStreamID: 12}
+	recordOperator(h, opConn.ConnectionID())
 	row, _ := listRowAs(t, h, opConn, c)
 	if row.AuthorityAt == 0 || row.AuthorityAgeMs < 1000 || row.AuthorityAgeMs > 60000 {
 		t.Errorf("at=%d age=%dms, want a 2s-old write", row.AuthorityAt, row.AuthorityAgeMs)
 	}
 	h.Tasks.tasks[c].AuthorityAt = time.Time{}
 	h.Tasks.tasks[c].AuthoritySource = protocol.AuthoritySource_Unknown
-	row, _ = listRowAs(t, h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9937-1"), nextSendStreamID: 12}, c)
+	row, _ = listRowAs(t, h, opFake(h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9937-1"), nextSendStreamID: 12}), c)
 	if row.AuthorityAt != 0 || row.AuthorityAgeMs != 0 {
 		t.Errorf("unknown row at=%d age=%d, want 0 and 0", row.AuthorityAt, row.AuthorityAgeMs)
 	}

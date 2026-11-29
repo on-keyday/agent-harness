@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/exec/frame"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -32,6 +33,7 @@ func TestList_TitleFromLiveMux(t *testing.T) {
 
 	h.Sessions.Add(tHex, titledMux(t, "✳ topic\u0085"))
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9731-1"), nextSendStreamID: 10}
+	recordOperator(h, op.ConnectionID())
 	row, ok := listRowAs(t, h, op, tHex)
 	if !ok {
 		t.Fatal("row missing")
@@ -58,6 +60,7 @@ func TestTaskEvent_CarriesTitle(t *testing.T) {
 	s := makeEventServer(t)
 	tHex := s.tasks.Create("/r", "a", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	s.taskHandler.Sessions.Add(tHex, titledMux(t, "✳ topic"))
+	recordOperator(s.taskHandler, objproto.MustParseConnectionID("ws:127.0.0.1:9733-1"))
 	op := subscribeTasksStatus(t, s, "ws:127.0.0.1:9733-1")
 	s.tasks.OnHold(tHex)
 	evs := op.take()
@@ -96,7 +99,7 @@ func TestList_ParentHopRowHasNoTitle(t *testing.T) {
 
 	h.Sessions.Add(pHex, titledMux(t, "parent's private title"))
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9734-1"), nextSendStreamID: 10}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{conn.ConnectionID(): hexToTaskID(t, cHex)}
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 	row, ok := listRowAs(t, h, conn, pHex)
 	if !ok {
 		t.Fatal("child must see its parent's row")

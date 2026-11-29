@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -28,14 +29,17 @@ func sessionMode(t *testing.T, h *TaskHandler, conn *fakeConn, id string, backgr
 	return *r
 }
 
-func modeOpConn() *fakeConn {
-	return &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9160-1")}
+// modeOpConn is a connection the operator handshake recorded on h.
+func modeOpConn(h *TaskHandler) *fakeConn {
+	c := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9160-1")}
+	recordOperator(h, c.ConnectionID())
+	return c
 }
 
 func TestSwitchToForegroundDisarmsWatcherAndDeadline(t *testing.T) {
 	f := bgFixture(t, RunConditions{Deadline: time.Hour, TurnEnd: protocol.TurnEndSignal_Lifecycle})
 	f.h.armRunWatcher(f.idHex, f.mux)
-	if r := sessionMode(t, f.h, modeOpConn(), f.idHex, false, nil); r.Status != protocol.SessionModeStatus_Ok {
+	if r := sessionMode(t, f.h, modeOpConn(f.h), f.idHex, false, nil); r.Status != protocol.SessionModeStatus_Ok {
 		t.Fatalf("status %v %q", r.Status, r.ErrorMsg)
 	}
 	f.lifecycle(protocol.LifecycleState_Working)
@@ -51,10 +55,10 @@ func TestSwitchToForegroundDisarmsWatcherAndDeadline(t *testing.T) {
 func TestSwitchToBackgroundNeedsDeadline(t *testing.T) {
 	f := newSignalFixture(t)
 	f.h.Tasks.Assign(f.idHex, testRunnerID("r1"), "", false)
-	if r := sessionMode(t, f.h, modeOpConn(), f.idHex, true, nil); r.Status != protocol.SessionModeStatus_DeadlineRequired {
+	if r := sessionMode(t, f.h, modeOpConn(f.h), f.idHex, true, nil); r.Status != protocol.SessionModeStatus_DeadlineRequired {
 		t.Fatalf("no conditions: %v", r.Status)
 	}
-	if r := sessionMode(t, f.h, modeOpConn(), f.idHex, true, &protocol.BackgroundConditions{}); r.Status != protocol.SessionModeStatus_DeadlineRequired {
+	if r := sessionMode(t, f.h, modeOpConn(f.h), f.idHex, true, &protocol.BackgroundConditions{}); r.Status != protocol.SessionModeStatus_DeadlineRequired {
 		t.Fatalf("zero deadline: %v", r.Status)
 	}
 }
@@ -67,7 +71,7 @@ func TestSwitchToBackgroundIgnoresTurnEndedBeforeSwitch(t *testing.T) {
 	f.lifecycle(protocol.LifecycleState_Idle)
 	time.Sleep(2 * time.Millisecond)
 	cond := &protocol.BackgroundConditions{DeadlineMs: 3600000, TurnEnd: protocol.TurnEndSignal_Lifecycle}
-	if r := sessionMode(t, f.h, modeOpConn(), f.idHex, true, cond); r.Status != protocol.SessionModeStatus_Ok {
+	if r := sessionMode(t, f.h, modeOpConn(f.h), f.idHex, true, cond); r.Status != protocol.SessionModeStatus_Ok {
 		t.Fatalf("status %v %q", r.Status, r.ErrorMsg)
 	}
 	time.Sleep(1200 * time.Millisecond)
@@ -85,7 +89,7 @@ func TestSwitchToBackgroundIgnoresTurnEndedBeforeSwitch(t *testing.T) {
 func TestSwitchQueuedRefused(t *testing.T) {
 	h := newTestHandler(t)
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	if r := sessionMode(t, h, modeOpConn(), id, false, nil); r.Status != protocol.SessionModeStatus_Queued {
+	if r := sessionMode(t, h, modeOpConn(h), id, false, nil); r.Status != protocol.SessionModeStatus_Queued {
 		t.Fatalf("status %v", r.Status)
 	}
 }
@@ -97,10 +101,7 @@ func modeAgentConn(t *testing.T, h *TaskHandler, port string) (*fakeConn, string
 	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[conn.ConnectionID()] = hexToTaskID(t, id)
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
 	return conn, id
 }
 
@@ -140,7 +141,7 @@ func TestSwitchStreamRefusesQuietTurnEnd(t *testing.T) {
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "claude")
 	h.Tasks.Assign(id, testRunnerID("r1"), "", false)
 	cond := &protocol.BackgroundConditions{DeadlineMs: 1000, TurnEnd: protocol.TurnEndSignal_Quiet}
-	if r := sessionMode(t, h, modeOpConn(), id, true, cond); r.Status != protocol.SessionModeStatus_TurnEndUnsupported {
+	if r := sessionMode(t, h, modeOpConn(h), id, true, cond); r.Status != protocol.SessionModeStatus_TurnEndUnsupported {
 		t.Fatalf("status %v", r.Status)
 	}
 }

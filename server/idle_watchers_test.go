@@ -8,6 +8,7 @@ import (
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/exec/frame"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -65,6 +66,7 @@ func TestHandleAwaitIdle_BoardArmCarriesIdAndFireDeregisters(t *testing.T) {
 	reg.Add("dd000000000000000000000000000000", mux)
 	board := agentboardForTest(t)
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: reg, Board: board}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{}
 
 	runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte("output")))
@@ -109,18 +111,15 @@ func TestIdleWatchers_OperatorSeesAllAgentSeesOwn(t *testing.T) {
 		"")
 
 	a, b := hexToTaskID(t, aHex), hexToTaskID(t, bHex)
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
 	aConn := objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")
 	bConn := objproto.MustParseConnectionID("ws:127.0.0.1:9601-2")
-	opConn := objproto.MustParseConnectionID("ws:127.0.0.1:9601-9")
-	h.principals[aConn] = a
-	h.principals[bConn] = b
+	opConn := asOperator(h, objproto.MustParseConnectionID("ws:127.0.0.1:9601-9"))
+	h.recordIdentity(aConn, gate.TaskIdentity(a, [32]byte{}))
+	h.recordIdentity(bConn, gate.TaskIdentity(b, [32]byte{}))
 
 	wa := armBoardWatcher(h, target, a, aConn)
 	wb := armBoardWatcher(h, target, b, bConn)
-	wo := armBoardWatcher(h, target, protocol.TaskID{}, objproto.MustParseConnectionID("ws:127.0.0.1:9601-3"))
+	wo := armBoardWatcher(h, target, protocol.TaskID{}, asOperator(h, objproto.MustParseConnectionID("ws:127.0.0.1:9601-3")))
 
 	if got := h.visibleIdleWatchers(opConn, protocol.TaskID{}); len(got) != 3 {
 		t.Fatalf("operator sees %d watchers, want 3", len(got))
@@ -156,7 +155,7 @@ func TestIdleWatchers_AgentLosesSightWhenScopeNarrows(t *testing.T) {
 		"")
 
 	a := hexToTaskID(t, aHex)
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"): a}
+	h.recordIdentity(objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"), gate.TaskIdentity(a, [32]byte{}))
 	armBoardWatcher(h, "ee000000000000000000000000000000", a, objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"))
 	if got := h.visibleIdleWatchers(objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"), protocol.TaskID{}); len(got) != 0 {
 		t.Fatalf("agent sees %d watchers on an out-of-scope task, want 0", len(got))
@@ -165,6 +164,7 @@ func TestIdleWatchers_AgentLosesSightWhenScopeNarrows(t *testing.T) {
 
 func TestDropIdleWatchersForConn_ReplyOnly(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: NewSessionRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	cid := objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")
 	reply := h.idleWatchers().add(&idleWatcher{taskIDHex: "aa", sink: protocol.AwaitSink_Reply, clientCID: cid, stop: make(chan struct{})})
 	board := armBoardWatcher(h, "aa", protocol.TaskID{}, cid)
@@ -194,6 +194,7 @@ func TestHandleAwaitIdle_ReplyKilledAnswersCancelled(t *testing.T) {
 	tid.Id[0] = 0xBB
 	reg.Add("bb000000000000000000000000000000", mux)
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: reg}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{}
 
 	// No output: the watcher waits indefinitely until killed.
@@ -232,6 +233,7 @@ func TestHandleAwaitIdle_BoardKilledPublishesNothing(t *testing.T) {
 	reg.Add("dd000000000000000000000000000000", mux)
 	board := agentboardForTest(t)
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: reg, Board: board}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{}
 
 	req := protocol.AwaitIdleRequest{TaskId: tid, ThresholdMs: 50, Sink: protocol.AwaitSink_Board}
@@ -259,6 +261,7 @@ func TestIdleWatcher_FireKillRaceHasOneWinner(t *testing.T) {
 		tid.Id[0] = 0xBB
 		reg.Add("bb000000000000000000000000000000", mux)
 		h := &TaskHandler{Tasks: NewTaskStore(), Sessions: reg}
+		recordOperator(h, objproto.ConnectionID{})
 		conn := &fakeConn{}
 		runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte("x")))
 		waitFor(t, func() bool { return mux.LastOutputUnixNano() != 0 })

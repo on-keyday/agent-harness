@@ -10,6 +10,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -153,8 +154,11 @@ func openWith(t *testing.T, h *TaskHandler, fc *fakeConn, b gcBody, oi *protocol
 	return *r
 }
 
-func gcOpConn(port int) *fakeConn {
-	return &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + strconv.Itoa(port) + "-1"), nextStreamID: 7}
+// gcOpConn is a connection the operator handshake recorded on h.
+func gcOpConn(h *TaskHandler, port int) *fakeConn {
+	c := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + strconv.Itoa(port) + "-1"), nextStreamID: 7}
+	recordOperator(h, c.ConnectionID())
+	return c
 }
 
 func TestGrantConditionsIntakeOpen(t *testing.T) {
@@ -175,7 +179,7 @@ func TestGrantConditionsIntakeOpen(t *testing.T) {
 					oi, prompt = resumeReq(resumed, bgOpen("")), "again"
 				}
 				oi.RequestedCaps = protocol.Capability_ForwardLocal | protocol.Capability_ExecRun
-				fc := gcOpConn(9720)
+				fc := gcOpConn(h, 9720)
 				r := openWith(t, h, fc, b, oi, prompt)
 				if b.ok {
 					if r.Status != protocol.OpenInteractiveStatus_Ok {
@@ -224,7 +228,7 @@ func TestGrantConditionsIntakeCredential(t *testing.T) {
 	for _, b := range gcBodies() {
 		t.Run("issue/"+b.name, func(t *testing.T) {
 			h := newTestHandler(t)
-			fc := gcOpConn(9721)
+			fc := gcOpConn(h, 9721)
 			r := credentialIssueWith(t, h, fc, b)
 			if b.ok {
 				if r.Status != protocol.CredentialStatus_Ok {
@@ -255,7 +259,7 @@ func TestGrantConditionsIntakeCredential(t *testing.T) {
 			cr.SetOverrides(gcOverrides(b.mask))
 			req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialRekey, RequestId: 1}}
 			req.SetCredentialRekey(cr)
-			fc := gcOpConn(9722)
+			fc := gcOpConn(h, 9722)
 			h.Handle(b.conn(fc, ""), encodeTaskControlRequest(t, req))
 			resp := waitResponse(t, fc)
 			r := resp.CredentialRekey()
@@ -301,7 +305,7 @@ func TestGrantConditionsIntakeSetCaps(t *testing.T) {
 		for _, b := range gcBodies() {
 			t.Run(by+"/"+b.name, func(t *testing.T) {
 				h := newTestHandler(t)
-				fc := gcOpConn(9723)
+				fc := gcOpConn(h, 9723)
 				all := authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{Base: protocol.ScopeBase_Global},
 					DelegateCaps: protocol.Capability_All, DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}}
 				parent := protocol.TaskID{}
@@ -309,7 +313,7 @@ func TestGrantConditionsIntakeSetCaps(t *testing.T) {
 					p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 						protocol.RunnerSelector{}, nil, all, "")
 					parent = hexToTaskID(t, p)
-					h.principals = map[objproto.ConnectionID]protocol.TaskID{fc.ConnectionID(): parent}
+					h.recordIdentity(fc.ConnectionID(), gate.TaskIdentity(parent, [32]byte{}))
 				}
 				target := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, parent, "",
 					protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ForwardLocal | protocol.Capability_ExecRun}, "")
@@ -349,7 +353,7 @@ func TestGrantConditionsIntakeSchedule(t *testing.T) {
 			t.Run(op+"/"+b.name, func(t *testing.T) {
 				e := newSchedEnv(t)
 				e.addCandidate("claude")
-				fc := schedOpConn()
+				fc := schedOpConn(e.h)
 				var existing string
 				kind := protocol.TaskControlKind_ScheduleCreate
 				req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: kind, RequestId: 1}}
@@ -409,16 +413,13 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 	caller := func(t *testing.T, h *TaskHandler, fc *fakeConn) string {
 		p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, callerGrant, "")
-		if h.principals == nil {
-			h.principals = map[objproto.ConnectionID]protocol.TaskID{}
-		}
-		h.principals[fc.ConnectionID()] = hexToTaskID(t, p)
+		h.recordIdentity(fc.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, p), [32]byte{}))
 		return p
 	}
 
 	t.Run("open", func(t *testing.T) {
 		h := newTestHandler(t)
-		fc := gcOpConn(9730)
+		fc := gcOpConn(h, 9730)
 		caller(t, h, fc)
 		oi := bgOpen("claude")
 		oi.RequestedCaps = protocol.Capability_ForwardLocal
@@ -428,7 +429,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 	})
 	t.Run("credential issue", func(t *testing.T) {
 		h := newTestHandler(t)
-		fc := gcOpConn(9731)
+		fc := gcOpConn(h, 9731)
 		caller(t, h, fc)
 		if r := credentialIssueWith(t, h, fc, wide); r.Status != protocol.CredentialStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "wider") {
 			t.Fatalf("status %v (%s), want scope_not_permitted", r.Status, r.Message)
@@ -436,7 +437,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 	})
 	t.Run("set_caps", func(t *testing.T) {
 		h := newTestHandler(t)
-		fc := gcOpConn(9732)
+		fc := gcOpConn(h, 9732)
 		p := caller(t, h, fc)
 		target := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, p), "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ForwardLocal}, "")
@@ -447,7 +448,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 	t.Run("schedule create", func(t *testing.T) {
 		e := newSchedEnv(t)
 		e.addCandidate("claude")
-		fc := schedOpConn()
+		fc := schedOpConn(e.h)
 		caller(t, e.h, fc)
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ScheduleCreate, RequestId: 1}}
 		sp := scheduleSpecWith(wide, createSpec())

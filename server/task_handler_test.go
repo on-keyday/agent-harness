@@ -50,13 +50,15 @@ func (c openableConn) CreateBidirectionalStream() trsf.BidirectionalStream {
 // suitable for unit-testing handleOpenInteractive.
 func newTestHandler(t *testing.T) *TaskHandler {
 	t.Helper()
-	return &TaskHandler{
+	th := &TaskHandler{
 		Tasks:    NewTaskStore(),
 		Registry: NewRegistry(),
 		// Every interactive open registers a SessionMux, so a wired Sessions
 		// registry is part of the minimal production-shaped handler.
 		Sessions: NewSessionRegistry(),
 	}
+	recordOperator(th, objproto.ConnectionID{})
+	return th
 }
 
 // mustHostname is declared in taskstore_test.go (same package).
@@ -86,6 +88,8 @@ func TestListReturnsRunnersAndTasks(t *testing.T) {
 		Registry: reg,
 		OnChange: func() { changeCalled++ },
 	}
+	recordOperator(h, objproto.ConnectionID{})
+	recordOperator(h, fc.ConnectionID())
 
 	// Pre-populate Registry with 1 Idle runner serving "/x".
 	reg.Add(&RunnerEntry{
@@ -172,6 +176,8 @@ func TestCancelMarksTaskCancelled(t *testing.T) {
 		Registry: reg,
 		OnChange: func() { changeCalled++ },
 	}
+	recordOperator(h, objproto.ConnectionID{})
+	recordOperator(h, fc.ConnectionID())
 
 	// Pre-populate a Running task.
 	var rawID [16]byte
@@ -248,6 +254,8 @@ func TestMalformedPayloadIsIgnoredTask(t *testing.T) {
 		Registry: reg,
 		OnChange: func() { changeCalled++ },
 	}
+	recordOperator(h, objproto.ConnectionID{})
+	recordOperator(h, fc.ConnectionID())
 
 	// Garbage bytes — should not panic, no response, no OnChange.
 	h.Handle(fc, []byte{0xFF, 0xFF, 0xDE, 0xAD})
@@ -643,6 +651,7 @@ func TestHandleSendsCandidatesOnAStream(t *testing.T) {
 	now := time.Now()
 	h.Registry.Add(&RunnerEntry{ID: tcid("A"), Identity: testRunnerID("A"), Hostname: "h1", AllowedRoots: []string{"/repo"}, MaxTasks: 1, AgentProfiles: []string{"claude", "codex"}, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9200-1"), autoSendStreams: true}
+	recordOperator(h, conn.ConnectionID())
 
 	oi := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	oi.SetRepoPath([]byte("/repo"))

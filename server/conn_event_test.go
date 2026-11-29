@@ -415,7 +415,7 @@ func TestConnEvents_PublishFilteredDelivery(t *testing.T) {
 	// Operator = zero principal (no clientKinds/principals entry) → sees all.
 	operatorCIDStr := "ws:127.0.0.1:9600-2"
 	operatorCID := objproto.MustParseConnectionID(operatorCIDStr)
-	operatorStream := subscribeConnsStatus(t, s, operatorCID)
+	operatorStream := subscribeConnsStatus(t, s, asOperator(s.taskHandler, operatorCID))
 
 	now := time.Now()
 

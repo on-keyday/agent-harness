@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -47,11 +48,8 @@ func TestListNamingOneTask(t *testing.T) {
 	h.Tasks.tasks[cHex].Status = protocol.TaskStatus_Succeeded
 	h.Tasks.mu.Unlock()
 
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
 	caller := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9840-1"), autoSendStreams: true}
-	h.principals[caller.ConnectionID()] = hexToTaskID(t, cHex)
+	h.recordIdentity(caller.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 
 	ids := func(body protocol.ListResultBody) []string {
 		var out []string
@@ -86,6 +84,7 @@ func TestListNamingOneTask(t *testing.T) {
 	}
 
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9840-2"), autoSendStreams: true}
+	recordOperator(h, op.ConnectionID())
 	opBody := listOne(t, h, op, protocol.ListQuery{TaskId: hexToTaskID(t, sHex)})
 	if got := ids(opBody); len(got) != 1 || got[0] != sHex {
 		t.Fatalf("operator naming S: got %v, want [%s]", got, sHex)

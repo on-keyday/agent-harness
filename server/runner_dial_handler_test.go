@@ -10,6 +10,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -56,7 +57,7 @@ func dialAdd(t *testing.T, f *keyVerbFixture, conn *fakeConn, keyPrefix, label s
 
 func TestRunnerDialAddValidates(t *testing.T) {
 	f := newDialVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	k1, _, _ := ed25519.GenerateKey(nil)
 	k2 := append(ed25519.PublicKey(nil), k1...)
 	k2[31] ^= 1 // shares a long prefix with k1
@@ -115,7 +116,7 @@ func TestRunnerDialAddValidates(t *testing.T) {
 
 func TestRunnerDialAddRefusesTransportWithoutLeg(t *testing.T) {
 	f := newDialVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	k, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, k, "")
 	if st, _ := dialAdd(t, f, op, hex.EncodeToString(k), "", "udp:127.0.0.1:8541-*"); st != protocol.RunnerDialStatus_InvalidCandidates {
@@ -131,17 +132,14 @@ func TestRunnerDialCapabilities(t *testing.T) {
 		}
 	}
 	f := newDialVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	k, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, k, "")
 	// A task holding runner_enroll but not runner_admin is refused.
-	agent := keyVerbConn()
+	agent := keyVerbConn(f.h)
 	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_RunnerEnroll}, "")
-	if f.h.principals == nil {
-		f.h.principals = map[objproto.ConnectionID]protocol.TaskID{}
-	}
-	f.h.principals[agent.ConnectionID()] = hexToTaskID(t, tid)
+	f.h.recordIdentity(agent.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	r := protocol.RunnerDialAddRequest{}
 	r.SetKeyPrefix([]byte(hex.EncodeToString(k)))
 	r.SetCandidates([]protocol.RunnerDialCandidate{{}})
@@ -176,7 +174,7 @@ func dialList(t *testing.T, f *keyVerbFixture, conn *fakeConn) []protocol.Runner
 
 func TestRunnerDialListAndRemove(t *testing.T) {
 	f := newDialVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	k, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, k, "")
 	_, id := dialAdd(t, f, op, hex.EncodeToString(k), "aws", "ws:127.0.0.1:9300-*")
@@ -208,7 +206,7 @@ func TestRunnerDialListAndRemove(t *testing.T) {
 
 func TestUnenrollRemovesBoundRecords(t *testing.T) {
 	f := newDialVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	k, _, _ := ed25519.GenerateKey(nil)
 	other, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, k, "")
@@ -238,7 +236,7 @@ func TestUnenrollRemovesBoundRecords(t *testing.T) {
 func TestRunnerDialAddStoresCanonicalURL(t *testing.T) {
 	f := newDialVerbFixture(t)
 	f.h.DialLegs = func(tr string) bool { return tr == "ws" || tr == "wss" }
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	k, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, k, "")
 	full := hex.EncodeToString(k)

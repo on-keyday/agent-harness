@@ -7,7 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // C1 of 2026-11-26-grant-conditions-and-bound-enrollment-design.md:
@@ -21,11 +21,8 @@ func scopedEnroller(t *testing.T, h *TaskHandler, scope authority.Scope) *fakeCo
 	id := h.Tasks.Create("r", "ctl", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_RunnerEnroll, Scope: scope}, "")
-	conn := keyVerbConn()
-	if h.principals == nil {
-		h.principals = map[objproto.ConnectionID]protocol.TaskID{}
-	}
-	h.principals[conn.ConnectionID()] = hexToTaskID(t, id)
+	conn := keyVerbConn(h)
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
 	return conn
 }
 
@@ -121,7 +118,7 @@ func TestEnrollGlobalMayEnrollUnbound(t *testing.T) {
 
 func TestEnrollBadBinding(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	many := make([]protocol.TaskID, 17)
 	for i := range many {
 		many[i] = boundTarget(t, f.h)
@@ -136,7 +133,7 @@ func TestEnrollBadBinding(t *testing.T) {
 
 func TestEnrollBindingDiffers(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	T, U := boundTarget(t, f.h), boundTarget(t, f.h)
 	k := newKey(t)
 	f.enrollBound(t, op, k, "a", T)
@@ -150,7 +147,7 @@ func TestEnrollBindingDiffers(t *testing.T) {
 
 func TestUnenrollOutOfReachIsNotFound(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	T, U := boundTarget(t, f.h), boundTarget(t, f.h)
 	ku, kfree := newKey(t), newKey(t)
 	f.enrollBound(t, op, ku, "u", U)
@@ -173,7 +170,7 @@ func TestUnenrollOutOfReachIsNotFound(t *testing.T) {
 
 func TestUnenrollPrefixResolvesAmongReachableOnly(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	T, U := boundTarget(t, f.h), boundTarget(t, f.h)
 	a, b := make([]byte, 32), make([]byte, 32)
 	a[0], a[1], a[2], a[3], a[31] = 0xab, 0xcd, 0xef, 0x01, 1
@@ -189,7 +186,7 @@ func TestUnenrollPrefixResolvesAmongReachableOnly(t *testing.T) {
 
 func TestKeysListsOnlyReachable(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	T := boundTarget(t, f.h)
 	f.enrollBound(t, op, newKey(t), "free")
 	f.enrollBound(t, op, newKey(t), "vm-T", T)

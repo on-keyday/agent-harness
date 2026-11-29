@@ -86,6 +86,7 @@ func TestOpenForwardTapAttachesAndIsCountedOnTheListing(t *testing.T) {
 	pf := registerTapTestForward(t, h, p)
 	// An operator connection: no principal, so Capability_All and full scope.
 	conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9973-1"))
+	recordOperator(h, conn.ConnectionID())
 	// A recordingBidiStream, not the nextStreamID-driven noopBidiStream, for
 	// the same reason the two port-forward siblings use one: noopBidiStream's
 	// ReadDirect returns EOF immediately, and the handler now watches the tap

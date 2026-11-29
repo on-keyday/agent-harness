@@ -160,6 +160,7 @@ func TestSetCapsCannotAddMaskedBitsToCredential(t *testing.T) {
 func TestCredentialExpiresThroughDeadlineScan(t *testing.T) {
 	s := NewTaskStore()
 	h := &TaskHandler{Tasks: s}
+	recordOperator(h, objproto.ConnectionID{})
 
 	expiresAt := time.Now().Add(time.Hour)
 	live := mustCreateCredential(t, s, protocol.TaskID{}, protocol.Capability_Spawn, credKey(1), expiresAt)
@@ -259,6 +260,7 @@ func TestCredentialExpiredDuringDowntimeEndsAtStart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	h := &TaskHandler{Tasks: r}
+	recordOperator(h, objproto.ConnectionID{})
 	runDeadlineWatcher(ctx, r, make(chan struct{}), h.endDeadlineHit)
 
 	e, _ := r.Get(id)

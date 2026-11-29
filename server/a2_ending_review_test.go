@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"github.com/on-keyday/objtrsf/objproto"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ func TestRestartCarriesInputFloorAndProgramAt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: NewSessionRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive,
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}.WithDefaults(protocol.TaskKind_Interactive)})
 	h.Tasks.Assign(id, testRunnerID("r1"), "", false)

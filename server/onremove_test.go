@@ -164,6 +164,7 @@ func TestAfterMuxStopped_DetachedStaysBoundUntilOnRemove(t *testing.T) {
 	reg := NewRegistry()
 	tasks := NewTaskStore()
 	h := &TaskHandler{Tasks: tasks, Registry: reg, Sessions: NewSessionRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 
 	fc := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:8539-31")}
 	runnerID := fc.id
@@ -220,6 +221,7 @@ func TestAfterMuxStopped_RunningIsCancelledAndUnbound(t *testing.T) {
 	reg := NewRegistry()
 	tasks := NewTaskStore()
 	h := &TaskHandler{Tasks: tasks, Registry: reg, Sessions: NewSessionRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 
 	fc := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:8539-32")}
 	runnerID := fc.id

@@ -5,6 +5,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -15,7 +16,7 @@ func TestBoardContactsClearIsScopeGated(t *testing.T) {
 	h, _, c, g, u := scopeFixture(t)
 	h.Board = newTestBoard(t)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9702-1")}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{conn.ConnectionID(): hexToTaskID(t, c)}
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
 	var peerA, peerB protocol.TaskID
 	peerA.Id[0], peerB.Id[0] = 0xA1, 0xB2

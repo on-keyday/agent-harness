@@ -8,6 +8,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -104,7 +105,7 @@ func identityHex(s string) string { return runnerIDOf(s).Hex() }
 
 func TestKickStatuses(t *testing.T) {
 	f := newKickFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	if st, _ := f.kick(t, op, "ffffffff", false); st != protocol.RunnerKickStatus_NotFound {
 		t.Fatalf("no such runner: %v", st)
 	}
@@ -132,10 +133,10 @@ func TestKickNeedsRunnerEnroll(t *testing.T) {
 	}
 	f := newKickFixture(t)
 	e := f.addRunner(t, "ws:127.0.0.1:9603-1", "victim")
-	agent := keyVerbConn()
+	agent := keyVerbConn(f.h)
 	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_RunnerAdmin}, "")
-	f.h.principals = map[objproto.ConnectionID]protocol.TaskID{agent.ConnectionID(): hexToTaskID(t, tid)}
+	f.h.recordIdentity(agent.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	r := protocol.RunnerKickRequest{}
 	r.SetPrefix([]byte(e.Identity.Hex()))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RunnerKick, RequestId: 1}}
@@ -161,7 +162,7 @@ func TestKickLeftWhenRunnerCloses(t *testing.T) {
 			time.Sleep(2 * time.Millisecond)
 		}
 	}()
-	st, body := f.kick(t, keyVerbConn(), e.Identity.Hex()[:12], false)
+	st, body := f.kick(t, keyVerbConn(f.h), e.Identity.Hex()[:12], false)
 	if st != protocol.RunnerKickStatus_Left || body == nil || string(body.Runner.Hostname) != "h-leaver" {
 		t.Fatalf("left: %v %+v", st, body)
 	}
@@ -176,7 +177,7 @@ func TestKickLeftWhenRunnerCloses(t *testing.T) {
 func TestKickOldRunnerFallsBackToClose(t *testing.T) {
 	f := newKickFixture(t)
 	e := f.addRunner(t, "ws:127.0.0.1:9605-1", "deaf") // never acts on leave
-	st, _ := f.kick(t, keyVerbConn(), e.Identity.Hex(), false)
+	st, _ := f.kick(t, keyVerbConn(f.h), e.Identity.Hex(), false)
 	if st != protocol.RunnerKickStatus_ClosedWithoutLeaving {
 		t.Fatalf("status %v, want closed_without_leaving", st)
 	}
@@ -190,7 +191,7 @@ func TestKickOldRunnerFallsBackToClose(t *testing.T) {
 func TestKickForceEndsBusyRunner(t *testing.T) {
 	f := newKickFixture(t)
 	e := f.addRunner(t, "ws:127.0.0.1:9606-1", "busy2", "00112233445566778899aabbccddeeff")
-	st, body := f.kick(t, keyVerbConn(), e.Identity.Hex(), true)
+	st, body := f.kick(t, keyVerbConn(f.h), e.Identity.Hex(), true)
 	if st != protocol.RunnerKickStatus_ClosedWithoutLeaving || body == nil || len(body.Tasks) != 1 {
 		t.Fatalf("forced: %v %+v", st, body)
 	}
@@ -204,7 +205,7 @@ func TestKickRemovesLiveRecord(t *testing.T) {
 	rec := f.add(t, "ws:127.0.0.1:9607-*")
 	eventually(t, "connected", func() bool { return dialRow(f.n.m, rec.ID).DialState == protocol.RunnerDialState_Connected })
 	e, _ := f.n.reg.GetByIdentity(runnerIDOf("one-runner"))
-	_, body := f.kick(t, keyVerbConn(), e.Identity.Hex(), false)
+	_, body := f.kick(t, keyVerbConn(f.h), e.Identity.Hex(), false)
 	if body == nil || len(body.RemovedDials) != 1 || body.RemovedDials[0] != rec.ID {
 		t.Fatalf("removed_dials %+v, want [%d]", body, rec.ID)
 	}
@@ -220,7 +221,7 @@ func TestKickRemovesRecordByAddressAfterRunnerRestart(t *testing.T) {
 	eventually(t, "waiting", func() bool { return dialRow(f.n.m, rec.ID).DialState == protocol.RunnerDialState_Waiting })
 	// The restarted runner is connected some other way at the record's address.
 	e := f.addRunner(t, "ws:127.0.0.1:9608-3", "restarted")
-	_, body := f.kick(t, keyVerbConn(), e.Identity.Hex(), false)
+	_, body := f.kick(t, keyVerbConn(f.h), e.Identity.Hex(), false)
 	if body == nil || len(body.RemovedDials) != 1 || body.RemovedDials[0] != rec.ID {
 		t.Fatalf("removed_dials %+v, want [%d]", body, rec.ID)
 	}

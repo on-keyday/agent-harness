@@ -184,7 +184,7 @@ func TestScheduleDetailCarriesConditionBodies(t *testing.T) {
 	if err := e.store.Put(sc); err != nil {
 		t.Fatal(err)
 	}
-	conn := schedOpConn()
+	conn := schedOpConn(e.h)
 	r := e.call(t, conn, protocol.TaskControlKind_ScheduleShow, sc.ID)
 	if r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("show: %v", r.Status)

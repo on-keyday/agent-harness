@@ -14,6 +14,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/agent-harness/topics"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -88,15 +89,15 @@ func (e *schedEnv) agent(t *testing.T, g authority.Grant) (*fakeConn, string) {
 func (e *schedEnv) connFor(t *testing.T, taskHex string) *fakeConn {
 	t.Helper()
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + strings.Repeat("9", 1) + "7" + strconv.Itoa(int(schedConnSeq.Add(1))) + "-1"), autoSendStreams: true}
-	if e.h.principals == nil {
-		e.h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	e.h.principals[conn.ConnectionID()] = hexToTaskID(t, taskHex)
+	e.h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
 	return conn
 }
 
-func schedOpConn() *fakeConn {
-	return &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9160-1"), autoSendStreams: true}
+// schedOpConn is a connection the operator handshake recorded on h.
+func schedOpConn(h *TaskHandler) *fakeConn {
+	c := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9160-1"), autoSendStreams: true}
+	recordOperator(h, c.ConnectionID())
+	return c
 }
 
 var schedAgentGrant = authority.Grant{
@@ -612,7 +613,7 @@ func TestForegroundResumeOfBoundTaskNeedsBitAndUnbinds(t *testing.T) {
 	}
 
 	// `session mode ... foreground` by the operator unbinds too.
-	conn := schedOpConn()
+	conn := schedOpConn(e.h)
 	smOp := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SessionMode, RequestId: 5}}
 	smOp.SetSessionMode(sm)
 	e.h.Handle(conn, encodeTaskControlRequest(t, smOp))
@@ -807,7 +808,7 @@ func TestDeleteLeavesTask(t *testing.T) {
 	sc := e.seed(t, 1, protocol.ScheduleTaskState_Bound, task, "")
 	before, _ := e.h.Tasks.Get(task)
 	pokes := e.pokes.Load()
-	conn := schedOpConn()
+	conn := schedOpConn(e.h)
 	if r := e.call(t, conn, protocol.TaskControlKind_ScheduleDelete, sc.ID); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("delete: %v", r.Status)
 	}
@@ -837,7 +838,7 @@ func TestEditAndDeleteTakeTheFiringMutex(t *testing.T) {
 		sp := &protocol.ScheduleSpec{}
 		sp.SetPromptPresent(true)
 		e.edit(t, objproto.ConnectionID{}, sc.ID, sp, "x")
-		e.call(t, schedOpConn(), protocol.TaskControlKind_ScheduleDelete, sc.ID)
+		e.call(t, schedOpConn(e.h), protocol.TaskControlKind_ScheduleDelete, sc.ID)
 		close(done)
 	}()
 	select {
@@ -858,7 +859,7 @@ func TestEditAndDeleteTakeTheFiringMutex(t *testing.T) {
 func TestRunFiresNowAndPokesNothing(t *testing.T) {
 	e := newSchedEnv(t)
 	sc := e.seed(t, 1, protocol.ScheduleTaskState_Unbound, "", "")
-	conn := schedOpConn()
+	conn := schedOpConn(e.h)
 	pokes := e.pokes.Load()
 
 	e.ready.Store(false)
@@ -903,6 +904,7 @@ func TestCreatePromptTooLarge(t *testing.T) {
 	body.SetPrompt(bytes.Repeat([]byte("a"), protocol.PromptMax+1))
 	rs := &fakeRecv{data: body.MustAppend(nil)}
 	conn := promptConn{fakeConn: &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9171-1")}, st: rs}
+	recordOperator(e.h, conn.ConnectionID())
 	sp := createSpec()
 	sp.SetPromptPresent(true)
 	sp.SetPromptStreamId(5)
@@ -922,6 +924,7 @@ func TestCreatePromptTooLarge(t *testing.T) {
 	sc := e.seed(t, 1, protocol.ScheduleTaskState_PendingCreate, "", "")
 	rs2 := &fakeRecv{data: body.MustAppend(nil)}
 	conn2 := promptConn{fakeConn: &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9172-1")}, st: rs2}
+	recordOperator(e.h, conn2.ConnectionID())
 	esp := &protocol.ScheduleSpec{}
 	esp.SetPromptPresent(true)
 	esp.SetPromptStreamId(5)
@@ -951,6 +954,7 @@ func TestCreatePromptThroughDispatch(t *testing.T) {
 	body := protocol.PromptBody{}
 	body.SetPrompt([]byte("triage new issues"))
 	conn := promptConn{fakeConn: &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9173-1")}, st: &fakeRecv{data: body.MustAppend(nil)}}
+	recordOperator(e.h, conn.ConnectionID())
 	sp := createSpec()
 	sp.SetPromptPresent(true)
 	sp.SetPromptStreamId(5)
@@ -985,7 +989,7 @@ func TestListAndShowShape(t *testing.T) {
 	if err := e.store.Put(sc); err != nil {
 		t.Fatal(err)
 	}
-	conn := schedOpConn()
+	conn := schedOpConn(e.h)
 
 	e.send(t, conn, protocol.TaskControlKind_ScheduleList, func(r *protocol.TaskControlRequest) { r.SetScheduleList(protocol.ScheduleListRequest{}) })
 	var list protocol.ScheduleListBody
@@ -1028,7 +1032,7 @@ func TestListCutsPromptHeadOnARuneBoundary(t *testing.T) {
 	if err := e.store.Put(sc); err != nil {
 		t.Fatal(err)
 	}
-	conn := schedOpConn()
+	conn := schedOpConn(e.h)
 	e.send(t, conn, protocol.TaskControlKind_ScheduleList, func(r *protocol.TaskControlRequest) { r.SetScheduleList(protocol.ScheduleListRequest{}) })
 	var list protocol.ScheduleListBody
 	conn.streamBody(t, scheduleResp(t, conn, protocol.TaskControlKind_ScheduleList).StreamId, &list)
@@ -1080,7 +1084,7 @@ func TestListHidesPrompt(t *testing.T) {
 		t.Fatalf("detail leaked the prompt: %q hidden %v", d.Prompt, d.Row.PromptHidden())
 	}
 	// The operator sees it.
-	op := schedOpConn()
+	op := schedOpConn(e.h)
 	list = protocol.ScheduleListBody{}
 	e.send(t, op, protocol.TaskControlKind_ScheduleList, func(r *protocol.TaskControlRequest) { r.SetScheduleList(protocol.ScheduleListRequest{}) })
 	op.streamBody(t, scheduleResp(t, op, protocol.TaskControlKind_ScheduleList).StreamId, &list)
@@ -1096,7 +1100,7 @@ func TestTaskInfoCarriesScheduleID(t *testing.T) {
 	bound := e.terminal(t, protocol.RunMode_Background, "")
 	free := e.terminal(t, protocol.RunMode_Background, "")
 	sc := e.seed(t, 1, protocol.ScheduleTaskState_Bound, bound, "")
-	conn := schedOpConn()
+	conn := schedOpConn(e.h)
 	conn.nextSendStreamID = 42
 	lreq := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List, RequestId: 1}}
 	lreq.SetList(defaultListQuery())
@@ -1277,7 +1281,7 @@ func TestScheduleRefusalStatuses(t *testing.T) {
 	// not_ready
 	e.ready.Store(false)
 	rsc := e.seed(t, 2, protocol.ScheduleTaskState_Unbound, "", "")
-	want("run before start", e.call(t, schedOpConn(), protocol.TaskControlKind_ScheduleRun, rsc.ID), protocol.ScheduleStatus_NotReady)
+	want("run before start", e.call(t, schedOpConn(e.h), protocol.TaskControlKind_ScheduleRun, rsc.ID), protocol.ScheduleStatus_NotReady)
 }
 
 func TestBindBackgroundRefusesForegroundRun(t *testing.T) {
@@ -1325,7 +1329,7 @@ func TestEditChecksRecordOnlyWhenNamed(t *testing.T) {
 func TestNilVariantsAreAnswered(t *testing.T) {
 	e := newSchedEnv(t)
 	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_ScheduleDelete, protocol.TaskControlKind_ScheduleRun, protocol.TaskControlKind_ScheduleShow} {
-		conn := schedOpConn()
+		conn := schedOpConn(e.h)
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: k, RequestId: 9}}
 		e.h.handleSchedule(objproto.ConnectionID{}, conn, req)
 		if len(conn.Sent()) != 1 {
@@ -1344,6 +1348,7 @@ func TestBindingChangesPublishATaskEvent(t *testing.T) {
 	s := New(Config{Schedules: st})
 	getEvents := captureTaskEvents(s, topics.TasksStatus())
 	h := s.taskHandler
+	recordOperator(h, objproto.ConnectionID{})
 	s.registry.Add(&RunnerEntry{ID: tcid("R"), Identity: testRunnerID("R"), Hostname: "h", AllowedRoots: []string{"/r"},
 		AgentProfiles: []string{"claude"}, MaxTasks: 2, ActiveTasks: map[string]struct{}{}, ConnectedAt: time.Now(), LastTaskActivity: time.Now(), Conn: &fakeConn{}})
 	mk := func() string {
@@ -1379,7 +1384,7 @@ func TestBindingChangesPublishATaskEvent(t *testing.T) {
 	}
 	// session-mode unbind.
 	s.tasks.Assign(a, testRunnerID("r1"), "", false)
-	conn := schedOpConn()
+	conn := schedOpConn(h)
 	sm := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SessionMode, RequestId: 5}}
 	sm.SetSessionMode(protocol.SessionModeRequest{TaskId: hexToTaskID(t, a)})
 	h.Handle(conn, encodeTaskControlRequest(t, sm))

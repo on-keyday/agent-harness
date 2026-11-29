@@ -181,6 +181,7 @@ func TestListCarriesOneshot(t *testing.T) {
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
 	req.SetList(defaultListQuery())
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9830-1"), nextSendStreamID: 10}
+	recordOperator(h, conn.ConnectionID())
 	h.Handle(conn, encodeTaskControlRequest(t, req))
 	if len(conn.sendStreams) != 1 {
 		t.Fatalf("list: %d send streams", len(conn.sendStreams))

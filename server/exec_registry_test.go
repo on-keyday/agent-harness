@@ -80,6 +80,7 @@ func TestExecRegistryListIsOrdered(t *testing.T) {
 // execs.
 func TestExecsAccessorIsStable(t *testing.T) {
 	h := &TaskHandler{}
+	recordOperator(h, objproto.ConnectionID{})
 	a := h.execs()
 	b := h.execs()
 	if a != b {

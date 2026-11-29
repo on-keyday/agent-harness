@@ -46,7 +46,7 @@ func TestScheduleOnBoundTaskAcceptsItsBoundRunner(t *testing.T) {
 	e.h.Registry.Add(&RunnerEntry{ID: tcid("RB"), Identity: testRunnerID("RB"), Hostname: "h", AllowedRoots: []string{"/r"},
 		AgentProfiles: []string{"claude"}, MaxTasks: 2, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now,
 		Conn: &fakeConn{}, Bound: boundTo(taskHex)})
-	r := e.create(t, schedOpConn().ConnectionID(), bindSpec(t, createSpec(), taskHex), "go")
+	r := e.create(t, schedOpConn(e.h).ConnectionID(), bindSpec(t, createSpec(), taskHex), "go")
 	if r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("schedule on task %s with only its bound runner: %v %q, want ok", taskHex[:8], r.Status, r.Message)
 	}

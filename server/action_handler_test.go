@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -32,7 +33,7 @@ func newActEnv(t *testing.T, caps protocol.Capability, scope authority.Scope) *a
 	e := h.Tasks.Create("/r", "e", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9720-1")}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{conn.ConnectionID(): hexToTaskID(t, e)}
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, e), [32]byte{}))
 	return &actEnv{h: h, editor: e, ecid: conn.ConnectionID(), conn: conn}
 }
 

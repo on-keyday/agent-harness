@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/on-keyday/objtrsf/objproto"
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -9,6 +10,7 @@ import (
 
 func TestExecStatsSweepPublishesOnlyWhatMoved(t *testing.T) {
 	h := &TaskHandler{}
+	recordOperator(h, objproto.ConnectionID{})
 	var kinds []protocol.StatusEventKind
 	h.OnExecEvent = func(kind protocol.StatusEventKind, _ *execRun) { kinds = append(kinds, kind) }
 	e := &execRun{taskIDHex: "aa"}

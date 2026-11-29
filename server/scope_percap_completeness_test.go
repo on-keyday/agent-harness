@@ -54,12 +54,11 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 		reason: "creating a task names no existing one; resuming is the resume bits'",
 	},
 	// A resume target is allowed through ANY held resume bit whose own scope
-	// covers it, so the bits are passed from a loop over resumeRequestBits, as
-	// resumeBit, rather than by name. By
-	// name would be unsound anyway: the scan matches substrings, and
-	// Capability_Resume is a prefix of Capability_ResumeExact.
-	protocol.Capability_Resume:      {kind: capResolvedVia, via: "resumeBit"},
-	protocol.Capability_ResumeExact: {kind: capResolvedVia, via: "resumeBit"},
+	// covers it (gate.Principal.ResumeTargetAllowed walks the bits), so no
+	// line names either bit. By name would be unsound anyway: the scan matches
+	// substrings, and Capability_Resume is a prefix of Capability_ResumeExact.
+	protocol.Capability_Resume:      {kind: capResolvedVia, via: ".ResumeTargetAllowed("},
+	protocol.Capability_ResumeExact: {kind: capResolvedVia, via: ".ResumeTargetAllowed("},
 	protocol.Capability_Prune:       {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_PruneTasks)"},
 
 	// Chosen at runtime, so passed as a variable rather than by name.
@@ -92,8 +91,8 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 
 	// exec_resize rides an attach, but its target is checked against its OWN
 	// scope when the attach decides whether the observer's resizes are honoured
-	// (resizeAllowed), so --scope-for exec_resize narrows it.
-	protocol.Capability_ExecResize: {kind: capResolvedVia, via: "authority.ResizeCap"},
+	// (gate.Principal.ResizeAllowed), so --scope-for exec_resize narrows it.
+	protocol.Capability_ExecResize: {kind: capResolvedVia, via: ".ResizeAllowed("},
 	// Issuing names no task; re-key resolves its target, the credential task,
 	// through this bit's scope, among the caller's own descendants
 	// (credential-tasks D18).
@@ -186,7 +185,8 @@ func resolutionCallLines(src string) []string {
 	var out []string
 	for _, line := range strings.Split(src, "\n") {
 		if strings.Contains(line, ".inScope(") || strings.Contains(line, ".scopeSet(") ||
-			strings.Contains(line, "authority.ActionSet(") {
+			strings.Contains(line, "authority.ActionSet(") ||
+			strings.Contains(line, ".ResumeTargetAllowed(") || strings.Contains(line, ".ResizeAllowed(") {
 			out = append(out, line)
 		}
 	}

@@ -19,6 +19,7 @@ import (
 // as its exec, so a finished one must not linger in `exec ls`.
 func TestExecRunFinishedPushesEventAndDrops(t *testing.T) {
 	h := &TaskHandler{}
+	recordOperator(h, objproto.ConnectionID{})
 	ctrl := newRecordingBidiStream(1)
 	id := h.execs().add(&execRun{taskIDHex: "aaaa", argv: []string{"false"}, control: ctrl})
 
@@ -48,6 +49,7 @@ func TestExecRunFinishedPushesEventAndDrops(t *testing.T) {
 // `harness-cli exec` left its row in `exec ls` and its `sleep` on the runner.
 func TestDropExecRunsForConnDropsOnlyThatConnection(t *testing.T) {
 	h := &TaskHandler{Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	mine := h.execs().add(&execRun{taskIDHex: "aaaa", clientCID: objproto.MustParseConnectionID("ws:1.2.3.4:1-1"),
 		control: newRecordingBidiStream(1)})
 	theirs := h.execs().add(&execRun{taskIDHex: "aaaa", clientCID: objproto.MustParseConnectionID("ws:5.6.7.8:2-2"),
@@ -71,6 +73,7 @@ func TestDropExecRunsForConnDropsOnlyThatConnection(t *testing.T) {
 // that nothing can still be running.
 func TestDropExecRunsForConnWithNoRunner(t *testing.T) {
 	h := &TaskHandler{Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	id := h.execs().add(&execRun{taskIDHex: "bbbb", runnerID: testRunnerID("gone"), clientCID: tcid("c")})
 
 	h.DropExecRunsForConn(tcid("c"))
@@ -85,6 +88,7 @@ func TestDropExecRunsForConnWithNoRunner(t *testing.T) {
 // shell's convention and there is no shell in this path.
 func TestExecRunFinishedFailedCarriesDetail(t *testing.T) {
 	h := &TaskHandler{}
+	recordOperator(h, objproto.ConnectionID{})
 	ctrl := newRecordingBidiStream(1)
 	id := h.execs().add(&execRun{taskIDHex: "aaaa", control: ctrl})
 
@@ -109,6 +113,7 @@ func TestExecRunFinishedFailedCarriesDetail(t *testing.T) {
 // an exec whose client already went away and took the registration with it.
 func TestExecRunFinishedUnknownIDIsIgnored(t *testing.T) {
 	h := &TaskHandler{}
+	recordOperator(h, objproto.ConnectionID{})
 	h.onExecRunFinished(&protocol.ExecRunFinished{ExecId: 999, Kind: protocol.ExecEventKind_Exited})
 }
 
@@ -168,6 +173,7 @@ func TestRunnerExecRunRequestCarriesEveryField(t *testing.T) {
 // to run and no reason to open three streams to discover that.
 func TestOpenExecRunRefusesEmptyArgv(t *testing.T) {
 	h := &TaskHandler{}
+	recordOperator(h, objproto.ConnectionID{})
 	resp := h.openExecRun(nil, &protocol.ExecRunRequest{}, &protocol.ExecRunBody{}, nil)
 	if resp.Status != protocol.ExecRunStatus_EmptyArgv {
 		t.Errorf("status = %v, want empty_argv", resp.Status)

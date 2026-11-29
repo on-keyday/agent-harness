@@ -9,6 +9,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -106,10 +107,7 @@ func TestConnList_JoinAndRoles(t *testing.T) {
 	s.tasks.Create("/repo", "agent-task", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	// Override the auto-generated ID with our known principal:
 	s.taskHandler.clientKinds[agentCID] = protocol.ClientKind_Agent
-	if s.taskHandler.principals == nil {
-		s.taskHandler.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	s.taskHandler.principals[agentCID] = principalID
+	s.taskHandler.recordIdentity(agentCID, gate.TaskIdentity(principalID, [32]byte{}))
 	_ = agentTaskID
 
 	// (iii) Runner conn — register in the runner registry
@@ -367,10 +365,7 @@ func recordAgent(s *Server, cidStr string, principal protocol.TaskID) {
 		s.taskHandler.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
 	}
 	s.taskHandler.clientKinds[cid] = protocol.ClientKind_Agent
-	if s.taskHandler.principals == nil {
-		s.taskHandler.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	s.taskHandler.principals[cid] = principal
+	s.taskHandler.recordIdentity(cid, gate.TaskIdentity(principal, [32]byte{}))
 }
 
 // A runner conn names WHICH RUNNER PROCESS it belongs to, and that value is the

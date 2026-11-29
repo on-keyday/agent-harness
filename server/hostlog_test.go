@@ -9,6 +9,7 @@ import (
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/hostlog"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -46,9 +47,7 @@ func TestHostLogCapabilityGate(t *testing.T) {
 	deniedID := h.Tasks.Create("/r", "no-cap", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead}, "")
 	deniedConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9151-1"), nextStreamID: 200}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{
-		deniedConn.ConnectionID(): hexToTaskID(t, deniedID),
-	}
+	h.recordIdentity(deniedConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, deniedID), [32]byte{}))
 	resp := sendHostLogReq(t, h, deniedConn, protocol.HostLogRequest{Target: protocol.HostLogTarget_Server})
 	if resp.Kind != protocol.TaskControlKind_PermissionDenied {
 		t.Fatalf("without host_log: got kind %v, want PermissionDenied", resp.Kind)
@@ -58,7 +57,7 @@ func TestHostLogCapabilityGate(t *testing.T) {
 	allowedID := h.Tasks.Create("/r", "with-cap", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_HostLog}, "")
 	allowedConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9152-1"), nextStreamID: 200}
-	h.principals[allowedConn.ConnectionID()] = hexToTaskID(t, allowedID)
+	h.recordIdentity(allowedConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, allowedID), [32]byte{}))
 	resp = sendHostLogReq(t, h, allowedConn, protocol.HostLogRequest{Target: protocol.HostLogTarget_Server})
 	if resp.Kind != protocol.TaskControlKind_HostLog || resp.HostLog() == nil || resp.HostLog().Status != protocol.HostLogStatus_Ok {
 		t.Fatalf("with host_log: got kind=%v body=%+v, want HostLog ok", resp.Kind, resp.HostLog())
@@ -69,7 +68,7 @@ func TestHostLogServerFileAndUnavailable(t *testing.T) {
 	// Unavailable when HostLog is nil.
 	hNil, _ := newHostLogFixture(t, nil, true)
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9160-1"), nextStreamID: 200}
-	resp := sendHostLogReq(t, hNil, op, protocol.HostLogRequest{Target: protocol.HostLogTarget_Server})
+	resp := sendHostLogReq(t, hNil, opFake(hNil, op), protocol.HostLogRequest{Target: protocol.HostLogTarget_Server})
 	if resp.HostLog() == nil || resp.HostLog().Status != protocol.HostLogStatus_Unavailable {
 		t.Fatalf("nil HostLog: got %+v, want unavailable", resp.HostLog())
 	}
@@ -80,7 +79,7 @@ func TestHostLogServerFileAndUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	hFile, _ := newHostLogFixture(t, hostlog.NewFileReader(p), true)
-	resp = sendHostLogReq(t, hFile, op, protocol.HostLogRequest{Target: protocol.HostLogTarget_Server})
+	resp = sendHostLogReq(t, hFile, opFake(hFile, op), protocol.HostLogRequest{Target: protocol.HostLogTarget_Server})
 	if resp.HostLog() == nil || resp.HostLog().Status != protocol.HostLogStatus_Ok || resp.HostLog().StreamId == 0 {
 		t.Fatalf("file HostLog: got %+v, want ok with stream_id", resp.HostLog())
 	}
@@ -91,7 +90,7 @@ func TestHostLogRunnerForwardAndUnsupported(t *testing.T) {
 
 	// Runner that predates host_logs (HostLogs == false) is never sent a request.
 	hOld, rcOld := newHostLogFixture(t, nil, false)
-	resp := sendHostLogReq(t, hOld, op, protocol.HostLogRequest{
+	resp := sendHostLogReq(t, hOld, opFake(hOld, op), protocol.HostLogRequest{
 		Target:   protocol.HostLogTarget_Runner,
 		RunnerId: testRunnerID("R"),
 	})
@@ -103,7 +102,7 @@ func TestHostLogRunnerForwardAndUnsupported(t *testing.T) {
 	}
 
 	// Unknown / offline runner answers runner_offline.
-	resp = sendHostLogReq(t, hOld, op, protocol.HostLogRequest{
+	resp = sendHostLogReq(t, hOld, opFake(hOld, op), protocol.HostLogRequest{
 		Target:   protocol.HostLogTarget_Runner,
 		RunnerId: testRunnerID("X"),
 	})
@@ -113,7 +112,7 @@ func TestHostLogRunnerForwardAndUnsupported(t *testing.T) {
 
 	// Runner with HostLogs == true receives RunnerRequestType_HostLog.
 	hNew, rcNew := newHostLogFixture(t, nil, true)
-	resp = sendHostLogReq(t, hNew, op, protocol.HostLogRequest{
+	resp = sendHostLogReq(t, hNew, opFake(hNew, op), protocol.HostLogRequest{
 		Target:   protocol.HostLogTarget_Runner,
 		RunnerId: testRunnerID("R"),
 		Mode:     protocol.HostLogMode_Range,

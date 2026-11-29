@@ -89,6 +89,7 @@ func TestOpenExecTapAttachesAndIsCountedOnTheListing(t *testing.T) {
 	h, p, _, _, _ := scopeFixture(t)
 	e := registerTapTestExec(t, h, p)
 	conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9982-1"))
+	recordOperator(h, conn.ConnectionID())
 	// A stream that stays open, as a real tapper's does (see the forward
 	// sibling's comment on why noopBidiStream would race this test).
 	conn.nextBidi = newRecordingBidiStream(78)
@@ -129,6 +130,7 @@ func TestEveryRemovalPathEndsTheTapsWithItsOutcome(t *testing.T) {
 			// authorize builds the creator index from the store before it
 			// notices the caller is the operator.
 			h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+			recordOperator(h, objproto.ConnectionID{})
 			e := &execRun{taskIDHex: "aaaa", clientCID: tcid("c-" + tc.name), control: newRecordingBidiStream(1)}
 			h.execs().add(e)
 			sink := &execChanSink{out: make(chan *protocol.ExecTapRecord, 8)}
@@ -162,6 +164,7 @@ func TestExecTapStreamEndsWhenTheExecEnds(t *testing.T) {
 	h, p, _, _, _ := scopeFixture(t)
 	e := registerTapTestExec(t, h, p)
 	conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9983-1"))
+	recordOperator(h, conn.ConnectionID())
 	st := newRecordingBidiStream(79)
 	conn.nextBidi = st
 	if got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, conn.ConnectionID()); got.Status != protocol.OpenExecTapStatus_Ok {
@@ -184,6 +187,7 @@ func TestExecTapIsReapedWhenTheReaderLeavesAQuietExec(t *testing.T) {
 	h, p, _, _, _ := scopeFixture(t)
 	e := registerTapTestExec(t, h, p)
 	conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9984-1"))
+	recordOperator(h, conn.ConnectionID())
 	st := newRecordingBidiStream(80)
 	conn.nextBidi = st
 	h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, conn.ConnectionID())

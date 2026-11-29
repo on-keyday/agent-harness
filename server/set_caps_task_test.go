@@ -8,6 +8,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -19,10 +20,7 @@ func taskCaller(t *testing.T, h *TaskHandler, taskHex string, dcaps protocol.Cap
 	t.Helper()
 	taskCallerSeq++
 	cid := objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:9800-%d", taskCallerSeq))
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[cid] = hexToTaskID(t, taskHex)
+	h.recordIdentity(cid, gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
 	if _, ok := h.Tasks.SetCaps(taskHex, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: dcaps}}, AuthorityWrite{}); !ok {
 		t.Fatalf("set bound on %s", taskHex)
 	}

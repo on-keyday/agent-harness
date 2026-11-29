@@ -226,6 +226,7 @@ func TestListAndEventsCarryNoPTY(t *testing.T) {
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
 	req.SetList(defaultListQuery())
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9831-1"), nextSendStreamID: 10}
+	recordOperator(h, conn.ConnectionID())
 	h.Handle(conn, encodeTaskControlRequest(t, req))
 	got := map[string]bool{}
 	for _, ti := range decodeListBody(t, conn.sendStreams[0].bytes).Tasks {

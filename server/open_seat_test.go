@@ -110,6 +110,7 @@ func TestOperatorAttachedOpenStillWorks(t *testing.T) {
 	h := newTestHandler(t)
 	openRunner(t, h)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9131-1"), nextBidi: newFakeStream(t)}
+	recordOperator(h, conn.ConnectionID())
 	oi := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	oi.SetRepoPath([]byte("/r"))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 1}}

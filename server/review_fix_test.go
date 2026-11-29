@@ -105,7 +105,7 @@ func TestRunnerDialRemoveReportsStoreFailure(t *testing.T) {
 	f := newDialVerbFixture(t)
 	dir := t.TempDir()
 	f.h.RunnerDials, _ = LoadRunnerDialStore(filepath.Join(dir, "runner-dials.json"))
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	k, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, k, "")
 	rec, _ := f.h.RunnerDials.Add(RunnerDialRecord{Candidates: []string{"ws:127.0.0.1:2-*"}, Key: k})

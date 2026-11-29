@@ -25,16 +25,11 @@ var capabilityLiteralAllowed = map[string]string{
 	// The empty set asks inScope for the VISIBILITY set, not an action bit.
 	"await_idle_handler.go:handleAwaitIdle:Capability_None":         "visibility query (inScope with no bit)",
 	"await_progress_handler.go:handleAwaitProgress:Capability_None": "visibility query (inScope with no bit)",
-	"capabilities.go:conditionedScopeSet:Capability_None":           "the no-bit case is the visibility branch",
-	"capabilities.go:visibleToCaller:Capability_None":               "visibility query (scopeSet with no bit)",
 
 	// What a caller HOLDS, not what a request needs.
-	"capabilities.go:callerCaps:Capability_All":       "the operator holds every bit",
-	"capabilities.go:callerCaps:Capability_None":      "a principal whose record holds nothing holds no bit",
-	"capabilities.go:agentCallerCaps:Capability_None": "a board caller with no live principal holds no bit",
-	"taskstore_reach.go:CapsOf:Capability_None":       "an unknown task holds no bit",
-	"task_handler.go:Handle:Capability_All":           "whoami: the operator's delegation bound is every bit",
-	"task_handler.go:Handle:Capability_None":          "whoami: a task's delegation bound starts empty before its record is read",
+	"taskstore_reach.go:CapsOf:Capability_None": "an unknown task holds no bit",
+	"task_handler.go:Handle:Capability_All":     "whoami: the operator's delegation bound is every bit",
+	"task_handler.go:Handle:Capability_None":    "whoami: a task's delegation bound starts empty before its record is read",
 
 	// The bits a credential task can never be granted: a property of the
 	// credential kind (credential-tasks D13), not of any request.

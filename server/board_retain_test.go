@@ -11,7 +11,7 @@ import (
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // storeDirs remembers each test board's store directory, for tests that
@@ -55,7 +55,7 @@ func retainHandler(t *testing.T, caps *protocol.Capability) (*TaskHandler, *fake
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: *caps, Scope: authority.Scope{}},
 		"bash")
 	tid := hexToTaskID(t, idHex)
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{conn.ConnectionID(): tid}
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(tid, [32]byte{}))
 	return h, conn, tid
 }
 

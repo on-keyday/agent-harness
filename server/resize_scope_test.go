@@ -39,7 +39,7 @@ func TestResizeNeedsTheBit(t *testing.T) {
 
 func TestOperatorMayResizeAnywhere(t *testing.T) {
 	h := newTestHandler(t)
-	if !h.resizeAllowed(tcid("operator-conn"), "ee000000000000000000000000000000") {
+	if !h.resizeAllowed(asOperator(h, tcid("operator-conn")), "ee000000000000000000000000000000") {
 		t.Fatal("an operator connection was refused a resize")
 	}
 }

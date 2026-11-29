@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/on-keyday/objtrsf/objproto"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ func TestSpliceRouteTouchesNothing(t *testing.T) {
 	// A handler with nothing wired: had the splice check not come first, this
 	// would reach SetupDataPlane or a runner and would not return.
 	h := &TaskHandler{}
+	recordOperator(h, objproto.ConnectionID{})
 	out, err := h.openDataPlane(nil, nil,
 		protocol.TaskControlKind_OpenFileTransfer, protocol.FileTransferDirection_Push,
 		protocol.TaskID{}, protocol.DataPlaneRoute_Splice)

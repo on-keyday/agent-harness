@@ -1395,8 +1395,7 @@ func (s *Server) dropConnsForPrincipal(taskIDHex string) int {
 // a live credential is left open: after a re-key it is the new holder's.
 func (s *Server) dropStaleCredentialConns(taskIDHex string) int {
 	return s.dropConnsOf(taskIDHex, func(cid objproto.ConnectionID) bool {
-		_, holds := s.taskHandler.principalRecord(cid, taskIDHex)
-		return !holds
+		return !s.taskHandler.principalOf(cid).Holds()
 	})
 }
 

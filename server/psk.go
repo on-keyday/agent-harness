@@ -26,8 +26,9 @@ import (
 // verified the signature against (pskGate.CredentialKey). The request carries
 // only the task id, so the key comes from the gate, not from req. There is no
 // hello to re-dispatch, and no fallback: with nothing wired to record the
-// principal the connection would stay authenticated with none, which
-// callerCaps reads as the operator, so it is closed instead. credKey is
+// identity the connection would stay authenticated as nothing — it would hold
+// nothing, but it is not who the peer proved to be — so it is closed instead.
+// credKey is
 // ignored for the other roles.
 //
 // Runner role: re-dispatches via [0x43]+RunnerMessage{Hello} unchanged. The
@@ -157,8 +158,8 @@ func (g *pskGate) Authed() bool { return g.authed }
 // own: messages the peer pipelined behind its PskAuthRequest may already be
 // queued, and the receive loop can still hand them over after the close. With
 // the gate still authed they would pass AllowsMessage and be dispatched on a
-// connection with no principal recorded — which callerCaps reads as the
-// operator. After this, Check drops everything and AllowsMessage refuses it.
+// connection with no identity recorded, which is not who the peer proved to
+// be. After this, Check drops everything and AllowsMessage refuses it.
 func (g *pskGate) RefuseIdentity() {
 	g.authed = false
 	g.identityRefused = true

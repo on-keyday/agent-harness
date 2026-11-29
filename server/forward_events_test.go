@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/on-keyday/objtrsf/objproto"
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -11,6 +12,7 @@ import (
 // not merely tidier.
 func TestForwardStatsSweepIsSilentWhenNothingMoved(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore()}
+	recordOperator(h, objproto.ConnectionID{})
 	var kinds []protocol.StatusEventKind
 	h.OnForwardEvent = func(kind protocol.StatusEventKind, _ *portForward) {
 		kinds = append(kinds, kind)
@@ -44,6 +46,7 @@ func TestForwardStatsSweepIsSilentWhenNothingMoved(t *testing.T) {
 // whole reason the counters ride a clock instead of the change itself.
 func TestForwardStatsCoalescesABurst(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore()}
+	recordOperator(h, objproto.ConnectionID{})
 	n := 0
 	h.OnForwardEvent = func(protocol.StatusEventKind, *portForward) { n++ }
 	pf := &portForward{taskIDHex: "aa", conns: map[uint64]connBytes{}}
@@ -64,6 +67,7 @@ func TestForwardStatsCoalescesABurst(t *testing.T) {
 // has to notice it too — otherwise a row shows taps=0 while someone reads it.
 func TestForwardStatsNoticesTapCountChanges(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore()}
+	recordOperator(h, objproto.ConnectionID{})
 	n := 0
 	h.OnForwardEvent = func(protocol.StatusEventKind, *portForward) { n++ }
 	pf := &portForward{taskIDHex: "aa", conns: map[uint64]connBytes{}}
@@ -88,6 +92,7 @@ func TestForwardStatsNoticesTapCountChanges(t *testing.T) {
 // upserts and drops without ever refetching.
 func TestForwardRegisteredAndClosedAreAnnounced(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	var kinds []protocol.StatusEventKind
 	h.OnForwardEvent = func(kind protocol.StatusEventKind, _ *portForward) {
 		kinds = append(kinds, kind)

@@ -78,6 +78,7 @@ func TestTaskEvents_FilteredByListVisibility(t *testing.T) {
 	const opCID, aCID, kCID = "ws:127.0.0.1:9901-1", "ws:127.0.0.1:9902-1", "ws:127.0.0.1:9903-1"
 	recordAgent(s, aCID, aID)
 	recordAgent(s, kCID, hexToTaskID(t, kHex))
+	recordOperator(s.taskHandler, objproto.MustParseConnectionID(opCID))
 	op := subscribeTasksStatus(t, s, opCID)
 	a := subscribeTasksStatus(t, s, aCID)
 	k := subscribeTasksStatus(t, s, kCID)

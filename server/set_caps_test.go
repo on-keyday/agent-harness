@@ -5,6 +5,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -27,10 +28,7 @@ func sendSetCaps(t *testing.T, h *TaskHandler, conn *fakeConn, req protocol.SetC
 func TestSetCapsTaskCallerOutsideItsSubtreeIsNotFound(t *testing.T) {
 	h, _, c, _, u := scopeFixture(t)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9900-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[conn.ConnectionID()] = hexToTaskID(t, c)
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, u), Caps: protocol.Capability_All}
 	req.SetCapsPresent(true)

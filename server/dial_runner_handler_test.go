@@ -195,6 +195,8 @@ func TestDialRunnerTaskHandlerCase(t *testing.T) {
 		Registry: NewRegistry(),
 		// Endpoint is nil — the handler will fail on validation before using it
 	}
+	recordOperator(h, objproto.ConnectionID{})
+	recordOperator(h, fc.ConnectionID())
 
 	var req protocol.TaskControlRequest
 	req.Header.Kind = protocol.TaskControlKind_DialRunner

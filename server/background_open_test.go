@@ -230,6 +230,7 @@ func TestPromptOverCapRefused(t *testing.T) {
 	body.SetPrompt(bytes.Repeat([]byte("a"), protocol.PromptMax+1))
 	rs := &fakeRecv{data: body.MustAppend(nil)}
 	conn := promptConn{fakeConn: &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9152-1")}, st: rs}
+	recordOperator(h, conn.ConnectionID())
 	oi := bgOpen("claude")
 	oi.SetPromptPresent(true)
 	oi.SetPromptStreamId(5)
@@ -256,6 +257,7 @@ func TestPromptThroughDispatchReachesTheTask(t *testing.T) {
 	body := protocol.PromptBody{}
 	body.SetPrompt([]byte("triage new issues"))
 	conn := promptConn{fakeConn: &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9153-1")}, st: &fakeRecv{data: body.MustAppend(nil)}}
+	recordOperator(h, conn.ConnectionID())
 	oi := bgOpen("claude")
 	oi.SetPromptPresent(true)
 	oi.SetPromptStreamId(5)

@@ -5,6 +5,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -110,10 +111,7 @@ func TestAttachSessionGateIsWiredPerMode(t *testing.T) {
 		"")
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9702-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[conn.ConnectionID()] = hexToTaskID(t, pidHex)
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, pidHex), [32]byte{}))
 
 	var target protocol.TaskID
 	target.Id[0] = 0xEE

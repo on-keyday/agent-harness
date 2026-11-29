@@ -10,6 +10,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -34,15 +35,12 @@ func credAgent(t *testing.T, h *TaskHandler, g authority.Grant) (*fakeConn, stri
 	conn := credTestConn()
 	cid := conn.ConnectionID()
 	h.clientKindsMu.Lock()
-	if h.principals == nil {
-		h.principals = map[objproto.ConnectionID]protocol.TaskID{}
-	}
 	if h.clientKinds == nil {
 		h.clientKinds = map[objproto.ConnectionID]protocol.ClientKind{}
 	}
-	h.principals[cid] = taskIDFromHex(id)
 	h.clientKinds[cid] = protocol.ClientKind_Agent
 	h.clientKindsMu.Unlock()
+	h.recordIdentity(cid, gate.TaskIdentity(taskIDFromHex(id), [32]byte{}))
 	return conn, id
 }
 
@@ -130,6 +128,7 @@ func TestCredentialIssueNeedsIssueBit(t *testing.T) {
 	}
 
 	op := credTestConn()
+	recordOperator(h, op.ConnectionID())
 	start := time.Now()
 	r, resp = issue(t, h, op, issueRequest(pub, ttlMs(time.Hour), protocol.Capability_ScheduleRun, authority.Scope{}))
 	wantCredStatus(t, "operator", r, resp, protocol.CredentialStatus_Ok)
@@ -191,6 +190,7 @@ func TestCredentialIssueAttenuatesToIssuer(t *testing.T) {
 func TestCredentialIssueTTLBounds(t *testing.T) {
 	h := newTestHandler(t)
 	op := credTestConn()
+	recordOperator(h, op.ConnectionID())
 	_, pub := newCredentialKey(t)
 	for _, c := range []struct {
 		name string
@@ -223,6 +223,7 @@ func TestCredentialIssueTTLBounds(t *testing.T) {
 func TestCredentialIssueRefusesMaskedCaps(t *testing.T) {
 	h := newTestHandler(t)
 	op := credTestConn()
+	recordOperator(h, op.ConnectionID())
 	_, pub := newCredentialKey(t)
 	for name, mk := range map[string]func() protocol.CredentialIssueRequest{
 		"all": func() protocol.CredentialIssueRequest {
@@ -254,6 +255,7 @@ func TestCredentialIssueRefusesMaskedCaps(t *testing.T) {
 func TestCredentialIssueBadPubkey(t *testing.T) {
 	h := newTestHandler(t)
 	op := credTestConn()
+	recordOperator(h, op.ConnectionID())
 	_, good := newCredentialKey(t)
 	r, resp := issue(t, h, op, issueRequest(good, ttlMs(time.Hour), protocol.Capability_ScheduleRun, authority.Scope{}))
 	wantCredStatus(t, "a generated key", r, resp, protocol.CredentialStatus_Ok)
@@ -302,6 +304,7 @@ func TestCredentialRekeyGatedAsIssue(t *testing.T) {
 	h.DropStaleCredentialConns = func(id string) int { dropped = append(dropped, id); return 1 }
 	target := plainTask(h)
 	op := credTestConn()
+	recordOperator(h, op.ConnectionID())
 	_, oldPub := newCredentialKey(t)
 	_, newPub := newCredentialKey(t)
 	held := protocol.Capability_ScheduleRun | protocol.Capability_ResumeExact
@@ -409,6 +412,7 @@ func TestCredentialRekeyGatedAsIssue(t *testing.T) {
 func TestCredentialRekeyByNonAncestorRefused(t *testing.T) {
 	h := newTestHandler(t)
 	op := credTestConn()
+	recordOperator(h, op.ConnectionID())
 	_, pub := newCredentialKey(t)
 	bits := protocol.Capability_Cancel | protocol.Capability_FileRead
 	r, resp := issue(t, h, op, issueRequest(pub, ttlMs(time.Hour), bits, authority.Scope{Base: protocol.ScopeBase_Subtree}))
@@ -564,7 +568,7 @@ func TestScheduleBindRefusesCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op := schedOpConn()
+	op := schedOpConn(e.h)
 	r := e.create(t, op.ConnectionID(), bindSpec(t, createSpec(), cred), "p")
 	if r.Status != protocol.ScheduleStatus_KindUnsupported || !strings.Contains(string(r.Message), "credential") {
 		t.Fatalf("bind of a credential at create: %v %q, want kind_unsupported naming the kind", r.Status, r.Message)
@@ -593,6 +597,7 @@ func TestScheduleBindRefusesCredential(t *testing.T) {
 func TestSetCapsMaskedBitOnCredentialAnswersMaskedCap(t *testing.T) {
 	h := newTestHandler(t)
 	op := credTestConn()
+	recordOperator(h, op.ConnectionID())
 	_, pub := newCredentialKey(t)
 	cred := mustCreateCredential(t, h.Tasks, protocol.TaskID{}, protocol.Capability_Spawn, pub, time.Now().Add(time.Hour))
 	// caps naming all is TestSetCapsCannotAddMaskedBitsToCredential; one bit
@@ -706,6 +711,7 @@ func TestListCarriesCredentialFields(t *testing.T) {
 	used := time.Now()
 	h.Tasks.TouchCredential(cred, used)
 	conn := credTestConn()
+	recordOperator(h, conn.ConnectionID())
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List, RequestId: 4}}
 	req.SetList(defaultListQuery())
 	h.Handle(conn, encodeTaskControlRequest(t, req))
@@ -825,6 +831,7 @@ func TestCredentialFiresBoundScheduleEndToEnd(t *testing.T) {
 func TestCredentialIssueRefusesBadName(t *testing.T) {
 	h := newTestHandler(t)
 	op := credTestConn()
+	recordOperator(h, op.ConnectionID())
 	_, pub := newCredentialKey(t)
 	for name, n := range map[string]string{
 		"65 bytes":  strings.Repeat("a", 65),

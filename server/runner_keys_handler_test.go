@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -35,9 +36,12 @@ func newKeyVerbFixture(t *testing.T) *keyVerbFixture {
 
 var keyVerbConnSeq = 100
 
-func keyVerbConn() *fakeConn {
+// keyVerbConn is a connection the operator handshake recorded on h.
+func keyVerbConn(h *TaskHandler) *fakeConn {
 	keyVerbConnSeq++
-	return &fakeConn{id: tcid("ws:127.0.0.1:9900-" + itoa(keyVerbConnSeq)), autoSendStreams: true}
+	c := &fakeConn{id: tcid("ws:127.0.0.1:9900-" + itoa(keyVerbConnSeq)), autoSendStreams: true}
+	recordOperator(h, c.ConnectionID())
+	return c
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
@@ -82,13 +86,10 @@ func (f *keyVerbFixture) unenroll(t *testing.T, conn *fakeConn, prefix string, f
 
 func TestRunnerVerbsNeedRunnerEnroll(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	confined := keyVerbConn()
+	confined := keyVerbConn(f.h)
 	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
-	if f.h.principals == nil {
-		f.h.principals = map[objproto.ConnectionID]protocol.TaskID{}
-	}
-	f.h.principals[confined.ConnectionID()] = hexToTaskID(t, tid)
+	f.h.recordIdentity(confined.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	for _, kind := range []protocol.TaskControlKind{protocol.TaskControlKind_RunnerEnroll, protocol.TaskControlKind_RunnerUnenroll, protocol.TaskControlKind_RunnerKeys} {
 		if got := requiredCapOf(kind); got != protocol.Capability_RunnerEnroll {
 			t.Errorf("%v gated on %v, want runner_enroll", kind, got)
@@ -110,7 +111,7 @@ func TestRunnerVerbsNeedRunnerEnroll(t *testing.T) {
 
 func TestRunnerEnrollRecordsEnrolledBy(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	pub, _, _ := ed25519.GenerateKey(nil)
 	if st := f.enroll(t, op, pub, "gmk"); st != protocol.RunnerKeyStatus_Ok {
 		t.Fatalf("enroll: %v", st)
@@ -122,16 +123,13 @@ func TestRunnerEnrollRecordsEnrolledBy(t *testing.T) {
 		t.Fatalf("re-enroll: %v, want already_enrolled", st)
 	}
 
-	agent := keyVerbConn()
+	agent := keyVerbConn(f.h)
 	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		// Global: an unbound key needs runner_enroll at global scope (bound
 		// enrollment, C1); the scoped cases are runner_keys_scope_test.go's.
 		authority.Grant{Caps: protocol.Capability_RunnerEnroll, Scope: authority.Scope{Base: protocol.ScopeBase_Global}}, "")
-	if f.h.principals == nil {
-		f.h.principals = map[objproto.ConnectionID]protocol.TaskID{}
-	}
-	f.h.principals[agent.ConnectionID()] = hexToTaskID(t, tid)
+	f.h.recordIdentity(agent.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	pub2, _, _ := ed25519.GenerateKey(nil)
 	if st := f.enroll(t, agent, pub2, "w"); st != protocol.RunnerKeyStatus_Ok {
 		t.Fatalf("agent enroll: %v", st)
@@ -143,7 +141,7 @@ func TestRunnerEnrollRecordsEnrolledBy(t *testing.T) {
 
 func TestUnenrollInUseNeedsForceAndUndoRestores(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	pub, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, pub, "gmk")
 	runnerCID := tcid("ws:127.0.0.1:9901-1")
@@ -176,7 +174,7 @@ func TestUnenrollInUseNeedsForceAndUndoRestores(t *testing.T) {
 
 func TestUnenrollUnusedKeyNeedsNoForce(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	pub, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, pub, "old")
 	if st, _ := f.unenroll(t, op, hex.EncodeToString(pub)[:8], false); st != protocol.RunnerKeyStatus_Ok {
@@ -192,7 +190,7 @@ func TestUnenrollUnusedKeyNeedsNoForce(t *testing.T) {
 
 func TestRunnerKeysListsUsers(t *testing.T) {
 	f := newKeyVerbFixture(t)
-	op := keyVerbConn()
+	op := keyVerbConn(f.h)
 	pub, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, pub, "gmk")
 	f.h.Registry.Add(&RunnerEntry{ID: tcid("ws:127.0.0.1:9902-1"), Identity: testRunnerID("a"), Hostname: "host1", Key: pub, Conn: &fakeConn{id: tcid("ws:127.0.0.1:9902-1")}})

@@ -19,7 +19,9 @@ func newBoardTestHandler(t *testing.T) (*TaskHandler, *fakeConn) {
 		Registry: NewRegistry(),
 		Board:    board,
 	}
+	recordOperator(h, objproto.ConnectionID{})
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9950-1"), autoSendStreams: true}
+	recordOperator(h, conn.ConnectionID())
 	return h, conn
 }
 

@@ -137,6 +137,7 @@ func TestExactResumeRefusesLimitBits(t *testing.T) {
 func TestListCarriesDescendants(t *testing.T) {
 	h, p, _, _, _ := limitFixture(t, authority.Unbounded(), authority.LimitOf(5), 2)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9970-1"), nextSendStreamID: 10}
+	recordOperator(h, conn.ConnectionID())
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
 	req.SetList(defaultListQuery())
 	h.Handle(conn, encodeTaskControlRequest(t, req))

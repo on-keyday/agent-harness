@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -44,15 +45,12 @@ func (f *transcriptFixture) agentCaller(t *testing.T, caps protocol.Capability, 
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope}, "")
 	f.callerID++
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9150-" + string(rune('0'+f.callerID))), nextStreamID: 100}
-	if f.h.principals == nil {
-		f.h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	f.h.principals[conn.ConnectionID()] = hexToTaskID(t, self)
+	f.h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, self), [32]byte{}))
 	return conn
 }
 
 func (f *transcriptFixture) operator(t *testing.T) *fakeConn {
-	return &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9160-1"), nextStreamID: 100}
+	return opFake(f.h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9160-1"), nextStreamID: 100})
 }
 
 func (f *transcriptFixture) list(t *testing.T, conn *fakeConn) protocol.TaskControlResponse {

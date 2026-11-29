@@ -40,13 +40,16 @@ func noReplyYet(t *testing.T, conn *fakeConn, before int) {
 	}
 }
 
-func operatorConn(port string) *fakeConn {
-	return &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1"), nextSendStreamID: 10}
+// operatorConn is a connection the operator handshake recorded on h.
+func operatorConn(h *TaskHandler, port string) *fakeConn {
+	c := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1"), nextSendStreamID: 10}
+	recordOperator(h, c.ConnectionID())
+	return c
 }
 
 func TestAwaitProgress_ReplyFiresOnNextWrite(t *testing.T) {
 	f := newProgressFixture(t)
-	op := operatorConn("9741")
+	op := operatorConn(f.h, "9741")
 	before := armProgress(t, f.h, op, f.tHex, 0, protocol.AwaitSink_Reply, "")
 	noReplyYet(t, op, before)
 	w := f.set(t, "s2", false)
@@ -64,7 +67,7 @@ func TestAwaitProgress_SinceFiresImmediately(t *testing.T) {
 	a := f.set(t, "s1", false)
 	time.Sleep(time.Millisecond)
 	f.set(t, "s2", false)
-	op := operatorConn("9742")
+	op := operatorConn(f.h, "9742")
 	got := awaitProgressReply(t, op, armProgress(t, f.h, op, f.tHex, a.ProgressAt, protocol.AwaitSink_Reply, ""))
 	if got.Status != protocol.AwaitProgressStatus_Fired || string(got.Progress) != "s2" {
 		t.Fatalf("reply = %+v, want an immediate fire with s2", got)
@@ -74,7 +77,7 @@ func TestAwaitProgress_SinceFiresImmediately(t *testing.T) {
 func TestAwaitProgress_SinceCurrentWaits(t *testing.T) {
 	f := newProgressFixture(t)
 	b := f.set(t, "s2", false)
-	op := operatorConn("9743")
+	op := operatorConn(f.h, "9743")
 	before := armProgress(t, f.h, op, f.tHex, b.ProgressAt, protocol.AwaitSink_Reply, "")
 	noReplyYet(t, op, before)
 	f.set(t, "s3", false)
@@ -93,13 +96,13 @@ func TestAwaitProgress_TerminalAfterBaseline(t *testing.T) {
 	f.h.Tasks.mu.Lock()
 	f.h.Tasks.tasks[f.tHex].Status = protocol.TaskStatus_Succeeded
 	f.h.Tasks.mu.Unlock()
-	op := operatorConn("9744")
+	op := operatorConn(f.h, "9744")
 	got := awaitProgressReply(t, op, armProgress(t, f.h, op, f.tHex, a.ProgressAt, protocol.AwaitSink_Reply, ""))
 	if got.Status != protocol.AwaitProgressStatus_Fired || string(got.Progress) != "final" {
 		t.Fatalf("reply = %+v, want fired with final, not task_ended", got)
 	}
 	// With the baseline at the last write, the same terminal task answers ended.
-	op2 := operatorConn("9745")
+	op2 := operatorConn(f.h, "9745")
 	got2 := awaitProgressReply(t, op2, armProgress(t, f.h, op2, f.tHex, got.ProgressAt, protocol.AwaitSink_Reply, ""))
 	if got2.Status != protocol.AwaitProgressStatus_TaskEnded {
 		t.Fatalf("reply = %+v, want task_ended", got2)
@@ -108,7 +111,7 @@ func TestAwaitProgress_TerminalAfterBaseline(t *testing.T) {
 
 func TestAwaitProgress_EndedWhileArmed(t *testing.T) {
 	f := newProgressFixture(t)
-	op := operatorConn("9746")
+	op := operatorConn(f.h, "9746")
 	before := armProgress(t, f.h, op, f.tHex, 0, protocol.AwaitSink_Reply, "")
 	noReplyYet(t, op, before)
 	f.h.fireProgressWatchers(f.tHex, protocol.AwaitProgressStatus_TaskEnded, "", 0)
@@ -124,7 +127,7 @@ func TestAwaitProgress_OneshotNoMux(t *testing.T) {
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
-	op := operatorConn("9747")
+	op := operatorConn(h, "9747")
 	before := armProgress(t, h, op, tHex, 0, protocol.AwaitSink_Reply, "")
 	noReplyYet(t, op, before)
 	if n := len(h.idleWatchers().list(tHex)); n != 1 {
@@ -159,7 +162,7 @@ func TestAwaitProgress_NotifySinkFiresWithText(t *testing.T) {
 	f := newProgressFixture(t)
 	var got []protocol.NotifyEvent
 	f.h.OnNotify = func(ev protocol.NotifyEvent) { got = append(got, ev) }
-	op := operatorConn("9748")
+	op := operatorConn(f.h, "9748")
 	if r := awaitProgressReply(t, op, armProgress(t, f.h, op, f.tHex, 0, protocol.AwaitSink_Notify, "")); r.Status != protocol.AwaitProgressStatus_Armed {
 		t.Fatalf("arm = %+v, want armed", r)
 	}
@@ -174,7 +177,7 @@ func TestAwaitList_ShowsCondition(t *testing.T) {
 	reg := f.h.Sessions
 	mux := titledMux(t, "x")
 	reg.Add(f.tHex, mux)
-	op := operatorConn("9749")
+	op := operatorConn(f.h, "9749")
 	armProgress(t, f.h, op, f.tHex, 0, protocol.AwaitSink_Reply, "")
 	idle := protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_AwaitIdle, RequestId: 30}}
 	idle.SetAwaitIdle(protocol.AwaitIdleRequest{TaskId: hexToTaskID(t, f.tHex), ThresholdMs: 60000, Sink: protocol.AwaitSink_Reply})

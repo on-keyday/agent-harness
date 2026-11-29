@@ -1,0 +1,109 @@
+package server
+
+import (
+	"testing"
+
+	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
+)
+
+// An operator connection that completed the handshake is served as the
+// operator by the very next request: the identity is recorded before any
+// request is dispatched, so "no identity holds nothing" never reaches it.
+func TestOperatorHandshakeServesAsOperator(t *testing.T) {
+	h := newTestHandler(t)
+	runner := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:8539-71")}
+	h.Registry.Add(&RunnerEntry{ID: runner.id, Hostname: "host-a", MaxTasks: 1,
+		ActiveTasks: map[string]struct{}{}, Conn: runner})
+	d := &Dispatcher{OnTaskControl: h.Handle, RecordClientIdentity: h.RecordClientIdentity,
+		Registry: h.Registry, Tasks: h.Tasks}
+
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9830-1"), nextSendStreamID: 10}
+	if !pskDispatchIdentity(d, conn, buildOperatorClientHello(nil, nil), [32]byte{}) {
+		t.Fatal("the operator hello was not recorded")
+	}
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
+	req.SetList(defaultListQuery())
+	h.Handle(conn, encodeTaskControlRequest(t, req))
+	if len(conn.sendStreams) != 1 {
+		t.Fatalf("expected the list body on one send stream, got %d", len(conn.sendStreams))
+	}
+	if body := decodeListBody(t, conn.sendStreams[0].bytes); body.RunnersLen != 1 {
+		t.Fatalf("operator ls shows %d runners, want 1", body.RunnersLen)
+	}
+}
+
+// Test wiring without an OnAgentHello used to record an agent hello with no
+// task as a connection with no principal, which read as the operator.
+func TestAgentHelloWithoutTaskRecordsNoIdentity(t *testing.T) {
+	for name, hello := range map[string]func() *protocol.ClientHello{
+		"no agent info": func() *protocol.ClientHello { return &protocol.ClientHello{Kind: protocol.ClientKind_Agent} },
+		"zero task id": func() *protocol.ClientHello {
+			hl := &protocol.ClientHello{Kind: protocol.ClientKind_Agent}
+			hl.SetAgentInfo(protocol.AgentInfo{})
+			return hl
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHandler(t)
+			target := h.Tasks.Create("repo", "t", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+				protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
+			conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9831-1")}
+			if st := h.RecordClientIdentity(conn.ConnectionID(), conn, hello()); st != protocol.ClientHelloStatus_Ok {
+				t.Fatalf("status %v", st)
+			}
+			if id := h.identityOf(conn.ConnectionID()); id != (gate.Identity{}) {
+				t.Fatalf("identity %+v, want none", id)
+			}
+			req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Cancel, RequestId: 1}}
+			req.SetCancel(protocol.CancelTask{TaskId: hexToTaskID(t, target)})
+			h.Handle(conn, encodeTaskControlRequest(t, req))
+			resp := lastTaskControlResponse(t, conn)
+			if pd := resp.PermissionDenied(); pd == nil || pd.RequiredCap != protocol.Capability_Cancel {
+				t.Fatalf("cancel from no identity: %+v, want permission_denied cancel", resp)
+			}
+		})
+	}
+}
+
+// Every client kind but agent records the operator: the handshake required
+// the operator PSK binder for it (today's rule, spec F11).
+func TestNonAgentClientKindsRecordOperator(t *testing.T) {
+	for _, k := range []protocol.ClientKind{protocol.ClientKind_Cli, protocol.ClientKind_Tui, protocol.ClientKind_Webui,
+		protocol.ClientKind_DataPlane, protocol.ClientKind_Unspecified} {
+		h := newTestHandler(t)
+		cid := objproto.MustParseConnectionID("ws:127.0.0.1:9832-1")
+		if st := h.RecordClientIdentity(cid, &fakeConn{id: cid}, &protocol.ClientHello{Kind: k}); st != protocol.ClientHelloStatus_Ok {
+			t.Fatalf("%v: status %v", k, st)
+		}
+		if !h.identityOf(cid).IsOperator() {
+			t.Errorf("%v did not record the operator", k)
+		}
+	}
+}
+
+// B5: a connection with no recorded identity holds nothing.
+func TestUnrecordedConnectionHoldsNothing(t *testing.T) {
+	h := newTestHandler(t)
+	target := h.Tasks.Create("repo", "t", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9833-1")}
+
+	who := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Whoami, RequestId: 1}}
+	who.SetWhoami(protocol.WhoAmIRequest{})
+	h.Handle(conn, encodeTaskControlRequest(t, who))
+	wr := lastTaskControlResponse(t, conn)
+	if w := wr.Whoami(); w == nil || w.Capabilities != protocol.Capability_None {
+		t.Fatalf("whoami from no identity: %+v, want no capabilities", w)
+	}
+
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Cancel, RequestId: 2}}
+	req.SetCancel(protocol.CancelTask{TaskId: hexToTaskID(t, target)})
+	h.Handle(conn, encodeTaskControlRequest(t, req))
+	cr := lastTaskControlResponse(t, conn)
+	if pd := cr.PermissionDenied(); pd == nil || pd.RequiredCap != protocol.Capability_Cancel {
+		t.Fatalf("cancel from no identity: %+v, want permission_denied cancel", cr)
+	}
+}

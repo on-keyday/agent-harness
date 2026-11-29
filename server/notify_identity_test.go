@@ -6,6 +6,7 @@ import (
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -38,7 +39,7 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 	h.OnNotify = func(ev protocol.NotifyEvent) { got = append(got, ev) }
 
 	agent := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9702-1")}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{agent.ConnectionID(): tid}
+	h.recordIdentity(agent.ConnectionID(), gate.TaskIdentity(tid, [32]byte{}))
 	sendNotify(t, h, agent)
 
 	if len(got) != 1 {
@@ -68,6 +69,7 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 	// An operator connection has no principal: external, no worker block.
 	got = nil
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9703-1")}
+	recordOperator(h, op.ConnectionID())
 	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return nil }
 	sendNotify(t, h, op)
 	if len(got) != 1 || got[0].Origin != protocol.NotifyOrigin_External || got[0].Worker() != nil {

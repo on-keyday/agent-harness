@@ -8,6 +8,7 @@ import (
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -42,7 +43,7 @@ func TestCallerCaps(t *testing.T) {
 	h := newTestHandler(t)
 
 	// Operator (no principal entry for this connID) → Capability_All.
-	if got := h.callerCaps(tcid("operator-conn")); got != protocol.Capability_All {
+	if got := h.callerCaps(asOperator(h, tcid("operator-conn"))); got != protocol.Capability_All {
 		t.Fatalf("operator caps = %#x, want All (%#x)", got, protocol.Capability_All)
 	}
 
@@ -57,10 +58,7 @@ func TestCallerCaps(t *testing.T) {
 	tid := hexToTaskID(t, agentTaskIDHex)
 
 	// Set the principal directly on the map (white-box; same package).
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[tcid("agent-conn")] = tid
+	h.recordIdentity(tcid("agent-conn"), gate.TaskIdentity(tid, [32]byte{}))
 
 	if got := h.callerCaps(tcid("agent-conn")); got != parentCaps {
 		t.Fatalf("agent caps = %#x, want %#x", got, parentCaps)
@@ -69,7 +67,7 @@ func TestCallerCaps(t *testing.T) {
 	// Agent principal whose task is missing → Capability_None.
 	var missingTID protocol.TaskID
 	missingTID.Id[0] = 0xFF // non-zero so it's not treated as operator
-	h.principals[tcid("ghost-conn")] = missingTID
+	h.recordIdentity(tcid("ghost-conn"), gate.TaskIdentity(missingTID, [32]byte{}))
 	if got := h.callerCaps(tcid("ghost-conn")); got != protocol.Capability_None {
 		t.Fatalf("ghost caps = %#x, want None (%#x)", got, protocol.Capability_None)
 	}
@@ -107,10 +105,7 @@ func TestSpawnAttenuation(t *testing.T) {
 	ptid := hexToTaskID(t, parentIDHex)
 
 	// Wire the parent as the principal on "agent-conn".
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[tcid("agent-conn")] = ptid
+	h.recordIdentity(tcid("agent-conn"), gate.TaskIdentity(ptid, [32]byte{}))
 
 	open := func(name string, cid objproto.ConnectionID, creator protocol.TaskID, requested protocol.Capability) TaskEntry {
 		t.Helper()
@@ -180,10 +175,7 @@ func TestHandleDeniesWithoutCap(t *testing.T) {
 	// Wire a caller conn with a distinct CID.
 	callerConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9600-1")}
 	callerCID := callerConn.ConnectionID()
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[callerCID] = ptid
+	h.recordIdentity(callerCID, gate.TaskIdentity(ptid, [32]byte{}))
 
 	// Victim task to attempt cancelling (with full caps — irrelevant; caller's caps are what matter).
 	victimIDHex := h.Tasks.Create("repo", "v", protocol.TaskKind_Oneshot,
@@ -247,6 +239,7 @@ func TestHandleAllowsOperator(t *testing.T) {
 	vtid.Id = rawID
 
 	operatorConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")}
+	recordOperator(h, operatorConn.ConnectionID())
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Cancel, RequestId: 3}}
 	req.SetCancel(protocol.CancelTask{TaskId: vtid})
 	h.Handle(operatorConn, encodeTaskControlRequest(t, req))
@@ -285,10 +278,7 @@ func makeAgentConn(t *testing.T, caps protocol.Capability) (*TaskHandler, *fakeC
 
 	ptid := hexToTaskID(t, parentIDHex)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9700-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[conn.ConnectionID()] = ptid
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(ptid, [32]byte{}))
 	return h, conn
 }
 
@@ -570,10 +560,7 @@ func TestVisibleSubtree(t *testing.T) {
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[tcid("b-conn")] = bTID
+	h.recordIdentity(tcid("b-conn"), gate.TaskIdentity(bTID, [32]byte{}))
 
 	// B lacks InfoGlobal → subtree only.
 	all, allowed := h.visibleToCaller(tcid("b-conn"))
@@ -625,16 +612,12 @@ func TestListFilteredToSubtree(t *testing.T) {
 		aTID, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-
 	// -- Case 1: confined caller (task A, no InfoGlobal) ---
 	callerConn := &fakeConn{
 		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9810-1"),
 		nextSendStreamID: 10,
 	}
-	h.principals[callerConn.ConnectionID()] = aTID
+	h.recordIdentity(callerConn.ConnectionID(), gate.TaskIdentity(aTID, [32]byte{}))
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
 	req.SetList(defaultListQuery())
@@ -661,6 +644,7 @@ func TestListFilteredToSubtree(t *testing.T) {
 		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9810-2"),
 		nextSendStreamID: 11,
 	}
+	recordOperator(h, operatorConn.ConnectionID())
 	h.Handle(operatorConn, encodeTaskControlRequest(t, req))
 
 	if len(operatorConn.sendStreams) != 1 {
@@ -709,14 +693,11 @@ func TestListIncludesRedactedParent(t *testing.T) {
 	h.Tasks.tasks[bHex].Status = protocol.TaskStatus_Running
 	h.Tasks.mu.Unlock()
 
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
 	callerConn := &fakeConn{
 		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9830-1"),
 		nextSendStreamID: 10,
 	}
-	h.principals[callerConn.ConnectionID()] = hexToTaskID(t, cHex)
+	h.recordIdentity(callerConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
 	req.SetList(defaultListQuery())
@@ -838,9 +819,6 @@ func TestListRunnersGatedByInfoGlobal(t *testing.T) {
 		"")
 
 	aTID := hexToTaskID(t, aHex)
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
 	req.SetList(defaultListQuery())
@@ -850,7 +828,7 @@ func TestListRunnersGatedByInfoGlobal(t *testing.T) {
 		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9820-1"),
 		nextSendStreamID: 10,
 	}
-	h.principals[confinedConn.ConnectionID()] = aTID
+	h.recordIdentity(confinedConn.ConnectionID(), gate.TaskIdentity(aTID, [32]byte{}))
 	h.Handle(confinedConn, encodeTaskControlRequest(t, req))
 	if len(confinedConn.sendStreams) != 1 {
 		t.Fatalf("confined caller: expected 1 send stream, got %d", len(confinedConn.sendStreams))
@@ -865,6 +843,7 @@ func TestListRunnersGatedByInfoGlobal(t *testing.T) {
 		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9820-2"),
 		nextSendStreamID: 11,
 	}
+	recordOperator(h, opConn.ConnectionID())
 	h.Handle(opConn, encodeTaskControlRequest(t, req))
 	opBody := decodeListBody(t, opConn.sendStreams[0].bytes)
 	if opBody.RunnersLen != 2 {
@@ -881,7 +860,7 @@ func TestListRunnersGatedByInfoGlobal(t *testing.T) {
 		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9820-3"),
 		nextSendStreamID: 12,
 	}
-	h.principals[igConn.ConnectionID()] = aTID
+	h.recordIdentity(igConn.ConnectionID(), gate.TaskIdentity(aTID, [32]byte{}))
 	h.Handle(igConn, encodeTaskControlRequest(t, req))
 	igBody := decodeListBody(t, igConn.sendStreams[0].bytes)
 	if igBody.RunnersLen != 2 {
@@ -949,28 +928,27 @@ func makeTestAgentConn(t *testing.T, caps protocol.Capability) (*Server, *agentC
 	}
 
 	s := &Server{
-		Board: board,
-		tasks: tasks,
-		// agentCallerCaps reads the record through the handler's
-		// principalRecord, per connection.
+		Board:       board,
+		tasks:       tasks,
 		taskHandler: &TaskHandler{Tasks: tasks},
 	}
 	return s, ac
 }
 
-// TestAgentCallerCaps verifies that agentCallerCaps resolves the task's
-// Capabilities from s.tasks using the TaskID from ac.state.Identity().
-func TestAgentCallerCaps(t *testing.T) {
-	s, ac := makeTestAgentConn(t, protocol.Capability_Spawn|protocol.Capability_FileRead)
-	got := s.agentCallerCaps(ac)
+// TestBoardCallerCapsFollowItsRecord: a board caller holds its task record's
+// bits, and a connection with no identity holds none. (The board's own
+// agentCallerCaps went with the helpers it duplicated; the claim is the
+// principal's now.)
+func TestBoardCallerCapsFollowItsRecord(t *testing.T) {
+	s, _ := makeTestAgentConn(t, protocol.Capability_Spawn|protocol.Capability_FileRead)
+	cid := tcid("board-caller")
+	s.taskHandler.recordIdentity(cid, gate.TaskIdentity(protocol.TaskID{Id: [16]byte{0x10, 0x20, 0x30, 0x40}}, [32]byte{}))
 	want := protocol.Capability_Spawn | protocol.Capability_FileRead
-	if got != want {
-		t.Fatalf("agentCallerCaps = %#x, want %#x", got, want)
+	if got := principal(t, s.taskHandler, cid).Held().Caps(); got != want {
+		t.Fatalf("board caller holds %#x, want %#x", got, want)
 	}
-
-	// nil agentConn → Capability_None.
-	if got2 := s.agentCallerCaps(nil); got2 != protocol.Capability_None {
-		t.Fatalf("agentCallerCaps(nil) = %#x, want None", got2)
+	if got := principal(t, s.taskHandler, tcid("no-identity")).Held().Caps(); got != protocol.Capability_None {
+		t.Fatalf("no identity holds %#x, want none", got)
 	}
 }
 
@@ -1133,11 +1111,8 @@ func TestResumeCapsOverride(t *testing.T) {
 		markTerminalForTest(t, h, targetID)
 
 		// Wire the agent as a principal on a distinct conn.
-		if h.principals == nil {
-			h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-		}
 		agentConnID := objproto.MustParseConnectionID("ws:127.0.0.1:9900-1")
-		h.principals[agentConnID] = agentTID
+		h.recordIdentity(agentConnID, gate.TaskIdentity(agentTID, [32]byte{}))
 
 		// Agent requests All caps with override=true.
 		// intersect(agentCaps, All) = agentCaps (agent cannot widen).
@@ -1185,6 +1160,7 @@ func TestRequiredCap_BoardSubscribers(t *testing.T) {
 func scopeFixture(t *testing.T) (h *TaskHandler, p, c, g, u string) {
 	t.Helper()
 	h = &TaskHandler{Tasks: NewTaskStore()}
+	recordOperator(h, objproto.ConnectionID{})
 	// Deliberately NOT Capability_All: a global visibility rank makes
 	// visibleToCaller answer all=true and quietly voids every scope assertion
 	// below. Tests that want it grant it explicitly.
@@ -1208,10 +1184,7 @@ func scopeFixture(t *testing.T) (h *TaskHandler, p, c, g, u string) {
 func bindPrincipal(t *testing.T, h *TaskHandler, taskHex string) objproto.ConnectionID {
 	t.Helper()
 	cid := tcid("ws:127.0.0.1:9999-" + taskHex[:4])
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[cid] = hexToTaskID(t, taskHex)
+	h.recordIdentity(cid, gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
 	return cid
 }
 
@@ -1279,7 +1252,7 @@ func TestAuthorizeRequiresBothCapAndScope(t *testing.T) {
 		t.Error("denied a self-target with the cap held")
 	}
 	// Operator: no principal, everything.
-	if !h.authorize(objproto.MustParseConnectionID("ws:127.0.0.1:1-0"), protocol.Capability_Cancel, u) {
+	if !h.authorize(asOperator(h, objproto.MustParseConnectionID("ws:127.0.0.1:1-0")), protocol.Capability_Cancel, u) {
 		t.Error("denied an operator")
 	}
 }

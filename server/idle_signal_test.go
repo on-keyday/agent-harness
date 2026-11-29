@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"github.com/on-keyday/objtrsf/objproto"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,7 @@ func newSignalFixture(t *testing.T) *signalFixture {
 	board := agentboard.New(agentboard.Config{RingN: 8, MaxTopics: 16, MaxPayload: 4096})
 	t.Cleanup(board.Close)
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: NewSessionRegistry(), Board: board}
+	recordOperator(h, objproto.ConnectionID{})
 	idHex := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	runner := newFakeStream(t)

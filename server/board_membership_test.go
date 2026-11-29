@@ -6,6 +6,7 @@ import (
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -101,7 +102,7 @@ func TestBoardMembership_TaskBounds(t *testing.T) {
 	h.Board = newTestBoard(t)
 	h.Board.SetReach(storeReach{h.Tasks})
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9703-1")}
-	h.principals = map[objproto.ConnectionID]protocol.TaskID{conn.ConnectionID(): hexToTaskID(t, c)}
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 	gid, uid := hexToTaskID(t, g), hexToTaskID(t, u)
 	h.Board.Attach(protocol.RunnerID{}, gid, "h", "bash")
 	h.Board.Attach(protocol.RunnerID{}, uid, "h", "bash")

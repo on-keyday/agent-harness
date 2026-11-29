@@ -9,6 +9,7 @@ import (
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -29,10 +30,7 @@ func trsfCaller(t *testing.T, h *TaskHandler, port string) *fakeConn {
 		"")
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
-	if h.principals == nil {
-		h.principals = make(map[objproto.ConnectionID]protocol.TaskID)
-	}
-	h.principals[conn.ConnectionID()] = hexToTaskID(t, idHex)
+	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, idHex), [32]byte{}))
 	return conn
 }
 
@@ -129,6 +127,7 @@ func TestRunnerTrsfStateSeparatesOfflineFromSilent(t *testing.T) {
 			}
 			// Operator: no principal, so the global view is granted.
 			conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9803-1")}
+			recordOperator(h, conn.ConnectionID())
 			h.Handle(conn, trsfRequest(t, protocol.TrsfTarget_Runner, protocol.ConnID{}))
 			resp := lastTaskControlResponse(t, conn)
 			got := resp.TrsfState()

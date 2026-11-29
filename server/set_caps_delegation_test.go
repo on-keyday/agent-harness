@@ -26,15 +26,18 @@ func boundReq(t *testing.T, target string, dcaps *protocol.Capability, dscope *a
 func capsPtr(c protocol.Capability) *protocol.Capability { return &c }
 func scopePtr(s authority.Scope) *authority.Scope        { return &s }
 
-func opConnAt(port string) *fakeConn {
-	return &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
+// opConnAt is a connection the operator handshake recorded on h.
+func opConnAt(h *TaskHandler, port string) *fakeConn {
+	c := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
+	recordOperator(h, c.ConnectionID())
+	return c
 }
 
 func TestSetCapsBoundHalvesAlone(t *testing.T) {
 	h, _, c, _, _ := scopeFixture(t)
 	before, _ := h.Tasks.Get(c)
 
-	if got := sendSetCaps(t, h, opConnAt("9970"), boundReq(t, c, capsPtr(protocol.Capability_FileRead), nil)); got.Status != protocol.SetCapsStatus_Ok {
+	if got := sendSetCaps(t, h, opConnAt(h, "9970"), boundReq(t, c, capsPtr(protocol.Capability_FileRead), nil)); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v", got.Status)
 	}
 	e, _ := h.Tasks.Get(c)
@@ -44,7 +47,7 @@ func TestSetCapsBoundHalvesAlone(t *testing.T) {
 	}
 
 	none := authority.Scope{Base: protocol.ScopeBase_None}
-	sendSetCaps(t, h, opConnAt("9971"), boundReq(t, c, nil, &none))
+	sendSetCaps(t, h, opConnAt(h, "9971"), boundReq(t, c, nil, &none))
 	e, _ = h.Tasks.Get(c)
 	if e.DelegateCaps != protocol.Capability_FileRead || !reflect.DeepEqual(e.DelegateScope, none) {
 		t.Errorf("delegate scope only: %+v", e.Grant())
@@ -55,7 +58,7 @@ func TestSetCapsBoundInvalidScope(t *testing.T) {
 	h, _, c, _, _ := scopeFixture(t)
 	req := boundReq(t, c, nil, scopePtr(authority.Scope{}))
 	req.DelegateScope.VisBase = protocol.ScopeBase_Global // without vis_base_present: non-canonical
-	if got := sendSetCaps(t, h, opConnAt("9972"), req); got.Status != protocol.SetCapsStatus_InvalidScope {
+	if got := sendSetCaps(t, h, opConnAt(h, "9972"), req); got.Status != protocol.SetCapsStatus_InvalidScope {
 		t.Fatalf("status = %v, want invalid_scope", got.Status)
 	}
 	if e, _ := h.Tasks.Get(c); !reflect.DeepEqual(e.DelegateScope, authority.Scope{}) {
@@ -79,7 +82,7 @@ func TestCascadeWithBoundClampsTwoLevels(t *testing.T) {
 
 	req := boundReq(t, p, capsPtr(protocol.Capability_FileRead), scopePtr(authority.Scope{}))
 	req.SetCascade(true)
-	if got := sendSetCaps(t, h, opConnAt("9973"), req); got.Status != protocol.SetCapsStatus_Ok || len(got.Affected) != 3 {
+	if got := sendSetCaps(t, h, opConnAt(h, "9973"), req); got.Status != protocol.SetCapsStatus_Ok || len(got.Affected) != 3 {
 		t.Fatalf("status = %v affected = %d, want ok and 3", got.Status, len(got.Affected))
 	}
 	for _, id := range []string{c, g} {
@@ -101,7 +104,7 @@ func TestCascadeCapsOnlyLeavesBoundUntouched(t *testing.T) {
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_Spawn | protocol.Capability_FileRead}
 	req.SetCapsPresent(true)
 	req.SetCascade(true)
-	if got := sendSetCaps(t, h, opConnAt("9974"), req); got.Status != protocol.SetCapsStatus_Ok {
+	if got := sendSetCaps(t, h, opConnAt(h, "9974"), req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v", got.Status)
 	}
 	e, _ := h.Tasks.Get(g)
@@ -118,14 +121,14 @@ func TestBoundOnlyChangeClosesNoConns(t *testing.T) {
 	h.DropConnsForPrincipal = func(id string) int { dropped = append(dropped, id); return 1 }
 	h.Tasks.SetCaps(c, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: protocol.Capability_All}}, AuthorityWrite{})
 
-	got := sendSetCaps(t, h, opConnAt("9975"), boundReq(t, c, capsPtr(protocol.Capability_None), scopePtr(authority.Scope{Base: protocol.ScopeBase_None})))
+	got := sendSetCaps(t, h, opConnAt(h, "9975"), boundReq(t, c, capsPtr(protocol.Capability_None), scopePtr(authority.Scope{Base: protocol.ScopeBase_None})))
 	if got.ConnsClosed != 0 || len(dropped) != 0 {
 		t.Fatalf("bound-only narrowing closed %d (%v), want 0", got.ConnsClosed, dropped)
 	}
 
 	req := boundReq(t, c, capsPtr(protocol.Capability_FileRead), nil)
 	req.SetCascade(true)
-	got = sendSetCaps(t, h, opConnAt("9976"), req)
+	got = sendSetCaps(t, h, opConnAt(h, "9976"), req)
 	if got.ConnsClosed == 0 {
 		t.Fatal("a bound cascade that clamped a descendant's caps closed nothing")
 	}

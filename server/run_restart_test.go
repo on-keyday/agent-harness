@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"github.com/on-keyday/objtrsf/objproto"
 	"log/slog"
 	"os"
 	"testing"
@@ -71,6 +72,7 @@ func readoptedRun(t *testing.T, states []string, carry bool) (*TaskHandler, stri
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: NewSessionRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive,
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}.WithDefaults(protocol.TaskKind_Interactive)})
 	h.Tasks.Assign(id, testRunnerID("r1"), "", false)
