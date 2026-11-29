@@ -220,18 +220,29 @@ func TestRequireObjectAppliesTheCondition(t *testing.T) {
 	if call == nil {
 		t.Fatal("the router refused a conditioned bit in reach")
 	}
-	if _, v := call.RequireObject(protocol.Capability_ForwardLocal, call.Target(), ForwardObject(9000)); v.Kind != OutsideCondition {
+	if _, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject(9000)); v.Kind != OutsideCondition {
 		t.Errorf("port outside: %+v", v)
 	}
-	if _, v := call.RequireUnconditioned(protocol.Capability_ForwardLocal, call.Target()); v.Kind != OutsideCondition {
+	if _, v := call.RequireUnconditioned(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward); v.Kind != OutsideCondition {
 		t.Errorf("no object through a conditioned bit: %+v", v)
 	}
-	pm, v := call.RequireObject(protocol.Capability_ForwardLocal, call.Target(), ForwardObject(8005))
+	pm, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject(8005))
 	if v.Kind != Allowed || !pm.Covers(hexOf(c), 0) || pm.Covers("other", 0) {
 		t.Errorf("port inside: %+v", v)
 	}
-	if call.TargetPermit().Covers(hexOf(c), 0) != true || call.TargetPermit().Covers("other", 0) {
-		t.Error("TargetPermit does not cover exactly the admitted task")
+	if !call.TargetPermit().Covers(hexOf(c), uint64(protocol.TaskControlKind_OpenPortForward)) ||
+		call.TargetPermit().Covers("other", uint64(protocol.TaskControlKind_OpenPortForward)) ||
+		call.TargetPermit().Covers(hexOf(c), uint64(protocol.TaskControlKind_SessionMode)) {
+		t.Error("TargetPermit does not cover exactly the admitted task for the admitting kind")
+	}
+	// Another kind's admission admits nothing to an object check.
+	if _, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_RegisterPortForward, protocol.Capability_ForwardLocal, ForwardObject(8005)); v.Kind == Allowed {
+		t.Error("an OpenPortForward admission admitted a RegisterPortForward object")
+	}
+	// I-1 of the review after Task 6: the bit is the admitted kind's, not the
+	// caller's choice, and a target must come from an admission.
+	if _, v := Resolve(f, TaskIdentity(c, noKey)).RequireUnconditioned(TestPermit[Admitted]("", 0), protocol.TaskControlKind_OpenExecRun); v.Kind == Allowed {
+		t.Error("RequireUnconditioned admitted a target no admission named")
 	}
 }
 
@@ -264,5 +275,21 @@ func TestRequireClause(t *testing.T) {
 	// A clause the request does not need is a caller bug: refused.
 	if _, v := RequireClause[RecordKeepClause](call, ""); v.Kind != NotFound {
 		t.Errorf("a clause the request does not carry: %+v", v)
+	}
+}
+
+// A re-key reaches its credential through credential_issue's OWN scope (the
+// central bit of CredentialRekey): narrowing that bit alone refuses it, as
+// scope_percap_completeness_test used to pin from the server source.
+func TestRequireRekeyResolvesThroughCredentialIssuesScope(t *testing.T) {
+	f, _, c, g, _ := family()
+	p := Resolve(f, TaskIdentity(c, noKey))
+	if _, ok := p.RequireRekey(hexOf(g)); !ok {
+		t.Fatal("a descendant in subtree scope: refused")
+	}
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_CredentialIssue, Base: protocol.ScopeBase_None}}})
+	if _, ok := p.RequireRekey(hexOf(g)); ok {
+		t.Fatal("credential_issue narrowed to none still reaches a descendant")
 	}
 }

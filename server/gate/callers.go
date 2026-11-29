@@ -47,5 +47,13 @@ var InternalPermitCallers = map[string][]string{
 	"OnRunnerForward": {"port_forward_list.go:handleForwardEnded"},
 	"OnRunnerExec":    {"exec_run.go:handleExecRunFinished"},
 	"CascadeFrom":     {"set_caps_handler.go:finishSetCaps"},
-	"TestPermit":      {},
+	// Derived from a request's own Condition permit; listed so that a
+	// handler holding one for another kind cannot end a forward or an exec it
+	// did not register.
+	"RegisteredBy": {
+		"port_forward.go:handleRegisterPortForward",
+		"port_forward.go:registerRemoteForward",
+	},
+	"RollbackOf": {"exec_run.go:openExecRun"},
+	"TestPermit": {},
 }

@@ -218,7 +218,7 @@ func apply(before []Task, c Change) ([]Task, error) {
 }
 
 // taskRegrant is the server's task-caller caps set (server/set_caps_handler.go
-// regrantReaches + grantFor): refused, with the not-found text, unless the
+// gate RequireRegrant + grantFor): refused, with the not-found text, unless the
 // target is a strict descendant of the actor inside its resume scope; then
 // each present half bounded by the actor as a re-granting resume bounds it.
 func taskRegrant(v view, c Regrant, t Task) (Task, error) {

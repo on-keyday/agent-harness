@@ -1,12 +1,14 @@
 package server
 
 import (
+	"encoding/hex"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -98,7 +100,7 @@ func (e *execActEnv) exec(t *testing.T, conn *fakeConn, req protocol.ExecRunRequ
 	e.runner.nextStreamID = trsf.StreamID(100 + 2*e.execs)
 	req.TaskId, req.PayloadStreamId = e.tid, execBodyStreamID
 	c := gcConn{fakeConn: conn, streams: map[trsf.StreamID]trsf.ReceiveStream{execBodyStreamID: &fakeRecv{data: body}}}
-	return e.h.handleOpenExecRun(c, pOf(e.h, c.ConnectionID()), &req)
+	return e.h.handleOpenExecRun(c, pOf(e.h, c.ConnectionID()), gate.TestPermit[gate.Admitted](hex.EncodeToString(req.TaskId.Id[:]), 0), &req)
 }
 
 // sentToRunner is the last exec the runner was told about: its envelope, and

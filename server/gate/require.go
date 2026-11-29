@@ -17,9 +17,23 @@ import (
 // exists only from the Router or a Resolve caller listed in callers.go);
 // TargetPermit and RequireClause read the Call's admitted target or request.
 
-// TargetPermit is the task the Router admitted, as a permit. It panics on a
-// route whose target names no task, as Target does.
-func (c *Call[C]) TargetPermit() TaskPermit { return permitFor[Admitted](c.Target(), 0) }
+// TargetPermit is the task the Router admitted, as a permit whose object is
+// the request's kind: an effect asks Covers(task, uint64(kind)) for the kind
+// whose route admitted it, so another route's admission (one that checked
+// different clauses, or only visibility) does not stand in for it. It panics
+// on a route whose target names no task, as Target does.
+func (c *Call[C]) TargetPermit() TaskPermit {
+	return permitFor[Admitted](c.Target(), uint64(c.req.Header.Kind))
+}
+
+// admittedTarget is the task admitted names when it is the Router's admission
+// for kind; "" otherwise.
+func admittedTarget(admitted TaskPermit, kind protocol.TaskControlKind) string {
+	if admitted.target == "" || !admitted.Covers(admitted.target, uint64(kind)) {
+		return ""
+	}
+	return admitted.target
+}
 
 // ForwardObject is the object a forward's grant condition is checked against:
 // its port.
@@ -90,27 +104,41 @@ func (p Principal) RequireExec(id uint64) (Permit[ExecKill], Verdict) {
 	return permitFor[ExecKill](e.TaskHex, id), allowed()
 }
 
-// RequireObject admits obj inside targetHex, the target of a
-// ConditionedTarget route: the Router admitted the task with bit's condition
+// RequireObject admits obj inside the task a ConditionedTarget route of kind
+// admitted (Call.TargetPermit): the Router admitted it with bit's condition
 // left out, so this is the check the condition gets. A refusal is about an
 // object on a target already in reach, so it is named (OutsideCondition)
-// rather than hidden. The permit covers targetHex alone.
-func (p Principal) RequireObject(bit protocol.Capability, targetHex string, obj authority.Object) (Permit[Condition], Verdict) {
-	if !p.AuthorizeObject(bit, targetHex, obj) {
+// rather than hidden. An admission of another kind admits nothing here. The
+// permit covers the admitted task alone.
+func (p Principal) RequireObject(admitted TaskPermit, kind protocol.TaskControlKind, bit protocol.Capability, obj authority.Object) (Permit[Condition], Verdict) {
+	target := admittedTarget(admitted, kind)
+	if target == "" {
+		slog.Error("gate: RequireObject without the admission of its kind", "kind", kind)
 		return Permit[Condition]{}, outsideCondition()
 	}
-	return Permit[Condition]{target: targetHex, anyObject: true, ok: true}, allowed()
+	if !p.AuthorizeObject(bit, target, obj) {
+		return Permit[Condition]{}, outsideCondition()
+	}
+	return Permit[Condition]{target: target, anyObject: true, ok: true}, allowed()
 }
 
-// RequireUnconditioned admits a request on targetHex that names no object:
-// only an unconditioned bit reaches the target (InScope reaches nothing
-// through a conditioned one), so an object-bounded holder is refused
-// OutsideCondition.
-func (p Principal) RequireUnconditioned(bit protocol.Capability, targetHex string) (Permit[Condition], Verdict) {
-	if !p.InScope(bit, targetHex) {
+// RequireUnconditioned admits a request of kind that names no object, on the
+// task the Router admitted for it: only an unconditioned kind's central bit
+// reaches the target (InScope reaches nothing through a conditioned one), so
+// an object-bounded holder is refused OutsideCondition. The bit is the kind's
+// own, which the Router checked when it admitted the task; InScope does not
+// check it again.
+func (p Principal) RequireUnconditioned(admitted TaskPermit, kind protocol.TaskControlKind) (Permit[Condition], Verdict) {
+	target := admittedTarget(admitted, kind)
+	bit, ok := authority.CentralCap(kind)
+	if target == "" || !ok {
+		slog.Error("gate: RequireUnconditioned without the admission of a central kind", "kind", kind)
 		return Permit[Condition]{}, outsideCondition()
 	}
-	return Permit[Condition]{target: targetHex, anyObject: true, ok: true}, allowed()
+	if !p.InScope(bit, target) {
+		return Permit[Condition]{}, outsideCondition()
+	}
+	return Permit[Condition]{target: target, anyObject: true, ok: true}, allowed()
 }
 
 // RequireClause checks the clause the route deferred to its handler (D11),
@@ -233,7 +261,10 @@ func (p Principal) RequireRegrant(targetHex string) (Permit[Regrant], bool) {
 // covers. An operator hands someone else's credential over by reparenting it.
 // Out of reach answers no_such_task, as an id outside the scope does.
 func (p Principal) RequireRekey(idHex string) (Permit[Rekey], bool) {
-	central, _ := authority.CentralCap(protocol.TaskControlKind_CredentialRekey)
+	central, ok := authority.CentralCap(protocol.TaskControlKind_CredentialRekey)
+	if !ok {
+		panic("gate: CredentialRekey has no central capability")
+	}
 	if !p.InScope(central, idHex) {
 		return Permit[Rekey]{}, false
 	}

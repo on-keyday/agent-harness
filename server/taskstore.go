@@ -1909,10 +1909,11 @@ func (s *TaskStore) SetRecord(id string, on bool) error {
 // to foreground clears it. Refused for a Queued task (Tick never places a
 // foreground one, so it would never start), a terminal one, and a oneshot.
 //
-// p is the session-mode request's admitted target (Call.TargetPermit); a task
-// it does not cover is answered ErrSwitchNotFound.
+// p is the SessionMode route's admission of id (Call.TargetPermit), which
+// checked cancel and the task in its scope; anything else is answered
+// ErrSwitchNotFound.
 func (s *TaskStore) SwitchRunMode(p gate.TaskPermit, id string, mode protocol.RunMode, cond RunConditions, now int64) (TaskEntry, error) {
-	if !p.Covers(id, 0) {
+	if !p.Covers(id, uint64(protocol.TaskControlKind_SessionMode)) {
 		return TaskEntry{}, ErrSwitchNotFound
 	}
 	e, err := s.switchRunModeLocked(id, mode, cond, now)

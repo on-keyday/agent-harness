@@ -321,7 +321,7 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	protocol.TaskControlKind_PermissionDenied: NeedNotRequest,
 
 	// The operator, or a task holding resume over a strict descendant of
-	// itself (the server's regrantReaches); SetParent is operator-only.
+	// itself (gate.Principal.RequireRegrant); SetParent is operator-only.
 	protocol.TaskControlKind_SetCaps:    NeedIdentity,
 	protocol.TaskControlKind_SetParent:  NeedIdentity,
 	protocol.TaskControlKind_TaskRename: NeedIdentity,

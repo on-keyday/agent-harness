@@ -23,7 +23,7 @@ import (
 // protocol — that protocol has no exit shape and deliberately does not grow
 // one. And it is registered, because it lives long enough to be listed and
 // killed.
-func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, req *protocol.ExecRunRequest) protocol.ExecRunResponse {
+func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, admitted gate.TaskPermit, req *protocol.ExecRunRequest) protocol.ExecRunResponse {
 	errResp := func(s protocol.ExecRunStatus) protocol.ExecRunResponse {
 		return protocol.ExecRunResponse{Status: s}
 	}
@@ -34,7 +34,7 @@ func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, req *
 	if st != protocol.ExecRunStatus_Ok {
 		return errResp(st)
 	}
-	argv, act, permit, st := h.execGate(p, hex.EncodeToString(req.TaskId.Id[:]), body)
+	argv, act, permit, st := h.execGate(p, admitted, body)
 	if st != protocol.ExecRunStatus_Ok {
 		return errResp(st)
 	}
@@ -58,14 +58,13 @@ func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, req *
 //     refused outside_condition.
 //
 // The permit it returns is what the open's effects take (openExecRun).
-func (h *TaskHandler) execGate(p gate.Principal, targetHex string, body *protocol.ExecRunBody) ([]string, *execAction, gate.Permit[gate.Condition], protocol.ExecRunStatus) {
+func (h *TaskHandler) execGate(p gate.Principal, admitted gate.TaskPermit, body *protocol.ExecRunBody) ([]string, *execAction, gate.Permit[gate.Condition], protocol.ExecRunStatus) {
 	var none gate.Permit[gate.Condition]
-	run := requiredCentral(protocol.TaskControlKind_OpenExecRun)
 	if !body.ActionPresent() {
 		if body.Argv.ArgvLen == 0 {
 			return nil, nil, none, protocol.ExecRunStatus_EmptyArgv
 		}
-		permit, v := p.RequireUnconditioned(requiredCentral(protocol.TaskControlKind_OpenExecRun), targetHex)
+		permit, v := p.RequireUnconditioned(admitted, protocol.TaskControlKind_OpenExecRun)
 		if v.Kind != gate.Allowed {
 			return nil, nil, none, protocol.ExecRunStatus_OutsideCondition
 		}
@@ -82,7 +81,8 @@ func (h *TaskHandler) execGate(p gate.Principal, targetHex string, body *protoco
 	if !ok {
 		return nil, nil, none, protocol.ExecRunStatus_NoSuchAction
 	}
-	permit, v := p.RequireObject(run, targetHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: inv.Id.Id})
+	permit, v := p.RequireObject(admitted, protocol.TaskControlKind_OpenExecRun, requiredCentral(protocol.TaskControlKind_OpenExecRun),
+		authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: inv.Id.Id})
 	if v.Kind != gate.Allowed {
 		return nil, nil, none, protocol.ExecRunStatus_OutsideCondition
 	}
