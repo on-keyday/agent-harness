@@ -311,6 +311,8 @@ fi
 # go before `run`); SCOPE, when set, is the command podman is exec'd under.
 runtime="${runtime_flag:-runc}"
 runsc_bin=""
+mem_limit="${HARNESS_SANDBOX_MEMORY:-3g}"   # see "Container memory bound" below
+mem_note=""
 declare -a PODMAN_GLOBAL=() SCOPE=()
 case "$runtime" in
   runc) ;;
@@ -331,6 +333,35 @@ case "$runtime" in
     # itself never holds CAP_NET_RAW (gosu drops to the keep-id uid).
     PODMAN_GLOBAL=( --runtime "$runsc_bin" --runtime-flag ignore-cgroups )
     if [ "$fw_mode" = proxy ]; then PODMAN_GLOBAL+=( --runtime-flag net-raw ); fi
+    # Memory: gVisor ignores --memory (with ignore-cgroups nothing places the
+    # sandbox in the container cgroup; measured: 1.5 GiB allocated under a 512m
+    # limit). So podman is exec'd inside a systemd user scope carrying the bound.
+    # Exceeding it kills the scope's podman, conmon, sentry and gofer: the whole
+    # session ends, where runc kills only the largest process inside. The
+    # sentry's own memory counts against the bound too.
+    #   --cgroup-manager=cgroupfs: with the systemd manager podman puts conmon
+    #     (and so the sentry) in a scope of its own, outside this bound.
+    #   BindsTo/After the runner's unit: the scope takes podman out of the unit's
+    #     cgroup, so a runner restart would otherwise leave the sandbox running
+    #     with no reaper. Bound, it stops with the unit, as a runc task does.
+    #     Measured: stopping the unit left no container and no sentry.
+    if [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; then
+      if [[ ! "$mem_limit" =~ ^[0-9]+[bkmgBKMG]?$ ]]; then
+        echo "[agent-in-podman] --runtime=gvisor: HARNESS_SANDBOX_MEMORY=$mem_limit: not a size (want e.g. 3g, 512m, or none)" >&2
+        exit 2
+      fi
+      mem_systemd=$(printf %s "$mem_limit" | sed 's/[bB]$//; s/k$/K/; s/m$/M/; s/g$/G/')
+      if ! systemd-run --user --scope --quiet --collect true; then
+        echo "[agent-in-podman] --runtime=gvisor bounds memory with a systemd user scope and cannot create one; set HARNESS_SANDBOX_MEMORY=none to start without a bound" >&2
+        exit 2
+      fi
+      scope_unit=$(sed -n 's|^0::.*/\([^/]*\.service\)$|\1|p' /proc/self/cgroup)
+      SCOPE=( systemd-run --user --scope --quiet --collect -p "MemoryMax=$mem_systemd" -p MemorySwapMax=0 )
+      if [ -n "$scope_unit" ]; then SCOPE+=( -p "BindsTo=$scope_unit" -p "After=$scope_unit" ); fi
+      SCOPE+=( -- )
+      PODMAN_GLOBAL=( --cgroup-manager=cgroupfs "${PODMAN_GLOBAL[@]}" )
+      mem_note="(scope) bind=${scope_unit:-none}"
+    fi
     ;;
   *)
     echo "[agent-in-podman] --runtime: unknown '$runtime' (want: runc|gvisor)" >&2
@@ -1262,14 +1293,15 @@ fi
 # cold `go build ./...` peaks near 0.9 GB and the agent itself ~0.6 GB, so 3g
 # leaves headroom while still bounding the blast radius. HARNESS_SANDBOX_MEMORY
 # overrides; "none" removes the bound.
-mem_limit="${HARNESS_SANDBOX_MEMORY:-3g}"
+# Under --runtime=gvisor the bound is the systemd scope set up with the runtime
+# above, and --memory is not passed.
 declare -a MEMLIMIT=()
 if [ "$runtime" = runc ] && [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; then
   MEMLIMIT=( --memory "$mem_limit" --memory-swap "$mem_limit" )
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none} runtime=$runtime$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
+echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
 
 # Container lifecycle. We MUST `exec` podman so it stays the foreground owner of
 # the TTY — otherwise interactive keystrokes never reach claude. But with exec,

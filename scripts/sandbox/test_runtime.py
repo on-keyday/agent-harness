@@ -179,6 +179,84 @@ class RuntimeTests(unittest.TestCase):
         result, _ = self.run_wrapper()
         self.assertIn(" runtime=runc", self.summary(result.stderr))
 
+    # --- gVisor memory bound: a systemd scope ---------------------------------
+
+    def systemd_calls(self, calls):
+        return [c[1:] for c in calls if c[0] == "systemd-run"]
+
+    def scope_call(self, calls):
+        return next(c for c in self.systemd_calls(calls) if "podman" in c)
+
+    @staticmethod
+    def own_unit():
+        for line in Path("/proc/self/cgroup").read_text().splitlines():
+            if line.startswith("0::"):
+                last = line.rsplit("/", 1)[-1]
+                return last if last.endswith(".service") else None
+        return None
+
+    def test_gvisor_probe_runs_first(self):
+        result, calls = self.run_wrapper("--runtime=gvisor")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.systemd_calls(calls)[0], ["--user", "--scope", "--quiet", "--collect", "true"])
+
+    def test_gvisor_scope_wraps_podman(self):
+        result, calls = self.run_wrapper("--runtime=gvisor")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sc = self.scope_call(calls)
+        self.assertEqual(sc[:4], ["--user", "--scope", "--quiet", "--collect"])
+        head, tail = sc[:sc.index("--")], sc[sc.index("--") + 1:]
+        self.assertIn("MemoryMax=3G", head)
+        self.assertEqual(head[head.index("MemoryMax=3G") - 1], "-p")
+        self.assertIn("MemorySwapMax=0", head)
+        self.assertEqual(tail[:2], ["podman", "--cgroup-manager=cgroupfs"])
+        self.assertIn("--runtime", self.global_flags(tail))
+        self.assertNotIn("--memory", tail)
+
+    def test_gvisor_scope_binding_follows_own_cgroup(self):
+        result, calls = self.run_wrapper("--runtime=gvisor")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sc = self.scope_call(calls)
+        head = sc[:sc.index("--")]
+        unit = self.own_unit()
+        if unit:
+            self.assertIn(f"BindsTo={unit}", head)
+            self.assertIn(f"After={unit}", head)
+            self.assertIn(f" bind={unit}", self.summary(result.stderr))
+        else:
+            self.assertFalse([a for a in head if a.startswith(("BindsTo=", "After="))])
+            self.assertIn(" bind=none", self.summary(result.stderr))
+
+    def test_gvisor_memory_units_converted(self):
+        for given, want in (("512m", "MemoryMax=512M"), ("1073741824", "MemoryMax=1073741824"), ("2G", "MemoryMax=2G")):
+            with self.subTest(given=given):
+                if self.log.exists():
+                    self.log.unlink()
+                result, calls = self.run_wrapper("--runtime=gvisor", env_extra={"HARNESS_SANDBOX_MEMORY": given})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(want, self.scope_call(calls))
+
+    def test_gvisor_bad_memory_refused(self):
+        for given in ("3GB", "3gi", "-1"):
+            with self.subTest(given=given):
+                result = self.refused("--runtime=gvisor", env_extra={"HARNESS_SANDBOX_MEMORY": given})
+                self.assertIn(given, result.stderr)
+
+    def test_gvisor_probe_failure_refused(self):
+        result = self.refused("--runtime=gvisor", env_extra={"STUB_SYSTEMD_RC": "1"})
+        self.assertIn("HARNESS_SANDBOX_MEMORY=none", result.stderr)
+
+    def test_gvisor_memory_none_no_scope(self):
+        result, calls = self.run_wrapper("--runtime=gvisor", env_extra={"HARNESS_SANDBOX_MEMORY": "none"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.systemd_calls(calls))
+        self.assertFalse(any(a.startswith("--cgroup-manager") for a in self.podman_run(calls)))
+
+    def test_runc_never_scoped(self):
+        result, calls = self.run_wrapper()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.systemd_calls(calls))
+
 
 if __name__ == "__main__":
     unittest.main()
