@@ -147,22 +147,27 @@ func OnRunnerExec(f Facts, cid objproto.ConnectionID, id uint64) (RunnerExecRepo
 
 // ForwardOwner ends the one forward its registration made: the registering
 // client withdrawing it by closing its control stream, while its connection
-// may still be up.
+// may still be up. It is bound to the task the registration was checked
+// against as well as the id, so it ends nothing on another task.
 type ForwardOwner struct {
-	id uint64
-	ok bool
+	task    string
+	anyTask bool // a TestPermit's owner
+	id      uint64
+	ok      bool
 }
 
-func (o ForwardOwner) CoversForward(f ForwardFacts) bool { return o.ok && f.ID == o.id }
-func (ForwardOwner) sealed()                             {}
+func (o ForwardOwner) CoversForward(f ForwardFacts) bool {
+	return o.ok && f.ID == o.id && (o.anyTask || f.TaskHex == o.task)
+}
+func (ForwardOwner) sealed() {}
 
 // RegisteredBy is the owner of the forward id that a registration admitted
-// by p made. An invalid p gives an owner that covers nothing.
+// by p made on p's target. An invalid p gives an owner that covers nothing.
 func RegisteredBy(p Permit[Condition], forwardID uint64) ForwardOwner {
-	if !p.ok {
+	if !p.ok || (p.target == "" && !p.anyTarget) {
 		return ForwardOwner{}
 	}
-	return ForwardOwner{id: forwardID, ok: true}
+	return ForwardOwner{task: p.target, anyTask: p.anyTarget, id: forwardID, ok: true}
 }
 
 // ExecRollback ends the exec an open admitted by a Condition permit just

@@ -1606,29 +1606,9 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 		s.activeConnsMu.Lock()
 		delete(s.activeConns, session.ConnectionID())
 		s.activeConnsMu.Unlock()
-		// The identity goes before what the connection held: the drops below
-		// end its forwards and execs with a permit minted from the fact that
-		// it no longer has one (gate.OnConnGone). The conn_closed event above
-		// still names the principal.
+		// After conn_closed, which still names the principal.
 		if s.taskHandler != nil {
-			s.taskHandler.ForgetIdentity(session.ConnectionID())
-		}
-		// Port-forward registrations are keyed to this connection. Their control
-		// stream only signals teardown when the CLIENT closes it, which an
-		// abruptly-dead client never does, so drop them here or they outlive the
-		// connection forever. See DropPortForwardsForConn.
-		//
-		// Execs are keyed the same way and had the same hole, for a slightly
-		// different reason: their stream DOES end, and the runner reads that as
-		// end-of-input while the child runs on. Without this a Ctrl-C'd `exec`
-		// left its row in `exec ls` and its process on the runner.
-		if s.taskHandler != nil {
-			s.taskHandler.DropPortForwardsForConn(session.ConnectionID())
-			// The other side of the same fact: a RUNNER connection ending takes
-			// its session's forward state with it (RunHandle.Close).
-			s.taskHandler.DropRunnerStateForwards(session.ConnectionID())
-			s.taskHandler.DropExecRunsForConn(session.ConnectionID())
-			s.taskHandler.DropIdleWatchersForConn(session.ConnectionID())
+			s.taskHandler.ConnectionEnded(session.ConnectionID())
 		}
 	}()
 

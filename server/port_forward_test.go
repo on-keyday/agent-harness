@@ -476,7 +476,8 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 }
 
 // TestKillPortForward_InvisibleForwardNoSuchForward proves the enumeration-
-// oracle fix at the killPortForward level (as opposed to
+// oracle fix below dispatch: through RequireForward (forwardPermit), whose
+// refusal gives killPortForward the zero permit (as opposed to
 // TestDirectionGate/kill_invisible_forward_no_such_forward_not_denied in
 // capabilities_test.go, which proves it at the Handle() dispatch level): a
 // forward that exists but belongs to a task outside the caller's subtree

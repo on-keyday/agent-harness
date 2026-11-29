@@ -135,6 +135,8 @@ func TestInternalConstructorsCheckTheirFact(t *testing.T) {
 		t.Error("RegisteredBy(7) does not cover forward 7")
 	} else if other := (ForwardFacts{ID: 8, TaskHex: "t1"}); o.CoversForward(other) {
 		t.Error("RegisteredBy(7) covers forward 8")
+	} else if elsewhere := (ForwardFacts{ID: 7, TaskHex: "t2"}); o.CoversForward(elsewhere) {
+		t.Error("RegisteredBy(t1, 7) covers a forward 7 of t2")
 	}
 	if rb := RollbackOf(cond, 9); !rb.CoversExec(ex) {
 		t.Error("RollbackOf(t1, 9) does not cover exec 9 of t1")

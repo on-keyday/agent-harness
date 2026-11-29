@@ -139,3 +139,31 @@ func TestInternalTeardownRefusedWithoutItsFact(t *testing.T) {
 		t.Fatal("the connection's drop after its identity was forgotten left the forward")
 	}
 }
+
+// Review Focus 1 at the unit level, in make test: a connection's end drops its
+// forwards and execs. ConnectionEnded forgets the identity before the drops,
+// whose permits are minted from the connection having none; in the other
+// order every drop refuses and both outlive the connection. (The same
+// property through a real client close is integration
+// TestExecRunE2E/an_exec_ends_with_its_clients_connection.)
+func TestConnectionEndedDropsWhatTheConnectionHeld(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	taskHex := addRunningTask(t, h, 0x76, "runner-1")
+	cid := tcid("client-ending")
+	recordOperator(h, cid)
+	fid := h.pforwards().add(&portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: taskHex,
+		control: newRecordingBidiStream(1), clientCxn: &fakeConn{nextStreamID: 1}, clientCID: cid})
+	eid := h.execs().add(&execRun{taskIDHex: taskHex, clientCID: cid, control: newRecordingBidiStream(2)})
+
+	h.ConnectionEnded(cid)
+
+	if h.identityOf(cid) != (gate.Identity{}) {
+		t.Error("the identity outlived the connection")
+	}
+	if _, ok := h.pforwards().get(fid); ok {
+		t.Error("the connection's forward outlived it")
+	}
+	if _, ok := h.execs().get(eid); ok {
+		t.Error("the connection's exec outlived it")
+	}
+}

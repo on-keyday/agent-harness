@@ -125,6 +125,30 @@ func (h *TaskHandler) ForgetIdentity(cid objproto.ConnectionID) {
 	delete(h.identities, cid)
 }
 
+// ConnectionEnded releases what a connection held, in the order its permits
+// need: the identity first, because the drops end its forwards and execs with
+// a permit minted from the fact that it has none any more (gate.OnConnGone).
+// Called from the connection's teardown, after conn_closed (which still names
+// the principal) and after a runner's registration is removed (which
+// DropRunnerStateForwards' gate.OnRunnerGone reads).
+//
+// Port-forward registrations are keyed to the connection. Their control
+// stream only signals teardown when the CLIENT closes it, which an
+// abruptly-dead client never does, so they are dropped here or outlive the
+// connection forever (DropPortForwardsForConn). Execs are keyed the same way:
+// their stream DOES end, but the runner reads that as end-of-input while the
+// child runs on, so a Ctrl-C'd `exec` left its row in `exec ls` and its
+// process on the runner. The other side of the same fact: a RUNNER
+// connection ending takes its session's forward state with it
+// (RunHandle.Close).
+func (h *TaskHandler) ConnectionEnded(cid objproto.ConnectionID) {
+	h.ForgetIdentity(cid)
+	h.DropPortForwardsForConn(cid)
+	h.DropRunnerStateForwards(cid)
+	h.DropExecRunsForConn(cid)
+	h.DropIdleWatchersForConn(cid)
+}
+
 // recordIdentity is the one write of a connection's identity. Only the
 // handshake functions call it (RecordClientIdentity, RecordCredentialIdentity).
 func (h *TaskHandler) recordIdentity(cid objproto.ConnectionID, id gate.Identity) {

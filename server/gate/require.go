@@ -12,10 +12,10 @@ import (
 // The checks a requirement decided after a lookup needs (spec §5.4). Each
 // runs the check its handler ran inline before phase 2, in the same order,
 // and answers with a Verdict the handler maps to its kind's own answer; an
-// allowed check also returns the permit the guarded effect takes. The
-// methods that need only the caller are the Principal's (a Principal exists
-// only from the Router or a Resolve caller listed in callers.go); those that
-// need the admitted target or the request are the Call's.
+// allowed check also returns the permit the guarded effect takes. Most are
+// the Principal's, taking what they check against as arguments (a Principal
+// exists only from the Router or a Resolve caller listed in callers.go);
+// TargetPermit and RequireClause read the Call's admitted target or request.
 
 // TargetPermit is the task the Router admitted, as a permit. It panics on a
 // route whose target names no task, as Target does.

@@ -662,6 +662,28 @@ phase is decided with P2b:
 - `Router.Serve` accepts any `Identity`; today its only caller is `Handle`,
   and no guard enforces that.
 
+Found by the review after Task 4 and left open (2026-11-30):
+- **Raw registry removes.** `pforwards().remove` is still callable without a
+  permit. Today it is called in the registration rollbacks
+  (`port_forward.go`) and in teardown. G2 (P3) is the guard for raw registry
+  access. `handleForwardSetupResult` accepts a setup result from any runner
+  (I9's shape), so a runner can trigger a rollback of another runner's
+  pending registration; that is B2 (P4).
+- **Reused connection ids.** When a new connection identifies, or a runner
+  registers, on an ended connection's cid before that connection's drops
+  run, `OnConnGone` / `OnRunnerGone` refuse and the old forwards and execs
+  stay (with a `slog.Error`). The old order had the reverse race: the late
+  `ForgetIdentity` could wipe the new connection's identity.
+- **A resume between a task's end and its reap.** `reapTaskPortForwards`
+  now runs only while the task is ended (`OnTaskEnded`). A resume that makes
+  it Running again before the `task_ended` closure reaps leaves the previous
+  run's forwards up; before P2a they were reaped unconditionally. A fix
+  records the run on each forward and mints the permit for (task, run).
+- **`Permit[Condition]` does not say which bit admitted it.** An exec_run
+  Condition permit on T would satisfy a forward registration on T. This
+  follows the spec's single `Condition` marker (§5.4); a marker per bit would
+  remove it.
+
 Both questions below are **DECIDED (operator, 2026-11-30): Q1 (a), Q2 add**.
 Either way, every request is answered as today. Q2 "add" means the effect
 always takes `FromSchedule`, whose permit carries the stored grant that the
