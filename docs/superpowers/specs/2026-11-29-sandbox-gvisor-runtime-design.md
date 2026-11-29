@@ -239,9 +239,12 @@ syscalls hit the sentry, not the host kernel) and what it loosens
 - Keeps: every row of §1 except the ip firewall mode, which is refused rather
   than weakened.
 - Loosens, each only when needed: `net-raw` (proxy mode; agent holds no
-  CAP_NET_RAW), `host-uds=open` (relay; the only host socket mounted is the
-  relay's, inside a directory only the proxy uid may enter,
-  `entrypoint.sh:40-48`).
+  CAP_NET_RAW), `host-uds=open` (relay mounted). The relay socket sits in a
+  directory only the proxy uid may enter (`entrypoint.sh:40-48`), but
+  `host-uds=open` makes ANY host socket inside any bind mount connectable,
+  the read-write worktree included — which is what runc allows anyway, so
+  nothing is lost against runc. (An earlier draft said only the relay socket
+  was exposed; corrected after the final review.)
 - Failure direction: a firewall that cannot be applied still refuses to start
   the agent (`entrypoint.sh:76-79`). Measured: nft under gVisor took exactly
   that path.
@@ -258,6 +261,30 @@ syscalls hit the sentry, not the host kernel) and what it loosens
    reaper; the default (runc) path once to show it is unchanged. `sandbox-bash`
    interactive under gVisor as the second agent.
 
+**Results (2026-11-29, at `1188a6c5`; runsc release-20261123.1):**
+
+1. `make scripts-test` green (153 sandbox tests). The final review also
+   compared base and head with stub podman/iptables: the runc `podman run`
+   argv is identical in 7 combinations, the runc firewall's iptables calls
+   identical.
+2. Through the wrapper (`bash-in-podman.sh --runtime=gvisor
+   --allow-domain=example.com`): proxy 200, other host 403, direct v4
+   refused, direct v6 does not complete, `unshare -U` refused, worktree file
+   owned by the host uid, PID 1 `podman-init`, kernel `4.19.0-gvisor`. Idle
+   scope `MemoryCurrent` 48 MB; a 4 GiB allocation under the default 3g →
+   scope `oom-kill`, wrapper exit 137 in 4 s, nothing left. Stand-in runner
+   unit: `stop` and `restart` each left no old container or sentry. Wedge
+   (an image whose gVisor final rule was a plain `-j REJECT`, agent hung on
+   `connect()`, wrapper pid killed): reaper logged `sentry kill … rc=0` then
+   `removed`, container gone in 7 s.
+3. Dummy harness: `sandbox-claude` one-shot under gVisor with credential
+   injection answered `4.19.0-gvisor 1000` from its Bash tool; the runc
+   one-shot was unchanged (`mem=3g runtime=runc`, host kernel). Interactive
+   `sandbox-claude` under gVisor took typed input and ran `uname -r`;
+   `session kill` removed the container in 2 s (podman's own `--rm` got
+   there before the reaper: `cid=no-cidfile`). Interactive `sandbox-bash`
+   under gVisor: `tty=/dev/pts/0`, `stty size` matched the resize.
+
 ## 6. Decisions
 
 | # | Decision | By |
@@ -265,13 +292,15 @@ syscalls hit the sentry, not the host kernel) and what it loosens
 | D1 | gVisor first; kata only if a root container daemon is accepted later | operator, 2026-11-29 |
 | D2 | Memory bound: outer systemd scope, gVisor only (§3.5) | operator, 2026-11-29 |
 | D3 | Selected per task by a wrapper flag, not new presets: presets would add six `--agents all` entries to every slot | Claude |
-| D4 | runc path unchanged byte-for-byte, including the firewall script's nft path and `icmp-admin-prohibited` | Claude |
+| D4 | runc path unchanged byte-for-byte, including the firewall script's nft path and `icmp-admin-prohibited`. As built: the `podman run` argv and every iptables call are identical; the firewall's closing echo now names the backend (`backend=iptables;`) | Claude |
 | D5 | Offline test: run the wrapper with stub `podman`, `systemd-run`, `systemctl` and `runsc` on PATH that record argv; assert the refusals (`--firewall`, unknown value, contradicting values, missing runsc, no user manager) and the gVisor argv (§3.3, §3.5), and that a runc invocation carries none of it | Claude |
 | D6 | `net-raw` and `host-uds=open` only in the modes that need them | Claude |
 | D7 | runsc located by `HARNESS_SANDBOX_RUNSC` or PATH; no install path baked into the repo | Claude |
 | D8 | IPv6 policy failures are fatal under gVisor (measured: they apply), runc v6 lines untouched | Claude |
 | D9 | The memory scope is bound to the wrapper's own `.service` unit, so a gVisor task dies with its runner like a runc task does (measured, §2) | Claude |
 | D10 | Reaper's `podman rm` unchanged; only the sentry-kill fallback is added (measured: default-flag rm works) | Claude |
+| D11 | Every gVisor refusal, the size check and the scope probe included, runs in the runtime block before the relay, history root or seccomp file is created, so a refusal leaves no host state (ruled during implementation: the plan had placed the probe in the memory block, after those) | Claude |
+| D12 | After the sentry kill the reaper polls `podman container exists` and counts the container removed: podman's own `--rm` cleanup deletes the cidfile first, which otherwise ended the loop with `removed=0` and kept the history root (found in the live wedge test) | Claude |
 
 ## 7. Left to the builder
 
