@@ -196,7 +196,9 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".InScope(") || strings.Contains(line, ".ActionSet(") ||
 			strings.Contains(line, ".ActionSetWith(") || strings.Contains(line, ".Authorize(") ||
 			strings.Contains(line, ".AuthorizeObject(") || strings.Contains(line, ".InScopeIgnoringCondition(") ||
-			strings.Contains(line, ".ResumeTargetAllowed(") || strings.Contains(line, ".ResizeAllowed(") {
+			strings.Contains(line, ".ResumeTargetAllowed(") || strings.Contains(line, ".ResizeAllowed(") ||
+			// The same resolutions returning a permit (authz gate P2a).
+			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") {
 			out = append(out, line)
 		}
 	}

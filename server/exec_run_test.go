@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -23,7 +24,7 @@ func TestExecRunFinishedPushesEventAndDrops(t *testing.T) {
 	ctrl := newRecordingBidiStream(1)
 	id := h.execs().add(&execRun{taskIDHex: "aaaa", argv: []string{"false"}, control: ctrl})
 
-	h.onExecRunFinished(&protocol.ExecRunFinished{
+	h.onExecRunFinished(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), &protocol.ExecRunFinished{
 		ExecId: id, ExitCode: 1, Kind: protocol.ExecEventKind_Exited,
 	})
 
@@ -92,7 +93,7 @@ func TestExecRunFinishedFailedCarriesDetail(t *testing.T) {
 	ctrl := newRecordingBidiStream(1)
 	id := h.execs().add(&execRun{taskIDHex: "aaaa", control: ctrl})
 
-	h.onExecRunFinished(&protocol.ExecRunFinished{
+	h.onExecRunFinished(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), &protocol.ExecRunFinished{
 		ExecId: id, ExitCode: -1, Kind: protocol.ExecEventKind_Failed,
 		Detail: []byte(`exec "nope": executable file not found in $PATH`),
 	})
@@ -114,7 +115,7 @@ func TestExecRunFinishedFailedCarriesDetail(t *testing.T) {
 func TestExecRunFinishedUnknownIDIsIgnored(t *testing.T) {
 	h := &TaskHandler{}
 	recordOperator(h, objproto.ConnectionID{})
-	h.onExecRunFinished(&protocol.ExecRunFinished{ExecId: 999, Kind: protocol.ExecEventKind_Exited})
+	h.onExecRunFinished(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), &protocol.ExecRunFinished{ExecId: 999, Kind: protocol.ExecEventKind_Exited})
 }
 
 // Every field of the client's request must survive the relay to the runner —
@@ -174,7 +175,7 @@ func TestRunnerExecRunRequestCarriesEveryField(t *testing.T) {
 func TestOpenExecRunRefusesEmptyArgv(t *testing.T) {
 	h := &TaskHandler{}
 	recordOperator(h, objproto.ConnectionID{})
-	resp := h.openExecRun(nil, &protocol.ExecRunRequest{}, &protocol.ExecRunBody{}, nil)
+	resp := h.openExecRun(gate.TestPermit[gate.Condition]("", 0), nil, &protocol.ExecRunRequest{}, &protocol.ExecRunBody{}, nil)
 	if resp.Status != protocol.ExecRunStatus_EmptyArgv {
 		t.Errorf("status = %v, want empty_argv", resp.Status)
 	}

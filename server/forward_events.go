@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // statsSweepInterval is how often the sweep looks for counters that moved, on
@@ -55,7 +57,18 @@ func (h *TaskHandler) emitExecEvent(kind protocol.StatusEventKind, e *execRun) {
 // ends one: the send-failure rollback, the child finishing, an explicit kill,
 // and the client's connection going away. The outcome is a parameter rather
 // than a call each site must remember: a site that omits it does not compile.
-func (h *TaskHandler) removeExec(execID uint64, kind protocol.ExecEventKind, exitCode int32) (*execRun, bool) {
+//
+// by is what may end it (spec §5.4, §5.5): an exec it does not cover is left
+// registered and reported as not removed.
+func (h *TaskHandler) removeExec(by gate.ExecEnd, execID uint64, kind protocol.ExecEventKind, exitCode int32) (*execRun, bool) {
+	cur, ok := h.execs().get(execID)
+	if !ok {
+		return nil, false
+	}
+	if by == nil || !by.CoversExec(execFacts(cur)) {
+		slog.Error("exec_run: removal without a permit covering the exec", "exec_id", execID)
+		return nil, false
+	}
 	e, ok := h.execs().remove(execID)
 	if ok {
 		h.emitExecEvent(protocol.StatusEventKind_ExecEnded, e)

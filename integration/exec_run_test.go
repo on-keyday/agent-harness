@@ -426,6 +426,34 @@ func TestExecRunE2E(t *testing.T) {
 		<-done
 	})
 
+	// An exec dies with its client's CONNECTION (DropExecRunsForConn), and
+	// nothing else ends this one: the stream's end only closes the child's
+	// input, and sleep 30 outlives the wait. The teardown ends it with a
+	// permit minted from the connection having no identity any more, so this
+	// fails if the identity is forgotten after the drop instead of before it
+	// (authz gate P2a, Review Focus 1).
+	t.Run("an_exec_ends_with_its_clients_connection", func(t *testing.T) {
+		leaver, err := cli.Dial(context.Background(), serverCID, protocol.ClientKind_Cli)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		go func() {
+			_, _ = leaver.ExecRun(context.Background(), taskID,
+				[]string{"sh", "-c", "sleep 30"}, cli.ExecRunOpts{})
+		}()
+		eventually(t, func() bool {
+			execs, err := c.ExecRunListWith(context.Background(), "")
+			return err == nil && len(execs) == 1
+		}, 10*time.Second, 100*time.Millisecond, "the leaving client's exec to appear in exec ls")
+
+		leaver.Close()
+
+		eventually(t, func() bool {
+			execs, err := c.ExecRunListWith(context.Background(), "")
+			return err == nil && len(execs) == 0
+		}, 10*time.Second, 100*time.Millisecond, "the exec to leave exec ls when its client's connection ended")
+	})
+
 	t.Run("terminal_task_that_ended_DIRTY_still_runs", func(t *testing.T) {
 		// The gate is the worktree, not the status. A task that ended with
 		// uncommitted work keeps its tree, and running git status or make test

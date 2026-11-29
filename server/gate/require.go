@@ -90,25 +90,27 @@ func (p Principal) RequireExec(id uint64) (Permit[ExecKill], Verdict) {
 	return permitFor[ExecKill](e.TaskHex, id), allowed()
 }
 
-// RequireObject admits obj inside the target of a ConditionedTarget route:
-// the Router admitted the task with bit's condition left out, so this is the
-// check the condition gets. A refusal is about an object on a target already
-// in reach, so it is named (OutsideCondition) rather than hidden.
-func (c *Call[C]) RequireObject(bit protocol.Capability, obj authority.Object) (Permit[Condition], Verdict) {
-	if !c.AuthorizeObject(bit, c.Target(), obj) {
+// RequireObject admits obj inside targetHex, the target of a
+// ConditionedTarget route: the Router admitted the task with bit's condition
+// left out, so this is the check the condition gets. A refusal is about an
+// object on a target already in reach, so it is named (OutsideCondition)
+// rather than hidden. The permit covers targetHex alone.
+func (p Principal) RequireObject(bit protocol.Capability, targetHex string, obj authority.Object) (Permit[Condition], Verdict) {
+	if !p.AuthorizeObject(bit, targetHex, obj) {
 		return Permit[Condition]{}, outsideCondition()
 	}
-	return Permit[Condition]{target: c.Target(), anyObject: true, ok: true}, allowed()
+	return Permit[Condition]{target: targetHex, anyObject: true, ok: true}, allowed()
 }
 
-// RequireUnconditioned admits a request that names no object: only an
-// unconditioned bit reaches the target (InScope reaches nothing through a
-// conditioned one), so an object-bounded holder is refused OutsideCondition.
-func (c *Call[C]) RequireUnconditioned(bit protocol.Capability) (Permit[Condition], Verdict) {
-	if !c.InScope(bit, c.Target()) {
+// RequireUnconditioned admits a request on targetHex that names no object:
+// only an unconditioned bit reaches the target (InScope reaches nothing
+// through a conditioned one), so an object-bounded holder is refused
+// OutsideCondition.
+func (p Principal) RequireUnconditioned(bit protocol.Capability, targetHex string) (Permit[Condition], Verdict) {
+	if !p.InScope(bit, targetHex) {
 		return Permit[Condition]{}, outsideCondition()
 	}
-	return Permit[Condition]{target: c.Target(), anyObject: true, ok: true}, allowed()
+	return Permit[Condition]{target: targetHex, anyObject: true, ok: true}, allowed()
 }
 
 // RequireClause checks the clause the route deferred to its handler (D11),

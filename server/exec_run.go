@@ -34,14 +34,14 @@ func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, req *
 	if st != protocol.ExecRunStatus_Ok {
 		return errResp(st)
 	}
-	argv, act, st := h.execGate(p, hex.EncodeToString(req.TaskId.Id[:]), body)
+	argv, act, permit, st := h.execGate(p, hex.EncodeToString(req.TaskId.Id[:]), body)
 	if st != protocol.ExecRunStatus_Ok {
 		return errResp(st)
 	}
 	if act != nil {
 		req, body = actionRun(req, body, argv)
 	}
-	return h.openExecRun(conn, req, body, act)
+	return h.openExecRun(permit, conn, req, body, act)
 }
 
 // execGate is exec_run's object gate, decided once the body is in hand
@@ -56,37 +56,42 @@ func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, req *
 //   - A raw argv: it passes only through an unconditioned exec_run — inScope
 //     reaches nothing through a conditioned bit, so an ActionSet holder is
 //     refused outside_condition.
-func (h *TaskHandler) execGate(p gate.Principal, targetHex string, body *protocol.ExecRunBody) ([]string, *execAction, protocol.ExecRunStatus) {
+//
+// The permit it returns is what the open's effects take (openExecRun).
+func (h *TaskHandler) execGate(p gate.Principal, targetHex string, body *protocol.ExecRunBody) ([]string, *execAction, gate.Permit[gate.Condition], protocol.ExecRunStatus) {
+	var none gate.Permit[gate.Condition]
 	run := requiredCentral(protocol.TaskControlKind_OpenExecRun)
 	if !body.ActionPresent() {
 		if body.Argv.ArgvLen == 0 {
-			return nil, nil, protocol.ExecRunStatus_EmptyArgv
+			return nil, nil, none, protocol.ExecRunStatus_EmptyArgv
 		}
-		if !p.InScope(requiredCentral(protocol.TaskControlKind_OpenExecRun), targetHex) {
-			return nil, nil, protocol.ExecRunStatus_OutsideCondition
+		permit, v := p.RequireUnconditioned(requiredCentral(protocol.TaskControlKind_OpenExecRun), targetHex)
+		if v.Kind != gate.Allowed {
+			return nil, nil, none, protocol.ExecRunStatus_OutsideCondition
 		}
-		return execArgvStrings(body.Argv), nil, protocol.ExecRunStatus_Ok
+		return execArgvStrings(body.Argv), nil, permit, protocol.ExecRunStatus_Ok
 	}
 	inv := body.Action()
 	if inv == nil || body.Argv.ArgvLen != 0 {
-		return nil, nil, protocol.ExecRunStatus_BadBody
+		return nil, nil, none, protocol.ExecRunStatus_BadBody
 	}
 	if h.Actions == nil {
-		return nil, nil, protocol.ExecRunStatus_NoSuchAction
+		return nil, nil, none, protocol.ExecRunStatus_NoSuchAction
 	}
 	rec, ok := h.Actions.Get(inv.Id.Id)
 	if !ok {
-		return nil, nil, protocol.ExecRunStatus_NoSuchAction
+		return nil, nil, none, protocol.ExecRunStatus_NoSuchAction
 	}
-	if !p.AuthorizeObject(run, targetHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: inv.Id.Id}) {
-		return nil, nil, protocol.ExecRunStatus_OutsideCondition
+	permit, v := p.RequireObject(run, targetHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: inv.Id.Id})
+	if v.Kind != gate.Allowed {
+		return nil, nil, none, protocol.ExecRunStatus_OutsideCondition
 	}
 	argv, err := actiondef.Resolve(&rec.Definition, inv.Values)
 	if err != nil {
 		slog.Info("exec_run: action values refused", "action", string(rec.Definition.Name), "err", err)
-		return nil, nil, protocol.ExecRunStatus_BadActionValues
+		return nil, nil, none, protocol.ExecRunStatus_BadActionValues
 	}
-	return argv, &execAction{id: inv.Id.Id, revision: rec.Revision, name: string(rec.Definition.Name)}, protocol.ExecRunStatus_Ok
+	return argv, &execAction{id: inv.Id.Id, revision: rec.Revision, name: string(rec.Definition.Name)}, permit, protocol.ExecRunStatus_Ok
 }
 
 // actionRun is the request and body an action runs as (C12, C17): the
@@ -141,7 +146,7 @@ func writeRunnerExecBody(st trsf.SendStream, encoded []byte) error {
 // openExecRun is handleOpenExecRun once the command body is in hand.
 // act is the action this exec runs (nil for a raw argv), recorded on the
 // registration for the listing and for kill's object gate.
-func (h *TaskHandler) openExecRun(conn ConnHandle, req *protocol.ExecRunRequest, body *protocol.ExecRunBody, act *execAction) protocol.ExecRunResponse {
+func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle, req *protocol.ExecRunRequest, body *protocol.ExecRunBody, act *execAction) protocol.ExecRunResponse {
 	errResp := func(s protocol.ExecRunStatus) protocol.ExecRunResponse {
 		return protocol.ExecRunResponse{Status: s}
 	}
@@ -149,6 +154,9 @@ func (h *TaskHandler) openExecRun(conn ConnHandle, req *protocol.ExecRunRequest,
 		return errResp(protocol.ExecRunStatus_EmptyArgv)
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
+	if !p.Covers(taskIDHex, 0) {
+		return errResp(protocol.ExecRunStatus_NotFound)
+	}
 	task, ok := h.Tasks.Get(taskIDHex)
 	if !ok {
 		return errResp(protocol.ExecRunStatus_NotFound)
@@ -221,7 +229,7 @@ func (h *TaskHandler) openExecRun(conn ConnHandle, req *protocol.ExecRunRequest,
 	// stream, AssignTask's pattern, because a runner can be on UDP too.
 	bodyStream := runner.Conn.CreateSendStream()
 	if bodyStream == nil {
-		h.removeExec(execID, protocol.ExecEventKind_Failed, -1)
+		h.removeExec(gate.RollbackOf(p, execID), execID, protocol.ExecEventKind_Failed, -1)
 		_ = dataStream.CloseBoth()
 		_ = ctrlStream.Close()
 		_ = runnerStream.CloseBoth()
@@ -231,7 +239,7 @@ func (h *TaskHandler) openExecRun(conn ConnHandle, req *protocol.ExecRunRequest,
 	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_OpenExecRun}
 	rreq.SetOpenExecRun(env)
 	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
-		h.removeExec(execID, protocol.ExecEventKind_Failed, -1)
+		h.removeExec(gate.RollbackOf(p, execID), execID, protocol.ExecEventKind_Failed, -1)
 		_ = dataStream.CloseBoth()
 		_ = ctrlStream.Close()
 		_ = runnerStream.CloseBoth()
@@ -255,7 +263,7 @@ func (h *TaskHandler) openExecRun(conn ConnHandle, req *protocol.ExecRunRequest,
 	// stop an id the runner had not heard of yet. Stop it now, after the open,
 	// so the runner sees the two in order.
 	if _, still := h.execs().get(execID); !still {
-		h.stopExecOnRunner(e, "client disconnected")
+		h.stopExecOnRunner(gate.RollbackOf(p, execID), e, "client disconnected")
 		return errResp(protocol.ExecRunStatus_InternalError)
 	}
 	// Announced only once the runner has been told, so a send failure does not
@@ -339,18 +347,21 @@ func execBodyStatus(err error) protocol.ExecRunStatus {
 // handleExecRunFinished accepts network reports only from the runner that owns
 // this exec. Execs can outlive their task, so use the exec's stored assignment.
 func (h *TaskHandler) handleExecRunFinished(conn ConnHandle, fin *protocol.ExecRunFinished) {
-	e, ok := h.execs().get(fin.ExecId)
-	if !ok || conn == nil || h.Registry == nil || !h.Registry.isCurrentRunner(conn.ConnectionID(), e.runnerID) {
+	if conn == nil {
 		return
 	}
-	h.onExecRunFinished(fin)
+	report, ok := gate.OnRunnerExec(gateFacts{h}, conn.ConnectionID(), fin.ExecId)
+	if !ok {
+		return
+	}
+	h.onExecRunFinished(report, fin)
 }
 
 // onExecRunFinished delivers the outcome to the waiting client and
 // deregisters. An unknown id is a no-op: the client may have gone away first,
 // taking the registration with it.
-func (h *TaskHandler) onExecRunFinished(fin *protocol.ExecRunFinished) {
-	e, ok := h.removeExec(fin.ExecId, fin.Kind, fin.ExitCode)
+func (h *TaskHandler) onExecRunFinished(by gate.ExecEnd, fin *protocol.ExecRunFinished) {
+	e, ok := h.removeExec(by, fin.ExecId, fin.Kind, fin.ExitCode)
 	if !ok {
 		return
 	}
@@ -497,27 +508,18 @@ func execRunInfo(e *execRun) protocol.ExecRunInfo {
 // stop. An out-of-scope target is reported as absent, because answering
 // "denied" would confirm that an exec the caller may not see exists.
 func (h *TaskHandler) handleExecRunKill(p gate.Principal, req *protocol.ExecRunKillRequest) protocol.ExecRunKillResponse {
-	e, ok := h.execs().get(req.ExecId)
-	if !ok {
+	// The check (exec_run against the exec's task, for what it was started
+	// with) is RequireExec's; the effects touch only the exec it admitted.
+	permit, v := p.RequireExec(req.ExecId)
+	if v.Kind != gate.Allowed {
 		return protocol.ExecRunKillResponse{Status: protocol.ExecRunStatus_NotFound}
 	}
-	// Kill's object is what the exec was started with (grant conditions C7):
-	// an ActionSet-conditioned exec_run stops the actions it may run, and an
-	// exec started from a raw argv only through an unconditioned one.
-	want := authority.KindNeed(protocol.TaskControlKind_ExecRunKill).Clauses[0].AnyOf
-	allowed := false
-	if e.action != nil {
-		allowed = p.AuthorizeObject(want, e.taskIDHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: e.action.id})
-	} else {
-		allowed = p.Authorize(want, e.taskIDHex)
-	}
-	if !allowed {
+	by := gate.EndExec(permit)
+	e, still := h.removeExec(by, req.ExecId, protocol.ExecEventKind_Killed, -1)
+	if !still {
 		return protocol.ExecRunKillResponse{Status: protocol.ExecRunStatus_NotFound}
 	}
-	if _, still := h.removeExec(req.ExecId, protocol.ExecEventKind_Killed, -1); !still {
-		return protocol.ExecRunKillResponse{Status: protocol.ExecRunStatus_NotFound}
-	}
-	h.stopExecOnRunner(e, "exec kill")
+	h.stopExecOnRunner(by, e, "exec kill")
 	// The client is told regardless: it asked for a stop and the registration
 	// is gone either way, so leaving it waiting on a runner that may never
 	// answer would be the worse failure.
@@ -532,7 +534,11 @@ func (h *TaskHandler) handleExecRunKill(p gate.Principal, req *protocol.ExecRunK
 // stream does NOT stop the child — the runner's frame pump reads the EOF and
 // ends its input goroutine while the process runs on. Same reason
 // ClosePortForward exists.
-func (h *TaskHandler) stopExecOnRunner(e *execRun, why string) {
+func (h *TaskHandler) stopExecOnRunner(by gate.ExecEnd, e *execRun, why string) {
+	if by == nil || !by.CoversExec(execFacts(e)) {
+		slog.Error("exec_run: stop without a permit covering the exec", "exec_id", e.execID, "why", why)
+		return
+	}
 	runner, ok := h.Registry.GetByIdentity(e.runnerID)
 	if !ok || runner.Conn == nil {
 		slog.Info("exec_run: runner gone, cannot stop the child", "exec_id", e.execID, "why", why)
@@ -573,13 +579,18 @@ func (h *TaskHandler) DropExecRunsForConn(connID objproto.ConnectionID) {
 	// after this point only to be refused, and one that registered before it
 	// is in the list below.
 	h.execs().markConnGone(connID)
+	gone, ok := gate.OnConnGone(gateFacts{h}, connID)
+	if !ok {
+		slog.Error("exec_run: drop for a connection that still has an identity", "cid", connID)
+		return
+	}
 	for _, e := range h.execs().list("") {
 		if e.clientCID != connID {
 			continue
 		}
-		if _, still := h.removeExec(e.execID, protocol.ExecEventKind_Killed, -1); !still {
+		if _, still := h.removeExec(gone, e.execID, protocol.ExecEventKind_Killed, -1); !still {
 			continue
 		}
-		h.stopExecOnRunner(e, "client disconnected")
+		h.stopExecOnRunner(gone, e, "client disconnected")
 	}
 }

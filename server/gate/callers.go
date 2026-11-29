@@ -39,8 +39,12 @@ var InternalPermitCallers = map[string][]string{
 		"port_forward_list.go:reapTaskPortForwards",
 		"port_forward_list.go:visiblePortForwards",
 	},
-	"OnConnGone":      {"port_forward_list.go:DropPortForwardsForConn"},
+	"OnConnGone": {
+		"exec_run.go:DropExecRunsForConn",
+		"port_forward_list.go:DropPortForwardsForConn",
+	},
 	"OnRunnerGone":    {"port_forward_list.go:DropRunnerStateForwards"},
 	"OnRunnerForward": {"port_forward_list.go:handleForwardEnded"},
+	"OnRunnerExec":    {"exec_run.go:handleExecRunFinished"},
 	"TestPermit":      {},
 }

@@ -220,13 +220,13 @@ func TestRequireObjectAppliesTheCondition(t *testing.T) {
 	if call == nil {
 		t.Fatal("the router refused a conditioned bit in reach")
 	}
-	if _, v := call.RequireObject(protocol.Capability_ForwardLocal, ForwardObject(9000)); v.Kind != OutsideCondition {
+	if _, v := call.RequireObject(protocol.Capability_ForwardLocal, call.Target(), ForwardObject(9000)); v.Kind != OutsideCondition {
 		t.Errorf("port outside: %+v", v)
 	}
-	if _, v := call.RequireUnconditioned(protocol.Capability_ForwardLocal); v.Kind != OutsideCondition {
+	if _, v := call.RequireUnconditioned(protocol.Capability_ForwardLocal, call.Target()); v.Kind != OutsideCondition {
 		t.Errorf("no object through a conditioned bit: %+v", v)
 	}
-	pm, v := call.RequireObject(protocol.Capability_ForwardLocal, ForwardObject(8005))
+	pm, v := call.RequireObject(protocol.Capability_ForwardLocal, call.Target(), ForwardObject(8005))
 	if v.Kind != Allowed || !pm.Covers(hexOf(c), 0) || pm.Covers("other", 0) {
 		t.Errorf("port inside: %+v", v)
 	}

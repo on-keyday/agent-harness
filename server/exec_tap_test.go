@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -113,7 +114,7 @@ func TestEveryRemovalPathEndsTheTapsWithItsOutcome(t *testing.T) {
 		code   int32
 	}{
 		{"finished", func(h *TaskHandler, e *execRun) {
-			h.onExecRunFinished(&protocol.ExecRunFinished{ExecId: e.execID, ExitCode: 3, Kind: protocol.ExecEventKind_Exited})
+			h.onExecRunFinished(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), &protocol.ExecRunFinished{ExecId: e.execID, ExitCode: 3, Kind: protocol.ExecEventKind_Exited})
 		}, protocol.ExecEventKind_Exited, 3},
 		{"killed", func(h *TaskHandler, e *execRun) {
 			h.handleExecRunKill(pOf(h, objproto.ConnectionID{}), &protocol.ExecRunKillRequest{ExecId: e.execID})
@@ -121,7 +122,7 @@ func TestEveryRemovalPathEndsTheTapsWithItsOutcome(t *testing.T) {
 		{"client gone", func(h *TaskHandler, e *execRun) { h.DropExecRunsForConn(e.clientCID) },
 			protocol.ExecEventKind_Killed, -1},
 		{"never started", func(h *TaskHandler, e *execRun) {
-			h.removeExec(e.execID, protocol.ExecEventKind_Failed, -1)
+			h.removeExec(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), e.execID, protocol.ExecEventKind_Failed, -1)
 		}, protocol.ExecEventKind_Failed, -1},
 	}
 	for _, tc := range cases {
@@ -170,7 +171,7 @@ func TestExecTapStreamEndsWhenTheExecEnds(t *testing.T) {
 	if got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: e.execID}, pOf(h, conn.ConnectionID())); got.Status != protocol.OpenExecTapStatus_Ok {
 		t.Fatalf("status %v", got.Status)
 	}
-	h.onExecRunFinished(&protocol.ExecRunFinished{ExecId: e.execID, Kind: protocol.ExecEventKind_Exited})
+	h.onExecRunFinished(gate.EndExec(gate.TestPermit[gate.ExecKill]("", 0)), &protocol.ExecRunFinished{ExecId: e.execID, Kind: protocol.ExecEventKind_Exited})
 
 	deadline := time.After(2 * time.Second)
 	for !st.Ended() {
