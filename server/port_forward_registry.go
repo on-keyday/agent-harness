@@ -31,6 +31,7 @@ type portForward struct {
 	clientCxn  ConnHandle
 	clientCID  objproto.ConnectionID
 	clientGen  uint64 // the connection generation that registered it
+	run        uint32 // the task's run it was registered on (its reap is that run's end)
 	clientKind protocol.ClientKind
 	// owner is what the registering client's own withdrawal (closing its
 	// control stream, watchRemoteForwardControl) ends the forward with; set

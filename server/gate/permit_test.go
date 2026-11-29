@@ -81,14 +81,22 @@ func TestInternalConstructorsCheckTheirFact(t *testing.T) {
 	ex := fullExec()
 	f.execs[ex.ID] = ex
 
-	if _, ok := OnTaskEnded(f, "t1"); ok {
-		t.Error("OnTaskEnded on a live task")
+	fw.Run = 1
+	f.runs["t1"] = 1
+	if _, ok := OnRunEnded(f, "t1", 1); ok {
+		t.Error("OnRunEnded on the task's current, live run")
+	}
+	f.runs["t1"] = 2 // resumed: run 1 is over, run 2 is live
+	if te, ok := OnRunEnded(f, "t1", 1); !ok || !te.CoversForward(fw) {
+		t.Error("OnRunEnded on a run the task has left: not minted, or does not cover its forward")
+	} else if run2 := (ForwardFacts{ID: 2, TaskHex: "t1", Run: 2}); te.CoversForward(run2) {
+		t.Error("run 1's TaskEnd covers a run-2 forward")
+	} else if other := (ForwardFacts{ID: 1, TaskHex: "t2", Run: 1}); te.CoversForward(other) {
+		t.Error("TaskEnd(t1) covers a forward of t2")
 	}
 	f.ended["t1"] = true
-	if te, ok := OnTaskEnded(f, "t1"); !ok || !te.CoversForward(fw) {
-		t.Error("OnTaskEnded on an ended task: not minted, or does not cover its forward")
-	} else if other := (ForwardFacts{ID: 1, TaskHex: "t2"}); te.CoversForward(other) {
-		t.Error("TaskEnd(t1) covers a forward of t2")
+	if _, ok := OnRunEnded(f, "t1", 2); !ok {
+		t.Error("OnRunEnded on an ended task's last run")
 	}
 
 	fw.ClientGen, ex.ClientGen = 1, 1

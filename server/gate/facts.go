@@ -32,8 +32,10 @@ type Facts interface {
 	// The retention of a task's recorded run (run 0: the latest) and the run
 	// that resolved to; false when there is none (or no record store).
 	RecordRetention(taskHex string, run uint32) (forever bool, ttl time.Duration, resolved uint32, ok bool)
-	// TaskEnded: the task is gone, or no longer Running or Detached.
-	TaskEnded(taskHex string) bool
+	// RunEnded: run of the task is over -- the task is gone, is on another
+	// run, or is no longer Running or Detached. Run 0 is a forward with no
+	// run recorded, which only a test builds; it ends with the task.
+	RunEnded(taskHex string, run uint32) bool
 	// ConnGeneration: the generation of the connection whose identity is
 	// recorded for cid; false when none is (its teardown forgot it, or it
 	// never identified).
@@ -55,6 +57,7 @@ type ForwardFacts struct {
 	BindPort   uint16
 	ClientCID  objproto.ConnectionID // the client connection that registered it
 	ClientGen  uint64                // that connection's generation
+	Run        uint32                // the task's run it was registered on
 	RunnerCID  string                // the runner connection holding its runner-side state; "" for none
 }
 

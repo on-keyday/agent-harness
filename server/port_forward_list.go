@@ -90,7 +90,7 @@ func (h *TaskHandler) visiblePortForwards(p gate.Principal, filter protocol.Task
 	}
 	var out []protocol.PortForwardInfo
 	for _, pf := range h.pforwards().list() {
-		if ended, ok := gate.OnTaskEnded(gateFacts{h}, pf.taskIDHex); ok {
+		if ended, ok := gate.OnRunEnded(gateFacts{h}, pf.taskIDHex, pf.run); ok {
 			h.closePortForward(ended, pf, protocol.PortForwardCloseReason_TaskGone, "")
 			continue
 		}
@@ -283,14 +283,16 @@ func (h *TaskHandler) DropRunnerStateForwards(runnerConn objproto.ConnectionID) 
 // to the client's target, since nothing on that path asks whether the task is
 // alive. The lazy reap stays as the backstop for a registration that races the
 // end.
+//
+// Each forward ends with the run it was registered on: a resume that started
+// the next run before this ran leaves that run's forwards, and ends the
+// previous run's.
 func (h *TaskHandler) reapTaskPortForwards(taskIDHex string) {
-	ended, ok := gate.OnTaskEnded(gateFacts{h}, taskIDHex)
-	if !ok {
-		slog.Error("port_forward: reap for a task that has not ended", "task_id", taskIDHex)
-		return
-	}
 	for _, pf := range h.pforwards().list() {
-		if pf.taskIDHex == taskIDHex {
+		if pf.taskIDHex != taskIDHex {
+			continue
+		}
+		if ended, ok := gate.OnRunEnded(gateFacts{h}, taskIDHex, pf.run); ok {
 			h.closePortForward(ended, pf, protocol.PortForwardCloseReason_TaskGone, "")
 		}
 	}

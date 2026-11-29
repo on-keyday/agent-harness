@@ -35,7 +35,7 @@ var ResolveCallers = []string{
 // fact; this list is what keeps a request handler from calling it. TestPermit
 // has no caller outside tests.
 var InternalPermitCallers = map[string][]string{
-	"OnTaskEnded": {
+	"OnRunEnded": {
 		"port_forward_list.go:reapTaskPortForwards",
 		"port_forward_list.go:visiblePortForwards",
 	},

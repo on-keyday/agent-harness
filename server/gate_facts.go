@@ -55,7 +55,7 @@ func (f gateFacts) ForwardOf(id uint64) (gate.ForwardFacts, bool) {
 func forwardFacts(pf *portForward) gate.ForwardFacts {
 	return gate.ForwardFacts{ID: pf.forwardID, TaskHex: pf.taskIDHex, Direction: pf.direction,
 		TargetPort: pf.targetPort, BindPort: pf.bindPort, ClientCID: pf.clientCID, ClientGen: pf.clientGen,
-		RunnerCID: pf.runnerCID}
+		Run: pf.run, RunnerCID: pf.runnerCID}
 }
 
 func (f gateFacts) ExecOf(id uint64) (gate.ExecFacts, bool) {
@@ -82,11 +82,14 @@ func (f gateFacts) RecordRetention(taskHex string, run uint32) (bool, time.Durat
 	return f.h.Records.RetentionOf(taskHex, run)
 }
 
-// TaskEnded is the rule visiblePortForwards reaps by: a forward lives only
-// while its task is Running or Detached.
-func (f gateFacts) TaskEnded(taskHex string) bool {
+// RunEnded is the rule the reaps go by: a forward lives only while the run
+// it was registered on is the task's run and is Running or Detached.
+func (f gateFacts) RunEnded(taskHex string, run uint32) bool {
 	t, ok := f.h.Tasks.Get(taskHex)
-	return !ok || (t.Status != protocol.TaskStatus_Running && t.Status != protocol.TaskStatus_Detached)
+	if !ok || (t.Status != protocol.TaskStatus_Running && t.Status != protocol.TaskStatus_Detached) {
+		return true
+	}
+	return run != 0 && t.Run != run
 }
 
 func (f gateFacts) ConnGeneration(cid objproto.ConnectionID) (uint64, bool) {

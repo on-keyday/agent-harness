@@ -44,21 +44,27 @@ func (killExec) sealed()                       {}
 // EndExec is an exec kill's permit as what ends the exec.
 func EndExec(p Permit[ExecKill]) ExecEnd { return killExec{p} }
 
-// TaskEnd ends every forward of a task that has ended.
+// TaskEnd ends the forwards one run of a task registered, once that run has
+// ended.
 type TaskEnd struct {
 	task string
+	run  uint32
 	ok   bool
 }
 
-func (t TaskEnd) CoversForward(f ForwardFacts) bool { return t.ok && f.TaskHex == t.task }
-func (TaskEnd) sealed()                             {}
+func (t TaskEnd) CoversForward(f ForwardFacts) bool {
+	return t.ok && f.TaskHex == t.task && f.Run == t.run
+}
+func (TaskEnd) sealed() {}
 
-// OnTaskEnded is minted only for a task that has ended (Facts.TaskEnded).
-func OnTaskEnded(f Facts, taskHex string) (TaskEnd, bool) {
-	if taskHex == "" || !f.TaskEnded(taskHex) {
+// OnRunEnded is minted only for a run that has ended (Facts.RunEnded): a
+// resume that starts the next run before the reap does not keep the previous
+// run's forwards alive.
+func OnRunEnded(f Facts, taskHex string, run uint32) (TaskEnd, bool) {
+	if taskHex == "" || !f.RunEnded(taskHex, run) {
 		return TaskEnd{}, false
 	}
-	return TaskEnd{task: taskHex, ok: true}, true
+	return TaskEnd{task: taskHex, run: run, ok: true}, true
 }
 
 // ConnEnd ends what one generation of a client connection registered, once

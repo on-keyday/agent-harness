@@ -26,6 +26,7 @@ type fakeRetention struct {
 type fakeFacts struct {
 	tasks     map[string]fakeTask
 	ended     map[string]bool
+	runs      map[string]uint32 // a task's current run
 	forwards  map[uint64]ForwardFacts
 	execs     map[uint64]ExecFacts
 	retention map[string]fakeRetention                    // key: task hex + "/" + run
@@ -35,7 +36,7 @@ type fakeFacts struct {
 }
 
 func newFakeFacts() *fakeFacts {
-	return &fakeFacts{tasks: map[string]fakeTask{}, ended: map[string]bool{},
+	return &fakeFacts{tasks: map[string]fakeTask{}, ended: map[string]bool{}, runs: map[string]uint32{},
 		forwards: map[uint64]ForwardFacts{}, execs: map[uint64]ExecFacts{},
 		retention: map[string]fakeRetention{}, gens: map[objproto.ConnectionID]uint64{},
 		runners: map[objproto.ConnectionID]protocol.RunnerID{}}
@@ -55,7 +56,15 @@ func (f *fakeFacts) RecordRetention(task string, run uint32) (bool, time.Duratio
 	return r.forever, r.ttl, run, ok
 }
 
-func (f *fakeFacts) TaskEnded(task string) bool { return f.ended[task] }
+// RunEnded: a task marked ended has ended every run; otherwise only a run
+// other than the one in runs (the current one) has.
+func (f *fakeFacts) RunEnded(task string, run uint32) bool {
+	if f.ended[task] {
+		return true
+	}
+	cur, ok := f.runs[task]
+	return ok && run != 0 && run != cur
+}
 
 func (f *fakeFacts) ConnGeneration(cid objproto.ConnectionID) (uint64, bool) {
 	g, ok := f.gens[cid]

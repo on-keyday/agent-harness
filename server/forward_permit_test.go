@@ -8,6 +8,7 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/objtrsf/trsf"
 )
 
 // B1 (spec I8, V3): KillPortForward used to look the forward up twice. When
@@ -263,5 +264,46 @@ func TestReusedCIDTeardownEndsOnlyTheOldGeneration(t *testing.T) {
 	}
 	if !h.identityOf(cid).IsOperator() {
 		t.Error("the old connection's teardown wiped the new connection's identity")
+	}
+}
+
+// L1 (Review Focus 5): the task_ended reap runs after the store lock is
+// released, so a resume can start the next run first. The reap still ends
+// the forward registered on the run that ended, and leaves one registered on
+// the new run. A forward registered through handleRegisterPortForward
+// records the run it was registered on.
+func TestResumeBeforeReapEndsThePreviousRunsForwards(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	taskHex := addRunningTask(t, h, 0x7a, "runner-1")
+	setRun := func(run uint32) {
+		h.Tasks.mu.Lock()
+		h.Tasks.tasks[taskHex].Run = run
+		h.Tasks.mu.Unlock()
+	}
+	setRun(1)
+	cid := tcid("run-bound")
+	recordOperator(h, cid)
+	var tid protocol.TaskID
+	copyHexToID(t, taskHex, &tid)
+	reg := func(port uint16) uint64 {
+		conn := &fakeConn{id: cid, nextBidi: newRecordingBidiStream(trsf.StreamID(port))}
+		req := &protocol.RegisterPortForwardRequest{TaskId: tid, Direction: protocol.PortForwardDirection_Local, TargetPort: 5432, BindPort: port}
+		resp := h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), conn, req, cid)
+		if resp.Status != protocol.OpenPortForwardStatus_Ok {
+			t.Fatalf("register: %v", resp.Status)
+		}
+		return resp.ForwardId
+	}
+	run1 := reg(18083)
+	setRun(2) // resumed: Running again, on run 2, before the reap
+	run2 := reg(18084)
+
+	h.reapTaskPortForwards(taskHex)
+
+	if _, ok := h.pforwards().get(run1); ok {
+		t.Error("the run-1 forward outlived its run")
+	}
+	if _, ok := h.pforwards().get(run2); !ok {
+		t.Error("the run-2 forward was reaped with run 1")
 	}
 }
