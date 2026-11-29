@@ -119,6 +119,25 @@ class LandTest(unittest.TestCase):
         self.assertEqual(self.origin_main(), before)
 
 
+    def test_a_gate_change_prints_the_notice(self) -> None:
+        commit(self.wt, "server/gate/x.go", "package gate\n")
+        with mock.patch.object(land, "go_deps", return_value=set()):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        lines = out.splitlines()
+        first = ("land: authorization boundary changed (server/gate/) -- copy this block "
+                 "verbatim into your reply to the operator:")
+        self.assertIn(first, lines)
+        block = "\n".join(lines[lines.index(first):])
+        self.assertIn("server/gate/x.go", block)
+        self.assertIn("change server/gate/x.go", block)  # the commit's subject
+
+    def test_no_gate_change_prints_nothing(self) -> None:
+        with mock.patch.object(land, "go_deps", return_value=set()):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("authorization boundary", out)
+
 class RestartHintsTest(unittest.TestCase):
     """What needs a restart is decided by which daemon BUILDS a changed package
     (go list -deps), not by path prefix: runner/protocol, appwire and pubsub

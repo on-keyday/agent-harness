@@ -22,6 +22,8 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    else refreshes it.
 6. Print which running parts the landed paths touch: the daemons need a
    restart, the WebUI a browser reload.
+7. When the landed commits change server/gate/ (the authorization boundary),
+   print a block naming the change, for the lander to relay to the operator.
 
 Each step that fails stops the run with nothing after it done, and says which
 step and why. LAND_IDENT_CMD / LAND_SKEW_CMD / LAND_WASM_CMD / LAND_BUILD_CMD replace those
@@ -107,6 +109,23 @@ def restart_hints(paths: list[str], module: str, server_deps: set[str] | None,
     return out
 
 
+def gate_notice(root: Path, base: str, head: str) -> list[str]:
+    """The lines that show a change to server/gate/ in base..head, or [].
+
+    server/gate/ is where the server decides what a peer may do, and every
+    widening of it (an exception, a listed caller) is a change to that
+    directory. Landing is not blocked; the change is shown. The block says to
+    relay itself because a lander's tool output does not reach the operator.
+    """
+    if base == head or not git(root, "diff", "--name-only", f"{base}..{head}", "--", "server/gate/"):
+        return []
+    out = ["land: authorization boundary changed (server/gate/) -- copy this block "
+           "verbatim into your reply to the operator:"]
+    out += ["  " + l for l in git(root, "diff", "--stat", f"{base}..{head}", "--", "server/gate/").splitlines()]
+    out += ["  " + l for l in git(root, "log", "--format=%s", f"{base}..{head}", "--", "server/gate/").splitlines()]
+    return out
+
+
 def run_step(name: str, argv: list[str], cwd: Path) -> None:
     print(f"land: {name}: {' '.join(shlex.quote(a) for a in argv)}", flush=True)
     if subprocess.run(argv, cwd=str(cwd)).returncode != 0:
@@ -156,6 +175,8 @@ def land(cwd: Path, *, dry_run: bool = False) -> int:
         print(f"land: {h}")
     if not hints and paths:
         print("land: no running part changed; nothing to restart")
+    for line in gate_notice(root, base, head):
+        print(line)
     return 0
 
 
