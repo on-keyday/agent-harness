@@ -1,6 +1,8 @@
 package server
 
 import (
+	"time"
+
 	"testing"
 
 	"github.com/on-keyday/agent-harness/authority"
@@ -178,5 +180,26 @@ func TestUnrecordedConnectionCannotSeeTheOperatorsSchedules(t *testing.T) {
 	}
 	if r := e.call(t, schedOpConn(e.h), protocol.TaskControlKind_ScheduleShow, sc.ID); r.Status != protocol.ScheduleStatus_Ok {
 		t.Errorf("show from the operator: %v, want ok", r.Status)
+	}
+}
+
+// B5 at the connection list: its source reads a zero viewer as the operator,
+// and a connection with no identity is not one.
+func TestUnrecordedConnectionListsNoConnections(t *testing.T) {
+	s := makeTestServer(t)
+	addActiveConn(s, "ws:127.0.0.1:9837-1", time.Now())
+	fc := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9837-99"), nextSendStreamID: 7}
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ListConns}}
+	req.SetListConns(protocol.ConnListQuery{})
+	s.taskHandler.Handle(fc, encodeTaskControlRequest(t, req))
+	if len(fc.sendStreams) != 1 {
+		t.Fatalf("expected the list body on one stream, got %d", len(fc.sendStreams))
+	}
+	var body protocol.ConnListResultBody
+	if err := body.DecodeExact(fc.sendStreams[0].bytes); err != nil {
+		t.Fatal(err)
+	}
+	if body.ConnsLen != 0 {
+		t.Fatalf("no identity listed %d connections, want none", body.ConnsLen)
 	}
 }

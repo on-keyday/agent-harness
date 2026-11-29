@@ -1011,7 +1011,7 @@ func TestHandleAttachSession_NotFound(t *testing.T) {
 	rawID[0] = 0xFF
 	req := &protocol.AttachSessionRequest{TaskId: protocol.TaskID{Id: rawID}}
 
-	resp := h.handleAttachSession(&fakeConn{}, req)
+	resp := h.handleAttachSession(&fakeConn{}, pOf(h, objproto.ConnectionID{}), req)
 	if resp.Status != protocol.AttachSessionStatus_NotFound {
 		t.Fatalf("status=%v want NotFound", resp.Status)
 	}
@@ -1036,7 +1036,7 @@ func TestHandleAttachSession_NotInteractive(t *testing.T) {
 	h.Tasks.mu.Unlock()
 
 	req := &protocol.AttachSessionRequest{TaskId: taskIDFromHexStr(t, id)}
-	resp := h.handleAttachSession(&fakeConn{}, req)
+	resp := h.handleAttachSession(&fakeConn{}, pOf(h, objproto.ConnectionID{}), req)
 	if resp.Status != protocol.AttachSessionStatus_NotInteractive {
 		t.Fatalf("status=%v want NotInteractive", resp.Status)
 	}
@@ -1050,7 +1050,7 @@ func TestHandleAttachSession_AlreadyTerminal(t *testing.T) {
 	id := makeSessionTask(t, h.Tasks, protocol.TaskStatus_Cancelled)
 
 	req := &protocol.AttachSessionRequest{TaskId: taskIDFromHexStr(t, id)}
-	resp := h.handleAttachSession(&fakeConn{}, req)
+	resp := h.handleAttachSession(&fakeConn{}, pOf(h, objproto.ConnectionID{}), req)
 	if resp.Status != protocol.AttachSessionStatus_AlreadyTerminal {
 		t.Fatalf("status=%v want AlreadyTerminal", resp.Status)
 	}
@@ -1065,7 +1065,7 @@ func TestHandleAttachSession_RunnerUnreachable(t *testing.T) {
 	// Do NOT register a SessionMux for this task.
 
 	req := &protocol.AttachSessionRequest{TaskId: taskIDFromHexStr(t, id)}
-	resp := h.handleAttachSession(&fakeConn{}, req)
+	resp := h.handleAttachSession(&fakeConn{}, pOf(h, objproto.ConnectionID{}), req)
 	if resp.Status != protocol.AttachSessionStatus_RunnerUnreachable {
 		t.Fatalf("status=%v want RunnerUnreachable", resp.Status)
 	}
@@ -1104,7 +1104,7 @@ func TestHandleAttachSession_Ok_FromDetached(t *testing.T) {
 	}
 
 	req := &protocol.AttachSessionRequest{TaskId: taskIDFromHexStr(t, id)}
-	resp := h.handleAttachSession(tuiConn, req)
+	resp := h.handleAttachSession(tuiConn, pOf(h, tuiConn.ConnectionID()), req)
 	if resp.Status != protocol.AttachSessionStatus_Ok {
 		t.Fatalf("status=%v want Ok", resp.Status)
 	}
@@ -1166,7 +1166,7 @@ func TestHandleAttachSession_ReportsStreamKind(t *testing.T) {
 		nextStreamID: trsf.StreamID(41),
 	}
 	req := &protocol.AttachSessionRequest{TaskId: taskIDFromHexStr(t, id), Mode: protocol.AttachMode_View}
-	resp := h.handleAttachSession(tuiConn, req)
+	resp := h.handleAttachSession(tuiConn, pOf(h, tuiConn.ConnectionID()), req)
 	if resp.Status != protocol.AttachSessionStatus_Ok {
 		t.Fatalf("status=%v want Ok (the attach RPC is deliberately open to the stream kind)", resp.Status)
 	}
@@ -1202,7 +1202,7 @@ func TestHandleAttachSession_ViewMode_NoWriterTakeover(t *testing.T) {
 	}
 
 	req := &protocol.AttachSessionRequest{TaskId: taskIDFromHexStr(t, id), Mode: protocol.AttachMode_View}
-	resp := h.handleAttachSession(tuiConn, req)
+	resp := h.handleAttachSession(tuiConn, pOf(h, tuiConn.ConnectionID()), req)
 	if resp.Status != protocol.AttachSessionStatus_Ok {
 		t.Fatalf("status=%v want Ok", resp.Status)
 	}

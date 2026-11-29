@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // runner kick — gated on runner_enroll by authority.CentralCap
@@ -16,7 +17,7 @@ import (
 
 const defaultKickWait = 10 * time.Second
 
-func (h *TaskHandler) handleRunnerKick(conn ConnHandle, requestID uint32, r *protocol.RunnerKickRequest) {
+func (h *TaskHandler) handleRunnerKick(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.RunnerKickRequest) {
 	reply := func(status protocol.RunnerKickStatus, body *protocol.RunnerKickBody) {
 		send := func(streamID uint64) {
 			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerKick, RequestId: requestID}
@@ -36,7 +37,7 @@ func (h *TaskHandler) handleRunnerKick(conn ConnHandle, requestID uint32, r *pro
 		// Only runners whose key the caller's runner_enroll scope reaches
 		// (bound enrollment, C1): one outside answers not_found, and cannot
 		// make a prefix ambiguous either.
-		all, allowed := h.enrollReach(conn.ConnectionID())
+		all, allowed := h.enrollReach(p)
 		for _, e := range h.Registry.List() {
 			if !reachesBinding(all, allowed, e.boundTaskIDs()) {
 				continue

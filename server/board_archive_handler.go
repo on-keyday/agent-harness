@@ -7,6 +7,7 @@ import (
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // Flush and archives. See
@@ -15,7 +16,8 @@ import (
 // handleBoardFlush empties a retained topic's ring. Cap (board_persist) is
 // enforced centrally; a task caller must also be able to publish to the topic,
 // as for board_retain.
-func (h *TaskHandler) handleBoardFlush(conn ConnHandle, requestID uint32, topic string, by protocol.TaskID) {
+func (h *TaskHandler) handleBoardFlush(conn ConnHandle, requestID uint32, topic string, p gate.Principal) {
+	by := p.Actor()
 	out := protocol.BoardFlushResponse{Status: protocol.BoardFlushStatus_StoreError}
 	defer func() {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_BoardFlush, RequestId: requestID}
@@ -25,7 +27,7 @@ func (h *TaskHandler) handleBoardFlush(conn ConnHandle, requestID uint32, topic 
 	if h.Board == nil {
 		return
 	}
-	if by != (protocol.TaskID{}) && !h.Board.PublishableBy(by, topic) {
+	if !p.IsOperator() && !h.Board.PublishableBy(by, topic) {
 		out.Status = protocol.BoardFlushStatus_NotPublishable
 		return
 	}
@@ -44,7 +46,8 @@ func (h *TaskHandler) handleBoardFlush(conn ConnHandle, requestID uint32, topic 
 
 // handleBoardArchive freezes a topic's history into an archive. Gated like
 // handleBoardFlush.
-func (h *TaskHandler) handleBoardArchive(conn ConnHandle, requestID uint32, topic string, by protocol.TaskID) {
+func (h *TaskHandler) handleBoardArchive(conn ConnHandle, requestID uint32, topic string, p gate.Principal) {
+	by := p.Actor()
 	out := protocol.BoardArchiveResponse{Status: protocol.BoardArchiveStatus_StoreError}
 	defer func() {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_BoardArchive, RequestId: requestID}
@@ -58,7 +61,7 @@ func (h *TaskHandler) handleBoardArchive(conn ConnHandle, requestID uint32, topi
 		out.Status = protocol.BoardArchiveStatus_NotArchivable
 		return
 	}
-	if by != (protocol.TaskID{}) && !h.Board.PublishableBy(by, topic) {
+	if !p.IsOperator() && !h.Board.PublishableBy(by, topic) {
 		out.Status = protocol.BoardArchiveStatus_NotPublishable
 		return
 	}

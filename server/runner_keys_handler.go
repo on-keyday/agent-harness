@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -20,8 +21,8 @@ import (
 // unknown key does, so a scoped caller cannot learn what lies outside.
 
 // enrollReach is the caller's runner_enroll target set.
-func (h *TaskHandler) enrollReach(cid objproto.ConnectionID) (all bool, allowed map[string]bool) {
-	return h.scopeSet(cid, requiredCentral(protocol.TaskControlKind_RunnerEnroll))
+func (h *TaskHandler) enrollReach(p gate.Principal) (all bool, allowed map[string]bool) {
+	return p.ActionSet(requiredCentral(protocol.TaskControlKind_RunnerEnroll))
 }
 
 // reachesBinding reports whether a runner_enroll target set covers a key
@@ -52,7 +53,7 @@ func (h *TaskHandler) enrolledBy(cid objproto.ConnectionID) string {
 	return "task:" + hex.EncodeToString(p.Id[:])
 }
 
-func (h *TaskHandler) handleRunnerEnroll(conn ConnHandle, requestID uint32, r *protocol.RunnerEnrollRequest) {
+func (h *TaskHandler) handleRunnerEnroll(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.RunnerEnrollRequest) {
 	status := protocol.RunnerKeyStatus_Ok
 	key := ed25519.PublicKey(append([]byte(nil), r.Key[:]...))
 	switch {
@@ -64,7 +65,7 @@ func (h *TaskHandler) handleRunnerEnroll(conn ConnHandle, requestID uint32, r *p
 			status = protocol.RunnerKeyStatus_BadBinding
 			break
 		}
-		if all, allowed := h.enrollReach(conn.ConnectionID()); !reachesBinding(all, allowed, bound) {
+		if all, allowed := h.enrollReach(p); !reachesBinding(all, allowed, bound) {
 			status = protocol.RunnerKeyStatus_OutOfReach
 			break
 		}
@@ -106,7 +107,7 @@ func (h *TaskHandler) runnersOnKey(key ed25519.PublicKey) ([]protocol.RunnerKeyU
 	return users, conns
 }
 
-func (h *TaskHandler) handleRunnerUnenroll(conn ConnHandle, requestID uint32, r *protocol.RunnerUnenrollRequest) {
+func (h *TaskHandler) handleRunnerUnenroll(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.RunnerUnenrollRequest) {
 	reply := func(status protocol.RunnerKeyStatus, body *protocol.RunnerUnenrollBody) {
 		send := func(streamID uint64) {
 			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerUnenroll, RequestId: requestID}
@@ -129,7 +130,7 @@ func (h *TaskHandler) handleRunnerUnenroll(conn ConnHandle, requestID uint32, r 
 		reply(protocol.RunnerKeyStatus_InvalidKey, nil)
 		return
 	}
-	all, allowed := h.enrollReach(conn.ConnectionID())
+	all, allowed := h.enrollReach(p)
 	rec, err := h.RunnerKeys.ResolveIn(prefix, func(r RunnerKeyRecord) bool { return reachesBinding(all, allowed, r.Bound) })
 	switch {
 	case errors.Is(err, ErrAmbiguousPrefix):
@@ -170,11 +171,11 @@ func (h *TaskHandler) handleRunnerUnenroll(conn ConnHandle, requestID uint32, r 
 	reply(protocol.RunnerKeyStatus_Ok, body)
 }
 
-func (h *TaskHandler) handleRunnerKeys(conn ConnHandle, requestID uint32) {
+func (h *TaskHandler) handleRunnerKeys(conn ConnHandle, requestID uint32, p gate.Principal) {
 	body := &protocol.RunnerKeysBody{}
 	var rows []protocol.RunnerKeyRow
 	if h.RunnerKeys != nil {
-		all, allowed := h.enrollReach(conn.ConnectionID())
+		all, allowed := h.enrollReach(p)
 		for _, rec := range h.RunnerKeys.List() {
 			if !reachesBinding(all, allowed, rec.Bound) {
 				continue

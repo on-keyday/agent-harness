@@ -11,6 +11,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // The agentboard's AGENT face, on the task-control frame family.
@@ -47,7 +48,9 @@ func (h *TaskHandler) boardState(conn ConnHandle) *agentboard.ConnState {
 	}
 	cid := conn.ConnectionID()
 	if h.lookupClientKind(cid) == protocol.ClientKind_Credential {
-		if !h.principalOf(cid).Holds() {
+		// The board's connection state is reached from every agent verb with
+		// the connection alone, so it resolves the principal itself.
+		if !gate.Resolve(gateFacts{h}, h.identityOf(cid)).Holds() {
 			return nil
 		}
 	}

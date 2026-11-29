@@ -11,7 +11,7 @@ import (
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // handleBoardTopics returns the agentboard topic overview (metadata only).
@@ -214,10 +214,10 @@ func (h *TaskHandler) handleBoardRetract(conn ConnHandle, requestID uint32, topi
 // topic is empty. Cap (purge) is enforced centrally; this is the target gate:
 // a task outside the caller's purge scope answers not_found, the same answer as
 // one the board holds no state for, so the reply is no existence oracle.
-func (h *TaskHandler) handleBoardContactsClear(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, task protocol.TaskID, topic string) {
+func (h *TaskHandler) handleBoardContactsClear(conn ConnHandle, requestID uint32, p gate.Principal, task protocol.TaskID, topic string) {
 	out := protocol.BoardContactsClearResponse{RequestId: requestID, Status: protocol.BoardStatus_NotFound}
 	taskHex := hex.EncodeToString(task.Id[:])
-	if h.Board != nil && h.inScope(cid, requiredCentral(protocol.TaskControlKind_BoardContactsClear), taskHex) {
+	if h.Board != nil && p.InScope(requiredCentral(protocol.TaskControlKind_BoardContactsClear), taskHex) {
 		if n, found := h.Board.ClearContacts(task, topic); found {
 			out.Status = protocol.BoardStatus_Ok
 			out.Removed = uint8(min(n, 255))
@@ -365,7 +365,8 @@ func (h *TaskHandler) handleBoardWake(conn ConnHandle, requestID uint32, topic s
 // is checked centrally (authority.CentralCap); a task caller (by non-zero) may also
 // retain only a topic it may publish to, so the bit cannot reach into a
 // conversation the task is not part of. An operator retains any topic.
-func (h *TaskHandler) handleBoardRetain(conn ConnHandle, requestID uint32, r *protocol.BoardRetainRequest, by protocol.TaskID) {
+func (h *TaskHandler) handleBoardRetain(conn ConnHandle, requestID uint32, r *protocol.BoardRetainRequest, p gate.Principal) {
+	by := p.Actor()
 	respond := func(status protocol.BoardRetainStatus) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_BoardRetain, RequestId: requestID}
 		resp.SetBoardRetain(protocol.BoardRetainResponse{Status: status})
@@ -376,7 +377,7 @@ func (h *TaskHandler) handleBoardRetain(conn ConnHandle, requestID uint32, r *pr
 		respond(protocol.BoardRetainStatus_StoreError)
 		return
 	}
-	if by != (protocol.TaskID{}) && !h.Board.PublishableBy(by, topic) {
+	if !p.IsOperator() && !h.Board.PublishableBy(by, topic) {
 		respond(protocol.BoardRetainStatus_NotPublishable)
 		return
 	}
@@ -417,7 +418,7 @@ func (h *TaskHandler) handleBoardRetain(conn ConnHandle, requestID uint32, r *pr
 // from a missing task, as board_contacts_clear), and a join needs the caller
 // to be able to publish to the topic on its own reach, contacts excluded
 // (GrantableBy). A subscribe is bounded by the target's own reach in the board.
-func (h *TaskHandler) handleBoardMembership(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, r *protocol.BoardMembershipRequest) {
+func (h *TaskHandler) handleBoardMembership(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.BoardMembershipRequest) {
 	respond := func(status protocol.BoardMembershipStatus) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_BoardMembership, RequestId: requestID}
 		resp.SetBoardMembership(protocol.BoardMembershipResponse{Status: status})
@@ -435,8 +436,8 @@ func (h *TaskHandler) handleBoardMembership(conn ConnHandle, requestID uint32, c
 	}
 	// Not itself: a self-join would turn what the caller may publish now — a
 	// board_peer that can be revoked — into a membership that outlives it.
-	by := h.lookupPrincipal(cid)
-	if by == r.Task || !h.inScope(cid, requiredCentral(protocol.TaskControlKind_BoardMembership), taskHex) {
+	by := p.Actor()
+	if by == r.Task || !p.InScope(requiredCentral(protocol.TaskControlKind_BoardMembership), taskHex) {
 		respond(protocol.BoardMembershipStatus_NotFound)
 		return
 	}
@@ -447,7 +448,7 @@ func (h *TaskHandler) handleBoardMembership(conn ConnHandle, requestID uint32, c
 	case protocol.BoardMembershipOp_Unsubscribe:
 		h.Board.UnsubscribeTask(r.Task, topic)
 	case protocol.BoardMembershipOp_Join:
-		if by != (protocol.TaskID{}) && !h.Board.GrantableBy(by, topic) {
+		if !p.IsOperator() && !h.Board.GrantableBy(by, topic) {
 			respond(protocol.BoardMembershipStatus_NotPublishable)
 			return
 		}

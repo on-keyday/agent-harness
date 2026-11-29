@@ -17,8 +17,8 @@ func (h *TaskHandler) handleWhoami(c *call) {
 	// connection. No cap gate — the answer is the caller's own identity,
 	// resolved from the connection principal (never from request bytes),
 	// so an unprivileged (Capability_None) agent can still ask.
-	pid := h.lookupPrincipal(cid)
-	caps := h.callerCaps(cid)
+	pid := c.Actor()
+	caps := c.Held().Caps()
 	var creator protocol.TaskID
 	// An operator has no principal task and therefore no stored scope; its
 	// effective one is global, which is what scopeSet already answers.
@@ -30,10 +30,10 @@ func (h *TaskHandler) handleWhoami(c *call) {
 	var descendants uint32
 	// 0 unless the principal is a credential task (credential-tasks).
 	var credExpires uint64
-	if pid.Id != ([16]byte{}) {
+	if !c.IsOperator() {
 		delegCaps, delegScope = protocol.Capability_None, authority.Scope{Base: protocol.ScopeBase_None}
 		selfHex := hex.EncodeToString(pid.Id[:])
-		if t, ok := h.Tasks.Get(selfHex); ok {
+		if t, ok := h.Tasks.Get(selfHex); ok && pid.Id != ([16]byte{}) {
 			creator = t.CreatorTaskID
 			scope = t.Scope
 			delegCaps, delegScope = t.DelegateCaps, t.DelegateScope

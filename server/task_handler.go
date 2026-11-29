@@ -521,20 +521,18 @@ func (h *TaskHandler) Handle(conn ConnHandle, payload []byte) {
 func (h *TaskHandler) serveList(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	var q protocol.ListQuery
 	if l := req.List(); l != nil {
 		q = *l
 	}
-	h.handleList(conn, req.Header.RequestId, cid, q)
+	h.handleList(conn, req.Header.RequestId, c.Principal, q)
 }
 
 // serveListConns serves ListConns.
 func (h *TaskHandler) serveListConns(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
-	h.handleListConns(conn, req.Header.RequestId, cid)
+	h.handleListConns(conn, req.Header.RequestId, c.Principal)
 }
 
 // serveCancel ends the task the gate admitted: the cancel bit, and the task
@@ -810,7 +808,6 @@ func (h *TaskHandler) serveAwaitKill(c *call) {
 func (h *TaskHandler) serveOpenPortForward(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	pf := req.OpenPortForward()
 	if pf == nil {
 		slog.Error("TaskHandler: OpenPortForward variant is nil")
@@ -824,7 +821,7 @@ func (h *TaskHandler) serveOpenPortForward(c *call) {
 	// port and open any other through it (grant conditions C14).
 	openNeed := authority.ForwardCap(protocol.PortForwardDirection_Local)
 	presp := protocol.OpenPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
-	if h.authorizeObject(cid, openNeed, c.Target(), forwardObject(pf.RemotePort)) {
+	if c.AuthorizeObject(openNeed, c.Target(), forwardObject(pf.RemotePort)) {
 		presp = h.handleOpenPortForward(conn, pf)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenPortForward, RequestId: req.Header.RequestId}
@@ -848,7 +845,7 @@ func (h *TaskHandler) serveRegisterPortForward(c *call) {
 	// RegisterPortForwardResponse shares OpenPortForwardStatus.
 	need := authority.ForwardCap(rf.Direction)
 	rresp := protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
-	if h.authorizeObject(cid, need, c.Target(), forwardObject(registrationPort(rf.Direction, rf.TargetPort, rf.BindPort))) {
+	if c.AuthorizeObject(need, c.Target(), forwardObject(registrationPort(rf.Direction, rf.TargetPort, rf.BindPort))) {
 		rresp = h.handleRegisterPortForward(conn, rf, cid)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: req.Header.RequestId}
@@ -943,7 +940,7 @@ func (h *TaskHandler) serveOpenExecTap(c *call) {
 func (h *TaskHandler) serveAttachSession(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AttachSession, RequestId: req.Header.RequestId}
-	resp.SetAttach(h.handleAttachSession(conn, req.Attach()))
+	resp.SetAttach(h.handleAttachSession(conn, c.Principal, req.Attach()))
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
 
@@ -1013,9 +1010,8 @@ func (h *TaskHandler) serveBoardRetract(c *call) {
 func (h *TaskHandler) serveBoardContactsClear(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	if r := req.BoardContactsClear(); r != nil {
-		h.handleBoardContactsClear(conn, req.Header.RequestId, cid, r.Task, string(r.Topic))
+		h.handleBoardContactsClear(conn, req.Header.RequestId, c.Principal, r.Task, string(r.Topic))
 	} else {
 		slog.Error("board_contacts_clear variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1061,12 +1057,11 @@ func (h *TaskHandler) serveBoardWake(c *call) {
 func (h *TaskHandler) serveBoardRetain(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	if r := req.BoardRetain(); r != nil {
 		// The setter is the connection's principal, never a request field:
 		// it is what board topics shows as by=, the operator's lead when a
 		// retention needs undoing.
-		h.handleBoardRetain(conn, req.Header.RequestId, r, h.lookupPrincipal(cid))
+		h.handleBoardRetain(conn, req.Header.RequestId, r, c.Principal)
 	} else {
 		slog.Error("board_retain variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1076,9 +1071,8 @@ func (h *TaskHandler) serveBoardRetain(c *call) {
 func (h *TaskHandler) serveBoardFlush(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	if r := req.BoardFlush(); r != nil {
-		h.handleBoardFlush(conn, req.Header.RequestId, string(r.Topic), h.lookupPrincipal(cid))
+		h.handleBoardFlush(conn, req.Header.RequestId, string(r.Topic), c.Principal)
 	} else {
 		slog.Error("board_flush variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1088,11 +1082,10 @@ func (h *TaskHandler) serveBoardFlush(c *call) {
 func (h *TaskHandler) serveBoardArchive(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	if r := req.BoardArchive(); r != nil {
 		// The creator is the connection's principal, never a request
 		// field: board archives shows it as by=.
-		h.handleBoardArchive(conn, req.Header.RequestId, string(r.Topic), h.lookupPrincipal(cid))
+		h.handleBoardArchive(conn, req.Header.RequestId, string(r.Topic), c.Principal)
 	} else {
 		slog.Error("board_archive variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1135,9 +1128,8 @@ func (h *TaskHandler) serveBoardArchivePurge(c *call) {
 func (h *TaskHandler) serveBoardMembership(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	if r := req.BoardMembership(); r != nil {
-		h.handleBoardMembership(conn, req.Header.RequestId, cid, r)
+		h.handleBoardMembership(conn, req.Header.RequestId, c.Principal, r)
 	} else {
 		slog.Error("board_membership variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1180,13 +1172,12 @@ func (h *TaskHandler) serveProgressClear(c *call) {
 func (h *TaskHandler) serveTrsfState(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	ts := req.TrsfState()
 	if ts == nil {
 		slog.Error("TaskHandler: TrsfState variant is nil")
 		return
 	}
-	h.handleTrsfState(conn, req.Header.RequestId, cid, ts)
+	h.handleTrsfState(conn, req.Header.RequestId, c.Principal, ts)
 
 // The agentboard's agent face. None of these appears in authority.CentralCap: each
 // is keyed to the caller's own subscriptions or authorship, which is the
@@ -1460,7 +1451,7 @@ func (h *TaskHandler) serveRunnerEnroll(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.RunnerEnroll(); r != nil {
-		h.handleRunnerEnroll(conn, req.Header.RequestId, r)
+		h.handleRunnerEnroll(conn, req.Header.RequestId, c.Principal, r)
 	}
 }
 
@@ -1469,7 +1460,7 @@ func (h *TaskHandler) serveRunnerUnenroll(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.RunnerUnenroll(); r != nil {
-		h.handleRunnerUnenroll(conn, req.Header.RequestId, r)
+		h.handleRunnerUnenroll(conn, req.Header.RequestId, c.Principal, r)
 	}
 }
 
@@ -1477,7 +1468,7 @@ func (h *TaskHandler) serveRunnerUnenroll(c *call) {
 func (h *TaskHandler) serveRunnerKeys(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleRunnerKeys(conn, req.Header.RequestId)
+	h.handleRunnerKeys(conn, req.Header.RequestId, c.Principal)
 }
 
 // serveActionPut serves ActionPut.
@@ -1537,7 +1528,7 @@ func (h *TaskHandler) serveRunnerKick(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.RunnerKick(); r != nil {
-		h.handleRunnerKick(conn, req.Header.RequestId, r)
+		h.handleRunnerKick(conn, req.Header.RequestId, c.Principal, r)
 	}
 }
 
@@ -2399,7 +2390,7 @@ func (h *TaskHandler) afterMuxStopped(taskIDHex string, runnerID objproto.Connec
 // interactive, is non-terminal, and has a live SessionMux.
 // On success it allocates a new bidi stream toward the client and calls
 // mux.Attach, which replays the ring buffer and resumes the splice.
-func (h *TaskHandler) handleAttachSession(conn ConnHandle, req *protocol.AttachSessionRequest) protocol.AttachSessionResponse {
+func (h *TaskHandler) handleAttachSession(conn ConnHandle, p gate.Principal, req *protocol.AttachSessionRequest) protocol.AttachSessionResponse {
 	errResp := func(s protocol.AttachSessionStatus) protocol.AttachSessionResponse {
 		return protocol.AttachSessionResponse{Status: s}
 	}
@@ -2452,7 +2443,7 @@ func (h *TaskHandler) handleAttachSession(conn ConnHandle, req *protocol.AttachS
 	// here because this is the only point the principal is known — the frames
 	// themselves carry no identity. A CONTROL attach needs no bit: owning the
 	// PTY size is what control means.
-	allowResize := h.resizeAllowed(conn.ConnectionID(), idHex)
+	allowResize := p.ResizeAllowed(idHex)
 	attach := mux.Attach
 	switch req.Mode {
 	case protocol.AttachMode_View:
@@ -2553,7 +2544,7 @@ func (h *TaskHandler) sessionMux(taskID string) *SessionMux {
 // handleList's q.finished_limit bounds history, because with --task-retain
 // unset nothing is forgotten and every client lists on a poll. Which rows it
 // keeps is listRows -- or, when q names a task, listOneRow.
-func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, connID objproto.ConnectionID, q protocol.ListQuery) {
+func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Principal, q protocol.ListQuery) {
 	respond := func(streamID uint64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_List, RequestId: requestID}
 		resp.SetList(protocol.ListResult{StreamId: streamID})
@@ -2561,7 +2552,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, connID objpr
 		conn.SendMessage(out) //nolint:errcheck
 	}
 
-	all, allowed, parentHex := h.listVisibleToCaller(connID)
+	all, allowed, parentHex := p.ListVisible()
 	one := q.TaskId.Id != ([16]byte{})
 	var tasks []TaskEntry
 	var omitted uint32
@@ -2724,7 +2715,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, connID objpr
 //
 // When ConnListFn is nil (test stubs that don't wire the server), the response
 // carries StreamId=0 (client treats as error).
-func (h *TaskHandler) handleListConns(conn ConnHandle, requestID uint32, connID objproto.ConnectionID) {
+func (h *TaskHandler) handleListConns(conn ConnHandle, requestID uint32, p gate.Principal) {
 	respond := func(streamID uint64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ListConns, RequestId: requestID}
 		resp.SetListConns(protocol.ConnListResult{StreamId: streamID})
@@ -2743,10 +2734,15 @@ func (h *TaskHandler) handleListConns(conn ConnHandle, requestID uint32, connID 
 	// "visible conn, invisible task" is not a state the data can hold. So this
 	// asks visibleToCaller and reads no capability bit — the widening that used
 	// to come from info_global comes from the scope's visibility rank now.
-	pid := h.lookupPrincipal(connID)
-	globalView, _ := h.visibleToCaller(connID)
+	pid := p.Actor()
+	globalView, _ := p.VisibleSet()
 
-	conns := h.ConnListFn(pid, globalView)
+	// ConnListFn reads a zero viewer as the operator; a connection with no
+	// identity is not one, and sees no connection.
+	var conns []protocol.ConnInfo
+	if p.IsOperator() || pid.Id != ([16]byte{}) {
+		conns = h.ConnListFn(pid, globalView)
+	}
 
 	var body protocol.ConnListResultBody
 	body.SetConns(conns)
