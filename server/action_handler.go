@@ -230,7 +230,7 @@ func (h *TaskHandler) scheduleRewritable(who caller, sc Schedule) bool {
 	if !h.scheduleReach(who, sc) || h.scheduleOwnTask(who, sc) {
 		return false
 	}
-	if c, refusal := h.schedulePower(who, &sc, ""); c != 0 || refusal != nil {
+	if _, _, c, refusal := h.schedulePower(who, &sc, ""); c != 0 || refusal != nil {
 		return false
 	}
 	if _, _, cond := who.ConditionedActionSet(requiredCentral(protocol.TaskControlKind_OpenExecRun), h.childIndex()); cond != nil {

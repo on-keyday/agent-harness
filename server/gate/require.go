@@ -341,3 +341,58 @@ func (p Principal) RequireRecordOn(held Held, targetHex string) (Permit[RecordOn
 	}
 	return permitFor[RecordOnClause](targetHex, 0), true
 }
+
+// RequireSchedulePower is S-D17a for new and edit (the server's
+// schedulePower): besides the schedule bit, a verb needs the power it
+// exercises. Each need is a clause of authority.SchedulePower against held (a
+// missing one is Denied naming its Report) and, for resume, the bound task and
+// the task being bound inside the resume bit's scope (a target outside is
+// NotFound, and unreachable names it). It runs after reach and self, so a
+// missing bit tells a caller nothing about a schedule it cannot see.
+//
+// The state permit covers scheduleHex ("" for a create); the bind permit
+// covers bindTask (none when the verb binds nothing).
+func (p Principal) RequireSchedulePower(held Held, pendingOrNew, bound bool, boundTask, bindTask, scheduleHex string) (state Permit[ScheduleState], bind Permit[ScheduleBind], v Verdict, unreachable string) {
+	for _, c := range authority.SchedulePower(pendingOrNew, bound, bindTask != "") {
+		if !held.HasAny(c.AnyOf) {
+			return state, bind, denied(c.Report), ""
+		}
+	}
+	// The task bound or being bound is reached through the bit that binding
+	// needs: the one clause a bound schedule carries.
+	resumeBit := authority.SchedulePower(false, true, false)[0].AnyOf
+	var over []string
+	if bound {
+		over = append(over, boundTask)
+	}
+	if bindTask != "" {
+		over = append(over, bindTask)
+	}
+	for _, t := range over {
+		if !p.InScope(resumeBit, t) {
+			return state, bind, notFound(), t
+		}
+	}
+	if bindTask != "" {
+		bind = permitFor[ScheduleBind](bindTask, 0)
+	}
+	return permitFor[ScheduleState](scheduleHex, 0), bind, allowed(), ""
+}
+
+// RequireScheduleRunPower is S-D17a for `schedule run` (amended 2026-11-22):
+// a pending_create schedule needs spawn, an unbound one needs nothing, and
+// one bound to T needs resume OR resume_exact with T inside the scope of a bit
+// the caller holds (ResumeTargetAllowed). A missing bit is Denied naming the
+// mask a resume of that exactness needs; a target out of scope is NotFound.
+// Its permit, for scheduleHex, is what a manual firing needs (P2b Q2).
+func (p Principal) RequireScheduleRunPower(held Held, st protocol.ScheduleTaskState, boundTask, scheduleHex string) (Permit[ScheduleState], Verdict) {
+	for _, c := range authority.ScheduleRunPower(st) {
+		if !held.HasAny(c.AnyOf) {
+			return Permit[ScheduleState]{}, denied(c.Report)
+		}
+	}
+	if st == protocol.ScheduleTaskState_Bound && !p.ResumeTargetAllowed(true, boundTask) {
+		return Permit[ScheduleState]{}, notFound()
+	}
+	return permitFor[ScheduleState](scheduleHex, 0), allowed()
+}

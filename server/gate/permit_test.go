@@ -188,3 +188,27 @@ func TestEveryDeferredClauseIDHasAMarker(t *testing.T) {
 		t.Error("the central clause has a marker: it is never deferred")
 	}
 }
+
+// A schedule firing resumes only the schedule's bound task, records only if
+// the schedule does, and carries the grant the store holds.
+func TestFromScheduleCoversOnlyTheBoundTask(t *testing.T) {
+	f := newFakeFacts()
+	g := authority.Grant{Caps: protocol.Capability_Cancel}
+	f.schedules["s1"] = StoredSchedule{Grant: g, BoundTask: "t1"}
+	fire, ok := FromSchedule(f, "s1")
+	if !ok || !fire.CoversResume("t1") || fire.CoversResume("t2") || fire.CoversResume("") {
+		t.Fatal("a firing must resume exactly its bound task")
+	}
+	if fire.CoversRecord("t1") {
+		t.Fatal("a schedule that does not record covered a record flag")
+	}
+	if fire.Grant().Caps != protocol.Capability_Cancel {
+		t.Fatal("the firing does not carry the stored grant")
+	}
+	if _, ok := FromSchedule(f, "nope"); ok {
+		t.Fatal("minted for a schedule the store does not hold")
+	}
+	if (ScheduleFire{}).Valid() || (ScheduleFire{}).CoversResume("t1") {
+		t.Fatal("the zero ScheduleFire acts")
+	}
+}

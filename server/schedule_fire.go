@@ -181,6 +181,8 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 		// once stored, because task_queued went out before it existed.
 		bound  string
 		vetoed *FireVeto
+		// runPermit is the manual firing's check permit (FireCheck).
+		runPermit gate.Permit[gate.ScheduleState]
 	)
 	publishBound := func() {
 		if bound != "" && s.taskHandler != nil && s.taskHandler.Sched != nil {
@@ -209,10 +211,19 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 		// aborts the write, so nothing is recorded and the settle is redone
 		// by whoever fires next.
 		if check != nil {
-			if v := check(sc.clone()); v != nil {
+			permit, v := check(sc.clone())
+			if v != nil {
 				vetoed = v
 				return errFireVetoed
 			}
+			runPermit = permit
+		}
+		// A manual firing is a caller's (P2b Q2): its check's permit for this
+		// schedule is required, besides the firing's own (FromSchedule).
+		if manual && !runPermit.Covers(id, 0) {
+			r := scheduleRefusal(protocol.ScheduleStatus_InternalError, "a manual firing without its run check")
+			vetoed = &FireVeto{Refusal: &r}
+			return errFireVetoed
 		}
 		next, nextErr := nextFor(sc, now)
 		entry := HistoryEntry{DueAt: due, At: now, TaskID: sc.TaskID}

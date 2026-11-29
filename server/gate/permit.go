@@ -52,6 +52,9 @@ type (
 	ForwardDirection struct{}
 	RecordRetention  struct{}
 	ScheduleBinding  struct{}
+	// ScheduleState: the power a schedule's state needs (SchedulePower,
+	// ScheduleRunPower) was held, for the schedule it names.
+	ScheduleState struct{}
 )
 
 // Markers for the clauses a route defers to its handler (D11): the handler

@@ -53,7 +53,7 @@ func newSchedEnv(t *testing.T) *schedEnv {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			if sc, ok := e.store.Get(id); ok && check != nil {
-				if v := check(sc); v != nil { // as the real firing: under its mutex, on fresh state
+				if _, v := check(sc); v != nil { // as the real firing: under its mutex, on fresh state
 					return protocol.ScheduleOutcome_Pending, v
 				}
 			}

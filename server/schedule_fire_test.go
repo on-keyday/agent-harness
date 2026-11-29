@@ -180,7 +180,7 @@ func TestFireOutcomes(t *testing.T) {
 			s, _ := newFireServer(t, t.TempDir())
 			sc := c.setup(t, s)
 			putSchedule(t, s, sc)
-			got := s.fireSchedule(sc.ID, due, c.manual)
+			got := fireAs(s, sc.ID, due, c.manual)
 			want := c.want
 			if got != want {
 				t.Fatalf("outcome %v, want %v", got, want)
@@ -217,7 +217,7 @@ func TestFireConcurrentOnce(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				got[k] = s.fireSchedule(sc.ID, sc.NextAt, manual)
+				got[k] = fireAs(s, sc.ID, sc.NextAt, manual)
 			}()
 		}
 		close(start)
@@ -762,12 +762,12 @@ func TestFireCheckSeesSettledStateAndVetoRecordsNothing(t *testing.T) {
 	putSchedule(t, s, sc)
 	var seen protocol.ScheduleTaskState
 	veto := &FireVeto{Deny: protocol.Capability_Resume}
-	got, v := s.fireScheduleChecked(sc.ID, sc.NextAt, true, func(x Schedule) *FireVeto {
+	got, v := s.fireScheduleChecked(sc.ID, sc.NextAt, true, func(x Schedule) (gate.Permit[gate.ScheduleState], *FireVeto) {
 		seen = x.State
 		if x.State == protocol.ScheduleTaskState_Bound {
-			return veto
+			return gate.Permit[gate.ScheduleState]{}, veto
 		}
-		return nil
+		return gate.TestPermit[gate.ScheduleState]("", 0), nil
 	})
 	if seen != protocol.ScheduleTaskState_Bound {
 		t.Fatalf("check saw state %v, want the settled bound", seen)
@@ -791,13 +791,13 @@ func TestFireCheckSeesABindThatLandedFirst(t *testing.T) {
 	taskID := terminalTask(t, s)
 	sc := fireTestSchedule(1, protocol.ScheduleTaskState_Unbound, "")
 	putSchedule(t, s, sc)
-	check := func(x Schedule) *FireVeto {
+	check := func(x Schedule) (gate.Permit[gate.ScheduleState], *FireVeto) {
 		if x.State == protocol.ScheduleTaskState_Bound {
-			return &FireVeto{Deny: protocol.Capability_Resume}
+			return gate.Permit[gate.ScheduleState]{}, &FireVeto{Deny: protocol.Capability_Resume}
 		}
-		return nil
+		return gate.TestPermit[gate.ScheduleState]("", 0), nil
 	}
-	if check(getSched(t, s, sc.ID)) != nil {
+	if _, v := check(getSched(t, s, sc.ID)); v != nil {
 		t.Fatal("the first read must pass")
 	}
 	if err := s.cfg.Schedules.Update(sc.ID, func(x *Schedule) error {
@@ -815,4 +815,16 @@ func TestFireCheckSeesABindThatLandedFirst(t *testing.T) {
 	if h := getSched(t, s, sc.ID).History; len(h) != 0 {
 		t.Fatalf("history %+v", h)
 	}
+}
+
+// fireAs fires as the timer does, or as `schedule run` does: a manual firing
+// comes with its caller's check (P2b Q2), here one that allows.
+func fireAs(s *Server, id string, due time.Time, manual bool) protocol.ScheduleOutcome {
+	if !manual {
+		return s.fireSchedule(id, due, false)
+	}
+	o, _ := s.fireScheduleChecked(id, due, true, func(Schedule) (gate.Permit[gate.ScheduleState], *FireVeto) {
+		return gate.TestPermit[gate.ScheduleState]("", 0), nil
+	})
+	return o
 }
