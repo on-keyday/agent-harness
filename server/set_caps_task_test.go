@@ -20,7 +20,7 @@ func taskCaller(t *testing.T, h *TaskHandler, taskHex string, dcaps protocol.Cap
 	t.Helper()
 	taskCallerSeq++
 	cid := objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:9800-%d", taskCallerSeq))
-	h.recordIdentity(cid, gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
+	h.recordIdentity(cid, h.connGenOf(cid), gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
 	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), taskHex, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: dcaps}}, AuthorityWrite{}); !ok {
 		t.Fatalf("set bound on %s", taskHex)
 	}

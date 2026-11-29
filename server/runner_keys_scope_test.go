@@ -22,7 +22,7 @@ func scopedEnroller(t *testing.T, h *TaskHandler, scope authority.Scope) *fakeCo
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_RunnerEnroll, Scope: scope}, "")
 	conn := keyVerbConn(h)
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
 	return conn
 }
 

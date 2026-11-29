@@ -99,7 +99,7 @@ func TestList_ParentHopRowHasNoTitle(t *testing.T) {
 
 	h.Sessions.Add(pHex, titledMux(t, "parent's private title"))
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9734-1"), nextSendStreamID: 10}
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 	row, ok := listRowAs(t, h, conn, pHex)
 	if !ok {
 		t.Fatal("child must see its parent's row")

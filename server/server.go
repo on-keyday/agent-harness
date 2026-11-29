@@ -1438,7 +1438,14 @@ type streamingConn struct {
 	// Set when the gate accepts: the runner key a role=runner connection
 	// proved.
 	authKey ed25519.PublicKey
+	// gen is this connection's generation (TaskHandler.ConnectionStarted):
+	// what its identity, forwards and execs are recorded under, so a client
+	// reconnecting on the same id is told apart from it.
+	gen uint64
 }
+
+// ConnGen is the connection's own generation (TaskHandler.connGenFor).
+func (c streamingConn) ConnGen() uint64 { return c.gen }
 
 // recordAuth stores what the gate accepted on the connection's activeConns
 // entry, before the hello is dispatched, so the registration and the conn
@@ -1583,16 +1590,18 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 
 	go trsf.AutoSend(connCtx, p, session, nil)
 
-	wrapped := streamingConn{Connection: session, trans: p, connectedSince: time.Now()}
+	var connGen uint64
+	if s.taskHandler != nil {
+		connGen = s.taskHandler.ConnectionStarted(session.ConnectionID())
+	}
+	wrapped := streamingConn{Connection: session, trans: p, connectedSince: time.Now(), gen: connGen}
 	s.activeConnsMu.Lock()
 	s.activeConns[session.ConnectionID()] = wrapped
 	s.activeConnsMu.Unlock()
 	// A reconnecting client comes back on the same cid; its old connection's
 	// exec drop must not refuse this one (see execRegistry.connOpened).
-	var connGen uint64
 	if s.taskHandler != nil {
 		s.taskHandler.ExecConnOpened(session.ConnectionID())
-		connGen = s.taskHandler.ConnectionStarted(session.ConnectionID())
 	}
 	// conn_opened: fires before authentication so failed-handshake / probe /
 	// half-open conns are visible (role Unspecified, Identified=false).

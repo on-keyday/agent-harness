@@ -217,7 +217,7 @@ func TestListHidesUnseenActor(t *testing.T) {
 	}
 	conn := func(port int, task string) *fakeConn {
 		fc := &fakeConn{id: objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:%d-1", port)), nextSendStreamID: 12}
-		h.recordIdentity(fc.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, task), [32]byte{}))
+		h.recordIdentity(fc.ConnectionID(), h.connGenOf(fc.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, task), [32]byte{}))
 		return fc
 	}
 

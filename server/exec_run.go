@@ -203,7 +203,7 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 		argv:       execArgvStrings(body.Argv),
 		control:    ctrlStream,
 		clientCID:  conn.ConnectionID(),
-		clientGen:  h.connGenOf(conn.ConnectionID()),
+		clientGen:  h.connGenFor(conn),
 		clientKind: h.lookupClientKind(conn.ConnectionID()),
 		pty:        req.Pty(),
 		action:     act,
@@ -579,7 +579,7 @@ func (h *TaskHandler) DropExecRunsForConn(connID objproto.ConnectionID, gen uint
 	// Marked FIRST: an open still in flight for this connection registers
 	// after this point only to be refused, and one that registered before it
 	// is in the list below.
-	h.execs().markConnGone(connID)
+	h.execs().markConnGone(connID, gen)
 	gone, ok := gate.OnConnGone(gateFacts{h}, connID, gen)
 	if !ok {
 		slog.Error("exec_run: drop for a connection that still has an identity", "cid", connID)

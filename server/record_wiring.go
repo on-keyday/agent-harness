@@ -49,7 +49,7 @@ func (h *TaskHandler) recordForOpen(p gate.Principal, req *protocol.OpenInteract
 	if resumeHex != "" && !p.InScope(authority.RecordOnCap, resumeHex) {
 		return false, nil, false
 	}
-	byDefault, ok := gate.RecordByDefault(gateFacts{h})
+	byDefault, ok := gate.RecordByDefault(gateFacts{h}, resumeHex)
 	if !ok {
 		return false, nil, true
 	}

@@ -21,7 +21,7 @@ func restoreCaller(t *testing.T, h *TaskHandler, caps protocol.Capability, port 
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
 	tid := hexToTaskID(t, idHex)
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(tid, [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(tid, [32]byte{}))
 	return conn, tid
 }
 

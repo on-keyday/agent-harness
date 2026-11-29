@@ -76,7 +76,7 @@ func TestList_ProgramStatusFromLiveMux(t *testing.T) {
 	}
 
 	child := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9742-1"), nextSendStreamID: 10}
-	h.recordIdentity(child.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
+	h.recordIdentity(child.ConnectionID(), h.connGenOf(child.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 	hop, ok := listRowAs(t, h, child, pHex)
 	if !ok || hop.ProgramState != protocol.ProgramState_Blocked || hop.ProgramKind != protocol.ProgramKind_Permission || len(hop.ProgramMsg) != 0 {
 		t.Fatalf("parent-hop row program = %v/%v %q; want state/kind kept, msg emptied", hop.ProgramState, hop.ProgramKind, hop.ProgramMsg)

@@ -251,18 +251,23 @@ func (recordOnBy) sealed()                            {}
 func RecordOnBy(p Permit[RecordOnClause]) RecordAuth { return recordOnBy{p} }
 
 // RecordDefaultOn records a session that said nothing, under the server's
-// own --record.
-type RecordDefaultOn struct{ ok bool }
+// own --record, for the one task the open checked it for ("" a creation).
+type RecordDefaultOn struct {
+	task string
+	ok   bool
+}
 
-func (r RecordDefaultOn) CoversRecord(string) bool { return r.ok }
-func (RecordDefaultOn) sealed()                    {}
+func (r RecordDefaultOn) CoversRecord(taskHex string) bool { return r.ok && taskHex == r.task }
+func (RecordDefaultOn) sealed()                            {}
 
-// RecordByDefault is minted only while the server records by default.
-func RecordByDefault(f Facts) (RecordDefaultOn, bool) {
+// RecordByDefault is minted only while the server records by default, for
+// taskHex ("" a task being created); the open checks the scope a recorded
+// resume needs before it asks.
+func RecordByDefault(f Facts, taskHex string) (RecordDefaultOn, bool) {
 	if !f.RecordDefault() {
 		return RecordDefaultOn{}, false
 	}
-	return RecordDefaultOn{ok: true}, true
+	return RecordDefaultOn{task: taskHex, ok: true}, true
 }
 
 // ScheduleFire is a schedule firing's authority: the grant, record flag and

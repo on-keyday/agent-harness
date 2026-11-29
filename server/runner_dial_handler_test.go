@@ -139,7 +139,7 @@ func TestRunnerDialCapabilities(t *testing.T) {
 	agent := keyVerbConn(f.h)
 	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_RunnerEnroll}, "")
-	f.h.recordIdentity(agent.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
+	f.h.recordIdentity(agent.ConnectionID(), f.h.connGenOf(agent.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	r := protocol.RunnerDialAddRequest{}
 	r.SetKeyPrefix([]byte(hex.EncodeToString(k)))
 	r.SetCandidates([]protocol.RunnerDialCandidate{{}})

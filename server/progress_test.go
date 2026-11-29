@@ -29,7 +29,7 @@ func newProgressFixture(t *testing.T) *progressFixture {
 		"")
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9711-1"), nextSendStreamID: 10}
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tHex), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, tHex), [32]byte{}))
 	return &progressFixture{h: h, tHex: tHex, conn: conn}
 }
 
@@ -233,7 +233,7 @@ func TestProgressSet_RedactedOnParentHop(t *testing.T) {
 
 	h.Tasks.SetProgress(pHex, "parent's private stage", 1)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9713-1"), nextSendStreamID: 10}
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 
 	row, ok := listRowAs(t, h, conn, pHex)
 	if !ok {
@@ -341,8 +341,8 @@ func TestProgressClear_Gates(t *testing.T) {
 	cConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9762-1")}
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9763-1")}
 	recordOperator(h, op.ConnectionID())
-	h.recordIdentity(pConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, parent), [32]byte{}))
-	h.recordIdentity(cConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, child), [32]byte{}))
+	h.recordIdentity(pConn.ConnectionID(), h.connGenOf(pConn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, parent), [32]byte{}))
+	h.recordIdentity(cConn.ConnectionID(), h.connGenOf(cConn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, child), [32]byte{}))
 
 	// A parent holding cancel clears its child's line.
 	if r := clear(pConn, child); r.ProgressClear() == nil || r.ProgressClear().Status != protocol.ProgressSetStatus_Ok {

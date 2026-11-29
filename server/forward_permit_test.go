@@ -307,3 +307,27 @@ func TestResumeBeforeReapEndsThePreviousRunsForwards(t *testing.T) {
 		t.Error("the run-2 forward was reaped with run 1")
 	}
 }
+
+// Review after P2b Task 4, I1 and I2: the generation is the connection's
+// own. A registration that arrives late on the old connection is recorded
+// under the old generation (so the old teardown ends it), and the old
+// teardown's exec drop does not refuse the new connection's execs.
+func TestGenerationIsTheConnectionsOwn(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	taskHex := addRunningTask(t, h, 0x7c, "runner-1")
+	cid := tcid("reconnecting-client-2")
+	old := h.ConnectionStarted(cid)
+	oldConn := genConn{fakeConn: &fakeConn{id: cid}, gen: old}
+	newGen := h.ConnectionStarted(cid)
+	if got := h.connGenFor(oldConn); got != old {
+		t.Fatalf("the old connection's generation after a reconnect: %d, want its own %d (latest is %d)", got, old, newGen)
+	}
+	lateOld := h.execs().add(&execRun{taskIDHex: taskHex, clientCID: cid, clientGen: h.connGenFor(oldConn), control: newRecordingBidiStream(1)})
+	h.ConnectionEnded(cid, old)
+	if _, ok := h.execs().get(lateOld); ok {
+		t.Error("an exec the old connection registered late outlived its teardown")
+	}
+	if id := h.execs().add(&execRun{taskIDHex: taskHex, clientCID: cid, clientGen: newGen, control: newRecordingBidiStream(2)}); id == 0 {
+		t.Error("the old connection's drop refused the new connection's exec")
+	}
+}

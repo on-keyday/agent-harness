@@ -239,7 +239,7 @@ func TestHandleAwaitIdle_NotifySinkRequiresNotifyCap(t *testing.T) {
 		"")
 
 	callerConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")}
-	h.recordIdentity(callerConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, pidHex), [32]byte{}))
+	h.recordIdentity(callerConn.ConnectionID(), h.connGenOf(callerConn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, pidHex), [32]byte{}))
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_AwaitIdle, RequestId: 7}}
 	nreq := protocol.AwaitIdleRequest{TaskId: target, Sink: protocol.AwaitSink_Notify}

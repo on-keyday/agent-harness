@@ -434,7 +434,7 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 	otherHex := addRunningTask(t, h, 0x53, "runner-1")                    // unrelated task
 
 	callerCID := tcid("confined-conn-subtree")
-	h.recordIdentity(callerCID, gate.TaskIdentity(ownTID, [32]byte{}))
+	h.recordIdentity(callerCID, h.connGenOf(callerCID), gate.TaskIdentity(ownTID, [32]byte{}))
 
 	conn := &fakeConn{nextStreamID: 400}
 	mk := func(taskHex string, bindPort uint16) *portForward {
@@ -493,7 +493,7 @@ func TestKillPortForward_InvisibleForwardNoSuchForward(t *testing.T) {
 	copyHexToID(t, ownHex, &ownTID)
 
 	callerCID := tcid("confined-conn-kill")
-	h.recordIdentity(callerCID, gate.TaskIdentity(ownTID, [32]byte{}))
+	h.recordIdentity(callerCID, h.connGenOf(callerCID), gate.TaskIdentity(ownTID, [32]byte{}))
 
 	pf := &portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: otherHex,
 		control: newRecordingBidiStream(10), clientCxn: &fakeConn{nextStreamID: 700}}

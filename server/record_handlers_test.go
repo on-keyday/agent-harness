@@ -39,7 +39,7 @@ func newRecFixture(t *testing.T) *recFixture {
 	}
 	// A parseable connection id: bindPrincipal's suffix is hex.
 	cid := objproto.MustParseConnectionID("ws:127.0.0.1:9171-1")
-	h.recordIdentity(cid, gate.TaskIdentity(hexToTaskID(t, f.caller), [32]byte{}))
+	h.recordIdentity(cid, h.connGenOf(cid), gate.TaskIdentity(hexToTaskID(t, f.caller), [32]byte{}))
 	f.conn = &fakeConn{id: cid, autoSendStreams: true}
 	f.grant(t, protocol.Capability_ExecView, authority.Scope{Base: protocol.ScopeBase_Global})
 	return f

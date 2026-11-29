@@ -311,6 +311,8 @@ type TaskHandler struct {
 	// client comes back on the same id, and the generation tells its old
 	// connection's teardown apart from the new connection (ConnectionStarted).
 	connGens map[objproto.ConnectionID]uint64
+	// nextConnGen is the last generation ConnectionStarted gave out.
+	nextConnGen uint64
 
 	// credentialMu serialises the transitions of a credential's identity, so
 	// the board state a connection attaches to always belongs to the key it

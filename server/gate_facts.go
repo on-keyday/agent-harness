@@ -149,22 +149,38 @@ func (h *TaskHandler) identityOf(cid objproto.ConnectionID) gate.Identity {
 // identity, forwards and execs carry and its teardown passes back
 // (ConnectionEnded): a client reconnecting on the same id is a new
 // generation, so the old connection's end touches only its own.
+//
+// Generations come from one counter, so each connection's is unique; the
+// connection carries its own (streamingConn.ConnGen), and connGens keeps the
+// latest per id only for a handle that does not.
 func (h *TaskHandler) ConnectionStarted(cid objproto.ConnectionID) uint64 {
 	h.clientKindsMu.Lock()
 	defer h.clientKindsMu.Unlock()
 	if h.connGens == nil {
 		h.connGens = make(map[objproto.ConnectionID]uint64)
 	}
-	h.connGens[cid]++
-	return h.connGens[cid]
+	h.nextConnGen++
+	h.connGens[cid] = h.nextConnGen
+	return h.nextConnGen
 }
 
-// connGenOf is cid's current generation, recorded on what a request on it
-// registers (a forward, an exec).
+// connGenOf is cid's latest generation: the fallback for a handle that does
+// not carry its own (test fakes), and for test helpers.
 func (h *TaskHandler) connGenOf(cid objproto.ConnectionID) uint64 {
 	h.clientKindsMu.Lock()
 	defer h.clientKindsMu.Unlock()
 	return h.connGens[cid]
+}
+
+// connGenFor is the generation of the connection conn is: its own when the
+// handle carries one (every production connection, streamingConn), so a
+// late handshake or registration on an old connection is never recorded
+// under a newer connection's generation.
+func (h *TaskHandler) connGenFor(conn ConnHandle) uint64 {
+	if g, ok := conn.(interface{ ConnGen() uint64 }); ok && g.ConnGen() != 0 {
+		return g.ConnGen()
+	}
+	return h.connGenOf(conn.ConnectionID())
 }
 
 // ForgetIdentity drops cid's identity whatever its generation. Tests only;
@@ -183,6 +199,9 @@ func (h *TaskHandler) forgetIdentityGen(cid objproto.ConnectionID, gen uint64) {
 	defer h.clientKindsMu.Unlock()
 	if e, ok := h.identities[cid]; ok && e.gen == gen {
 		delete(h.identities, cid)
+	}
+	if h.connGens[cid] == gen {
+		delete(h.connGens, cid)
 	}
 }
 
@@ -215,13 +234,15 @@ func (h *TaskHandler) ConnectionEnded(cid objproto.ConnectionID, gen uint64) {
 
 // recordIdentity is the one write of a connection's identity. Only the
 // handshake functions call it (RecordClientIdentity, RecordCredentialIdentity).
-func (h *TaskHandler) recordIdentity(cid objproto.ConnectionID, id gate.Identity) {
+//
+// gen is the recording connection's own generation (connGenFor).
+func (h *TaskHandler) recordIdentity(cid objproto.ConnectionID, gen uint64, id gate.Identity) {
 	h.clientKindsMu.Lock()
 	defer h.clientKindsMu.Unlock()
 	if h.identities == nil {
 		h.identities = make(map[objproto.ConnectionID]identityEntry)
 	}
-	h.identities[cid] = identityEntry{id: id, gen: h.connGens[cid]}
+	h.identities[cid] = identityEntry{id: id, gen: gen}
 }
 
 // actorHex is the hex id of the task p acts as, "" for the operator and for
@@ -293,9 +314,9 @@ func (h *TaskHandler) RecordClientIdentity(cid objproto.ConnectionID, conn ConnH
 			if info := hello.AgentInfo(); info != nil && info.TaskId.Id != ([16]byte{}) {
 				id = gate.TaskIdentity(info.TaskId, [32]byte{})
 			}
-			h.recordIdentity(cid, id)
+			h.recordIdentity(cid, h.connGenFor(conn), id)
 		default:
-			h.recordIdentity(cid, gate.OperatorIdentity())
+			h.recordIdentity(cid, h.connGenFor(conn), gate.OperatorIdentity())
 		}
 		// Notify the server that identity is now established so it can
 		// emit a conn_identified event on conns.status.
@@ -337,7 +358,7 @@ func (h *TaskHandler) RecordCredentialIdentity(cid objproto.ConnectionID, conn C
 	}
 	h.clientKinds[cid] = protocol.ClientKind_Credential
 	h.clientKindsMu.Unlock()
-	h.recordIdentity(cid, gate.TaskIdentity(tid, pub))
+	h.recordIdentity(cid, h.connGenFor(conn), gate.TaskIdentity(tid, pub))
 
 	idHex := hex.EncodeToString(tid.Id[:])
 	now := time.Now()

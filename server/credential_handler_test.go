@@ -40,7 +40,7 @@ func credAgent(t *testing.T, h *TaskHandler, g authority.Grant) (*fakeConn, stri
 	}
 	h.clientKinds[cid] = protocol.ClientKind_Agent
 	h.clientKindsMu.Unlock()
-	h.recordIdentity(cid, gate.TaskIdentity(taskIDFromHex(id), [32]byte{}))
+	h.recordIdentity(cid, h.connGenOf(cid), gate.TaskIdentity(taskIDFromHex(id), [32]byte{}))
 	return conn, id
 }
 

@@ -13,13 +13,13 @@ import (
 
 // recordOperator makes cid the operator, as a cli/tui/webui handshake does.
 func recordOperator(h *TaskHandler, cid objproto.ConnectionID) {
-	h.recordIdentity(cid, gate.OperatorIdentity())
+	h.recordIdentity(cid, h.connGenOf(cid), gate.OperatorIdentity())
 }
 
 // recordTask makes cid act as taskHex, as an agent handshake does.
 func recordTask(t *testing.T, h *TaskHandler, cid objproto.ConnectionID, taskHex string) {
 	t.Helper()
-	h.recordIdentity(cid, gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
+	h.recordIdentity(cid, h.connGenOf(cid), gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
 }
 
 // principal is cid's principal, for a test that calls a checking function

@@ -55,7 +55,7 @@ func retainHandler(t *testing.T, caps *protocol.Capability) (*TaskHandler, *fake
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: *caps, Scope: authority.Scope{}},
 		"bash")
 	tid := hexToTaskID(t, idHex)
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(tid, [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(tid, [32]byte{}))
 	return h, conn, tid
 }
 

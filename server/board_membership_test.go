@@ -102,7 +102,7 @@ func TestBoardMembership_TaskBounds(t *testing.T) {
 	h.Board = newTestBoard(t)
 	h.Board.SetReach(storeReach{h.Tasks})
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9703-1")}
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 	gid, uid := hexToTaskID(t, g), hexToTaskID(t, u)
 	h.Board.Attach(protocol.RunnerID{}, gid, "h", "bash")
 	h.Board.Attach(protocol.RunnerID{}, uid, "h", "bash")

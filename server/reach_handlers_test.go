@@ -229,7 +229,7 @@ func TestAgentSendRefusesAReplyToBeyondItsOwnReach(t *testing.T) {
 // principal task) is not reach-checked, like the rest of the operator face.
 func TestAwaitIdleBoardSinkObeysTheRequestersReach(t *testing.T) {
 	h, conn, _, me := reachHandler(t, 0)
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(me, [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(me, [32]byte{}))
 
 	arm := func(topic string) protocol.TaskControlResponse {
 		t.Helper()

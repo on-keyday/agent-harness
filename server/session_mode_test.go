@@ -101,7 +101,7 @@ func modeAgentConn(t *testing.T, h *TaskHandler, port string) (*fakeConn, string
 	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
 	return conn, id
 }
 

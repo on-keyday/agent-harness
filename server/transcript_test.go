@@ -45,7 +45,7 @@ func (f *transcriptFixture) agentCaller(t *testing.T, caps protocol.Capability, 
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope}, "")
 	f.callerID++
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9150-" + string(rune('0'+f.callerID))), nextStreamID: 100}
-	f.h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, self), [32]byte{}))
+	f.h.recordIdentity(conn.ConnectionID(), f.h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, self), [32]byte{}))
 	return conn
 }
 

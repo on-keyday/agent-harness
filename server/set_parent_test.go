@@ -27,7 +27,7 @@ func sendSetParent(t *testing.T, h *TaskHandler, conn *fakeConn, req protocol.Se
 func TestSetParentRejectsNonOperator(t *testing.T) {
 	h, p, c, _, u := scopeFixture(t)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9910-1")}
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
 	got := sendSetParent(t, h, conn, protocol.SetParentRequest{
 		TaskId: hexToTaskID(t, u), ParentId: hexToTaskID(t, c),

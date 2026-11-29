@@ -47,7 +47,7 @@ func TestHostLogCapabilityGate(t *testing.T) {
 	deniedID := h.Tasks.Create("/r", "no-cap", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead}, "")
 	deniedConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9151-1"), nextStreamID: 200}
-	h.recordIdentity(deniedConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, deniedID), [32]byte{}))
+	h.recordIdentity(deniedConn.ConnectionID(), h.connGenOf(deniedConn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, deniedID), [32]byte{}))
 	resp := sendHostLogReq(t, h, deniedConn, protocol.HostLogRequest{Target: protocol.HostLogTarget_Server})
 	if resp.Kind != protocol.TaskControlKind_PermissionDenied {
 		t.Fatalf("without host_log: got kind %v, want PermissionDenied", resp.Kind)
@@ -57,7 +57,7 @@ func TestHostLogCapabilityGate(t *testing.T) {
 	allowedID := h.Tasks.Create("/r", "with-cap", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_HostLog}, "")
 	allowedConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9152-1"), nextStreamID: 200}
-	h.recordIdentity(allowedConn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, allowedID), [32]byte{}))
+	h.recordIdentity(allowedConn.ConnectionID(), h.connGenOf(allowedConn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, allowedID), [32]byte{}))
 	resp = sendHostLogReq(t, h, allowedConn, protocol.HostLogRequest{Target: protocol.HostLogTarget_Server})
 	if resp.Kind != protocol.TaskControlKind_HostLog || resp.HostLog() == nil || resp.HostLog().Status != protocol.HostLogStatus_Ok {
 		t.Fatalf("with host_log: got kind=%v body=%+v, want HostLog ok", resp.Kind, resp.HostLog())

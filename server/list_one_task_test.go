@@ -49,7 +49,7 @@ func TestListNamingOneTask(t *testing.T) {
 	h.Tasks.mu.Unlock()
 
 	caller := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9840-1"), autoSendStreams: true}
-	h.recordIdentity(caller.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
+	h.recordIdentity(caller.ConnectionID(), h.connGenOf(caller.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 
 	ids := func(body protocol.ListResultBody) []string {
 		var out []string

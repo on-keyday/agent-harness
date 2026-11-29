@@ -89,7 +89,7 @@ func (e *schedEnv) agent(t *testing.T, g authority.Grant) (*fakeConn, string) {
 func (e *schedEnv) connFor(t *testing.T, taskHex string) *fakeConn {
 	t.Helper()
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + strings.Repeat("9", 1) + "7" + strconv.Itoa(int(schedConnSeq.Add(1))) + "-1"), autoSendStreams: true}
-	e.h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
+	e.h.recordIdentity(conn.ConnectionID(), e.h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, taskHex), [32]byte{}))
 	return conn
 }
 

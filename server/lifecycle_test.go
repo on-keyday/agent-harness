@@ -104,7 +104,7 @@ func TestLifecycleSet_SurvivesParentHopRedaction(t *testing.T) {
 	h.Tasks.SetProgress(pHex, "private", 1)
 	h.Tasks.SetLifecycle(pHex, protocol.LifecycleState_Waiting, 1, 5)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9732-1"), nextSendStreamID: 10}
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, cHex), [32]byte{}))
 	row, ok := listRowAs(t, h, conn, pHex)
 	if !ok {
 		t.Fatal("child must see its parent's (redacted) row")

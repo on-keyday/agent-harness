@@ -111,7 +111,7 @@ func TestAttachSessionGateIsWiredPerMode(t *testing.T) {
 		"")
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9702-1")}
-	h.recordIdentity(conn.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, pidHex), [32]byte{}))
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, pidHex), [32]byte{}))
 
 	var target protocol.TaskID
 	target.Id[0] = 0xEE

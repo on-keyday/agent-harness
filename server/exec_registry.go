@@ -84,8 +84,16 @@ type execRegistry struct {
 	// from a stream), so it can finish after its connection's
 	// DropExecRunsForConn — and a registration then would leave the child
 	// running with nothing left to stop it. Kept only as long as an open can
-	// be in flight; see goneTTL.
-	gone map[objproto.ConnectionID]time.Time
+	// be in flight; see goneTTL. Keyed by the connection's generation as well
+	// as its id: a client reconnecting on the same id is a new generation,
+	// and its execs are not refused by the old connection's drop.
+	gone map[objproto.ConnectionID]goneConn
+}
+
+// goneConn is one dropped connection generation and when it was dropped.
+type goneConn struct {
+	at  time.Time
+	gen uint64
 }
 
 // goneTTL is how long a dropped connection is remembered. An open in flight
@@ -94,21 +102,22 @@ type execRegistry struct {
 const goneTTL = time.Minute
 
 func newExecRegistry() *execRegistry {
-	return &execRegistry{m: map[uint64]*execRun{}, gone: map[objproto.ConnectionID]time.Time{}}
+	return &execRegistry{m: map[uint64]*execRun{}, gone: map[objproto.ConnectionID]goneConn{}}
 }
 
-// markConnGone records that connID's execs have been dropped, so a later add
-// for it is refused. It also forgets entries older than goneTTL.
-func (r *execRegistry) markConnGone(connID objproto.ConnectionID) {
+// markConnGone records that generation gen of connID has had its execs
+// dropped, so a later add for that generation is refused. It also forgets
+// entries older than goneTTL.
+func (r *execRegistry) markConnGone(connID objproto.ConnectionID, gen uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := time.Now()
-	for id, at := range r.gone {
-		if now.Sub(at) > goneTTL {
+	for id, g := range r.gone {
+		if now.Sub(g.at) > goneTTL {
 			delete(r.gone, id)
 		}
 	}
-	r.gone[connID] = now
+	r.gone[connID] = goneConn{at: now, gen: gen}
 }
 
 // connOpened forgets connID's drop: a new connection is up on that cid. A
@@ -141,7 +150,7 @@ func (r *execRegistry) add(e *execRun) uint64 {
 	defer r.mu.Unlock()
 	// Only a drop within goneTTL refuses: older records are pruned only by
 	// the next markConnGone, which may never come.
-	if at, gone := r.gone[e.clientCID]; gone && e.clientCID != (objproto.ConnectionID{}) && time.Since(at) <= goneTTL {
+	if g, gone := r.gone[e.clientCID]; gone && g.gen == e.clientGen && e.clientCID != (objproto.ConnectionID{}) && time.Since(g.at) <= goneTTL {
 		return 0
 	}
 	r.next++

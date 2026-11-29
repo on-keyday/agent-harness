@@ -114,8 +114,8 @@ func TestIdleWatchers_OperatorSeesAllAgentSeesOwn(t *testing.T) {
 	aConn := objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")
 	bConn := objproto.MustParseConnectionID("ws:127.0.0.1:9601-2")
 	opConn := asOperator(h, objproto.MustParseConnectionID("ws:127.0.0.1:9601-9"))
-	h.recordIdentity(aConn, gate.TaskIdentity(a, [32]byte{}))
-	h.recordIdentity(bConn, gate.TaskIdentity(b, [32]byte{}))
+	h.recordIdentity(aConn, h.connGenOf(aConn), gate.TaskIdentity(a, [32]byte{}))
+	h.recordIdentity(bConn, h.connGenOf(bConn), gate.TaskIdentity(b, [32]byte{}))
 
 	wa := armBoardWatcher(h, target, a, aConn)
 	wb := armBoardWatcher(h, target, b, bConn)
@@ -155,7 +155,7 @@ func TestIdleWatchers_AgentLosesSightWhenScopeNarrows(t *testing.T) {
 		"")
 
 	a := hexToTaskID(t, aHex)
-	h.recordIdentity(objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"), gate.TaskIdentity(a, [32]byte{}))
+	h.recordIdentity(objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"), h.connGenOf(objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")), gate.TaskIdentity(a, [32]byte{}))
 	armBoardWatcher(h, "ee000000000000000000000000000000", a, objproto.MustParseConnectionID("ws:127.0.0.1:9601-1"))
 	if got := h.visibleIdleWatchers(pOf(h, objproto.MustParseConnectionID("ws:127.0.0.1:9601-1")), protocol.TaskID{}); len(got) != 0 {
 		t.Fatalf("agent sees %d watchers on an out-of-scope task, want 0", len(got))

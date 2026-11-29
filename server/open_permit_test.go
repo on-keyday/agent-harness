@@ -75,3 +75,42 @@ func TestAttachedStartNeedsTheSeat(t *testing.T) {
 		t.Fatal("a client stream was opened without the seat")
 	}
 }
+
+// Review Focus 1 through Handle: a confined task's fresh attached open binds
+// its control seat to the task it creates (BindNewChild) under every base
+// that covers a new child, and attaches.
+func TestFreshAttachedOpenAttachesUnderTheBoundSeat(t *testing.T) {
+	for name, scope := range map[string]authority.Scope{
+		"subtree":              {Base: protocol.ScopeBase_Subtree},
+		"subtree without self": {Base: protocol.ScopeBase_Subtree, ExcludeSelf: true},
+		"global":               {Base: protocol.ScopeBase_Global},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHandler(t)
+			openRunner(t, h)
+			opener := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+				protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn | protocol.Capability_ExecControl, Scope: scope}, "")
+			conn := &fakeConn{id: tcid("confined-opener-" + name), nextBidi: newFakeStream(t)}
+			recordTask(t, h, conn.ConnectionID(), opener)
+			oi := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+			oi.SetRepoPath([]byte("/r"))
+			req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 1}}
+			req.SetOpenInteractive(oi)
+			h.Handle(conn, encodeTaskControlRequest(t, req))
+			r := lastTaskControlResponse(t, conn)
+			o := r.OpenInteractive()
+			if o == nil || o.Status != protocol.OpenInteractiveStatus_Ok || !o.Attached() {
+				t.Fatalf("a confined fresh attached open: %+v, want ok and attached", o)
+			}
+		})
+	}
+}
+
+// genConn is a connection handle that carries its own generation, as every
+// production connection does (streamingConn).
+type genConn struct {
+	*fakeConn
+	gen uint64
+}
+
+func (c genConn) ConnGen() uint64 { return c.gen }

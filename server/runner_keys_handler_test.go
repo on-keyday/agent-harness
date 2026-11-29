@@ -89,7 +89,7 @@ func TestRunnerVerbsNeedRunnerEnroll(t *testing.T) {
 	confined := keyVerbConn(f.h)
 	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
-	f.h.recordIdentity(confined.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
+	f.h.recordIdentity(confined.ConnectionID(), f.h.connGenOf(confined.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	for _, kind := range []protocol.TaskControlKind{protocol.TaskControlKind_RunnerEnroll, protocol.TaskControlKind_RunnerUnenroll, protocol.TaskControlKind_RunnerKeys} {
 		if got := requiredCapOf(kind); got != protocol.Capability_RunnerEnroll {
 			t.Errorf("%v gated on %v, want runner_enroll", kind, got)
@@ -129,7 +129,7 @@ func TestRunnerEnrollRecordsEnrolledBy(t *testing.T) {
 		// Global: an unbound key needs runner_enroll at global scope (bound
 		// enrollment, C1); the scoped cases are runner_keys_scope_test.go's.
 		authority.Grant{Caps: protocol.Capability_RunnerEnroll, Scope: authority.Scope{Base: protocol.ScopeBase_Global}}, "")
-	f.h.recordIdentity(agent.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
+	f.h.recordIdentity(agent.ConnectionID(), f.h.connGenOf(agent.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	pub2, _, _ := ed25519.GenerateKey(nil)
 	if st := f.enroll(t, agent, pub2, "w"); st != protocol.RunnerKeyStatus_Ok {
 		t.Fatalf("agent enroll: %v", st)

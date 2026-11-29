@@ -313,7 +313,7 @@ func TestGrantConditionsIntakeSetCaps(t *testing.T) {
 					p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 						protocol.RunnerSelector{}, nil, all, "")
 					parent = hexToTaskID(t, p)
-					h.recordIdentity(fc.ConnectionID(), gate.TaskIdentity(parent, [32]byte{}))
+					h.recordIdentity(fc.ConnectionID(), h.connGenOf(fc.ConnectionID()), gate.TaskIdentity(parent, [32]byte{}))
 				}
 				target := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, parent, "",
 					protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ForwardLocal | protocol.Capability_ExecRun}, "")
@@ -413,7 +413,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 	caller := func(t *testing.T, h *TaskHandler, fc *fakeConn) string {
 		p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, callerGrant, "")
-		h.recordIdentity(fc.ConnectionID(), gate.TaskIdentity(hexToTaskID(t, p), [32]byte{}))
+		h.recordIdentity(fc.ConnectionID(), h.connGenOf(fc.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, p), [32]byte{}))
 		return p
 	}
 
