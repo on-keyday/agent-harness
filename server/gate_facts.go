@@ -113,6 +113,23 @@ func (f gateFacts) RunnerCurrentFor(cid objproto.ConnectionID, r protocol.Runner
 	return f.h.Registry != nil && f.h.Registry.isCurrentRunner(cid, r)
 }
 
+func (f gateFacts) RecordDefault() bool { return f.h.RecordDefault }
+
+func (f gateFacts) Schedule(id string) (gate.StoredSchedule, bool) {
+	if f.h.Sched == nil || f.h.Sched.Store == nil {
+		return gate.StoredSchedule{}, false
+	}
+	sc, ok := f.h.Sched.Store.Get(id)
+	if !ok {
+		return gate.StoredSchedule{}, false
+	}
+	bound := ""
+	if sc.State == protocol.ScheduleTaskState_Bound {
+		bound = sc.TaskID
+	}
+	return gate.StoredSchedule{Grant: sc.Grant, Record: sc.Run.Record, BoundTask: bound}, true
+}
+
 // identityEntry is a recorded identity and the generation of the connection
 // that recorded it.
 type identityEntry struct {

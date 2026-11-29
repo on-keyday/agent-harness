@@ -1872,6 +1872,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	}
 	var existingTaskIDHex string
 	var unbinds bool // the S-D15 gate ran and passed: this resume unbinds its task
+	var resume gate.ResumeAuth // the resume target's permit; nil on a create
 	var unbind gate.Permit[gate.ScheduleBinding]
 	args := req.ExtraArgs.AsStrings()
 	var exactRec *TaskEntry
@@ -1879,9 +1880,11 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		idHex := hex.EncodeToString(req.ResumeTaskId.Id[:])
 		// The resume target is gated by the resume rank's scope; a target out
 		// of it answers resume_not_found, never "exists but not yours".
-		if !p.ResumeTargetAllowed(req.ResumeExact(), idHex) {
+		target, targetOK := p.RequireResumeTarget(req.ResumeExact(), idHex)
+		if !targetOK {
 			return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
 		}
+		resume = gate.ResumeBy(target)
 		// A credential's resume is its re-key (D18); this path would queue it
 		// for a runner. Answered here, before the mode is resolved, for the
 		// foreground and the background open alike (openBackground is reached
@@ -1962,10 +1965,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 
 	// The record switch (A-D22): saying on needs record_persist, within the
 	// bit's scope when the open resumes a task.
-	record, recordOK := h.recordForOpen(req, held)
-	if recordOK && record && existingTaskIDHex != "" && !p.InScope(authority.RecordOnCap, existingTaskIDHex) {
-		recordOK = false
-	}
+	record, rec, recordOK := h.recordForOpen(p, req, held, existingTaskIDHex)
 	if !recordOK {
 		resp, body := errResp(protocol.OpenInteractiveStatus_RecordNotPermitted)
 		resp.SetErrorMsg([]byte("recording a session needs record_persist"))
@@ -1993,7 +1993,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		return h.openBackground(backgroundOpen{
 			req: req, kind: kind, origin: origin, creator: creator, grant: grant,
 			resumeHex: existingTaskIDHex, exactRec: exactRec, repo: repo, args: args, prompt: prompt,
-			record: record, noPTY: noPTY,
+			record: record, noPTY: noPTY, resume: resume, rec: rec,
 		}), nil
 	}
 	// Background conditions on an open that resolved to foreground would
@@ -2007,8 +2007,12 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// The scope half of the seat (the bit half is in the dispatch case): the
 	// task must be inside the opener's exec_control scope. Decided before
 	// anything is created, so a refusal leaves no task behind.
-	if !req.Detached() && !p.ControlSeatAllowed(existingTaskIDHex) {
-		return errResp(protocol.OpenInteractiveStatus_DetachRequired)
+	var seat gate.Permit[gate.ControlSeatClause]
+	if !req.Detached() {
+		var seatOK bool
+		if seat, seatOK = p.RequireControlSeat(held, existingTaskIDHex); !seatOK {
+			return errResp(protocol.OpenInteractiveStatus_DetachRequired)
+		}
 	}
 
 	cands := h.Registry.Candidates(repo, req.Selector, existingTaskIDHex)
@@ -2125,7 +2129,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// persisting it here closes the Task 6 gap where handleOpenInteractive
 		// threaded `resolved` to OpenExec but never wrote it back through
 		// Tasks.Resume.
-		if _, err := h.Tasks.Resume(existingTaskIDHex, prompt, args, req.Selector, runner.ID.String(), origin, grant, kind, resolved, creator, req.ResumeConversation(), RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY}); err != nil {
+		if _, err := h.Tasks.Resume(resume, rec, existingTaskIDHex, prompt, args, req.Selector, runner.ID.String(), origin, grant, kind, resolved, creator, req.ResumeConversation(), RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY}); err != nil {
 			switch err {
 			case ResumeErrNotFound:
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
@@ -2149,13 +2153,22 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// resolved is the (runner,profile) combo's profile — the server-chosen
 		// profile the runner must exec with (empty only when the sole candidate
 		// advertises no profile, i.e. a legacy runner → its AgentBin default).
-		created, err := h.Tasks.CreateWithinLimits(repo, prompt, kind, origin, creator, runner.ID.String(), req.Selector, req.ExtraArgs.AsStrings(), grant.To, resolved, RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY})
+		created, err := h.Tasks.CreateWithinLimits(rec, repo, prompt, kind, origin, creator, runner.ID.String(), req.Selector, req.ExtraArgs.AsStrings(), grant.To, resolved, RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY})
 		if err != nil {
 			resp, body := errResp(protocol.OpenInteractiveStatus_SpawnLimit)
 			resp.SetErrorMsg([]byte(err.Error()))
 			return resp, body
 		}
 		taskIDHex = created
+		// The seat was checked for a new child before anything was created;
+		// it is bound to the task now that it has an id.
+		if !req.Detached() {
+			var seatOK bool
+			if seat, seatOK = p.BindNewChild(seat, created); !seatOK {
+				h.Tasks.MarkFailed(created, "control_seat_out_of_scope")
+				return errResp(protocol.OpenInteractiveStatus_DetachRequired)
+			}
+		}
 		h.Tasks.SetResumeConversation(taskIDHex, req.ResumeConversation())
 	}
 	var tid protocol.TaskID
@@ -2188,7 +2201,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		TaskIDHex: taskIDHex, Runner: runner, Profile: resolved, Repo: repo, Args: args,
 		ResumeConversation: req.ResumeConversation(), EventStream: kind == protocol.TaskKind_Stream,
 		Detached: req.Detached(), Rows: rows, Cols: cols, X11: x11, TUIConn: tuiConn, Prompt: prompt,
-		Oneshot: oneshot, NoPTY: noPTY,
+		Oneshot: oneshot, NoPTY: noPTY, Seat: seat,
 	})
 	if st != protocol.OpenInteractiveStatus_Ok {
 		resp, cands := errResp(st)

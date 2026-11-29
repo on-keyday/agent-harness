@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -31,6 +32,10 @@ type sessionStart struct {
 	Prompt             string               // the agent's first turn; "" = none (A-D3)
 	Oneshot            bool                 // run the profile's oneshot argv (A3, A-D29)
 	NoPTY              bool                 // run the child on pipes, no PTY (A-D33)
+	// Seat is the control seat an attached start hands TUIConn: the open's
+	// permit for this task (gate.RequireControlSeat / BindNewChild). A
+	// detached start takes none.
+	Seat gate.Permit[gate.ControlSeatClause]
 }
 
 // startSession issues the ticket, opens the runner stream (and the client
@@ -67,6 +72,10 @@ func (h *TaskHandler) startSession(ss sessionStart) (trsf.BidirectionalStream, p
 		if tuiStream != nil {
 			_ = tuiStream.CloseBoth()
 		}
+	}
+	if !ss.Detached && !ss.Seat.Covers(taskIDHex, 0) {
+		finishWithError("an attached start without the control seat for its task")
+		return nil, protocol.OpenInteractiveStatus_DetachRequired, ""
 	}
 	if !ss.Detached {
 		if ss.TUIConn == nil {

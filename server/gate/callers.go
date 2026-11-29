@@ -55,5 +55,9 @@ var InternalPermitCallers = map[string][]string{
 		"port_forward.go:registerRemoteForward",
 	},
 	"RollbackOf": {"exec_run.go:openExecRun"},
-	"TestPermit": {},
+	// The server's own --record, for an open that says nothing.
+	"RecordByDefault": {"record_wiring.go:recordForOpen"},
+	// A schedule firing's act: the stored grant, record flag and bound task.
+	"FromSchedule": {"schedule_fire.go:fireScheduleChecked"},
+	"TestPermit":   {},
 }

@@ -21,19 +21,39 @@ type RecordSettings struct {
 // else the server default. Saying on needs record_persist — keeping takes the
 // server's disk and pushes older records out under the cap — and refused
 // reports false in ok. Saying nothing or off needs nothing. A stream session
-// is never recorded (A-D21), whatever was asked.
-func (h *TaskHandler) recordForOpen(req *protocol.OpenInteractiveRequest, held gate.Held) (record, ok bool) {
+// is never recorded (A-D21), whatever was asked. A recorded resume needs the
+// task in record_persist's scope, whether the open or the default asked.
+//
+// rec is the authority the store takes for the flag (nil when the run does
+// not record): the open's record permit, or the server default's.
+func (h *TaskHandler) recordForOpen(p gate.Principal, req *protocol.OpenInteractiveRequest, held gate.Held, resumeHex string) (record bool, rec gate.RecordAuth, ok bool) {
+	stream := req.Kind == protocol.TaskKind_Stream
 	if ext := req.Ext(); authority.OpenAsksRecord(req) {
 		if !held.Has(authority.RecordOnCap) {
-			return false, false
+			return false, nil, false
 		}
-		record = true
+		if stream {
+			return false, nil, true
+		}
+		permit, ok := p.RequireRecordOn(held, resumeHex)
+		if !ok {
+			return false, nil, false
+		}
+		return true, gate.RecordOnBy(permit), true
 	} else if req.ExtPresent() && ext != nil && ext.RecordSet() {
-		return false, true // said off
-	} else {
-		record = h.RecordDefault
+		return false, nil, true // said off
 	}
-	return record && req.Kind != protocol.TaskKind_Stream, true
+	if !h.RecordDefault || stream {
+		return false, nil, true
+	}
+	if resumeHex != "" && !p.InScope(authority.RecordOnCap, resumeHex) {
+		return false, nil, false
+	}
+	byDefault, ok := gate.RecordByDefault(gateFacts{h})
+	if !ok {
+		return false, nil, true
+	}
+	return true, byDefault, true
 }
 
 // startRecording starts recording a session whose task says so: at placement

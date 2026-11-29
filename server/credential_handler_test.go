@@ -550,7 +550,7 @@ func TestResumePathsRefuseCredential(t *testing.T) {
 
 	// The store refuses on its own: a path that reaches Resume without the
 	// handler's check must not overwrite the kind and queue it for a runner.
-	_, err = h.Tasks.Resume(revoked, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
+	_, err = h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), revoked, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
 		protocol.TaskKind_Interactive, "claude", protocol.TaskID{}, false, RunSpec{Mode: protocol.RunMode_Background})
 	if err != ResumeErrCredential {
 		t.Fatalf("store Resume of a credential: %v, want ResumeErrCredential", err)
@@ -744,7 +744,7 @@ func TestCredentialFiresBoundScheduleEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, e := startPubsubAuthzServer(t, func(c *Config) { c.Schedules = st })
-	target, err := e.s.Tasks().CreateWithinLimits("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	target, err := e.s.Tasks().CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -115,7 +116,7 @@ func TestReadoptRebuildsAPipeSessionAsPipe(t *testing.T) {
 	for _, noPTY := range []bool{true, false} {
 		t.Run(fmt.Sprintf("no_pty=%v", noPTY), func(t *testing.T) {
 			srv, reg, store, identity, cid, _ := readoptFixture(t)
-			taskID, err := store.CreateWithinLimits("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+			taskID, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
 				protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "",
 				RunSpec{Mode: protocol.RunMode_Foreground, NoPTY: noPTY})
 			if err != nil {

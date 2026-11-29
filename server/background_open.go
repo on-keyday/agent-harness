@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // resolveRunMode is the run mode an open asks for (A-D1): the one it names,
@@ -39,6 +40,10 @@ type backgroundOpen struct {
 	args      []string
 	prompt    string
 	record    bool // the open's resolved record switch (A-D22)
+	// resume and rec are the permits the resume and the record flag take
+	// (resume is nil on a create; rec nil when the run does not record).
+	resume gate.ResumeAuth
+	rec    gate.RecordAuth
 	noPTY     bool // the run's child has no PTY, as resolved (A-D33)
 }
 
@@ -108,7 +113,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 
 	var taskIDHex string
 	if b.resumeHex != "" {
-		if _, err := h.Tasks.Resume(b.resumeHex, b.prompt, b.args, req.Selector, "", b.origin, b.grant, kind, profile,
+		if _, err := h.Tasks.Resume(b.resume, b.rec, b.resumeHex, b.prompt, b.args, req.Selector, "", b.origin, b.grant, kind, profile,
 			b.creator, req.ResumeConversation(), run); err != nil {
 			switch {
 			case errors.Is(err, ResumeErrNotFound):
@@ -123,7 +128,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 		}
 		taskIDHex = b.resumeHex
 	} else {
-		created, err := h.Tasks.CreateWithinLimits(b.repo, b.prompt, kind, b.origin, b.creator, "", req.Selector,
+		created, err := h.Tasks.CreateWithinLimits(b.rec, b.repo, b.prompt, kind, b.origin, b.creator, "", req.Selector,
 			req.ExtraArgs.AsStrings(), b.grant.To, profile, run)
 		if err != nil {
 			return refuse(protocol.OpenInteractiveStatus_SpawnLimit, err.Error())

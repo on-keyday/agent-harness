@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -570,7 +571,7 @@ func TestSchedulerSkipsTaskCancelledMidWalk(t *testing.T) {
 // createBGAt queues a background interactive task on repo /x.
 func createBGAt(t *testing.T, store *TaskStore) string {
 	t.Helper()
-	id, err := store.CreateWithinLimits("/x", "triage", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/x", "triage", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -667,7 +668,7 @@ func TestTickNeverPlacesCancelledQueuedBackground(t *testing.T) {
 // kind, for the placement tests: since A3 only background sessions are placed.
 func queueBG(t *testing.T, store *TaskStore, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creator protocol.TaskID, bound string, sel protocol.RunnerSelector, extra []string, g authority.Grant, profile string) string {
 	t.Helper()
-	id, err := store.CreateWithinLimits(repo, prompt, kind, origin, creator, bound, sel, extra, g, profile,
+	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), repo, prompt, kind, origin, creator, bound, sel, extra, g, profile,
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
 		t.Fatal(err)

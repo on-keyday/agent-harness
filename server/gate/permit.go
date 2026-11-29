@@ -105,6 +105,11 @@ type (
 	OperatorOnly struct{}
 	// Admitted: the task the Router admitted for a task-bearing route.
 	Admitted struct{}
+	// ResumeTarget: a resume's target is in the scope of a resume bit the
+	// caller holds (OpenInteractive).
+	ResumeTarget struct{}
+	// ScheduleBind: a task is in the reach a schedule's binding of it needs.
+	ScheduleBind struct{}
 )
 
 // TaskPermit is the target the Router admitted.

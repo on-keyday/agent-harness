@@ -721,6 +721,9 @@ const (
 	// (credential-tasks D18). Resume would overwrite its kind and queue it
 	// for a runner.
 	ResumeErrCredential
+	// ResumeErrRecordUnauthorized: the run says record, and nothing that may
+	// store that flag covers the task (gate.RecordAuth).
+	ResumeErrRecordUnauthorized
 )
 
 func (e ResumeError) Error() string {
@@ -731,6 +734,8 @@ func (e ResumeError) Error() string {
 		return "resume_not_terminal"
 	case ResumeErrCredential:
 		return "a credential task is re-keyed, not resumed"
+	case ResumeErrRecordUnauthorized:
+		return "resume_record_unauthorized"
 	default:
 		return "resume_unknown_error"
 	}
@@ -759,7 +764,18 @@ func (e ResumeError) Error() string {
 // mode it was invoked as (Interactive or Stream; before A3 a submit resume
 // recorded Oneshot) and which profile was resolved for this open, independent of the values
 // the task was originally Created with.
-func (s *TaskStore) Resume(id, prompt string, extraArgs []string, selector protocol.RunnerSelector, boundRunnerID string, resumerKind protocol.ClientKind, u GrantUpdate, newKind protocol.TaskKind, agentProfile string, resumer protocol.TaskID, resumeConversation bool, run RunSpec) (TaskEntry, error) {
+//
+// by is what may resume id (a request's resume target permit, or a schedule
+// firing); a task it does not cover is answered ResumeErrNotFound. rec is
+// what may store run.Record on it, and may be nil when the run does not
+// record.
+func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt string, extraArgs []string, selector protocol.RunnerSelector, boundRunnerID string, resumerKind protocol.ClientKind, u GrantUpdate, newKind protocol.TaskKind, agentProfile string, resumer protocol.TaskID, resumeConversation bool, run RunSpec) (TaskEntry, error) {
+	if by == nil || !by.CoversResume(id) {
+		return TaskEntry{}, ResumeErrNotFound
+	}
+	if run.Record && (rec == nil || !rec.CoversRecord(id)) {
+		return TaskEntry{}, ResumeErrRecordUnauthorized
+	}
 	s.mu.Lock()
 	e, ok := s.tasks[id]
 	if !ok {

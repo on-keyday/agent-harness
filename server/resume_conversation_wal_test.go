@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // A resume that asked for the agent's conversation and is still Queued when
@@ -26,7 +27,7 @@ func TestResumeConversationSurvivesWALReplay(t *testing.T) {
 	noChange := GrantUpdate{To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}
 	resume := func(id string, conv bool) {
 		t.Helper()
-		if _, err := s.Resume(id, "again", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, noChange, protocol.TaskKind_Interactive, "", protocol.TaskID{}, conv, bgSpec(time.Hour)); err != nil {
+		if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "again", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, noChange, protocol.TaskKind_Interactive, "", protocol.TaskID{}, conv, bgSpec(time.Hour)); err != nil {
 			t.Fatalf("Resume: %v", err)
 		}
 	}
@@ -90,7 +91,7 @@ func TestResumeConversationSetBeforeOnCreate(t *testing.T) {
 		e, _ := s.Get(id)
 		seen, fired = e.ResumeConversation, true
 	}
-	if _, err := s.Resume(id, "again", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, true, bgSpec(time.Hour)); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "again", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, true, bgSpec(time.Hour)); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 	if !fired {

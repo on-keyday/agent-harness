@@ -12,6 +12,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/agent-harness/topics"
 )
 
@@ -386,7 +387,7 @@ func TestCrashAfterResume(t *testing.T) {
 	sc.History = []HistoryEntry{{Outcome: protocol.ScheduleOutcome_Pending, DueAt: fireNow.Add(-time.Minute), At: fireNow, ExpectRun: 2, TaskID: id}}
 	putSchedule(t, s1, sc)
 	// Step 5 happened, the outcome rewrite did not; the run was Running.
-	if _, err := s1.tasks.Resume(id, "tick", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Schedule, GrantUpdate{},
+	if _, err := s1.tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "tick", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Schedule, GrantUpdate{},
 		protocol.TaskKind_Interactive, "claude", protocol.TaskID{}, false, sc.Run); err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +587,7 @@ func TestResumedByRecorded(t *testing.T) {
 	sc := fireTestSchedule(1, protocol.ScheduleTaskState_Bound, id)
 	sc.NextAt = wantNextAfterFireNow
 	putSchedule(t, s, sc)
-	if _, err := s.tasks.Resume(id, "by hand", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
+	if _, err := s.tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "by hand", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
 		protocol.TaskKind_Interactive, "claude", protocol.TaskID{}, false, sc.Run); err != nil {
 		t.Fatal(err)
 	}

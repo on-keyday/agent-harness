@@ -219,3 +219,79 @@ func CascadeFrom(f Facts, p Permit[Regrant], childHex string) (Permit[Regrant], 
 	}
 	return permitFor[Regrant](childHex, 0), true
 }
+
+// ResumeAuth may resume the tasks it covers: a request's resume target permit
+// (ResumeBy) or a schedule firing (ScheduleFire).
+type ResumeAuth interface {
+	CoversResume(taskHex string) bool
+	sealed()
+}
+
+type resumeBy struct{ p Permit[ResumeTarget] }
+
+func (r resumeBy) CoversResume(taskHex string) bool { return r.p.Covers(taskHex, 0) }
+func (resumeBy) sealed()                            {}
+
+// ResumeBy is a resume target permit as what resumes the task.
+func ResumeBy(p Permit[ResumeTarget]) ResumeAuth { return resumeBy{p} }
+
+// RecordAuth may store "record this run" on the tasks it covers; taskHex ""
+// is a task being created.
+type RecordAuth interface {
+	CoversRecord(taskHex string) bool
+	sealed()
+}
+
+type recordOnBy struct{ p Permit[RecordOnClause] }
+
+func (r recordOnBy) CoversRecord(taskHex string) bool { return r.p.Covers(taskHex, 0) }
+func (recordOnBy) sealed()                            {}
+
+// RecordOnBy is an open's record permit as what stores the record flag.
+func RecordOnBy(p Permit[RecordOnClause]) RecordAuth { return recordOnBy{p} }
+
+// RecordDefaultOn records a session that said nothing, under the server's
+// own --record.
+type RecordDefaultOn struct{ ok bool }
+
+func (r RecordDefaultOn) CoversRecord(string) bool { return r.ok }
+func (RecordDefaultOn) sealed()                    {}
+
+// RecordByDefault is minted only while the server records by default.
+func RecordByDefault(f Facts) (RecordDefaultOn, bool) {
+	if !f.RecordDefault() {
+		return RecordDefaultOn{}, false
+	}
+	return RecordDefaultOn{ok: true}, true
+}
+
+// ScheduleFire is a schedule firing's authority: the grant, record flag and
+// bound task the store holds for the schedule, read when it is minted. It
+// resumes only the schedule's bound task and creates with the stored grant;
+// the creator bounded that grant when the schedule was created or edited.
+type ScheduleFire struct {
+	stored StoredSchedule
+	ok     bool
+}
+
+func (s ScheduleFire) CoversResume(taskHex string) bool {
+	return s.ok && taskHex != "" && taskHex == s.stored.BoundTask
+}
+func (s ScheduleFire) CoversRecord(string) bool { return s.ok && s.stored.Record }
+func (ScheduleFire) sealed()                    {}
+
+// Grant is the stored grant a firing creates or resumes with.
+func (s ScheduleFire) Grant() authority.Grant { return s.stored.Grant }
+
+// Valid reports whether the firing was minted (a zero ScheduleFire acts on
+// nothing).
+func (s ScheduleFire) Valid() bool { return s.ok }
+
+// FromSchedule is minted for a schedule the store holds.
+func FromSchedule(f Facts, id string) (ScheduleFire, bool) {
+	sc, ok := f.Schedule(id)
+	if !ok {
+		return ScheduleFire{}, false
+	}
+	return ScheduleFire{stored: sc, ok: true}, true
+}

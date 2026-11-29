@@ -33,13 +33,23 @@ type fakeFacts struct {
 	retReads  int                                         // how many RecordRetention calls were made
 	gens      map[objproto.ConnectionID]uint64            // recorded identities' generations
 	runners   map[objproto.ConnectionID]protocol.RunnerID // current runner connections
+
+	recordDefault bool
+	schedules     map[string]StoredSchedule
 }
 
 func newFakeFacts() *fakeFacts {
 	return &fakeFacts{tasks: map[string]fakeTask{}, ended: map[string]bool{}, runs: map[string]uint32{},
 		forwards: map[uint64]ForwardFacts{}, execs: map[uint64]ExecFacts{},
 		retention: map[string]fakeRetention{}, gens: map[objproto.ConnectionID]uint64{},
-		runners: map[objproto.ConnectionID]protocol.RunnerID{}}
+		runners: map[objproto.ConnectionID]protocol.RunnerID{}, schedules: map[string]StoredSchedule{}}
+}
+
+func (f *fakeFacts) RecordDefault() bool { return f.recordDefault }
+
+func (f *fakeFacts) Schedule(id string) (StoredSchedule, bool) {
+	s, ok := f.schedules[id]
+	return s, ok
 }
 
 func (f *fakeFacts) ForwardOf(id uint64) (ForwardFacts, bool) {

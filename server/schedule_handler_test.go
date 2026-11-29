@@ -244,7 +244,7 @@ func (e *schedEnv) seed(t *testing.T, n int, state protocol.ScheduleTaskState, t
 
 func (e *schedEnv) terminal(t *testing.T, mode protocol.RunMode, creator string) string {
 	t.Helper()
-	id, err := e.h.Tasks.CreateWithinLimits("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
+	id, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude",
 		RunSpec{Mode: mode, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -256,7 +256,7 @@ func (e *schedEnv) terminal(t *testing.T, mode protocol.RunMode, creator string)
 
 func (e *schedEnv) running(t *testing.T, mode protocol.RunMode, creator string) string {
 	t.Helper()
-	id, err := e.h.Tasks.CreateWithinLimits("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
+	id, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude",
 		RunSpec{Mode: mode, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -1180,7 +1180,7 @@ func TestCreateWithTaskGrantBoundedByCreator(t *testing.T) {
 		Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}, DelegateCaps: protocol.Capability_FileRead,
 		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Subtree},
 	})
-	task, err := e.h.Tasks.CreateWithinLimits("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
+	task, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{Base: protocol.ScopeBase_Global},
 			DelegateCaps: protocol.Capability_All, DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}}, "claude",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
@@ -1351,7 +1351,7 @@ func TestBindingChangesPublishATaskEvent(t *testing.T) {
 	s.registry.Add(&RunnerEntry{ID: tcid("R"), Identity: testRunnerID("R"), Hostname: "h", AllowedRoots: []string{"/r"},
 		AgentProfiles: []string{"claude"}, MaxTasks: 2, ActiveTasks: map[string]struct{}{}, ConnectedAt: time.Now(), LastTaskActivity: time.Now(), Conn: &fakeConn{}})
 	mk := func() string {
-		id, err := s.tasks.CreateWithinLimits("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		id, err := s.tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude",
 			RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 		if err != nil {

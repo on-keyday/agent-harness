@@ -9,6 +9,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -101,7 +102,7 @@ func TestBackgroundOpenMustBeDetached(t *testing.T) {
 // endedBG creates a background task and cancels it, ready to resume.
 func endedBG(t *testing.T, h *TaskHandler, kind protocol.TaskKind) string {
 	t.Helper()
-	id, err := h.Tasks.CreateWithinLimits("/r", "first", kind, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "first", kind, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "codex",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour, Quiet: time.Minute}})
 	if err != nil {

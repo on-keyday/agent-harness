@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // Spawn limits (docs/superpowers/specs/2026-11-09-spawn-limits-design.md):
@@ -47,7 +48,14 @@ func (e *SpawnLimitError) Error() string {
 // hold of s.mu so two creations cannot take the same last place. It is the
 // only creation production code uses (TestOnlyCreateWithinLimitsInProduction);
 // Create stays unchecked for tests that build trees directly.
-func (s *TaskStore) CreateWithinLimits(repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec) (string, error) {
+//
+// rec is what may store run.Record on the new task, and may be nil when the
+// run does not record (P2b Q1(a): a creation is otherwise guarded by the
+// spawn clause and the limits checked here).
+func (s *TaskStore) CreateWithinLimits(rec gate.RecordAuth, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec) (string, error) {
+	if run.Record && (rec == nil || !rec.CoversRecord("")) {
+		return "", ErrRecordUnauthorized
+	}
 	id := newTaskID()
 	if err := s.createWithinLimits(id, repo, prompt, kind, origin, creatorTaskID, boundRunnerID, selector, extraArgs, g, agentProfile, run, nil); err != nil {
 		return "", err
@@ -58,13 +66,31 @@ func (s *TaskStore) CreateWithinLimits(repo, prompt string, kind protocol.TaskKi
 // ErrTaskIDInUse is CreateWithinLimitsID refusing an id the store holds.
 var ErrTaskIDInUse = errors.New("task id already exists")
 
+// ErrRecordUnauthorized: the run says record, and nothing that may store that
+// flag covers the new task (gate.RecordAuth).
+var ErrRecordUnauthorized = errors.New("recording this run is not authorized")
+
+// ErrNoScheduleFire: a schedule's creation was asked without its firing's
+// authority (gate.FromSchedule).
+var ErrNoScheduleFire = errors.New("no schedule firing authority")
+
 // CreateWithinLimitsID is CreateWithinLimits under a caller-chosen id: the
 // same checks, in the same hold of the lock (S-D22, a schedule's first firing
 // chooses the id before it acts). It is a creation like the other, so
 // TestOnlyCreateWithinLimitsInProduction covers it. Unbound to a runner:
 // the background scheduler places the task.
-func (s *TaskStore) CreateWithinLimitsID(id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creator protocol.TaskID, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec) error {
-	return s.createWithinLimits(id, repo, prompt, kind, origin, creator, "", selector, extraArgs, g, agentProfile, run, nil)
+//
+// fire is the schedule firing it acts for (gate.FromSchedule): the task is
+// created with the grant the store holds for the schedule, and records only
+// if the schedule does.
+func (s *TaskStore) CreateWithinLimitsID(fire gate.ScheduleFire, id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creator protocol.TaskID, selector protocol.RunnerSelector, extraArgs []string, agentProfile string, run RunSpec) error {
+	if !fire.Valid() {
+		return ErrNoScheduleFire
+	}
+	if run.Record && !fire.CoversRecord(id) {
+		return ErrRecordUnauthorized
+	}
+	return s.createWithinLimits(id, repo, prompt, kind, origin, creator, "", selector, extraArgs, fire.Grant(), agentProfile, run, nil)
 }
 
 func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields) error {

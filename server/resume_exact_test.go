@@ -8,6 +8,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -334,7 +335,7 @@ func TestExactRefusesPromptAndOneshot(t *testing.T) {
 // oneshot with prompt, run on runner `on`.
 func recordedOneshot(t *testing.T, h *TaskHandler, prompt, on string) string {
 	t.Helper()
-	id, err := h.Tasks.CreateWithinLimits("/r", prompt, protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", prompt, protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.DefaultScope()},
 		"claude", RunSpec{Mode: protocol.RunMode_Foreground})
 	if err != nil {

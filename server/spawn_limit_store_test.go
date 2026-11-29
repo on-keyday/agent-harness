@@ -22,7 +22,7 @@ func limitedChild(s *TaskStore, creator string, depth, max protocol.SpawnLimit) 
 	if creator != "" {
 		c = taskIDFromHex(creator)
 	}
-	return s.CreateWithinLimits("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, c, "",
+	return s.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, c, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{SpawnDepth: depth, MaxDescendants: max}, "", RunSpec{})
 }
 
@@ -176,7 +176,7 @@ func TestLimitsSurviveReplay(t *testing.T) {
 
 	b := mustChild(t, s, "", authority.LimitOf(3), authority.Unbounded())
 	s.Finish(b, 0, nil)
-	if _, err := s.Resume(b, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{SpawnDepth: true, MaxDescendants: true, To: authority.Grant{SpawnDepth: authority.LimitOf(1), MaxDescendants: authority.LimitOf(9)}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), b, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{SpawnDepth: true, MaxDescendants: true, To: authority.Grant{SpawnDepth: authority.LimitOf(1), MaxDescendants: authority.LimitOf(9)}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 

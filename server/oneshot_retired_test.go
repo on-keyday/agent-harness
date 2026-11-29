@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -21,7 +22,7 @@ func TestReplayHandlesOneshotSessions(t *testing.T) {
 	s := NewTaskStore()
 	s.SetWAL(w)
 	mk := func() string {
-		id, err := s.CreateWithinLimits("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+		id, err := s.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "", RunSpec{})
 		if err != nil {
 			t.Fatal(err)

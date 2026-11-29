@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // Firing (pillar S, "Firing", S-D5..S-D10, S-D13, S-D21, S-D22): the one
@@ -286,17 +287,24 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 	if sc.runKind() == protocol.TaskKind_Stream {
 		run.NoPTY = false
 	}
+	// The act's authority is the schedule as the store holds it now
+	// (gate.FromSchedule), outside the store lock: its grant is what the
+	// creation or the resume is given, and it resumes only the bound task.
+	var fire gate.ScheduleFire
+	if s.taskHandler != nil {
+		fire, _ = gate.FromSchedule(gateFacts{s.taskHandler}, id)
+	}
 	var actErr error
 	if act.creates {
-		actErr = s.tasks.CreateWithinLimitsID(act.taskID, sc.Repo, sc.Prompt, sc.runKind(),
-			protocol.ClientKind_Schedule, act.creatorTID, sc.Selector, sc.ExtraArgs, sc.Grant, sc.Agent, run)
+		actErr = s.tasks.CreateWithinLimitsID(fire, act.taskID, sc.Repo, sc.Prompt, sc.runKind(),
+			protocol.ClientKind_Schedule, act.creatorTID, sc.Selector, sc.ExtraArgs, sc.Agent, run)
 		if actErr == nil {
 			s.tasks.SetResumeConversation(act.taskID, sc.ResumeConversation)
 		}
 	} else {
 		u := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true,
-			SpawnDepth: true, MaxDescendants: true, To: sc.Grant}
-		_, actErr = s.tasks.Resume(act.taskID, sc.Prompt, sc.ExtraArgs, sc.Selector, "", protocol.ClientKind_Schedule,
+			SpawnDepth: true, MaxDescendants: true, To: fire.Grant()}
+		_, actErr = s.tasks.Resume(fire, fire, act.taskID, sc.Prompt, sc.ExtraArgs, sc.Selector, "", protocol.ClientKind_Schedule,
 			u, sc.runKind(), sc.Agent, act.creatorTID, sc.ResumeConversation, run)
 	}
 	queuedAt := s.sched.now()

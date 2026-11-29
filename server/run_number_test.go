@@ -5,6 +5,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // A run is one open of a task: its creation, then each resume (pillar A spec,
@@ -19,7 +20,7 @@ func runNumberTask(t *testing.T, s *TaskStore) string {
 func resumeForRun(t *testing.T, s *TaskStore, id string) {
 	t.Helper()
 	s.Finish(id, 0, nil)
-	if _, err := s.Resume(id, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
 		protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}

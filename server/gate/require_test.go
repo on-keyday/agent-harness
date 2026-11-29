@@ -294,3 +294,30 @@ func TestRequireRekeyResolvesThroughCredentialIssuesScope(t *testing.T) {
 		t.Fatal("credential_issue narrowed to none still reaches a descendant")
 	}
 }
+
+// B-d: a fresh open's seat is checked for a new child, then bound to the task
+// created; it binds only a task in the seat bit's scope, and only from a
+// new-child seat.
+func TestControlSeatBindsOnlyTheNewChild(t *testing.T) {
+	f, _, c, g, u := family() // c's scope is its subtree; g is c's child
+	p := Resolve(f, TaskIdentity(c, noKey))
+	held := p.Held()
+	seat, ok := p.RequireControlSeat(held, "")
+	if !ok || seat.Covers(hexOf(g), 0) {
+		t.Fatalf("a new-child seat: ok=%t, and it must name no task before the bind", ok)
+	}
+	bound, ok := p.BindNewChild(seat, hexOf(g))
+	if !ok || !bound.Covers(hexOf(g), 0) || bound.Covers(hexOf(u), 0) {
+		t.Fatal("binding the seat to a task in scope: refused, or it covers another task")
+	}
+	if _, ok := p.BindNewChild(seat, hexOf(u)); ok {
+		t.Fatal("bound a new-child seat to a task outside the seat bit's scope")
+	}
+	resumeSeat, _ := p.RequireControlSeat(held, hexOf(g))
+	if _, ok := p.BindNewChild(resumeSeat, hexOf(g)); ok {
+		t.Fatal("re-bound a resume's seat")
+	}
+	if _, ok := p.RequireControlSeat(held.Narrow(protocol.Capability_Cancel), ""); ok {
+		t.Fatal("a seat without the control bit in held")
+	}
+}

@@ -45,6 +45,18 @@ type Facts interface {
 	RunnerConnCurrent(cid objproto.ConnectionID) bool
 	// RunnerCurrentFor: cid is runner r's current connection.
 	RunnerCurrentFor(cid objproto.ConnectionID, r protocol.RunnerID) bool
+	// RecordDefault: the server records a session that says nothing (--record).
+	RecordDefault() bool
+	// Schedule: a stored schedule's grant, record flag and bound task ("" when
+	// it is not bound).
+	Schedule(id string) (StoredSchedule, bool)
+}
+
+// StoredSchedule is what a firing acts with: the schedule as the store holds it.
+type StoredSchedule struct {
+	Grant     authority.Grant
+	Record    bool
+	BoundTask string
 }
 
 // ForwardFacts is one registered port forward: what a forward permit is

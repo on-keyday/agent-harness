@@ -20,7 +20,7 @@ func bgSpec(deadline time.Duration) RunSpec {
 
 func createBG(t *testing.T, s *TaskStore, kind protocol.TaskKind, run RunSpec) string {
 	t.Helper()
-	id, err := s.CreateWithinLimits("/repo", "triage", kind, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	id, err := s.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "triage", kind, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "claude", run)
 	if err != nil {
 		t.Fatalf("CreateWithinLimits: %v", err)
@@ -30,7 +30,7 @@ func createBG(t *testing.T, s *TaskStore, kind protocol.TaskKind, run RunSpec) s
 
 func resumeWith(t *testing.T, s *TaskStore, id string, run RunSpec) {
 	t.Helper()
-	if _, err := s.Resume(id, "again", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli,
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "again", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli,
 		GrantUpdate{}, protocol.TaskKind_Interactive, "claude", protocol.TaskID{}, true, run); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/agent-harness/topics"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -129,7 +130,7 @@ func TestOneshotFlagSurvivesReplay(t *testing.T) {
 	}
 	store := NewTaskStore()
 	store.SetWAL(w)
-	id, err := store.CreateWithinLimits("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "claude",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -168,7 +169,7 @@ func TestOneshotFlagSurvivesReplay(t *testing.T) {
 func TestListCarriesOneshot(t *testing.T) {
 	h := newTestHandler(t)
 	mk := func(kind protocol.TaskKind) string {
-		id, err := h.Tasks.CreateWithinLimits("/r", "p", kind, protocol.ClientKind_Cli,
+		id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", kind, protocol.ClientKind_Cli,
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "claude",
 			RunSpec{Mode: protocol.RunMode_Foreground})
 		if err != nil {
@@ -203,7 +204,7 @@ func TestListCarriesOneshot(t *testing.T) {
 func TestTaskEventCarriesOneshot(t *testing.T) {
 	s := New(Config{})
 	getEvents := captureTaskEvents(s, topics.TasksStatus())
-	oneID, err := s.tasks.CreateWithinLimits("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	oneID, err := s.tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "claude",
 		RunSpec{Mode: protocol.RunMode_Foreground})
 	if err != nil {

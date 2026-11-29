@@ -294,3 +294,50 @@ func (p Principal) RequireOperator() (Permit[OperatorOnly], bool) {
 	}
 	return Permit[OperatorOnly]{anyTarget: true, ok: true}, true
 }
+
+// RequireResumeTarget is a resume's target check (ResumeTargetAllowed): some
+// held bit that permits this resume has the target in its own scope. Its
+// permit is what the resume effect takes (ResumeBy).
+func (p Principal) RequireResumeTarget(exact bool, idHex string) (Permit[ResumeTarget], bool) {
+	if idHex == "" || !p.ResumeTargetAllowed(exact, idHex) {
+		return Permit[ResumeTarget]{}, false
+	}
+	return permitFor[ResumeTarget](idHex, 0), true
+}
+
+// RequireControlSeat is an attached open's seat: the seat bit in held (the
+// dispatch-time snapshot the dispatch checked it in) and ControlSeatAllowed.
+// resumeHex "" is a fresh open, whose task does not exist yet: the permit then
+// names no task, and BindNewChild names the created one.
+func (p Principal) RequireControlSeat(held Held, resumeHex string) (Permit[ControlSeatClause], bool) {
+	if !held.HasAny(authority.AttachModeCap(protocol.AttachMode_Control)) || !p.ControlSeatAllowed(resumeHex) {
+		return Permit[ControlSeatClause]{}, false
+	}
+	return permitFor[ControlSeatClause](resumeHex, 0), true
+}
+
+// BindNewChild is a fresh open's seat for the task it created: seat must have
+// been minted for a new child, and the created task must be in the seat
+// bit's scope (CoversNewChild said a new child would be).
+func (p Principal) BindNewChild(seat Permit[ControlSeatClause], createdHex string) (Permit[ControlSeatClause], bool) {
+	if !seat.ok || seat.target != "" || seat.anyTarget || createdHex == "" {
+		return Permit[ControlSeatClause]{}, false
+	}
+	if !p.InScope(authority.AttachModeScopeCap(protocol.AttachMode_Control), createdHex) {
+		return Permit[ControlSeatClause]{}, false
+	}
+	return permitFor[ControlSeatClause](createdHex, 0), true
+}
+
+// RequireRecordOn is "record this session" asked by an open or a schedule:
+// record_persist in held and, for an existing task, the task in its scope.
+// targetHex "" is a task being created.
+func (p Principal) RequireRecordOn(held Held, targetHex string) (Permit[RecordOnClause], bool) {
+	if !held.Has(authority.RecordOnCap) {
+		return Permit[RecordOnClause]{}, false
+	}
+	if targetHex != "" && !p.InScope(authority.RecordOnCap, targetHex) {
+		return Permit[RecordOnClause]{}, false
+	}
+	return permitFor[RecordOnClause](targetHex, 0), true
+}
