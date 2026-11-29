@@ -1,0 +1,36 @@
+package server
+
+import (
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/on-keyday/agent-harness/server/gate"
+)
+
+// A retention permit covers the run it was checked against: passed for
+// another run, SetRetention answers as for a missing run and keeps nothing.
+func TestSetRetentionRefusesAnUncoveredRun(t *testing.T) {
+	s := newRecStore(t, 64<<20, 1<<30)
+	now := time.Now()
+	for _, run := range []uint32{1, 2} {
+		w, _ := s.OpenRun(recTask, run, now.Add(-time.Hour))
+		_ = w.Append(recEntry(1, "x"))
+		_ = w.Close(now)
+	}
+	run1 := gate.TestPermit[gate.RecordRetention](recTask, 1)
+	beforeForever, beforeTTL, _ := s.Retention(recTask, 2)
+	if err := s.SetRetention(run1, recTask, 2, false, 7*time.Minute, now); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("run 1's permit on run 2: err %v, want not-exist", err)
+	}
+	if f, ttl, _ := s.Retention(recTask, 2); f != beforeForever || ttl != beforeTTL {
+		t.Fatalf("run 2's retention changed under run 1's permit: (%t, %v) → (%t, %v)", beforeForever, beforeTTL, f, ttl)
+	}
+	if err := s.SetRetention(run1, recTask, 1, false, 7*time.Minute, now); err != nil {
+		t.Fatalf("run 1's own permit: %v", err)
+	}
+	if f, ttl, _ := s.Retention(recTask, 1); f || ttl != 7*time.Minute {
+		t.Fatalf("run 1 under its own permit: (%t, %v), want (false, 7m)", f, ttl)
+	}
+}

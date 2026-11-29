@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // RecordStore keeps the PTY records of runs (pillar A spec, A-D23..A-D26)
@@ -962,7 +963,12 @@ func (s *RecordStore) Retention(task string, run uint32) (forever bool, ttl time
 
 // SetRetention changes a run's retention (run 0 = latest). A ttl counts from
 // the run's end; ttl 0 and not forever expires at the end itself.
-func (s *RecordStore) SetRetention(task string, run uint32, forever bool, ttl time.Duration, now time.Time) error {
+// p is RecordKeep's retention permit for exactly this run: a run it does not
+// cover is answered as a missing one.
+func (s *RecordStore) SetRetention(p gate.Permit[gate.RecordRetention], task string, run uint32, forever bool, ttl time.Duration, now time.Time) error {
+	if !p.Covers(task, uint64(run)) {
+		return os.ErrNotExist
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rr := s.resolveLocked(task, run)

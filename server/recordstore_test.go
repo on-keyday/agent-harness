@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // RecordStore keeps PTY records (pillar A spec, A-D23..A-D26).
@@ -264,7 +265,7 @@ func TestRetentionExpiresRecordNotRun(t *testing.T) {
 		if !keep.end.IsZero() {
 			_ = s.FinishRun(recTask, run, keep.end, protocol.EndReason_ProcessExit)
 		}
-		if err := s.SetRetention(recTask, run, keep.forever, keep.ttl, now); err != nil {
+		if err := s.SetRetention(gate.TestPermit[gate.RecordRetention]("", 0), recTask, run, keep.forever, keep.ttl, now); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/exec/frame"
 )
 
@@ -142,7 +143,7 @@ func TestSwitchOffDoesNotStartTheRetentionClock(t *testing.T) {
 	w, _ := s.OpenRun(recTask, 1, now.Add(-time.Hour))
 	_ = w.Append(recEntry(1, "x"))
 	_ = w.Close(now.Add(-time.Minute)) // switched off a minute ago; the run goes on
-	if err := s.SetRetention(recTask, 1, false, time.Second, now); err != nil {
+	if err := s.SetRetention(gate.TestPermit[gate.RecordRetention]("", 0), recTask, 1, false, time.Second, now); err != nil {
 		t.Fatal(err)
 	}
 	s.sweepExpired(now)
@@ -188,14 +189,14 @@ func TestListCarriesThePeriodBeforeTheRunEnds(t *testing.T) {
 	now := time.Now()
 	w, _ := s.OpenRun(recTask, 1, now.Add(-time.Minute))
 	_ = w.Append(recEntry(1, "x"))
-	if err := s.SetRetention(recTask, 1, false, 168*time.Hour, now); err != nil {
+	if err := s.SetRetention(gate.TestPermit[gate.RecordRetention]("", 0), recTask, 1, false, 168*time.Hour, now); err != nil {
 		t.Fatal(err)
 	}
 	infos := s.List(recTask)
 	if len(infos) != 1 || infos[0].TtlMs != uint64((168*time.Hour).Milliseconds()) || infos[0].ExpiresNs != 0 {
 		t.Fatalf("list %+v, want ttl 168h and no expiry yet", infos)
 	}
-	if err := s.SetRetention(recTask, 1, true, 0, now); err != nil {
+	if err := s.SetRetention(gate.TestPermit[gate.RecordRetention]("", 0), recTask, 1, true, 0, now); err != nil {
 		t.Fatal(err)
 	}
 	if infos := s.List(recTask); infos[0].TtlMs != 0 || !infos[0].Forever() {

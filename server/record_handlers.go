@@ -8,6 +8,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // handleRecord answers the five PTY-record verbs (pillar A spec, A1). Every
@@ -15,7 +16,8 @@ import (
 // scope — so an override's exclude_self keeps a task off its own record
 // (A-D22, A-D26). A missing bit answers PermissionDenied; a task out of
 // scope answers not_found, so the refusal is not an existence oracle.
-func (h *TaskHandler) handleRecord(who caller, conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleRecord(c *call) {
+	who, conn, req := callerOf(c), c.Conn(), c.Req()
 	resp := protocol.TaskControlResponse{Kind: req.Header.Kind, RequestId: req.Header.RequestId}
 	send := func() {
 		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
@@ -37,8 +39,8 @@ func (h *TaskHandler) handleRecord(who caller, conn ConnHandle, req *protocol.Ta
 		}
 		send()
 	}
-	// gate checks recordBit on the target; false = already answered.
-	gate := func(recordBit protocol.Capability, idHex string) bool {
+	// admit checks recordBit on the target; false = already answered.
+	admit := func(recordBit protocol.Capability, idHex string) bool {
 		if !who.Has(recordBit) {
 			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, recordBit)
 			return false
@@ -71,7 +73,7 @@ func (h *TaskHandler) handleRecord(who caller, conn ConnHandle, req *protocol.Ta
 		task := ""
 		if r.TaskPresent() && r.TaskId() != nil {
 			task = hex.EncodeToString(r.TaskId().Id[:])
-			if !gate(central, task) {
+			if !admit(central, task) {
 				return
 			}
 		}
@@ -163,41 +165,26 @@ func (h *TaskHandler) handleRecord(who caller, conn ConnHandle, req *protocol.Ta
 			return
 		}
 		task := hex.EncodeToString(r.Ref.TaskId.Id[:])
-		held := who.Held()
 		// The clause this route defers (the gate leaves it here, after the
-		// record store's not_found).
-		if c := authority.RequestNeed(req).Clauses[0]; !held.HasAny(c.AnyOf) {
-			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, c.Report)
+		// record store's not_found), then the retention lookup it guards.
+		keep, v := gate.RequireClause[gate.RecordKeepClause](c, "")
+		if v.Kind == gate.Denied {
+			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, v.Report)
 			return
 		}
-		// The direction needs the record's current retention, so the caller
-		// must be able to act on the task with a bit it holds before the
-		// record is looked at — otherwise which denial comes back tells an
-		// out-of-scope caller whether a record exists and how long it is kept.
-		reach := false
-		keepScopes, _ := authority.ScopeBit(req, held.Caps()) // RecordKeep: always answered
-		eachBit(keepScopes, func(b protocol.Capability) {
-			if held.Has(b) && who.InScope(b, task) {
-				reach = true
-			}
-		})
-		if !reach {
-			status(protocol.RecordStatus_NotFound)
-			return
-		}
-		curForever, curTTL, ok := h.Records.Retention(task, r.Ref.Run)
-		if !ok {
-			status(protocol.RecordStatus_NotFound)
-			return
-		}
-		// A later expiry keeps (record_persist); an earlier one deletes sooner
-		// (record_delete). ttl 0 and not forever expires at the run's end.
+		// ttl 0 and not forever expires at the run's end.
 		ttl := time.Duration(r.TtlMs) * time.Millisecond
-		recordBit := authority.RecordKeepCap(r.Forever(), ttl, curForever, curTTL)
-		if !gate(recordBit, task) {
+		retention, v := who.RequireRetention(keep, req, task, r.Ref.Run, r.Forever(), ttl)
+		switch v.Kind {
+		case gate.Allowed:
+		case gate.Denied:
+			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, v.Report)
+			return
+		default:
+			status(protocol.RecordStatus_NotFound)
 			return
 		}
-		if err := h.Records.SetRetention(task, r.Ref.Run, r.Forever(), ttl, time.Now()); err != nil {
+		if err := h.Records.SetRetention(retention, task, r.Ref.Run, r.Forever(), ttl, time.Now()); err != nil {
 			status(protocol.RecordStatus_NotFound)
 			return
 		}
@@ -210,46 +197,59 @@ func (h *TaskHandler) handleRecord(who caller, conn ConnHandle, req *protocol.Ta
 			return
 		}
 		task := hex.EncodeToString(r.TaskId.Id[:])
-		recordBit := authority.RecordSwitchCap(r.On())
-		if !gate(recordBit, task) {
+		// The clause this route defers: the bit, then the task in its scope.
+		sw, v := gate.RequireClause[gate.RecordSwitchClause](c, task)
+		switch v.Kind {
+		case gate.Allowed:
+		case gate.Denied:
+			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, v.Report)
+			return
+		default:
+			status(protocol.RecordStatus_NotFound)
 			return
 		}
-		t, ok := h.Tasks.Get(task)
-		mux := h.sessionMux(task)
-		if !ok || mux == nil || !mux.HasTerminal() {
-			status(protocol.RecordStatus_NotRecordable)
-			return
-		}
-		if !r.On() {
-			mux.StopRecording()
-			_ = h.Tasks.SetRecord(task, false)
-			h.notifyRecording(task)
-			status(protocol.RecordStatus_Ok)
-			return
-		}
-		if mux.Recording() {
-			status(protocol.RecordStatus_Ok)
-			return
-		}
-		how := recordFromRing
-		if _, _, had := h.Records.Retention(task, t.Run); had {
-			how = recordAgain
-		}
-		w, err := h.Records.OpenRun(task, t.Run, time.Now())
-		if err != nil {
-			slog.Warn("record switch on", "task", task, "err", err)
-			status(protocol.RecordStatus_InternalError)
-			return
-		}
-		if err := mux.StartRecording(w, how); err != nil {
-			_ = w.Detach()
-			status(protocol.RecordStatus_NotRecordable)
-			return
-		}
-		_ = h.Tasks.SetRecord(task, true)
-		h.notifyRecording(task)
-		status(protocol.RecordStatus_Ok)
+		status(h.switchRecording(sw, task, r.On()))
 	}
+}
+
+// switchRecording turns recording of task's current run on or off: the
+// effect RecordSwitch's clause guards, so it takes that clause's permit.
+// The mux and store writes it makes are shared with re-adoption and record
+// delete, which no lookup-decided check guards (P2a P-e).
+func (h *TaskHandler) switchRecording(p gate.Permit[gate.RecordSwitchClause], task string, on bool) protocol.RecordStatus {
+	if !p.Covers(task, 0) {
+		return protocol.RecordStatus_NotFound
+	}
+	t, ok := h.Tasks.Get(task)
+	mux := h.sessionMux(task)
+	if !ok || mux == nil || !mux.HasTerminal() {
+		return protocol.RecordStatus_NotRecordable
+	}
+	if !on {
+		mux.StopRecording()
+		_ = h.Tasks.SetRecord(task, false)
+		h.notifyRecording(task)
+		return protocol.RecordStatus_Ok
+	}
+	if mux.Recording() {
+		return protocol.RecordStatus_Ok
+	}
+	how := recordFromRing
+	if _, _, had := h.Records.Retention(task, t.Run); had {
+		how = recordAgain
+	}
+	w, err := h.Records.OpenRun(task, t.Run, time.Now())
+	if err != nil {
+		slog.Warn("record switch on", "task", task, "err", err)
+		return protocol.RecordStatus_InternalError
+	}
+	if err := mux.StartRecording(w, how); err != nil {
+		_ = w.Detach()
+		return protocol.RecordStatus_NotRecordable
+	}
+	_ = h.Tasks.SetRecord(task, true)
+	h.notifyRecording(task)
+	return protocol.RecordStatus_Ok
 }
 
 // respondRecordList answers a list with its records on a stream.
@@ -296,15 +296,5 @@ func (h *TaskHandler) latestRecordedRun(task string) uint32 {
 func (h *TaskHandler) notifyRecording(task string) {
 	if h.OnSessionObservers != nil {
 		h.OnSessionObservers(task)
-	}
-}
-
-// eachBit calls f with each single bit set in c, lowest first: the bits whose
-// scopes a request is resolved through when any one of them may reach it.
-func eachBit(c protocol.Capability, f func(protocol.Capability)) {
-	for c != 0 {
-		low := c & -c
-		f(low)
-		c &^= low
 	}
 }
