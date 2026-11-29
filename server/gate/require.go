@@ -145,7 +145,8 @@ func (p Principal) RequireUnconditioned(admitted TaskPermit, kind protocol.TaskC
 // where the handler checked it before phase 2: a missing bit is Denied naming
 // the clause's Report; with targetHex set, the target must be in the scope of
 // a bit of the clause the caller holds, else NotFound. "" checks the bit
-// alone, and the permit then covers every target.
+// alone, and the permit then covers no target: it is only an input to a
+// further Require that checks one (RequireRetention).
 func RequireClause[M ClauseMarker, C Conn](c *Call[C], targetHex string) (Permit[M], Verdict) {
 	var m M
 	for _, cl := range authority.RequestNeed(c.req).Clauses {
@@ -156,7 +157,7 @@ func RequireClause[M ClauseMarker, C Conn](c *Call[C], targetHex string) (Permit
 			return Permit[M]{}, denied(cl.Report)
 		}
 		if targetHex == "" {
-			return Permit[M]{anyTarget: true, ok: true}, allowed()
+			return Permit[M]{ok: true}, allowed()
 		}
 		held := c.Held()
 		for b := protocol.Capability(1); b != 0 && b <= cl.AnyOf; b <<= 1 {
@@ -192,7 +193,7 @@ func (p Principal) RequireRetention(k Permit[RecordKeepClause], req *protocol.Ta
 	if !reach {
 		return Permit[RecordRetention]{}, notFound()
 	}
-	curForever, curTTL, ok := p.f.RecordRetention(taskHex, run)
+	curForever, curTTL, resolved, ok := p.f.RecordRetention(taskHex, run)
 	if !ok {
 		return Permit[RecordRetention]{}, notFound()
 	}
@@ -203,7 +204,9 @@ func (p Principal) RequireRetention(k Permit[RecordKeepClause], req *protocol.Ta
 	if !p.InScope(bit, taskHex) {
 		return Permit[RecordRetention]{}, notFound()
 	}
-	return permitFor[RecordRetention](taskHex, uint64(run)), allowed()
+	// The run the check resolved, so a run 0 ("latest") request cannot write
+	// a newer run opened after the check.
+	return permitFor[RecordRetention](taskHex, uint64(resolved)), allowed()
 }
 
 // RequireUnbind is S-D15's requirement for a switch of taskHex that unbinds

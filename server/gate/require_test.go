@@ -98,8 +98,7 @@ func TestRequireExecAnswersNotFoundForEveryRefusal(t *testing.T) {
 // looked at, so an out-of-reach caller learns nothing about it.
 func TestRequireRetentionOrder(t *testing.T) {
 	f, _, c, g, u := family()
-	keep := permitFor[RecordKeepClause]("", 0)
-	keep.anyTarget = true
+	keep := Permit[RecordKeepClause]{ok: true} // RequireClause's "" form
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RecordKeep}}
 	req.SetRecordKeep(protocol.RecordKeepRequest{})
 	p := Resolve(f, TaskIdentity(c, noKey))
@@ -269,8 +268,8 @@ func TestRequireClause(t *testing.T) {
 	if !pm.Covers(hexOf(g), 0) || pm.Covers(hexOf(u), 0) {
 		t.Error("the permit does not cover exactly g")
 	}
-	if pm, v := RequireClause[RecordSwitchClause](call, ""); v.Kind != Allowed || !pm.Covers("any", 0) {
-		t.Errorf("no target: %+v", v)
+	if pm, v := RequireClause[RecordSwitchClause](call, ""); v.Kind != Allowed || pm.Covers(hexOf(g), 0) || pm.Covers("any", 0) {
+		t.Errorf("no target: %+v; the permit must cover no target", v)
 	}
 	// A clause the request does not need is a caller bug: refused.
 	if _, v := RequireClause[RecordKeepClause](call, ""); v.Kind != NotFound {

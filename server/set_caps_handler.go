@@ -220,6 +220,9 @@ func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle
 			}
 			cp, ok := gate.CascadeFrom(gateFacts{h}, p, childHex)
 			if !ok {
+				// Reparented out of the target's subtree since the index
+				// above was read: no longer the target's descendant.
+				slog.Error("set_caps: cascade skips a task no longer under the target", "task", childHex, "target", targetHex)
 				continue
 			}
 			cu := GrantUpdate{Caps: true, Scope: true, DelegateCaps: boundWritten, DelegateScope: boundWritten,

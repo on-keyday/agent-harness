@@ -29,9 +29,9 @@ type Facts interface {
 	// The registered forward / exec with this id, as its registry holds it.
 	ForwardOf(id uint64) (ForwardFacts, bool)
 	ExecOf(id uint64) (ExecFacts, bool)
-	// The retention of a task's recorded run; false when there is none (or
-	// no record store).
-	RecordRetention(taskHex string, run uint32) (forever bool, ttl time.Duration, ok bool)
+	// The retention of a task's recorded run (run 0: the latest) and the run
+	// that resolved to; false when there is none (or no record store).
+	RecordRetention(taskHex string, run uint32) (forever bool, ttl time.Duration, resolved uint32, ok bool)
 	// TaskEnded: the task is gone, or no longer Running or Detached.
 	TaskEnded(taskHex string) bool
 	// ConnIdentified: an identity is recorded for cid (its handshake recorded

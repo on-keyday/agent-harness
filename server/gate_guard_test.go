@@ -45,6 +45,9 @@ func gateCallSites(t *testing.T, names ...string) map[string]bool {
 				if imp.Name != nil {
 					local = imp.Name.Name
 				}
+				if local == "." || local == "_" {
+					t.Fatalf("%s imports server/gate as %q: the guards cannot see its calls", name, local)
+				}
 			}
 		}
 		if local == "" {

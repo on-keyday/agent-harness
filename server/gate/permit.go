@@ -30,6 +30,10 @@ func (p Permit[L]) Covers(target string, object uint64) bool {
 // covers every target, or none).
 func (p Permit[L]) Target() string { return p.target }
 
+// Object is the object the permit was checked against (a forward, exec or
+// record run), so an effect acts on that one rather than resolving it again.
+func (p Permit[L]) Object() uint64 { return p.object }
+
 func permitFor[L any](target string, object uint64) Permit[L] {
 	return Permit[L]{target: target, object: object, ok: true}
 }

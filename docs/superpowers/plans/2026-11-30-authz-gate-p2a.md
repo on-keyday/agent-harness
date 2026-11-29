@@ -653,7 +653,13 @@ P2b covers:
 - the schedule effects: `scheduleCreateChecked` / `scheduleEditChecked`,
   `writeBindingMode`, `Store.Update` and `fireScheduleChecked`;
 - the internal permits `FromSchedule`, `FromQueuedOpen` and `OnReadopt`, and
-  `armRunWatcher`.
+  `armRunWatcher` / `disarmRunWatcher`;
+- watcher fire (spec §5.5's last row: the permit minted when an await is
+  armed, stored in the watcher). Its notify sink belongs to P2b. Its board
+  sink fires a `Board.Send`, whose permit (`BoardReach`) comes with P4's
+  board wrappers; P2b's plan decides whether that half waits for P4. Spec
+  §7 lists it under P2. This paragraph is its owner until the P2b plan
+  replaces it (final review, 2026-11-30).
 
 Two more items the P1 final review deferred are not covered by P2a. Their
 phase is decided with P2b:

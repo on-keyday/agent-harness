@@ -184,7 +184,7 @@ func (h *TaskHandler) handleRecord(c *call) {
 			status(protocol.RecordStatus_NotFound)
 			return
 		}
-		if err := h.Records.SetRetention(retention, task, r.Ref.Run, r.Forever(), ttl, time.Now()); err != nil {
+		if err := h.Records.SetRetention(retention, task, uint32(retention.Object()), r.Forever(), ttl, time.Now()); err != nil {
 			status(protocol.RecordStatus_NotFound)
 			return
 		}

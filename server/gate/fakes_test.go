@@ -49,10 +49,10 @@ func (f *fakeFacts) ExecOf(id uint64) (ExecFacts, bool) { e, ok := f.execs[id]; 
 
 func retKey(task string, run uint32) string { return task + "/" + string(rune('0'+run)) }
 
-func (f *fakeFacts) RecordRetention(task string, run uint32) (bool, time.Duration, bool) {
+func (f *fakeFacts) RecordRetention(task string, run uint32) (bool, time.Duration, uint32, bool) {
 	f.retReads++
 	r, ok := f.retention[retKey(task, run)]
-	return r.forever, r.ttl, ok
+	return r.forever, r.ttl, run, ok
 }
 
 func (f *fakeFacts) TaskEnded(task string) bool { return f.ended[task] }

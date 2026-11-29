@@ -74,11 +74,11 @@ func execFacts(e *execRun) gate.ExecFacts {
 	return ef
 }
 
-func (f gateFacts) RecordRetention(taskHex string, run uint32) (bool, time.Duration, bool) {
+func (f gateFacts) RecordRetention(taskHex string, run uint32) (bool, time.Duration, uint32, bool) {
 	if f.h.Records == nil {
-		return false, 0, false
+		return false, 0, 0, false
 	}
-	return f.h.Records.Retention(taskHex, run)
+	return f.h.Records.RetentionOf(taskHex, run)
 }
 
 // TaskEnded is the rule visiblePortForwards reaps by: a forward lives only

@@ -952,19 +952,27 @@ func (s *RecordStore) Delete(task string, run uint32) (bool, error) {
 
 // Retention reports a run's retention (run 0 = latest).
 func (s *RecordStore) Retention(task string, run uint32) (forever bool, ttl time.Duration, ok bool) {
+	forever, ttl, _, ok = s.RetentionOf(task, run)
+	return forever, ttl, ok
+}
+
+// RetentionOf is Retention plus the run it resolved (run 0 = latest), so a
+// check made against it can name that run to the write that follows.
+func (s *RecordStore) RetentionOf(task string, run uint32) (forever bool, ttl time.Duration, resolved uint32, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rr := s.resolveLocked(task, run)
 	if rr == nil {
-		return false, 0, false
+		return false, 0, 0, false
 	}
-	return rr.meta.Forever, time.Duration(rr.meta.TTLMs) * time.Millisecond, true
+	return rr.meta.Forever, time.Duration(rr.meta.TTLMs) * time.Millisecond, rr.meta.Run, true
 }
 
 // SetRetention changes a run's retention (run 0 = latest). A ttl counts from
 // the run's end; ttl 0 and not forever expires at the end itself.
-// p is RecordKeep's retention permit for exactly this run: a run it does not
-// cover is answered as a missing one.
+// p is RecordKeep's retention permit for the run its check resolved, and run
+// is that run (Permit.Object), never 0: a run it does not cover is answered
+// as a missing one.
 func (s *RecordStore) SetRetention(p gate.Permit[gate.RecordRetention], task string, run uint32, forever bool, ttl time.Duration, now time.Time) error {
 	if !p.Covers(task, uint64(run)) {
 		return os.ErrNotExist

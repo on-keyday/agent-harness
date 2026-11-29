@@ -167,3 +167,26 @@ func TestConnectionEndedDropsWhatTheConnectionHeld(t *testing.T) {
 		t.Error("the connection's exec outlived it")
 	}
 }
+
+// Review Focus 5 at the server: a kill permit for forward A, passed with
+// forward B's id, ends nothing.
+func TestKillPermitForOneForwardDoesNotKillAnother(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
+	taskHex := addRunningTask(t, h, 0x77, "runner-1")
+	mk := func() uint64 {
+		return h.pforwards().add(&portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: taskHex,
+			control: newRecordingBidiStream(1), clientCxn: &fakeConn{nextStreamID: 1}})
+	}
+	a, b := mk(), mk()
+	forA := forwardPermit(pOf(h, objproto.ConnectionID{}), a)
+	if st := h.killPortForward(forA, b); st != protocol.KillPortForwardStatus_NoSuchForward {
+		t.Fatalf("A's permit on B: %v, want no_such_forward", st)
+	}
+	if _, ok := h.pforwards().get(b); !ok {
+		t.Fatal("forward B was killed with A's permit")
+	}
+	if st := h.killPortForward(forA, a); st != protocol.KillPortForwardStatus_Ok {
+		t.Fatalf("A's permit on A: %v, want ok", st)
+	}
+}
