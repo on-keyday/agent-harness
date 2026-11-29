@@ -25,7 +25,7 @@ func withRecordExt(oi *protocol.OpenInteractiveRequest, on bool) *protocol.OpenI
 }
 
 func openWithCaps(h *TaskHandler, oi *protocol.OpenInteractiveRequest, caps protocol.Capability) protocol.OpenInteractiveResponse {
-	resp, _ := h.handleOpenInteractive(objproto.ConnectionID{}, nil, oi, protocol.ClientKind_Cli, protocol.TaskID{}, caps, "triage")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), heldOf(h, objproto.ConnectionID{}, caps), nil, oi, protocol.ClientKind_Cli, "triage")
 	return resp
 }
 

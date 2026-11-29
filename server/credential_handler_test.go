@@ -539,7 +539,7 @@ func TestResumePathsRefuseCredential(t *testing.T) {
 	for _, id := range []string{live, revoked} {
 		fg := foregroundResume(id)
 		fg.SetDetached(false)
-		resp, _ := h.handleOpenInteractive(objproto.ConnectionID{}, nil, fg, protocol.ClientKind_Cli, protocol.TaskID{}, protocol.Capability_All, "")
+		resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.ClientKind_Cli, "")
 		wantRefusal("foreground open", id, resp)
 		wantRefusal("detached foreground open", id, openBG(h, foregroundResume(id), ""))
 		wantRefusal("background open", id, openBG(h, resumeReq(id, bgOpen("claude")), "go"))

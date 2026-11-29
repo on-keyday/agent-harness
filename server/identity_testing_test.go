@@ -3,6 +3,7 @@ package server
 import (
 	"testing"
 
+	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -38,4 +39,16 @@ func asOperator(h *TaskHandler, cid objproto.ConnectionID) objproto.ConnectionID
 func opFake(h *TaskHandler, c *fakeConn) *fakeConn {
 	recordOperator(h, c.ConnectionID())
 	return c
+}
+
+// pOf is cid's principal, for a test helper with no *testing.T.
+func pOf(h *TaskHandler, cid objproto.ConnectionID) gate.Principal {
+	return gate.Resolve(gateFacts{h}, h.identityOf(cid))
+}
+
+// heldOf is what cid holds, narrowed to caps: a test that opens with fewer
+// bits than its caller holds, as an open whose grant was narrowed after its
+// dispatch does.
+func heldOf(h *TaskHandler, cid objproto.ConnectionID, caps protocol.Capability) gate.Held {
+	return pOf(h, cid).Held().Narrow(caps)
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -26,7 +27,7 @@ import (
 //     (role inversion) wants the former parent's live attach kept
 //   - no descendant list in the response — descendants follow implicitly,
 //     their own links are untouched
-func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, req *protocol.SetParentRequest) {
+func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, p gate.Principal, req *protocol.SetParentRequest) {
 	respond := func(status protocol.SetParentStatus, oldP, newP, swapped protocol.TaskID) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_SetParent, RequestId: requestID}
 		resp.SetSetParent(protocol.SetParentResponse{Status: status, OldParent: oldP, NewParent: newP, SwappedId: swapped})
@@ -35,7 +36,7 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 	}
 	var zero protocol.TaskID
 
-	if h.lookupPrincipal(cid).Id != ([16]byte{}) {
+	if !p.IsOperator() {
 		slog.Warn("set_parent denied: caller is not an operator", "cid", cid)
 		respond(protocol.SetParentStatus_NotOperator, zero, zero, zero)
 		return

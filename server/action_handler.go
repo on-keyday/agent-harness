@@ -177,7 +177,7 @@ func (h *TaskHandler) actionEditRefusals(cid objproto.ConnectionID, id [16]byte)
 			selfHolder = true
 			continue
 		}
-		if !h.regrantReaches(cid, t.ID) || !h.execRunCovers(cid, t, children) {
+		if !h.regrantReaches(h.principalOf(cid), t.ID) || !h.execRunCovers(cid, t, children) {
 			refused++
 		}
 	}

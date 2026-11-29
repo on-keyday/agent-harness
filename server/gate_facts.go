@@ -68,3 +68,13 @@ func (h *TaskHandler) recordIdentity(cid objproto.ConnectionID, id gate.Identity
 func (h *TaskHandler) principalOf(cid objproto.ConnectionID) gate.Principal {
 	return gate.Resolve(gateFacts{h}, h.identityOf(cid))
 }
+
+// actorHex is the hex id of the task p acts as, "" for the operator and for
+// no identity. Attribution and self-comparison only.
+func actorHex(p gate.Principal) string {
+	a := p.Actor()
+	if a.Id == ([16]byte{}) {
+		return ""
+	}
+	return hex.EncodeToString(a.Id[:])
+}

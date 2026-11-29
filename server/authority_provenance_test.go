@@ -164,6 +164,7 @@ func TestSetCapsWritesProvenance(t *testing.T) {
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire()}
 	req.SetScopePresent(true)
 	req.SetCascade(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v", got.Status)
 	}

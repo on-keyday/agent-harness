@@ -54,7 +54,7 @@ func (h *TaskHandler) handleSessionMode(cid objproto.ConnectionID, conn ConnHand
 			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, authority.UnbindCap)
 			return
 		}
-		if reach, _ := h.unbindRefusal(cid, taskID); !reach {
+		if reach, _ := h.unbindRefusal(h.principalOf(cid), taskID); !reach {
 			respond(protocol.SessionModeStatus_NotFound, "")
 			return
 		}

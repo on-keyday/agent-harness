@@ -7,6 +7,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -25,7 +26,7 @@ import (
 // delegation bound bound every half, so nothing here lets a task raise itself
 // or anyone outside its subtree. Every refusal of R1 is not_found, so the
 // answer is no existence oracle (R4).
-func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, req *protocol.SetCapsRequest, conds protocol.GrantConditions) {
+func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, p gate.Principal, req *protocol.SetCapsRequest, conds protocol.GrantConditions) {
 	respondMsg := func(status protocol.SetCapsStatus, affected []string, connsClosed uint32, msg string) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_SetCaps, RequestId: requestID}
 		body := protocol.SetCapsResponse{Status: status, ConnsClosed: connsClosed}
@@ -48,11 +49,11 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 		respondMsg(status, affected, connsClosed, "")
 	}
 
-	caller := h.lookupPrincipal(cid)
-	operator := caller.Id == ([16]byte{})
+	caller := p.Actor()
+	operator := p.IsOperator()
 	targetHex := hex.EncodeToString(req.TaskId.Id[:])
 	before, ok := h.Tasks.Get(targetHex)
-	if !ok || (!operator && !h.regrantReaches(cid, targetHex)) {
+	if !ok || (!operator && !h.regrantReaches(p, targetHex)) {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
 		return
 	}
@@ -89,7 +90,7 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 			respondMsg(protocol.SetCapsStatus_BadGrantConditions, nil, 0, err.Error())
 			return
 		}
-		u, err = h.grantFor(h.granter(cid, h.callerCaps(cid)), greq, targetHex)
+		u, err = h.grantFor(p.Granter(p.Held()), greq, targetHex)
 		if err != nil {
 			slog.Warn("set_caps denied: re-grant outside the caller's bound", "cid", cid, "task", targetHex, "err", err)
 			respondMsg(protocol.SetCapsStatus_InvalidScope, nil, 0, err.Error())
@@ -181,9 +182,9 @@ func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantCondi
 // would let it act through that task's tree position (credential D18a) — and
 // only one inside the scope of its resume bit, the power a re-granting resume
 // already exercises. Descendants are read from the live creator index.
-func (h *TaskHandler) regrantReaches(cid objproto.ConnectionID, targetHex string) bool {
-	callerHex := h.principalHex(cid)
-	if callerHex == "" || callerHex == targetHex || !h.resumeTargetAllowed(cid, false, targetHex) {
+func (h *TaskHandler) regrantReaches(p gate.Principal, targetHex string) bool {
+	callerHex := actorHex(p)
+	if callerHex == "" || callerHex == targetHex || !p.ResumeTargetAllowed(false, targetHex) {
 		return false
 	}
 	descendants := map[string]bool{}

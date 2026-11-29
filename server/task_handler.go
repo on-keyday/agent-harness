@@ -610,20 +610,21 @@ func (h *TaskHandler) serveOpenInteractive(c *call) {
 	// Only for a caller that reaches the task through the resume gate
 	// (handleOpenInteractive answers resume_not_found otherwise): the bit's
 	// absence must not say whether an unreachable task is bound.
-	if t, unbinds := h.openUnbinds(oi); unbinds && h.resumeTargetAllowed(cid, oi.ResumeExact(), t) &&
-		!hasCap(h.callerCaps(cid), authority.UnbindCap) {
+	if t, unbinds := h.openUnbinds(oi); unbinds && c.ResumeTargetAllowed(oi.ResumeExact(), t) &&
+		!c.Has(authority.UnbindCap) {
 		deny(authority.UnbindCap)
 		return
 	}
 	// An attached open hands the opener the control seat, so it needs what
 	// an attach --control needs. Detached opens attach nobody.
-	if want := authority.AttachModeCap(protocol.AttachMode_Control); !oi.Detached() && !hasAnyCap(h.callerCaps(cid), want) {
+	if want := authority.AttachModeCap(protocol.AttachMode_Control); !oi.Detached() && !c.HasAny(want) {
 		deny(want)
 		return
 	}
 	origin := h.lookupClientKind(cid)
-	creator := h.lookupPrincipal(cid)
-	oiCreatorCaps := h.callerCaps(cid)
+	// The bits the open is computed with are the ones held now, at dispatch:
+	// the prompt and grant conditions may arrive later, on streams.
+	held := c.Held()
 	requestID := req.Header.RequestId
 	send := func(r protocol.OpenInteractiveResponse) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: requestID}
@@ -631,7 +632,7 @@ func (h *TaskHandler) serveOpenInteractive(c *call) {
 		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 	}
 	open := func(oi *protocol.OpenInteractiveRequest, prompt string, conds protocol.GrantConditions) {
-		oresp, body := h.handleOpenInteractiveWith(cid, conn, oi, origin, creator, oiCreatorCaps, prompt, conds)
+		oresp, body := h.handleOpenInteractiveWith(c.Principal, held, conn, oi, origin, prompt, conds)
 		if body != nil {
 			respondWithBody(conn, "open candidates", body, func(streamID uint64) {
 				oresp.SetCandidatesStreamId(streamID)
@@ -1396,7 +1397,7 @@ func (h *TaskHandler) serveTaskRename(c *call) {
 		slog.Error("TaskHandler: TaskRename variant is nil")
 		return
 	}
-	h.handleTaskRename(conn, req.Header.RequestId, cid, tr)
+	h.handleTaskRename(conn, req.Header.RequestId, cid, c.Principal, tr)
 }
 
 // serveSetCaps serves SetCaps.
@@ -1431,7 +1432,7 @@ func (h *TaskHandler) serveSetCaps(c *call) {
 		return
 	}
 	withGrantConditions(conn, own.GrantConditionsStreamId, refuse, func(conds protocol.GrantConditions) {
-		h.handleSetCaps(conn, requestID, cid, own, conds)
+		h.handleSetCaps(conn, requestID, cid, c.Principal, own, conds)
 	})
 }
 
@@ -1447,7 +1448,7 @@ func (h *TaskHandler) serveSetParent(c *call) {
 		slog.Error("TaskHandler: SetParent variant is nil")
 		return
 	}
-	h.handleSetParent(conn, req.Header.RequestId, cid, sp)
+	h.handleSetParent(conn, req.Header.RequestId, cid, c.Principal, sp)
 }
 
 // serveAwaitIdle serves AwaitIdle.
@@ -1587,20 +1588,19 @@ func (h *TaskHandler) serveCredentialIssue(c *call) {
 		slog.Error("TaskHandler: CredentialIssue variant is nil")
 		return
 	}
-	h.handleCredentialIssue(conn, req.Header.RequestId, cid, ci)
+	h.handleCredentialIssue(conn, req.Header.RequestId, cid, c.Principal, ci)
 }
 
 // serveCredentialRekey serves CredentialRekey.
 func (h *TaskHandler) serveCredentialRekey(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	cr := req.CredentialRekey()
 	if cr == nil {
 		slog.Error("TaskHandler: CredentialRekey variant is nil")
 		return
 	}
-	h.handleCredentialRekey(conn, req.Header.RequestId, cid, cr)
+	h.handleCredentialRekey(conn, req.Header.RequestId, c.Principal, cr)
 }
 
 // serveRecord serves RecordList, RecordGet, RecordDelete, RecordKeep, RecordSwitch.
@@ -1945,13 +1945,14 @@ func isZeroTaskID(t protocol.TaskID) bool {
 // (exit code from claude) over the regular RunnerControl path.
 // handleOpenInteractive is handleOpenInteractiveWith for an open that names no
 // grant conditions.
-func (h *TaskHandler) handleOpenInteractive(cid objproto.ConnectionID, tuiConn ConnHandle, req *protocol.OpenInteractiveRequest, origin protocol.ClientKind, creator protocol.TaskID, creatorCaps protocol.Capability, prompt string) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
-	return h.handleOpenInteractiveWith(cid, tuiConn, req, origin, creator, creatorCaps, prompt, protocol.GrantConditions{})
+func (h *TaskHandler) handleOpenInteractive(p gate.Principal, held gate.Held, tuiConn ConnHandle, req *protocol.OpenInteractiveRequest, origin protocol.ClientKind, prompt string) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
+	return h.handleOpenInteractiveWith(p, held, tuiConn, req, origin, prompt, protocol.GrantConditions{})
 }
 
 // handleOpenInteractiveWith opens with conds, the grant conditions the open's
 // stream carried (grant conditions C6).
-func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiConn ConnHandle, req *protocol.OpenInteractiveRequest, origin protocol.ClientKind, creator protocol.TaskID, creatorCaps protocol.Capability, prompt string, conds protocol.GrantConditions) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
+func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held, tuiConn ConnHandle, req *protocol.OpenInteractiveRequest, origin protocol.ClientKind, prompt string, conds protocol.GrantConditions) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
+	creator := p.Actor()
 	// repo is the one the runner search uses: req.RepoPath on a fresh open,
 	// the task's recorded repo on a resume (whose request carries none). The
 	// log names it once it is known, so a resume refusal does not read repo="".
@@ -1990,7 +1991,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 		resp.SetErrorMsg([]byte(err.Error()))
 		return resp, body
 	}
-	grant, err := h.grantFor(h.granter(cid, creatorCaps), greq, grantTarget)
+	grant, err := h.grantFor(p.Granter(held), greq, grantTarget)
 	if err != nil {
 		resp, body := errResp(protocol.OpenInteractiveStatus_ScopeNotPermitted)
 		resp.SetErrorMsg([]byte(err.Error()))
@@ -2019,7 +2020,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 		idHex := hex.EncodeToString(req.ResumeTaskId.Id[:])
 		// The resume target is gated by the resume rank's scope; a target out
 		// of it answers resume_not_found, never "exists but not yours".
-		if !h.resumeTargetAllowed(cid, req.ResumeExact(), idHex) {
+		if !p.ResumeTargetAllowed(req.ResumeExact(), idHex) {
 			return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
 		}
 		// A credential's resume is its re-key (D18); this path would queue it
@@ -2040,7 +2041,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 		// schedule's own task cannot do it to itself.
 		if h.resolveRunMode(req, idHex) == protocol.RunMode_Foreground && h.boundScheduleOf(idHex) != "" {
 			unbinds = true
-			reach, self := h.unbindRefusal(cid, idHex)
+			reach, self := h.unbindRefusal(p, idHex)
 			switch {
 			case !reach:
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
@@ -2049,7 +2050,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 				resp.SetErrorMsg([]byte("a schedule's own task cannot unbind itself"))
 				return resp, body
 			}
-			if !hasCap(creatorCaps, authority.UnbindCap) {
+			if !held.Has(authority.UnbindCap) {
 				// The dispatch checked the bit against the binding it saw; this
 				// gate reads the binding again, so it checks the bit itself.
 				resp, body := errResp(protocol.OpenInteractiveStatus_ScopeNotPermitted)
@@ -2100,8 +2101,8 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 
 	// The record switch (A-D22): saying on needs record_persist, within the
 	// bit's scope when the open resumes a task.
-	record, recordOK := h.recordForOpen(req, creatorCaps)
-	if recordOK && record && existingTaskIDHex != "" && !h.inScope(cid, authority.RecordOnCap, existingTaskIDHex) {
+	record, recordOK := h.recordForOpen(req, held)
+	if recordOK && record && existingTaskIDHex != "" && !p.InScope(authority.RecordOnCap, existingTaskIDHex) {
 		recordOK = false
 	}
 	if !recordOK {
@@ -2129,7 +2130,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 	// A background open is queued, never placed here (A-D4); Tick places it.
 	if h.resolveRunMode(req, existingTaskIDHex) == protocol.RunMode_Background {
 		return h.openBackground(backgroundOpen{
-			cid: cid, req: req, kind: kind, origin: origin, creator: creator, grant: grant,
+			req: req, kind: kind, origin: origin, creator: creator, grant: grant,
 			resumeHex: existingTaskIDHex, exactRec: exactRec, repo: repo, args: args, prompt: prompt,
 			record: record, noPTY: noPTY,
 		}), nil
@@ -2145,7 +2146,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 	// The scope half of the seat (the bit half is in the dispatch case): the
 	// task must be inside the opener's exec_control scope. Decided before
 	// anything is created, so a refusal leaves no task behind.
-	if !req.Detached() && !h.controlSeatAllowed(cid, existingTaskIDHex) {
+	if !req.Detached() && !p.ControlSeatAllowed(existingTaskIDHex) {
 		return errResp(protocol.OpenInteractiveStatus_DetachRequired)
 	}
 
@@ -2263,7 +2264,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 		// persisting it here closes the Task 6 gap where handleOpenInteractive
 		// threaded `resolved` to OpenExec but never wrote it back through
 		// Tasks.Resume.
-		if _, err := h.Tasks.Resume(existingTaskIDHex, prompt, args, req.Selector, runner.ID.String(), origin, grant, kind, resolved, h.lookupPrincipal(cid), req.ResumeConversation(), RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY}); err != nil {
+		if _, err := h.Tasks.Resume(existingTaskIDHex, prompt, args, req.Selector, runner.ID.String(), origin, grant, kind, resolved, creator, req.ResumeConversation(), RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY}); err != nil {
 			switch err {
 			case ResumeErrNotFound:
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
@@ -2279,7 +2280,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(cid objproto.ConnectionID, tuiCo
 		}
 		taskIDHex = existingTaskIDHex
 		if unbinds {
-			h.unbindSchedule(taskIDHex, origin, h.lookupPrincipal(cid))
+			h.unbindSchedule(taskIDHex, origin, creator)
 		}
 	} else {
 		// The TaskKind_Interactive value is the authoritative marker — empty

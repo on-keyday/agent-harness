@@ -240,3 +240,17 @@ func TestControlSeatAndResize(t *testing.T) {
 		t.Error("resize does not follow its own bit's scope")
 	}
 }
+
+// Narrow only takes bits away: a caller can act with less than it holds,
+// never more.
+func TestHeldNarrowOnlyNarrows(t *testing.T) {
+	f, _, c, _, _ := family()
+	withCaps(f, c, protocol.Capability_Cancel|protocol.Capability_FileRead)
+	held := Resolve(f, TaskIdentity(c, noKey)).Held()
+	if got := held.Narrow(protocol.Capability_Cancel).Caps(); got != protocol.Capability_Cancel {
+		t.Errorf("narrowed to cancel: %v", got)
+	}
+	if got := held.Narrow(protocol.Capability_All).Caps(); got != protocol.Capability_Cancel|protocol.Capability_FileRead {
+		t.Errorf("narrowing to all widened to %v", got)
+	}
+}

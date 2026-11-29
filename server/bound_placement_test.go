@@ -115,7 +115,7 @@ func TestForegroundOpenSkipsBoundRunner(t *testing.T) {
 			MaxTasks: 1, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}, Bound: bound})
 		req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 		req.SetRepoPath([]byte("/x/repo"))
-		resp, _ := h.handleOpenInteractive(objproto.ConnectionID{}, nil, req, protocol.ClientKind_Unspecified, protocol.TaskID{}, protocol.Capability_All, "")
+		resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Unspecified, "")
 		return resp.Status
 	}
 	if st := open(boundTo(taskT)); st != protocol.OpenInteractiveStatus_NoRunnerForRepo {

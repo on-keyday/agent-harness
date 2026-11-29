@@ -33,6 +33,7 @@ func nameOf(t *testing.T, h *TaskHandler, id string) string {
 func TestRenameByOperatorAnyTask(t *testing.T) {
 	h, _, _, _, u := scopeFixture(t)
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9910-1")}
+	recordOperator(h, op.ConnectionID())
 	if st := sendRename(t, h, op, u, "nightly"); st != protocol.TaskRenameStatus_Ok {
 		t.Fatalf("status = %v", st)
 	}
@@ -74,6 +75,7 @@ func TestRenameNameRules(t *testing.T) {
 	h, _, _, _, u := scopeFixture(t)
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9911-1")}
 	for _, bad := range []string{strings.Repeat("a", 65), "a\nb", "\x1b[31m"} {
+		recordOperator(h, op.ConnectionID())
 		if st := sendRename(t, h, op, u, bad); st != protocol.TaskRenameStatus_BadName {
 			t.Fatalf("%q: status = %v, want bad_name", bad, st)
 		}

@@ -47,6 +47,7 @@ func TestSetParentRejectsCycles(t *testing.T) {
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9911-1")}
 
 	// g is a descendant of c.
+	recordOperator(h, opConn.ConnectionID())
 	got := sendSetParent(t, h, opConn, protocol.SetParentRequest{
 		TaskId: hexToTaskID(t, c), ParentId: hexToTaskID(t, g),
 	})
@@ -70,6 +71,7 @@ func TestSetParentDetachAndRepoint(t *testing.T) {
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9912-1")}
 
 	// Detach c to the root.
+	recordOperator(h, opConn.ConnectionID())
 	got := sendSetParent(t, h, opConn, protocol.SetParentRequest{TaskId: hexToTaskID(t, c)})
 	if got.Status != protocol.SetParentStatus_Ok {
 		t.Fatalf("detach: status = %v, want ok", got.Status)
@@ -120,6 +122,7 @@ func TestSetParentSwap(t *testing.T) {
 	// swap with a non-zero parent_id is rejected, not ignored.
 	req := protocol.SetParentRequest{TaskId: hexToTaskID(t, g), ParentId: hexToTaskID(t, p)}
 	req.SetSwap(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetParent(t, h, opConn, req); got.Status != protocol.SetParentStatus_SwapTakesNoParent {
 		t.Fatalf("swap+parent: status = %v, want swap_takes_no_parent", got.Status)
 	}
@@ -182,6 +185,7 @@ func TestSetParentSwapMovesScope(t *testing.T) {
 
 	req := protocol.SetParentRequest{TaskId: hexToTaskID(t, g)}
 	req.SetSwap(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetParent(t, h, opConn, req); got.Status != protocol.SetParentStatus_Ok {
 		t.Fatalf("swap: %v", got.Status)
 	}
@@ -210,6 +214,7 @@ func TestSetParentSwapDanglingParent(t *testing.T) {
 	}
 	req := protocol.SetParentRequest{TaskId: hexToTaskID(t, c)}
 	req.SetSwap(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetParent(t, h, opConn, req); got.Status != protocol.SetParentStatus_ParentNotFound {
 		t.Fatalf("status = %v, want parent_not_found", got.Status)
 	}

@@ -112,7 +112,7 @@ func TestSpawnAttenuation(t *testing.T) {
 		req := detachedOpen(0, 0)
 		req.SetRepoPath([]byte("/x/repo"))
 		req.RequestedCaps = requested
-		resp, _ := h.handleOpenInteractive(cid, nil, req, protocol.ClientKind_Cli, creator, h.callerCaps(cid), "")
+		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, h.callerCaps(cid)), nil, req, protocol.ClientKind_Cli, "")
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			t.Fatalf("%s status=%v want Ok (%s)", name, resp.Status, resp.ErrorMsg)
 		}

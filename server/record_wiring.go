@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // RecordSettings are the server's PTY-record flags (pillar A spec, A1).
@@ -21,9 +22,9 @@ type RecordSettings struct {
 // server's disk and pushes older records out under the cap — and refused
 // reports false in ok. Saying nothing or off needs nothing. A stream session
 // is never recorded (A-D21), whatever was asked.
-func (h *TaskHandler) recordForOpen(req *protocol.OpenInteractiveRequest, callerCaps protocol.Capability) (record, ok bool) {
+func (h *TaskHandler) recordForOpen(req *protocol.OpenInteractiveRequest, held gate.Held) (record, ok bool) {
 	if ext := req.Ext(); authority.OpenAsksRecord(req) {
-		if !hasCap(callerCaps, authority.RecordOnCap) {
+		if !held.Has(authority.RecordOnCap) {
 			return false, false
 		}
 		record = true

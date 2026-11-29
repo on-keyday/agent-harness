@@ -53,6 +53,7 @@ func TestSetCapsIsLive(t *testing.T) {
 	}
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_None}
 	req.SetCapsPresent(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v, want ok", got.Status)
 	}
@@ -70,6 +71,7 @@ func TestSetCapsCascadeClampsDescendants(t *testing.T) {
 	// Without cascade the grandchild keeps what it was given.
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_FileRead}
 	req.SetCapsPresent(true)
+	recordOperator(h, opConn.ConnectionID())
 	got := sendSetCaps(t, h, opConn, req)
 	if len(got.Affected) != 1 {
 		t.Fatalf("affected = %d, want 1 without cascade", len(got.Affected))
@@ -115,6 +117,7 @@ func TestSetCapsDropsConnsOnlyWhenNarrowing(t *testing.T) {
 
 	widen := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_All}
 	widen.SetCapsPresent(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, widen); got.ConnsClosed != 0 {
 		t.Errorf("conns_closed = %d on a pure widening, want 0", got.ConnsClosed)
 	}
@@ -156,6 +159,7 @@ func TestSetCapsCascadeHonoursTheParentsOverride(t *testing.T) {
 	req.OverridesLen = uint8(len(req.Overrides))
 	req.SetScopePresent(true)
 	req.SetCascade(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v, want ok", got.Status)
 	}
@@ -185,6 +189,7 @@ func TestSetCapsCascadeKeepsOverridesOfExercisedBits(t *testing.T) {
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire()}
 	req.SetScopePresent(true)
 	req.SetCascade(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v, want ok", got.Status)
 	}
@@ -207,6 +212,7 @@ func TestSetCapsCascadeKeepsIDsInsideTheParentsReach(t *testing.T) {
 		Scope: authority.Scope{Base: protocol.ScopeBase_Subtree, VisIDs: []string{u}}.ToWire()}
 	req.SetScopePresent(true)
 	req.SetCascade(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v, want ok", got.Status)
 	}

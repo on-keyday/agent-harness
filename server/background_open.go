@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // resolveRunMode is the run mode an open asks for (A-D1): the one it names,
@@ -29,7 +28,6 @@ func (h *TaskHandler) resolveRunMode(req *protocol.OpenInteractiveRequest, resum
 // backgroundOpen is what openBackground needs from handleOpenInteractive once
 // the grant, the resume target and the repo are settled.
 type backgroundOpen struct {
-	cid       objproto.ConnectionID
 	req       *protocol.OpenInteractiveRequest
 	kind      protocol.TaskKind // resolved kind (exact resume may adopt recorded Oneshot)
 	origin    protocol.ClientKind
@@ -111,7 +109,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 	var taskIDHex string
 	if b.resumeHex != "" {
 		if _, err := h.Tasks.Resume(b.resumeHex, b.prompt, b.args, req.Selector, "", b.origin, b.grant, kind, profile,
-			h.lookupPrincipal(b.cid), req.ResumeConversation(), run); err != nil {
+			b.creator, req.ResumeConversation(), run); err != nil {
 			switch {
 			case errors.Is(err, ResumeErrNotFound):
 				return refuse(protocol.OpenInteractiveStatus_ResumeNotFound, "")

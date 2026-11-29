@@ -127,6 +127,7 @@ func TestSetCapsCannotAddMaskedBitsToCredential(t *testing.T) {
 	direct := protocol.SetCapsRequest{TaskId: hexToTaskID(t, cred), Caps: protocol.Capability_All, DelegateCaps: protocol.Capability_All}
 	direct.SetCapsPresent(true)
 	direct.SetDelegateCapsPresent(true)
+	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, direct); got.Status != protocol.SetCapsStatus_MaskedCap {
 		t.Fatalf("direct: status = %v, want masked_cap", got.Status)
 	}

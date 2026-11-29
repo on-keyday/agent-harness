@@ -13,6 +13,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -1310,9 +1311,9 @@ func (h *TaskHandler) openUnbinds(oi *protocol.OpenInteractiveRequest) (taskHex 
 // unbindRefusal is what S-D15 and S-D20 add to a foreground resume or a mode
 // switch of a bound task beyond the bit (checked by the caller): the task must
 // be within the caller's schedule reach, and may not be the caller itself.
-func (h *TaskHandler) unbindRefusal(cid objproto.ConnectionID, taskHex string) (reach, self bool) {
-	reach = h.inScope(cid, authority.UnbindCap, taskHex)
-	self = h.principalHex(cid) == taskHex
+func (h *TaskHandler) unbindRefusal(p gate.Principal, taskHex string) (reach, self bool) {
+	reach = p.InScope(authority.UnbindCap, taskHex)
+	self = actorHex(p) == taskHex
 	return reach, self
 }
 

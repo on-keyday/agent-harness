@@ -10,6 +10,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -21,7 +22,7 @@ import (
 // handleCredentialIssue / handleCredentialRekey read the request's grant
 // conditions first (grant conditions C6), off the receive loop when a stream
 // is named; req is the decoded frame, so an owned copy goes there.
-func (h *TaskHandler) handleCredentialIssue(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, req *protocol.CredentialIssueRequest) {
+func (h *TaskHandler) handleCredentialIssue(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, p gate.Principal, req *protocol.CredentialIssueRequest) {
 	own, err := ownCopy(req)
 	if err != nil {
 		discardStream(conn, req.GrantConditionsStreamId)
@@ -31,11 +32,11 @@ func (h *TaskHandler) handleCredentialIssue(conn ConnHandle, requestID uint32, c
 	withGrantConditions(conn, own.GrantConditionsStreamId, func(err error) {
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error()))
 	}, func(conds protocol.GrantConditions) {
-		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, h.credentialIssue(cid, own, time.Now(), conds))
+		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, h.credentialIssue(p, h.lookupClientKind(cid), own, time.Now(), conds))
 	})
 }
 
-func (h *TaskHandler) handleCredentialRekey(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, req *protocol.CredentialRekeyRequest) {
+func (h *TaskHandler) handleCredentialRekey(conn ConnHandle, requestID uint32, p gate.Principal, req *protocol.CredentialRekeyRequest) {
 	own, err := ownCopy(req)
 	if err != nil {
 		discardStream(conn, req.GrantConditionsStreamId)
@@ -45,7 +46,7 @@ func (h *TaskHandler) handleCredentialRekey(conn ConnHandle, requestID uint32, c
 	withGrantConditions(conn, own.GrantConditionsStreamId, func(err error) {
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialRekey, requestID, credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error()))
 	}, func(conds protocol.GrantConditions) {
-		h.sendCredential(conn, protocol.TaskControlKind_CredentialRekey, requestID, h.credentialRekey(cid, own, time.Now(), conds))
+		h.sendCredential(conn, protocol.TaskControlKind_CredentialRekey, requestID, h.credentialRekey(p, own, time.Now(), conds))
 	})
 }
 
@@ -161,7 +162,7 @@ func credentialOK(id string, expiresAt time.Time) protocol.CredentialResponse {
 // (D13): a child of the caller, holding at most what the caller may delegate
 // within its scope, counted against its spawn limits. The expiry is the
 // server's clock plus the ttl, never a client's absolute time.
-func (h *TaskHandler) credentialIssue(cid objproto.ConnectionID, req *protocol.CredentialIssueRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
+func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.ClientKind, req *protocol.CredentialIssueRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
 	ttl, refusal := credentialTTL(req.TtlMs)
 	if refusal != nil {
 		return *refusal
@@ -179,13 +180,12 @@ func (h *TaskHandler) credentialIssue(cid objproto.ConnectionID, req *protocol.C
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}
-	g := h.granter(cid, h.callerCaps(cid))
-	u, err := h.grantFor(g, greq, "")
+	u, err := h.grantFor(p.Granter(p.Held()), greq, "")
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_ScopeNotPermitted, "%s", err.Error())
 	}
 	expiresAt := now.Add(ttl)
-	id, err := h.Tasks.CreateCredential(h.lookupPrincipal(cid), h.lookupClientKind(cid), u.To, req.Pubkey, expiresAt, string(req.Name))
+	id, err := h.Tasks.CreateCredential(p.Actor(), origin, u.To, req.Pubkey, expiresAt, string(req.Name))
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_SpawnLimit, "%s", err.Error())
 	}
@@ -199,9 +199,9 @@ func (h *TaskHandler) credentialIssue(cid objproto.ConnectionID, req *protocol.C
 // creator-tree ancestor (rekeyReaches), and must be able to issue the
 // credential's authority now — the recorded grant, or the narrowed one the
 // request writes — so a re-key confers nothing a fresh issue would not.
-func (h *TaskHandler) credentialRekey(cid objproto.ConnectionID, req *protocol.CredentialRekeyRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
+func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.CredentialRekeyRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
 	idHex := hex.EncodeToString(req.TaskId.Id[:])
-	if !h.inScope(cid, requiredCentral(protocol.TaskControlKind_CredentialRekey), idHex) || !h.rekeyReaches(cid, idHex) {
+	if !p.InScope(requiredCentral(protocol.TaskControlKind_CredentialRekey), idHex) || !h.rekeyReaches(p, idHex) {
 		return credentialRefusal(protocol.CredentialStatus_NoSuchTask, "")
 	}
 	rec, ok := h.Tasks.Get(idHex)
@@ -237,8 +237,7 @@ func (h *TaskHandler) credentialRekey(cid objproto.ConnectionID, req *protocol.C
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}
-	callerCaps := h.callerCaps(cid)
-	g := h.granter(cid, callerCaps)
+	g := p.Granter(p.Held())
 	u, err := h.grantFor(g, greq, idHex)
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_ScopeNotPermitted, "%s", err.Error())
@@ -266,7 +265,7 @@ func (h *TaskHandler) credentialRekey(cid objproto.ConnectionID, req *protocol.C
 
 	expiresAt := now.Add(ttl)
 	after, publish, err := h.rekeyLocked(idHex, req.Pubkey, expiresAt, &u,
-		AuthorityWrite{Source: protocol.AuthoritySource_Resume, Actor: h.lookupPrincipal(cid)})
+		AuthorityWrite{Source: protocol.AuthoritySource_Resume, Actor: p.Actor()})
 	switch {
 	case errors.Is(err, ErrNoSuchTask):
 		return credentialRefusal(protocol.CredentialStatus_NoSuchTask, "")
@@ -333,13 +332,16 @@ func (h *TaskHandler) rekeyLocked(idHex string, pub [32]byte, expiresAt time.Tim
 //
 // Out of reach answers no_such_task, as an id outside the scope does: an
 // answer saying "exists, but not yours" would be an existence oracle.
-func (h *TaskHandler) rekeyReaches(cid objproto.ConnectionID, idHex string) bool {
-	pid := h.lookupPrincipal(cid)
-	if pid.Id == ([16]byte{}) {
+func (h *TaskHandler) rekeyReaches(p gate.Principal, idHex string) bool {
+	if p.IsOperator() {
 		return true
 	}
+	self := actorHex(p)
+	if self == "" {
+		return false
+	}
 	descendants := map[string]bool{}
-	authority.DescendantsOf(h.childIndex(), hex.EncodeToString(pid.Id[:]), descendants)
+	authority.DescendantsOf(h.childIndex(), self, descendants)
 	return descendants[idHex]
 }
 

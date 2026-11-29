@@ -208,7 +208,7 @@ func TestCredentialBoardStateDroppedOnRevokeAndRekey(t *testing.T) {
 		"rekey": func(t *testing.T, s *Server, _ string, tid protocol.TaskID) {
 			_, newPub := newCredentialKey(t)
 			// The operator re-keys: no principal on this connection id.
-			r := s.taskHandler.credentialRekey(asOperator(s.taskHandler, tcid("ws:127.0.0.1:9439-1")),
+			r := s.taskHandler.credentialRekey(pOf(s.taskHandler, asOperator(s.taskHandler, tcid("ws:127.0.0.1:9439-1"))),
 				&protocol.CredentialRekeyRequest{TaskId: tid, Pubkey: newPub, TtlMs: uint64(time.Hour / time.Millisecond)}, time.Now(), protocol.GrantConditions{})
 			if r.Status != protocol.CredentialStatus_Ok {
 				t.Fatalf("re-key: %v", r.Status)
@@ -464,7 +464,7 @@ func TestRekeyRaceNewKeyGetsAFreshBoardState(t *testing.T) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	r := s.taskHandler.credentialRekey(asOperator(s.taskHandler, tcid("ws:127.0.0.1:9479-1")),
+	r := s.taskHandler.credentialRekey(pOf(s.taskHandler, asOperator(s.taskHandler, tcid("ws:127.0.0.1:9479-1"))),
 		&protocol.CredentialRekeyRequest{TaskId: tid, Pubkey: newPub, TtlMs: uint64(time.Hour / time.Millisecond)}, time.Now(), protocol.GrantConditions{})
 	if r.Status != protocol.CredentialStatus_Ok {
 		t.Fatalf("re-key: %v", r.Status)
@@ -513,7 +513,7 @@ func TestRekeyPublishesOutsideCredentialMu(t *testing.T) {
 		orig(id)
 	}
 	_, newPub := newCredentialKey(t)
-	r := s.taskHandler.credentialRekey(asOperator(s.taskHandler, tcid("ws:127.0.0.1:9489-1")),
+	r := s.taskHandler.credentialRekey(pOf(s.taskHandler, asOperator(s.taskHandler, tcid("ws:127.0.0.1:9489-1"))),
 		&protocol.CredentialRekeyRequest{TaskId: tid, Pubkey: newPub, TtlMs: uint64(time.Hour / time.Millisecond)}, time.Now(), protocol.GrantConditions{})
 	if r.Status != protocol.CredentialStatus_Ok {
 		t.Fatalf("re-key: %v", r.Status)

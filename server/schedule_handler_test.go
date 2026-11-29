@@ -590,8 +590,7 @@ func TestForegroundResumeOfBoundTaskNeedsBitAndUnbinds(t *testing.T) {
 	e.h.Tasks.Cancel(selfTask, protocol.EndReason_Cancelled, protocol.TaskID{})
 	self := e.seed(t, 3, protocol.ScheduleTaskState_Bound, selfTask, "")
 	cidSelf := e.connIDOf(selfConn)
-	if r, _ := e.h.handleOpenInteractive(cidSelf, nil, foregroundResume(selfTask), protocol.ClientKind_Agent, hexToTaskID(t, selfTask),
-		protocol.Capability_ScheduleEdit|protocol.Capability_Resume, ""); r.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted {
+	if r, _ := e.h.handleOpenInteractive(pOf(e.h, cidSelf), heldOf(e.h, cidSelf, protocol.Capability_ScheduleEdit|protocol.Capability_Resume), nil, foregroundResume(selfTask), protocol.ClientKind_Agent, ""); r.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted {
 		t.Fatalf("a bound task resuming itself to foreground: %v, want scope_not_permitted", r.Status)
 	}
 	if got := e.stored(t, self.ID); got.State != protocol.ScheduleTaskState_Bound {
@@ -599,7 +598,7 @@ func TestForegroundResumeOfBoundTaskNeedsBitAndUnbinds(t *testing.T) {
 	}
 
 	// The operator holds every bit: the resume goes through and unbinds.
-	r, _ := e.h.handleOpenInteractive(objproto.ConnectionID{}, nil, foregroundResume(task), protocol.ClientKind_Cli, protocol.TaskID{}, protocol.Capability_All, "")
+	r, _ := e.h.handleOpenInteractive(pOf(e.h, objproto.ConnectionID{}), pOf(e.h, objproto.ConnectionID{}).Held(), nil, foregroundResume(task), protocol.ClientKind_Cli, "")
 	if r.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("operator resume: %v", r.Status)
 	}
@@ -632,7 +631,7 @@ func TestForegroundResumeOfUnboundTaskNeedsNoBit(t *testing.T) {
 	e := newSchedEnv(t)
 	openRunner(t, e.h)
 	task := e.terminal(t, protocol.RunMode_Background, "")
-	r, _ := e.h.handleOpenInteractive(objproto.ConnectionID{}, nil, foregroundResume(task), protocol.ClientKind_Cli, protocol.TaskID{}, protocol.Capability_All, "")
+	r, _ := e.h.handleOpenInteractive(pOf(e.h, objproto.ConnectionID{}), pOf(e.h, objproto.ConnectionID{}).Held(), nil, foregroundResume(task), protocol.ClientKind_Cli, "")
 	if r.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("status %v", r.Status)
 	}
@@ -1416,7 +1415,7 @@ func TestOpenGateChecksTheBitItself(t *testing.T) {
 	conn, _ := e.agent(t, authority.Grant{Caps: protocol.Capability_Resume | protocol.Capability_ScheduleEdit,
 		Scope: authority.Scope{Base: protocol.ScopeBase_Global}})
 	cid := e.connIDOf(conn)
-	r, _ := e.h.handleOpenInteractive(cid, nil, foregroundResume(task), protocol.ClientKind_Agent, e.h.lookupPrincipal(cid), protocol.Capability_Resume, "")
+	r, _ := e.h.handleOpenInteractive(pOf(e.h, cid), heldOf(e.h, cid, protocol.Capability_Resume), nil, foregroundResume(task), protocol.ClientKind_Agent, "")
 	if r.Status == protocol.OpenInteractiveStatus_Ok {
 		t.Fatal("a caller without the schedule bit unbound a task")
 	}

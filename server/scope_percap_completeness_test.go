@@ -192,6 +192,10 @@ func resolutionCallLines(src string) []string {
 	for _, line := range strings.Split(src, "\n") {
 		if strings.Contains(line, ".inScope(") || strings.Contains(line, ".scopeSet(") ||
 			strings.Contains(line, "authority.ActionSet(") ||
+			// The same resolutions on a gate.Principal.
+			strings.Contains(line, ".InScope(") || strings.Contains(line, ".ActionSet(") ||
+			strings.Contains(line, ".ActionSetWith(") || strings.Contains(line, ".Authorize(") ||
+			strings.Contains(line, ".AuthorizeObject(") || strings.Contains(line, ".InScopeIgnoringCondition(") ||
 			strings.Contains(line, ".ResumeTargetAllowed(") || strings.Contains(line, ".ResizeAllowed(") {
 			out = append(out, line)
 		}

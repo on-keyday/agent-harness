@@ -128,3 +128,41 @@ func TestALaterHelloDoesNotReplaceTheIdentity(t *testing.T) {
 		t.Fatalf("after a second hello the connection holds %v, want none", caps)
 	}
 }
+
+// B5 at the kinds decided by who is calling: the operator's path is the
+// operator's, and a connection with no identity is not the operator.
+func TestUnrecordedConnectionIsNotTheOperatorForIdentityKinds(t *testing.T) {
+	h := newTestHandler(t)
+	victim := h.Tasks.Create("repo", "v", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9835-1")}
+	vid := hexToTaskID(t, victim)
+
+	sc := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SetCaps, RequestId: 1}}
+	body := protocol.SetCapsRequest{TaskId: vid, Caps: protocol.Capability_All}
+	body.SetCapsPresent(true)
+	sc.SetSetCaps(body)
+	h.Handle(conn, encodeTaskControlRequest(t, sc))
+	if r, ok := awaitResponse(t, conn); !ok || r.SetCaps() == nil || r.SetCaps().Status != protocol.SetCapsStatus_NotFound {
+		t.Errorf("set_caps from no identity: %+v, want not_found", r)
+	}
+	if rec, _ := h.Tasks.Get(victim); rec.Capabilities != protocol.Capability_None {
+		t.Errorf("set_caps from no identity wrote %v", rec.Capabilities)
+	}
+
+	sp := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SetParent, RequestId: 2}}
+	sp.SetSetParent(protocol.SetParentRequest{TaskId: vid})
+	h.Handle(conn, encodeTaskControlRequest(t, sp))
+	if r := lastTaskControlResponse(t, conn); r.SetParent() == nil || r.SetParent().Status != protocol.SetParentStatus_NotOperator {
+		t.Errorf("set_parent from no identity: %+v, want not_operator", r)
+	}
+
+	tr := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_TaskRename, RequestId: 3}}
+	rn := protocol.TaskRenameRequest{TaskId: vid}
+	rn.SetName([]byte("x"))
+	tr.SetTaskRename(rn)
+	h.Handle(conn, encodeTaskControlRequest(t, tr))
+	if r := lastTaskControlResponse(t, conn); r.TaskRename() == nil || r.TaskRename().Status != protocol.TaskRenameStatus_NotFound {
+		t.Errorf("rename from no identity: %+v, want not_found", r)
+	}
+}

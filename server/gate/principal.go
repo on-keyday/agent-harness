@@ -31,6 +31,10 @@ func (h Held) Has(want protocol.Capability) bool { return h.caps&want == want }
 // alternatives satisfy the same request (an attach mode, either file bit).
 func (h Held) HasAny(want protocol.Capability) bool { return h.caps&want != 0 }
 
+// Narrow is h with only the bits of mask: a caller acting with less than it
+// holds. It never adds a bit.
+func (h Held) Narrow(mask protocol.Capability) Held { return Held{caps: h.caps & mask} }
+
 // Caps is the raw mask, for grant computation (a child's caps are bounded by
 // it) and whoami's display. A check reads Has / HasAny.
 func (h Held) Caps() protocol.Capability { return h.caps }

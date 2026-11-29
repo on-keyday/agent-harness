@@ -43,7 +43,7 @@ func rearmRunner(t *testing.T, h *TaskHandler) {
 
 // agentOpen is a detached open by the agent on cid.
 func agentOpen(h *TaskHandler, cid objproto.ConnectionID, req *protocol.OpenInteractiveRequest) protocol.OpenInteractiveResponse {
-	resp, _ := h.handleOpenInteractive(cid, nil, req, protocol.ClientKind_Agent, h.lookupPrincipal(cid), delegHeld, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, delegHeld), nil, req, protocol.ClientKind_Agent, "")
 	return resp
 }
 
@@ -54,7 +54,7 @@ const ownFullText = "your own descendant limit is reached (1/1); resume an exist
 func TestOpenInteractiveRefusedLeavesNoTask(t *testing.T) {
 	h, _, cid, runner, _ := limitFixture(t, authority.Unbounded(), authority.LimitOf(1), 1)
 	before := len(h.Tasks.List(0))
-	resp, _ := h.handleOpenInteractive(cid, nil, detachedOpen(0, 0), protocol.ClientKind_Agent, h.lookupPrincipal(cid), delegHeld, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, delegHeld), nil, detachedOpen(0, 0), protocol.ClientKind_Agent, "")
 	if resp.Status != protocol.OpenInteractiveStatus_SpawnLimit || string(resp.ErrorMsg) != ownFullText {
 		t.Fatalf("status %v msg %q, want spawn_limit %q", resp.Status, resp.ErrorMsg, ownFullText)
 	}
@@ -196,7 +196,7 @@ func TestSpawnLimitBeforeRunnerResolution(t *testing.T) {
 	p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: delegHeld, SpawnDepth: authority.LimitOf(0)}, "")
 	cid := bindPrincipal(t, h, p)
-	if resp, _ := h.handleOpenInteractive(cid, nil, detachedOpen(0, 0), protocol.ClientKind_Agent, h.lookupPrincipal(cid), delegHeld, ""); resp.Status != protocol.OpenInteractiveStatus_SpawnLimit {
+	if resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, delegHeld), nil, detachedOpen(0, 0), protocol.ClientKind_Agent, ""); resp.Status != protocol.OpenInteractiveStatus_SpawnLimit {
 		t.Errorf("open: %v, want spawn_limit", resp.Status)
 	}
 }
