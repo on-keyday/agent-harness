@@ -551,9 +551,9 @@ phase 1's code).
 | phase | contents |
 |---|---|
 | P1 | `server/gate` with `Identity`, `Principal`, `Facts`, `Route`, `Call`; the check helpers moved in; the TaskControl switch replaced by routes for every kind, the lookup-decided kinds still checking inline through `Call` methods that return `bool`; the 20 zero-principal sites moved to `IsOperator`; B5; G1, G3, G5; `land.py` notice (§5.9). |
-| P2 | `Later.ID`; typed permits; every effect in §5.4 takes its permit; internal permits (§5.5); B1; G4. |
+| P2 | `Later.ID`; typed permits; every effect in §5.4 takes its permit; internal permits (§5.5); B1; G4. Built as two plans (`2026-11-30-authz-gate-p2a.md`, `-p2b.md`). `FromQueuedOpen` / `OnReadopt` are not built: the only effect they fed, arming a run watcher, adds a deadline and takes no permit; disarming takes the SessionMode admission (P2b B-a). |
 | P3 | Reads (§5.6): permitted accessors, `RedactedParent`, the projection; B3; G2. |
-| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4. |
+| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). |
 
 ## 8. Verification
 

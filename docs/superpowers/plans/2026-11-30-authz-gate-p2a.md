@@ -668,6 +668,12 @@ phase is decided with P2b:
 - `Router.Serve` accepts any `Identity`; today its only caller is `Handle`,
   and no guard enforces that.
 
+**Closed by P2b** (`2026-11-30-authz-gate-p2b.md`), 2026-11-30: the four items
+below are its L3 (raw removes, under the registry lock; B2 is still P4), L2
+(connection generations), L1 (the reap is per run) and L4 (a Condition
+permit names its kind). Watcher fire went to P4 (P2b B-c), and
+`FromQueuedOpen` / `OnReadopt` were not built (P2b B-a).
+
 Found by the review after Task 4 and left open (2026-11-30):
 - **Raw registry removes.** `pforwards().remove` is still callable without a
   permit. Today it is called in the registration rollbacks

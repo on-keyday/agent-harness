@@ -110,7 +110,7 @@ func (h *TaskHandler) handleSessionMode(c *call) {
 			h.armRunWatcher(taskID, mux)
 		}
 	} else {
-		h.disarmRunWatcher(taskID)
+		h.disarmRunWatcher(c.TargetPermit(), taskID)
 	}
 	if unbinds {
 		h.unbindSchedule(unbind, taskID, h.lookupClientKind(conn.ConnectionID()), p.Actor())

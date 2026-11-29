@@ -1,10 +1,12 @@
 package server
 
 import (
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // runWatchTick is the run watcher's evaluation period, await-idle's.
@@ -74,8 +76,14 @@ func (h *TaskHandler) armRunWatcher(taskID string, mux *SessionMux) {
 }
 
 // disarmRunWatcher stops the task's run watcher, if any (a switch to
-// foreground, A-D19).
-func (h *TaskHandler) disarmRunWatcher(taskID string) {
+// foreground, A-D19). Stopping it lifts the run's deadline, so it takes the
+// SessionMode route's admission of the task (P2b B-a); arming one adds a
+// deadline and takes nothing.
+func (h *TaskHandler) disarmRunWatcher(p gate.TaskPermit, taskID string) {
+	if !p.Covers(taskID, uint64(protocol.TaskControlKind_SessionMode)) {
+		slog.Error("run watch: disarm without the session-mode admission", "task", taskID)
+		return
+	}
 	reg := h.runWatchReg()
 	reg.mu.Lock()
 	if stop, ok := reg.m[taskID]; ok {

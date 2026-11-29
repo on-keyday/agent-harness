@@ -64,7 +64,7 @@ func TestRunWatcherBlockedTimeout(t *testing.T) {
 func TestRunWatcherDisarmStopsIt(t *testing.T) {
 	f := bgFixture(t, RunConditions{Deadline: time.Hour, TurnEnd: protocol.TurnEndSignal_Lifecycle})
 	f.h.armRunWatcher(f.idHex, f.mux)
-	f.h.disarmRunWatcher(f.idHex)
+	f.h.disarmRunWatcher(gate.TestPermit[gate.Admitted]("", 0), f.idHex)
 	f.lifecycle(protocol.LifecycleState_Working)
 	time.Sleep(2 * time.Millisecond)
 	f.lifecycle(protocol.LifecycleState_Idle)
