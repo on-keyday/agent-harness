@@ -9,7 +9,6 @@ import (
 	"github.com/on-keyday/agent-harness/actiondef"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // Server-defined actions: the three verbs and the gate on an edit
@@ -29,8 +28,8 @@ const actionMessageMax = 256
 var errHoldersUnreachable = errors.New("holders unreachable")
 
 // actionBy is how a record names who wrote it, as RunnerKeyRecord.EnrolledBy.
-func (h *TaskHandler) actionBy(cid objproto.ConnectionID) string {
-	if self := h.principalHex(cid); self != "" {
+func (h *TaskHandler) actionBy(who caller) string {
+	if self := actorHex(who.Principal); self != "" {
 		return "task:" + self
 	}
 	return "operator"
@@ -47,7 +46,7 @@ func cutMessage(s string) []byte {
 // the request's send stream; it is read here, so this runs off the receive
 // loop. An edit names the revision it edits (stale_revision otherwise) and is
 // refused whole unless the editor could re-grant every holder (C11).
-func (h *TaskHandler) handleActionPut(conn ConnHandle, cid objproto.ConnectionID, req protocol.ActionPutRequest) protocol.ActionPutResponse {
+func (h *TaskHandler) handleActionPut(conn ConnHandle, who caller, req protocol.ActionPutRequest) protocol.ActionPutResponse {
 	answer := func(st protocol.ActionStatus, msg string) protocol.ActionPutResponse {
 		r := protocol.ActionPutResponse{Status: st}
 		r.SetMessage(cutMessage(msg))
@@ -78,7 +77,7 @@ func (h *TaskHandler) handleActionPut(conn ConnHandle, cid objproto.ConnectionID
 	if err := actiondef.Validate(&def); err != nil {
 		return answer(protocol.ActionStatus_InvalidDefinition, err.Error())
 	}
-	by, now := h.actionBy(cid), time.Now()
+	by, now := h.actionBy(who), time.Now()
 	var rec protocol.ActionRecord
 	var refused uint32
 	var self bool
@@ -88,7 +87,7 @@ func (h *TaskHandler) handleActionPut(conn ConnHandle, cid objproto.ConnectionID
 		// Lock order: ActionStore.mu, then the task and schedule stores
 		// (read). Nothing takes ActionStore.mu while holding either.
 		rec, err = h.Actions.Edit(req.Id.Id, req.ExpectRevision, def, by, now, func() error {
-			refused, self = h.actionEditRefusals(cid, req.Id.Id)
+			refused, self = h.actionEditRefusals(who, req.Id.Id)
 			if self || refused > 0 {
 				return errHoldersUnreachable
 			}
@@ -124,13 +123,13 @@ func holdersMessage(self bool, refused uint32) string {
 
 // handleActionRemove deletes one action. Deleting only narrows — a grant
 // naming it then reaches nothing (C7) — so it needs action_admin alone (C11).
-func (h *TaskHandler) handleActionRemove(cid objproto.ConnectionID, req protocol.ActionRemoveRequest) protocol.ActionRemoveResponse {
+func (h *TaskHandler) handleActionRemove(who caller, req protocol.ActionRemoveRequest) protocol.ActionRemoveResponse {
 	if h.Actions == nil {
 		return protocol.ActionRemoveResponse{Status: protocol.ActionStatus_NotFound}
 	}
 	switch err := h.Actions.Remove(req.Id.Id); {
 	case err == nil:
-		slog.Info("action_remove", "action", hex.EncodeToString(req.Id.Id[:]), "by", h.actionBy(cid))
+		slog.Info("action_remove", "action", hex.EncodeToString(req.Id.Id[:]), "by", h.actionBy(who))
 		return protocol.ActionRemoveResponse{Status: protocol.ActionStatus_Ok}
 	case errors.Is(err, ErrActionNotFound):
 		return protocol.ActionRemoveResponse{Status: protocol.ActionStatus_NotFound}
@@ -163,11 +162,11 @@ func (h *TaskHandler) handleActionList(conn ConnHandle, requestID uint32) {
 // selfHolder: the editor's own grant names id, which is always refused —
 // editing it would change the editor's own authority, as regrantReaches
 // refuses a caller's own task.
-func (h *TaskHandler) actionEditRefusals(cid objproto.ConnectionID, id [16]byte) (refused uint32, selfHolder bool) {
-	self := h.principalHex(cid)
-	if self == "" {
+func (h *TaskHandler) actionEditRefusals(who caller, id [16]byte) (refused uint32, selfHolder bool) {
+	if who.IsOperator() {
 		return 0, false
 	}
+	self := actorHex(who.Principal)
 	children := h.childIndex()
 	for _, t := range h.Tasks.List(0) {
 		if !t.Scope.NamesAction(id) {
@@ -177,13 +176,13 @@ func (h *TaskHandler) actionEditRefusals(cid objproto.ConnectionID, id [16]byte)
 			selfHolder = true
 			continue
 		}
-		if !h.regrantReaches(h.principalOf(cid), t.ID) || !h.execRunCovers(cid, t, children) {
+		if !h.regrantReaches(who.Principal, t.ID) || !h.execRunCovers(who, t, children) {
 			refused++
 		}
 	}
 	if h.Sched != nil && h.Sched.Store != nil {
 		for _, sc := range h.Sched.Store.List() {
-			if sc.Grant.Scope.NamesAction(id) && !h.scheduleRewritable(cid, sc) {
+			if sc.Grant.Scope.NamesAction(id) && !h.scheduleRewritable(who, sc) {
 				refused++
 			}
 		}
@@ -194,12 +193,12 @@ func (h *TaskHandler) actionEditRefusals(cid objproto.ConnectionID, id [16]byte)
 // execRunCovers is C11's R2: the caller holds exec_run with no condition, and
 // its exec_run reaches every target holder's exec_run reaches (the holder's
 // condition left unapplied: the edit changes what runs there).
-func (h *TaskHandler) execRunCovers(cid objproto.ConnectionID, holder TaskEntry, children map[string][]string) bool {
+func (h *TaskHandler) execRunCovers(who caller, holder TaskEntry, children map[string][]string) bool {
 	run := requiredCentral(protocol.TaskControlKind_OpenExecRun)
-	if !hasCap(h.callerCaps(cid), run) {
+	if !who.Has(run) {
 		return false
 	}
-	eAll, eAllowed, cond := h.conditionedScopeSet(cid, run, children)
+	eAll, eAllowed, cond := who.ConditionedActionSet(run, children)
 	if cond != nil {
 		return false
 	}
@@ -223,18 +222,18 @@ func (h *TaskHandler) execRunCovers(cid objproto.ConnectionID, holder TaskEntry,
 // the power the edit exercises, and the stored grant rewritten unchanged with
 // the caller as granter (S-D16) — plus R2's other half, an unconditioned
 // exec_run.
-func (h *TaskHandler) scheduleRewritable(cid objproto.ConnectionID, sc Schedule) bool {
-	callerCaps := h.callerCaps(cid)
-	if !hasCap(callerCaps, requiredCentral(protocol.TaskControlKind_ScheduleEdit)) {
+func (h *TaskHandler) scheduleRewritable(who caller, sc Schedule) bool {
+	held := who.Held()
+	if !held.Has(requiredCentral(protocol.TaskControlKind_ScheduleEdit)) {
 		return false
 	}
-	if !h.scheduleReach(cid, sc) || h.scheduleOwnTask(cid, sc) {
+	if !h.scheduleReach(who, sc) || h.scheduleOwnTask(who, sc) {
 		return false
 	}
-	if c, refusal := h.schedulePower(cid, &sc, ""); c != 0 || refusal != nil {
+	if c, refusal := h.schedulePower(who, &sc, ""); c != 0 || refusal != nil {
 		return false
 	}
-	if _, _, cond := h.conditionedScopeSet(cid, requiredCentral(protocol.TaskControlKind_OpenExecRun), h.childIndex()); cond != nil {
+	if _, _, cond := who.ConditionedActionSet(requiredCentral(protocol.TaskControlKind_OpenExecRun), h.childIndex()); cond != nil {
 		return false
 	}
 	greq, err := grantRequestOver(sc.Grant, &protocol.ScheduleSpec{}, protocol.GrantConditions{})
@@ -245,6 +244,6 @@ func (h *TaskHandler) scheduleRewritable(cid objproto.ConnectionID, sc Schedule)
 	if sc.State == protocol.ScheduleTaskState_Bound {
 		boundHex = sc.TaskID
 	}
-	_, err = h.storedGrant(h.granter(cid, callerCaps), greq, boundHex)
+	_, err = h.storedGrant(who.Granter(held), greq, boundHex)
 	return err == nil
 }

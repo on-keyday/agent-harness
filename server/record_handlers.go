@@ -8,7 +8,6 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // handleRecord answers the five PTY-record verbs (pillar A spec, A1). Every
@@ -16,7 +15,7 @@ import (
 // scope — so an override's exclude_self keeps a task off its own record
 // (A-D22, A-D26). A missing bit answers PermissionDenied; a task out of
 // scope answers not_found, so the refusal is not an existence oracle.
-func (h *TaskHandler) handleRecord(cid objproto.ConnectionID, conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleRecord(who caller, conn ConnHandle, req *protocol.TaskControlRequest) {
 	resp := protocol.TaskControlResponse{Kind: req.Header.Kind, RequestId: req.Header.RequestId}
 	send := func() {
 		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
@@ -40,11 +39,11 @@ func (h *TaskHandler) handleRecord(cid objproto.ConnectionID, conn ConnHandle, r
 	}
 	// gate checks recordBit on the target; false = already answered.
 	gate := func(recordBit protocol.Capability, idHex string) bool {
-		if !hasCap(h.callerCaps(cid), recordBit) {
+		if !who.Has(recordBit) {
 			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, recordBit)
 			return false
 		}
-		if !h.inScope(cid, recordBit, idHex) {
+		if !who.InScope(recordBit, idHex) {
 			status(protocol.RecordStatus_NotFound)
 			return false
 		}
@@ -76,7 +75,7 @@ func (h *TaskHandler) handleRecord(cid objproto.ConnectionID, conn ConnHandle, r
 				return
 			}
 		}
-		all, allowed := h.scopeSet(cid, central)
+		all, allowed := who.ActionSet(central)
 		var out []protocol.RecordInfo
 		for _, info := range h.Records.List(task) {
 			id := hex.EncodeToString(info.TaskId.Id[:])
@@ -164,8 +163,10 @@ func (h *TaskHandler) handleRecord(cid objproto.ConnectionID, conn ConnHandle, r
 			return
 		}
 		task := hex.EncodeToString(r.Ref.TaskId.Id[:])
-		caps := h.callerCaps(cid)
-		if c := authority.RequestNeed(req).Clauses[0]; !hasAnyCap(caps, c.AnyOf) {
+		held := who.Held()
+		// The clause this route defers (the gate leaves it here, after the
+		// record store's not_found).
+		if c := authority.RequestNeed(req).Clauses[0]; !held.HasAny(c.AnyOf) {
 			h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, c.Report)
 			return
 		}
@@ -174,9 +175,9 @@ func (h *TaskHandler) handleRecord(cid objproto.ConnectionID, conn ConnHandle, r
 		// record is looked at — otherwise which denial comes back tells an
 		// out-of-scope caller whether a record exists and how long it is kept.
 		reach := false
-		keepScopes, _ := authority.ScopeBit(req, caps) // RecordKeep: always answered
+		keepScopes, _ := authority.ScopeBit(req, held.Caps()) // RecordKeep: always answered
 		eachBit(keepScopes, func(b protocol.Capability) {
-			if hasCap(caps, b) && h.inScope(cid, b, task) {
+			if held.Has(b) && who.InScope(b, task) {
 				reach = true
 			}
 		})

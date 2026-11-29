@@ -252,7 +252,7 @@ func TestRestoreScopeSeesThroughTheHoleAPruneLeft(t *testing.T) {
 	}
 
 	cid := bindPrincipal(t, h, p)
-	all, allowed := h.restoreScope(cid)
+	all, allowed := h.restoreScope(callerFor(h, cid))
 	if all {
 		t.Fatal("an agent principal must not get an unrestricted restore set")
 	}
@@ -275,7 +275,7 @@ func TestRestoreScopeExcludesAStranger(t *testing.T) {
 		return []WALEvent{{Type: "task_created", TaskID: u}}
 	}
 	cid := bindPrincipal(t, h, p)
-	_, allowed := h.restoreScope(cid)
+	_, allowed := h.restoreScope(callerFor(h, cid))
 	if allowed[u] {
 		t.Error("a task created by nobody in this subtree is restorable by it")
 	}
@@ -286,7 +286,7 @@ func TestRestoreScopeExcludesAStranger(t *testing.T) {
 func TestRestoreScopeIsUnrestrictedForAnOperator(t *testing.T) {
 	h, _, _, _, _ := scopeFixture(t)
 	h.RestoreEventsFn = func() []WALEvent { return nil }
-	all, allowed := h.restoreScope(asOperator(h, tcid("ws:127.0.0.1:1-operator")))
+	all, allowed := h.restoreScope(callerFor(h, asOperator(h, tcid("ws:127.0.0.1:1-operator"))))
 	if !all || allowed != nil {
 		t.Fatalf("operator restore scope: all=%v allowed=%v, want unrestricted", all, allowed)
 	}

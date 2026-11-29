@@ -45,7 +45,7 @@ func defBytes(d protocol.ActionDefinition) []byte { return d.MustAppend(nil) }
 func (e *actEnv) put(t *testing.T, cid objproto.ConnectionID, id [16]byte, expect uint32, body []byte) protocol.ActionPutResponse {
 	t.Helper()
 	conn := gcConn{fakeConn: &fakeConn{id: cid}, streams: map[trsf.StreamID]trsf.ReceiveStream{actBodyStream: &fakeRecv{data: body}}}
-	return e.h.handleActionPut(conn, cid, protocol.ActionPutRequest{Id: protocol.ActionID{Id: id}, ExpectRevision: expect, PayloadStreamId: actBodyStream})
+	return e.h.handleActionPut(conn, callerFor(e.h, cid), protocol.ActionPutRequest{Id: protocol.ActionID{Id: id}, ExpectRevision: expect, PayloadStreamId: actBodyStream})
 }
 
 // create makes action name as the operator and returns its id.
@@ -268,10 +268,10 @@ func TestActionRemoveNeedsOnlyActionAdmin(t *testing.T) {
 	e := newActEnv(t, protocol.Capability_ActionAdmin, authority.Scope{})
 	id := e.create(t, "a")
 	e.holder(t, "", protocol.ScopeBase_Global, id)
-	if r := e.h.handleActionRemove(e.ecid, protocol.ActionRemoveRequest{Id: protocol.ActionID{Id: id}}); r.Status != protocol.ActionStatus_Ok {
+	if r := e.h.handleActionRemove(callerFor(e.h, e.ecid), protocol.ActionRemoveRequest{Id: protocol.ActionID{Id: id}}); r.Status != protocol.ActionStatus_Ok {
 		t.Fatalf("remove: %v", r.Status)
 	}
-	if r := e.h.handleActionRemove(e.ecid, protocol.ActionRemoveRequest{Id: protocol.ActionID{Id: id}}); r.Status != protocol.ActionStatus_NotFound {
+	if r := e.h.handleActionRemove(callerFor(e.h, e.ecid), protocol.ActionRemoveRequest{Id: protocol.ActionID{Id: id}}); r.Status != protocol.ActionStatus_NotFound {
 		t.Fatalf("remove twice: %v", r.Status)
 	}
 }
@@ -362,7 +362,7 @@ func TestScheduleDetailCarriesActionOverlap(t *testing.T) {
 			}
 			var sid protocol.ScheduleID
 			copy(sid.Id[:], []byte{0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab})
-			d, refusal := e.h.scheduleDetail(operatorCID, sid)
+			d, refusal := e.h.scheduleDetail(callerFor(e.h, operatorCID), sid)
 			if refusal != nil {
 				t.Fatalf("%v %s", refusal.Status, refusal.Message)
 			}

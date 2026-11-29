@@ -166,3 +166,17 @@ func TestUnrecordedConnectionIsNotTheOperatorForIdentityKinds(t *testing.T) {
 		t.Errorf("rename from no identity: %+v, want not_found", r)
 	}
 }
+
+// B5 at schedules: a schedule with no target is the operator's, and a
+// connection with no identity is not the operator (it reached them as one).
+func TestUnrecordedConnectionCannotSeeTheOperatorsSchedules(t *testing.T) {
+	e := newSchedEnv(t)
+	sc := e.seed(t, 1, protocol.ScheduleTaskState_Unbound, "", "")
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9836-1"), autoSendStreams: true}
+	if r := e.call(t, conn, protocol.TaskControlKind_ScheduleShow, sc.ID); r.Status != protocol.ScheduleStatus_NoSuchSchedule {
+		t.Errorf("show from no identity: %v, want no_such_schedule", r.Status)
+	}
+	if r := e.call(t, schedOpConn(e.h), protocol.TaskControlKind_ScheduleShow, sc.ID); r.Status != protocol.ScheduleStatus_Ok {
+		t.Errorf("show from the operator: %v, want ok", r.Status)
+	}
+}

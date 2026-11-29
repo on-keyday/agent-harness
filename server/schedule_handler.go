@@ -110,7 +110,7 @@ func scheduleIDFromHex(idHex string) protocol.ScheduleID {
 // from the payload stream the spec names (off the receive loop, as an open's
 // is: the stream's frames arrive on the loop this runs on); the bit was
 // checked centrally (authority.CentralCap).
-func (h *TaskHandler) handleSchedule(cid objproto.ConnectionID, conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleSchedule(who caller, conn ConnHandle, req *protocol.TaskControlRequest) {
 	kind := req.Header.Kind
 	// deny answers a missing bit as the task-control permission denial (S-D17a),
 	// the shape authority.CentralCap's own denial has.
@@ -148,7 +148,7 @@ func (h *TaskHandler) handleSchedule(cid objproto.ConnectionID, conn ConnHandle,
 			return
 		}
 		h.withSpecBodies(conn, &cr.Spec, send, func(spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) {
-			r, c := h.scheduleCreate(cid, spec, prompt, conds)
+			r, c := h.scheduleCreate(who, spec, prompt, conds)
 			if c != 0 {
 				deny(c)
 				return
@@ -163,7 +163,7 @@ func (h *TaskHandler) handleSchedule(cid objproto.ConnectionID, conn ConnHandle,
 		}
 		id := er.Id
 		h.withSpecBodies(conn, &er.Spec, send, func(spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) {
-			r, c := h.scheduleEdit(cid, id, spec, prompt, conds)
+			r, c := h.scheduleEdit(who, id, spec, prompt, conds)
 			if c != 0 {
 				deny(c)
 				return
@@ -176,21 +176,21 @@ func (h *TaskHandler) handleSchedule(cid objproto.ConnectionID, conn ConnHandle,
 			send(scheduleRefusal(protocol.ScheduleStatus_InternalError, "empty request"))
 			return
 		}
-		send(h.scheduleDelete(cid, r.Id))
+		send(h.scheduleDelete(who, r.Id))
 	case protocol.TaskControlKind_ScheduleRun:
 		r := req.ScheduleRun()
 		if r == nil {
 			send(scheduleRefusal(protocol.ScheduleStatus_InternalError, "empty request"))
 			return
 		}
-		resp, c := h.scheduleRun(cid, r.Id)
+		resp, c := h.scheduleRun(who, r.Id)
 		if c != 0 {
 			deny(c)
 			return
 		}
 		send(resp)
 	case protocol.TaskControlKind_ScheduleList:
-		body := h.scheduleListBody(cid)
+		body := h.scheduleListBody(who)
 		respondWithBody(conn, "schedule list", &body, func(streamID uint64) {
 			send(protocol.ScheduleResponse{Status: protocol.ScheduleStatus_Ok, StreamId: streamID})
 		})
@@ -200,7 +200,7 @@ func (h *TaskHandler) handleSchedule(cid objproto.ConnectionID, conn ConnHandle,
 			send(scheduleRefusal(protocol.ScheduleStatus_InternalError, "empty request"))
 			return
 		}
-		detail, refusal := h.scheduleDetail(cid, r.Id)
+		detail, refusal := h.scheduleDetail(who, r.Id)
 		if refusal != nil {
 			send(*refusal)
 			return
@@ -287,45 +287,45 @@ func scheduleTarget(sc Schedule) string {
 // scheduleReach reports management reach through schedule_edit's own scope.
 // Reading also admits a schedule_run holder's run reach (scheduleReadReach).
 // A schedule with no target is the operator's.
-func (h *TaskHandler) scheduleReach(cid objproto.ConnectionID, sc Schedule) bool {
+func (h *TaskHandler) scheduleReach(who caller, sc Schedule) bool {
 	target := scheduleTarget(sc)
 	if target == "" {
-		return h.principalHex(cid) == ""
+		return who.IsOperator()
 	}
-	return h.inScope(cid, requiredCentral(protocol.TaskControlKind_ScheduleEdit), target)
+	return who.InScope(requiredCentral(protocol.TaskControlKind_ScheduleEdit), target)
 }
 
 // scheduleRunReach uses the run bit's own scope independently of management
 // reach. No target means the schedule belongs to the operator.
-func (h *TaskHandler) scheduleRunReach(cid objproto.ConnectionID, sc Schedule) bool {
+func (h *TaskHandler) scheduleRunReach(who caller, sc Schedule) bool {
 	target := scheduleTarget(sc)
 	if target == "" {
-		return h.principalHex(cid) == ""
+		return who.IsOperator()
 	}
-	return h.inScope(cid, requiredCentral(protocol.TaskControlKind_ScheduleRun), target)
+	return who.InScope(requiredCentral(protocol.TaskControlKind_ScheduleRun), target)
 }
 
 // scheduleReadReach preserves reads through management reach without requiring
 // a capability, and lets run-only callers discover schedules they can fire.
 // An absent run bit must not widen an existing read restriction through its
 // default scope. This predicate is never used to authorize mutations.
-func (h *TaskHandler) scheduleReadReach(cid objproto.ConnectionID, sc Schedule) bool {
-	return h.scheduleReach(cid, sc) ||
-		(hasCap(h.callerCaps(cid), requiredCentral(protocol.TaskControlKind_ScheduleRun)) && h.scheduleRunReach(cid, sc))
+func (h *TaskHandler) scheduleReadReach(who caller, sc Schedule) bool {
+	return h.scheduleReach(who, sc) ||
+		(who.Has(requiredCentral(protocol.TaskControlKind_ScheduleRun)) && h.scheduleRunReach(who, sc))
 }
 
 // scheduleOwnTask is S-D20: the caller is the task bound to sc.
-func (h *TaskHandler) scheduleOwnTask(cid objproto.ConnectionID, sc Schedule) bool {
-	self := h.principalHex(cid)
+func (h *TaskHandler) scheduleOwnTask(who caller, sc Schedule) bool {
+	self := actorHex(who.Principal)
 	return self != "" && sc.State == protocol.ScheduleTaskState_Bound && sc.TaskID == self
 }
 
 // scheduleFor is the schedule a verb names, once the caller may know it
 // exists: an unknown id and one out of reach answer alike (never
 // permission_denied, so ids are not probed).
-func (h *TaskHandler) scheduleFor(cid objproto.ConnectionID, id protocol.ScheduleID) (Schedule, *protocol.ScheduleResponse) {
+func (h *TaskHandler) scheduleFor(who caller, id protocol.ScheduleID) (Schedule, *protocol.ScheduleResponse) {
 	sc, ok := h.Sched.Store.Get(hex.EncodeToString(id.Id[:]))
-	if !ok || !h.scheduleReach(cid, sc) {
+	if !ok || !h.scheduleReach(who, sc) {
 		r := scheduleRefusal(protocol.ScheduleStatus_NoSuchSchedule, "")
 		return Schedule{}, &r
 	}
@@ -449,13 +449,13 @@ func (h *TaskHandler) storedGrant(g *authority.Granter, r grantRequest, idHex st
 // scheduleBinding is S-D14: the task a schedule is to be bound to must exist,
 // be within the caller's reach, be bound to no other schedule, and not be
 // running in foreground. own is the schedule being edited ("" on a create).
-func (h *TaskHandler) scheduleBinding(cid objproto.ConnectionID, taskHex, own string) (TaskEntry, *protocol.ScheduleResponse) {
+func (h *TaskHandler) scheduleBinding(who caller, taskHex, own string) (TaskEntry, *protocol.ScheduleResponse) {
 	fail := func(st protocol.ScheduleStatus, format string, args ...any) (TaskEntry, *protocol.ScheduleResponse) {
 		r := scheduleRefusal(st, format, args...)
 		return TaskEntry{}, &r
 	}
 	t, ok := h.Tasks.Get(taskHex)
-	if !ok || !h.inScope(cid, requiredCentral(protocol.TaskControlKind_ScheduleEdit), taskHex) {
+	if !ok || !who.InScope(requiredCentral(protocol.TaskControlKind_ScheduleEdit), taskHex) {
 		return fail(protocol.ScheduleStatus_TaskNotReachable, "no task %s within your reach", short(taskHex))
 	}
 	// A firing resumes its task onto a runner; a credential task has none and
@@ -483,14 +483,14 @@ func short(id string) string {
 // applySpec builds the definition a create or an edit stores: base with the
 // spec's named fields applied, every S-D12 check made over the result. create
 // is true for a new schedule; base then holds only its defaults.
-func (h *TaskHandler) applySpec(cid objproto.ConnectionID, base Schedule, spec *protocol.ScheduleSpec, prompt string, create bool, now time.Time) (scheduleDraft, *protocol.ScheduleResponse) {
+func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.ScheduleSpec, prompt string, create bool, now time.Time) (scheduleDraft, *protocol.ScheduleResponse) {
 	d := scheduleDraft{sc: base.clone()}
 	sc := &d.sc
 	refuse := func(st protocol.ScheduleStatus, format string, args ...any) (scheduleDraft, *protocol.ScheduleResponse) {
 		r := scheduleRefusal(st, format, args...)
 		return scheduleDraft{}, &r
 	}
-	callerCaps := h.callerCaps(cid)
+	held := who.Held()
 
 	// Time (S-D1..S-D3): the expression and the zone, bounded before parsed.
 	switch {
@@ -538,7 +538,7 @@ func (h *TaskHandler) applySpec(cid objproto.ConnectionID, base Schedule, spec *
 		if !create {
 			own = sc.ID
 		}
-		t, refusal := h.scheduleBinding(cid, taskHex, own)
+		t, refusal := h.scheduleBinding(who, taskHex, own)
 		if refusal != nil {
 			return scheduleDraft{}, refusal
 		}
@@ -604,10 +604,10 @@ func (h *TaskHandler) applySpec(cid objproto.ConnectionID, base Schedule, spec *
 		// Saying on needs record_persist, within the bit's scope over a bound
 		// task (the open's rule); off, and saying nothing, need nothing.
 		if authority.SpecAsksRecord(spec) {
-			if !hasCap(callerCaps, authority.RecordOnCap) {
+			if !held.Has(authority.RecordOnCap) {
 				return refuse(protocol.ScheduleStatus_RecordNotPermitted, "recording a session needs record_persist")
 			}
-			if sc.State == protocol.ScheduleTaskState_Bound && !h.inScope(cid, authority.RecordOnCap, sc.TaskID) {
+			if sc.State == protocol.ScheduleTaskState_Bound && !who.InScope(authority.RecordOnCap, sc.TaskID) {
 				return refuse(protocol.ScheduleStatus_RecordNotPermitted, "recording a session needs record_persist within reach of task %s", short(sc.TaskID))
 			}
 		}
@@ -720,14 +720,14 @@ func scheduleSpecTask(spec *protocol.ScheduleSpec) string {
 // run of it only records skipped_no_task. `schedule run` has its own rule,
 // scheduleRunPower: the firer picks timing only, and the prompt was set by
 // someone who held full resume over T at bind (below) or edit.
-func (h *TaskHandler) schedulePower(cid objproto.ConnectionID, cur *Schedule, bindTask string) (protocol.Capability, *protocol.ScheduleResponse) {
-	callerCaps := h.callerCaps(cid)
+func (h *TaskHandler) schedulePower(who caller, cur *Schedule, bindTask string) (protocol.Capability, *protocol.ScheduleResponse) {
+	held := who.Held()
 	// A bind means nothing will be created, so a bind needs no spawn even on a
 	// pending_create schedule (authority.SchedulePower decides which).
 	pendingOrNew := cur == nil || cur.State == protocol.ScheduleTaskState_PendingCreate
 	bound := cur != nil && cur.State == protocol.ScheduleTaskState_Bound
 	for _, c := range authority.SchedulePower(pendingOrNew, bound, bindTask != "") {
-		if !hasAnyCap(callerCaps, c.AnyOf) {
+		if !held.HasAny(c.AnyOf) {
 			return c.Report, nil
 		}
 	}
@@ -742,7 +742,7 @@ func (h *TaskHandler) schedulePower(cid objproto.ConnectionID, cur *Schedule, bi
 		over = append(over, bindTask)
 	}
 	for _, t := range over {
-		if !h.inScope(cid, resumeBit, t) {
+		if !who.InScope(resumeBit, t) {
 			r := scheduleRefusal(protocol.ScheduleStatus_TaskNotReachable, "no task %s within your reach", short(t))
 			return 0, &r
 		}
@@ -756,15 +756,15 @@ func (h *TaskHandler) schedulePower(cid objproto.ConnectionID, cur *Schedule, bi
 // caller holds (resumeTargetAllowed). A missing bit is returned as the mask a
 // resume of that exactness needs; a target out of scope answers
 // task_not_reachable.
-func (h *TaskHandler) scheduleRunPower(cid objproto.ConnectionID, sc *Schedule) (protocol.Capability, *protocol.ScheduleResponse) {
-	callerCaps := h.callerCaps(cid)
+func (h *TaskHandler) scheduleRunPower(who caller, sc *Schedule) (protocol.Capability, *protocol.ScheduleResponse) {
+	held := who.Held()
 	for _, c := range authority.ScheduleRunPower(sc.State) {
-		if !hasAnyCap(callerCaps, c.AnyOf) {
+		if !held.HasAny(c.AnyOf) {
 			return c.Report, nil
 		}
 	}
 	if sc.State == protocol.ScheduleTaskState_Bound {
-		if !h.resumeTargetAllowed(cid, true, sc.TaskID) {
+		if !who.ResumeTargetAllowed(true, sc.TaskID) {
 			r := scheduleRefusal(protocol.ScheduleStatus_TaskNotReachable, "no task %s within your reach", short(sc.TaskID))
 			return 0, &r
 		}
@@ -772,25 +772,25 @@ func (h *TaskHandler) scheduleRunPower(cid objproto.ConnectionID, sc *Schedule) 
 	return 0, nil
 }
 
-func (h *TaskHandler) scheduleCreate(cid objproto.ConnectionID, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) (protocol.ScheduleResponse, protocol.Capability) {
-	if c, refusal := h.schedulePower(cid, nil, scheduleSpecTask(spec)); c != 0 || refusal != nil {
+func (h *TaskHandler) scheduleCreate(who caller, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) (protocol.ScheduleResponse, protocol.Capability) {
+	if c, refusal := h.schedulePower(who, nil, scheduleSpecTask(spec)); c != 0 || refusal != nil {
 		if refusal != nil {
 			return *refusal, 0
 		}
 		return protocol.ScheduleResponse{}, c
 	}
-	return h.scheduleCreateChecked(cid, spec, prompt, conds), 0
+	return h.scheduleCreateChecked(who, spec, prompt, conds), 0
 }
 
-func (h *TaskHandler) scheduleCreateChecked(cid objproto.ConnectionID, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) protocol.ScheduleResponse {
+func (h *TaskHandler) scheduleCreateChecked(who caller, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) protocol.ScheduleResponse {
 	ops := h.Sched
 	now := ops.now()
-	d, refusal := h.applySpec(cid, Schedule{}, spec, prompt, true, now)
+	d, refusal := h.applySpec(who, Schedule{}, spec, prompt, true, now)
 	if refusal != nil {
 		return *refusal
 	}
 	sc := d.sc
-	self := h.principalHex(cid)
+	self := actorHex(who.Principal)
 
 	// The spawn rule (S-D12): a creation by a task is checked as a dry run
 	// against its creator. A bound task is not created, so no limit applies.
@@ -801,7 +801,7 @@ func (h *TaskHandler) scheduleCreateChecked(cid objproto.ConnectionID, spec *pro
 	}
 	// Authority (S-D16): as for a new child of the creator, or as a resume over
 	// the bound task.
-	g := h.granter(cid, h.callerCaps(cid))
+	g := who.Granter(who.Held())
 	req, err := specGrantRequest(spec, conds)
 	if err == nil && d.bindTask != "" {
 		// Every half present (R15): the task's own grant is only the starting
@@ -888,11 +888,11 @@ func (o *ScheduleOps) boundChanged(taskHex string) {
 	}
 }
 
-func (h *TaskHandler) scheduleEdit(cid objproto.ConnectionID, id protocol.ScheduleID, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) (resp protocol.ScheduleResponse, deny protocol.Capability) {
+func (h *TaskHandler) scheduleEdit(who caller, id protocol.ScheduleID, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) (resp protocol.ScheduleResponse, deny protocol.Capability) {
 	ops := h.Sched
 	idHex := hex.EncodeToString(id.Id[:])
 	ops.withFiringMutex(idHex, func() {
-		resp, deny = h.scheduleEditLocked(cid, id, idHex, spec, prompt, conds)
+		resp, deny = h.scheduleEditLocked(who, id, idHex, spec, prompt, conds)
 	})
 	if deny == 0 && resp.Status == protocol.ScheduleStatus_Ok {
 		ops.poke()
@@ -900,34 +900,34 @@ func (h *TaskHandler) scheduleEdit(cid objproto.ConnectionID, id protocol.Schedu
 	return resp, deny
 }
 
-func (h *TaskHandler) scheduleEditLocked(cid objproto.ConnectionID, id protocol.ScheduleID, idHex string, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) (protocol.ScheduleResponse, protocol.Capability) {
-	cur, refusal := h.scheduleFor(cid, id)
+func (h *TaskHandler) scheduleEditLocked(who caller, id protocol.ScheduleID, idHex string, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions) (protocol.ScheduleResponse, protocol.Capability) {
+	cur, refusal := h.scheduleFor(who, id)
 	if refusal != nil {
 		return *refusal, 0
 	}
-	if h.scheduleOwnTask(cid, cur) {
+	if h.scheduleOwnTask(who, cur) {
 		return scheduleRefusal(protocol.ScheduleStatus_SelfRefused, "a schedule's own task cannot edit it"), 0
 	}
-	if c, refusal := h.schedulePower(cid, &cur, scheduleSpecTask(spec)); c != 0 || refusal != nil {
+	if c, refusal := h.schedulePower(who, &cur, scheduleSpecTask(spec)); c != 0 || refusal != nil {
 		if refusal != nil {
 			return *refusal, 0
 		}
 		return protocol.ScheduleResponse{}, c
 	}
-	return h.scheduleEditChecked(cid, id, idHex, spec, prompt, conds, cur), 0
+	return h.scheduleEditChecked(who, id, idHex, spec, prompt, conds, cur), 0
 }
 
-func (h *TaskHandler) scheduleEditChecked(cid objproto.ConnectionID, id protocol.ScheduleID, idHex string, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions, cur Schedule) protocol.ScheduleResponse {
+func (h *TaskHandler) scheduleEditChecked(who caller, id protocol.ScheduleID, idHex string, spec *protocol.ScheduleSpec, prompt string, conds protocol.GrantConditions, cur Schedule) protocol.ScheduleResponse {
 	ops := h.Sched
 	now := ops.now()
-	d, refusal := h.applySpec(cid, cur, spec, prompt, false, now)
+	d, refusal := h.applySpec(who, cur, spec, prompt, false, now)
 	if refusal != nil {
 		return *refusal
 	}
 	next := d.sc
 	// Every edit recomputes the authority with the editor as granter (S-D16),
 	// flags or not: the stored grant is the request, bounded by the editor.
-	g := h.granter(cid, h.callerCaps(cid))
+	g := who.Granter(who.Held())
 	boundHex := ""
 	if next.State == protocol.ScheduleTaskState_Bound {
 		boundHex = next.TaskID // the task the grant is written over: the new one on a rebind
@@ -948,7 +948,7 @@ func (h *TaskHandler) scheduleEditChecked(cid objproto.ConnectionID, id protocol
 		}
 		next.NextAt = n
 	}
-	next.EditedAt, next.EditedBy, next.EditedByKind = now, h.principalHex(cid), h.lookupClientKind(cid)
+	next.EditedAt, next.EditedBy, next.EditedByKind = now, actorHex(who.Principal), h.lookupClientKind(who.cid)
 
 	apply := func(sc *Schedule) error {
 		sc.Cron, sc.TZ, sc.Repo, sc.Agent, sc.Selector = next.Cron, next.TZ, next.Repo, next.Agent, next.Selector
@@ -997,16 +997,16 @@ func (h *TaskHandler) scheduleEditChecked(cid objproto.ConnectionID, id protocol
 
 // --- delete and run ---
 
-func (h *TaskHandler) scheduleDelete(cid objproto.ConnectionID, id protocol.ScheduleID) (resp protocol.ScheduleResponse) {
+func (h *TaskHandler) scheduleDelete(who caller, id protocol.ScheduleID) (resp protocol.ScheduleResponse) {
 	ops := h.Sched
 	idHex := hex.EncodeToString(id.Id[:])
 	ops.withFiringMutex(idHex, func() {
-		sc, refusal := h.scheduleFor(cid, id)
+		sc, refusal := h.scheduleFor(who, id)
 		if refusal != nil {
 			resp = *refusal
 			return
 		}
-		if h.scheduleOwnTask(cid, sc) {
+		if h.scheduleOwnTask(who, sc) {
 			resp = scheduleRefusal(protocol.ScheduleStatus_SelfRefused, "a schedule's own task cannot delete it")
 			return
 		}
@@ -1035,10 +1035,10 @@ func (h *TaskHandler) scheduleDelete(cid objproto.ConnectionID, id protocol.Sche
 // schedule that vanished or whose intent could not be saved; the first is
 // answered no_such_schedule before it is called, so the zero outcome means
 // the second.
-func (h *TaskHandler) scheduleRun(cid objproto.ConnectionID, id protocol.ScheduleID) (protocol.ScheduleResponse, protocol.Capability) {
+func (h *TaskHandler) scheduleRun(who caller, id protocol.ScheduleID) (protocol.ScheduleResponse, protocol.Capability) {
 	ops := h.Sched
 	idHex := hex.EncodeToString(id.Id[:])
-	check := h.scheduleRunCheck(cid)
+	check := h.scheduleRunCheck(who)
 	veto := func(v *FireVeto) (protocol.ScheduleResponse, protocol.Capability) {
 		if v.Refusal != nil {
 			return *v.Refusal, 0
@@ -1080,17 +1080,17 @@ func (h *TaskHandler) scheduleRun(cid objproto.ConnectionID, id protocol.Schedul
 // scheduleRunCheck is `schedule run`'s FireCheck: reach (no_such_schedule),
 // the schedule's own task (S-D20), then what S-D17a needs for a run
 // (scheduleRunPower), in that order.
-func (h *TaskHandler) scheduleRunCheck(cid objproto.ConnectionID) FireCheck {
+func (h *TaskHandler) scheduleRunCheck(who caller) FireCheck {
 	return func(sc Schedule) *FireVeto {
-		if !h.scheduleRunReach(cid, sc) {
+		if !h.scheduleRunReach(who, sc) {
 			r := scheduleRefusal(protocol.ScheduleStatus_NoSuchSchedule, "")
 			return &FireVeto{Refusal: &r}
 		}
-		if h.scheduleOwnTask(cid, sc) {
+		if h.scheduleOwnTask(who, sc) {
 			r := scheduleRefusal(protocol.ScheduleStatus_SelfRefused, "a schedule's own task cannot run it")
 			return &FireVeto{Refusal: &r}
 		}
-		if c, refusal := h.scheduleRunPower(cid, &sc); c != 0 || refusal != nil {
+		if c, refusal := h.scheduleRunPower(who, &sc); c != 0 || refusal != nil {
 			return &FireVeto{Refusal: refusal, Deny: c}
 		}
 		return nil
@@ -1187,11 +1187,11 @@ func (h *TaskHandler) scheduleRow(sc Schedule, visAll bool, visible map[string]b
 	return row
 }
 
-func (h *TaskHandler) scheduleListBody(cid objproto.ConnectionID) protocol.ScheduleListBody {
-	visAll, visible := h.visibleToCaller(cid)
+func (h *TaskHandler) scheduleListBody(who caller) protocol.ScheduleListBody {
+	visAll, visible := who.VisibleSet()
 	var rows []protocol.ScheduleRow
 	for _, sc := range h.Sched.Store.List() {
-		if h.scheduleReadReach(cid, sc) {
+		if h.scheduleReadReach(who, sc) {
 			rows = append(rows, h.scheduleRow(sc, visAll, visible))
 		}
 	}
@@ -1200,13 +1200,13 @@ func (h *TaskHandler) scheduleListBody(cid objproto.ConnectionID) protocol.Sched
 	return body
 }
 
-func (h *TaskHandler) scheduleDetail(cid objproto.ConnectionID, id protocol.ScheduleID) (*protocol.ScheduleDetail, *protocol.ScheduleResponse) {
+func (h *TaskHandler) scheduleDetail(who caller, id protocol.ScheduleID) (*protocol.ScheduleDetail, *protocol.ScheduleResponse) {
 	sc, ok := h.Sched.Store.Get(hex.EncodeToString(id.Id[:]))
-	if !ok || !h.scheduleReadReach(cid, sc) {
+	if !ok || !h.scheduleReadReach(who, sc) {
 		r := scheduleRefusal(protocol.ScheduleStatus_NoSuchSchedule, "")
 		return nil, &r
 	}
-	visAll, visible := h.visibleToCaller(cid)
+	visAll, visible := who.VisibleSet()
 	d := &protocol.ScheduleDetail{
 		Row:        h.scheduleRow(sc, visAll, visible),
 		ExtraArgs:  protocol.AgentArgsFromStrings(sc.ExtraArgs),

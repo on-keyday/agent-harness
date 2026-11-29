@@ -131,7 +131,7 @@ func TestSchedulePowerRun(t *testing.T) {
 	schedOnly, _ := e.agent(t, powerGrant(0, protocol.ScopeBase_Global))
 	sid := e.connIDOf(schedOnly)
 	run := func(cid objproto.ConnectionID, id string) (protocol.ScheduleResponse, protocol.Capability) {
-		return e.h.scheduleRun(cid, schedHexID(t, id))
+		return e.h.scheduleRun(callerFor(e.h, cid), schedHexID(t, id))
 	}
 	bound := e.seed(t, 1, protocol.ScheduleTaskState_Bound, task, "")
 	r, c := run(sid, bound.ID)
@@ -167,7 +167,7 @@ func TestSchedulePowerAfterReachAndSelf(t *testing.T) {
 		if r, c := e.editDeny(t, cid, id, &protocol.ScheduleSpec{}, ""); c != 0 || r.Status != protocol.ScheduleStatus_NoSuchSchedule {
 			t.Errorf("edit out of reach: %v %v", c, r.Status)
 		}
-		if r, c := e.h.scheduleRun(cid, schedHexID(t, id)); c != 0 || r.Status != protocol.ScheduleStatus_NoSuchSchedule {
+		if r, c := e.h.scheduleRun(callerFor(e.h, cid), schedHexID(t, id)); c != 0 || r.Status != protocol.ScheduleStatus_NoSuchSchedule {
 			t.Errorf("run out of reach: %v %v", c, r.Status)
 		}
 	}
@@ -176,7 +176,7 @@ func TestSchedulePowerAfterReachAndSelf(t *testing.T) {
 	if r, c := e.editDeny(t, e.connIDOf(selfConn), own.ID, &protocol.ScheduleSpec{}, ""); c != 0 || r.Status != protocol.ScheduleStatus_SelfRefused {
 		t.Errorf("own-task edit: %v %v", c, r.Status)
 	}
-	if r, c := e.h.scheduleRun(e.connIDOf(selfConn), schedHexID(t, own.ID)); c != 0 || r.Status != protocol.ScheduleStatus_SelfRefused {
+	if r, c := e.h.scheduleRun(callerFor(e.h, e.connIDOf(selfConn)), schedHexID(t, own.ID)); c != 0 || r.Status != protocol.ScheduleStatus_SelfRefused {
 		t.Errorf("own-task run: %v %v", c, r.Status)
 	}
 }
@@ -275,7 +275,7 @@ func TestSchedulePowerResumeExactRunsButDoesNotEdit(t *testing.T) {
 	cron.SetCron([]byte("0 10 * * *"))
 	r, d := e.editDeny(t, e.connIDOf(conn), sc.ID, cron, "")
 	wantDenied(t, "edit with resume_exact only", r, d, protocol.Capability_Resume)
-	r, d = e.h.scheduleRun(e.connIDOf(conn), schedHexID(t, sc.ID))
+	r, d = e.h.scheduleRun(callerFor(e.h, e.connIDOf(conn)), schedHexID(t, sc.ID))
 	wantAllowed(t, "run with resume_exact only", r, d, protocol.ScheduleStatus_Ok)
 }
 
@@ -292,11 +292,11 @@ func TestScheduleRunExactOutOfScopeIsNotReachable(t *testing.T) {
 		Caps: protocol.Capability_ResumeExact, Base: protocol.ScopeBase_None, IDs: []string{a},
 	})
 	conn, _ := e.agent(t, g)
-	r, d := e.h.scheduleRun(e.connIDOf(conn), schedHexID(t, scB.ID))
+	r, d := e.h.scheduleRun(callerFor(e.h, e.connIDOf(conn)), schedHexID(t, scB.ID))
 	if d != 0 || r.Status != protocol.ScheduleStatus_TaskNotReachable {
 		t.Errorf("run bound to B: denied %v status %v, want task_not_reachable", d, r.Status)
 	}
-	r, d = e.h.scheduleRun(e.connIDOf(conn), schedHexID(t, scA.ID))
+	r, d = e.h.scheduleRun(callerFor(e.h, e.connIDOf(conn)), schedHexID(t, scA.ID))
 	wantAllowed(t, "run bound to A", r, d, protocol.ScheduleStatus_Ok)
 }
 
@@ -357,7 +357,7 @@ func TestSchedulePowerRunChecksStateAtFiring(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r, d := e.h.scheduleRun(e.connIDOf(conn), schedHexID(t, sc.ID))
+	r, d := e.h.scheduleRun(callerFor(e.h, e.connIDOf(conn)), schedHexID(t, sc.ID))
 	wantDenied(t, "run of a schedule bound after the first read", r, d, protocol.Capability_Resume|protocol.Capability_ResumeExact)
 	if len(e.fires) != 0 {
 		t.Fatalf("fired: %v", e.fires)

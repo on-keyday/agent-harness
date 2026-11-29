@@ -7,7 +7,6 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // handleRestoreTasks puts back task records a prune forgot, rebuilt from the
@@ -30,7 +29,7 @@ import (
 // creator edges from task_created, which is the only place they survive, and
 // the SAME scopeSet policy then decides. A second scope implementation reading
 // the WAL is the drift shape server/capabilities.go exists to prevent.
-func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, req *protocol.RestoreTasksRequest) {
+func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, who caller, req *protocol.RestoreTasksRequest) {
 	respond := func(body protocol.RestoreTasksResponse) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RestoreTasks, RequestId: requestID}
 		resp.SetRestoreTasks(body)
@@ -40,7 +39,7 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, cid 
 
 	// nil allowed = unrestricted (operator, or a global base), as in PruneFn.
 	var allowed map[string]bool
-	if all, set := h.restoreScope(cid); !all {
+	if all, set := h.restoreScope(who); !all {
 		allowed = set
 	}
 
@@ -77,20 +76,13 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, cid 
 		return
 	}
 
-	// The mutating half needs the CAP, not only the scope. Both halves arrive
-	// as the same kind and are told apart by list_only, which authority.CentralCap
-	// cannot see -- the same reason AttachSession's gate is inline. Listing
-	// stays open deliberately: the ids of forgotten tasks live only in the WAL,
-	// so gating it too would leave the verb usable only by someone who had
-	// written the id down before the accident.
-	//
-	// Without this the scope check above ran alone, and scope answers "which
-	// tasks" and never "whether": a caller whose prune had been revoked could
-	// still put records back, which is the control the revocation was for.
-	if need := authority.RestoreCap(req.ListOnly); !hasCap(h.callerCaps(cid), need) {
-		h.denyTaskControl(conn, protocol.TaskControlKind_RestoreTasks, requestID, need)
-		return
-	}
+	// The mutating half needs the CAP, not only the scope: the gate checked
+	// prune (authority.RestoreCap) before this handler ran. Listing stays open
+	// deliberately: the ids of forgotten tasks live only in the WAL, so gating
+	// it too would leave the verb usable only by someone who had written the
+	// id down before the accident. (Scope answers "which tasks" and never
+	// "whether": with the scope alone, a caller whose prune had been revoked
+	// could still put records back.)
 
 	if h.RestoreFn == nil {
 		slog.Error("TaskHandler: RestoreFn is not wired")
@@ -114,7 +106,7 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, cid 
 		inScope = append(inScope, id)
 	}
 	restored, alreadyPresent, notInWAL := h.RestoreFn(inScope)
-	slog.Info("restore_tasks", "cid", cid,
+	slog.Info("restore_tasks", "who.cid", who.cid,
 		"restored", len(restored), "already_present", len(alreadyPresent), "not_in_wal", len(notInWAL))
 	respond(protocol.RestoreTasksResponse{
 		Restored:       uint32(len(restored)),
@@ -130,13 +122,13 @@ var requiredRestoreScope, _ = authority.ScopeBit(&protocol.TaskControlRequest{
 
 // restoreScope is the caller's target set for a restore: the prune scope,
 // widened to see the tasks a prune already removed.
-func (h *TaskHandler) restoreScope(cid objproto.ConnectionID) (all bool, allowed map[string]bool) {
+func (h *TaskHandler) restoreScope(who caller) (all bool, allowed map[string]bool) {
 	if h.RestoreEventsFn == nil {
 		// No WAL to widen with. Fall back to the live set rather than to
 		// "everything": a restore that could not read the log cannot justify
 		// a wider target set than a prune would have had.
-		return h.scopeSet(cid, requiredRestoreScope)
+		return who.ActionSet(requiredRestoreScope)
 	}
-	return h.scopeSetWith(cid, requiredRestoreScope,
+	return who.ActionSetWith(requiredRestoreScope,
 		walChildIndex(h.childIndex(), h.RestoreEventsFn()))
 }

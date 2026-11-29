@@ -186,7 +186,7 @@ func (e *schedEnv) send(t *testing.T, conn *fakeConn, kind protocol.TaskControlK
 // separately, as the dispatch does after reading the stream).
 func (e *schedEnv) create(t *testing.T, cid objproto.ConnectionID, sp *protocol.ScheduleSpec, prompt string) protocol.ScheduleResponse {
 	t.Helper()
-	r, c := e.h.scheduleCreate(cid, sp, prompt, protocol.GrantConditions{})
+	r, c := e.h.scheduleCreate(callerFor(e.h, cid), sp, prompt, protocol.GrantConditions{})
 	if c != 0 {
 		t.Fatalf("create denied for %v; the caller needs more bits", c)
 	}
@@ -195,12 +195,12 @@ func (e *schedEnv) create(t *testing.T, cid objproto.ConnectionID, sp *protocol.
 
 // createDeny is create that also reports the capability a denial names.
 func (e *schedEnv) createDeny(cid objproto.ConnectionID, sp *protocol.ScheduleSpec, prompt string) (protocol.ScheduleResponse, protocol.Capability) {
-	return e.h.scheduleCreate(cid, sp, prompt, protocol.GrantConditions{})
+	return e.h.scheduleCreate(callerFor(e.h, cid), sp, prompt, protocol.GrantConditions{})
 }
 
 func (e *schedEnv) edit(t *testing.T, cid objproto.ConnectionID, id string, sp *protocol.ScheduleSpec, prompt string) protocol.ScheduleResponse {
 	t.Helper()
-	r, c := e.h.scheduleEdit(cid, schedHexID(t, id), sp, prompt, protocol.GrantConditions{})
+	r, c := e.h.scheduleEdit(callerFor(e.h, cid), schedHexID(t, id), sp, prompt, protocol.GrantConditions{})
 	if c != 0 {
 		t.Fatalf("edit denied for %v; the caller needs more bits", c)
 	}
@@ -208,7 +208,7 @@ func (e *schedEnv) edit(t *testing.T, cid objproto.ConnectionID, id string, sp *
 }
 
 func (e *schedEnv) editDeny(t *testing.T, cid objproto.ConnectionID, id string, sp *protocol.ScheduleSpec, prompt string) (protocol.ScheduleResponse, protocol.Capability) {
-	return e.h.scheduleEdit(cid, schedHexID(t, id), sp, prompt, protocol.GrantConditions{})
+	return e.h.scheduleEdit(callerFor(e.h, cid), schedHexID(t, id), sp, prompt, protocol.GrantConditions{})
 }
 
 func (e *schedEnv) call(t *testing.T, conn *fakeConn, kind protocol.TaskControlKind, id string) protocol.ScheduleResponse {
@@ -1330,7 +1330,7 @@ func TestNilVariantsAreAnswered(t *testing.T) {
 	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_ScheduleDelete, protocol.TaskControlKind_ScheduleRun, protocol.TaskControlKind_ScheduleShow} {
 		conn := schedOpConn(e.h)
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: k, RequestId: 9}}
-		e.h.handleSchedule(objproto.ConnectionID{}, conn, req)
+		e.h.handleSchedule(callerFor(e.h, objproto.ConnectionID{}), conn, req)
 		if len(conn.Sent()) != 1 {
 			t.Fatalf("%v: %d responses", k, len(conn.Sent()))
 		}
@@ -1374,7 +1374,7 @@ func TestBindingChangesPublishATaskEvent(t *testing.T) {
 	// bind of a task already in background: no mode write, still an event.
 	a := mk()
 	before := len(getEvents())
-	r, _ := h.scheduleCreate(objproto.ConnectionID{}, bindSpec(t, createSpec(), a), "go", protocol.GrantConditions{})
+	r, _ := h.scheduleCreate(callerFor(h, objproto.ConnectionID{}), bindSpec(t, createSpec(), a), "go", protocol.GrantConditions{})
 	if r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
@@ -1392,11 +1392,11 @@ func TestBindingChangesPublishATaskEvent(t *testing.T) {
 	}
 	// delete.
 	b := mk()
-	r, _ = h.scheduleCreate(objproto.ConnectionID{}, bindSpec(t, createSpec(), b), "go", protocol.GrantConditions{})
+	r, _ = h.scheduleCreate(callerFor(h, objproto.ConnectionID{}), bindSpec(t, createSpec(), b), "go", protocol.GrantConditions{})
 	if r.Status != protocol.ScheduleStatus_Ok || !last(b).SchedulePresent() {
 		t.Fatalf("bind b: %v", r.Status)
 	}
-	if d := h.scheduleDelete(objproto.ConnectionID{}, r.Id); d.Status != protocol.ScheduleStatus_Ok {
+	if d := h.scheduleDelete(callerFor(h, objproto.ConnectionID{}), r.Id); d.Status != protocol.ScheduleStatus_Ok {
 		t.Fatal(d.Status)
 	}
 	if ev := last(b); ev.SchedulePresent() {

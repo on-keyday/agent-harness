@@ -554,7 +554,6 @@ func (h *TaskHandler) serveCancel(c *call) {
 func (h *TaskHandler) servePruneTasks(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	pr := req.Prune()
 	if pr == nil {
 		slog.Error("TaskHandler: Prune variant is nil")
@@ -564,7 +563,7 @@ func (h *TaskHandler) servePruneTasks(c *call) {
 	if h.PruneFn != nil {
 		// nil allowed = unrestricted (operator, or a global base).
 		var allowed map[string]bool
-		if all, set := h.scopeSet(cid, requiredCentral(protocol.TaskControlKind_PruneTasks)); !all {
+		if all, set := c.ActionSet(requiredCentral(protocol.TaskControlKind_PruneTasks)); !all {
 			allowed = set
 		}
 		r, sa, sm := h.PruneFn(allowed, pr)
@@ -1365,7 +1364,6 @@ func (h *TaskHandler) serveAgentRetract(c *call) {
 func (h *TaskHandler) serveRestoreTasks(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	// Gated on prune in handleRestoreTasks, on the restoring half only:
 	// listing (list_only) needs no bit. Not in authority.CentralCap because
 	// the two halves are one kind and only the request tells them apart.
@@ -1374,7 +1372,7 @@ func (h *TaskHandler) serveRestoreTasks(c *call) {
 		slog.Error("TaskHandler: RestoreTasks variant is nil")
 		return
 	}
-	h.handleRestoreTasks(conn, req.Header.RequestId, cid, rt)
+	h.handleRestoreTasks(conn, req.Header.RequestId, callerOf(c), rt)
 }
 
 // serveTaskRename serves TaskRename.
@@ -1486,7 +1484,6 @@ func (h *TaskHandler) serveRunnerKeys(c *call) {
 func (h *TaskHandler) serveActionPut(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	// action_admin is checked centrally before dispatch. Off the receive
 	// loop: the definition arrives on a stream the client writes after this
 	// request, whose frames this loop delivers (OpenExecRun's shape).
@@ -1497,7 +1494,7 @@ func (h *TaskHandler) serveActionPut(c *call) {
 	apCopy, requestID := *ap, req.Header.RequestId
 	go func() {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ActionPut, RequestId: requestID}
-		resp.SetActionPut(h.handleActionPut(conn, cid, apCopy))
+		resp.SetActionPut(h.handleActionPut(conn, callerOf(c), apCopy))
 		respondAgent(conn, resp)
 	}()
 }
@@ -1506,10 +1503,9 @@ func (h *TaskHandler) serveActionPut(c *call) {
 func (h *TaskHandler) serveActionRemove(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
 	if r := req.ActionRemove(); r != nil {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ActionRemove, RequestId: req.Header.RequestId}
-		resp.SetActionRemove(h.handleActionRemove(cid, *r))
+		resp.SetActionRemove(h.handleActionRemove(callerOf(c), *r))
 		respondAgent(conn, resp)
 	}
 }
@@ -1565,8 +1561,7 @@ func (h *TaskHandler) serveSessionMode(c *call) {
 func (h *TaskHandler) serveSchedule(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
-	h.handleSchedule(cid, conn, req)
+	h.handleSchedule(callerOf(c), conn, req)
 }
 
 // serveCredentialIssue serves CredentialIssue.
@@ -1598,16 +1593,14 @@ func (h *TaskHandler) serveCredentialRekey(c *call) {
 func (h *TaskHandler) serveRecord(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
-	h.handleRecord(cid, conn, req)
+	h.handleRecord(callerOf(c), conn, req)
 }
 
 // serveTranscript serves TranscriptList, TranscriptGet.
 func (h *TaskHandler) serveTranscript(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	cid := conn.ConnectionID()
-	h.handleTranscript(cid, conn, req)
+	h.handleTranscript(callerOf(c), conn, req)
 }
 
 // serveHostLog serves HostLog.

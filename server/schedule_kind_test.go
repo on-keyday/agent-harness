@@ -201,7 +201,7 @@ func TestScheduleDetailCarriesKind(t *testing.T) {
 	e := newSchedEnv(t)
 	e.addCandidate("claude")
 	r := e.create(t, objproto.ConnectionID{}, kindSpec(protocol.TaskKind_Stream), "p")
-	d, refusal := e.h.scheduleDetail(objproto.ConnectionID{}, r.Id)
+	d, refusal := e.h.scheduleDetail(callerFor(e.h, objproto.ConnectionID{}), r.Id)
 	if refusal != nil {
 		t.Fatalf("%v %s", refusal.Status, refusal.Message)
 	}

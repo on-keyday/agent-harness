@@ -78,3 +78,13 @@ func actorHex(p gate.Principal) string {
 	}
 	return hex.EncodeToString(a.Id[:])
 }
+
+// caller is a request's principal with the connection it arrived on, for a
+// handler that also attributes by connection (its client kind, its log
+// lines). Only its Principal decides anything.
+type caller struct {
+	gate.Principal
+	cid objproto.ConnectionID
+}
+
+func callerOf(c *call) caller { return caller{c.Principal, c.Conn().ConnectionID()} }

@@ -87,7 +87,7 @@ func TestScheduleRunUsesItsOwnScope(t *testing.T) {
 		})
 		// Both directions can discover the schedule: management reach alone,
 		// or run reach while schedule_edit is explicitly narrowed to none.
-		rows := e.h.scheduleListBody(e.connIDOf(conn)).Rows
+		rows := e.h.scheduleListBody(callerFor(e.h, e.connIDOf(conn))).Rows
 		if len(rows) != 1 {
 			t.Fatalf("runReaches=%v: ls returned %d rows", runReaches, len(rows))
 		}
@@ -96,10 +96,10 @@ func TestScheduleRunUsesItsOwnScope(t *testing.T) {
 		}
 		if runReaches {
 			// Discoverability must not widen the management path's reach.
-			if r := e.h.scheduleDelete(e.connIDOf(conn), schedHexID(t, sc.ID)); r.Status != protocol.ScheduleStatus_NoSuchSchedule {
+			if r := e.h.scheduleDelete(callerFor(e.h, e.connIDOf(conn)), schedHexID(t, sc.ID)); r.Status != protocol.ScheduleStatus_NoSuchSchedule {
 				t.Fatalf("run reach authorized delete: %v", r.Status)
 			}
-			if r, deny := e.h.scheduleEdit(e.connIDOf(conn), schedHexID(t, sc.ID), &protocol.ScheduleSpec{}, "", protocol.GrantConditions{}); deny != 0 || r.Status != protocol.ScheduleStatus_NoSuchSchedule {
+			if r, deny := e.h.scheduleEdit(callerFor(e.h, e.connIDOf(conn)), schedHexID(t, sc.ID), &protocol.ScheduleSpec{}, "", protocol.GrantConditions{}); deny != 0 || r.Status != protocol.ScheduleStatus_NoSuchSchedule {
 				t.Fatalf("run reach authorized edit: %v %v", r.Status, deny)
 			}
 		}
@@ -132,7 +132,7 @@ func TestScheduleReadDoesNotUseUngrantedRunScope(t *testing.T) {
 				{Caps: protocol.Capability_ScheduleRun, Base: runBase},
 			}},
 		})
-		if rows := e.h.scheduleListBody(e.connIDOf(conn)).Rows; len(rows) != 0 {
+		if rows := e.h.scheduleListBody(callerFor(e.h, e.connIDOf(conn))).Rows; len(rows) != 0 {
 			t.Fatalf("caps=%v: ls exposed a schedule outside read reach", caps)
 		}
 		if r := e.call(t, conn, protocol.TaskControlKind_ScheduleShow, sc.ID); r.Status != protocol.ScheduleStatus_NoSuchSchedule {

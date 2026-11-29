@@ -52,3 +52,8 @@ func pOf(h *TaskHandler, cid objproto.ConnectionID) gate.Principal {
 func heldOf(h *TaskHandler, cid objproto.ConnectionID, caps protocol.Capability) gate.Held {
 	return pOf(h, cid).Held().Narrow(caps)
 }
+
+// callerFor is cid's caller, for a test that calls a handler directly.
+func callerFor(h *TaskHandler, cid objproto.ConnectionID) caller {
+	return caller{pOf(h, cid), cid}
+}
