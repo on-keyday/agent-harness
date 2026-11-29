@@ -260,11 +260,15 @@ type RecordDefaultOn struct {
 func (r RecordDefaultOn) CoversRecord(taskHex string) bool { return r.ok && taskHex == r.task }
 func (RecordDefaultOn) sealed()                            {}
 
-// RecordByDefault is minted only while the server records by default, for
-// taskHex ("" a task being created); the open checks the scope a recorded
-// resume needs before it asks.
-func RecordByDefault(f Facts, taskHex string) (RecordDefaultOn, bool) {
-	if !f.RecordDefault() {
+// RequireRecordDefault is the server's own --record for an open that says
+// nothing: minted only while the server records by default and, for a resume
+// (taskHex not ""), with the task in record_persist's scope -- the scope a
+// recorded resume needs whoever asked for the recording.
+func (p Principal) RequireRecordDefault(taskHex string) (RecordDefaultOn, bool) {
+	if !p.f.RecordDefault() {
+		return RecordDefaultOn{}, false
+	}
+	if taskHex != "" && !p.InScope(authority.RecordOnCap, taskHex) {
 		return RecordDefaultOn{}, false
 	}
 	return RecordDefaultOn{task: taskHex, ok: true}, true

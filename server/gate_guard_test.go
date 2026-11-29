@@ -133,3 +133,45 @@ func TestEveryDeferredClauseHasAMarker(t *testing.T) {
 		}
 	}
 }
+
+// The router is served only from Handle, with the identity of the connection
+// the request arrived on: Serve accepts any Identity, so another caller could
+// replay one connection's identity for another's request (P1 review minor,
+// placed with P2b).
+func TestRouterServedOnlyFromHandle(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	sites := map[string]bool{}
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			ast.Inspect(fd, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Serve" {
+					return true
+				}
+				if call, ok := sel.X.(*ast.CallExpr); ok {
+					if inner, ok := call.Fun.(*ast.SelectorExpr); ok && inner.Sel.Name == "gateRouter" {
+						sites[name+":"+fd.Name.Name] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	checkCallers(t, "gateRouter().Serve", sites, gate.ServeCallers)
+}

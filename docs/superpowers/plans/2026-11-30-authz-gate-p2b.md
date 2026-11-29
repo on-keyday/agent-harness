@@ -92,6 +92,41 @@ repository, and G6. In addition:
     kind). The forward open, the forward registration and the exec open each
     ask for their own kind.
 
+## Decided during implementation (from the reviews, 2026-11-30)
+
+- **`Tasks.Assign` takes no permit.** It binds the task the open has just
+  resumed or created under its own permits (Q1 (a)), and no lookup-decided
+  check guards the bind itself.
+- **`BindNewChild` is a `Principal` method, so it is outside G4.** G4's
+  `gate.X` walk cannot see method calls. It re-checks `InScope` on the seat
+  bit's own scope, so it grants no more than
+  `RequireControlSeat(held, created)` would.
+- **`applySpec`'s record check stays inline.** The flag it lets through is
+  stored in the schedule, which the state permit guards. A firing reads its
+  record flag through `FromSchedule`, so a permit at this point would be
+  consumed by nothing.
+- **The default-record permit is a `Principal` method**
+  (`RequireRecordDefault`). It checks a recorded resume's scope itself, so
+  it is not left to a caller (final review M-5).
+- **The exec "gone" mark is keyed by (cid, generation), and `connOpened` is
+  gone.** A new connection is a new generation and a new key, so neither
+  connection's drop can lose or block the other's (final review I-1).
+- **`Router.Serve` is served only from `Handle`** (`gate.ServeCallers`,
+  `TestRouterServedOnlyFromHandle`). This was a P1-review minor, placed here.
+- **Not changed, recorded:**
+  - The action-holder count in `action_handler.go` (spec F8) stays the
+    operator's decision (§6.2).
+  - `ScheduleFire.CoversRecord` ignores its task argument: a creation's id
+    is chosen after the schedule's state is read.
+  - The stored-grant-vs-snapshot choice in a firing (B-e) is tested at the
+    gate (`TestFromScheduleCoversOnlyTheBoundTask`) only: both read the
+    store, so a server test cannot tell them apart outside the race.
+  - Still keyed by cid only, and pre-existing:
+    - `DropIdleWatchersForConn`;
+    - the `activeConns` delete;
+    - an in-flight request on an old connection resolving the identity
+      recorded for its cid.
+
 ## Review Focus
 
 1. **A fresh attached open still attaches.** If the seat bind fails, the

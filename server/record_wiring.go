@@ -46,12 +46,9 @@ func (h *TaskHandler) recordForOpen(p gate.Principal, req *protocol.OpenInteract
 	if !h.RecordDefault || stream {
 		return false, nil, true
 	}
-	if resumeHex != "" && !p.InScope(authority.RecordOnCap, resumeHex) {
-		return false, nil, false
-	}
-	byDefault, ok := gate.RecordByDefault(gateFacts{h}, resumeHex)
+	byDefault, ok := p.RequireRecordDefault(resumeHex)
 	if !ok {
-		return false, nil, true
+		return false, nil, false
 	}
 	return true, byDefault, true
 }

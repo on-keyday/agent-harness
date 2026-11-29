@@ -331,3 +331,20 @@ func TestGenerationIsTheConnectionsOwn(t *testing.T) {
 		t.Error("the old connection's drop refused the new connection's exec")
 	}
 }
+
+// Final review of P2b, I-1: connection A ends, B reconnects on the same cid,
+// and A's exec open, still in flight, registers under A's generation. It is
+// refused, so nothing of A's outlives both teardowns.
+func TestLateExecOfAnEndedGenerationIsRefusedAfterAReconnect(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	taskHex := addRunningTask(t, h, 0x7d, "runner-1")
+	cid := tcid("reconnect-late")
+	old := h.ConnectionStarted(cid)
+	recordOperator(h, cid)
+	h.ConnectionEnded(cid, old)
+	h.ConnectionStarted(cid)
+	recordOperator(h, cid)
+	if late := h.execs().add(&execRun{taskIDHex: taskHex, clientCID: cid, clientGen: old, control: newRecordingBidiStream(1)}); late != 0 {
+		t.Fatalf("exec %d registered under the ended generation %d after a reconnect", late, old)
+	}
+}

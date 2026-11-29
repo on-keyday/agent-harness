@@ -55,9 +55,12 @@ var InternalPermitCallers = map[string][]string{
 		"port_forward.go:registerRemoteForward",
 	},
 	"RollbackOf": {"exec_run.go:openExecRun"},
-	// The server's own --record, for an open that says nothing.
-	"RecordByDefault": {"record_wiring.go:recordForOpen"},
 	// A schedule firing's act: the stored grant, record flag and bound task.
 	"FromSchedule": {"schedule_fire.go:fireScheduleChecked"},
 	"TestPermit":   {},
 }
+
+// ServeCallers may serve the Router (gateRouter().Serve): Router.Serve
+// accepts any Identity, so only the function that serves a request with the
+// identity of the connection it arrived on may call it.
+var ServeCallers = []string{"task_handler.go:Handle"}

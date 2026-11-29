@@ -115,9 +115,9 @@ func TestExecRegistryRefusesAConnectionAlreadyDropped(t *testing.T) {
 func TestExecRegistryForgetsOldDroppedConnections(t *testing.T) {
 	r := newExecRegistry()
 	r.markConnGone(tcid("old"), 0)
-	r.gone[tcid("old")] = goneConn{at: time.Now().Add(-2 * time.Minute)}
+	r.gone[goneConn{cid: tcid("old")}] = time.Now().Add(-2 * time.Minute)
 	r.markConnGone(tcid("new"), 0)
-	if _, still := r.gone[tcid("old")]; still {
+	if _, still := r.gone[goneConn{cid: tcid("old")}]; still {
 		t.Fatal("a connection dropped two minutes ago is still remembered")
 	}
 }
@@ -125,13 +125,19 @@ func TestExecRegistryForgetsOldDroppedConnections(t *testing.T) {
 // A client that reconnects comes back on the SAME cid: harness-tui resolves
 // its `-*` id once and keeps one endpoint for its life. The drop of its old
 // connection must not refuse the new one's execs (which surfaced through the
-// TUI's ssh-gateway as `exec: InternalError` after a sleep and resume).
+// TUI's ssh-gateway as `exec: InternalError` after a sleep and resume). The new
+// connection is a new generation, so the old drop does not name it; and the
+// old generation stays refused (review of P2b, I-1), even after the new one
+// drops too.
 func TestExecRegistryAcceptsAReconnectOnTheSameCID(t *testing.T) {
 	r := newExecRegistry()
-	r.markConnGone(tcid("tui"), 0)
-	r.connOpened(tcid("tui"))
-	if id := r.add(&execRun{clientCID: tcid("tui")}); id == 0 {
+	r.markConnGone(tcid("tui"), 1)
+	if id := r.add(&execRun{clientCID: tcid("tui"), clientGen: 2}); id == 0 {
 		t.Fatal("refused an exec from a new connection on a reused cid")
+	}
+	r.markConnGone(tcid("tui"), 2)
+	if id := r.add(&execRun{clientCID: tcid("tui"), clientGen: 1}); id != 0 {
+		t.Fatal("a late exec of the first connection was registered after both drops")
 	}
 }
 
@@ -140,7 +146,7 @@ func TestExecRegistryAcceptsAReconnectOnTheSameCID(t *testing.T) {
 func TestExecRegistryIgnoresADropOlderThanGoneTTL(t *testing.T) {
 	r := newExecRegistry()
 	r.markConnGone(tcid("tui"), 0)
-	r.gone[tcid("tui")] = goneConn{at: time.Now().Add(-2 * goneTTL)}
+	r.gone[goneConn{cid: tcid("tui")}] = time.Now().Add(-2 * goneTTL)
 	if id := r.add(&execRun{clientCID: tcid("tui")}); id == 0 {
 		t.Fatal("a drop older than goneTTL still refuses the cid")
 	}
