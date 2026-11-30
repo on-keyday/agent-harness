@@ -1,0 +1,868 @@
+"""Additional real CLI authorization cases; invoked by scripts/verify_authz."""
+
+import json
+import re
+import shlex
+import subprocess
+import time
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+def verify(c):
+    op, request, check, grant = c.op, c.request, c.check, c.grant
+    target, actor = c.target, c.actor
+    original_target = target
+    sections = set(c.args.sections.split(","))
+    def selected(name):
+        return "all" in sections or name in sections
+    root = Path(c.args.repo)
+    fixture = root / ("authz-" + actor[:8])
+    fixture.mkdir()
+    rel = fixture.name
+    source = fixture / "source.txt"
+    source.write_text("file-marker\n")
+    editor = fixture / "editor.py"
+    editor.write_text("import pathlib,sys\np=pathlib.Path(sys.argv[-1]);p.write_text(p.read_text()+'editor-marker\\n')\n")
+
+    def edited(*argv):
+        return json.loads(op("exec", actor, "env", "EDITOR=python3 " + str(editor),
+                             "python3", "-c", c.inner, c.cli[0], *argv))
+
+    def snapshot():
+        return {str(p.relative_to(fixture)): p.read_bytes() if p.is_file() else None
+                for p in fixture.rglob("*")}
+
+    def matrix(label, argv, cap, scoped=True, mutates=False, contains=None, observe=None, request_fn=request,
+               filtered_outside=None, missing_caps="none"):
+        for caps, scope, suffix in ((missing_caps, "global", "missing-bit"),
+                                    (cap, "ids:" + actor, "outside-scope")):
+            if not scoped and suffix == "outside-scope":
+                continue
+            grant(caps, scope)
+            before = observe() if observe else None
+            filtered = suffix == "outside-scope" and filtered_outside is not None
+            r = check(label + "/" + suffix, argv, request_fn=request_fn,
+                      filtered=filtered, contains=filtered_outside if filtered else None)
+            text = r["out"] + r["err"]
+            assert not any(x in text for x in ("usage:", "unknown flag", "flag provided", "runner_busy")), (label, r)
+            if observe:
+                assert observe() == before, (label, "non-task state changed")
+        grant(cap, "ids:" + target if scoped else "global")
+        return check(label + "/allowed", argv, True, contains, unchanged=not mutates, request_fn=request_fn)
+
+    def bounded(marker=None, seconds=3):
+        code = '''import subprocess,sys,select,os,time,json
+marker=sys.argv[1].encode();seconds=float(sys.argv[2])
+p=subprocess.Popen(sys.argv[3:],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+buf=b"";end=time.monotonic()+seconds;code=0
+try:
+ while time.monotonic()<end:
+  if select.select([p.stdout],[],[],.1)[0]:buf+=os.read(p.stdout.fileno(),65536)
+  if marker and marker in buf:break
+  if p.poll() is not None:code=p.returncode;break
+ if marker and code==0:assert marker in buf,("no expected data",buf)
+ print(json.dumps(dict(code=code,out=buf.decode(errors="replace"),err="")))
+finally:
+ if p.poll() is None:p.terminate()
+ p.wait(timeout=5)
+'''
+        def invoke(*argv):
+            return json.loads(op("exec", actor, "python3", "-c", code,
+                                 marker or "", str(seconds), c.cli[0], *argv))
+        return invoke
+
+    if selected("files"):
+        # Files are observed independently of CLI return values. Dummy runners use
+        # --no-worktree, so these paths also let the operator detect a denied write.
+        for verb, argv in (
+            ("ls", ["file", "ls", target, rel]),
+            ("pull", ["file", "pull", target, rel + "/source.txt", str(fixture / "pulled.txt")]),
+        ):
+            matrix("file-" + verb, argv, "file_read", contains="source.txt" if verb == "ls" else None,
+                   observe=snapshot)
+        assert (fixture / "pulled.txt").read_text() == "file-marker\n"
+        for verb, argv in (
+            ("push", ["file", "push", target, str(source), rel + "/pushed.txt"]),
+            ("new", ["file", "new", target, rel + "/empty.txt"]),
+            ("mkdir", ["file", "mkdir", target, rel + "/directory"]),
+            ("delete", ["file", "delete", target, rel + "/pushed.txt"]),
+        ):
+            matrix("file-" + verb, argv, "file_write", observe=snapshot,
+                   request_fn=edited if verb == "new" else request)
+            if verb == "push":
+                assert (fixture / "pushed.txt").read_text() == "file-marker\n"
+            elif verb == "new":
+                assert (fixture / "empty.txt").read_text() == "editor-marker\n"
+            elif verb == "mkdir":
+                assert (fixture / "directory").is_dir()
+            else:
+                assert not (fixture / "pushed.txt").exists()
+        matrix("file-edit", ["file", "edit", target, rel + "/empty.txt"],
+               "file_read,file_write", observe=snapshot, request_fn=edited)
+        assert (fixture / "empty.txt").read_text() == "editor-marker\neditor-marker\n"
+
+        # Read-only git queries require file_read independently of file transfer.
+        for verb in ("log", "diff", "show", "status", "subrepos"):
+            matrix("git-" + verb, ["git", verb, target], "file_read")
+        # Commit a fixture only inside the disposable dummy repo, so git file has
+        # a valid committed blob rather than an invalid-argument failure.
+        subprocess.run(["git", "-C", str(root), "add", rel + "/source.txt"], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=authz-test",
+                        "-c", "user.email=authz@example.invalid", "commit", "-qm", "authz fixture"], check=True)
+        matrix("git-file", ["git", "file", target, rel + "/source.txt"], "file_read", contains="file-marker")
+
+    if selected("session"):
+        # View/cowrite/control are distinct attach admissions; actual PTYs are
+        # used for successful clients, including an explicit detach.
+        for cap, flags in (("exec_view", ["--view"]), ("exec_control", [])):
+            argv = ["session", "attach", *flags, target]
+            grant("none", "global")
+            check("attach-" + cap + "/missing-bit", argv, request_fn=c.attached)
+            grant(cap, "ids:" + actor)
+            check("attach-" + cap + "/outside-scope", argv, request_fn=c.attached)
+            grant(cap, "ids:" + target)
+            check("attach-" + cap + "/allowed", argv, True, request_fn=c.attached)
+        sent = fixture / "sent.txt"
+        matrix("session-send", ["session", "send", "--enter", target,
+                               "echo sent-marker > " + shlex.quote(str(sent))], "exec_cowrite", observe=snapshot)
+        end = time.monotonic() + 5
+        while not sent.exists() and time.monotonic() < end:
+            time.sleep(.1)
+        assert sent.read_text().strip() == "sent-marker"
+        grant("exec_view", "ids:" + target)
+        check("session-resize/missing-resize-with-view", ["session", "resize", "--size", "35x110", target])
+        matrix("session-resize", ["session", "resize", "--size", "35x110", target], "exec_view,exec_resize")
+        assert "35 110" in op("session", "exec", target, "stty size")
+        # A session exec goes through the cowriter admission, separately from exec.
+        matrix("session-exec", ["session", "exec", target, "echo session-exec-marker"], "exec_cowrite")
+
+    if selected("record"):
+        record = c.new("extended-record", "--record", "--oneshot", "--prompt", "echo record-read-marker")
+        c.wait_done(record)
+        # matrix's target scope is the fixture target; explicitly include the
+        # recorded target when testing its own scoped verbs.
+        original_target = target
+        target = record
+        matrix("record-ls", ["record", "ls", record], "exec_view")
+        matrix("record-get", ["record", "get", record], "exec_view", contains="record-read-marker")
+        matrix("record-keep-shorten", ["record", "keep", "--for", "2h", record], "record_delete",
+               observe=lambda: op("record", "ls", record))
+        matrix("record-keep-extend", ["record", "keep", "--forever", record], "record_persist",
+               observe=lambda: op("record", "ls", record))
+        matrix("record-rm", ["record", "rm", "--all-runs", record], "record_delete",
+               observe=lambda: op("record", "ls", record))
+        assert "size=" not in op("record", "ls", record)
+        gone = subprocess.run(c.cli + ["record", "get", record], capture_output=True, text=True, timeout=15)
+        assert gone.returncode != 0
+        target = original_target
+        op("record", "on", target)
+        matrix("record-off", ["record", "off", target], "record_delete", mutates=True)
+        assert not c.state()[target]["recording"]
+
+    if selected("visibility"):
+        # Visibility itself has no capability bit. It must filter both task rows
+        # and runner identities, including a caller holding every action bit.
+        grant("none", "ids:" + actor)
+        r = check("ls/confined", ["ls", "--json"], True)
+        doc = json.loads(r["out"])
+        assert not doc["runners"] and target not in [t["id"] for t in doc["tasks"]]
+        grant("none", "global")
+        r = check("ls/global", ["ls", "--json"], True)
+        assert json.loads(r["out"])["runners"]
+        grant("none", "ids:" + actor)
+        r = check("conns/confined", ["conns", "--json"], True)
+        assert target not in r["out"]
+        check("overview/confined", ["overview", "--json"], True)
+
+    if selected("identity"):
+        # Identity-derived writes require a strict descendant, not merely an id
+        # inside resume's scope. The child is created by the restricted actor.
+        grant("spawn,resume", "global")
+        r = check("delegation/create-child", ["session", "new", "-d", "--repo", c.args.repo,
+                                               "--agent", "bash"], True, unchanged=False)
+        child = r["out"].strip()
+        c.ids["delegated-child"] = child
+        for label, argv in (
+            ("rename", ["session", "rename", child, "renamed-child"]),
+            ("regrant", ["caps", "set", child, "--caps", "none", "--scope", "none"]),
+        ):
+            grant("none", "global")
+            check(label + "/missing-resume", argv)
+            grant("resume", "ids:" + actor)
+            check(label + "/outside-scope", argv)
+            grant("resume", "subtree")
+            check(label + "/descendant-allowed", argv, True, unchanged=False)
+        grant("resume", "global")
+        check("rename/non-descendant", ["session", "rename", target, "forbidden-name"])
+        check("regrant/non-descendant", ["caps", "set", target, "--caps", "none"])
+        check("set-parent/operator-only", ["caps", "set-parent", "--none", child])
+        op("cancel", child)
+
+        doomed = c.new("cancel-target")
+        target = doomed
+        matrix("cancel", ["cancel", doomed], "cancel", mutates=True)
+        c.wait_done(doomed)
+        matrix("prune", ["prune", doomed], "prune", mutates=True, filtered_outside="forgot 0")
+        assert doomed not in c.state()
+        # A pruned target is scoped through the retained WAL record.
+        matrix("restore", ["restore", doomed], "prune", mutates=True, filtered_outside="0 restored")
+        assert doomed in c.state()
+        target = original_target
+
+    if selected("admin"):
+        # Administrative powers are deliberately independent and often have no
+        # target scope; holding a task action bit cannot substitute for them.
+        for label, argv, cap in (
+            ("notify", ["notify", "authz-marker"], "notify"),
+            ("runner-keys", ["runner", "keys", "--json"], "runner_enroll"),
+            ("runner-dial-list", ["runner", "dial", "ls"], "runner_admin"),
+            ("server-log", ["server", "log", "--max-bytes", "100"], "host_log"),
+        ):
+            matrix(label, argv, cap, scoped=False)
+        runners = json.loads(op("ls", "--json"))["runners"]
+        matrix("runner-log", ["runner", "log", "--max-bytes", "100", runners[0]["id"]], "host_log", scoped=False)
+
+    if selected("action"):
+        # Scoped action execution: a named action grant must not allow a raw
+        # command or another action, even when exec_run itself is present.
+        matrix("action-new", ["action", "new", "--name", "authz-action-" + actor[:8], "echo", "action-marker"],
+               "action_admin", scoped=False, observe=lambda: op("action", "ls", "--json"))
+        actions = [json.loads(line) for line in op("action", "ls", "--json").splitlines()]
+        action = next(a for a in actions if a["name"] == "authz-action-" + actor[:8])
+        action_id = action.get("id", action.get("action_id"))
+        c.ids["action"] = action_id
+        grant("exec_run", "ids:" + target, "--scope-for", "exec_run=ids:" + target,
+              "--grant-condition", "exec_run=actions:" + action_id)
+        check("action-condition/raw-refused", ["exec", target, "echo", "forbidden-action"])
+        check("action-condition/named-allowed", ["exec", "--action", action_id, target], True, "action-marker")
+        matrix("action-edit", ["action", "edit", "--revision", str(action["revision"]), action_id,
+                               "echo", "action-edited"], "action_admin", scoped=False,
+               observe=lambda: op("action", "ls", "--json"), missing_caps="exec_run")
+        matrix("action-rm", ["action", "rm", action_id], "action_admin", scoped=False,
+               observe=lambda: op("action", "ls", "--json"), missing_caps="exec_run")
+        assert action_id not in op("action", "ls", "--json")
+
+    if selected("board"):
+        own = "tree." + actor + ".authz"
+        foreign = "tree." + target + ".authz"
+        op("board", "send", "--topic", own, "--data", "board-marker", "--no-wake")
+        op("board", "send", "--topic", foreign, "--data", "foreign-marker", "--no-wake")
+        observe_board = lambda: op("board", "read", "--json", own)
+        for verb, argv in (
+            ("topics", ["board", "topics", "--json"]),
+            ("read", ["board", "read", "--json", own]),
+            ("thread", ["board", "thread", "--json"]),
+            ("subscribers", ["board", "subscribers", "--json", own]),
+            ("archives", ["board", "archives", "--json"]),
+        ):
+            matrix("board-" + verb, argv, "board_observe", scoped=False, observe=observe_board)
+        for verb, argv, cap in (
+            ("send", ["board", "send", "--topic", own, "--data", "restricted-board-marker", "--no-wake"], "board_send"),
+            ("wake", ["board", "wake", own], "board_send"),
+            ("retain", ["board", "retain", "--ttl", "1h", own], "board_persist"),
+            ("archive", ["board", "archive", own], "board_persist"),
+            ("flush", ["board", "flush", own], "board_persist"),
+        ):
+            matrix("board-" + verb, argv, cap, scoped=False, observe=observe_board)
+        # Even the persistence capability cannot cross a foreign tree's
+        # publish boundary. Check that no ring or stored definition changes.
+        grant("board_persist", "global")
+        before = op("board", "topics", "--json")
+        check("board-retain/foreign-tree", ["board", "retain", "--ttl", "1h", foreign])
+        assert op("board", "topics", "--json") == before
+        # Agent's base reach works with no capability and has a different
+        # contract from board_observe. Peer scope controls addressing others.
+        grant("none", "subtree")
+        check("agent-send/own-tree", ["agent", "send", "--topic", own, "--data", "agent-marker"], True)
+        check("agent-subscribe/own-tree", ["agent", "subscribe", "--topic", own], True)
+        check("agent-read/own-tree", ["agent", "read", "--topic", own], True, "agent-marker")
+        check("agent-unsubscribe/own-tree", ["agent", "unsubscribe", "--topic", own], True)
+        chat = "chat." + target[:8]
+        # Do not add contacts while testing the peer bit, or later requests
+        # would be admitted by that contact rather than the bit being tested.
+        check("agent-peer/missing-bit", ["agent", "send", "--no-contact", "--topic", chat, "--data", "peer-marker"])
+        grant("board_peer", "ids:" + actor)
+        check("agent-peer/outside-scope", ["agent", "send", "--no-contact", "--topic", chat, "--data", "peer-marker"])
+        grant("board_peer", "ids:" + target)
+        check("agent-peer/allowed", ["agent", "send", "--no-contact", "--topic", chat, "--data", "peer-marker"], True)
+        grant("none", "global")
+        check("agent-read/foreign-tree", ["agent", "read", "--topic", foreign])
+        grant("board_observe", "global")
+        check("agent-subscribe/foreign-observer", ["agent", "subscribe", "--topic", foreign], True)
+        check("agent-read/foreign-observer", ["agent", "read", "--topic", foreign], True, "foreign-marker")
+        check("agent-unsubscribe/foreign-observer", ["agent", "unsubscribe", "--topic", foreign], True)
+        # Membership grants and contact clearing are scoped writes on another
+        # task, so target is a real sibling throughout these tests.
+        for verb in ("subscribe", "unsubscribe"):
+            matrix("board-" + verb, ["board", verb, target, "chat." + target[:8]],
+                   "board_member", observe=lambda: op("board", "subscribers", "--json"))
+        op("board", "send", "--topic", "chat." + target[:8], "--reply-to", "chat." + actor[:8],
+           "--data", "contact-marker", "--no-wake")
+        matrix("board-clear-contacts", ["board", "clear-contacts", target], "board_purge",
+               filtered_outside="no such task", observe=lambda: op("exec", target, c.cli[0], "agent", "contacts"))
+        # Retraction/purge operate on a real retained message.
+        sent = op("board", "send", "--topic", own, "--data", "retract-marker", "--no-wake")
+        seq = str(json.loads(sent)["seq"])
+        c.ids["board-seq"] = seq
+        matrix("board-retract", ["board", "retract", "--seq", seq, own], "board_purge",
+               scoped=False, observe=observe_board)
+        matrix("board-purge", ["board", "purge", own], "board_purge", scoped=False, observe=observe_board)
+        grant("spawn", "global")
+        child = request("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash")["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", child)
+        c.ids["board-child"] = child
+        original_target = target
+        target = child
+        for verb in ("join", "leave"):
+            matrix("board-" + verb, ["board", verb, child, own], "board_member",
+                   observe=lambda: op("board", "subscribers", "--json", own))
+        op("cancel", child)
+        target = original_target
+        grant("none", "subtree")
+        op("board", "send", "--topic", "chat." + actor[:8], "--data", "inbox-marker", "--no-wake")
+        check("agent-inbox/own", ["agent", "inbox", "--json"], True, "inbox-marker")
+        for verb in ("subscriptions", "contacts", "thread", "retained"):
+            argv = ["agent", verb] + (["--self"] if verb == "retained" else [])
+            check("agent-" + verb + "/own", argv, True)
+        matrix("agent-topics", ["agent", "topics"], "board_observe", scoped=False)
+
+    if selected("watchers"):
+        # Notify is a separate sink permission; arming without it must not
+        # leave a watcher behind. A board sink must satisfy board reach.
+        for label, argv in (
+            ("await-idle", ["session", "await-idle", "--notify", "--threshold-ms", "60000", target]),
+            ("await-progress", ["await-progress", "--notify", target]),
+        ):
+            observe = lambda: op("session", "await-idle", "ls")
+            grant("none", "global")
+            before = observe()
+            check(label + "/missing-notify", argv)
+            assert observe() == before
+            grant("notify", "ids:" + actor)
+            check(label + "/invisible-target", argv)
+            grant("notify", "ids:" + target)
+            r = check(label + "/armed", argv, True)
+            watcher = re.search(r'watcher_id"?\s*[:=]\s*(\d+)', r["out"] + r["err"]).group(1)
+            c.ids[label + "-watcher"] = watcher
+            grant("none", "ids:" + target)
+            check(label + "/another-connection-can-disarm-own", ["session", "await-idle", "kill", watcher], True)
+        grant("none", "global")
+        own = "tree." + actor + ".watcher"
+        check("await-idle/own-board-sink", ["session", "await-idle", "--threshold-ms", "60000", "--topic", own, target], True)
+        check("await-idle/foreign-board-sink", ["session", "await-idle", "--threshold-ms", "60000",
+                                               "--topic", "tree." + target + ".watcher", target])
+        # A task can set its own progress without any bit. Clearing another
+        # task requires cancel over that task.
+        check("progress/self", ["progress", "authz-progress"], True, unchanged=False)
+        assert c.state()[actor]["progress"] == "authz-progress"
+        op("exec", target, c.cli[0], "progress", "target-progress")
+        matrix("progress-clear", ["progress", "--clear", "--task", target], "cancel", mutates=True)
+        assert c.state()[target]["progress"] == ""
+
+    if selected("credential"):
+        # The keygen/bind flow keeps the disposable private keys on disk and
+        # out of command output. Only public keys and credential ids are read.
+        key = fixture / "credential.key"
+        public = re.search(r"[0-9a-f]{64}", op("credential", "keygen", "--out", str(key))).group(0)
+        argv = ["credential", "new", "--ttl", "1h", "--pubkey", public,
+                "--caps", "exec_view", "--scope", "ids:" + target]
+        grant("none", "global")
+        check("credential-issue/missing-bit", argv)
+        grant("credential_issue,exec_view", "global", "--delegate-caps", "exec_view", "--delegate-scope", "global")
+        r = check("credential-issue/allowed", argv, True, unchanged=False)
+        cred = re.search(r"[0-9a-f]{32}", r["out"]).group(0)
+        c.ids["credential"] = cred
+        op("credential", "bind", "--file", str(key), cred)
+
+        def credential_request(keyfile):
+            # The outer launcher is an agent, but the tested client must
+            # authenticate using ONLY the credential file, with no task ticket
+            # or operator PSK inherited from its launcher.
+            code = ("import os,subprocess,sys,json; "
+                    "env={k:v for k,v in os.environ.items() if not k.startswith('HARNESS_')}; "
+                    "p=subprocess.run(sys.argv[1:],env=env,capture_output=True,text=True,timeout=10); "
+                    "print(json.dumps(dict(code=p.returncode,out=p.stdout,err=p.stderr)))")
+            def invoke(*argv):
+                return json.loads(op("exec", actor, "python3", "-c", code, c.cli[0],
+                                     "--server-cid", c.args.server_cid,
+                                     "--credential-file", str(keyfile), *argv))
+            return invoke
+
+        cr = credential_request(key)
+        check("credential-identity/whoami", ["whoami"], True, cred, request_fn=cr)
+        check("credential-identity/snapshot-in-scope", ["session", "snapshot", target], True, request_fn=cr)
+        check("credential-identity/missing-exec-bit", ["exec", target, "echo", "forbidden"], request_fn=cr)
+        check("credential-identity/snapshot-outside-scope", ["session", "snapshot", actor], request_fn=cr)
+        key2 = fixture / "replacement.key"
+        pub2 = re.search(r"[0-9a-f]{64}", op("credential", "keygen", "--out", str(key2))).group(0)
+        rekey = ["credential", "rekey", "--ttl", "1h", "--pubkey", pub2, cred]
+        grant("none", "global")
+        check("credential-rekey/missing-bit", rekey)
+        grant("credential_issue,exec_view", "global", "--scope-for", "credential_issue=ids:" + actor)
+        check("credential-rekey/outside-scope", rekey)
+        check("credential-old-key/still-works-after-refusal", ["session", "snapshot", target], True, request_fn=cr)
+        grant("credential_issue,exec_view", "global")
+        check("credential-rekey/allowed", rekey, True, unchanged=False)
+        op("credential", "bind", "--file", str(key2), cred)
+        check("credential-old-key/refused-after-rekey", ["session", "snapshot", target], request_fn=cr)
+        cr2 = credential_request(key2)
+        check("credential-new-key/allowed", ["session", "snapshot", target], True, request_fn=cr2)
+        original_target = target
+        target = cred
+        matrix("credential-revoke", ["credential", "revoke", cred], "cancel", mutates=True)
+        check("credential-revoked-key/refused", ["session", "snapshot", original_target], request_fn=cr2)
+        target = original_target
+
+    if selected("schedule"):
+        # Editing/removing/listing schedules are distinct from creating and
+        # running them; use an unbound schedule so creation exercises spawn.
+        argv = ["schedule", "new", "--cron", "0 0 1 1 *", "--tz", "UTC",
+                "--repo", c.args.repo, "--agent", "bash", "--oneshot",
+                "--prompt", "echo scheduled-child", "--deadline", "20s"]
+        grant("schedule_edit", "global")
+        check("schedule-pending/missing-spawn", argv)
+        grant("schedule_edit,spawn", "global")
+        r = check("schedule-pending/create", argv, True)
+        sid = re.search(r"schedule new ([0-9a-f]{32})", r["out"]).group(1)
+        c.ids["extended-schedule"] = sid
+        grant("none", "ids:" + actor)
+        # An unbound schedule's visibility is its creator's subtree.
+        check("schedule-list/creator", ["schedule", "ls", "--json"], True, sid)
+        check("schedule-show/creator", ["schedule", "show", "--json", sid], True, sid)
+        before = op("schedule", "show", "--json", sid)
+        check("schedule-edit/missing-bit", ["schedule", "edit", "--prompt", "echo edited", sid])
+        assert op("schedule", "show", "--json", sid) == before
+        grant("schedule_edit,spawn", "global")
+        check("schedule-edit/allowed", ["schedule", "edit", "--prompt", "echo edited", sid], True)
+        assert json.loads(op("schedule", "show", "--json", sid))["prompt"] == "echo edited"
+        grant("schedule_run,spawn", "global")
+        check("schedule-first-fire/allowed", ["schedule", "run", sid], True, unchanged=False)
+        detail = json.loads(op("schedule", "show", "--json", sid))
+        child = detail["task_id"]
+        c.ids["scheduled-child"] = child
+        c.wait_done(child)
+        grant("none", "ids:" + actor)
+        check("schedule-bound/show-hidden", ["schedule", "show", "--json", sid])
+        grant("schedule_edit,resume", "ids:" + child)
+        check("schedule-bound/edit-allowed", ["schedule", "edit", "--prompt", "echo rebound", sid], True)
+        grant("none", "global")
+        before = op("schedule", "show", "--json", sid)
+        check("schedule-rm/missing-bit", ["schedule", "rm", sid])
+        assert op("schedule", "show", "--json", sid) == before
+        grant("schedule_edit", "ids:" + child)
+        check("schedule-rm/allowed", ["schedule", "rm", sid], True, unchanged=False)
+
+    if selected("forward"):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"forward-marker\n")
+            def log_message(self, *unused):
+                pass
+        http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        backend = http.server_port
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp.bind(("127.0.0.1", 0))
+        udp.settimeout(.2)
+        udp_port = udp.getsockname()[1]
+        stop = threading.Event()
+        def echo():
+            while not stop.is_set():
+                try:
+                    data, addr = udp.recvfrom(4096)
+                    udp.sendto(data, addr)
+                except TimeoutError:
+                    pass
+        thread = threading.Thread(target=echo, daemon=True)
+        thread.start()
+        # The helper keeps the forwarding client alive until a real round
+        # trip completes, then closes it. Failed opens return their actual
+        # CLI error instead of being treated as a successful timeout.
+        code = '''import subprocess,sys,select,os,time,json,socket,urllib.request
+port=int(sys.argv[1]);kind=sys.argv[2]
+p=subprocess.Popen(sys.argv[3:],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+buf=b"";code=None;end=time.monotonic()+8
+try:
+ while time.monotonic()<end:
+  if select.select([p.stdout],[],[],.1)[0]:
+   block=os.read(p.stdout.fileno(),65536)
+   buf+=block
+  if b", fwd " in buf:
+   if kind=="udp":
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(3)
+    s.sendto(b"udp-marker",("127.0.0.1",port));data=s.recv(4096);s.close()
+    assert data==b"udp-marker",data
+   else:
+    data=urllib.request.urlopen("http://127.0.0.1:"+str(port),timeout=3).read()
+    assert b"forward-marker" in data,data
+   buf=data;code=0;break
+  if p.poll() is not None:
+   code=p.returncode;break
+ assert code is not None,("forward did not become ready",buf)
+ print(json.dumps(dict(code=code,out=buf.decode(errors="replace"),err="")))
+finally:
+ if p.poll() is None:p.terminate()
+ p.wait(timeout=5)
+'''
+        try:
+            matrix("forward-raw", ["forward", "-W", "127.0.0.1:" + str(backend),
+                                   "--http-path", "/", target], "forward_local", contains="forward-marker")
+            for direction, cap in (("-L", "forward_local"), ("-R", "forward_remote")):
+                for protocol in ("tcp", "udp"):
+                    with socket.socket() as reserve:
+                        reserve.bind(("127.0.0.1", 0))
+                        port = reserve.getsockname()[1]
+                    def forward_request(*argv):
+                        return json.loads(op("exec", actor, "python3", "-c", code,
+                                             str(port), protocol, c.cli[0], *argv))
+                    spec = f"127.0.0.1:{port}:127.0.0.1:{udp_port if protocol == 'udp' else backend}/{protocol}"
+                    matrix("forward-" + direction + "-" + protocol,
+                           ["forward", direction, spec, target], cap,
+                           contains="udp-marker" if protocol == "udp" else "forward-marker",
+                           request_fn=forward_request, observe=lambda: op("forward", "ls", "--json"))
+            argv = ["forward", "-W", "127.0.0.1:" + str(backend), "--http-path", "/", target]
+            grant("forward_local", "ids:" + target, "--scope-for", "forward_local=ids:" + target,
+                  "--grant-condition", "forward_local=ports:" + str(backend + 1))
+            check("forward-port-condition/wrong-port", argv)
+            grant("forward_local", "ids:" + target, "--scope-for", "forward_local=ids:" + target,
+                  "--grant-condition", "forward_local=ports:" + str(backend))
+            check("forward-port-condition/allowed-port", argv, True, "forward-marker")
+        finally:
+            http.shutdown()
+            http.server_close()
+            stop.set()
+            thread.join(timeout=2)
+            udp.close()
+
+    if selected("runner"):
+        runner_bin = str(Path(c.cli[0]).with_name("agent-runner"))
+        keyfile = fixture / "runner-key"
+        p = subprocess.run([runner_bin, "--runner-key-file", str(keyfile), "--print-pubkey"],
+                           capture_output=True, text=True, check=True)
+        public = re.search(r"[0-9a-f]{64}", p.stdout).group(0)
+        c.ids["runner-key"] = public
+        matrix("runner-enroll", ["runner", "enroll", "--label", "authz-fixture", public],
+               "runner_enroll", scoped=False, observe=lambda: op("runner", "keys", "--json"))
+        with socket.socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            candidate = "ws:127.0.0.1:" + str(reserved.getsockname()[1]) + "-*"
+        previous_records = set(re.findall(r"(?m)^([0-9a-f]{8})\b", op("runner", "dial", "ls")))
+        matrix("runner-dial-add", ["runner", "dial", "add", "--key", public, candidate],
+               "runner_admin", scoped=False,
+               observe=lambda: re.findall(r"(?m)^([0-9a-f]{8})\b", op("runner", "dial", "ls")))
+        records = op("runner", "dial", "ls")
+        # The dial record id is an eight-hex identifier at the row's start.
+        rid = (set(re.findall(r"(?m)^([0-9a-f]{8})\b", records)) - previous_records).pop()
+        c.ids["dial-record"] = rid
+        matrix("runner-dial-rm", ["runner", "dial", "rm", rid], "runner_admin", scoped=False,
+               observe=lambda: re.findall(r"(?m)^([0-9a-f]{8})\b", op("runner", "dial", "ls")))
+        slave = subprocess.Popen([runner_bin, "--runner-key-file", str(keyfile),
+                                  "--server-cid", c.args.server_cid, "--roots", c.args.repo,
+                                  "--no-worktree", "--agent-bin", "bash"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            end = time.monotonic() + 10
+            while True:
+                matches = [r for r in json.loads(op("ls", "--json"))["runners"] if r.get("key") == public]
+                if matches:
+                    break
+                assert time.monotonic() < end, "auxiliary runner did not register"
+                time.sleep(.1)
+            slave_id = matches[0]["id"]
+            c.ids["auxiliary-runner"] = slave_id
+            grant("none", "global")
+            check("runner-kick/missing-bit", ["runner", "kick", slave_id])
+            assert any(r["id"] == slave_id for r in json.loads(op("ls", "--json"))["runners"])
+            grant("runner_enroll", "global")
+            check("runner-kick/allowed", ["runner", "kick", slave_id], True)
+        finally:
+            slave.terminate()
+            slave.wait(timeout=5)
+        matrix("runner-unenroll", ["runner", "unenroll", public], "runner_enroll", scoped=False,
+               observe=lambda: op("runner", "keys", "--json"))
+
+    if selected("connection"):
+        assert c.args.connection_probe, "build connection_probe.go and pass --connection-probe"
+        grant("exec_run", "ids:" + target)
+        probe = subprocess.Popen(c.cli + ["exec", actor, c.args.connection_probe, c.args.server_cid],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True, bufsize=1)
+        def connected(*argv):
+            probe.stdin.write(json.dumps(list(argv)) + "\n")
+            probe.stdin.flush()
+            line = probe.stdout.readline()
+            assert line, "persistent connection probe ended"
+            return json.loads(line)
+        argv = ["exec", target, "echo", "connected-marker"]
+        try:
+            check("same-connection/initially-allowed", argv, True, "connected-marker", request_fn=connected)
+            grant("none", "global")
+            check("same-connection/revoked-bit", argv, request_fn=connected)
+            grant("exec_run", "ids:" + actor)
+            check("same-connection/narrowed-scope", argv, request_fn=connected)
+            grant("exec_run", "ids:" + target)
+            check("same-connection/restored-grant", argv, True, "connected-marker", request_fn=connected)
+        finally:
+            probe.stdin.close()
+            try:
+                probe.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                probe.terminate()
+                probe.wait(timeout=5)
+
+    if selected("limits"):
+        argv = ["session", "new", "-d", "--repo", c.args.repo, "--agent", "bash", "--oneshot", "--prompt", "true"]
+        grant("spawn", "global", "--spawn-depth", "0")
+        check("spawn-limit/depth-zero", argv)
+        grant("spawn", "global", "--spawn-depth", "unbounded", "--max-descendants", "0")
+        check("spawn-limit/descendants-zero", argv)
+        grant("spawn", "global", "--max-descendants", "unbounded")
+        r = check("spawn-limit/restored", argv, True, unchanged=False)
+        child = r["out"].strip()
+        c.ids["limit-child"] = child
+        c.wait_done(child)
+    if selected("transcript"):
+        # Only an artificial session under an explicitly isolated directory is
+        # read. Never search the operator's real agent history for fixtures.
+        assert c.args.transcript_root, "set dummy PI_CODING_AGENT_SESSION_DIR and pass --transcript-root"
+        directory = Path(c.args.transcript_root) / actor
+        directory.mkdir(parents=True)
+        sid = "authz-session-" + actor
+        session = directory / (sid + ".jsonl")
+        session.write_text(json.dumps({"type": "session", "id": sid, "cwd": c.args.repo,
+                                       "timestamp": "2026-11-30T00:00:00Z"}) + "\n" +
+                           json.dumps({"type": "message", "message": "artificial-transcript-marker"}) + "\n")
+        matrix("transcript-ls", ["transcript", "ls", target], "transcript_read,exec_run", contains=sid)
+        matrix("transcript-files", ["transcript", "ls", target, sid], "transcript_read,exec_run", contains=sid)
+        matrix("transcript-get", ["transcript", "get", target, sid, session.name],
+               "transcript_read,exec_run", contains="artificial-transcript-marker")
+        grant("transcript_read", "ids:" + target)
+        r = check("transcript-shared/hidden-without-exec-run", ["transcript", "ls", target], True)
+        assert sid not in r["out"]
+
+    if c.args.record_default and selected("default-record"):
+        # This section uses its own dummy server started with --record. The
+        # original explicit-record cases run against the ordinary default.
+        task = c.new("default-record-target", "--oneshot", "--prompt", "echo default-marker")
+        c.wait_done(task)
+        assert "default-marker" in op("record", "get", task)
+        argv = ["session", "new", "-d", "--agent", "bash", "--resume", task,
+                "--oneshot", "--prompt", "echo default-resumed"]
+        grant("resume", "ids:" + task)
+        # Saying nothing uses the server's recording authority, not the
+        # requester's record_persist bit. Its target scope still applies.
+        check("default-record-resume/server-default-authorizes", argv, True, unchanged=False)
+        c.wait_done(task)
+        assert "default-resumed" in op("record", "get", task)
+        grant("resume,record_persist", "global", "--scope-for", "record_persist=ids:" + actor)
+        check("default-record-resume/record-outside-scope", argv)
+        grant("resume,record_persist", "ids:" + task)
+        check("default-record-resume/allowed", argv, True, unchanged=False)
+        c.wait_done(task)
+        assert "default-resumed" in op("record", "get", task)
+        grant("resume,record_persist", "global", "--scope-for", "record_persist=ids:" + actor)
+        check("default-record-resume/explicit-off", argv + ["--no-record"], True, unchanged=False)
+        c.wait_done(task)
+        assert c.state()[task]["run"] == 4
+        p = subprocess.run(c.cli + ["record", "get", task + "#4"], capture_output=True, text=True, timeout=10)
+        assert p.returncode != 0
+
+    if selected("stream"):
+        original_target = target
+        target = c.new("stream-target", "--agent", "authz-stream", "--stream", "--prompt", "fixture")
+        log = root / ("authz-stream-" + target + ".jsonl")
+        read_log = lambda: log.read_text() if log.exists() else ""
+        # A real observer must receive replayed data before it is detached;
+        # merely opening the command and timing out does not establish access.
+        follow_code = '''import subprocess,sys,select,os,time,json
+p=subprocess.Popen(sys.argv[1:],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+buf=b"";code=None;end=time.monotonic()+8
+try:
+ while time.monotonic()<end:
+  if select.select([p.stdout],[],[],.1)[0]:buf+=os.read(p.stdout.fileno(),65536)
+  if b"stream-initial-marker" in buf:code=0;break
+  if p.poll() is not None:code=p.returncode;break
+ assert code is not None,("no stream data",buf)
+ print(json.dumps(dict(code=code,out=buf.decode(errors="replace"),err="")))
+finally:
+ if p.poll() is None:p.terminate()
+ p.wait(timeout=5)
+'''
+        def follow(*argv):
+            return json.loads(op("exec", actor, "python3", "-c", follow_code, c.cli[0], *argv))
+        matrix("stream-attach", ["session", "stream", "attach", target], "exec_view",
+               contains="stream-initial-marker", request_fn=follow)
+        for verb, extra in (("turn", ["stream-turn-marker"]), ("interrupt", []),
+                            ("approve", ["--allow", target, "approval-1"]),
+                            ("answer", ["--answer", "choice=yes", target, "question-1"])):
+            argv = ["session", "stream", verb]
+            argv += extra if verb in ("approve", "answer") else [target, *extra]
+            before_lines = len(read_log().splitlines())
+            matrix("stream-" + verb, argv, "exec_cowrite", observe=read_log)
+            end = time.monotonic() + 5
+            while len(read_log().splitlines()) == before_lines and time.monotonic() < end:
+                time.sleep(.1)
+            assert len(read_log().splitlines()) == before_lines + 1, (verb, read_log())
+        matrix("stream-finish", ["session", "stream", "finish", target], "exec_cowrite", mutates=True)
+        c.wait_done(target)
+        assert c.state()[target]["status"] == "succeeded"
+        target = original_target
+
+    if selected("taps"):
+        owner = subprocess.Popen(c.cli + ["exec", target, "sh", "-c",
+                                          "while :; do echo exec-tap-marker; sleep 0.1; done"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            end = time.monotonic() + 10
+            while True:
+                rows = [json.loads(line) for line in op("exec", "ls", "--json").splitlines()]
+                entries = [r for r in rows if r["task_id"] == target]
+                if entries:
+                    break
+                assert time.monotonic() < end
+                time.sleep(.1)
+            eid = str(entries[0]["exec_id"])
+            matrix("exec-tap", ["exec", "tap", "--raw", "--chan", "stdout", eid], "exec_tap",
+                   contains="exec-tap-marker", request_fn=bounded("exec-tap-marker"))
+        finally:
+            owner.terminate()
+            owner.wait(timeout=5)
+        class EchoHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"forward-tap-marker")
+            def log_message(self, *unused):
+                pass
+        http = ThreadingHTTPServer(("127.0.0.1", 0), EchoHandler)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        with socket.socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            port = reserved.getsockname()[1]
+        forward = subprocess.Popen(c.cli + ["forward", "-L", f"127.0.0.1:{port}:127.0.0.1:{http.server_port}", target],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stop = threading.Event()
+        def traffic():
+            import urllib.request
+            while not stop.wait(.1):
+                try:
+                    urllib.request.urlopen("http://127.0.0.1:" + str(port), timeout=1).read()
+                except OSError:
+                    pass
+        traffic_thread = threading.Thread(target=traffic, daemon=True)
+        traffic_thread.start()
+        try:
+            end = time.monotonic() + 10
+            while True:
+                entries = [json.loads(line) for line in op("forward", "ls", "--json").splitlines()]
+                entries = [r for r in entries if r["bind_port"] == port]
+                if entries:
+                    break
+                assert time.monotonic() < end
+                time.sleep(.1)
+            fid = str(entries[0]["forward_id"])
+            matrix("forward-tap", ["forward", "tap", "--raw", "--dir", "from-target", fid], "forward_tap",
+                   contains="forward-tap-marker", request_fn=bounded("forward-tap-marker"))
+        finally:
+            stop.set()
+            traffic_thread.join(timeout=2)
+            forward.terminate()
+            forward.wait(timeout=5)
+            http.shutdown()
+            http.server_close()
+
+    if selected("pubsub"):
+        grant("none", "ids:" + actor)
+        check("notify-watch/confined-denied", ["notify-watch"], request_fn=bounded())
+        op("notify", "authz-notification-marker")
+        grant("none", "global")
+        check("notify-watch/global-delivery", ["notify-watch"], True,
+              "authz-notification-marker", request_fn=bounded("authz-notification-marker"))
+        # Both publishes go to one already-connected subscriber. Create the
+        # second task only after scope narrowing, so no backlog can contain it.
+        grant("none", "global")
+        thread_error = []
+        visible = []
+        hidden = []
+        def publish():
+            try:
+                time.sleep(1)
+                visible.append(c.new("watch-visible"))
+                time.sleep(.5)
+                grant("none", "ids:" + actor)
+                second = c.new("watch-hidden")
+                hidden.append(second)
+            except Exception as e:
+                thread_error.append(e)
+        publisher = threading.Thread(target=publish)
+        publisher.start()
+        try:
+            r = check("watch/live-scope-narrowing", ["watch"], True, unchanged=False,
+                      request_fn=bounded(seconds=6))
+        finally:
+            publisher.join(timeout=10)
+        assert not thread_error, thread_error
+        assert visible and visible[0][:12] in r["out"], r
+        assert hidden and hidden[0][:12] not in r["out"], r
+        for task in visible + hidden:
+            op("cancel", task)
+
+    if selected("workspace"):
+        # Workspace declarations are local client configuration; the CLI
+        # intentionally skips reading config inside a task. Check them from
+        # the standalone client against an explicit disposable config file.
+        # These are local wrapper checks, not restricted-identity admissions.
+        config = fixture / "workspace.config"
+        config.write_text("")
+        def workspace(*argv):
+            p = subprocess.run(c.cli + ["--config", str(config), *argv], capture_output=True,
+                               text=True, timeout=15)
+            return dict(code=p.returncode, out=p.stdout, err=p.stderr)
+        grant("none", "global")
+        before = op("forward", "ls", "--json")
+        check("workspace-save/local", ["workspace", "save", "authz-fixture"], True, request_fn=workspace)
+        check("workspace-forward-add/local", ["workspace", "forward", "add", "-L", "49151:127.0.0.1:9",
+                                               "authz-fixture", target], True, request_fn=workspace)
+        assert target in config.read_text()
+        check("workspace-ls/local", ["workspace", "ls"], True, "authz-fixture", request_fn=workspace)
+        check("workspace-show/local", ["workspace", "show", "authz-fixture"], True, target, request_fn=workspace)
+        check("workspace-forward-rm/local", ["workspace", "forward", "rm", "-L", "49151:127.0.0.1:9",
+                                              "authz-fixture", target], True, request_fn=workspace)
+        check("workspace-rm/local", ["workspace", "rm", "authz-fixture"], True, request_fn=workspace)
+        assert "[workspace" not in config.read_text()
+        assert op("forward", "ls", "--json") == before
+
+    if selected("ssh"):
+        with socket.socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            port = reserved.getsockname()[1]
+        hostkey = fixture / "ssh-host-key"
+        gateway = subprocess.Popen(c.cli + ["exec", actor, c.cli[0], "ssh-gateway",
+                                            "--listen", f"127.0.0.1:{port}", "--host-key", str(hostkey)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        def ssh(*unused):
+            p = subprocess.run(["ssh", "-F", "none", "-o", "StrictHostKeyChecking=no",
+                                "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
+                                "-o", "BatchMode=yes", "-p", str(port), target + "@127.0.0.1",
+                                "echo ssh-exec-marker"], capture_output=True, text=True, timeout=10)
+            return dict(code=p.returncode, out=p.stdout, err=p.stderr)
+        try:
+            end = time.monotonic() + 10
+            while True:
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=.2):
+                        break
+                except OSError:
+                    assert gateway.poll() is None, "gateway exited before listening"
+                    assert time.monotonic() < end, "gateway did not listen"
+                    time.sleep(.1)
+            matrix("ssh-gateway-exec", ["exec", target, "echo", "ssh-exec-marker"], "exec_run",
+                   contains="ssh-exec-marker", request_fn=ssh)
+        finally:
+            gateway.terminate()
+            gateway.wait(timeout=5)

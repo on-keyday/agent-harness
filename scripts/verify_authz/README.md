@@ -1,0 +1,115 @@
+# Live authorization verification
+
+Run every implemented case, including setup, comparison and cleanup:
+
+```bash
+python3 scripts/verify_authz
+```
+
+Requires Git, Go, make, Python, a POSIX bash, an SSH client, and permission to
+listen on loopback. This is currently a Linux verification suite. The existing
+repository Python bootstrap prepares `scripts/.venv` when necessary.
+
+The runner builds the current checkout and baseline `a2496ff4` (extracted to a
+temporary directory). It uses the **same current CLI binary** against both
+server/runner revisions. Each revision gets an ordinary dummy and a separate
+dummy with server-default recording enabled. Only disposable repositories,
+keys, data directories and loopback listeners are used; the live fleet is not
+contacted. All started dummy instances are stopped even when a case fails.
+
+The printed evidence directory retains per-revision case results, incidental
+transport diagnostics and `comparison.json`. A failed assertion or a
+difference between revisions produces a nonzero exit code. Results saved by a
+partial/failed run do not mean that the whole suite passed.
+
+## Cases
+
+- Core open, resume, recording, schedule and kill cases.
+- File transfer/listing, directory/file writes and an actual external-editor
+  round trip; read-only Git queries.
+- View/control attach, cowriter send/exec, resize and independent requirements.
+- Record read/delete/on/off and retention in both directions; server-default
+  recording versus explicit record-on/off.
+- Task/runner visibility in lists; strict-descendant rename/re-grant,
+  operator-only parent changes, cancel/prune/restore and spawn limits.
+- Host logs, runner enroll/dial records/kick/unenroll, actions and conditioned
+  command execution.
+- Board observation, send/wake, retention/archive/flush/retract/purge,
+  subscriptions/membership/contacts, agent base reach and peer scope.
+- Idle/progress watcher sink requirements, visibility, ownership and progress
+  writes/clears.
+- Credential identity, scoped access, re-key, old-key rejection and revocation.
+- Pending/bound schedule create/edit/list/show/run/remove and stored grants
+  after creator revocation.
+- Local/remote TCP and UDP forwarding with real data, raw forwarding, port
+  conditions, exec/forward taps with actual bytes.
+- Repeated requests on **one connection** across capability revocation, scope
+  narrowing and restoration; pubsub delivery before/after live scope narrowing.
+- Artificial transcript listing/reading in an isolated store, including the
+  extra permission required for a shared directory.
+- Stream view/turn/interrupt/approve/answer/finish against a deterministic
+  neutral adapter, checking the adapter's received input and final task state.
+- Standalone workspace configuration round trips and restricted SSH-gateway
+  command execution. Workspace cases are local-client checks, not evidence of
+  restricted remote authorization; the CLI intentionally ignores workspace
+  config inside tasks.
+
+Most remote admission cases execute the tested CLI inside a task with that
+task's runner-issued ticket. The same-connection cases run `connection_probe.go`
+with that ticket and use the actual CLI client library, holding one client
+across requests. Operator connections prepare fixtures and independently
+observe effects. Credential cases instead use an isolated credential file and
+remove all inherited harness authentication variables from the tested client.
+No private key or ticket is printed or placed in results.
+
+Successful cases have effect/data assertions. Negative cases check task state
+and relevant non-task state, such as file bytes, schedule definitions or live
+registry entries. Some commands filter an unreachable target and return exit
+zero; those cases assert the filtered response and unchanged state rather than
+requiring an error exit.
+
+The comparison covers allow/refuse decisions, CLI exit codes and normalized
+refusal messages. Task/object identifiers, repo roots, ephemeral loopback
+ports and editor temporary-file names differ between fresh instances and are
+normalized. Successful terminal output and timing are checked semantically,
+not compared byte for byte. The known `received cancel for unknown stream`
+client diagnostic is retained separately, not confused with an authorization
+response. A panic or Python traceback always fails the case, including a
+case that expected an authorization refusal.
+
+The expanded suite exposed a pre-existing CLI panic on refused remote-forward
+setup: error cleanup and deferred cleanup both closed one channel. Cleanup is
+now idempotent and remote-forward setup failures propagate a nonzero exit
+status. Both server revisions use this same fixed CLI; the differential test
+compares server authorization, not the historical client panic.
+
+## Re-run selected groups
+
+For an already running dummy, load its environment and pass explicit options:
+
+```bash
+eval "$(scripts/dummy-harness.sh env --name <instance>)"
+python3 scripts/verify_authz --suite extended --sections files,record \
+  --cli "$PWD/bin/harness-cli" --server-cid "$CID" --repo "$REPO" \
+  --output <results.json>
+```
+
+`--suite core` runs the original 43-case matrix. Omit `--suite`/`--sections`
+to select all groups against an explicitly supplied instance. `connection`
+needs `--connection-probe` built from `connection_probe.go`; `transcript`
+needs `--transcript-root` matching that dummy runner's isolated
+`PI_CODING_AGENT_SESSION_DIR` and the `pi` transcript store. `stream` needs the
+`authz-stream` profile using `stream_fixture.py` as its adapter. The
+`default-record` group needs `--record-default` and a server started with
+`--record`. The no-argument runner supplies all of these automatically.
+
+## Limits
+
+All implemented cases does not mean every CLI option combination or every
+server execution path. This suite does not establish Windows/macOS behavior,
+TUI/WebUI rendering, TUN/IP-link operation requiring network-administration
+privileges, all control/data-plane transport combinations, or concurrent
+race outcomes. It does not emulate a real model's behavior. Local catalogs,
+help, credential key-file formatting and client-only UI commands are not
+remote authorization entry points. The gate's static guards and deterministic
+race regression tests remain separate checks.

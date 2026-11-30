@@ -298,3 +298,127 @@ func (s ScheduleFire) Grant() authority.Grant
     (cron every minute);
   - forward and exec kills (regression).
 - `make test`, then `python3 scripts/land.py`. Relay the boundary block.
+
+#### Live verification — operator smoke check, 2026-11-30 (JST)
+
+Reverified commit `86b1e068` using binaries built by
+`scripts/dummy-harness.sh up --detach --agent fake --known-psk` in a fresh
+instance. The checks below used its `bash` profile and operator CLI:
+
+- **PASS:** a fresh attached interactive session opened; Ctrl+] detached the
+  client successfully, and `ls --json` reported the session as `detached`.
+- **PASS:** a `--record` one-shot open appeared in `record ls`; `record get`
+  returned the command's expected output.
+- **PASS:** a background one-shot open ran and reached `succeeded`.
+- **PASS:** `schedule new --task` bound that background task; `schedule run`
+  completed with `run_now` / `process_exit`. The every-minute cron then
+  completed with `fired` / `process_exit`. The same task reached run 3 and
+  its recording contained the scheduled command's expected output.
+- **PASS:** a local forward carried an HTTP request successfully (200);
+  `forward kill` removed it from `forward ls --json`.
+- **PASS:** a running `sleep` exec appeared in `exec ls --json`; `exec kill`
+  removed it from the list.
+
+This records a new live verification, not a reconstruction of a prior run.
+
+#### Restricted-identity differential verification — 2026-11-30 (JST)
+
+The operator smoke check above does not verify authorization compatibility.
+`scripts/verify_authz` exercises the following cases using a live
+task's runner-issued identity, against separate dummy instances built from
+`a2496ff4` (the design's pre-migration baseline) and `86b1e068`. Both use the
+same current CLI binary. Operator connections only provision tasks, set their
+grants, observe state and keep objects alive for kill tests.
+
+| Family | Checks |
+|---|---|
+| Fresh attached open | Missing control-seat bit; control-seat scope excludes new children; subtree-scoped spawn/control succeeds, attaches and detaches |
+| Snapshot, exec, record on, session mode | Missing bit; target outside scope; target outside the capability-specific scope; in-scope success |
+| Resume | Missing resume bit; target outside scope; in-scope success increments the run |
+| Recorded resume | Resume held but record bit missing; record scope excludes the target; both requirements satisfied and recorded output retrieved |
+| Fresh recorded spawn | Missing spawn; spawn held but record bit missing; successful recorded child creation |
+| Bound schedule create | Missing schedule-edit; missing resume; bound task outside scope; successful binding |
+| Schedule run | Missing schedule-run; missing resume; bound task outside scope; successful manual run with recorded output |
+| Forward and exec kill | Missing bit; target outside scope; object stays registered after refusal; in-scope kill removes it |
+| Stored schedule grant | After the creator's caps are revoked, both manual and timer firings retain stored `exec_run` scoped to the bound task: exec on self succeeds, exec on an existing sibling is refused |
+
+The final run covers **43 cases: 30 refused and 13 allowed**. Refusals
+preserve task membership, run/status/mode, recording, grant, conditions and
+schedule binding. Schedule refusals also preserve the schedule store/detail;
+kill refusals leave the registered object present. Successful writes have
+separate assertions for their expected effects.
+
+Comparison checks the allowed/refused result, CLI exit code and refusal text.
+Task ids (including short ids), repo roots and exec ids are normalized.
+Intermittent client transport diagnostics (`received cancel for unknown
+stream`) occur on both revisions; they are saved separately from authorization
+responses. Successful terminal output and timing are not compared byte for
+byte. This is a finite live compatibility matrix, not coverage of every
+request variant or concurrent race; B1/B5 and race-only changes are outside
+this differential matrix.
+
+To repeat against each already started dummy, use its environment and the
+same CLI path, changing the instance name and output file for each revision:
+
+```bash
+eval "$(scripts/dummy-harness.sh env --name <instance>)"
+python3 scripts/verify_authz --suite core --cli "$PWD/bin/harness-cli" \
+  --server-cid "$CID" --repo "$REPO" --output <results.json>
+```
+
+Each process must finish successfully before comparing its JSON results.
+The output contains normalized assertions; a sibling `.diagnostics.json`
+file preserves incidental transport logs. Stop both dummy instances after
+verification. The compared results are saved beside this plan as
+`2026-11-30-authz-gate-live-results.json`.
+
+#### Expanded CLI verification — 2026-11-30 (JST)
+
+The verification sources are grouped under `scripts/verify_authz/`. Running
+`python3 scripts/verify_authz` **with no arguments** builds both revisions,
+prepares isolated dummy instances and fixtures, runs every implemented group,
+compares the results and stops every started dummy. Ordinary and
+server-default-recording configurations are separate runs; the caller does
+not need to prepare either. Explicit flags still support selected-case runs.
+See `scripts/verify_authz/README.md` for the setup, groups and limits.
+
+The no-argument entry point completed **340 cases per revision** (336 ordinary,
+4 server-default-recording) against `a2496ff4` and the `86b1e068` worktree.
+There were **zero differences** in allow/refuse/filter results, exit codes or
+normalized refusal messages. Each revision had 146 successful cases and 194
+refused/filtered cases, including 3 filtered no-ops that correctly exit zero.
+The JSON results above now include the expanded matrix.
+
+Added coverage includes files and Git; attach/cowrite/resize; record reads,
+deletion and retention; visibility; descendant-only identity writes and spawn
+limits; host logs, runner management and conditioned actions; Board and agent
+reach; watcher sinks and ownership; credential identity/rekey/revocation;
+pending and bound schedules; real local/remote TCP/UDP data and taps;
+same-connection grant changes and pubsub filtering; artificial transcripts;
+neutral stream requests; local workspace wrappers and SSH-gateway execution.
+Transcript fixtures are created in an isolated store; no user conversation
+history is searched. Workspace cases test local-client configuration, not
+restricted remote admission. Persistent-connection cases use a small Go
+executable holding the real CLI client library connection.
+
+**CLI bug found and fixed by the matrix:** a refused remote-forward setup
+called interrupt cleanup from both its error path and its defer, panicking
+with `close of closed channel`. Cleanup now runs once; remote setup errors
+also propagate as exit code 1 instead of being discarded. Local-forward errors
+return the existing exit-code error type, allowing deferred cleanup to run.
+Both revisions use the same fixed CLI, so this comparison measures server
+authorization rather than the historical client panic. Panics/tracebacks fail
+verification and are never normalized into a refusal. Ephemeral loopback ports
+and editor temporary-file names are normalized; editor files created by the
+verification are cleaned up.
+
+Validation: the no-argument 340-case run; `go test ./cmd/harness-cli`;
+`go test -race ./cmd/harness-cli -run TestInterruptCleanupMayRunFromErrorAndDefer -count=1`;
+`go vet ./cmd/harness-cli ./scripts/verify_authz`; Python compilation and
+`git diff --check`. The server refusal/scope pins and deterministic forward /
+connection-generation regressions also passed a targeted run.
+
+This remains a finite CLI matrix. Cross-platform behavior, TUI/WebUI
+rendering, privileged TUN operation, every transport/option combination and
+concurrent race outcomes are not established by this live run; the README
+keeps these boundaries explicit.

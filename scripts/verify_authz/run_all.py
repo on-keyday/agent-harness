@@ -1,0 +1,127 @@
+"""Build both revisions, run every case group and clean up all dummy instances."""
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+
+BASELINE = "a2496ff4"
+
+
+def main():
+    root = Path(__file__).resolve().parents[2]
+    work = Path(tempfile.mkdtemp(prefix="authz-verification-"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HARNESS_")}
+    env["PI_CODING_AGENT_SESSION_DIR"] = str(work / "transcripts")
+    Path(env["PI_CODING_AGENT_SESSION_DIR"]).mkdir()
+    started = []
+
+    def command(argv, cwd=root, capture=False):
+        p = subprocess.run([str(a) for a in argv], cwd=cwd, env=env,
+                           capture_output=capture, text=True, check=True)
+        return p.stdout if capture else ""
+
+    # Establish the repository's existing Python environment without launching
+    # a server. Baseline scripts use this same environment, avoiding a second
+    # dependency installation or any modification of the operator's settings.
+    prepare = work / "prepare_python.py"
+    prepare.write_text("import sys\nsys.path.insert(0," + repr(str(root / "scripts")) +
+                       ")\nfrom bootstrap import ensure_venv\nensure_venv()\n")
+    command([sys.executable, prepare], capture=True)
+    python = root / "scripts/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    command([python, "-m", "compileall", "-q", root / "scripts/verify_authz"], capture=True)
+    sys.path.insert(0, str(root / "scripts"))
+    from agent_presets import agent_profiles_json
+    profiles = json.loads(agent_profiles_json(["bash"]))
+    profiles.append({"name": "authz-stream", "bin": "bash",
+                     "streamAdapter": str(root / "scripts/verify_authz/stream_fixture.py")})
+    baseline = work / "before"
+    baseline.mkdir()
+    archive = work / "before.tar"
+    command(["git", "archive", "--output", archive, BASELINE])
+    with tarfile.open(archive) as stream:
+        stream.extractall(baseline, filter="data")
+    probe = work / "connection-probe"
+    current = command(["git", "rev-parse", "HEAD"], capture=True).strip()
+    for label, checkout in (("current", root), ("before", baseline)):
+        print("Building", label, flush=True)
+        command(["make", "build"], cwd=checkout, capture=True)
+    command(["go", "build", "-o", probe, root / "scripts/verify_authz/connection_probe.go"], capture=True)
+    # runpy loads precisely that checkout's script. Its dependencies come from
+    # the current venv; its build is skipped because it was completed above.
+    launcher = """import sys,runpy
+sys.path.insert(0,sys.argv[1])
+import bootstrap
+bootstrap.ensure_venv=lambda:None
+ns=runpy.run_path(sys.argv[1]+'/dummy-harness.py',run_name='authz_dummy')
+ns['cmd_up'].__globals__['build']=lambda:None
+raise SystemExit(ns['main'](sys.argv[2:]))
+"""
+
+    def dummy(checkout, *args):
+        return command([python, "-c", launcher, checkout / "scripts", *args], capture=True)
+
+    def instance(checkout, label, recording):
+        name = "authz-" + work.name.removeprefix("authz-verification-") + "-" + label
+        started.append((checkout, name))
+        argv = ["up", "--detach", "--name", name, "--agent", "fake", "--known-psk"]
+        if recording:
+            argv.append("--server-arg=--record")
+        argv += ["--", "--max-tasks", "48", "--agent-transcript-store", "pi",
+                 "--agent-profiles", json.dumps(profiles)]
+        dummy(checkout, *argv)
+        values = {}
+        for line in dummy(checkout, "env", "--name", name).splitlines():
+            if line.startswith("export "):
+                for assignment in shlex.split(line)[1:]:
+                    key, value = assignment.split("=", 1)
+                    values[key] = value
+        return values
+
+    outputs = {}
+    try:
+        for label, checkout in (("before", baseline), ("current", root)):
+            for recording in (False, True):
+                suffix = label + ("-default-record" if recording else "")
+                print("Running", suffix, flush=True)
+                config = instance(checkout, suffix, recording)
+                env["HARNESS_OPERATOR_PSK"] = config["HARNESS_OPERATOR_PSK"]
+                out = work / (suffix + ".json")
+                argv = [python, root / "scripts/verify_authz", "--cli", root / "bin/harness-cli",
+                        "--server-cid", config["CID"], "--repo", config["REPO"],
+                        "--output", out, "--connection-probe", probe,
+                        "--transcript-root", env["PI_CODING_AGENT_SESSION_DIR"]]
+                if recording:
+                    argv += ["--suite", "extended", "--sections", "default-record", "--record-default"]
+                command(argv)
+                outputs[suffix] = json.loads(out.read_text())
+                # End each fixture as soon as its suite finishes; failures
+                # still run the common cleanup below.
+                dummy(checkout, "down", "--name", started[-1][1])
+                started.pop()
+        differences = []
+        for suffix in ("", "-default-record"):
+            a, b = outputs["before" + suffix], outputs["current" + suffix]
+            if len(a) != len(b):
+                differences.append({"suite": suffix or "ordinary", "lengths": [len(a), len(b)]})
+            differences += [{"before": x, "current": y} for x, y in zip(a, b) if x != y]
+        report = {"baseline": BASELINE, "current": current, "results": outputs, "differences": differences}
+        (work / "comparison.json").write_text(json.dumps(report, indent=2) + "\n")
+        print("Results:", work / "comparison.json", flush=True)
+        if differences:
+            print("FAIL:", len(differences), "differences", flush=True)
+            return 1
+        print("PASS:", sum(len(outputs[k]) for k in ("current", "current-default-record")),
+              "cases on each revision; no differences", flush=True)
+        return 0
+    finally:
+        for checkout, name in reversed(started):
+            try:
+                dummy(checkout, "down", "--name", name)
+            except subprocess.CalledProcessError as e:
+                print("Cleanup failed:", name, e, file=sys.stderr)
+        print("Evidence directory:", work, flush=True)

@@ -1,0 +1,2396 @@
+{
+  "baseline": "a2496ff4",
+  "current": "86b1e068d316fd917775cef635507611983c49bd",
+  "cli": "Same current CLI for both server revisions, including the remote-forward cleanup fix",
+  "counts": {
+    "per_revision": 340,
+    "ordinary": 336,
+    "server_default_record": 4,
+    "allowed": 146,
+    "refused_or_filtered": 194,
+    "filtered_noop": 3
+  },
+  "comparison": "Identical results, CLI exit codes and normalized refusal messages; zero differences",
+  "cases": [
+    {
+      "case": "attached-open/missing-seat-bit",
+      "allowed": false,
+      "response": "permission denied: OpenInteractive requires capability exec_control\r\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "attached-open/seat-outside-scope",
+      "allowed": false,
+      "response": "interactive detach_required: you may open this task but not hold its seat (it is outside your exec_control scope); add -d\r\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "attached-open/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "snapshot/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_view,exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "snapshot/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "snapshot/per-cap-outside",
+      "allowed": false,
+      "response": "attach not_found: task \"<target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "snapshot/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "exec/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenExecRun requires capability exec_run\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "exec/outside-scope",
+      "allowed": false,
+      "response": "exec: task \"<target>\" not found (pruned, wrong id, or outside your scope)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "exec/per-cap-outside",
+      "allowed": false,
+      "response": "exec: task \"<target>\" not found (pruned, wrong id, or outside your scope)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "exec/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "record-on/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RecordSwitch requires capability record_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-on/outside-scope",
+      "allowed": false,
+      "response": "record on: not_found: no such task, run or record \u2014 or it is outside your scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-on/per-cap-outside",
+      "allowed": false,
+      "response": "record on: not_found: no such task, run or record \u2014 or it is outside your scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-on/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "mode/missing-bit",
+      "allowed": false,
+      "response": "permission denied: SessionMode requires capability cancel\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "mode/outside-scope",
+      "allowed": false,
+      "response": "session mode not_found: no such task, or it is outside your cancel scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "mode/per-cap-outside",
+      "allowed": false,
+      "response": "session mode not_found: no such task, or it is outside your cancel scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "mode/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "resume/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenInteractive requires capability resume\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "resume/outside-scope",
+      "allowed": false,
+      "response": "interactive resume_not_found: the specified resume task id is unknown (was it pruned, or is the kind a mismatch?)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "resume/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "recorded-resume/missing-record-bit",
+      "allowed": false,
+      "response": "interactive record_not_permitted: recording a session needs record_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "recorded-resume/record-outside-scope",
+      "allowed": false,
+      "response": "interactive record_not_permitted: recording a session needs record_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "recorded-resume/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "spawn/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenInteractive requires capability spawn\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "spawn-record/missing-record-bit",
+      "allowed": false,
+      "response": "interactive record_not_permitted: recording a session needs record_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "spawn-record/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "schedule-create/missing-edit-bit",
+      "allowed": false,
+      "response": "permission denied: ScheduleCreate requires capability schedule_edit\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-create/missing-resume-bit",
+      "allowed": false,
+      "response": "permission denied: ScheduleCreate requires capability resume\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-create/outside-scope",
+      "allowed": false,
+      "response": "schedule new: task_not_reachable: no task <terminal-short> within your reach\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-create/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "schedule-run/missing-run-bit",
+      "allowed": false,
+      "response": "permission denied: ScheduleRun requires capability schedule_run\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-run/missing-resume-bit",
+      "allowed": false,
+      "response": "permission denied: ScheduleRun requires any of resume_exact,resume\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-run/outside-scope",
+      "allowed": false,
+      "response": "schedule run: no_such_schedule: no such schedule, or it is outside your reach\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-run/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "forward-kill/missing-bit",
+      "allowed": false,
+      "response": "forward kill <object-id>: permission denied: KillPortForward requires capability forward_local\npermission denied: KillPortForward requires capability forward_local\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward-kill/outside-scope",
+      "allowed": false,
+      "response": "forward kill <object-id>: forward kill: no such forward <object-id>\nforward kill: no such forward <object-id>\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward-kill/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "exec-kill/missing-bit",
+      "allowed": false,
+      "response": "exec kill <object-id>: exec kill: no such exec <object-id>\nexec kill: no such exec <object-id>\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "exec-kill/outside-scope",
+      "allowed": false,
+      "response": "exec kill <object-id>: exec kill: no such exec <object-id>\nexec kill: no such exec <object-id>\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "exec-kill/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-stored-grant/manual-and-timer",
+      "allowed": true,
+      "response": "both fired after creator revocation; scoped exec allowed on self and refused on sibling",
+      "unchanged": false
+    },
+    {
+      "case": "file-ls/missing-bit",
+      "allowed": false,
+      "response": "permission denied: ListFiles requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-ls/outside-scope",
+      "allowed": false,
+      "response": "file ls: no such task\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-ls/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "file-pull/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenFileTransfer requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-pull/outside-scope",
+      "allowed": false,
+      "response": "file: no such task (id unknown or task already finished)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-pull/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "file-push/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenFileTransfer requires capability file_write\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-push/outside-scope",
+      "allowed": false,
+      "response": "file: no such task (id unknown or task already finished)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-push/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "file-new/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenFileTransfer requires capability file_write (your text is kept at <editor-temp-file>)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-new/outside-scope",
+      "allowed": false,
+      "response": "file: no such task (id unknown or task already finished) (your text is kept at <editor-temp-file>)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-new/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "file-mkdir/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenFileTransfer requires capability file_write\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-mkdir/outside-scope",
+      "allowed": false,
+      "response": "file: no such task (id unknown or task already finished)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-mkdir/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "file-delete/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenFileTransfer requires capability file_write\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-delete/outside-scope",
+      "allowed": false,
+      "response": "file: no such task (id unknown or task already finished)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-delete/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "file-edit/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenFileTransfer requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-edit/outside-scope",
+      "allowed": false,
+      "response": "file: no such task (id unknown or task already finished)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "file-edit/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "git-log/missing-bit",
+      "allowed": false,
+      "response": "permission denied: GitQuery requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-log/outside-scope",
+      "allowed": false,
+      "response": "git: no such task\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-log/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "git-diff/missing-bit",
+      "allowed": false,
+      "response": "permission denied: GitQuery requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-diff/outside-scope",
+      "allowed": false,
+      "response": "git: no such task\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-diff/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "git-show/missing-bit",
+      "allowed": false,
+      "response": "permission denied: GitQuery requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-show/outside-scope",
+      "allowed": false,
+      "response": "git: no such task\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-show/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "git-status/missing-bit",
+      "allowed": false,
+      "response": "permission denied: GitQuery requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-status/outside-scope",
+      "allowed": false,
+      "response": "git: no such task\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-status/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "git-subrepos/missing-bit",
+      "allowed": false,
+      "response": "permission denied: GitQuery requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-subrepos/outside-scope",
+      "allowed": false,
+      "response": "git: no such task\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-subrepos/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "git-file/missing-bit",
+      "allowed": false,
+      "response": "permission denied: GitQuery requires capability file_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-file/outside-scope",
+      "allowed": false,
+      "response": "git: no such task\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "git-file/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "attach-exec_view/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_view,exec_cowrite,exec_control\r\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "attach-exec_view/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<target>\" not found (pruned, or wrong id?): attach: task not found\r\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "attach-exec_view/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "attach-exec_control/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires capability exec_control\r\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "attach-exec_control/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<target>\" not found (pruned, or wrong id?): attach: task not found\r\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "attach-exec_control/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "session-send/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "session-send/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "session-send/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "session-resize/missing-resize-with-view",
+      "allowed": false,
+      "response": "session resize: not applied: resizing from a non-control attach needs exec_resize over this session (the bit, with the session inside its scope \u2014 see whoami's scope_by_cap), and applies only while no control client is attached (the control attach owns the size whenever it holds the seat)\n",
+      "exit_code": 3,
+      "unchanged": true
+    },
+    {
+      "case": "session-resize/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_view,exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "session-resize/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "session-resize/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "session-exec/missing-bit",
+      "allowed": false,
+      "response": "session exec: permission denied: AttachSession requires any of exec_cowrite,exec_control\n",
+      "exit_code": 125,
+      "unchanged": true
+    },
+    {
+      "case": "session-exec/outside-scope",
+      "allowed": false,
+      "response": "session exec: attach not_found: task \"<target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 125,
+      "unchanged": true
+    },
+    {
+      "case": "session-exec/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "record-ls/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RecordList requires capability exec_view\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-ls/outside-scope",
+      "allowed": false,
+      "response": "record ls: not_found: no such task, run or record \u2014 or it is outside your scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-ls/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "record-get/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RecordGet requires capability exec_view\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-get/outside-scope",
+      "allowed": false,
+      "response": "record get: not_found: no such task, run or record \u2014 or it is outside your scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-get/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "record-keep-shorten/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RecordKeep requires capability record_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-keep-shorten/outside-scope",
+      "allowed": false,
+      "response": "record keep: not_found: no such task, run or record \u2014 or it is outside your scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-keep-shorten/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "record-keep-extend/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RecordKeep requires capability record_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-keep-extend/outside-scope",
+      "allowed": false,
+      "response": "record keep: not_found: no such task, run or record \u2014 or it is outside your scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-keep-extend/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "record-rm/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RecordDelete requires capability record_delete\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-rm/outside-scope",
+      "allowed": false,
+      "response": "record rm: not_found: no such task, run or record \u2014 or it is outside your scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-rm/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "record-off/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RecordSwitch requires capability record_delete\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-off/outside-scope",
+      "allowed": false,
+      "response": "record off: not_found: no such task, run or record \u2014 or it is outside your scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "record-off/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "ls/confined",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "ls/global",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "conns/confined",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "overview/confined",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "delegation/create-child",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "rename/missing-resume",
+      "allowed": false,
+      "response": "session rename <delegated-child-short>: no such task within your reach (from inside a task you may rename only your own descendants within your resume scope, never yourself)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "rename/outside-scope",
+      "allowed": false,
+      "response": "session rename <delegated-child-short>: no such task within your reach (from inside a task you may rename only your own descendants within your resume scope, never yourself)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "rename/descendant-allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "regrant/missing-resume",
+      "allowed": false,
+      "response": "no such task within your reach (from inside a task, caps set reaches only your own descendants within your resume scope)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "regrant/outside-scope",
+      "allowed": false,
+      "response": "no such task within your reach (from inside a task, caps set reaches only your own descendants within your resume scope)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "regrant/descendant-allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "rename/non-descendant",
+      "allowed": false,
+      "response": "session rename <target-short>: no such task within your reach (from inside a task you may rename only your own descendants within your resume scope, never yourself)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "regrant/non-descendant",
+      "allowed": false,
+      "response": "no such task within your reach (from inside a task, caps set reaches only your own descendants within your resume scope)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "set-parent/operator-only",
+      "allowed": false,
+      "response": "operator only: the parent link can be re-pointed from an operator connection, not from inside a task\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "cancel/missing-bit",
+      "allowed": false,
+      "response": "permission denied: Cancel requires capability cancel\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "cancel/outside-scope",
+      "allowed": false,
+      "response": "no such task <cancel-target> (it does not exist, or it is outside your scope)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "cancel/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "prune/missing-bit",
+      "allowed": false,
+      "response": "prune: asking server to forget 1 task id(s)\npermission denied: PruneTasks requires capability prune\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "prune/outside-scope",
+      "allowed": false,
+      "response": "prune: asking server to forget 1 task id(s)\nprune: server forgot 0, skipped 1 (active=0, missing=1)\n",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "prune/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "restore/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RestoreTasks requires capability prune\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "restore/outside-scope",
+      "allowed": false,
+      "response": "restore: 0 restored, 0 already present, 1 not in the WAL\nrestore: an id with no task_created cannot be rebuilt \u2014 nothing invents a task the server never wrote\n",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "restore/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "notify/missing-bit",
+      "allowed": false,
+      "response": "permission denied: Notify requires capability notify\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "notify/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "runner-keys/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RunnerKeys requires capability runner_enroll\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "runner-keys/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "runner-dial-list/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RunnerDialList requires capability runner_admin\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "runner-dial-list/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "server-log/missing-bit",
+      "allowed": false,
+      "response": "permission denied: HostLog requires capability host_log\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "server-log/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "runner-log/missing-bit",
+      "allowed": false,
+      "response": "permission denied: HostLog requires capability host_log\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "runner-log/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "action-new/missing-bit",
+      "allowed": false,
+      "response": "permission denied: ActionPut requires capability action_admin\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "action-new/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "action-condition/raw-refused",
+      "allowed": false,
+      "response": "exec: task \"<target>\" is in your exec_run reach, but your grant condition does not admit this; an ActionSet grant runs only the actions it names (`exec <task> --action NAME`)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "action-condition/named-allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "action-edit/missing-bit",
+      "allowed": false,
+      "response": "permission denied: ActionPut requires capability action_admin\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "action-edit/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "action-rm/missing-bit",
+      "allowed": false,
+      "response": "permission denied: ActionRemove requires capability action_admin\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "action-rm/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-topics/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardTopics requires capability board_observe\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-topics/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-read/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardRead requires capability board_observe\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-read/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-thread/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardTopics requires capability board_observe\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-thread/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-subscribers/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardSubscribers requires capability board_observe\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-subscribers/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-archives/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardArchives requires capability board_observe\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-archives/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-send/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardSend requires capability board_send\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-send/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-wake/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardWake requires capability board_send\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-wake/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-retain/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardRetain requires capability board_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-retain/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-archive/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardArchive requires capability board_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-archive/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-flush/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardFlush requires capability board_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-flush/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-retain/foreign-tree",
+      "allowed": false,
+      "response": "board retain tree.<target>.authz: not_publishable\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "agent-send/own-tree",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-subscribe/own-tree",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-read/own-tree",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-unsubscribe/own-tree",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-peer/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AgentSend requires capability board_peer: chat.<target-short> is outside this task's reach. Without board_peer a task publishes to its own chat.<id> (and chat.<id>.*), its creator's and its direct children's chat.<id>, chat.operator, the reply route of a message addressed to it (agent contacts lists them), and tree.<id> namespaces it belongs to. Anything else needs board_peer with a scope that covers it: another task's chat.<id> needs that task in the bit's scope (caps set <task> --caps \u2026,board_peer --scope <its scope> --scope-for board_peer=ids:<target>), a free-form topic a global one (--scope-for board_peer=global). Holding board_peer is not enough when the target is outside its scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "agent-peer/outside-scope",
+      "allowed": false,
+      "response": "permission denied: AgentSend requires capability board_peer: chat.<target-short> is outside this task's reach. Without board_peer a task publishes to its own chat.<id> (and chat.<id>.*), its creator's and its direct children's chat.<id>, chat.operator, the reply route of a message addressed to it (agent contacts lists them), and tree.<id> namespaces it belongs to. Anything else needs board_peer with a scope that covers it: another task's chat.<id> needs that task in the bit's scope (caps set <task> --caps \u2026,board_peer --scope <its scope> --scope-for board_peer=ids:<target>), a free-form topic a global one (--scope-for board_peer=global). Holding board_peer is not enough when the target is outside its scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "agent-peer/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-read/foreign-tree",
+      "allowed": false,
+      "response": "topic \"tree.<target>.authz\" is not readable: no such topic, or not one this task subscribes to\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "agent-subscribe/foreign-observer",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-read/foreign-observer",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-unsubscribe/foreign-observer",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-subscribe/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardMembership requires capability board_member\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-subscribe/outside-scope",
+      "allowed": false,
+      "response": "board subscribe <target-short> chat.<target-short>: not_found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-subscribe/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-unsubscribe/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardMembership requires capability board_member\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-unsubscribe/outside-scope",
+      "allowed": false,
+      "response": "board unsubscribe <target-short> chat.<target-short>: not_found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-unsubscribe/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-clear-contacts/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardContactsClear requires capability board_purge\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-clear-contacts/outside-scope",
+      "allowed": false,
+      "response": "clear-contacts <target-short>: no such task on the board\n",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-clear-contacts/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-retract/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardRetract requires capability board_purge\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-retract/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-purge/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardPurge requires capability board_purge\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-purge/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-join/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardMembership requires capability board_member\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-join/outside-scope",
+      "allowed": false,
+      "response": "board join <board-child-short> tree.<actor>.authz: not_found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-join/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "board-leave/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardMembership requires capability board_member\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-leave/outside-scope",
+      "allowed": false,
+      "response": "board leave <board-child-short> tree.<actor>.authz: not_found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "board-leave/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-inbox/own",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-subscriptions/own",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-contacts/own",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-thread/own",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-retained/own",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "agent-topics/missing-bit",
+      "allowed": false,
+      "response": "permission denied: BoardTopics requires capability board_observe\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "agent-topics/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "await-idle/missing-notify",
+      "allowed": false,
+      "response": "permission denied: AwaitIdle requires capability notify\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "await-idle/invisible-target",
+      "allowed": false,
+      "response": "{\"fired_by\":\"quiet\",\"last_output_at\":0,\"lifecycle\":\"\",\"program_kind\":\"\",\"program_state\":\"\",\"status\":\"not_found\",\"watcher_id\":0}\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "await-idle/armed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "await-idle/another-connection-can-disarm-own",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "await-progress/missing-notify",
+      "allowed": false,
+      "response": "permission denied: AwaitProgress requires capability notify\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "await-progress/invisible-target",
+      "allowed": false,
+      "response": "{\"progress\":\"\",\"progress_at\":0,\"status\":\"not_found\",\"watcher_id\":0}\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "await-progress/armed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "await-progress/another-connection-can-disarm-own",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "await-idle/own-board-sink",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "await-idle/foreign-board-sink",
+      "allowed": false,
+      "response": "permission denied: AwaitIdle requires capability board_peer\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "progress/self",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "progress-clear/missing-bit",
+      "allowed": false,
+      "response": "permission denied: ProgressClear requires capability cancel\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "progress-clear/outside-scope",
+      "allowed": false,
+      "response": "progress --clear --task <target>: not_found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "progress-clear/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "credential-issue/missing-bit",
+      "allowed": false,
+      "response": "permission denied: CredentialIssue requires capability credential_issue\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "credential-issue/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "credential-identity/whoami",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "credential-identity/snapshot-in-scope",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "credential-identity/missing-exec-bit",
+      "allowed": false,
+      "response": "permission denied: OpenExecRun requires capability exec_run\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "credential-identity/snapshot-outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<actor>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "credential-rekey/missing-bit",
+      "allowed": false,
+      "response": "permission denied: CredentialRekey requires capability credential_issue\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "credential-rekey/outside-scope",
+      "allowed": false,
+      "response": "credential rekey: no such credential within your reach\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "credential-old-key/still-works-after-refusal",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "credential-rekey/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "credential-old-key/refused-after-rekey",
+      "allowed": false,
+      "response": "psk auth: credential <credential-short> refused (bad_ticket): the key was not accepted: the task id is unknown, is not a credential task, or the seed is not its key: psk: server rejected: BadTicket\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "credential-new-key/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "credential-revoke/missing-bit",
+      "allowed": false,
+      "response": "credential revoke: permission denied: Cancel requires capability cancel\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "credential-revoke/outside-scope",
+      "allowed": false,
+      "response": "credential revoke: no such credential within your reach\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "credential-revoke/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "credential-revoked-key/refused",
+      "allowed": false,
+      "response": "psk auth: credential <credential-short> refused (revoked): the credential was revoked; `credential rekey` gives its id a new key: psk: server rejected: Revoked\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-pending/missing-spawn",
+      "allowed": false,
+      "response": "permission denied: ScheduleCreate requires capability spawn\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-pending/create",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-list/creator",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-show/creator",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-edit/missing-bit",
+      "allowed": false,
+      "response": "permission denied: ScheduleEdit requires capability schedule_edit\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-edit/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-first-fire/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "schedule-bound/show-hidden",
+      "allowed": false,
+      "response": "schedule show: no_such_schedule: no such schedule, or it is outside your reach\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-bound/edit-allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-rm/missing-bit",
+      "allowed": false,
+      "response": "permission denied: ScheduleDelete requires capability schedule_edit\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "schedule-rm/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "forward-raw/missing-bit",
+      "allowed": false,
+      "response": "raw forward: register: permission denied: RegisterPortForward requires capability forward_local\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward-raw/outside-scope",
+      "allowed": false,
+      "response": "raw forward: register: forward: no such task (id unknown or task not running)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward-raw/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "forward--L-tcp/missing-bit",
+      "allowed": false,
+      "response": "forward: register 127.0.0.1:<port>: permission denied: RegisterPortForward requires capability forward_local\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward--L-tcp/outside-scope",
+      "allowed": false,
+      "response": "forward: register 127.0.0.1:<port>: forward: no such task (id unknown or task not running)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward--L-tcp/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "forward--L-udp/missing-bit",
+      "allowed": false,
+      "response": "forward: register udp 127.0.0.1:<port>: permission denied: RegisterPortForward requires capability forward_local\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward--L-udp/outside-scope",
+      "allowed": false,
+      "response": "forward: register udp 127.0.0.1:<port>: forward: no such task (id unknown or task not running)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward--L-udp/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "forward--R-tcp/missing-bit",
+      "allowed": false,
+      "response": "remote-forward: permission denied: RegisterPortForward requires capability forward_remote\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward--R-tcp/outside-scope",
+      "allowed": false,
+      "response": "remote-forward: forward: no such task (id unknown or task not running)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward--R-tcp/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "forward--R-udp/missing-bit",
+      "allowed": false,
+      "response": "remote-forward: permission denied: RegisterPortForward requires capability forward_remote\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward--R-udp/outside-scope",
+      "allowed": false,
+      "response": "remote-forward: forward: no such task (id unknown or task not running)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward--R-udp/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "forward-port-condition/wrong-port",
+      "allowed": false,
+      "response": "raw forward: register: forward: the port is outside the grant condition on your forward bit (whoami: conditions=)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward-port-condition/allowed-port",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "runner-enroll/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RunnerEnroll requires capability runner_enroll\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "runner-enroll/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "runner-dial-add/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RunnerDialAdd requires capability runner_admin\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "runner-dial-add/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "runner-dial-rm/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RunnerDialRemove requires capability runner_admin\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "runner-dial-rm/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "runner-kick/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RunnerKick requires capability runner_enroll\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "runner-kick/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "runner-unenroll/missing-bit",
+      "allowed": false,
+      "response": "permission denied: RunnerUnenroll requires capability runner_enroll\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "runner-unenroll/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "same-connection/initially-allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "same-connection/revoked-bit",
+      "allowed": false,
+      "response": "permission denied: OpenExecRun requires capability exec_run\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "same-connection/narrowed-scope",
+      "allowed": false,
+      "response": "exec: task \"<target>\" not found (pruned, wrong id, or outside your scope)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "same-connection/restored-grant",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "spawn-limit/depth-zero",
+      "allowed": false,
+      "response": "interactive spawn_limit: your spawn depth is 0, so this task may create no tasks\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "spawn-limit/descendants-zero",
+      "allowed": false,
+      "response": "interactive spawn_limit: your own descendant limit is reached (6/0); resume an existing task, or ask the operator to prune or raise the limit\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "spawn-limit/restored",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "transcript-ls/missing-bit",
+      "allowed": false,
+      "response": "permission denied: TranscriptList requires capability transcript_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-ls/outside-scope",
+      "allowed": false,
+      "response": "transcript ls: no_such_task: no such task, or it is outside your transcript_read scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-ls/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-files/missing-bit",
+      "allowed": false,
+      "response": "permission denied: TranscriptList requires capability transcript_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-files/outside-scope",
+      "allowed": false,
+      "response": "transcript ls: no_such_task: no such task, or it is outside your transcript_read scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-files/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-get/missing-bit",
+      "allowed": false,
+      "response": "permission denied: TranscriptGet requires capability transcript_read\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-get/outside-scope",
+      "allowed": false,
+      "response": "transcript get: no_such_task: no such task, or it is outside your transcript_read scope\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-get/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "transcript-shared/hidden-without-exec-run",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "stream-attach/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_view,exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-attach/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<stream-target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-attach/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "stream-turn/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-turn/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<stream-target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-turn/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "stream-interrupt/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-interrupt/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<stream-target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-interrupt/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "stream-approve/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-approve/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<stream-target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-approve/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "stream-answer/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-answer/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<stream-target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-answer/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "stream-finish/missing-bit",
+      "allowed": false,
+      "response": "permission denied: AttachSession requires any of exec_cowrite,exec_control\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-finish/outside-scope",
+      "allowed": false,
+      "response": "attach not_found: task \"<stream-target>\" not found (pruned, or wrong id?): attach: task not found\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "stream-finish/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "exec-tap/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenExecTap requires capability exec_tap\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "exec-tap/outside-scope",
+      "allowed": false,
+      "response": "exec tap: no such exec <object-id> (unknown, ended, or not visible to you)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "exec-tap/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "forward-tap/missing-bit",
+      "allowed": false,
+      "response": "permission denied: OpenForwardTap requires capability forward_tap\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward-tap/outside-scope",
+      "allowed": false,
+      "response": "forward tap: no such forward <object-id> (unknown, or not visible to you)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "forward-tap/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "notify-watch/confined-denied",
+      "allowed": false,
+      "response": "join notifications: peer: JOIN \"notifications\" rejected: status Forbidden\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "notify-watch/global-delivery",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "watch/live-scope-narrowing",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "workspace-save/local",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "workspace-forward-add/local",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "workspace-ls/local",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "workspace-show/local",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "workspace-forward-rm/local",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "workspace-rm/local",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "ssh-gateway-exec/missing-bit",
+      "allowed": false,
+      "response": "ssh-gateway: permission denied: OpenExecRun requires capability exec_run\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "ssh-gateway-exec/outside-scope",
+      "allowed": false,
+      "response": "ssh-gateway: exec: task \"<target>\" not found (pruned, wrong id, or outside your scope)\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "ssh-gateway-exec/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": true
+    },
+    {
+      "case": "default-record-resume/server-default-authorizes",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "default-record-resume/record-outside-scope",
+      "allowed": false,
+      "response": "interactive record_not_permitted: recording a session needs record_persist\n",
+      "exit_code": 1,
+      "unchanged": true
+    },
+    {
+      "case": "default-record-resume/allowed",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    },
+    {
+      "case": "default-record-resume/explicit-off",
+      "allowed": true,
+      "response": "success",
+      "exit_code": 0,
+      "unchanged": false
+    }
+  ],
+  "cli_fix_commit": "628b145d3fea8faf8819385779cb1fbcc99b887a"
+}
