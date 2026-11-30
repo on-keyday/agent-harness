@@ -99,6 +99,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # thing it stands in for fails.
 from agent_presets import agent_profiles_json, bash_bin, expand_agents_preset  # noqa: E402  (path set above)
 from bootstrap import ensure_venv  # noqa: E402  (path set above)
+import task_env  # noqa: E402  (stdlib-only, path set above)
 
 ensure_venv()
 
@@ -120,31 +121,12 @@ BIN = REPO_ROOT / "bin"
 # reads its pids back out of, i.e. the one file whose loss leaves a server and a
 # runner alive with nothing recorded to kill them by.
 
-# Session markers and live-harness credentials this script must not carry into
-# anything it starts. daemon._clean_child_env already drops the claude ones for
-# its own spawns; HARNESS_* is this script's addition, and the reason is in the
-# module docstring — a ticket for the LIVE server fails against a dummy one with
-# an error that reads like a PSK mistake.
-_SCRUB_PREFIXES = ("HARNESS_", "CLAUDE_CODE")
-_SCRUB_EXACT = frozenset({"CLAUDECODE", "AI_AGENT", "CLAUDE_EFFORT"})
-
-# The names cmd_env unsets in the CONSUMING shell. Kept explicit rather than
-# derived from what happens to be set here: whoever evals this is a different
-# process, and the point is to clear what a harness task carries regardless of
-# what this one does.
-_UNSET_IN_CONSUMER = (
-    "HARNESS_AUTH_TICKET HARNESS_TASK_ID HARNESS_RUNNER_ID HARNESS_SERVER_CID "
-    "HARNESS_SERVER_PUBKEY HARNESS_SERVER_PUBKEY_FILE "
-    "HARNESS_WS_PATH HARNESS_REPO_PATH HARNESS_HOSTNAME"
-)
-
-
 def scrub_own_env() -> None:
-    """Drop the markers from THIS process, so everything it starts inherits a
-    clean environment without each spawn having to remember to filter."""
-    for key in list(os.environ):
-        if key in _SCRUB_EXACT or key.startswith(_SCRUB_PREFIXES):
-            del os.environ[key]
+    """Drop the module docstring's two families from THIS process, so
+    everything it starts inherits a clean environment without each spawn having
+    to remember to filter. The names live in task_env, shared with every other
+    script that stands up its own harness."""
+    task_env.scrub_task_env()
 
 
 def survive_undisplayable_output() -> None:
@@ -346,12 +328,8 @@ def cmd_env(name: str) -> int:
         die(f"no instance (state file {path} missing); run 'up --detach' first")
     st = json.loads(path.read_text(encoding="utf-8"))
     # The scrub at the top of this script only cleans the script's own
-    # environment. Whoever evals this is a different shell — inside a harness
-    # task it still carries HARNESS_AUTH_TICKET for the LIVE server, and
-    # harness-cli prefers a ticket over the operator secret, so every call
-    # would fail BadTicket while looking like a secret problem. Emit the unsets
-    # too.
-    print(f"unset {_UNSET_IN_CONSUMER}")
+    # environment; whoever evals this is a different shell (task_env).
+    print(task_env.unset_line())
     # UDP_CID / RUNNER_CID are emitted too: `up --udp` puts the runner on the
     # UDP leg, and a client that must join it there — the direct data-plane
     # route refuses unless BOTH ends are on udp — has no other way to learn

@@ -4,6 +4,9 @@ harness-data/
 # establish, which grid to open. Holds a LAN server-cid and local repo paths,
 # so it is machine-local like harness-data/ and bin/.run/.
 .harness/
+# scripts/local-harness.py's default data dirs: an operator secret, a server
+# key and the task WAL of a local server, one per --as tag.
+/.harness-local/
 harness-tui.log
 server.log
 bin/

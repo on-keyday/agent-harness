@@ -406,16 +406,6 @@ def apply_shaping(st: dict, knobs: shaping.Knobs) -> None:
                            "-o", srv_rtr_dev, "-j", "MASQUERADE"])
 
 
-# What cmd_env unsets in the CONSUMING shell. Same list dummy-harness.py uses
-# and for the same reason: inside a harness task the shell still carries
-# HARNESS_AUTH_TICKET for the LIVE server, and harness-cli prefers a ticket
-# over the operator secret, so every call would fail BadTicket while looking
-# like a secret problem.
-_UNSET_IN_CONSUMER = (
-    "HARNESS_AUTH_TICKET HARNESS_TASK_ID HARNESS_RUNNER_ID HARNESS_SERVER_CID "
-    "HARNESS_WS_PATH HARNESS_REPO_PATH HARNESS_HOSTNAME"
-)
-
 _LISTEN_PROBE = (
     "import socket,sys\n"
     "try:\n"
@@ -589,7 +579,8 @@ def cmd_env(name: str) -> int:
     st = read_state(name)
     if st is None:
         die(f"no instance named {name!r}; run 'up' first")
-    print(f"unset {_UNSET_IN_CONSUMER}")
+    # The consuming shell is a different process from this one (task_env).
+    print(dh.task_env.unset_line())
     # TMP is deliberately NOT exported; see state_dir() for the leak that one
     # caused in the tool this borrows from.
     for key in ("HARNESS_OPERATOR_PSK", "CID", "REPO", "SERVER_PORT"):

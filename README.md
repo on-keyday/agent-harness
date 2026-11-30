@@ -222,6 +222,12 @@ one address it actually connected on, never the list.
 Run each command in its own terminal. `make build` produces all five
 binaries under `bin/`; the examples below assume that.
 
+Steps 1 and 2 for one machine are `scripts/local-harness.py up`: it builds,
+starts a loopback server and a runner as `--as local` slots, enrolls this
+host's runner key, and keeps its data under `.harness-local/`. Then
+`eval "$(scripts/local-harness.py env)"` points `harness-cli` at it, and
+`scripts/local-harness.py down` stops both.
+
 ```bash
 # 1. Start the server. --listen accepts host:port (use :8539 to bind all
 # interfaces; defaults to 127.0.0.1:8539 / loopback). With no --operator-psk

@@ -36,6 +36,7 @@ from pathlib import Path
 import psutil
 
 from cgroup_adopt import adopt_into_unit_cgroup
+from task_env import is_claude_marker
 
 _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parent
@@ -179,17 +180,10 @@ def _binary_is_executable(path: Path) -> bool:
     return os.access(str(path), os.X_OK)
 
 
-# Env vars claude-code injects into its child processes to mark "you are running
-# under claude" (a nested/child session). If runner.py is launched from inside a
-# claude session — e.g. /restart-all run in a conversation — these leak into the
-# detached agent-runner and then into every agent it spawns. CLAUDE_CODE_CHILD_SESSION
-# in particular makes a spawned interactive claude treat itself as a child session
-# and write NO local transcript (~/.claude/projects/<slug>/<uuid>.jsonl), proven by
-# a controlled toggle test. Scrub them so the runner and its descendants start from
-# a clean session identity regardless of who launched runner.py. (CLAUDE_CONFIG_DIR
-# is deliberately preserved — it is real config, not a session marker.)
-_CLAUDE_MARKER_PREFIXES = ("CLAUDE_CODE",)
-_CLAUDE_MARKER_EXACT = frozenset({"CLAUDECODE", "CLAUDE_EFFORT", "AI_AGENT"})
+# claude-code's session markers are dropped from every daemon spawn: if
+# runner.py is launched from inside a claude session — e.g. /restart-all run in a
+# conversation — they would otherwise reach every agent the runner spawns. Which
+# names, and why HARNESS_* is NOT dropped here: task_env.
 
 # The operator-only secret never belongs in a runner: a runner does not prove
 # it, and every agent it spawns inherits its environment. agent-runner drops
@@ -211,9 +205,7 @@ def _clean_child_env(drop: frozenset[str] = frozenset()) -> dict[str, str]:
     return {
         k: v
         for k, v in os.environ.items()
-        if k not in _CLAUDE_MARKER_EXACT
-        and k not in drop
-        and not any(k.startswith(p) for p in _CLAUDE_MARKER_PREFIXES)
+        if not is_claude_marker(k) and k not in drop
     }
 
 

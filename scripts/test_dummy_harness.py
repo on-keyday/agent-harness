@@ -118,7 +118,7 @@ class ConsumerUnsetTest(unittest.TestCase):
     with "signature does not verify", which reads like a broken build."""
 
     def test_unsets_the_live_server_identity(self) -> None:
-        names = dummy_harness._UNSET_IN_CONSUMER.split()
+        names = dummy_harness.task_env.unset_line().split()[1:]
         for name in ("HARNESS_AUTH_TICKET", "HARNESS_TASK_ID", "HARNESS_SERVER_CID",
                      "HARNESS_SERVER_PUBKEY", "HARNESS_SERVER_PUBKEY_FILE"):
             self.assertIn(name, names)

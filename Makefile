@@ -108,6 +108,7 @@ scripts-test:
 	python3 scripts/test_restart.py
 	python3 scripts/test_cgroup_adopt.py
 	python3 scripts/test_dummy_harness.py
+	python3 scripts/test_local_harness.py
 	python3 scripts/test_land.py
 	python3 scripts/test_runner_autostart.py
 	python3 scripts/test_check_local_identifiers.py
