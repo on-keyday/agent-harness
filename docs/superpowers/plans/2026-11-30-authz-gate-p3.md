@@ -1,0 +1,218 @@
+# Authorization gate — Phase 3 implementation plan
+
+## Problem and intended result
+
+P2 made guarded writes consume the permits that admitted them, but request
+handlers still read raw stores directly. A handler can therefore read a task
+without first obtaining the gate's authorization for that read. Separately,
+`redactParentTaskInfo` copies a full row and clears selected fields; a new
+`TaskInfo` field is disclosed until someone remembers to clear it.
+
+Implement design §5.6 and §7 P3: gate-authorized read accessors, a checked
+parent-hop read and explicit parent-row projection, plus G2 to restrict raw
+reads to named internal callers and authorized accessors. Preserve existing
+responses, ordering and visibility, except B3: future fields default to absent
+from parent rows. This closes the read-access bypass and I10's future-field
+disclosure; it does not implement P4's pubsub/runner/board-effect migration.
+
+Spec: `docs/superpowers/specs/2026-11-29-authz-gate-design.md`, §1 S1–S4,
+§5.6, §5.8 G2, §6 B3, §7 P3 and §8 V1–V3.
+
+## Baseline and constraints
+
+- Start from `fae08e2d`, including `628b145d`'s CLI cleanup fix and the
+  340-case live verification directory. Local main is its ancestor; retain
+  the task branch's existing commits rather than replaying them.
+- No protocol/schema or CLI/TUI/WebUI behavior change. No new capabilities,
+  scope rules or refusal messages. No fixes to spec §6.2 F1–F12.
+- In particular, the parent's currently kept scope/name/conditions/counts
+  stay kept (F1); ConnList's existing rules stay (F2); grant-time resume
+  reads keep their existing position (F3); runner picker and wait reason
+  disclosures stay as recorded (F4/F5); action holder counts stay (F8).
+- `server/gate` keeps its existing import boundary. It does not import
+  `server`, `agentboard`, a registry/store, or a transport implementation.
+- Existing tests keep their assertions. Setup calls may obtain the gate
+  values their new signatures require; do not weaken refusals or outputs.
+- Request-only read interfaces require a gate value. A zero value reads
+  nothing; a task-bound value cannot read another task. Listing permission
+  does not imply an action permission. The parent exception never mints
+  an action permit.
+- Keep checks at their current positions. Introduce narrow gate facts for
+  decision-time lookups; do not obtain a full task row through a generic
+  lookup token before authorization. Do not replace shared internal reads
+  with operator identities or production `TestPermit` calls.
+- No public paths/hostnames/credentials in committed results. Only explicit
+  paths are staged. Harness-injected files and existing unrelated artifacts
+  are outside this work.
+
+## Implementation decisions
+
+### Visibility and task reads
+
+Introduce a closed `gate.VisibleSet` value with private state and methods to
+test global visibility and membership. The zero set contains nothing. A
+principal constructs it from the same visibility calculation used today.
+Do not expose its backing map for mutation. Existing tuple helpers can remain
+for internal/P4 callers until their migration; they cannot be used to bypass
+P3's store-access guard.
+
+Use `taskFor(gate.TaskPermit)` for a router-admitted target, and
+`visibleTasks(gate.VisibleSet)` / `runnersFor(gate.VisibleSet)` for listings.
+The latter returns no runners for a non-global set. Accessors re-check that
+the supplied gate value covers the id being read, rather than accepting a
+second unchecked target. When a read follows a deferred requirement, add a
+purpose-specific accessor taking that requirement's existing permit.
+Do not cast arbitrary generic permits: a schedule id and a task id are both
+strings but authorize different objects.
+
+`Call.RedactedParent` returns a separate, closed parent-read value only for
+the live caller's direct creator outside its visible set. It covers exactly
+one id and grants neither full listing visibility nor any action. Its server
+accessor is confined to building the projected parent row. Single-task lists
+and full lists use the same rule.
+
+### Decision-time and shared reads
+
+`grantFor` currently reads kept caps/depth/descendant limits before the resume
+target check; `resumedCaps` is part of that path. Preserve this ordering and
+its errors (F3). Move the needed grant/limit facts behind narrow `gateFacts`
+queries rather than returning a full `TaskEntry` to the handler before the
+target check. After `RequireResumeTarget`, reuse that permit for repo/kind,
+exact-resume settings and the previous-run/binding reads.
+
+Arming a queued open, schedule firing, readoption, reaping, registry ownership
+and WAL replay remain internal operations. Their raw reads are listed by
+concrete function in G2, as are the facts implementations. A shared helper
+that also serves requests is split into an internal operation and a checked
+request accessor; do not whitelist a handler merely because its helper also
+has an internal caller. No blanket file/function-prefix allowlists.
+
+### Parent projection
+
+Build a new `TaskInfo` from explicitly named retained fields and named flag
+setters. Never begin with `out = in`, reflect-copy the struct, or copy its
+generated backing bytes. Preserve the presently retained optional schedule
+id and flag bits, including reserved bits that are currently emitted, using
+their current generated accessors. Keep the existing subsequent liveness
+enrichment order, actor/canceller hiding and parent exclusion for live title
+and program message. Move the existing explanatory comment with the code.
+
+### G2
+
+Put the raw-read method inventory and its exact `file:function` callers in
+`server/gate/storeaccess.go`. The guard scans non-test server sources and
+rejects both an unlisted reference and a stale listed entry. Track method
+references, not only immediate calls, so assigning a method to a variable
+does not bypass it. Resolve receiver types: unrelated `Get`/`List` methods
+must not be conflated, and assigning `h.Tasks` to a local variable must not
+hide the store. Test the scanner with aliased imports, method values, local
+receiver aliases and an unrelated type's same-named method.
+
+Use Go AST plus `go/types` method selection, loading dependency export data
+from `go list -deps -export` once for the guard. Do not add a new analysis
+library or rely on receiver variable spelling. Fail closed on resolution
+errors. Keep scanning deterministic and report method, file and function.
+Board read methods belong to this phase; raw Board effect restrictions are
+P4 and must not be represented as completed by P3's guard.
+
+## Task 1 — Pin behavior and inventory current read sites
+
+- Enumerate all receivers/methods in §5.6, including nested receivers and
+  method values. For each occurrence record its enclosing function and
+  whether it is decision-time, an authorized request read, or internal.
+- Cover `TaskStore.Get/List/CredentialLive/PeekRepo/DescendantCounts/SpawnStatus/CheckSpawnLimits`;
+  `Registry.List/Get/GetByIdentity/Candidates/TaskBound/GetByConnectionID`;
+  runner-key `Lookup/List/Resolve/ResolveIn`; schedule
+  `Get/List/BoundTo/BoundIDs`; record `List/Read/Retention/RetentionOf`;
+  forward/exec `get/list/countForTask`; action `Get/List`; Board handler reads.
+- Explicitly inspect direct field/map iteration inside store methods and
+  request helpers: replacing `Get` with another unguarded helper is not a fix.
+- Pin the existing parent row's encoded bytes for a fully populated
+  `TaskInfo`, including optional schedule id and every currently kept flag.
+  Use the old clear-list behavior as a test-only reference after replacement.
+- Extend live verification with a confined parent/child/grandchild fixture:
+  full list and one-task list show the same projected parent; unrelated task
+  stays absent; showing the parent still does not permit acting on it.
+- Add refusal-order pins for open-resume grant errors versus unreachable
+  targets, and for schedule/record paths being moved. Run these on the
+  baseline before changing their call paths.
+
+## Task 2 — Closed read values, parent admission and projection
+
+- Add `gate.VisibleSet`, task-bound read adapters for the concrete existing
+  permits that need them, and `Call.RedactedParent`.
+- Test zero values, unrelated targets, operator/global visibility, a pruned
+  or re-keyed principal, visible creator versus parent exception, and that
+  no parent-read value can be consumed by an action.
+- Replace the clear-list implementation with explicit projection. Retain
+  test assertions while changing their calls to the projection API.
+- Prove byte equivalence on today's fully populated row. Add a scanner test
+  that rejects a wholesale copy in the projection; a synthetic future field
+  remains zero unless explicitly selected.
+
+## Task 3 — Task/runner reads and list paths
+
+- Migrate router-admitted task reads in task/file/Git/exec/session handlers
+  to the target accessor; listing paths use the closed visible set.
+- Migrate `handleList` and `listOneRow` together, including one-hop parent,
+  omitted-history count, runner key labels, descendant counts, schedule ids,
+  live mux enrichment and exec count.
+- Move grant/depth/limit bootstrap reads into the narrow gate facts while
+  preserving the current check/error order. Migrate `PeekRepo`, exact-resume,
+  spawn-status/limits and previous-run helpers with their correct admission.
+- Preserve picker/wait-reason and ConnList semantics explicitly; authorization
+  refactoring is not authorization to fix the recorded F-items.
+
+## Task 4 — Remaining store families and Board reads
+
+- Migrate runner keys, schedule read/detail/binding lookups, record reads and
+  retention, action reads, and forward/exec lookups/counts. Preserve nil-store
+  behavior, missing-object masking, current per-entry filtering and ordering.
+- Keep decision lookups in `gateFacts`; effects continue to consume P2 permits.
+- Board read wrappers use the existing reach implementation, not a new scope
+  algorithm. Do not change retention, subscriptions, nil-source defaults or
+  publish effects here; those are assigned to P4/B4.
+- Migrate helpers reached by multiple request families together; do not leave
+  a raw-read fallback when one caller has no new argument yet.
+
+## Task 5 — Enforce G2 and prove bypasses fail
+
+- Install the inventory from Task 1 with only actual internal functions,
+  facts and checked accessors left on the raw-access list. Every entry must
+  occur; every protected method must be inventoried.
+- Negative controls: add `Tasks.Get` to a handler; bind `store := h.Tasks`
+  then call `store.Get`; take a raw read as a method value; add a stale list
+  entry. Each fails G2. An unrelated type's `Get` remains valid.
+- Check every request handler with a newly changed read path; no handler or
+  request-only wrapper can obtain a raw row by calling a listed internal
+  helper without supplying the gate value that helper requires.
+- Keep G1/G3/G4/G5/G6 green. No wire or operator-surface diff.
+
+## Task 6 — Verification and completion record
+
+- `make test`, `make test-integration`, `go build ./...`, `go vet ./server/...`.
+  Use the project's scrubbed test environment. Investigate failures without
+  weakening existing assertions; rerun the documented session-mux flaky
+  family narrowly when it is the sole failure.
+- Run `python3 scripts/verify_authz` with no arguments. Require all original
+  340 cases plus Task 1's new parent cases to pass on both revisions. Panics,
+  tracebacks, unauthorized state changes and unexpected differences fail.
+- Preserve encoded parent-row equivalence and the G2 negative-control record,
+  not merely operator smoke results. Record retained differences only when
+  the existing spec explicitly permits them; do not normalize semantic data.
+- Update this plan and the verification results with actual commands/outcomes.
+  Commit implementation and evidence on the task branch; do not fold unrelated
+  artifacts or harness injection into those commits.
+
+## Tradeoffs and boundaries
+
+Closed read values and G2 add explicit call-site plumbing and a maintained
+internal-read inventory. They prevent a newly written handler from silently
+bypassing the gate; merely running the existing live matrix cannot provide
+that structural guarantee. Receiver-aware analysis adds test-time work, so
+its dependency export loading is shared within the guard run. It must not
+become a runtime dependency or change request latency.
+
+The parent projection defaults future fields to hidden while preserving
+today's specified output. This intentionally preserves existing disclosures
+recorded in §6.2 rather than silently expanding this phase into policy changes.
