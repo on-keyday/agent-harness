@@ -1,0 +1,321 @@
+package server
+
+// Characterization of the pre-P3 findings, not assertions of desired policy.
+// When a policy is changed deliberately, update these observations with it.
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/on-keyday/agent-harness/agentboard"
+	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
+)
+
+func findingTask(t *testing.T, h *TaskHandler, parent protocol.TaskID, grant authority.Grant) string {
+	t.Helper()
+	return h.Tasks.Create("/repo", "private prompt", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+		parent, "", protocol.RunnerSelector{}, nil, grant, "")
+}
+
+func TestAuthzFindingF1ParentScopeIsDisclosed(t *testing.T) {
+	h := newTestHandler(t)
+	other := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
+	parent := findingTask(t, h, protocol.TaskID{}, authority.Grant{Scope: authority.Scope{IDs: []string{other}}})
+	child := findingTask(t, h, hexToTaskID(t, parent), authority.Grant{})
+	cid := bindPrincipal(t, h, child)
+	c := &fakeConn{id: cid, nextSendStreamID: 10}
+	if pOf(h, cid).Visible(other) {
+		t.Fatal("fixture: unrelated task must be invisible")
+	}
+	row, ok := listRowAs(t, h, c, parent)
+	if !ok || len(row.Prompt) != 0 || len(row.Scope.Ids) != 1 || row.Scope.Ids[0] != hexToTaskID(t, other) {
+		t.Fatalf("parent row did not disclose its scope with a redacted prompt: %+v", row)
+	}
+}
+
+func TestAuthzFindingF2ConnectionSnapshotIgnoresExplicitIDs(t *testing.T) {
+	s := makeTestServer(t)
+	h := s.taskHandler
+	other := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
+	actor := findingTask(t, h, protocol.TaskID{}, authority.Grant{Scope: authority.Scope{IDs: []string{other}}})
+	cid := bindPrincipal(t, h, actor)
+	otherCID := addActiveConn(s, "ws:127.0.0.1:9988-1", time.Now())
+	h.clientKindsMu.Lock()
+	if h.clientKinds == nil {
+		h.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
+	}
+	h.clientKinds[otherCID] = protocol.ClientKind_Agent
+	h.clientKindsMu.Unlock()
+	h.recordIdentity(otherCID, h.connGenOf(otherCID), gate.TaskIdentity(hexToTaskID(t, other), [32]byte{}))
+	if !pOf(h, cid).Visible(other) {
+		t.Fatal("fixture: explicit ID must be visible")
+	}
+	if got := s.ConnList(hexToTaskID(t, actor), false); len(got) != 0 {
+		t.Fatalf("snapshot unexpectedly follows explicit scope IDs: %+v", got)
+	}
+	// The inverse: a narrower scope still gets its creator-subtree connections.
+	child := findingTask(t, h, hexToTaskID(t, actor), authority.Grant{})
+	childCID := addActiveConn(s, "ws:127.0.0.1:9988-2", time.Now())
+	h.clientKindsMu.Lock()
+	h.clientKinds[childCID] = protocol.ClientKind_Agent
+	h.clientKindsMu.Unlock()
+	h.recordIdentity(childCID, h.connGenOf(childCID), gate.TaskIdentity(hexToTaskID(t, child), [32]byte{}))
+	setScope(t, h, actor, authority.Scope{Base: protocol.ScopeBase_None})
+	if pOf(h, cid).Visible(child) {
+		t.Fatal("fixture: child must now be invisible")
+	}
+	got := s.ConnList(hexToTaskID(t, actor), false)
+	if len(got) != 1 || got[0].PrincipalTask != hexToTaskID(t, child) {
+		t.Fatalf("expected hidden descendant in snapshot: %+v", got)
+	}
+}
+
+func TestAuthzFindingF3GrantBeforeResumeGate(t *testing.T) {
+	h := newTestHandler(t)
+	actor := findingTask(t, h, protocol.TaskID{}, authority.Grant{
+		Caps:  protocol.Capability_Resume | protocol.Capability_FileRead,
+		Scope: authority.Scope{}, DelegateCaps: protocol.Capability_All,
+		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global},
+	})
+	cid := bindPrincipal(t, h, actor)
+	p := pOf(h, cid)
+	// The requested scope names a visible task without file_read reach.
+	// The resumed target is a separate, invisible task.
+	other := findingTask(t, h, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_FileRead})
+	viewOnly := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
+	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), actor, GrantUpdate{Scope: true, To: authority.Grant{Scope: authority.Scope{VisIDs: []string{viewOnly}}}}, AuthorityWrite{})
+	if p.Visible(other) {
+		t.Fatal("fixture: resume target must be invisible")
+	}
+	var missing protocol.TaskID
+	missing.Id[0] = 0xff
+	var statuses []protocol.OpenInteractiveStatus
+	for _, target := range []protocol.TaskID{hexToTaskID(t, other), missing} {
+		r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive, ResumeTaskId: target}
+		r.SetDetached(true)
+		r.SetInitialRows(0)
+		r.SetInitialCols(0)
+		r.SetScopePresent(true)
+		r.Scope = (authority.Scope{IDs: []string{viewOnly}}).ToWire()
+		conn := &fakeConn{id: cid}
+		request := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive}}
+		request.SetOpenInteractive(r)
+		h.Handle(conn, encodeTaskControlRequest(t, request))
+		wire := lastTaskControlResponse(t, conn)
+		resp := wire.OpenInteractive()
+		if resp == nil {
+			t.Fatalf("open rejected before target check: %+v", wire)
+		}
+		t.Logf("target_exists=%v status=%v error=%q", target != missing, resp.Status, resp.ErrorMsg)
+		statuses = append(statuses, resp.Status)
+	}
+	if statuses[0] != protocol.OpenInteractiveStatus_ScopeNotPermitted || statuses[1] != protocol.OpenInteractiveStatus_ResumeNotFound {
+		t.Fatalf("no distinction reproduced: %v", statuses)
+	}
+}
+
+func TestAuthzFindingF4CandidateMetadata(t *testing.T) {
+	h := newTestHandler(t)
+	actor := findingTask(t, h, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_Spawn})
+	cid := bindPrincipal(t, h, actor)
+	c := &fakeConn{id: cid, nextSendStreamID: 10}
+	for _, name := range []string{"candidate-a", "candidate-b"} {
+		h.Registry.Add(&RunnerEntry{ID: tcid(name), Identity: testRunnerID(name), Hostname: "private-host", AllowedRoots: []string{"/private/repo"}, MaxTasks: 4, ActiveTasks: map[string]struct{}{}, Conn: newOpenableConn(t)})
+	}
+	if _, ok := listRowAs(t, h, c, actor); !ok {
+		t.Fatal("missing actor")
+	}
+	listed := decodeListBody(t, c.sendStreams[0].bytes)
+	if len(listed.Runners) != 0 {
+		t.Fatal("fixture: runners must be hidden")
+	}
+	r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	r.SetRepoPath([]byte("/private/repo"))
+	r.SetDetached(true)
+	p := pOf(h, cid)
+	resp, body := h.handleOpenInteractive(p, p.Held(), c, &r, protocol.ClientKind_Agent, "")
+	if resp.Status != protocol.OpenInteractiveStatus_AmbiguousRunner || body == nil || len(body.Candidates) != 2 {
+		t.Fatalf("picker response: %+v %+v", resp, body)
+	}
+	rc := body.Candidates[0]
+	if string(rc.Hostname) != "private-host" || string(rc.MatchedRoot) != "/private/repo" || rc.RunnerId.Id == ([16]byte{}) {
+		t.Fatalf("candidate metadata: %+v", rc)
+	}
+}
+
+func TestAuthzFindingF5WaitReasonWithoutRunnerList(t *testing.T) {
+	f := newProgressFixture(t)
+	f.h.Tasks.mu.Lock()
+	e := f.h.Tasks.tasks[f.tHex]
+	e.Status, e.RunMode = protocol.TaskStatus_Queued, protocol.RunMode_Background
+	f.h.Tasks.mu.Unlock()
+	row, ok := listRowAs(t, f.h, f.conn, f.tHex)
+	if !ok || row.WaitReason != protocol.WaitReason_NoCandidate {
+		t.Fatalf("queued row = %+v", row)
+	}
+	// The same list response hides runners from this non-global principal.
+	b := decodeListBody(t, f.conn.sendStreams[len(f.conn.sendStreams)-1].bytes)
+	if len(b.Runners) != 0 {
+		t.Fatal("fixture: runner list should be hidden")
+	}
+}
+
+func TestAuthzFindingF6NotifyAfterRevocation(t *testing.T) {
+	f := newProgressFixture(t)
+	actor := findingTask(t, f.h, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_Notify,
+		Scope: authority.Scope{IDs: []string{f.tHex}}})
+	cid := bindPrincipal(t, f.h, actor)
+	c := &fakeConn{id: cid}
+	var got []protocol.NotifyEvent
+	f.h.OnNotify = func(ev protocol.NotifyEvent) { got = append(got, ev) }
+	r := awaitProgressReply(t, c, armProgress(t, f.h, c, f.tHex, 0, protocol.AwaitSink_Notify, ""))
+	if r.Status != protocol.AwaitProgressStatus_Armed {
+		t.Fatalf("arm = %+v", r)
+	}
+	f.h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), actor,
+		GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Scope: authority.Scope{Base: protocol.ScopeBase_None}}}, AuthorityWrite{})
+	if pOf(f.h, cid).Visible(f.tHex) || pOf(f.h, cid).Held().Has(protocol.Capability_Notify) {
+		t.Fatal("fixture: authority not revoked")
+	}
+	f.set(t, "private progress after revocation", false)
+	if len(got) != 1 {
+		t.Fatalf("after revocation: got %d notifications", len(got))
+	}
+	// Restore, arm again, then execute the real connection teardown hook.
+	f.h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), actor, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: protocol.Capability_Notify, Scope: authority.Scope{IDs: []string{f.tHex}}}}, AuthorityWrite{})
+	baseline, _ := f.h.Tasks.Get(f.tHex)
+	r = awaitProgressReply(t, c, armProgress(t, f.h, c, f.tHex, uint64(baseline.ProgressAt), protocol.AwaitSink_Notify, ""))
+	if r.Status != protocol.AwaitProgressStatus_Armed {
+		t.Fatalf("second arm = %+v", r)
+	}
+	f.h.ConnectionEnded(cid, f.h.connGenOf(cid))
+	time.Sleep(time.Millisecond)
+	f.set(t, "after requester disconnect", false)
+	if len(got) != 2 {
+		t.Fatalf("disconnected requester: got %d notifications", len(got))
+	}
+}
+
+func TestAuthzFindingF6BoardAfterVisibilityRevocation(t *testing.T) {
+	f := newProgressFixture(t)
+	f.h.Board = newTestBoard(t)
+	f.h.Board.SetReach(storeReach{f.h.Tasks})
+	actor := findingTask(t, f.h, protocol.TaskID{}, authority.Grant{Scope: authority.Scope{IDs: []string{f.tHex}}})
+	cid := bindPrincipal(t, f.h, actor)
+	c := &fakeConn{id: cid}
+	tid := hexToTaskID(t, actor)
+	state := f.h.Board.AttachTicketless(protocol.RunnerID{}, tid)
+	f.h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return state }
+	topic := agentboard.SelfTopic(tid)
+	r := awaitProgressReply(t, c, armProgress(t, f.h, c, f.tHex, 0, protocol.AwaitSink_Board, topic))
+	if r.Status != protocol.AwaitProgressStatus_Armed {
+		t.Fatalf("arm = %+v", r)
+	}
+	setScope(t, f.h, actor, authority.Scope{Base: protocol.ScopeBase_None})
+	if pOf(f.h, cid).Visible(f.tHex) {
+		t.Fatal("fixture: target must be invisible")
+	}
+	f.set(t, "private progress after narrowing", false)
+	msgs, _ := f.h.Board.ListRetained(topic)
+	if len(msgs) != 1 || !strings.Contains(string(msgs[0].Payload), "private progress after narrowing") || !f.h.Board.Readable(state, topic) {
+		t.Fatalf("retained progress = %+v", msgs)
+	}
+}
+
+func TestAuthzFindingF7ScheduleAttributionIsUnfiltered(t *testing.T) {
+	e := newSchedEnv(t)
+	actor := findingTask(t, e.h, protocol.TaskID{}, authority.Grant{})
+	hidden := findingTask(t, e.h, protocol.TaskID{}, authority.Grant{})
+	cid := bindPrincipal(t, e.h, actor)
+	who := caller{Principal: pOf(e.h, cid), cid: cid}
+	sc := Schedule{ID: "11111111111111111111111111111111", State: protocol.ScheduleTaskState_Bound, TaskID: actor, Creator: hidden, EditedBy: hidden,
+		History: []HistoryEntry{{By: hidden}}}
+	if err := e.store.Put(sc); err != nil {
+		t.Fatal(err)
+	}
+	if who.Visible(hidden) {
+		t.Fatal("fixture: attributed task must be invisible")
+	}
+	d, refusal := e.h.scheduleDetail(who, scheduleIDFromHex(sc.ID))
+	if refusal != nil || d == nil {
+		t.Fatalf("detail refused: %+v", refusal)
+	}
+	tid := hexToTaskID(t, hidden)
+	if d.Creator != tid || d.EditedBy != tid || len(d.History) != 1 || d.History[0].By != tid {
+		t.Fatalf("attribution was filtered: %+v", d)
+	}
+}
+
+func TestAuthzFindingF8HiddenHoldersCounted(t *testing.T) {
+	h := newTestHandler(t)
+	actor := findingTask(t, h, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_ActionAdmin | protocol.Capability_ExecRun})
+	cid := bindPrincipal(t, h, actor)
+	who := caller{Principal: pOf(h, cid), cid: cid}
+	action := [16]byte{9}
+	hidden := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
+	h.Tasks.mu.Lock()
+	h.Tasks.tasks[hidden].Scope.Overrides = []authority.ScopeOverride{{Caps: protocol.Capability_ExecRun, Cond: &authority.Condition{Kind: protocol.ConditionKind_ActionSet, Actions: [][16]byte{action}}}}
+	h.Tasks.mu.Unlock()
+	if who.Visible(hidden) {
+		t.Fatal("fixture: holder must be hidden")
+	}
+	if n, self := h.actionEditRefusals(who, action); n != 1 || self {
+		t.Fatalf("hidden holder count = %d, self = %v", n, self)
+	}
+}
+
+func TestAuthzFindingF10RawReachIgnoresCredentialExpiry(t *testing.T) {
+	h := newTestHandler(t)
+	_, pub := newCredentialKey(t)
+	id, tid := issueCredential(t, h.Tasks, authority.Grant{Caps: protocol.Capability_BoardObserve}, pub, time.Now().Add(time.Hour))
+	// Model the time after the expiry deadline but before its cleanup callback.
+	h.Tasks.mu.Lock()
+	h.Tasks.tasks[id].ExpiresAt = time.Now().Add(-time.Second)
+	h.Tasks.mu.Unlock()
+	if _, live := (gateFacts{h}).LiveRecord(tid, pub); live {
+		t.Fatal("fixture: expired credential must not be live")
+	}
+	if caps, ok := (storeReach{h.Tasks}).CapsOf(tid); !ok || caps&protocol.Capability_BoardObserve == 0 {
+		t.Fatal("raw reach no longer holds stored capability")
+	}
+}
+
+func TestAuthzFindingF11OperatorKindsRequirePSK(t *testing.T) {
+	for _, kind := range []protocol.ClientKind{protocol.ClientKind_DataPlane, protocol.ClientKind_Unspecified} {
+		for _, valid := range []bool{false, true} {
+			g := newPSKGate()
+			g.operatorPSK = []byte("operator-only-secret")
+			key := []byte("task-ticket-is-not-operator-secret")
+			if valid {
+				key = g.operatorPSK
+			}
+			req := buildOperatorClientHello(key, testTranscript)
+			hello := protocol.ClientHello{Kind: kind}
+			if kind == protocol.ClientKind_DataPlane {
+				hello.SetDataPlaneInfo(protocol.DataPlaneInfo{})
+			}
+			req.SetClientHello(hello)
+			_, closed, accepted := g.Check(buildPskAuthData(t, req), testTranscript, func([]byte) {})
+			if valid && (closed || accepted == nil) {
+				t.Fatalf("kind=%v valid operator rejected", kind)
+			}
+			if !valid && (!closed || accepted != nil) {
+				t.Fatalf("kind=%v accepted without operator PSK", kind)
+			}
+		}
+	}
+}
+
+func TestAuthzFindingF12OperatorGrantStillRevocableByTarget(t *testing.T) {
+	s := &Server{}
+	s.rememberGrant("target", issuedGrant{grantID: [16]byte{1}, requester: "", issuedUnixMs: uint64(time.Now().UnixMilli())})
+	if n := s.revokeDataPlaneForTask("different-task"); n != 0 {
+		t.Fatalf("unrelated revoke = %d", n)
+	}
+	if n := s.revokeDataPlaneForTask("target"); n != 1 {
+		t.Fatalf("target revoke = %d, want 1", n)
+	}
+}

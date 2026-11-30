@@ -18,6 +18,16 @@ disclosure; it does not implement P4's pubsub/runner/board-effect migration.
 Spec: `docs/superpowers/specs/2026-11-29-authz-gate-design.md`, §1 S1–S4,
 §5.6, §5.8 G2, §6 B3, §7 P3 and §8 V1–V3.
 
+## Pre-P3 findings review (2026-11-30)
+
+The operator requested inspection of F1–F12 before implementation. The
+[findings review](2026-11-30-authz-gate-findings.md) records restricted-principal
+reproductions and the remaining limits. P3 implementation has not started.
+The preservation constraints below describe the original structural migration
+scope; they are not a finding that the existing policies are safe. In particular,
+F2, F6 and F3 need an explicit disposition before proceeding under those
+constraints. No policy fix was included in the findings review.
+
 ## Baseline and constraints
 
 - Start from `fae08e2d`, including `628b145d`'s CLI cleanup fix and the
