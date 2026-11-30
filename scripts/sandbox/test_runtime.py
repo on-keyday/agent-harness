@@ -276,5 +276,76 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(self.systemd_calls(calls))
 
 
+    # --- a harness server on the host's loopback ----------------------------
+    # In the container 127.0.0.1 is its own loopback; what pasta does with these
+    # flags was measured (README "A server on the host's loopback"), not here.
+
+    LOOP = "ws:127.0.0.1:18542-7"
+
+    def run_cid(self, cid, *args):
+        if self.log.exists():
+            self.log.unlink()
+        result, calls = self.run_wrapper(*args, env_extra={
+            "HARNESS_SERVER_CID": cid, "HARNESS_SANDBOX_MEMORY": "none"})
+        return result, self.podman_run(calls)
+
+    @staticmethod
+    def network(argv):
+        return [argv[i + 1] for i, a in enumerate(argv) if a == "--network"]
+
+    @staticmethod
+    def env_value(argv, name):
+        return next((a.split("=", 1)[1] for a in argv if a.startswith(name + "=")), None)
+
+    def test_runc_loopback_server_forwards_its_one_port(self):
+        for cid, want in ((self.LOOP, "pasta:-T,18542"),
+                          ("udp:127.0.0.1:18542-7", "pasta:-U,18542"),
+                          ("ws:localhost:18542-*", "pasta:-T,18542")):
+            with self.subTest(cid=cid):
+                result, argv = self.run_cid(cid)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.network(argv), [want])
+                self.assertEqual(self.env_value(argv, "HARNESS_SERVER_CID"), cid,
+                                 "under runc the CID is handed over unchanged")
+                self.assertIn(" server-forward=", self.summary(result.stderr))
+
+    def test_lan_server_gets_no_network_flag(self):
+        result, argv = self.run_cid("ws:192.0.2.10:8539-*")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.network(argv), [])
+        self.assertEqual(self.env_value(argv, "HARNESS_SERVER_CID"), "ws:192.0.2.10:8539-*")
+        self.assertNotIn("server-forward=", self.summary(result.stderr))
+
+    def test_loopback_port_of_the_proxy_refused(self):
+        if self.log.exists():
+            self.log.unlink()
+        result = self.refused(env_extra={"HARNESS_SERVER_CID": "ws:127.0.0.1:18080-*"})
+        self.assertIn("egress proxy", result.stderr)
+
+    def test_gvisor_loopback_server_maps_an_address(self):
+        result, argv = self.run_cid(self.LOOP, "--runtime=gvisor")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.network(argv), ["pasta:--map-host-loopback,169.254.1.3"])
+        self.assertEqual(self.env_value(argv, "HARNESS_SERVER_CID"), "ws:169.254.1.3:18542-7")
+        # The firewall's carve-out is what limits that address to one port.
+        self.assertEqual(self.env_value(argv, "SANDBOX_SERVER_IP"), "169.254.1.3")
+        self.assertEqual(self.env_value(argv, "SANDBOX_SERVER_PORT"), "18542")
+
+    def test_gvisor_loopback_without_firewall_maps_nothing(self):
+        # The mapped address reaches every host-loopback port; with no firewall
+        # nothing would limit it to the server's.
+        result, argv = self.run_cid(self.LOOP, "--runtime=gvisor", "--no-firewall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.network(argv), [])
+        self.assertEqual(self.env_value(argv, "HARNESS_SERVER_CID"), self.LOOP)
+        self.assertIn("warning", result.stderr)
+
+    def test_omit_harness_cli_forwards_nothing(self):
+        result, argv = self.run_cid(self.LOOP, "--omit-harness-cli")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.network(argv), [])
+        self.assertIsNone(self.env_value(argv, "HARNESS_SERVER_CID"))
+
+
 if __name__ == "__main__":
     unittest.main()

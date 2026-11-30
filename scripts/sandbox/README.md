@@ -429,8 +429,22 @@ The wrapper (`agent-in-podman.sh`) bind-mounts, at identical host paths:
 
   For full control-plane removal (no harness-cli at all inside the container),
   use `--agent-arg --omit-harness-cli` / `--agent-args "--omit-harness-cli"`.
-  (Bridge assumes the server is directly reachable; behind
-  `HARNESS_PROXY_VIA_RUNNER` it would need `--network=host` — not handled yet.)
+  (Behind `HARNESS_PROXY_VIA_RUNNER` the bridge does not work yet.)
+
+  **A server on the host's loopback** (`scripts/local-harness.py`,
+  dummy-harness: `HARNESS_SERVER_CID` names `127.*`, `localhost` or `[::1]`)
+  is not reachable as-is: in the container 127.0.0.1 is its own loopback, and
+  pasta's `host.containers.internal` is the host's LAN address, not its loopback
+  (measured 2026-12-01, podman 6.2.1). The wrapper forwards that one port:
+  under runc, `--network pasta:-T,<port>` (`-U` for a udp CID) makes the
+  container's `127.0.0.1:<port>` the host's, the CID unchanged and nothing else
+  on the host's loopback reachable (measured: the server port answered, `:22`
+  stayed refused). Under gVisor see "gVisor runtime" below. A server port equal
+  to one the container itself listens on — the proxy's 18080 in proxy mode, the
+  injector's 18081 under injection — exits 2. The summary line shows
+  `server-forward=tcp/<port>`. Measured through local-harness and a
+  `sandbox-bash` one-shot: `harness-cli ls` failed (`ecdh: message channel
+  closed`) before and connected after, in proxy mode and under `--no-firewall`.
 - **Network: the `--firewall-proxy` mode (below) by default.** Pass
   `--agent-arg --firewall` for the ip allowlist described here instead, or
   `--agent-arg --no-firewall` for an open network (exits 2 together with
@@ -691,6 +705,19 @@ it, and the entrypoint will not start the agent.
   stand-in unit: no container or sentry left; `systemctl --user restart`
   returned 0 and the unit came back). Started outside a unit, there is no
   binding.
+- **A server on the host's loopback** is reached through an address, not a
+  forwarded port: gVisor's netstack owns the sandbox's loopback, so runc's
+  `-T` forward is never reached (measured: refused). pasta's
+  `--map-host-loopback 169.254.1.3` makes that address the host's loopback,
+  and the CID handed to the container names it
+  (`ws:169.254.1.3:<port>-…`). It reaches **every** port on the host's
+  loopback (measured: an unrelated 127.0.0.1 listener answered with no
+  firewall), so the one-port limit is the firewall's server carve-out, and the
+  proxy refuses an IP-literal CONNECT. Hence only with a firewall: under
+  `--no-firewall` the wrapper warns and forwards nothing, and harness-cli does
+  not connect; an IPv6-loopback server (`[::1]`) warns too. Measured through
+  local-harness: proxy mode connected, and `169.254.1.3:8081` (a host-loopback
+  listener) was blocked; `probe.sh`'s `server_other_port` measures the same.
 - The runner log's line adds `runtime=gvisor` and, with a bound,
   `mem=<size>(scope) bind=<unit>|none`.
 

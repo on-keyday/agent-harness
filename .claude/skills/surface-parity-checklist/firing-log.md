@@ -4709,3 +4709,24 @@ omitted: none new. The previous walk's "TUI schedule form" omission is
          withdrawn by this one.
 missed:  the previous walk's omission was a missing field, not a design
          choice — found when the operator asked which surfaces take args
+
+### 2026-12-01 (pre-landing) — sandbox reaches a server on the host's loopback
+
+S-trigger only ("changing the server addressing an agent is launched with");
+1–39 `n/a`: no operator-visible field, option or action.
+done:    S4 (the gVisor map is used only with a firewall, since the mapped
+         address reaches every host-loopback port; measured live through
+         local-harness + `sandbox-bash`: runc proxy / `--firewall` /
+         `--no-firewall` and gVisor proxy connect, an unrelated host-loopback
+         port is blocked under each firewall and open with none),
+         S5 (`HARNESS_SERVER_CID` is now passed by value, not by the
+         `HARNESS_*` prefix loop, because gVisor rewrites its host; the CID
+         parse moved out of the firewall block, and an unparsable port still
+         means no carve-out AND no forward),
+         S6 (sandbox README: the control-plane bridge and "gVisor runtime";
+         `probe.sh` unchanged — its `server_other_port` already probes port 22
+         of the CID's host, which is the mapped host loopback under gVisor;
+         no image rebuild or slot restart: the wrapper is read per launch).
+omitted: gVisor with an IPv6-loopback server (warns; pasta's map is IPv4),
+         a server behind `HARNESS_PROXY_VIA_RUNNER` (unchanged, still unhandled).
+missed:  —

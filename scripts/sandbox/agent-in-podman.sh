@@ -1124,6 +1124,8 @@ if [ "$bridge_cli" = 1 ]; then
     case "$name" in
       # Host paths are not container mounts: the container has no such path.
       HARNESS_MEMORY_DIR|HARNESS_SANDBOX_MEMORY_ROOTS|HARNESS_SANDBOX_TOOLCHAINS) ;;
+      # Passed by value below, once the loopback forward has decided it.
+      HARNESS_SERVER_CID) ;;
       HARNESS_*) CLI+=( --env "$name" ) ;;
     esac
   done < <(env)
@@ -1143,27 +1145,86 @@ if [ "${#allow_domains[@]}" -gt 0 ]; then
   A_DOMAINS="${A_DOMAINS:+$A_DOMAINS,}$allow_extra"
 fi
 
+# The harness server the bridged harness-cli dials, split from HARNESS_SERVER_CID
+# into the fields the firewall carve-out and the loopback forward below need.
+# Format is objproto ConnectionID.String(): "<transport>:<host>:<port>-<id>" (the
+# id may be a literal "*"). Both firewall modes used to pass only the IP and
+# allow the whole host: measured 2026-08-18 from inside a --firewall-proxy
+# container, every port on the server machine was reachable, its sshd included.
+# The server is an ordinary LAN box, not a single-purpose appliance, so the
+# carve-out has to name the one port harness-cli actually dials.
+cid="${HARNESS_SERVER_CID:-}"
+server_hostport="${cid#*:}"; server_hostport="${server_hostport%-*}"
+server_ip="${server_hostport%:*}"
+server_port="${server_hostport##*:}"
+case "${cid%%:*}" in udp) server_proto=udp ;; *) server_proto=tcp ;; esac
+# An unparsable port means NO carve-out (the firewall scripts warn and skip) and
+# no forward: losing the control plane is the fail-closed outcome, re-opening
+# the host is not.
+[[ "$server_port" =~ ^[0-9]+$ ]] || server_port=""
+
+# A server on the host's LOOPBACK (scripts/local-harness.py, dummy-harness) is
+# out of reach as-is: in here 127.0.0.1 is the container's own loopback, and
+# pasta's host.containers.internal reaches the host's LAN address, not its
+# loopback (measured 2026-12-01, podman 6.2.1: both refused against a listener
+# on the host's 127.0.0.1; the LAN address answered only a 0.0.0.0 bind). pasta's
+# -T (-U for udp) forwards ONE port of the container's loopback to the host's,
+# so the CID needs no rewrite and nothing else on the host's loopback opens up
+# (measured: the forwarded port answered, :22 stayed refused, and egress and DNS
+# were unchanged). Both firewall modes already accept everything on lo.
+#
+# Under gVisor -T reaches nothing: its netstack owns the sandbox's loopback, so
+# pasta's listener in the namespace is never reached (measured: refused). runsc
+# --network=host would, by handing networking back to the host kernel, which is
+# what the runtime is there to avoid. Instead pasta's --map-host-loopback makes
+# one link-local address mean the host's loopback; traffic to it leaves gVisor's
+# netstack like any other and pasta translates it (measured under runsc: the
+# server port answered, egress unchanged). That address reaches EVERY port on
+# the host's loopback (measured: an unrelated 127.0.0.1 listener answered too),
+# so the one-port limit is the firewall's carve-out — the same iptables rule
+# that limits a LAN server to its port — and the proxy refuses an IP-literal
+# CONNECT (permitted() matches domains only). Hence only with a firewall: under
+# --no-firewall it warns and forwards nothing. 169.254.1.2 is podman's
+# host.containers.internal, so the next address is used.
+loopback_map_addr=169.254.1.3
+container_cid="$cid"
+declare -a NET=()
+if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ]; then
+  case "$server_ip" in
+    127.*|localhost|'[::1]')
+      reserved=""
+      [ "$fw_mode" = proxy ] && [ "$server_port" = "${SANDBOX_PROXY_PORT:-18080}" ] && reserved="the egress proxy"
+      [ "$inject" = 1 ] && [ "$server_port" = "$inject_port" ] && reserved="the credential injector"
+      if [ "$runtime" = gvisor ]; then
+        if [ "$fw_mode" = none ]; then
+          echo "[agent-in-podman] warning: the harness server is on the host's loopback ($server_ip:$server_port); under --runtime=gvisor it is reachable only through a firewall that limits the host's loopback to that port, and --no-firewall has none, so harness-cli in this task will not connect" >&2
+        elif [ "$server_ip" = '[::1]' ]; then
+          echo "[agent-in-podman] warning: the harness server is on the host's IPv6 loopback, which --runtime=gvisor's loopback mapping (IPv4) does not reach; harness-cli in this task will not connect" >&2
+        else
+          NET=( --network "pasta:--map-host-loopback,$loopback_map_addr" )
+          container_cid="${cid%%:*}:$loopback_map_addr:$server_port-${cid##*-}"
+          server_ip="$loopback_map_addr"
+        fi
+      elif [ -n "$reserved" ]; then
+        echo "[agent-in-podman] the harness server's loopback port $server_port is the one $reserved listens on inside the container; run the server on another port" >&2
+        exit 2
+      else
+        case "$server_proto" in
+          udp) NET=( --network "pasta:-U,$server_port" ) ;;
+          *)   NET=( --network "pasta:-T,$server_port" ) ;;
+        esac
+      fi ;;
+  esac
+fi
+
+[ "$bridge_cli" = 1 ] && [ -n "$cid" ] && CLI+=( --env "HARNESS_SERVER_CID=$container_cid" )
+
 # Egress firewall (on unless --no-firewall). Start as container-root with the
 # caps the iptables setup needs; the entrypoint applies the allowlist then drops
-# to the keep-id host user to run claude. The harness server (parsed from
-# HARNESS_SERVER_CID) is allowlisted so the bridged harness-cli still reaches it.
+# to the keep-id host user to run claude. The harness server (server_* above) is
+# allowlisted so the bridged harness-cli still reaches it.
 declare -a FW=()
 if [ "$fw_mode" != none ]; then
-  # Split HARNESS_SERVER_CID into the three fields the harness-server carve-out
-  # needs. Format is objproto ConnectionID.String(): "<transport>:<host>:<port>-<id>"
-  # (the id may be a literal "*"). Both firewall modes used to pass only the IP
-  # and allow the whole host: measured 2026-08-18 from inside a --firewall-proxy
-  # container, every port on the server machine was reachable, its sshd included.
-  # The server is an ordinary LAN box, not a single-purpose appliance, so the
-  # carve-out has to name the one port harness-cli actually dials.
-  cid="${HARNESS_SERVER_CID:-}"
-  server_hostport="${cid#*:}"; server_hostport="${server_hostport%-*}"
-  server_ip="${server_hostport%:*}"
-  server_port="${server_hostport##*:}"
-  case "${cid%%:*}" in udp) server_proto=udp ;; *) server_proto=tcp ;; esac
-  # An unparsable port means NO carve-out (the firewall scripts warn and skip):
-  # losing the control plane is the fail-closed outcome, re-opening the host is not.
-  [[ "$server_port" =~ ^[0-9]+$ ]] || server_port=""
   FW=(
     --user 0
     --cap-add=NET_ADMIN --cap-add=NET_RAW
@@ -1306,7 +1367,7 @@ if [ "$runtime" = runc ] && [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; the
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
+echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
 
 # Container lifecycle. We MUST `exec` podman so it stays the foreground owner of
 # the TTY — otherwise interactive keystrokes never reach claude. But with exec,
@@ -1465,6 +1526,7 @@ exec "${SCOPE[@]}" podman "${PODMAN_GLOBAL[@]}" run --rm -i "${TTY[@]}" \
   --env SANDBOX_USERNS="$userns_mode" \
   "${AUTH[@]}" \
   "${CLI[@]}" \
+  "${NET[@]}" \
   "${FW[@]}" \
   "${HOSTBIN[@]}" \
   "${MOUNTS[@]}" \
