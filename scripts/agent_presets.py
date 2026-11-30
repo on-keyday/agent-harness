@@ -444,6 +444,11 @@ class AgentsPresetError(ValueError):
 
 
 ALL = "all"
+# Every launchable sandbox-* preset and nothing unsandboxed: a slot whose every
+# agent runs in the podman container. Not spelled `sandbox-all`, because the
+# `sandbox-` prefix means "the sandbox twin of <base>" to _launchable and to the
+# wrapper naming, and `all` is no base.
+ALL_SANDBOX = "all-sandbox"
 
 
 def _launchable(name: str) -> bool:
@@ -474,6 +479,25 @@ def launchable_presets() -> list[str]:
     all`` expands to. The first is the default profile. The legacy ``sandbox``
     alias is left out: it is sandbox-claude a second time."""
     return [n for n in KNOWN_AGENT_PRESETS if n != "sandbox" and _launchable(n)]
+
+
+def _keyword_presets(keyword: str) -> list[str]:
+    """What a set keyword (``all`` / ``all-sandbox``) expands to on this host.
+    all-sandbox's first is sandbox-claude where it is launchable, by table
+    order, so that is its default profile."""
+    names = launchable_presets()
+    if keyword == ALL_SANDBOX:
+        return [n for n in names if n.startswith("sandbox-")]
+    return names
+
+
+_SET_KEYWORDS = (ALL, ALL_SANDBOX)
+
+
+def _set_keyword(agents_csv: str) -> str | None:
+    """The set keyword *agents_csv* consists of, or None if it names presets."""
+    names = [n.strip() for n in agents_csv.split(",") if n.strip()]
+    return names[0] if len(names) == 1 and names[0] in _SET_KEYWORDS else None
 
 
 def _has_flag(args: list[str], name: str) -> bool:
@@ -552,7 +576,9 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
 
     ``all`` (alone) expands to launchable_presets(): every preset whose
     binary this host can start, in table order, so the default profile is
-    the first of them (claude where it is installed).
+    the first of them (claude where it is installed). ``all-sandbox`` (alone)
+    is the sandbox-* part of the same list, so sandbox-claude is its default.
+    Both refuse a runner --agent-args (_refuse_slot_agent_args_with_all).
 
     Raises AgentsPresetError for any name not in KNOWN_AGENT_PRESETS (e.g.
     "gemini" — no authoritative built-in argv exists in this repo for it;
@@ -561,15 +587,16 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     names = [n.strip() for n in agents_csv.split(",") if n.strip()]
     if not names:
         raise AgentsPresetError("--agents requires at least one agent name")
-    if ALL in names:
-        if names != [ALL]:
-            raise AgentsPresetError(f"--agents {ALL} names every preset; do not combine it with others: {names!r}")
-        _refuse_slot_agent_args_with_all(existing_args)
-        names = launchable_presets()
+    if keyword := next((n for n in names if n in _SET_KEYWORDS), None):
+        if names != [keyword]:
+            raise AgentsPresetError(f"--agents {keyword} names a set of presets; do not combine it with others: {names!r}")
+        _refuse_slot_agent_args_with_all(existing_args, keyword)
+        names = _keyword_presets(keyword)
         if not names:
+            needs = "podman plus a base agent's binary" if keyword == ALL_SANDBOX else "a preset's binary"
             raise AgentsPresetError(
-                f"--agents {ALL}: no preset's binary is on this PATH "
-                f"(known presets: {sorted(KNOWN_AGENT_PRESETS)})"
+                f"--agents {keyword}: nothing launchable here (needs {needs} on this PATH; "
+                f"known presets: {sorted(KNOWN_AGENT_PRESETS)})"
             )
 
     unknown = [n for n in names if n not in KNOWN_AGENT_PRESETS]
@@ -612,21 +639,21 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
 _AGENT_ARGS_FLAG = "--agent-args"
 
 
-def _refuse_slot_agent_args_with_all(args: list[str]) -> None:
-    """An `all` slot takes no runner --agent-args. agent-runner applies them
-    to the DEFAULT profile only, which here is one agent of many — the
-    unsandboxed claude — so whatever they say, they reach the wrong
-    audience: a skip-the-prompt flag meant for a sandbox lands on the host
-    agent, a wrapper control reaches a claude that does not know it, a
-    --model reaches one agent. Refused by that meaning, not by matching flag
-    names, which differ per agent and have several spellings each. Per-task
-    --agent-arg reaches the agent a task actually runs; the sandbox presets
-    carry their own flags.
+def _refuse_slot_agent_args_with_all(args: list[str], keyword: str = ALL) -> None:
+    """An `all` / `all-sandbox` slot takes no runner --agent-args. agent-runner
+    applies them to the DEFAULT profile only, which here is one agent of many
+    — the unsandboxed claude under `all`, sandbox-claude under `all-sandbox` —
+    so whatever they say, they reach the wrong audience: a skip-the-prompt
+    flag meant for a sandbox lands on the host agent, a wrapper control
+    reaches one sandboxed agent of six, a --model reaches one agent. Refused
+    by that meaning, not by matching flag names, which differ per agent and
+    have several spellings each. Per-task --agent-arg reaches the agent a task
+    actually runs; the sandbox presets carry their own flags.
     """
     if _has_flag(args, _AGENT_ARGS_FLAG):
         raise AgentsPresetError(
-            f"--agents {ALL} does not take --agent-args: they would reach only the default "
-            "profile (the unsandboxed agent). Pass per-task --agent-arg instead; the "
+            f"--agents {keyword} does not take --agent-args: they would reach only the default "
+            "profile, one agent of the set. Pass per-task --agent-arg instead; the "
             "sandbox-* presets already carry their own flags"
         )
 
@@ -645,8 +672,8 @@ def apply_agents_preset(agents_csv: str, args: list[str]) -> list[str]:
     When the default preset carries no agentArgs this is
     ``expand_agents_preset(agents_csv, args) + args`` unchanged.
     """
-    if [n.strip() for n in agents_csv.split(",") if n.strip()] == [ALL]:
-        _refuse_slot_agent_args_with_all(args)
+    if keyword := _set_keyword(agents_csv):
+        _refuse_slot_agent_args_with_all(args, keyword)
     caller: str | None = None
     rest: list[str] = []
     i = 0

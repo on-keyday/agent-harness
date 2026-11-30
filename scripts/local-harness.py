@@ -162,6 +162,12 @@ def log_tail(slot: str) -> str:
 def cmd_up(tag: str, port: int, data: Path, roots: str, agents: str, max_tasks: int,
            build: bool, server_extra: list[str], runner_extra: list[str]) -> int:
     server_slot, runner_slot = slots(tag)
+    # Refuse a bad --agents / runner flag set before anything starts, rather
+    # than after the server is up and the key enrolled.
+    try:
+        apply_agents_preset(agents, list(runner_extra))
+    except AgentsPresetError as exc:
+        die(str(exc), 2)
     if build:
         dh.build()
 

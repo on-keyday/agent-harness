@@ -153,6 +153,15 @@ Arguments: $ARGUMENTS
    run the host agent without prompts. Use per-task `--agent-arg`; the
    sandbox-* presets carry their own flags.
 
+   **`--agents all-sandbox`** is the `sandbox-*` part of that same list, for a
+   slot where no agent runs on the host: the default profile is
+   `sandbox-claude` where it is launchable, the legacy `sandbox` alias is never
+   included, and without `podman` it is an error rather than an empty or
+   unsandboxed slot. It is a `sandbox*` slot in every other respect (`roots=`,
+   the image, `--hostname`; see the sandbox paragraph above), and it refuses
+   `--agent-args` for `all`'s reason — they would reach `sandbox-claude` alone,
+   not the other five.
+
    **Event-stream tasks** (`session new --stream`, TaskKind `stream`) need the
    profile to name an adapter, and the presets supply it: `--agents` emits
    `--agent-stream-adapter` pointing at `bin/harness-stream-adapter` beside the

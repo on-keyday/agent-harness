@@ -572,6 +572,50 @@ class AllRefusesSlotAgentArgsTest(unittest.TestCase):
         self.assertIn("--agent-args", out)
 
 
+class AllSandboxTest(unittest.TestCase):
+    """`--agents all-sandbox`: the sandbox-* part of `all`, so a slot whose
+    every agent runs in the container — and sandbox-claude, not the host
+    claude, is its default profile."""
+
+    _names = staticmethod(AllAgentsTest._names)
+
+    def _expand_sandbox(self, on_path: set[str], existing: list[str] | None = None) -> list[str]:
+        def fake_which(cmd: str, *a, **kw):
+            return f"/usr/bin/{cmd}" if cmd in on_path else None
+
+        with mock.patch.object(shutil, "which", fake_which):
+            return expand_agents_preset("all-sandbox", existing or [])
+
+    def test_only_sandbox_presets_in_table_order(self) -> None:
+        if os.name == "nt":
+            self.skipTest("bash resolution differs on Windows; see BashBinTest")
+        out = self._expand_sandbox({"claude", "codex", "agy", "opencode", "pi", "bash", "podman"})
+        self.assertEqual(
+            self._names(out),
+            # The default is named by its bin: sandbox-claude's wrapper.
+            ["claude-in-podman.sh", "sandbox-codex", "sandbox-agy",
+             "sandbox-bash", "sandbox-opencode", "sandbox-pi"],
+        )
+        # The default profile carries its own skip-the-prompt flag, as any
+        # sandbox-* default does.
+        self.assertEqual(out[out.index("--agent-args") + 1], "--dangerously-skip-permissions")
+
+    def test_no_podman_is_an_error_not_an_unsandboxed_slot(self) -> None:
+        with self.assertRaises(AgentsPresetError) as ctx:
+            self._expand_sandbox({"claude", "codex"})
+        self.assertIn("podman", str(ctx.exception))
+
+    def test_does_not_combine_with_names(self) -> None:
+        for csv in ("all-sandbox,claude", "all,all-sandbox"):
+            with self.subTest(csv=csv), self.assertRaises(AgentsPresetError):
+                expand_agents_preset(csv, [])
+
+    def test_refuses_slot_agent_args(self) -> None:
+        # They would reach sandbox-claude alone, not the other five.
+        with self.assertRaises(AgentsPresetError):
+            agent_presets.apply_agents_preset("all-sandbox", ["--agent-args", "--firewall"])
+
+
 class BashBinTest(unittest.TestCase):
     """`bash` must never be resolved by name on Windows.
 
