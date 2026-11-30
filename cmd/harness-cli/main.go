@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/on-keyday/agent-harness/cli"
@@ -289,11 +290,11 @@ func interruptContext(label string, parent context.Context) (context.Context, fu
 			forceExitWithStacks(label, fmt.Sprintf("did not stop within %s", interruptStopGrace))
 		}
 	}()
-	return ctx, func() {
+	return ctx, sync.OnceFunc(func() {
 		signal.Stop(sig)
 		close(stopped)
 		cancel()
-	}
+	})
 }
 
 // forceExitWithStacks reports why the process is leaving and dumps every

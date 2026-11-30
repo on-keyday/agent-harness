@@ -1244,11 +1244,13 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 	// the terminal return to its prompt once IT is killed, without requiring
 	// Ctrl-C. rDone is closed once the -R goroutine (if any) has returned.
 	var rDone chan struct{}
+	var remoteErr error
 	if len(parsedR) > 0 {
 		rDone = make(chan struct{})
 		go func() {
 			defer close(rDone)
 			if err := cli.RunRemoteForward(fctx, c, a.TaskID, parsedR, logf); err != nil {
+				remoteErr = err
 				logf("remote-forward: " + err.Error())
 				cancel()
 			}
@@ -1269,8 +1271,8 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 	if rDone != nil {
 		<-rDone
 	}
-	if forwardErr != nil {
-		os.Exit(1)
+	if forwardErr != nil || remoteErr != nil {
+		return exitCodeError{code: 1}
 	}
 	return nil
 }
