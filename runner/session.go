@@ -469,13 +469,11 @@ type Session struct {
 	// in place, in tests to inject faults (e.g. panics). Nil in production.
 	testHookOpenExec func()
 
-	// chainedRelayPendingMu guards chainedRelayPendingCh. One-at-a-time
-	// invariant: at most one RequestChainedRelay may be in flight per
-	// session at any time (spec Decision 2). BeginChainedRelay returns an
-	// error if another is already pending; DeliverChainedRelayResponse
-	// sends to the channel and clears it.
+	// chainedRelayPending holds one channel per RequestChainedRelay in flight,
+	// keyed by its slot_id; the server's ChainedRelayResponse names the slot it
+	// answers, so several agent ceremonies may wait at once.
 	chainedRelayPendingMu sync.Mutex
-	chainedRelayPendingCh chan protocol.ChainedRelayResponse // nil when none pending
+	chainedRelayPending   map[uint16]chan protocol.ChainedRelayResponse
 }
 
 // SetRunnerCanonicalID stores the RunnerID the server reports for this runner
@@ -563,54 +561,44 @@ func (s *Session) ServerCIDForProxyAllocate() objproto.ConnectionID {
 	return s.ServerCID
 }
 
-// HasTask reports whether t is currently an active task on this session.
-// Used by the agent proxy handler to validate ProxyRequest.task_id.
-func (s *Session) HasTask(t protocol.TaskID) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.reg.get(hex.EncodeToString(t.Id[:]))
-	return ok
-}
-
-// BeginChainedRelay registers a pending chained-relay request on this session
-// and returns a buffered channel that will receive the ChainedRelayResponse
-// when the server replies. Returns an error if another chained-relay request
-// is already in flight (one-at-a-time invariant, spec Decision 2).
-// The caller must either receive from the returned channel or give up; in both
-// cases the channel is consumed/dropped naturally when DeliverChainedRelayResponse
-// fires or the session is torn down.
-func (s *Session) BeginChainedRelay() (chan protocol.ChainedRelayResponse, error) {
+// BeginChainedRelay registers a chained-relay request for slot and returns
+// the buffered channel its ChainedRelayResponse will arrive on. A second
+// request for a slot already waiting is refused: the agent's connection id IS
+// the slot, and two ceremonies cannot share one. The caller must call
+// EndChainedRelay(slot) once it stops waiting, answered or not.
+func (s *Session) BeginChainedRelay(slot uint16) (chan protocol.ChainedRelayResponse, error) {
 	s.chainedRelayPendingMu.Lock()
 	defer s.chainedRelayPendingMu.Unlock()
-	if s.chainedRelayPendingCh != nil {
-		return nil, fmt.Errorf("chained relay already in flight")
+	if _, busy := s.chainedRelayPending[slot]; busy {
+		return nil, fmt.Errorf("chained relay for slot %d already in flight", slot)
 	}
-	s.chainedRelayPendingCh = make(chan protocol.ChainedRelayResponse, 1)
-	return s.chainedRelayPendingCh, nil
+	if s.chainedRelayPending == nil {
+		s.chainedRelayPending = make(map[uint16]chan protocol.ChainedRelayResponse)
+	}
+	ch := make(chan protocol.ChainedRelayResponse, 1)
+	s.chainedRelayPending[slot] = ch
+	return ch, nil
 }
 
-// AbortChainedRelay clears the pending chained-relay slot without delivering a
-// response. Called when the ceremony is abandoned (timeout or context cancel)
-// so that a future BeginChainedRelay on the same session can proceed. If a
-// late-arriving DeliverChainedRelayResponse fires after AbortChainedRelay, it
-// sees a nil slot and returns false (warn-logged by the caller) — correct.
-func (s *Session) AbortChainedRelay() {
+// EndChainedRelay forgets slot's request. A response that arrives after it
+// finds no waiter and is dropped (DeliverChainedRelayResponse returns false).
+func (s *Session) EndChainedRelay(slot uint16) {
 	s.chainedRelayPendingMu.Lock()
 	defer s.chainedRelayPendingMu.Unlock()
-	s.chainedRelayPendingCh = nil
+	delete(s.chainedRelayPending, slot)
 }
 
-// DeliverChainedRelayResponse delivers resp to the waiting BeginChainedRelay
-// caller and clears the pending slot. Returns false if no waiter is registered
-// (stale or spurious message from server).
+// DeliverChainedRelayResponse hands resp to the request for resp.SlotId.
+// Returns false when none is waiting (a late answer, or a spurious one).
 func (s *Session) DeliverChainedRelayResponse(resp protocol.ChainedRelayResponse) bool {
 	s.chainedRelayPendingMu.Lock()
 	defer s.chainedRelayPendingMu.Unlock()
-	if s.chainedRelayPendingCh == nil {
+	ch, ok := s.chainedRelayPending[resp.SlotId]
+	if !ok {
 		return false
 	}
-	s.chainedRelayPendingCh <- resp
-	s.chainedRelayPendingCh = nil
+	delete(s.chainedRelayPending, resp.SlotId)
+	ch <- resp
 	return true
 }
 

@@ -495,7 +495,8 @@ func DialPeerConn(ctx context.Context, peerCID objproto.ConnectionID) (*peer.Con
 // The proxy branch is deliberately NOT given the endpoint: it dials a runner's
 // listen address, which may be another transport entirely, and DialViaProxy
 // builds what that leg needs. In practice no reconnecting process takes it —
-// HARNESS_PROXY_VIA_RUNNER marks an in-task agent, and those are one-shot.
+// HARNESS_PROXY_VIA_RUNNER marks a process on a listening runner's host — an
+// agent it spawned, or a credential client — and those are one-shot.
 func DialPeerConnWith(ctx context.Context, ep objproto.Endpoint, peerCID objproto.ConnectionID) (*peer.Conn, error) {
 	if strings.TrimSpace(os.Getenv("HARNESS_PROXY_VIA_RUNNER")) != "" {
 		return dialViaProxyFromEnv(ctx, peerCID)
@@ -505,6 +506,25 @@ func DialPeerConnWith(ctx context.Context, ep objproto.Endpoint, peerCID objprot
 	})
 }
 
+// proxyTaskID is the task id a proxy request names: HARNESS_TASK_ID for an
+// agent the runner spawned, otherwise the task of the credential this process
+// carries (a daemon on the runner's host). The runner only logs it; the server
+// authenticates whoever comes through.
+func proxyTaskID() (protocol.TaskID, error) {
+	if os.Getenv("HARNESS_TASK_ID") != "" {
+		return cliopts.ResolveTaskID("")
+	}
+	cred, err := connauth.ActiveCredential()
+	if err != nil {
+		return protocol.TaskID{}, fmt.Errorf("HARNESS_PROXY_VIA_RUNNER: %w", err)
+	}
+	if cred == nil {
+		return protocol.TaskID{}, fmt.Errorf("HARNESS_PROXY_VIA_RUNNER set but no task identity: set HARNESS_TASK_ID, or carry a credential (--credential-file, %s, %s)",
+			connauth.CredentialFileEnv, connauth.CredentialEnv)
+	}
+	return cred.TaskID, nil
+}
+
 func dialViaProxyFromEnv(ctx context.Context, peerCID objproto.ConnectionID) (*peer.Conn, error) {
 	proxyVia := strings.TrimSpace(os.Getenv("HARNESS_PROXY_VIA_RUNNER"))
 
@@ -512,9 +532,9 @@ func dialViaProxyFromEnv(ctx context.Context, peerCID objproto.ConnectionID) (*p
 	if err != nil {
 		return nil, fmt.Errorf("HARNESS_PROXY_VIA_RUNNER parse: %w", err)
 	}
-	taskID, err := cliopts.ResolveTaskID("")
+	taskID, err := proxyTaskID()
 	if err != nil {
-		return nil, fmt.Errorf("HARNESS_PROXY_VIA_RUNNER set but HARNESS_TASK_ID missing: %w", err)
+		return nil, err
 	}
 	slog.Info("cli: dialing server via runner proxy (Phase B)",
 		"proxy_cid", proxyCID.String(),

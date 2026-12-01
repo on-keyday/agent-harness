@@ -327,17 +327,9 @@ func handleAgentProxyConn(ctx context.Context, cfg Config, sessionRef *atomic.Po
 	if hasServerConn {
 		serverCID = sess.ServerCIDForProxyAllocate()
 	}
-	taskExists := func(t protocol.TaskID) bool {
-		if sess == nil {
-			return false
-		}
-		return sess.HasTask(t)
-	}
-
 	st := &proxyHandlerState{
 		serverCID:     serverCID,
 		hasServerConn: hasServerConn,
-		taskExists:    taskExists,
 	}
 
 	if err := runAgentProxyCeremony(ctx, cfg.Logger, st, ep, pc, *req, sess); err != nil {

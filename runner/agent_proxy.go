@@ -14,38 +14,43 @@ import (
 
 // proxyHandlerState bundles the inputs the agent-proxy ceremony needs from
 // the runner: the current server-conn CID (for collision detection and the
-// SetProxy allocate-side construction), whether the server conn is live,
-// and a task lookup. Extracted as a struct so the validation logic is
-// pure-function-testable without spinning up real endpoints.
+// SetProxy allocate-side construction) and whether the server conn is live.
+// Extracted as a struct so the validation logic is pure-function-testable
+// without spinning up real endpoints.
 type proxyHandlerState struct {
 	serverCID     objproto.ConnectionID
 	hasServerConn bool
-	taskExists    func(taskID protocol.TaskID) bool
 }
 
 // agentProxySourceAllowed reports whether a proxy request from cid is served.
 // Only a loopback source is: the agents this proxy exists for run on the
 // runner's own host and dial it at a loopback address (checkProxyViaDialsLoopback),
 // while the same listen socket also takes the server's reverse dial and may be
-// reachable from the internet. A ProxyRequest's task_id is only claimed, so
-// without this any host that reaches the socket and knows a task id gets a
-// forwarding path to the server and can hold the session's one chained-relay
-// slot (Session.BeginChainedRelay).
+// reachable from the internet. Nothing in a ProxyRequest is proven (its task_id
+// is only claimed and not checked, see validateProxyRequest), so without this
+// any host that reaches the socket gets a forwarding path to the server and
+// makes the runner ask the server to walk its chain.
 func agentProxySourceAllowed(cid objproto.ConnectionID) bool {
 	return cid.Addr.Addr().Unmap().IsLoopback()
 }
 
-// validateProxyRequest computes the response status for a given agent CID
-// and requested task ID, applying the four error conditions in the spec.
+// validateProxyRequest computes the response status for a given agent CID.
+//
+// taskID is not checked against this runner's tasks. It is only claimed, so
+// the check authenticated nothing: the server authenticates whatever comes
+// through the proxy (ticket, credential or PSK), and a client on this host
+// holding a credential task has an id the runner never ran. With
+// agentProxySourceAllowed limiting requests to this host, what the check still
+// stopped was a local process without a live task id reaching the server, which
+// then refuses it. taskID stays on the wire for the established-proxy log line.
+// UnknownTask is therefore never sent.
 func (s *proxyHandlerState) validateProxyRequest(agentCID objproto.ConnectionID, taskID protocol.TaskID) protocol.ProxyEstablishResponse {
+	_ = taskID
 	if !s.hasServerConn {
 		return protocol.ProxyEstablishResponse{Status: protocol.ProxyEstablishStatus_ServerNotConnected}
 	}
 	if agentCID.ID == s.serverCID.ID {
 		return protocol.ProxyEstablishResponse{Status: protocol.ProxyEstablishStatus_IdCollision}
-	}
-	if !s.taskExists(taskID) {
-		return protocol.ProxyEstablishResponse{Status: protocol.ProxyEstablishStatus_UnknownTask}
 	}
 	return protocol.ProxyEstablishResponse{Status: protocol.ProxyEstablishStatus_Ok}
 }
@@ -93,13 +98,16 @@ func runAgentProxyCeremony(
 		if sess != nil {
 			slotID := agentCID.ID
 
-			ch, err := sess.BeginChainedRelay()
+			// One request per slot; requests for different agents' slots run
+			// side by side, each answer naming its slot.
+			ch, err := sess.BeginChainedRelay(slotID)
 			if err != nil {
 				if logger != nil {
-					logger.Warn("chained-relay: another in flight on this session", "err", err, "slot_id", slotID)
+					logger.Warn("chained-relay: this slot already has a request in flight", "err", err, "slot_id", slotID)
 				}
 				resp = protocol.ProxyEstablishResponse{Status: protocol.ProxyEstablishStatus_InternalError}
 			} else {
+				defer sess.EndChainedRelay(slotID)
 				// Build and send RunnerMessage{RequestChainedRelay{slot_id}}.
 				var rm protocol.RunnerMessage
 				rm.Kind = protocol.RunnerMessageType_RequestChainedRelay
@@ -109,8 +117,6 @@ func runAgentProxyCeremony(
 					if logger != nil {
 						logger.Error("chained-relay: send RequestChainedRelay failed", "err", err, "slot_id", slotID)
 					}
-					// Clear the pending slot so a future ceremony can proceed.
-					sess.AbortChainedRelay()
 					resp = protocol.ProxyEstablishResponse{Status: protocol.ProxyEstablishStatus_InternalError}
 				} else {
 					// Wait for the server's ChainedRelayResponse (or timeout/cancel).
@@ -121,15 +127,11 @@ func runAgentProxyCeremony(
 						if logger != nil {
 							logger.Warn("chained-relay: context cancelled waiting for response", "slot_id", slotID)
 						}
-						// Clear the pending slot so a future ceremony can proceed.
-						sess.AbortChainedRelay()
 						resp = protocol.ProxyEstablishResponse{Status: protocol.ProxyEstablishStatus_InternalError}
 					case <-timer.C:
 						if logger != nil {
 							logger.Warn("chained-relay: timeout waiting for ChainedRelayResponse", "slot_id", slotID)
 						}
-						// Clear the pending slot so a future ceremony can proceed.
-						sess.AbortChainedRelay()
 						resp = protocol.ProxyEstablishResponse{Status: protocol.ProxyEstablishStatus_InternalError}
 					case cr := <-ch:
 						switch cr.Status {

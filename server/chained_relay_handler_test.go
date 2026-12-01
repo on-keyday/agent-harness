@@ -60,7 +60,7 @@ func TestChainedRelay_Direct(t *testing.T) {
 		Logger:             slog.Default(),
 		Registry:           reg,
 		SendEstablishRelay: noopSendEstablishRelay(t),
-		inFlight:           make(map[objproto.ConnectionID]struct{}),
+		inFlight:           make(map[chainedRelayKey]struct{}),
 	}
 
 	conn := &fakeConn{id: lCID}
@@ -104,7 +104,7 @@ func TestChainedRelay_2Hop(t *testing.T) {
 			mu.Unlock()
 			return protocol.EstablishRelayResponse{Status: protocol.EstablishRelayStatus_Ok}, nil
 		},
-		inFlight: make(map[objproto.ConnectionID]struct{}),
+		inFlight: make(map[chainedRelayKey]struct{}),
 	}
 
 	conn := &fakeConn{id: lCID}
@@ -161,7 +161,7 @@ func TestChainedRelay_3Hop_Parallel(t *testing.T) {
 			atomic.AddInt32(&callCount, 1)
 			return protocol.EstablishRelayResponse{Status: protocol.EstablishRelayStatus_Ok}, nil
 		},
-		inFlight: make(map[objproto.ConnectionID]struct{}),
+		inFlight: make(map[chainedRelayKey]struct{}),
 	}
 
 	conn := &fakeConn{id: lCID}
@@ -199,7 +199,7 @@ func TestChainedRelay_HopFailure(t *testing.T) {
 		SendEstablishRelay: func(_ context.Context, _ *RunnerEntry, _ protocol.EstablishRelayRequest) (protocol.EstablishRelayResponse, error) {
 			return protocol.EstablishRelayResponse{Status: protocol.EstablishRelayStatus_SlotCollision}, nil
 		},
-		inFlight: make(map[objproto.ConnectionID]struct{}),
+		inFlight: make(map[chainedRelayKey]struct{}),
 	}
 
 	conn := &fakeConn{id: lCID}
@@ -243,7 +243,7 @@ func TestChainedRelay_LoopDetection(t *testing.T) {
 		Logger:             slog.Default(),
 		Registry:           reg,
 		SendEstablishRelay: noopSendEstablishRelay(t),
-		inFlight:           make(map[objproto.ConnectionID]struct{}),
+		inFlight:           make(map[chainedRelayKey]struct{}),
 	}
 
 	// Request from A — its Via chain loops through B → A → ...
@@ -295,7 +295,7 @@ func TestChainedRelay_3NodeCycle(t *testing.T) {
 		Logger:             slog.Default(),
 		Registry:           reg,
 		SendEstablishRelay: noopSendEstablishRelay(t),
-		inFlight:           make(map[objproto.ConnectionID]struct{}),
+		inFlight:           make(map[chainedRelayKey]struct{}),
 	}
 
 	// Request from A — its Via chain loops B → C → A → ...
@@ -306,9 +306,10 @@ func TestChainedRelay_3NodeCycle(t *testing.T) {
 	}
 }
 
-// TestChainedRelay_AnotherInFlight: a second concurrent Handle from the same
-// runner returns AnotherInFlight immediately. After the first completes, a
-// third call works normally.
+// TestChainedRelay_AnotherInFlight: a second concurrent Handle for the SAME
+// slot from the same runner returns AnotherInFlight immediately, while one for
+// another slot proceeds alongside it. Every answer echoes its slot. After the
+// first completes, a third call works normally.
 func TestChainedRelay_AnotherInFlight(t *testing.T) {
 	reg := NewRegistry()
 
@@ -330,7 +331,7 @@ func TestChainedRelay_AnotherInFlight(t *testing.T) {
 			<-blockCh // block until test releases
 			return protocol.EstablishRelayResponse{Status: protocol.EstablishRelayStatus_Ok}, nil
 		},
-		inFlight: make(map[objproto.ConnectionID]struct{}),
+		inFlight: make(map[chainedRelayKey]struct{}),
 	}
 
 	conn := &fakeConn{id: lCID}
@@ -346,20 +347,30 @@ func TestChainedRelay_AnotherInFlight(t *testing.T) {
 	// Give the goroutine time to enter Handle and register in-flight.
 	time.Sleep(20 * time.Millisecond)
 
-	// Second call from the same conn should return AnotherInFlight immediately.
-	second := h.Handle(context.Background(), conn, protocol.RequestChainedRelay{SlotId: 2})
-	if second.Status != protocol.ChainedRelayStatus_AnotherInFlight {
-		t.Errorf("expected AnotherInFlight for second call, got %v", second.Status)
+	// Second call for the same slot from the same conn: AnotherInFlight, at once.
+	second := h.Handle(context.Background(), conn, protocol.RequestChainedRelay{SlotId: 1})
+	if second.Status != protocol.ChainedRelayStatus_AnotherInFlight || second.SlotId != 1 {
+		t.Errorf("expected AnotherInFlight for slot 1, got %v for slot %d", second.Status, second.SlotId)
 	}
 	if firstDone.Load() {
 		t.Error("first call should still be in flight when second is checked")
 	}
 
-	// Release the first call.
+	// A call for another slot is not refused: it walks the chain too.
+	otherRespCh := make(chan protocol.ChainedRelayResponse, 1)
+	go func() {
+		otherRespCh <- h.Handle(context.Background(), conn, protocol.RequestChainedRelay{SlotId: 2})
+	}()
+
+	// Release both.
 	close(blockCh)
 	first := <-firstRespCh
-	if first.Status != protocol.ChainedRelayStatus_Ok {
-		t.Errorf("expected Ok for first call after release, got %v", first.Status)
+	if first.Status != protocol.ChainedRelayStatus_Ok || first.SlotId != 1 {
+		t.Errorf("expected Ok for slot 1 after release, got %v for slot %d", first.Status, first.SlotId)
+	}
+	other := <-otherRespCh
+	if other.Status != protocol.ChainedRelayStatus_Ok || other.SlotId != 2 {
+		t.Errorf("expected Ok for slot 2, got %v for slot %d", other.Status, other.SlotId)
 	}
 
 	// Third call should work now (no in-flight guard blocking it).

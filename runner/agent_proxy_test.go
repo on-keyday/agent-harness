@@ -28,33 +28,12 @@ func TestProxyHandlerCollisionDetection(t *testing.T) {
 	st := &proxyHandlerState{
 		serverCID:     serverCID,
 		hasServerConn: true,
-		taskExists:    func(taskID protocol.TaskID) bool { return true },
 	}
 
 	var taskID protocol.TaskID
 	resp := st.validateProxyRequest(agentCID, taskID)
 	if resp.Status != protocol.ProxyEstablishStatus_IdCollision {
 		t.Errorf("status: got %v want IdCollision", resp.Status)
-	}
-}
-
-func TestProxyHandlerUnknownTask(t *testing.T) {
-	serverCID := objproto.NewConnectionID("ws",
-		netip.MustParseAddrPort("127.0.0.1:8539"), 0x0001)
-	agentCID := objproto.NewConnectionID("ws",
-		netip.MustParseAddrPort("127.0.0.1:55001"), 0x0002)
-
-	st := &proxyHandlerState{
-		serverCID:     serverCID,
-		hasServerConn: true,
-		taskExists:    func(taskID protocol.TaskID) bool { return false },
-	}
-
-	var taskID protocol.TaskID
-	taskID.Id[0] = 0xAA
-	resp := st.validateProxyRequest(agentCID, taskID)
-	if resp.Status != protocol.ProxyEstablishStatus_UnknownTask {
-		t.Errorf("status: got %v want UnknownTask", resp.Status)
 	}
 }
 
@@ -67,7 +46,6 @@ func TestProxyHandlerServerNotConnected(t *testing.T) {
 	st := &proxyHandlerState{
 		serverCID:     serverCID,
 		hasServerConn: false,
-		taskExists:    func(taskID protocol.TaskID) bool { return true },
 	}
 
 	var taskID protocol.TaskID
@@ -86,7 +64,6 @@ func TestProxyHandlerHappyPath(t *testing.T) {
 	st := &proxyHandlerState{
 		serverCID:     serverCID,
 		hasServerConn: true,
-		taskExists:    func(taskID protocol.TaskID) bool { return true },
 	}
 
 	var taskID protocol.TaskID
@@ -117,7 +94,7 @@ func TestProxyHandlerHappyPath(t *testing.T) {
 func TestSessionBeginChainedRelayAndDeliver(t *testing.T) {
 	var sess Session
 
-	ch, err := sess.BeginChainedRelay()
+	ch, err := sess.BeginChainedRelay(7)
 	if err != nil {
 		t.Fatalf("BeginChainedRelay: unexpected error: %v", err)
 	}
@@ -125,7 +102,7 @@ func TestSessionBeginChainedRelayAndDeliver(t *testing.T) {
 		t.Fatal("BeginChainedRelay: returned nil channel")
 	}
 
-	want := protocol.ChainedRelayResponse{Status: protocol.ChainedRelayStatus_Ok}
+	want := protocol.ChainedRelayResponse{Status: protocol.ChainedRelayStatus_Ok, SlotId: 7}
 	if !sess.DeliverChainedRelayResponse(want) {
 		t.Fatal("DeliverChainedRelayResponse: returned false; expected true")
 	}
@@ -139,9 +116,9 @@ func TestSessionBeginChainedRelayAndDeliver(t *testing.T) {
 		t.Fatal("channel empty after DeliverChainedRelayResponse")
 	}
 
-	// After delivery, pending slot must be cleared → a new BeginChainedRelay
-	// must succeed.
-	ch2, err2 := sess.BeginChainedRelay()
+	// After delivery, the slot must be free again → a new BeginChainedRelay
+	// for it must succeed.
+	ch2, err2 := sess.BeginChainedRelay(7)
 	if err2 != nil {
 		t.Errorf("second BeginChainedRelay after delivery: unexpected error: %v", err2)
 	}
@@ -151,19 +128,21 @@ func TestSessionBeginChainedRelayAndDeliver(t *testing.T) {
 }
 
 // TestSessionBeginChainedRelayDuplicateReturnsError: a second BeginChainedRelay
-// while the first is still pending must return an error (one-at-a-time invariant,
-// spec Decision 2).
+// for a slot that is still pending must return an error; another slot is fine.
 func TestSessionBeginChainedRelayDuplicateReturnsError(t *testing.T) {
 	var sess Session
 
-	_, err := sess.BeginChainedRelay()
+	_, err := sess.BeginChainedRelay(7)
 	if err != nil {
 		t.Fatalf("first BeginChainedRelay: unexpected error: %v", err)
 	}
 
-	_, err2 := sess.BeginChainedRelay()
+	_, err2 := sess.BeginChainedRelay(7)
 	if err2 == nil {
-		t.Fatal("second BeginChainedRelay while first pending: expected error, got nil")
+		t.Fatal("second BeginChainedRelay for the pending slot: expected error, got nil")
+	}
+	if _, err3 := sess.BeginChainedRelay(8); err3 != nil {
+		t.Fatalf("BeginChainedRelay for another slot: %v", err3)
 	}
 }
 
@@ -187,14 +166,14 @@ func TestDispatchChainedRelayResponseDelivers(t *testing.T) {
 	ms := &mockSender{}
 	sess := &Session{Sender: ms, Now: time.Now}
 
-	ch, err := sess.BeginChainedRelay()
+	ch, err := sess.BeginChainedRelay(5)
 	if err != nil {
 		t.Fatalf("BeginChainedRelay: %v", err)
 	}
 
 	// Build a RunnerRequest{ChainedRelayResponse{Direct}}.
 	req := &protocol.RunnerRequest{Kind: protocol.RunnerRequestType_ChainedRelayResponse}
-	req.SetChainedRelayResponse(protocol.ChainedRelayResponse{Status: protocol.ChainedRelayStatus_Direct})
+	req.SetChainedRelayResponse(protocol.ChainedRelayResponse{Status: protocol.ChainedRelayStatus_Direct, SlotId: 5})
 	payload, err := req.Append(nil)
 	if err != nil {
 		t.Fatalf("encode RunnerRequest: %v", err)
@@ -341,7 +320,9 @@ func ceremonyCaseRun(t *testing.T, ctx context.Context, deliverResp *protocol.Ch
 				n := len(ms.sent)
 				ms.mu.Unlock()
 				if n > 0 {
-					sess.DeliverChainedRelayResponse(*deliverResp)
+					r := *deliverResp
+					r.SlotId = runnerConn.ConnectionID().ID
+					sess.DeliverChainedRelayResponse(r)
 					return
 				}
 				time.Sleep(5 * time.Millisecond)
@@ -357,7 +338,6 @@ func ceremonyCaseRun(t *testing.T, ctx context.Context, deliverResp *protocol.Ch
 	st := &proxyHandlerState{
 		serverCID:     serverCID,
 		hasServerConn: true,
-		taskExists:    func(t protocol.TaskID) bool { return true },
 	}
 
 	// Capture the EstablishResponse the agent receives. The ceremony sends
@@ -509,7 +489,6 @@ func TestCeremonyChainedRelayTimeout(t *testing.T) {
 	st := &proxyHandlerState{
 		serverCID:     serverCID,
 		hasServerConn: true,
-		taskExists:    func(t protocol.TaskID) bool { return true },
 	}
 
 	// Run ceremony; ctx expires almost immediately → ctx.Done() fires.
@@ -535,9 +514,8 @@ func TestCeremonyChainedRelayTimeout(t *testing.T) {
 		}
 	}
 
-	// Spec Decision 2: after a cancelled ceremony the pending slot must be
-	// cleared so a future BeginChainedRelay on the same session can proceed.
-	ch2, err2 := sess.BeginChainedRelay()
+	// After a cancelled ceremony its slot must be free again.
+	ch2, err2 := sess.BeginChainedRelay(agentCID.ID)
 	if err2 != nil {
 		t.Errorf("BeginChainedRelay after cancelled ceremony: expected nil error, got %v", err2)
 	}

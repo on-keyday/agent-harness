@@ -402,12 +402,17 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 				"runnerID", runnerID)
 			return
 		}
-		resp := h.ChainedRelay.Handle(context.Background(), conn, *rcr)
-		rrResp := &protocol.RunnerRequest{Kind: protocol.RunnerRequestType_ChainedRelayResponse}
-		rrResp.SetChainedRelayResponse(resp)
-		if err := sendRunnerRequest(conn, rrResp); err != nil {
-			slog.Error("RunnerHandler: send ChainedRelayResponse failed", "runner", runnerID, "err", err)
-		}
+		// Off this goroutine: walking a chain waits on every hop (up to its
+		// timeout), and the runner may have several requests in flight, one per
+		// agent ceremony, each answered by its own slot_id.
+		go func(req protocol.RequestChainedRelay) {
+			resp := h.ChainedRelay.Handle(context.Background(), conn, req)
+			rrResp := &protocol.RunnerRequest{Kind: protocol.RunnerRequestType_ChainedRelayResponse}
+			rrResp.SetChainedRelayResponse(resp)
+			if err := sendRunnerRequest(conn, rrResp); err != nil {
+				slog.Error("RunnerHandler: send ChainedRelayResponse failed", "runner", runnerID, "err", err)
+			}
+		}(*rcr)
 		// RequestChainedRelay does not mutate Registry/Tasks; suppress the
 		// trailing OnChange so we don't run a spurious Scheduler.Tick.
 		return

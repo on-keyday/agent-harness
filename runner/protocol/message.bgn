@@ -959,10 +959,13 @@ enum ChainedRelayStatus:
     slot_collision      = "slot_collision"
     hop_setup_failed    = "hop_setup_failed"
     chain_unwalkable    = "chain_unwalkable"
-    another_in_flight   = "another_in_flight"
+    another_in_flight   = "another_in_flight"  # this runner already has a request for this slot_id
 
+# slot_id echoes the RequestChainedRelay it answers, so a runner may have
+# several in flight and match each answer to its own agent's ceremony.
 format ChainedRelayResponse:
     status :ChainedRelayStatus
+    slot_id :u16
 
 # Phase B: agent ↔ runner negotiated-proxy ceremony.
 # Agent sends ProxyRequest as the first app message after peer.Dial-ing the
@@ -970,6 +973,8 @@ format ChainedRelayResponse:
 # docs/superpowers/specs/2026-05-22-server-mode-runner-reverse-dial-design.md Phase B.
 
 format ProxyRequest:
+    # Claimed, not checked: the runner logs it, the server authenticates the
+    # connection that comes through. A credential client sends its credential's.
     task_id :TaskID
 
 enum ProxyEstablishStatus:
@@ -977,7 +982,7 @@ enum ProxyEstablishStatus:
     ok                   = "ok"
     id_collision         = "id_collision"
     server_not_connected = "server_not_connected"
-    unknown_task         = "unknown_task"
+    unknown_task         = "unknown_task"       # no longer sent: the runner does not check task_id (2026-12-02)
     internal_error       = "internal_error"     # runner-side SetProxy or other internal failure; agent should NOT retry
 
 format ProxyEstablishResponse:

@@ -919,7 +919,7 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 			return
 		}
 		if !session.DeliverChainedRelayResponse(*rcr) {
-			log.Warn("dispatch: ChainedRelayResponse without waiter", "status", rcr.Status)
+			log.Warn("dispatch: ChainedRelayResponse without waiter", "status", rcr.Status, "slot_id", rcr.SlotId)
 		}
 	case protocol.RunnerRequestType_AuthorizeDataPlane:
 		ad := req.AuthorizeDataPlane()

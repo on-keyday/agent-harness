@@ -30,10 +30,16 @@ type ChainedRelayHandler struct {
 	// Zero → 10s default.
 	HopTimeout time.Duration
 
-	// inFlight is the set of runner conn CID strings that have an in-progress
-	// RequestChainedRelay. Keyed by conn.ConnectionID().String().
-	inFlight   map[objproto.ConnectionID]struct{}
+	// inFlight holds the (runner conn, slot) pairs with a RequestChainedRelay in
+	// progress. A runner may have several, one per agent ceremony: the answer
+	// names its slot_id, so the runner matches each to its own.
+	inFlight   map[chainedRelayKey]struct{}
 	inFlightMu sync.Mutex
+}
+
+type chainedRelayKey struct {
+	runner objproto.ConnectionID
+	slot   uint16
 }
 
 // NewChainedRelayHandler constructs a ChainedRelayHandler with all internal
@@ -44,34 +50,37 @@ func NewChainedRelayHandler(logger *slog.Logger, registry *Registry, sendEstabli
 		Logger:             logger,
 		Registry:           registry,
 		SendEstablishRelay: sendEstablishRelay,
-		inFlight:           make(map[objproto.ConnectionID]struct{}),
+		inFlight:           make(map[chainedRelayKey]struct{}),
 	}
 }
 
 // Handle processes a RequestChainedRelay from runner L (identified by conn).
 // It returns a ChainedRelayResponse that the caller should send back to L.
 //
-// The method is concurrency-safe. Concurrent calls from the SAME runner conn
-// are rejected with AnotherInFlight; concurrent calls from different runners
-// are handled independently.
+// The method is concurrency-safe. A second call for a slot the same runner
+// already has in progress is answered AnotherInFlight; calls for different
+// slots, or from different runners, proceed independently. Every answer echoes
+// req.SlotId.
 func (h *ChainedRelayHandler) Handle(
 	ctx context.Context,
 	conn ConnHandle,
 	req protocol.RequestChainedRelay,
-) protocol.ChainedRelayResponse {
+) (resp protocol.ChainedRelayResponse) {
+	defer func() { resp.SlotId = req.SlotId }()
 	runnerID := conn.ConnectionID()
+	key := chainedRelayKey{runner: runnerID, slot: req.SlotId}
 
 	// --- In-flight guard ---
 	h.inFlightMu.Lock()
-	if _, exists := h.inFlight[runnerID]; exists {
+	if _, exists := h.inFlight[key]; exists {
 		h.inFlightMu.Unlock()
 		return protocol.ChainedRelayResponse{Status: protocol.ChainedRelayStatus_AnotherInFlight}
 	}
-	h.inFlight[runnerID] = struct{}{}
+	h.inFlight[key] = struct{}{}
 	h.inFlightMu.Unlock()
 	defer func() {
 		h.inFlightMu.Lock()
-		delete(h.inFlight, runnerID)
+		delete(h.inFlight, key)
 		h.inFlightMu.Unlock()
 	}()
 
