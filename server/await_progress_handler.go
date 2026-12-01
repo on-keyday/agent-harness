@@ -27,7 +27,7 @@ import (
 // at once, so a write landing between the caller's `ls` and its arm is not
 // missed. That check runs before the terminal check, so a line written just
 // before the task ended is delivered rather than task_ended.
-func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, p gate.Principal, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, p gate.Principal, target gate.TaskPermit, req *protocol.TaskControlRequest) {
 	ap := req.AwaitProgress()
 	requestID := req.Header.RequestId
 	respond := func(status protocol.AwaitProgressStatus, at int64, text string, watcherID uint64) {
@@ -105,7 +105,7 @@ func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, p gate.Principal, req
 	if ap.Sink != protocol.AwaitSink_Reply {
 		respond(protocol.AwaitProgressStatus_Armed, 0, "", id)
 	}
-	t, ok := h.Tasks.Get(taskIDHex)
+	t, ok := taskFor(h, target)
 	switch {
 	case !ok:
 		h.endProgressWatcher(id, protocol.AwaitProgressStatus_TaskEnded, "", 0)

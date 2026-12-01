@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 func TestValidForwardShape(t *testing.T) {
@@ -155,7 +154,7 @@ func TestRegisterIPLink_InvalidConfigRefused(t *testing.T) {
 	bad := *req.Link()
 	bad.PrefixLen = 32
 	req.SetLink(bad)
-	resp := h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req, clientConn.ConnectionID())
+	resp := h.handleRegisterPortForward(conditionPermit(req.TaskId), clientConn, req, clientConn.ConnectionID())
 	if resp.Status != protocol.OpenPortForwardStatus_InternalError {
 		t.Fatalf("status = %v, want InternalError", resp.Status)
 	}
@@ -182,7 +181,7 @@ func TestRegisterRefusesIllegalShape(t *testing.T) {
 		if shape.p == protocol.ForwardProtocol_Ip {
 			req.SetLink(testLinkConfig(t, "10.200.0.1/30", "10.200.0.2"))
 		}
-		resp := h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req, clientConn.ConnectionID())
+		resp := h.handleRegisterPortForward(conditionPermit(req.TaskId), clientConn, req, clientConn.ConnectionID())
 		if resp.Status != protocol.OpenPortForwardStatus_InternalError {
 			t.Errorf("%v × %v: status = %v, want InternalError", shape.p, shape.d, resp.Status)
 		}
@@ -199,7 +198,7 @@ func TestRegisterIPLink_RunnerGoneDuringSetup(t *testing.T) {
 	h, clientConn, runnerConn, _, req := linkFixture(t)
 	respCh := make(chan protocol.RegisterPortForwardResponse, 1)
 	go func() {
-		respCh <- h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), clientConn, req, clientConn.ConnectionID())
+		respCh <- h.handleRegisterPortForward(conditionPermit(req.TaskId), clientConn, req, clientConn.ConnectionID())
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for len(h.pforwards().list()) == 0 {

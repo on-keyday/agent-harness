@@ -33,7 +33,7 @@ func (h *TaskHandler) handleSessionMode(c *call) {
 		return
 	}
 	taskID := hex.EncodeToString(sm.TaskId.Id[:])
-	t, ok := h.Tasks.Get(taskID)
+	t, ok := taskFor(h, c.TargetPermit())
 	if !ok {
 		respond(protocol.SessionModeStatus_NotFound, "")
 		return

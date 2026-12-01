@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // handleGitQuery fans a read-only git request out to the task's runner and
@@ -26,16 +27,16 @@ import (
 // Statuses here cover only what the server can decide alone. Everything the
 // runner determines (repo not allowed, no source, bad rev, git failed) arrives
 // in-band as a GitQueryResult on the spliced stream.
-func (h *TaskHandler) handleGitQuery(conn ConnHandle, req *protocol.GitQueryRequest) protocol.GitQueryResponse {
+func (h *TaskHandler) handleGitQuery(conn ConnHandle, target gate.TaskPermit, req *protocol.GitQueryRequest) protocol.GitQueryResponse {
 	errResp := func(s protocol.GitQueryStatus) protocol.GitQueryResponse {
 		return protocol.GitQueryResponse{Status: s}
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	task, ok := h.Tasks.Get(taskIDHex)
+	task, ok := taskFor(h, target)
 	if !ok {
 		return errResp(protocol.GitQueryStatus_NoSuchTask)
 	}
-	runner, ok := h.Registry.GetByIdentity(task.AssignedTo)
+	runner, ok := runnerOf(h, target, task)
 	if !ok || runner.Conn == nil {
 		return errResp(protocol.GitQueryStatus_RunnerOffline)
 	}

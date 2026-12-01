@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // handleTranscript answers transcript_list and transcript_get (pillar B,
@@ -18,7 +19,7 @@ import (
 // scope on the same task (B-D2); the runner applies it, since only the runner
 // knows which sessions are shared. The answer is never parsed here: it is
 // spliced from the runner's stream to the caller's, as git queries are.
-func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.TaskPermit, req *protocol.TaskControlRequest) {
 	resp := protocol.TaskControlResponse{Kind: req.Header.Kind, RequestId: req.Header.RequestId}
 	var (
 		taskID        protocol.TaskID
@@ -61,7 +62,7 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, req *protoco
 		// only to a caller that may run a command in that task's worktree.
 		runBit := requiredCentral(protocol.TaskControlKind_OpenExecRun)
 		includeShared := who.Has(runBit) && who.InScope(runBit, idHex)
-		out = h.transcriptQuery(conn, taskID, op, session, file, includeShared)
+		out = h.transcriptQuery(conn, target, taskID, op, session, file, includeShared)
 	}
 	if req.Header.Kind == protocol.TaskControlKind_TranscriptList {
 		resp.SetTranscriptList(out)
@@ -74,18 +75,18 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, req *protoco
 // transcriptQuery forwards one request to the task's assigned runner and
 // bridges the two streams, like handleGitQuery. Statuses here cover only what
 // the server decides alone; the runner's answer arrives on the stream.
-func (h *TaskHandler) transcriptQuery(conn ConnHandle, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, includeShared bool) protocol.TranscriptResponse {
+func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, includeShared bool) protocol.TranscriptResponse {
 	fail := func(s protocol.TranscriptStatus) protocol.TranscriptResponse {
 		return protocol.TranscriptResponse{Status: s}
 	}
 	idHex := hex.EncodeToString(taskID.Id[:])
-	task, ok := h.Tasks.Get(idHex)
+	task, ok := taskFor(h, target)
 	if !ok {
 		return fail(protocol.TranscriptStatus_NoSuchTask)
 	}
 	// The task's assigned runner (B-D6). A resumed task waiting in the queue
 	// has none and answers runner_offline until it is placed again.
-	runner, ok := h.Registry.GetByIdentity(task.AssignedTo)
+	runner, ok := runnerOf(h, target, task)
 	if !ok || runner.Conn == nil {
 		return fail(protocol.TranscriptStatus_RunnerOffline)
 	}

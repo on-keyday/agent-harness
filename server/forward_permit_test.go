@@ -288,7 +288,7 @@ func TestResumeBeforeReapEndsThePreviousRunsForwards(t *testing.T) {
 	reg := func(port uint16) uint64 {
 		conn := &fakeConn{id: cid, nextBidi: newRecordingBidiStream(trsf.StreamID(port))}
 		req := &protocol.RegisterPortForwardRequest{TaskId: tid, Direction: protocol.PortForwardDirection_Local, TargetPort: 5432, BindPort: port}
-		resp := h.handleRegisterPortForward(gate.TestPermit[gate.Condition]("", 0), conn, req, cid)
+		resp := h.handleRegisterPortForward(conditionPermit(req.TaskId), conn, req, cid)
 		if resp.Status != protocol.OpenPortForwardStatus_Ok {
 			t.Fatalf("register: %v", resp.Status)
 		}

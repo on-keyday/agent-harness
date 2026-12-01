@@ -29,11 +29,11 @@ func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn 
 	if !p.Covers(taskIDHex, uint64(protocol.TaskControlKind_OpenPortForward)) {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
 	}
-	task, ok := h.Tasks.Get(taskIDHex)
+	task, ok := taskFor(h, p)
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
 	}
-	runner, ok := h.Registry.GetByIdentity(task.AssignedTo)
+	runner, ok := runnerOf(h, p, task)
 	if !ok || runner.Conn == nil {
 		return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
 	}
@@ -99,7 +99,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 	if !p.Covers(taskIDHex, uint64(protocol.TaskControlKind_RegisterPortForward)) {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
 	}
-	task, ok := h.Tasks.Get(taskIDHex)
+	task, ok := taskFor(h, p)
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
 	}
@@ -178,7 +178,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 	// link for its tun. A link that did not wait would leave the client's tun
 	// up and silent whenever the runner's could not be created.
 	if req.Direction == protocol.PortForwardDirection_Remote || req.Direction == protocol.PortForwardDirection_Link {
-		runner, ok := h.Registry.GetByIdentity(task.AssignedTo)
+		runner, ok := runnerOf(h, p, task)
 		if !ok || runner.Conn == nil {
 			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
 		}
@@ -199,7 +199,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 	// miss.
 	var udpRunner RunnerEntry
 	if req.Protocol == protocol.ForwardProtocol_Udp {
-		r, ok := h.Registry.GetByIdentity(task.AssignedTo)
+		r, ok := runnerOf(h, p, task)
 		if !ok || r.Conn == nil {
 			_ = ctrl.CloseBoth()
 			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)

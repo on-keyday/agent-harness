@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/hex"
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -56,4 +57,16 @@ func heldOf(h *TaskHandler, cid objproto.ConnectionID, caps protocol.Capability)
 // callerFor is cid's caller, for a test that calls a handler directly.
 func callerFor(h *TaskHandler, cid objproto.ConnectionID) caller {
 	return caller{pOf(h, cid), cid}
+}
+
+// admittedPermit is the target the Router would have admitted for a request
+// naming id, for a test that calls a handler directly.
+func admittedPermit(id protocol.TaskID) gate.TaskPermit {
+	return gate.TestPermit[gate.Admitted](hex.EncodeToString(id.Id[:]), 0)
+}
+
+// conditionPermit is a Condition permit for the task id names, for a test
+// that calls a ConditionedTarget handler directly.
+func conditionPermit(id protocol.TaskID) gate.Permit[gate.Condition] {
+	return gate.TestPermit[gate.Condition](hex.EncodeToString(id.Id[:]), 0)
 }

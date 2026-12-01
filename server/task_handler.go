@@ -589,7 +589,7 @@ func (h *TaskHandler) serveOpenInteractive(c *call) {
 func (h *TaskHandler) serveOpenFileTransfer(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenFileTransfer, RequestId: req.Header.RequestId}
-	resp.SetOpenFileTransfer(h.handleOpenFileTransfer(conn, req.OpenFileTransfer()))
+	resp.SetOpenFileTransfer(h.handleOpenFileTransfer(conn, c.TargetPermit(), req.OpenFileTransfer()))
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
 
@@ -599,7 +599,7 @@ func (h *TaskHandler) serveOpenFileTransfer(c *call) {
 func (h *TaskHandler) serveListFiles(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ListFiles, RequestId: req.Header.RequestId}
-	resp.SetListFiles(h.handleListFiles(conn, req.ListFiles()))
+	resp.SetListFiles(h.handleListFiles(conn, c.TargetPermit(), req.ListFiles()))
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
 
@@ -607,7 +607,7 @@ func (h *TaskHandler) serveListFiles(c *call) {
 func (h *TaskHandler) serveGitQuery(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_GitQuery, RequestId: req.Header.RequestId}
-	resp.SetGitQuery(h.handleGitQuery(conn, req.GitQuery()))
+	resp.SetGitQuery(h.handleGitQuery(conn, c.TargetPermit(), req.GitQuery()))
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
 
@@ -827,7 +827,7 @@ func (h *TaskHandler) serveOpenExecTap(c *call) {
 func (h *TaskHandler) serveAttachSession(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AttachSession, RequestId: req.Header.RequestId}
-	resp.SetAttach(h.handleAttachSession(conn, c.Principal, req.Attach()))
+	resp.SetAttach(h.handleAttachSession(conn, c.Principal, c.TargetPermit(), req.Attach()))
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
 
@@ -1329,14 +1329,14 @@ func (h *TaskHandler) serveSetParent(c *call) {
 func (h *TaskHandler) serveAwaitIdle(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleAwaitIdle(conn, c.Principal, req)
+	h.handleAwaitIdle(conn, c.Principal, c.TargetPermit(), req)
 }
 
 // serveAwaitProgress serves AwaitProgress.
 func (h *TaskHandler) serveAwaitProgress(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleAwaitProgress(conn, c.Principal, req)
+	h.handleAwaitProgress(conn, c.Principal, c.TargetPermit(), req)
 }
 
 // serveRunnerEnroll serves RunnerEnroll.
@@ -1476,7 +1476,7 @@ func (h *TaskHandler) serveRecord(c *call) { h.handleRecord(c) }
 func (h *TaskHandler) serveTranscript(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleTranscript(callerOf(c), conn, req)
+	h.handleTranscript(callerOf(c), conn, c.TargetPermit(), req)
 }
 
 // serveHostLog serves HostLog.
@@ -2296,13 +2296,13 @@ func (h *TaskHandler) afterMuxStopped(taskIDHex string, runnerID objproto.Connec
 // interactive, is non-terminal, and has a live SessionMux.
 // On success it allocates a new bidi stream toward the client and calls
 // mux.Attach, which replays the ring buffer and resumes the splice.
-func (h *TaskHandler) handleAttachSession(conn ConnHandle, p gate.Principal, req *protocol.AttachSessionRequest) protocol.AttachSessionResponse {
+func (h *TaskHandler) handleAttachSession(conn ConnHandle, p gate.Principal, target gate.TaskPermit, req *protocol.AttachSessionRequest) protocol.AttachSessionResponse {
 	errResp := func(s protocol.AttachSessionStatus) protocol.AttachSessionResponse {
 		return protocol.AttachSessionResponse{Status: s}
 	}
 	idHex := hex.EncodeToString(req.TaskId.Id[:])
 
-	info, ok := h.Tasks.Get(idHex)
+	info, ok := taskFor(h, target)
 	if !ok {
 		slog.Warn("AttachSession: task_not_found", "task", idHex)
 		return errResp(protocol.AttachSessionStatus_NotFound)

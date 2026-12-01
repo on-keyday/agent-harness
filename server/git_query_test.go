@@ -44,7 +44,7 @@ func TestGitQueryUnknownTask(t *testing.T) {
 	req.TaskId = protocol.TaskID{Id: [16]byte{9, 9, 9}}
 	req.Kind = protocol.GitQueryKind_Status
 
-	if resp := h.handleGitQuery(nil, &req); resp.Status != protocol.GitQueryStatus_NoSuchTask {
+	if resp := h.handleGitQuery(nil, admittedPermit(req.TaskId), &req); resp.Status != protocol.GitQueryStatus_NoSuchTask {
 		t.Fatalf("status = %v, want no_such_task", resp.Status)
 	}
 }
@@ -56,7 +56,7 @@ func TestGitQueryRunnerOffline(t *testing.T) {
 	req.TaskId = tid
 	req.Kind = protocol.GitQueryKind_Status
 
-	if resp := h.handleGitQuery(nil, &req); resp.Status != protocol.GitQueryStatus_RunnerOffline {
+	if resp := h.handleGitQuery(nil, admittedPermit(req.TaskId), &req); resp.Status != protocol.GitQueryStatus_RunnerOffline {
 		t.Fatalf("status = %v, want runner_offline", resp.Status)
 	}
 }
@@ -83,7 +83,7 @@ func TestGitQueryDoesNotGateOnTaskStatus(t *testing.T) {
 	req.TaskId = tid
 	req.Kind = protocol.GitQueryKind_Log
 
-	resp := h.handleGitQuery(nil, &req)
+	resp := h.handleGitQuery(nil, admittedPermit(req.TaskId), &req)
 	if resp.Status == protocol.GitQueryStatus_NoSuchTask {
 		t.Fatal("a terminal task was rejected at the task lookup; the Running/Detached gate leaked in")
 	}

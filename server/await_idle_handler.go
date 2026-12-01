@@ -41,7 +41,7 @@ const defaultAwaitIdleThreshold = 2500 * time.Millisecond
 // (request_id correlation makes a delayed TaskControlResponse safe). If the
 // requester's conn is gone by then, the send is a harmless error — the
 // watcher is one-shot and gone either way, no leak.
-func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, p gate.Principal, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, p gate.Principal, target gate.TaskPermit, req *protocol.TaskControlRequest) {
 	ai := req.AwaitIdle()
 	if ai == nil {
 		slog.Error("TaskHandler: AwaitIdle variant is nil")
@@ -122,7 +122,7 @@ func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, p gate.Principal, req *pr
 	// set whatever leg the watcher waits on. No refusal for a task that never
 	// reported: the watcher waits (spec D10).
 	spec := IdleWatchSpec{Signal: ai.Signal, Threshold: threshold, Lifecycle: func() LifecycleReading {
-		t, ok := h.Tasks.Get(taskIDHex)
+		t, ok := taskFor(h, target)
 		if !ok {
 			return LifecycleReading{}
 		}

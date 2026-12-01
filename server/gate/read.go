@@ -50,7 +50,8 @@ func (p Principal) RedactedParent() (ParentRead, bool) {
 
 // TaskRead marks a permit that lets its holder read the record of the task
 // it was checked against. Its method is unexported, so only the markers
-// below satisfy it: a permit about a schedule, a forward or a record run
+// below satisfy it (a Condition permit is checked against its task as well
+// as its object): a permit about a schedule, a forward or a record run
 // names an object that is not a task, and cannot be used to read one.
 type TaskRead interface{ taskRead() }
 
@@ -58,6 +59,7 @@ func (Admitted) taskRead()     {}
 func (ResumeTarget) taskRead() {}
 func (Regrant) taskRead()      {}
 func (Rekey) taskRead()        {}
+func (Condition) taskRead()    {}
 
 // ReadTarget is the task a TaskRead permit lets its holder read, false for
 // the zero permit and for a test permit that covers every target (which

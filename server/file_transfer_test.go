@@ -23,7 +23,7 @@ func TestHandleOpenFileTransfer_NoSuchTask(t *testing.T) {
 		Direction: protocol.FileTransferDirection_Push,
 	}
 	// task_id remains zero; not registered in store.
-	resp := h.handleOpenFileTransfer(nil, req)
+	resp := h.handleOpenFileTransfer(nil, admittedPermit(req.TaskId), req)
 	if resp.Status != protocol.OpenFileTransferStatus_NoSuchTask {
 		t.Fatalf("status = %v want no_such_task", resp.Status)
 	}
@@ -37,7 +37,7 @@ func TestHandleListFiles_NoSuchTask(t *testing.T) {
 	}
 	recordOperator(h, objproto.ConnectionID{})
 	req := &protocol.ListFilesRequest{}
-	resp := h.handleListFiles(nil, req)
+	resp := h.handleListFiles(nil, admittedPermit(req.TaskId), req)
 	if resp.Status != protocol.ListFilesStatus_NoSuchTask {
 		t.Fatalf("status = %v want no_such_task", resp.Status)
 	}
@@ -78,7 +78,7 @@ func TestHandleOpenFileTransfer_DetachedTaskAccepted(t *testing.T) {
 		TaskId:    protocol.TaskID{Id: rawID},
 		Direction: protocol.FileTransferDirection_Push,
 	}
-	resp := h.handleOpenFileTransfer(nil, req)
+	resp := h.handleOpenFileTransfer(nil, admittedPermit(req.TaskId), req)
 	if resp.Status == protocol.OpenFileTransferStatus_NoSuchTask {
 		t.Fatalf("detached task must not be rejected as NoSuchTask")
 	}
@@ -111,7 +111,7 @@ func TestHandleListFiles_DetachedTaskAccepted(t *testing.T) {
 	h.Tasks.mu.Unlock()
 
 	req := &protocol.ListFilesRequest{TaskId: protocol.TaskID{Id: rawID}}
-	resp := h.handleListFiles(nil, req)
+	resp := h.handleListFiles(nil, admittedPermit(req.TaskId), req)
 	if resp.Status == protocol.ListFilesStatus_NoSuchTask {
 		t.Fatalf("detached task must not be rejected as NoSuchTask")
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // handleOpenFileTransfer fans the client's request out to the assigned
@@ -18,12 +19,12 @@ import (
 // the runner (no_such_task, runner_offline, internal_error). File-level
 // errors (path_invalid, not_found, already_exists, io_error) arrive in-band
 // via the FileTransferAck written by the runner over the spliced stream.
-func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, req *protocol.OpenFileTransferRequest) protocol.OpenFileTransferResponse {
+func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPermit, req *protocol.OpenFileTransferRequest) protocol.OpenFileTransferResponse {
 	errResp := func(s protocol.OpenFileTransferStatus) protocol.OpenFileTransferResponse {
 		return protocol.OpenFileTransferResponse{Status: s}
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	task, ok := h.Tasks.Get(taskIDHex)
+	task, ok := taskFor(h, target)
 	// Detached is a non-terminal state for detachable interactive tasks
 	// (the TUI/CLI client disconnected but the runner-side worktree is
 	// still reachable). File ops must remain available so the user can
@@ -31,7 +32,7 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, req *protocol.Open
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
 		return errResp(protocol.OpenFileTransferStatus_NoSuchTask)
 	}
-	runner, ok := h.Registry.GetByIdentity(task.AssignedTo)
+	runner, ok := runnerOf(h, target, task)
 	if !ok || runner.Conn == nil {
 		return errResp(protocol.OpenFileTransferStatus_RunnerOffline)
 	}
@@ -97,12 +98,12 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, req *protocol.Open
 // handleListFiles is identical in shape to handleOpenFileTransfer but uses
 // the list_files RunnerRequest variant. The two are kept separate (rather
 // than parameterized) because the request/response brgen types differ.
-func (h *TaskHandler) handleListFiles(conn ConnHandle, req *protocol.ListFilesRequest) protocol.ListFilesResponse {
+func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, req *protocol.ListFilesRequest) protocol.ListFilesResponse {
 	errResp := func(s protocol.ListFilesStatus) protocol.ListFilesResponse {
 		return protocol.ListFilesResponse{Status: s}
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	task, ok := h.Tasks.Get(taskIDHex)
+	task, ok := taskFor(h, target)
 	// Detached is a non-terminal state for detachable interactive tasks
 	// (the TUI/CLI client disconnected but the runner-side worktree is
 	// still reachable). File ops must remain available so the user can
@@ -110,7 +111,7 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, req *protocol.ListFilesRe
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
 		return errResp(protocol.ListFilesStatus_NoSuchTask)
 	}
-	runner, ok := h.Registry.GetByIdentity(task.AssignedTo)
+	runner, ok := runnerOf(h, target, task)
 	if !ok || runner.Conn == nil {
 		return errResp(protocol.ListFilesStatus_RunnerOffline)
 	}
