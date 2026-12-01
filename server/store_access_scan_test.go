@@ -29,6 +29,9 @@ type typedServer struct {
 	files []*ast.File
 	info  *types.Info
 	pkg   *types.Package
+	// lookup opens a dependency's export data, for type-checking a fixture
+	// against the same packages.
+	lookup func(path string) (io.ReadCloser, error)
 }
 
 var (
@@ -88,6 +91,11 @@ func typeCheckServer() (*typedServer, error) {
 		}
 		return os.Open(file)
 	}
+	return typeCheck(fset, files, lookup)
+}
+
+// typeCheck type-checks files as package server, failing on the first error.
+func typeCheck(fset *token.FileSet, files []*ast.File, lookup func(string) (io.ReadCloser, error)) (*typedServer, error) {
 	var firstErr error
 	conf := types.Config{
 		Importer: importer.ForCompiler(fset, "gc", lookup),
@@ -107,7 +115,7 @@ func typeCheckServer() (*typedServer, error) {
 	if firstErr != nil {
 		return nil, firstErr
 	}
-	return &typedServer{fset: fset, files: files, info: info, pkg: pkg}, nil
+	return &typedServer{fset: fset, files: files, info: info, pkg: pkg, lookup: lookup}, nil
 }
 
 func errorsAs(err error, target **exec.ExitError) bool {
@@ -133,22 +141,58 @@ type storeRef struct {
 // a method of the same type are its own implementation and are left out.
 func storeRefs(t *testing.T, typeNames ...string) []storeRef {
 	t.Helper()
-	ts := loadTypedServer(t)
+	return refsIn(loadTypedServer(t), typeNames...)
+}
+
+// refsIn is storeRefs over a type-checked package.
+func refsIn(ts *typedServer, typeNames ...string) []storeRef {
 	watched := map[string]bool{}
 	for _, n := range typeNames {
 		watched[n] = true
 	}
-	named := func(typ types.Type) (string, bool) {
-		if p, ok := typ.(*types.Pointer); ok {
+	// named is a type's package-qualified name (own methods are matched on
+	// it, so a same-named type in another package is not "own") and whether
+	// it is watched.
+	named := func(typ types.Type) (full string, short string, ok bool) {
+		if p, isPtr := typ.(*types.Pointer); isPtr {
 			typ = p.Elem()
 		}
-		n, ok := typ.(*types.Named)
-		if !ok || n.Obj().Pkg() == nil {
-			return "", false
+		n, isNamed := typ.(*types.Named)
+		if !isNamed || n.Obj().Pkg() == nil {
+			return "", "", false
 		}
-		full := n.Obj().Pkg().Path() + "." + n.Obj().Name()
-		return n.Obj().Name(), watched[full]
+		full = n.Obj().Pkg().Path() + "." + n.Obj().Name()
+		return full, n.Obj().Name(), watched[full]
 	}
+	// fieldOwner maps each field of a watched struct to that struct, so a
+	// field reached through an embedding struct is still the store's.
+	fieldOwner := map[*types.Var]types.Type{}
+	seenPkgs := map[*types.Package]bool{}
+	var collect func(p *types.Package)
+	collect = func(p *types.Package) {
+		if p == nil || seenPkgs[p] {
+			return
+		}
+		seenPkgs[p] = true
+		for _, name := range p.Scope().Names() {
+			tn, ok := p.Scope().Lookup(name).(*types.TypeName)
+			if !ok {
+				continue
+			}
+			if _, _, w := named(tn.Type()); !w {
+				continue
+			}
+			if st, ok := tn.Type().Underlying().(*types.Struct); ok {
+				for i := 0; i < st.NumFields(); i++ {
+					fieldOwner[st.Field(i)] = tn.Type()
+				}
+			}
+		}
+		for _, imp := range p.Imports() {
+			collect(imp)
+		}
+	}
+	collect(ts.pkg)
 	var refs []storeRef
 	for _, f := range ts.files {
 		file := filepath.Base(ts.fset.Position(f.Pos()).Filename)
@@ -159,7 +203,7 @@ func storeRefs(t *testing.T, typeNames ...string) []storeRef {
 				where = file + ":" + fd.Name.Name
 				if fd.Recv != nil && len(fd.Recv.List) == 1 {
 					if tv := ts.info.TypeOf(fd.Recv.List[0].Type); tv != nil {
-						own, _ = named(tv)
+						own, _, _ = named(tv)
 					}
 				}
 			}
@@ -173,14 +217,20 @@ func storeRefs(t *testing.T, typeNames ...string) []storeRef {
 					return true
 				}
 				recv := s.Recv()
-				if s.Kind() != types.FieldVal {
+				if s.Kind() == types.FieldVal {
+					owner, ok := fieldOwner[s.Obj().(*types.Var)]
+					if !ok {
+						return true
+					}
+					recv = owner
+				} else {
 					// The method's declared receiver, not the static type
 					// it was selected through (an embedded store's method
 					// is still the store's).
 					recv = s.Obj().(*types.Func).Type().(*types.Signature).Recv().Type()
 				}
-				tn, ok := named(recv)
-				if !ok || tn == own {
+				full, tn, ok := named(recv)
+				if !ok || full == own {
 					return true
 				}
 				refs = append(refs, storeRef{Member: tn + "." + sel.Sel.Name, Site: where})
@@ -188,6 +238,7 @@ func storeRefs(t *testing.T, typeNames ...string) []storeRef {
 			})
 		}
 	}
+	refs = append(refs, interfaceConversions(ts, named)...)
 	sort.Slice(refs, func(i, j int) bool {
 		if refs[i].Member != refs[j].Member {
 			return refs[i].Member < refs[j].Member
@@ -195,6 +246,121 @@ func storeRefs(t *testing.T, typeNames ...string) []storeRef {
 		return refs[i].Site < refs[j].Site
 	})
 	return refs
+}
+
+// interfaceConversions reports each place a value of a watched type (or a
+// pointer to one) is converted to an interface type -- assigned, passed,
+// returned or placed in a composite literal -- as "Type.(interface)": a
+// method called through the interface would resolve to the interface's
+// method, which the selector scan does not attribute to the store.
+func interfaceConversions(ts *typedServer, named func(types.Type) (string, string, bool)) []storeRef {
+	var out []storeRef
+	watchedName := func(e ast.Expr) (string, bool) {
+		tv, ok := ts.info.Types[e]
+		if !ok || tv.Type == nil {
+			return "", false
+		}
+		_, short, w := named(tv.Type)
+		return short, w
+	}
+	isIface := func(t types.Type) bool { return t != nil && types.IsInterface(t) }
+	for _, f := range ts.files {
+		file := filepath.Base(ts.fset.Position(f.Pos()).Filename)
+		for _, d := range f.Decls {
+			where := file + ":package-level"
+			var results *types.Tuple
+			if fd, ok := d.(*ast.FuncDecl); ok {
+				where = file + ":" + fd.Name.Name
+				if fn, ok := ts.info.Defs[fd.Name].(*types.Func); ok {
+					results = fn.Type().(*types.Signature).Results()
+				}
+			}
+			report := func(e ast.Expr, to types.Type) {
+				if short, ok := watchedName(e); ok && isIface(to) {
+					out = append(out, storeRef{Member: short + ".(interface)", Site: where})
+				}
+			}
+			ast.Inspect(d, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.AssignStmt:
+					if len(n.Lhs) == len(n.Rhs) {
+						for i := range n.Rhs {
+							report(n.Rhs[i], ts.info.TypeOf(n.Lhs[i]))
+						}
+					}
+				case *ast.ValueSpec:
+					if n.Type != nil {
+						for _, v := range n.Values {
+							report(v, ts.info.TypeOf(n.Type))
+						}
+					}
+				case *ast.CallExpr:
+					sig, _ := ts.info.TypeOf(n.Fun).(*types.Signature)
+					// A generic callee's own signature: its type parameters
+					// are interfaces, which the instantiated one replaces
+					// with the argument's type.
+					var callee *ast.Ident
+					switch fn := ast.Unparen(n.Fun).(type) {
+					case *ast.Ident:
+						callee = fn
+					case *ast.SelectorExpr:
+						callee = fn.Sel
+					case *ast.IndexExpr:
+						if id, ok := fn.X.(*ast.Ident); ok {
+							callee = id
+						}
+					}
+					if callee != nil {
+						if fobj, ok := ts.info.Uses[callee].(*types.Func); ok {
+							if gs, ok := fobj.Origin().Type().(*types.Signature); ok && gs.TypeParams().Len() > 0 {
+								sig = gs
+							}
+						}
+					}
+					if sig != nil {
+						for i, a := range n.Args {
+							var pt types.Type
+							switch {
+							case sig.Variadic() && i >= sig.Params().Len()-1:
+								pt = sig.Params().At(sig.Params().Len() - 1).Type().(*types.Slice).Elem()
+							case i < sig.Params().Len():
+								pt = sig.Params().At(i).Type()
+							}
+							report(a, pt)
+						}
+					} else if tv, ok := ts.info.Types[n.Fun]; ok && tv.IsType() && len(n.Args) == 1 {
+						report(n.Args[0], tv.Type) // a conversion T(x)
+					}
+				case *ast.ReturnStmt:
+					if results != nil && len(n.Results) == results.Len() {
+						for i, r := range n.Results {
+							report(r, results.At(i).Type())
+						}
+					}
+				case *ast.CompositeLit:
+					lt := ts.info.TypeOf(n)
+					if lt == nil {
+						return true
+					}
+					for _, el := range n.Elts {
+						if kv, ok := el.(*ast.KeyValueExpr); ok {
+							if st, ok := lt.Underlying().(*types.Struct); ok {
+								if id, ok := kv.Key.(*ast.Ident); ok {
+									for i := 0; i < st.NumFields(); i++ {
+										if st.Field(i).Name() == id.Name {
+											report(kv.Value, st.Field(i).Type())
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	return out
 }
 
 // TestStoreAccessInventory prints every reference to the stores P3 guards,

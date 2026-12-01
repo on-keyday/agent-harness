@@ -432,12 +432,12 @@ func New(cfg Config) *Server {
 			return events
 		},
 		RestorableFn: func() ([]Restorable, protocol.RestoreWALStatus) {
-			return restorableFromPath(restoreWALPath, s.tasks.Live, s.cfg.Logger)
+			return restorableFromPath(restoreWALPath, s.liveTasks, s.cfg.Logger)
 		},
 		// Via-relay hooks for dial-runner --via path. Endpoint + OnDialed are
 		// wired later in Run (they need the constructed Endpoint), but these
 		// two don't depend on the transport so we set them here.
-		ResolveVia:            s.registry.GetLiveByIdentity,
+		ResolveVia:            s.resolveVia,
 		ViaSendEstablishRelay: s.sendEstablishRelayRequest,
 	}
 	// Wire the conn-drop hook so a set_caps narrowing reaches in-flight work.
@@ -448,7 +448,7 @@ func New(cfg Config) *Server {
 	s.taskHandler.ConnListFn = s.ConnList
 	s.taskHandler.TrsfStateFn = s.trsfConnStates
 	s.taskHandler.RunnerTrsfStateFn = func(ctx context.Context, cid protocol.ConnID) ([]protocol.TrsfConnState, int64, error) {
-		entry, ok := s.registry.Get(cid.ToObjproto())
+		entry, ok := s.runnerByConn(cid.ToObjproto())
 		if !ok {
 			return nil, 0, errRunnerOffline
 		}
@@ -537,7 +537,7 @@ func New(cfg Config) *Server {
 		var deadlineAt int64
 		var run uint32
 		var noPTY bool
-		if t, ok := s.tasks.Get(taskID); ok {
+		if t, ok := s.eventTask(taskID); ok {
 			taskKind = t.Kind
 			progress, progressAt = t.Progress, t.ProgressAt
 			lifecycle, lifecycleAt = t.Lifecycle, t.LifecycleAt
@@ -602,7 +602,7 @@ func New(cfg Config) *Server {
 		// The schedule the task is bound to, as TaskInfo carries it. Read here
 		// with no TaskStore lock held (the store lock order: schedule store is
 		// never taken under the task store's).
-		if sid, ok := s.cfg.Schedules.BoundTo(taskID); ok {
+		if sid, ok := s.eventSchedule(taskID); ok {
 			ev.SetSchedulePresent(true)
 			ev.SetScheduleId(scheduleIDFromHex(sid))
 		}
@@ -650,7 +650,7 @@ func New(cfg Config) *Server {
 	// watcher) publish as task_activity events, carrying the task's current
 	// stored status so consumers can treat any event as a row refresh.
 	s.taskHandler.OnSessionActivity = func(taskID string, busy bool, lastOutputUnixNano int64) {
-		t, ok := s.tasks.Get(taskID)
+		t, ok := s.eventTask(taskID)
 		if !ok {
 			return // task already forgotten; a badge refresh for it is meaningless
 		}
@@ -660,7 +660,7 @@ func New(cfg Config) *Server {
 	// A task wrote its progress line: publish task_progress so event-driven
 	// clients update the column without a List.
 	s.taskHandler.OnTaskProgress = func(taskHex string) {
-		t, ok := s.tasks.Get(taskHex)
+		t, ok := s.eventTask(taskHex)
 		if !ok {
 			return
 		}
@@ -670,7 +670,7 @@ func New(cfg Config) *Server {
 	// A task's schedule binding changed: publish task_schedule so event-driven
 	// clients gain or drop its schedule_id without a List.
 	s.taskHandler.Sched.OnBound = func(taskHex string) {
-		t, ok := s.tasks.Get(taskHex)
+		t, ok := s.eventTask(taskHex)
 		if !ok {
 			return
 		}
@@ -680,7 +680,7 @@ func New(cfg Config) *Server {
 	// A task's hooks reported a lifecycle state: publish task_lifecycle so
 	// event-driven clients update the badge without a List.
 	s.taskHandler.OnTaskLifecycle = func(taskHex string) {
-		t, ok := s.tasks.Get(taskHex)
+		t, ok := s.eventTask(taskHex)
 		if !ok {
 			return
 		}
@@ -695,7 +695,7 @@ func New(cfg Config) *Server {
 	// `ls` reported a viewer while the TUI still showed none, and the TUI
 	// corrected itself the moment an unrelated task event arrived.
 	s.taskHandler.OnSessionObservers = func(taskID string) {
-		t, ok := s.tasks.Get(taskID)
+		t, ok := s.eventTask(taskID)
 		if !ok {
 			return // task already forgotten; a count for it is meaningless
 		}
@@ -769,13 +769,7 @@ func New(cfg Config) *Server {
 		publishConnEvent(protocol.StatusEventKind_ConnIdentified, sc)
 	}
 	s.runnerHandler.AuthOf = s.authOf
-	s.runnerHandler.BindingOf = func(key ed25519.PublicKey) ([]protocol.TaskID, bool) {
-		if s.cfg.RunnerKeys == nil {
-			return nil, true
-		}
-		rec, ok := s.cfg.RunnerKeys.Lookup(key)
-		return rec.Bound, ok
-	}
+	s.runnerHandler.BindingOf = s.runnerKeyBinding
 	s.runnerHandler.KickConn = s.kickConn
 	s.taskHandler.KickConn = s.kickConn
 	s.runnerHandler.OnConnIdentified = func(cid objproto.ConnectionID) {
@@ -793,7 +787,7 @@ func New(cfg Config) *Server {
 	// queued: it is created (or re-keyed) active, so it publishes task_started
 	// with the status its row holds (credential-tasks D19).
 	s.tasks.OnCreate = func(id string) {
-		if t, ok := s.tasks.Get(id); ok && t.Kind == protocol.TaskKind_Credential {
+		if t, ok := s.eventTask(id); ok && t.Kind == protocol.TaskKind_Credential {
 			publishTaskEvent(id, protocol.StatusEventKind_TaskStarted, t.Status, 0)
 			return
 		}
@@ -828,13 +822,12 @@ func New(cfg Config) *Server {
 		// So liveness is read again under credentialMu: a live credential's
 		// board state is its new holder's, and the re-key already dropped the
 		// old holder's state and grants (rekeyLocked, credentialRekey).
-		if t, ok := s.tasks.Get(id); ok && t.Kind == protocol.TaskKind_Credential {
+		if t, ok := s.eventTask(id); ok && t.Kind == protocol.TaskKind_Credential {
 			if s.beforeCredentialEndRevoke != nil {
 				s.beforeCredentialEndRevoke()
 			}
 			s.taskHandler.credentialMu.Lock()
-			_, state, found := s.tasks.CredentialLive(id, time.Now())
-			revived := found && state == CredentialLive
+			revived := s.credentialRevived(id)
 			if !revived {
 				boardRevokeCredential(s.Board, id)
 			}
@@ -2072,4 +2065,44 @@ func (w *gzipResponseWriter) Close() error {
 		return w.gz.Close()
 	}
 	return nil
+}
+
+// The server's own reads, for its event hooks and wiring (registered in New):
+// named so that G2 (server/gate/storeaccess.go) lists each, not New as a
+// whole. A request handler holds no *Server and cannot reach them.
+
+// eventTask is a task's record, for a status event or a lifecycle hook about it.
+func (s *Server) eventTask(id string) (TaskEntry, bool) { return s.tasks.Get(id) }
+
+// eventSchedule is the schedule a task is bound to, for its status event.
+func (s *Server) eventSchedule(taskID string) (string, bool) { return s.cfg.Schedules.BoundTo(taskID) }
+
+// liveTasks reports whether a task is live, for the restore scope.
+func (s *Server) liveTasks(id string) bool { return s.tasks.Live(id) }
+
+// resolveVia is the live runner a dial-runner --via names.
+func (s *Server) resolveVia(r protocol.RunnerID) (*RunnerEntry, bool) {
+	return s.registry.GetLiveByIdentity(r)
+}
+
+// runnerByConn is the runner on a connection, for its trsf state.
+func (s *Server) runnerByConn(cid objproto.ConnectionID) (RunnerEntry, bool) {
+	return s.registry.Get(cid)
+}
+
+// runnerKeyBinding is the tasks a runner key is bound to (true with none when
+// no enrollment store is configured).
+func (s *Server) runnerKeyBinding(key ed25519.PublicKey) ([]protocol.TaskID, bool) {
+	if s.cfg.RunnerKeys == nil {
+		return nil, true
+	}
+	rec, ok := s.cfg.RunnerKeys.Lookup(key)
+	return rec.Bound, ok
+}
+
+// credentialRevived reports whether credential id is live again (a re-key
+// revived it while its end was published).
+func (s *Server) credentialRevived(id string) bool {
+	_, state, found := s.tasks.CredentialLive(id, time.Now())
+	return found && state == CredentialLive
 }

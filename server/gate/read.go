@@ -36,6 +36,14 @@ type ParentRead struct{ task string }
 // Task is the creator's hex id, "" for the zero ParentRead.
 func (r ParentRead) Task() string { return r.task }
 
+// Listing is the caller's VisibleSet and parent hop from one reading of its
+// grant, so a list built from both cannot show the hop twice or lose it when
+// the grant changes between two readings.
+func (p Principal) Listing() (VisibleSet, ParentRead) {
+	all, ids, parent := p.ListVisible()
+	return VisibleSet{all: all, ids: ids}, ParentRead{task: parent}
+}
+
 // RedactedParent is the caller's parent hop, false when it has none: the
 // operator, a global visibility rank, a task with no creator, a creator
 // already visible (then its row is a full one), or a caller that holds

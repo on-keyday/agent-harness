@@ -2461,8 +2461,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 		conn.SendMessage(out) //nolint:errcheck
 	}
 
-	v := p.Visibility()
-	hop, _ := p.RedactedParent()
+	v, hop := p.Listing()
 	// parentHex is the hop's id: the creator a row's actor or canceller may
 	// name without being hidden.
 	parentHex := hop.Task()
@@ -2940,7 +2939,7 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 // it from HARNESS_HOSTNAME and nothing checks it. false for a connection with
 // no principal (an operator), whose notify is external.
 func (h *TaskHandler) notifyWorkerInfo(conn ConnHandle, p gate.Principal) (protocol.WorkerInfo, bool) {
-	pid := h.lookupPrincipal(conn.ConnectionID())
+	pid := p.Actor()
 	if pid.Id == ([16]byte{}) {
 		return protocol.WorkerInfo{}, false
 	}

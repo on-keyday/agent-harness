@@ -79,7 +79,7 @@ func TestListingRowReadsAnswerOnlyForShownRows(t *testing.T) {
 	parent := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
 	child := findingTask(t, h, hexToTaskID(t, parent), authority.Grant{Scope: authority.Scope{Base: protocol.ScopeBase_None}})
 	other := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
-	findingTask(t, h, hexToTaskID(t, other), authority.Grant{}) // other has a descendant
+	findingTask(t, h, hexToTaskID(t, other), authority.Grant{})  // other has a descendant
 	findingTask(t, h, hexToTaskID(t, parent), authority.Grant{}) // so has parent, besides child
 	p := pOf(h, bindPrincipal(t, h, child))
 	v := p.Visibility()

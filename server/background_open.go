@@ -35,12 +35,12 @@ type backgroundOpen struct {
 	resumeHex string // "" = a create
 	// target is the resume target's permit, which its record is read
 	// through; zero on a create.
-	target gate.Permit[gate.ResumeTarget]
-	exactRec  *TaskEntry
-	repo      string
-	args      []string
-	prompt    string
-	record    bool // the open's resolved record switch (A-D22)
+	target   gate.Permit[gate.ResumeTarget]
+	exactRec *TaskEntry
+	repo     string
+	args     []string
+	prompt   string
+	record   bool // the open's resolved record switch (A-D22)
 	// resume and rec are the permits the resume and the record flag take
 	// (resume is nil on a create; rec nil when the run does not record).
 	resume gate.ResumeAuth

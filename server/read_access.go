@@ -28,11 +28,13 @@ func taskFor[L gate.TaskRead](h *TaskHandler, p gate.Permit[L]) (TaskEntry, bool
 // the task p names (read through taskFor): a task entry read for one permit
 // is no runner lookup for another.
 func runnerOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntry) (RunnerEntry, bool) {
-	id, ok := gate.ReadTarget(p)
-	if !ok || id != t.ID {
+	// The assignment is read through the permit again, not taken from t: a
+	// TaskEntry is any value the caller built.
+	cur, ok := taskFor(h, p)
+	if !ok || cur.ID != t.ID {
 		return RunnerEntry{}, false
 	}
-	return h.Registry.GetByIdentity(t.AssignedTo)
+	return h.Registry.GetByIdentity(cur.AssignedTo)
 }
 
 // visibleTasks is every task in v, in the store's order.
@@ -218,11 +220,11 @@ func (h *TaskHandler) ownSpawnStatus(p gate.Principal) (uint32, protocol.SpawnLi
 
 // ownRunner is the runner the caller's own task is assigned to.
 func (h *TaskHandler) ownRunner(p gate.Principal, t TaskEntry) (RunnerEntry, bool) {
-	a := p.Actor()
-	if h.Registry == nil || a.Id == ([16]byte{}) || hex.EncodeToString(a.Id[:]) != t.ID {
+	cur, ok := h.ownTask(p)
+	if h.Registry == nil || !ok || cur.ID != t.ID {
 		return RunnerEntry{}, false
 	}
-	return h.Registry.GetByIdentity(t.AssignedTo)
+	return h.Registry.GetByIdentity(cur.AssignedTo)
 }
 
 // visibleForward is forward id when its task is in the caller's visible set.

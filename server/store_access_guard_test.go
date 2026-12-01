@@ -12,13 +12,6 @@ import (
 
 const modulePath = "github.com/on-keyday/agent-harness/"
 
-// p3Pending holds the request paths authz gate P3 has not yet moved behind
-// an accessor (P3 plan, Tasks 3-5). Each may still read raw; the entry goes
-// when its function does, and Task 5 leaves the map empty.
-var p3Pending = map[string]bool{
-	"server.go:New": true,
-}
-
 // rawStoreRefs are the references G2 restricts: a raw read of a guarded type
 // (gate.RawStoreAccess) or an unexported member of one, from outside the
 // type's own methods. Effects (gate.StoreEffects) and exported fields (the
@@ -77,46 +70,45 @@ func guardedMethods(t *testing.T) map[string]bool {
 	return out
 }
 
-// G2: a guarded store is read raw only from the functions listed for that
-// read in server/gate/storeaccess.go.
-func TestRawStoreAccessOnlyFromListedFunctions(t *testing.T) {
+// g2Problems is G2's verdict on refs against raw (gate.RawStoreAccess): an
+// access from a function not listed for that member, and a listed entry
+// with no access.
+func g2Problems(refs []storeRef, raw map[string][]string) []string {
 	allowed := map[string]map[string]bool{}
-	for m, sites := range gate.RawStoreAccess {
+	for m, sites := range raw {
 		allowed[m] = map[string]bool{}
 		for _, s := range sites {
 			allowed[m][s] = true
 		}
 	}
 	seen := map[string]bool{}
-	pendingSeen := map[string]bool{}
-	var bad []string
-	for _, r := range rawStoreRefs(t) {
+	var out []string
+	for _, r := range refs {
 		seen[r.Member+" "+r.Site] = true
-		switch {
-		case allowed[r.Member][r.Site]:
-		case p3Pending[r.Site]:
-			pendingSeen[r.Site] = true
-		default:
-			bad = append(bad, r.Member+" from "+r.Site)
+		if !allowed[r.Member][r.Site] {
+			out = append(out, "raw store access "+r.Member+" from "+r.Site+": not listed in server/gate/storeaccess.go. "+
+				"A request path reads through an accessor that takes a gate value (server/read_access.go); listing it "+
+				"widens what the server may read unchecked, and that change is shown when it lands")
 		}
 	}
-	sort.Strings(bad)
-	for _, b := range bad {
-		t.Errorf("raw store access %s: not listed in server/gate/storeaccess.go. A request path reads through an "+
-			"accessor that takes a gate value (server/read_access.go); listing it widens what the server may read unchecked, "+
-			"and that change is shown when it lands", b)
-	}
-	for m, sites := range gate.RawStoreAccess {
+	var stale []string
+	for m, sites := range raw {
 		for _, s := range sites {
 			if !seen[m+" "+s] {
-				t.Errorf("%s is listed for %s in server/gate/storeaccess.go but no longer uses it: remove the entry", s, m)
+				stale = append(stale, s+" is listed for "+m+" in server/gate/storeaccess.go but no longer uses it: remove the entry")
 			}
 		}
 	}
-	for s := range p3Pending {
-		if !pendingSeen[s] {
-			t.Errorf("%s is in p3Pending but reads no store raw any more: remove it", s)
-		}
+	sort.Strings(out)
+	sort.Strings(stale)
+	return append(out, stale...)
+}
+
+// G2: a guarded store is read raw only from the functions listed for that
+// read in server/gate/storeaccess.go.
+func TestRawStoreAccessOnlyFromListedFunctions(t *testing.T) {
+	for _, p := range g2Problems(rawStoreRefs(t), gate.RawStoreAccess) {
+		t.Error(p)
 	}
 }
 
@@ -149,6 +141,46 @@ func TestEveryGuardedMethodIsClassified(t *testing.T) {
 	for m := range effects {
 		if !methods[m] {
 			t.Errorf("StoreEffects names %s, which is no method of a guarded type", m)
+		}
+	}
+}
+
+// G2: a helper that reads a row for a raw id is called only from the
+// functions listed for it (gate.ReadHelperCallers).
+func TestReadHelpersOnlyFromListedCallers(t *testing.T) {
+	refs, site := serverCallGraph(t)
+	bySite := map[string]*types.Func{}
+	for fn, s := range site {
+		bySite[s] = fn
+	}
+	for helper, callers := range gate.ReadHelperCallers {
+		target, ok := bySite[helper]
+		if !ok {
+			t.Errorf("%s is listed in ReadHelperCallers but no such function exists: remove it", helper)
+			continue
+		}
+		got := map[string]bool{}
+		for from, tos := range refs {
+			if from != target && tos[target] {
+				got[site[from]] = true
+			}
+		}
+		allowed := map[string]bool{}
+		for _, c := range callers {
+			allowed[c] = true
+			if !got[c] {
+				t.Errorf("%s is listed as a caller of %s but no longer calls it: remove the entry", c, helper)
+			}
+		}
+		var extra []string
+		for c := range got {
+			if !allowed[c] {
+				extra = append(extra, c)
+			}
+		}
+		sort.Strings(extra)
+		for _, c := range extra {
+			t.Errorf("%s calls %s, which reads a row for any id it is handed, and is not listed in gate.ReadHelperCallers", c, helper)
 		}
 	}
 }
