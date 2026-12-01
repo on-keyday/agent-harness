@@ -35,6 +35,14 @@ The receiving side has no datagram bound: the live leg rides the pubsub
 stream (frames up to 16 MiB), the hook gets its JSON on stdin, and the ring
 keeps whole events.
 
+A second defect on the same path: the server replays its ring (the last 64
+events) to every subscriber that joins `notifications`, so a client that
+reconnects receives events it already shows. The TUI appends every event it
+receives (`tui/app.go`, `NotifyEventMsg`), so each reconnect lists up to 64
+events again. The WebUI drops a repeat by a content key (`ts`, level, origin,
+host, task, title, text); `ts` is in seconds, so two identical notifications
+in one second show as one.
+
 ## 2. The mechanism
 
 `NotifyRequest` carries the level and a `payload_stream_id`; the title and the
@@ -68,6 +76,20 @@ enum NotifyStatus:
     bad_body    # appended: the body stream was missing, not UTF-8, or undecodable
 ```
 
+`NotifyEvent` gains its identity, appended after its existing fields:
+
+```
+format NotifyEvent:
+    ...                 # unchanged fields
+    server_epoch :u64   # fixed for one server process (set at its start)
+    seq          :u64   # 1, 2, 3 ... in the order the server records events
+```
+
+A client keeps, per `server_epoch`, the highest `seq` it has shown and drops an
+event at or below it; an event of another epoch (the server restarted, its
+ring is new) is shown and becomes the new epoch. Server-made notifications
+(L9) get their identity in the same place, when the ring records them.
+
 The limits are one pair of constants beside the schema, read by the client's
 pre-check and the server's check alike: `NotifyTextMax = 4000` and
 `NotifyTitleMax = 256`, counted in Unicode code points. Their UTF-8 size
@@ -89,6 +111,7 @@ past it.
 | L8 | The brevity norm softens from "one short line" to "short; up to 4,000 characters; long detail belongs in a board message or the task's own conversation". | author |
 | L9 | Server-made notifications (await-idle, await-progress) are unchanged: they build `NotifyEvent` directly and their text is already bounded (`maxProgressBytes = 256`). | author |
 | L10 | The TUI can read one notification whole: the focused notifications pane selects an entry, and Enter opens it in a popup. | operator, 2026-12-02 |
+| L11 | A reconnect does not list a notification twice. The server stamps each event with its epoch and a sequence number, and the TUI and WebUI drop one already shown by that identity, not by content; the WebUI's content key is retired (it merges identical notifications in one second). | operator, 2026-12-02 (the TUI's duplicates); mechanism: author |
 
 ## 4. Surfaces
 
@@ -101,7 +124,8 @@ past it.
 | WebUI send form (`#notify-text`) | Becomes a `<textarea>` with `maxlength` from the same limit; `#notify-title` gets `maxlength`. A refusal shows its reason in the form's result line. |
 | WebUI feed | `.notify-body` keeps the text's line breaks (`white-space: pre-wrap`); otherwise unchanged (it already wraps whole text). |
 | WebUI toast | Clamped to a few lines (a long message must not cover the screen); the feed holds the whole text. |
-| CLI `notify-watch` | Unchanged. Its text form already passes a newline in a message through, which breaks one-line-per-event as it did before; `--json` is the parseable form. |
+| TUI / WebUI after a reconnect | The ring's replay is filtered by (epoch, seq) (L11): nothing is listed twice, nothing is merged. |
+| CLI `notify-watch` | Unchanged (one subscription a run: no replay is repeated). Its text form already passes a newline in a message through, which breaks one-line-per-event as it did before; `--json` is the parseable form. |
 | Hook stdin JSON | Unchanged shape; `title` and `text` arrive whole. |
 | Ring (64 events) | Unchanged; the worst case grows to about 64 × 17 KB ≈ 1.1 MB. |
 | Docs | `harness-cli` skill (all three copies), the verb table's notes and TUI surface note, README §8, the 2026-06-08 spec (§2 and §7 marked superseded by this one). |
@@ -130,6 +154,11 @@ persisted in the old shape (the ring is memory only).
   discards it (`TestPayloadStreamsOf`).
 - `integration`: `harness-cli notify` with a 4,000-character text reaches the
   test hook's stdin JSON and a `notifications` watcher whole.
+- `server`: ring events carry one epoch and increasing seq, server-made ones
+  included; a replay carries the identities it was recorded with.
+- `tui` and WebUI: a replay after a reconnect adds no entry; two identical
+  notifications in one second are both listed; an event of a new epoch is
+  listed after a server restart.
 - `tui`: selection moves over the pane's entries and stays on its entry as new
   ones arrive; Enter on an entry renders the whole event, line breaks kept and
   controls stripped (as `renderNotifyEvent` strips them); Esc closes.
