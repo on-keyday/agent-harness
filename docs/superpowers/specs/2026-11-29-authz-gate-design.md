@@ -687,4 +687,9 @@ show the rows D14 selects. Verification: `server/authz_findings_test.go`
 `TestAuthzFindingF2ConnectionSnapshotFollowsVisibleSet` (both directions,
 through `handleListConns`) and `TestAuthzFindingF3ResumeGateBeforeGrant`
 (an existing and a missing unreachable target, through the wire and the
-central gate), each red before its fix.
+central gate), each red before its fix. Live: `python3 scripts/verify_authz`'s
+`decided` section runs the same three observations through the CLI inside a
+task, with each connection held by a client in its own task; `run_all.py`'s
+`DECIDED` requires the finding on `a2496ff4` and the decision on the current
+revision (2026-12-01: 343 cases on each revision, the three changed as
+decided, no other differences).

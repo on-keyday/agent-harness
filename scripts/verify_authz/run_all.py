@@ -11,6 +11,16 @@ import tempfile
 
 BASELINE = "a2496ff4"
 
+# Cases whose answer an operator decision changed after BASELINE, by the authz
+# gate spec's decision number: (decision, observed on BASELINE, observed now).
+# The baseline must still show the finding, so a case that stops reaching the
+# decided path fails instead of passing on both revisions.
+DECIDED = {
+    "conns/explicit-scope-id": ("D14", "missing", "listed"),
+    "conns/hidden-descendant": ("D14", "listed", "absent"),
+    "resume/unreachable-target-existence": ("D15", "distinguishable", "indistinguishable"),
+}
+
 
 def main():
     root = Path(__file__).resolve().parents[2]
@@ -104,19 +114,33 @@ raise SystemExit(ns['main'](sys.argv[2:]))
                 dummy(checkout, "down", "--name", started[-1][1])
                 started.pop()
         differences = []
+        decided = []
         for suffix in ("", "-default-record"):
             a, b = outputs["before" + suffix], outputs["current" + suffix]
             if len(a) != len(b):
                 differences.append({"suite": suffix or "ordinary", "lengths": [len(a), len(b)]})
-            differences += [{"before": x, "current": y} for x, y in zip(a, b) if x != y]
-        report = {"baseline": BASELINE, "current": current, "results": outputs, "differences": differences}
+            for x, y in zip(a, b):
+                if x["case"] != y["case"]:
+                    differences.append({"before": x, "current": y})
+                elif x["case"] in DECIDED:
+                    decision, before, now = DECIDED[x["case"]]
+                    ok = x.get("observed") == before and y.get("observed") == now
+                    (decided if ok else differences).append(
+                        {"case": x["case"], "decision": decision, "before": x, "current": y})
+                elif x != y:
+                    differences.append({"before": x, "current": y})
+        missing = sorted(set(DECIDED) - {d["case"] for d in decided + differences if "case" in d})
+        differences += [{"case": case, "decision": DECIDED[case][0], "missing": True} for case in missing]
+        report = {"baseline": BASELINE, "current": current, "results": outputs,
+                  "decided": decided, "differences": differences}
         (work / "comparison.json").write_text(json.dumps(report, indent=2) + "\n")
         print("Results:", work / "comparison.json", flush=True)
         if differences:
             print("FAIL:", len(differences), "differences", flush=True)
             return 1
         print("PASS:", sum(len(outputs[k]) for k in ("current", "current-default-record")),
-              "cases on each revision; no differences", flush=True)
+              "cases on each revision;", len(decided),
+              "decided cases changed as decided; no other differences", flush=True)
         return 0
     finally:
         for checkout, name in reversed(started):

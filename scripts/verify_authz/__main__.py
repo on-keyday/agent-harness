@@ -133,6 +133,16 @@ def main():
         print("PASS", label, flush=True)
         return r
 
+    def observe(label, observed, detail=None):
+        # A case whose answer a decision changed after the baseline
+        # (run_all.DECIDED) records what it saw instead of asserting it;
+        # run_all checks the value per revision.
+        row = {"case": label, "observed": observed}
+        if detail is not None:
+            row["detail"] = detail
+        evidence.append(row)
+        print("OBSERVED", label, observed, flush=True)
+
     attached_inner = '''import json,os,pty,select,subprocess,sys,time
 master,slave=pty.openpty()
 p=subprocess.Popen(sys.argv[1:],stdin=slave,stdout=slave,stderr=slave)
@@ -366,7 +376,8 @@ finally:
             verify(SimpleNamespace(args=args, cli=cli, op=op, request=request,
                                    check=check, grant=grant, new=new, wait_done=wait_done,
                                    state=state, ids=ids, actor=actor, target=target,
-                                   terminal=terminal, attached=attached, inner=inner))
+                                   terminal=terminal, attached=attached, inner=inner,
+                                   observe=observe, normalize=normalize))
     finally:
         Path(args.output).write_text(json.dumps(evidence, indent=2) + "\n")
         Path(args.output).with_suffix(".diagnostics.json").write_text(json.dumps(diagnostics, indent=2) + "\n")

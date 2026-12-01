@@ -177,6 +177,79 @@ finally:
         assert target not in r["out"]
         check("overview/confined", ["overview", "--json"], True)
 
+    if selected("decided"):
+        # Findings the operator decided after the baseline (authz gate spec
+        # D14, D15). These cases record what they observe; run_all.DECIDED
+        # expects the finding on the baseline and the decision on the current
+        # revision, so the baseline run is each case's negative control.
+        def answered(argv, allowed):
+            before = c.state()
+            r = request(*argv)
+            text = r["out"] + r["err"]
+            assert "panic:" not in text and "Traceback (most recent call last)" not in text, (argv, r)
+            assert (r["code"] == 0) == allowed, (argv, r)
+            assert c.state() == before, (argv, "state changed")
+            return r
+
+        def holder(task):
+            # A client running inside task holds a connection whose principal
+            # is task; `watch` keeps it open until terminated.
+            return subprocess.Popen(c.cli + ["exec", task, c.cli[0], "watch"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def principals(r):
+            return {json.loads(line).get("principal_task") for line in r["out"].splitlines() if line.strip()}
+
+        def wait_conn(task):
+            end = time.monotonic() + 15
+            while task not in principals({"out": op("conns", "--json")}):
+                assert time.monotonic() < end, ("no connection for", task)
+                time.sleep(.1)
+
+        # D14: list_conns shows a connection exactly when its principal task is
+        # in the caller's visible set. First a task named in the scope's ids.
+        holders = [holder(target)]
+        try:
+            wait_conn(target)
+            grant("none", "ids:" + target)
+            seen = principals(answered(["conns", "--json"], True))
+            c.observe("conns/explicit-scope-id", "listed" if target in seen else "missing")
+            # Then a descendant the scope no longer shows.
+            grant("spawn", "global")
+            child = request("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash")["out"].strip()
+            assert re.fullmatch("[0-9a-f]{32}", child), child
+            c.ids["decided-child"] = child
+            holders.append(holder(child))
+            wait_conn(child)
+            grant("none", "none")
+            seen = principals(answered(["conns", "--json"], True))
+            c.observe("conns/hidden-descendant", "listed" if child in seen else "absent")
+            op("cancel", child)
+        finally:
+            for p in holders:
+                p.terminate()
+                p.wait(timeout=10)
+
+        # D15: open-resume checks the resume target before grantFor reads the
+        # target's record. The actor sees view_only but cannot reach it with
+        # file_read, and asks for a scope naming it; hidden is outside the
+        # resume scope and holds file_read, missing does not exist.
+        view_only = c.new("decided-view-only")
+        hidden = c.new("decided-hidden", "--caps", "file_read")
+        missing = "ff" + "0" * 30
+        c.ids["decided-missing"] = missing
+        grant("resume,file_read", "subtree+vis-ids:" + view_only,
+              "--delegate-caps", "all", "--delegate-scope", "global")
+        responses = {}
+        for name, task in (("existing", hidden), ("missing", missing)):
+            r = answered(["session", "new", "-d", "--agent", "bash", "--resume", task,
+                          "--scope", "ids:" + view_only, "--oneshot", "--prompt", "echo decided"], False)
+            responses[name] = re.sub(r"<decided-(hidden|missing)(-short)?>", r"<resume-target\2>",
+                                     c.normalize(r["out"] + r["err"]))
+        c.observe("resume/unreachable-target-existence",
+                  "indistinguishable" if responses["existing"] == responses["missing"] else "distinguishable",
+                  responses)
+
     if selected("identity"):
         # Identity-derived writes require a strict descendant, not merely an id
         # inside resume's scope. The child is created by the restricted actor.

@@ -32,6 +32,10 @@ partial/failed run do not mean that the whole suite passed.
   recording versus explicit record-on/off.
 - Task/runner visibility in lists; strict-descendant rename/re-grant,
   operator-only parent changes, cancel/prune/restore and spawn limits.
+- Findings decided after the baseline (`decided`): `conns` for a task named
+  in the scope's ids and for a descendant the scope no longer shows (D14),
+  and an open-resume of an unreachable existing target against a missing id
+  (D15). Each connection is held by a client running inside its task.
 - Host logs, runner enroll/dial records/kick/unenroll, actions and conditioned
   command execution.
 - Board observation, send/wake, retention/archive/flush/retract/purge,
@@ -77,6 +81,12 @@ client diagnostic is retained separately, not confused with an authorization
 response. A panic or Python traceback always fails the case, including a
 case that expected an authorization refusal.
 
+A case whose answer an operator decision changed after the baseline (the authz
+gate spec's D-numbers, listed in `run_all.py`'s `DECIDED`) records what it
+observed rather than asserting it. The comparison requires the finding on the
+baseline and the decision on the current revision, so the baseline run is the
+case's negative control: a case that stops reaching the decided path fails.
+
 The expanded suite exposed a pre-existing CLI panic on refused remote-forward
 setup: error cleanup and deferred cleanup both closed one channel. Cleanup is
 now idempotent and remote-forward setup failures propagate a nonzero exit
@@ -93,6 +103,9 @@ python3 scripts/verify_authz --suite extended --sections files,record \
   --cli "$PWD/bin/harness-cli" --server-cid "$CID" --repo "$REPO" \
   --output <results.json>
 ```
+
+A `decided` section run alone prints `OBSERVED <case> <value>`; compare the
+values with `DECIDED` by hand, since only the no-argument runner checks them.
 
 `--suite core` runs the original 43-case matrix. Omit `--suite`/`--sections`
 to select all groups against an explicitly supplied instance. `connection`
