@@ -88,6 +88,7 @@ past it.
 | L7 | A sink's own formatting stays the hook script's: a Discord hook posts text past 2,000 characters as an embed description (the example hook already does), and splitting past a medium's limit is the script's choice (the 2026-06-08 spec's §7 layer 3, kept). | author, per the 2026-06-08 spec |
 | L8 | The brevity norm softens from "one short line" to "short; up to 4,000 characters; long detail belongs in a board message or the task's own conversation". | author |
 | L9 | Server-made notifications (await-idle, await-progress) are unchanged: they build `NotifyEvent` directly and their text is already bounded (`maxProgressBytes = 256`). | author |
+| L10 | The TUI can read one notification whole: the focused notifications pane selects an entry, and Enter opens it in a popup. | operator, 2026-12-02 |
 
 ## 4. Surfaces
 
@@ -96,7 +97,7 @@ past it.
 | CLI `notify` | No cut. Over a limit: `notify: text is N characters; the limit is 4000` (or the title's), exit 1, nothing sent. `too_long` / `bad_body` from the server print their reason. Text still comes from argv (no stdin form is added). |
 | MCP `notify` tool | The same; the refusal is the tool result (D20). Its description drops "(one short line)". |
 | TUI command line `notify` | The textinput's `CharLimit = 1024` still bounds what can be typed there; unchanged (a command line, not a composer). |
-| TUI notifications pane | Unchanged: one line an event, wrapped and clipped to the pane's four rows. The full text is in the WebUI feed, `notify-watch` and the hook. **Open question for the operator** (§7). |
+| TUI notifications pane | Still one line an event in the pane. While the pane is focused (Tab), ↑/↓ move a highlighted selection over its entries, and Enter opens the selected one in a popup (L10): time, level, origin (host, task), title, and the text with its line breaks kept, scrollable; Esc closes. The pane keeps the events it lists (up to 200), not only their rendered lines. The help screen lists the keys. |
 | WebUI send form (`#notify-text`) | Becomes a `<textarea>` with `maxlength` from the same limit; `#notify-title` gets `maxlength`. A refusal shows its reason in the form's result line. |
 | WebUI feed | `.notify-body` keeps the text's line breaks (`white-space: pre-wrap`); otherwise unchanged (it already wraps whole text). |
 | WebUI toast | Clamped to a few lines (a long message must not cover the screen); the feed holds the whole text. |
@@ -129,14 +130,11 @@ persisted in the old shape (the ring is memory only).
   discards it (`TestPayloadStreamsOf`).
 - `integration`: `harness-cli notify` with a 4,000-character text reaches the
   test hook's stdin JSON and a `notifications` watcher whole.
+- `tui`: selection moves over the pane's entries and stays on its entry as new
+  ones arrive; Enter on an entry renders the whole event, line breaks kept and
+  controls stripped (as `renderNotifyEvent` strips them); Esc closes.
 - WebUI (`cmd_test.mjs` or a Playwright pass): the textarea's limit, the feed's
   line breaks, the toast clamp.
 - Live: a dummy harness, `notify` of a long Japanese text over UDP and over ws,
-  observed in the WebUI feed and through a test hook.
-
-## 7. Open question for the operator
-
-The TUI notifications pane shows each event as one line clipped to four rows.
-With chat-length messages, should the TUI get a way to read one whole (a detail
-view of the selected notification), or does the WebUI feed and `notify-watch`
-suffice? This spec leaves the pane as it is until that is decided.
+  observed in the WebUI feed, in the TUI popup (keystrokes fed to a TUI in a
+  PTY) and through a test hook.
