@@ -53,7 +53,10 @@ func (m *NotifyModel) Append(ev protocol.NotifyEvent) bool {
 		return false
 	}
 	m.epoch, m.maxSeq = ev.ServerEpoch, ev.Seq
-	following := m.selected < 0 || m.selected == len(m.events)-1
+	// An unfocused pane shows no selection, so it follows the feed: a
+	// selection left on an older entry would otherwise hold the view while
+	// new notifications land below it unseen.
+	following := !m.focused || m.selected < 0 || m.selected == len(m.events)-1
 	m.events = append(m.events, ev)
 	if over := len(m.events) - notifyPaneMax; over > 0 {
 		m.events = m.events[over:]
@@ -141,8 +144,10 @@ func renderNotifyEvent(ev protocol.NotifyEvent) string {
 	}
 	// Task-written text going straight to the terminal: control characters
 	// are stripped here, not trusted to whoever published the event.
-	title := vtgrid.SanitizeTitle(string(ev.Title), len(ev.Title))
-	text := vtgrid.SanitizeTitle(string(ev.Text), len(ev.Text))
+	// One line an event: a line break becomes a space, or the sanitizer
+	// would drop it and run the lines together (Enter shows them whole).
+	title := vtgrid.SanitizeTitle(strings.ReplaceAll(string(ev.Title), "\n", " "), len(ev.Title))
+	text := vtgrid.SanitizeTitle(strings.ReplaceAll(string(ev.Text), "\n", " "), len(ev.Text))
 	// body: "title — text" with both; just "text" or "title" alone — no dangling
 	// separator when one side is empty (untitled notifications are common).
 	body := title

@@ -95,7 +95,7 @@ func sendNotify(ctx context.Context, send notifySend, level, title, text string,
 
 // Notify sends a notification over an existing *Client. Long-lived consumers
 // (TUI/WebUI) call this on their persistent client. level is "info|warn|error".
-// Its notes (truncated, no hook) go to os.Stderr; NotifyTo names the writer.
+// Its note (no hook) goes to os.Stderr; NotifyTo names the writer.
 func (c *Client) Notify(ctx context.Context, level, title, text string) error {
 	return c.NotifyTo(ctx, level, title, text, os.Stderr)
 }

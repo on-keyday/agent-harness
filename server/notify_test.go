@@ -323,6 +323,16 @@ func TestHandleNotify_StreamedBodyReachesTheLiveLegWhole(t *testing.T) {
 	}
 }
 
+// The byte bound must admit the largest valid body: every code point four
+// bytes, at both limits.
+func TestHandleNotify_FourByteMaximumAccepted(t *testing.T) {
+	title, text := strings.Repeat("😀", protocol.NotifyTitleMax), strings.Repeat("😀", protocol.NotifyTextMax)
+	st, events := runNotify(t, 5, &fakeRecv{data: notifyBodyBytes(t, title, text)})
+	if st != protocol.NotifyStatus_NoHook || len(events) != 1 || string(events[0].Text) != text || string(events[0].Title) != title {
+		t.Fatalf("status %v, %d event(s); want the 4-byte maximum accepted whole", st, len(events))
+	}
+}
+
 func TestHandleNotify_TooLongRefusedNothingDelivered(t *testing.T) {
 	st, events := runNotify(t, 5, &fakeRecv{data: notifyBodyBytes(t, "", strings.Repeat("a", protocol.NotifyTextMax+1))})
 	if st != protocol.NotifyStatus_TooLong || len(events) != 0 {

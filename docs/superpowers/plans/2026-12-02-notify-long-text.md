@@ -21,7 +21,7 @@
 
 ## Review Focus
 
-1. A peer that opens the notify request and stalls before or during the body: other requests on that connection keep being served (body read is off the receive loop), and the notify ends `bad_body` — Task 2 test `TestNotifyBodyStallDoesNotBlockTheConnection`.
+1. A peer that opens the notify request and stalls before or during the body: other requests on that connection keep being served (body read is off the receive loop). A body stream that never appears ends `bad_body`; one that stalls mid-body holds its handler until the connection ends, as board send's does — Task 2 test `TestNotifyBodyStallDoesNotBlockTheConnection`.
 2. Exactly 4,000 code points of 4-byte characters (emoji) are accepted whole; 4,001 ASCII characters are refused — Task 1 `TestCheckNotifyBodyLimits`, Task 3 `TestNotifyPrecheckCountsCodePoints`.
 3. A text with line breaks keeps them in the hook JSON, the TUI popup and the WebUI feed; the TUI pane line stays one line — Task 2 `TestHandleNotify_StreamedBodyReachesHookAndRing`, Task 4 `TestNotifyPopupKeepsLineBreaks`, Task 5 `notify_test.mjs` "feed keeps line breaks".
 4. A server restart while a client is connected: events of the new epoch with seq 1.. are shown, not dropped as below the old max — Task 4 `TestNotifyDedupNewEpochShown`, Task 5 "new epoch is shown".

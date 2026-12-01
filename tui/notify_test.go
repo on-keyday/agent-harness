@@ -151,3 +151,30 @@ func TestNotifyPopupKeepsLineBreaks(t *testing.T) {
 		t.Fatal("esc did not close it")
 	}
 }
+
+// A selection moved up (to read one in the popup) must not pin the pane once
+// focus leaves it: an unfocused pane shows no selection, so it follows the
+// feed again, or new notifications land below the viewport unseen.
+func TestNotifyUnfocusedPaneShowsNewArrivals(t *testing.T) {
+	m := NewNotify()
+	m.SetSize(80, 3)
+	for seq := uint64(1); seq <= 6; seq++ {
+		m.Append(idEvent(7, seq, "ev"))
+	}
+	m.Focus()
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m.Blur()
+	m.Append(idEvent(7, 7, "NEWEST"))
+	if !strings.Contains(m.vp.View(), "NEWEST") {
+		t.Fatalf("an unfocused pane hid the newest notification:\n%s", m.vp.View())
+	}
+}
+
+// The pane is one line an event, but a text's lines must not run together.
+func TestRenderNotifyEvent_SeparatesTextLines(t *testing.T) {
+	got := renderNotifyEvent(idEvent(7, 1, "first\nsecond"))
+	if strings.Contains(got, "firstsecond") || !strings.Contains(got, "first") || strings.Contains(got, "\n") {
+		t.Fatalf("pane line = %q, want the two lines on one line, apart", got)
+	}
+}

@@ -94,9 +94,11 @@ That rule needs the topic to deliver events in seq order, and pubsub does not
 order two concurrent publishes to one topic (`PublishFiltered`): a higher seq
 arriving first would make the lower one look already shown. So recording an
 event and publishing it are one step, taken one at a time
-(`notifyRing.emit`). A subscriber that stops reading parks every notify
-behind it; each publish writes to every subscriber, so it parked each of them
-already.
+(`notifyRing.emit`). The cost: a subscriber that stops reading, once about
+17 MB to it is undelivered (some thousand maximum-length notifications),
+parks every later notify before it is recorded, so it is missing from a
+joining client's replay and from subscribers after the stalled one; before,
+each publish parked on its own after recording.
 
 The limits are one pair of constants beside the schema, read by the client's
 pre-check and the server's check alike: `NotifyTextMax = 4000` and
@@ -142,7 +144,10 @@ past it.
 
 `NotifyRequest` changes shape and no runner decodes it, so `scripts/wire-skew-check.sh`
 does not apply. A CLI and a server of different builds cannot exchange a
-notify: the server's exact decode refuses the request, or reads a different length as a stream id it never receives and answers `bad_body`; the client then fails (inferred from the generated decoder, not run).
+notify. What a mismatch does is inferred from the generated decoders, not run:
+the exact decode refuses most mismatched requests, and an old client could
+even report a new server's `bad_body` as success, since its status switch
+knows only `no_hook` and `spawn_failed`.
 So rebuild and restart the server, run `make build` for the CLI the agents run,
 and reload the WebUI, together. Nothing else is affected, and nothing is
 persisted in the old shape (the ring is memory only).
@@ -207,5 +212,5 @@ to a file>`; the text was 10 lines of `第N行: ` + `通知本文の長文テス
   now has the `#compose-prompt` palette and the form's width, and at 390 px the
   page's `scrollWidth` is 390. A two-line send from the form was listed once
   in the WebUI (line break kept) and once in the TUI pane, whose one-line form
-  drops the break with no separator (`フォーム一行目フォーム二行目`, as
-  `renderNotifyEvent` did before this change).
+  dropped the break with no separator (`フォーム一行目フォーム二行目`, as
+  `renderNotifyEvent` did before this change); it now becomes a space.
