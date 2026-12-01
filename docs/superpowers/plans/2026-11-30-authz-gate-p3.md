@@ -24,9 +24,13 @@ The operator requested inspection of F1–F12 before implementation. The
 [findings review](2026-11-30-authz-gate-findings.md) records restricted-principal
 reproductions and the remaining limits. P3 implementation has not started.
 The preservation constraints below describe the original structural migration
-scope; they are not a finding that the existing policies are safe. In particular,
-F2, F6 and F3 need an explicit disposition before proceeding under those
-constraints. No policy fix was included in the findings review.
+scope; they are not a finding that the existing policies are safe. No policy
+fix was included in the findings review.
+
+Dispositions (operator, 2026-12-01; spec D14–D16 and its Amendment
+2026-12-01): F2 and F3 are fixed before P3, as their own commits on the task
+branch; F6 is planned with P4's watcher fire. P3's baseline is therefore the F2/F3 fix commit, not
+`fae08e2d`, for those two paths.
 
 ## Baseline and constraints
 
@@ -36,9 +40,10 @@ constraints. No policy fix was included in the findings review.
 - No protocol/schema or CLI/TUI/WebUI behavior change. No new capabilities,
   scope rules or refusal messages. No fixes to spec §6.2 F1–F12.
 - In particular, the parent's currently kept scope/name/conditions/counts
-  stay kept (F1); ConnList's existing rules stay (F2); grant-time resume
-  reads keep their existing position (F3); runner picker and wait reason
-  disclosures stay as recorded (F4/F5); action holder counts stay (F8).
+  stay kept (F1); ConnList filters by the caller's visible set as fixed
+  before P3 (F2); the open-resume target gate stays ahead of the grant-time
+  reads as fixed before P3 (F3); runner picker and wait reason disclosures
+  stay as recorded (F4/F5); action holder counts stay (F8).
 - `server/gate` keeps its existing import boundary. It does not import
   `server`, `agentboard`, a registry/store, or a transport implementation.
 - Existing tests keep their assertions. Setup calls may obtain the gate
@@ -83,12 +88,14 @@ and full lists use the same rule.
 
 ### Decision-time and shared reads
 
-`grantFor` currently reads kept caps/depth/descendant limits before the resume
-target check; `resumedCaps` is part of that path. Preserve this ordering and
-its errors (F3). Move the needed grant/limit facts behind narrow `gateFacts`
-queries rather than returning a full `TaskEntry` to the handler before the
-target check. After `RequireResumeTarget`, reuse that permit for repo/kind,
-exact-resume settings and the previous-run/binding reads.
+On open-resume, `RequireResumeTarget` runs before `grantFor` (F3, fixed
+before P3); `grantFor` then reads kept caps/depth/descendant limits of an
+admitted target, and `resumedCaps` is part of that path. Give these reads the
+`ResumeTarget` permit, as the repo/kind, exact-resume settings and
+previous-run/binding reads after it. The other `grantFor` callers (set_caps,
+credential re-key, schedule, action) already gate their target first; move
+their grant/limit facts behind the permit or a narrow `gateFacts` query
+rather than returning a full `TaskEntry` to the handler.
 
 Arming a queued open, schedule firing, readoption, reaping, registry ownership
 and WAL replay remain internal operations. Their raw reads are listed by
@@ -167,11 +174,12 @@ P4 and must not be represented as completed by P3's guard.
 - Migrate `handleList` and `listOneRow` together, including one-hop parent,
   omitted-history count, runner key labels, descendant counts, schedule ids,
   live mux enrichment and exec count.
-- Move grant/depth/limit bootstrap reads into the narrow gate facts while
+- Move grant/depth/limit bootstrap reads behind their admission while
   preserving the current check/error order. Migrate `PeekRepo`, exact-resume,
   spawn-status/limits and previous-run helpers with their correct admission.
-- Preserve picker/wait-reason and ConnList semantics explicitly; authorization
-  refactoring is not authorization to fix the recorded F-items.
+- Preserve picker/wait-reason semantics and the fixed ConnList semantics
+  explicitly; authorization refactoring is not authorization to fix the
+  remaining F-items.
 
 ## Task 4 — Remaining store families and Board reads
 

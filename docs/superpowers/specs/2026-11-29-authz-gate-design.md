@@ -112,6 +112,9 @@ Anti-goals — this fails even if it compiles and the suite is green when:
 | D11 | A clause that a kind checks today in the middle of its handler (between lookups, answered with the kind's own status) stays there: the route lists it as deferred, and the effect it guards takes a permit for it (§5.3, §5.4). The gate checks only the clauses the kind checks before its handler today. | author, after the builder check; follows from D4 + D8 |
 | D12 | A grant condition is admitted through `ConditionedTarget` (scope with the condition left out) plus a condition permit the effect takes (§5.3, §5.4); the condition is not a `RequestNeed` requirement. | author, after the builder check; follows from D4 + D8 |
 | D13 | `agentboard` does not import `gate`. The server calls board effects through wrappers that take permits; calls `agentboard` makes inside itself are its own (§5.7). | author, after the builder check |
+| D14 | F2 is fixed before P3: `list_conns` shows a connection exactly when its principal task is in the caller's visible set, the set the `conns.status` stream already filters by (Amendment 2026-12-01). | operator, 2026-12-01 |
+| D15 | F3 is fixed before P3: open-resume checks the resume target before `grantFor` reads the target's record (Amendment 2026-12-01). | operator, 2026-12-01 |
+| D16 | F6 is planned with P4's watcher fire, its notify sink included (Amendment 2026-12-01). | operator, 2026-12-01 |
 
 ## 4. Approaches
 
@@ -258,8 +261,8 @@ requirement, `task_handler.go:633-643`) and its record clause; ScheduleCreate
 and ScheduleEdit defer their record clause (`schedule_handler.go:606-611`) and
 the `SchedulePower` clauses (`schedule_handler.go:722-747`, after reach and
 self). OpenInteractive's target is `Lookup()`: its resume target is checked
-after `grantFor` today (F3 keeps that order), so the gate must not check it
-first.
+~~after `grantFor` today (F3 keeps that order)~~ — amended (D15): in the
+handler, before `grantFor` —, so the gate must not check it first.
 5. Call `Handle` with a `Call` that carries the principal, the resolved target
    and nothing the handler can use to re-decide.
 
@@ -355,14 +358,15 @@ protocol.TaskControlKind_KillPortForward: {
 ```
 
 OpenInteractive keeps its order (the spawn-or-resume clause in the gate, then
-in the handler the unbind requirement, the control-seat clause, `grantFor`,
-spawn limits, the resume target, the record clause, the control seat's scope;
-`task_handler.go:624-646`, `1842-1997`): each step is a `Require` /
+in the handler the unbind requirement, the control-seat clause,
+~~`grantFor`, spawn limits, the resume target~~ — amended (D15): the resume
+target, `grantFor`, spawn limits —, the record clause, the control seat's
+scope; `task_handler.go:624-646`, `1842-1997`): each step is a `Require` /
 `RequireClause` call in the same place, and the effects at the end
 (`Tasks.Resume`, `CreateWithinLimits`, `unbindSchedule`, `Tasks.Assign`,
 `startSession`, `startRecording`, `openBackground`) take the permits they are
-guarded by. Its read of the target in `grantFor` before the resume target gate
-(`task_handler.go:1591`) is kept as it is (D8; F3).
+guarded by. ~~Its read of the target in `grantFor` before the resume target
+gate (`task_handler.go:1591`) is kept as it is (D8; F3).~~ — reversed by D15.
 
 ### 5.5 Internal permits
 
@@ -527,15 +531,18 @@ test written red against today's code first.
 
 Decided by the operator after this lands, one by one (D8). "read" = the author
 read the code; "survey" = reported by the survey and not read by the author.
+Each finding's reproduction is in
+`docs/superpowers/plans/2026-11-30-authz-gate-findings.md`. A status that
+names no decision is undecided.
 
 | # | where | what | status |
 |---|---|---|---|
 | F1 | `task_handler.go:2832` | the parent row's kept fields include its scope (other tasks' ids), name, conditions, descendant counts | read |
-| F2 | `server.go:1760-1790` | `ConnList` filters by its own creator-subtree walk; the `conns.status` stream uses `visibleToCaller`. The two disagree on scope ids, the visibility rank and a non-live principal | survey |
-| F3 | `task_handler.go:1591`, `capabilities.go:365` | open-resume reads the target in `grantFor` before the resume target gate; a refusal message may depend on it | survey |
+| F2 | `server.go:1760-1790` | `ConnList` filters by its own creator-subtree walk; the `conns.status` stream uses `visibleToCaller`. The two disagree on scope ids, the visibility rank and a non-live principal | survey; fixed (D14) |
+| F3 | `task_handler.go:1591`, `capabilities.go:365` | open-resume reads the target in `grantFor` before the resume target gate; a refusal message may depend on it | survey; fixed (D15) |
 | F4 | `task_handler.go:2001`, `candidates.go:18-23` | the open picker returns runner identity, hostname and roots without the visibility rule `ls` applies to runners | survey |
 | F5 | `task_handler.go:2516`, `background_open.go:221` | `WaitReason` reveals runner availability to a caller shown zero runners | survey |
-| F6 | `await_idle_handler.go:218, 260`; progress fires | armed notify/board watchers fire after the requester's grant is narrowed or its connection is gone | survey |
+| F6 | `await_idle_handler.go:218, 260`; progress fires | armed notify/board watchers fire after the requester's grant is narrowed or its connection is gone | survey; planned with P4 (D16) |
 | F7 | `schedule_handler.go:1214-1216, 1160, 465` | schedule detail/history name creator, editor and other schedule ids without a visibility check | survey |
 | F8 | `action_handler.go:172-189` | `HoldersRefused` counts over every task and schedule | survey |
 | F9 | `server.go:624-627` | `task_pruned` events are published unfiltered | survey |
@@ -553,7 +560,7 @@ phase 1's code).
 | P1 | `server/gate` with `Identity`, `Principal`, `Facts`, `Route`, `Call`; the check helpers moved in; the TaskControl switch replaced by routes for every kind, the lookup-decided kinds still checking inline through `Call` methods that return `bool`; the 20 zero-principal sites moved to `IsOperator`; B5; G1, G3, G5; `land.py` notice (§5.9). |
 | P2 | `Later.ID`; typed permits; every effect in §5.4 takes its permit; internal permits (§5.5); B1; G4. Built as two plans (`2026-11-30-authz-gate-p2a.md`, `-p2b.md`). `FromQueuedOpen` / `OnReadopt` are not built: the only effect they fed, arming a run watcher, adds a deadline and takes no permit; disarming takes the SessionMode admission (P2b B-a). |
 | P3 | Reads (§5.6): permitted accessors, `RedactedParent`, the projection; B3; G2. |
-| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). |
+| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). Amended (D16): F6, for both sinks. |
 
 ## 8. Verification
 
@@ -633,3 +640,51 @@ exec registries' `get`/`list`.
 `authorize_data_plane_response` / `revoke_data_plane_response`
 (AnswersRequest), `data_plane_finished` (OwnedDataPlane), `trsf_state_response`
 (Dead), `hold_tasks_ack` (Self).
+
+## Amendment 2026-12-01 — F2 and F3 fixed before P3, F6 with P4 (D14–D16)
+
+Three of the twelve findings D8 left to the operator are decided. Each was
+reproduced with a restricted principal before it was decided
+(`docs/superpowers/plans/2026-11-30-authz-gate-findings.md`). They are policy
+changes taken under D8, not migration changes: they are not in §6.1, and the
+anti-goal "answered differently from today" is measured against the code with
+them applied. P3's V1 baseline includes both fixes.
+
+**D14, operator (2026-12-01): `list_conns` filters by the visible set.**
+`Server.ConnList` built its own creator-subtree walk over `TaskStore.List`; it
+now takes the caller's `Principal.VisibleSet()` from `handleListConns`, the set
+the `conns.status` filter already resolved per subscriber. What the reproduction
+showed and what changes:
+
+- a connection of a task named in the caller's scope ids was missing from the
+  snapshot; it is listed;
+- a connection of a descendant the scope no longer shows (`--scope none`) was
+  listed; it is not;
+- a principal that is no longer live gets an empty set, as on the stream.
+
+The snapshot and the stream now cannot disagree, because they read one set.
+The walk was a raw `TaskStore.List` caller; P3's G2 inventory has one fewer.
+
+**D15, operator (2026-12-01): the resume target is checked before `grantFor`.**
+`grantFor` reads the target's kept caps and limits (`resumedCaps`); it ran before
+`RequireResumeTarget`, so a target outside the resume scope answered
+`scope_not_permitted` when it existed and carried the bits the request's scope
+needed, and `resume_not_found` when it did not. `handleOpenInteractiveWith` now
+checks the target after the request-only validations (kind, grant conditions)
+and before `grantFor`; every unreachable target answers `resume_not_found`.
+`grantFor`'s other callers — `set_caps` (`RequireRegrant`), credential re-key
+(`RequireRekey`), schedule create/edit (`schedulePower`) and action edit
+(`scheduleReach`) — already admit their target first and are unchanged.
+
+**D16, operator (2026-12-01): F6 is planned with P4.** P4 already moves the
+watcher fire's board sink under `BoardReach` (§7). The notify sink, which §7
+said has no lookup-decided requirement, fires after the notify bit and the
+target's visibility were both revoked (reproduced). Whether it is checked at
+fire time is an open question for the operator in the P4 plan.
+
+Surfaces: no wire, CLI, TUI or WebUI change. The `conns` views in all three
+show the rows D14 selects. Verification: `server/authz_findings_test.go`
+`TestAuthzFindingF2ConnectionSnapshotFollowsVisibleSet` (both directions,
+through `handleListConns`) and `TestAuthzFindingF3ResumeGateBeforeGrant`
+(an existing and a missing unreachable target, through the wire and the
+central gate), each red before its fix.

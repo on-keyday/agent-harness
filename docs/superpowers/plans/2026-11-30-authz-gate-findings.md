@@ -40,8 +40,8 @@ server handler / store のテストで確認した。F9 は既存の購読者別
 新規テスト: [server/authz_findings_test.go](../../../server/authz_findings_test.go)
 
 - F1: `TestAuthzFindingF1ParentScopeIsDisclosed`。実装: `task_handler.go` の `handleList` / `redactParentTaskInfo`。
-- F2: `TestAuthzFindingF2ConnectionSnapshotIgnoresExplicitIDs`（欠落と過剰表示の両方向）。実装: `server.go` の `ConnList` / `publishConnEvent`。
-- F3: `TestAuthzFindingF3GrantBeforeResumeGate`。実装: `handleOpenInteractiveWith` → `grantFor` / `resumedCaps` → `RequireResumeTarget` の順序。
+- F2: 調査時は `TestAuthzFindingF2ConnectionSnapshotIgnoresExplicitIDs`（欠落と過剰表示の両方向）。修正後は `TestAuthzFindingF2ConnectionSnapshotFollowsVisibleSet` が同じ 2 方向を `handleListConns` 経由で検査する。実装: `server.go` の `ConnList` / `publishConnEvent`。
+- F3: 調査時は `TestAuthzFindingF3GrantBeforeResumeGate`。修正後は `TestAuthzFindingF3ResumeGateBeforeGrant` が両対象とも `resume_not_found` であることを検査する。実装: `handleOpenInteractiveWith` の `RequireResumeTarget` → `grantFor` / `resumedCaps` の順序。
 - F4: `TestAuthzFindingF4CandidateMetadata`。制限付き principal から `handleOpenInteractive` の ambiguous picker まで実行。
 - F5: `TestAuthzFindingF5WaitReasonWithoutRunnerList`。実装: `background_open.go` の `waitReasonFor`。
 - F6: `TestAuthzFindingF6NotifyAfterRevocation` / `TestAuthzFindingF6BoardAfterVisibilityRevocation`。実装: `await_progress_handler.go` / `await_idle_handler.go` の arm / fire、`idle_watchers.go` の `DropIdleWatchersForConn`。
@@ -51,6 +51,18 @@ server handler / store のテストで確認した。F9 は既存の購読者別
 - F10: `TestAuthzFindingF10RawReachIgnoresCredentialExpiry`。実装: `taskstore_reach.go` / `gate_facts.go` / `agent_taskcontrol.go` の `boardState`、`credential_handler.go` と `server.go` の credential cleanup。
 - F11: `TestAuthzFindingF11OperatorKindsRequirePSK`、既存の `TestNonAgentClientKindsRecordOperator` / `TestAuthenticatedConnectionRoles` / `TestUnauthenticatedConnectionHasNoRoleAuthority`。実装: `psk.go` の `binderKey` / `Check`、`RecordClientIdentity`。
 - F12: `TestAuthzFindingF12OperatorGrantStillRevocableByTarget`。実装: `dataplane.go` の `revokeDataPlaneForTask`。
+
+## 判断 (operator, 2026-12-01)
+
+spec の D14–D16 と [Amendment 2026-12-01](../specs/2026-11-29-authz-gate-design.md#amendment-2026-12-01--f2-and-f3-fixed-before-p3-f6-with-p4-d14d16) が正本。
+
+| ID | 判断 | 内容 |
+|---|---|---|
+| F2 | D14: P3 前に修正 | `ConnList` の独自 subtree BFS を廃し、`handleListConns` が caller の `Principal.VisibleSet()` を渡す。`conns.status` stream と同じ集合で判定する。明示 ID の task の接続は出る、scope 縮小で見えなくなった子孫の接続は出ない、live でない principal は何も見ない。 |
+| F3 | D15: P3 前に修正 | `handleOpenInteractiveWith` で `RequireResumeTarget` を `grantFor` の前に移す。resume scope 外の対象は存在の有無によらず `resume_not_found`。他の `grantFor` 呼び出し元 (`set_caps` / credential re-key / schedule / action) は既に対象の gate が先にあり、同じ問題はない (コード確認)。 |
+| F6 | D16: P4 で扱う | spec §7 P4 の watcher fire (board sink が `BoardReach` を取る) と一緒に計画する。notify sink の fire 時検査は P4 の記述に含まれていないため、P4 計画で決める。 |
+
+F1 / F4 / F5 / F7 / F8 / F9 / F10 / F11 / F12 は未判断のまま。以下は当初の提案順で、F2 / F3 / F6 については上の判断で置き換えた。
 
 ## 次に判断する順序
 
