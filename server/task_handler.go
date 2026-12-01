@@ -1851,6 +1851,17 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		resp.SetErrorMsg([]byte(err.Error()))
 		return resp, body
 	}
+	// The resume target is gated by the resume rank's scope; a target out of
+	// it answers resume_not_found, never "exists but not yours". This runs
+	// before grantFor, which reads the target's record: a refusal computed
+	// from that record would tell an unreachable target's existence.
+	var resumeTarget gate.Permit[gate.ResumeTarget]
+	if grantTarget != "" {
+		var ok bool
+		if resumeTarget, ok = p.RequireResumeTarget(req.ResumeExact(), grantTarget); !ok {
+			return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
+		}
+	}
 	grant, err := h.grantFor(p.Granter(held), greq, grantTarget)
 	if err != nil {
 		resp, body := errResp(protocol.OpenInteractiveStatus_ScopeNotPermitted)
@@ -1879,14 +1890,8 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	args := req.ExtraArgs.AsStrings()
 	var exactRec *TaskEntry
 	if resuming {
-		idHex := hex.EncodeToString(req.ResumeTaskId.Id[:])
-		// The resume target is gated by the resume rank's scope; a target out
-		// of it answers resume_not_found, never "exists but not yours".
-		target, targetOK := p.RequireResumeTarget(req.ResumeExact(), idHex)
-		if !targetOK {
-			return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
-		}
-		resume = gate.ResumeBy(target)
+		idHex := grantTarget
+		resume = gate.ResumeBy(resumeTarget)
 		// A credential's resume is its re-key (D18); this path would queue it
 		// for a runner. Answered here, before the mode is resolved, for the
 		// foreground and the background open alike (openBackground is reached

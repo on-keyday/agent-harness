@@ -82,7 +82,10 @@ func listConnsAs(t *testing.T, h *TaskHandler, cid objproto.ConnectionID) []prot
 	return body.Conns
 }
 
-func TestAuthzFindingF3GrantBeforeResumeGate(t *testing.T) {
+// F3, fixed (operator, 2026-12-01): the resume target gate runs before the
+// grant is computed from the target's record, so a target outside the resume
+// scope answers resume_not_found whether or not it exists.
+func TestAuthzFindingF3ResumeGateBeforeGrant(t *testing.T) {
 	h := newTestHandler(t)
 	actor := findingTask(t, h, protocol.TaskID{}, authority.Grant{
 		Caps:  protocol.Capability_Resume | protocol.Capability_FileRead,
@@ -121,8 +124,8 @@ func TestAuthzFindingF3GrantBeforeResumeGate(t *testing.T) {
 		t.Logf("target_exists=%v status=%v error=%q", target != missing, resp.Status, resp.ErrorMsg)
 		statuses = append(statuses, resp.Status)
 	}
-	if statuses[0] != protocol.OpenInteractiveStatus_ScopeNotPermitted || statuses[1] != protocol.OpenInteractiveStatus_ResumeNotFound {
-		t.Fatalf("no distinction reproduced: %v", statuses)
+	if statuses[0] != protocol.OpenInteractiveStatus_ResumeNotFound || statuses[1] != protocol.OpenInteractiveStatus_ResumeNotFound {
+		t.Fatalf("an unreachable target's existence decides the refusal: %v", statuses)
 	}
 }
 
