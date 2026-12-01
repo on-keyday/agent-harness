@@ -3788,6 +3788,15 @@
     "description": "idempotent dump of subscribed topics; --since 0 (default) = the whole ring",
     "inputSchema": {
       "properties": {
+        "hook": {
+          "default": "",
+          "enum": [
+            "claude",
+            "codex",
+            "kiro"
+          ],
+          "type": "string"
+        },
         "in-reply-to": {
           "default": 0,
           "minimum": 0,
