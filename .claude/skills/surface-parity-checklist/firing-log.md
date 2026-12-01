@@ -4730,3 +4730,27 @@ done:    S4 (the gVisor map is used only with a firewall, since the mapped
 omitted: gVisor with an IPv6-loopback server (warns; pasta's map is IPv4),
          a server behind `HARNESS_PROXY_VIA_RUNNER` (unchanged, still unhandled).
 missed:  —
+
+### 2026-12-02 (pre-landing) — a kiro agent, and a typed initial prompt
+
+S-trigger (adding an agent) and 1–39 for `agent inbox --hook` (a hook-only
+CLI flag) and the runner's `--agent-interactive-prompt` (not an operator verb).
+done:    1 (`agent inbox --hook claude|codex|kiro` declared in
+         `cli/verb/table.go`; CLI-only, as the row already was),
+         2 (`--hook` requires `--user-prompt-submit-hook`, a `Requires` rule),
+         35 (README: preset list, the argv-template paragraph, transcripts),
+         36 (supervising-workers: kiro's transcript files; mirrors copied),
+         37 (pillar A spec: "Amendment to A-D3", the reversal recorded as one),
+         S1 (`kiro` in `KNOWN_AGENT_PRESETS`, `sandbox-kiro` derived through
+         `_SANDBOX_AGENT_ARGS` with `--trust-all-tools`),
+         S2 (`kiro-in-podman.sh` symlink and its basename arm),
+         S3 (wrapper arm: host bin, two config mounts, mount auth only),
+         S4 (`A_DOMAINS` measured under `--firewall-proxy` by reading DENY
+         lines with the list empty),
+         S6 (sandbox README, runner-up.md, probe.sh's config regex and
+         credential list).
+omitted: S4 under `--firewall` (ip mode) and a region other than us-east-1
+         (unmeasured, said in the wrapper and README); interactive kiro inside
+         the container (unmeasured); `check_agent_releases.py` has no kiro
+         source (not on this list, noted so it is not read as covered).
+missed:  —
