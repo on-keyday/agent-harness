@@ -154,6 +154,128 @@ P4 and must not be represented as completed by P3's guard.
   targets, and for schedule/record paths being moved. Run these on the
   baseline before changing their call paths.
 
+### Task 1 record (2026-12-01)
+
+**Inventory.** `server/store_access_scan_test.go` type-checks package
+`server` from source (dependencies from `go list -deps -export`) and resolves
+every selector to the member it selects, so a store reached through a local
+variable or a method value counts and an unrelated `Get` does not. It prints
+references to `TaskStore`, `Registry`, `RunnerKeyStore`, `ScheduleStore`,
+`RecordStore`, `ActionStore`, `execRegistry`, `portForwardRegistry` and
+`agentboard.Board` from outside the type's own methods, and the entries
+reaching each enclosing function over the package's static call graph:
+
+```bash
+cd server   # with the HARNESS_* variables unset, as `make test` runs
+STORE_ACCESS_INVENTORY=1 STORE_ACCESS_INVENTORY_OUT=<refs.tsv> go test -run TestStoreAccessInventory .
+STORE_ACCESS_SITES=<sites.txt> STORE_ACCESS_REACHERS_OUT=<reachers.tsv> go test -run TestStoreAccessReachers .
+```
+
+`<sites.txt>` is the second column of `<refs.tsv>`, one function per line.
+At `237d2ebd` + Task 1: 186 references to the read members below, in 127
+functions. An entry is `routes` (request), `server.go:New` / `Run` /
+`SetBoard` / `DumpTrsfState` / `RegisteredRunners` or the runner message
+dispatch (internal); `gate_facts.go` and `taskstore_reach.go` are reached
+through the `gate.Facts` and board reach interfaces.
+
+Read members found beyond the list above: `TaskStore.Live`, `QueuedTasks`,
+`CountByStatus`, `BackgroundDeadlines`; `Registry.GetLiveByIdentity`;
+`RecordStore.RunRetention`; `ScheduleStore.EarliestNext`;
+`portForwardRegistry.snapshot`. Store internals read from outside their
+methods: `TaskStore.tasks` (`taskstore_reach.go:HasChild`, `Len`, `entry`),
+`TaskStore.progressLines` (`writeProgressSnapshot`), `Registry.displaced`
+(`waitReasonFor`, `scheduler.go:Tick`, `gate_facts.go:RunnerConnCurrent`),
+`Registry.ownsTask` (`acceptTaskReport`) and `Registry.isCurrentRunner`
+(`gate_facts.go:RunnerCurrentFor`). G2 covers these members too.
+
+- **Request only (59 functions).** Router-admitted target reads:
+  `handleAwaitIdle`, `handleAwaitProgress`, `credentialRekey` (after
+  `RequireRekey`), `openExecRun`, `handleListFiles`, `handleOpenFileTransfer`,
+  `handleGitQuery`, `handleOpenPortForward`, `handleRegisterPortForward`,
+  `handleAttachSession`, `handleSessionMode`, `transcriptQuery`,
+  `handleWhoami` (own row), `notifyWorkerInfo` (own row), `finishSetCaps`,
+  `handleSetParent` (operator), `switchRecording`, `withRunEnd`,
+  `latestRecordedRun`, `scheduleRow`, `boundScheduleOf`,
+  `scheduleEditChecked`, `unbindSchedule`, `forwardRunnerHostLog`,
+  `registerRemoteForward`, `previousRunStopping`, `resolveRunMode`,
+  `openBackground`. Listings: `handleList`, `listOneRow`, `visibleExecRuns`,
+  `visiblePortForwards`, `scheduleListBody`, `handleActionList`,
+  `handleRunnerKeys`, `runnersOnKey`, `handleRunnerKick`.
+  Decision-time — the read precedes or forms the admission:
+  `handleBoardMembership`, `handleSetCaps`, `handleTaskRename` (read, then
+  scope or `RequireRegrant`; both answer not-found), `scheduleBinding`,
+  `scheduleFor`, `scheduleRun`, `scheduleDetail`, `scheduleCreateChecked`,
+  `execGate` (action lookup, then `RequireObject`), `killPortForward`,
+  `handleOpenForwardTap`, `handleOpenExecTap` (object lookup, then
+  visibility), `handleRunnerUnenroll` (`ResolveIn` with the reach filter),
+  `runnerDialAdd`, `handleRecord`, and on open-resume
+  `handleOpenInteractiveWith` (`PeekRepo`, `Get`), `grantFor` and
+  `resumedCaps` (after `RequireResumeTarget`, D15) and `CheckSpawnLimits`.
+  Disclosures kept as recorded (F4/F5/F8): `checkBackgroundRun`,
+  `waitReasonFor`, `applySpec` (`Candidates`), `actionEditRefusals`.
+- **Shared with internal paths (10)**, to be split into an internal operation
+  and a checked request accessor: `childIndexOf` (also `gate_facts.go:Children`,
+  `PeerCovers`), `stopExecOnRunner`, `teardownPortForward`, `startRecording`,
+  `finishRecording`, `runInputsOf`, `startSession`, `afterMuxStopped`,
+  `runner_dialer.go:attempt` and `adoptOrYield` (a `runner dial` request
+  starts a dial attempt).
+- **Internal only (43)**: WAL/restore and readoption (`readoptHeldTasks`,
+  `readoptTakes`, `rebindHeldSessions`), hold (`RunHoldSequence`,
+  `captureHeldScreen`, `sweepHeldScreens`, `expireHeldTasks`), schedule firing
+  (`fireDueSchedules`, `fireScheduleChecked`, `runSchedules`,
+  `scheduleTaskEvent`, `startSchedules`), `scheduler.go:Tick`,
+  `runDeadlineWatcher`, cancel delivery (`OnCancel`,
+  `resendCancelUntilFinished`), forward/exec teardown and stats sweeps, runner
+  messages (`runner_handler.go:Handle`, `acceptTaskReport`, `identityOfConn`,
+  `chained_relay_handler.go:Handle`, `handleRemoteForwardConn`,
+  `handleForwardEnded`, `relayForwardDatagram`, `fillEndpointDrops`), the
+  handshake (`establishAgentIdentity`, `keyEnrolled`, `handleConnection`),
+  `runnerForTask` (board wake), `writeProgressSnapshot`, `connInfoFor`,
+  `serve`, `SetBoard`, `DumpTrsfState`, `RegisteredRunners`, and
+  `server.go:New` (`TaskStore.Get` ×8 and five other reads in closures).
+- **Facts (15)**: every `gate_facts.go` method listed above and
+  `taskstore_reach.go` (`HasChild`, `Len`, `entry`, `PeerCovers`,
+  `PeerGlobal`).
+
+`server.go:New` is one function holding many closures: listing it in G2
+would admit every closure in it, which is the blanket entry the G2 decision
+excludes. Task 5 moves each raw-reading closure in `New` to a named function
+first, and lists those.
+
+Board reads by the board handlers (`handleBoardRead`, `handleBoardTopics`,
+`handleBoardSubscribers`, `handleBoardArchiveRead`, `handleBoardArchives`,
+`handleAgentReadPage`, `handleAgentReadSeq`, `handleAgentInbox`,
+`handleAgentListRetained`, `handleAgentListSubscriptions`,
+`handleAgentListContacts`, `handleAgentArchiveRead`, `handleAgentArchives`):
+`Page`, `PageLive`, `ListRetained`, `ListRetracted`, `Retained`,
+`Subscribes`, `Inbox`, `IsMember`, `ListSubscriptions`, `Contacts`,
+`ListTopics`, `RetentionOf`, `RetractedCount`, `RingFloor`,
+`ListSubscribers`, `Archives`, `ArchiveOf`, `ArchivePage`,
+`ArchivePageLive`. `Readable`, `Publishable`, `PublishableBy` and
+`GrantableBy` are the reach decisions themselves; the effects are P4.
+
+**Pins.**
+
+- `server/parent_row_pin_test.go`: the parent row of a `TaskInfo` with every
+  field, both flag bytes (reserved bits included) and the schedule id set,
+  after `redactParentTaskInfo`, equals the test-only clear-list reference
+  byte for byte, and the reference's sha256 is pinned. Negative control: an
+  added `SetName(nil)` in `redactParentTaskInfo` fails it, naming `Name`.
+  The fully populated `TaskEntry` is now `populatedTaskEntry` in
+  `mapper_completeness_test.go`, shared with `TestToTaskInfoMapsEveryField`.
+- `server/p3_order_pin_test.go`: a schedule bind target outside reach answers
+  `task_not_reachable` with the missing-id message whether it is bound,
+  running in foreground, a credential task or missing; an open-resume target
+  the resume gate admits answers the grant's own `scope_not_permitted`.
+  Already pinned elsewhere: unreachable resume targets
+  (`TestAuthzFindingF3ResumeGateBeforeGrant`), schedule lookup
+  (`TestScheduleOutOfReachIsNoSuch`), record targets outside scope and
+  missing (`record_handlers_test.go`).
+- Live `parent` section (`scripts/verify_authz`), reading the one-task list
+  through `connection_probe.go`'s new `rows` command. Against one dummy at
+  this revision: 6 cases pass, both refusals answer not-found. The
+  two-revision run is Task 6's.
+
 ## Task 2 — Closed read values, parent admission and projection
 
 - Add `gate.VisibleSet`, task-bound read adapters for the concrete existing

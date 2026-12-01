@@ -30,6 +30,13 @@ partial/failed run do not mean that the whole suite passed.
 - View/control attach, cowriter send/exec, resize and independent requirements.
 - Record read/delete/on/off and retention in both directions; server-default
   recording versus explicit record-on/off.
+- The one upward hop (`parent`): a task the restricted actor created, and a
+  task that one created, so the creator is outside the inner task's visible
+  set. The inner task is shown its creator's row without repo path, the same
+  row in the full list and in a list naming it (read through the connection
+  probe, since no CLI verb lists another single task); the grandparent and
+  an unrelated task stay absent, and `cancel` / `file ls` on the creator are
+  refused.
 - Task/runner visibility in lists; strict-descendant rename/re-grant,
   operator-only parent changes, cancel/prune/restore and spawn limits.
 - Findings decided after the baseline (`decided`): `conns` for a task named
@@ -109,7 +116,7 @@ values with `DECIDED` by hand, since only the no-argument runner checks them.
 
 `--suite core` runs the original 43-case matrix. Omit `--suite`/`--sections`
 to select all groups against an explicitly supplied instance. `connection`
-needs `--connection-probe` built from `connection_probe.go`; `transcript`
+and `parent` need `--connection-probe` built from `connection_probe.go`; `transcript`
 needs `--transcript-root` matching that dummy runner's isolated
 `PI_CODING_AGENT_SESSION_DIR` and the `pi` transcript store. `stream` needs the
 `authz-stream` profile using `stream_fixture.py` as its adapter. The

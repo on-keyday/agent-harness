@@ -177,6 +177,68 @@ finally:
         assert target not in r["out"]
         check("overview/confined", ["overview", "--json"], True)
 
+    if selected("parent"):
+        # The one upward hop: a task whose creator is outside its visible set
+        # is shown that creator's row, stripped of where it runs and what it
+        # was told, in the full list and in a list naming it alike. The
+        # grandparent and an unrelated task stay absent, and the row admits
+        # no action on the creator.
+        assert c.args.connection_probe, "build connection_probe.go and pass --connection-probe"
+
+        def as_task(task):
+            def run(*argv):
+                return json.loads(op("exec", task, "python3", "-c", c.inner, c.cli[0], *argv))
+            return run
+
+        grant("spawn,cancel,file_read", "global", "--delegate-caps", "all", "--delegate-scope", "global")
+        parent = request("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
+                         "--caps", "spawn,cancel,file_read", "--delegate-caps", "cancel,file_read")["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", parent), parent
+        c.ids["parent-hop-parent"] = parent
+        child = as_task(parent)("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
+                                "--caps", "cancel,file_read")["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", child), child
+        c.ids["parent-hop-child"] = child
+        as_child = as_task(child)
+
+        r = check("parent-hop/ls", ["ls", "--json"], True, request_fn=as_child)
+        rows = {t["id"]: t for t in json.loads(r["out"])["tasks"]}
+        assert set(rows) == {parent, child}, sorted(rows)
+        assert rows[parent]["created_by"] == actor, rows[parent]
+        assert rows[parent]["repo"] == "" and rows[child]["repo"] != "", rows
+
+        probe = subprocess.Popen(c.cli + ["exec", child, c.args.connection_probe, c.args.server_cid],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True, bufsize=1)
+
+        def listed(*argv):
+            probe.stdin.write(json.dumps(list(argv)) + "\n")
+            probe.stdin.flush()
+            line = probe.stdout.readline()
+            assert line, "connection probe ended"
+            return json.loads(line)
+
+        try:
+            got = check("parent-hop/rows-parent", ["rows", parent], True, request_fn=listed)
+            assert got["full"] and got["full"] == got["one"], got
+            for label, task in (("grandparent", actor), ("unrelated", target)):
+                got = check("parent-hop/rows-" + label, ["rows", task], True, request_fn=listed)
+                assert got["full"] == "" and got["one"] == "", (label, got)
+        finally:
+            probe.stdin.close()
+            try:
+                probe.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                probe.terminate()
+                probe.wait(timeout=5)
+
+        # Shown is not reachable: the child holds both bits over its own
+        # subtree, and neither reaches the creator.
+        check("parent-hop/cancel-parent", ["cancel", parent], request_fn=as_child)
+        check("parent-hop/file-ls-parent", ["file", "ls", parent, "."], request_fn=as_child)
+        op("cancel", child)
+        op("cancel", parent)
+
     if selected("decided"):
         # Findings the operator decided after the baseline (authz gate spec
         # D14, D15). These cases record what they observe; run_all.DECIDED

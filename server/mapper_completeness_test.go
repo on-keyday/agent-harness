@@ -84,10 +84,11 @@ func assertNoZeroFields(t *testing.T, v any, skip map[string]string) {
 	}
 }
 
-func TestToTaskInfoMapsEveryField(t *testing.T) {
-	now := time.Now()
+// populatedTaskEntry sets every field toTaskInfo reads to a non-default value.
+// The parent-row projection pin (parent_row_pin_test.go) starts from it too.
+func populatedTaskEntry(now time.Time) TaskEntry {
 	ec := int32(3)
-	e := TaskEntry{
+	return TaskEntry{
 		ID:            "00112233445566778899aabbccddeeff",
 		RepoPath:      "/repo",
 		Prompt:        "do it",
@@ -158,7 +159,10 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		LastUsedAt: now.Add(-time.Minute),
 		Name:       "nightly",
 	}
-	info := toTaskInfo(e, nil)
+}
+
+func TestToTaskInfoMapsEveryField(t *testing.T) {
+	info := toTaskInfo(populatedTaskEntry(time.Now()), nil)
 	assertNoZeroFields(t, info, mergeSkips(map[string]string{
 		// Live-session telemetry: not part of the entry→wire copy. The list
 		// handler fills these from the session registry after toTaskInfo.
