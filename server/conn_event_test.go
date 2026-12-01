@@ -298,7 +298,7 @@ func TestConnEvents_SubtreeGating(t *testing.T) {
 	}
 
 	// Operator / InfoGlobal viewer sees all.
-	allInfos := s.ConnList(protocol.TaskID{}, true)
+	allInfos := s.ConnList(true, nil)
 	// At this point we have: subscriberCID (not in activeConns; just in clientKinds),
 	// agentCCID, cliCID. Check that global view sees both in activeConns.
 	foundAgent, foundCLI := false, false

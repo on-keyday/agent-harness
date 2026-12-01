@@ -746,11 +746,10 @@ func New(cfg Config) *Server {
 		payload := ev.MustAppend(nil)
 		// Per-subscriber gating: mirrors ConnList's visibility logic.
 		s.pubsub.PublishFiltered("server", topics.ConnsStatus(), payload, func(subCID objproto.ConnectionID) bool {
-			// Mirrors ListConns, which is the point: one predicate for the
-			// snapshot and the stream, so a subscriber cannot be told about a
-			// conn the list would deny. visibleToCaller already answers
-			// all=true for an operator and for a global visibility rank, so
-			// neither case needs its own branch here any more.
+			// The same visible set ConnList is given, which is the point: one
+			// predicate for the snapshot and the stream, so a subscriber cannot
+			// be told about a conn the list would deny. VisibleSet answers
+			// all=true for an operator and for a global visibility rank.
 			all, allowed := gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)).VisibleSet()
 			if all {
 				return true
@@ -1734,15 +1733,14 @@ func (s *Server) RegisteredRunners() []RunnerEntry {
 // joined with the client-identity map (ClientKind → ConnRole + principal task)
 // and the runner registry (CID → ConnRole_Runner).
 //
-// viewerTaskID is the principal TaskID of the caller (zero = operator).
-// globalView is true when the caller holds Capability_BoardObserve.
-// When !globalView and the viewer is not an operator (non-zero viewerTaskID),
-// only the caller's own connection and descendant agent connections are returned
-// (same subtree filter that visibleToCaller applies to ls).
+// all and allowed are the caller's visible set (gate.Principal.VisibleSet):
+// all=true lists every connection; otherwise only agent and credential
+// connections whose principal task is in allowed. The conns.status stream
+// filters by the same set, so the snapshot and the stream cannot disagree.
 //
 // This is the server-side half; TaskHandler.HandleListConns is the RPC handler
 // that calls it (wired via TaskHandler.ConnListFn in Server.New).
-func (s *Server) ConnList(viewerTaskID protocol.TaskID, globalView bool) []protocol.ConnInfo {
+func (s *Server) ConnList(all bool, allowed map[string]bool) []protocol.ConnInfo {
 	s.activeConnsMu.Lock()
 	snapshot := make([]streamingConn, 0, len(s.activeConns))
 	for _, c := range s.activeConns {
@@ -1750,41 +1748,9 @@ func (s *Server) ConnList(viewerTaskID protocol.TaskID, globalView bool) []proto
 	}
 	s.activeConnsMu.Unlock()
 
-	// Build the subtree allowed-set for confined callers.
-	// Zero viewerTaskID = operator → no filtering needed.
-	isOperator := viewerTaskID.Id == ([16]byte{})
-	var allowed map[string]bool
-	if !isOperator && !globalView {
-		allTasks := s.tasks.List(0)
-		callerHex := hex.EncodeToString(viewerTaskID.Id[:])
-		children := make(map[string][]string, len(allTasks))
-		for _, t := range allTasks {
-			if t.CreatorTaskID.Id != ([16]byte{}) {
-				pHex := hex.EncodeToString(t.CreatorTaskID.Id[:])
-				children[pHex] = append(children[pHex], t.ID)
-			}
-		}
-		// BFS from caller's own task.
-		allowed = make(map[string]bool)
-		queue := []string{callerHex}
-		for len(queue) > 0 {
-			cur := queue[0]
-			queue = queue[1:]
-			if allowed[cur] {
-				continue
-			}
-			allowed[cur] = true
-			for _, child := range children[cur] {
-				if !allowed[child] {
-					queue = append(queue, child)
-				}
-			}
-		}
-	}
-
 	infos := make([]protocol.ConnInfo, 0, len(snapshot))
 	for _, sc := range snapshot {
-		info := s.connInfoFor(sc, allowed, isOperator || globalView)
+		info := s.connInfoFor(sc, allowed, all)
 		if info != nil {
 			infos = append(infos, *info)
 		}
@@ -1801,10 +1767,8 @@ func (s *Server) ConnList(viewerTaskID protocol.TaskID, globalView bool) []proto
 }
 
 // connInfoFor derives a protocol.ConnInfo for one active connection.
-// allowed is the subtree task-id set (nil means unrestricted).
-// globalView = true when the caller is an operator or its visibility rank is
-// global. It is answered by visibleToCaller, so the snapshot and the stream
-// cannot disagree.
+// globalView and allowed are the caller's visible set
+// (gate.Principal.VisibleSet); allowed is read only when globalView is false.
 // Returns nil when the connection is not visible to the caller.
 func (s *Server) connInfoFor(sc streamingConn, allowed map[string]bool, globalView bool) *protocol.ConnInfo {
 	cid := sc.ConnectionID()
@@ -1841,7 +1805,7 @@ func (s *Server) connInfoFor(sc streamingConn, allowed map[string]bool, globalVi
 		}
 	}
 
-	// Subtree filter for confined callers.
+	// Visible-set filter for confined callers.
 	if !globalView {
 		// A conn is visible if it is an agent whose principal task is in the
 		// allowed set. Unidentified, runner, and non-agent client conns are

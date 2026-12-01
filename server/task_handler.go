@@ -168,7 +168,7 @@ type TaskHandler struct {
 	// ConnListFn is wired by Server.New to s.ConnList. It is called from the
 	// list_conns TaskControl handler. When nil, list_conns responds with
 	// StreamId=0 (error; safe for tests that don't exercise the conn-list path).
-	ConnListFn func(viewerTaskID protocol.TaskID, globalView bool) []protocol.ConnInfo
+	ConnListFn func(all bool, allowed map[string]bool) []protocol.ConnInfo
 
 	// TrsfStateFn reads this server's own connections; RunnerTrsfStateFn asks a
 	// named runner for its. Both nil on a server built without a listener,
@@ -2610,9 +2610,9 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 // carries only the stream id; the actual ConnListResultBody is encoded onto the
 // stream so the response fits in any path MTU.
 //
-// Gating mirrors ls: an operator or a global-visibility caller gets the full set; a
-// confined caller gets only its own subtree (reusing visibleToCaller via the
-// ConnListFn closure wired in Server.New).
+// Gating is the caller's visible set, as for ls and the conns.status stream:
+// an operator or a global-visibility caller gets the full set; a confined
+// caller gets the connections of the tasks it can see.
 //
 // When ConnListFn is nil (test stubs that don't wire the server), the response
 // carries StreamId=0 (client treats as error).
@@ -2633,17 +2633,11 @@ func (h *TaskHandler) handleListConns(conn ConnHandle, requestID uint32, p gate.
 	// its own: connInfoFor shows a row only when the conn's principal task is
 	// in the caller's visible set, and a row carries its PrincipalTask, so
 	// "visible conn, invisible task" is not a state the data can hold. So this
-	// asks visibleToCaller and reads no capability bit — the widening that used
-	// to come from info_global comes from the scope's visibility rank now.
-	pid := p.Actor()
-	globalView, _ := p.VisibleSet()
-
-	// ConnListFn reads a zero viewer as the operator; a connection with no
-	// identity is not one, and sees no connection.
-	var conns []protocol.ConnInfo
-	if p.IsOperator() || pid.Id != ([16]byte{}) {
-		conns = h.ConnListFn(pid, globalView)
-	}
+	// asks the visible set and reads no capability bit — the widening that used
+	// to come from info_global comes from the scope's visibility rank now. A
+	// connection with no identity, or a principal no longer live, has an empty
+	// set and sees no connection.
+	conns := h.ConnListFn(p.VisibleSet())
 
 	var body protocol.ConnListResultBody
 	body.SetConns(conns)

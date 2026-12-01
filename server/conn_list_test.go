@@ -126,7 +126,7 @@ func TestConnList_JoinAndRoles(t *testing.T) {
 	// (iv) Unidentified conn — no ClientHello, not in runner registry
 	_ = addActiveConn(s, "ws:127.0.0.1:9100-4", now)
 
-	infos := s.ConnList(protocol.TaskID{}, true) // operator + globalView
+	infos := s.ConnList(true, nil) // operator + globalView
 	if len(infos) != 4 {
 		t.Fatalf("expected 4 ConnInfo entries, got %d", len(infos))
 	}
@@ -184,8 +184,8 @@ func TestConnList_JoinAndRoles(t *testing.T) {
 	}
 }
 
-// TestConnList_SubtreeGating verifies that a confined viewer (hasInfoGlobal=false,
-// non-zero viewerTaskID) sees only agent conns whose principal is in its subtree.
+// TestConnList_SubtreeGating verifies that a confined viewer (a default subtree
+// scope) sees only agent conns whose principal is in its visible set.
 //
 // Setup: parent task P, child task C (creator=P), grandchild task G (creator=C).
 // Viewer is P. Conns:
@@ -237,8 +237,8 @@ func TestConnList_SubtreeGating(t *testing.T) {
 	// Unidentified conn
 	_ = addActiveConn(s, "ws:127.0.0.1:9200-6", now)
 
-	// Call ConnList as viewer=P with hasInfoGlobal=false.
-	visible := s.ConnList(pidTask, false)
+	// Call ConnList with viewer P's visible set.
+	visible := s.ConnList(pOf(s.taskHandler, agentPCID).VisibleSet())
 
 	// Must see agentP, agentC, agentG = 3 entries.
 	if len(visible) != 3 {
@@ -271,7 +271,7 @@ func TestConnList_SubtreeGating(t *testing.T) {
 	}
 
 	// Global view (operator) sees all 6.
-	all := s.ConnList(protocol.TaskID{}, true)
+	all := s.ConnList(true, nil)
 	if len(all) != 6 {
 		t.Fatalf("global view expected 6 conns, got %d", len(all))
 	}
@@ -409,7 +409,7 @@ func TestConnList_RunnerConnCarriesItsIdentityAndJoinsToAssignedTasks(t *testing
 
 	s.tasks.Assign(taskID, identity, "/wt", false)
 
-	infos := s.ConnList(protocol.TaskID{}, true)
+	infos := s.ConnList(true, nil)
 	var runnerInfo, cliInfo *protocol.ConnInfo
 	for i := range infos {
 		switch infos[i].Role {

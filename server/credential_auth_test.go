@@ -198,7 +198,7 @@ func TestCredentialHandshakeAccepts(t *testing.T) {
 	}
 	// D6, server.go connInfoFor: a credential conn shows its principal.
 	var listed bool
-	for _, ci := range e.s.ConnList(protocol.TaskID{}, true) {
+	for _, ci := range e.s.ConnList(true, nil) {
 		if string(ci.Cid) == cid.String() {
 			listed = true
 			if ci.Role != protocol.ConnRole_Credential || ci.PrincipalTask != tid {

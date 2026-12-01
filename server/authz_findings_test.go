@@ -1,7 +1,9 @@
 package server
 
-// Characterization of the pre-P3 findings, not assertions of desired policy.
-// When a policy is changed deliberately, update these observations with it.
+// Characterization of the pre-P3 findings, not assertions of desired policy,
+// except where a test says the finding is fixed: those assert the decided
+// policy. When a policy is changed deliberately, update these observations
+// with it.
 import (
 	"strings"
 	"testing"
@@ -36,41 +38,48 @@ func TestAuthzFindingF1ParentScopeIsDisclosed(t *testing.T) {
 	}
 }
 
-func TestAuthzFindingF2ConnectionSnapshotIgnoresExplicitIDs(t *testing.T) {
+// F2, fixed (operator, 2026-12-01): the list_conns snapshot shows a connection
+// exactly when its principal task is in the caller's visible set — the set the
+// conns.status stream filters by — in both directions.
+func TestAuthzFindingF2ConnectionSnapshotFollowsVisibleSet(t *testing.T) {
 	s := makeTestServer(t)
 	h := s.taskHandler
 	other := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
 	actor := findingTask(t, h, protocol.TaskID{}, authority.Grant{Scope: authority.Scope{IDs: []string{other}}})
 	cid := bindPrincipal(t, h, actor)
-	otherCID := addActiveConn(s, "ws:127.0.0.1:9988-1", time.Now())
-	h.clientKindsMu.Lock()
-	if h.clientKinds == nil {
-		h.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
-	}
-	h.clientKinds[otherCID] = protocol.ClientKind_Agent
-	h.clientKindsMu.Unlock()
-	h.recordIdentity(otherCID, h.connGenOf(otherCID), gate.TaskIdentity(hexToTaskID(t, other), [32]byte{}))
+	recordAgent(s, addActiveConn(s, "ws:127.0.0.1:9988-1", time.Now()).String(), hexToTaskID(t, other))
 	if !pOf(h, cid).Visible(other) {
 		t.Fatal("fixture: explicit ID must be visible")
 	}
-	if got := s.ConnList(hexToTaskID(t, actor), false); len(got) != 0 {
-		t.Fatalf("snapshot unexpectedly follows explicit scope IDs: %+v", got)
+	got := listConnsAs(t, h, cid)
+	if len(got) != 1 || got[0].PrincipalTask != hexToTaskID(t, other) {
+		t.Fatalf("a visible explicit-ID task's connection is missing: %+v", got)
 	}
-	// The inverse: a narrower scope still gets its creator-subtree connections.
+	// The inverse: a descendant the scope no longer shows is not listed.
 	child := findingTask(t, h, hexToTaskID(t, actor), authority.Grant{})
-	childCID := addActiveConn(s, "ws:127.0.0.1:9988-2", time.Now())
-	h.clientKindsMu.Lock()
-	h.clientKinds[childCID] = protocol.ClientKind_Agent
-	h.clientKindsMu.Unlock()
-	h.recordIdentity(childCID, h.connGenOf(childCID), gate.TaskIdentity(hexToTaskID(t, child), [32]byte{}))
+	recordAgent(s, addActiveConn(s, "ws:127.0.0.1:9988-2", time.Now()).String(), hexToTaskID(t, child))
 	setScope(t, h, actor, authority.Scope{Base: protocol.ScopeBase_None})
 	if pOf(h, cid).Visible(child) {
 		t.Fatal("fixture: child must now be invisible")
 	}
-	got := s.ConnList(hexToTaskID(t, actor), false)
-	if len(got) != 1 || got[0].PrincipalTask != hexToTaskID(t, child) {
-		t.Fatalf("expected hidden descendant in snapshot: %+v", got)
+	if got := listConnsAs(t, h, cid); len(got) != 0 {
+		t.Fatalf("a hidden descendant's connection is listed: %+v", got)
 	}
+}
+
+// listConnsAs runs list_conns as cid's principal and decodes the snapshot.
+func listConnsAs(t *testing.T, h *TaskHandler, cid objproto.ConnectionID) []protocol.ConnInfo {
+	t.Helper()
+	c := &fakeConn{id: cid, nextSendStreamID: 10}
+	h.handleListConns(c, 1, pOf(h, cid))
+	if len(c.sendStreams) != 1 {
+		t.Fatalf("list_conns opened %d streams", len(c.sendStreams))
+	}
+	var body protocol.ConnListResultBody
+	if err := body.DecodeExact(c.sendStreams[0].bytes); err != nil {
+		t.Fatalf("decode ConnListResultBody: %v", err)
+	}
+	return body.Conns
 }
 
 func TestAuthzFindingF3GrantBeforeResumeGate(t *testing.T) {
