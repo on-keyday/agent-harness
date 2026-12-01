@@ -278,14 +278,19 @@ func (h *TaskHandler) execRegistered(by gate.ExecEnd, id uint64) bool {
 	return ok && by.CoversExec(execFacts(e))
 }
 
-// forwardForOpen is the registration a -L connection's open names, on the
-// task its Condition permit admitted. It is not checked to belong to that
-// task (P3 plan, Task 3 record: kept as found).
+// forwardForOpen is the registration a -L connection's open names, when it
+// is the registration of the task the open's Condition permit admitted: a
+// connection is counted and tapped on its own task's forward only (F13, D19).
 func (h *TaskHandler) forwardForOpen(p gate.Permit[gate.Condition], id uint64) (*portForward, bool) {
-	if _, ok := gate.ReadTarget(p); !ok {
+	target, ok := gate.ReadTarget(p)
+	if !ok {
 		return nil, false
 	}
-	return h.pforwards().get(id)
+	pf, ok := h.pforwards().get(id)
+	if !ok || pf.taskIDHex != target {
+		return nil, false
+	}
+	return pf, true
 }
 
 // recordsIn is the records of task ("" = every task) whose task is in p's

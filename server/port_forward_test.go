@@ -1002,3 +1002,26 @@ func TestReapTaskPortForwards_ClosesOnlyThatTasks(t *testing.T) {
 		t.Fatalf("runner got %d messages, want one ClosePortForward", len(runnerConn.Sent()))
 	}
 }
+
+// F13 (spec §6.2, D19): a -L connection's open names its registration, which
+// must be the admitted task's: another task's forward answers no_such_forward,
+// as a missing one does, and nothing is counted on it.
+func TestOpenPortForwardRefusesAnotherTasksRegistration(t *testing.T) {
+	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
+	mine := addRunningTask(t, h, 0x11, "runner-1")
+	theirs := addRunningTask(t, h, 0x22, "runner-1")
+	h.Registry.Add(&RunnerEntry{ID: tcid("runner-1"), Identity: testRunnerID("runner-1"), Conn: &fakeConn{nextStreamID: 900}})
+	pf := &portForward{taskIDHex: theirs, direction: protocol.PortForwardDirection_Local, conns: map[uint64]connBytes{}}
+	fid := h.pforwards().add(pf)
+
+	req := &protocol.OpenPortForwardRequest{TaskId: hexToTaskID(t, mine), RemotePort: 3306, ForwardId: fid}
+	req.SetRemoteHost([]byte("db.internal"))
+	resp := h.handleOpenPortForward(conditionPermit(req.TaskId), &fakeConn{nextStreamID: 501}, req)
+	if resp.Status != protocol.OpenPortForwardStatus_NoSuchForward {
+		t.Fatalf("open on %s naming %s's forward: status %v, want no_such_forward", mine[:8], theirs[:8], resp.Status)
+	}
+	if got := portForwardInfo(pf).ConnsTotal; got != 0 {
+		t.Fatalf("the other task's forward counted %d connections", got)
+	}
+}

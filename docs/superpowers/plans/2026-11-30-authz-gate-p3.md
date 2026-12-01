@@ -434,10 +434,10 @@ follow a call through a func field: `ResolveVia`, `RunnerTrsfStateFn` and
 `RestorableFn` reach the listed Server reads `resolveVia`, `runnerByConn`
 and `liveTasks` from their request paths, behind each verb's own bit.
 
-Found, not changed (D8): `handleOpenPortForward` takes the registration by
-`ForwardId` without checking that it belongs to the request's task; the
-connection is then counted and tapped on that registration
-(`forwardForOpen` says so).
+Found while building (spec §6.2): F13, `handleOpenPortForward` taking the
+registration by `ForwardId` without checking that it belongs to the
+request's task, was fixed after P3 (D19); F14, the parent hop's status event
+redacted by clearing, is P4's (D18).
 
 Reviews (fresh reviewer each). Task 3: no Critical; G2 bypasses
 (interface, generic, embedded field) and raw-id helpers callable from any

@@ -116,6 +116,8 @@ Anti-goals — this fails even if it compiles and the suite is green when:
 | D15 | F3 is fixed before P3: open-resume checks the resume target before `grantFor` reads the target's record (Amendment 2026-12-01). | operator, 2026-12-01 |
 | D16 | F6 is planned with P4's watcher fire, its notify sink included (Amendment 2026-12-01). | operator, 2026-12-01 |
 | D17 | P3's request-only schedule, runner-key and action reads take a gate value, as §5.6 has them; the board read wrappers are built in P4 with the board effects' wrappers (Amendment 2026-12-01 (2)). | operator, 2026-12-01 |
+| D18 | F14 is fixed with P4's pubsub migration: the parent hop's status event is projected as its list row is (B3). | operator, 2026-12-01 |
+| D19 | F13 is fixed now: a `-L` connection's open is refused `no_such_forward` unless the registration it names is the admitted task's (Amendment 2026-12-01 (3)). | operator, 2026-12-01 |
 
 ## 4. Approaches
 
@@ -551,6 +553,8 @@ names no decision is undecided.
 | F10 | `taskstore_reach.go:30` | board reach reads the raw task entry, not the live principal record | survey |
 | F11 | handshake | `dataplane` / `unspecified` client kinds record as operator (§5.2 keeps today's rule) | survey |
 | F12 | `dataplane.go:269` | revocation by requester never matches an operator-requested grant (requester `""`) | survey |
+| F13 | `port_forward.go` `handleOpenPortForward` | a `-L` connection's open names its registration by `forward_id` and is not checked to be the admitted task's: the connection is counted and tapped on another task's registration, and `no_such_forward` against `ok` tells whether a forward id exists | read (P3 build); fixed (D19) |
+| F14 | `task_event_audience.go` `redactTaskStatusEvent` | the parent hop's `tasks.status` event is redacted by clearing fields, I10's shape: a field `TaskStatusEvent` gains later reaches the parent hop | read (P3 build); planned with P4 (D18) |
 
 ## 7. Phases
 
@@ -562,7 +566,7 @@ phase 1's code).
 | P1 | `server/gate` with `Identity`, `Principal`, `Facts`, `Route`, `Call`; the check helpers moved in; the TaskControl switch replaced by routes for every kind, the lookup-decided kinds still checking inline through `Call` methods that return `bool`; the 20 zero-principal sites moved to `IsOperator`; B5; G1, G3, G5; `land.py` notice (§5.9). |
 | P2 | `Later.ID`; typed permits; every effect in §5.4 takes its permit; internal permits (§5.5); B1; G4. Built as two plans (`2026-11-30-authz-gate-p2a.md`, `-p2b.md`). `FromQueuedOpen` / `OnReadopt` are not built: the only effect they fed, arming a run watcher, adds a deadline and takes no permit; disarming takes the SessionMode admission (P2b B-a). |
 | P3 | Reads (§5.6): permitted accessors, `RedactedParent`, the projection; B3; G2. |
-| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). Amended (D16): F6, for both sinks. Amended (D17): the board read wrappers, with the effect wrappers. |
+| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). Amended (D16): F6, for both sinks. Amended (D17): the board read wrappers, with the effect wrappers. Amended (D18): F14, the parent hop's status event projected. |
 
 ## 8. Verification
 
@@ -721,3 +725,22 @@ decision or the operator's `board_observe`; their wrappers are built in P4
 with the board effects' wrappers (§7), so the board has one wrapper layer.
 Behaviour is unchanged (§2 anti-goals); P3's plan records the build and its
 verification.
+
+## Amendment 2026-12-01 (3) — F13 fixed, F14 with P4 (D18, D19)
+
+Two findings from P3's build, read in the code (§6.2).
+
+**D19, operator (2026-12-01): F13 is fixed.** `handleOpenPortForward` took the
+registration a `-L` connection's open names by `forward_id` and never checked
+it was the admitted task's, so the connection was counted and tapped on
+another task's forward, and `no_such_forward` against `ok` told whether a
+forward id existed. `forwardForOpen` now returns the registration only when
+it is the task the open's Condition permit admitted; another task's answers
+`no_such_forward`, as a missing one does. The stream itself always went to the
+admitted task's runner and target, so no traffic was redirected.
+Verification: `TestOpenPortForwardRefusesAnotherTasksRegistration` (red
+before the fix: `ok`).
+
+**D18, operator (2026-12-01): F14 with P4.** The parent hop's `tasks.status`
+event is still redacted by clearing fields; P4's pubsub migration projects it
+as `parentRow` projects the list row.
