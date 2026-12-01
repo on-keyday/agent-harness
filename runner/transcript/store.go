@@ -54,7 +54,7 @@ type Store interface {
 
 // Kinds are the store kinds New knows, as a profile names them
 // (transcriptStore).
-var Kinds = []string{"claude", "codex", "pi", "agy", "opencode"}
+var Kinds = []string{"claude", "codex", "pi", "agy", "opencode", "kiro"}
 
 // New returns the store for kind, rooted where that agent keeps it as seen
 // through getenv, the agent's environment (B-D5, B-F8). agentBin is, for a
@@ -73,6 +73,8 @@ func New(kind string, getenv func(string) string, agentBin string) (Store, error
 		return newAgy(getenv)
 	case "opencode":
 		return newOpencode(getenv, agentBin)
+	case "kiro":
+		return newKiro(getenv)
 	}
 	return nil, fmt.Errorf("transcript: no store for agent kind %q", kind)
 }

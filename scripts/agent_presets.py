@@ -379,7 +379,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "interactiveArgv": "chat --v3 --trust-workspace {args}",
         "resumeInteractiveArgv": "chat --v3 --trust-workspace --resume {args}",
         "interactivePrompt": "typed",
-        "transcriptStore": "",
+        "transcriptStore": "kiro",
         "streamAdapter": "",
         "agentArgs": "",
     },

@@ -374,7 +374,7 @@ Arguments: $ARGUMENTS
          [--agent-resume-interactive-argv "<...>"] \
          [--agent-interactive-prompt <argv|typed>] \
          [--agent-stream-adapter <path to bin/harness-stream-adapter>] \
-         [--agent-transcript-store "<claude|codex|pi|agy|opencode>"]
+         [--agent-transcript-store "<claude|codex|pi|agy|opencode|kiro>"]
      ```
 
    - **`persist` in `$ARGUMENTS`** — runner is also registered with the OS login-autostart (Linux systemd user unit / Windows Task Scheduler) so it comes back after reboot / sign-out. Build instead:
@@ -395,7 +395,7 @@ Arguments: $ARGUMENTS
          [--agent-resume-interactive-argv "<...>"] \
          [--agent-interactive-prompt <argv|typed>] \
          [--agent-stream-adapter <path to bin/harness-stream-adapter>] \
-         [--agent-transcript-store "<claude|codex|pi|agy|opencode>"]
+         [--agent-transcript-store "<claude|codex|pi|agy|opencode|kiro>"]
      ```
 
      `--agent-interactive-prompt` says how an interactive open hands the

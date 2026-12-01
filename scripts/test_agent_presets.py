@@ -304,7 +304,7 @@ class ExpandAgentsPresetTest(unittest.TestCase):
     # store for its sandboxed variant (which writes to the host store), and a
     # shell names none.
     def test_every_preset_names_its_transcript_store(self) -> None:
-        want = {"claude": "claude", "codex": "codex", "agy": "agy", "opencode": "opencode", "pi": "pi", "bash": "", "cmd": ""}
+        want = {"claude": "claude", "codex": "codex", "agy": "agy", "opencode": "opencode", "pi": "pi", "kiro": "kiro", "bash": "", "cmd": ""}
         for name, store in want.items():
             self.assertEqual(agent_presets.KNOWN_AGENT_PRESETS[name]["transcriptStore"], store, name)
             sandboxed = agent_presets.KNOWN_AGENT_PRESETS.get(f"sandbox-{name}")

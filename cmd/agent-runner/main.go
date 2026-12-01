@@ -131,7 +131,7 @@ func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	// Bound and discarded: restart.py replays a runner's argv, and an unknown
 	// flag would stop the replayed runner from starting (spec A-D32).
 	fs.String("agent-log-format", "", "ignored since A3; kept so a replayed argv still starts")
-	fs.StringVar(&c.AgentTranscriptStore, "agent-transcript-store", c.AgentTranscriptStore, "where the default agent profile keeps its transcripts, for `transcript ls/get`: \"\" (none), claude, codex, pi, agy or opencode")
+	fs.StringVar(&c.AgentTranscriptStore, "agent-transcript-store", c.AgentTranscriptStore, "where the default agent profile keeps its transcripts, for `transcript ls/get`: \"\" (none), claude, codex, pi, agy, opencode or kiro")
 	fs.StringVar(&c.StreamAdapter, "agent-stream-adapter", c.StreamAdapter,
 		"path to the event-stream adapter for the default agent profile (e.g. harness-stream-adapter). "+
 			"Empty means this profile cannot serve event-stream tasks, and a request for one is refused "+

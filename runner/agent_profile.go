@@ -32,7 +32,7 @@ type AgentProfile struct {
 
 	// TranscriptStore names where this agent keeps its transcripts, as
 	// runner/transcript.New knows them ("claude", "codex", "pi", "agy",
-	// "opencode"); "" for an agent with none (a shell). Pillar B lists and
+	// "opencode", "kiro"); "" for an agent with none (a shell). Pillar B lists and
 	// reads them by it.
 	TranscriptStore string
 

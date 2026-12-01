@@ -13,7 +13,9 @@ import (
 )
 
 // lineStore is a store whose sessions are JSON-lines files that record their
-// working directory in an early line: claude, codex and pi (B-F1).
+// working directory in an early line: claude, codex and pi (B-F1). kiro rides
+// it too, with a session.json beside the JSON lines as the file that records
+// the directory (kiro.go).
 type lineStore struct {
 	agent string
 	// candidates returns the main files that may belong to dir.
