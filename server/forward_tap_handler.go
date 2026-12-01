@@ -11,8 +11,7 @@ import (
 // visiblePortForwards so the listing and the tap decide visibility with one
 // predicate rather than two that can drift apart.
 func (h *TaskHandler) forwardVisibleTo(p gate.Principal, pf *portForward) bool {
-	all, allowed := p.VisibleSet()
-	return all || allowed[pf.taskIDHex]
+	return p.Visibility().Has(pf.taskIDHex)
 }
 
 // handleOpenForwardTap attaches a tap to one forward and answers with the
@@ -37,8 +36,8 @@ func (h *TaskHandler) handleOpenForwardTap(conn ConnHandle, req *protocol.OpenFo
 	errResp := func(s protocol.OpenForwardTapStatus) protocol.OpenForwardTapResponse {
 		return protocol.OpenForwardTapResponse{Status: s}
 	}
-	pf, ok := h.pforwards().get(req.ForwardId)
-	if !ok || !h.forwardVisibleTo(p, pf) {
+	pf, ok := h.visibleForward(p, req.ForwardId)
+	if !ok {
 		return errResp(protocol.OpenForwardTapStatus_NoSuchForward)
 	}
 	if !p.InScope(requiredCentral(protocol.TaskControlKind_OpenForwardTap), pf.taskIDHex) {

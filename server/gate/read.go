@@ -61,6 +61,14 @@ func (Regrant) taskRead()      {}
 func (Rekey) taskRead()        {}
 func (Condition) taskRead()    {}
 
+// RecordSwitchClause is checked against the task whose recording it switches.
+func (RecordSwitchClause) taskRead() {}
+
+// ScheduleBind and ScheduleBinding are checked against the task a schedule
+// binds or unbinds.
+func (ScheduleBind) taskRead()    {}
+func (ScheduleBinding) taskRead() {}
+
 // ReadTarget is the task a TaskRead permit lets its holder read, false for
 // the zero permit and for a test permit that covers every target (which
 // names no task to read).

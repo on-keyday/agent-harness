@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/hex"
+	"os"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
@@ -221,4 +223,108 @@ func (h *TaskHandler) ownRunner(p gate.Principal, t TaskEntry) (RunnerEntry, boo
 		return RunnerEntry{}, false
 	}
 	return h.Registry.GetByIdentity(t.AssignedTo)
+}
+
+// visibleForward is forward id when its task is in the caller's visible set.
+func (h *TaskHandler) visibleForward(p gate.Principal, id uint64) (*portForward, bool) {
+	pf, ok := h.pforwards().get(id)
+	if !ok || !p.Visibility().Has(pf.taskIDHex) {
+		return nil, false
+	}
+	return pf, true
+}
+
+// visibleExec is exec id when its task is in the caller's visible set.
+func (h *TaskHandler) visibleExec(p gate.Principal, id uint64) (*execRun, bool) {
+	e, ok := h.execs().get(id)
+	if !ok || !p.Visibility().Has(e.taskIDHex) {
+		return nil, false
+	}
+	return e, true
+}
+
+// forwardRegistered reports whether the forward by covers is still
+// registered: an open checking that its own registration was not torn down
+// while it waited.
+func (h *TaskHandler) forwardRegistered(by gate.ForwardEnd, id uint64) bool {
+	pf, ok := h.pforwards().get(id)
+	return ok && by.CoversForward(forwardFacts(pf))
+}
+
+// execRegistered is forwardRegistered for an exec.
+func (h *TaskHandler) execRegistered(by gate.ExecEnd, id uint64) bool {
+	e, ok := h.execs().get(id)
+	return ok && by.CoversExec(execFacts(e))
+}
+
+// forwardForOpen is the registration a -L connection's open names, on the
+// task its Condition permit admitted. It is not checked to belong to that
+// task (P3 plan, Task 3 record: kept as found).
+func (h *TaskHandler) forwardForOpen(p gate.Permit[gate.Condition], id uint64) (*portForward, bool) {
+	if _, ok := gate.ReadTarget(p); !ok {
+		return nil, false
+	}
+	return h.pforwards().get(id)
+}
+
+// recordsIn is the records of task ("" = every task) whose task is in p's
+// action set for bit, each with its run's end reason filled from the task
+// when the record has none yet.
+func (h *TaskHandler) recordsIn(p gate.Principal, bit protocol.Capability, task string) []protocol.RecordInfo {
+	all, allowed := p.ActionSet(bit)
+	var out []protocol.RecordInfo
+	for _, info := range h.Records.List(task) {
+		id := hex.EncodeToString(info.TaskId.Id[:])
+		if !all && !allowed[id] {
+			continue
+		}
+		t, ok := h.Tasks.Get(id)
+		out = append(out, withRunEnd(info, t, ok))
+	}
+	return out
+}
+
+// recordRetention is the retention of the record of the permit's task's run.
+func recordRetention[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], run uint32) (forever bool, ttl time.Duration, ok bool) {
+	id, ok := gate.ReadTarget(p)
+	if !ok {
+		return false, 0, false
+	}
+	return h.Records.Retention(id, run)
+}
+
+// readRecord streams the record of the permit's task's run to fn.
+func readRecord[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], run uint32, fn func(protocol.RecordEntry) error) error {
+	id, ok := gate.ReadTarget(p)
+	if !ok {
+		return os.ErrNotExist
+	}
+	return h.Records.Read(id, run, fn)
+}
+
+// latestRecordedRun is the newest run of the permit's task with a record,
+// 0 = none.
+func latestRecordedRun[L gate.TaskRead](h *TaskHandler, p gate.Permit[L]) uint32 {
+	id, ok := gate.ReadTarget(p)
+	if !ok {
+		return 0
+	}
+	var run uint32
+	for _, info := range h.Records.List(id) {
+		if info.Run > run {
+			run = info.Run
+		}
+	}
+	return run
+}
+
+// scheduleBindingOf is the schedule taskHex is bound to, read through the permit that
+// admitted binding or unbinding it. admitted is false when the permit does not
+// name taskHex: the caller then reads nothing and decides fail-closed.
+func scheduleBindingOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], taskHex string) (other string, bound, admitted bool) {
+	if id, ok := gate.ReadTarget(p); !ok || id != taskHex || h.Sched == nil || h.Sched.Store == nil {
+		return "", false, false
+	}
+	other, bound = h.Sched.Store.BoundTo(taskHex)
+	return other, bound, true
 }

@@ -83,7 +83,7 @@ func (h *TaskHandler) listPortForwards(conn ConnHandle, requestID uint32, p gate
 // (reapTaskPortForwards, from the task_ended publication). It still catches a
 // registration that raced the end, at the cost of one status read per row.
 func (h *TaskHandler) visiblePortForwards(p gate.Principal, filter protocol.TaskID) []protocol.PortForwardInfo {
-	all, allowed := p.VisibleSet()
+	v := p.Visibility()
 	filterHex := ""
 	if filter.Id != ([16]byte{}) {
 		filterHex = hex.EncodeToString(filter.Id[:])
@@ -94,7 +94,7 @@ func (h *TaskHandler) visiblePortForwards(p gate.Principal, filter protocol.Task
 			h.closePortForward(ended, pf, protocol.PortForwardCloseReason_TaskGone, "")
 			continue
 		}
-		if !all && !allowed[pf.taskIDHex] {
+		if !v.Has(pf.taskIDHex) {
 			continue
 		}
 		if filterHex != "" && pf.taskIDHex != filterHex {

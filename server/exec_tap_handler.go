@@ -25,8 +25,8 @@ func (h *TaskHandler) handleOpenExecTap(conn ConnHandle, req *protocol.OpenExecT
 	errResp := func(s protocol.OpenExecTapStatus) protocol.OpenExecTapResponse {
 		return protocol.OpenExecTapResponse{Status: s}
 	}
-	e, ok := h.execs().get(req.ExecId)
-	if !ok || !h.execVisibleTo(p, e) {
+	e, ok := h.visibleExec(p, req.ExecId)
+	if !ok {
 		return errResp(protocol.OpenExecTapStatus_NoSuchExec)
 	}
 	if !p.InScope(requiredCentral(protocol.TaskControlKind_OpenExecTap), e.taskIDHex) {

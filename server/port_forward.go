@@ -42,7 +42,7 @@ func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn 
 	// cannot reach (a short request fails to decode instead). A stream naming
 	// no registration would be a forward no listing shows, no counter counts
 	// and no `forward kill` can name.
-	pf, ok := h.pforwards().get(req.ForwardId)
+	pf, ok := h.forwardForOpen(p, req.ForwardId)
 	if !ok {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchForward)
 	}
@@ -287,7 +287,7 @@ func (h *TaskHandler) registerRemoteForward(p gate.Permit[gate.Condition], pf *p
 	// A row no longer registered was torn down while setup was pending --
 	// its runner connection ended (runner_gone) or someone killed it. An ok
 	// answer then would hand the client a forward nobody holds.
-	if _, still := h.pforwards().get(fid); res.ok && !still {
+	if res.ok && !h.forwardRegistered(gate.RegisteredBy(p, fid), fid) {
 		res = setupResult{detail: "connection ended during setup"}
 	}
 	if !res.ok {

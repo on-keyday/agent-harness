@@ -77,16 +77,7 @@ func (h *TaskHandler) handleRecord(c *call) {
 				return
 			}
 		}
-		all, allowed := who.ActionSet(central)
-		var out []protocol.RecordInfo
-		for _, info := range h.Records.List(task) {
-			id := hex.EncodeToString(info.TaskId.Id[:])
-			if !all && !allowed[id] {
-				continue
-			}
-			out = append(out, h.withRunEnd(id, info))
-		}
-		h.respondRecordList(conn, &resp, out)
+		h.respondRecordList(conn, &resp, h.recordsIn(who.Principal, central, task))
 
 	case protocol.TaskControlKind_RecordGet:
 		r := req.RecordGet()
@@ -95,7 +86,7 @@ func (h *TaskHandler) handleRecord(c *call) {
 			return
 		}
 		task := hex.EncodeToString(r.Ref.TaskId.Id[:]) // admitted by the gate: the bit, and the task in its scope
-		if _, _, ok := h.Records.Retention(task, r.Ref.Run); !ok {
+		if _, _, ok := recordRetention(h, c.TargetPermit(), r.Ref.Run); !ok {
 			status(protocol.RecordStatus_NotFound)
 			return
 		}
@@ -107,8 +98,9 @@ func (h *TaskHandler) handleRecord(c *call) {
 		resp.SetRecordGet(protocol.RecordGetResponse{Status: protocol.RecordStatus_Ok, StreamId: uint64(stream.ID())})
 		send()
 		run := r.Ref.Run
+		target := c.TargetPermit()
 		go func() {
-			err := h.Records.Read(task, run, func(e protocol.RecordEntry) error {
+			err := readRecord(h, target, run, func(e protocol.RecordEntry) error {
 				return writeStreamAll(stream, e.MustAppend(nil))
 			})
 			if err != nil {
@@ -130,7 +122,7 @@ func (h *TaskHandler) handleRecord(c *call) {
 		if r.AllRuns() {
 			run = 0
 		} else if run == 0 {
-			if run = h.latestRecordedRun(task); run == 0 {
+			if run = latestRecordedRun(h, c.TargetPermit()); run == 0 {
 				status(protocol.RecordStatus_NotFound)
 				return
 			}
@@ -138,7 +130,7 @@ func (h *TaskHandler) handleRecord(c *call) {
 		// Deleting the run being recorded stops recording it (and clears the
 		// task's switch, so a re-adoption does not start again): the record
 		// is gone, and a writer left on it would be inert but still pinned.
-		if t, have := h.Tasks.Get(task); have && (run == 0 || run == t.Run) {
+		if t, have := taskFor(h, c.TargetPermit()); have && (run == 0 || run == t.Run) {
 			if mux := h.sessionMux(task); mux != nil && mux.Recording() {
 				mux.StopRecording()
 			}
@@ -220,7 +212,7 @@ func (h *TaskHandler) switchRecording(p gate.Permit[gate.RecordSwitchClause], ta
 	if !p.Covers(task, 0) {
 		return protocol.RecordStatus_NotFound
 	}
-	t, ok := h.Tasks.Get(task)
+	t, ok := taskFor(h, p)
 	mux := h.sessionMux(task)
 	if !ok || mux == nil || !mux.HasTerminal() {
 		return protocol.RecordStatus_NotRecordable
@@ -235,7 +227,7 @@ func (h *TaskHandler) switchRecording(p gate.Permit[gate.RecordSwitchClause], ta
 		return protocol.RecordStatus_Ok
 	}
 	how := recordFromRing
-	if _, _, had := h.Records.Retention(task, t.Run); had {
+	if _, _, had := recordRetention(h, p, t.Run); had {
 		how = recordAgain
 	}
 	w, err := h.Records.OpenRun(task, t.Run, time.Now())
@@ -266,28 +258,17 @@ func (h *TaskHandler) respondRecordList(conn ConnHandle, resp *protocol.TaskCont
 	})
 }
 
-// withRunEnd fills a record's end reason from its task when the run is the
-// task's current one and its record has none yet (the run ended, but no
-// FinishRun has reached the record).
-func (h *TaskHandler) withRunEnd(task string, info protocol.RecordInfo) protocol.RecordInfo {
+// withRunEnd fills a record's end reason from its task t (found = it has a
+// record) when the run is the task's current one and its record has none yet
+// (the run ended, but no FinishRun has reached the record).
+func withRunEnd(info protocol.RecordInfo, t TaskEntry, found bool) protocol.RecordInfo {
 	if info.EndReason != protocol.EndReason_None {
 		return info
 	}
-	if t, ok := h.Tasks.Get(task); ok && t.Run == info.Run {
+	if found && t.Run == info.Run {
 		info.EndReason = t.EndReason
 	}
 	return info
-}
-
-// latestRecordedRun is the task's newest run with a record, 0 = none.
-func (h *TaskHandler) latestRecordedRun(task string) uint32 {
-	var run uint32
-	for _, info := range h.Records.List(task) {
-		if info.Run > run {
-			run = info.Run
-		}
-	}
-	return run
 }
 
 // notifyRecording tells event-driven clients a task's recording changed: a

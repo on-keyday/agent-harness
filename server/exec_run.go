@@ -263,8 +263,8 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 	// its DropExecRunsForConn then removed this exec and asked the runner to
 	// stop an id the runner had not heard of yet. Stop it now, after the open,
 	// so the runner sees the two in order.
-	if _, still := h.execs().get(execID); !still {
-		h.stopExecOnRunner(gate.RollbackOf(p, execID), e, "client disconnected")
+	if rb := gate.RollbackOf(p, execID); !h.execRegistered(rb, execID) {
+		h.stopExecOnRunner(rb, e, "client disconnected")
 		return errResp(protocol.ExecRunStatus_InternalError)
 	}
 	// Announced only once the runner has been told, so a send failure does not
@@ -466,8 +466,7 @@ func (h *TaskHandler) visibleExecRuns(p gate.Principal, filter protocol.TaskID) 
 // not be told about an exec the listing would deny, which is the rule
 // publishConnEvent already states for conns.
 func (h *TaskHandler) execVisibleTo(p gate.Principal, e *execRun) bool {
-	all, allowed := p.VisibleSet()
-	return all || allowed[e.taskIDHex]
+	return p.Visibility().Has(e.taskIDHex)
 }
 
 // execRunInfo renders one registration for the listing.

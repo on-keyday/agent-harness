@@ -791,7 +791,7 @@ func (h *TaskHandler) scheduleCreateChecked(state gate.Permit[gate.ScheduleState
 	// The spawn rule (S-D12): a creation by a task is checked as a dry run
 	// against its creator. A bound task is not created, so no limit applies.
 	if d.bindTask == "" {
-		if err := h.Tasks.CheckSpawnLimits(taskIDFromHex(self)); err != nil {
+		if err := h.spawnRoomOf(who.Principal); err != nil {
 			return scheduleRefusal(protocol.ScheduleStatus_SpawnLimit, "%s", err.Error())
 		}
 	}
@@ -802,7 +802,7 @@ func (h *TaskHandler) scheduleCreateChecked(state gate.Permit[gate.ScheduleState
 	if err == nil && d.bindTask != "" {
 		// Every half present (R15): the task's own grant is only the starting
 		// point, so the stored grant is bounded by the creator.
-		rec, _ := h.Tasks.Get(d.bindTask)
+		rec, _ := taskFor(h, bind)
 		req, err = grantRequestOver(rec.Grant(), spec, conds)
 	}
 	if err != nil {
@@ -825,7 +825,12 @@ func (h *TaskHandler) scheduleCreateChecked(state gate.Permit[gate.ScheduleState
 	ops.bindMu.Lock()
 	if d.bindTask != "" {
 		// Re-checked under the lock that makes the binding.
-		if other, bound := ops.Store.BoundTo(d.bindTask); bound {
+		other, bound, admitted := scheduleBindingOf(h, bind, d.bindTask)
+		if !admitted {
+			ops.bindMu.Unlock()
+			return scheduleRefusal(protocol.ScheduleStatus_TaskNotReachable, "no task %s within your reach", short(d.bindTask))
+		}
+		if bound {
 			ops.bindMu.Unlock()
 			return scheduleRefusal(protocol.ScheduleStatus_TaskAlreadyBound, "task %s is already bound to schedule %s", short(d.bindTask), short(other))
 		}
@@ -975,7 +980,12 @@ func (h *TaskHandler) scheduleEditChecked(state gate.Permit[gate.ScheduleState],
 	var err2 error
 	if d.bindTask != "" {
 		ops.bindMu.Lock()
-		if other, bound := ops.Store.BoundTo(d.bindTask); bound && other != idHex {
+		other, bound, admitted := scheduleBindingOf(h, bind, d.bindTask)
+		if !admitted {
+			ops.bindMu.Unlock()
+			return scheduleRefusal(protocol.ScheduleStatus_TaskNotReachable, "no task %s within your reach", short(d.bindTask))
+		}
+		if bound && other != idHex {
 			ops.bindMu.Unlock()
 			return scheduleRefusal(protocol.ScheduleStatus_TaskAlreadyBound, "task %s is already bound to schedule %s", short(d.bindTask), short(other))
 		}
@@ -1278,8 +1288,8 @@ func (h *TaskHandler) unbindSchedule(p gate.Permit[gate.ScheduleBinding], taskHe
 	if ops == nil || ops.Store == nil {
 		return
 	}
-	id, ok := ops.Store.BoundTo(taskHex)
-	if !ok {
+	id, ok, admitted := scheduleBindingOf(h, p, taskHex)
+	if !admitted || !ok {
 		return
 	}
 	at := ops.now()
