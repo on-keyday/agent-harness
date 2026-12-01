@@ -20,6 +20,7 @@ var HarnessInjectedPaths = []string{
 	".claude/settings.json",
 	".codex/hooks.json",
 	".agents/hooks.json",
+	".kiro/hooks/harness.json",
 	".claude/skills/",
 	".agents/skills/",
 }

@@ -61,6 +61,8 @@ type AgentAction struct {
 	JSON bool
 	// hook mode: ask for what has not been injected, and mark it injected in the same operation
 	UserPromptSubmitHook bool
+	// with --user-prompt-submit-hook: the agent whose hook runs this, which decides the output: claude and…
+	Hook string
 	// only messages replying to this seq
 	InReplyTo uint64
 	Sub       string
@@ -562,7 +564,7 @@ type GridAction struct {
 // LifecycleAction is built by: lifecycle.
 type LifecycleAction struct {
 	ActionMarker
-	// the agent whose hook runs this (claude, codex, or agy): read that agent's event JSON on stdin; witho…
+	// the agent whose hook runs this (claude, codex, agy, or kiro): read that agent's event JSON on stdin;…
 	Hook  string
 	State string
 }
@@ -6037,6 +6039,7 @@ func init() {
 			a.Since = uint64Of(b.Flags["since"])
 			a.JSON = b.Bool("json")
 			a.UserPromptSubmitHook = b.Bool("user-prompt-submit-hook")
+			a.Hook = b.Str("hook")
 			a.InReplyTo = uint64Of(b.Flags["in-reply-to"])
 			return a, nil
 		},

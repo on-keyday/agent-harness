@@ -2158,7 +2158,7 @@ var Verbs = []VerbSpec{
 	{
 		Path:           []string{"lifecycle"},
 		MCPNotATool:    "it is a hook: it reads its event JSON from stdin, which inside the MCP server is the JSON-RPC stream",
-		NoModalSurface: "written by the Claude Code, Codex, and Antigravity hooks the runner injects; an operator connection has no principal and is refused (spec 2026-10-27-task-lifecycle D12)",
+		NoModalSurface: "written by the Claude Code, Codex, Antigravity and Kiro hooks the runner injects; an operator connection has no principal and is refused (spec 2026-10-27-task-lifecycle D12)",
 		Notes: []string{
 			"report THIS task's lifecycle state; written by hooks, not called by hand or by the agent",
 			"silent on stdout (or returns expected JSON for agy) and exits 0 even on failure, so a hook never disturbs the agent; failures go to stderr",
@@ -2169,9 +2169,9 @@ var Verbs = []VerbSpec{
 			OneOfArg: []string{"working", "waiting", "idle", "error"}}},
 		Flags: []Flag{
 			{Name: "hook", Type: FlagString, Default: "", Field: "Hook",
-				Help: "the agent whose hook runs this (claude, codex, or agy): read that agent's event JSON on stdin; without it the state word alone is reported"},
+				Help: "the agent whose hook runs this (claude, codex, agy, or kiro): read that agent's event JSON on stdin; without it the state word alone is reported"},
 		},
-		Examples: []string{"lifecycle waiting", "lifecycle --hook claude idle", "lifecycle --hook codex idle", "lifecycle --hook agy idle"},
+		Examples: []string{"lifecycle waiting", "lifecycle --hook claude idle", "lifecycle --hook codex idle", "lifecycle --hook agy idle", "lifecycle --hook kiro idle"},
 	},
 	{
 		Path: []string{"agent", "send"},
@@ -3999,8 +3999,12 @@ var Verbs = []VerbSpec{
 			agentJSONEitherWay(),
 			Flag{Name: "user-prompt-submit-hook", Type: FlagBool, Default: false, Field: "UserPromptSubmitHook",
 				Help: "hook mode: ask for what has not been injected, and mark it injected in the same operation"},
+			Flag{Name: "hook", Type: FlagString, Default: "", Field: "Hook", OneOf: []string{"claude", "codex", "kiro"},
+				Help: "with --user-prompt-submit-hook: the agent whose hook runs this, which decides the output: claude and codex (and none) get their hook envelope, kiro the messages as they are, since it splices a hook's stdout into the prompt whole"},
 			Flag{Name: "in-reply-to", Type: FlagUint64, Default: uint64(0), Field: "InReplyTo", Help: "only messages replying to this seq"},
 		),
+		Requires: []Requirement{{Flags: []string{"hook"}, Needs: "user-prompt-submit-hook",
+			Reason: "it picks the hook envelope, and only the hook mode writes one"}},
 		Examples: []string{"agent inbox", "agent inbox --json"},
 	},
 	{

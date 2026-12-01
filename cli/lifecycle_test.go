@@ -189,6 +189,11 @@ func TestHookEventFor(t *testing.T) {
 	if ev := hookEventFor("agy", strings.NewReader(`{"toolCall":{"name":"ask_question"}}`)); ev.Name != "" {
 		t.Errorf("agy toolCall = %+v, want empty event so argv state is used", ev)
 	}
+	// kiro-cli 3.8.0's hook stdin, as captured from a live run (2026-12-02).
+	kiro := `{"session_id":"sess_x","hook_event_name":"UserPromptSubmit","cwd":"/w","prompt":"p"}`
+	if ev := hookEventFor("kiro", strings.NewReader(kiro)); ev.Name != "UserPromptSubmit" {
+		t.Errorf("kiro = %+v, want UserPromptSubmit", ev)
+	}
 	if ev := hookEventFor("unknown", strings.NewReader(in)); ev != (hookEvent{}) {
 		t.Errorf("unknown runtime = %+v, want stdin ignored", ev)
 	}

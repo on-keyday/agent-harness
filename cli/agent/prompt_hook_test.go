@@ -9,7 +9,7 @@ import (
 
 func TestEmitUserPromptSubmitHookOutput_EmptyBody_NoOutput(t *testing.T) {
 	var buf bytes.Buffer
-	emitUserPromptSubmitHookOutput(&buf, "")
+	emitUserPromptSubmitHookOutput(&buf, "", "")
 	if got := buf.String(); got != "" {
 		t.Errorf("expected no output for empty body, got %q", got)
 	}
@@ -23,7 +23,7 @@ func TestEmitUserPromptSubmitHookOutput_WrapsRecordsAsAdditionalContext(t *testi
 	const body = `{"seq":1,"topic":"chat/demo","payload_b64":"aGk="}` + "\n"
 
 	var buf bytes.Buffer
-	emitUserPromptSubmitHookOutput(&buf, body)
+	emitUserPromptSubmitHookOutput(&buf, "", body)
 
 	out := strings.TrimSpace(buf.String())
 	if out == "" {
@@ -54,7 +54,7 @@ func TestEmitUserPromptSubmitHookOutput_MultipleRecords_SingleEnvelope(t *testin
 	body := `{"seq":1,"topic":"a"}` + "\n" + `{"seq":2,"topic":"b"}` + "\n"
 
 	var buf bytes.Buffer
-	emitUserPromptSubmitHookOutput(&buf, body)
+	emitUserPromptSubmitHookOutput(&buf, "codex", body)
 
 	if n := strings.Count(strings.TrimSpace(buf.String()), "\n"); n != 0 {
 		t.Errorf("expected exactly one output line, got %d newlines: %q", n, buf.String())
@@ -62,5 +62,22 @@ func TestEmitUserPromptSubmitHookOutput_MultipleRecords_SingleEnvelope(t *testin
 	var rec map[string]any
 	if err := json.Unmarshal([]byte(buf.String()), &rec); err != nil {
 		t.Fatalf("output is not a single valid JSON object: %v", err)
+	}
+}
+
+// kiro reads no envelope: it splices the hook's stdout into the prompt whole,
+// so an envelope would reach the model as a JSON string with the records
+// escaped inside it. It gets the records as they are, and nothing for none.
+func TestEmitUserPromptSubmitHookOutput_KiroGetsTheBodyAsIs(t *testing.T) {
+	body := `{"seq":1,"topic":"a"}` + "\n" + `{"seq":2,"topic":"b"}` + "\n"
+	var buf bytes.Buffer
+	emitUserPromptSubmitHookOutput(&buf, "kiro", body)
+	if buf.String() != body {
+		t.Errorf("kiro output = %q, want the body verbatim %q", buf.String(), body)
+	}
+	buf.Reset()
+	emitUserPromptSubmitHookOutput(&buf, "kiro", "")
+	if buf.Len() != 0 {
+		t.Errorf("kiro, empty body: got %q, want nothing", buf.String())
 	}
 }

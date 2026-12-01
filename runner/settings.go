@@ -100,12 +100,38 @@ var agyHookEntries = []harnessHookEntry{
 	{Event: "Stop", Command: "harness-cli lifecycle --hook agy idle"},
 }
 
+// kiroHookEntries are Kiro CLI's hooks (kiro-cli 3.8.0, V3 engine). Its hook
+// stdin is Claude's shape and so are these event names, each seen firing on
+// that version (2026-12-02) except PermissionRequest and SessionEnd, which its
+// docs name. Kiro has no question tool to match, so no PreToolUse entry.
+//
+// The inbox entry passes --hook kiro: kiro puts a UserPromptSubmit hook's
+// whole stdout into the prompt and reads no envelope. Every other entry must
+// print nothing on stdout: on the headless path a SessionStart hook's stdout
+// replaced the model's answer outright (measured once, 2026-12-02), and
+// `harness-cli lifecycle` writes only to stderr for every agent but agy.
+var kiroHookEntries = []harnessHookEntry{
+	{Event: "UserPromptSubmit", Command: "harness-cli agent inbox --json --user-prompt-submit-hook --hook kiro"},
+	{Event: "SessionStart", Command: "harness-cli lifecycle --hook kiro idle"},
+	{Event: "UserPromptSubmit", Command: "harness-cli lifecycle --hook kiro working"},
+	{Event: "PermissionRequest", Command: "harness-cli lifecycle --hook kiro waiting"},
+	{Event: "PostToolUse", Command: "harness-cli lifecycle --hook kiro working"},
+	{Event: "Stop", Command: "harness-cli lifecycle --hook kiro idle"},
+	{Event: "SessionEnd", Command: "harness-cli lifecycle --hook kiro idle"},
+}
+
+// kiroHooksFile is the worktree-relative file the runner writes Kiro's hooks
+// to. Kiro loads every `.kiro/hooks/*.json` at session start, each file one
+// hook set, so this one is the harness's alone (HarnessInjectedPaths).
+var kiroHooksFile = filepath.Join(".kiro", "hooks", "harness.json")
+
 // harnessAllowEntry is the single permissions.allow entry the runner
 // injects so the agent can call harness-cli freely.
 const harnessAllowEntry = "Bash(harness-cli *)"
 
-// WriteAgentSettings merges the runner's hooks into .claude/settings.json
-// and .codex/hooks.json. Only Claude settings receive a permission allow-entry.
+// WriteAgentSettings merges the runner's hooks into .claude/settings.json,
+// .codex/hooks.json and .agents/hooks.json, and writes .kiro/hooks/harness.json.
+// Only Claude settings receive a permission allow-entry.
 //
 // Hooks injected:
 //
@@ -167,7 +193,40 @@ const harnessAllowEntry = "Bash(harness-cli *)"
 func WriteAgentSettings(worktreeDir string) error {
 	// One runtime's malformed configuration must not prevent the other
 	// runtime's hooks from being installed.
-	return errors.Join(writeClaudeSettings(worktreeDir), writeCodexHooks(worktreeDir), writeAgyHooks(worktreeDir))
+	return errors.Join(writeClaudeSettings(worktreeDir), writeCodexHooks(worktreeDir), writeAgyHooks(worktreeDir), writeKiroHooks(worktreeDir))
+}
+
+// writeKiroHooks writes the harness's Kiro hook file whole. Unlike the other
+// runtimes' files there is nothing to merge: Kiro reads one hook set per file
+// under .kiro/hooks/, and this file holds the harness's set and nothing else,
+// so rewriting it is what keeps a retired entry from lingering.
+func writeKiroHooks(worktreeDir string) error {
+	path := filepath.Join(worktreeDir, kiroHooksFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	type action struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+	}
+	type hook struct {
+		Name    string `json:"name"`
+		Trigger string `json:"trigger"`
+		Action  action `json:"action"`
+	}
+	hooks := make([]hook, 0, len(kiroHookEntries))
+	for i, e := range kiroHookEntries {
+		hooks = append(hooks, hook{
+			Name:    fmt.Sprintf("harness-%d", i),
+			Trigger: e.Event,
+			Action:  action{Type: "command", Command: e.Command},
+		})
+	}
+	out, err := json.MarshalIndent(map[string]any{"version": "v1", "hooks": hooks}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(out, '\n'), 0o644)
 }
 
 func writeClaudeSettings(worktreeDir string) error {

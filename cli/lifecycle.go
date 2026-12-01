@@ -147,8 +147,10 @@ func ProgramDetail(t *protocol.TaskInfo) string {
 // input" (a hand-run command, or an agent whose hook JSON this does not know),
 // and then the argv word is the state.
 //
-// Claude Code and Codex share these hook input fields. Runtime selection is
-// explicit in hookEventFor, rather than inferred from the payload.
+// Claude Code, Codex and Kiro share these hook input fields (kiro-cli 3.8.0
+// sends `{session_id, hook_event_name, cwd, ...}` on its hooks' stdin,
+// measured 2026-12-02). Runtime selection is explicit in hookEventFor, rather
+// than inferred from the payload.
 type hookEvent struct {
 	Name      string `json:"hook_event_name"`
 	AgentID   string `json:"agent_id"`
@@ -156,7 +158,7 @@ type hookEvent struct {
 }
 
 // hookEventFor reads the hook input for the agent the hook command names
-// (`--hook claude`, `--hook codex`, or `--hook agy`). Which agent's JSON is never guessed from the
+// (`--hook claude`, `--hook codex`, `--hook agy` or `--hook kiro`). Which agent's JSON is never guessed from the
 // JSON: a nested agent inherits the env, and one agent can replay another's
 // hook config. No --hook (a hand-run command) or no stdin is no input.
 // Another agent is added here with its own reading.
@@ -165,7 +167,7 @@ func hookEventFor(hook string, stdin io.Reader) hookEvent {
 		return hookEvent{}
 	}
 	switch hook {
-	case "claude", "codex":
+	case "claude", "codex", "kiro":
 		return parseHookInput(stdin)
 	case "agy":
 		return parseAgyHookInput(stdin)

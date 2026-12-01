@@ -20,8 +20,19 @@ import (
 //
 // Empty body writes nothing: additionalContext is a required string on this
 // event, and an inbox with no messages has nothing to say.
-func emitUserPromptSubmitHookOutput(w io.Writer, body string) {
+//
+// hook is the agent the hook runs under (--hook). kiro gets the body as it
+// is: kiro-cli 3.8.0 splices a UserPromptSubmit hook's whole stdout into the
+// prompt as `<HOOK_INSTRUCTION>…</HOOK_INSTRUCTION>` and reads no envelope —
+// the envelope arrived there verbatim, the messages escaped inside a JSON
+// string (measured 2026-12-02). Every other value, none included, is Claude
+// Code's and Codex's envelope.
+func emitUserPromptSubmitHookOutput(w io.Writer, hook, body string) {
 	if body == "" {
+		return
+	}
+	if hook == "kiro" {
+		io.WriteString(w, body)
 		return
 	}
 	rec := map[string]any{

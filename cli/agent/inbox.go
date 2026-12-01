@@ -117,7 +117,7 @@ func InboxWith(ctx context.Context, a verb.AgentAction, stdout io.Writer) error 
 		emit(&body, m, m.Payload)
 	}
 	if *promptHook {
-		emitUserPromptSubmitHookOutput(stdout, body.String())
+		emitUserPromptSubmitHookOutput(stdout, a.Hook, body.String())
 		return nil
 	}
 	if _, err := stdout.Write(body.Bytes()); err != nil {
