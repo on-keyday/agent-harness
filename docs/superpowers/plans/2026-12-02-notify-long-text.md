@@ -56,7 +56,7 @@
 
 **Interfaces:**
 - Consumes: Task 1's `CheckNotifyBody`, `NotifyBodyMax`, `NotifyBody`, statuses, `NotifyEvent.ServerEpoch/Seq`; `readAgentPayloadStream(conn, id, max)`, `errPayloadTooLarge`, `discardPayloadStream`.
-- Produces: `func (r *notifyRing) record(ev protocol.NotifyEvent) protocol.NotifyEvent` — stamps `ServerEpoch` (the ring's, fixed at `newNotifyRing`, from `time.Now().UnixNano()`) and the next `Seq` (from 1), appends, returns the stamped event; `OnNotify` publishes what `record` returns, so server-made notifications are stamped in the same place.
+- Produces: `func (r *notifyRing) record(ev protocol.NotifyEvent) protocol.NotifyEvent` — stamps `ServerEpoch` (the ring's, fixed at `newNotifyRing`, from `time.Now().UnixNano()`) and the next `Seq` (from 1), appends, returns the stamped event; `OnNotify` publishes what `record` returns, so server-made notifications are stamped in the same place. Amended after the Tasks 1–3 review: `OnNotify` goes through `func (r *notifyRing) emit(ev, publish func(protocol.NotifyEvent))`, which records and publishes under one mutex, so the topic delivers in seq order (`TestNotifyRingEmitPublishesInSeqOrder`) — pubsub does not order concurrent publishes, and the clients' max-seq rule would drop a lower seq that arrived second.
 
 - [ ] **Step 1: Write the failing tests:**
   `TestHandleNotify_StreamedBodyReachesHookAndRing` — a `captureConn` whose receive stream carries an encoded `NotifyBody{title "t", text "line1\nline2"}`; the hook stdin JSON and the ring event carry both whole, newline kept; status Accepted.
@@ -79,7 +79,7 @@
 
 **Interfaces:**
 - Consumes: Task 1's limits and `CheckNotifyBody`; `(*Client).TaskControlWithPayload(ctx, build func(streamID uint64) (*protocol.TaskControlRequest, error), payload []byte)` (`cli/payload_stream.go:38`).
-- Produces: `NotifyTo` keeps its signature; `notify-watch --json` lines gain `"server_epoch"` and `"seq"` (numbers) — Task 5 reads them.
+- Produces: `NotifyTo` keeps its signature; the JSON lines of `cli.WatchNotifications` (the WebUI's watcher; the `notify-watch` verb prints text only) gain `"server_epoch"` (a decimal string, as it can exceed 2^53 — ruled during execution) and `"seq"` (a number) — Task 5 reads them, comparing epochs as strings.
 
 - [ ] **Step 1: Write the failing tests:**
   `TestNotifyPrecheckCountsCodePoints` — `NotifyTo` with 4001×"a" returns an error containing `text is 4001 characters; the limit is 4000` and opens no stream (fake client records none); a 257-character title likewise with `title is 257 characters; the limit is 256`.
@@ -120,7 +120,7 @@
 - Modify: `webui/static/main.js` (`seenNotify`/`notifyKey` ~3764–3900, send form ~3996), `webui/index.html` (`#notify-text` → `<textarea>`, `maxlength` 4000 / title 256; script tag for `notify_models.js`), `webui/static/style.css` (`.notify-body` `white-space: pre-wrap`; toast body clamped to 6 lines), `Makefile` (`js-test` list gains `notify_test.mjs`), `cmd/harness-webui-wasm/main.go` (`harnessSendNotification`: return the refusal text)
 
 **Interfaces:**
-- Consumes: `notify-watch --json` lines with `server_epoch`, `seq` (Task 3).
+- Consumes: `cli.WatchNotifications` JSON lines with `server_epoch` (string), `seq` (Task 3).
 - Produces: `notifySeenTracker()` returning `{admit(e) → bool}` (per-epoch max seq), used by `main.js` in place of `notifyKey`.
 
 - [ ] **Step 1: Write the failing tests** in `notify_test.mjs`: "replay keeps missed" (seq 1..3 then 1..5 admits 4, 5 only), "new epoch is shown", "identical texts both admitted" (seq 1, 2), "feed keeps line breaks" (the feed body element's text equals the input with `\n`; style rule asserted from `style.css`).
@@ -134,7 +134,7 @@
 **Files:**
 - Modify: `runner/agentskills/harness-cli/SKILL.md` §"Notifying the operator" (and the tracked copies `.claude/skills/harness-cli/SKILL.md`, `.agents/skills/harness-cli/SKILL.md`, kept byte-identical), `README.md` §8 (~621–640, 2746), `integration/notify_e2e_test.go`, `docs/superpowers/specs/2026-12-01-notify-long-text-design.md` (a "Measured" section)
 
-- [ ] **Step 1: Write the failing integration test** `TestNotifyLongTextE2E` — `harness-cli notify` with 4,000×"あ" and a line break reaches the test hook's stdin JSON and a `notify-watch --json` watcher whole; 4,001 is refused with exit status 1.
+- [ ] **Step 1: Write the failing integration test** `TestNotifyLongTextE2E` — `cli.Notify` (what the binary runs; no integration test builds the binary) with 4,000 characters of "あ"/"い" and a line break reaches the test hook's stdin JSON and a `cli.WatchNotifications` JSON watcher whole, the watcher's event carrying a non-zero epoch and seq 1; 4,001 is refused with an error naming 4001 and 4000, and neither the hook nor the watcher gets a second event. The binary's exit status 1 is checked in the live check.
 - [ ] **Step 2: Run** `make test-integration` — Expected: FAIL before Tasks 1–3 are in the build, PASS after.
 - [ ] **Step 3: Docs** — the skill's norm becomes "keep it short; up to 4,000 characters, refused past that; long detail belongs in a board message or your own conversation"; README §8 says the same and names the TUI keys.
 - [ ] **Step 4: Live check** with `scripts/dummy-harness.sh` (`--agent fake --known-psk`): `notify` of 3,000 Japanese characters with line breaks over UDP and over ws; observe it in the WebUI feed (Playwright), in the TUI popup (keys fed to harness-tui in a PTY: Tab to the pane, ↑, Enter), and in a test hook's JSON; restart the dummy's server with the TUI attached and confirm no entry is listed twice and new ones appear. Record commands and outcomes in the spec's "Measured" section.

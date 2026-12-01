@@ -5,11 +5,14 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -188,6 +191,95 @@ func TestNotifyLiveReplayE2E(t *testing.T) {
 		t.Fatalf("live fan-out did not deliver live-2; buf:\n%s", safeBuf.String())
 	}
 	t.Log("live fan-out verified: live-2 received by subscriber")
+
+	watchCancel()
+	cancel()
+	select {
+	case <-serverDone:
+	case <-time.After(2 * time.Second):
+		t.Log("server did not exit within 2s of cancel — leaking goroutine")
+	}
+}
+
+// TestNotifyLongTextE2E: a 4000-character text with a line break reaches the
+// hook's stdin JSON and a JSON watcher whole, and 4001 characters are refused
+// with nothing delivered (spec 2026-12-01-notify-long-text-design.md §6).
+func TestNotifyLongTextE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("E2E test skipped in -short mode")
+	}
+	clearAgentEnv(t)
+
+	hookDir := t.TempDir()
+	outFile := hookDir + "/hook-output.json"
+	hookScript := hookDir + "/hook.sh"
+	if err := os.WriteFile(hookScript, []byte("#!/bin/sh\ncat >> "+outFile+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	addr := "127.0.0.1:18566"
+	peerCID, err := objproto.ParseConnectionID("ws:"+addr+"-*",
+		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
+	if err != nil {
+		t.Fatalf("parse server cid: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := server.New(server.Config{RunnerKeys: testRunnerKeys(),
+		Addr:       addr,
+		DataDir:    t.TempDir(),
+		NotifyHook: hookScript,
+	})
+	serverDone := make(chan error, 1)
+	go func() { serverDone <- s.Run(ctx) }()
+	time.Sleep(300 * time.Millisecond)
+
+	watcher, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	if err != nil {
+		t.Fatalf("dial watcher: %v", err)
+	}
+	defer watcher.Close()
+	var watched syncBuf
+	watchCtx, watchCancel := context.WithCancel(ctx)
+	defer watchCancel()
+	go func() { _ = watcher.WatchNotifications(watchCtx, &watched) }()
+	time.Sleep(200 * time.Millisecond)
+
+	text := strings.Repeat("あ", 2000) + "\n" + strings.Repeat("い", 1999)
+	if n := utf8.RuneCountInString(text); n != protocol.NotifyTextMax {
+		t.Fatalf("fixture is %d characters", n)
+	}
+	if err := cli.Notify(ctx, peerCID, "warn", "long", text, os.Stderr); err != nil {
+		t.Fatalf("Notify 4000: %v", err)
+	}
+	quoted, _ := json.Marshal(text)
+	want := `"text":` + string(quoted)
+	if !pollUntilContains(t, want, 5*time.Second, 50*time.Millisecond, func() string {
+		b, _ := os.ReadFile(outFile)
+		return string(b)
+	}) {
+		t.FailNow()
+	}
+	if !pollUntilContains(t, want, 5*time.Second, 50*time.Millisecond, watched.String) {
+		t.FailNow()
+	}
+	// The live event carries the identity a client dedups by (L11).
+	if !regexp.MustCompile(`"seq":1[,}]`).MatchString(watched.String()) ||
+		!regexp.MustCompile(`"server_epoch":"[1-9][0-9]*"`).MatchString(watched.String()) {
+		t.Errorf("the live event carries no identity: %.300s", watched.String())
+	}
+
+	err = cli.Notify(ctx, peerCID, "warn", "", strings.Repeat("あ", protocol.NotifyTextMax+1), os.Stderr)
+	if err == nil || !strings.Contains(err.Error(), "4001") || !strings.Contains(err.Error(), "4000") {
+		t.Fatalf("Notify 4001 = %v, want a refusal naming 4001 and 4000", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if b, _ := os.ReadFile(outFile); strings.Count(string(b), `"text":`) != 1 {
+		t.Errorf("the hook ran %d times, want 1 (the refused notify must deliver nothing)", strings.Count(string(b), `"text":`))
+	}
+	if c := strings.Count(watched.String(), `"text":`); c != 1 {
+		t.Errorf("the watcher got %d events, want 1", c)
+	}
 
 	watchCancel()
 	cancel()

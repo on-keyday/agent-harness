@@ -382,7 +382,7 @@ harness-cli skill supervising-workers
 
 ## Notifying the operator (`notify`)
 
-`harness-cli notify` pushes a short text notification to the server. The server
+`harness-cli notify` pushes a text notification to the server. The server
 records it for the live view (TUI/WebUI), and — if it was started with
 `--notify-hook` — relays it to that external command, which delivers it onward
 (e.g. to the operator's phone). It needs no live client attached.
@@ -400,12 +400,13 @@ your `HARNESS_*` env is not read, so a notify always names the task that
 really sent it. A connection that is not a task (the operator's) is marked
 `external`.
 
-**Keep it to one short line.** It is a fire-and-forget, one-way ping — NOT a
-question and NOT a request/response. Send it and end the turn; do not wait for
-anything back. Over-long text is truncated to fit the transport, and detail
-belongs in a board message or your own conversation, not the notification. Use it to surface "I'm done",
-"I'm blocked and need a decision", or "this failed" to an away-from-keyboard
-operator.
+**Keep it short.** It is a fire-and-forget, one-way ping — NOT a question and
+NOT a request/response. Send it and end the turn; do not wait for anything
+back. The text may be up to 4000 characters and the title 256: past that the
+notify is refused (non-zero exit, nothing delivered), never cut. Long detail
+belongs in a board message or your own conversation, not the notification. Use
+it to surface "I'm done", "I'm blocked and need a decision", or "this failed"
+to an away-from-keyboard operator.
 
 ## Reporting what you are doing (`progress`)
 

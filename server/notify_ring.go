@@ -14,11 +14,14 @@ import (
 // (server_epoch, seq), by which a client drops a replayed event it already
 // shows (notify long-text spec, L11).
 type notifyRing struct {
-	mu    sync.Mutex
-	buf   []protocol.NotifyEvent
-	cap   int
-	epoch uint64
-	seq   uint64
+	// emitMu orders emits; mu guards the ring. A replay (snapshot) takes mu
+	// only, so a subscriber joining never waits behind a stalled publish.
+	emitMu sync.Mutex
+	mu     sync.Mutex
+	buf    []protocol.NotifyEvent
+	cap    int
+	epoch  uint64
+	seq    uint64
 }
 
 // lastNotifyEpoch keeps two rings made in one clock tick apart.
@@ -64,4 +67,16 @@ func (r *notifyRing) snapshot() []protocol.NotifyEvent {
 	out := make([]protocol.NotifyEvent, len(r.buf))
 	copy(out, r.buf)
 	return out
+}
+
+// emit records ev and hands the stamped event to publish, one emit at a
+// time: a client drops an event at or below the highest seq it has shown, so
+// subscribers must receive events in seq order, and pubsub does not order
+// concurrent publishes to one topic (PublishFiltered). A subscriber that
+// stops reading parks every emit behind it; each publish writes to every
+// subscriber, so it parked each of them already.
+func (r *notifyRing) emit(ev protocol.NotifyEvent, publish func(protocol.NotifyEvent)) {
+	r.emitMu.Lock()
+	defer r.emitMu.Unlock()
+	publish(r.record(ev))
 }

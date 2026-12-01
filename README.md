@@ -618,9 +618,12 @@ bin/harness-cli forward <task-id> --ip 10.200.0.1/30 --ip-peer 10.200.0.2
 bin/harness-cli forward ls
 bin/harness-cli forward tap <forward-id> --text --dir to-target
 
-# 8. Notifications. Push a short status ping — from inside a task or by hand —
-# that shows in the TUI / WebUI notification feed and `notify-watch`. Fire-and-
-# forget; --level is info|warn|error, --title is optional. The server derives
+# 8. Notifications. Push a status ping — from inside a task or by hand — that
+# shows in the TUI / WebUI notification feed and `notify-watch`. Fire-and-
+# forget; --level is info|warn|error, --title is optional. Keep it short: the
+# text may be up to 4000 characters and the title 256 (Unicode code points),
+# and past either the notify is refused with the count and exits 1 — nothing
+# is cut and nothing is delivered. Long detail belongs on the board. The server derives
 # the sender (task id / runner / hostname / repo) from the connection's
 # authenticated identity — HARNESS_* is not read — and a connection with no task
 # identity (the operator's) is `external`.
@@ -2431,6 +2434,13 @@ form. A generated secret appears once in the cmdresult pane (or goes to
 `--out FILE`). `keygen` and `bind` are CLI-only. The tasks table shows a
 credential as `Active` with an About text `credential <name|id8> expires <time>`.
 
+The **notify** pane lists one line per notification (the last 200). With focus
+on it (`Tab`), `↑` / `↓` select an entry and `Enter` opens it whole in a popup —
+time, level, origin, title and the text with its line breaks kept — which `Esc`
+closes. A reconnect lists nothing twice: each notification carries the server's
+epoch and a sequence number, and one already listed is dropped (a server
+restart starts a new epoch, so its notifications are listed).
+
 Keys for orientation — `Tab` cycles focus, `s` the one-shot popup (a
 detached `session new --oneshot`), `S` opens
 a detachable session, `r`/`R` reattach/resume the selected task (a resume
@@ -2743,8 +2753,11 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
   selected file in a modal. `.html` files render in a **sandboxed
   `<iframe>`** (`sandbox` with no `allow-same-origin` / scripts) with a
   *View source* toggle to flip between the rendered page and its text.
-- **Notifications** — the live notification feed (ring backlog + live),
-  plus a form to post one by hand (level / title / body).
+- **Notifications** — the live notification feed (ring backlog + live; line
+  breaks kept, and a reconnect lists nothing twice, as in the TUI), plus a
+  form to post one by hand (level / title / body, the body up to 4000
+  characters). A toast shows the first few lines; the feed holds the whole
+  text.
 - **Connections** — the radial topology (desktop) or grouped list
   (mobile), the port-forward, running-exec and armed watcher (await-idle /
   await-progress, each with its condition) lists, Raw connect, and a

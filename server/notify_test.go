@@ -403,3 +403,39 @@ func TestNotifyRingStampsEpochAndSeq(t *testing.T) {
 		t.Fatalf("replay = %+v, want the stamped events", replayed)
 	}
 }
+
+// A client drops an event at or below the highest seq it has shown (L11), so
+// the topic must deliver in seq order: a second emit may not publish while the
+// first is still publishing, or its higher seq arrives first and the lower one
+// is dropped as already shown.
+func TestNotifyRingEmitPublishesInSeqOrder(t *testing.T) {
+	r := newNotifyRing(8)
+	var mu sync.Mutex
+	var got []uint64
+	add := func(ev protocol.NotifyEvent) {
+		mu.Lock()
+		got = append(got, ev.Seq)
+		mu.Unlock()
+	}
+	inFirst, release, firstDone, secondDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		r.emit(protocol.NotifyEvent{}, func(ev protocol.NotifyEvent) {
+			close(inFirst)
+			<-release
+			add(ev)
+		})
+		close(firstDone)
+	}()
+	<-inFirst
+	go func() {
+		r.emit(protocol.NotifyEvent{}, add)
+		close(secondDone)
+	}()
+	time.Sleep(50 * time.Millisecond) // room for the second emit to overtake
+	close(release)
+	<-firstDone
+	<-secondDone
+	if len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("published seqs = %v, want [1 2]", got)
+	}
+}

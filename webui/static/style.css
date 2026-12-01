@@ -444,6 +444,23 @@ body[data-active-tab="overview"] [data-tabgroup]:not([data-tabgroup="overview"])
   .tab-btn { flex: 1 0 auto; padding: 0.5rem 0.15rem; word-break: keep-all; white-space: nowrap; }
 }
 
+/* The notify body is a textarea, which the input/select rule does not cover:
+   the palette is given here (as #compose-prompt does), and the width comes
+   from the form, not from cols, so a phone's row is not widened by it. */
+#notify-text {
+  display: block;
+  width: 100%;
+  max-width: 48rem;
+  box-sizing: border-box;
+  margin: 0.2rem 0 0.5rem;
+  background: #2a2a2a;
+  color: #d4d4d4;
+  border: 1px solid #555;
+  padding: 0.3rem;
+  font-family: monospace;
+  resize: vertical;
+}
+
 /* Notification feed — color-coded, scannable entries. Sized against the
    viewport rather than a fixed 400px: the feed is the whole point of the
    notify tab, which now has the screen to itself. */

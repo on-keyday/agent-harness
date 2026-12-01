@@ -1,9 +1,9 @@
 package server
 
 import (
-	"errors"
 	"context"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"path"
 	"sync"
@@ -371,8 +371,6 @@ func (h *TaskHandler) lookupClientKind(connID objproto.ConnectionID) protocol.Cl
 func (h *TaskHandler) lookupPrincipal(connID objproto.ConnectionID) protocol.TaskID {
 	return h.identityOf(connID).Task()
 }
-
-
 
 // denyTaskControl rejects a capability-gated request with a typed
 // PermissionDenied response carrying the requested kind and the missing cap.
@@ -1053,7 +1051,6 @@ func (h *TaskHandler) serveBoardRead(c *call) {
 	}
 }
 
-
 // serveProgressSet serves ProgressSet.
 func (h *TaskHandler) serveProgressSet(c *call) {
 	req := c.Req()
@@ -1086,10 +1083,10 @@ func (h *TaskHandler) serveTrsfState(c *call) {
 	}
 	h.handleTrsfState(conn, req.Header.RequestId, c.Principal, ts)
 
-// The agentboard's agent face. None of these appears in authority.CentralCap: each
-// is keyed to the caller's own subscriptions or authorship, which is the
-// line drawn in TaskControlKind's own comment. board_topics and
-// board_purge, the two that ARE gated, are ordinary entries above.
+	// The agentboard's agent face. None of these appears in authority.CentralCap: each
+	// is keyed to the caller's own subscriptions or authorship, which is the
+	// line drawn in TaskControlKind's own comment. board_topics and
+	// board_purge, the two that ARE gated, are ordinary entries above.
 }
 
 // serveAgentSend serves AgentSend.
@@ -1899,7 +1896,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		}
 	}
 	var existingTaskIDHex string
-	var unbinds bool // the S-D15 gate ran and passed: this resume unbinds its task
+	var unbinds bool           // the S-D15 gate ran and passed: this resume unbinds its task
 	var resume gate.ResumeAuth // the resume target's permit; nil on a create
 	var unbind gate.Permit[gate.ScheduleBinding]
 	args := req.ExtraArgs.AsStrings()
@@ -1961,7 +1958,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
 			}
 			if field := exactMismatch(exactFields{
-				Prompt: prompt,
+				Prompt:    prompt,
 				ExtraArgs: args, AgentProfile: string(req.AgentProfile),
 				CapsOverride: req.ResumeCapsOverride(), ScopePresent: req.ScopePresent(),
 				DelegateCapsPresent: req.DelegateCapsPresent(), DelegateScopePresent: req.DelegateScopePresent(),

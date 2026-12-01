@@ -90,6 +90,14 @@ event at or below it; an event of another epoch (the server restarted, its
 ring is new) is shown and becomes the new epoch. Server-made notifications
 (L9) get their identity in the same place, when the ring records them.
 
+That rule needs the topic to deliver events in seq order, and pubsub does not
+order two concurrent publishes to one topic (`PublishFiltered`): a higher seq
+arriving first would make the lower one look already shown. So recording an
+event and publishing it are one step, taken one at a time
+(`notifyRing.emit`). A subscriber that stops reading parks every notify
+behind it; each publish writes to every subscriber, so it parked each of them
+already.
+
 The limits are one pair of constants beside the schema, read by the client's
 pre-check and the server's check alike: `NotifyTextMax = 4000` and
 `NotifyTitleMax = 256`, counted in Unicode code points. Their UTF-8 size
@@ -125,7 +133,7 @@ past it.
 | WebUI feed | `.notify-body` keeps the text's line breaks (`white-space: pre-wrap`); otherwise unchanged (it already wraps whole text). |
 | WebUI toast | Clamped to a few lines (a long message must not cover the screen); the feed holds the whole text. |
 | TUI / WebUI after a reconnect | The ring's replay is filtered by (epoch, seq) (L11): nothing is listed twice, nothing is merged. |
-| CLI `notify-watch` | Unchanged (one subscription a run: no replay is repeated). Its text form already passes a newline in a message through, which breaks one-line-per-event as it did before; `--json` is the parseable form. |
+| CLI `notify-watch` | Unchanged (one subscription a run: no replay is repeated). It prints text only (it has no `--json`), and a newline in a message breaks one-line-per-event as it did before. The JSON form, which carries `server_epoch` (a decimal string: it can exceed 2^53) and `seq`, is `cli.WatchNotifications`, which the WebUI reads. |
 | Hook stdin JSON | Unchanged shape; `title` and `text` arrive whole. |
 | Ring (64 events) | Unchanged; the worst case grows to about 64 × 17 KB ≈ 1.1 MB. |
 | Docs | `harness-cli` skill (all three copies), the verb table's notes and TUI surface note, README §8, the 2026-06-08 spec (§2 and §7 marked superseded by this one). |
@@ -167,3 +175,37 @@ persisted in the old shape (the ring is memory only).
 - Live: a dummy harness, `notify` of a long Japanese text over UDP and over ws,
   observed in the WebUI feed, in the TUI popup (keystrokes fed to a TUI in a
   PTY) and through a test hook.
+
+## 7. Measured
+
+2026-12-02, this branch's `make build`, `scripts/dummy-harness.sh up --detach
+--agent fake --known-psk --server-arg=--notify-hook=<a hook appending its stdin
+to a file>`; the text was 10 lines of `第N行: ` + `通知本文の長文テスト` × 29
+(2,959 characters, 9 line breaks).
+
+- `harness-cli notify --title … "$(cat long.txt)"` over `$CID` (ws) and over
+  `$UDP_CID` (udp): exit 0 both; the hook's JSON `text` equals the file
+  (2,959 characters, 9 line breaks) for both. 4,001 × `あ` over udp: `notify:
+  text is 4001 characters; the limit is 4000`, exit 1, nothing reached the hook.
+- `harness-tui` in a tmux pane (200×50): the replay listed both; Tab, ↑, Enter
+  opened the popup with time, level, origin, title and the 10 lines whole; Esc
+  closed it. The popup's soft wrap (`wrapBody`, shared by every detail popup)
+  breaks a line at its last space, so `第0行:` stands alone above a
+  space-free CJK run; the text itself is intact.
+- Reconnect to the same server: the TUI dialed through a TCP proxy that drops
+  its connections on a signal. Header DISCONNECTED → CONNECTED within 2 s; the
+  pane still listed 3 entries, and a notify sent afterwards arrived (4). A
+  `SIGSTOP` of the server for 60 s had not made the TUI disconnect at all.
+- Deliberate server restart (`SIGTERM`, relaunched with the same argv): the TUI
+  reconnected, nothing was listed twice, and a notify sent to the new server
+  (a new epoch) was listed: 5 entries.
+- WebUI (Playwright, 780 px and 390 px): the toast showed 6 lines ending in
+  `…`; the feed's `.notify-body` held 2,970 characters (title prefix included)
+  with 9 line breaks under `white-space: pre-wrap`; `#notify-text` is a
+  textarea, `maxlength` 4000, `#notify-title` 256. The textarea first drew in
+  the browser's white (the `input, select` rule does not cover a textarea); it
+  now has the `#compose-prompt` palette and the form's width, and at 390 px the
+  page's `scrollWidth` is 390. A two-line send from the form was listed once
+  in the WebUI (line break kept) and once in the TUI pane, whose one-line form
+  drops the break with no separator (`フォーム一行目フォーム二行目`, as
+  `renderNotifyEvent` did before this change).
