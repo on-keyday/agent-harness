@@ -325,8 +325,11 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "agentArgs": "",
     },
     "kiro": {
-        # Kiro CLI (AWS). The bin is `kiro-cli`; the profile is named for the
-        # agent, as every other entry here is.
+        # Kiro CLI (AWS). The bin is `kiro-cli`, and the two differ where it
+        # matters: as an extra profile (--agent-profiles, e.g. under
+        # `--agents all`) it is named `kiro`, but a slot's DEFAULT profile is
+        # named by the runner after its bin, so `--agents kiro` advertises
+        # `kiro-cli` (as a sandbox-* default advertises its wrapper's name).
         "bin": "kiro-cli",
         # `chat` is the subcommand on all four templates (bare `kiro-cli` is
         # chat too, but stating it keeps a prompt from being read as one of
@@ -482,6 +485,13 @@ _SANDBOX_AGENT_ARGS = {
     # silently unless ~/.pi/agent/trust.json already trusts the path. Each task
     # is a new worktree path, so a saved answer never carries to the next one.
     "pi": "--approve",
+    # kiro's act-without-asking flag. Without it a --no-interactive run denies
+    # every tool call (it cannot ask), and it is also what makes 3.8.0 pick V3
+    # for a one-shot, which the templates' --v3 pins anyway. The workspace
+    # trust it would otherwise ask about is already --trust-workspace in every
+    # template. Measured in the container 2026-12-02: a one-shot read and wrote
+    # files in the worktree, owned by the host user.
+    "kiro": "--trust-all-tools",
 }
 
 for _base, _args in _SANDBOX_AGENT_ARGS.items():

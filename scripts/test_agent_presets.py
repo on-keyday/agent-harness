@@ -364,7 +364,7 @@ class ExpandAgentsPresetTest(unittest.TestCase):
         # slot silently behaves unlike its unsandboxed twin — which is how the
         # first sandbox preset lost stream-json progress and delivered a whole
         # one-shot as one final blob.
-        for base in ("claude", "codex", "agy", "bash", "opencode", "pi"):
+        for base in ("claude", "codex", "agy", "bash", "opencode", "pi", "kiro"):
             with self.subTest(base=base):
                 sb = expand_agents_preset(f"sandbox-{base}", [])
                 plain = expand_agents_preset(base, [])
@@ -417,6 +417,7 @@ SANDBOX_AGENT_ARGS = {
     "opencode": ["--auto"],
     "bash": [],
     "pi": ["--approve"],
+    "kiro": ["--trust-all-tools"],
 }
 
 

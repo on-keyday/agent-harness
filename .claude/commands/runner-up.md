@@ -29,7 +29,7 @@ Arguments: $ARGUMENTS
    | `cmd`        | `--no-worktree --agent-bin C:\Windows\System32\cmd.exe --roots C:/workspace`                                              | Windows command prompt |
    | `powershell` | `--no-worktree --agent-bin C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe --roots C:/workspace`                | Windows PowerShell 5.1 (built-in) |
    | `sandbox`    | `--agents sandbox` (bin+argv+agentArgs from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-sandbox`, see below) | Linux rootless-podman confinement, claude (see below) |
-   | `sandbox-codex` / `sandbox-agy` / `sandbox-opencode` / `sandbox-pi` / `sandbox-bash` | `--agents sandbox-<name>` (bin+argv from `scripts/agent_presets.py`; same `--hostname` advice) | The same container for the other agents (see below) |
+   | `sandbox-codex` / `sandbox-agy` / `sandbox-opencode` / `sandbox-pi` / `sandbox-kiro` / `sandbox-bash` | `--agents sandbox-<name>` (bin+argv from `scripts/agent_presets.py`; same `--hostname` advice) | The same container for the other agents (see below) |
    | `codex`      | `--agents codex` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-codex` when roots overlap a Claude slot) | Codex CLI runner |
    | `agy`        | `--agents agy` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-agy` when roots overlap a Claude slot) | Antigravity CLI runner (gemini-cli's successor) |
    | `opencode`   | `--agents opencode` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-opencode` when roots overlap a Claude slot) | OpenCode CLI runner (**2.x only**, see below) |
@@ -60,8 +60,8 @@ Arguments: $ARGUMENTS
    launches its agent exactly like the corresponding host slot — spawn it with
    bare `--agent-bin` instead and you silently get the runner's raw defaults.
    `sandbox` remains an alias of `sandbox-claude`.
-   One wrapper serves all six: which agent runs is `--sandbox-agent <name>`,
-   which the preset supplies. codex, agy and opencode are **mount-auth only**
+   One wrapper serves all seven: which agent runs is `--sandbox-agent <name>`,
+   which the preset supplies. codex, agy, opencode and kiro are **mount-auth only**
    (their provider credentials go into the container; no revocable-token mode
    exists for them) — see `scripts/sandbox/README.md`. pi and claude instead
    inject by default: the container gets a placeholder, and the real credential
@@ -161,7 +161,7 @@ Arguments: $ARGUMENTS
    unsandboxed slot. It is a `sandbox*` slot in every other respect (`roots=`,
    the image, `--hostname`; see the sandbox paragraph above), and it refuses
    `--agent-args` for `all`'s reason — they would reach `sandbox-claude` alone,
-   not the other five.
+   not the other six.
 
    **Event-stream tasks** (`session new --stream`, TaskKind `stream`) need the
    profile to name an adapter, and the presets supply it: `--agents` emits
@@ -294,6 +294,10 @@ Arguments: $ARGUMENTS
    each flag is for and what was measured (kiro-cli 3.8.0). What differs from
    every other agent here:
 
+   - **Its profile name depends on where it sits.** The runner names a slot's
+     default profile after its bin, so a `--agents kiro` slot advertises
+     `kiro-cli` (`session new --agent kiro-cli`), while under `--agents all`
+     it is an extra profile named `kiro`.
    - **The initial prompt is typed, not passed.** kiro's TUI drops the
      `chat [INPUT]` it documents, so the preset sets `interactivePrompt` to
      `typed` (`--agent-interactive-prompt typed` for a default profile): the
@@ -310,7 +314,11 @@ Arguments: $ARGUMENTS
      approval and denies every tool not pre-trusted; the host preset trusts
      none. Pass `--agent-arg --trust-tools=<ids>` (or `--trust-all-tools`) per
      task when a host one-shot needs them. `sandbox-kiro` carries
-     `--trust-all-tools`.
+     `--trust-all-tools`, mounts `~/.kiro` and `~/.local/share/kiro-cli`
+     (the login is in the container), and needs kiro's hosts for the login's
+     region on the allowlist (measured for `us-east-1`; another region is
+     refused by name — `--agent-arg --allow-domain=…` until the wrapper lists
+     it).
    - **Login.** `kiro-cli login` (GitHub, Google or Builder ID, free tier
      included) stores the session under `~/.local/share/kiro-cli/`, which the
      runner reaches through `HOME`. `KIRO_API_KEY` works too but needs a paid

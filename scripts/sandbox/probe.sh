@@ -55,7 +55,7 @@ else fw="none (open egress)"; fi
 # a plain `opencode` component, so it is matched via those parents rather than by
 # a bare `opencode` alternative — which would also match any mounted worktree
 # that happens to be named opencode.
-cfg_re=' /[^ ]*/(\.claude(\.json)?|\.codex|\.gemini|\.pi|(\.config|\.cache|\.local/(share|state))/opencode)( |$)'
+cfg_re=' /[^ ]*/(\.claude(\.json)?|\.codex|\.gemini|\.pi|\.kiro|\.local/share/kiro-cli|(\.config|\.cache|\.local/(share|state))/opencode)( |$)'
 # Under --history-window or --inject-auth the config root IS a bind mount, but
 # of a per-run host temp dir (agent-in-podman.sh names it
 # harness-sandbox-root.*): mountinfo's field 4, the mount's root inside its
@@ -110,7 +110,7 @@ add "config_history" "${SANDBOX_HISTORY:-unset (pre-window wrapper)} | visible:$
 # which credential files are in here. Under injection the agent's own one must
 # be absent or a stub the agent wrote itself (pi creates auth.json holding {}).
 creds=""
-for f in .claude/.credentials.json .codex/auth.json .pi/agent/auth.json .gemini/antigravity-cli/antigravity-oauth-token .local/share/opencode/auth.json; do
+for f in .claude/.credentials.json .codex/auth.json .pi/agent/auth.json .gemini/antigravity-cli/antigravity-oauth-token .local/share/opencode/auth.json .local/share/kiro-cli/data.sqlite3; do
 	[ -e "$HOME/$f" ] && creds="$creds$f($(wc -c <"$HOME/$f" 2>/dev/null || echo unreadable)B),"
 done
 # And in every process environment this uid CAN read: the proxy and PID 1 hold

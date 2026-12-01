@@ -26,7 +26,7 @@ would need `make build` plus a new instance before the browser saw it, and until
 then the page looks like the change did not work.
 
 Usage:
-  scripts/dummy-harness.py up [--agent claude|fake] [--model NAME] [--detach] [--name N] [--udp]
+  scripts/dummy-harness.py up [--agent claude|kiro|fake] [--model NAME] [--detach] [--name N] [--udp]
                               [--tls] [--known-psk] [--server-arg=--flag ...] [-- <extra agent-runner flags>]
   scripts/dummy-harness.py env  [--name N]   # print `export` lines for an instance
   scripts/dummy-harness.py down [--name N]
@@ -421,8 +421,8 @@ def webui_url(port: int, tls: bool, psk: str) -> str | None:
 
 def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool,
            extra: list[str], server_args: list[str], known_psk: bool = False) -> int:
-    if agent not in ("claude", "fake"):
-        die(f"unknown --agent: {agent} (want claude or fake)")
+    if agent not in ("claude", "kiro", "fake"):
+        die(f"unknown --agent: {agent} (want claude, kiro or fake)")
 
     build()
 
@@ -519,6 +519,11 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
         # dummy failed with "no stream adapter configured".
         runner_args += expand_agents_preset("claude", [])
         runner_args += ["--agent-args", f"--model {model}"]
+    elif agent == "kiro":
+        # The kiro preset as `runner.sh up --agents kiro` expands it: the
+        # host's kiro-cli and its own login, so it costs that account's
+        # credits. --model is claude's and is not passed.
+        runner_args += expand_agents_preset("kiro", [])
     else:
         fake = tmp / "fake-claude.py"
         fake.write_text(FAKE_AGENT, encoding="utf-8")

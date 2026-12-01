@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # agent-in-podman.sh — an `--agent-bin` target that runs a real coding agent
-# (claude / codex / agy / opencode / pi, or a plain bash shell) inside a ROOTLESS
+# (claude / codex / agy / opencode / pi / kiro, or a plain bash shell) inside a ROOTLESS
 # podman container, confining its command execution while keeping worktree edits
 # owned by the host user.
 #
@@ -33,7 +33,7 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 
 # Consume our own control flags from the arg stream (NOT agent flags, so they
 # must not reach the agent). Pass them via `--agent-arg` / runner `--agent-args`:
-#   --sandbox-agent N   which agent: claude | codex | agy | bash | opencode | pi. Normally
+#   --sandbox-agent N   which agent: claude | codex | agy | bash | opencode | pi | kiro. Normally
 #                       you do NOT pass this: the agent comes from the name this
 #                       script was invoked as (<agent>-in-podman.sh symlinks),
 #                       which is the only selector every runner launch path
@@ -160,6 +160,7 @@ case "$(basename "$0")" in
   bash-in-podman.sh)     AGENT=bash ;;
   opencode-in-podman.sh) AGENT=opencode ;;
   pi-in-podman.sh)       AGENT=pi ;;
+  kiro-in-podman.sh)     AGENT=kiro ;;
   *)                     AGENT=claude ;;   # agent-in-podman.sh itself
 esac
 bridge_cli=1
@@ -702,6 +703,34 @@ case "$AGENT" in
     A_RO_CONFIG=( .pi/agent/settings.json )
     A_RO_DIRS=( .pi/agent/bin )
     ;;
+  kiro)
+    # kiro-cli 3.8.0 is one glibc-dynamic ELF (libc, libm, libgcc_s; needs
+    # glibc >= 2.34 on x86_64, and the image has 2.36), so the one-file bridge
+    # carries it.
+    A_HOST_BIN="$HOME_DIR/.local/bin/kiro-cli"
+    A_CONTAINER_BIN=/usr/local/bin/kiro-cli
+    A_IMAGE_FALLBACK=0
+    # Everything kiro keeps is under these two (measured 2026-12-02: a run on
+    # an empty HOME created only them, and the logged-in host has no other):
+    #   ~/.kiro                  settings, sessions (the transcript store),
+    #                            session leases, workspace trust, logs
+    #   ~/.local/share/kiro-cli  data.sqlite3, which holds the login
+    # Mount auth only: kiro has no revocable token for this, and KIRO_API_KEY
+    # needs a paid plan and loses to a stored login anyway.
+    A_CONFIG_MOUNTS=( "$HOME_DIR/.kiro" "$HOME_DIR/.local/share/kiro-cli" )
+    A_TOKEN_FILE=""
+    A_TOKEN_ENV=""
+    # MEASURED 2026-12-02 (kiro-cli 3.8.0, GitHub login), the codex procedure:
+    # a one-shot under --firewall-proxy with this list empty failed with
+    # ModelRegistryUnavailableError, and the proxy refused these three by name;
+    # with them a one-shot that read and wrote a file in the worktree exited 0.
+    # Left DENIED, the run completing without them: telemetry.us-east-1.kiro.dev
+    # and client-telemetry.us-east-1.amazonaws.com. The region is the login's:
+    # an Identity Center login in another region will be refused by name on
+    # that region's hosts — add them then. --firewall (ip mode) not measured.
+    A_DOMAINS="management.us-east-1.kiro.dev,runtime.us-east-1.kiro.dev,app.kiro.dev"
+    A_HOME="$HOME_DIR"
+    ;;
   bash)
     # A shell sandbox, not a conversational agent: nothing to bridge, nothing to
     # authenticate. HOME is the image's own so a stray write lands somewhere
@@ -715,7 +744,7 @@ case "$AGENT" in
     A_HOME=/home/node
     ;;
   *)
-    echo "[agent-in-podman] unknown --sandbox-agent '$AGENT' (want: claude|codex|agy|bash|opencode|pi)" >&2
+    echo "[agent-in-podman] unknown --sandbox-agent '$AGENT' (want: claude|codex|agy|bash|opencode|pi|kiro)" >&2
     exit 2
     ;;
 esac
