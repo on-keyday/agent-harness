@@ -324,6 +324,65 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "streamAdapter": "",
         "agentArgs": "",
     },
+    "kiro": {
+        # Kiro CLI (AWS). The bin is `kiro-cli`; the profile is named for the
+        # agent, as every other entry here is.
+        "bin": "kiro-cli",
+        # `chat` is the subcommand on all four templates (bare `kiro-cli` is
+        # chat too, but stating it keeps a prompt from being read as one of
+        # kiro-cli's other subcommands). Its parser is clap's: `--` ends option
+        # parsing, and without it a prompt starting with a dash is refused at
+        # exit 2, so the one-shots carry it, as pi's do.
+        #
+        # --v3 on all four. With no engine named, kiro-cli 3.8.0 picks V3 for
+        # an interactive chat but V2 for --no-interactive (V3 again with
+        # --trust-all-tools), and the two engines differ in hooks and
+        # permissions; pinning one keeps the sandbox twin's flag from
+        # silently switching engines.
+        #
+        # --trust-workspace on all four (operator, 2026-12-02, host included).
+        # V3 asks "Trust this workspace?" in every folder it has not been
+        # told to trust, and until it is answered it loads none of the
+        # folder's hooks, agents or MCP servers. Each harness task is a new
+        # worktree, so without the flag every interactive task opens on that
+        # dialog and the runner's .kiro/hooks never load: no inbox, no
+        # lifecycle. What it costs: a repo that commits its own .kiro/ hooks
+        # gets them run without the question.
+        #
+        # The initial prompt is TYPED, not passed (interactivePrompt typed;
+        # runner.InteractivePromptTyped). 3.8.0's TUI documents `chat
+        # [INPUT]` and drops INPUT under --v3 and --v2 alike, so the
+        # interactive templates carry no {prompt}; the one-shots do.
+        #
+        # RESUME SCOPE — per directory by construction: `--resume` is "the
+        # most recent conversation from this directory", and sessions are
+        # keyed by the cwd. Measured: a session seeded in one worktree was
+        # absent from `--list-sessions` in a sibling worktree of the same repo.
+        #
+        # HOST TOOLS — a --no-interactive run cannot ask for approval and
+        # denies every tool call that is not pre-trusted. Nothing here trusts
+        # tools on the host; a host one-shot answers without tools unless the
+        # task passes `--agent-arg --trust-tools=...` or --trust-all-tools.
+        # The sandbox twin carries --trust-all-tools.
+        #
+        # No --output-format: kiro's stream-json is its own (ACP) event
+        # schema, and nothing in the harness renders it (agy's reason).
+        #
+        # VERIFIED against kiro-cli 3.8.0 logged in through GitHub (free tier,
+        # 2026-12-02): `chat --no-interactive --v3 -- <prompt>` exits 0 with the
+        # answer alone on stdout (one "[sandbox] Sandbox is off" line on
+        # stderr); `--resume` added recalls the previous turn; the interactive
+        # forms start the TUI under a PTY and an interactive `--resume` shows
+        # the earlier turns. No kiro process outlived any run.
+        "oneshotArgv": "chat --no-interactive --v3 --trust-workspace {args} -- {prompt}",
+        "resumeOneshotArgv": "chat --no-interactive --v3 --trust-workspace --resume {args} -- {prompt}",
+        "interactiveArgv": "chat --v3 --trust-workspace {args}",
+        "resumeInteractiveArgv": "chat --v3 --trust-workspace --resume {args}",
+        "interactivePrompt": "typed",
+        "transcriptStore": "",
+        "streamAdapter": "",
+        "agentArgs": "",
+    },
     # Shell-sandbox preset, not a conversational agent — included because
     # it's a trivial copy of the runner-up.md "bash" preset row. --agents
     # only emits the bin/argv triplet; the accompanying --no-worktree and

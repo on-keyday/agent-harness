@@ -87,15 +87,17 @@ class ExpandAgentsPresetTest(unittest.TestCase):
         # key would make agent_profiles_json raise for that name. A
         # conversational agent takes the session's initial prompt through
         # {prompt} on both PTY opens (pillar A spec, A-D3, F18); a shell has no
-        # form that runs a command and stays interactive, so it has none.
-        conversational = {"claude", "codex", "agy", "opencode", "pi"}
+        # form that runs a command and stays interactive, so it has none. A
+        # typed preset (kiro) is conversational and takes it typed, so its
+        # templates hold none either — two would hand the prompt over twice.
+        conversational = {"claude", "codex", "agy", "opencode", "pi", "kiro"}
         for name, preset in agent_presets.KNOWN_AGENT_PRESETS.items():
             base = name.removeprefix("sandbox-") if name != "sandbox" else "claude"
             with self.subTest(agent=name):
                 self.assertIn("{args}", preset["interactiveArgv"].split())
                 for key in ("interactiveArgv", "resumeInteractiveArgv"):
                     holds = [t for t in preset[key].split() if "{prompt}" in t]
-                    if base in conversational:
+                    if base in conversational and preset["interactivePrompt"] == "argv":
                         self.assertEqual(len(holds), 1, key)
                     else:
                         self.assertEqual(holds, [], key)
@@ -322,6 +324,28 @@ class ExpandAgentsPresetTest(unittest.TestCase):
     # How a PTY open hands over the initial prompt reaches the runner for the
     # default profile (a flag) and for an extra one (the JSON key), and every
     # preset states it, so agent_profiles_json cannot KeyError on one.
+    def test_kiro_types_its_prompt_and_pins_its_engine(self) -> None:
+        # kiro-cli 3.8.0's TUI drops `chat [INPUT]`, so the prompt is typed;
+        # its one-shots carry it after `--` (clap refuses a dash-leading one
+        # otherwise). --v3 and --trust-workspace ride every template: without
+        # the engine pinned, --no-interactive runs V2; without trust, V3 loads
+        # none of the worktree's hooks.
+        out = expand_agents_preset("kiro", [])
+        self.assertEqual(out[out.index("--agent-bin") + 1], "kiro-cli")
+        self.assertEqual(out[out.index("--agent-interactive-prompt") + 1], "typed")
+        for flag in ("--agent-oneshot-argv", "--agent-resume-oneshot-argv",
+                     "--agent-interactive-argv", "--agent-resume-interactive-argv"):
+            argv = out[out.index(flag) + 1].split()
+            with self.subTest(flag=flag):
+                self.assertEqual(argv[0], "chat")
+                self.assertIn("--v3", argv)
+                self.assertIn("--trust-workspace", argv)
+                if "oneshot" in flag:
+                    self.assertEqual(argv[-2:], ["--", "{prompt}"])
+                    self.assertIn("--no-interactive", argv)
+        for flag in ("--agent-resume-oneshot-argv", "--agent-resume-interactive-argv"):
+            self.assertIn("--resume", out[out.index(flag) + 1].split())
+
     def test_interactive_prompt_reaches_the_runner(self) -> None:
         for name, preset in agent_presets.KNOWN_AGENT_PRESETS.items():
             with self.subTest(agent=name):

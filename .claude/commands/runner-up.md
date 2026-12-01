@@ -1,6 +1,6 @@
 ---
 description: Spawn an agent-runner slot via scripts/runner.sh up (auto-resolves server-cid from env). `persist` keyword routes via runner-autostart.py register for boot/login persistence.
-argument-hint: "<tag> [persist] [roots=PATH,PATH] [no-worktree] [agent-bin=PATH] [max-tasks=N] [hostname=LABEL] [runner-key-file=PATH] [agent-args=\"...\"] [agent-oneshot-argv=\"...\"] [agent-resume-oneshot-argv=\"...\"] [agent-interactive-argv=\"...\"] [agent-resume-interactive-argv=\"...\"] [agent-stream-adapter=PATH] [agent-transcript-store=NAME] [server-cid=CID]"
+argument-hint: "<tag> [persist] [roots=PATH,PATH] [no-worktree] [agent-bin=PATH] [max-tasks=N] [hostname=LABEL] [runner-key-file=PATH] [agent-args=\"...\"] [agent-oneshot-argv=\"...\"] [agent-resume-oneshot-argv=\"...\"] [agent-interactive-argv=\"...\"] [agent-resume-interactive-argv=\"...\"] [agent-interactive-prompt=argv|typed] [agent-stream-adapter=PATH] [agent-transcript-store=NAME] [server-cid=CID]"
 allowed-tools: Bash
 ---
 
@@ -34,6 +34,7 @@ Arguments: $ARGUMENTS
    | `agy`        | `--agents agy` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-agy` when roots overlap a Claude slot) | Antigravity CLI runner (gemini-cli's successor) |
    | `opencode`   | `--agents opencode` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-opencode` when roots overlap a Claude slot) | OpenCode CLI runner (**2.x only**, see below) |
    | `pi`         | `--agents pi` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-pi` when roots overlap a Claude slot) | Pi coding agent runner (needs Node ≥ 22.19.0 **and a provider login**, see below) |
+   | `kiro`       | `--agents kiro` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-kiro` when roots overlap a Claude slot) | Kiro CLI runner (`kiro-cli`, needs a `kiro-cli login`, see below) |
 
    **The `sandbox*` presets are NOT shell presets.** They run the *full* agent
    inside a rootless-podman container (`scripts/sandbox/`), confining its
@@ -288,6 +289,33 @@ Arguments: $ARGUMENTS
    wrapper knows the base URL of — otherwise every task exits 2 naming the
    reason, and `--agent-arg --mount-auth` runs it the old way.
 
+   **Kiro preset details.** Same source of truth as above — the literal argv
+   lives only in `scripts/agent_presets.py`, whose `kiro` entry records what
+   each flag is for and what was measured (kiro-cli 3.8.0). What differs from
+   every other agent here:
+
+   - **The initial prompt is typed, not passed.** kiro's TUI drops the
+     `chat [INPUT]` it documents, so the preset sets `interactivePrompt` to
+     `typed` (`--agent-interactive-prompt typed` for a default profile): the
+     runner types the prompt into the terminal once kiro turns bracketed paste
+     on. A `--no-pty` interactive open with a prompt, or a prompt containing
+     `ESC[201~`, is refused `prompt_unsupported`. One-shots pass it in argv.
+   - **Every template trusts the worktree** (`--trust-workspace`, host
+     included). Without it kiro asks once per folder, and every task is a new
+     folder, and it loads none of the worktree's hooks until answered — the
+     runner's `.kiro/hooks/harness.json` included, which is what delivers the
+     inbox and reports lifecycle. The cost: a repo that commits its own
+     `.kiro/` hooks or MCP servers gets them run without the question.
+   - **A host one-shot gets no tools.** `--no-interactive` cannot ask for
+     approval and denies every tool not pre-trusted; the host preset trusts
+     none. Pass `--agent-arg --trust-tools=<ids>` (or `--trust-all-tools`) per
+     task when a host one-shot needs them. `sandbox-kiro` carries
+     `--trust-all-tools`.
+   - **Login.** `kiro-cli login` (GitHub, Google or Builder ID, free tier
+     included) stores the session under `~/.local/share/kiro-cli/`, which the
+     runner reaches through `HOME`. `KIRO_API_KEY` works too but needs a paid
+     plan, and a stored login takes precedence over it.
+
    **Bash preset details.** The bash slot is a shell runner, not an agent with
    conversation state. Its argv (defined in `scripts/agent_presets.py`) runs
    a `session new --oneshot` prompt as a shell command (`bash -c <prompt>`); a "resumed"
@@ -344,6 +372,7 @@ Arguments: $ARGUMENTS
          [--agent-resume-oneshot-argv "<...>"] \
          [--agent-interactive-argv "<...>"] \
          [--agent-resume-interactive-argv "<...>"] \
+         [--agent-interactive-prompt <argv|typed>] \
          [--agent-stream-adapter <path to bin/harness-stream-adapter>] \
          [--agent-transcript-store "<claude|codex|pi|agy|opencode>"]
      ```
@@ -364,9 +393,15 @@ Arguments: $ARGUMENTS
          [--agent-resume-oneshot-argv "<...>"] \
          [--agent-interactive-argv "<...>"] \
          [--agent-resume-interactive-argv "<...>"] \
+         [--agent-interactive-prompt <argv|typed>] \
          [--agent-stream-adapter <path to bin/harness-stream-adapter>] \
          [--agent-transcript-store "<claude|codex|pi|agy|opencode>"]
      ```
+
+     `--agent-interactive-prompt` says how an interactive open hands the
+     default profile its initial prompt: `argv` (the default, the templates'
+     `{prompt}`) or `typed` (typed into the terminal; the interactive templates
+     then must not hold `{prompt}`). `--agents` sets it, so it conflicts too.
 
      `--agent-transcript-store` names where the default profile's agent keeps
      its transcripts, for `transcript ls/get`; empty (a shell) means none.
