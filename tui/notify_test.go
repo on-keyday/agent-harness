@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -73,5 +75,79 @@ func TestRenderNotifyEvent_StripsControls(t *testing.T) {
 	ev.SetText([]byte("x\u009by"))
 	if got := renderNotifyEvent(ev); strings.ContainsAny(got, "\x1b\u009b") {
 		t.Fatalf("rendered %q, want no ESC/C1", got)
+	}
+}
+
+func idEvent(epoch, seq uint64, text string) protocol.NotifyEvent {
+	ev := protocol.NotifyEvent{Ts: 1, Level: protocol.NotifyLevel_Info, Origin: protocol.NotifyOrigin_External, ServerEpoch: epoch, Seq: seq}
+	ev.SetText([]byte(text))
+	return ev
+}
+
+// L11: a replay after a reconnect adds only what was missed.
+func TestNotifyDedupReplayKeepsMissed(t *testing.T) {
+	m := NewNotify()
+	for seq := uint64(1); seq <= 3; seq++ {
+		m.Append(idEvent(7, seq, "x"))
+	}
+	for seq := uint64(1); seq <= 5; seq++ {
+		m.Append(idEvent(7, seq, "x"))
+	}
+	if n := len(m.events); n != 5 {
+		t.Fatalf("%d entries after a replay, want 5", n)
+	}
+}
+
+func TestNotifyDedupNewEpochShown(t *testing.T) {
+	m := NewNotify()
+	for seq := uint64(1); seq <= 3; seq++ {
+		m.Append(idEvent(7, seq, "x"))
+	}
+	if !m.Append(idEvent(8, 1, "after restart")) || len(m.events) != 4 {
+		t.Fatalf("an event of a new epoch was dropped: %d entries", len(m.events))
+	}
+}
+
+func TestNotifyIdenticalTextsBothShown(t *testing.T) {
+	m := NewNotify()
+	m.Append(idEvent(7, 1, "same"))
+	m.Append(idEvent(7, 2, "same"))
+	if len(m.events) != 2 {
+		t.Fatalf("%d entries, want both identical notifications", len(m.events))
+	}
+}
+
+func TestNotifySelectionStaysOnItsEntry(t *testing.T) {
+	m := NewNotify()
+	m.Focus()
+	for seq := uint64(1); seq <= 3; seq++ {
+		m.Append(idEvent(7, seq, "x"))
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	if ev, ok := m.Selected(); !ok || ev.Seq != 2 {
+		t.Fatalf("after ↑ the selection is seq %d (%v), want 2", ev.Seq, ok)
+	}
+	m.Append(idEvent(7, 4, "new"))
+	if ev, _ := m.Selected(); ev.Seq != 2 {
+		t.Fatalf("a new event moved the selection to seq %d", ev.Seq)
+	}
+}
+
+func TestNotifyPopupKeepsLineBreaks(t *testing.T) {
+	body := renderNotifyDetail(idEvent(7, 1, "a\nb\x07c"))
+	if !strings.Contains(body, "a\nbc") {
+		t.Fatalf("detail = %q, want the text's lines kept and controls stripped", body)
+	}
+	a := New(Config{})
+	a.width, a.height = 120, 40
+	a.notify.Append(idEvent(7, 1, "line one\nline two"))
+	a.setFocus(focusNotify)
+	a = press(t, a, tea.KeyMsg{Type: tea.KeyEnter})
+	if !a.detail.IsOpen() || !strings.Contains(a.detail.View(), "line two") {
+		t.Fatalf("enter did not open the notification whole")
+	}
+	a = press(t, a, tea.KeyMsg{Type: tea.KeyEsc})
+	if a.detail.IsOpen() {
+		t.Fatal("esc did not close it")
 	}
 }

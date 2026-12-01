@@ -405,6 +405,12 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.X11Open}, Scope: scopeTasks, Do: (*App).onX11Open, Short: "D x11",
 		Long: "give the selected task X11: reattach if this TUI holds its tunnel, resume a finished task with X11, or restart a live one with X11 after a y/n (conversation kept). The tunnel then lives until the task ends or this TUI exits, Ctrl+] included"},
 
+	// --- notifications pane ---
+	{Keys: []string{"up", "down"}, Scope: scopeNotify, Short: "↑/↓ select",
+		Long: "move the selection over the notifications; it stays on its entry as new ones arrive, and follows them while it is on the newest"},
+	{Keys: []string{"enter"}, Scope: scopeNotify, Do: (*App).onNotifyDetail, Short: "enter read",
+		Long: "open the selected notification whole — time, level, sender, title and its full text with line breaks (Esc closes)"},
+
 	// --- cmdline ---
 	{Keys: []string{"up", "down"}, Scope: scopeCmdline, Short: "↑/↓ history", Long: "walk the command history"},
 	{Keys: []string{"enter"}, Scope: scopeCmdline, Short: "enter run", Long: "run the typed command"},
@@ -554,6 +560,7 @@ func keyHelpBody() string {
 		{title: "tasks  ", scope: scopeTasks, only: true},
 		{title: "sched  ", scope: scopeSchedules, only: true},
 		{title: "creds  ", scope: scopeCredentials, only: true},
+		{title: "notify ", scope: scopeNotify, only: true},
 		{title: "cmdline", scope: scopeCmdline, only: true},
 	}
 	var sb strings.Builder
