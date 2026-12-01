@@ -65,8 +65,11 @@ So `ListenAndServe` derives ProxyVia before binding and calls
 result is loopback. `cmd/agent-runner` exits 1 with that error. The help text of
 `--listen` / `--udp-listen` states the rule.
 
-ProxyVia comes from `--listen` when it is set, otherwise from `--udp-listen`, so
-the `--udp-listen` host is checked only when it is the sole listen address.
+ProxyVia comes from `--listen` when it is set (`deriveProxyVia`). A UDP-only
+runner's ProxyVia is always `udp:127.0.0.1:<port>`: the UDP leg is given only
+the port and binds every interface (objtrsf `UDPEndpointEx` listens on the
+unspecified address), so loopback reaches it whatever host `--udp-listen`
+names, and that host would only send the agents to a source §2.1 refuses.
 
 ### 2.3 Decisions taken while implementing
 
@@ -79,10 +82,9 @@ These were not put to the operator; each says what it forbids.
   listen address to one specific non-loopback interface.
 - **No new `ProxyEstablishStatus`.** See §2.1. Forbids nothing a legitimate
   agent can reach.
-- **`--udp-listen` with a specific host and no `--listen` is refused**, although
-  the UDP socket binds every interface (`buildListenEndpoint` passes only the
-  port) and loopback would reach it. Rewriting the UDP host to loopback is a
-  separate change.
+- **The `--udp-listen` host does not restrict the bind.** That was already so
+  before this change; it is now stated in the flag's help instead of being
+  fixed here.
 
 ## 3. Alternatives not taken
 

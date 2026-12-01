@@ -66,6 +66,28 @@ func TestCheckProxyViaDialsLoopback(t *testing.T) {
 	}
 }
 
+func TestDeriveProxyVia(t *testing.T) {
+	cases := []struct {
+		ws, udp, want string
+	}{
+		{"0.0.0.0:8540", "", "ws:0.0.0.0:8540-*"},
+		{"0.0.0.0:8540", "192.0.2.14:8541", "ws:0.0.0.0:8540-*"},
+		// The UDP leg binds every interface whatever the host says, so a
+		// UDP-only runner's agents dial loopback.
+		{"", "192.0.2.14:8541", "udp:127.0.0.1:8541-*"},
+		{"", ":8541", "udp:127.0.0.1:8541-*"},
+	}
+	for _, c := range cases {
+		got, err := deriveProxyVia(ListenConfig{WSListen: c.ws, UDPListen: c.udp})
+		if err != nil || got != c.want {
+			t.Errorf("deriveProxyVia(ws=%q udp=%q) = %q, %v; want %q", c.ws, c.udp, got, err, c.want)
+		}
+		if err := checkProxyViaDialsLoopback(got); c.ws == "" && err != nil {
+			t.Errorf("UDP-only %q: derived %q is refused: %v", c.udp, got, err)
+		}
+	}
+}
+
 // TestListenRefusesNonLoopbackProxyAddr: a --listen whose host is neither
 // unspecified nor loopback makes the runner's own agents dial the proxy from a
 // non-loopback address, which the proxy refuses. ListenAndServe must say so at

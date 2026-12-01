@@ -59,16 +59,14 @@ func ListenAndServe(ctx context.Context, cfg ListenConfig) error {
 	}
 
 	// Phase B: tell driveAfterConn (and through it, BuildAgentEnv) where agents
-	// should dial for the proxy. Prefer WSListen if set; UDP-only listen uses
-	// the UDPListen addr with "udp" transport. Checked before binding: a
-	// runner whose agents would be refused by its own proxy must not start.
+	// should dial for the proxy. Checked before binding: a runner whose agents
+	// would be refused by its own proxy must not start.
 	if cfg.Config.ProxyVia == "" {
-		switch {
-		case cfg.WSListen != "":
-			cfg.Config.ProxyVia = "ws:" + cfg.WSListen + "-*"
-		case cfg.UDPListen != "":
-			cfg.Config.ProxyVia = "udp:" + cfg.UDPListen + "-*"
+		via, err := deriveProxyVia(cfg)
+		if err != nil {
+			return err
 		}
+		cfg.Config.ProxyVia = via
 	}
 	if err := checkProxyViaDialsLoopback(cfg.Config.ProxyVia); err != nil {
 		return fmt.Errorf("runner: listen address: %w", err)
@@ -425,6 +423,23 @@ func buildListenEndpoint(cfg ListenConfig, wsPath string) (objproto.Endpoint, *h
 		}()
 		return ds.Endpoint, httpServer, httpServerDone, nil
 	}
+}
+
+// deriveProxyVia is the address this runner's agents dial for the proxy.
+// WSListen wins when set: the http.Server binds exactly that host. A UDP-only
+// runner is always dialed at 127.0.0.1, because buildListenEndpoint passes the
+// UDP leg only the port and the socket binds every interface; the host in
+// UDPListen would otherwise send agents to a non-loopback address the proxy
+// refuses (agentProxySourceAllowed).
+func deriveProxyVia(cfg ListenConfig) (string, error) {
+	if cfg.WSListen != "" {
+		return "ws:" + cfg.WSListen + "-*", nil
+	}
+	port, err := parseListenPortRunner(cfg.UDPListen)
+	if err != nil {
+		return "", fmt.Errorf("runner: udp listen %q: %w", cfg.UDPListen, err)
+	}
+	return fmt.Sprintf("udp:127.0.0.1:%d-*", port), nil
 }
 
 // parseListenPortRunner accepts "host:port" or ":port" and returns the port.
