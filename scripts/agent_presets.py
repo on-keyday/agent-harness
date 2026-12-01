@@ -364,7 +364,8 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         #
         # HOST TOOLS — a --no-interactive run cannot ask for approval and
         # denies every tool call that is not pre-trusted. Nothing here trusts
-        # tools on the host; a host one-shot answers without tools unless the
+        # tools on the host but harness-cli (the agent's one allow rule); a
+        # host one-shot answers without other tools unless the
         # task passes `--agent-arg --trust-tools=...` or --trust-all-tools.
         # The sandbox twin carries --trust-all-tools.
         #
@@ -377,10 +378,18 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         # stderr); `--resume` added recalls the previous turn; the interactive
         # forms start the TUI under a PTY and an interactive `--resume` shows
         # the earlier turns. No kiro process outlived any run.
-        "oneshotArgv": "chat --no-interactive --v3 --trust-workspace {args} -- {prompt}",
-        "resumeOneshotArgv": "chat --no-interactive --v3 --trust-workspace --resume {args} -- {prompt}",
-        "interactiveArgv": "chat --v3 --trust-workspace {args}",
-        "resumeInteractiveArgv": "chat --v3 --trust-workspace --resume {args}",
+        #
+        # --agent harness on all four: the custom agent the runner writes into
+        # every worktree (runner/settings.go kiroAgentName), kiro_default plus
+        # one allow rule, so harness-cli runs without an approval prompt. Kiro
+        # reads no allow rule from a worktree file except an agent's, and an
+        # agent's rule holds only while it runs. Measured (2026-12-02): under
+        # it AGENTS.md, steering and listed skills load, `harness-cli ping` ran
+        # headless and `ls` was refused.
+        "oneshotArgv": "chat --no-interactive --v3 --trust-workspace --agent harness {args} -- {prompt}",
+        "resumeOneshotArgv": "chat --no-interactive --v3 --trust-workspace --agent harness --resume {args} -- {prompt}",
+        "interactiveArgv": "chat --v3 --trust-workspace --agent harness {args}",
+        "resumeInteractiveArgv": "chat --v3 --trust-workspace --agent harness --resume {args}",
         "interactivePrompt": "typed",
         "transcriptStore": "kiro",
         "streamAdapter": "",

@@ -125,13 +125,70 @@ var kiroHookEntries = []harnessHookEntry{
 // hook set, so this one is the harness's alone (HarnessInjectedPaths).
 var kiroHooksFile = filepath.Join(".kiro", "hooks", "harness.json")
 
+// kiroAgentName is the Kiro custom agent every kiro preset template selects
+// (`--agent harness`), and kiroAgentFile where the runner writes it.
+//
+// It exists for one rule: harness-cli runs without an approval prompt. Kiro
+// reads no allow rule from a worktree file except a custom agent's own: its
+// user rules are global to the host and its workspace rules live under
+// ~/.kiro/workspace-roots/<hash>/, outside any repo by design. An agent's
+// rule applies only while that agent runs, so this reaches the harness's
+// tasks and nothing else on the host. Kiro splits a compound command and
+// checks each part, so `harness-cli x && rm y` still asks for the rm.
+//
+// What a custom agent does NOT inherit from kiro_default is listed here,
+// measured with kiro-cli 3.8.0 (2026-12-02), headless, a marker in each source:
+// AGENTS.md and .kiro/steering reached the custom agent with no resources
+// listed; a skill under .agents/skills did not, and did once listed as a
+// skill:// resource. So the skill directories kiro_default reads are listed.
+// MCP servers come from mcp.json only with includeMcpJson, as they do for
+// kiro_default (docs; not measured). The file is written whole: it is the
+// harness's (HarnessInjectedPaths), and a repo's own agent of that name loses
+// to it, which is the point.
+const kiroAgentName = "harness"
+
+var kiroAgentFile = filepath.Join(".kiro", "agents", kiroAgentName+".json")
+
+// writeKiroAgent writes the harness's Kiro custom agent whole.
+func writeKiroAgent(worktreeDir string) error {
+	path := filepath.Join(worktreeDir, kiroAgentFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	agent := map[string]any{
+		"name":           kiroAgentName,
+		"description":    "A task the agent harness started: kiro_default plus harness-cli without an approval prompt",
+		"tools":          []string{"*"},
+		"includeMcpJson": true,
+		"resources": []string{
+			"skill://.kiro/skills/*/SKILL.md",
+			"skill://.agents/skills/*/SKILL.md",
+			"skill://~/.kiro/skills/*/SKILL.md",
+			"skill://~/.agents/skills/*/SKILL.md",
+		},
+		"permissions": map[string]any{
+			"rules": []map[string]any{{
+				"capability": "shell",
+				"match":      []string{"harness-cli *"},
+				"effect":     "allow",
+			}},
+		},
+	}
+	out, err := json.MarshalIndent(agent, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(out, '\n'), 0o644)
+}
+
 // harnessAllowEntry is the single permissions.allow entry the runner
 // injects so the agent can call harness-cli freely.
 const harnessAllowEntry = "Bash(harness-cli *)"
 
 // WriteAgentSettings merges the runner's hooks into .claude/settings.json,
-// .codex/hooks.json and .agents/hooks.json, and writes .kiro/hooks/harness.json.
-// Only Claude settings receive a permission allow-entry.
+// .codex/hooks.json and .agents/hooks.json, and writes .kiro/hooks/harness.json
+// and .kiro/agents/harness.json. Claude's settings and Kiro's agent are the
+// two that carry a harness-cli allow rule.
 //
 // Hooks injected:
 //
@@ -193,7 +250,7 @@ const harnessAllowEntry = "Bash(harness-cli *)"
 func WriteAgentSettings(worktreeDir string) error {
 	// One runtime's malformed configuration must not prevent the other
 	// runtime's hooks from being installed.
-	return errors.Join(writeClaudeSettings(worktreeDir), writeCodexHooks(worktreeDir), writeAgyHooks(worktreeDir), writeKiroHooks(worktreeDir))
+	return errors.Join(writeClaudeSettings(worktreeDir), writeCodexHooks(worktreeDir), writeAgyHooks(worktreeDir), writeKiroHooks(worktreeDir), writeKiroAgent(worktreeDir))
 }
 
 // writeKiroHooks writes the harness's Kiro hook file whole. Unlike the other

@@ -310,9 +310,15 @@ Arguments: $ARGUMENTS
      runner's `.kiro/hooks/harness.json` included, which is what delivers the
      inbox and reports lifecycle. The cost: a repo that commits its own
      `.kiro/` hooks or MCP servers gets them run without the question.
-   - **A host one-shot gets no tools.** `--no-interactive` cannot ask for
+   - **`harness-cli` runs without a prompt; nothing else does.** Every
+     template selects `--agent harness`, a custom agent the runner writes to
+     `.kiro/agents/harness.json` in each worktree: kiro_default plus one
+     allow rule for `harness-cli *` (kiro reads allow rules from no other
+     worktree file). It lists the skill directories itself, since a custom
+     agent does not inherit skills; AGENTS.md and steering it does inherit.
+   - **A host one-shot gets no other tools.** `--no-interactive` cannot ask for
      approval and denies every tool not pre-trusted; the host preset trusts
-     none. Pass `--agent-arg --trust-tools=<ids>` (or `--trust-all-tools`) per
+     none but `harness-cli`. Pass `--agent-arg --trust-tools=<ids>` (or `--trust-all-tools`) per
      task when a host one-shot needs them. `sandbox-kiro` carries
      `--trust-all-tools`, mounts `~/.kiro` and `~/.local/share/kiro-cli`
      (the login is in the container), and needs kiro's hosts for the login's

@@ -11,7 +11,7 @@ func TestHarnessInjectedPathsCoverNewInjections(t *testing.T) {
 		}
 		return false
 	}
-	for _, want := range []string{"AGENTS.md", "GEMINI.md", ".agents/skills/", ".codex/hooks.json", ".agents/hooks.json", ".kiro/hooks/harness.json"} {
+	for _, want := range []string{"AGENTS.md", "GEMINI.md", ".agents/skills/", ".codex/hooks.json", ".agents/hooks.json", ".kiro/hooks/harness.json", ".kiro/agents/harness.json"} {
 		if !has(want) {
 			t.Errorf("HarnessInjectedPaths missing %q (writer/list out of sync)", want)
 		}

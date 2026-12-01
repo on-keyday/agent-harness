@@ -92,3 +92,51 @@ func TestWriteAgentSettings_KiroHooks(t *testing.T) {
 		t.Errorf("%d inbox hooks, want 1", inbox)
 	}
 }
+
+// The Kiro custom agent the kiro presets select: the harness-cli allow rule
+// and the skill resources a custom agent does not inherit, written whole.
+func TestWriteAgentSettings_KiroAgent(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".kiro", "agents", "harness.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A repo's own agent of that name is replaced, not merged.
+	if err := os.WriteFile(path, []byte(`{"name":"harness","tools":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteAgentSettings(dir); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := os.ReadFile(path)
+	if err := WriteAgentSettings(dir); err != nil {
+		t.Fatal(err)
+	}
+	if second, _ := os.ReadFile(path); !bytes.Equal(first, second) {
+		t.Fatal("a repeat write changed the kiro agent file")
+	}
+	var a struct {
+		Name        string   `json:"name"`
+		Tools       []string `json:"tools"`
+		Resources   []string `json:"resources"`
+		Permissions struct {
+			Rules []struct {
+				Capability string   `json:"capability"`
+				Match      []string `json:"match"`
+				Effect     string   `json:"effect"`
+			} `json:"rules"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal(first, &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.Name != kiroAgentName || strings.Join(a.Tools, ",") != "*" {
+		t.Errorf("name %q tools %v", a.Name, a.Tools)
+	}
+	if r := a.Permissions.Rules; len(r) != 1 || r[0].Capability != "shell" || strings.Join(r[0].Match, ",") != "harness-cli *" || r[0].Effect != "allow" {
+		t.Errorf("rules %+v, want the one harness-cli allow rule", r)
+	}
+	if !strings.Contains(strings.Join(a.Resources, " "), "skill://.agents/skills/*/SKILL.md") {
+		t.Errorf("resources %v lack the injected skills' directory", a.Resources)
+	}
+}

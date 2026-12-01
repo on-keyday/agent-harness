@@ -340,6 +340,8 @@ class ExpandAgentsPresetTest(unittest.TestCase):
                 self.assertEqual(argv[0], "chat")
                 self.assertIn("--v3", argv)
                 self.assertIn("--trust-workspace", argv)
+                # The runner-written custom agent that allows harness-cli.
+                self.assertEqual(argv[argv.index("--agent") + 1], "harness")
                 if "oneshot" in flag:
                     self.assertEqual(argv[-2:], ["--", "{prompt}"])
                     self.assertIn("--no-interactive", argv)
