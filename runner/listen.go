@@ -58,6 +58,22 @@ func ListenAndServe(ctx context.Context, cfg ListenConfig) error {
 		wsPath = connauth.WebSocketPath
 	}
 
+	// Phase B: tell driveAfterConn (and through it, BuildAgentEnv) where agents
+	// should dial for the proxy. Prefer WSListen if set; UDP-only listen uses
+	// the UDPListen addr with "udp" transport. Checked before binding: a
+	// runner whose agents would be refused by its own proxy must not start.
+	if cfg.Config.ProxyVia == "" {
+		switch {
+		case cfg.WSListen != "":
+			cfg.Config.ProxyVia = "ws:" + cfg.WSListen + "-*"
+		case cfg.UDPListen != "":
+			cfg.Config.ProxyVia = "udp:" + cfg.UDPListen + "-*"
+		}
+	}
+	if err := checkProxyViaDialsLoopback(cfg.Config.ProxyVia); err != nil {
+		return fmt.Errorf("runner: listen address: %w", err)
+	}
+
 	ep, httpServer, httpServerDone, err := buildListenEndpoint(cfg, wsPath)
 	if err != nil {
 		return err
@@ -83,18 +99,6 @@ func ListenAndServe(ctx context.Context, cfg ListenConfig) error {
 		"ws", cfg.WSListen,
 		"udp", cfg.UDPListen,
 		"path", wsPath)
-
-	// Phase B: tell driveAfterConn (and through it, BuildAgentEnv) where agents
-	// should dial for the proxy. Prefer WSListen if set; UDP-only listen uses
-	// the UDPListen addr with "udp" transport.
-	if cfg.Config.ProxyVia == "" {
-		switch {
-		case cfg.WSListen != "":
-			cfg.Config.ProxyVia = "ws:" + cfg.WSListen + "-*"
-		case cfg.UDPListen != "":
-			cfg.Config.ProxyVia = "udp:" + cfg.UDPListen + "-*"
-		}
-	}
 
 	// sessionRef is shared across all accepted conns so the agent-proxy
 	// handler (for agent dials) can look up the live server-conn session
@@ -300,6 +304,15 @@ func (s *serverConnSlot) drain(d time.Duration) {
 // → ack → Close, all inside runAgentProxyCeremony, then this defer fires).
 func handleAgentProxyConn(ctx context.Context, cfg Config, sessionRef *atomic.Pointer[Session], ep objproto.Endpoint, pc *peer.Conn, first firstMsgT) {
 	defer pc.Close()
+
+	if remote := pc.Connection().ConnectionID(); !agentProxySourceAllowed(remote) {
+		// No EstablishResponse: this runner's own agents arrive from loopback
+		// (ListenAndServe refuses to start otherwise), so whoever is refused
+		// here is not one of them.
+		cfg.Logger.Warn("agent proxy: refused a request from a non-loopback address",
+			"remote", remote.String())
+		return
+	}
 
 	var envelope protocol.ProxyControl
 	if _, err := envelope.Decode(first.payload); err != nil {

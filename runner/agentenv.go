@@ -153,6 +153,24 @@ func OneshotPagerEnv() []string {
 	return []string{"PAGER=cat", "GIT_PAGER=cat", "SYSTEMD_PAGER=cat"}
 }
 
+// checkProxyViaDialsLoopback refuses a ProxyVia whose dial target — what
+// BuildAgentEnv hands the agents — is not a loopback address. The proxy serves
+// loopback sources only (agentProxySourceAllowed), and an agent dialing a
+// non-loopback address of its own host arrives from that address, so such a
+// runner would start with agents that cannot reach the server. A host name is
+// resolved here the way the agent will resolve it.
+func checkProxyViaDialsLoopback(via string) error {
+	dial := rewriteProxyViaForLocalDial(via)
+	cid, err := objproto.ParseConnectionID(dial, objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
+	if err != nil {
+		return fmt.Errorf("agents would dial the proxy at %s, which does not resolve: %v", dial, err)
+	}
+	if !agentProxySourceAllowed(cid) {
+		return fmt.Errorf("agents would dial the proxy at %s and arrive from that address, but the proxy serves loopback sources only: listen on an unspecified host (0.0.0.0, ::, or empty) or a loopback one", dial)
+	}
+	return nil
+}
+
 // rewriteProxyViaForLocalDial converts a runner-listen-side bind address
 // inside a ConnectionID string into one suitable for the agent (same host)
 // to dial.

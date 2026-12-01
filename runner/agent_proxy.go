@@ -23,6 +23,18 @@ type proxyHandlerState struct {
 	taskExists    func(taskID protocol.TaskID) bool
 }
 
+// agentProxySourceAllowed reports whether a proxy request from cid is served.
+// Only a loopback source is: the agents this proxy exists for run on the
+// runner's own host and dial it at a loopback address (checkProxyViaDialsLoopback),
+// while the same listen socket also takes the server's reverse dial and may be
+// reachable from the internet. A ProxyRequest's task_id is only claimed, so
+// without this any host that reaches the socket and knows a task id gets a
+// forwarding path to the server and can hold the session's one chained-relay
+// slot (Session.BeginChainedRelay).
+func agentProxySourceAllowed(cid objproto.ConnectionID) bool {
+	return cid.Addr.Addr().Unmap().IsLoopback()
+}
+
 // validateProxyRequest computes the response status for a given agent CID
 // and requested task ID, applying the four error conditions in the spec.
 func (s *proxyHandlerState) validateProxyRequest(agentCID objproto.ConnectionID, taskID protocol.TaskID) protocol.ProxyEstablishResponse {
