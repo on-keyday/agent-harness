@@ -486,6 +486,13 @@ creator target or the run-bit condition fails them by name.
   against this branch: `PASS: 349 cases on each revision; 3 decided cases
   changed as decided; no other differences` — the 343 cases of the D14–D16
   run plus the six `parent` cases on each revision.
+- After the D17 rework (`39f20c5b`): `make test` and `make test-integration`
+  (exit 0) and `python3 scripts/verify_authz` again, with the same result:
+  349 cases on each revision, the three decided ones changed as decided, no
+  other differences. The rework's review fixes that follow change only the
+  paths a revocation between dispatch and the handler reaches (an action
+  edit then refuses; the stored grant's bound-task read is a read-only
+  permit) and `scheduleBinding`'s binding read; `make test` exit 0.
 - The parent row's encoded bytes stay pinned
   (`TestParentRowMatchesClearListReference`, sha256 unchanged through
   Tasks 2–5); the G2 negative controls are the fixtures and the run above.
