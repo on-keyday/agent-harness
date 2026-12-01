@@ -74,10 +74,7 @@ func (h *TaskHandler) execGate(p gate.Principal, admitted gate.TaskPermit, body 
 	if inv == nil || body.Argv.ArgvLen != 0 {
 		return nil, nil, none, protocol.ExecRunStatus_BadBody
 	}
-	if h.Actions == nil {
-		return nil, nil, none, protocol.ExecRunStatus_NoSuchAction
-	}
-	rec, ok := h.Actions.Get(inv.Id.Id)
+	rec, ok := h.actionFor(admitted, inv.Id.Id)
 	if !ok {
 		return nil, nil, none, protocol.ExecRunStatus_NoSuchAction
 	}

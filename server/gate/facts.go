@@ -57,6 +57,9 @@ type StoredSchedule struct {
 	Grant     authority.Grant
 	Record    bool
 	BoundTask string
+	// Creator is the task that created the schedule ("" = the operator):
+	// the schedule's target while it has no bound task.
+	Creator string
 }
 
 // ForwardFacts is one registered port forward: what a forward permit is

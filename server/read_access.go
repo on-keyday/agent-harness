@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // The accessors a request path reads stores through (authz gate spec §5.6).
@@ -157,16 +158,34 @@ func grantOnto[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], idHex string) 
 	return grantBaseOf(idHex, t, ok)
 }
 
-// boundGrantBase is the grant base of a schedule's bound task, for the grant
-// a schedule stores: the schedule's own admission (schedulePower,
-// scheduleReach) has checked the task's reach, and has no task-bound permit
-// for a binding it leaves unchanged. Three bounds, not the record.
-func (h *TaskHandler) boundGrantBase(idHex string) grantBase {
-	if idHex == "" {
-		return grantBase{}
+// scheduleOf is the schedule a ScheduleReadable permit names.
+func scheduleOf[L gate.ScheduleReadable](h *TaskHandler, p gate.Permit[L]) (Schedule, bool) {
+	id, ok := gate.ReadSchedule(p)
+	if !ok || h.Sched == nil || h.Sched.Store == nil {
+		return Schedule{}, false
 	}
-	t, ok := h.Tasks.Get(idHex)
-	return grantBaseOf(idHex, t, ok)
+	return h.Sched.Store.Get(id)
+}
+
+// readableSchedules is every schedule p may read, in the store's order.
+func (h *TaskHandler) readableSchedules(p gate.Principal) []Schedule {
+	var out []Schedule
+	for _, sc := range h.Sched.Store.List() {
+		if p.ScheduleReadable(scheduleTarget(sc)) {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
+// boundTaskStatus is the status of the task sc is bound to, for a schedule p
+// may read (F7 of the spec's §6.2: the bound task need not be visible).
+func (h *TaskHandler) boundTaskStatus(p gate.Principal, sc Schedule) (protocol.TaskStatus, bool) {
+	if sc.State != protocol.ScheduleTaskState_Bound || !p.ScheduleReadable(scheduleTarget(sc)) {
+		return 0, false
+	}
+	t, ok := h.Tasks.Get(sc.TaskID)
+	return t.Status, ok
 }
 
 // peekResume is the repo and kind of the task a resume permit names.
@@ -329,4 +348,104 @@ func scheduleBindingOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], taskHe
 	}
 	other, bound = h.Sched.Store.BoundTo(taskHex)
 	return other, bound, true
+}
+
+// reachableRunnerKeys is every enrolled key r covers, in the store's order.
+func (h *TaskHandler) reachableRunnerKeys(r gate.RunnerReach) []RunnerKeyRecord {
+	var out []RunnerKeyRecord
+	for _, rec := range h.RunnerKeys.List() {
+		if r.Covers(rec.Bound) {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// reachableRunnerKey is the enrolled key prefix names among those r covers:
+// a key out of reach can neither be named nor make a prefix ambiguous.
+func (h *TaskHandler) reachableRunnerKey(r gate.RunnerReach, prefix string) (RunnerKeyRecord, error) {
+	return h.RunnerKeys.ResolveIn(prefix, func(rec RunnerKeyRecord) bool { return r.Covers(rec.Bound) })
+}
+
+// reachableRunners is every connected runner whose binding r covers.
+func (h *TaskHandler) reachableRunners(r gate.RunnerReach) []RunnerEntry {
+	var out []RunnerEntry
+	for _, e := range h.Registry.List() {
+		if r.Covers(e.boundTaskIDs()) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// runnerConnected reports whether runner connection cid, admitted through r,
+// is still registered.
+func (h *TaskHandler) runnerConnected(r gate.RunnerReach, cid objproto.ConnectionID) bool {
+	if !r.Valid() {
+		return false
+	}
+	_, ok := h.Registry.Get(cid)
+	return ok
+}
+
+// runnerKeyForDial is the enrolled key a dial record names: runner_dial's
+// central bit covers every runner, so p must hold it.
+func (h *TaskHandler) runnerKeyForDial(p gate.Principal, prefix string) (RunnerKeyRecord, error) {
+	if !p.Has(requiredCentral(protocol.TaskControlKind_RunnerDialAdd)) {
+		return RunnerKeyRecord{}, ErrKeyNotFound
+	}
+	return h.RunnerKeys.Resolve(prefix)
+}
+
+// runnerForHostLog is the connected runner a host log request names:
+// host_log's central bit covers every runner, so p must hold it.
+func (h *TaskHandler) runnerForHostLog(p gate.Principal, rid protocol.RunnerID) (RunnerEntry, bool) {
+	if !p.Has(requiredCentral(protocol.TaskControlKind_HostLog)) {
+		return RunnerEntry{}, false
+	}
+	return h.Registry.GetByIdentity(rid)
+}
+
+// actionDefinitions is every action definition, for the action_list request
+// c the router admitted: a definition is server configuration, which every
+// caller the list's clause admits (action_admin or exec_run) may read whole.
+func (h *TaskHandler) actionDefinitions(c *call) []protocol.ActionRecord {
+	if h.Actions == nil || c.Req().Header.Kind != protocol.TaskControlKind_ActionList {
+		return nil
+	}
+	return h.Actions.List()
+}
+
+// actionFor is the definition an exec names, for the open the router
+// admitted on its target (an OpenExecRun admission).
+func (h *TaskHandler) actionFor(admitted gate.TaskPermit, id [16]byte) (protocol.ActionRecord, bool) {
+	target, ok := gate.ReadTarget(admitted)
+	if !ok || !admitted.Covers(target, uint64(protocol.TaskControlKind_OpenExecRun)) || h.Actions == nil {
+		return protocol.ActionRecord{}, false
+	}
+	return h.Actions.Get(id)
+}
+
+// actionHolders is every task and schedule whose grant names action id, for
+// an edit of it by a caller holding action_admin (F8 of the spec's §6.2:
+// counted over every task and schedule, seen or not).
+func (h *TaskHandler) actionHolders(p gate.Principal, id [16]byte) ([]TaskEntry, []Schedule) {
+	if !p.Has(requiredCentral(protocol.TaskControlKind_ActionPut)) {
+		return nil, nil
+	}
+	var tasks []TaskEntry
+	for _, t := range h.Tasks.List(0) {
+		if t.Scope.NamesAction(id) {
+			tasks = append(tasks, t)
+		}
+	}
+	var schedules []Schedule
+	if h.Sched != nil && h.Sched.Store != nil {
+		for _, sc := range h.Sched.Store.List() {
+			if sc.Grant.Scope.NamesAction(id) {
+				schedules = append(schedules, sc)
+			}
+		}
+	}
+	return tasks, schedules
 }

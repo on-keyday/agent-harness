@@ -32,16 +32,13 @@ func (h *TaskHandler) handleRunnerKick(conn ConnHandle, requestID uint32, p gate
 	}
 
 	prefix := strings.ToLower(string(r.Prefix))
+	reach := h.enrollReach(p)
 	var matches []RunnerEntry
 	if len(prefix) >= 8 && len(prefix) <= 32 {
 		// Only runners whose key the caller's runner_enroll scope reaches
 		// (bound enrollment, C1): one outside answers not_found, and cannot
 		// make a prefix ambiguous either.
-		all, allowed := h.enrollReach(p)
-		for _, e := range h.Registry.List() {
-			if !reachesBinding(all, allowed, e.boundTaskIDs()) {
-				continue
-			}
+		for _, e := range h.reachableRunners(reach) {
 			if strings.HasPrefix(e.Identity.Hex(), prefix) {
 				matches = append(matches, e)
 			}
@@ -104,7 +101,7 @@ func (h *TaskHandler) handleRunnerKick(conn ConnHandle, requestID uint32, p gate
 	go func() {
 		deadline := time.Now().Add(wait)
 		for time.Now().Before(deadline) {
-			if _, ok := h.Registry.Get(e.ID); !ok {
+			if !h.runnerConnected(reach, e.ID) {
 				reply(protocol.RunnerKickStatus_Left, body)
 				return
 			}

@@ -292,21 +292,13 @@ func scheduleTarget(sc Schedule) string {
 // Reading also admits a schedule_run holder's run reach (scheduleReadReach).
 // A schedule with no target is the operator's.
 func (h *TaskHandler) scheduleReach(who caller, sc Schedule) bool {
-	target := scheduleTarget(sc)
-	if target == "" {
-		return who.IsOperator()
-	}
-	return who.InScope(requiredCentral(protocol.TaskControlKind_ScheduleEdit), target)
+	return who.ScheduleManaged(scheduleTarget(sc))
 }
 
 // scheduleRunReach uses the run bit's own scope independently of management
 // reach. No target means the schedule belongs to the operator.
 func (h *TaskHandler) scheduleRunReach(who caller, sc Schedule) bool {
-	target := scheduleTarget(sc)
-	if target == "" {
-		return who.IsOperator()
-	}
-	return who.InScope(requiredCentral(protocol.TaskControlKind_ScheduleRun), target)
+	return who.ScheduleRunReached(scheduleTarget(sc))
 }
 
 // scheduleReadReach preserves reads through management reach without requiring
@@ -314,8 +306,7 @@ func (h *TaskHandler) scheduleRunReach(who caller, sc Schedule) bool {
 // An absent run bit must not widen an existing read restriction through its
 // default scope. This predicate is never used to authorize mutations.
 func (h *TaskHandler) scheduleReadReach(who caller, sc Schedule) bool {
-	return h.scheduleReach(who, sc) ||
-		(who.Has(requiredCentral(protocol.TaskControlKind_ScheduleRun)) && h.scheduleRunReach(who, sc))
+	return who.ScheduleReadable(scheduleTarget(sc))
 }
 
 // scheduleOwnTask is S-D20: the caller is the task bound to sc.
@@ -328,8 +319,9 @@ func (h *TaskHandler) scheduleOwnTask(who caller, sc Schedule) bool {
 // exists: an unknown id and one out of reach answer alike (never
 // permission_denied, so ids are not probed).
 func (h *TaskHandler) scheduleFor(who caller, id protocol.ScheduleID) (Schedule, *protocol.ScheduleResponse) {
-	sc, ok := h.Sched.Store.Get(hex.EncodeToString(id.Id[:]))
-	if !ok || !h.scheduleReach(who, sc) {
+	permit, _ := who.RequireScheduleManage(hex.EncodeToString(id.Id[:]))
+	sc, ok := scheduleOf(h, permit)
+	if !ok {
 		r := scheduleRefusal(protocol.ScheduleStatus_NoSuchSchedule, "")
 		return Schedule{}, &r
 	}
@@ -442,8 +434,8 @@ func grantRequestOver(stored authority.Grant, spec *protocol.ScheduleSpec, conds
 // ("" = the task it will create). Every half of r is present (a create over a
 // task builds it with grantRequestOver, as an edit does), so the whole grant
 // is bounded by the granter and a firing writes it whole.
-func (h *TaskHandler) storedGrant(g *authority.Granter, r grantRequest, idHex string) (authority.Grant, error) {
-	u, err := h.grantFor(g, r, h.boundGrantBase(idHex))
+func (h *TaskHandler) storedGrant(g *authority.Granter, r grantRequest, base grantBase) (authority.Grant, error) {
+	u, err := h.grantFor(g, r, base)
 	if err != nil {
 		return authority.Grant{}, err
 	}
@@ -458,8 +450,9 @@ func (h *TaskHandler) scheduleBinding(who caller, taskHex, own string) (TaskEntr
 		r := scheduleRefusal(st, format, args...)
 		return TaskEntry{}, &r
 	}
-	t, ok := h.Tasks.Get(taskHex)
-	if !ok || !who.InScope(requiredCentral(protocol.TaskControlKind_ScheduleEdit), taskHex) {
+	target, _ := who.RequireScheduleEditTarget(taskHex)
+	t, ok := taskFor(h, target)
+	if !ok {
 		return fail(protocol.ScheduleStatus_TaskNotReachable, "no task %s within your reach", short(taskHex))
 	}
 	// A firing resumes its task onto a runner; a credential task has none and
@@ -808,7 +801,7 @@ func (h *TaskHandler) scheduleCreateChecked(state gate.Permit[gate.ScheduleState
 	if err != nil {
 		return scheduleRefusal(protocol.ScheduleStatus_BadGrantConditions, "%s", err.Error())
 	}
-	grant, err := h.storedGrant(g, req, d.bindTask)
+	grant, err := h.storedGrant(g, req, grantOnto(h, bind, d.bindTask))
 	if err != nil {
 		return scheduleGrantRefusal(err)
 	}
@@ -950,7 +943,18 @@ func (h *TaskHandler) scheduleEditChecked(state gate.Permit[gate.ScheduleState],
 	if err != nil {
 		return scheduleRefusal(protocol.ScheduleStatus_BadGrantConditions, "%s", err.Error())
 	}
-	grant, err := h.storedGrant(g, greq, boundHex)
+	base := grantBase{}
+	switch {
+	case boundHex != "" && boundHex == d.bindTask:
+		base = grantOnto(h, bind, boundHex)
+	case boundHex != "":
+		boundRead, ok := who.RequireScheduleBound(boundHex)
+		if !ok {
+			return scheduleRefusal(protocol.ScheduleStatus_InternalError, "a schedule edit without its bound task's reach")
+		}
+		base = grantOnto(h, boundRead, boundHex)
+	}
+	grant, err := h.storedGrant(g, greq, base)
 	if err != nil {
 		return scheduleGrantRefusal(err)
 	}
@@ -1067,7 +1071,8 @@ func (h *TaskHandler) scheduleRun(who caller, id protocol.ScheduleID) (protocol.
 	// An early answer from a lock-free read, so a refusal comes before
 	// NotReady; the authoritative check is the one the firing makes under its
 	// mutex, against the state it acts on.
-	sc, ok := ops.Store.Get(idHex)
+	runReach, _ := who.RequireScheduleRunReach(idHex)
+	sc, ok := scheduleOf(h, runReach)
 	if !ok {
 		return scheduleRefusal(protocol.ScheduleStatus_NoSuchSchedule, ""), 0
 	}
@@ -1085,7 +1090,7 @@ func (h *TaskHandler) scheduleRun(who caller, id protocol.ScheduleID) (protocol.
 		return scheduleRefusal(protocol.ScheduleStatus_InternalError, "the firing could not be recorded; nothing was started"), 0
 	}
 	msg := scheduleOutcomeName(outcome)
-	if after, ok := ops.Store.Get(idHex); ok {
+	if after, ok := scheduleOf(h, runReach); ok {
 		for i := len(after.History) - 1; i >= 0; i-- {
 			if e := after.History[i]; e.Outcome == outcome && e.Message != "" {
 				msg += ": " + e.Message
@@ -1184,12 +1189,12 @@ func historyEntryWire(e HistoryEntry) protocol.ScheduleHistoryEntry {
 
 // scheduleRow is one `schedule ls` line. The prompt is shown only where the
 // caller could read the target's prompt in `ls` (S-D17): its visible set.
-func (h *TaskHandler) scheduleRow(sc Schedule, visAll bool, visible map[string]bool) protocol.ScheduleRow {
+func (h *TaskHandler) scheduleRow(who caller, sc Schedule, visAll bool, visible map[string]bool) protocol.ScheduleRow {
 	row := protocol.ScheduleRow{Id: scheduleIDFromHex(sc.ID), TaskState: sc.State, NextAt: unixNano(sc.NextAt)}
 	if sc.State == protocol.ScheduleTaskState_Bound {
 		row.TaskId = taskIDFromHex(sc.TaskID)
-		if t, ok := h.Tasks.Get(sc.TaskID); ok {
-			row.TaskStatus = t.Status
+		if st, ok := h.boundTaskStatus(who.Principal, sc); ok {
+			row.TaskStatus = st
 		}
 	}
 	row.SetCron([]byte(sc.Cron))
@@ -1211,10 +1216,8 @@ func (h *TaskHandler) scheduleRow(sc Schedule, visAll bool, visible map[string]b
 func (h *TaskHandler) scheduleListBody(who caller) protocol.ScheduleListBody {
 	visAll, visible := who.VisibleSet()
 	var rows []protocol.ScheduleRow
-	for _, sc := range h.Sched.Store.List() {
-		if h.scheduleReadReach(who, sc) {
-			rows = append(rows, h.scheduleRow(sc, visAll, visible))
-		}
+	for _, sc := range h.readableSchedules(who.Principal) {
+		rows = append(rows, h.scheduleRow(who, sc, visAll, visible))
 	}
 	var body protocol.ScheduleListBody
 	body.SetRows(rows)
@@ -1222,14 +1225,15 @@ func (h *TaskHandler) scheduleListBody(who caller) protocol.ScheduleListBody {
 }
 
 func (h *TaskHandler) scheduleDetail(who caller, id protocol.ScheduleID) (*protocol.ScheduleDetail, *protocol.ScheduleResponse) {
-	sc, ok := h.Sched.Store.Get(hex.EncodeToString(id.Id[:]))
-	if !ok || !h.scheduleReadReach(who, sc) {
+	permit, _ := who.RequireScheduleRead(hex.EncodeToString(id.Id[:]))
+	sc, ok := scheduleOf(h, permit)
+	if !ok {
 		r := scheduleRefusal(protocol.ScheduleStatus_NoSuchSchedule, "")
 		return nil, &r
 	}
 	visAll, visible := who.VisibleSet()
 	d := &protocol.ScheduleDetail{
-		Row:        h.scheduleRow(sc, visAll, visible),
+		Row:        h.scheduleRow(who, sc, visAll, visible),
 		ExtraArgs:  protocol.AgentArgsFromStrings(sc.ExtraArgs),
 		Selector:   cloneSelector(sc.Selector),
 		Conditions: sc.Run.Cond.Wire(),

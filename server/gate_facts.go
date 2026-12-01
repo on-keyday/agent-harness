@@ -127,7 +127,7 @@ func (f gateFacts) Schedule(id string) (gate.StoredSchedule, bool) {
 	if sc.State == protocol.ScheduleTaskState_Bound {
 		bound = sc.TaskID
 	}
-	return gate.StoredSchedule{Grant: sc.Grant, Record: sc.Run.Record, BoundTask: bound}, true
+	return gate.StoredSchedule{Grant: sc.Grant, Record: sc.Run.Record, BoundTask: bound, Creator: sc.Creator}, true
 }
 
 // identityEntry is a recorded identity and the generation of the connection

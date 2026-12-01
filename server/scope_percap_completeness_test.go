@@ -158,8 +158,9 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// schedule names the task whose reach decides who may act on a schedule —
 	// its bound task, else its creator — and the task a verb binds; the handler
 	// checks both against this bit's own scope (pillar S, S-D17).
-	protocol.Capability_ScheduleEdit: {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_ScheduleEdit)"},
-	protocol.Capability_ScheduleRun:  {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_ScheduleRun)"},
+	// Resolved in the gate against the schedule's target (gate/schedule_read.go).
+	protocol.Capability_ScheduleEdit: {kind: capResolvedVia, via: ".ScheduleManaged("},
+	protocol.Capability_ScheduleRun:  {kind: capResolvedVia, via: ".ScheduleRunReached("},
 }
 
 // serverSources concatenates the package's non-test sources, which is what the
@@ -200,7 +201,9 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".ResumeTargetAllowed(") || strings.Contains(line, ".ResizeAllowed(") ||
 			// The same resolutions returning a permit (authz gate P2a).
 			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") ||
-			strings.Contains(line, ".RequireRekey(") || strings.Contains(line, ".RequireResumeTarget(") {
+			strings.Contains(line, ".RequireRekey(") || strings.Contains(line, ".RequireResumeTarget(") ||
+			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".ScheduleManaged(") ||
+			strings.Contains(line, ".ScheduleRunReached(") {
 			out = append(out, line)
 		}
 	}

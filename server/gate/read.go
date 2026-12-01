@@ -1,5 +1,11 @@
 package gate
 
+import (
+	"encoding/hex"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
 // Reads (spec §5.6). A request handler reads another task's record only
 // through a server accessor that takes one of the values below, so it has no
 // way to read a row the gate did not first admit.
@@ -86,3 +92,42 @@ func ReadTarget[L TaskRead](p Permit[L]) (string, bool) {
 	}
 	return p.target, true
 }
+
+// RunnerReach is a bit's reach over runner bindings, as a closed value: the
+// runner verbs (keys, unenroll, kick) read runner and key records through it.
+// A key or runner bound to tasks is covered when every bound task is in the
+// bit's action set; an unbound one only by a reach over every task, since an
+// unbound runner takes any task. The zero RunnerReach covers nothing.
+type RunnerReach struct {
+	all     bool
+	allowed map[string]bool
+	ok      bool
+}
+
+// RunnerReach is bit's reach over runner bindings.
+func (p Principal) RunnerReach(bit protocol.Capability) RunnerReach {
+	all, allowed := p.ActionSet(bit)
+	return RunnerReach{all: all, allowed: allowed, ok: true}
+}
+
+// Covers reports whether a key or runner bound to bound is in reach.
+func (r RunnerReach) Covers(bound []protocol.TaskID) bool {
+	if !r.ok {
+		return false
+	}
+	if r.all {
+		return true
+	}
+	if len(bound) == 0 {
+		return false
+	}
+	for _, id := range bound {
+		if !r.allowed[hex.EncodeToString(id.Id[:])] {
+			return false
+		}
+	}
+	return true
+}
+
+// Valid reports whether r came from a principal (the zero RunnerReach did not).
+func (r RunnerReach) Valid() bool { return r.ok }

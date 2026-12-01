@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // runner dial add / ls / rm — gated on runner_admin by authority.CentralCap
@@ -18,14 +19,14 @@ const (
 	dialMaxLabel          = 64
 )
 
-func (h *TaskHandler) handleRunnerDialAdd(conn ConnHandle, requestID uint32, r *protocol.RunnerDialAddRequest) {
-	status, id := h.runnerDialAdd(conn, r)
+func (h *TaskHandler) handleRunnerDialAdd(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.RunnerDialAddRequest) {
+	status, id := h.runnerDialAdd(conn, p, r)
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerDialAdd, RequestId: requestID}
 	resp.SetRunnerDialAdd(protocol.RunnerDialAddResponse{Status: status, Id: id})
 	respondAgent(conn, resp)
 }
 
-func (h *TaskHandler) runnerDialAdd(conn ConnHandle, r *protocol.RunnerDialAddRequest) (protocol.RunnerDialStatus, uint32) {
+func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protocol.RunnerDialAddRequest) (protocol.RunnerDialStatus, uint32) {
 	if h.RunnerDials == nil || h.Dials == nil || h.RunnerKeys == nil {
 		return protocol.RunnerDialStatus_InvalidCandidates, 0
 	}
@@ -48,7 +49,7 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, r *protocol.RunnerDialAddRe
 	if total > dialMaxCandidateBytes {
 		return protocol.RunnerDialStatus_InvalidCandidates, 0
 	}
-	key, err := h.RunnerKeys.Resolve(string(r.KeyPrefix))
+	key, err := h.runnerKeyForDial(p, string(r.KeyPrefix))
 	switch {
 	case errors.Is(err, ErrAmbiguousPrefix):
 		return protocol.RunnerDialStatus_AmbiguousKey, 0

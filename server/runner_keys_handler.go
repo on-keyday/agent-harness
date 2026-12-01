@@ -21,26 +21,8 @@ import (
 // unknown key does, so a scoped caller cannot learn what lies outside.
 
 // enrollReach is the caller's runner_enroll target set.
-func (h *TaskHandler) enrollReach(p gate.Principal) (all bool, allowed map[string]bool) {
-	return p.ActionSet(requiredCentral(protocol.TaskControlKind_RunnerEnroll))
-}
-
-// reachesBinding reports whether a runner_enroll target set covers a key
-// bound to bound: all of it when unbound (an unbound runner takes any task,
-// including ones not created yet), else every bound task.
-func reachesBinding(all bool, allowed map[string]bool, bound []protocol.TaskID) bool {
-	if all {
-		return true
-	}
-	if len(bound) == 0 {
-		return false
-	}
-	for _, id := range bound {
-		if !allowed[hex.EncodeToString(id.Id[:])] {
-			return false
-		}
-	}
-	return true
+func (h *TaskHandler) enrollReach(p gate.Principal) gate.RunnerReach {
+	return p.RunnerReach(requiredCentral(protocol.TaskControlKind_RunnerEnroll))
 }
 
 // enrolledBy names who enrolled a key: the caller's principal task, or the
@@ -65,7 +47,7 @@ func (h *TaskHandler) handleRunnerEnroll(conn ConnHandle, requestID uint32, p ga
 			status = protocol.RunnerKeyStatus_BadBinding
 			break
 		}
-		if all, allowed := h.enrollReach(p); !reachesBinding(all, allowed, bound) {
+		if !h.enrollReach(p).Covers(bound) {
 			status = protocol.RunnerKeyStatus_OutOfReach
 			break
 		}
@@ -130,8 +112,7 @@ func (h *TaskHandler) handleRunnerUnenroll(conn ConnHandle, requestID uint32, p 
 		reply(protocol.RunnerKeyStatus_InvalidKey, nil)
 		return
 	}
-	all, allowed := h.enrollReach(p)
-	rec, err := h.RunnerKeys.ResolveIn(prefix, func(r RunnerKeyRecord) bool { return reachesBinding(all, allowed, r.Bound) })
+	rec, err := h.reachableRunnerKey(h.enrollReach(p), prefix)
 	switch {
 	case errors.Is(err, ErrAmbiguousPrefix):
 		reply(protocol.RunnerKeyStatus_AmbiguousPrefix, nil)
@@ -175,11 +156,7 @@ func (h *TaskHandler) handleRunnerKeys(conn ConnHandle, requestID uint32, p gate
 	body := &protocol.RunnerKeysBody{}
 	var rows []protocol.RunnerKeyRow
 	if h.RunnerKeys != nil {
-		all, allowed := h.enrollReach(p)
-		for _, rec := range h.RunnerKeys.List() {
-			if !reachesBinding(all, allowed, rec.Bound) {
-				continue
-			}
+		for _, rec := range h.reachableRunnerKeys(h.enrollReach(p)) {
 			row := protocol.RunnerKeyRow{EnrolledAtUnixMs: uint64(rec.EnrolledAt.UnixMilli())}
 			row.SetBound(rec.Bound)
 			copy(row.Key[:], rec.Key)

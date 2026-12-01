@@ -142,10 +142,11 @@ func (h *TaskHandler) handleActionRemove(who caller, req protocol.ActionRemoveRe
 // handleActionList writes every action on a send stream. Every caller that
 // passed the gate (action_admin or exec_run) sees every action: a definition
 // is server configuration, not a per-task object.
-func (h *TaskHandler) handleActionList(conn ConnHandle, requestID uint32) {
+func (h *TaskHandler) handleActionList(c *call) {
+	conn, requestID := c.Conn(), c.Req().Header.RequestId
 	body := &protocol.ActionListBody{}
 	if h.Actions != nil {
-		body.SetActions(h.Actions.List())
+		body.SetActions(h.actionDefinitions(c))
 	}
 	respondWithBody(conn, "action_list", body, func(streamID uint64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ActionList, RequestId: requestID}
@@ -168,10 +169,8 @@ func (h *TaskHandler) actionEditRefusals(who caller, id [16]byte) (refused uint3
 	}
 	self := actorHex(who.Principal)
 	children := h.childIndex()
-	for _, t := range h.Tasks.List(0) {
-		if !t.Scope.NamesAction(id) {
-			continue
-		}
+	tasks, schedules := h.actionHolders(who.Principal, id)
+	for _, t := range tasks {
 		if t.ID == self {
 			selfHolder = true
 			continue
@@ -180,11 +179,9 @@ func (h *TaskHandler) actionEditRefusals(who caller, id [16]byte) (refused uint3
 			refused++
 		}
 	}
-	if h.Sched != nil && h.Sched.Store != nil {
-		for _, sc := range h.Sched.Store.List() {
-			if sc.Grant.Scope.NamesAction(id) && !h.scheduleRewritable(who, sc) {
-				refused++
-			}
+	for _, sc := range schedules {
+		if !h.scheduleRewritable(who, sc) {
+			refused++
 		}
 	}
 	return refused, selfHolder
@@ -244,6 +241,14 @@ func (h *TaskHandler) scheduleRewritable(who caller, sc Schedule) bool {
 	if sc.State == protocol.ScheduleTaskState_Bound {
 		boundHex = sc.TaskID
 	}
-	_, err = h.storedGrant(who.Granter(held), greq, boundHex)
+	base := grantBase{}
+	if boundHex != "" {
+		boundRead, ok := who.RequireScheduleBound(boundHex)
+		if !ok {
+			return false
+		}
+		base = grantOnto(h, boundRead, boundHex)
+	}
+	_, err = h.storedGrant(who.Granter(held), greq, base)
 	return err == nil
 }

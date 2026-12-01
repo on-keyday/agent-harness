@@ -360,7 +360,6 @@ func (p Principal) RequireSchedulePower(held Held, pendingOrNew, bound bool, bou
 	}
 	// The task bound or being bound is reached through the bit that binding
 	// needs: the one clause a bound schedule carries.
-	resumeBit := authority.SchedulePower(false, true, false)[0].AnyOf
 	var over []string
 	if bound {
 		over = append(over, boundTask)
@@ -369,7 +368,7 @@ func (p Principal) RequireSchedulePower(held Held, pendingOrNew, bound bool, bou
 		over = append(over, bindTask)
 	}
 	for _, t := range over {
-		if !p.InScope(resumeBit, t) {
+		if !p.scheduleTaskReached(t) {
 			return state, bind, notFound(), t
 		}
 	}

@@ -115,6 +115,7 @@ Anti-goals — this fails even if it compiles and the suite is green when:
 | D14 | F2 is fixed before P3: `list_conns` shows a connection exactly when its principal task is in the caller's visible set, the set the `conns.status` stream already filters by (Amendment 2026-12-01). | operator, 2026-12-01 |
 | D15 | F3 is fixed before P3: open-resume checks the resume target before `grantFor` reads the target's record (Amendment 2026-12-01). | operator, 2026-12-01 |
 | D16 | F6 is planned with P4's watcher fire, its notify sink included (Amendment 2026-12-01). | operator, 2026-12-01 |
+| D17 | P3's request-only schedule, runner-key and action reads take a gate value, as §5.6 has them; the board read wrappers are built in P4 with the board effects' wrappers (Amendment 2026-12-01 (2)). | operator, 2026-12-01 |
 
 ## 4. Approaches
 
@@ -396,7 +397,8 @@ the survey (§10.4): `TaskStore.PeekRepo`, `DescendantCounts`, `SpawnStatus`,
 `CheckSpawnLimits`; `Registry.TaskBound`, `GetByConnectionID`;
 `RunnerKeys.List`, `ResolveIn`, `Resolve`; `ScheduleStore.Get`, `BoundIDs`;
 `RecordStore.List`, `Read`, `Retention`; `execs().countForTask`;
-`ActionStore.List`, `Get`; and the `Board` reads the board handlers make.
+`ActionStore.List`, `Get`; and the `Board` reads the board handlers make
+— amended (D17): the board reads' wrappers are P4's.
 
 **Raw reads shared with internal paths** — `TaskStore.Get`, `List`,
 `CredentialLive`, `Registry.List`/`Get`/`GetByIdentity`/`Candidates`,
@@ -560,7 +562,7 @@ phase 1's code).
 | P1 | `server/gate` with `Identity`, `Principal`, `Facts`, `Route`, `Call`; the check helpers moved in; the TaskControl switch replaced by routes for every kind, the lookup-decided kinds still checking inline through `Call` methods that return `bool`; the 20 zero-principal sites moved to `IsOperator`; B5; G1, G3, G5; `land.py` notice (§5.9). |
 | P2 | `Later.ID`; typed permits; every effect in §5.4 takes its permit; internal permits (§5.5); B1; G4. Built as two plans (`2026-11-30-authz-gate-p2a.md`, `-p2b.md`). `FromQueuedOpen` / `OnReadopt` are not built: the only effect they fed, arming a run watcher, adds a deadline and takes no permit; disarming takes the SessionMode admission (P2b B-a). |
 | P3 | Reads (§5.6): permitted accessors, `RedactedParent`, the projection; B3; G2. |
-| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). Amended (D16): F6, for both sinks. |
+| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). Amended (D16): F6, for both sinks. Amended (D17): the board read wrappers, with the effect wrappers. |
 
 ## 8. Verification
 
@@ -693,3 +695,29 @@ task, with each connection held by a client in its own task; `run_all.py`'s
 `DECIDED` requires the finding on `a2496ff4` and the decision on the current
 revision (2026-12-01: 343 cases on each revision, the three changed as
 decided, no other differences).
+
+## Amendment 2026-12-01 (2) — P3's reads take gate values; board read wrappers with P4 (D17)
+
+**D17, operator (2026-12-01).** P3's build first left the schedule lookups,
+the runner-key verbs and the action reads raw inside handlers that check
+their reach in the same function, each listed in `storeaccess.go` with a
+written reason. That is the shape D6 refuses, and §5.6 has these reads take
+a gate value. They now do:
+
+- schedule reads take a permit the gate mints from the schedule's target
+  through `Facts.Schedule` (`RequireScheduleManage`, `RequireScheduleRunReach`,
+  `RequireScheduleRead`; `StoredSchedule` gains `Creator`, the target of an
+  unbound schedule); a binding's task check takes `RequireScheduleEditTarget`,
+  and the grant a schedule stores reads the bound task through
+  `RequireScheduleBound` or the bind permit;
+- the runner-key verbs read through `gate.RunnerReach`, runner_enroll's reach
+  over bindings as a closed value; dial-runner and host-log reads take the
+  caller's principal and need its central bit;
+- the action reads take the admitted call (`action_list`) or the admitted
+  OpenExecRun target, and the F8 holder count needs action_admin.
+
+The board reads stay in the board handlers, each after agentboard's reach
+decision or the operator's `board_observe`; their wrappers are built in P4
+with the board effects' wrappers (§7), so the board has one wrapper layer.
+Behaviour is unchanged (§2 anti-goals); P3's plan records the build and its
+verification.

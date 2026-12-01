@@ -1399,7 +1399,7 @@ func (h *TaskHandler) serveActionRemove(c *call) {
 // serveActionList: the gate admitted either bit (C13): who may define actions
 // and who may run them.
 func (h *TaskHandler) serveActionList(c *call) {
-	h.handleActionList(c.Conn(), c.Req().Header.RequestId)
+	h.handleActionList(c)
 }
 
 // serveRunnerDialAdd serves RunnerDialAdd.
@@ -1407,7 +1407,7 @@ func (h *TaskHandler) serveRunnerDialAdd(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.RunnerDialAdd(); r != nil {
-		h.handleRunnerDialAdd(conn, req.Header.RequestId, r)
+		h.handleRunnerDialAdd(conn, req.Header.RequestId, c.Principal, r)
 	}
 }
 
@@ -1486,7 +1486,7 @@ func (h *TaskHandler) serveHostLog(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	cid := conn.ConnectionID()
-	h.handleHostLog(cid, conn, req)
+	h.handleHostLog(cid, conn, c.Principal, req)
 }
 
 // serveDialRunner serves DialRunner.

@@ -452,12 +452,15 @@ failed first (the pin now gives the caller resume over every task and
 schedule_edit over none; reordering `scheduleBinding`'s reach check fails
 it). Its remaining finding is a departure from the spec, recorded below.
 
-Departure from the spec, for the operator: §5.6 / D5 have the request-only
-reads take a permit or a visible set. The schedule lookups, the runner
-verbs, the action reads and the board reads instead stay raw in functions
-listed in `storeaccess.go`, each with its check in the same function and a
-written reason there; no board read wrapper is built, and §7 assigns P4
-only the board effects.
+Departure from the spec, decided by the operator (D17, spec Amendment
+2026-12-01 (2)): the schedule lookups, the runner verbs and the action
+reads had stayed raw in listed functions with a written reason; they were
+rebuilt to take gate values (schedule permits minted from the schedule's
+target, `gate.RunnerReach`, the admitted call or OpenExecRun target). The
+board read wrappers move to P4, with the board effects' wrappers. New gate
+tests pin the schedule reach (bound task, creator, operator-only, run-only
+reading, no widening without the run bit) and `RunnerReach`; breaking the
+creator target or the run-bit condition fails them by name.
 
 ## Task 6 — Verification and completion record
 
