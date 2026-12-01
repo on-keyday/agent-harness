@@ -85,6 +85,9 @@ func TestPayloadStreamsOf(t *testing.T) {
 	bs.SetBoardSend(protocol.BoardSendRequest{PayloadStreamId: 7})
 	one("board send", bs, 7)
 	one("whoami", &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Whoami}})
+	nt := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Notify}}
+	nt.SetNotify(protocol.NotifyRequest{PayloadStreamId: 11})
+	one("notify", nt, 11)
 
 	// The grant-writing requests' grant-conditions streams (grant conditions C6).
 	oi := protocol.OpenInteractiveRequest{}

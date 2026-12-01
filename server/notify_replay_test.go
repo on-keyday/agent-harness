@@ -9,8 +9,8 @@ import (
 
 func TestReplayNotifications_OnlyNotificationsTopic(t *testing.T) {
 	r := newNotifyRing(8)
-	r.append(protocol.NotifyEvent{Ts: 1, Origin: protocol.NotifyOrigin_External, TextLen: 1, Text: []byte("a")})
-	r.append(protocol.NotifyEvent{Ts: 2, Origin: protocol.NotifyOrigin_External, TextLen: 1, Text: []byte("b")})
+	r.record(protocol.NotifyEvent{Ts: 1, Origin: protocol.NotifyOrigin_External, TextLen: 1, Text: []byte("a")})
+	r.record(protocol.NotifyEvent{Ts: 2, Origin: protocol.NotifyOrigin_External, TextLen: 1, Text: []byte("b")})
 
 	// wrong topic → no writes
 	var other [][]byte

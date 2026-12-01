@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/topics"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -179,7 +180,7 @@ func TestResolveNotifyHook_Precedence(t *testing.T) {
 func TestNotifyRing_AppendEvicts(t *testing.T) {
 	r := newNotifyRing(3)
 	for i := 0; i < 5; i++ {
-		r.append(protocol.NotifyEvent{Ts: uint64(i)})
+		r.record(protocol.NotifyEvent{Ts: uint64(i)})
 	}
 	snap := r.snapshot()
 	if len(snap) != 3 {
@@ -191,7 +192,10 @@ func TestNotifyRing_AppendEvicts(t *testing.T) {
 }
 
 // captureConn is a minimal ConnHandle that records the last SendMessage.
-type captureConn struct{ last []byte }
+type captureConn struct {
+	last []byte
+	st   trsf.ReceiveStream // the payload stream GetReceiveStream answers
+}
 
 func (c *captureConn) ConnectionID() objproto.ConnectionID { return objproto.ConnectionID{} }
 func (c *captureConn) SendMessage(b []byte) (int, uint64, error) {
@@ -200,7 +204,7 @@ func (c *captureConn) SendMessage(b []byte) (int, uint64, error) {
 }
 func (c *captureConn) CreateSendStream() trsf.SendStream                    { return nil }
 func (c *captureConn) CreateBidirectionalStream() trsf.BidirectionalStream  { return nil }
-func (c *captureConn) GetReceiveStream(id trsf.StreamID) trsf.ReceiveStream { return nil }
+func (c *captureConn) GetReceiveStream(id trsf.StreamID) trsf.ReceiveStream { return c.st }
 func (c *captureConn) GetBidirectionalStream(id trsf.StreamID) trsf.BidirectionalStream {
 	return nil
 }
@@ -212,14 +216,9 @@ func TestHandleNotify_NoHook_RunsLiveLeg(t *testing.T) {
 	}
 	recordOperator(h, objproto.ConnectionID{})
 
-	nr := protocol.NotifyRequest{Level: protocol.NotifyLevel_Warn}
-	nr.TextLen = uint16(len("hi"))
-	nr.Text = []byte("hi")
-	req := protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Notify, RequestId: 7}}
-	req.SetNotify(nr)
-
-	conn := &captureConn{}
-	h.handleNotify(conn, pOf(h, objproto.ConnectionID{}), &req)
+	req := notifyRequest(7, 1)
+	conn := &captureConn{st: &fakeRecv{data: notifyBodyBytes(t, "", "hi")}}
+	h.handleNotify(conn, pOf(h, objproto.ConnectionID{}), req)
 
 	if captured == nil {
 		t.Fatal("OnNotify (live leg) was not called")
@@ -248,3 +247,159 @@ func TestHandleNotify_NoHook_RunsLiveLeg(t *testing.T) {
 // against it is not told everything is oversized.
 func (c *captureConn) SendDatagram([]byte) error { return nil }
 func (c *captureConn) MaxDatagramSize() int      { return 1169 }
+
+// notifyBodyBytes is an encoded NotifyBody, what a client writes on the
+// request's payload stream.
+func notifyBodyBytes(t *testing.T, title, text string) []byte {
+	t.Helper()
+	var b protocol.NotifyBody
+	b.SetTitle([]byte(title))
+	b.SetText([]byte(text))
+	enc, err := b.EncodeCopy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return enc
+}
+
+func notifyRequest(requestID uint32, streamID uint64) *protocol.TaskControlRequest {
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Notify, RequestId: requestID}}
+	req.SetNotify(protocol.NotifyRequest{Level: protocol.NotifyLevel_Warn, PayloadStreamId: streamID})
+	return req
+}
+
+// waitNotifySent waits until conn has sent n messages.
+func waitNotifySent(t *testing.T, conn *fakeConn, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(conn.Sent()) < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("no answer: %d message(s) sent, want %d", len(conn.Sent()), n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func notifyStatusOf(t *testing.T, msg []byte) protocol.NotifyStatus {
+	t.Helper()
+	var resp protocol.TaskControlResponse
+	if err := resp.DecodeExact(msg[1:]); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	out := resp.Notify()
+	if out == nil {
+		t.Fatalf("not a notify response: %v", resp.Kind)
+	}
+	return out.Status
+}
+
+// runNotify serves one notify whose body stream is st (nil: none) and
+// returns its status and the events the live leg recorded.
+func runNotify(t *testing.T, streamID uint64, st trsf.ReceiveStream) (protocol.NotifyStatus, []protocol.NotifyEvent) {
+	t.Helper()
+	var events []protocol.NotifyEvent
+	var mu sync.Mutex
+	h := newTestHandler(t)
+	h.OnNotify = func(ev protocol.NotifyEvent) { mu.Lock(); events = append(events, ev); mu.Unlock() }
+	conn := opFake(h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9811-1")})
+	if st != nil {
+		conn.recvByID = map[trsf.StreamID]trsf.ReceiveStream{trsf.StreamID(streamID): st}
+	}
+	h.Handle(conn, encodeTaskControlRequest(t, notifyRequest(3, streamID)))
+	waitNotifySent(t, conn, 1)
+	mu.Lock()
+	defer mu.Unlock()
+	return notifyStatusOf(t, conn.Sent()[0]), events
+}
+
+func TestHandleNotify_StreamedBodyReachesTheLiveLegWhole(t *testing.T) {
+	text := strings.Repeat("あ", protocol.NotifyTextMax-4) + "\nend"
+	st, events := runNotify(t, 5, &fakeRecv{data: notifyBodyBytes(t, "title", text)})
+	if st != protocol.NotifyStatus_NoHook {
+		t.Fatalf("status = %v, want no_hook (accepted, no hook configured)", st)
+	}
+	if len(events) != 1 || string(events[0].Text) != text || string(events[0].Title) != "title" {
+		t.Fatalf("event = %+v, want the whole title and text", events)
+	}
+}
+
+func TestHandleNotify_TooLongRefusedNothingDelivered(t *testing.T) {
+	st, events := runNotify(t, 5, &fakeRecv{data: notifyBodyBytes(t, "", strings.Repeat("a", protocol.NotifyTextMax+1))})
+	if st != protocol.NotifyStatus_TooLong || len(events) != 0 {
+		t.Fatalf("status %v, %d event(s); want too_long and none", st, len(events))
+	}
+	st, _ = runNotify(t, 5, &fakeRecv{data: notifyBodyBytes(t, strings.Repeat("a", protocol.NotifyTitleMax+1), "x")})
+	if st != protocol.NotifyStatus_TooLong {
+		t.Fatalf("an over-long title: status %v, want too_long", st)
+	}
+}
+
+func TestHandleNotify_OverByteBoundCancelled(t *testing.T) {
+	rs := &fakeRecv{data: make([]byte, protocol.NotifyBodyMax+1)}
+	st, events := runNotify(t, 5, rs)
+	if st != protocol.NotifyStatus_TooLong || len(events) != 0 || !rs.cancelled {
+		t.Fatalf("status %v, %d event(s), cancelled %v; want too_long, none, cancelled", st, len(events), rs.cancelled)
+	}
+}
+
+func TestHandleNotify_BadBody(t *testing.T) {
+	if st, _ := runNotify(t, 0, nil); st != protocol.NotifyStatus_BadBody {
+		t.Errorf("no stream: status %v, want bad_body", st)
+	}
+	if st, _ := runNotify(t, 5, &fakeRecv{data: []byte{0xff}}); st != protocol.NotifyStatus_BadBody {
+		t.Errorf("undecodable body: status %v, want bad_body", st)
+	}
+	if st, _ := runNotify(t, 5, &fakeRecv{data: notifyBodyBytes(t, "", "\xff")}); st != protocol.NotifyStatus_BadBody {
+		t.Errorf("invalid UTF-8: status %v, want bad_body", st)
+	}
+}
+
+// A notify whose body never arrives waits off the receive loop: the next
+// request on the same connection is answered first.
+func TestNotifyBodyStallDoesNotBlockTheConnection(t *testing.T) {
+	h := newTestHandler(t)
+	conn := opFake(h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9812-1")})
+	start := time.Now()
+	h.Handle(conn, encodeTaskControlRequest(t, notifyRequest(1, 9))) // stream 9 never appears
+	who := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Whoami, RequestId: 2}}
+	who.SetWhoami(protocol.WhoAmIRequest{})
+	h.Handle(conn, encodeTaskControlRequest(t, who))
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("the second request waited %v behind the stalled notify", elapsed)
+	}
+	if len(conn.Sent()) != 1 {
+		t.Fatalf("%d answer(s) before the notify's wait ended, want the whoami's alone", len(conn.Sent()))
+	}
+	waitNotifySent(t, conn, 2)
+	if st := notifyStatusOf(t, conn.Sent()[1]); st != protocol.NotifyStatus_BadBody {
+		t.Fatalf("stalled notify: status %v, want bad_body", st)
+	}
+}
+
+func TestNotifyRingStampsEpochAndSeq(t *testing.T) {
+	r := newNotifyRing(64)
+	var got []protocol.NotifyEvent
+	for i := 0; i < 3; i++ {
+		got = append(got, r.record(protocol.NotifyEvent{Ts: uint64(i), Origin: protocol.NotifyOrigin_External}))
+	}
+	for i, ev := range got {
+		if ev.ServerEpoch == 0 || ev.ServerEpoch != got[0].ServerEpoch || ev.Seq != uint64(i+1) {
+			t.Fatalf("event %d: epoch %d seq %d, want one non-zero epoch and seq %d", i, ev.ServerEpoch, ev.Seq, i+1)
+		}
+	}
+	if other := newNotifyRing(64).record(protocol.NotifyEvent{}); other.ServerEpoch == got[0].ServerEpoch {
+		t.Fatal("a second ring (a restarted server) has the same epoch")
+	}
+	var replayed []protocol.NotifyEvent
+	replayNotifications(r, topics.Notifications(), func(b []byte) error {
+		var ev protocol.NotifyEvent
+		if err := ev.DecodeExact(b); err != nil {
+			return err
+		}
+		replayed = append(replayed, ev)
+		return nil
+	})
+	if len(replayed) != 3 || replayed[2].Seq != 3 || replayed[2].ServerEpoch != got[0].ServerEpoch {
+		t.Fatalf("replay = %+v, want the stamped events", replayed)
+	}
+}

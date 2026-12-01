@@ -25,6 +25,9 @@ type fakeConn struct {
 	// call (and then cleared) instead of constructing a noopBidiStream. Lets a
 	// test inject a recording/blocking control stream.
 	nextBidi trsf.BidirectionalStream
+	// recvByID is consulted by GetReceiveStream: a client-created payload
+	// stream a request names (a notify body, say).
+	recvByID map[trsf.StreamID]trsf.ReceiveStream
 	// bidiByID is consulted by GetBidirectionalStream to resolve a peer-created
 	// stream by id (e.g. a runner-created remote-forward data stream).
 	bidiByID map[trsf.StreamID]trsf.BidirectionalStream
@@ -190,7 +193,12 @@ func (f *fakeConn) CreateBidirectionalStream() trsf.BidirectionalStream {
 
 // GetReceiveStream returns nil; tests that need a non-nil receive stream
 // (agentboard payload-stream paths) wire a different stub.
-func (f *fakeConn) GetReceiveStream(_ trsf.StreamID) trsf.ReceiveStream { return nil }
+func (f *fakeConn) GetReceiveStream(id trsf.StreamID) trsf.ReceiveStream {
+	if st, ok := f.recvByID[id]; ok {
+		return st
+	}
+	return nil
+}
 
 // GetBidirectionalStream resolves a peer-created stream by id from bidiByID
 // (nil if absent), mirroring how the real conn looks up a runner-created

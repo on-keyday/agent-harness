@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"context"
 	"encoding/hex"
 	"log/slog"
@@ -859,11 +860,22 @@ func (h *TaskHandler) serveClientHello(c *call) {
 	conn.SendMessage(out) //nolint:errcheck
 }
 
-// serveNotify serves Notify.
+// serveNotify serves Notify. Off the receive loop: the title and text arrive
+// on a stream the client writes AFTER this request, and that stream's frames
+// are delivered by the very loop this runs on (board_send's shape). The
+// request's scalars are copied first: the decoded request aliases a buffer
+// the loop reuses.
 func (h *TaskHandler) serveNotify(c *call) {
 	req := c.Req()
-	conn := c.Conn()
-	h.handleNotify(conn, c.Principal, req)
+	nr := req.Notify()
+	if nr == nil {
+		slog.Error("TaskHandler: Notify variant is nil")
+		return
+	}
+	held := &protocol.TaskControlRequest{Header: req.Header}
+	held.SetNotify(*nr)
+	conn, p := c.Conn(), c.Principal
+	go h.handleNotify(conn, p, held)
 }
 
 // serveBoardTopics serves BoardTopics.
@@ -2959,17 +2971,45 @@ func (h *TaskHandler) notifyWorkerInfo(conn ConnHandle, p gate.Principal) (proto
 	return w, true
 }
 
-// handleNotify runs both legs of a notify request: the live leg (OnNotify →
-// ring + topic) and the egress leg (NotifyHook exec), then replies with the
-// resulting NotifyStatus. accepted = hook launched; no_hook = egress disabled
-// (live leg still ran); spawn_failed = hook failed to start.
+// handleNotify reads a notify's body from its payload stream, refuses it
+// past the limits (too_long) or unreadable (bad_body) with nothing delivered,
+// and otherwise runs both legs: the live leg (OnNotify → ring + topic) and the
+// egress leg (NotifyHook exec), then replies with the resulting NotifyStatus.
+// accepted = hook launched; no_hook = egress disabled (live leg still ran);
+// spawn_failed = hook failed to start.
 func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *protocol.TaskControlRequest) {
 	nr := req.Notify()
 	if nr == nil {
 		slog.Error("TaskHandler: Notify variant is nil")
 		return
 	}
+	respond := func(status protocol.NotifyStatus) {
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_Notify, RequestId: req.Header.RequestId}
+		resp.SetNotify(protocol.NotifyResponse{Status: status})
+		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+	}
 	cid := conn.ConnectionID()
+	raw, err := readAgentPayloadStream(conn, nr.PayloadStreamId, protocol.NotifyBodyMax)
+	if err != nil {
+		slog.Warn("notify: body", "cid", cid, "err", err)
+		if errors.Is(err, errPayloadTooLarge) {
+			respond(protocol.NotifyStatus_TooLong)
+		} else {
+			respond(protocol.NotifyStatus_BadBody)
+		}
+		return
+	}
+	var body protocol.NotifyBody
+	if err := body.DecodeExactCopy(raw); err != nil {
+		slog.Warn("notify: body decode", "cid", cid, "err", err)
+		respond(protocol.NotifyStatus_BadBody)
+		return
+	}
+	if st, field, n := protocol.CheckNotifyBody(body.Title, body.Text); st != protocol.NotifyStatus_Accepted {
+		slog.Info("notify refused", "cid", cid, "status", st.String(), "field", field, "characters", n)
+		respond(st)
+		return
+	}
 	ck := h.lookupClientKind(cid)
 
 	ts := time.Now().Unix()
@@ -2978,10 +3018,10 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *proto
 		ClientKind: ck,
 		Level:      nr.Level,
 		Origin:     protocol.NotifyOrigin_External,
-		TitleLen:   nr.TitleLen,
-		Title:      nr.Title,
-		TextLen:    nr.TextLen,
-		Text:       nr.Text,
+		TitleLen:   body.TitleLen,
+		Title:      body.Title,
+		TextLen:    body.TextLen,
+		Text:       body.Text,
 	}
 	w, isWorker := h.notifyWorkerInfo(conn, p)
 	if isWorker {
@@ -2996,8 +3036,8 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *proto
 	payload := notifyHookPayload{
 		Level:  nr.Level.String(),
 		Origin: ev.Origin.String(),
-		Title:  string(nr.Title),
-		Text:   string(nr.Text),
+		Title:  string(body.Title),
+		Text:   string(body.Text),
 		ConnID: cid.String(),
 		Ts:     ts,
 	}
@@ -3007,12 +3047,7 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *proto
 		payload.Repo = string(w.Repo)
 		payload.Hostname = string(w.Hostname)
 	}
-	status := runNotifyHook(h.NotifyHook, payload)
-
-	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_Notify, RequestId: req.Header.RequestId}
-	resp.SetNotify(protocol.NotifyResponse{Status: status})
-	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-	conn.SendMessage(out) //nolint:errcheck
+	respond(runNotifyHook(h.NotifyHook, payload))
 }
 
 // interactiveKind validates the TaskKind an open-interactive request asks for:

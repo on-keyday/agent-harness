@@ -466,7 +466,7 @@ func New(cfg Config) *Server {
 	s.notifyRing = newNotifyRing(64)
 	s.taskHandler.NotifyHook = cfg.NotifyHook
 	s.taskHandler.OnNotify = func(ev protocol.NotifyEvent) {
-		s.notifyRing.append(ev)
+		ev = s.notifyRing.record(ev)
 		s.pubsub.PublishFiltered("server", topics.Notifications(), ev.MustAppend(nil), s.seesEverything)
 	}
 	// Unfiltered: only a caller that sees everything gets past authorizeJoin

@@ -319,6 +319,10 @@ func payloadStreamsOf(req *protocol.TaskControlRequest) []uint64 {
 		if r := req.AgentSend(); r != nil {
 			add(r.PayloadStreamId)
 		}
+	case protocol.TaskControlKind_Notify:
+		if r := req.Notify(); r != nil {
+			add(r.PayloadStreamId)
+		}
 	case protocol.TaskControlKind_OpenInteractive:
 		if r := req.OpenInteractive(); r != nil {
 			if r.PromptPresent() {

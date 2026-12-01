@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -25,11 +26,13 @@ func TestRenderThreadsJSONWindowLineGoesToStderrSink(t *testing.T) {
 	}
 }
 
-func TestNotifyTruncationNoteGoesToStderrSink(t *testing.T) {
-	nr := newNotifyRequest(protocol.NotifyLevel_Info, "", strings.Repeat("あ", 2000)) // ~6 KB, over budget
+func TestNotifyNoHookNoteGoesToStderrSink(t *testing.T) {
+	f := &fakeNotifySend{status: protocol.NotifyStatus_NoHook}
 	var errOut bytes.Buffer
-	mtuGuardNotify(nr, &errOut)
-	if !strings.Contains(errOut.String(), "notify: text truncated") {
-		t.Errorf("truncation note: %q, want it on the given writer", errOut.String())
+	if err := sendNotify(context.Background(), f.send, "info", "", "x", &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut.String(), "no --notify-hook configured") {
+		t.Errorf("no_hook note: %q, want it on the given writer", errOut.String())
 	}
 }

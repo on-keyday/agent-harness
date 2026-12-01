@@ -1872,7 +1872,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "send a notification (one short line)",
+    "description": "send a notification (up to 4000 characters; refused past that)",
     "inputSchema": {
       "properties": {
         "level": {

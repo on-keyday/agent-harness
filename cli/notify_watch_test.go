@@ -105,3 +105,13 @@ func TestWatchFrames_CleanEndWaitsForCtx(t *testing.T) {
 		t.Fatalf("err = %v, want the ctx's DeadlineExceeded", err)
 	}
 }
+
+// The JSON line carries the event's identity; the epoch is a string, since a
+// browser's JSON.parse rounds a u64 nanosecond epoch past 2^53.
+func TestNotifyEventJSONCarriesIdentity(t *testing.T) {
+	ev := protocol.NotifyEvent{Level: protocol.NotifyLevel_Info, ServerEpoch: 1764700000000000001, Seq: 7}
+	m := notifyEventJSON(&ev)
+	if m["server_epoch"] != "1764700000000000001" || m["seq"] != uint64(7) {
+		t.Fatalf("identity = %v %v, want \"1764700000000000001\" and 7", m["server_epoch"], m["seq"])
+	}
+}

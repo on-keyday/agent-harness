@@ -8,6 +8,7 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/objtrsf/trsf"
 )
 
 // The request carries no identity at all, so the only way a test can show the
@@ -79,10 +80,8 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 
 func sendNotify(t *testing.T, h *TaskHandler, conn *fakeConn) {
 	t.Helper()
-	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Notify, RequestId: 1}}
-	nr := protocol.NotifyRequest{Level: protocol.NotifyLevel_Info}
-	nr.SetTitle([]byte("t"))
-	nr.SetText([]byte("x"))
-	req.SetNotify(nr)
-	h.Handle(conn, encodeTaskControlRequest(t, req))
+	before := len(conn.Sent())
+	conn.recvByID = map[trsf.StreamID]trsf.ReceiveStream{1: &fakeRecv{data: notifyBodyBytes(t, "t", "x")}}
+	h.Handle(conn, encodeTaskControlRequest(t, notifyRequest(1, 1)))
+	waitNotifySent(t, conn, before+1)
 }

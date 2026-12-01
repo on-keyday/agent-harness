@@ -2,33 +2,59 @@ package server
 
 import (
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 // notifyRing is a fixed-capacity in-memory ring of recent NotifyEvents.
-// Lost on restart — no disk persistence (spec §8a). Consumed by Plan B's
-// replay-on-subscribe.
+// Lost on restart — no disk persistence (spec §8a). Consumed by
+// replay-on-subscribe. It is also where an event gets its identity
+// (server_epoch, seq), by which a client drops a replayed event it already
+// shows (notify long-text spec, L11).
 type notifyRing struct {
-	mu  sync.Mutex
-	buf []protocol.NotifyEvent
-	cap int
+	mu    sync.Mutex
+	buf   []protocol.NotifyEvent
+	cap   int
+	epoch uint64
+	seq   uint64
+}
+
+// lastNotifyEpoch keeps two rings made in one clock tick apart.
+var lastNotifyEpoch atomic.Uint64
+
+func nextNotifyEpoch() uint64 {
+	for {
+		now, last := uint64(time.Now().UnixNano()), lastNotifyEpoch.Load()
+		if now <= last {
+			now = last + 1
+		}
+		if lastNotifyEpoch.CompareAndSwap(last, now) {
+			return now
+		}
+	}
 }
 
 func newNotifyRing(capacity int) *notifyRing {
 	if capacity < 1 {
 		capacity = 1
 	}
-	return &notifyRing{cap: capacity}
+	return &notifyRing{cap: capacity, epoch: nextNotifyEpoch()}
 }
 
-func (r *notifyRing) append(ev protocol.NotifyEvent) {
+// record stamps ev with the ring's epoch and the next sequence number,
+// keeps it, and returns the stamped event: what the topic publishes.
+func (r *notifyRing) record(ev protocol.NotifyEvent) protocol.NotifyEvent {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.seq++
+	ev.ServerEpoch, ev.Seq = r.epoch, r.seq
 	r.buf = append(r.buf, ev)
 	if len(r.buf) > r.cap {
 		r.buf = r.buf[len(r.buf)-r.cap:]
 	}
+	return ev
 }
 
 // snapshot returns a copy of the current ring contents, oldest first.

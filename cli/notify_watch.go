@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -108,6 +109,11 @@ func notifyEventJSON(ev *protocol.NotifyEvent) map[string]any {
 		"origin": ev.Origin.String(),
 		"title":  string(ev.Title),
 		"text":   string(ev.Text),
+		// The identity a client drops a replayed event by (L11). The epoch
+		// is a string: a u64 nanosecond count is past what a browser's
+		// JSON.parse keeps exact (2^53).
+		"server_epoch": strconv.FormatUint(ev.ServerEpoch, 10),
+		"seq":          ev.Seq,
 	}
 	if w := ev.Worker(); w != nil {
 		m["task_id"] = string(w.TaskId)

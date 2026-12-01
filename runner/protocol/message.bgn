@@ -3897,6 +3897,11 @@ enum NotifyStatus:
     accepted
     no_hook
     spawn_failed
+    # Appended (notify long text, L2): the title or text is past its limit
+    # (NotifyTitleMax / NotifyTextMax code points); nothing was delivered.
+    too_long
+    # Appended: the body stream was missing, not UTF-8, or did not decode.
+    bad_body
 
 # Worker identity as text (not the typed RunnerID): a zero-value RunnerID trips
 # the IpAddrLen hard assertion and panics the encoder. The hook only needs strings.
@@ -3915,6 +3920,15 @@ format WorkerInfo:
 # cannot notify in another task's name.
 format NotifyRequest:
     level  :NotifyLevel
+    # A client-initiated send-stream carrying NotifyBody until EOF. Streamed so
+    # a chat-length message does not depend on one UDP datagram
+    # (AgentSendRequest.payload_stream_id's pattern).
+    payload_stream_id :u64
+
+# The title and text of a notify, on its payload stream. Limits in Unicode
+# code points (runner/protocol/notify_limits.go): title <= NotifyTitleMax,
+# text <= NotifyTextMax; their UTF-8 size fits u16.
+format NotifyBody:
     title_len :u16
     title     :[title_len]u8
     text_len  :u16
@@ -3934,6 +3948,12 @@ format NotifyEvent:
     title     :[title_len]u8
     text_len  :u16
     text      :[text_len]u8
+    # Appended (notify replay dedup, L11): the event's identity. server_epoch
+    # is fixed for one server process (set at its start); seq counts the
+    # events it records, from 1. A client drops an event at or below the
+    # highest seq it showed for that epoch.
+    server_epoch :u64
+    seq          :u64
 
 # Pubsub event payloads
 enum StatusEventKind:

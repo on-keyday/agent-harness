@@ -2111,12 +2111,12 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"notify"},
 		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_Notify},
-		SurfaceNotes: map[Surface][]string{TUI: {"send a notification (shows in this feed + --notify-hook egress; keep it one line)"}},
+		SurfaceNotes: map[Surface][]string{TUI: {"send a notification (shows in this feed + --notify-hook egress; up to 4000 characters)"}},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/notify.go:NotifyModel"},
 		},
 		Notes: []string{
-			"send a notification (one short line)",
+			"send a notification (up to 4000 characters; refused past that)",
 		},
 		Action:          "NotifyAction",
 		CmdlineSurfaces: CLI | TUI,
