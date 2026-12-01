@@ -41,7 +41,9 @@ this public repo).
 - **No disk persistence.** An in-memory recent ring (lost on server restart) is
   in scope (§8a) for live viewing / short catch-up; durable storage, archival,
   and per-client guaranteed catch-up beyond the ring are not.
-- No long-text transport. Notifications are short one-liners (see §7).
+- ~~No long-text transport. Notifications are short one-liners (see §7).~~ —
+  superseded by `2026-12-01-notify-long-text-design.md` (L1): the body rides a
+  payload stream, up to 4,000 characters.
 
 ## 3. Architecture
 
@@ -263,6 +265,10 @@ runner execs claude/git). The exec surface is kept minimal: no shell, payload on
 stdin, bounded timeout, operator-configured command only.
 
 ## 7. MTU constraint + client-side truncate guard
+
+Superseded by `2026-12-01-notify-long-text-design.md` (L1, L2): the title and
+text ride a payload stream and an over-long one is refused, not truncated. The
+text below records the shape it replaces.
 
 `RoundTripTaskControl` sends the whole `TaskControlRequest` via
 `conn.Connection().SendMessage(...)` — a **single objproto message**, not a trsf
