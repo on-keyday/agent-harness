@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"reflect"
 	"testing"
 	"time"
@@ -16,8 +19,8 @@ import (
 // replacing the clear-list redaction with an explicit projection (authz gate
 // spec §5.6, B3) cannot change today's output.
 
-// parentRowClearListReference is redactParentTaskInfo as it stood before the
-// projection replaced it: the reference the projection's output is compared
+// parentRowClearListReference is redactParentTaskInfo, the clear-list
+// redaction, as it stood before parentRow's projection replaced it: the reference the projection's output is compared
 // with. It is test-only and must not change.
 func parentRowClearListReference(info *protocol.TaskInfo) {
 	info.SetRepoPath(nil)
@@ -111,21 +114,30 @@ func TestParentRowMatchesClearListReference(t *testing.T) {
 	}
 
 	got := populatedParentRow(t)
-	redactParentTaskInfo(&got)
+	got = parentRow(got)
 	if gotBytes := encodeTaskInfo(t, got); string(gotBytes) != string(wantBytes) {
 		t.Errorf("parent row differs from the clear-list reference:\n%s", taskInfoFieldDiff(got, want))
 	}
 }
 
+// pointee is what an interface or pointer field holds, so a generated
+// variant prints its value rather than its address.
+func pointee(v reflect.Value) reflect.Value {
+	for (v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer) && !v.IsNil() {
+		v = v.Elem()
+	}
+	return v
+}
+
 // taskInfoFieldDiff names the TaskInfo struct fields that differ. Unexported
 // generated fields (bit bytes, variants) cannot be Interface()d and are
-// compared printed.
+// compared printed, through pointee.
 func taskInfoFieldDiff(got, want protocol.TaskInfo) string {
 	gv, wv := reflect.ValueOf(got), reflect.ValueOf(want)
 	out := ""
 	for i := 0; i < gv.NumField(); i++ {
 		f := gv.Type().Field(i)
-		g, w := fmt.Sprintf("%+v", gv.Field(i)), fmt.Sprintf("%+v", wv.Field(i))
+		g, w := fmt.Sprintf("%+v", pointee(gv.Field(i))), fmt.Sprintf("%+v", pointee(wv.Field(i)))
 		same := g == w
 		if f.IsExported() {
 			same = reflect.DeepEqual(gv.Field(i).Interface(), wv.Field(i).Interface())
@@ -135,4 +147,106 @@ func taskInfoFieldDiff(got, want protocol.TaskInfo) string {
 		}
 	}
 	return out
+}
+
+// parentRowLeftOut is every TaskInfo field the parent row leaves out (B3:
+// where the parent runs and what it was told). A field added to TaskInfo
+// later is left out too, until parentRow names it; this test then names it,
+// so the choice is made here rather than by default.
+var parentRowLeftOut = map[string]bool{
+	"RepoPathLen": true, "RepoPath": true, "WorktreeDirLen": true, "WorktreeDir": true,
+	"PromptLen": true, "Prompt": true, "ErrorLen": true, "ErrorMessage": true,
+	"AgentProfileLen": true, "AgentProfile": true, "ExtraArgs": true, "AssignedTo": true,
+	"ProgressLen": true, "Progress": true, "ProgressAt": true, "ProgressAgeMs": true,
+	"TitleLen": true, "Title": true,
+}
+
+func TestParentRowLeavesOutExactlyTheListedFields(t *testing.T) {
+	row := parentRow(populatedParentRow(t))
+	rv := reflect.ValueOf(row)
+	for i := 0; i < rv.NumField(); i++ {
+		name := rv.Type().Field(i).Name
+		switch zero := rv.Field(i).IsZero(); {
+		case zero && !parentRowLeftOut[name]:
+			t.Errorf("TaskInfo.%s is absent from the parent row: a field parentRow does not name is left out (B3). "+
+				"Name it in parentRow if a confined caller may see it of its creator, or list it in parentRowLeftOut", name)
+		case !zero && parentRowLeftOut[name]:
+			t.Errorf("TaskInfo.%s is listed as left out but the parent row carries it", name)
+		}
+	}
+	// The bit packed beside the kept ones.
+	if row.SkillsInjected() {
+		t.Error("the parent row carries skills_injected")
+	}
+}
+
+// parentRow starts from the zero TaskInfo and reads full only field by
+// field: a wholesale copy (row = full, a reflect copy, an encode/decode round
+// trip) would carry every future field by default.
+func TestParentRowIsBuiltFieldByField(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "task_handler.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fn *ast.FuncDecl
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "parentRow" {
+			fn = fd
+		}
+	}
+	if fn == nil {
+		t.Fatal("parentRow not found in task_handler.go")
+	}
+	for _, problem := range wholesaleCopies(fn) {
+		t.Errorf("parentRow: %s", problem)
+	}
+}
+
+// wholesaleCopies reports each use of parentRow's parameter other than a
+// single field or accessor read, and any encoding or reflection.
+func wholesaleCopies(fn *ast.FuncDecl) []string {
+	param := fn.Type.Params.List[0].Names[0].Name
+	selected := map[*ast.Ident]bool{}
+	var problems []string
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := n.X.(*ast.Ident); ok {
+				if id.Name == param {
+					selected[id] = true
+					switch n.Sel.Name {
+					case "Write", "EncodeSlice", "Append", "EncodeCopy", "MustAppend", "Encode":
+						problems = append(problems, "encodes "+param)
+					}
+				}
+				if id.Name == "reflect" || id.Name == "unsafe" {
+					problems = append(problems, "uses "+id.Name)
+				}
+			}
+		case *ast.Ident:
+			if n.Name == param && !selected[n] {
+				problems = append(problems, "uses "+param+" whole")
+			}
+		}
+		return true
+	})
+	return problems
+}
+
+// The scan catches a wholesale copy (negative control on a synthetic body).
+func TestWholesaleCopyScanCatchesACopy(t *testing.T) {
+	for _, src := range []string{
+		"package p\nfunc parentRow(full T) T { row := full; return row }",
+		"package p\nfunc parentRow(full T) T { var row T; b, _ := full.EncodeCopy(nil); row.Read(b); return row }",
+		"package p\nfunc parentRow(full T) T { var row T; reflect.ValueOf(&row).Elem().Set(reflect.ValueOf(full)); return row }",
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "x.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(wholesaleCopies(f.Decls[0].(*ast.FuncDecl))) == 0 {
+			t.Errorf("not caught: %s", src)
+		}
+	}
 }

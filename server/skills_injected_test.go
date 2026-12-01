@@ -114,7 +114,7 @@ func TestLegacyAssignedRecordReplaysAsNotInjected(t *testing.T) {
 func TestRedactParentClearsSkillsInjected(t *testing.T) {
 	var info protocol.TaskInfo
 	info.SetSkillsInjected(true)
-	redactParentTaskInfo(&info)
+	info = parentRow(info)
 	if info.SkillsInjected() {
 		t.Error("the redacted parent row still reports its runner's skills_injected")
 	}
@@ -127,7 +127,7 @@ func TestRedactParentClearsExtraArgs(t *testing.T) {
 	if got := info.ExtraArgs.AsStrings(); len(got) != 1 {
 		t.Fatalf("toTaskInfo ExtraArgs = %q, want the one arg", got)
 	}
-	redactParentTaskInfo(&info)
+	info = parentRow(info)
 	if got := info.ExtraArgs.AsStrings(); got != nil {
 		t.Errorf("the redacted parent row still carries agent args %q", got)
 	}

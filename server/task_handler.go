@@ -2519,7 +2519,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 		// enrichment writes after this runs — because that liveness is what the
 		// hop is for. It loses only the stored fields.
 		if t.ID == redactedHex {
-			redactParentTaskInfo(&taskInfos[i])
+			taskInfos[i] = parentRow(taskInfos[i])
 		}
 		// The actor of a row is withheld from a caller that cannot see it,
 		// as every other fact about an unseen task is. The one-hop parent
@@ -2551,7 +2551,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 			}
 			taskInfos[i].RingBufferBytes = uint64(mux.RingBufferLen())
 			// The window title is live too, but it is content, not liveness:
-			// this enrichment runs AFTER redactParentTaskInfo, so the parent
+			// this enrichment runs AFTER parentRow, so the parent
 			// row must be skipped here or the redaction would be undone.
 			taskInfos[i].SetLiveTerminal(mux.HasTerminal())
 			taskInfos[i].SetRecording(mux.Recording())
@@ -2835,20 +2835,26 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 	return info
 }
 
-// redactParentTaskInfo strips a parent row down to identity, lifecycle and
-// liveness. It applies only to the single upward hop listVisibleToCaller
-// grants a confined caller in `ls` / `session ls`, and drops exactly the
-// fields that say WHERE the task runs and WHAT it was told to do:
+// parentRow is the row of the single upward hop a confined caller gets in
+// `ls` / `session ls` (gate.Principal.RedactedParent): identity, lifecycle and
+// liveness, built from the fields named below and nothing else. A TaskInfo
+// field added later is absent from this row until it is named here (authz
+// gate spec §5.6, B3); the row is never begun from a copy of full. It leaves
+// out exactly the fields that say WHERE the task runs and WHAT it was told
+// to do:
 //
 //   - RepoPath / WorktreeDir — filesystem paths outside the caller's sandbox
 //   - AssignedTo — runner identity, which the RUNNERS gate in handleList
 //     already withholds from this same caller
 //   - Prompt / ErrorMessage / AgentProfile / ExtraArgs — task content
 //     (ErrorMsg routinely embeds paths, and so can an --agent-arg)
-//   - SkillsInjected — a property of the parent's RUNNER, dropped for the same
-//     reason as AssignedTo. A confined caller reads this bit off the tasks in
-//     its own scope, which arrive unredacted; the upward hop exists to show
-//     that a creator exists and how it is doing, not how it was launched.
+//   - SkillsInjected — a property of the parent's RUNNER, left out for the
+//     same reason as AssignedTo. A confined caller reads this bit off the
+//     tasks in its own scope, which arrive whole; the upward hop exists to
+//     show that a creator exists and how it is doing, not how it was launched.
+//   - Progress / Title — what the parent says it is doing and what its
+//     program titled itself are as much "what it was told to do" as the
+//     prompt.
 //
 // Capabilities, CreatorTaskId, the origin kinds and the timestamps stay.
 // Spawn-time attenuation guarantees caps_parent ⊇ caps_self for links Create
@@ -2860,24 +2866,76 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 // instead make the row read as "caps: none" (cli.CapsLabel), which is not
 // redaction but a false claim. Same reason for CreatorTaskId: a zeroed one
 // reads as "operator-created". An absent string field is honestly absent; a
-// zeroed enum is a different statement.
-func redactParentTaskInfo(info *protocol.TaskInfo) {
-	info.SetRepoPath(nil)
-	info.SetWorktreeDir(nil)
-	info.SetPrompt(nil)
-	info.SetErrorMessage(nil)
-	info.SetAgentProfile(nil)
-	info.ExtraArgs = protocol.AgentArgs{}
-	info.SetSkillsInjected(false)
-	info.AssignedTo = protocol.RunnerID{}
-	// Content, not liveness: what the parent says it is doing and what its
-	// program titled itself are as much "what it was told to do" as the prompt.
-	info.SetProgress(nil)
-	info.ProgressAt = 0
-	info.ProgressAgeMs = 0
-	info.SetTitle(nil)
-	// Lifecycle stays: whether the parent is working or waiting on a human is
-	// liveness, like output_idle_ms, not content.
+// zeroed enum is a different statement. Lifecycle stays: whether the parent
+// is working or waiting on a human is liveness, like output_idle_ms, not
+// content.
+func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
+	var row protocol.TaskInfo
+	row.Id = full.Id
+	row.Status = full.Status
+	row.Kind = full.Kind
+	row.OriginKind = full.OriginKind
+	row.ResumedByKind = full.ResumedByKind
+	row.CreatorTaskId = full.CreatorTaskId
+	row.Capabilities = full.Capabilities
+	row.CreatedAt = full.CreatedAt
+	row.StartedAt = full.StartedAt
+	row.EndedAt = full.EndedAt
+	row.ExitCode = full.ExitCode
+	row.SetIsAttached(full.IsAttached())
+	row.SetLiveTerminal(full.LiveTerminal())
+	row.SetAuthorityActorHidden(full.AuthorityActorHidden())
+	row.SetCancelledByHidden(full.CancelledByHidden())
+	row.SetRecording(full.Recording())
+	row.SetReservedOneshot(full.ReservedOneshot())
+	row.SetNoPty(full.NoPty())
+	row.RingBufferBytes = full.RingBufferBytes
+	row.LastOutputAt = full.LastOutputAt
+	row.OutputIdleMs = full.OutputIdleMs
+	row.Scope = full.Scope
+	row.SetOverrides(full.Overrides)
+	row.Viewers = full.Viewers
+	row.Cowriters = full.Cowriters
+	row.ExecCount = full.ExecCount
+	row.HoldDeadlineNs = full.HoldDeadlineNs
+	row.Lifecycle = full.Lifecycle
+	row.LifecycleAt = full.LifecycleAt
+	row.LifecycleAgeMs = full.LifecycleAgeMs
+	row.ProgramState = full.ProgramState
+	row.ProgramKind = full.ProgramKind
+	// The program's msg is content like the title, but handleList fills it
+	// after this runs and skips the parent row there; it is copied so that a
+	// row given one keeps today's bytes.
+	row.SetProgramMsg(full.ProgramMsg)
+	row.AuthoritySource = full.AuthoritySource
+	row.AuthorityActor = full.AuthorityActor
+	row.AuthorityAt = full.AuthorityAt
+	row.AuthorityAgeMs = full.AuthorityAgeMs
+	row.DelegateCaps = full.DelegateCaps
+	row.DelegateScope = full.DelegateScope
+	row.SpawnDepth = full.SpawnDepth
+	row.MaxDescendants = full.MaxDescendants
+	row.Descendants = full.Descendants
+	row.RunMode = full.RunMode
+	row.EndReason = full.EndReason
+	row.CancelledBy = full.CancelledBy
+	row.DeadlineNs = full.DeadlineNs
+	row.DeadlineRemainingMs = full.DeadlineRemainingMs
+	row.QueueDeadlineNs = full.QueueDeadlineNs
+	row.WaitReason = full.WaitReason
+	row.Conditions = full.Conditions
+	row.Run = full.Run
+	row.SetSchedulePresent(full.SchedulePresent())
+	if id := full.ScheduleId(); id != nil {
+		row.SetScheduleId(*id)
+	}
+	row.SetReserved(full.Reserved())
+	row.CredentialExpiresAt = full.CredentialExpiresAt
+	row.CredentialLastUsedAt = full.CredentialLastUsedAt
+	row.SetName(full.Name)
+	row.SetGrantConditions(full.GrantConditions)
+	row.ActionOverlap = full.ActionOverlap
+	return row
 }
 
 // notifyWorkerInfo is the sender identity of a notify, derived from what the

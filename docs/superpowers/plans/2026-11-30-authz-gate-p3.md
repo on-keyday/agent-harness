@@ -289,6 +289,38 @@ Board reads by the board handlers (`handleBoardRead`, `handleBoardTopics`,
   that rejects a wholesale copy in the projection; a synthetic future field
   remains zero unless explicitly selected.
 
+### Task 2 record (2026-12-01)
+
+- `server/gate/read.go`: `VisibleSet` (closed: `All`, `Has`; the zero value
+  contains nothing) from `Principal.Visibility()`; `ParentRead` from
+  `Principal.RedactedParent()` (one id, not in the set, no Permit — `Call`
+  has it through the embedded `Principal`); `TaskRead`, a closed marker
+  interface held by `Admitted`, `ResumeTarget`, `Regrant` and `Rekey`, and
+  `ReadTarget(permit)`, the task such a permit lets its holder read (none
+  for the zero permit or an every-target test permit). Further markers join
+  `TaskRead` with the accessor that needs them (Tasks 3–4). The
+  `(all, allowed)` forms stay for the pubsub/P4 callers.
+- `server/gate/read_test.go`: zero values, a subtree set against
+  `Visible`, operator and global rank, a pruned / re-keyed / unidentified
+  principal (sees nothing, no hop), the hop against a visible creator and
+  one hop only, and `ParentRead` exposing nothing but its id. Which server
+  functions may take a `ParentRead` is checked once one does (Task 3, with
+  the parent-row accessor).
+- `parentRow` replaces `redactParentTaskInfo`: a row built from the zero
+  `TaskInfo` by named fields and flag setters, the explanatory comment moved
+  with it. The program msg is copied, as the clear list left it; handleList
+  still fills it after the projection and skips the parent row.
+  `TestParentRowMatchesClearListReference` is unchanged and green (same
+  sha256). `TestParentRowLeavesOutExactlyTheListedFields` names every field
+  the row leaves out; removing `SetName` from `parentRow` fails it and the
+  byte pin, both naming `Name`/`NameLen` (negative control, run once).
+  `TestParentRowIsBuiltFieldByField` scans `parentRow` for a use of its
+  parameter other than a field read, an encoding call or reflection; its
+  negative controls are fixtures in `TestWholesaleCopyScanCatchesACopy`.
+- Found, not changed: `redactTaskStatusEvent` (`task_event_audience.go`)
+  redacts the parent hop's `tasks.status` event by clearing fields, the
+  shape B3 replaces for the list row. It is a pubsub delivery, P4's (§5.7).
+
 ## Task 3 — Task/runner reads and list paths
 
 - Migrate router-admitted task reads in task/file/Git/exec/session handlers

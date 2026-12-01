@@ -1,0 +1,70 @@
+package gate
+
+// Reads (spec §5.6). A request handler reads another task's record only
+// through a server accessor that takes one of the values below, so it has no
+// way to read a row the gate did not first admit.
+
+// VisibleSet is the tasks a caller may see, as a closed value: a listing
+// filters by it and nothing can add to it. The zero VisibleSet contains
+// nothing.
+type VisibleSet struct {
+	all bool
+	ids map[string]bool
+}
+
+// All reports whether the set is every task (the operator, a global
+// visibility rank).
+func (v VisibleSet) All() bool { return v.all }
+
+// Has reports whether taskHex is in the set.
+func (v VisibleSet) Has(taskHex string) bool { return v.all || v.ids[taskHex] }
+
+// Visibility is the caller's VisibleSet, from the calculation VisibleSet's
+// (all, allowed) form makes.
+func (p Principal) Visibility() VisibleSet {
+	all, ids := p.VisibleSet()
+	return VisibleSet{all: all, ids: ids}
+}
+
+// ParentRead names the caller's direct creator when that creator is outside
+// the caller's visible set: the one upward hop a listing shows as a projected
+// row (ListVisible's parentHex). It names exactly one task, is not in the
+// VisibleSet, and is no Permit, so nothing that acts on a task accepts it.
+// The zero ParentRead names no task.
+type ParentRead struct{ task string }
+
+// Task is the creator's hex id, "" for the zero ParentRead.
+func (r ParentRead) Task() string { return r.task }
+
+// RedactedParent is the caller's parent hop, false when it has none: the
+// operator, a global visibility rank, a task with no creator, a creator
+// already visible (then its row is a full one), or a caller that holds
+// nothing.
+func (p Principal) RedactedParent() (ParentRead, bool) {
+	_, _, parent := p.ListVisible()
+	if parent == "" {
+		return ParentRead{}, false
+	}
+	return ParentRead{task: parent}, true
+}
+
+// TaskRead marks a permit that lets its holder read the record of the task
+// it was checked against. Its method is unexported, so only the markers
+// below satisfy it: a permit about a schedule, a forward or a record run
+// names an object that is not a task, and cannot be used to read one.
+type TaskRead interface{ taskRead() }
+
+func (Admitted) taskRead()     {}
+func (ResumeTarget) taskRead() {}
+func (Regrant) taskRead()      {}
+func (Rekey) taskRead()        {}
+
+// ReadTarget is the task a TaskRead permit lets its holder read, false for
+// the zero permit and for a test permit that covers every target (which
+// names no task to read).
+func ReadTarget[L TaskRead](p Permit[L]) (string, bool) {
+	if !p.ok || p.anyTarget || p.target == "" {
+		return "", false
+	}
+	return p.target, true
+}
