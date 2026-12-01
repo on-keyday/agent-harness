@@ -26,6 +26,11 @@ package gate
 //     open's permits.
 //   - The runner dialer (attempt, adoptOrYield), which a runner_dial request
 //     starts and which reads the registry to place the dialed connection.
+//   - A known limit: G2 does not follow a call through a func field. The
+//     TaskHandler fields ResolveVia, RunnerTrsfStateFn and RestorableFn
+//     are wired in server.go:New to the listed Server reads resolveVia,
+//     runnerByConn and liveTasks, and a request path (dial-runner --via,
+//     trsf state, restore) calls them behind its verb's own bit.
 //   - capabilities.go:childIndexOf, the creator tree gateFacts.Children and
 //     the board reach read: ids only, no row.
 //   - Object lookups that apply the gate's reach to the object in the same
@@ -76,6 +81,7 @@ var RawStoreAccess = map[string][]string{
 	"Board.LookupSeq":                    {},
 	"Board.Page":                         {"board_handler.go:handleBoardRead"},
 	"Board.PageLive":                     {"agent_taskcontrol.go:handleAgentReadPage"},
+	"Board.Registry":                     {"agent_handler.go:establishAgentIdentity", "boardkey.go:boardTaskTicket", "server.go:handleConnection"},
 	"Board.ReplyParent":                  {"agent_handler.go:resolveReplyTarget"},
 	"Board.Retained":                     {"agent_handler.go:retireRepliedParent", "agent_taskcontrol.go:handleAgentReadSeq"},
 	"Board.RetentionOf":                  {"board_handler.go:handleBoardTopics"},
@@ -151,7 +157,7 @@ var StoreEffects = []string{
 	"Board.Flush", "Board.ForceRetractSeq", "Board.ForgetShown", "Board.GrantableBy",
 	"Board.InboxAdvance", "Board.Join", "Board.Leave", "Board.MaxPayload",
 	"Board.NoteDelivered", "Board.Publishable", "Board.PublishableBy", "Board.PurgeSeq",
-	"Board.PurgeTopic", "Board.Readable", "Board.RegisterTask", "Board.Registry",
+	"Board.PurgeTopic", "Board.Readable", "Board.RegisterTask",
 	"Board.Retain", "Board.RetireSeq", "Board.RetractSeq", "Board.Revoke",
 	"Board.Send", "Board.SetNameSource", "Board.SetOnDeliver", "Board.SetReach",
 	"Board.Subscribe", "Board.SubscribeTask", "Board.Unsubscribe", "Board.UnsubscribeTask",
@@ -190,5 +196,31 @@ var ReadHelperCallers = map[string][]string{
 	// The grant a schedule stores, past its schedule reach / power checks.
 	"read_access.go:boundGrantBase": {"schedule_handler.go:storedGrant"},
 	// The board reach source's own methods.
-	"taskstore_reach.go:entry": {"taskstore_reach.go:CapsOf", "taskstore_reach.go:CreatorOf"},
+	"taskstore_reach.go:entry":      {"taskstore_reach.go:CapsOf", "taskstore_reach.go:CreatorOf"},
+	"taskstore_reach.go:CapsOf":     {},
+	"taskstore_reach.go:CreatorOf":  {},
+	"taskstore_reach.go:HasChild":   {},
+	"taskstore_reach.go:PeerCovers": {},
+	"taskstore_reach.go:PeerGlobal": {},
+	"taskstore_reach.go:Len":        {},
+	// The Facts implementation: the gate calls it through the gate.Facts
+	// interface, which the call graph does not attribute, so an entry with
+	// no callers forbids every direct call from the server.
+	"gate_facts.go:LiveRecord":        {},
+	"gate_facts.go:Children":          {},
+	"gate_facts.go:TaskExists":        {"board_handler.go:handleBoardMembership", "set_caps_handler.go:finishSetCaps", "set_caps_handler.go:handleSetCaps", "set_parent_handler.go:handleSetParent", "task_rename.go:handleTaskRename"},
+	"gate_facts.go:ForwardOf":         {},
+	"gate_facts.go:ExecOf":            {},
+	"gate_facts.go:RecordRetention":   {},
+	"gate_facts.go:RunEnded":          {},
+	"gate_facts.go:ConnGeneration":    {},
+	"gate_facts.go:RunnerConnCurrent": {},
+	"gate_facts.go:RunnerCurrentFor":  {},
+	"gate_facts.go:RecordDefault":     {},
+	"gate_facts.go:Schedule":          {},
+	// The wrappers one hop up.
+	"schedule_handler.go:storedGrant":     {"action_handler.go:scheduleRewritable", "schedule_handler.go:scheduleCreateChecked", "schedule_handler.go:scheduleEditChecked"},
+	"session_start.go:StartQueuedSession": {"server.go:New"},
+	"schedule_handler.go:scheduleRow":     {"schedule_handler.go:scheduleDetail", "schedule_handler.go:scheduleListBody"},
+	"read_access.go:parentEntry":          {"list_rows.go:listOneRow", "task_handler.go:handleList"},
 }

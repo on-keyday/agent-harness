@@ -2069,7 +2069,11 @@ func (w *gzipResponseWriter) Close() error {
 
 // The server's own reads, for its event hooks and wiring (registered in New):
 // named so that G2 (server/gate/storeaccess.go) lists each, not New as a
-// whole. A request handler holds no *Server and cannot reach them.
+// whole. A request handler holds no *Server, but three of these are wired
+// into TaskHandler func fields a request path calls -- resolveVia
+// (ResolveVia, dial-runner --via), runnerByConn (RunnerTrsfStateFn) and
+// liveTasks (RestorableFn) -- each behind its verb's own bit; G2 does not
+// follow a call through a func field (storeaccess.go says so).
 
 // eventTask is a task's record, for a status event or a lifecycle hook about it.
 func (s *Server) eventTask(id string) (TaskEntry, bool) { return s.tasks.Get(id) }

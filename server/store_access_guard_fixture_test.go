@@ -47,6 +47,8 @@ type getter interface{ Get(string) (int, bool) }
 
 type wrap struct{ *TaskStore }
 
+type box struct{ g getter }
+
 type handler struct {
 	Tasks *TaskStore
 	Board *ab.Board
@@ -67,6 +69,11 @@ func (h *handler) viaInterface() { var g getter = h.Tasks; g.Get("x") }
 func (h *handler) viaArgument()  { take(h.Tasks) }
 func (h *handler) viaGeneric()   { readVia(h.Tasks) }
 func (h *handler) other()        { var u unrelated; u.Get("x") }
+func (h *handler) viaSlice()      { _ = []any{h.Tasks} }
+func (h *handler) viaArray()      { _ = [1]getter{h.Tasks} }
+func (h *handler) viaMap()        { _ = map[string]any{"s": h.Tasks} }
+func (h *handler) viaBox()        { _ = box{h.Tasks} }
+func (h *handler) viaChan(c chan getter) { c <- h.Tasks }
 
 func take(g getter) { g.Get("x") }
 `
@@ -89,6 +96,11 @@ func TestStoreAccessScanCatchesEveryReach(t *testing.T) {
 		"TaskStore.(interface) fixture.go:viaInterface",
 		"TaskStore.(interface) fixture.go:viaArgument",
 		"TaskStore.(interface) fixture.go:viaGeneric",
+		"TaskStore.(interface) fixture.go:viaSlice",
+		"TaskStore.(interface) fixture.go:viaArray",
+		"TaskStore.(interface) fixture.go:viaMap",
+		"TaskStore.(interface) fixture.go:viaBox",
+		"TaskStore.(interface) fixture.go:viaChan",
 	}
 	for _, w := range want {
 		if !got[w] {

@@ -342,18 +342,36 @@ func interfaceConversions(ts *typedServer, named func(types.Type) (string, strin
 					if lt == nil {
 						return true
 					}
-					for _, el := range n.Elts {
+					for i, el := range n.Elts {
+						val, key := el, ast.Expr(nil)
 						if kv, ok := el.(*ast.KeyValueExpr); ok {
-							if st, ok := lt.Underlying().(*types.Struct); ok {
-								if id, ok := kv.Key.(*ast.Ident); ok {
-									for i := 0; i < st.NumFields(); i++ {
-										if st.Field(i).Name() == id.Name {
-											report(kv.Value, st.Field(i).Type())
-										}
+							val, key = kv.Value, kv.Key
+						}
+						switch u := lt.Underlying().(type) {
+						case *types.Struct:
+							if id, ok := key.(*ast.Ident); ok {
+								for f := 0; f < u.NumFields(); f++ {
+									if u.Field(f).Name() == id.Name {
+										report(val, u.Field(f).Type())
 									}
 								}
+							} else if key == nil && i < u.NumFields() {
+								report(val, u.Field(i).Type()) // positional
+							}
+						case *types.Slice:
+							report(val, u.Elem())
+						case *types.Array:
+							report(val, u.Elem())
+						case *types.Map:
+							report(val, u.Elem())
+							if key != nil {
+								report(key, u.Key())
 							}
 						}
+					}
+				case *ast.SendStmt:
+					if ch, ok := ts.info.TypeOf(n.Chan).Underlying().(*types.Chan); ok {
+						report(n.Value, ch.Elem())
 					}
 				}
 				return true

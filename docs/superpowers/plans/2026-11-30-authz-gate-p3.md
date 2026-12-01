@@ -360,6 +360,105 @@ Board reads by the board handlers (`handleBoardRead`, `handleBoardTopics`,
   helper without supplying the gate value that helper requires.
 - Keep G1/G3/G4/G5/G6 green. No wire or operator-surface diff.
 
+### Tasks 3–5 record (2026-12-01)
+
+G2 was installed at the start of Task 3 with a test-local set of request
+functions not yet moved, so the migration was driven by a failing guard and
+every commit stayed green; Task 5 emptied and removed the set.
+
+Accessors (`server/read_access.go`) read only what their gate value covers:
+`taskFor` / `runnerOf` (a `gate.TaskRead` permit: `Admitted`, `ResumeTarget`,
+`Regrant`, `Rekey`, `Condition`, `RecordSwitchClause`, `ScheduleBind`,
+`ScheduleBinding`; `runnerOf` re-reads the assignment through the permit),
+`visibleTasks` / `visibleTask` / `runnersFor` and the per-row
+`descendantsFor` / `schedulesFor` / `execCountFor` (the `VisibleSet` and the
+hop, from one `Principal.Listing()` reading), `parentEntry` (`ParentRead`),
+`ownTask` / `ownSpawnStatus` / `ownRunner` / `spawnRoomOf` (the caller's own
+`Principal`), `peekResume` / `boundScheduleOf` / `runnerBound` (the resume
+permit), `grantOnto` (`grantFor` now takes a `grantBase` of id, caps and
+spawn limits), `visibleForward` / `visibleExec`, `forwardRegistered` /
+`execRegistered` (an open's own end permit), `forwardForOpen`,
+`recordsIn` / `recordRetention` / `readRecord` / `latestRecordedRun`, and
+`scheduleBindingOf` (fails closed when its permit does not name the task).
+
+Decisions taken while executing, beyond this plan's text:
+
+- **Check positions kept.** Pre-admission existence checks (set_caps,
+  rename, board membership, the cascade, set_parent's new parent) read
+  `gateFacts.TaskExists` where they read a row; the row is read after the
+  permit. `serveOpenInteractive`'s S-D15 unbind check takes the resume
+  permit before reading the target's run mode and binding.
+- **Listed instead of split.** The session lifecycle (`startSession`,
+  `startRecording`, `finishRecording`, `runInputsOf`, `afterMuxStopped`) is
+  listed in G2; Task 1's "to be split" is replaced by
+  `gate.ReadHelperCallers`, which names the only functions that may call a
+  listed helper that reads a row for a raw id (with `boundGrantBase`, the
+  schedule grant's read past schedule reach, and `storeReach.entry`).
+  Functions that read one store object and apply the gate's reach to it in
+  the same function (schedule lookups, the runner verbs on Infra routes,
+  `killPortForward`) are listed as checked lookups.
+- **Board reads listed, not wrapped.** The agent verbs decide with
+  agentboard's `Readable` / `Subscribes` / own identity before reading, the
+  operator verbs are admitted for every topic by `board_observe`; P4's
+  `BoardReach` wrappers are where a board wrapper layer is built.
+- **Recorded findings listed with their reason:** F4/F5 (`Candidates` /
+  `displaced` in the picker, background checks and wait reason), F7
+  (`scheduleRow`), F8 (`actionEditRefusals`).
+- **`server.go:New`'s reads** are named `*Server` methods, each listed.
+
+G2 (`server/store_access_guard_test.go`, fixtures in
+`store_access_guard_fixture_test.go`) resolves every selector with
+`go/types`, attributes a field reached through an embedding struct to the
+store, and reports a guarded value converted to an interface (assigned,
+passed — a generic callee's type parameter included — returned, sent on a
+channel, or placed in a struct, slice, array or map literal). Fixtures pin
+each reach (direct, local alias, method value, method expression, field,
+embedded, closure, aliased import, interface, argument, generic, slice,
+array, map, positional struct, channel) and that an unrelated type's `Get`
+and the store's own method are not reported; removing the detections fails
+them by name. The verdict's unlisted and stale refusals are pinned, and a
+site a list names must be one function (`file.go:Name` has no receiver).
+Negative control run once: `h.Tasks.Get` added to `handleGitQuery` fails
+G2 naming it. `TestEveryGuardedMethodIsClassified` fails a method of a
+guarded type in neither `RawStoreAccess` nor `StoreEffects`.
+
+`gate.ReadHelperCallers` restricts who may call a function that reads a row
+for an id it is handed: the session lifecycle helpers, `boundGrantBase` and
+its caller `storedGrant`, `StartQueuedSession`, `scheduleRow`,
+`parentEntry`, the board reach source's methods, and every `gateFacts`
+method (the gate calls them through `gate.Facts`, which the call graph does
+not attribute, so an entry with no callers forbids a direct call;
+`TaskExists` names its five pre-admission callers). The check is one hop:
+a listed caller is trusted to take its own gate value. G2 also does not
+follow a call through a func field: `ResolveVia`, `RunnerTrsfStateFn` and
+`RestorableFn` reach the listed Server reads `resolveVia`, `runnerByConn`
+and `liveTasks` from their request paths, behind each verb's own bit.
+
+Found, not changed (D8): `handleOpenPortForward` takes the registration by
+`ForwardId` without checking that it belongs to the request's task; the
+connection is then counted and tapped on that registration
+(`forwardForOpen` says so).
+
+Reviews (fresh reviewer each). Task 3: no Critical; G2 bypasses
+(interface, generic, embedded field) and raw-id helpers callable from any
+handler, fixed in Task 5 one hop deep, with four minors. Final review of
+the branch: no Critical, no changed answer; it found the helper restriction
+still one hop short (`gateFacts` methods, `storedGrant`,
+`StartQueuedSession`, `scheduleRow`, `parentEntry`), the func-field route,
+`Board.Registry` classified as an effect, the schedule-binding order pin
+answered by the schedule power before reaching `scheduleBinding`, and
+composite-literal and channel conversions — each fixed with a test that
+failed first (the pin now gives the caller resume over every task and
+schedule_edit over none; reordering `scheduleBinding`'s reach check fails
+it). Its remaining finding is a departure from the spec, recorded below.
+
+Departure from the spec, for the operator: §5.6 / D5 have the request-only
+reads take a permit or a visible set. The schedule lookups, the runner
+verbs, the action reads and the board reads instead stay raw in functions
+listed in `storeaccess.go`, each with its check in the same function and a
+written reason there; no board read wrapper is built, and §7 assigns P4
+only the board effects.
+
 ## Task 6 — Verification and completion record
 
 - `make test`, `make test-integration`, `go build ./...`, `go vet ./server/...`.
@@ -375,6 +474,18 @@ Board reads by the board handlers (`handleBoardRead`, `handleBoardTopics`,
 - Update this plan and the verification results with actual commands/outcomes.
   Commit implementation and evidence on the task branch; do not fold unrelated
   artifacts or harness injection into those commits.
+
+### Task 6 record (2026-12-01)
+
+- `make test` (exit 0); `go build ./...`, `go vet ./server/...`,
+  `make test-integration` (exit 0; integration 114 s).
+- `python3 scripts/verify_authz` (no arguments), baseline `a2496ff4`
+  against this branch: `PASS: 349 cases on each revision; 3 decided cases
+  changed as decided; no other differences` — the 343 cases of the D14–D16
+  run plus the six `parent` cases on each revision.
+- The parent row's encoded bytes stay pinned
+  (`TestParentRowMatchesClearListReference`, sha256 unchanged through
+  Tasks 2–5); the G2 negative controls are the fixtures and the run above.
 
 ## Tradeoffs and boundaries
 

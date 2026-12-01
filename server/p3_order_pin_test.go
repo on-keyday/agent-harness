@@ -16,13 +16,17 @@ import (
 // reach a caller the target is outside of.
 
 // scheduleBinding reads the task before its reach check: a task outside the
-// caller's reach answers task_not_reachable whatever it is, with the same
-// message as an id that names nothing.
+// caller's schedule_edit reach answers task_not_reachable whatever it is, with
+// the same message as an id that names nothing. The caller's resume bit
+// reaches every task, so the schedule power's own reach check (on the resume
+// bit) passes and scheduleBinding is the one that answers.
 func TestP3PinScheduleBindingReachPrecedesTaskFacts(t *testing.T) {
 	e := newSchedEnv(t)
 	conn, _ := e.agent(t, authority.Grant{
-		Caps:  protocol.Capability_ScheduleRun | protocol.Capability_ScheduleEdit | protocol.Capability_Spawn | protocol.Capability_Resume,
-		Scope: authority.Scope{Base: protocol.ScopeBase_None},
+		Caps: protocol.Capability_ScheduleRun | protocol.Capability_ScheduleEdit | protocol.Capability_Spawn | protocol.Capability_Resume,
+		Scope: authority.Scope{Base: protocol.ScopeBase_Global, Overrides: []authority.ScopeOverride{
+			{Caps: protocol.Capability_ScheduleEdit, Base: protocol.ScopeBase_None},
+		}},
 	})
 	cid := e.connIDOf(conn)
 

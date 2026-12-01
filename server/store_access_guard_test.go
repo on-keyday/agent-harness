@@ -184,3 +184,35 @@ func TestReadHelpersOnlyFromListedCallers(t *testing.T) {
 		}
 	}
 }
+
+// A site key is "file.go:Name" with no receiver, so two methods of one name
+// in one file share it, and an entry for one would admit the other. Every
+// site the gate's lists name must be one function.
+func TestListedSitesAreUnambiguous(t *testing.T) {
+	_, site := serverCallGraph(t)
+	count := map[string]int{}
+	for _, s := range site {
+		count[s]++
+	}
+	// The check can see a collision: this one exists (RecordStore.Read and
+	// countingReader.Read) and is named by no list.
+	if count["recordstore.go:Read"] < 2 {
+		t.Fatalf("recordstore.go:Read resolves to %d functions; the collision check cannot see collisions", count["recordstore.go:Read"])
+	}
+	check := func(list, s string) {
+		if count[s] > 1 {
+			t.Errorf("%s names %s, which is %d functions: rename one of them so the entry names one", list, s, count[s])
+		}
+	}
+	for _, sites := range gate.RawStoreAccess {
+		for _, s := range sites {
+			check("RawStoreAccess", s)
+		}
+	}
+	for helper, callers := range gate.ReadHelperCallers {
+		check("ReadHelperCallers", helper)
+		for _, c := range callers {
+			check("ReadHelperCallers", c)
+		}
+	}
+}
