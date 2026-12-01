@@ -298,7 +298,8 @@ bin/harness-cli record on|off <task-id>
 # results, subagents, every past run — fetched from the task's runner on demand.
 # Nothing is kept on the server, so a task whose runner is offline answers
 # runner_offline. `ls` lists the sessions any agent recorded for the task's
-# working directory. claude, codex and pi store JSONL files; opencode is read
+# working directory. claude, codex and pi store JSONL files, and kiro a
+# session.json beside its messages.jsonl (V3 sessions only); opencode is read
 # through its own CLI (`session list` / `session export`, so its size is unknown until
 # read); agy's SQLite index through the `sqlite3` CLI, which must be on the
 # runner host's PATH (Windows does not ship it). A runner profile names its

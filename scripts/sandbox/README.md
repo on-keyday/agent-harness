@@ -11,15 +11,9 @@ the existing `--agent-bin` seam.
 
 | Document | Topics |
 |---|---|
-| [docs/sandbox-agents.md](../../docs/sandbox-agents.md) | Supported agents (`claude`, `codex`, `agy`, `opencode`, `pi`, `bash`), host binary mounts, regression & upstream release checks |
+| [docs/sandbox-agents.md](../../docs/sandbox-agents.md) | Supported agents (`claude`, `codex`, `agy`, `opencode`, `pi`, `kiro`, `bash`), host binary mounts, regression & upstream release checks |
 | [docs/sandbox-security.md](../../docs/sandbox-security.md) | Security model (what's confined, what isn't), authentication & egress firewall/proxy, resume arg persistence, verification checklist |
 | [docs/sandbox-features.md](../../docs/sandbox-features.md) | `--memory-seed`, `--toolchain`, `--runtime=gvisor`, `--history-window`, `--inject-auth` |
-
-kiro's is `--trust-all-tools` (above). `--trust-workspace` and `--v3` are not
-sandbox flags: every kiro template carries them, the unsandboxed preset's too.
-Neither is the way kiro's interactive first prompt arrives: the runner types it
-into the terminal instead of passing it in argv, because kiro's TUI drops
-`chat [INPUT]`.
 
 ## Why podman (not docker)
 

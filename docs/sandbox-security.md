@@ -56,13 +56,16 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   set of writes that outlive the container. They cannot be made read-only in
   this mode — claude writes its session store there, which is the whole point of
   mount auth. claude's default, [credential injection](sandbox-features.md#credential-injection---inject-auth-pi-and-claude-on-by-default), removes the
-  exposure and keeps resume; token auth removes it too, without resume. Do
+  exposure and keeps resume; token auth removes it too, without resume. For
+  codex, agy, opencode and kiro mount auth is the only mode, so their config
+  directories (see [Supported agents](sandbox-agents.md#supported-agents)) are always in that set,
+  with the login they hold: for kiro, `~/.local/share/kiro-cli/data.sqlite3`. Do
   **not** treat the container as a boundary against a hostile agent; it reduces
   *accidental* blast radius for dogfood use.
 
 ### Authentication
 
-- **Mount auth (default except for pi and claude, and the ONLY mode for codex, agy and opencode):** bind-mounts the
+- **Mount auth (default except for pi and claude, and the ONLY mode for codex, agy, opencode and kiro):** bind-mounts the
   agent's config paths (see [Supported agents](sandbox-agents.md#supported-agents)) so the sandbox reuses your host
   login + session resume. Simplest, but the personal **refresh token** is in
   the container — combined with egress + untrusted input that's a real

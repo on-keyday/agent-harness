@@ -8,7 +8,7 @@ more git repos. Start agent sessions from a CLI / TUI / WebUI, attach
 interactively to running agents, and let agents talk to each other over
 a per-task broker. The runner launches Claude Code unless told otherwise;
 `scripts/agent_presets.py` carries presets for `claude`, `codex`, `agy`,
-`opencode`, `pi` and a plain shell, and any other CLI can be mapped onto
+`opencode`, `pi`, `kiro` and a plain shell, and any other CLI can be mapped onto
 the launch modes with the `--agent-*-argv` templates (see
 [Architecture and Operating Modes](docs/architecture.md#key-behaviors)).
 
@@ -133,7 +133,7 @@ and `forward tap`, and notifications.
 ## Sandboxing (rootless podman)
 
 An **opt-in** kit under `scripts/sandbox/` runs a runner's spawned agent
-(`claude`, `codex`, `agy`, `opencode`, `pi`, or `bash`) inside a **rootless
+(`claude`, `codex`, `agy`, `opencode`, `pi`, `kiro`, or `bash`) inside a **rootless
 podman** container via the `--agent-bin` seam, shrinking the blast radius of
 agents run with `--dangerously-skip-permissions`:
 

@@ -16,13 +16,16 @@ running the wrong agent looks identical to the right one in every listing.
 | agy | `~/.local/bin/agy` | `~/.gemini` | **no** | no |
 | opencode | `/usr/bin/opencode` | `~/.config/opencode` + `~/.local/share/opencode` + `~/.cache/opencode` + `~/.local/state/opencode` | **no** | no |
 | pi | the `pi-coding-agent` package directory (ro) | `~/.pi`, only under `--mount-auth`: by default the credential is injected (see "Credential injection") | **no** | no |
+| kiro | `~/.local/bin/kiro-cli` | `~/.kiro` + `~/.local/share/kiro-cli` | **no** | no |
 | bash | — (the image's own) | — | — | yes |
 
 No agent is installed into the image: the host binary is bind-mounted over the
 container path. Measured 2026-08-18 that all three run on the image's glibc
 2.36 — claude is a Bun ELF, agy is glibc-dynamic (197MB), codex is static-pie
 musl and so libc-independent by construction; opencode (Bun ELF, added
-2026-08-19) likewise. Only claude keeps an image copy, as a fallback; the others
+2026-08-19) likewise. kiro-cli 3.8.0 (added 2026-12-02) is one glibc-dynamic
+ELF linking only libc, libm and libgcc_s, and needs glibc >= 2.34 on x86_64,
+which 2.36 meets. Only claude keeps an image copy, as a fallback; the others
 hard-error when their host binary is missing, because exec'ing a container path
 that does not exist surfaces several layers from the actual cause.
 
@@ -64,13 +67,30 @@ the file). The wrapper turns off pi's version check on every run
 (`PI_SKIP_VERSION_CHECK`; the read-only package cannot be updated from inside)
 and its remaining automatic traffic under a firewall (`PI_OFFLINE`).
 
-**codex, agy and opencode are mount-auth only.** None has a known
+kiro keeps everything in the two directories the table mounts (a run on an
+empty HOME created only those): `~/.kiro` holds settings, sessions (its
+transcript store), session leases, workspace trust and logs, and
+`~/.local/share/kiro-cli/data.sqlite3` holds the login. Its allowlist is
+`management.us-east-1.kiro.dev`, `runtime.us-east-1.kiro.dev` and
+`app.kiro.dev`, measured 2026-12-02 (kiro-cli 3.8.0, GitHub login, free tier)
+under `--firewall-proxy`: with an empty list the one-shot failed with
+`ModelRegistryUnavailableError` and the proxy refused exactly those three by
+name, plus telemetry; with them allowed it completed.
+`telemetry.us-east-1.kiro.dev` and `client-telemetry.us-east-1.amazonaws.com`
+stay refused without affecting the run. **The region is the login's**: an IAM
+Identity Center login in another region would be refused by name on that
+region's hosts. `--firewall` (ip mode) and interactive use inside the
+container are not measured.
+
+**codex, agy, opencode and kiro are mount-auth only.** None has a known
 revocable-token mode of the kind claude's `setup-token` provides, so running them
 here puts that provider's credentials in the container with no narrower option:
 `~/.codex/auth.json` for codex, `~/.gemini` for agy — the latter shared with
 gemini-cli, so it carries that product's credentials too (tier-ineligible on
-this host, but present) — and `~/.local/share/opencode/auth.json` for opencode.
-The default `--firewall-proxy` mode is the mitigation that matters for them,
+this host, but present) — `~/.local/share/opencode/auth.json` for opencode,
+and `~/.local/share/kiro-cli/data.sqlite3` for kiro. kiro also reads
+`KIRO_API_KEY`, but that needs a paid plan and a stored login takes precedence
+over it, so the wrapper offers no mode built on it. The default `--firewall-proxy` mode is the mitigation that matters for them,
 since it removes raw-socket egress entirely; `--no-firewall` gives that up.
 **pi and claude are the exceptions**: by default their credential never enters
 the container (see [Credential injection](sandbox-features.md#credential-injection---inject-auth-pi-and-claude-on-by-default)). Under `--mount-auth` it is in
@@ -115,6 +135,11 @@ worth knowing before you type the name you expected to work.
   containing `node` and the worktree path, and the host saw it as `user:user`.
   It needs `--auto` (its own auto-approve-permissions flag) to act without a
   prompt in one-shot mode; the `sandbox-opencode` preset passes it.
+- **kiro** measured 2026-12-02 as a one-shot under the default
+  `--firewall-proxy`: it read `note.txt` and wrote `done.txt` in the worktree,
+  exited 0, and the host saw `done.txt` owned by the host user. It needs
+  `--trust-all-tools`: without it `--no-interactive` denies every tool call.
+  The `sandbox-kiro` preset passes it.
 - **codex** previously failed to start tools because the single-file bridge
   omitted `codex-code-mode-host`. The release-directory mount fixes that missing
   executable. Codex 0.164.0 and its helper both start inside the image in the
@@ -154,6 +179,12 @@ Without it an interactive task opened on pi's "Trust project folder?" dialog,
 and `--print`, which cannot show the dialog, skips the skills silently unless
 `~/.pi/agent/trust.json` already trusts the path. Answering the dialog writes
 the worktree's path into that file, on the host, once per task.
+
+kiro's is `--trust-all-tools` (above). `--trust-workspace` and `--v3` are not
+sandbox flags: every kiro template carries them, the unsandboxed preset's too.
+Neither is the way kiro's interactive first prompt arrives: the runner types it
+into the terminal instead of passing it in argv, because kiro's TUI drops
+`chat [INPUT]`.
 
 
 ## Regression and upstream release checks

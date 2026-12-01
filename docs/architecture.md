@@ -310,6 +310,10 @@ scripts/runner.sh up --server-cid 'ws:HOSTNAME:8539-*' --roots /abs/repo \
   want; set it for an agent whose interactive entry point needs a
   subcommand, and the runner then also requires
   `--agent-resume-interactive-argv` so the resume open cannot silently
-  drop that subcommand. `--no-worktree --agent-bin
+  drop that subcommand. An agent whose TUI takes no first turn in argv
+  (kiro-cli) sets `--agent-interactive-prompt typed`: the runner types the
+  session's initial prompt into the terminal once the agent turns
+  bracketed paste on, and its interactive templates carry no `{prompt}`.
+  `--no-worktree --agent-bin
   {bash,cmd.exe,powershell.exe}` is also a supported pattern for
   generic-process sandbox slots.

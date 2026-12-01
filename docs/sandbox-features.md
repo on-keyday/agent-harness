@@ -208,7 +208,7 @@ read-only memory seed can be supplied separately (see [Selected memory](#selecte
   flag runs that turn shared. Nothing fails; the runner log's
   `history=shared` is the only trace.
 - **Refused (exit 2, no container):** opencode (one SQLite DB for every
-  session), agy (not measured), bash; a cwd that is not a linked worktree
+  session), agy (not measured), kiro (not implemented), bash; a cwd that is not a linked worktree
   (under `--no-worktree` the window would hold every task's conversations);
   a claude directory name over 200 bytes (claude hashes those); a missing
   credential file; for codex, a state dir on another filesystem from
