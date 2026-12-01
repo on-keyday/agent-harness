@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -999,7 +1000,7 @@ func buildRunnerEndpoint(cfg Config, legs endpointLegs) (objproto.Endpoint, erro
 		}))
 	}
 	if legs.udp {
-		ls = append(ls, transport.UDPLeg(cfg.Logger, 0)) // OS-assigned
+		ls = append(ls, transport.UDPLeg(cfg.Logger, netip.AddrPort{})) // every interface, OS-assigned port
 	}
 	if legs.vsock {
 		ls = append(ls, transport.VsockLeg(transport.VsockConfig{Logger: cfg.Logger})) // dial-only

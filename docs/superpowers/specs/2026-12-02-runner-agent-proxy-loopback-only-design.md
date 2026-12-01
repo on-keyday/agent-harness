@@ -65,11 +65,17 @@ So `ListenAndServe` derives ProxyVia before binding and calls
 result is loopback. `cmd/agent-runner` exits 1 with that error. The help text of
 `--listen` / `--udp-listen` states the rule.
 
-ProxyVia comes from `--listen` when it is set (`deriveProxyVia`). A UDP-only
-runner's ProxyVia is always `udp:127.0.0.1:<port>`: the UDP leg is given only
-the port and binds every interface (objtrsf `UDPEndpointEx` listens on the
-unspecified address), so loopback reaches it whatever host `--udp-listen`
-names, and that host would only send the agents to a source §2.1 refuses.
+ProxyVia comes from `--listen` when it is set, otherwise from `--udp-listen`
+(`deriveProxyVia`), and the same check applies to either.
+
+That holds only because both legs bind the host they are given. The UDP leg did
+not: objtrsf's `UDPEndpointEx` took a port and always bound `[::]`, so a
+`--udp-listen` host was silently dropped, on the runner and on the server. It
+now takes a `netip.AddrPort` and passes it to `net.ListenUDP`;
+`connauth.UDPListenAddr` resolves the flag's value for both daemons. An empty or
+unspecified host (`:p`, `0.0.0.0`, `::`) still binds `[::]` dual-stack (measured
+2026-12-02: Go binds `[::]` for all three, and each takes 127.0.0.1 and ::1);
+any other host binds only that address.
 
 ### 2.3 Decisions taken while implementing
 
@@ -82,9 +88,9 @@ These were not put to the operator; each says what it forbids.
   listen address to one specific non-loopback interface.
 - **No new `ProxyEstablishStatus`.** See §2.1. Forbids nothing a legitimate
   agent can reach.
-- **The `--udp-listen` host does not restrict the bind.** That was already so
-  before this change; it is now stated in the flag's help instead of being
-  fixed here.
+- **A server's `--udp-listen` with a specific host now binds only that
+  address.** It used to take every interface. Forbids: relying on a specific
+  host there while being reached at another address of the same machine.
 
 ## 3. Alternatives not taken
 

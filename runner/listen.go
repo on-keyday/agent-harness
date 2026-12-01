@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -62,11 +60,7 @@ func ListenAndServe(ctx context.Context, cfg ListenConfig) error {
 	// should dial for the proxy. Checked before binding: a runner whose agents
 	// would be refused by its own proxy must not start.
 	if cfg.Config.ProxyVia == "" {
-		via, err := deriveProxyVia(cfg)
-		if err != nil {
-			return err
-		}
-		cfg.Config.ProxyVia = via
+		cfg.Config.ProxyVia = deriveProxyVia(cfg)
 	}
 	if err := checkProxyViaDialsLoopback(cfg.Config.ProxyVia); err != nil {
 		return fmt.Errorf("runner: listen address: %w", err)
@@ -382,11 +376,11 @@ func buildListenEndpoint(cfg ListenConfig, wsPath string) (objproto.Endpoint, *h
 		return ep, httpServer, httpServerDone, nil
 
 	case cfg.WSListen == "" && cfg.UDPListen != "":
-		port, err := parseListenPortRunner(cfg.UDPListen)
+		bind, err := connauth.UDPListenAddr(cfg.UDPListen)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("runner: udp listen %q: %w", cfg.UDPListen, err)
+			return nil, nil, nil, fmt.Errorf("runner: %w", err)
 		}
-		ep, err := transport.UDPEndpoint(cfg.Logger, port, objproto.EndpointModeMutual)
+		ep, err := transport.UDPEndpoint(cfg.Logger, bind, objproto.EndpointModeMutual)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("udp endpoint: %w", err)
 		}
@@ -395,14 +389,14 @@ func buildListenEndpoint(cfg ListenConfig, wsPath string) (objproto.Endpoint, *h
 		return ep, nil, httpServerDone, nil
 
 	default: // both set → dualstack
-		port, err := parseListenPortRunner(cfg.UDPListen)
+		bind, err := connauth.UDPListenAddr(cfg.UDPListen)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("runner: udp listen %q: %w", cfg.UDPListen, err)
+			return nil, nil, nil, fmt.Errorf("runner: %w", err)
 		}
 		mux := http.NewServeMux()
 		ds, err := transport.UDPWebsocketDualStackEndpoint(transport.UDPWebsocketDualStackConfig{
 			Logger:  cfg.Logger,
-			UDPPort: port,
+			UDPBind: bind,
 			Mux:     mux,
 			WS: transport.WebSocketConfig{
 				Logger: cfg.Logger,
@@ -425,34 +419,13 @@ func buildListenEndpoint(cfg ListenConfig, wsPath string) (objproto.Endpoint, *h
 	}
 }
 
-// deriveProxyVia is the address this runner's agents dial for the proxy.
-// WSListen wins when set: the http.Server binds exactly that host. A UDP-only
-// runner is always dialed at 127.0.0.1, because buildListenEndpoint passes the
-// UDP leg only the port and the socket binds every interface; the host in
-// UDPListen would otherwise send agents to a non-loopback address the proxy
-// refuses (agentProxySourceAllowed).
-func deriveProxyVia(cfg ListenConfig) (string, error) {
+// deriveProxyVia is the address this runner's agents dial for the proxy: the
+// WS listen address when there is one, otherwise the UDP one. Both legs bind
+// exactly the host they are given, so checkProxyViaDialsLoopback then applies
+// the same rule to either.
+func deriveProxyVia(cfg ListenConfig) string {
 	if cfg.WSListen != "" {
-		return "ws:" + cfg.WSListen + "-*", nil
+		return "ws:" + cfg.WSListen + "-*"
 	}
-	port, err := parseListenPortRunner(cfg.UDPListen)
-	if err != nil {
-		return "", fmt.Errorf("runner: udp listen %q: %w", cfg.UDPListen, err)
-	}
-	return fmt.Sprintf("udp:127.0.0.1:%d-*", port), nil
-}
-
-// parseListenPortRunner accepts "host:port" or ":port" and returns the port.
-// Named with a Runner suffix to avoid colliding with server.parseListenPort
-// at the symbol level (different package, but keeps grep results unambiguous).
-func parseListenPortRunner(addr string) (uint16, error) {
-	_, portStr, err := net.SplitHostPort(addr)
-	if err != nil {
-		return 0, fmt.Errorf("expected host:port (got %q): %w", addr, err)
-	}
-	port, err := strconv.ParseUint(portStr, 10, 16)
-	if err != nil {
-		return 0, fmt.Errorf("port %q: %w", portStr, err)
-	}
-	return uint16(port), nil
+	return "udp:" + cfg.UDPListen + "-*"
 }

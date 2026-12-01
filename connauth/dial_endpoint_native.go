@@ -5,6 +5,7 @@ package connauth
 import (
 	"fmt"
 	"log/slog"
+	"net/netip"
 
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/transport"
@@ -16,7 +17,7 @@ import (
 // WebSocket-only because raw UDP is not available in the browser env.
 //
 //   - "ws" / "wss" → transport.WebSocketEndpoint
-//   - "udp"        → transport.UDPEndpoint with OS-assigned local port
+//   - "udp"        → transport.UDPEndpoint on every interface, OS-assigned port
 //   - "vsock"      → a dial-only transport.VsockLeg (Linux only)
 //   - other        → error
 func BuildClientEndpoint(peerCID objproto.ConnectionID) (objproto.Endpoint, error) {
@@ -33,7 +34,7 @@ func BuildClientEndpoint(peerCID objproto.ConnectionID) (objproto.Endpoint, erro
 		}
 		return ep, nil
 	case "udp":
-		ep, err := transport.UDPEndpoint(slog.Default(), 0, objproto.EndpointModeClient)
+		ep, err := transport.UDPEndpoint(slog.Default(), netip.AddrPort{}, objproto.EndpointModeClient)
 		if err != nil {
 			return nil, fmt.Errorf("udp endpoint: %w", err)
 		}

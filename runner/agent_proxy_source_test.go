@@ -72,18 +72,53 @@ func TestDeriveProxyVia(t *testing.T) {
 	}{
 		{"0.0.0.0:8540", "", "ws:0.0.0.0:8540-*"},
 		{"0.0.0.0:8540", "192.0.2.14:8541", "ws:0.0.0.0:8540-*"},
-		// The UDP leg binds every interface whatever the host says, so a
-		// UDP-only runner's agents dial loopback.
-		{"", "192.0.2.14:8541", "udp:127.0.0.1:8541-*"},
-		{"", ":8541", "udp:127.0.0.1:8541-*"},
+		{"", "127.0.0.1:8541", "udp:127.0.0.1:8541-*"},
+		{"", ":8541", "udp::8541-*"},
 	}
 	for _, c := range cases {
-		got, err := deriveProxyVia(ListenConfig{WSListen: c.ws, UDPListen: c.udp})
-		if err != nil || got != c.want {
-			t.Errorf("deriveProxyVia(ws=%q udp=%q) = %q, %v; want %q", c.ws, c.udp, got, err, c.want)
+		if got := deriveProxyVia(ListenConfig{WSListen: c.ws, UDPListen: c.udp}); got != c.want {
+			t.Errorf("deriveProxyVia(ws=%q udp=%q) = %q; want %q", c.ws, c.udp, got, c.want)
 		}
-		if err := checkProxyViaDialsLoopback(got); c.ws == "" && err != nil {
-			t.Errorf("UDP-only %q: derived %q is refused: %v", c.udp, got, err)
+	}
+}
+
+// TestListenRefusesNonLoopbackUDPOnlyAddr: the UDP leg binds the host it is
+// given, so a UDP-only runner on a non-loopback host is refused like a WS one.
+func TestListenRefusesNonLoopbackUDPOnlyAddr(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := ListenAndServe(ctx, ListenConfig{
+		Config: Config{
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     "test-runner",
+		},
+		UDPListen: "192.0.2.14:18548",
+	})
+	if err == nil || !strings.Contains(err.Error(), "loopback") {
+		t.Fatalf("ListenAndServe = %v; want a startup error naming loopback", err)
+	}
+}
+
+func TestUDPListenAddrKeepsTheHost(t *testing.T) {
+	cases := map[string]string{
+		":8541":          "invalid AddrPort", // zero Addr: every interface
+		"0.0.0.0:8541":   "0.0.0.0:8541",
+		"[::]:8541":      "[::]:8541",
+		"127.0.0.1:8541": "127.0.0.1:8541",
+	}
+	for in, want := range cases {
+		got, err := connauth.UDPListenAddr(in)
+		if err != nil {
+			t.Errorf("UDPListenAddr(%q): %v", in, err)
+			continue
+		}
+		if got.Addr().IsValid() || want != "invalid AddrPort" {
+			if got.String() != want {
+				t.Errorf("UDPListenAddr(%q) = %v; want %s", in, got, want)
+			}
+		} else if got.Port() != 8541 {
+			t.Errorf("UDPListenAddr(%q) = %v; want port 8541 on the zero Addr", in, got)
 		}
 	}
 }

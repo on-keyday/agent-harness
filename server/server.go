@@ -11,12 +11,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -959,11 +957,11 @@ func (s *Server) buildEndpoint() (objproto.Endpoint, *http.ServeMux, string, err
 		}))
 	}
 	if s.cfg.UDPAddr != "" {
-		port, err := parseListenPort(s.cfg.UDPAddr)
+		bind, err := connauth.UDPListenAddr(s.cfg.UDPAddr)
 		if err != nil {
-			return nil, nil, "", fmt.Errorf("server: udp listen %q: %w", s.cfg.UDPAddr, err)
+			return nil, nil, "", fmt.Errorf("server: %w", err)
 		}
-		legs = append(legs, transport.UDPLeg(s.cfg.Logger, port))
+		legs = append(legs, transport.UDPLeg(s.cfg.Logger, bind))
 	}
 	if s.cfg.VsockPort != 0 {
 		legs = append(legs, transport.VsockLeg(transport.VsockConfig{
@@ -979,21 +977,6 @@ func (s *Server) buildEndpoint() (objproto.Endpoint, *http.ServeMux, string, err
 		return nil, nil, "", fmt.Errorf("server endpoint: %w", err)
 	}
 	return ep, mux, s.cfg.Addr, nil
-}
-
-// parseListenPort accepts "host:port" or ":port" and returns the port
-// number. The host is currently informational; UDPEndpoint listens on
-// IPv6 unspecified per transport/udp.go.
-func parseListenPort(addr string) (uint16, error) {
-	_, portStr, err := net.SplitHostPort(addr)
-	if err != nil {
-		return 0, fmt.Errorf("expected host:port (got %q): %w", addr, err)
-	}
-	port, err := strconv.ParseUint(portStr, 10, 16)
-	if err != nil {
-		return 0, fmt.Errorf("port %q: %w", portStr, err)
-	}
-	return uint16(port), nil
 }
 
 // serve runs the WAL / log-store / sweeper / accept loop against ep.
