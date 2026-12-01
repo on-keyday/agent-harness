@@ -1,0 +1,332 @@
+# Server and Runner Operations
+
+## Daemon lifecycle helpers
+
+Run the server and runner as **detached background daemons** instead of
+the foreground invocations shown in [CLI Workflows](cli-workflows.md). Any args after
+`up` are forwarded verbatim to the underlying binary.
+
+```bash
+# Start (build first: `make build`). Same flags as the Quick start binaries.
+scripts/server.sh up --listen :8539 --data-dir ./harness-data
+scripts/runner.sh up --server-cid 'ws:HOSTNAME:8539-*' --roots /abs/repo --max-tasks 4
+
+# Stop
+scripts/server.sh down
+scripts/runner.sh down
+
+# Restart in place — reuses the running daemon's flags / CWD (read via psutil).
+# <slot> is the pid-file name: the binary name, or <binary>-<tag> when tagged.
+scripts/restart.sh agent-runner
+
+# Run several instances of one daemon side by side with --as <tag>
+# (each gets its own bin/.run/<binary>-<tag>.{pid,log} slot):
+scripts/runner.sh up --as 2 --server-cid 'ws:HOSTNAME:8539-*' --roots /abs/repo --max-tasks 2
+scripts/runner.sh down    --as 2
+scripts/restart.sh agent-runner-2
+```
+
+Implementation notes: the `.sh` entry points are thin shims over the
+canonical cross-platform Python (`scripts/{runner,server,restart}.py`);
+`bootstrap.py` provisions `scripts/.venv` (psutil) on first call. pid /
+log state lives in `bin/.run/<slot>.{pid,log}` and is shared between the
+bash and python entry points, so a daemon started via one can be stopped
+via the other.
+
+For boot/login persistence, `scripts/runner-autostart.py register
+--tag <tag> [runner.py flags...]` registers an OS-level autostart
+entry — a systemd user service on Linux
+(`~/.config/systemd/user/harness-agent-runner[-<tag>].service`,
+`Type=oneshot` + `RemainAfterExit=yes`), or a Task Scheduler task
+on Windows (AtLogOn trigger, `RestartCount=3 RestartInterval=PT5M`).
+The action calls `runner.py up`, so the runner's actual lifecycle
+is still owned by `daemon.py` and the pid/log invariants are
+unchanged. Symmetric `unregister` removes the entry and stops the
+daemon; `--no-start` / `--no-stop` opt out of the immediate
+spawn / shutdown.
+
+The registered command line is fixed at `register` time — it bakes in the
+`--server-cid` you pass (or `$HARNESS_SERVER_CID` if you pass none). On a
+laptop, register it with the whole candidate list, so the runner that comes up
+at login finds the server wherever the machine happens to be:
+
+```bash
+scripts/runner-autostart.py register --tag laptop \
+  --server-cid 'ws:LANHOST:8539-*,ws:TAILNETHOST:8539-*' --roots /abs/repo
+```
+
+The list is passed through verbatim, and nothing has to be up at the moment
+the runner starts: an address that does not resolve yet is simply the
+candidate that fails this attempt, and the reconnect backoff tries the list
+again.
+
+## Runner enrollment
+
+A runner proves an Ed25519 key, and the server lets it register only if that
+key is **enrolled**. The server knows keys, not machines or slots: any number of
+runners may sign with one key. Each runner reads its key from
+`<home>/.config/harness/runner-key` (`--runner-key-file` /
+`HARNESS_RUNNER_KEY_FILE` to choose another), creating it on first use, so by
+default every slot one user runs on one machine shares a key and one enrollment
+covers them. The path deliberately ignores `XDG_CONFIG_HOME`: a systemd unit and
+an agent's shell must resolve the same file.
+
+```bash
+bin/agent-runner --print-pubkey                      # the key to enroll (stdout), its file (stderr)
+bin/harness-cli runner enroll <64-hex> --label build-box
+bin/harness-cli runner keys [--json]                 # enrolled keys and the runners on each
+bin/harness-cli runner unenroll <8+ hex prefix>      # refused while a runner uses it…
+bin/harness-cli runner unenroll <prefix> --force     # …this closes them, and prints the enroll that undoes it
+bin/agent-runner --rotate-key                        # new key; the old one kept as runner-key.prev
+```
+
+Run `--print-pubkey` on the runner's host, as the user the runner runs as, and
+with the same `--runner-key-file` if the runner is given one — from anywhere
+else (another user, a sandboxed agent's shell) it prints, or creates, a
+different key.
+
+A runner whose key is not enrolled is refused `not_enrolled`, logs its key and
+the command that enrolls it, and keeps retrying, so a runner started first and
+enrolled afterwards connects by itself. A runner in listen mode does not dial:
+a dial record (`runner dial add`, below) keeps re-dialing it until its key is
+enrolled; one reached by a one-shot `server dial-runner` needs that command run
+again. `server dial-runner` answers `ok` once the connection is made, before
+the runner's key is checked, so `ls` is where a refused one shows — it is
+absent. Unenrolling a key also removes the dial records bound to it, and says
+how many. The three verbs need the
+`runner_enroll` capability (an operator holds it); an agent that brings runners
+up for you needs it granted. `runner_admin` is a different power — `server
+dial-runner`, the server's own network reach — and implies nothing here. The
+verbs are on the CLI, the TUI command line and the WebUI command input, and
+`ls` shows each runner's key as `key=<label>` (or its prefix).
+
+**A key can be bound to tasks.** `runner enroll <key> --bind ID[,ID…]` (full
+32-hex task ids, at most 16) makes a runner on that key a candidate only for
+those tasks: never for another queued task on the same repo, a new foreground
+open or a schedule not bound to one of them, and a held task it reports
+outside them is not re-adopted. `--bind` with no id in it is refused; omit it
+for an unbound key.
+The binding is fixed at enroll; unenroll and enroll again to change it (the
+undo `runner unenroll` prints carries `--bind`). `runner_enroll` is scoped by
+it: an unbound key — and unenrolling, kicking or listing one — needs the bit at
+global scope; a key bound to tasks needs every one of them inside the caller's
+`runner_enroll` scope, and a key or runner outside answers as an unknown one.
+`runner keys` and `ls` show `binding=unbound` or the bound tasks' prefixes.
+Keeping a task off other runners while its own runner starts is the caller's
+job, with an ordinary selector (`--host`).
+
+**Rotating a key** overlaps the old and the new, so nothing is cut off:
+`--rotate-key`, `runner enroll` the new key, restart the runners that use the
+file when convenient, then `runner unenroll` the old one once `runner keys`
+shows nothing on it. Unenrolling first would close every slot on the machine.
+
+**A binary from before enrollment no longer connects.** Its handshake used a
+role the server has since retired, and it is refused `no_identity`. An old
+runner keeps retrying, so rebuilding its host brings it back. Neither the
+server nor `agent-runner` accepts `--psk` / `--psk-file` any more. Design:
+`docs/superpowers/specs/2026-10-27-runner-enrollment-design.md`.
+
+## Actions
+
+An **action** is a named command template the server keeps, in
+`<data-dir>/actions.json`; runners are never told about actions. A grant names
+the actions it may run — `exec_run` conditioned `actions:<id>,…` (see
+`--grant-condition` under **Capabilities and scope**) — and its holder runs
+only those, with `exec --action`. A raw `exec <task-id> -- <argv>` from that
+holder is refused `outside_condition`. An unconditioned `exec_run` may run
+actions too.
+
+```bash
+bin/harness-cli action new --name deploy --param env=choice:staging,prod \
+    --param ref=token -- ./deploy.sh --env {env} --ref {ref}
+bin/harness-cli action ls [--json]     # full id, name, revision, command, params; then actions=N
+bin/harness-cli session new -d --repo /abs/repo --caps exec_run \
+    --scope-for exec_run=ids:<target-id> --grant-condition exec_run=actions:<32-hex id>
+bin/harness-cli exec --action deploy --value env=prod --value ref=v1.2 <target-id>
+bin/harness-cli action edit --revision 1 --param env=choice:staging,prod \
+    deploy -- ./deploy.sh --env {env}
+bin/harness-cli action rm deploy
+```
+
+- **The template.** Each word after `--` is one argv element. A word that is
+  exactly `{NAME}` becomes that param's value as ONE element — never split,
+  never read by a shell. `{NAME}` inside other text (`--env={env}`) is
+  refused, and `\{` at the start of a word keeps it literal. The first word,
+  the program, is always literal.
+- **Params.** `NAME=token` takes 1–128 bytes of `[0-9A-Za-z._-]`, not starting
+  with `-`; `NAME=choice:A,B,…` takes one of the listed literals (each at most
+  255 bytes). Values are checked by the client and again by the server.
+- **No shell, no terminal, no stdin**, whatever is asked: `--shell`, `-t` and
+  `--sshd-parent` are refused beside `--action`.
+- **Capabilities.** `action_admin` (no scope) defines, edits and deletes;
+  `action ls` needs `action_admin` or `exec_run`. `action ls` prints the full
+  32-hex id, the form `--grant-condition` takes. An id is 16 random bytes, so
+  re-creating an action under the same name gives a NEW id that no old grant
+  names. Deleting needs `action_admin` only; a grant naming a deleted action
+  then runs nothing (`no such action`).
+- **An edit changes what every holder runs.** The definition is replaced
+  whole (`--name` and `--description` keep the current ones when omitted),
+  `--revision` must be the current one (`stale_revision` otherwise), and the
+  edit is refused `holders_unreachable`, with a count, unless the editor could
+  re-grant every holder as `caps set` would need. For each task whose grant
+  names the action — finished ones included — that means a strict descendant
+  inside the editor's `resume` scope, every target of whose `exec_run` the
+  editor's own unconditioned `exec_run` reaches; for each such schedule, what
+  a flag-less `schedule edit` of it by the editor needs. An editor whose own grant names
+  the action is always refused. The operator may always edit.
+- **An action is only as narrow as the files it reads.** A holder that can
+  also write the worktree or type into the task's session can change what the
+  command does. A grant holding an `actions:`-conditioned `exec_run` together
+  with `file_write`, `exec_cowrite` or `exec_control` over a target the
+  `exec_run` also reaches shows `warn=action_overlap:<bits>` on its `ls` and
+  `whoami` rows (`action_overlap` in `--json`).
+- **Listing.** `exec ls` shows `action=<name>@r<revision>` on an exec started
+  from an action; `--json` carries `action_id`, `action_revision` and
+  `action_name`.
+- **On the TUI and the WebUI.** Actions have screens of their own, not only
+  the command line. WebUI: **⚙ Actions** beside 🔑 Credentials lists, defines,
+  edits and deletes them (params and the command as rows, the first word
+  always written out); a task's sheet has **▶ action を実行**; and a re-grant or
+  Compose override of exactly `exec_run` picks its `actions:` condition from a
+  checklist of names. TUI: `M` opens the Actions screen (`n` new, `e` edit,
+  `x` delete), `!` on the tasks table runs one against the selected task, and
+  the `a` re-grant picker edits per-capability overrides (`o` adds one, `x`
+  drops it), with the same action checklist. Runner keys and dial records
+  have one screen on each: **🔐 Runner keys** in the WebUI's Runners heading,
+  `K` on the TUI; a runner is kicked with ⏏ Kick on its WebUI row or `x` on the
+  TUI's runners table. Unenroll and kick never force on the first try: a
+  refusal because the key or runner is in use is asked again, listing what is
+  in the way.
+
+## Dial records and runner kick
+
+For a runner the server must reach rather than the other way round — a cloud
+host listening on a public port, with nothing opened toward the server — the
+runner listens and the server dials it. A **dial record** makes that durable:
+the server dials the runner now, again whenever the connection ends (backing
+off 0.5 s doubling to 30 s), and from its own startup, so a deliberate server
+restart re-adopts the runner's held tasks inside `--hold-window` as a dialing
+runner's would. An unplanned drop ends the connection's tasks, as it does for
+a dialing runner.
+
+```bash
+bin/agent-runner --listen :8540 --server-pubkey-file server-key.pub --roots /abs/repo
+bin/harness-cli runner dial add 'ws:runner.example:8540-*' --key <8+ hex> --label cloud
+bin/harness-cli runner dial ls [--json]   # connected / dialing / waiting (next attempt, last error) / duplicate
+bin/harness-cli runner dial rm <8-hex id> # stops re-dialing; the live connection stays
+bin/harness-cli runner kick <8+ hex of id=> [--force]
+```
+
+- **A listening runner needs the server's key.** `--listen` / `--udp-listen`
+  without `--server-pubkey` (or `--server-pubkey-file`) refuses to start:
+  without it nothing checks that the dialer is the server.
+- **Candidates are text**, tried in order on every attempt and re-resolved each
+  time, as `--server-cid` is. A host name may contain `-` (an EC2 public DNS
+  name does): the id is what follows the last `-`.
+- **A candidate may be a URL** — `wss://agent-1.example.com/ws`,
+  `ws://proxy:8080/a/ws` — for runners behind a front that routes by host
+  name or path (a CDN edge such as Cloudflare, a virtual host, a path-routing
+  proxy). The dial sends that host name as SNI and `Host` and that path, so
+  several runners can share one IP:port. The path is required; a query is
+  refused (`query is not supported`). The URL is printed by `runner dial ls`
+  and as `target=` on the runner's row, so it must not carry a credential.
+  URLs are taken by dial records only, not by `--server-cid` or `server
+  dial-runner`: a URL runner's `cid=` reads `wss:@<16 hex>-<id>`, a key that
+  means something only to this server. Design:
+  `docs/superpowers/specs/2026-11-21-named-websocket-dial-targets-design.md`.
+- **A record is bound to an enrolled key** (`--key`): a runner on another key
+  at that address is refused before it registers, and `runner unenroll`
+  removes the key's records. One key may carry several records — two slots on
+  one host, on two ports.
+- **One runner, one connection.** A record finding the runner already
+  connected at its address adopts that connection instead of dialing, and one
+  that would take a runner another record holds yields as `duplicate`.
+- **`runner kick`** asks one runner to leave: it ends its tasks and the
+  process exits 0, without reconnecting. A record that would bring it back is
+  removed first. Refused while it runs tasks unless `--force`. A runner too old
+  to know the request is closed after 10 s and reported
+  `closed_without_leaving` — a dialing one reconnects. Nothing keeps a kicked
+  runner out after its host restarts; unenroll its key for that.
+- Every runner row says how the runner is connected: `link=in` (it dialed),
+  `out` (`server dial-runner`), `dial:<id>` (a record), `via:<id>` (through a
+  relay runner) — in `ls` and `ls --json`, the TUI runner detail (and a `Link`
+  column once the runner pane is 129 cells wide, a terminal of about 260), and
+  the WebUI runner row. A runner a URL candidate reached also shows
+  `target=<url>` (TUI detail: `target:`).
+
+`runner dial add/ls/rm` need `runner_admin` (the server's network reach);
+`runner kick` needs `runner_enroll`. All four are on the CLI, the TUI command
+line and the WebUI command input. Design:
+`docs/superpowers/specs/2026-11-04-persistent-reverse-dial-and-runner-kick-design.md`.
+
+## Process logs (`server log` / `runner log`)
+
+```bash
+bin/harness-cli server log [--offset N] [--max-bytes N]
+bin/harness-cli runner log <8+ hex of id=> [--offset N] [--max-bytes N]
+```
+
+Reads a tail (default, 64 KiB; capped at 4 MiB) or byte-range snapshot of
+`harness-server`'s or a connected `agent-runner`'s process log over a stream.
+Both binaries accept `--log-file <path>` (injected automatically by
+`scripts/daemon.py` as `bin/.run/<slot>.log`); when `--log-file` is unset,
+`slog` is mirrored into a 1 MiB in-process ring buffer so foreground runs are
+readable too. Gated on `host_log` (no scope, default-off). Available on the CLI,
+MCP (`server_log` / `runner_log`), TUI (`l` on the runners panel or cmdline),
+and WebUI (`📜 Server log` / runner row `📜 Log` buttons or cmdline). Design:
+`docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md`.
+
+
+## Reading a connection's transport state
+
+`conns` answers "which connections exist"; `conns --trsf` answers "what is each
+one's transport doing", from the same rows. It is the reading to take when a
+transfer has stalled and the question is WHERE — a congestion window that is
+not opening, a round trip that is all queue, or a run loop that is not running
+at all.
+
+```bash
+bin/harness-cli conns                                  # who is connected
+bin/harness-cli conns --trsf --watch 1s                # the server's own conns
+bin/harness-cli conns --trsf --runner 'udp:HOST:41233-a1' --watch 200ms
+```
+
+```
+CID                     ROLE     TASK       CWND  INFLIGHT   SRTT  QUEUE  LOSS+  LOOP+  BLOCK%  WAIT
+udp:10.0.0.3:41233-a1   Runner   8bd0e412 131072     64240   18ms    4ms      2    412     87%  send/app
+```
+
+- `QUEUE` is `srtt - min_rtt`: how much of the round trip is a queue rather
+  than the path, which is what says whether a big `CWND` is bandwidth or
+  bufferbloat.
+- `BLOCK%` is the share of the interval the run loop spent parked, and `WAIT`
+  names what ended those parks — `timer/pacer`, `timer/loss`, `peer`, or
+  `send/<reason>`. The send channel is many-to-one, so its label carries the
+  dominant PUSH reason: `app` (the transport was waiting on its caller), `ack`
+  (the window was the constraint), `self` (cycling, not waiting), `cwnd`
+  (congestion-blocked and revived), `loss` (retransmission pressure).
+- **The delta columns need two readings.** `LOSS+` / `LOOP+` / `BLOCK%` /
+  `WAIT` read `-` until the second one arrives, and `-` means ABSENT
+  throughout — a counter the answerer does not report, or a rate with nothing
+  to compare against. A counter that did not move prints `0`.
+- `--runner` needs the global visibility rank. No capability gates the rest:
+  you see the connections whose principal task you can see, which is why a
+  confined caller sees none of the runner ones.
+- `--json` carries EVERY counter the answerer sent, by name, with deltas.
+  Nothing enumerates them, so a counter added to the transport appears with no
+  client change — and one this build does not know still appears, under a
+  numeric fallback name, rather than being dropped.
+
+The same reading is on all three surfaces, derived by one shared sampler
+(`cli.TrsfSampler`), so none of them can disagree about a column:
+
+| surface | how |
+| --- | --- |
+| CLI | `conns --trsf`, once or `--watch`ed |
+| TUI | the connections modal (`C`), then `t`. In it, `enter` reads the selected RUNNER's own transport and `s` goes back to the server's; the cmdline's `conns --trsf --runner … --watch …` opens it the same way |
+| WebUI | the 接続 tab's **trsf — transport state** panel, under the topology. Collapsed by default and read only while expanded, with its own target and interval pickers |
+
+The TUI's separate `trsf` command is a different subject: it dumps THIS
+client's own link to the server out of the transport object in the process,
+where `conns --trsf` is every connection the answerer can see — and the
+answerer can be a runner on another host.

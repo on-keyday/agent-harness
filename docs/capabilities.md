@@ -1,0 +1,291 @@
+# Capabilities and scope
+
+Each task carries a **capability set** — a server-enforced bitmask of
+what control-plane operations it may request (spawn, resume, cancel, the three
+session-attach powers, file read / write, local / remote port-forward, an ip
+link (`forward_link`, implied by neither port-forward bit),
+reading a forward's or an exec's payload, notify, prune, board_purge, runner-admin,
+enrolling runner keys (`runner_enroll`), global info, publishing to the board beyond the task's own lineage, publishing to the
+board as the operator, keeping a board topic past its TTL (`board_persist`), putting another task on a board topic (`board_member`),
+keeping a session's PTY record — switching recording on or keeping a record longer (`record_persist`) — and
+deleting one, switching recording off or shortening its retention (`record_delete`),
+reading the agents' own transcripts of a task's working directory (`transcript_read`),
+creating, editing, running and deleting a server-kept cron schedule and unbinding a task from one (`schedule_edit` / `schedule_run`, see [Schedules](schedules.md)), issuing or re-keying a credential task (`credential_issue`, see [Credential tasks](credentials.md)) and
+defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`)) — and a **target scope** bounding WHICH tasks those
+capabilities may be pointed at.
+
+Attaching to a session is three capabilities, not one, because the three
+attach modes hand over three different powers. They are checked with
+implication (each accepts itself or anything stronger), so a grant of the
+stronger one never needs the weaker one alongside it:
+
+| cap | what it allows |
+| --- | --- |
+| `exec_view` | observe an agent's output, live or recorded — `session snapshot`, TUI grid panes, `session attach --view`, `session stream attach`, `record get`. Not the agent's transcript (`transcript ls` / `get`): that holds what never reached a screen — files it read, subagents, past runs — and is `transcript_read`, a strong-tier bit of its own |
+| `exec_cowrite` | additionally type into a session someone else is driving, without evicting them — `session send`, `session exec`, the WebUI preview |
+| `exec_control` | additionally take the session over as sole writer, evicting whoever holds it, and own its size — `session attach`, TUI `r` |
+
+`exec_resize` sits beside those three rather than inside them: resizing is
+availability (a wrong size makes a full-screen program refuse to draw) while
+typing is integrity (it runs commands as that session), so "may drive this
+worker but must not resize it" and "may make it readable but must not type into
+it" are both grantable, and neither implies the other. It is honoured only
+while **no control client is attached** — the size belongs to the control seat
+whenever someone holds it, and this lets an observer stand in for an unattended
+session rather than fight the human whose terminal defines the size. A control
+attach needs no such bit; owning the size is what control means. Like every
+other bit it is scoped: an observer's resize is honoured only on a session
+inside `exec_resize`'s own scope, so `--caps exec_cowrite,exec_resize
+--scope-for exec_resize=ids:<A>` drives several sessions and resizes only A.
+
+`exec_control` is the former `exec_attach` under a name that says which of
+the three it is; it keeps the same bit, so every task already holding it
+kept exactly the power it had. Watching a worker no longer implies being
+able to type into it or kick the operator off it.
+
+Creating a task and bringing one back are separate grants:
+
+| cap | what it allows |
+| --- | --- |
+| `spawn` | create a task — `session new` without `--resume`, `--oneshot` included |
+| `resume_exact` | re-queue a finished task under its own id exactly as recorded — `--resume <id> --exact`, which refuses every setting flag and takes the task's agent, args, kind, caps and scope from the record |
+| `resume` | the same, free to change the prompt, agent, args, kind, caps and scope; implies `resume_exact` |
+
+Neither side implies the other, so `--caps exec_cowrite,resume_exact --scope
+ids:<task>` is an agent that drives one session and can bring it back if it
+ends, but can create nothing. A resumed task keeps its recorded caps unless
+`--caps` re-grants them, even when those exceed the resumer's. An exact resume
+with no `--runner` goes back to the runner the task last ran on. Opening a
+session without `-d`, new or resumed, takes its control seat and so needs
+`exec_control` over it as well; out of that scope it answers `detach_required`.
+A task recorded with the old `all` holds `spawn` but not the two resume bits,
+and `ls` shows it as a list of names rather than `all`; `caps set` re-grants.
+`harness-cli caps` lists the grantable names and the scope forms with a
+one-line description of each; `caps --json` emits the machine-readable
+catalog.
+
+By default a spawned task gets **no capabilities at all**, scoped to
+**subtree** (itself + everything it spawns). An omitted `--caps` grants
+nothing — the task can still message its own lineage on the agentboard
+(see [Board reach](agentboard.md#board-reach)) and see its own subtree in `ls` / `watch`, but
+every control-plane verb (spawn, cancel,
+attach, file read/write, forwards, notify, prune, board_purge, runner-admin,
+runner enrollment, global info) answers `permission denied` until something
+grants it.
+The `runners.status` and
+`notifications` streams go only to whom `ls` shows runners to — an
+operator, or a global visibility rank: a confined `watch` gets no runner
+events and a confined `notify-watch` is refused. Nothing a client writes on
+a pubsub stream is published: every topic's publisher is the server.
+`--caps NAMES` and `--scope SPEC` (on `session new`, also
+in the TUI and WebUI spawn surfaces) widen or
+redirect that within what the spawner itself holds AND may delegate: the
+server grants `caps_child = caps_parent ∩ delegate_parent ∩ requested` and
+clamps the scope to the spawner's own reach and its delegation bound (see
+**Delegation bound** below), so a task can never exceed its parent. A supervisor
+that spawns, restarts and drives workers therefore has to say so —
+`--caps spawn,resume,exec_cowrite,notify` — and anything missed afterwards is
+`caps set <id> --caps …` on the live task, no restart. `NAMES`
+is comma-separated (e.g. `spawn,file_read`, subtractive `all,-spawn`);
+`SPEC` is `[<visibility>/]<action>` where each rank is
+`subtree | none | global`, the action side also accepting `descendants`
+(the subtree without self) or `<base>-self`, plus
+`[+ids:<task-id>[,…]]` and `[+vis-ids:<task-id>[,…]]`. `ids:` naming
+specific tasks is the everyday form ("this worker may touch exactly
+that sibling"); `vis-ids:` is the view-only version of it ("watch that
+sibling, touch nothing"). Out-of-scope targets answer *no such task*.
+
+A **visibility rank wider than the action rank** is how a task sees the
+whole server while acting on its own subtree — `--scope global/subtree`.
+
+The reverse is allowed too, and deliberately. An earlier version required
+`action <= visibility` so that `ls` would be a complete statement of what
+a task can reach; it was dropped because it conflated two things this
+design keeps apart — *un-enumerable* and *invisible* — and because it
+forbade a shape that is actually wanted: an agent that acts only on ids
+handed to it over the agentboard and must NOT be able to list the server.
+That is `--scope none --scope-for exec_view=global`: cannot enumerate
+anything, can look at what it is told about. Under the old rule the only
+way to get it was a global visibility rank, which grants exactly the
+enumeration the operator was withholding. Task ids are 128 random bits,
+so a wide action rank buys no discovery on its own —
+`authority/scope.go`'s `Validate` carries the full reasoning, and it
+compares the two ranks nowhere.
+
+Both halves are editable from every surface: `--scope` on the CLI and the
+TUI cmdline take the whole grammar, and the **WebUI spawn form / re-grant
+dialog** and the **TUI `a` picker** each carry a visibility rank row
+(`base に従う` / `subtree` / `none` / `global`, the first meaning "not
+stated — follows the action rank") beside the action one, plus a second
+task checklist for `+vis-ids:`. In the TUI picker that second set is the
+`v` key on a task row, which is why its rows show two boxes.
+
+`--scope-for CAPS=SCOPE` narrows ONE capability, or a comma-separated
+list of them, below the task's own scope — `--scope-for
+exec_cowrite,file_write=descendants` is "may drive its workers, may not
+drive itself". Repeatable; the capability lists must not overlap. It
+cannot carry a visibility half, which belongs to the task rather than
+to a verb, and it never GRANTS a verb: an override for a bit the task
+does not hold sits inert until `caps set` grants it.
+
+`--grant-condition CAPS=COND` narrows one override further: it bounds which
+OBJECT inside a target the override's capabilities reach. It attaches to the
+`--scope-for` whose capability list is exactly CAPS, so the same command line
+carries both. `ports:P[-Q][,…]` applies to `forward_local` (the port the
+runner dials) and `forward_remote` (the port it binds), and bounds the port
+only, not the host; `actions:<32-hex>[,…]` applies to `exec_run` (see
+**Actions**). Any other pairing is refused, as are more than 8 conditions, 32
+action ids or 8 port ranges in one request. `session new`, `schedule new` /
+`edit`, `credential new` / `rekey` and `caps set` take it; `caps what-if` does
+not.
+
+```bash
+bin/harness-cli caps set --caps forward_local --scope subtree \
+    --scope-for forward_local=ids:<target-id> \
+    --grant-condition forward_local=ports:8000-8100 <task-id>
+```
+
+A condition attenuates by containment: a child's must lie inside its
+granter's (a subset of the actions, ranges inside the ranges), a child that
+names none inherits the granter's, and narrowing a parent with `caps set
+--cascade` clamps its descendants. A conditioned bit reaches nothing except
+through a gate that checks the object (the port, the action), and a condition
+whose body is unknown shows as `(condition unknown)` and reaches nothing. Rows
+in `ls` and `whoami` show `conditions=CAPS:COND`; `--json` carries
+`conditions_by_cap`.
+
+All of it is visible per task in `ls`, `whoami`, the TUI detail popup
+and the WebUI task rows; `ls --json` and `whoami --json` additionally
+carry `scope_by_cap`, the fully resolved capability→scope map, so a
+machine reader never redoes the override merge.
+
+## Delegation bound
+
+What a task may DO and what it may GIVE are separate. Every task also
+carries a **delegation bound** — `delegate_caps`, a capability mask, and
+`delegate_scope`, a scope in the `--scope` grammar — limiting what it may
+write onto a task it spawns or re-grants on resume:
+
+- the child's caps are `your caps ∩ your delegate_caps ∩ requested`, so
+  `--caps all` means "everything you may delegate";
+- the child's ranks (action base, visibility, every `--scope-for`) are at
+  most `delegate_scope`'s, clamped silently like the caps;
+- the ids you may write into a child's scope are read from `delegate_scope`
+  **around you**: action ids from its action set, view-only ids from its
+  visible set. One outside it is refused with `scope id <id> is outside what
+  you may delegate (see whoami: delegate-scope)` — distinct from "outside your
+  own scope";
+- the child's own bound is clamped to yours, so the limit carries down the
+  chain.
+
+**The default delegates nothing**: `delegate=none delegate-scope=subtree`.
+A parent spawned without a bound can still spawn (with `spawn`), and every
+child it makes holds no caps; the ids it may name are its own and its
+descendants'. `--delegate-scope descendants` keeps its own id out of the
+action ids it may hand down — a child holding `exec_cowrite` on its parent
+could otherwise type into a session wider than itself. The bound limits no
+operator, and nothing the task itself does. A task recorded before the bound
+existed replays with the default.
+
+```bash
+bin/harness-cli session new -d --repo /abs/repo --caps spawn,exec_cowrite \
+    --delegate-caps exec_cowrite --delegate-scope descendants --prompt "supervise"
+bin/harness-cli caps set <task-id> --delegate-caps file_read        # widen it live
+bin/harness-cli caps set <task-id> --delegate-scope none --cascade  # and clamp the subtree
+```
+
+`caps set` writes either half alone. With `--cascade`, a call that writes a
+bound half also clamps every descendant's caps, scope and bound to the
+target's new bound; a cascade that writes neither clamps caps and scope
+exactly as before — which is what keeps the first ordinary `caps set
+<supervisor> --caps … --cascade` from zeroing every worker of a supervisor
+recorded with the default. A change to the bound alone drops no connection.
+On resume each half is re-granted only when its flag is typed.
+
+It shows as `delegate=… delegate-scope=…` on every `ls` row and in `whoami`
+(the operator's reads `delegate=all delegate-scope=global`),
+`delegate_caps` / `delegate_scope` in `ls --json`, `session ls` and `whoami
+--json`, two lines in the TUI `d` popup, and on the WebUI task row.
+`caps audit` marks a holder `deleg` when it may hand that bit down. It is
+edited with the same controls as the task's own authority: a delegation
+section in the TUI `a` picker, the WebUI compose form and re-grant dialog,
+and `caps set-defaults --delegate-caps / --delegate-scope` for a session's
+fresh spawns.
+
+Not everything an agent can destroy is a capability. `agent retract
+<seq>` withdraws a message the caller itself published — the server
+checks authorship, not a bit, because the operation cannot reach bytes
+the caller did not write. A withdrawn message disappears from every
+agent-facing path but stays on the operator surfaces (`board read`, the
+TUI board view, the WebUI board panel) marked as retracted, so an agent
+withdrawing in seconds cannot shrink the window a human has to audit it.
+`purge` remains capability-gated: it erases the bytes outright,
+including from that operator view.
+
+The operator withdraws somebody else's message with `board retract
+<topic> --seq N` (TUI board view: `w`; WebUI board panel: ⊘ on a
+message). It is the same move without the authorship check, gated on
+`board_purge` — no new bit, because that bit already reaches the same message
+through `board purge --seq N` and destroys it outright. This is the half
+that leaves the payload behind for reading: the agents lose it now, the
+operator keeps it until the topic ages out. `--seq` is required and
+purge's "seq 0 means the whole topic" shorthand is deliberately not
+inherited, so a mistyped flag costs one message rather than a
+conversation. Which check a withdrawal passed is on the row —
+`RETRACTED at=… by=author` against `by=purge_cap:<task-id|operator>` —
+because with two verbs able to withdraw, a bare marker would credit the
+author for what somebody else did.
+
+Usually nothing calls `retract` by hand: **replying to a message that was
+addressed to you withdraws it**, since the reply is proof it was handled.
+That only applies point-to-point (the message sat on the replier's own
+`chat.<short-id>`) — one subscriber's answer never withdraws a shared-topic
+publish the others may not have read. `agent send --no-retire-on-reply`
+opts a message out.
+
+## Spawn limits
+
+`spawn` alone puts no number on what a task may create. Two limits, both
+checked by the server whenever a task is created, do:
+
+- `--spawn-depth N|unbounded` — how many more generations may be created
+  below the task. A child gets `min(what it asks for, yours − 1)`, so the
+  limit only shrinks down a chain; at `0` a task creates nothing.
+- `--max-descendants N|unbounded` — how many tasks the task's subtree may
+  hold, itself excluded. Every record counts, ended ones too, until it is
+  pruned: ending or cancelling a task frees no place. Each ancestor's limit
+  is checked on every creation, so a child given a larger number does not
+  widen its parent's.
+
+Both default to unbounded, and a task recorded before the limits existed
+replays unbounded. A refusal is `spawn_limit` with the reason, e.g.
+`your parent's descendant limit is reached (3/3); resume
+an existing task, or ask the operator to prune or raise the limit`. A resume
+creates no record and is never refused by either limit, which is how an
+agent reuses a place; a resume by a task that re-grants `--max-descendants`
+can only tighten it, so an agent cannot lift the limit bounding it by
+resuming its ancestor. Nothing depends on who asks: an operator-created
+task has no ancestors, so no limit applies to its creation. `caps
+set-parent` can still move tasks into a full subtree, leaving it over its
+limit until places are freed.
+
+```bash
+bin/harness-cli session new -d --repo /abs/repo --caps spawn,resume,cancel --delegate-caps spawn \
+    --spawn-depth 2 --max-descendants 3 --prompt "supervise"
+bin/harness-cli caps set <task-id> --max-descendants 5   # raise it live, on this task only
+```
+
+`caps set` changes either limit on the target only; `--cascade` never
+changes a limit. They show as `spawn-depth=… max-descendants=…
+descendants=…` on every `ls` row (unbounded included) and in `whoami` with
+`room=…`, the places left under every limited ancestor; `spawn_depth` /
+`max_descendants` (`null` = unbounded) and `descendants` in the JSON forms;
+a line in the TUI `d` popup; the WebUI task row. They are edited in the TUI
+`a` picker, the WebUI compose form and re-grant dialog, and with `caps
+set-defaults --spawn-depth / --max-descendants`.
+
+**Prune is how a place is freed, and it lifts limits too.** Pruning an
+ended task in the middle of a tree removes the parent link its descendants
+are counted through, so they leave every ancestor's count. Grant only what
+the work needs: an agent given spawn with limits is bounded only while it
+lacks prune over its subtree.

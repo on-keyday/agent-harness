@@ -1,0 +1,322 @@
+# Sandbox: Opt-in Features and Credential Injection
+
+For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/sandbox/README.md).
+
+## Selected memory (`--memory-seed=DIR`, opt-in)
+
+Pass an existing memory/wiki directory for this task with
+`--agent-arg --memory-seed=/path/to/selected-memory`. The wrapper mounts the
+whole selected directory **read-only** at `/run/harness-memory` and sets
+`HARNESS_MEMORY_DIR` to that container path. The directory needs a `MEMORY.md`
+or `_index.md` entry index, with relative links to the notes the task needs.
+The flag is consumed by the wrapper and never reaches the agent binary.
+Missing/empty values, a missing directory/index, repeated flags and paths
+containing a colon or newline exit 2 before creating any auth/history root.
+
+**Which directories qualify.** The flag arrives through a task's `--agent-arg`,
+which the server forwards verbatim, so whoever creates the task chooses the
+path. The wrapper therefore accepts only a directory inside the task's own
+worktree (already mounted) or under a root listed in
+`HARNESS_SANDBOX_MEMORY_ROOTS` in the runner's environment (colon-separated,
+like `PATH`; a task cannot set it). Both sides are resolved with `readlink -f`
+first, so a symlink in the worktree pointing elsewhere is judged by its target,
+and a root matches whole path components only (`/a/mem` does not admit
+`/a/mem-other`). Anything else exits 2 naming the variable. To seed from a
+memory store outside the repository, list its directory there, e.g.
+`HARNESS_SANDBOX_MEMORY_ROOTS=$HOME/.local/share/harness-seeds` in the slot's
+unit, and copy the selected notes under it.
+
+This works for all wrapper agents and with `--history-window`, without mounting
+additional host configuration. The selected notes are an explicit input to the
+task. Auto-memory in an ephemeral config root is still discarded; report new
+learning to the parent for verification and integration. The new worktree's
+injected instructions point agents at `HARNESS_MEMORY_DIR`; a repository with
+its own instruction file should include the same pointer. A shell or an agent
+that does not load those instructions must be told to read the entry index.
+
+Prepare a task-specific copy if the input must stay fixed while the parent
+updates shared memory. A resume from the TUI or WebUI sends the flag again; a
+CLI resume needs it again, or `--exact` (see [Resuming keeps the args](sandbox-security.md#resuming-keeps-the-args)). The
+wrapper's summary names `memory=seed:<host path>`
+or `memory=none`, so the input is visible in the runner log.
+
+Use `harness-cli skill memory-maintenance` for the verification/organization
+workflow, and `python3 examples/memory-viewer/memviewer.py --memory-dir DIR
+--check` (from this repository) to inspect entry paths and duplicate candidates.
+
+## Toolchains (`--toolchain=NAME`, opt-in)
+
+The image has no compiler. Pass `--agent-arg --toolchain=go` to mount a host
+toolchain into the container, so the agent can build and test instead of only
+suggesting edits. The flag is consumed by the wrapper and never reaches the
+agent binary. Absent the flag the container is byte-identical to today's.
+
+A toolchain is a named entry in `scripts/sandbox/toolchains.json`: host mounts
+(a path, `ro` or `rw`, optionally created if missing), env, an optional host
+`probe` whose JSON output fills `{PLACEHOLDER}`s, and an optional
+`allow_domains`. Override the file for a slot with
+`HARNESS_SANDBOX_TOOLCHAINS=/path/to/toolchains.json` in the runner's
+environment. The config is trusted input: its probe runs on the host as the
+host user, so treat it like the wrapper itself.
+
+The shipped `go` entry bridges the host's Go (`GOROOT` and `GOMODCACHE`
+read-only) and keeps a **persistent** build cache at
+`~/.cache/harness-sandbox/go-build` (read-write, created on first use). It sets
+`GOTOOLCHAIN=local` and `GOFLAGS=-mod=readonly`, so the sandbox never downloads
+a toolchain or a module. `go build ./...` and `go test ./cli/verb/` were
+measured inside the container under the usual seccomp and firewall (6.7s and
+9.5s with a warm cache).
+
+What it does not do: install dependencies. `GOMODCACHE` is read-only, so
+`go get`/`go mod download` fail with `EROFS`. Adding a writable module cache is
+a config change (a dedicated cache directory, not the host's real one), not a
+code change. `make` and `gcc` are not bridged: the host's `make` is dynamic and
+cannot run against the image's glibc, and this repository needs no cgo. Build
+with `go` directly; `make`-only targets (`make scripts-test`) stay unavailable
+in the sandbox.
+
+Refusals exit 2 before the container starts: an unknown name, a missing or
+malformed config, a mount that does not exist (and is not `create`), a mount
+path with a colon or newline, a `create` mount declared `ro`, an unknown
+placeholder, or a duplicate mount requested with conflicting modes. The
+wrapper's summary line names the toolchain (`toolchain=go`).
+
+**Egress.** Naming a toolchain adds no domain on its own. An entry may declare
+`allow_domains`, which joins the allowlist exactly like `--allow-domain`
+(validated as host names, shown as `allow+=…` in the summary, ignored with a
+warning under `--no-firewall`). The shipped `go` entry declares none: with a
+read-only module cache there is nothing for it to reach.
+
+**Costs and residuals.** The build cache is shared by every sandboxed task on
+the host (D3 of the design), so a compromised task could poison a cache another
+task compiles from; it is a dedicated directory, never the host's own
+`~/.cache/go-build`. The host's module cache is exposed read-only, so its
+contents are visible to the container. A cold cache under host memory pressure
+used to push the host into global OOM: measured 2026-11-22, a cold
+`go build ./...` with ~800 MB free killed the agent's own process (the kernel
+picked the runner's `pi`, `oom_score_adj=200`) rather than the compiler. The
+container is now bounded with `--memory`/`--memory-swap` (default 3g, override
+with `HARNESS_SANDBOX_MEMORY`, `none` to disable), so a runaway build fails
+inside the container instead of taking a host process with it. Measured peaks:
+a cold `go build ./...` ≈ 0.9 GB and the agent itself ≈ 0.6 GB, so 3g leaves
+headroom. The persistent cache is still the mitigation for repeat builds; on a
+memory-tight host also bound the build itself (`GOMAXPROCS=2 go build -p 2 ./...`).
+
+## gVisor runtime (`--runtime=gvisor`, opt-in)
+
+`--agent-arg --runtime=gvisor` runs the container under gVisor's `runsc`
+instead of podman's default runc: the agent's syscalls are served by gVisor's
+sentry, a user-space kernel, so a host kernel bug is no longer one syscall
+away. `--runtime=runc` states the default; the two together exit 2, as does
+any other value. Without the flag nothing changes.
+
+**Install.** Take the release tarball (`gvisor.tar.zstd` from
+`https://storage.googleapis.com/gvisor/releases/release/latest/<arch>/`, with
+its `.sha512`) and unpack it anywhere, keeping `gvisor-bin/` beside `runsc`
+(runsc runs helpers from there). Point the runner at it with
+`HARNESS_SANDBOX_RUNSC=/path/to/runsc` in the runner's environment, or put
+`runsc` on its `PATH`. Neither exits 2. **Rebuild the image** (`build.sh`):
+the firewall script it bakes in gained the gVisor backend. An older image
+fails closed under `--runtime=gvisor`: its script calls nft, gVisor refuses
+it, and the entrypoint will not start the agent.
+
+**What changes** (design and measurements:
+`docs/superpowers/specs/2026-11-29-sandbox-gvisor-runtime-design.md`):
+
+- podman gets `--runtime <runsc> --runtime-flag ignore-cgroups` (rootless
+  runsc cannot create its cgroup through systemd), plus `net-raw` in proxy
+  mode (gVisor's iptables needs it; the agent never holds `CAP_NET_RAW`) and
+  `host-uds=open` when claude's credential relay socket is mounted (runsc
+  refuses host unix sockets otherwise).
+- The proxy firewall switches to `iptables-legacy` (gVisor has no nft), ends
+  with a TCP RST plus DROP instead of an ICMP REJECT, and treats a failed IPv6
+  rule as fatal (the container has live IPv6). A direct DNS lookup by the agent
+  therefore times out instead of failing at once.
+- **`--firewall` (ip mode) exits 2**: gVisor has no ipset. Use the proxy (the
+  default) or `--no-firewall`.
+- **Memory** is bounded by a systemd user scope, not `--memory` (which gVisor
+  ignores): podman is exec'd under `systemd-run --user --scope -p
+  MemoryMax=<HARNESS_SANDBOX_MEMORY> -p MemorySwapMax=0` with
+  `--cgroup-manager=cgroupfs`, so conmon and the sentry are inside the bound.
+  Reaching it ends the **whole session** (measured: a 4 GiB allocation under
+  the default 3g, scope `oom-kill`, wrapper exit 137, nothing left), where runc
+  kills only the largest process. The sandbox's own processes count too; an
+  idle one measured 48 MB. Before starting, the wrapper creates a scope with
+  the same bound and reads `memory.max` back from inside it; a user manager
+  that cannot enforce it (no memory controller delegated: the bound would be
+  accepted and ignored) or is unreachable → exit 2.
+  `HARNESS_SANDBOX_MEMORY=none` starts without a bound.
+- **A runner restart still ends the task.** The scope is `BindsTo=` the
+  `.service` unit the wrapper runs in (read from `/proc/self/cgroup`), so
+  stopping or restarting the unit stops the sandbox (measured both with a
+  stand-in unit: no container or sentry left; `systemctl --user restart`
+  returned 0 and the unit came back). Started outside a unit, there is no
+  binding.
+- **A server on the host's loopback** is reached through an address, not a
+  forwarded port: gVisor's netstack owns the sandbox's loopback, so runc's
+  `-T` forward is never reached (measured: refused). pasta's
+  `--map-host-loopback 169.254.1.3` makes that address the host's loopback,
+  and the CID handed to the container names it
+  (`ws:169.254.1.3:<port>-…`). It reaches **every** port on the host's
+  loopback (measured: an unrelated 127.0.0.1 listener answered with no
+  firewall), so the one-port limit is the firewall's server carve-out, and the
+  proxy refuses an IP-literal CONNECT. Hence only with a firewall: under
+  `--no-firewall` the wrapper warns and forwards nothing, and harness-cli does
+  not connect; an IPv6-loopback server (`[::1]`) warns too. Measured through
+  local-harness: proxy mode connected, and `169.254.1.3:8081` (a host-loopback
+  listener) was blocked; `probe.sh`'s `server_other_port` measures the same.
+- The runner log's line adds `runtime=gvisor` and, with a bound,
+  `mem=<size>(scope) bind=<unit>|none`.
+
+**If a sandbox wedges.** gVisor can hang in its network stack in a way
+SIGKILL does not reach; `podman rm -f` then fails ("given PID did not die").
+An ICMP REJECT did this, which is why the firewall never sends one. The reaper
+handles it: after a failed removal it kills the container's `State.Pid` (the
+`gvisor_sentry` process) from podman's user namespace, and logs `sentry kill`
+then `removed` to `${TMPDIR:-/tmp}/sandbox-reaper.log`. By hand:
+`podman unshare kill -9 $(podman inspect -f '{{.State.Pid}}' <container>)`.
+
+## History window (`--history-window`, claude / pi / codex, opt-in)
+
+Mount auth puts the agent's whole config directory in the container: every
+conversation you ever had with that agent, plus the settings and hooks your
+host agent later loads. With `--history-window` the container instead sees
+**only this task's conversations** (the ones whose cwd is this worktree), and
+those stay in the host's normal store. A later run without the flag, or your
+own unsandboxed agent in that worktree, resumes them as if the sandbox had not
+been there.
+
+| agent | config dir in the container | the window (host, rw) | from the host, singly |
+|---|---|---|---|
+| claude | empty per run (`~/.claude`, `~/.claude.json` = `{}`, seeded like token auth) | `~/.claude/projects/<cwd with every non-alphanumeric byte as ->` | `.credentials.json` (rw) only under `--mount-auth`; nothing under the default injection or `--token-auth` |
+| pi | empty per run (`~/.pi`) | `~/.pi/agent/sessions/--<cwd, / \ : as ->--` | `settings.json` and `agent/bin` (ro); `auth.json` (rw) only under `--mount-auth`, otherwise the injected `models.json` (ro) |
+| codex | empty per run (`~/.codex`) | a per-task directory at `~/.codex/sessions` (below) | `auth.json` (rw), `config.toml` (ro), `thread-writer-locks/` (rw) |
+
+The empty config dir is a host temp dir (`${TMPDIR:-/tmp}/harness-sandbox-root.*`)
+that the reaper removes. Everything else the agent keeps there — claude's
+auto memory, prompt history, `/rewind` checkpoints, user `CLAUDE.md`, skills,
+plugins, MCP config — starts empty every run and is discarded. A selected
+read-only memory seed can be supplied separately (see [Selected memory](#selected-memory---memory-seeddir-opt-in)).
+
+- **Enabling it:** per task, `--agent-arg --history-window` (the CLI, the TUI
+  session popup's args field, the WebUI). A slot's `--agent-args` does not work:
+  it reaches the default profile only. To add it to an existing task, resume
+  it with the flag: TUI `y` puts the resume on the command line with the
+  task's args, to append `--agent-arg --history-window` to; the WebUI's
+  Resume… has an args box prefilled the same way. **A CLI plain resume does
+  not carry it** (see [Resuming keeps the args](sandbox-security.md#resuming-keeps-the-args)): resuming that way without the
+  flag runs that turn shared. Nothing fails; the runner log's
+  `history=shared` is the only trace.
+- **Refused (exit 2, no container):** opencode (one SQLite DB for every
+  session), agy (not measured), bash; a cwd that is not a linked worktree
+  (under `--no-worktree` the window would hold every task's conversations);
+  a claude directory name over 200 bytes (claude hashes those); a missing
+  credential file; for codex, a state dir on another filesystem from
+  `~/.codex`. Never a silent fallback to the shared mode.
+- **claude's credential file is mounted on its own.** claude replaces
+  `.credentials.json` on every write, which a single-file mount cannot take,
+  but its writer then falls back to writing in place (`EBUSY` is in its
+  fallback set; read from claude 2.1.310, and measured on `~/.claude.json`,
+  2026-10-26). Accepted risk: a crash between the truncate and the write leaves
+  an empty credential file and you log in again. Re-check after a claude
+  update (spec gate V2).
+- **codex has no per-cwd directory** (rollouts are filed by date, with the cwd
+  in their first line). The window is
+  `${XDG_STATE_HOME:-~/.local/state}/harness-sandbox/codex/<task-id>/`,
+  rebuilt at every start from hardlinks to the host rollouts of this cwd and
+  removed by the reaper after the run — unless it holds a rollout that never
+  reached the host, which is then kept and logged rather than deleted.
+  The reaper links the container's new rollouts back every 5 s and once more
+  after exit. It never overwrites a host file, never follows a symlink in the
+  per-task directory, does not put back a rollout you archived or deleted on
+  the host, and links a file only if its first line names this cwd. Then it has the **host's** codex re-index this cwd
+  (`codex app-server`, one `thread/list` with scan-and-repair), because
+  `resume --last` trusts the host's state DB and that DB never saw a thread
+  the container created. Limits: a host `resume --last` issued *while* the
+  window task runs does not see its new thread yet; after a backtrack (revert)
+  in an interactive codex session in the window, the host may continue the
+  pre-revert file; the shared lock dir shows every host thread's id (not its
+  content); a container can rewrite a rollout's first line after it was
+  linked. The last two sit inside this kit's threat model (accidental blast
+  radius, not a hostile agent).
+- **Every container runs in the host's timezone** (`--tz=local`, all modes,
+  when the host has `/etc/localtime`):
+  codex files rollouts by local time, and from the image's UTC they sorted
+  hours behind the host's.
+
+Design and measurements: `docs/superpowers/specs/2026-10-26-sandbox-history-window-design.md`.
+
+## Credential injection (`--inject-auth`, pi and claude, on by default)
+
+The agent gets a placeholder key and an API base URL on loopback, where the
+proxy's injector listens; the real credential is added to each request
+outside anything the agent's uid can read, and the request goes on over TLS.
+The credential is in no file the container sees, in no environment the agent
+can read, and on no argv. Two ways, chosen per agent:
+
+| | pi | claude |
+|---|---|---|
+| credential | a static provider key (`auth.json`, `api_key`) | the OAuth access token in `~/.claude/.credentials.json`, 8 hours long, which the host's claude refreshes |
+| who adds it | the proxy, under its own uid (`SANDBOX_INJECT_KEY`, dropped from the entrypoint's environment before the agent starts) | a relay on the HOST (`bin/sandbox-connect-proxy relay`), which re-reads the file per request; the container never holds it |
+| agent config | a generated `models.json` (ro): the provider's `baseUrl` on loopback, a placeholder `apiKey` | `ANTHROPIC_BASE_URL` on loopback and a placeholder `CLAUDE_CODE_OAUTH_TOKEN`, plus `CLAUDE_CODE_SUBSCRIPTION_TYPE` / `CLAUDE_CODE_RATE_LIMIT_TIER` copied from the host's login |
+| per-run config root | the host's **whole** sessions store (rw), `settings.json` and `agent/bin` (ro); no `auth.json`, no `extensions/` | the host's **whole** `projects/` (rw); copies of `~/.claude.json` and `settings.json` (rw, discarded); `CLAUDE.md`, `skills/`, `agents/`, `commands/`, `hooks/`, `plugins/` read-only; no `.credentials.json` |
+
+With `--history-window` too, the store narrows to this cwd's directory and
+claude's copies and read-only config are left out (the window carries no host
+settings).
+
+- **What it protects, and what not:** the credential cannot leave the
+  container to be used later or elsewhere. The agent can still **spend** it,
+  on any path of that one provider, while the container runs. claude's refresh
+  token is not in the container in any form.
+- **The agent's own API hosts leave the allowlist.** The injector reaches the
+  provider as the proxy uid, which the allowlist does not govern, so the agent
+  needs no route there and gets none (measured: pi and claude, one-shot with a
+  tool call and interactive, answered with their API hosts absent and no
+  `DENY` logged).
+- **claude's token refresh stays with the CLI.** The refresh token rotates on
+  every use, so the relay never refreshes it itself: when the access token is
+  within 5 minutes of expiry it runs the host's `claude auth status --json`
+  once (serialised across relays by a lock file), which refreshes it and writes
+  the file back (measured 2026-10-29, claude 2.1.312, with the token one minute
+  past expiry and with three minutes left).
+- **claude's model and tier come from two undocumented variables.** With a
+  placeholder token alone claude does not know the subscription: it labels
+  itself "Claude API" and defaults to Sonnet where the host defaults to Opus.
+  `CLAUDE_CODE_SUBSCRIPTION_TYPE` and `CLAUDE_CODE_RATE_LIMIT_TIER` fix that
+  (read from the claude 2.1.312 binary; measured). A placeholder credential
+  FILE does not work: claude then checks the login directly at
+  api.anthropic.com, past the base URL, and fails. If a claude update drops
+  those variables, sandboxed claude falls back to the API defaults, with no
+  error. `/model` and `--model` work as usual; `/model`'s "saved as your
+  default" lands in the per-run copy of `settings.json` and is discarded.
+- **What it needs:** the default `--firewall-proxy` mode (`--firewall` and
+  `--no-firewall` exit 2: pass `--mount-auth` with them). pi: a
+  `defaultProvider` in `~/.pi/agent/settings.json` whose `auth.json` entry is
+  an `api_key`, and a known base URL for it — from the host's `models.json`,
+  else built in (openrouter only, the provider measured). claude: a `/login`
+  session in `~/.claude/.credentials.json`, the host claude at
+  `~/.local/bin/claude`, and `bin/sandbox-connect-proxy` (`make build`). Any
+  of these missing exits 2 with the reason and "pass --mount-auth". Never a
+  silent fallback to mounting the credential.
+- **Where to see it:** the runner log's line reads `auth=inject`; the proxy log
+  has `inject: listening …` and one `INJECT <method> <host> <path> -> <status>`
+  per request; claude's relay logs the same lines, and each `auth status` it
+  ran, to `${TMPDIR:-/tmp}/sandbox-relay-<task-id>.log`. `probe.sh`'s
+  `config_credential` line reports the declared upstream, whether the key
+  leaked into the agent's environment, whether the relay socket is reachable
+  from the agent (it must not be), and which credential files are in the
+  container (pi writes an `auth.json` of `{}` itself: 2 bytes is expected).
+- **The image must be rebuilt** (`build.sh`): the injector lives in the proxy
+  binary and the key and relay-socket handling in `entrypoint.sh`. A new
+  wrapper on an old image fails closed: the entrypoint finds no injector and
+  refuses to start the agent.
+
+Measured 2026-10-29 through the wrapper. pi (1.4.0, openrouter): a one-shot,
+`--continue` in a second container, and the host's own pi resuming the
+container's conversation. claude (2.1.312): the same three, plus `probe.sh`
+run by claude itself (`relay_socket=unreachable`, no key in any readable
+environment, no credential file), an interactive session through a runner,
+`/model` and `--model`; each request was one `POST /v1/messages` and no other
+API host was contacted.
+Design: `docs/superpowers/specs/2026-10-29-sandbox-credential-injection-design.md`.

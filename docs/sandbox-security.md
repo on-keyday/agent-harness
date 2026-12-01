@@ -1,0 +1,290 @@
+# Sandbox: Security Model, Authentication, and Verification
+
+For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/sandbox/README.md).
+
+## Security model (what's confined, what isn't)
+
+- **Confined:** filesystem outside the task worktree and the repo's `.git`, host
+  processes, the rest of your home. The agent sees only its own worktree (+
+  `~/.claude`).
+- **git directories (read-only where host git would execute them):** every git
+  directory the container can write is one the host later runs git in — your
+  push and `make build` in the main checkout, the runner's git in the worktree.
+  git runs what a git directory names (`hooks/`, `core.hooksPath` and
+  `core.fsmonitor` in `config`) and follows what it points at (the worktree's
+  `.git` file, a gitdir's `commondir`), so a writable one is code execution on
+  the host with the host's credentials. Hence the read-only `.git` above; commit,
+  stash, rebase, reset and fetch still work (measured 2026-10-16, podman 6.0.1,
+  git 2.55.0). **Cost:** deleting a ref fails inside the container
+  (`git branch -d`, `git tag -d`) — the files backend takes
+  `.git/packed-refs.lock` for every deletion, and a writable `.git` would let
+  the container create `.git/commondir` and redirect the main checkout's git.
+  Delete branches from the host. `git config` writes fail by design. Under the
+  runner's NoWorktree mode the cwd *is* the checkout the host builds, so there
+  is no boundary: only `hooks/` and `config` are made read-only there.
+  `probe.sh`'s `git_exec_surfaces` line reports each of these.
+- **User namespaces: refused unless `--allow-userns`.** podman's default
+  seccomp profile lets a process create user namespaces, nested ones included
+  (measured two levels below the container, uid 0 in each). Inside one, an
+  unprivileged process holds `CAP_SYS_ADMIN` over kernel code that otherwise
+  only root reaches. So every container starts with podman's own profile minus
+  that: `clone`/`unshare` carrying `CLONE_NEWUSER` get `EPERM`, and `clone3`
+  gets `ENOSYS`, whose flags seccomp cannot read, so libc falls back to `clone`.
+  `seccomp_profile.py` derives it on each start from the file `podman info`
+  names, so it follows podman upgrades. If podman names no file, the wrapper
+  exits 2 instead of starting without one. Measured unaffected (2026-10-29):
+  threads, subprocesses, node workers, git, the proxy firewall, the startup of
+  all six agents, and a claude one-shot running a Bash tool. **Cost:** nothing
+  that needs a user namespace runs inside, including bubblewrap (codex's own
+  sandbox, above), rootless podman and `unshare`. The netem lab refuses to
+  start, and `integration/ip_link_test.go` skips. `--agent-arg --allow-userns`
+  gives one task podman's default profile back. The runner log line carries
+  `userns=deny|allow`, and `probe.sh`'s `userns_create` measures it.
+- **Kernel: shared with the host under runc, behind gVisor's sentry under
+  `--runtime=gvisor`** (see "gVisor runtime"). The namespaces and seccomp
+  above stop at the host kernel's own bugs; under gVisor the agent's syscalls
+  go to the sentry and only the sentry's go to the host. The seccomp profile
+  still applies there (runsc loads it inside the sandbox). What it loosens:
+  runsc's `net-raw` (proxy mode; the agent uid holds no `CAP_NET_RAW`) and
+  `host-uds=open` when claude's relay socket is mounted (that socket sits in a
+  directory only the proxy uid may enter).
+- **Exposed (intentional):** the mounted repo worktree (that's where edits go),
+  plus — under **mount auth** (`--mount-auth` for claude) — `~/.claude` +
+  `~/.claude.json`, bind-mounted **read-write** (login/session/config; the
+  container can read your full claude config, **including the permanent refresh
+  token**, and can rewrite it). Together with the worktree that is the complete
+  set of writes that outlive the container. They cannot be made read-only in
+  this mode — claude writes its session store there, which is the whole point of
+  mount auth. claude's default, [credential injection](sandbox-features.md#credential-injection---inject-auth-pi-and-claude-on-by-default), removes the
+  exposure and keeps resume; token auth removes it too, without resume. Do
+  **not** treat the container as a boundary against a hostile agent; it reduces
+  *accidental* blast radius for dogfood use.
+
+### Authentication
+
+- **Mount auth (default except for pi and claude, and the ONLY mode for codex, agy and opencode):** bind-mounts the
+  agent's config paths (see [Supported agents](sandbox-agents.md#supported-agents)) so the sandbox reuses your host
+  login + session resume. Simplest, but the personal **refresh token** is in
+  the container — combined with egress + untrusted input that's a real
+  exfil-to-permanent-compromise risk. The default `--firewall-proxy` mode
+  limits egress to allowlisted hosts; `--no-firewall` removes that limit.
+  `--mount-auth` names this mode explicitly; for pi and claude it is the way
+  back from injection, otherwise it changes nothing.
+- **Credential injection (`--inject-auth`, pi and claude, their default):** the
+  credential stays with the proxy (pi) or on the host (claude); see the section
+  below.
+- **Token auth (`--token-auth`, claude only, opt-in):** put a dedicated,
+  revocable token in a file and the wrapper authenticates via
+  `CLAUDE_CODE_OAUTH_TOKEN` **without mounting `~/.claude`** — so a leak means
+  revoking *that one token*, not your account. Session state is ephemeral, so
+  **`--continue` / resume do NOT work** in token auth. Until 2026-10-25 the
+  wrapper switched to it on its own whenever the token file existed, and
+  `--mount-auth` was how a task got resume back; now it is used only when a task
+  or slot passes `--token-auth`. `--token-auth` exits 2 for an agent without
+  token auth, when the token file is missing or empty, and together with
+  `--mount-auth`. One-time setup:
+
+  ```sh
+  claude setup-token            # interactive; prints a long-lived token
+  mkdir -p ~/.config/harness
+  ( umask 077; printf '%s\n' '<the token>' > ~/.config/harness/sandbox-claude-token )
+  ```
+
+  `--token-auth` reads that file (override the path with
+  `HARNESS_SANDBOX_CLAUDE_TOKEN_FILE`); the wrapper never reads
+  the token's bytes (hands it to podman as an env). The token is *long-lived*, not
+  short-TTL — the win is "dedicated + revocable", not "harmless if leaked".
+- **harness control plane bridged in (default):** the host `harness-cli` binary
+  is mounted onto PATH and the runner's `HARNESS_*` env is forwarded, so the
+  confined agent can still `session new` / agentboard / file-transfer. This re-grants
+  the harness control plane (a deliberate agent could spawn an unsandboxed task
+  and escape) — fine for trusted dogfood, where the goal is preventing *accidental*
+  host damage, not adversarial containment.
+
+  **Two-layer model:** the podman sandbox confines local filesystem, processes,
+  and network (OS layer); the server-enforced capability bitmask confines what
+  the agent can request from the harness control plane (server layer). Neither
+  layer configures the other — they compose.
+
+  **Capability middle ground (without removing the control plane):** the
+  sandbox-escape risk above is closed by DEFAULT — an omitted `--caps` grants
+  nothing, so a sandboxed task has no control plane to escape through unless
+  the spawn asked for one. `session new --caps` widens it
+  within what the spawner holds (the server enforces `caps_child = caps_parent
+  ∩ requested` at spawn time — the sandboxed task's own caps cannot exceed what
+  its parent granted). Examples, of which the first is now what you get for
+  free:
+
+  - `session new --caps none` (the default) — data-plane only: the agent can still use
+    `agent send` / `inbox` to talk to its parent, but the server denies
+    `spawn`, `file_read`, `file_write`, `forward_local`, `forward_remote`,
+    the three `exec_*` attach caps, `notify`, and all other control-plane
+    operations with
+    `PermissionDenied`. The escape path (spawn an unsandboxed child) is
+    closed server-side regardless of what's in the container.
+    Its own task subtree stays visible in `ls` — that needs no cap; reading a
+    task's log does (`exec_view`) — as does a redacted row for its direct parent: status and busy/idle only,
+    with the repo, worktree, prompt and assigned runner stripped.
+  - `session new --scope global/subtree` — widens what it SEES to every task and
+    every runner without granting anything to act with. The agentboard topic
+    list is a separate bit, `board_observe`.
+
+  For full control-plane removal (no harness-cli at all inside the container),
+  use `--agent-arg --omit-harness-cli` / `--agent-args "--omit-harness-cli"`.
+  (Behind `HARNESS_PROXY_VIA_RUNNER` the bridge does not work yet.)
+
+  **A server on the host's loopback** (`scripts/local-harness.py`,
+  dummy-harness: `HARNESS_SERVER_CID` names `127.*`, `localhost` or `[::1]`)
+  is not reachable as-is: in the container 127.0.0.1 is its own loopback, and
+  pasta's `host.containers.internal` is the host's LAN address, not its loopback
+  (measured 2026-12-01, podman 6.2.1). The wrapper forwards that one port:
+  under runc, `--network pasta:-T,<port>` (`-U` for a udp CID) makes the
+  container's `127.0.0.1:<port>` the host's, the CID unchanged and nothing else
+  on the host's loopback reachable (measured: the server port answered, `:22`
+  stayed refused). Under gVisor see [gVisor runtime](sandbox-features.md#gvisor-runtime---runtimegvisor-opt-in). A server port equal
+  to one the container itself listens on — the proxy's 18080 in proxy mode, the
+  injector's 18081 under injection — exits 2. The summary line shows
+  `server-forward=tcp/<port>`. Measured through local-harness and a
+  `sandbox-bash` one-shot: `harness-cli ls` failed (`ecdh: message channel
+  closed`) before and connected after, in proxy mode and under `--no-firewall`.
+- **Network: the `--firewall-proxy` mode (below) by default.** Pass
+  `--agent-arg --firewall` for the ip allowlist described here instead, or
+  `--agent-arg --no-firewall` for an open network (exits 2 together with
+  either firewall flag). Before 2026-10-25 the network was open unless a flag
+  asked otherwise. `--firewall` applies a
+  default-deny iptables+ipset allowlist inside the container — under
+  `--default-domains` only, GitHub IP ranges (api.github.com/meta) + the
+  shared dev hosts (npm / pypi); always **the running
+  agent's own endpoints** (`SANDBOX_AGENT_DOMAINS`, from the agent table — so a
+  codex container allowlists chatgpt.com and not anthropic's API) + the harness
+  server (**its one port**) + the default-route gateway (**/32**), IPv6 blocked, everything else
+  REJECTed. Two more deltas from upstream, both narrowing: upstream's blanket
+  `--dport 22 ACCEPT` (ssh to *any* host — a general-purpose tunnel that reopens
+  what the default-DROP closes) is dropped, and the harness server is allowed as
+  an `ip:proto:port` rule rather than a bare ipset address, which had left every
+  other port on that machine — its sshd included — reachable from the sandbox
+  (measured 2026-08-18). git-over-ssh to GitHub works under `--default-domains`:
+  github.com is then in the ipset by address, like every other allowlisted
+  service. If the port can't be
+  parsed out of `HARNESS_SERVER_CID` the carve-out is skipped entirely
+  (harness-cli then fails) rather than widened back to the host.
+  Upstream allowlists that gateway's whole /24, which stays inside the bridge
+  network under docker; podman rootless defaults to **pasta**, which hands the
+  container the host's own interface, so the same rule would allowlist your
+  entire LAN. This kit narrows it to the gateway /32 — the harness server is
+  reached through its own /32, not through that rule. Adapted from Anthropic's `init-firewall.sh`; runs as
+  container-root (needs `--user 0` + `NET_ADMIN`/`NET_RAW`, added automatically)
+  then drops to the agent user. **Fail-closed:** if the firewall can't be applied
+  the task aborts rather than running unconfined. Two behaviours to know: (1)
+  client-side `WebFetch` can only reach allowlisted hosts under `--firewall`
+  (server-side `WebSearch`, which goes via `api.anthropic.com`, is unaffected);
+  (2) claude's non-essential egress (telemetry → Datadog, statsig feature-flags,
+  auto-update, error reporting) is disabled in-container via
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, so the allowlist needn't include
+  those endpoints and fail-closed won't stall on them.
+- **`--firewall-proxy` (the default; stronger egress):** instead of an IP allowlist, deny ALL
+  raw egress for the agent uid (iptables owner-match) and run an in-container
+  allowlisting CONNECT proxy (`cmd/sandbox-connect-proxy`) as a separate uid; the agent's
+  API/WebFetch are forced through it via `HTTPS_PROXY`. Wins over `--firewall`:
+  client-side **WebFetch works** (routed through the proxy), domain-based allowlist
+  (no CDN-IP rotation / ipset), and injected code cannot open a raw socket at all.
+  Default proxy allowlist = the agent's own domains from the table (none for
+  an agent whose credential is injected: its API is reached by the injector,
+  not the agent); the shared dev hosts are off unless the task passes
+  `--default-domains` (below). Extend it for one task with
+  `--agent-arg --allow-domain=docs.example.com[,…]` (repeatable; a domain
+  covers its subdomains; also honoured by `--firewall`, which resolves each
+  name; ignored with a warning under `--no-firewall`; a value that is not a
+  host name exits 2; like every `--agent-arg`, a resume from the TUI or WebUI
+  sends it again, while the CLI's plain `session new --resume` does not and
+  `--exact` does — see "Resuming keeps the args" below), or for every task of
+  a runner with
+  `SANDBOX_PROXY_ALLOW=domain1,domain2` in the runner env (proxy mode only).
+  The runner log line shows a task's additions as `allow+=…`, and
+  `probe.sh`'s `config_firewall` line the agent's whole list.
+  **The shared dev hosts are off by default** (since 2026-11-29; before, every
+  task got them and `--no-default-domains` took them away). They are GitHub —
+  by name in proxy mode, by its published ranges in `--firewall` — npm and
+  PyPI. `--agent-arg --default-domains` adds them back for one task, in both
+  modes; `--no-default-domains` is still accepted and states the default
+  (the two together exit 2). Without them a task reaches only what it named;
+  under credential injection that leaves the agent no host at all but the
+  harness server, its model API being reached by the injector (measured:
+  claude and pi answered with an empty proxy allowlist). Inside, `git
+  fetch`/`push` to GitHub and package installs fail, and claude's plugin
+  update check is refused (four `DENY registry.npmjs.org` per start,
+  harmless). `--firewall` keeps its default-route gateway rule, which is an
+  address, not a domain. The runner log line carries `default-domains=off` or
+  `=on` (absent under `--no-firewall`), and `probe.sh` `shared_defaults=off`
+  or `=on`. harness-cli is unaffected (direct L3 carve-out to the harness
+  server's own `ip:proto:port`; it doesn't use `HTTPS_PROXY`). Residual: a CONNECT proxy sees SNI/host
+  only (no TLS-body inspection without MITM) — it closes raw-socket and
+  non-allowlisted exfil, but cannot stop exfil *to an allowlisted domain* (e.g. a
+  GitHub gist, once `--default-domains` puts `github.com` on the list). Trim
+  the allowlist for sensitive tasks; full DLP would need a MITM proxy (out of
+  scope).
+  The proxy logs every connection (`ALLOW` / `DENY` / `BUSY`), by default to
+  a host file, `${TMPDIR:-/tmp}/sandbox-proxy-<task-id>.log`, or to PATH with
+  `--proxy-log=PATH`. **`--no-proxy-log`** sends them to the container's stderr
+  instead (exits 2 together with `--proxy-log`). In an interactive session that
+  stderr is the agent's PTY, so the lines are drawn straight over the TUI. agy
+  makes this unusable, because it retries
+  `POST https://play.googleapis.com/log` (Clearcut) twice every 5s and every
+  attempt is a `DENY`. Each container start truncates the file and writes a
+  header line naming the agent and task id, so it holds the current run only:
+  the file is bind-mounted into the container, and the agent can read it.
+  The runner log's `[agent-in-podman]` summary line names the file. Nothing
+  deletes these files, and since 2026-10-25 every proxy-mode task writes one.
+  The redirect lives in `entrypoint.sh`, so it takes effect only after
+  `build.sh` rebuilds the image.
+
+### Resuming keeps the args
+
+Every wrapper control above is a per-task `--agent-arg`, and the server reuses
+none of them on a plain resume. The front-ends send them again: a task lists
+its args (`extra-args=` in `ls`, `extra args:` in the TUI's `d` and the WebUI's
+task sheet), and
+
+- TUI `r`/`R`/`u`/`U`, `D`, a workspace resume and the WebUI's one-click
+  resumes send the task's args as they are — under the task's own agent only,
+  since a wrapper flag means nothing to another agent;
+- TUI `y` puts that resume on the command line, one `--agent-arg` per arg, to
+  add or drop one before Enter; the WebUI's Resume… and the TUI's background
+  resume form prefill an args field the same way (empty it to resume without
+  them);
+- the CLI's `session new --resume` sends only the `--agent-arg`s typed, and
+  `--exact` reuses the recorded ones.
+
+Design: `docs/superpowers/specs/2026-11-29-resume-agent-args-design.md`.
+
+
+## Verifying the above, instead of trusting it
+
+`probe.sh` runs **inside** the container and reports the measured state of every
+claim in this section. Its first two lines are `config_firewall` / `config_auth`,
+naming the configuration the run actually measured — read every later line
+against them. The modes are not interchangeable: the ip allowlist leaves udp/53
+open to any host and the proxy mode does not, upstream's blanket ssh rule existed
+only in ip mode, and `~/.claude` is a host-persistent write surface under mount
+auth but absent under token auth. A mode-less "blocked" reads later as "blocked
+in every mode", which is how partial coverage passes for full. `config_auth`
+reads `per-run-root` under `--history-window` and `--inject-auth`,
+`config_history` names the declared mode and lists the conversation
+directories actually visible, each host-mounted one marked `(host)` (codex: the
+rollout count and their cwds), and `config_credential` reports injection.
+The rest — what the mounts actually expose, whether host processes
+are visible, whether a user namespace can be created, which egress succeeds (it probes one allowlisted target *and* one
+that must be refused), whether the harness-server carve-out is still one port
+(`server_other_port` must not read `open` — that is how the host-wide carve-out
+above was found, and curl can't see it because it is L4 on a non-HTTP port), and
+what caps the server grants the bridged control plane.
+Run it as a one-shot session on the sandbox slot. Through the `sandbox-bash`
+profile the prompt is the command itself; through an agent profile it is an
+instruction to run it. The report is printed to the session's terminal, which
+ends with the run, so `--topic` also publishes it to the agentboard where a
+supervising agent can read it afterwards:
+
+```sh
+harness-cli session new -d --oneshot --agent sandbox-bash --repo <sandbox-root> \
+  --prompt 'bash scripts/sandbox/probe.sh --topic chat.<your-task-id>'
+```

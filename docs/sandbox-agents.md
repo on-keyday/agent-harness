@@ -1,0 +1,222 @@
+# Sandbox: Supported Agents and Upstream Checks
+
+For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/sandbox/README.md).
+
+## Supported agents
+
+Which agent runs is `--sandbox-agent NAME` (default `claude`), and every
+per-agent difference lives in ONE table at the top of `agent-in-podman.sh`.
+An unknown name exits 2 rather than falling back to claude: a slot quietly
+running the wrong agent looks identical to the right one in every listing.
+
+| agent | host binary bridged in | config mounted (mount auth) | token auth | image fallback |
+|---|---|---|---|---|
+| claude | `~/.local/bin/claude` | `~/.claude` + `~/.claude.json`, only under `--mount-auth`: by default the credential is injected (see "Credential injection") | yes (`setup-token`) | yes (npm copy) |
+| codex | resolved release `bin/` directory, including helpers | `~/.codex` | **no** | no |
+| agy | `~/.local/bin/agy` | `~/.gemini` | **no** | no |
+| opencode | `/usr/bin/opencode` | `~/.config/opencode` + `~/.local/share/opencode` + `~/.cache/opencode` + `~/.local/state/opencode` | **no** | no |
+| pi | the `pi-coding-agent` package directory (ro) | `~/.pi`, only under `--mount-auth`: by default the credential is injected (see "Credential injection") | **no** | no |
+| bash | — (the image's own) | — | — | yes |
+
+No agent is installed into the image: the host binary is bind-mounted over the
+container path. Measured 2026-08-18 that all three run on the image's glibc
+2.36 — claude is a Bun ELF, agy is glibc-dynamic (197MB), codex is static-pie
+musl and so libc-independent by construction; opencode (Bun ELF, added
+2026-08-19) likewise. Only claude keeps an image copy, as a fallback; the others
+hard-error when their host binary is missing, because exec'ing a container path
+that does not exist surfaces several layers from the actual cause.
+
+opencode is the one whose host binary is **not** under your home: the Arch
+package installs it at `/usr/bin/opencode`. Nothing in the bridge cares, but
+check which one `opencode` resolves to before assuming — the upstream
+curl/npm installer puts a *separate* copy at `~/.opencode/bin/opencode` and
+prepends that to `PATH` in `~/.bashrc`, so a machine with both silently runs the
+older one everywhere, this wrapper included.
+`HARNESS_SANDBOX_OPENCODE_BIN` can select an exact candidate binary without
+replacing the installed `/usr/bin/opencode` (the upstream probe uses this).
+
+Codex is a release bundle rather than a single executable. The wrapper resolves
+`~/.local/bin/codex` and mounts its containing directory read-only at
+`/opt/harness-codex-bin`. Codex then finds `codex-code-mode-host` beside itself;
+mounting only the main executable at `/usr/local/bin/codex` left tool calls
+failing before a command could run. Other executable siblings in the same
+release follow it automatically. The launcher puts the selected executable's
+directory first on `PATH` for subprocesses too.
+
+pi is a node **package**, not one binary: its `dist/bundle/cli.js` loads its
+siblings and `node_modules/` by relative path, so the whole package directory
+is mounted read-only at its host path and `cli.js` runs there on the image's
+node (v22.22.3; pi requires >= 22.19). The package is
+`HARNESS_SANDBOX_PI_PKG` if set, else the one the `pi` on `PATH` links to, else
+the highest-versioned copy under `~/.nvm/versions/node/*` — the case where `pi`
+is a wrapper script pinning an nvm interpreter rather than npm's symlink.
+`--print`, `--continue` and an interactive session were verified on pi 1.0.3
+(2026-10-17), as was `--firewall-proxy`, through which pi needs only its
+provider host. **The allowlisted `openrouter.ai` is the provider of the host
+this was measured on, not pi's**, and it matters only under `--mount-auth`:
+by default (credential injection) the provider is reached by the injector and
+taken from `settings.json`, and pi's domain list is not used. Under
+`--mount-auth`, on a host whose `~/.pi/agent` uses another provider, set
+`HARNESS_SANDBOX_PI_DOMAINS=<host>[,<host>…]` in the runner's environment. It replaces the list in both firewall modes (`SANDBOX_PROXY_ALLOW`
+would reach `--firewall-proxy` only). To find the name, run once and read the
+`DENY` lines in the proxy log (the runner log's `[agent-in-podman]` line names
+the file). The wrapper turns off pi's version check on every run
+(`PI_SKIP_VERSION_CHECK`; the read-only package cannot be updated from inside)
+and its remaining automatic traffic under a firewall (`PI_OFFLINE`).
+
+**codex, agy and opencode are mount-auth only.** None has a known
+revocable-token mode of the kind claude's `setup-token` provides, so running them
+here puts that provider's credentials in the container with no narrower option:
+`~/.codex/auth.json` for codex, `~/.gemini` for agy — the latter shared with
+gemini-cli, so it carries that product's credentials too (tier-ineligible on
+this host, but present) — and `~/.local/share/opencode/auth.json` for opencode.
+The default `--firewall-proxy` mode is the mitigation that matters for them,
+since it removes raw-socket egress entirely; `--no-firewall` gives that up.
+**pi and claude are the exceptions**: by default their credential never enters
+the container (see [Credential injection](sandbox-features.md#credential-injection---inject-auth-pi-and-claude-on-by-default)). Under `--mount-auth` it is in
+`~/.pi/agent/auth.json` / `~/.claude/.credentials.json`, and the mount is also
+read-write for what the host's own agent loads and runs — pi's `settings.json`
+and `extensions/`, claude's `settings.json` hooks and plugins.
+
+**opencode needs four mounts, and each is load-bearing.** It spreads across all
+four XDG directories: config + plugins, `auth.json` + `opencode.db`, the
+models.dev catalog cache, and `model.json` + `locks/`. Omitting one is not a
+degraded mode but a failed run — HOME is the host path and podman creates mount
+parents root-owned, so anything opencode tries to `mkdir` under HOME that the
+table does not name aborts before the first token (`EACCES: mkdir
+'$HOME/.cache'`). Dropping the data dir would be worse than an abort: it
+authenticates fine and then makes `run --continue` find no session, i.e. a
+resume that silently starts a new conversation.
+
+**Which agent runs is decided by the BIN, not by a flag.** Each preset points
+at that agent's `<agent>-in-podman.sh` symlink, all of which are the same
+script; it reads `basename $0`. That is not decoration: the runner builds a
+FRESH interactive launch as bin + args with no argv template at all
+(`runner/agent_command.go` `buildInteractiveArgs` returns the extra args
+unchanged when `resumeConversation` is false), so a selector carried in the
+oneshot/resume templates is simply absent on that path. It was, and
+`session new --agent sandbox-bash` opened Claude Code while the task row still
+read `agent=sandbox-bash`. `--sandbox-agent NAME` still works as a manual
+override for direct invocation.
+
+**Addressing the default profile.** The FIRST name in `--agents` becomes the
+runner's unnamed default profile, addressed by its bin basename rather than by
+the preset name: `--agent claude-in-podman.sh`, not `--agent sandbox-claude`.
+`harness-cli session new` without `--agent` lists the exact flag for each
+profile when more than one is configured, so this is discoverable, but it is
+worth knowing before you type the name you expected to work.
+
+**What each agent actually writes, measured through a real runner slot:**
+
+- **bash**, **claude**, **opencode** and **pi** write into the task worktree,
+  owned by the host user (`user:user`) — this is what `--userns=keep-id`
+  buys, verified end to end. pi measured 2026-10-17 the same way as opencode
+  below, with no prompt to answer. opencode measured 2026-08-19: asked for a file in the cwd, it wrote one
+  containing `node` and the worktree path, and the host saw it as `user:user`.
+  It needs `--auto` (its own auto-approve-permissions flag) to act without a
+  prompt in one-shot mode; the `sandbox-opencode` preset passes it.
+- **codex** previously failed to start tools because the single-file bridge
+  omitted `codex-code-mode-host`. The release-directory mount fixes that missing
+  executable. Codex 0.164.0 and its helper both start inside the image in the
+  credential-free runtime probe. This is a packaging/startup test, not a claim
+  that an authenticated model session has exercised editing. Since 2026-10-17
+  the `sandbox-codex` preset passes
+  `--dangerously-bypass-approvals-and-sandbox`; the outer container remains the
+  confinement boundary.
+- **agy** created the file in `~/.gemini/antigravity-cli/scratch/`, NOT in the
+  worktree — and since mount auth bind-mounts `~/.gemini` read-write, that write
+  landed on the **host's real config directory** and outlived the container.
+  Expected given the mount, but worth stating plainly: agy's default file
+  destination is inside the credential directory you mounted.
+
+**codex brings its own sandbox, and it cannot start in here.** It runs
+bubblewrap, which needs a user namespace, and the container refuses those by
+default (see "User namespaces" under the security model). It also needs a
+`bwrap` binary: the image ships none, and codex 0.165.0 bundles none either
+(measured 2026-10-29: `codex sandbox -- …` panics with `bubblewrap is
+unavailable`). The bundled bubblewrap codex used on 2026-08-18 is gone. The
+`sandbox-codex` preset turns codex's sandbox off with the flag above, so neither
+gap reaches it.
+
+**Each agent's act-without-asking flag is on the PRESET, not the slot.** Every
+`sandbox-*` preset carries it as the profile's `agentArgs` (`_SANDBOX_AGENT_ARGS`
+in `scripts/agent_presets.py`); no unsandboxed preset carries one. It used to be
+the slot's `--agent-args`, which agent-runner applies to the default profile
+only, so an extra `sandbox-codex` profile never received its flag. The same
+limit still applies to the wrapper controls below: runner `--agent-args
+"--firewall"` reaches the default profile only, while a per-task `--agent-arg`
+reaches whichever profile the task runs.
+
+pi's is `--approve`, and it answers a different question: pi asks nothing per
+tool call, but asks whether to trust the project folder, and the
+`.agents/skills` the runner injects into every worktree is behind that gate.
+Without it an interactive task opened on pi's "Trust project folder?" dialog,
+and `--print`, which cannot show the dialog, skips the skills silently unless
+`~/.pi/agent/trust.json` already trusts the path. Answering the dialog writes
+the worktree's path into that file, on the host, once per task.
+
+
+## Regression and upstream release checks
+
+`make scripts-test` runs the offline preset, wrapper-mount, launcher-PATH, and
+release-source regressions. Both `make test` and the ordinary CI test job run
+this target. These tests use temporary fixtures and make no network requests or
+model calls; they do not require podman or installed agents.
+
+To inspect the official current release metadata for all agents:
+
+```sh
+python3 scripts/sandbox/check_agent_releases.py --agent all
+```
+
+To download exact release candidates and test startup through the production
+wrapper and sandbox image:
+
+```sh
+scripts/sandbox/build.sh
+make sandbox-upstream
+# One agent only:
+python3 scripts/sandbox/check_agent_releases.py --agent codex --smoke
+# Check the installed local Codex bundle instead of downloading one:
+python3 scripts/sandbox/check_codex_release.py --smoke
+```
+
+The upstream sources are OpenAI's Codex GitHub Releases, Anthropic's official
+npm packages, Antigravity's official updater manifest (the endpoint used by
+`https://antigravity.google/cli/install.sh`), OpenCode's GitHub Releases, and
+`@earendil-works/pi-coding-agent` on npm. Bash is supplied by the image and has
+no separate agent-release query. Linux x86_64 and aarch64 are supported.
+
+Downloads are checksum-verified and extracted into temporary directories; the
+installed host agents are not updated. Pi's declared production dependencies
+are prepared there using npm with lifecycle scripts disabled. Probes use an
+empty, disposable HOME, `--omit-harness-cli`, and `--network=none`, then run the
+image launcher with `--version`; Codex additionally runs its code-mode helper
+with `--help`. Host credentials and conversation directories are not mounted.
+This catches missing binaries, changed package layouts, incompatible runtime
+dependencies, and startup failures. It does not test login, inference, or the
+semantics of model-driven tool calls.
+
+For codex the probe also runs `codex_storage_probe.py` inside the container:
+the storage behaviour `--history-window` depends on, checked with synthetic
+rollouts in both on-disk formats against a disposable `CODEX_HOME`. A fresh
+state DB must list and resume them, filtered by cwd. It must pick up a rollout
+added after startup. A hardlinked rollout must keep its inode. Compression and
+the paginated migration must still be off by default. A failure fails the
+probe. Nothing runs these on a schedule, so **after updating codex on a host,
+run `python3 scripts/sandbox/check_codex_release.py --smoke`** before relying
+on codex's history window.
+
+JSON reports distinguish `runtime_tested: false` (metadata only) from an actual
+successful startup probe. An unavailable registry or an unrecognized package
+is an error, not a compatibility success, and one agent's failure does not hide
+the remaining agents' results. New unrecognized companion artifacts require
+updating the adapter; the Codex bin-directory mount already carries new sibling
+executables automatically.
+
+The **Sandbox upstream compatibility** GitHub Actions workflow runs these
+checks on sandbox-related pull requests/main pushes and can be dispatched
+manually with one agent or all agents. It builds the image from this checkout.
+It is separate from offline regressions so external release availability does
+not affect ordinary local unit tests. No periodic schedule or host auto-update
+is configured.

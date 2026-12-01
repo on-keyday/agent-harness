@@ -1,0 +1,154 @@
+# TUI
+
+`cmd/harness-tui` is an interactive Bubble Tea frontend that bundles
+`ls / cancel / prune / watch / session` (one-shots included)
+into one screen.
+
+```bash
+bin/harness-tui --server-cid 'ws:HOSTNAME:8539-*' --repo /abs/path/to/repo
+```
+
+Layout — one table at a time, full width. `←` / `→` switch between the
+runners, tasks, schedules and credentials tables while one has focus; `Tab` /
+`Shift-Tab` cycle the shown table → notify → cmdresult → cmdline (the four
+tables are one stop). While focus is on notify, cmdresult or cmdline the last-focused table
+stays up, and the tasks table is the one at startup. The line above the table
+is a tab bar: all four tables in the order `←` / `→` step through, the shown
+one bracketed (`Runners [Tasks] Schedules Credentials`). Off the tables the
+shown one carries, in place of its brackets, the keys that go back onto it
+(`Tasks:Tab*2`, `S-Tab` for Shift-Tab). It
+always carries the fleet summary
+(`runners N: X idle Y busy …`; idle and busy keep a zero, other statuses
+appear when present). The tasks table's `Run` column (a background task's
+deadline or end reason) appears only while some listed task has a Run cell.
+
+`o` cycles the tasks table's order: `created` (newest first, the order it
+opens in) → `activity` (latest output or end) → `live` (live tasks, then
+finished) → `state` (needs you / ready / working / no report / queued /
+finished) → `repo`. The last three put a `── label (n) ──` row before each
+group, which the cursor skips; the result pane names the mode on each
+switch, and in a mode that reorders on every poll the cursor stays on its
+task. The creator tree (`T`) is its own order, so `o` does nothing there.
+These are the same rules as `ls --order` and the WebUI's order select.
+
+The tasks table holds every task that has not ended and the 100 newest
+finished ones, as `ls` does. When older finished tasks are left out, its last
+row says how many; `H` lists every finished task (and back). The WebUI says
+the same under its task list, with a button for it, and its 「id で開く」
+widens the list by itself when the id is not among the listed tasks.
+
+```
+ Runners [Tasks] Schedules Credentials | runners 3: 1 idle 2 busy
+┌───────────────────────────────────────────────────────┐
+│ Status   ID     From  Agent  Act   Repo         About │
+│ Queued   9d50   cli   claude ...   /home/foo    ...   │
+│ Running  abcd   cli   claude ...   /home/foo    ...   │
+│ Detached 3f2a   cli   claude ...   /home/bar    ...   │
+└───────────────────────────────────────────────────────┘
+┌── Last command output ───────────────────────────────┐
+│ started detached: 9d508...                            │
+│ [log] 11:06AM INFO ws session started ...             │
+└───────────────────────────────────────────────────────┘
+> [cmdline]
+tab focus · s one-shot · S session · d detail · c cancel · T tree · ? help · q quit
+```
+
+The **Schedules** table lists the server-kept cron schedules (`schedule ls`'s
+rows, refreshed with the snapshot): `ID` (first 8 hex; `d` shows all 32),
+`Cron`, `Next` (in the schedule's zone), `Last` (outcome and age), `Task`,
+and, on a wide terminal, `About` (the prompt head), `Agent` and `Repo`. With
+the cursor on a schedule, `d` opens its detail — history and wait
+statistics — in the popup, `n` fires it now (`schedule run`), and `x` deletes
+it after a `y` (any other key keeps it; its task stays). `N` there opens a
+"new schedule" form (the Tasks table's `N` is a background session): cron,
+zone, repo, the task to bind (empty for a new one, or an id or its prefix),
+the prompt and the background fields, one-shot, stream and conversation; `Ctrl+J`
+sends it as `schedule new` would be typed, and a refusal keeps the form open
+with the reason. Edit is the command line's `schedule edit`. The task detail
+popup names the schedule a task is bound to.
+
+The **Credentials** table (the fourth, reached with `←` / `→`; `credential ls`'s
+rows, taken from the same snapshot as the tasks table) lists `ID`, `Status`,
+`Name`, `Expires`, `Last used` (`unknown` until the credential is next used after
+a server restart) and `Caps`, plus `Scope` from a 120-cell terminal. With the
+cursor on a row, `d` opens its detail, `x` revokes it after a `y` (any other key
+keeps it), `r` puts `credential rekey <id> --ttl ` on the command line and `N`
+puts `credential new --ttl ` there — issue and re-key are typed, there is no
+form. A generated secret appears once in the cmdresult pane (or goes to
+`--out FILE`). `keygen` and `bind` are CLI-only. The tasks table shows a
+credential as `Active` with an About text `credential <name|id8> expires <time>`.
+
+The **notify** pane lists one line per notification (the last 200). With focus
+on it (`Tab`), `↑` / `↓` select an entry and `Enter` opens it whole in a popup —
+time, level, origin, title and the text with its line breaks kept — which `Esc`
+closes. A reconnect lists nothing twice: each notification carries the server's
+epoch and a sequence number, and one already listed is dropped (a server
+restart starts a new epoch, so its notifications are listed). The sequence
+number ends each line as `#N` (the popup shows `id: <epoch>#N`), as it does in
+`notify-watch` and the WebUI feed, and the hook's JSON carries both — so two
+equal lines with different numbers were sent twice, not shown twice.
+
+Keys for orientation — `Tab` cycles focus, `s` the one-shot popup (a
+detached `session new --oneshot`), `S` opens
+a detachable session, `r`/`R` reattach/resume the selected task (a resume
+sends the task's own agent args again), `y` puts that resume on the command
+line, its args spelled out as `--agent-arg`s, to edit before Enter, `d`
+detail (`Enter` on the task table does nothing: it followed the task log,
+which is retired), `c` cancel, `a` re-grant caps/scope, `i`
+who holds which capability (`caps audit`), `w`/`W` arm a watcher on the
+selected task, picking what to wake on — output quiet, the hooks' lifecycle,
+the program's status, any of them, or the next progress line (`W` fires as an
+operator notification), `X` empties its
+progress line, `D` gives it X11 (see X11 forwarding), `I` the armed watchers
+(await-idle and await-progress, each with its condition), `V` the overview, `G` git, `F` files,
+`q` quit. **The authoritative list is the TUI itself**:
+the footer shows the keys that work in the focused pane and `?` shows
+everything — both render from the same table the dispatcher uses
+(`tui/keys.go`, test-enforced), so unlike a README table they cannot go
+stale.
+
+The cmdline accepts `session {new,attach,ls,kill}
+/ session await-idle [ls,kill] / await-progress [ls,kill] / session stream attach / file {ls,push,pull,delete} / git / exec
+/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / credential {new,rekey,ls,revoke} / transcript {ls,get}
+/ forward {ls,kill,tap} / conns
+/ grid / overview / caps / scope
+/ caps set / caps set-parent / caps audit / caps reach / caps what-if / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
+/ server {dial-runner,log} / runner {enroll,keys,unenroll,kick,log} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
+`exec <task-id> [--] <cmd>...` runs a command in that task's worktree and prints
+its output into the cmdresult pane, stdout marked `1|` and stderr `2|`;
+`exec ls` / `exec kill <exec-id>` / `exec tap <exec-id>` list, stop and watch
+the running ones; `t` on the execs modal (`e`) taps the selected row.
+`record get` and `transcript get` there need `-o FILE`.
+`ssh-gateway [start [bind:port] | stop]` hosts the SSH front door from the TUI
+itself (see [SSH gateway](exec-ssh-x11.md#ssh-gateway)); with no argument it reports the address it is
+listening on, or that it is not running. It dies with the TUI, and with the
+server connection — a reconnect does not bring it back, `ssh-gateway start`
+does.
+`conns` opens the connections modal — the same overlay `C` opens — and
+`conns --trsf [--runner CID] [--watch DUR]` opens it on the transport reading
+instead (see [Reading a connection's transport state](operations.md#reading-a-connections-transport-state)); `t` toggles between
+the two inside it. `--json` is CLI-only there: this surface answers with a
+live view and has nothing to pipe a dump into.
+`overview` opens the overview overlay — the same as `V` — with the CLI's
+sections. ↑↓ select a row and Enter opens it where the TUI shows it (a task is
+selected in the tasks table, a topic opens the board modal on it, a host the
+runners table, a forward the forwards modal); Esc closes. While open it re-reads
+conns, forwards and the board every 5 s.
+`session new --stream -d` opens an event-stream session (detached only in
+the TUI — there is no terminal to splice); `session stream attach <id>`
+opens the chat on it, the same view `r` opens. `caps NAMES`
+/ `scope SPEC` set the session-default authority for subsequent spawns
+(no argument opens the selection picker); per-spawn `--caps` / `--scope`
+override it, and on a resume re-grant only what was literally typed.
+`session new` supports
+`--host NAME | --runner HEX | --ip ADDR` for runner-pinning (mutually
+exclusive), plus `--detach` to spawn-and-exit without splicing the
+local terminal. `grid` opens the live session viewer over a chosen set:
+bare for every live session (the `g` key), `grid <id>...` for exactly
+those, `grid --under <id>` for one task's working set — its subtree plus
+whatever its own scope names individually (`z`) — and `--descendants` to
+leave that task itself out, for when it is already on screen in another
+terminal (`Z`). Use `harness-cli prune-local` for local-only worktree
+cleanup; the TUI's `prune` command is server-only. slog output
+(transport / pubsub / etc.) is folded into the cmdresult pane with a
+`[log]` prefix so it never scribbles over the alt screen.
