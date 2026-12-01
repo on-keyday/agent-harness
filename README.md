@@ -1,12 +1,16 @@
 # agent-harness
 
-Parallel Claude Code CLI harness — task dispatcher with multi-agent
+Parallel coding-agent harness — task dispatcher with multi-agent
 messaging.
 
-A system for running multiple Claude Code instances in parallel against
-one or more git repos. Start agent sessions from a CLI / TUI / WebUI, attach
+A system for running multiple coding-agent CLIs in parallel against one or
+more git repos. Start agent sessions from a CLI / TUI / WebUI, attach
 interactively to running agents, and let agents talk to each other over
-a per-task broker.
+a per-task broker. The runner launches Claude Code unless told otherwise;
+`scripts/agent_presets.py` carries presets for `claude`, `codex`, `agy`,
+`opencode`, `pi` and a plain shell, and any other CLI can be mapped onto
+the launch modes with the `--agent-*-argv` templates (see **Agent CLI
+integration is argv-template based** below).
 
 > **⚠️ Toy / dogfood scope.** This is a single-developer personal tool,
 > published as-is. It is **not** production-hardened. In particular the
