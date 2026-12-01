@@ -97,3 +97,17 @@ func TestRunnerReachCovers(t *testing.T) {
 		t.Error("the operator's reach does not cover an unbound runner")
 	}
 }
+
+// The bound task's read for a stored grant is no binding authority: its
+// permit is not the type the binding-mode write takes.
+func TestScheduleBoundReadIsNotABindPermit(t *testing.T) {
+	f, _, c, g, _ := family()
+	pm, ok := Resolve(f, TaskIdentity(c, noKey)).RequireScheduleBound(hexOf(g))
+	if !ok {
+		t.Fatal("fixture: bound task out of reach")
+	}
+	var asAny any = pm
+	if _, isBind := asAny.(Permit[ScheduleBind]); isBind {
+		t.Error("RequireScheduleBound mints a ScheduleBind permit, which a binding write accepts")
+	}
+}

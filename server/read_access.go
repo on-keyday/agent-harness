@@ -428,10 +428,11 @@ func (h *TaskHandler) actionFor(admitted gate.TaskPermit, id [16]byte) (protocol
 
 // actionHolders is every task and schedule whose grant names action id, for
 // an edit of it by a caller holding action_admin (F8 of the spec's §6.2:
-// counted over every task and schedule, seen or not).
-func (h *TaskHandler) actionHolders(p gate.Principal, id [16]byte) ([]TaskEntry, []Schedule) {
+// counted over every task and schedule, seen or not). false when the caller
+// does not hold it (revoked since dispatch): the edit is then refused.
+func (h *TaskHandler) actionHolders(p gate.Principal, id [16]byte) ([]TaskEntry, []Schedule, bool) {
 	if !p.Has(requiredCentral(protocol.TaskControlKind_ActionPut)) {
-		return nil, nil
+		return nil, nil, false
 	}
 	var tasks []TaskEntry
 	for _, t := range h.Tasks.List(0) {
@@ -447,5 +448,5 @@ func (h *TaskHandler) actionHolders(p gate.Principal, id [16]byte) ([]TaskEntry,
 			}
 		}
 	}
-	return tasks, schedules
+	return tasks, schedules, true
 }

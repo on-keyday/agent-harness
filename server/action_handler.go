@@ -169,7 +169,10 @@ func (h *TaskHandler) actionEditRefusals(who caller, id [16]byte) (refused uint3
 	}
 	self := actorHex(who.Principal)
 	children := h.childIndex()
-	tasks, schedules := h.actionHolders(who.Principal, id)
+	tasks, schedules, ok := h.actionHolders(who.Principal, id)
+	if !ok {
+		return 1, false
+	}
 	for _, t := range tasks {
 		if t.ID == self {
 			selfHolder = true

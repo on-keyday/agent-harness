@@ -104,3 +104,21 @@ func TestListingRowReadsAnswerOnlyForShownRows(t *testing.T) {
 		t.Errorf("the zero set counted %v", d)
 	}
 }
+
+// An action edit whose editor no longer holds action_admin (revoked between
+// dispatch and the edit) refuses rather than counting no holders.
+func TestActionHoldersRefuseWithoutActionAdmin(t *testing.T) {
+	h := newTestHandler(t)
+	editor := findingTask(t, h, protocol.TaskID{}, authority.Grant{Caps: requiredCentral(protocol.TaskControlKind_OpenExecRun)})
+	cid := bindPrincipal(t, h, editor)
+	who := caller{Principal: pOf(h, cid), cid: cid}
+	action := [16]byte{7}
+	holder := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
+	h.Tasks.mu.Lock()
+	h.Tasks.tasks[holder].Scope.Overrides = []authority.ScopeOverride{{Caps: requiredCentral(protocol.TaskControlKind_OpenExecRun),
+		Cond: &authority.Condition{Kind: protocol.ConditionKind_ActionSet, Actions: [][16]byte{action}}}}
+	h.Tasks.mu.Unlock()
+	if refused, _ := h.actionEditRefusals(who, action); refused == 0 {
+		t.Error("an editor without action_admin passed the holder check")
+	}
+}

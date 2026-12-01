@@ -460,7 +460,9 @@ func (h *TaskHandler) scheduleBinding(who caller, taskHex, own string) (TaskEntr
 	if t.Kind == protocol.TaskKind_Credential {
 		return fail(protocol.ScheduleStatus_KindUnsupported, "task %s is a credential task: a schedule cannot run it", short(taskHex))
 	}
-	if other, bound := h.Sched.Store.BoundTo(taskHex); bound && other != own {
+	if other, bound, admitted := scheduleBindingOf(h, target, taskHex); !admitted {
+		return fail(protocol.ScheduleStatus_TaskNotReachable, "no task %s within your reach", short(taskHex))
+	} else if bound && other != own {
 		return fail(protocol.ScheduleStatus_TaskAlreadyBound, "task %s is already bound to schedule %s", short(taskHex), short(other))
 	}
 	if t.RunMode == protocol.RunMode_Foreground && !scheduleTerminal(t.Status) {

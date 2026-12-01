@@ -110,7 +110,7 @@ var RawStoreAccess = map[string][]string{
 	"RunnerKeyStore.ResolveIn":           {"read_access.go:reachableRunnerKey"},
 	"RunnerKeyStore.keys":                {"runnerkeys.go:LoadRunnerKeyStore"},
 	"ScheduleStore.BoundIDs":             {"read_access.go:schedulesFor"},
-	"ScheduleStore.BoundTo":              {"read_access.go:boundScheduleOf", "read_access.go:scheduleBindingOf", "schedule_handler.go:scheduleBinding", "server.go:eventSchedule"},
+	"ScheduleStore.BoundTo":              {"read_access.go:boundScheduleOf", "read_access.go:scheduleBindingOf", "server.go:eventSchedule"},
 	"ScheduleStore.EarliestNext":         {"schedule_fire.go:fireDueSchedules", "schedule_fire.go:runSchedules"},
 	"ScheduleStore.Get":                  {"gate_facts.go:Schedule", "read_access.go:scheduleOf"},
 	"ScheduleStore.List":                 {"read_access.go:actionHolders", "read_access.go:readableSchedules", "schedule_fire.go:fireDueSchedules", "schedule_fire.go:startSchedules"},

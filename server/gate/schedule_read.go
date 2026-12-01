@@ -20,6 +20,9 @@ type (
 	// ScheduleEditTarget: a task in schedule_edit's scope, as a binding of
 	// it is checked (scheduleBinding).
 	ScheduleEditTarget struct{}
+	// ScheduleBoundRead: a schedule's bound task, read for the grant the
+	// schedule stores. A read only: no binding write takes it.
+	ScheduleBoundRead struct{}
 )
 
 // ScheduleReadable marks a permit that lets its holder read the schedule it
@@ -31,6 +34,7 @@ func (ScheduleRunReach) scheduleRead() {}
 func (ScheduleRead) scheduleRead()     {}
 
 func (ScheduleEditTarget) taskRead() {}
+func (ScheduleBoundRead) taskRead()  {}
 
 func centralBit(kind protocol.TaskControlKind) protocol.Capability {
 	c, _ := authority.CentralCap(kind)
@@ -120,9 +124,9 @@ func (p Principal) scheduleTaskReached(taskHex string) bool {
 
 // RequireScheduleBound admits reading the task a schedule is bound to, for
 // the grant the schedule stores: the reach RequireSchedulePower checks it in.
-func (p Principal) RequireScheduleBound(boundTask string) (Permit[ScheduleBind], bool) {
+func (p Principal) RequireScheduleBound(boundTask string) (Permit[ScheduleBoundRead], bool) {
 	if boundTask == "" || !p.scheduleTaskReached(boundTask) {
-		return Permit[ScheduleBind]{}, false
+		return Permit[ScheduleBoundRead]{}, false
 	}
-	return permitFor[ScheduleBind](boundTask, 0), true
+	return permitFor[ScheduleBoundRead](boundTask, 0), true
 }
