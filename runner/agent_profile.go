@@ -25,6 +25,11 @@ type AgentProfile struct {
 	InteractiveArgv       []string
 	ResumeInteractiveArgv []string
 
+	// InteractivePrompt is how an interactive open (fresh or resumed) hands
+	// the agent its initial prompt: the templates' {prompt}, or typed into
+	// the terminal. The one-shot templates always carry it in argv.
+	InteractivePrompt InteractivePrompt
+
 	// TranscriptStore names where this agent keeps its transcripts, as
 	// runner/transcript.New knows them ("claude", "codex", "pi", "agy",
 	// "opencode"); "" for an agent with none (a shell). Pillar B lists and
@@ -85,6 +90,9 @@ func NewProfileSet(defaultP AgentProfile, extra []AgentProfile) (ProfileSet, err
 		}
 		if err := ValidateResumeInteractiveArgvTemplate(p.ResumeInteractiveArgv); err != nil {
 			return ProfileSet{}, fmt.Errorf("agent profile %q: resumeInteractiveArgv: %w", p.Name, err)
+		}
+		if err := validateTypedProfile(p); err != nil {
+			return ProfileSet{}, fmt.Errorf("agent profile %q: %w", p.Name, err)
 		}
 	}
 	return ProfileSet{profiles: all}, nil
@@ -188,6 +196,7 @@ type agentProfileJSON struct {
 	ResumeOneshotArgv     []string `json:"resumeOneshotArgv"`
 	InteractiveArgv       []string `json:"interactiveArgv"`
 	ResumeInteractiveArgv []string `json:"resumeInteractiveArgv"`
+	InteractivePrompt     string   `json:"interactivePrompt"`
 	StreamAdapter         string   `json:"streamAdapter"`
 	TranscriptStore       string   `json:"transcriptStore"`
 
@@ -213,6 +222,10 @@ func ParseAgentProfilesJSON(s string) ([]AgentProfile, error) {
 		if r.Name == "" {
 			return nil, fmt.Errorf("--agent-profiles[%d]: name is required", i)
 		}
+		ip, err := ParseInteractivePrompt(r.InteractivePrompt)
+		if err != nil {
+			return nil, fmt.Errorf("--agent-profiles[%d] (%s): %w", i, r.Name, err)
+		}
 		out = append(out, AgentProfile{
 			Name:                  r.Name,
 			Bin:                   r.Bin,
@@ -221,6 +234,7 @@ func ParseAgentProfilesJSON(s string) ([]AgentProfile, error) {
 			ResumeOneshotArgv:     r.ResumeOneshotArgv,
 			InteractiveArgv:       r.InteractiveArgv,
 			ResumeInteractiveArgv: r.ResumeInteractiveArgv,
+			InteractivePrompt:     ip,
 			StreamAdapter:         r.StreamAdapter,
 			TranscriptStore:       r.TranscriptStore,
 		})

@@ -118,7 +118,7 @@ func TestExtraProfileAgentArgsReachEveryLaunch(t *testing.T) {
 		{false, false, "--no-daemon --dangerously-bypass-approvals-and-sandbox --task-flag do it"},
 		{false, true, "resume --last --no-daemon --dangerously-bypass-approvals-and-sandbox --task-flag do it"},
 	} {
-		_, argv, err := resolveExec(ps, "sandbox-codex", c.oneshot, c.resume, []string{"--task-flag"}, "do it")
+		_, argv, _, err := resolveExec(ps, "sandbox-codex", c.oneshot, c.resume, []string{"--task-flag"}, "do it")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,7 +127,7 @@ func TestExtraProfileAgentArgsReachEveryLaunch(t *testing.T) {
 		}
 	}
 	// The default profile's empty baseline must not borrow the extra's flag.
-	_, argv, _ := resolveExec(ps, "", false, false, nil, "")
+	_, argv, _, _ := resolveExec(ps, "", false, false, nil, "")
 	if strings.Contains(strings.Join(argv, " "), "dangerously") {
 		t.Errorf("default profile argv %v carries the sandbox flag", argv)
 	}

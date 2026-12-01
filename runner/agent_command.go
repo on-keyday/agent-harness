@@ -35,8 +35,70 @@ func buildOneshotArgs(template, resumeTemplate, extra []string, prompt string, r
 
 // errPromptUnsupported: a prompt was given for a profile whose chosen
 // interactive template has no {prompt} to carry it (pillar A spec, A-D3).
-// Refused, never dropped and never typed into the PTY.
+// Refused, never dropped. Typed into the PTY only by a profile that says so
+// (InteractivePromptTyped), never as a fallback for this case.
 var errPromptUnsupported = errors.New("no {prompt} in the interactive template")
+
+// InteractivePrompt is how an interactive open hands the session's initial
+// prompt to the agent.
+type InteractivePrompt int
+
+const (
+	// InteractivePromptArgv fills the interactive template's {prompt} token
+	// (A-D3). The zero value: every profile written before the typed form
+	// existed means this.
+	InteractivePromptArgv InteractivePrompt = iota
+	// InteractivePromptTyped types the prompt into the agent's terminal as a
+	// bracketed paste and an Enter, once the agent has turned bracketed paste
+	// on (pillar A spec, A-D3 amendment 2026-12-02). For an agent whose TUI
+	// has no argv form for a first turn: kiro-cli 3.8.0 takes `chat [INPUT]`
+	// and its TUI drops INPUT, under --v3 and --v2 alike (measured
+	// 2026-12-02). Its interactive templates then carry no {prompt}.
+	InteractivePromptTyped
+)
+
+// String is the spelling --agent-interactive-prompt and the profile JSON take.
+func (m InteractivePrompt) String() string {
+	if m == InteractivePromptTyped {
+		return "typed"
+	}
+	return "argv"
+}
+
+// ParseInteractivePrompt reads --agent-interactive-prompt / a profile's
+// interactivePrompt. "" is argv, so a profile that predates the key keeps its
+// meaning.
+func ParseInteractivePrompt(s string) (InteractivePrompt, error) {
+	switch s {
+	case "", "argv":
+		return InteractivePromptArgv, nil
+	case "typed":
+		return InteractivePromptTyped, nil
+	}
+	return 0, fmt.Errorf("interactive prompt %q: want argv or typed", s)
+}
+
+// bracketedPasteEnd ends a bracketed paste. A typed prompt holding it would
+// end the paste early and turn the rest of the prompt into keystrokes: the
+// wakeMarker comment's reason the wake's fixed marker may be pasted and
+// arbitrary text may not without this check.
+const bracketedPasteEnd = "\x1b[201~"
+
+// errTypedPromptPasteEnd refuses a prompt a typed profile cannot paste whole.
+var errTypedPromptPasteEnd = errors.New("the prompt contains ESC[201~, which would end the bracketed paste it is typed as")
+
+// validateTypedProfile: a typed profile's interactive templates carry no
+// {prompt}, since the prompt reaches the agent another way and a template
+// token would hand it over twice.
+func validateTypedProfile(p AgentProfile) error {
+	if p.InteractivePrompt != InteractivePromptTyped {
+		return nil
+	}
+	if hasPromptToken(p.InteractiveArgv) || hasPromptToken(p.ResumeInteractiveArgv) {
+		return fmt.Errorf("interactivePrompt typed: the interactive templates must not hold %s", agentTemplatePrompt)
+	}
+	return nil
+}
 
 // buildInteractiveArgs builds the argv for a PTY open. template is the FRESH
 // open's argv template and resumeTemplate the --resume-conversation one; both

@@ -655,6 +655,48 @@ Open:
   until its process exits or someone cancels it; a background one is bounded
   by its deadline.
 
+## Amendment to A-D3: a typed initial prompt (2026-12-02)
+
+**Reverses** A-D3's "not chosen: typing it into the PTY" for profiles that opt
+in. **Decided by** the operator (2026-12-02), on the condition A-D3 named for
+revisiting it: an agent with no argv form for a first turn appeared.
+
+- **The agent.** kiro-cli 3.8.0 documents `chat [INPUT]` ("The first question
+  to ask"), and its TUI drops INPUT: `kiro-cli chat --v3 --trust-workspace --
+  '<prompt>'` under a 120×40 PTY drew its input box after ~3 s and left the
+  session with no messages (`~/.kiro/sessions/<hash>/<id>/messages.jsonl`
+  absent); `--v2` did the same. Its one-shot form (`chat --no-interactive --
+  <prompt>`) takes the prompt in argv and is unaffected.
+- **The readiness signal A-D3 asked for.** kiro sets `?2004h` (bracketed
+  paste) in the first ~100 bytes it writes, and accepts input while it still
+  shows "Initializing · type to queue a message": a prompt typed 0.3 s after
+  start was queued and became the session's first turn, and its
+  `UserPromptSubmit` and `Stop` hooks fired. Both read from a PTY driver that
+  starts the agent, keeps stdin open and writes at fixed offsets (the
+  `script(1)` runs that preceded it closed stdin and are not evidence).
+- **The mechanism.** A profile's `interactivePrompt` (`--agent-interactive-prompt`
+  for the default profile, the `interactivePrompt` key in `--agent-profiles`):
+  `argv` (the zero value, every profile before this) or `typed`
+  (`runner.InteractivePromptTyped`). A typed profile's interactive templates
+  must hold no `{prompt}` (refused at runner startup); its one-shot templates
+  still carry it. On an interactive open, fresh or resumed, with a prompt, the
+  runner waits for the agent to turn bracketed paste on and types the prompt
+  in `ptyWake`'s forms (`ptyType`: one paste and Enter, or on Windows the
+  paste, a gap and a lone Enter). The wake is installed only after that write,
+  so the two cannot interleave; a message that arrives first reaches the
+  prompt's turn through the inbox hook. `prompt_unsupported` is still what an
+  `argv` profile without `{prompt}` answers; a typed profile answers it for a
+  prompt holding `ESC[201~` (it would end the paste early) and for
+  `--no-pty` (no terminal to type into).
+- **Not typed when not ready.** If bracketed paste is not on within 30 s
+  (`typedPromptReadyTimeout`), nothing is typed and the runner logs an error:
+  what the agent then shows is unknown, and an Enter could answer a dialog.
+  Known residue: that outcome is in the runner log only, so a background run
+  in that state idles to `turn_done_quiet` with its prompt unprocessed —
+  A-D3's reason for refusing rather than dropping. Not measured: kiro on a
+  Windows runner, and a client typing into the session while the prompt is
+  written.
+
 ## Testing (A2)
 
 - Unit, server: a background open with no candidate is Queued, not refused;

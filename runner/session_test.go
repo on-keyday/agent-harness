@@ -56,14 +56,14 @@ func TestSessionResolvesProfile(t *testing.T) {
 		AgentProfile{Name: "claude", Bin: "claude", OneshotArgv: []string{"{args}", "-p", "{prompt}"}},
 		[]AgentProfile{{Name: "codex", Bin: "codex", OneshotArgv: []string{"exec", "{args}", "{prompt}"}}},
 	)
-	bin, argv, err := resolveExec(ps, "codex" /*oneshot*/, true, false, nil, "do it")
+	bin, argv, _, err := resolveExec(ps, "codex" /*oneshot*/, true, false, nil, "do it")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bin != "codex" || argv[0] != "exec" {
 		t.Fatalf("got bin=%q argv=%v", bin, argv)
 	}
-	bin, _, _ = resolveExec(ps, "", true, false, nil, "do it")
+	bin, _, _, _ = resolveExec(ps, "", true, false, nil, "do it")
 	if bin != "claude" {
 		t.Fatalf("empty→default got %q", bin)
 	}

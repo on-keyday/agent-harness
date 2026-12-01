@@ -11,6 +11,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -84,7 +85,8 @@ const wakeDebounceWindow = 1500 * time.Millisecond
 // ESC[201~ in it, which would end the paste early and turn the rest into
 // keystrokes. That does NOT generalise to arbitrary text — `session send`
 // deliberately stays a raw byte pipe and lets the caller emit ESC[200~/ESC[201~
-// itself with -e.
+// itself with -e. The one other text typed this way, a typed profile's initial
+// prompt, is refused at the gate when it holds ESC[201~ (resolveExec).
 const wakeMarker = "<harness:agentboard-wake> new message(s) — read via `harness-cli agent inbox --json` if not already in context; consult `harness-cli skill` if unsure how to act. Reply only if warranted."
 
 // wakeSubmitDelay is the gap between the marker text write and the lone
@@ -133,12 +135,16 @@ func wakeInputFor(goos string) wakeInput {
 // standalone PTY write.
 var wakeSubmitByte = []byte{'\r'}
 
-// pastedMarker is the marker as a bracketed paste, without the Enter.
-var pastedMarker = "\x1b[200~" + wakeMarker + "\x1b[201~"
+// typedPromptReadyTimeout bounds how long a typed profile's initial prompt
+// waits for the agent to turn bracketed paste on. kiro-cli 3.8.0 sets ?2004h
+// in the first ~100 bytes it writes, within half a second of starting, and
+// queues what is typed while it is still "Initializing" (measured
+// 2026-12-02); the bound is for an agent that never gets that far. A var so a
+// test can shorten it.
+var typedPromptReadyTimeout = 30 * time.Second
 
-// bracketedWake is the whole wake for an agent with bracketed paste on, written
-// in one call: the marker as a paste, then Enter.
-var bracketedWake = []byte(pastedMarker + "\r")
+// typedPromptPoll is how often the wait above reads the mode tracker.
+const typedPromptPoll = 20 * time.Millisecond
 
 // wakeForm is the shape a wake took on the agent's stdin, logged with
 // `wake written`. An idle agent submits a PTY wake in either PTY form, so the
@@ -611,24 +617,34 @@ func (s *Session) DeliverChainedRelayResponse(resp protocol.ChainedRelayResponse
 // profile's own AgentArgs baseline (profile args first, per-task extras
 // last, so a per-task flag wins on conflict).
 //
+// typed is the prompt to type into the terminal instead (an interactive open
+// of an InteractivePromptTyped profile), "" otherwise; the argv then carries
+// none. A typed prompt holding ESC[201~ is errTypedPromptPasteEnd.
+//
 // Returns an error (never a silent fallback to the default profile) if the
 // profile name is unknown or its argv templates are invalid — callers must
 // fail the task rather than guess a substitute binary.
-func resolveExec(ps ProfileSet, profile string, oneshot, resume bool, extra []string, prompt string) (bin string, argv []string, err error) {
+func resolveExec(ps ProfileSet, profile string, oneshot, resume bool, extra []string, prompt string) (bin string, argv []string, typed string, err error) {
 	p, err := ps.Resolve(profile)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	args := mergeExtraArgs(p.AgentArgs, extra)
 	if oneshot {
 		argv, err = buildOneshotArgs(p.OneshotArgv, p.ResumeOneshotArgv, args, prompt, resume)
 	} else {
+		if p.InteractivePrompt == InteractivePromptTyped && prompt != "" {
+			if strings.Contains(prompt, bracketedPasteEnd) {
+				return "", nil, "", errTypedPromptPasteEnd
+			}
+			typed, prompt = prompt, ""
+		}
 		argv, err = buildInteractiveArgs(args, p.InteractiveArgv, p.ResumeInteractiveArgv, resume, prompt)
 	}
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
-	return p.Bin, argv, nil
+	return p.Bin, argv, typed, nil
 }
 
 // handleOpenExec is the runner-side counterpart of the server's
@@ -752,17 +768,29 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		refuse("prompt_required: --oneshot runs the profile's oneshot argv, which needs a prompt")
 		return
 	}
-	agentBin, agentArgv, err := resolveExec(s.Profiles, string(oer.AgentProfile), oneshot, oer.ResumeConversation(), oer.ExtraArgs.AsStrings(), argvPrompt)
+	agentBin, agentArgv, typedPrompt, err := resolveExec(s.Profiles, string(oer.AgentProfile), oneshot, oer.ResumeConversation(), oer.ExtraArgs.AsStrings(), argvPrompt)
+	profileName := string(oer.AgentProfile)
+	if profileName == "" {
+		profileName = "(default)"
+	}
 	if errors.Is(err, errPromptUnsupported) {
-		name := string(oer.AgentProfile)
-		if name == "" {
-			name = "(default)"
-		}
-		refuse("prompt_unsupported: profile " + name + " has no {prompt} in its interactive template")
+		refuse("prompt_unsupported: profile " + profileName + " has no {prompt} in its interactive template")
+		return
+	}
+	if errors.Is(err, errTypedPromptPasteEnd) {
+		refuse("prompt_unsupported: profile " + profileName + " types its prompt, and " + err.Error())
 		return
 	}
 	if err != nil {
 		refuse("agent_profile: " + err.Error())
+		return
+	}
+	// A typed prompt needs a terminal to type into: on pipes (A-D33) the
+	// child reads its input stream, and the paste brackets would be input to
+	// it. Refused rather than written raw, for the reason a pipe child gets no
+	// wake.
+	if typedPrompt != "" && oer.NoPty() {
+		refuse("prompt_unsupported: profile " + profileName + " types its prompt into a terminal, and this session has none (--no-pty)")
 		return
 	}
 
@@ -1015,7 +1043,30 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 			// which on a pipe is non-interactive, reads the marker as a
 			// command, and exits 2 on its syntax error, ending the session.
 			if !oneshot && !noPTY {
-				s.setWake(taskIDHex, ptyWake(write, modes, wakeInputFor(runtime.GOOS)))
+				wake := ptyWake(write, modes, wakeInputFor(runtime.GOOS))
+				if typedPrompt == "" {
+					s.setWake(taskIDHex, wake)
+				} else {
+					// The wake is installed once the prompt is typed, so the
+					// two cannot interleave on the agent's input. A message
+					// that arrives first is not lost: the prompt's own turn
+					// runs the inbox hook.
+					go func() {
+						form, ready, err := typeInitialPrompt(taskCtx, write, modes, wakeInputFor(runtime.GOOS), typedPrompt)
+						switch {
+						case taskCtx.Err() != nil:
+							return
+						case !ready:
+							log.Error("typed prompt not delivered: the agent never turned bracketed paste on",
+								"task_id", taskIDHex, "waited", typedPromptReadyTimeout)
+						case err != nil:
+							log.Warn("typed prompt write failed", "task_id", taskIDHex, "err", err)
+						default:
+							log.Info("typed prompt written", "task_id", taskIDHex, "form", form)
+						}
+						s.setWake(taskIDHex, wake)
+					}()
+				}
 			}
 			// The child's stdin is wired, so there IS a child now. This is
 			// the earliest observable "started" on this path, and a hold may
@@ -1185,25 +1236,60 @@ func (s *Session) setWake(taskIDHex string, wake func() (wakeForm, error)) {
 // comment for why.
 func ptyWake(write func([]byte) (int, error), modes *termmode.Tracker, in wakeInput) func() (wakeForm, error) {
 	return func() (wakeForm, error) {
-		form, text := wakeSplit, []byte(wakeMarker)
-		if on, _ := modes.Mode(termmode.BracketedPaste); on {
-			if in.enterWithPaste {
-				if _, err := write(bracketedWake); err != nil {
-					return wakePaste, fmt.Errorf("paste: %w", err)
-				}
-				return wakePaste, nil
-			}
-			form, text = wakePasteSplit, []byte(pastedMarker)
-		}
-		if _, err := write(text); err != nil {
-			return form, fmt.Errorf("text: %w", err)
-		}
-		time.Sleep(in.submitDelay)
-		if _, err := write(wakeSubmitByte); err != nil {
-			return form, fmt.Errorf("submit: %w", err)
-		}
-		return form, nil
+		return ptyType(write, modes, in, wakeMarker)
 	}
+}
+
+// ptyType types text into a PTY session and submits it, in ptyWake's forms.
+// text must hold no ESC[201~ (see the wakeMarker comment): wakeMarker holds
+// none, and a typed prompt holding one is refused before it gets here.
+func ptyType(write func([]byte) (int, error), modes *termmode.Tracker, in wakeInput, text string) (wakeForm, error) {
+	form, b := wakeSplit, []byte(text)
+	if on, _ := modes.Mode(termmode.BracketedPaste); on {
+		pasted := "\x1b[200~" + text + bracketedPasteEnd
+		if in.enterWithPaste {
+			if _, err := write([]byte(pasted + "\r")); err != nil {
+				return wakePaste, fmt.Errorf("paste: %w", err)
+			}
+			return wakePaste, nil
+		}
+		form, b = wakePasteSplit, []byte(pasted)
+	}
+	if _, err := write(b); err != nil {
+		return form, fmt.Errorf("text: %w", err)
+	}
+	time.Sleep(in.submitDelay)
+	if _, err := write(wakeSubmitByte); err != nil {
+		return form, fmt.Errorf("submit: %w", err)
+	}
+	return form, nil
+}
+
+// typeInitialPrompt types a typed profile's initial prompt once the agent has
+// turned bracketed paste on, which is this path's readiness signal: the paste
+// keeps a multi-line prompt one input, and an agent that has set the mode is
+// reading its input box. ready reports whether the mode came on within
+// typedPromptReadyTimeout; when it did not, nothing is typed — what the agent
+// is showing then is unknown (a dialog the Enter would answer), and a split
+// write would submit a multi-line prompt at its first newline. The caller
+// logs that case.
+func typeInitialPrompt(ctx context.Context, write func([]byte) (int, error), modes *termmode.Tracker, in wakeInput, prompt string) (form wakeForm, ready bool, err error) {
+	deadline := time.Now().Add(typedPromptReadyTimeout)
+	for {
+		if on, _ := modes.Mode(termmode.BracketedPaste); on {
+			break
+		}
+		if !time.Now().Before(deadline) {
+			return 0, false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return 0, false, ctx.Err()
+		case <-time.After(typedPromptPoll):
+		}
+	}
+	form, err = ptyType(write, modes, in, prompt)
+	return form, true, err
 }
 
 // ptyModeTap feeds a PTY session's output to its mode tracker as it passes. An

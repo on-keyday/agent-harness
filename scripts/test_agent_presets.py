@@ -319,6 +319,20 @@ class ExpandAgentsPresetTest(unittest.TestCase):
         with self.assertRaises(AgentsPresetError):
             expand_agents_preset("claude", ["--agent-transcript-store", "claude"])
 
+    # How a PTY open hands over the initial prompt reaches the runner for the
+    # default profile (a flag) and for an extra one (the JSON key), and every
+    # preset states it, so agent_profiles_json cannot KeyError on one.
+    def test_interactive_prompt_reaches_the_runner(self) -> None:
+        for name, preset in agent_presets.KNOWN_AGENT_PRESETS.items():
+            with self.subTest(agent=name):
+                self.assertIn(preset["interactivePrompt"], ("argv", "typed"))
+        out = expand_agents_preset("claude,codex", [])
+        self.assertEqual(out[out.index("--agent-interactive-prompt") + 1], "argv")
+        profiles = json.loads(out[out.index("--agent-profiles") + 1])
+        self.assertEqual(profiles[0]["interactivePrompt"], "argv")
+        with self.assertRaises(AgentsPresetError):
+            expand_agents_preset("claude", ["--agent-interactive-prompt", "typed"])
+
     def test_sandbox_presets_derive_their_base_agent(self) -> None:
         # Each sandbox-* preset runs its BASE agent through a pass-through
         # wrapper, so its argv must be the base's with only the wrapper's own

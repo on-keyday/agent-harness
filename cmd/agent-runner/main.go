@@ -47,6 +47,7 @@ type mainConfig struct {
 	AgentResumeOneshotArgv     string
 	AgentInteractiveArgv       string
 	AgentResumeInteractiveArgv string
+	AgentInteractivePrompt     string
 	AgentProfilesJSON          string
 	AgentTranscriptStore       string
 	StreamAdapter              string
@@ -125,7 +126,8 @@ func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&c.AgentResumeOneshotArgv, "agent-resume-oneshot-argv", c.AgentResumeOneshotArgv, "argv template for a `session new --oneshot` that resumes the conversation; tokens {args} and {prompt}; default \"{args} --continue -p {prompt}\"")
 	fs.StringVar(&c.AgentInteractiveArgv, "agent-interactive-argv", c.AgentInteractiveArgv, "argv template for FRESH interactive opens; tokens {args} and {prompt} (the session's initial prompt; a token holding {prompt}, whole or as in --prompt={prompt}, is dropped when there is none, and a prompt sent to a template without it fails the task prompt_unsupported); default \"{args}\" (the bare binary) — e.g. \"chat {args} {prompt}\"")
 	fs.StringVar(&c.AgentResumeInteractiveArgv, "agent-resume-interactive-argv", c.AgentResumeInteractiveArgv, "argv template for --resume-conversation interactive opens; tokens {args} and {prompt}, as --agent-interactive-argv; default \"{args} --continue\"")
-	fs.StringVar(&c.AgentProfilesJSON, "agent-profiles", c.AgentProfilesJSON, "JSON array of extra agent profiles: [{name,bin,oneshotArgv,resumeOneshotArgv,interactiveArgv,resumeInteractiveArgv,agentArgs,streamAdapter,transcriptStore}]; a logFormat key is ignored since A3, kept so a replayed argv still starts")
+	fs.StringVar(&c.AgentInteractivePrompt, "agent-interactive-prompt", c.AgentInteractivePrompt, "how an interactive open hands the default profile its initial prompt: argv (the default; the interactive templates' {prompt}) or typed (typed into the terminal as a bracketed paste once the agent turns bracketed paste on, for an agent whose TUI has no argv form for a first turn; the interactive templates then must not hold {prompt})")
+	fs.StringVar(&c.AgentProfilesJSON, "agent-profiles", c.AgentProfilesJSON, "JSON array of extra agent profiles: [{name,bin,oneshotArgv,resumeOneshotArgv,interactiveArgv,resumeInteractiveArgv,interactivePrompt,agentArgs,streamAdapter,transcriptStore}]; a logFormat key is ignored since A3, kept so a replayed argv still starts")
 	// Bound and discarded: restart.py replays a runner's argv, and an unknown
 	// flag would stop the replayed runner from starting (spec A-D32).
 	fs.String("agent-log-format", "", "ignored since A3; kept so a replayed argv still starts")
@@ -291,6 +293,10 @@ func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 	if err := runner.ValidateResumeInteractiveArgvTemplate(resumeInteractiveArgv); err != nil {
 		return runner.ProfileSet{}, fmt.Errorf("--agent-resume-interactive-argv: %w", err)
 	}
+	interactivePrompt, err := runner.ParseInteractivePrompt(c.AgentInteractivePrompt)
+	if err != nil {
+		return runner.ProfileSet{}, fmt.Errorf("--agent-interactive-prompt: %w", err)
+	}
 
 	// The single-agent flags above (--agent-bin/--agent-args/--agent-*-argv)
 	// define the default (first) agent profile. --agent-profiles adds extra
@@ -306,6 +312,7 @@ func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 		ResumeOneshotArgv:     resumeOneshotArgv,
 		InteractiveArgv:       interactiveArgv,
 		ResumeInteractiveArgv: resumeInteractiveArgv,
+		InteractivePrompt:     interactivePrompt,
 		StreamAdapter:         c.StreamAdapter,
 		TranscriptStore:       c.AgentTranscriptStore,
 	}

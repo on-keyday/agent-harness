@@ -106,7 +106,12 @@ _STREAM_ADAPTER = str(
 # prompt_unsupported.
 #
 # name -> {bin, oneshotArgv, resumeOneshotArgv, interactiveArgv,
-# resumeInteractiveArgv, streamAdapter, transcriptStore, agentArgs}.
+# resumeInteractiveArgv, interactivePrompt, streamAdapter, transcriptStore,
+# agentArgs}. interactivePrompt is how a PTY open hands over that prompt:
+# "argv" fills the interactive templates' {prompt}; "typed" types it into the
+# terminal once the agent turns bracketed paste on, for an agent whose TUI has
+# no argv form for a first turn, and its interactive templates then hold no
+# {prompt} (runner.InteractivePromptTyped; pillar A spec, A-D3 amendment).
 # transcriptStore names where the agent keeps its transcripts, as
 # runner/transcript knows them (pillar B); "" for a shell. agentArgs is
 # empty here and set only by the sandbox derivation below. The argv values are the
@@ -141,6 +146,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "resumeOneshotArgv": "--output-format stream-json --verbose {args} --continue -p {prompt}",
         "interactiveArgv": "{args} -- {prompt}",
         "resumeInteractiveArgv": "{args} --continue -- {prompt}",
+        "interactivePrompt": "argv",
         "transcriptStore": "claude",
         # The one preset the adapter speaks for. Its own flags are NOT listed
         # in the argv templates above: the adapter appends them itself and
@@ -169,6 +175,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         # to the daemon and rejects the flag (exit 2 on 0.160.1).
         "interactiveArgv": "--no-daemon {args} -- {prompt}",
         "resumeInteractiveArgv": "resume --last --no-daemon {args} -- {prompt}",
+        "interactivePrompt": "argv",
         "transcriptStore": "codex",
         "streamAdapter": "",
         "agentArgs": "",
@@ -198,6 +205,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "resumeOneshotArgv": "{args} --continue --print {prompt}",
         "interactiveArgv": "{args} --prompt-interactive={prompt}",
         "resumeInteractiveArgv": "{args} --continue --prompt-interactive={prompt}",
+        "interactivePrompt": "argv",
         "transcriptStore": "agy",
         "streamAdapter": "",
         "agentArgs": "",
@@ -251,6 +259,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "resumeOneshotArgv": "run --standalone --continue {args} {prompt}",
         "interactiveArgv": "--standalone {args} --prompt={prompt}",
         "resumeInteractiveArgv": "--standalone {args} --continue --prompt={prompt}",
+        "interactivePrompt": "argv",
         "transcriptStore": "opencode",
         "streamAdapter": "",
         "agentArgs": "",
@@ -310,6 +319,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "resumeOneshotArgv": "{args} --continue --print -- {prompt}",
         "interactiveArgv": "{args} -- {prompt}",
         "resumeInteractiveArgv": "{args} --continue -- {prompt}",
+        "interactivePrompt": "argv",
         "transcriptStore": "pi",
         "streamAdapter": "",
         "agentArgs": "",
@@ -331,6 +341,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "resumeOneshotArgv": "{args} -c {prompt}",
         "interactiveArgv": "{args}",
         "resumeInteractiveArgv": "{args}",
+        "interactivePrompt": "argv",
         "transcriptStore": "",
         "streamAdapter": "",
         "agentArgs": "",
@@ -347,6 +358,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         "resumeOneshotArgv": "{args} /c {prompt}",
         "interactiveArgv": "{args}",
         "resumeInteractiveArgv": "{args}",
+        "interactivePrompt": "argv",
         "transcriptStore": "",
         "streamAdapter": "",
         "agentArgs": "",
@@ -433,6 +445,7 @@ _CONFLICTING_FLAGS = (
     "--agent-resume-oneshot-argv",
     "--agent-interactive-argv",
     "--agent-resume-interactive-argv",
+    "--agent-interactive-prompt",
     "--agent-stream-adapter",
     "--agent-transcript-store",
     "--agent-profiles",
@@ -525,6 +538,7 @@ def agent_profiles_json(names: list[str]) -> str:
                 "resumeOneshotArgv": p["resumeOneshotArgv"].split(),
                 "interactiveArgv": p["interactiveArgv"].split(),
                 "resumeInteractiveArgv": p["resumeInteractiveArgv"].split(),
+                "interactivePrompt": p["interactivePrompt"],
                 "streamAdapter": p["streamAdapter"],
                 "transcriptStore": p["transcriptStore"],
                 "agentArgs": p["agentArgs"].split(),
@@ -539,16 +553,17 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     The FIRST name in *agents_csv* becomes the default profile: emitted as
     ``--agent-bin``, ``--agent-oneshot-argv``, ``--agent-resume-oneshot-argv``,
     ``--agent-interactive-argv``, ``--agent-resume-interactive-argv``,
-    ``--agent-stream-adapter`` and
-    ``--agent-transcript-store``. All seven are
+    ``--agent-interactive-prompt``, ``--agent-stream-adapter`` and
+    ``--agent-transcript-store``. All eight are
     always emitted together for the
     default profile — agent-runner's startup validation requires
     --agent-resume-oneshot-argv whenever --agent-oneshot-argv is customized
     (cmd/agent-runner/main.go validate()), and a Claude-shaped resume default
-    would silently misfire on a non-Claude default bin. The last two are
-    emitted even when the preset's value is empty, so ``--dry-run`` states
-    that the agent has no event-stream adapter / no transcript store rather than
-    leaving the reader to infer it from an absent flag. ``--agent-args`` is
+    would silently misfire on a non-Claude default bin. The last three are
+    emitted even when the preset's value is the default or empty, so
+    ``--dry-run`` states how the prompt is handed over and that the agent has
+    no event-stream adapter / no transcript store rather than leaving the
+    reader to infer it from an absent flag. ``--agent-args`` is
     emitted only when the default preset carries agentArgs (a sandbox-*
     preset), because emitting it empty would collide with a caller's own.
 
@@ -556,13 +571,14 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     JSON array flag, matching the wire shape
     runner.ParseAgentProfilesJSON expects: objects with
     name/bin/oneshotArgv/resumeOneshotArgv/interactiveArgv/
-    resumeInteractiveArgv/streamAdapter/transcriptStore/agentArgs, argv fields as
+    resumeInteractiveArgv/interactivePrompt/streamAdapter/transcriptStore/agentArgs,
+    argv fields as
     JSON string arrays (runner/agent_profile.go).
 
     Conflict policy: if *existing_args* already contains any of
     --agent-bin/--agent-oneshot-argv/
     --agent-resume-oneshot-argv/--agent-interactive-argv/
-    --agent-resume-interactive-argv/
+    --agent-resume-interactive-argv/--agent-interactive-prompt/
     --agent-stream-adapter/--agent-transcript-store/
     --agent-profiles, this raises
     AgentsPresetError instead of silently overriding or merging. --agents is
@@ -623,6 +639,7 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
         "--agent-resume-oneshot-argv", default["resumeOneshotArgv"],
         "--agent-interactive-argv", default["interactiveArgv"],
         "--agent-resume-interactive-argv", default["resumeInteractiveArgv"],
+        "--agent-interactive-prompt", default["interactivePrompt"],
         "--agent-stream-adapter", default["streamAdapter"],
         "--agent-transcript-store", default["transcriptStore"],
     ]
