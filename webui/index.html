@@ -292,9 +292,11 @@
           <option value="error">error</option>
         </select>
         <label for="notify-title">Title:</label>
-        <input id="notify-title" type="text" size="30" placeholder="notification title">
+        <input id="notify-title" type="text" size="30" maxlength="256" placeholder="notification title">
         <label for="notify-text">Text:</label>
-        <input id="notify-text" type="text" size="40" placeholder="notification body">
+        <!-- up to 4000 characters, refused past that (the server counts code
+             points; maxlength counts UTF-16 units, so it only ever stops sooner) -->
+        <textarea id="notify-text" rows="4" cols="40" maxlength="4000" placeholder="notification body (up to 4000 characters)"></textarea>
         <button id="notify-send">Send</button>
       </div>
       <span id="notify-result"></span>
@@ -992,6 +994,7 @@
 <script src="/static/graph.js" defer></script>
 <script src="/static/reconnect.js" defer></script>
 <script src="/static/admin_models.js" defer></script>
+<script src="/static/notify_models.js" defer></script>
 <script src="/static/main.js" defer></script>
 </body>
 </html>

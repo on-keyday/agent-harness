@@ -466,7 +466,10 @@ body[data-active-tab="overview"] [data-tabgroup]:not([data-tabgroup="overview"])
 .notify-head { display: flex; align-items: baseline; gap: 0.55em; }
 .notify-badge { font-weight: 700; font-size: 0.72em; letter-spacing: 0.04em; }
 .notify-time { font-size: 0.72em; color: #999; }
-.notify-body { margin-top: 0.15em; line-height: 1.3; overflow-wrap: anywhere; }
+.notify-body { margin-top: 0.15em; line-height: 1.3; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* A long notification must not cover the screen as a toast: six lines, the
+   feed holds the whole text. */
+.toast .notify-body { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .notify-meta {
   margin-top: 0.12em;
   font-size: 0.7em;
