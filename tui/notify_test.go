@@ -178,3 +178,14 @@ func TestRenderNotifyEvent_SeparatesTextLines(t *testing.T) {
 		t.Fatalf("pane line = %q, want the two lines on one line, apart", got)
 	}
 }
+
+// Two identical lines must be told apart: one notification shown twice, or
+// two the server recorded. The seq says which.
+func TestRenderNotifyEvent_ShowsSeq(t *testing.T) {
+	if got := renderNotifyEvent(idEvent(7, 12, "x")); !strings.Contains(got, "#12") {
+		t.Fatalf("pane line = %q, want #12", got)
+	}
+	if got := renderNotifyDetail(idEvent(7, 12, "x")); !strings.Contains(got, "id:    7#12") {
+		t.Fatalf("popup = %q, want id: 7#12", got)
+	}
+}

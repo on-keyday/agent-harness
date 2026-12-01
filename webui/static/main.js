@@ -3901,6 +3901,14 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       tEl.className = "notify-time";
       tEl.textContent = time;
       head.append(badge, tEl);
+      const id = notifyIdLabel(e);
+      if (id) {
+        const idEl = document.createElement("span");
+        idEl.className = "notify-time";
+        idEl.textContent = id.text;
+        idEl.title = id.title;
+        head.append(idEl);
+      }
       const bodyEl = document.createElement("div");
       bodyEl.className = "notify-body";
       bodyEl.textContent = body || "(no body)";

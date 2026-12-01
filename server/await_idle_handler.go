@@ -219,7 +219,7 @@ func (h *TaskHandler) fireIdleNotify(taskIDHex string, requesterConnID objproto.
 	ev.SetTitle([]byte("await-idle"))
 	ev.SetText([]byte(text))
 	if h.OnNotify != nil {
-		h.OnNotify(ev)
+		ev = h.OnNotify(ev)
 	}
 	runNotifyHook(h.NotifyHook, notifyHookPayload{
 		Level:  protocol.NotifyLevel_Info.String(),
@@ -229,7 +229,7 @@ func (h *TaskHandler) fireIdleNotify(taskIDHex string, requesterConnID objproto.
 		ConnID: requesterConnID.String(),
 		Ts:     ts,
 		TaskID: taskIDHex,
-	})
+	}.withIdentity(ev))
 }
 
 // sessionIdlePayload is the board fire's JSON. kind/task/last_output_at_unix_ms/

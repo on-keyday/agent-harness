@@ -95,9 +95,11 @@ type TaskHandler struct {
 	// Nil answers HostLogStatus_Unavailable.
 	HostLog *hostlog.Reader
 
-	// OnNotify runs the live leg for a notify (ring append + topic publish).
-	// nil-safe: tests may leave it nil to exercise egress in isolation.
-	OnNotify func(ev protocol.NotifyEvent)
+	// OnNotify runs the live leg for a notify (ring append + topic publish)
+	// and returns the event as recorded, its identity (server_epoch, seq)
+	// stamped, for the hook to carry too. nil-safe: tests may leave it nil to
+	// exercise egress in isolation.
+	OnNotify func(ev protocol.NotifyEvent) protocol.NotifyEvent
 
 	// OnForwardEvent / OnExecEvent publish to forwards.status / execs.status.
 	// Hooks rather than a pubsub reference, matching every other publication
@@ -3027,7 +3029,7 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *proto
 	}
 
 	if h.OnNotify != nil {
-		h.OnNotify(ev)
+		ev = h.OnNotify(ev)
 	}
 
 	payload := notifyHookPayload{
@@ -3044,7 +3046,7 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *proto
 		payload.Repo = string(w.Repo)
 		payload.Hostname = string(w.Hostname)
 	}
-	respond(runNotifyHook(h.NotifyHook, payload))
+	respond(runNotifyHook(h.NotifyHook, payload.withIdentity(ev)))
 }
 
 // interactiveKind validates the TaskKind an open-interactive request asks for:

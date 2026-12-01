@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,6 +122,9 @@ func renderNotifyDetail(ev protocol.NotifyEvent) string {
 	sb.WriteString("time:  " + time.Unix(int64(ev.Ts), 0).Local().Format("2006-01-02 15:04:05") + "\n")
 	sb.WriteString("level: " + ev.Level.String() + "\n")
 	sb.WriteString("from:  " + from + "\n")
+	if ev.Seq != 0 {
+		sb.WriteString("id:    " + strconv.FormatUint(ev.ServerEpoch, 10) + "#" + strconv.FormatUint(ev.Seq, 10) + "\n")
+	}
 	if len(ev.Title) > 0 {
 		sb.WriteString("title: " + clean(string(ev.Title)) + "\n")
 	}
@@ -167,6 +171,11 @@ func renderNotifyEvent(ev protocol.NotifyEvent) string {
 	sb.WriteString("  (")
 	sb.WriteString(origin)
 	sb.WriteString(")")
+	if ev.Seq != 0 {
+		// The server's seq: two equal lines with two seqs were two
+		// notifications, not one shown twice.
+		sb.WriteString(" #" + strconv.FormatUint(ev.Seq, 10))
+	}
 	return sb.String()
 }
 

@@ -182,7 +182,7 @@ func TestAuthzFindingF6NotifyAfterRevocation(t *testing.T) {
 	cid := bindPrincipal(t, f.h, actor)
 	c := &fakeConn{id: cid}
 	var got []protocol.NotifyEvent
-	f.h.OnNotify = func(ev protocol.NotifyEvent) { got = append(got, ev) }
+	f.h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent { got = append(got, ev); return ev }
 	r := awaitProgressReply(t, c, armProgress(t, f.h, c, f.tHex, 0, protocol.AwaitSink_Notify, ""))
 	if r.Status != protocol.AwaitProgressStatus_Armed {
 		t.Fatalf("arm = %+v", r)

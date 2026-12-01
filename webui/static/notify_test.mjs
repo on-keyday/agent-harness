@@ -37,3 +37,10 @@ test("feed keeps line breaks: the body element preserves them", () => {
   assert.ok(rule, ".notify-body rule missing");
   assert.match(rule[0], /white-space:\s*pre-wrap/);
 });
+
+test("identity label: the seq, with the epoch for a tooltip", () => {
+  const id = page.notifyIdLabel({ server_epoch: "1764700000000000001", seq: 12 });
+  assert.equal(id.text, "#12");
+  assert.equal(id.title, "epoch 1764700000000000001, seq 12");
+  assert.equal(page.notifyIdLabel({}), null);
+});

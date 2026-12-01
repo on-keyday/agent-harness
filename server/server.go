@@ -465,8 +465,8 @@ func New(cfg Config) *Server {
 	// Wire notify ring + egress hook into the TaskHandler.
 	s.notifyRing = newNotifyRing(64)
 	s.taskHandler.NotifyHook = cfg.NotifyHook
-	s.taskHandler.OnNotify = func(ev protocol.NotifyEvent) {
-		s.notifyRing.emit(ev, func(ev protocol.NotifyEvent) {
+	s.taskHandler.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent {
+		return s.notifyRing.emit(ev, func(ev protocol.NotifyEvent) {
 			s.pubsub.PublishFiltered("server", topics.Notifications(), ev.MustAppend(nil), s.seesEverything)
 		})
 	}

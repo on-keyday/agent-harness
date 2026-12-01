@@ -122,6 +122,7 @@ past it.
 | L9 | Server-made notifications (await-idle, await-progress) are unchanged: they build `NotifyEvent` directly and their text is already bounded (`maxProgressBytes = 256`). | author |
 | L10 | The TUI can read one notification whole: the focused notifications pane selects an entry, and Enter opens it in a popup. | operator, 2026-12-02 |
 | L11 | A reconnect does not list a notification twice. The server stamps each event with its epoch and a sequence number, and the TUI and WebUI drop one already shown by that identity, not by content; the WebUI's content key is retired (it merges identical notifications in one second). | operator, 2026-12-02 (the TUI's duplicates); mechanism: author |
+| L12 | The identity is shown, so two equal entries can be told apart — one notification shown twice, or two the server recorded: `#seq` ends the TUI pane line, the `notify-watch` line and the WebUI feed head (the epoch in its tooltip); the TUI popup shows `id: <epoch>#<seq>`; the hook JSON gains `server_epoch` (a string) and `seq`, and the example Discord hook posts `seq` as a field. | operator, 2026-12-02 (a sender's double send could not be told from the harness's handling) |
 
 ## 4. Surfaces
 
@@ -136,7 +137,7 @@ past it.
 | WebUI toast | Clamped to a few lines (a long message must not cover the screen); the feed holds the whole text. |
 | TUI / WebUI after a reconnect | The ring's replay is filtered by (epoch, seq) (L11): nothing is listed twice, nothing is merged. |
 | CLI `notify-watch` | Unchanged (one subscription a run: no replay is repeated). It prints text only (it has no `--json`), and a newline in a message breaks one-line-per-event as it did before. The JSON form, which carries `server_epoch` (a decimal string: it can exceed 2^53) and `seq`, is `cli.WatchNotifications`, which the WebUI reads. |
-| Hook stdin JSON | Unchanged shape; `title` and `text` arrive whole. |
+| Hook stdin JSON | `title` and `text` arrive whole; `server_epoch` and `seq` are added (L12). |
 | Ring (64 events) | Unchanged; the worst case grows to about 64 × 17 KB ≈ 1.1 MB. |
 | Docs | `harness-cli` skill (all three copies), the verb table's notes and TUI surface note, README §8, the 2026-06-08 spec (§2 and §7 marked superseded by this one). |
 

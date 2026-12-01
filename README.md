@@ -2439,7 +2439,10 @@ on it (`Tab`), `↑` / `↓` select an entry and `Enter` opens it whole in a pop
 time, level, origin, title and the text with its line breaks kept — which `Esc`
 closes. A reconnect lists nothing twice: each notification carries the server's
 epoch and a sequence number, and one already listed is dropped (a server
-restart starts a new epoch, so its notifications are listed).
+restart starts a new epoch, so its notifications are listed). The sequence
+number ends each line as `#N` (the popup shows `id: <epoch>#N`), as it does in
+`notify-watch` and the WebUI feed, and the hook's JSON carries both — so two
+equal lines with different numbers were sent twice, not shown twice.
 
 Keys for orientation — `Tab` cycles focus, `s` the one-shot popup (a
 detached `session new --oneshot`), `S` opens

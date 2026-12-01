@@ -147,6 +147,10 @@ def build_payload(ev: dict) -> dict:
         {"name": "level", "value": level, "inline": True},
         {"name": "source", "value": source, "inline": True},
     ]
+    # The server's seq: two equal posts with two seqs were two notifications,
+    # not one delivered twice.
+    if ev.get("seq"):
+        embed["fields"].append({"name": "seq", "value": f"#{ev['seq']}", "inline": True})
     ts = ev.get("ts")
     if isinstance(ts, (int, float)) and ts > 0:
         embed["timestamp"] = datetime.datetime.fromtimestamp(

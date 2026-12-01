@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -102,6 +103,19 @@ type notifyHookPayload struct {
 	Hostname string `json:"hostname,omitempty"`
 	ConnID   string `json:"conn_id"`
 	Ts       int64  `json:"ts"`
+	// The identity the live leg stamped (absent when no live leg ran):
+	// server_epoch is a decimal string, as in notify-watch's JSON, since a
+	// nanosecond u64 is past what a JSON number keeps exact.
+	ServerEpoch string `json:"server_epoch,omitempty"`
+	Seq         uint64 `json:"seq,omitempty"`
+}
+
+// withIdentity copies ev's identity into the hook payload.
+func (p notifyHookPayload) withIdentity(ev protocol.NotifyEvent) notifyHookPayload {
+	if ev.Seq != 0 {
+		p.ServerEpoch, p.Seq = strconv.FormatUint(ev.ServerEpoch, 10), ev.Seq
+	}
+	return p
 }
 
 // runNotifyHook launches hookCmd (no shell), passing payload as stdin JSON and

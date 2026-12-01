@@ -212,7 +212,7 @@ func (c *captureConn) GetBidirectionalStream(id trsf.StreamID) trsf.Bidirectiona
 func TestHandleNotify_NoHook_RunsLiveLeg(t *testing.T) {
 	var captured *protocol.NotifyEvent
 	h := &TaskHandler{
-		OnNotify: func(ev protocol.NotifyEvent) { captured = &ev },
+		OnNotify: func(ev protocol.NotifyEvent) protocol.NotifyEvent { captured = &ev; return ev },
 	}
 	recordOperator(h, objproto.ConnectionID{})
 
@@ -300,7 +300,12 @@ func runNotify(t *testing.T, streamID uint64, st trsf.ReceiveStream) (protocol.N
 	var events []protocol.NotifyEvent
 	var mu sync.Mutex
 	h := newTestHandler(t)
-	h.OnNotify = func(ev protocol.NotifyEvent) { mu.Lock(); events = append(events, ev); mu.Unlock() }
+	h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+		return ev
+	}
 	conn := opFake(h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9811-1")})
 	if st != nil {
 		conn.recvByID = map[trsf.StreamID]trsf.ReceiveStream{trsf.StreamID(streamID): st}
@@ -447,5 +452,37 @@ func TestNotifyRingEmitPublishesInSeqOrder(t *testing.T) {
 	<-secondDone
 	if len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Fatalf("published seqs = %v, want [1 2]", got)
+	}
+}
+
+// The hook gets the identity the live leg stamped, so a duplicate seen in a
+// chat can be told apart from one notification sent twice.
+func TestHandleNotify_HookCarriesIdentity(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out.json")
+	hook := filepath.Join(dir, "hook.sh")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ncat > "+out+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := newTestHandler(t)
+	h.NotifyHook = hook
+	h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent {
+		ev.ServerEpoch, ev.Seq = 7, 12
+		return ev
+	}
+	conn := opFake(h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9811-1"),
+		recvByID: map[trsf.StreamID]trsf.ReceiveStream{5: &fakeRecv{data: notifyBodyBytes(t, "", "x")}}})
+	h.Handle(conn, encodeTaskControlRequest(t, notifyRequest(3, 5)))
+	waitNotifySent(t, conn, 1)
+	deadline := time.Now().Add(3 * time.Second)
+	var got []byte
+	for time.Now().Before(deadline) {
+		if got, _ = os.ReadFile(out); len(got) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(string(got), `"server_epoch":"7"`) || !strings.Contains(string(got), `"seq":12`) {
+		t.Fatalf("hook stdin = %s, want server_epoch \"7\" and seq 12", got)
 	}
 }

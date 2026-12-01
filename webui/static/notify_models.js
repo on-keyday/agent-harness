@@ -23,3 +23,12 @@ function notifySeenTracker() {
     },
   };
 }
+
+// notifyIdLabel is the server's identity for a feed entry: "#seq", with the
+// epoch in a tooltip. Two equal entries with two seqs were two notifications
+// the server recorded, not one shown twice. null when the event carries none.
+function notifyIdLabel(e) {
+  const seq = Number(e.seq ?? 0);
+  if (!seq) return null;
+  return { text: `#${seq}`, title: `epoch ${String(e.server_epoch ?? "")}, seq ${seq}` };
+}

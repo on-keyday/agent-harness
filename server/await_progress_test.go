@@ -161,7 +161,7 @@ func TestAwaitProgress_NotifySinkRequiresNotifyCap(t *testing.T) {
 func TestAwaitProgress_NotifySinkFiresWithText(t *testing.T) {
 	f := newProgressFixture(t)
 	var got []protocol.NotifyEvent
-	f.h.OnNotify = func(ev protocol.NotifyEvent) { got = append(got, ev) }
+	f.h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent { got = append(got, ev); return ev }
 	op := operatorConn(f.h, "9748")
 	if r := awaitProgressReply(t, op, armProgress(t, f.h, op, f.tHex, 0, protocol.AwaitSink_Notify, "")); r.Status != protocol.AwaitProgressStatus_Armed {
 		t.Fatalf("arm = %+v, want armed", r)

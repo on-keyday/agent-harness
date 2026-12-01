@@ -115,3 +115,11 @@ func TestNotifyEventJSONCarriesIdentity(t *testing.T) {
 		t.Fatalf("identity = %v %v, want \"1764700000000000001\" and 7", m["server_epoch"], m["seq"])
 	}
 }
+
+func TestNotifyEventTextLineShowsSeq(t *testing.T) {
+	ev := protocol.NotifyEvent{Ts: 1, Level: protocol.NotifyLevel_Info, Origin: protocol.NotifyOrigin_External, ServerEpoch: 7, Seq: 12}
+	ev.SetText([]byte("x"))
+	if got := notifyEventTextLine(&ev); !strings.HasSuffix(got, " #12") {
+		t.Fatalf("text line = %q, want it to end with #12", got)
+	}
+}

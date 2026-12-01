@@ -285,9 +285,10 @@ func TestHandleAwaitIdle_NotifySinkArmsThenFires(t *testing.T) {
 	h := &TaskHandler{
 		Tasks:    NewTaskStore(),
 		Sessions: reg,
-		OnNotify: func(ev protocol.NotifyEvent) {
+		OnNotify: func(ev protocol.NotifyEvent) protocol.NotifyEvent {
 			notifiedText.Store(string(ev.Text))
 			notified.Add(1)
+			return ev
 		},
 	}
 	recordOperator(h, objproto.ConnectionID{})

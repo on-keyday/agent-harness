@@ -37,7 +37,7 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return st }
 
 	var got []protocol.NotifyEvent
-	h.OnNotify = func(ev protocol.NotifyEvent) { got = append(got, ev) }
+	h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent { got = append(got, ev); return ev }
 
 	agent := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9702-1")}
 	h.recordIdentity(agent.ConnectionID(), h.connGenOf(agent.ConnectionID()), gate.TaskIdentity(tid, [32]byte{}))

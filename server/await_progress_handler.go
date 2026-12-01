@@ -156,7 +156,7 @@ func (h *TaskHandler) fireProgressNotify(taskIDHex string, requesterConnID objpr
 	ev.SetTitle([]byte("await-progress"))
 	ev.SetText([]byte(body))
 	if h.OnNotify != nil {
-		h.OnNotify(ev)
+		ev = h.OnNotify(ev)
 	}
 	runNotifyHook(h.NotifyHook, notifyHookPayload{
 		Level:  protocol.NotifyLevel_Info.String(),
@@ -166,7 +166,7 @@ func (h *TaskHandler) fireProgressNotify(taskIDHex string, requesterConnID objpr
 		ConnID: requesterConnID.String(),
 		Ts:     ts,
 		TaskID: taskIDHex,
-	})
+	}.withIdentity(ev))
 }
 
 // fireProgressBoard publishes the outcome to the topic the requester named,

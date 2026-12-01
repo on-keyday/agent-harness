@@ -78,7 +78,7 @@ func notifyEventJSONLine(ev *protocol.NotifyEvent) string {
 	return string(b)
 }
 
-// notifyEventTextLine renders "15:04:05 [level] title — text  (origin[/host][ taskid])",
+// notifyEventTextLine renders "15:04:05 [level] title — text  (origin[/host][ taskid]) #seq",
 // matching the TUI pane's renderNotifyEvent.
 func notifyEventTextLine(ev *protocol.NotifyEvent) string {
 	ts := time.Unix(int64(ev.Ts), 0).Local().Format("15:04:05")
@@ -99,7 +99,11 @@ func notifyEventTextLine(ev *protocol.NotifyEvent) string {
 			body = text
 		}
 	}
-	return fmt.Sprintf("%s [%s] %s  (%s)", ts, ev.Level.String(), body, origin)
+	line := fmt.Sprintf("%s [%s] %s  (%s)", ts, ev.Level.String(), body, origin)
+	if ev.Seq != 0 {
+		line += fmt.Sprintf(" #%d", ev.Seq)
+	}
+	return line
 }
 
 func notifyEventJSON(ev *protocol.NotifyEvent) map[string]any {

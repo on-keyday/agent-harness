@@ -75,8 +75,10 @@ func (r *notifyRing) snapshot() []protocol.NotifyEvent {
 // concurrent publishes to one topic (PublishFiltered). A subscriber that
 // stops reading parks every emit behind it; each publish writes to every
 // subscriber, so it parked each of them already.
-func (r *notifyRing) emit(ev protocol.NotifyEvent, publish func(protocol.NotifyEvent)) {
+func (r *notifyRing) emit(ev protocol.NotifyEvent, publish func(protocol.NotifyEvent)) protocol.NotifyEvent {
 	r.emitMu.Lock()
 	defer r.emitMu.Unlock()
-	publish(r.record(ev))
+	ev = r.record(ev)
+	publish(ev)
+	return ev
 }
