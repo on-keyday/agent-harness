@@ -71,3 +71,36 @@ func TestVisibleTasksAndRunnersFollowTheSet(t *testing.T) {
 		t.Error("the zero ParentRead read a task")
 	}
 }
+
+// The per-row reads of a listing answer only for a row the listing may show:
+// a task in the set, or the parent hop.
+func TestListingRowReadsAnswerOnlyForShownRows(t *testing.T) {
+	h := newTestHandler(t)
+	parent := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
+	child := findingTask(t, h, hexToTaskID(t, parent), authority.Grant{Scope: authority.Scope{Base: protocol.ScopeBase_None}})
+	other := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
+	findingTask(t, h, hexToTaskID(t, other), authority.Grant{}) // other has a descendant
+	findingTask(t, h, hexToTaskID(t, parent), authority.Grant{}) // so has parent, besides child
+	p := pOf(h, bindPrincipal(t, h, child))
+	v := p.Visibility()
+	hop, _ := p.RedactedParent()
+
+	if got, ok := h.visibleTask(v, child); !ok || got.ID != child {
+		t.Errorf("visibleTask(child) = %q %v", got.ID, ok)
+	}
+	for _, id := range []string{parent, other} {
+		if _, ok := h.visibleTask(v, id); ok {
+			t.Errorf("visibleTask read %s, outside the set", id)
+		}
+	}
+	d := h.descendantsFor(v, hop)
+	if d[parent] != 2 || d[other] != 0 {
+		t.Errorf("descendantsFor = %v: want the hop's count (2) and nothing for an unrelated task", d)
+	}
+	if _, listed := d[other]; listed {
+		t.Error("descendantsFor counted an unrelated task")
+	}
+	if d := h.descendantsFor(gate.VisibleSet{}, gate.ParentRead{}); len(d) != 0 {
+		t.Errorf("the zero set counted %v", d)
+	}
+}

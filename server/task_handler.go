@@ -504,10 +504,12 @@ func (h *TaskHandler) serveOpenInteractive(c *call) {
 	// Only for a caller that reaches the task through the resume gate
 	// (handleOpenInteractive answers resume_not_found otherwise): the bit's
 	// absence must not say whether an unreachable task is bound.
-	if t, unbinds := h.openUnbinds(oi); unbinds && c.ResumeTargetAllowed(oi.ResumeExact(), t) &&
-		!c.Has(authority.UnbindCap) {
-		deny(authority.UnbindCap)
-		return
+	if !isZeroTaskID(oi.ResumeTaskId) {
+		if target, ok := c.RequireResumeTarget(oi.ResumeExact(), hex.EncodeToString(oi.ResumeTaskId.Id[:])); ok &&
+			h.openUnbinds(oi, target) && !c.Has(authority.UnbindCap) {
+			deny(authority.UnbindCap)
+			return
+		}
 	}
 	// An attached open hands the opener the control seat, so it needs what
 	// an attach --control needs. Detached opens attach nobody.
@@ -861,7 +863,7 @@ func (h *TaskHandler) serveClientHello(c *call) {
 func (h *TaskHandler) serveNotify(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleNotify(conn, req)
+	h.handleNotify(conn, c.Principal, req)
 }
 
 // serveBoardTopics serves BoardTopics.
@@ -1569,8 +1571,8 @@ func openGrantConditionsStream(req *protocol.OpenInteractiveRequest) uint64 {
 	return 0
 }
 
-// grantFor is the authority g writes for r onto the task idHex ("" = a task
-// it is creating), as the halves to write. Every grant site goes through it,
+// grantFor is the authority g writes for r onto the task base names (id "" =
+// a task it is creating), as the halves to write. Every grant site goes through it,
 // so caps, scope and bound are bounded by the granter the same way on a fresh
 // open and a resumed one.
 //
@@ -1582,7 +1584,8 @@ func openGrantConditionsStream(req *protocol.OpenInteractiveRequest) uint64 {
 // The error's text is the client's refusal message: the authority package's
 // errors already tell an id outside the granter's own reach from one outside
 // what it may delegate, and an inconsistent scope from both.
-func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, idHex string) (GrantUpdate, error) {
+func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantBase) (GrantUpdate, error) {
+	idHex := base.id
 	fresh := idHex == ""
 	u := GrantUpdate{
 		Caps: fresh || r.CapsPresent, Scope: fresh || r.ScopePresent,
@@ -1599,21 +1602,21 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, idHex strin
 	u.To.SpawnDepth = g.ChildSpawnDepth(r.SpawnDepth)
 	u.To.MaxDescendants = r.MaxDescendants
 	if !fresh && g != nil {
-		if rec, ok := h.Tasks.Get(idHex); ok {
-			u.To.MaxDescendants = authority.MinLimit(r.MaxDescendants, rec.MaxDescendants)
+		if base.found {
+			u.To.MaxDescendants = authority.MinLimit(r.MaxDescendants, base.maxDescendants)
 			// The depth only tightens too. ChildSpawnDepth is "granter − 1",
 			// right for a CHILD but not for a target further down: widening a
 			// grandchild's depth to the granter's − 1 would let the granter's
 			// subtree grow past the granter's own limit (a task lifting its
 			// own bound through a descendant). Found in the delegated-regrant
 			// final review; it applied to a re-granting resume as well.
-			u.To.SpawnDepth = authority.MinLimit(u.To.SpawnDepth, rec.SpawnDepth)
+			u.To.SpawnDepth = authority.MinLimit(u.To.SpawnDepth, base.spawnDepth)
 		}
 	}
 	if fresh {
 		u.To.Caps = g.ChildCaps(r.Caps)
 	} else {
-		u.To.Caps = h.resumedCaps(idHex, r.CapsPresent, g, r.Caps)
+		u.To.Caps = resumedCaps(base, r.CapsPresent, g, r.Caps)
 	}
 	scope, err := g.ChildScope(r.Scope, u.To.Caps)
 	if err != nil && u.Scope {
@@ -1634,11 +1637,11 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, idHex strin
 // its hangup (A-D16), and a report or session teardown landing after the
 // resume would act on the NEW run: finish it unrun, or drop its session.
 // Reports carry no run identity before A1, so the window is closed here.
-func (h *TaskHandler) previousRunStopping(idHex string) (string, bool) {
-	if h.Registry == nil || !h.Registry.TaskBound(idHex) {
+func (h *TaskHandler) previousRunStopping(target gate.Permit[gate.ResumeTarget]) (string, bool) {
+	if !runnerBound(h, target) {
 		return "", false
 	}
-	return "task " + idHex[:8] + "'s previous run is still stopping on its runner; retry in a few seconds", true
+	return "task " + target.Target()[:8] + "'s previous run is still stopping on its runner; retry in a few seconds", true
 }
 
 // filterByProfile narrows cands to those whose HasProfile(profile) is true.
@@ -1862,7 +1865,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 			return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
 		}
 	}
-	grant, err := h.grantFor(p.Granter(held), greq, grantTarget)
+	grant, err := h.grantFor(p.Granter(held), greq, grantOnto(h, resumeTarget, grantTarget))
 	if err != nil {
 		resp, body := errResp(protocol.OpenInteractiveStatus_ScopeNotPermitted)
 		resp.SetErrorMsg([]byte(err.Error()))
@@ -1877,7 +1880,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// refuse is not first answered no_runner_for_repo or a runner picker.
 	// Advisory: CreateWithinLimits re-checks under the lock that inserts.
 	if !resuming {
-		if err := h.Tasks.CheckSpawnLimits(creator); err != nil {
+		if err := h.spawnRoomOf(p); err != nil {
 			resp, body := errResp(protocol.OpenInteractiveStatus_SpawnLimit)
 			resp.SetErrorMsg([]byte(err.Error()))
 			return resp, body
@@ -1896,7 +1899,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// for a runner. Answered here, before the mode is resolved, for the
 		// foreground and the background open alike (openBackground is reached
 		// only from below); TaskStore.Resume refuses it as well.
-		if _, kind, ok := h.Tasks.PeekRepo(idHex); ok && kind == protocol.TaskKind_Credential {
+		if _, kind, ok := peekResume(h, resumeTarget); ok && kind == protocol.TaskKind_Credential {
 			resp, body := errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
 			resp.SetErrorMsg([]byte(credentialResumeRefusal(idHex)))
 			return resp, body
@@ -1908,7 +1911,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// only precondition here.
 		// S-D15 / S-D20: unbinding is within the schedule bit's reach, and a
 		// schedule's own task cannot do it to itself.
-		if h.resolveRunMode(req, idHex) == protocol.RunMode_Foreground && h.boundScheduleOf(idHex) != "" {
+		if h.resolveRunMode(req, resumeTarget) == protocol.RunMode_Foreground && boundScheduleOf(h, resumeTarget) != "" {
 			unbinds = true
 			var hasBit, reach bool
 			unbind, hasBit, reach = p.RequireUnbind(held, idHex)
@@ -1930,18 +1933,18 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 			}
 		}
 		var ok bool
-		repo, _, ok = h.Tasks.PeekRepo(idHex)
+		repo, _, ok = peekResume(h, resumeTarget)
 		if !ok {
 			return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
 		}
 		existingTaskIDHex = idHex
-		if msg, stopping := h.previousRunStopping(idHex); stopping {
+		if msg, stopping := h.previousRunStopping(resumeTarget); stopping {
 			resp, body := errResp(protocol.OpenInteractiveStatus_ResumeNotTerminal)
 			resp.SetErrorMsg([]byte(msg))
 			return resp, body
 		}
 		if req.ResumeExact() {
-			rec, ok := h.Tasks.Get(idHex)
+			rec, ok := taskFor(h, resumeTarget)
 			if !ok {
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
 			}
@@ -1996,10 +1999,10 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	noPTY := resolveNoPTY(req, kind, exactRec)
 
 	// A background open is queued, never placed here (A-D4); Tick places it.
-	if h.resolveRunMode(req, existingTaskIDHex) == protocol.RunMode_Background {
+	if h.resolveRunMode(req, resumeTarget) == protocol.RunMode_Background {
 		return h.openBackground(backgroundOpen{
 			req: req, kind: kind, origin: origin, creator: creator, grant: grant,
-			resumeHex: existingTaskIDHex, exactRec: exactRec, repo: repo, args: args, prompt: prompt,
+			resumeHex: existingTaskIDHex, target: resumeTarget, exactRec: exactRec, repo: repo, args: args, prompt: prompt,
 			record: record, noPTY: noPTY, resume: resume, rec: rec,
 		}), nil
 	}
@@ -2082,7 +2085,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// no --agent also leaves profile "" and takes the same expansion path.
 	profile := string(req.AgentProfile)
 	if profile == "" && resuming && req.Selector.Kind != protocol.RunnerSelectorKind_Any {
-		if existing, ok := h.Tasks.Get(existingTaskIDHex); ok {
+		if existing, ok := taskFor(h, resumeTarget); ok {
 			profile = existing.AgentProfile
 		}
 	}
@@ -2458,54 +2461,44 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 		conn.SendMessage(out) //nolint:errcheck
 	}
 
-	all, allowed, parentHex := p.ListVisible()
+	v := p.Visibility()
+	hop, _ := p.RedactedParent()
+	// parentHex is the hop's id: the creator a row's actor or canceller may
+	// name without being hidden.
+	parentHex := hop.Task()
 	one := q.TaskId.Id != ([16]byte{})
 	var tasks []TaskEntry
 	var omitted uint32
 	if one {
-		tasks, parentHex = h.listOneRow(q.TaskId, all, allowed, parentHex)
+		tasks, parentHex = h.listOneRow(q.TaskId, v, hop)
 	} else {
-		tasks, omitted = listRows(h.Tasks.List(0), func(id string) bool { return all || allowed[id] }, q.FinishedLimit)
+		tasks, omitted = listRows(h.visibleTasks(v), func(string) bool { return true }, q.FinishedLimit)
 	}
-	// RUNNERS visibility rides the task-visibility answer: a confined caller
-	// (visibility rank below global, not an operator) sees zero runners, so it
-	// cannot enumerate the operator's runner topology (hostnames, dial addrs,
-	// AllowedRoots paths). Operators and global-visibility callers get the full list.
-	// A list naming one task carries none: the question is that task.
+	// RUNNERS visibility rides the task-visibility answer (runnersFor): a
+	// confined caller sees zero runners. A list naming one task carries none:
+	// the question is that task.
 	var runnerInfos []protocol.RunnerInfo
-	if all && !one {
-		runners := h.Registry.List()
-		runnerInfos = make([]protocol.RunnerInfo, len(runners))
-		for i, r := range runners {
-			runnerInfos[i] = toRunnerInfo(r)
-			if r.Key != nil && h.RunnerKeys != nil {
-				if rec, ok := h.RunnerKeys.Lookup(r.Key); ok {
-					runnerInfos[i].SetKeyLabel([]byte(rec.Label))
-				}
-			}
-		}
+	if !one {
+		runnerInfos = h.runnersFor(v)
 	}
 	filteredTasks := tasks
 	redactedHex := ""
 	if one {
 		// listOneRow already chose the row; parentHex now says whether it is
-		// the parent, which is redacted as in a full list.
+		// the parent, which is projected as in a full list.
 		redactedHex = parentHex
 	} else if parentHex != "" {
-		// The one upward hop (see listVisibleToCaller), outside what the
-		// caller may see and so outside listRows. Prepended so the list stays
-		// in creation order: a parent is older than its child.
-		if p, ok := h.Tasks.Get(parentHex); ok {
+		// The one upward hop (gate.Principal.RedactedParent), outside what
+		// the caller may see and so outside listRows. Prepended so the list
+		// stays in creation order: a parent is older than its child.
+		if p, ok := h.parentEntry(hop); ok {
 			filteredTasks = append([]TaskEntry{p}, tasks...)
 			redactedHex = parentHex
 		}
 	}
 	taskInfos := make([]protocol.TaskInfo, len(filteredTasks))
-	descendants := h.Tasks.DescendantCounts()
-	var scheduleOf map[string]string
-	if h.Sched != nil && h.Sched.Store != nil {
-		scheduleOf = h.Sched.Store.BoundIDs()
-	}
+	descendants := h.descendantsFor(v, hop)
+	scheduleOf := h.schedulesFor(v, hop)
 	children := h.childIndex()
 	for i, t := range filteredTasks {
 		taskInfos[i] = toTaskInfo(t, children)
@@ -2524,16 +2517,16 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 		// The actor of a row is withheld from a caller that cannot see it,
 		// as every other fact about an unseen task is. The one-hop parent
 		// counts as seen: its id is on its own redacted row already.
-		if a := t.AuthorityActor; !all && a.Id != ([16]byte{}) {
-			if aHex := hex.EncodeToString(a.Id[:]); !allowed[aHex] && aHex != parentHex {
+		if a := t.AuthorityActor; a.Id != ([16]byte{}) {
+			if aHex := hex.EncodeToString(a.Id[:]); !v.Has(aHex) && aHex != parentHex {
 				taskInfos[i].AuthorityActor = protocol.TaskID{}
 				taskInfos[i].SetAuthorityActorHidden(true)
 			}
 		}
 		taskInfos[i].WaitReason = h.waitReasonFor(t)
 		// Who cancelled a run, by the same rule.
-		if c := t.CancelledBy; !all && c.Id != ([16]byte{}) {
-			if cHex := hex.EncodeToString(c.Id[:]); !allowed[cHex] && cHex != parentHex {
+		if c := t.CancelledBy; c.Id != ([16]byte{}) {
+			if cHex := hex.EncodeToString(c.Id[:]); !v.Has(cHex) && cHex != parentHex {
 				taskInfos[i].CancelledBy = protocol.TaskID{}
 				taskInfos[i].SetCancelledByHidden(true)
 			}
@@ -2578,7 +2571,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 		// counts — and OUTSIDE the sessionMux branch, because an exec needs no
 		// live session: a task that ended dirty keeps its worktree and can be
 		// exec'd into long after its mux is gone.
-		taskInfos[i].ExecCount = h.execs().countForTask(t.ID)
+		taskInfos[i].ExecCount = h.execCountFor(v, hop, t.ID)
 	}
 	var body protocol.ListResultBody
 	body.SetRunners(runnerInfos)
@@ -2946,7 +2939,7 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 // supplies the repo. The agent hello's hostname is NOT used — the client fills
 // it from HARNESS_HOSTNAME and nothing checks it. false for a connection with
 // no principal (an operator), whose notify is external.
-func (h *TaskHandler) notifyWorkerInfo(conn ConnHandle) (protocol.WorkerInfo, bool) {
+func (h *TaskHandler) notifyWorkerInfo(conn ConnHandle, p gate.Principal) (protocol.WorkerInfo, bool) {
 	pid := h.lookupPrincipal(conn.ConnectionID())
 	if pid.Id == ([16]byte{}) {
 		return protocol.WorkerInfo{}, false
@@ -2958,12 +2951,10 @@ func (h *TaskHandler) notifyWorkerInfo(conn ConnHandle) (protocol.WorkerInfo, bo
 		rid, _, _, _ := st.Identity()
 		w.SetRunnerId([]byte(rid.Hex()))
 	}
-	if t, ok := h.Tasks.Get(taskHex); ok {
+	if t, ok := h.ownTask(p); ok {
 		w.SetRepo([]byte(t.RepoPath))
-		if h.Registry != nil {
-			if e, ok := h.Registry.GetByIdentity(t.AssignedTo); ok {
-				w.SetHostname([]byte(e.Hostname))
-			}
+		if e, ok := h.ownRunner(p, t); ok {
+			w.SetHostname([]byte(e.Hostname))
 		}
 	}
 	return w, true
@@ -2973,7 +2964,7 @@ func (h *TaskHandler) notifyWorkerInfo(conn ConnHandle) (protocol.WorkerInfo, bo
 // ring + topic) and the egress leg (NotifyHook exec), then replies with the
 // resulting NotifyStatus. accepted = hook launched; no_hook = egress disabled
 // (live leg still ran); spawn_failed = hook failed to start.
-func (h *TaskHandler) handleNotify(conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *protocol.TaskControlRequest) {
 	nr := req.Notify()
 	if nr == nil {
 		slog.Error("TaskHandler: Notify variant is nil")
@@ -2993,7 +2984,7 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, req *protocol.TaskControlReq
 		TextLen:    nr.TextLen,
 		Text:       nr.Text,
 	}
-	w, isWorker := h.notifyWorkerInfo(conn)
+	w, isWorker := h.notifyWorkerInfo(conn, p)
 	if isWorker {
 		ev.Origin = protocol.NotifyOrigin_Worker
 		ev.SetWorker(w)

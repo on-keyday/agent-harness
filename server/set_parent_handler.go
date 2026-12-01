@@ -75,14 +75,14 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 		return
 	}
 
-	before, ok := h.Tasks.Get(targetHex)
+	before, ok := h.visibleTask(p.Visibility(), targetHex)
 	if !ok {
 		respond(protocol.SetParentStatus_NotFound, zero, zero, zero)
 		return
 	}
 	if req.ParentId.Id != ([16]byte{}) {
 		parentHex := hex.EncodeToString(req.ParentId.Id[:])
-		if _, ok := h.Tasks.Get(parentHex); !ok {
+		if !(gateFacts{h}).TaskExists(parentHex) {
 			respond(protocol.SetParentStatus_ParentNotFound, zero, zero, zero)
 			return
 		}

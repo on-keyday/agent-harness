@@ -44,7 +44,7 @@ func TestTaskSetCapsMatchesResumeRegrant(t *testing.T) {
 
 	cid := conn.ConnectionID()
 	want, err := h.grantFor(pOf(h, cid).Granter(heldOf(h, cid, pOf(h, cid).Held().Caps())),
-		grantRequest{Caps: requested, CapsPresent: true}, g)
+		grantRequest{Caps: requested, CapsPresent: true}, h.boundGrantBase(g))
 	if err != nil {
 		t.Fatal(err)
 	}

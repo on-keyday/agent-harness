@@ -11,17 +11,15 @@ import (
 
 // resolveRunMode is the run mode an open asks for (A-D1): the one it names,
 // else the task's own on a resume, else foreground.
-func (h *TaskHandler) resolveRunMode(req *protocol.OpenInteractiveRequest, resumeHex string) protocol.RunMode {
+func (h *TaskHandler) resolveRunMode(req *protocol.OpenInteractiveRequest, resume gate.Permit[gate.ResumeTarget]) protocol.RunMode {
 	if req.RunModeSet() {
 		if req.Background() {
 			return protocol.RunMode_Background
 		}
 		return protocol.RunMode_Foreground
 	}
-	if resumeHex != "" {
-		if t, ok := h.Tasks.Get(resumeHex); ok {
-			return t.RunMode
-		}
+	if t, ok := taskFor(h, resume); ok {
+		return t.RunMode
 	}
 	return protocol.RunMode_Foreground
 }
@@ -35,6 +33,9 @@ type backgroundOpen struct {
 	creator   protocol.TaskID
 	grant     GrantUpdate
 	resumeHex string // "" = a create
+	// target is the resume target's permit, which its record is read
+	// through; zero on a create.
+	target gate.Permit[gate.ResumeTarget]
 	exactRec  *TaskEntry
 	repo      string
 	args      []string
@@ -64,7 +65,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 	// A resume of a task still running answers that first, before anything
 	// about the request's own fields.
 	if b.resumeHex != "" {
-		if t, ok := h.Tasks.Get(b.resumeHex); ok {
+		if t, ok := taskFor(h, b.target); ok {
 			switch t.Status {
 			case protocol.TaskStatus_Succeeded, protocol.TaskStatus_Failed, protocol.TaskStatus_Cancelled:
 			default:
@@ -93,7 +94,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 		profile = b.exactRec.AgentProfile
 	}
 	if profile == "" && b.resumeHex != "" {
-		if t, ok := h.Tasks.Get(b.resumeHex); ok {
+		if t, ok := taskFor(h, b.target); ok {
 			profile = t.AgentProfile // which agent's conversation the task holds (A-D5)
 		}
 	}

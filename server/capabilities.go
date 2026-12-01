@@ -70,10 +70,9 @@ func walChildIndex(base map[string][]string, events []WALEvent) map[string][]str
 // resumedCaps is the capability mask a resumed task will hold: re-granted by
 // the resumer when the request overrides it, the record's otherwise — which may
 // exceed the resumer's own (the resume bit's documented behaviour).
-func (h *TaskHandler) resumedCaps(idHex string, override bool, g *authority.Granter, requested protocol.Capability) protocol.Capability {
+func resumedCaps(base grantBase, override bool, g *authority.Granter, requested protocol.Capability) protocol.Capability {
 	if override {
 		return g.ChildCaps(requested)
 	}
-	rec, _ := h.Tasks.Get(idHex)
-	return rec.Capabilities
+	return base.caps
 }

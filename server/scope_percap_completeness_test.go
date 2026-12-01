@@ -60,11 +60,12 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 		reason: "creating a task names no existing one; resuming is the resume bits'",
 	},
 	// A resume target is allowed through ANY held resume bit whose own scope
-	// covers it (gate.Principal.ResumeTargetAllowed walks the bits), so no
+	// covers it (gate.Principal.ResumeTargetAllowed walks the bits; the server
+	// reaches it through RequireResumeTarget, which returns the permit), so no
 	// line names either bit. By name would be unsound anyway: the scan matches
 	// substrings, and Capability_Resume is a prefix of Capability_ResumeExact.
-	protocol.Capability_Resume:      {kind: capResolvedVia, via: ".ResumeTargetAllowed("},
-	protocol.Capability_ResumeExact: {kind: capResolvedVia, via: ".ResumeTargetAllowed("},
+	protocol.Capability_Resume:      {kind: capResolvedVia, via: ".RequireResumeTarget("},
+	protocol.Capability_ResumeExact: {kind: capResolvedVia, via: ".RequireResumeTarget("},
 	protocol.Capability_Prune:       {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_PruneTasks)"},
 
 	// Chosen at runtime, so passed as a variable rather than by name.
@@ -199,7 +200,7 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".ResumeTargetAllowed(") || strings.Contains(line, ".ResizeAllowed(") ||
 			// The same resolutions returning a permit (authz gate P2a).
 			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") ||
-			strings.Contains(line, ".RequireRekey(") {
+			strings.Contains(line, ".RequireRekey(") || strings.Contains(line, ".RequireResumeTarget(") {
 			out = append(out, line)
 		}
 	}

@@ -430,7 +430,7 @@ func (h *TaskHandler) handleBoardMembership(conn ConnHandle, requestID uint32, p
 		respond(protocol.BoardMembershipStatus_NotFound)
 		return
 	}
-	if _, ok := h.Tasks.Get(taskHex); !ok {
+	if !(gateFacts{h}).TaskExists(taskHex) {
 		respond(protocol.BoardMembershipStatus_NotFound)
 		return
 	}

@@ -443,7 +443,7 @@ func grantRequestOver(stored authority.Grant, spec *protocol.ScheduleSpec, conds
 // task builds it with grantRequestOver, as an edit does), so the whole grant
 // is bounded by the granter and a firing writes it whole.
 func (h *TaskHandler) storedGrant(g *authority.Granter, r grantRequest, idHex string) (authority.Grant, error) {
-	u, err := h.grantFor(g, r, idHex)
+	u, err := h.grantFor(g, r, h.boundGrantBase(idHex))
 	if err != nil {
 		return authority.Grant{}, err
 	}
@@ -1304,26 +1304,12 @@ func (h *TaskHandler) unbindSchedule(p gate.Permit[gate.ScheduleBinding], taskHe
 	})
 }
 
-// boundScheduleOf is the schedule a task is bound to, "" for none.
-func (h *TaskHandler) boundScheduleOf(taskHex string) string {
-	if h.Sched == nil || h.Sched.Store == nil {
-		return ""
-	}
-	id, _ := h.Sched.Store.BoundTo(taskHex)
-	return id
-}
-
 // openUnbinds reports whether an open is a foreground resume of a task bound to
 // a schedule, which S-D15 gives the schedule bit as well.
-func (h *TaskHandler) openUnbinds(oi *protocol.OpenInteractiveRequest) (taskHex string, ok bool) {
-	if isZeroTaskID(oi.ResumeTaskId) {
-		return "", false
-	}
-	taskHex = hex.EncodeToString(oi.ResumeTaskId.Id[:])
-	if h.resolveRunMode(oi, taskHex) != protocol.RunMode_Foreground || h.boundScheduleOf(taskHex) == "" {
-		return "", false
-	}
-	return taskHex, true
+// target is the resume target's permit: whether an unreachable task is bound
+// is never read.
+func (h *TaskHandler) openUnbinds(oi *protocol.OpenInteractiveRequest, target gate.Permit[gate.ResumeTarget]) bool {
+	return h.resolveRunMode(oi, target) == protocol.RunMode_Foreground && boundScheduleOf(h, target) != ""
 }
 
 // BindBackground writes background as the run mode of a task a schedule is

@@ -52,12 +52,16 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 	caller := p.Actor()
 	operator := p.IsOperator()
 	targetHex := hex.EncodeToString(req.TaskId.Id[:])
-	before, ok := h.Tasks.Get(targetHex)
-	if !ok {
+	if !(gateFacts{h}).TaskExists(targetHex) {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
 		return
 	}
 	permit, ok := p.RequireRegrant(targetHex)
+	if !ok {
+		respond(protocol.SetCapsStatus_NotFound, nil, 0)
+		return
+	}
+	before, ok := taskFor(h, permit)
 	if !ok {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
 		return
@@ -95,7 +99,7 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 			respondMsg(protocol.SetCapsStatus_BadGrantConditions, nil, 0, err.Error())
 			return
 		}
-		u, err = h.grantFor(p.Granter(p.Held()), greq, targetHex)
+		u, err = h.grantFor(p.Granter(p.Held()), greq, grantOnto(h, permit, targetHex))
 		if err != nil {
 			slog.Warn("set_caps denied: re-grant outside the caller's bound", "cid", cid, "task", targetHex, "err", err)
 			respondMsg(protocol.SetCapsStatus_InvalidScope, nil, 0, err.Error())
@@ -214,8 +218,7 @@ func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle
 			if childHex == targetHex {
 				continue
 			}
-			cBefore, ok := h.Tasks.Get(childHex)
-			if !ok {
+			if !(gateFacts{h}).TaskExists(childHex) {
 				continue
 			}
 			cp, ok := gate.CascadeFrom(gateFacts{h}, p, childHex)
@@ -223,6 +226,10 @@ func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle
 				// Reparented out of the target's subtree since the index
 				// above was read: no longer the target's descendant.
 				slog.Error("set_caps: cascade skips a task no longer under the target", "task", childHex, "target", targetHex)
+				continue
+			}
+			cBefore, ok := taskFor(h, cp)
+			if !ok {
 				continue
 			}
 			cu := GrantUpdate{Caps: true, Scope: true, DelegateCaps: boundWritten, DelegateScope: boundWritten,

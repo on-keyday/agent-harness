@@ -219,7 +219,7 @@ func TestHandleNotify_NoHook_RunsLiveLeg(t *testing.T) {
 	req.SetNotify(nr)
 
 	conn := &captureConn{}
-	h.handleNotify(conn, &req)
+	h.handleNotify(conn, pOf(h, objproto.ConnectionID{}), &req)
 
 	if captured == nil {
 		t.Fatal("OnNotify (live leg) was not called")

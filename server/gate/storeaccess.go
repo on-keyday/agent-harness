@@ -11,7 +11,22 @@ package gate
 // The entries are the internal operations (WAL replay, readoption, hold,
 // schedule firing, runner messages, the handshake), the Facts and board reach
 // implementations, and the accessors that take a gate value (server/read_access.go).
-// A request handler is never listed: it reads through an accessor.
+// A request handler is never listed: it reads through an accessor. The
+// entries reached from a request path otherwise are these:
+//
+//   - Registry.Candidates / displaced from the open picker
+//     (handleOpenInteractiveWith), the background checks (checkBackgroundRun,
+//     applySpec) and the wait reason (waitReasonFor): the runner pool is read
+//     without the runner-visibility rule a listing applies. That is F4/F5 of
+//     the spec's §6.2, undecided and kept as recorded.
+//   - The session lifecycle (startSession, startRecording, finishRecording,
+//     runInputsOf, afterMuxStopped): the session's own task, reached from a
+//     request only after the create / resume / assign effects that took the
+//     open's permits.
+//   - The runner dialer (attempt, adoptOrYield), which a runner_dial request
+//     starts and which reads the registry to place the dialed connection.
+//   - capabilities.go:childIndexOf, the creator tree gateFacts.Children and
+//     the board reach read: ids only, no row.
 
 // StoreTypes are the guarded types, as "package.Type" relative to the
 // module.
@@ -58,48 +73,48 @@ var RawStoreAccess = map[string][]string{
 	"RecordStore.closeSegmentFileLocked": {"recordstore.go:closeSegmentLocked"},
 	"RecordStore.enforceCapsLocked":      {"recordstore.go:closeSegmentLocked"},
 	"RecordStore.loadRun":                {"recordstore.go:NewRecordStore"},
-	"RecordStore.mu":                     {"recordstore.go:Close", "recordstore.go:appendLocked", "recordstore.go:closeSegmentLocked", "recordstore.go:openSegmentLocked"},
-	"RecordStore.runs":                   {"recordstore.go:Close", "recordstore.go:closeSegmentLocked", "recordstore.go:openSegmentLocked"},
+	"RecordStore.mu":                     {"recordstore.go:Close", "recordstore.go:Detach", "recordstore.go:appendLocked", "recordstore.go:closeSegmentLocked", "recordstore.go:openSegmentLocked"},
+	"RecordStore.runs":                   {"recordstore.go:Close", "recordstore.go:Detach", "recordstore.go:closeSegmentLocked", "recordstore.go:openSegmentLocked"},
 	"RecordStore.runsOf":                 {"recordstore.go:NewRecordStore"},
 	"RecordStore.saveMetaLocked":         {"recordstore.go:Close", "recordstore.go:closeSegmentLocked"},
 	"RecordStore.segPath":                {"recordstore.go:openSegmentLocked"},
-	"Registry.Candidates":                {"scheduler.go:Tick"},
-	"Registry.Get":                       {"boardkey.go:identityOfConn", "chained_relay_handler.go:Handle", "gate_facts.go:RunnerConnCurrent", "session_start.go:StartQueuedSession"},
+	"Registry.Candidates":                {"background_open.go:checkBackgroundRun", "background_open.go:waitReasonFor", "schedule_handler.go:applySpec", "scheduler.go:Tick", "task_handler.go:handleOpenInteractiveWith"},
+	"Registry.Get":                       {"boardkey.go:identityOfConn", "chained_relay_handler.go:Handle", "gate_facts.go:RunnerConnCurrent", "runner_dialer.go:adoptOrYield", "runner_dialer.go:attempt", "session_start.go:StartQueuedSession"},
 	"Registry.GetByConnectionID":         {"server.go:connInfoFor"},
-	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "forward_datagram.go:relayForwardDatagram", "read_access.go:runnerOf", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_handler.go:Handle", "telemetry.go:fillEndpointDrops"},
+	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "forward_datagram.go:relayForwardDatagram", "read_access.go:ownRunner", "read_access.go:runnerOf", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_dialer.go:attempt", "runner_handler.go:Handle", "telemetry.go:fillEndpointDrops"},
 	"Registry.GetLiveByIdentity":         {},
-	"Registry.List":                      {"hold.go:RunHoldSequence", "read_access.go:runnersFor", "server.go:RegisteredRunners"},
-	"Registry.TaskBound":                 {},
-	"Registry.displaced":                 {"gate_facts.go:RunnerConnCurrent", "scheduler.go:Tick"},
+	"Registry.List":                      {"hold.go:RunHoldSequence", "read_access.go:runnersFor", "runner_dialer.go:adoptOrYield", "server.go:RegisteredRunners"},
+	"Registry.TaskBound":                 {"read_access.go:runnerBound"},
+	"Registry.displaced":                 {"background_open.go:waitReasonFor", "gate_facts.go:RunnerConnCurrent", "scheduler.go:Tick"},
 	"Registry.isCurrentRunner":           {"gate_facts.go:RunnerCurrentFor"},
 	"Registry.ownsTask":                  {"runner_handler.go:acceptTaskReport"},
 	"RunnerKeyStore.List":                {},
-	"RunnerKeyStore.Lookup":              {"psk.go:keyEnrolled", "read_access.go:runnersFor"},
+	"RunnerKeyStore.Lookup":              {"psk.go:keyEnrolled", "read_access.go:runnersFor", "runner_dialer.go:attempt"},
 	"RunnerKeyStore.Resolve":             {},
 	"RunnerKeyStore.ResolveIn":           {},
 	"RunnerKeyStore.keys":                {"runnerkeys.go:LoadRunnerKeyStore"},
-	"ScheduleStore.BoundIDs":             {},
-	"ScheduleStore.BoundTo":              {},
+	"ScheduleStore.BoundIDs":             {"read_access.go:schedulesFor"},
+	"ScheduleStore.BoundTo":              {"read_access.go:boundScheduleOf"},
 	"ScheduleStore.EarliestNext":         {"schedule_fire.go:fireDueSchedules", "schedule_fire.go:runSchedules"},
 	"ScheduleStore.Get":                  {"gate_facts.go:Schedule"},
 	"ScheduleStore.List":                 {"schedule_fire.go:fireDueSchedules", "schedule_fire.go:startSchedules"},
 	"ScheduleStore.m":                    {"schedule_store.go:LoadScheduleStore"},
 	"TaskStore.BackgroundDeadlines":      {"deadline_watch.go:runDeadlineWatcher"},
-	"TaskStore.CheckSpawnLimits":         {},
+	"TaskStore.CheckSpawnLimits":         {"read_access.go:spawnRoomOf"},
 	"TaskStore.CountByStatus":            {"server.go:serve"},
 	"TaskStore.CredentialLive":           {"gate_facts.go:LiveRecord", "gate_facts.go:RecordCredentialIdentity", "server.go:handleConnection"},
-	"TaskStore.DescendantCounts":         {},
-	"TaskStore.Get":                      {"agent_handler.go:establishAgentIdentity", "agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "gate_facts.go:LiveRecord", "gate_facts.go:RunEnded", "gate_facts.go:TaskExists", "hold.go:RunHoldSequence", "hold.go:captureHeldScreen", "hold.go:sweepHeldScreens", "read_access.go:parentEntry", "read_access.go:taskFor", "readopt.go:readoptHeldTasks", "readopt.go:rebindHeldSessions", "schedule_fire.go:fireScheduleChecked", "schedule_fire.go:scheduleTaskEvent", "schedule_fire.go:startSchedules", "scheduler.go:Tick", "server.go:SetBoard", "server.go:serve", "session_start.go:StartQueuedSession", "taskstore_reach.go:PeerCovers", "taskstore_reach.go:PeerGlobal"},
-	"TaskStore.List":                     {"hold.go:expireHeldTasks", "read_access.go:visibleTasks", "readopt.go:readoptHeldTasks", "server.go:serve"},
+	"TaskStore.DescendantCounts":         {"read_access.go:descendantsFor"},
+	"TaskStore.Get":                      {"agent_handler.go:establishAgentIdentity", "agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "gate_facts.go:LiveRecord", "gate_facts.go:RunEnded", "gate_facts.go:TaskExists", "hold.go:RunHoldSequence", "hold.go:captureHeldScreen", "hold.go:sweepHeldScreens", "read_access.go:boundGrantBase", "read_access.go:grantOnto", "read_access.go:ownTask", "read_access.go:parentEntry", "read_access.go:taskFor", "read_access.go:visibleTask", "readopt.go:readoptHeldTasks", "readopt.go:rebindHeldSessions", "record_wiring.go:finishRecording", "record_wiring.go:startRecording", "run_watch.go:runInputsOf", "schedule_fire.go:fireScheduleChecked", "schedule_fire.go:scheduleTaskEvent", "schedule_fire.go:startSchedules", "scheduler.go:Tick", "server.go:SetBoard", "server.go:serve", "session_start.go:StartQueuedSession", "session_start.go:startSession", "task_handler.go:afterMuxStopped", "taskstore_reach.go:PeerCovers", "taskstore_reach.go:PeerGlobal"},
+	"TaskStore.List":                     {"capabilities.go:childIndexOf", "hold.go:expireHeldTasks", "read_access.go:visibleTasks", "readopt.go:readoptHeldTasks", "server.go:serve"},
 	"TaskStore.Live":                     {},
-	"TaskStore.PeekRepo":                 {},
+	"TaskStore.PeekRepo":                 {"read_access.go:peekResume"},
 	"TaskStore.QueuedTasks":              {"scheduler.go:Tick"},
-	"TaskStore.SpawnStatus":              {},
+	"TaskStore.SpawnStatus":              {"read_access.go:ownSpawnStatus"},
 	"TaskStore.mu":                       {"taskstore_reach.go:CapsOf", "taskstore_reach.go:CreatorOf", "taskstore_reach.go:HasChild", "taskstore_reach.go:Len"},
 	"TaskStore.progressLines":            {"progress_snapshot.go:writeProgressSnapshot"},
 	"TaskStore.restoreProgress":          {"progress_snapshot.go:loadProgressSnapshot"},
 	"TaskStore.tasks":                    {"taskstore_reach.go:HasChild", "taskstore_reach.go:Len", "taskstore_reach.go:entry"},
-	"execRegistry.countForTask":          {},
+	"execRegistry.countForTask":          {"read_access.go:execCountFor"},
 	"execRegistry.get":                   {"gate_facts.go:ExecOf"},
 	"execRegistry.list":                  {"exec_run.go:DropExecRunsForConn", "forward_events.go:sweepExecStats"},
 	"portForwardRegistry.get":            {"forward_datagram.go:relayForwardDatagram", "gate_facts.go:ForwardOf", "port_forward.go:handleRemoteForwardConn", "port_forward_list.go:handleForwardEnded", "telemetry.go:fillEndpointDrops"},

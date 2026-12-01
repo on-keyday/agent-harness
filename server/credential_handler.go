@@ -180,7 +180,7 @@ func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.ClientKi
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}
-	u, err := h.grantFor(p.Granter(p.Held()), greq, "")
+	u, err := h.grantFor(p.Granter(p.Held()), greq, grantBase{})
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_ScopeNotPermitted, "%s", err.Error())
 	}
@@ -205,7 +205,7 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 	if !ok {
 		return credentialRefusal(protocol.CredentialStatus_NoSuchTask, "")
 	}
-	rec, ok := h.Tasks.Get(idHex)
+	rec, ok := taskFor(h, permit)
 	if !ok {
 		return credentialRefusal(protocol.CredentialStatus_NoSuchTask, "")
 	}
@@ -239,7 +239,7 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}
 	g := p.Granter(p.Held())
-	u, err := h.grantFor(g, greq, idHex)
+	u, err := h.grantFor(g, greq, grantOnto(h, permit, idHex))
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_ScopeNotPermitted, "%s", err.Error())
 	}

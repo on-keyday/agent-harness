@@ -49,7 +49,7 @@ func (h *TaskHandler) handleSessionMode(c *call) {
 	// S-D15: switching a bound task to foreground unbinds it, which needs the
 	// schedule bit as well as cancel, and the task within the schedule bit's
 	// reach. (A task switching itself is refused above.)
-	unbinds := !sm.Background() && h.boundScheduleOf(taskID) != ""
+	unbinds := !sm.Background() && boundScheduleOf(h, c.TargetPermit()) != ""
 	var unbind gate.Permit[gate.ScheduleBinding]
 	if unbinds {
 		var hasBit, reach bool

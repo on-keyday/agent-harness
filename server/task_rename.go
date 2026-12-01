@@ -67,7 +67,7 @@ func (h *TaskHandler) handleTaskRename(conn ConnHandle, requestID uint32, cid ob
 		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 	}
 	targetHex := hex.EncodeToString(req.TaskId.Id[:])
-	if _, ok := h.Tasks.Get(targetHex); !ok {
+	if !(gateFacts{h}).TaskExists(targetHex) {
 		respond(protocol.TaskRenameStatus_NotFound)
 		return
 	}

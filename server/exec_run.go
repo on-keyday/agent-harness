@@ -157,11 +157,11 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 	if !p.Covers(taskIDHex, uint64(protocol.TaskControlKind_OpenExecRun)) {
 		return errResp(protocol.ExecRunStatus_NotFound)
 	}
-	task, ok := h.Tasks.Get(taskIDHex)
+	task, ok := taskFor(h, p)
 	if !ok {
 		return errResp(protocol.ExecRunStatus_NotFound)
 	}
-	runner, ok := h.Registry.GetByIdentity(task.AssignedTo)
+	runner, ok := runnerOf(h, p, task)
 	if !ok || runner.Conn == nil {
 		return errResp(protocol.ExecRunStatus_RunnerUnreachable)
 	}

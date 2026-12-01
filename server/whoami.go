@@ -32,13 +32,12 @@ func (h *TaskHandler) handleWhoami(c *call) {
 	var credExpires uint64
 	if !c.IsOperator() {
 		delegCaps, delegScope = protocol.Capability_None, authority.Scope{Base: protocol.ScopeBase_None}
-		selfHex := hex.EncodeToString(pid.Id[:])
-		if t, ok := h.Tasks.Get(selfHex); ok && pid.Id != ([16]byte{}) {
+		if t, ok := h.ownTask(c.Principal); ok {
 			creator = t.CreatorTaskID
 			scope = t.Scope
 			delegCaps, delegScope = t.DelegateCaps, t.DelegateScope
 			spawnDepth, maxDesc = t.SpawnDepth, t.MaxDescendants
-			descendants, room = h.Tasks.SpawnStatus(selfHex)
+			descendants, room = h.ownSpawnStatus(c.Principal)
 			if t.Kind == protocol.TaskKind_Credential {
 				credExpires = unixNano(t.ExpiresAt)
 			}

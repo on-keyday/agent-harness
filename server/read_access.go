@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/hex"
+
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 )
@@ -70,4 +72,153 @@ func (h *TaskHandler) parentEntry(r gate.ParentRead) (TaskEntry, bool) {
 		return TaskEntry{}, false
 	}
 	return h.Tasks.Get(r.Task())
+}
+
+// visibleTask is the record of id when it is in v.
+func (h *TaskHandler) visibleTask(v gate.VisibleSet, id string) (TaskEntry, bool) {
+	if !v.Has(id) {
+		return TaskEntry{}, false
+	}
+	return h.Tasks.Get(id)
+}
+
+// shown reports whether a listing may show a row for id: a task in v, or the
+// parent hop.
+func shown(v gate.VisibleSet, hop gate.ParentRead, id string) bool {
+	return v.Has(id) || (id != "" && id == hop.Task())
+}
+
+// descendantsFor is the descendant count of every row a listing may show.
+// Each counts the records under that task, including ones the caller cannot
+// see: a number, never an id.
+func (h *TaskHandler) descendantsFor(v gate.VisibleSet, hop gate.ParentRead) map[string]uint32 {
+	out := map[string]uint32{}
+	for id, n := range h.Tasks.DescendantCounts() {
+		if shown(v, hop, id) {
+			out[id] = n
+		}
+	}
+	return out
+}
+
+// schedulesFor is the schedule bound to each row a listing may show.
+func (h *TaskHandler) schedulesFor(v gate.VisibleSet, hop gate.ParentRead) map[string]string {
+	out := map[string]string{}
+	if h.Sched == nil || h.Sched.Store == nil {
+		return out
+	}
+	for id, sid := range h.Sched.Store.BoundIDs() {
+		if shown(v, hop, id) {
+			out[id] = sid
+		}
+	}
+	return out
+}
+
+// execCountFor is how many execs run in id's worktree, for a row a listing
+// may show; 0 otherwise.
+func (h *TaskHandler) execCountFor(v gate.VisibleSet, hop gate.ParentRead, id string) uint16 {
+	if !shown(v, hop, id) {
+		return 0
+	}
+	return h.execs().countForTask(id)
+}
+
+// grantBase is what a grant written onto an existing task keeps of that task:
+// its caps (a resume that does not re-grant them) and its spawn limits (a
+// re-grant only tightens them). id is "" for a task the grant creates; found
+// is false for an id with no record, which keeps nothing.
+type grantBase struct {
+	id                         string
+	found                      bool
+	caps                       protocol.Capability
+	spawnDepth, maxDescendants protocol.SpawnLimit
+}
+
+func grantBaseOf(id string, t TaskEntry, found bool) grantBase {
+	if !found {
+		return grantBase{id: id}
+	}
+	return grantBase{id: id, found: true, caps: t.Capabilities, spawnDepth: t.SpawnDepth, maxDescendants: t.MaxDescendants}
+}
+
+// grantOnto is the grant base of idHex, read through the permit that admitted
+// writing a grant onto it. A permit that does not name idHex reads nothing:
+// the base is then an id with no record, never a fresh task.
+func grantOnto[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], idHex string) grantBase {
+	if id, ok := gate.ReadTarget(p); !ok || id != idHex {
+		return grantBase{id: idHex}
+	}
+	t, ok := h.Tasks.Get(idHex)
+	return grantBaseOf(idHex, t, ok)
+}
+
+// boundGrantBase is the grant base of a schedule's bound task, for the grant
+// a schedule stores: the schedule's own admission (schedulePower,
+// scheduleReach) has checked the task's reach, and has no task-bound permit
+// for a binding it leaves unchanged. Three bounds, not the record.
+func (h *TaskHandler) boundGrantBase(idHex string) grantBase {
+	if idHex == "" {
+		return grantBase{}
+	}
+	t, ok := h.Tasks.Get(idHex)
+	return grantBaseOf(idHex, t, ok)
+}
+
+// peekResume is the repo and kind of the task a resume permit names.
+func peekResume(h *TaskHandler, p gate.Permit[gate.ResumeTarget]) (repo string, kind protocol.TaskKind, ok bool) {
+	id, ok := gate.ReadTarget(p)
+	if !ok {
+		return "", 0, false
+	}
+	return h.Tasks.PeekRepo(id)
+}
+
+// boundScheduleOf is the schedule the task a permit names is bound to, ""
+// for none.
+func boundScheduleOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L]) string {
+	id, ok := gate.ReadTarget(p)
+	if !ok || h.Sched == nil || h.Sched.Store == nil {
+		return ""
+	}
+	sid, _ := h.Sched.Store.BoundTo(id)
+	return sid
+}
+
+// runnerBound reports whether a runner still holds the task a resume permit
+// names (its previous run has not stopped).
+func runnerBound(h *TaskHandler, p gate.Permit[gate.ResumeTarget]) bool {
+	id, ok := gate.ReadTarget(p)
+	return ok && h.Registry != nil && h.Registry.TaskBound(id)
+}
+
+// spawnRoomOf checks the spawn limits a creation by p would meet: its own and
+// its ancestors' (spawn_limit.go). A dry run; the creation re-checks.
+func (h *TaskHandler) spawnRoomOf(p gate.Principal) error {
+	return h.Tasks.CheckSpawnLimits(p.Actor())
+}
+
+// ownTask is the record of the task the caller acts as: what whoami reports
+// and a notify is signed with. None for the operator and for no identity.
+func (h *TaskHandler) ownTask(p gate.Principal) (TaskEntry, bool) {
+	a := p.Actor()
+	if a.Id == ([16]byte{}) {
+		return TaskEntry{}, false
+	}
+	return h.Tasks.Get(hex.EncodeToString(a.Id[:]))
+}
+
+// ownSpawnStatus is the caller's own descendants and spawn room.
+func (h *TaskHandler) ownSpawnStatus(p gate.Principal) (uint32, protocol.SpawnLimit) {
+	a := p.Actor()
+	return h.Tasks.SpawnStatus(hex.EncodeToString(a.Id[:]))
+}
+
+// ownRunner is the runner the caller's own task is assigned to.
+func (h *TaskHandler) ownRunner(p gate.Principal, t TaskEntry) (RunnerEntry, bool) {
+	a := p.Actor()
+	if h.Registry == nil || a.Id == ([16]byte{}) || hex.EncodeToString(a.Id[:]) != t.ID {
+		return RunnerEntry{}, false
+	}
+	return h.Registry.GetByIdentity(t.AssignedTo)
 }
