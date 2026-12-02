@@ -373,6 +373,34 @@ agentboard):
 - Tests: identity kinds × JOIN (none, runner, operator, task, a pruned task),
   nil authorizer refuses JOIN and publish.
 
+### Task 2 record (2026-12-02)
+
+- `gate.RunnerIdentity`, `Identity.Runner()`, `Identity.Client()`
+  (`gate/identity_test.go`, red as a build failure first).
+  `RunnerHandler.OnRunnerRegistered` fires after `Registry.Add` accepted the
+  hello and is wired to `TaskHandler.RecordRunnerIdentity`; G3 covers
+  `RunnerIdentity` (`gate_guard_test.go`).
+  `TestRunnerRegistrationRecordsRunnerIdentity`.
+- `authorizeJoin(id gate.Identity, topic)`; the connection's authorizer reads
+  `identityOf(cid)` per JOIN. `TestAuthorizeJoinByIdentity` (none, runner,
+  operator, a confined task). The pruned-task row of the plan's list is
+  `identityTask`, which `Client()` admits; its per-publish filters show it
+  nothing (a principal that holds nothing), as before.
+- pubsub B4: `TestSubscribe_NoAuthorizerRefuses`, red (`Ok`) first. The
+  "no authorizer publishes" case of `TestSubscribe_WritesWithoutPublishAreDropped`
+  asserted the B4 behaviour and is gone; broker tests use `allowAll`, and
+  server tests that subscribe without a handshake install the production
+  decision (`joinAsConnection`).
+- Filters: `connEventVisibleTo`, `forwardEventVisibleTo`, `execEventVisibleTo`
+  (`pubsub_authz.go`); `ResolveCallers` names them and no longer `server.go:New`.
+- F14: `parentStatusEvent` (`task_event_audience.go`) replaces
+  `redactTaskStatusEvent`. Pin unchanged (sha256 `8a54f82b…`),
+  `TestParentStatusEventLeavesOutExactlyTheListedFields`,
+  `TestParentStatusEventIsBuiltFieldByField`. Negative control run once:
+  removing `SetNoPty` fails the pin on the flag byte (`tmp1381: got 239,
+  want 255`).
+- `go test ./server/... ./pubsub/...` (HARNESS_* unset): ok.
+
 ## Task 3 — Board permits, wrappers, B4 in agentboard, G2
 
 - `Permit` topic field, the five markers, the `Facts` board queries and their

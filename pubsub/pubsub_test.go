@@ -40,6 +40,7 @@ func TestPubSub_OnSubscribeHookFires(t *testing.T) {
 
 	tp := newTestTransport(t)
 	sub := NewSubscriber(objproto.ConnectionID{}, tp)
+	sub.SetAuthorizer(allowAll)
 
 	var (
 		hookCalls int
@@ -217,3 +218,7 @@ func TestPublishSelect_PerSubscriberPayloadTapsGetFullOnce(t *testing.T) {
 		t.Errorf("taps = %q, want exactly one FULL", taps)
 	}
 }
+
+// allowAll is the grant an unset authorizer used to imply (every JOIN, with
+// publish), for a test about the broker rather than about authorization.
+func allowAll(string) JoinGrant { return JoinGrant{Allow: true, Publish: true} }

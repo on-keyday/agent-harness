@@ -99,7 +99,7 @@ func checkCallers(t *testing.T, what string, sites map[string]bool, listed []str
 
 // G3: only the handshake records who a connection is.
 func TestIdentityConstructorsOnlyInHandshake(t *testing.T) {
-	checkCallers(t, "identity constructor", gateCallSites(t, "OperatorIdentity", "TaskIdentity"), gate.IdentityCallers)
+	checkCallers(t, "identity constructor", gateCallSites(t, "OperatorIdentity", "TaskIdentity", "RunnerIdentity"), gate.IdentityCallers)
 }
 
 // G3: a principal outside a request comes only from the listed paths; a

@@ -75,9 +75,10 @@ type Subscriber struct {
 }
 
 // SetAuthorizer installs the per-connection JOIN decision. It is per
-// subscriber, not per broker, because the decision depends on the role the
+// subscriber, not per broker, because the decision depends on who the
 // connection authenticated as, which only its owner knows. Without one every
-// JOIN is allowed and publishes.
+// JOIN is refused: an unset decision source has no allowing value (authz gate
+// spec B4).
 //
 // It runs before the broker lock is taken, so it may reach into server state.
 func (s *Subscriber) SetAuthorizer(f func(topic string) JoinGrant) { s.authorize = f }
@@ -164,7 +165,7 @@ func (ps *PubSub) TapUnsubscribe(topic string, t *Tap) {
 }
 
 func (ps *PubSub) Subscribe(requestID uint32, topic string, nickName string, sub *Subscriber) *protocol.PubSubResponse {
-	grant := JoinGrant{Allow: true, Publish: true}
+	var grant JoinGrant
 	if sub.authorize != nil {
 		grant = sub.authorize(topic)
 	}

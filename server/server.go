@@ -477,6 +477,8 @@ func New(cfg Config) *Server {
 	// (wired here, after taskHandler construction, since runnerHandler is built
 	// just above it).
 	s.runnerHandler.OnRemoteForwardConn = s.taskHandler.handleRemoteForwardConn
+	// A runner the registry accepted holds a runner identity (authz gate P4).
+	s.runnerHandler.OnRunnerRegistered = s.taskHandler.RecordRunnerIdentity
 	// Same wiring, same reason: an out-of-band exec's outcome arrives on the
 	// runner connection and belongs to the registry the TaskHandler holds.
 	s.runnerHandler.OnExecRunFinished = s.taskHandler.handleExecRunFinished
@@ -629,8 +631,7 @@ func New(cfg Config) *Server {
 		// Every other event reaches whom `ls` would show the task to, and the
 		// parent hop gets the redacted row `ls` gives it — one predicate for
 		// the snapshot and the stream, as conns/forwards/execs already have.
-		red := ev
-		redactTaskStatusEvent(&red)
+		red := parentStatusEvent(ev)
 		redPayload := red.MustAppend(nil)
 		pick := func(subCID objproto.ConnectionID) []byte {
 			switch s.taskHandler.taskEventAudience(subCID, taskID) {
@@ -745,15 +746,7 @@ func New(cfg Config) *Server {
 		payload := ev.MustAppend(nil)
 		// Per-subscriber gating: mirrors ConnList's visibility logic.
 		s.pubsub.PublishFiltered("server", topics.ConnsStatus(), payload, func(subCID objproto.ConnectionID) bool {
-			// The same visible set ConnList is given, which is the point: one
-			// predicate for the snapshot and the stream, so a subscriber cannot
-			// be told about a conn the list would deny. VisibleSet answers
-			// all=true for an operator and for a global visibility rank.
-			all, allowed := gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)).VisibleSet()
-			if all {
-				return true
-			}
-			return s.connInfoFor(sc, allowed, false) != nil
+			return s.connEventVisibleTo(subCID, sc)
 		})
 	}
 
@@ -888,13 +881,13 @@ func New(cfg Config) *Server {
 	s.taskHandler.OnForwardEvent = func(kind protocol.StatusEventKind, pf *portForward) {
 		payload := forwardStatusPayload(kind, pf)
 		s.pubsub.PublishFiltered("server", topics.ForwardsStatus(), payload, func(subCID objproto.ConnectionID) bool {
-			return s.taskHandler.forwardVisibleTo(gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)), pf)
+			return s.forwardEventVisibleTo(subCID, pf)
 		})
 	}
 	s.taskHandler.OnExecEvent = func(kind protocol.StatusEventKind, e *execRun) {
 		payload := execStatusPayload(kind, e)
 		s.pubsub.PublishFiltered("server", topics.ExecsStatus(), payload, func(subCID objproto.ConnectionID) bool {
-			return s.taskHandler.execVisibleTo(gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)), e)
+			return s.execEventVisibleTo(subCID, e)
 		})
 	}
 
@@ -1608,7 +1601,7 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 	// Pubsub only flows once the gate has fixed the role (AllowsMessage), so
 	// reading it per JOIN reads the authenticated one.
 	subscriber.SetAuthorizer(func(topic string) pubsub.JoinGrant {
-		return s.authorizeJoin(gate.Role(), session.ConnectionID(), topic)
+		return s.authorizeJoin(s.taskHandler.identityOf(session.ConnectionID()), topic)
 	})
 
 	// Datagrams arrive on their own queue, not through AutoReceive's callback —

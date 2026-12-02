@@ -232,8 +232,16 @@ func (h *TaskHandler) ConnectionEnded(cid objproto.ConnectionID, gen uint64) {
 	h.DropIdleWatchersForConn(cid)
 }
 
+// RecordRunnerIdentity records a runner connection the registry accepted as
+// the runner r (authz gate P4, P-1). Before it a runner connection holds no
+// identity, as every connection does before its handshake records one.
+func (h *TaskHandler) RecordRunnerIdentity(conn ConnHandle, r protocol.RunnerID) {
+	h.recordIdentity(conn.ConnectionID(), h.connGenFor(conn), gate.RunnerIdentity(r))
+}
+
 // recordIdentity is the one write of a connection's identity. Only the
-// handshake functions call it (RecordClientIdentity, RecordCredentialIdentity).
+// handshake functions call it (RecordClientIdentity, RecordCredentialIdentity,
+// RecordRunnerIdentity).
 //
 // gen is the recording connection's own generation (connGenFor).
 func (h *TaskHandler) recordIdentity(cid objproto.ConnectionID, gen uint64, id gate.Identity) {

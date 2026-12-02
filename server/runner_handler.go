@@ -110,6 +110,11 @@ type RunnerHandler struct {
 	// arrives only at the ping timeout. Wired in Server.New.
 	OnRunnerDisplaced func(displaced objproto.ConnectionID)
 
+	// OnRunnerRegistered, when non-nil, is called once the registry accepted
+	// a hello: the connection now holds the runner identity it registered as.
+	// Wired in Server.New to TaskHandler.RecordRunnerIdentity.
+	OnRunnerRegistered func(conn ConnHandle, r protocol.RunnerID)
+
 	// OnConnIdentified, when non-nil, is called after a runner has been
 	// registered via RunnerHello so the server can emit a conn_identified event
 	// on conns.status. Called with the runner's connection ID string.
@@ -221,6 +226,9 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 				h.KickConn(conn.ConnectionID())
 			}
 			return
+		}
+		if h.OnRunnerRegistered != nil {
+			h.OnRunnerRegistered(conn, hello.RunnerId)
 		}
 		if displaced != (objproto.ConnectionID{}) && h.OnRunnerDisplaced != nil {
 			h.OnRunnerDisplaced(displaced)

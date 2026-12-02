@@ -58,7 +58,8 @@ func (t *eventTransport) CreateBidirectionalStream() trsf.BidirectionalStream {
 func subscribeTasksStatus(t *testing.T, s *Server, cid string) *eventStream {
 	t.Helper()
 	tp := &eventTransport{}
-	sub := pubsub.NewSubscriber(objproto.MustParseConnectionID(cid), tp)
+	id := objproto.MustParseConnectionID(cid)
+	sub := joinAsConnection(s, pubsub.NewSubscriber(id, tp), id)
 	if resp := s.pubsub.Subscribe(1, topics.TasksStatus(), "test", sub); uint8(resp.Status) != 0 {
 		t.Fatalf("Subscribe(tasks.status) status=%v", resp.Status)
 	}

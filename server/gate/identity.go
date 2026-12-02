@@ -17,6 +17,10 @@ const (
 	identityOperator
 	// identityTask is an agent or credential connection acting as its task.
 	identityTask
+	// identityRunner is a runner connection that registered as a runner. It
+	// holds no client authority; it names the runner whose messages the
+	// runner routes check against Facts (spec §5.2, §5.7).
+	identityRunner
 )
 
 // Identity is who a connection authenticated as. Only the handshake records
@@ -29,6 +33,7 @@ type Identity struct {
 	// agent. The connection holds its task's authority only while the task's
 	// stored key is this one (Facts.LiveRecord), so a re-key ends it.
 	credKey [32]byte
+	runner  protocol.RunnerID
 }
 
 // OperatorIdentity is a connection that proved the operator PSK (or a server
@@ -43,6 +48,25 @@ func TaskIdentity(task protocol.TaskID, credKey [32]byte) Identity {
 	}
 	return Identity{kind: identityTask, task: task, credKey: credKey}
 }
+
+// RunnerIdentity is a connection a runner registered on. A zero runner id is
+// no identity.
+func RunnerIdentity(r protocol.RunnerID) Identity {
+	if r.IsZero() {
+		return Identity{}
+	}
+	return Identity{kind: identityRunner, runner: r}
+}
+
+// Runner is the runner a runner identity names.
+func (i Identity) Runner() (protocol.RunnerID, bool) {
+	return i.runner, i.kind == identityRunner
+}
+
+// Client reports whether the identity is a client's — the operator or a task
+// — the identities that may speak to the server as a client (join a pubsub
+// topic). A runner and no identity are not.
+func (i Identity) Client() bool { return i.kind == identityOperator || i.kind == identityTask }
 
 // Task is the task the connection acts as: zero for the operator and for no
 // identity. Attribution only — it says nothing about what the task holds.

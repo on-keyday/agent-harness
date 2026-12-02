@@ -30,15 +30,43 @@ func (h *TaskHandler) taskEventAudience(subCID objproto.ConnectionID, taskHex st
 	return audienceNone
 }
 
-// redactTaskStatusEvent strips an event to what a parent-hop row keeps, as
-// parentRow does for the List row: status, kind and the live
-// counters stay, and so do lifecycle and the program's state/kind
-// (liveness); the progress line, the title and the program's msg are content
-// and go.
-func redactTaskStatusEvent(ev *protocol.TaskStatusEvent) {
-	ev.SetProgress(nil)
-	ev.ProgressAt = 0
-	ev.ProgressAgeMs = 0
-	ev.SetTitle(nil)
-	ev.SetProgramMsg(nil)
+// parentStatusEvent is the event a parent hop is sent, as parentRow is the
+// row its `ls` gets: built from the zero event by named fields, so a field
+// TaskStatusEvent gains later is absent here until it is named (D18, F14).
+// Status, kind and the live counters stay, and so do lifecycle and the
+// program's state/kind (liveness); the progress line, the title and the
+// program's msg are content and are left out.
+func parentStatusEvent(full protocol.TaskStatusEvent) protocol.TaskStatusEvent {
+	ev := protocol.TaskStatusEvent{
+		Kind:                full.Kind,
+		TaskId:              full.TaskId,
+		Ts:                  full.Ts,
+		TaskStatus:          full.TaskStatus,
+		TaskKind:            full.TaskKind,
+		ExitCode:            full.ExitCode,
+		LastOutputAt:        full.LastOutputAt,
+		OutputIdleMs:        full.OutputIdleMs,
+		Viewers:             full.Viewers,
+		Cowriters:           full.Cowriters,
+		Lifecycle:           full.Lifecycle,
+		LifecycleAt:         full.LifecycleAt,
+		LifecycleAgeMs:      full.LifecycleAgeMs,
+		ProgramState:        full.ProgramState,
+		ProgramKind:         full.ProgramKind,
+		RunMode:             full.RunMode,
+		EndReason:           full.EndReason,
+		DeadlineNs:          full.DeadlineNs,
+		DeadlineRemainingMs: full.DeadlineRemainingMs,
+		Run:                 full.Run,
+	}
+	ev.SetLiveTerminal(full.LiveTerminal())
+	ev.SetRecording(full.Recording())
+	ev.SetReservedOneshot(full.ReservedOneshot())
+	ev.SetNoPty(full.NoPty())
+	ev.SetReserved(full.Reserved())
+	ev.SetSchedulePresent(full.SchedulePresent())
+	if id := full.ScheduleId(); id != nil {
+		ev.SetScheduleId(*id)
+	}
+	return ev
 }

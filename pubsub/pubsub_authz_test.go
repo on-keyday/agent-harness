@@ -82,14 +82,29 @@ func TestSubscribe_RefusedJoinMakesNoSubscription(t *testing.T) {
 	}
 }
 
+// B4 (authz gate spec §6.1): a subscriber with no authorizer joins nothing.
+// The unset decision source has no allowing value; production always sets one.
+func TestSubscribe_NoAuthorizerRefuses(t *testing.T) {
+	ps := NewPubSub(slog.Default())
+	hooked := false
+	ps.OnSubscribe = func(string, func([]byte) error) { hooked = true }
+	sub := NewSubscriber(objproto.ConnectionID{}, newWriter())
+	resp := ps.Subscribe(3, "t", "nick", sub)
+	if resp.Status != protocol.Status_Forbidden || resp.RequestId != 3 {
+		t.Fatalf("JOIN with no authorizer answered %v (request %d), want Forbidden for request 3", resp.Status, resp.RequestId)
+	}
+	if len(sub.topics) != 0 || len(ps.topics) != 0 || hooked {
+		t.Errorf("a refused JOIN left a subscription: sub=%v broker=%v hooked=%v", sub.topics, ps.topics, hooked)
+	}
+}
+
 // Without Publish a subscriber's writes reach nobody, taps included.
 func TestSubscribe_WritesWithoutPublishAreDropped(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		grant   *JoinGrant // nil = no authorizer
+		grant   *JoinGrant
 		publish bool
 	}{
-		{"no authorizer publishes", nil, true},
 		{"Publish publishes", &JoinGrant{Allow: true, Publish: true}, true},
 		{"read-only drops", &JoinGrant{Allow: true}, false},
 	} {
@@ -103,10 +118,8 @@ func TestSubscribe_WritesWithoutPublishAreDropped(t *testing.T) {
 
 			tp := newWriter("one", "two")
 			sub := NewSubscriber(objproto.ConnectionID{}, tp)
-			if tc.grant != nil {
-				g := *tc.grant
-				sub.SetAuthorizer(func(string) JoinGrant { return g })
-			}
+			g := *tc.grant
+			sub.SetAuthorizer(func(string) JoinGrant { return g })
 			if resp := ps.Subscribe(1, "t", "nick", sub); resp.Status != protocol.Status_Ok {
 				t.Fatalf("Subscribe: %v", resp.Status)
 			}

@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"reflect"
 	"testing"
 
@@ -101,8 +104,7 @@ func TestParentStatusEventMatchesClearReference(t *testing.T) {
 		t.Errorf("reference parent event sha256 = %x, pinned %s: the fixture, the encoding or the reference changed",
 			sum, parentStatusEventPinSHA256)
 	}
-	got := populatedTaskStatusEvent(t)
-	redactTaskStatusEvent(&got)
+	got := parentStatusEvent(populatedTaskStatusEvent(t))
 	if gotBytes := encodeTaskStatusEvent(t, got); string(gotBytes) != string(wantBytes) {
 		t.Errorf("parent event differs from the clearing reference:\n%s", statusEventFieldDiff(got, want))
 	}
@@ -124,4 +126,49 @@ func statusEventFieldDiff(got, want protocol.TaskStatusEvent) string {
 		}
 	}
 	return out
+}
+
+// parentStatusEventLeftOut is every TaskStatusEvent field the parent hop's
+// event leaves out: the progress line, the title and the program's message
+// are content. A field added later is left out too, until parentStatusEvent
+// names it; this test then names it (D18).
+var parentStatusEventLeftOut = map[string]bool{
+	"ProgressLen": true, "Progress": true, "ProgressAt": true, "ProgressAgeMs": true,
+	"TitleLen": true, "Title": true, "ProgramMsgLen": true, "ProgramMsg": true,
+}
+
+func TestParentStatusEventLeavesOutExactlyTheListedFields(t *testing.T) {
+	ev := parentStatusEvent(populatedTaskStatusEvent(t))
+	rv := reflect.ValueOf(ev)
+	for i := 0; i < rv.NumField(); i++ {
+		name := rv.Type().Field(i).Name
+		switch zero := rv.Field(i).IsZero(); {
+		case zero && !parentStatusEventLeftOut[name]:
+			t.Errorf("TaskStatusEvent.%s is absent from the parent hop's event: a field parentStatusEvent does not name is left out (D18). "+
+				"Name it in parentStatusEvent if a confined caller may see it of its creator, or list it in parentStatusEventLeftOut", name)
+		case !zero && parentStatusEventLeftOut[name]:
+			t.Errorf("TaskStatusEvent.%s is listed as left out but the parent hop's event carries it", name)
+		}
+	}
+}
+
+// parentStatusEvent starts from the zero event and reads the full one only
+// field by field (the scan parentRow is held to).
+func TestParentStatusEventIsBuiltFieldByField(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "task_event_audience.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fn *ast.FuncDecl
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "parentStatusEvent" {
+			fn = fd
+		}
+	}
+	if fn == nil {
+		t.Fatal("parentStatusEvent not found in task_event_audience.go")
+	}
+	for _, problem := range wholesaleCopies(fn) {
+		t.Errorf("parentStatusEvent: %s", problem)
+	}
 }

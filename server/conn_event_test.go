@@ -475,7 +475,7 @@ func TestConnEvents_PublishFilteredDelivery(t *testing.T) {
 func subscribeConnsStatus(t *testing.T, s *Server, cid objproto.ConnectionID) *recordingStream {
 	t.Helper()
 	tp := &recordingTransport{}
-	sub := pubsub.NewSubscriber(cid, tp)
+	sub := joinAsConnection(s, pubsub.NewSubscriber(cid, tp), cid)
 	resp := s.pubsub.Subscribe(1, topics.ConnsStatus(), "test", sub)
 	if uint8(resp.Status) != 0 { // pubsub/protocol.Status_Ok == 0
 		t.Fatalf("Subscribe(conns.status) status=%v", resp.Status)

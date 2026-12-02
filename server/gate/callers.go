@@ -7,11 +7,12 @@ package gate
 // column: what makes the list a control is that changing it is a change to
 // this directory, which is shown when it lands.
 
-// IdentityCallers may call OperatorIdentity / TaskIdentity: the handshake
-// functions that record who a connection authenticated as.
+// IdentityCallers may call OperatorIdentity / TaskIdentity / RunnerIdentity:
+// the handshake functions that record who a connection authenticated as.
 var IdentityCallers = []string{
 	"gate_facts.go:RecordClientIdentity",
 	"gate_facts.go:RecordCredentialIdentity",
+	"gate_facts.go:RecordRunnerIdentity",
 }
 
 // ResolveCallers may call Resolve: the server paths that need a connection's
@@ -21,9 +22,11 @@ var ResolveCallers = []string{
 	// the connection alone.
 	"agent_taskcontrol.go:boardState",
 	// pubsub: the notifications JOIN, and the per-publish filters of the
-	// conns / forwards / execs status topics (closures in New).
-	"pubsub_authz.go:seesEverything",
-	"server.go:New",
+	// conns / forwards / execs status topics.
+	"pubsub_authz.go:seesEverythingAs",
+	"pubsub_authz.go:connEventVisibleTo",
+	"pubsub_authz.go:forwardEventVisibleTo",
+	"pubsub_authz.go:execEventVisibleTo",
 	"task_event_audience.go:taskEventAudience",
 	// Closing a credential's connections that hold nothing any more.
 	"server.go:dropStaleCredentialConns",
