@@ -17,7 +17,7 @@ var (
 // records which tasks the wake callback fired for.
 func newExcludeBoard(t *testing.T, topic string) (b *Board, a, bc *ConnState, woken *[]protocol.TaskID) {
 	t.Helper()
-	b = New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b = newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	t.Cleanup(b.Close)
 	var got []protocol.TaskID
 	b.SetOnDeliver(func(_ protocol.RunnerID, tid protocol.TaskID) { got = append(got, tid) })

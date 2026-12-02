@@ -12,7 +12,7 @@ var testRid protocol.RunnerID
 var testTid protocol.TaskID
 
 func TestBoard_SendThenInboxReturnsMessage(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -29,7 +29,7 @@ func TestBoard_SendThenInboxReturnsMessage(t *testing.T) {
 }
 
 func TestBoard_WaitBlocksUntilMessageArrives(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -51,7 +51,7 @@ func TestBoard_WaitBlocksUntilMessageArrives(t *testing.T) {
 }
 
 func TestBoard_WaitTimesOut(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -66,7 +66,7 @@ func TestBoard_WaitTimesOut(t *testing.T) {
 }
 
 func TestBoard_PayloadTooLargeRejected(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 4})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 4})
 	defer b.Close()
 	if _, _, err := b.Send("topic/big", []byte("toolong"), testRid, testTid, "test-host", "", 0); err == nil {
 		t.Fatal("expected payload_too_large error")
@@ -78,7 +78,7 @@ func TestBoard_PayloadTooLargeRejected(t *testing.T) {
 // agent reconnect for the same (rid, tid) sees previously-subscribed topics.
 // This is what the dogfood UserPromptSubmit hook relies on.
 func TestBoard_SubscriptionSurvivesDetach(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	rid, tid := protocol.RunnerID{}, protocol.TaskID{}
@@ -106,7 +106,7 @@ func TestBoard_SubscriptionSurvivesDetach(t *testing.T) {
 }
 
 func TestBoard_RegisterTaskSeedsSelfTopic(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid protocol.RunnerID
@@ -134,7 +134,7 @@ func TestBoard_RegisterTaskSeedsSelfTopic(t *testing.T) {
 }
 
 func TestBoard_RegisterTaskReseedsSelfTopicOnRunnerChange(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid1 protocol.RunnerID
@@ -179,7 +179,7 @@ func TestBoard_RegisterTaskReseedsSelfTopicOnRunnerChange(t *testing.T) {
 // change reordered these writes or dropped the Attach overwrite, this test
 // fails instead of silently shipping empty attribution.
 func TestBoard_AttachHostOverridesRegisterTaskSeed(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid protocol.RunnerID
@@ -239,7 +239,7 @@ func TestBoard_AttachHostOverridesRegisterTaskSeed(t *testing.T) {
 // subscription set, so a subsequent reconnect with the same (rid, tid) does
 // NOT see the old subscriptions.
 func TestBoard_RevokeDestroysTaskState(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	rid, tid := protocol.RunnerID{}, protocol.TaskID{}
@@ -269,7 +269,7 @@ func TestBoard_RevokeDestroysTaskState(t *testing.T) {
 // preserving both a topic another task still subscribes to and one that still
 // holds messages an operator could read (Amendment 2026-09-18d).
 func TestBoard_RevokeEvictsOrphanedTopics(t *testing.T) {
-	b := New(Config{RingN: 4, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 4, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid1, rid2 protocol.RunnerID
@@ -328,7 +328,7 @@ func TestBoard_RevokeEvictsOrphanedTopics(t *testing.T) {
 // promises it and a self-ping to one's own chat.<short-id> must read as 1, not
 // 0.
 func TestBoard_SendReportsDeliveredTo(t *testing.T) {
-	b := New(Config{RingN: 4, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 4, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid1, rid2 protocol.RunnerID
@@ -379,7 +379,7 @@ func TestBoard_SendReportsDeliveredTo(t *testing.T) {
 // other subscriber — so the server's task_wake hook reaches the publisher
 // and a self-send on one's own chat.<short-id> works as a self-ping.
 func TestBoard_SendFiresOnDeliverForPublisherToo(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	var pubRid, subRid protocol.RunnerID
@@ -436,7 +436,7 @@ func TestBoard_SendFiresOnDeliverForPublisherToo(t *testing.T) {
 }
 
 func TestBoard_PurgeTopicDropsRetainedAndKeepsCursorValid(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -488,7 +488,7 @@ func TestBoard_PurgeTopicDropsRetainedAndKeepsCursorValid(t *testing.T) {
 }
 
 func TestBoard_PurgeSeqAndListRetained(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -564,7 +564,7 @@ func protoTaskIDFromBoard(t protocol.TaskID) protocol.TaskID {
 // with no SeqSeed (the value tests and pre-fix callers pass), the first
 // published message still gets seq 1.
 func TestBoard_SeqSeedDefaultsToLegacy(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	seq, _, err := b.Send("topic/first", []byte("x"), testRid, testTid, "test-host", "", 0)
 	if err != nil {
@@ -584,7 +584,7 @@ func TestBoard_SeqSeedDefaultsToLegacy(t *testing.T) {
 // stale cursor valid.
 func TestBoard_SeqSeedKeepsCursorValidAcrossRestart(t *testing.T) {
 	// Boot 1: publish enough to advance a consumer cursor to a high value.
-	b1 := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b1 := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	c1 := b1.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	_ = b1.Subscribe(c1, "chat.task")
 	var cursor uint64
@@ -603,7 +603,7 @@ func TestBoard_SeqSeedKeepsCursorValidAcrossRestart(t *testing.T) {
 	// Without the seed this new board would restart at seq 0 and the message
 	// below would get seq 1 <= cursor, so Inbox(c2, cursor) would return it
 	// as empty — the bug.
-	b2 := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024, SeqSeed: cursor + 1000})
+	b2 := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024, SeqSeed: cursor + 1000})
 	defer b2.Close()
 	c2 := b2.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	_ = b2.Subscribe(c2, "chat.task")
@@ -627,7 +627,7 @@ func TestBoard_SeqSeedKeepsCursorValidAcrossRestart(t *testing.T) {
 // taskState, so a message published under the old profile must keep reporting
 // the old profile after the same (rid, tid) re-attaches under a new one.
 func TestBoard_RetainedProfileFrozenAcrossReattach(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	first := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "codex")
@@ -669,7 +669,7 @@ func TestBoard_RetainedProfileFrozenAcrossReattach(t *testing.T) {
 }
 
 func TestBoard_Send_RetainsInReplyTo(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	var rid protocol.RunnerID
 	rid.Id = [16]byte{1}
@@ -693,7 +693,7 @@ func TestBoard_Send_RetainsInReplyTo(t *testing.T) {
 }
 
 func TestBoard_LookupSeq_AcrossTopics(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	var rid protocol.RunnerID
 	rid.Id = [16]byte{1}
@@ -721,7 +721,7 @@ func TestBoard_LookupSeq_AcrossTopics(t *testing.T) {
 }
 
 func TestBoard_LookupSeq_Unknown(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	if _, _, ok := b.LookupSeq(0); ok {
 		t.Error("LookupSeq(0) ok = true, want false")
@@ -733,7 +733,7 @@ func TestBoard_LookupSeq_Unknown(t *testing.T) {
 
 func TestBoard_LookupSeq_GoneAfterEviction(t *testing.T) {
 	// RingN 2: the third send pushes the first out of the ring.
-	b := New(Config{RingN: 2, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 2, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	var rid protocol.RunnerID
 	rid.Id = [16]byte{1}
@@ -755,7 +755,7 @@ func TestBoard_LookupSeq_GoneAfterEviction(t *testing.T) {
 }
 
 func TestBoard_LookupSeq_GoneAfterPurge(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	var rid protocol.RunnerID
 	rid.Id = [16]byte{1}

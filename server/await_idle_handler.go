@@ -93,8 +93,7 @@ func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, p gate.Principal, target 
 		// publish to itself (reach spec §2). An operator connection has no
 		// principal task and is not reach-checked, like the rest of the
 		// operator face.
-		if !p.IsOperator() &&
-			!h.Board.Publishable(h.boardState(conn), topic) {
+		if _, ok := p.RequireBoardReach(conn.ConnectionID(), topic); !ok {
 			h.denyTaskControl(conn, protocol.TaskControlKind_AwaitIdle, requestID, authority.RequestNeed(req).Later[0].Report)
 			return
 		}

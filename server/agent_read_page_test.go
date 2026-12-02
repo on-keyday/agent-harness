@@ -5,6 +5,8 @@ import (
 
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // agentPageHandler is a board with a store and one attached agent, which
@@ -16,7 +18,10 @@ func agentPageHandler(t *testing.T, topic string, retained bool) (*TaskHandler, 
 	var tid protocol.TaskID
 	rid.Id[0], tid.Id[0] = 0xAA, 0xBB
 	st := h.Board.Attach(rid, tid, "testhost", "bash")
-	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return st }
+	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return st }
+	// The agent's connection acts as the task its board identity names, as
+	// its handshake records it.
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(tid, [32]byte{}))
 	if retained {
 		if err := h.Board.Retain(topic, agentboard.Retention{Forever: true}); err != nil {
 			t.Fatal(err)
@@ -32,7 +37,7 @@ func readPage(t *testing.T, h *TaskHandler, conn *fakeConn, topic string, before
 	t.Helper()
 	r := &protocol.AgentReadPageRequest{BeforeSeq: before, Limit: limit}
 	r.SetTopic([]byte(topic))
-	h.handleAgentReadPage(conn, 1, r)
+	h.handleAgentReadPage(conn, 1, pOf(h, conn.ConnectionID()), r)
 	resp := lastTaskControlResponse(t, conn)
 	got := resp.AgentReadPage()
 	if got == nil {

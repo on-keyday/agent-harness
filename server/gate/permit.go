@@ -15,8 +15,10 @@ import (
 type Permit[L any] struct {
 	target    string
 	object    uint64
+	topic     string // the board topic a board permit covers; "" for none
 	anyTarget bool
 	anyObject bool
+	anyTopic  bool
 	ok        bool
 }
 
@@ -34,6 +36,12 @@ func (p Permit[L]) Target() string { return p.target }
 // record run), so an effect acts on that one rather than resolving it again.
 func (p Permit[L]) Object() uint64 { return p.object }
 
+// CoversTopic reports whether the permit was checked against a board topic,
+// this one. No permit covers the empty topic.
+func (p Permit[L]) CoversTopic(topic string) bool {
+	return p.ok && topic != "" && (p.anyTopic || p.topic == topic)
+}
+
 func permitFor[L any](target string, object uint64) Permit[L] {
 	return Permit[L]{target: target, object: object, ok: true}
 }
@@ -45,9 +53,15 @@ func TestPermit[L any](target string, object uint64) Permit[L] {
 	return Permit[L]{target: target, object: object, anyTarget: target == "", anyObject: object == 0, ok: true}
 }
 
+// TestTopicPermit is TestPermit for a board permit: "" covers every actor and
+// every topic. The server's guard test (G4) refuses a call to it from any
+// non-test server file.
+func TestTopicPermit[L any](actor, topic string) Permit[L] {
+	return Permit[L]{target: actor, topic: topic, anyTarget: actor == "", anyObject: true, anyTopic: topic == "", ok: true}
+}
+
 // Markers named after the later requirement (authority.LaterID) they
-// discharge. Board reach and grant reach are phase 4's, with the board
-// wrappers.
+// discharge.
 type (
 	ForwardDirection struct{}
 	RecordRetention  struct{}
@@ -55,6 +69,12 @@ type (
 	// ScheduleState: the power a schedule's state needs (SchedulePower,
 	// ScheduleRunPower) was held, for the schedule it names.
 	ScheduleState struct{}
+	// BoardReach: the acting task may publish on the topic (agentboard's
+	// Publishable / PublishableBy), or the caller is the operator.
+	BoardReach struct{}
+	// GrantReach: the acting task may hand out publishing on the topic
+	// (agentboard's GrantableBy), or the caller is the operator.
+	GrantReach struct{}
 )
 
 // Markers for the clauses a route defers to its handler (D11): the handler

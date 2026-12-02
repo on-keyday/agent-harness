@@ -17,7 +17,7 @@ func taskIDFromByte(b byte) protocol.TaskID {
 
 func newRetractBoard(t *testing.T) *Board {
 	t.Helper()
-	b := New(Config{RingN: 4, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 4, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	t.Cleanup(b.Close)
 	return b
 }
@@ -322,7 +322,7 @@ func payloadsOf(msgs []RetainedMessage) []string {
 // past its last subscriber still dies at the same moment it always would have.
 // The exemption blocks the EARLY deletion; it does not extend the lifetime.
 func TestRetract_KeptTopicStillTTLEvicts(t *testing.T) {
-	b := New(Config{RingN: 4, TopicTTL: 300 * time.Millisecond, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 4, TopicTTL: 300 * time.Millisecond, MaxTopics: 16, MaxPayload: 1024})
 	t.Cleanup(b.Close)
 	author := taskIDFromByte(1)
 	worker := taskIDFromByte(2)
@@ -358,7 +358,7 @@ func TestRetract_KeptTopicStillTTLEvicts(t *testing.T) {
 // "harmless, it TTL-evicts like any quiet topic" that PurgeSeq already relies
 // on.
 func TestRetract_EmptiedWithdrawnListLeavesNoLiveTopic(t *testing.T) {
-	b := New(Config{RingN: 4, TopicTTL: 300 * time.Millisecond, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 4, TopicTTL: 300 * time.Millisecond, MaxTopics: 16, MaxPayload: 1024})
 	t.Cleanup(b.Close)
 	author := taskIDFromByte(1)
 	worker := taskIDFromByte(2)

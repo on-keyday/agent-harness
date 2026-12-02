@@ -47,7 +47,7 @@ func (b *Board) SubscribeTask(tid protocol.TaskID, topic string) error {
 	if topic == "" {
 		return ErrNotPermitted
 	}
-	if r := b.reachSource(); r != nil && !b.readableFor(r, tid, topic) {
+	if r := b.reachSource(); r == nil || !b.readableFor(r, tid, topic) {
 		return ErrNotPermitted
 	}
 	states := b.statesOf(tid)
@@ -87,7 +87,7 @@ func (b *Board) joinable(tid protocol.TaskID, topic string) bool {
 	}
 	if x, ok := parseTreeTopic(topic); ok {
 		r := b.reachSource()
-		return r == nil || b.member(r, tid, x)
+		return r != nil && b.member(r, tid, x)
 	}
 	return true
 }

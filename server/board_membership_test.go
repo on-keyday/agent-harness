@@ -68,7 +68,7 @@ func TestBoardMembership_Operator(t *testing.T) {
 	if s := membershipStatus(t, membership(t, h, conn, target, "grp", protocol.BoardMembershipOp_Join)); s != protocol.BoardMembershipStatus_Ok {
 		t.Fatal(s)
 	}
-	h.handleBoardSubscribers(conn, 1, "grp")
+	h.handleBoardSubscribers(conn, 1, gate.TestObserving(), "grp")
 	resp := lastTaskControlResponse(t, conn)
 	var body protocol.BoardSubscribersBody
 	conn.streamBody(t, resp.BoardSubscribers().StreamId, &body)

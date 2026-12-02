@@ -143,9 +143,9 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// board_peer opens the chat.<id> of tasks in its target set (reach spec
 	// D16); the board's reach source resolves it through authority.ActionSet by name.
 	protocol.Capability_BoardPeer: {kind: capResolvedLiteral},
-	// board_member names the task it subscribes or joins; the handler checks
-	// that task against this bit's own scope.
-	protocol.Capability_BoardMember: {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_BoardMembership)"},
+	// board_member names the task it subscribes or joins; gate.RequireBoardMember
+	// checks that task against this bit's own scope.
+	protocol.Capability_BoardMember: {kind: capResolvedVia, via: ".RequireBoardMember("},
 	// The record bits name the task whose record they act on; the handlers
 	// check that task against the bit's own scope (and its exclude_self).
 	// recordBit is chosen by the request's direction (keep, switch).
@@ -203,7 +203,7 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") ||
 			strings.Contains(line, ".RequireRekey(") || strings.Contains(line, ".RequireResumeTarget(") ||
 			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".ScheduleManaged(") ||
-			strings.Contains(line, ".ScheduleRunReached(") {
+			strings.Contains(line, ".ScheduleRunReached(") || strings.Contains(line, ".RequireBoardMember(") {
 			out = append(out, line)
 		}
 	}

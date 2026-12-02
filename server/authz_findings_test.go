@@ -220,7 +220,7 @@ func TestAuthzFindingF6BoardAfterVisibilityRevocation(t *testing.T) {
 	c := &fakeConn{id: cid}
 	tid := hexToTaskID(t, actor)
 	state := f.h.Board.AttachTicketless(protocol.RunnerID{}, tid)
-	f.h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return state }
+	f.h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return state }
 	topic := agentboard.SelfTopic(tid)
 	r := awaitProgressReply(t, c, armProgress(t, f.h, c, f.tHex, 0, protocol.AwaitSink_Board, topic))
 	if r.Status != protocol.AwaitProgressStatus_Armed {

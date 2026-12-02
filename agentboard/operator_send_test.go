@@ -99,7 +99,7 @@ func TestBoard_SubscribeRefusesOperatorTopic(t *testing.T) {
 
 func newOperatorTestBoard(t *testing.T) *Board {
 	t.Helper()
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	t.Cleanup(b.Close)
 	return b
 }

@@ -36,13 +36,16 @@ type fakeFacts struct {
 
 	recordDefault bool
 	schedules     map[string]StoredSchedule
+	board         fakeBoard
 }
 
 func newFakeFacts() *fakeFacts {
-	return &fakeFacts{tasks: map[string]fakeTask{}, ended: map[string]bool{}, runs: map[string]uint32{},
+	f := &fakeFacts{tasks: map[string]fakeTask{}, ended: map[string]bool{}, runs: map[string]uint32{},
 		forwards: map[uint64]ForwardFacts{}, execs: map[uint64]ExecFacts{},
 		retention: map[string]fakeRetention{}, gens: map[objproto.ConnectionID]uint64{},
 		runners: map[objproto.ConnectionID]protocol.RunnerID{}, schedules: map[string]StoredSchedule{}}
+	f.board.init()
+	return f
 }
 
 func (f *fakeFacts) RecordDefault() bool { return f.recordDefault }
@@ -137,4 +140,48 @@ func family() (f *fakeFacts, p, c, g, u protocol.TaskID) {
 	g = f.add(3, c, all)
 	u = f.add(4, protocol.TaskID{}, all)
 	return
+}
+
+// fakeBoard answers the board's reach decisions (agentboard's, through
+// Facts) from sets: a connection's decisions keyed "cid|topic", a task's
+// keyed "hex|topic".
+type fakeBoard struct {
+	publishable, readable, subscribes map[string]bool // cid|topic
+	publishableBy, grantableBy        map[string]bool // task hex|topic
+	seqTopic                          map[uint64]string
+	archiveTopic                      map[string]string
+}
+
+func (b *fakeBoard) init() {
+	if b.publishable == nil {
+		*b = fakeBoard{publishable: map[string]bool{}, readable: map[string]bool{}, subscribes: map[string]bool{},
+			publishableBy: map[string]bool{}, grantableBy: map[string]bool{},
+			seqTopic: map[uint64]string{}, archiveTopic: map[string]string{}}
+	}
+}
+
+func cidKey(cid objproto.ConnectionID, topic string) string { return cid.String() + "|" + topic }
+
+func (f *fakeFacts) BoardPublishable(cid objproto.ConnectionID, topic string) bool {
+	return f.board.publishable[cidKey(cid, topic)]
+}
+func (f *fakeFacts) BoardReadable(cid objproto.ConnectionID, topic string) bool {
+	return f.board.readable[cidKey(cid, topic)]
+}
+func (f *fakeFacts) BoardSubscribes(cid objproto.ConnectionID, topic string) bool {
+	return f.board.subscribes[cidKey(cid, topic)]
+}
+func (f *fakeFacts) BoardPublishableBy(task protocol.TaskID, topic string) bool {
+	return f.board.publishableBy[hexOf(task)+"|"+topic]
+}
+func (f *fakeFacts) BoardGrantableBy(task protocol.TaskID, topic string) bool {
+	return f.board.grantableBy[hexOf(task)+"|"+topic]
+}
+func (f *fakeFacts) BoardSeqTopic(seq uint64) (string, bool) {
+	t, ok := f.board.seqTopic[seq]
+	return t, ok
+}
+func (f *fakeFacts) BoardArchiveTopic(id string) (string, bool) {
+	t, ok := f.board.archiveTopic[id]
+	return t, ok
 }

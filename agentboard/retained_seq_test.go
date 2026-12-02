@@ -10,7 +10,7 @@ import (
 // only with the sender, which is all in_reply_to validation needs; a reader
 // needs the body and the topic it came from.
 func TestBoard_Retained_FindsMessageAcrossTopics(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	if _, _, err := b.Send("topic/a", []byte("first"), testRid, testTid, "h", "", 0); err != nil {
@@ -41,7 +41,7 @@ func TestBoard_Retained_FindsMessageAcrossTopics(t *testing.T) {
 // case the read path reports as not_found, and it is the likely one — a
 // pointer handed out with a message outlives the message.
 func TestBoard_Retained_MissesEvictedMessage(t *testing.T) {
-	b := New(Config{RingN: 2, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 2, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	first, _, err := b.Send("topic/a", []byte("1"), testRid, testTid, "h", "", 0)
@@ -62,7 +62,7 @@ func TestBoard_Retained_MissesEvictedMessage(t *testing.T) {
 // TestBoard_Retained_RejectsZeroSeq mirrors LookupSeq: seq 0 is the wire's
 // "no message" sentinel, never an entry.
 func TestBoard_Retained_RejectsZeroSeq(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	if _, ok := b.Retained(0); ok {
 		t.Error("Retained(0) reported a message")

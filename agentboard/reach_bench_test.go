@@ -20,7 +20,7 @@ import (
 
 func reachBenchBoard(b *testing.B) *Board {
 	b.Helper()
-	board := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 1024, MaxPayload: 1 << 20})
+	board := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 1024, MaxPayload: 1 << 20})
 	b.Cleanup(func() { board.Close() })
 	return board
 }

@@ -5,13 +5,14 @@ import (
 
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 func TestBoardPublish_StampsOperatorAndPrincipal(t *testing.T) {
 	h, _ := newBoardTestHandler(t)
 	var by protocol.TaskID
 	by.Id[0] = 5
-	seq, _, st := h.boardPublish(by, "chat.op1", []byte("hi"), 0, "", false, false, false)
+	seq, _, st := h.boardPublish(gate.TestPermit[gate.KindAdmitted]("", 0), by, "chat.op1", []byte("hi"), 0, "", false, false, false)
 	if st != protocol.SendStatus_Ok {
 		t.Fatalf("status = %v", st)
 	}
@@ -26,7 +27,7 @@ func TestBoardPublish_RepliesToAgentWithoutTopic(t *testing.T) {
 	var agentTid protocol.TaskID
 	agentTid.Id[0] = 0xab
 	parent, _, _ := h.Board.Send("shared", []byte("q"), protocol.RunnerID{}, agentTid, "h", "claude", 0)
-	seq, _, st := h.boardPublish(protocol.TaskID{}, "", []byte("a"), parent, agentboard.OperatorTopic, false, false, false)
+	seq, _, st := h.boardPublish(gate.TestPermit[gate.KindAdmitted]("", 0), protocol.TaskID{}, "", []byte("a"), parent, agentboard.OperatorTopic, false, false, false)
 	if st != protocol.SendStatus_Ok {
 		t.Fatalf("status = %v", st)
 	}
@@ -111,7 +112,7 @@ func TestHandleBoardRead_CarriesSenderKind(t *testing.T) {
 		agentboard.WithSenderKind(protocol.SenderKind_Operator)); err != nil {
 		t.Fatal(err)
 	}
-	h.handleBoardRead(conn, 1, "chat.sk", 0, 0)
+	h.handleBoardRead(conn, 1, gate.TestObserving(), "chat.sk", 0, 0)
 	br := boardReadResp(t, conn)
 	if br == nil {
 		t.Fatal("no board_read variant")

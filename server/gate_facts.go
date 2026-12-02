@@ -387,3 +387,49 @@ func (h *TaskHandler) RecordCredentialIdentity(cid objproto.ConnectionID, conn C
 	}
 	return protocol.ClientHelloStatus_Ok
 }
+
+// The board's reach decisions (gate.Facts), agentboard's own, for the board
+// state the connection holds (boardStateOf) or for a task named by id. A
+// server with no board answers no.
+
+func (f gateFacts) BoardPublishable(cid objproto.ConnectionID, topic string) bool {
+	st := f.h.boardStateOf(cid)
+	return st != nil && f.h.Board != nil && f.h.Board.Publishable(st, topic)
+}
+
+func (f gateFacts) BoardReadable(cid objproto.ConnectionID, topic string) bool {
+	st := f.h.boardStateOf(cid)
+	return st != nil && f.h.Board != nil && f.h.Board.Readable(st, topic)
+}
+
+func (f gateFacts) BoardSubscribes(cid objproto.ConnectionID, topic string) bool {
+	st := f.h.boardStateOf(cid)
+	return st != nil && f.h.Board != nil && f.h.Board.Subscribes(st, topic)
+}
+
+func (f gateFacts) BoardPublishableBy(task protocol.TaskID, topic string) bool {
+	return f.h.Board != nil && f.h.Board.PublishableBy(task, topic)
+}
+
+func (f gateFacts) BoardGrantableBy(task protocol.TaskID, topic string) bool {
+	return f.h.Board != nil && f.h.Board.GrantableBy(task, topic)
+}
+
+func (f gateFacts) BoardSeqTopic(seq uint64) (string, bool) {
+	if f.h.Board == nil {
+		return "", false
+	}
+	m, ok := f.h.Board.Retained(seq)
+	return m.Topic, ok
+}
+
+func (f gateFacts) BoardArchiveTopic(id string) (string, bool) {
+	if f.h.Board == nil {
+		return "", false
+	}
+	info, ok, err := f.h.Board.ArchiveOf(id)
+	if err != nil || !ok {
+		return "", false
+	}
+	return info.Topic, true
+}

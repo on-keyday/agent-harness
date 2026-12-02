@@ -37,11 +37,13 @@ package gate
 //   - killPortForward (its ForwardDirection permit, checked against the
 //     forward it reads) and runnersOnKey (the runners on a key the caller's
 //     runner_enroll reach admitted; its callers are in ReadHelperCallers).
-//   - Board reads (spec §5.7: reach stays agentboard's): the agent verbs
-//     decide with Readable / Subscribes / the caller's own board identity
-//     before reading; the operator's board verbs are admitted for every
-//     topic by board_observe. Their read wrappers are P4's, built with the
-//     board effects' wrappers (spec Amendment 2026-12-01 (2), D17).
+//   - The board (spec §5.7: reach stays agentboard's): its reach decisions
+//     are read only by the gate's Facts (gate_facts.go); its reads and the
+//     effects a reach check guards only by the wrappers in
+//     server/board_reads.go and server/board_effects.go, which take a gate
+//     value. The verbs that act on the caller's own board state (subscribe,
+//     wait, inbox, contacts, its subscriptions, retract its own message)
+//     are listed with their handler: agentboard decides inside them.
 
 // StoreTypes are the guarded types, as "package.Type" relative to the
 // module.
@@ -55,31 +57,52 @@ var StoreTypes = []string{
 // unexported members reached from outside its own methods, to the functions
 // that may use it. A member with no callers may not be used raw at all.
 var RawStoreAccess = map[string][]string{
-	"ActionStore.Get":                    {"read_access.go:actionFor"},
-	"ActionStore.List":                   {"read_access.go:actionDefinitions"},
-	"ActionStore.actions":                {"actions.go:LoadActionStore"},
-	"Board.ArchiveOf":                    {"board_archive_handler.go:handleAgentArchiveRead", "board_archive_handler.go:handleBoardArchivePurge", "board_archive_handler.go:handleBoardArchiveRead"},
-	"Board.ArchivePage":                  {"board_archive_handler.go:handleBoardArchiveRead"},
-	"Board.ArchivePageLive":              {"board_archive_handler.go:handleAgentArchiveRead"},
-	"Board.Archives":                     {"board_archive_handler.go:handleBoardArchives"},
-	"Board.Contacts":                     {"agent_taskcontrol.go:handleAgentListContacts"},
-	"Board.Inbox":                        {"agent_taskcontrol.go:handleAgentInbox"},
-	"Board.IsMember":                     {"agent_taskcontrol.go:handleAgentListSubscriptions"},
-	"Board.ListRetained":                 {"agent_taskcontrol.go:handleAgentListRetained", "agent_taskcontrol.go:handleAgentReadPage", "board_handler.go:handleBoardRead"},
-	"Board.ListRetracted":                {"board_handler.go:handleBoardRead"},
-	"Board.ListSubscribers":              {"board_handler.go:handleBoardSubscribers"},
-	"Board.ListSubscriptions":            {"agent_taskcontrol.go:handleAgentListSubscriptions"},
-	"Board.ListTopics":                   {"board_handler.go:handleBoardTopics"},
-	"Board.LookupSeq":                    {},
-	"Board.Page":                         {"board_handler.go:handleBoardRead"},
-	"Board.PageLive":                     {"agent_taskcontrol.go:handleAgentReadPage"},
-	"Board.Registry":                     {"agent_handler.go:establishAgentIdentity", "boardkey.go:boardTaskTicket", "server.go:handleConnection"},
-	"Board.ReplyParent":                  {"agent_handler.go:resolveReplyTarget"},
-	"Board.Retained":                     {"agent_handler.go:retireRepliedParent", "agent_taskcontrol.go:handleAgentReadSeq"},
-	"Board.RetentionOf":                  {"board_handler.go:handleBoardTopics"},
-	"Board.RetractedCount":               {"board_handler.go:handleBoardTopics"},
-	"Board.RingFloor":                    {"board_handler.go:handleBoardTopics"},
-	"Board.Subscribes":                   {"agent_taskcontrol.go:handleAgentReadPage", "agent_taskcontrol.go:handleAgentReadSeq"},
+	"ActionStore.Get":         {"read_access.go:actionFor"},
+	"ActionStore.List":        {"read_access.go:actionDefinitions"},
+	"ActionStore.actions":     {"actions.go:LoadActionStore"},
+	"Board.Archive":           {"board_effects.go:boardArchive"},
+	"Board.ArchiveOf":         {"board_archive_handler.go:handleBoardArchivePurge", "board_reads.go:boardArchiveOf", "gate_facts.go:BoardArchiveTopic"},
+	"Board.ArchivePage":       {"board_reads.go:boardArchivePage"},
+	"Board.ArchivePageLive":   {"board_reads.go:boardArchivePageLive"},
+	"Board.Archives":          {"board_reads.go:boardArchives"},
+	"Board.ClearRetain":       {"board_effects.go:boardClearRetain"},
+	"Board.Contacts":          {"agent_taskcontrol.go:handleAgentListContacts"},
+	"Board.Flush":             {"board_effects.go:boardFlush"},
+	"Board.GrantableBy":       {"gate_facts.go:BoardGrantableBy"},
+	"Board.Inbox":             {"agent_taskcontrol.go:handleAgentInbox"},
+	"Board.InboxAdvance":      {"agent_taskcontrol.go:handleAgentInboxAdvance"},
+	"Board.IsMember":          {"agent_taskcontrol.go:handleAgentListSubscriptions"},
+	"Board.Join":              {"board_effects.go:boardJoin"},
+	"Board.Leave":             {"board_effects.go:boardLeave"},
+	"Board.ListRetained":      {"board_reads.go:boardListRetained", "board_reads.go:boardOwnRetained"},
+	"Board.ListRetracted":     {"board_reads.go:boardListRetracted"},
+	"Board.ListSubscribers":   {"board_reads.go:boardListSubscribers"},
+	"Board.ListSubscriptions": {"agent_taskcontrol.go:handleAgentListSubscriptions"},
+	"Board.ListTopics":        {"board_reads.go:boardListTopics"},
+	"Board.LookupSeq":         {},
+	"Board.NoteDelivered":     {"agent_taskcontrol.go:deliveredBody"},
+	"Board.Page":              {"board_reads.go:boardPage"},
+	"Board.PageLive":          {"board_reads.go:boardPageLive"},
+	"Board.Publishable":       {"gate_facts.go:BoardPublishable"},
+	"Board.PublishableBy":     {"gate_facts.go:BoardPublishableBy"},
+	"Board.Readable":          {"gate_facts.go:BoardReadable"},
+	"Board.Registry":          {"agent_handler.go:establishAgentIdentity", "boardkey.go:boardTaskTicket", "server.go:handleConnection"},
+	"Board.ReplyParent":       {"agent_handler.go:resolveReplyTarget"},
+	"Board.Retain":            {"board_effects.go:boardRetain"},
+	"Board.Retained":          {"agent_handler.go:retireRepliedParent", "board_reads.go:boardRetained", "gate_facts.go:BoardSeqTopic"},
+	"Board.RetentionOf":       {"board_reads.go:boardRetentionOf"},
+	"Board.RetractSeq":        {"agent_taskcontrol.go:handleAgentRetract"},
+	"Board.RetractedCount":    {"board_reads.go:boardRetractedCount"},
+	"Board.RingFloor":         {"board_reads.go:boardRingFloor"},
+	// The await sinks' fire publishes until authz gate P4 Task 4 puts it
+	// behind boardSend.
+	"Board.Send":                         {"await_idle_handler.go:fireIdleBoard", "await_progress_handler.go:fireProgressBoard", "board_effects.go:boardSend", "board_effects.go:boardSendAdmitted"},
+	"Board.Subscribe":                    {"agent_taskcontrol.go:handleAgentSubscribe"},
+	"Board.SubscribeTask":                {"board_effects.go:boardSubscribeTask"},
+	"Board.Subscribes":                   {"gate_facts.go:BoardSubscribes"},
+	"Board.Unsubscribe":                  {"agent_taskcontrol.go:handleAgentSubscribe"},
+	"Board.UnsubscribeTask":              {"board_effects.go:boardUnsubscribeTask"},
+	"Board.Wait":                         {"agent_taskcontrol.go:handleAgentWait"},
 	"RecordStore.List":                   {"read_access.go:latestRecordedRun", "read_access.go:recordsIn"},
 	"RecordStore.Read":                   {"read_access.go:readRecord"},
 	"RecordStore.Retention":              {"read_access.go:recordRetention"},
@@ -139,37 +162,35 @@ var RawStoreAccess = map[string][]string{
 }
 
 // StoreEffects are the guarded types' other methods: writes that take the
-// permits P2 made them take, and the board effects P4 puts behind wrappers.
+// permits P2 made them take, the board's lifecycle, and the board effects no
+// reach check guards (their kinds are admitted by a central bit alone). The
+// board effects a reach check guards are in RawStoreAccess, callable only from
+// their wrappers in server/board_effects.go.
 // G2 does not restrict them; listing them here is what makes a method added
 // to a guarded type a decision, not a default.
 var StoreEffects = []string{
-	"ActionStore.Create", "ActionStore.Edit", "ActionStore.Remove", "Board.Archive",
-	"Board.ArchivePurge", "Board.Attach", "Board.AttachStore", "Board.AttachTicketless",
-	"Board.ClearContacts", "Board.ClearRetain", "Board.Close", "Board.Detach",
-	"Board.Flush", "Board.ForceRetractSeq", "Board.ForgetShown", "Board.GrantableBy",
-	"Board.InboxAdvance", "Board.Join", "Board.Leave", "Board.MaxPayload",
-	"Board.NoteDelivered", "Board.Publishable", "Board.PublishableBy", "Board.PurgeSeq",
-	"Board.PurgeTopic", "Board.Readable", "Board.RegisterTask",
-	"Board.Retain", "Board.RetireSeq", "Board.RetractSeq", "Board.Revoke",
-	"Board.Send", "Board.SetNameSource", "Board.SetOnDeliver", "Board.SetReach",
-	"Board.Subscribe", "Board.SubscribeTask", "Board.Unsubscribe", "Board.UnsubscribeTask",
-	"Board.Wait", "Board.Wake", "RecordStore.CompressLeftovers", "RecordStore.Delete",
+	"ActionStore.Create", "ActionStore.Edit", "ActionStore.Remove", "Board.ArchivePurge", "Board.Attach",
+	"Board.AttachStore", "Board.AttachTicketless", "Board.ClearContacts", "Board.Close", "Board.Detach",
+	"Board.ForceRetractSeq", "Board.ForgetShown", "Board.MaxPayload", "Board.PurgeSeq", "Board.PurgeTopic",
+	"Board.RegisterTask", "Board.RetireSeq", "Board.Revoke", "Board.SetNameSource", "Board.SetOnDeliver",
+	"Board.SetReach", "Board.Wake", "RecordStore.CompressLeftovers", "RecordStore.Delete",
 	"RecordStore.FinishRun", "RecordStore.OpenRun", "RecordStore.SetRetention", "Registry.Add",
 	"Registry.BindTask", "Registry.NoteTaskActivity", "Registry.Remove", "Registry.SetLink",
 	"Registry.UnbindTask", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "ScheduleStore.Delete",
 	"ScheduleStore.Put", "ScheduleStore.Settle", "ScheduleStore.Update", "ScheduleStore.UpdateForTask",
 	"TaskStore.Assign", "TaskStore.AssignIfQueued", "TaskStore.BindBackground", "TaskStore.Cancel",
-	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential", "TaskStore.CreateWithinLimits",
-	"TaskStore.CreateWithinLimitsID", "TaskStore.ExpireCredential", "TaskStore.FailHeld", "TaskStore.Finish",
-	"TaskStore.MarkAttached", "TaskStore.MarkFailed", "TaskStore.MarkHold", "TaskStore.MarkReadopted",
-	"TaskStore.PruneByIDs", "TaskStore.PruneTerminal", "TaskStore.RekeyCredential", "TaskStore.RekeyCredentialDeferred",
-	"TaskStore.ReplayEvents", "TaskStore.RestoreFromWAL", "TaskStore.Resume", "TaskStore.SetCaps",
-	"TaskStore.SetDetached", "TaskStore.SetLifecycle", "TaskStore.SetName", "TaskStore.SetParent",
-	"TaskStore.SetProgress", "TaskStore.SetRecord", "TaskStore.SetResumeConversation", "TaskStore.SetRingBufferBytes",
+	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential",
+	"TaskStore.CreateWithinLimits", "TaskStore.CreateWithinLimitsID", "TaskStore.ExpireCredential",
+	"TaskStore.FailHeld", "TaskStore.Finish", "TaskStore.MarkAttached", "TaskStore.MarkFailed",
+	"TaskStore.MarkHold", "TaskStore.MarkReadopted", "TaskStore.PruneByIDs", "TaskStore.PruneTerminal",
+	"TaskStore.RekeyCredential", "TaskStore.RekeyCredentialDeferred", "TaskStore.ReplayEvents",
+	"TaskStore.RestoreFromWAL", "TaskStore.Resume", "TaskStore.SetCaps", "TaskStore.SetDetached",
+	"TaskStore.SetLifecycle", "TaskStore.SetName", "TaskStore.SetParent", "TaskStore.SetProgress",
+	"TaskStore.SetRecord", "TaskStore.SetResumeConversation", "TaskStore.SetRingBufferBytes",
 	"TaskStore.SetWAL", "TaskStore.SetWorktreeDir", "TaskStore.SwapWithParent", "TaskStore.SwitchRunMode",
 	"TaskStore.TouchCredential", "execRegistry.add", "execRegistry.markConnGone", "execRegistry.remove",
-	"portForwardRegistry.add", "portForwardRegistry.addPending", "portForwardRegistry.remove", "portForwardRegistry.removePending",
-	"portForwardRegistry.signalSetup",
+	"portForwardRegistry.add", "portForwardRegistry.addPending", "portForwardRegistry.remove",
+	"portForwardRegistry.removePending", "portForwardRegistry.signalSetup",
 }
 
 // ReadHelperCallers lists, for each function in RawStoreAccess that reads a
@@ -196,18 +217,25 @@ var ReadHelperCallers = map[string][]string{
 	// The Facts implementation: the gate calls it through the gate.Facts
 	// interface, which the call graph does not attribute, so an entry with
 	// no callers forbids every direct call from the server.
-	"gate_facts.go:LiveRecord":        {},
-	"gate_facts.go:Children":          {},
-	"gate_facts.go:TaskExists":        {"board_handler.go:handleBoardMembership", "set_caps_handler.go:finishSetCaps", "set_caps_handler.go:handleSetCaps", "set_parent_handler.go:handleSetParent", "task_rename.go:handleTaskRename"},
-	"gate_facts.go:ForwardOf":         {},
-	"gate_facts.go:ExecOf":            {},
-	"gate_facts.go:RecordRetention":   {},
-	"gate_facts.go:RunEnded":          {},
-	"gate_facts.go:ConnGeneration":    {},
-	"gate_facts.go:RunnerConnCurrent": {},
-	"gate_facts.go:RunnerCurrentFor":  {},
-	"gate_facts.go:RecordDefault":     {},
-	"gate_facts.go:Schedule":          {},
+	"gate_facts.go:LiveRecord":         {},
+	"gate_facts.go:Children":           {},
+	"gate_facts.go:TaskExists":         {"board_handler.go:handleBoardMembership", "set_caps_handler.go:finishSetCaps", "set_caps_handler.go:handleSetCaps", "set_parent_handler.go:handleSetParent", "task_rename.go:handleTaskRename"},
+	"gate_facts.go:ForwardOf":          {},
+	"gate_facts.go:ExecOf":             {},
+	"gate_facts.go:RecordRetention":    {},
+	"gate_facts.go:RunEnded":           {},
+	"gate_facts.go:ConnGeneration":     {},
+	"gate_facts.go:RunnerConnCurrent":  {},
+	"gate_facts.go:RunnerCurrentFor":   {},
+	"gate_facts.go:RecordDefault":      {},
+	"gate_facts.go:Schedule":           {},
+	"gate_facts.go:BoardPublishable":   {},
+	"gate_facts.go:BoardReadable":      {},
+	"gate_facts.go:BoardSubscribes":    {},
+	"gate_facts.go:BoardPublishableBy": {},
+	"gate_facts.go:BoardGrantableBy":   {},
+	"gate_facts.go:BoardSeqTopic":      {},
+	"gate_facts.go:BoardArchiveTopic":  {},
 	// The wrappers one hop up.
 	"session_start.go:StartQueuedSession": {"server.go:New"},
 	"runner_keys_handler.go:runnersOnKey": {"runner_keys_handler.go:handleRunnerKeys", "runner_keys_handler.go:handleRunnerUnenroll"},

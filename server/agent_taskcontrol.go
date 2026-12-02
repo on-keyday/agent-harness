@@ -12,6 +12,7 @@ import (
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // The agentboard's AGENT face, on the task-control frame family.
@@ -43,10 +44,15 @@ import (
 // board identity. Nothing else on the agent face would notice — its verbs need
 // no capability, and reach is decided per task, not per connection.
 func (h *TaskHandler) boardState(conn ConnHandle) *agentboard.ConnState {
+	return h.boardStateOf(conn.ConnectionID())
+}
+
+// boardStateOf is boardState by connection id: what the gate's board facts
+// ask (gateFacts.BoardPublishable and its siblings).
+func (h *TaskHandler) boardStateOf(cid objproto.ConnectionID) *agentboard.ConnState {
 	if h.BoardConnState == nil {
 		return nil
 	}
-	cid := conn.ConnectionID()
 	if h.lookupClientKind(cid) == protocol.ClientKind_Credential {
 		// The board's connection state is reached from every agent verb with
 		// the connection alone, so it resolves the principal itself.
@@ -54,7 +60,7 @@ func (h *TaskHandler) boardState(conn ConnHandle) *agentboard.ConnState {
 			return nil
 		}
 	}
-	return h.BoardConnState(conn)
+	return h.BoardConnState(cid)
 }
 
 // respondAgent encodes one task-control response of the given kind. Factored
@@ -115,7 +121,7 @@ func (h *TaskHandler) handleAgentSubscribe(conn ConnHandle, requestID uint32, pa
 // tidy: this is driven straight from the connection's receive loop, and a peer
 // that stalls part-way through a body would otherwise stall every other
 // request on that connection.
-func (h *TaskHandler) handleAgentSend(conn ConnHandle, requestID uint32, r *protocol.AgentSendRequest) {
+func (h *TaskHandler) handleAgentSend(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.AgentSendRequest) {
 	st := h.boardState(conn)
 	reply := func(status protocol.SendStatus, seq uint64, deliveredTo uint16) {
 		out := protocol.AgentSendResponse{
@@ -178,7 +184,8 @@ func (h *TaskHandler) handleAgentSend(conn ConnHandle, requestID uint32, r *prot
 		// Checked where the message will land, after the reply routing: a
 		// reply to a seq the sender never received resolves to a route it has
 		// no contact for (reach spec D4).
-		if !h.Board.Publishable(st, destTopic) {
+		dest, ok := p.RequireBoardReach(conn.ConnectionID(), destTopic)
+		if !ok {
 			h.denyTaskControl(conn, protocol.TaskControlKind_AgentSend, requestID, authority.KindNeed(protocol.TaskControlKind_AgentSend).Later[0].Report)
 			return
 		}
@@ -188,9 +195,12 @@ func (h *TaskHandler) handleAgentSend(conn ConnHandle, requestID uint32, r *prot
 		// a message with --reply-to <anything>, reads it, and holds that topic
 		// as a contact. This keeps a contact no wider than what its asker
 		// could reach.
-		if replyToTopic != "" && !h.Board.Publishable(st, replyToTopic) {
-			h.denyTaskControl(conn, protocol.TaskControlKind_AgentSend, requestID, authority.KindNeed(protocol.TaskControlKind_AgentSend).Later[0].Report)
-			return
+		var replyRoute gate.Permit[gate.BoardReach]
+		if replyToTopic != "" {
+			if replyRoute, ok = p.RequireBoardReach(conn.ConnectionID(), replyToTopic); !ok {
+				h.denyTaskControl(conn, protocol.TaskControlKind_AgentSend, requestID, authority.KindNeed(protocol.TaskControlKind_AgentSend).Later[0].Report)
+				return
+			}
 		}
 		var sendOpts []agentboard.SendOption
 		if noRetire {
@@ -205,13 +215,12 @@ func (h *TaskHandler) handleAgentSend(conn ConnHandle, requestID uint32, r *prot
 		if credential {
 			sendOpts = append(sendOpts, agentboard.WithSenderKind(protocol.SenderKind_Credential))
 		}
-		// Where the SENDER wants replies to this message to go. Recorded on the
-		// retained entry and read back by resolveReplyTarget, so the replier
-		// needs no knowledge of it.
-		if replyToTopic != "" {
-			sendOpts = append(sendOpts, agentboard.WithReplyTo(replyToTopic))
-		}
-		seq, deliveredTo, sendErr := h.Board.Send(destTopic, payload, fromRid, fromTid, fromHost, fromProfile, inReplyTo, sendOpts...)
+		// replyTo is where the SENDER wants replies to this message to go.
+		// Recorded on the retained entry and read back by resolveReplyTarget,
+		// so the replier needs no knowledge of it.
+		seq, deliveredTo, sendErr := h.boardSend(dest, replyRoute, destTopic, boardMessage{payload: payload,
+			fromRunner: fromRid, from: fromTid, fromHost: fromHost, fromProfile: fromProfile,
+			inReplyTo: inReplyTo, replyTo: replyToTopic}, sendOpts...)
 		var status protocol.SendStatus
 		switch sendErr {
 		case nil:
@@ -361,7 +370,7 @@ func (h *TaskHandler) handleAgentInboxAdvance(conn ConnHandle, requestID uint32)
 // board, and seqs are global and consecutive. It also merges "gone" with "not
 // yours" into one not_found: a distinguishable refusal would still answer "does
 // seq N exist?" for every seq.
-func (h *TaskHandler) handleAgentReadSeq(conn ConnHandle, requestID uint32, r *protocol.AgentReadSeqRequest) {
+func (h *TaskHandler) handleAgentReadSeq(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.AgentReadSeqRequest) {
 	out := protocol.AgentReadSeqResponse{RequestId: requestID, Status: protocol.AgentReadSeqStatus_NotFound}
 	respond := func(streamID uint64) {
 		out.StreamId = streamID
@@ -371,7 +380,8 @@ func (h *TaskHandler) handleAgentReadSeq(conn ConnHandle, requestID uint32, r *p
 	}
 
 	if st := h.boardState(conn); st != nil && h.Board != nil {
-		if m, ok := h.Board.Retained(r.Seq); ok && h.Board.Subscribes(st, m.Topic) {
+		sub, _ := p.RequireBoardSeq(conn.ConnectionID(), r.Seq)
+		if m, ok := h.boardRetained(gate.SubscribedOf(sub), r.Seq); ok {
 			out.Status = protocol.AgentReadSeqStatus_Ok
 			respondWithBody(conn, "read_seq", deliveredBody(h.Board, st, []agentboard.RetainedMessage{m}), respond)
 			return
@@ -385,7 +395,7 @@ func (h *TaskHandler) handleAgentReadSeq(conn ConnHandle, requestID uint32, r *p
 // the ring into a retained topic's disk log (Board.Page). The subscription
 // check scopes it, and a topic outside it answers the same not_found as one
 // that does not exist.
-func (h *TaskHandler) handleAgentReadPage(conn ConnHandle, requestID uint32, r *protocol.AgentReadPageRequest) {
+func (h *TaskHandler) handleAgentReadPage(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.AgentReadPageRequest) {
 	out := protocol.AgentReadPageResponse{RequestId: requestID, Status: protocol.AgentReadPageStatus_NotFound}
 	respond := func(streamID uint64) {
 		out.StreamId = streamID
@@ -396,15 +406,17 @@ func (h *TaskHandler) handleAgentReadPage(conn ConnHandle, requestID uint32, r *
 
 	topic := string(r.Topic)
 	st := h.boardState(conn)
-	if st == nil || h.Board == nil || r.Limit == 0 || !h.Board.Subscribes(st, topic) {
+	sub, ok := p.RequireBoardSubscribed(conn.ConnectionID(), topic)
+	if st == nil || h.Board == nil || r.Limit == 0 || !ok {
 		respond(0)
 		return
 	}
-	if _, found := h.Board.ListRetained(topic); !found {
+	read := gate.SubscribedOf(sub)
+	if _, found := h.boardListRetained(read, topic); !found {
 		respond(0)
 		return
 	}
-	page, err := h.Board.PageLive(topic, r.BeforeSeq, int(r.Limit))
+	page, err := h.boardPageLive(read, topic, r.BeforeSeq, int(r.Limit))
 	if err != nil {
 		slog.Error("agent_read_page: page", "topic", topic, "err", err)
 		out.Status = protocol.AgentReadPageStatus_StoreError
@@ -426,7 +438,7 @@ func (h *TaskHandler) handleAgentReadPage(conn ConnHandle, requestID uint32, r *
 // the rows the caller published, flagged own_only — which lets a sender check
 // its own message on a peer's topic and exposes nothing else (reach spec D15).
 // Destruction (board_purge) still needs the bit.
-func (h *TaskHandler) handleAgentListRetained(conn ConnHandle, requestID uint32, r *protocol.AgentListRetainedRequest) {
+func (h *TaskHandler) handleAgentListRetained(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.AgentListRetainedRequest) {
 	out := protocol.AgentListRetainedResponse{RequestId: requestID, Status: protocol.BoardStatus_NotFound}
 	respond := func(streamID uint64) {
 		out.StreamId = streamID
@@ -437,18 +449,14 @@ func (h *TaskHandler) handleAgentListRetained(conn ConnHandle, requestID uint32,
 
 	if h.Board != nil {
 		st := h.boardState(conn)
-		ownOnly := !h.Board.Readable(st, string(r.Topic))
-		// Zero for a connection with no board identity, whose "own" rows
-		// would otherwise be every operator and server publish.
-		_, self, _, _ := st.Identity()
-		if msgs, found := h.Board.ListRetained(string(r.Topic)); found {
+		// A connection with no board identity has no "own" rows: they would
+		// otherwise be every operator and server publish.
+		read, _ := p.RequireBoardRead(conn.ConnectionID(), string(r.Topic))
+		if msgs, found, ownOnly := h.boardOwnRetained(gate.ReadOf(read), st, string(r.Topic)); found {
 			out.Status = protocol.BoardStatus_Ok
 			out.SetOwnOnly(ownOnly)
 			metas := make([]protocol.RetainedMeta, 0, len(msgs))
 			for _, m := range msgs {
-				if ownOnly && (st == nil || m.FromTask != self) {
-					continue
-				}
 				size := len(m.Payload)
 				if size > 0xffffffff {
 					size = 0xffffffff

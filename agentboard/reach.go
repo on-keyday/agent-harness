@@ -31,8 +31,9 @@ type ReachSource interface {
 }
 
 // SetReach installs the source every reach check reads. A board without one
-// enforces nothing; the server installs one in SetBoard, and the ring and
-// delivery tests construct bare boards.
+// allows nothing (authz gate spec B4): the unset source has no allowing
+// value. The server installs one in SetBoard; a test that wants a permissive
+// board installs one that says so.
 func (b *Board) SetReach(r ReachSource) {
 	b.mu.Lock()
 	b.reach = r
@@ -97,7 +98,7 @@ func hasCap(r ReachSource, tid protocol.TaskID, c protocol.Capability) bool {
 func (b *Board) Readable(c *ConnState, topic string) bool {
 	r := b.reachSource()
 	if r == nil {
-		return true
+		return false
 	}
 	if c == nil || c.task == nil {
 		return false
@@ -125,7 +126,7 @@ func (b *Board) readableFor(r ReachSource, self protocol.TaskID, topic string) b
 func (b *Board) Publishable(c *ConnState, topic string) bool {
 	r := b.reachSource()
 	if r == nil {
-		return true
+		return false
 	}
 	if c == nil || c.task == nil {
 		return false
@@ -141,7 +142,7 @@ func (b *Board) Publishable(c *ConnState, topic string) bool {
 func (b *Board) PublishableBy(tid protocol.TaskID, topic string) bool {
 	r := b.reachSource()
 	if r == nil {
-		return true
+		return false
 	}
 	states := b.statesOf(tid)
 	hasContact := func(topic string) bool {
@@ -162,7 +163,7 @@ func (b *Board) PublishableBy(tid protocol.TaskID, topic string) bool {
 func (b *Board) GrantableBy(tid protocol.TaskID, topic string) bool {
 	r := b.reachSource()
 	if r == nil {
-		return true
+		return false
 	}
 	return b.publishableFor(r, tid, func(string) bool { return false }, topic)
 }
@@ -268,7 +269,7 @@ func (b *Board) ClearContacts(tid protocol.TaskID, topic string) (removed int, f
 func (b *Board) readableTargets(targets []*taskState, topic string) []*taskState {
 	r := b.reachSource()
 	if r == nil {
-		return targets
+		return targets[:0]
 	}
 	kept := targets[:0]
 	for _, ts := range targets {
@@ -283,7 +284,7 @@ func (b *Board) readableTargets(targets []*taskState, topic string) []*taskState
 func (b *Board) readableTopic(ts *taskState, topic string) bool {
 	r := b.reachSource()
 	if r == nil {
-		return true
+		return false
 	}
 	_, tid, _, _ := ts.identity()
 	return b.readableFor(r, tid, topic)

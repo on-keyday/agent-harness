@@ -175,15 +175,6 @@ func TestUnknownTaskFailsClosed(t *testing.T) {
 	}
 }
 
-func TestNilReachEnforcesNothing(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 64, MaxPayload: 1024})
-	defer b.Close()
-	c := b.Attach(protocol.RunnerID{}, tidN(1), "h", "bash")
-	if !b.Readable(c, SelfTopic(tidN(2))) {
-		t.Error("a board with no reach source refused a read")
-	}
-}
-
 func TestPublishableBaseSet(t *testing.T) {
 	r := newFakeReach()
 	sup, me, child, peer := tidN(1), tidN(2), tidN(3), tidN(4)

@@ -17,7 +17,6 @@ import (
 // enforced centrally; a task caller must also be able to publish to the topic,
 // as for board_retain.
 func (h *TaskHandler) handleBoardFlush(conn ConnHandle, requestID uint32, topic string, p gate.Principal) {
-	by := p.Actor()
 	out := protocol.BoardFlushResponse{Status: protocol.BoardFlushStatus_StoreError}
 	defer func() {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_BoardFlush, RequestId: requestID}
@@ -27,11 +26,12 @@ func (h *TaskHandler) handleBoardFlush(conn ConnHandle, requestID uint32, topic 
 	if h.Board == nil {
 		return
 	}
-	if !p.IsOperator() && !h.Board.PublishableBy(by, topic) {
+	reach, ok := p.RequireBoardReachBy(topic)
+	if !ok {
 		out.Status = protocol.BoardFlushStatus_NotPublishable
 		return
 	}
-	through, dropped, err := h.Board.Flush(topic)
+	through, dropped, err := h.boardFlush(reach, topic)
 	switch {
 	case err == nil:
 		out.Status, out.ThroughSeq, out.Dropped = protocol.BoardFlushStatus_Ok, through, clampU16(dropped)
@@ -61,11 +61,12 @@ func (h *TaskHandler) handleBoardArchive(conn ConnHandle, requestID uint32, topi
 		out.Status = protocol.BoardArchiveStatus_NotArchivable
 		return
 	}
-	if !p.IsOperator() && !h.Board.PublishableBy(by, topic) {
+	reach, ok := p.RequireBoardReachBy(topic)
+	if !ok {
 		out.Status = protocol.BoardArchiveStatus_NotPublishable
 		return
 	}
-	info, err := h.Board.Archive(topic, by)
+	info, err := h.boardArchive(reach, topic, by)
 	switch {
 	case err == nil:
 		out.Status, out.ThroughSeq, out.Count = protocol.BoardArchiveStatus_Ok, info.Through, uint32(info.Count)
@@ -83,8 +84,9 @@ func (h *TaskHandler) handleBoardArchive(conn ConnHandle, requestID uint32, topi
 
 // handleBoardArchives lists archives as rows on a stream. kind says which face
 // asked: board_archives (cap board_observe, any topic or all) or
-// agent_archives (checked by the caller before this).
-func (h *TaskHandler) handleBoardArchives(conn ConnHandle, requestID uint32, kind protocol.TaskControlKind, topic string) {
+// agent_archives (its read permit, minted by the caller). read is what admits
+// the topic.
+func (h *TaskHandler) handleBoardArchives(conn ConnHandle, requestID uint32, kind protocol.TaskControlKind, read gate.TopicRead, topic string) {
 	respond := func(status protocol.BoardStatus) func(uint64) {
 		return func(streamID uint64) {
 			out := protocol.BoardArchivesResponse{RequestId: requestID, Status: status, StreamId: streamID}
@@ -101,7 +103,7 @@ func (h *TaskHandler) handleBoardArchives(conn ConnHandle, requestID uint32, kin
 		respond(protocol.BoardStatus_StoreError)(0)
 		return
 	}
-	list, err := h.Board.Archives(topic)
+	list, err := h.boardArchives(read, topic)
 	if err != nil && !errors.Is(err, agentboard.ErrNoStore) {
 		slog.Error("board_archives", "topic", topic, "err", err)
 		respond(protocol.BoardStatus_StoreError)(0)
@@ -122,7 +124,7 @@ func (h *TaskHandler) handleBoardArchives(conn ConnHandle, requestID uint32, kin
 
 // handleBoardArchiveRead pages an archive for the operator face: withdrawn
 // messages included, as board_read. Cap (board_observe) enforced centrally.
-func (h *TaskHandler) handleBoardArchiveRead(conn ConnHandle, requestID uint32, id string, beforeSeq uint64, limit uint16) {
+func (h *TaskHandler) handleBoardArchiveRead(conn ConnHandle, requestID uint32, read gate.TopicRead, id string, beforeSeq uint64, limit uint16) {
 	respond := func(status protocol.BoardStatus) func(uint64) {
 		return func(streamID uint64) {
 			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_BoardArchiveRead, RequestId: requestID}
@@ -134,14 +136,14 @@ func (h *TaskHandler) handleBoardArchiveRead(conn ConnHandle, requestID uint32, 
 		respond(protocol.BoardStatus_NotFound)(0)
 		return
 	}
-	if _, ok, err := h.Board.ArchiveOf(id); err != nil || !ok {
+	if _, ok, err := h.boardArchiveOf(read, id); err != nil || !ok {
 		if err != nil {
 			slog.Error("board_archive_read", "id", id, "err", err)
 		}
 		respond(protocol.BoardStatus_NotFound)(0)
 		return
 	}
-	page, err := h.Board.ArchivePage(id, beforeSeq, int(limit))
+	page, err := h.boardArchivePage(read, id, beforeSeq, int(limit))
 	if err != nil {
 		slog.Error("board_archive_read: page", "id", id, "err", err)
 		respond(protocol.BoardStatus_StoreError)(0)
@@ -185,21 +187,21 @@ func (h *TaskHandler) handleBoardArchivePurge(conn ConnHandle, requestID uint32,
 // handleAgentArchives lists the archives of one topic the caller names and
 // may read. No cap: a keyed read, which an unreadable or empty topic answers
 // with the same not_found.
-func (h *TaskHandler) handleAgentArchives(conn ConnHandle, requestID uint32, topic string) {
-	st := h.boardState(conn)
-	if topic == "" || h.Board == nil || st == nil || !h.Board.Readable(st, topic) {
+func (h *TaskHandler) handleAgentArchives(conn ConnHandle, requestID uint32, p gate.Principal, topic string) {
+	read, ok := p.RequireBoardRead(conn.ConnectionID(), topic)
+	if h.Board == nil || !ok {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AgentArchives, RequestId: requestID}
 		resp.SetAgentArchives(protocol.BoardArchivesResponse{RequestId: requestID, Status: protocol.BoardStatus_NotFound})
 		respondAgent(conn, resp)
 		return
 	}
-	h.handleBoardArchives(conn, requestID, protocol.TaskControlKind_AgentArchives, topic)
+	h.handleBoardArchives(conn, requestID, protocol.TaskControlKind_AgentArchives, gate.ReadOf(read), topic)
 }
 
 // handleAgentArchiveRead pages an archive whose source topic the caller may
 // read, live messages only. No cap; an unknown id and an unreadable archive
 // answer the same not_found, as agent_read_page does.
-func (h *TaskHandler) handleAgentArchiveRead(conn ConnHandle, requestID uint32, r *protocol.AgentArchiveReadRequest) {
+func (h *TaskHandler) handleAgentArchiveRead(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.AgentArchiveReadRequest) {
 	out := protocol.AgentReadPageResponse{RequestId: requestID, Status: protocol.AgentReadPageStatus_NotFound}
 	respond := func(streamID uint64) {
 		out.StreamId = streamID
@@ -213,12 +215,12 @@ func (h *TaskHandler) handleAgentArchiveRead(conn ConnHandle, requestID uint32, 
 		respond(0)
 		return
 	}
-	info, ok, err := h.Board.ArchiveOf(id)
-	if err != nil || !ok || !h.Board.Readable(st, info.Topic) {
+	read, ok := p.RequireBoardArchive(conn.ConnectionID(), id)
+	if !ok {
 		respond(0)
 		return
 	}
-	page, err := h.Board.ArchivePageLive(id, r.BeforeSeq, int(r.Limit))
+	page, err := h.boardArchivePageLive(gate.ReadOf(read), id, r.BeforeSeq, int(r.Limit))
 	if err != nil {
 		slog.Error("agent_archive_read: page", "id", id, "err", err)
 		out.Status = protocol.AgentReadPageStatus_StoreError

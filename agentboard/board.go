@@ -54,7 +54,7 @@ type Board struct {
 	// Used by the server to emit task_wake to the runners hosting those
 	// tasks. Called with no board lock held.
 	onDeliver func(protocol.RunnerID, protocol.TaskID)
-	reach     ReachSource // nil = no reach enforcement; see SetReach
+	reach     ReachSource // nil = nothing is reachable; see SetReach
 	// nameOf resolves a sender task's display name, frozen onto each message
 	// it publishes (RetainedMessage.FromName). nil = no names; see
 	// SetNameSource.

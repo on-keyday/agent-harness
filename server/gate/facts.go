@@ -50,6 +50,19 @@ type Facts interface {
 	// Schedule: a stored schedule's grant, record flag and bound task ("" when
 	// it is not bound).
 	Schedule(id string) (StoredSchedule, bool)
+
+	// The board's reach decisions, agentboard's own: for the board state the
+	// agent connection cid holds (false when it holds none), or for a task
+	// named by id. The gate only asks; it keeps no copy of the rules.
+	BoardPublishable(cid objproto.ConnectionID, topic string) bool
+	BoardReadable(cid objproto.ConnectionID, topic string) bool
+	BoardSubscribes(cid objproto.ConnectionID, topic string) bool
+	BoardPublishableBy(task protocol.TaskID, topic string) bool
+	BoardGrantableBy(task protocol.TaskID, topic string) bool
+	// The topic a retained message / an archive is on, for a read that names
+	// the message or the archive rather than the topic.
+	BoardSeqTopic(seq uint64) (string, bool)
+	BoardArchiveTopic(id string) (string, bool)
 }
 
 // StoredSchedule is what a firing acts with: the schedule as the store holds it.

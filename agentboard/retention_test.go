@@ -30,7 +30,7 @@ func newRetainBoard(t *testing.T, cfg Config, dir string) (*Board, *FileStore) {
 	if cfg.MaxPayload == 0 {
 		cfg.MaxPayload = 1024
 	}
-	b := New(cfg)
+	b := newOpenBoard(cfg)
 	s, err := OpenFileStore(dir, time.Hour)
 	if err != nil {
 		t.Fatal(err)

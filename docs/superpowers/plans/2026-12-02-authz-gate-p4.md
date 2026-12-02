@@ -418,6 +418,55 @@ agentboard):
   pruned principal; `CoversTopic("")` false. (A `BoardRead` permit passed
   where `Permit[BoardReach]` is required does not compile; no test needed.)
 
+### Task 3 record (2026-12-02)
+
+- `gate/board.go`: `RequireBoardReach(cid, topic)`, `RequireBoardReachBy`,
+  `RequireGrantReach`, `RequireBoardRead`, `RequireBoardArchive`,
+  `RequireBoardSubscribed`, `RequireBoardSeq`, `RequireBoardMember`; the
+  `TopicRead` sealed interface (`ReadOf`, `SubscribedOf`, `Observing`,
+  `TestObserving`); `Call.KindPermit()`; `Permit.CoversTopic`,
+  `TestTopicPermit`. Facts gains the seven board queries; `gateFacts`
+  answers each with agentboard's own function (`TestGateBoardFactsAreAgentboards`).
+- Wrappers: `server/board_effects.go` (send, operator send, retain, clear,
+  flush, archive, join, subscribe/unsubscribe task, leave) and
+  `server/board_reads.go`. Every handler of the Task 1 inventory now calls
+  them; `TestBoardSendActsOnlyUnderItsPermit`,
+  `TestBoardWritesActOnlyOnTheirTopic`, `TestBoardReadsActOnlyOnCoveredTopics`.
+- Departures from this plan's text, with what each costs if wrong:
+  - **No separate `BoardWrapped` map.** G2 already is "method → the only
+    functions that may call it" (`RawStoreAccess`); the wrapped effects, the
+    reach decisions (callable only from `gate_facts.go`) and the own-state
+    effects moved there from `StoreEffects`. Cost if wrong: none at run time;
+    a reader looks in one map instead of two.
+  - **Membership.** `SubscribeTask` / `UnsubscribeTask` / `Leave` are guarded
+    by the target check (`by != task`, task in `board_member`'s scope), not
+    by a reach: they take `Permit[BoardMember]`; `Join` takes it and
+    `Permit[GrantReach]`. The bit comes from `authority.CentralCap`.
+  - **Operator-face reads and BoardSend** take `Call.KindPermit()` (through
+    `gate.Observing` for the reads), not a topic permit: their kinds'
+    central bit admits every topic.
+  - **Agent-face checks need a task identity** (only a task's connection
+    holds a board state; production unchanged). Agent fixtures that
+    recorded the agent's connection as the operator now record its task.
+  - `BoardConnState` takes a connection id and creates nothing (it used
+    `getOrCreateAgentConn`); `boardState(conn)` is `boardStateOf(cid)`.
+  - `agent_list_retained`'s own-rows path is `boardOwnRetained(read, st,
+    topic)`: the wrapper filters to the caller's board identity's rows.
+  - The await sinks' fire still calls `Board.Send` raw, listed in G2 until
+    Task 4.
+- B4 in agentboard (`TestNoReachSourceAllowsNothing`, red first on all 15
+  assertions). `TestNilReachEnforcesNothing` asserted the opposite and is
+  gone. Tests of board mechanics that built a bare board (51 in
+  agentboard, 5 in server) install a permissive test reach source
+  (`allowReach` / `openReach`: every bit, global board_peer); tree topics
+  still need their lineage. The board in every e2e and in
+  `cmd/harness-server` goes through `SetBoard`, which installs
+  `storeReach`.
+- Negative controls run once: `h.Board.ClearRetain` in `handleBoardRetain`
+  fails G2 naming it; `gate.TestObserving()` in `serveBoardTopics` fails G4.
+  Breaking `Observing`'s kind check fails `TestTopicRead`.
+- `go test ./server/... ./agentboard/... ./pubsub/... ./cli/...`: ok.
+
 ## Task 4 — Watcher fire (F6, D20)
 
 - Store `gate.Identity`; `RequireWatcherFire`; G4 lists the fire functions.

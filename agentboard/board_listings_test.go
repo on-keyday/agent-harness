@@ -9,7 +9,7 @@ import (
 )
 
 func TestBoard_ListTopics_Empty(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	got := b.ListTopics()
 	if len(got) != 0 {
@@ -18,7 +18,7 @@ func TestBoard_ListTopics_Empty(t *testing.T) {
 }
 
 func TestBoard_ListTopics_AfterSends(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid protocol.RunnerID
@@ -58,7 +58,7 @@ func TestBoard_ListTopics_AfterSends(t *testing.T) {
 }
 
 func TestBoard_ListSubscriptions(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	var rid protocol.RunnerID
 	rid.Id = [16]byte{1}
@@ -82,7 +82,7 @@ func TestBoard_ListSubscriptions(t *testing.T) {
 }
 
 func TestBoard_ListSubscriptions_Detached(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 	if got := b.ListSubscriptions(nil); got != nil {
 		t.Errorf("nil ConnState should yield nil, got %v", got)
@@ -90,7 +90,7 @@ func TestBoard_ListSubscriptions_Detached(t *testing.T) {
 }
 
 func TestBoard_OnDeliver_FiresPerSubscriber(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 
 	type hit struct {
@@ -151,7 +151,7 @@ func TestBoard_OnDeliver_FiresPerSubscriber(t *testing.T) {
 }
 
 func TestBoard_ListSubscribers_NoFilter(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid protocol.RunnerID
@@ -190,7 +190,7 @@ func TestBoard_ListSubscribers_NoFilter(t *testing.T) {
 }
 
 func TestBoard_ListSubscribers_FilterMatchesDelivery(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid protocol.RunnerID
@@ -223,7 +223,7 @@ func TestBoard_ListSubscribers_FilterMatchesDelivery(t *testing.T) {
 }
 
 func TestBoard_ListSubscribers_GoneAfterRevoke(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
 	defer b.Close()
 
 	var rid protocol.RunnerID

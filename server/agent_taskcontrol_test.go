@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // newAgentTaskHandler is newBoardTestHandler plus a board identity for the
@@ -20,7 +21,7 @@ func newAgentTaskHandler(t *testing.T) (*TaskHandler, *fakeConn, *agentboard.Con
 	var tid protocol.TaskID
 	rid.Id[0], tid.Id[0] = 0xAA, 0xBB
 	st := h.Board.Attach(rid, tid, "testhost", "bash")
-	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return st }
+	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return st }
 	return h, conn, st
 }
 
@@ -82,7 +83,7 @@ func TestAgentUnsubscribeOverTaskControl(t *testing.T) {
 // reporting one would send an operator looking for a --caps to grant.
 func TestAgentSubscribeWithoutBoardIdentityIsNotAPermissionError(t *testing.T) {
 	h, conn, _ := newAgentTaskHandler(t)
-	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return nil }
+	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return nil }
 
 	h.handleAgentSubscribe(conn, 3, "chat.abc", false)
 
@@ -168,7 +169,7 @@ func TestAgentListContactsOverTaskControl(t *testing.T) {
 // because an empty list and a refusal are the pair this verb must not confuse.
 func TestAgentListSubscriptionsWithoutIdentityIsEmptyNotDenied(t *testing.T) {
 	h, conn, _ := newAgentTaskHandler(t)
-	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return nil }
+	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return nil }
 
 	h.handleAgentListSubscriptions(conn, 4)
 
@@ -252,7 +253,7 @@ func TestAgentInboxAdvanceBodyCarriesEveryMarkedRow(t *testing.T) {
 func TestAgentReadSeqNotFoundHasNoStream(t *testing.T) {
 	h, conn, _ := newAgentTaskHandler(t)
 
-	h.handleAgentReadSeq(conn, 1, &protocol.AgentReadSeqRequest{Seq: 12345})
+	h.handleAgentReadSeq(conn, 1, pOf(h, conn.ConnectionID()), &protocol.AgentReadSeqRequest{Seq: 12345})
 
 	resp := lastTaskControlResponse(t, conn)
 	got := resp.AgentReadSeq()

@@ -19,7 +19,7 @@ func boardTaskIDFromByte(b byte) protocol.TaskID {
 }
 
 func TestBoard_WaitLeavesNoSubscriptionBehind(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -38,7 +38,7 @@ func TestBoard_WaitLeavesNoSubscriptionBehind(t *testing.T) {
 // A wait must still receive the publish it is waiting for — the subscription it
 // installs for its own duration is what makes Send count it as a target.
 func TestBoard_WaitStillReceivesWithoutPriorSubscribe(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -63,7 +63,7 @@ func TestBoard_WaitStillReceivesWithoutPriorSubscribe(t *testing.T) {
 // client's timeout, so a killed CLI would otherwise leave this Wait running to
 // the full timeout -- and with it the waiter count that suppresses the wake.
 func TestBoard_WaitEndsWhenConnectionDetaches(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 
@@ -89,7 +89,7 @@ func TestBoard_WaitEndsWhenConnectionDetaches(t *testing.T) {
 }
 
 func TestBoard_DetachTwiceIsSafe(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	b.Detach(conn)
@@ -102,7 +102,7 @@ func TestBoard_DetachTwiceIsSafe(t *testing.T) {
 // keyed on (task, topic), so a second task subscribed to the same topic is
 // unaffected.
 func TestBoard_SendSkipsWakeForTheTaskWaitingOnThatTopic(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	waiter := b.Attach(protocol.RunnerID{}, boardTaskIDFromByte(1), "host-a", "")
@@ -146,7 +146,7 @@ func TestBoard_SendSkipsWakeForTheTaskWaitingOnThatTopic(t *testing.T) {
 // keyed on the topic alone, and such a message reached neither the wait nor
 // the agent until something else woke it.
 func TestBoard_FilteredWaitDoesNotSwallowAnUnrelatedWake(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, boardTaskIDFromByte(4), "host-d", "")
 	defer b.Detach(conn)
@@ -184,7 +184,7 @@ func TestBoard_FilteredWaitDoesNotSwallowAnUnrelatedWake(t *testing.T) {
 }
 
 func TestBoard_WaitingTaskIsStillWokenForItsOtherTopics(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 
 	conn := b.Attach(protocol.RunnerID{}, boardTaskIDFromByte(3), "host-c", "")
@@ -221,7 +221,7 @@ func TestBoard_WaitingTaskIsStillWokenForItsOtherTopics(t *testing.T) {
 // dispatch's correlation rests on this: neither an unrelated publish nor a
 // reply to somebody else's message may satisfy a wait that named a seq.
 func TestBoard_WaitFiltersByInReplyTo(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -252,7 +252,7 @@ func TestBoard_WaitFiltersByInReplyTo(t *testing.T) {
 
 // in_reply_to = 0 must keep meaning "no filter", not "only non-replies".
 func TestBoard_WaitWithoutFilterAcceptsAnything(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)
@@ -277,7 +277,7 @@ func TestBoard_WaitWithoutFilterAcceptsAnything(t *testing.T) {
 // hand-written `wait` with no --since: it returns an OLD message and reads as
 // a successful wait for a new one.
 func TestBoard_WaitReturnsAlreadyRetainedAtOnce(t *testing.T) {
-	b := New(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	defer b.Close()
 	conn := b.Attach(protocol.RunnerID{}, protocol.TaskID{}, "test-host", "")
 	defer b.Detach(conn)

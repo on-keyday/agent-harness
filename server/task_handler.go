@@ -251,8 +251,9 @@ type TaskHandler struct {
 	// identity (minimal test wiring).
 	OnCredentialHello func(conn ConnHandle, tid protocol.TaskID)
 
-	// BoardConnState resolves the agentboard ConnState for a connection, or
-	// nil when that connection never completed an agent ClientHello. Wired by
+	// BoardConnState resolves the agentboard ConnState for a connection id, or
+	// nil when that connection never completed an agent ClientHello. It never
+	// creates anything: the gate's board facts ask it by id. Wired by
 	// Server.New; nil in tests that do not exercise an agent verb.
 	//
 	// It exists because the agent_* kinds need the caller's BOARD identity —
@@ -266,7 +267,7 @@ type TaskHandler struct {
 	// Read it through boardState, never directly: a nil hook and a
 	// non-agent connection are the same answer to a handler, and one place
 	// deciding that is why no verb has to.
-	BoardConnState func(conn ConnHandle) *agentboard.ConnState
+	BoardConnState func(cid objproto.ConnectionID) *agentboard.ConnState
 
 	// DropConnsForPrincipal, when non-nil, closes every live connection whose
 	// principal is the given task, and returns how many it closed. Wired by
@@ -882,7 +883,7 @@ func (h *TaskHandler) serveNotify(c *call) {
 func (h *TaskHandler) serveBoardTopics(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleBoardTopics(conn, req.Header.RequestId)
+	h.handleBoardTopics(conn, req.Header.RequestId, gate.Observing(c.KindPermit()))
 }
 
 // serveBoardPurge serves BoardPurge.
@@ -932,7 +933,7 @@ func (h *TaskHandler) serveBoardSubscribers(c *call) {
 	if bs := req.BoardSubscribers(); bs != nil {
 		topic = string(bs.Topic)
 	}
-	h.handleBoardSubscribers(conn, req.Header.RequestId, topic)
+	h.handleBoardSubscribers(conn, req.Header.RequestId, gate.Observing(c.KindPermit()), topic)
 }
 
 // serveBoardSend serves BoardSend.
@@ -945,7 +946,7 @@ func (h *TaskHandler) serveBoardSend(c *call) {
 		slog.Error("TaskHandler: BoardSend variant is nil")
 		return
 	}
-	h.handleBoardSend(conn, req.Header.RequestId, bs, h.lookupPrincipal(cid))
+	h.handleBoardSend(conn, req.Header.RequestId, c.KindPermit(), bs, h.lookupPrincipal(cid))
 }
 
 // serveBoardWake serves BoardWake.
@@ -1003,7 +1004,7 @@ func (h *TaskHandler) serveBoardArchives(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.BoardArchives(); r != nil {
-		h.handleBoardArchives(conn, req.Header.RequestId, protocol.TaskControlKind_BoardArchives, string(r.Topic))
+		h.handleBoardArchives(conn, req.Header.RequestId, protocol.TaskControlKind_BoardArchives, gate.Observing(c.KindPermit()), string(r.Topic))
 	} else {
 		slog.Error("board_archives variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1014,7 +1015,7 @@ func (h *TaskHandler) serveBoardArchiveRead(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.BoardArchiveRead(); r != nil {
-		h.handleBoardArchiveRead(conn, req.Header.RequestId, string(r.Id), r.BeforeSeq, r.Limit)
+		h.handleBoardArchiveRead(conn, req.Header.RequestId, gate.Observing(c.KindPermit()), string(r.Id), r.BeforeSeq, r.Limit)
 	} else {
 		slog.Error("board_archive_read variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1047,7 +1048,7 @@ func (h *TaskHandler) serveBoardRead(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.BoardRead(); r != nil {
-		h.handleBoardRead(conn, req.Header.RequestId, string(r.Topic), r.BeforeSeq, r.Limit)
+		h.handleBoardRead(conn, req.Header.RequestId, gate.Observing(c.KindPermit()), string(r.Topic), r.BeforeSeq, r.Limit)
 	} else {
 		slog.Error("board_read variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1100,7 +1101,7 @@ func (h *TaskHandler) serveAgentSend(c *call) {
 		slog.Error("TaskHandler: AgentSend variant is nil")
 		return
 	}
-	h.handleAgentSend(conn, req.Header.RequestId, asend)
+	h.handleAgentSend(conn, req.Header.RequestId, c.Principal, asend)
 }
 
 // serveAgentSubscribe serves AgentSubscribe.
@@ -1196,7 +1197,7 @@ func (h *TaskHandler) serveAgentListRetained(c *call) {
 		slog.Error("TaskHandler: AgentListRetained variant is nil")
 		return
 	}
-	h.handleAgentListRetained(conn, req.Header.RequestId, alr)
+	h.handleAgentListRetained(conn, req.Header.RequestId, c.Principal, alr)
 }
 
 // serveAgentReadSeq serves AgentReadSeq.
@@ -1208,7 +1209,7 @@ func (h *TaskHandler) serveAgentReadSeq(c *call) {
 		slog.Error("TaskHandler: AgentReadSeq variant is nil")
 		return
 	}
-	h.handleAgentReadSeq(conn, req.Header.RequestId, ars)
+	h.handleAgentReadSeq(conn, req.Header.RequestId, c.Principal, ars)
 }
 
 // serveAgentArchives serves AgentArchives.
@@ -1216,7 +1217,7 @@ func (h *TaskHandler) serveAgentArchives(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.AgentArchives(); r != nil {
-		h.handleAgentArchives(conn, req.Header.RequestId, string(r.Topic))
+		h.handleAgentArchives(conn, req.Header.RequestId, c.Principal, string(r.Topic))
 	} else {
 		slog.Error("agent_archives variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1227,7 +1228,7 @@ func (h *TaskHandler) serveAgentArchiveRead(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.AgentArchiveRead(); r != nil {
-		h.handleAgentArchiveRead(conn, req.Header.RequestId, r)
+		h.handleAgentArchiveRead(conn, req.Header.RequestId, c.Principal, r)
 	} else {
 		slog.Error("agent_archive_read variant is nil", "request_id", req.Header.RequestId)
 	}
@@ -1242,7 +1243,7 @@ func (h *TaskHandler) serveAgentReadPage(c *call) {
 		slog.Error("TaskHandler: AgentReadPage variant is nil")
 		return
 	}
-	h.handleAgentReadPage(conn, req.Header.RequestId, arp)
+	h.handleAgentReadPage(conn, req.Header.RequestId, c.Principal, arp)
 }
 
 // serveAgentRetract serves AgentRetract.

@@ -82,7 +82,7 @@ func retainStatus(t *testing.T, resp protocol.TaskControlResponse) protocol.Boar
 
 func topicsBody(t *testing.T, h *TaskHandler, conn *fakeConn) protocol.BoardTopicsBody {
 	t.Helper()
-	h.handleBoardTopics(conn, 1)
+	h.handleBoardTopics(conn, 1, gate.TestObserving())
 	resp := lastTaskControlResponse(t, conn)
 	var body protocol.BoardTopicsBody
 	conn.streamBody(t, resp.BoardTopics().StreamId, &body)

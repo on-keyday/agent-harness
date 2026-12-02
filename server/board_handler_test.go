@@ -5,6 +5,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -40,7 +41,7 @@ func TestHandleBoardTopics_ListsTopics(t *testing.T) {
 	h.Board.Send("chat.aaa", []byte("x"), protocol.RunnerID{}, protocol.TaskID{}, "h", "", 0)
 	h.Board.Send("chat.bbb", []byte("y"), protocol.RunnerID{}, protocol.TaskID{}, "h", "", 0)
 
-	h.handleBoardTopics(conn, 1)
+	h.handleBoardTopics(conn, 1, gate.TestObserving())
 
 	topicsResp := lastTaskControlResponse(t, conn)
 	if topicsResp.Kind != protocol.TaskControlKind_BoardTopics {
@@ -91,7 +92,7 @@ func TestHandleBoardRead_StreamsPayloadsInOrder(t *testing.T) {
 	h.Board.Send("chat.r", []byte("alpha"), protocol.RunnerID{}, protocol.TaskID{}, "h", "", 0)
 	h.Board.Send("chat.r", []byte("bravo"), protocol.RunnerID{}, protocol.TaskID{}, "h", "", 0)
 
-	h.handleBoardRead(conn, 1, "chat.r", 0, 0)
+	h.handleBoardRead(conn, 1, gate.TestObserving(), "chat.r", 0, 0)
 
 	resp := conn.lastTaskControlResponse(t)
 	br := resp.BoardRead()
@@ -104,7 +105,7 @@ func TestHandleBoardRead_StreamsPayloadsInOrder(t *testing.T) {
 	}
 
 	// unknown topic → not_found, stream_id 0
-	h.handleBoardRead(conn, 2, "nope", 0, 0)
+	h.handleBoardRead(conn, 2, gate.TestObserving(), "nope", 0, 0)
 	br = conn.lastTaskControlResponse(t).BoardRead()
 	if br.Status != protocol.BoardStatus_NotFound || br.StreamId != 0 {
 		t.Fatalf("unknown read = %+v, want not_found/0", br)
@@ -121,7 +122,7 @@ func TestHandleBoardRead_CarriesInReplyTo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.handleBoardRead(conn, 1, "chat.r", 0, 0)
+	h.handleBoardRead(conn, 1, gate.TestObserving(), "chat.r", 0, 0)
 
 	resp := lastTaskControlResponse(t, conn)
 	br := resp.BoardRead()
@@ -158,7 +159,7 @@ func TestHandleBoardSubscribers_NoFilterAndFilter(t *testing.T) {
 
 	subscribers := func(requestID uint32, topic string) protocol.BoardSubscribersBody {
 		t.Helper()
-		h.handleBoardSubscribers(conn, requestID, topic)
+		h.handleBoardSubscribers(conn, requestID, gate.TestObserving(), topic)
 		resp := lastTaskControlResponse(t, conn)
 		bs := resp.BoardSubscribers()
 		if bs == nil {
@@ -219,7 +220,7 @@ func TestHandleBoardRead_CarriesReplyToTopic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.handleBoardRead(conn, 1, "chat.r", 0, 0)
+	h.handleBoardRead(conn, 1, gate.TestObserving(), "chat.r", 0, 0)
 
 	resp := lastTaskControlResponse(t, conn)
 	br := resp.BoardRead()
@@ -282,7 +283,7 @@ func TestHandleBoardRetract_WithdrawsAndKeepsItReadable(t *testing.T) {
 	}
 
 	// Still in the operator's read, payload included, marked with who took it.
-	h.handleBoardRead(conn, 2, "chat.w", 0, 0)
+	h.handleBoardRead(conn, 2, gate.TestObserving(), "chat.w", 0, 0)
 	br := boardReadResp(t, conn)
 	if br == nil {
 		t.Fatal("no board_read variant")
@@ -364,7 +365,7 @@ func TestHandleBoardRetract_OperatorClientHasNoTaskID(t *testing.T) {
 	if got := boardRetractResp(t, conn); got.Status != protocol.BoardStatus_Ok {
 		t.Fatalf("retract = %v, want ok", got.Status)
 	}
-	h.handleBoardRead(conn, 2, "chat.op", 0, 0)
+	h.handleBoardRead(conn, 2, gate.TestObserving(), "chat.op", 0, 0)
 	br := boardReadResp(t, conn)
 	if br == nil {
 		t.Fatal("no board_read variant")

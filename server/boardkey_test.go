@@ -91,6 +91,7 @@ func TestBoardRegisterTaskConversationDecidesTheMark(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := agentboard.New(agentboard.Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 8, MaxPayload: 1024})
+			b.SetReach(openReach{})
 			defer b.Close()
 			taskIDHex := "00000000000000000000000000000031"
 			tid := taskIDFromHex(taskIDHex)

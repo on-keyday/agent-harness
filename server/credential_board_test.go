@@ -67,7 +67,7 @@ func sentOK(resp protocol.TaskControlResponse) bool {
 // readSeq answers agent read <seq> on conn: the message, or ok=false.
 func readSeq(t *testing.T, s *Server, conn *fakeConn, requestID uint32, seq uint64) (protocol.DeliveredMessage, bool) {
 	t.Helper()
-	s.taskHandler.handleAgentReadSeq(conn, requestID, &protocol.AgentReadSeqRequest{RequestId: requestID, Seq: seq})
+	s.taskHandler.handleAgentReadSeq(conn, requestID, pOf(s.taskHandler, conn.ConnectionID()), &protocol.AgentReadSeqRequest{RequestId: requestID, Seq: seq})
 	resp := lastTaskControlResponse(t, conn)
 	r := resp.AgentReadSeq()
 	if resp.Kind != protocol.TaskControlKind_AgentReadSeq || r == nil {

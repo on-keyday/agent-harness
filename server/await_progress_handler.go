@@ -59,7 +59,7 @@ func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, p gate.Principal, tar
 			respond(protocol.AwaitProgressStatus_BadRequest, 0, "", 0)
 			return
 		}
-		if !p.IsOperator() && !h.Board.Publishable(h.boardState(conn), topic) {
+		if _, ok := p.RequireBoardReach(conn.ConnectionID(), topic); !ok {
 			h.denyTaskControl(conn, protocol.TaskControlKind_AwaitProgress, requestID, authority.RequestNeed(req).Later[0].Report)
 			return
 		}

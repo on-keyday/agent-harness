@@ -146,7 +146,7 @@ func TestMembership_SelfUnsubscribeLeaves(t *testing.T) {
 }
 
 func TestMembership_ReplyRouteDefault(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	t.Cleanup(b.Close)
 	me, other := tidN(1), tidN(2)
 	if err := b.Join(me, "grp"); err != nil {
@@ -305,7 +305,7 @@ func TestMembership_PurgeKeepsClearDrops(t *testing.T) {
 }
 
 func TestListSubscribers_MarksJoined(t *testing.T) {
-	b := New(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
+	b := newOpenBoard(Config{RingN: 8, TopicTTL: time.Hour, MaxTopics: 16, MaxPayload: 1024})
 	t.Cleanup(b.Close)
 	me := tidN(1)
 	b.Attach(protocol.RunnerID{}, me, "h", "bash")

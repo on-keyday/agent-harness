@@ -20,7 +20,7 @@ var IdentityCallers = []string{
 var ResolveCallers = []string{
 	// The board's per-connection liveness, reached from every agent verb with
 	// the connection alone.
-	"agent_taskcontrol.go:boardState",
+	"agent_taskcontrol.go:boardStateOf",
 	// pubsub: the notifications JOIN, and the per-publish filters of the
 	// conns / forwards / execs status topics.
 	"pubsub_authz.go:seesEverythingAs",
@@ -61,6 +61,9 @@ var InternalPermitCallers = map[string][]string{
 	// A schedule firing's act: the stored grant, record flag and bound task.
 	"FromSchedule": {"schedule_fire.go:fireScheduleChecked"},
 	"TestPermit":   {},
+	// Their board counterparts: test-only, like TestPermit.
+	"TestTopicPermit": {},
+	"TestObserving":   {},
 }
 
 // ServeCallers may serve the Router (gateRouter().Serve): Router.Serve

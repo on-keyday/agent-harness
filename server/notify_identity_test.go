@@ -34,7 +34,7 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 
 	b := agentboardForTest(t)
 	st := b.Attach(rid, tid, "forged-host", "claude")
-	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return st }
+	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return st }
 
 	var got []protocol.NotifyEvent
 	h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent { got = append(got, ev); return ev }
@@ -71,7 +71,7 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 	got = nil
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9703-1")}
 	recordOperator(h, op.ConnectionID())
-	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return nil }
+	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return nil }
 	sendNotify(t, h, op)
 	if len(got) != 1 || got[0].Origin != protocol.NotifyOrigin_External || got[0].Worker() != nil {
 		t.Fatalf("operator notify = %+v, want one external event with no worker", got)

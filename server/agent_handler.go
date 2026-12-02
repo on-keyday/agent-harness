@@ -38,6 +38,20 @@ func (s *Server) getOrCreateAgentConn(conn ConnHandle) *agentConn {
 	return ac
 }
 
+// agentBoardState is the board identity OnAgentHello established for cid,
+// nil when it has none. It creates nothing: an entry with no Attach behind it
+// is a connection that never proved it was an agent, so it is gated on
+// helloed, not on the entry existing.
+func (s *Server) agentBoardState(cid objproto.ConnectionID) *agentboard.ConnState {
+	s.agentConnsMu.Lock()
+	defer s.agentConnsMu.Unlock()
+	ac := s.agentConns[cid]
+	if ac == nil || !ac.helloed {
+		return nil
+	}
+	return ac.state
+}
+
 // removeAgentConn is called when the peer connection closes.
 // NOTE: the server's handleConnection does not have a dedicated per-conn close
 // hook beyond s.registry.Remove(cid) + s.scheduler.Tick(). Since agentboard

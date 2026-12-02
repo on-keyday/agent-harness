@@ -16,10 +16,10 @@ import (
 
 // handleBoardTopics returns the agentboard topic overview (metadata only).
 // Cap (board_observe) is enforced centrally via authority.CentralCap before dispatch.
-func (h *TaskHandler) handleBoardTopics(conn ConnHandle, requestID uint32) {
+func (h *TaskHandler) handleBoardTopics(conn ConnHandle, requestID uint32, read gate.TopicRead) {
 	var rows []protocol.BoardTopicRow
 	var retained []protocol.BoardTopicRetention
-	for _, r := range h.Board.ListTopics() {
+	for _, r := range h.boardListTopics(read) {
 		row := protocol.BoardTopicRow{LastSeq: r.LastSeq}
 		// Zero for a topic nothing was published to — one board retain
 		// created. The zero time's UnixMilli is negative and would wrap.
@@ -35,7 +35,7 @@ func (h *TaskHandler) handleBoardTopics(conn ConnHandle, requestID uint32) {
 		// Withdrawn messages are counted separately, never folded into
 		// MsgCount: MsgCount answers "how much would a subscriber receive",
 		// which is what every agent-facing path reports.
-		if n, found := h.Board.RetractedCount(r.Name); found {
+		if n, found := h.boardRetractedCount(read, r.Name); found {
 			if n > 65535 {
 				row.RetractedCount = 65535
 			} else {
@@ -43,12 +43,12 @@ func (h *TaskHandler) handleBoardTopics(conn ConnHandle, requestID uint32) {
 			}
 		}
 		rows = append(rows, row)
-		if ret, disk, ok := h.Board.RetentionOf(r.Name); ok {
+		if ret, disk, ok := h.boardRetentionOf(read, r.Name); ok {
 			rr := protocol.BoardTopicRetention{SetBy: ret.SetBy, DiskBytes: uint64(disk)}
 			if at := ret.ExpiresAt(r.LastPublishedAt); !at.IsZero() {
 				rr.ExpiresAtUnixMs = uint64(at.UnixMilli())
 			}
-			rr.RingFloor = h.Board.RingFloor(r.Name)
+			rr.RingFloor = h.boardRingFloor(read, r.Name)
 			rr.SetName([]byte(r.Name))
 			if ret.Forever {
 				rr.SetForever(true)
@@ -77,9 +77,9 @@ func (h *TaskHandler) handleBoardTopics(conn ConnHandle, requestID uint32) {
 // Unlike list_conns there is no own-subtree narrowing for confined callers.
 // board_topics does not narrow either, and a partial subscriber list would
 // answer "is anyone listening" wrongly rather than incompletely.
-func (h *TaskHandler) handleBoardSubscribers(conn ConnHandle, requestID uint32, topic string) {
+func (h *TaskHandler) handleBoardSubscribers(conn ConnHandle, requestID uint32, read gate.TopicRead, topic string) {
 	var rows []protocol.BoardSubscriberRow
-	for _, r := range h.Board.ListSubscribers(topic) {
+	for _, r := range h.boardListSubscribers(read, topic) {
 		row := protocol.BoardSubscriberRow{Task: r.Task}
 		row.SetHostname([]byte(r.Hostname))
 		row.SetAgentProfile([]byte(r.AgentProfile))
@@ -113,7 +113,7 @@ func (h *TaskHandler) handleBoardSubscribers(conn ConnHandle, requestID uint32, 
 // as a BoardReadBody on a stream — or, with limit > 0, one page of them newest
 // first. Cap (board_observe) is enforced centrally via authority.CentralCap before
 // dispatch. An unknown topic answers not_found with no stream.
-func (h *TaskHandler) handleBoardRead(conn ConnHandle, requestID uint32, topic string, beforeSeq uint64, limit uint16) {
+func (h *TaskHandler) handleBoardRead(conn ConnHandle, requestID uint32, read gate.TopicRead, topic string, beforeSeq uint64, limit uint16) {
 	respond := func(status protocol.BoardStatus) func(streamID uint64) {
 		return func(streamID uint64) {
 			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_BoardRead, RequestId: requestID}
@@ -122,7 +122,7 @@ func (h *TaskHandler) handleBoardRead(conn ConnHandle, requestID uint32, topic s
 		}
 	}
 
-	msgs, found := h.Board.ListRetained(topic)
+	msgs, found := h.boardListRetained(read, topic)
 	if !found {
 		respond(protocol.BoardStatus_NotFound)(0)
 		return
@@ -130,7 +130,7 @@ func (h *TaskHandler) handleBoardRead(conn ConnHandle, requestID uint32, topic s
 	if limit > 0 {
 		// A page, newest first. On a retained topic it reaches past the ring
 		// into the log, withdrawn messages included as in the merged view below.
-		page, err := h.Board.Page(topic, beforeSeq, int(limit))
+		page, err := h.boardPage(read, topic, beforeSeq, int(limit))
 		if err != nil {
 			// Not ok with zero rows: that is what an empty history reads as.
 			slog.Error("board_read: page", "topic", topic, "err", err)
@@ -138,7 +138,7 @@ func (h *TaskHandler) handleBoardRead(conn ConnHandle, requestID uint32, topic s
 			return
 		}
 		msgs = page
-	} else if withdrawn, ok := h.Board.ListRetracted(topic); ok && len(withdrawn) > 0 {
+	} else if withdrawn, ok := h.boardListRetracted(read, topic); ok && len(withdrawn) > 0 {
 		// The operator sees live AND withdrawn messages, in one seq-ordered list.
 		// This is the only surface that reads the withdrawn list: an author can
 		// retract in seconds, and if that also emptied the operator's view there
@@ -270,7 +270,7 @@ func (h *TaskHandler) handleBoardPurge(conn ConnHandle, requestID uint32, topic 
 // from_task so a task granted board_send stays attributable. There is no
 // reply-retire: that rule fires only when the parent sits on the replier's own
 // chat.<short-id>, and the operator has none.
-func (h *TaskHandler) boardPublish(by protocol.TaskID, topic string, payload []byte, inReplyTo uint64, replyTo string, noRetire, noWake, excludeSelf bool) (uint64, int, protocol.SendStatus) {
+func (h *TaskHandler) boardPublish(k gate.Permit[gate.KindAdmitted], by protocol.TaskID, topic string, payload []byte, inReplyTo uint64, replyTo string, noRetire, noWake, excludeSelf bool) (uint64, int, protocol.SendStatus) {
 	dest, st := resolveReplyTarget(h.Board, topic, inReplyTo)
 	if st != protocol.SendStatus_Ok {
 		return 0, 0, st
@@ -278,9 +278,6 @@ func (h *TaskHandler) boardPublish(by protocol.TaskID, topic string, payload []b
 	opts := []agentboard.SendOption{agentboard.WithSenderKind(protocol.SenderKind_Operator)}
 	if noRetire {
 		opts = append(opts, agentboard.NoRetireOnReply())
-	}
-	if replyTo != "" {
-		opts = append(opts, agentboard.WithReplyTo(replyTo))
 	}
 	if noWake {
 		opts = append(opts, agentboard.WithNoWake())
@@ -290,7 +287,7 @@ func (h *TaskHandler) boardPublish(by protocol.TaskID, topic string, payload []b
 	}
 	// A zero RunnerID, as fireIdleBoard passes for a publish no runner made.
 	// RunnerID is 16 opaque bytes, so zero encodes.
-	seq, delivered, err := h.Board.Send(dest, payload, protocol.RunnerID{}, by, "", "", inReplyTo, opts...)
+	seq, delivered, err := h.boardSendAdmitted(k, dest, boardMessage{payload: payload, from: by, inReplyTo: inReplyTo, replyTo: replyTo}, opts...)
 	switch err {
 	case nil:
 		return seq, delivered, protocol.SendStatus_Ok
@@ -307,7 +304,7 @@ func (h *TaskHandler) boardPublish(by protocol.TaskID, topic string, payload []b
 // names, then publishes it through boardPublish. The read runs on its own
 // goroutine for the reason handleAgentSend gives: this is driven from the
 // connection's receive loop, and a stalled body must not stall the rest.
-func (h *TaskHandler) handleBoardSend(conn ConnHandle, requestID uint32, r *protocol.BoardSendRequest, by protocol.TaskID) {
+func (h *TaskHandler) handleBoardSend(conn ConnHandle, requestID uint32, k gate.Permit[gate.KindAdmitted], r *protocol.BoardSendRequest, by protocol.TaskID) {
 	reply := func(status protocol.SendStatus, seq uint64, deliveredTo int) {
 		if deliveredTo > 65535 {
 			deliveredTo = 65535
@@ -342,7 +339,7 @@ func (h *TaskHandler) handleBoardSend(conn ConnHandle, requestID uint32, r *prot
 			reply(status, 0, 0)
 			return
 		}
-		seq, delivered, st := h.boardPublish(by, topic, payload, inReplyTo, replyTo, noRetire, noWake, excludeSelf)
+		seq, delivered, st := h.boardPublish(k, by, topic, payload, inReplyTo, replyTo, noRetire, noWake, excludeSelf)
 		reply(st, seq, delivered)
 	}()
 }
@@ -377,20 +374,21 @@ func (h *TaskHandler) handleBoardRetain(conn ConnHandle, requestID uint32, r *pr
 		respond(protocol.BoardRetainStatus_StoreError)
 		return
 	}
-	if !p.IsOperator() && !h.Board.PublishableBy(by, topic) {
+	reach, ok := p.RequireBoardReachBy(topic)
+	if !ok {
 		respond(protocol.BoardRetainStatus_NotPublishable)
 		return
 	}
 	var err error
 	switch {
 	case r.Clear():
-		err = h.Board.ClearRetain(topic)
+		err = h.boardClearRetain(reach, topic)
 	case !r.Forever() && r.TtlMs > uint64(math.MaxInt64/int64(time.Millisecond)):
 		// Past what a time.Duration holds: converting would wrap negative.
 		respond(protocol.BoardRetainStatus_BadRequest)
 		return
 	case r.Forever() || r.TtlMs > 0:
-		err = h.Board.Retain(topic, agentboard.Retention{
+		err = h.boardRetain(reach, topic, agentboard.Retention{
 			TTL: time.Duration(r.TtlMs) * time.Millisecond, Forever: r.Forever(),
 			SetBy: by, SetAt: time.Now(),
 		})
@@ -436,25 +434,26 @@ func (h *TaskHandler) handleBoardMembership(conn ConnHandle, requestID uint32, p
 	}
 	// Not itself: a self-join would turn what the caller may publish now — a
 	// board_peer that can be revoked — into a membership that outlives it.
-	by := p.Actor()
-	if by == r.Task || !p.InScope(requiredCentral(protocol.TaskControlKind_BoardMembership), taskHex) {
+	member, ok := p.RequireBoardMember(taskHex)
+	if !ok {
 		respond(protocol.BoardMembershipStatus_NotFound)
 		return
 	}
 	var err error
 	switch r.Op {
 	case protocol.BoardMembershipOp_Subscribe:
-		err = h.Board.SubscribeTask(r.Task, topic)
+		err = h.boardSubscribeTask(member, r.Task, topic)
 	case protocol.BoardMembershipOp_Unsubscribe:
-		h.Board.UnsubscribeTask(r.Task, topic)
+		err = h.boardUnsubscribeTask(member, r.Task, topic)
 	case protocol.BoardMembershipOp_Join:
-		if !p.IsOperator() && !h.Board.GrantableBy(by, topic) {
+		grant, ok := p.RequireGrantReach(topic)
+		if !ok {
 			respond(protocol.BoardMembershipStatus_NotPublishable)
 			return
 		}
-		err = h.Board.Join(r.Task, topic)
+		err = h.boardJoin(grant, member, r.Task, topic)
 	case protocol.BoardMembershipOp_Leave:
-		h.Board.Leave(r.Task, topic)
+		err = h.boardLeave(member, r.Task, topic)
 	default:
 		respond(protocol.BoardMembershipStatus_BadRequest)
 		return

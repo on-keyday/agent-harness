@@ -9,6 +9,7 @@ import (
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // reachHandler is newAgentTaskHandler with a real store behind the board's
@@ -23,7 +24,9 @@ func reachHandler(t *testing.T, caps protocol.Capability) (*TaskHandler, *fakeCo
 
 	tid := hexToTaskID(t, idHex)
 	st := h.Board.Attach(protocol.RunnerID{}, tid, "h", "bash")
-	h.BoardConnState = func(ConnHandle) *agentboard.ConnState { return st }
+	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return st }
+	// The agent's connection acts as its task, as its handshake records it.
+	recordTask(t, h, conn.ConnectionID(), idHex)
 	return h, conn, st, tid
 }
 
@@ -93,7 +96,7 @@ func TestAgentListRetainedOnAPeerTopicListsOwnRowsOnly(t *testing.T) {
 	h.Board.Send("chat.deadbeef", []byte("theirs"), protocol.RunnerID{}, other, "h", "", 0)
 	r := &protocol.AgentListRetainedRequest{}
 	r.SetTopic([]byte("chat.deadbeef"))
-	h.handleAgentListRetained(conn, 1, r)
+	h.handleAgentListRetained(conn, 1, pOf(h, conn.ConnectionID()), r)
 	resp := lastTaskControlResponse(t, conn)
 	got := resp.AgentListRetained()
 	if got == nil || got.Status != protocol.BoardStatus_Ok || !got.OwnOnly() {
@@ -114,7 +117,7 @@ func TestAgentListRetainedOnItsOwnTopicIsWhole(t *testing.T) {
 	h.Board.Send(agentboard.SelfTopic(me), []byte("x"), protocol.RunnerID{}, other, "h", "", 0)
 	r := &protocol.AgentListRetainedRequest{}
 	r.SetTopic([]byte(agentboard.SelfTopic(me)))
-	h.handleAgentListRetained(conn, 1, r)
+	h.handleAgentListRetained(conn, 1, pOf(h, conn.ConnectionID()), r)
 	resp := lastTaskControlResponse(t, conn)
 	got := resp.AgentListRetained()
 	if got == nil || got.OwnOnly() {
@@ -181,7 +184,7 @@ func sendThroughHandler(t *testing.T, h *TaskHandler, conn *fakeConn, requestID 
 	r.RequestId = requestID
 	r.PayloadStreamId = 1
 	rc := &recvStreamConn{fakeConn: conn, st: &countingRecvStream{remaining: 1}}
-	h.handleAgentSend(rc, requestID, r)
+	h.handleAgentSend(rc, requestID, pOf(h, rc.ConnectionID()), r)
 	deadline := time.Now().Add(2 * time.Second)
 	for len(conn.Sent()) == before {
 		if time.Now().After(deadline) {

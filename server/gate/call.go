@@ -24,3 +24,10 @@ func (c *Call[C]) Target() string {
 	}
 	return c.target
 }
+
+// KindPermit is the Router's admission of the request's kind: what an effect
+// guarded by the kind's central bit alone takes (BoardSend's publish, the
+// operator's board reads). It covers no task and no topic.
+func (c *Call[C]) KindPermit() Permit[KindAdmitted] {
+	return permitFor[KindAdmitted]("", uint64(c.req.Header.Kind))
+}
