@@ -143,3 +143,87 @@ test("renaming a param through another's name keeps each reference on its own pa
   page.actionFormRenameParam(f, 1, "refx");
   eq(page.actionFormToObject(f).template.map((e) => e.param), ["", "ref", "refx"]);
 });
+
+test("runnerKeyRowModel shapes label, timestamp, bound tasks, and active runners", () => {
+  const fullKey = "ab".repeat(32);
+  const ts = Date.UTC(2026, 11, 2, 11, 30, 0);
+  const m = page.runnerKeyRowModel({
+    key: fullKey,
+    prefix: fullKey.slice(0, 16),
+    label: "  aws-prod  ",
+    enrolledAtMs: ts,
+    enrolledBy: "operator",
+    bound: [A, B],
+    runners: ["11223344 host-a"],
+  });
+  eq(m, {
+    key: fullKey,
+    prefix: "abababababababab",
+    label: "aws-prod",
+    hasLabel: true,
+    enrolledBy: "operator",
+    enrolledAt: "2026-12-02 11:30 UTC",
+    enrolledAtFull: "2026-12-02T11:30:00.000Z",
+    bound: [
+      { id: A, short: A.slice(0, 8) },
+      { id: B, short: B.slice(0, 8) },
+    ],
+    unbound: false,
+    runners: ["11223344 host-a"],
+    active: true,
+  });
+
+  const bare = page.runnerKeyRowModel({ key: fullKey, prefix: fullKey.slice(0, 16) });
+  assert.equal(bare.hasLabel, false);
+  assert.equal(bare.unbound, true);
+  assert.equal(bare.active, false);
+  assert.equal(bare.enrolledBy, "-");
+  assert.equal(bare.enrolledAt, "");
+});
+
+test("runnerDialRowModel resolves key label from enrolled keys and maps state kinds", () => {
+  const keys = [
+    { prefix: "1111222233334444", label: "macbook" },
+    { prefix: "5555666677778888", label: "" },
+  ];
+  const connected = page.runnerDialRowModel({
+    id: "00000001",
+    label: "home",
+    keyPrefix: "1111222233334444",
+    state: "connected",
+    lastError: "",
+    candidates: ["ws:a:7001", "ws:b:7001"],
+  }, keys);
+  eq(connected, {
+    id: "00000001",
+    label: "home",
+    keyPrefix: "1111222233334444",
+    keyLabel: "macbook",
+    keyDisplay: "macbook (1111222233334444)",
+    state: "connected",
+    stateKind: "ok",
+    candidates: ["ws:a:7001", "ws:b:7001"],
+    lastError: "",
+  });
+
+  const waiting = page.runnerDialRowModel({
+    id: "00000002",
+    label: "",
+    keyPrefix: "5555666677778888",
+    state: "waiting",
+    lastError: "dial tcp: connection refused",
+    candidates: ["ws:c:7001"],
+  }, keys);
+  assert.equal(waiting.keyDisplay, "5555666677778888");
+  assert.equal(waiting.stateKind, "warn");
+  assert.equal(waiting.lastError, "dial tcp: connection refused");
+
+  const dup = page.runnerDialRowModel({
+    id: "00000003",
+    keyPrefix: "deadbeef00000000",
+    state: "duplicate",
+    candidates: [],
+  }, keys);
+  assert.equal(dup.keyDisplay, "deadbeef00000000");
+  assert.equal(dup.stateKind, "muted");
+});

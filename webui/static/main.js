@@ -1665,24 +1665,134 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       appendCmdOutput(err.message, true);
     }
   };
-  const rkRow = (head, texts, acts) => {
-    const el = document.createElement("div");
-    el.className = "schedule-row credential-row";
-    const id = document.createElement("span");
-    id.className = "schedule-id";
-    id.textContent = head;
-    const cells = document.createElement("div");
-    cells.className = "schedule-cells";
-    for (const text of texts) {
-      const c = document.createElement("span");
-      c.textContent = text;
-      cells.appendChild(c);
-    }
-    const a = document.createElement("div");
-    a.className = "credential-actions";
-    a.append(...acts);
-    el.append(id, cells, a);
+  const rkSpan = (cls, text, title) => {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = text;
+    if (title) el.title = title;
     return el;
+  };
+  const rkSectionHead = (title, count) => {
+    const h = document.createElement("div");
+    h.className = "rk-section-head";
+    h.append(rkSpan("rk-section-title", title), rkSpan("rk-section-count", String(count)));
+    return h;
+  };
+  const rkField = (label, content) => {
+    const row = document.createElement("div");
+    row.className = "rk-field";
+    row.append(rkSpan("rk-field-label", label));
+    const val = document.createElement("div");
+    val.className = "rk-field-value";
+    val.append(...(Array.isArray(content) ? content : [content]));
+    row.append(val);
+    return row;
+  };
+  const rkTaskTooltip = (id) => {
+    const t = (lastTasks || []).find((x) => x.id === id);
+    if (!t) return id;
+    const parts = [id];
+    if (t.status) parts.push(t.status);
+    if (t.repoPath) parts.push(t.repoPath);
+    return parts.join(" · ");
+  };
+  const renderKeyCard = (k) => {
+    const m = runnerKeyRowModel(k);
+    const card = document.createElement("div");
+    card.className = "rk-card";
+
+    const head = document.createElement("div");
+    head.className = "rk-head";
+    const main = document.createElement("div");
+    main.className = "rk-head-main";
+    if (m.hasLabel) {
+      main.append(rkSpan("rk-label", m.label));
+      main.append(rkSpan("rk-prefix", m.prefix, m.key));
+    } else {
+      main.append(rkSpan("rk-prefix is-primary", m.prefix, m.key));
+      main.append(rkSpan("rk-muted", "(unlabeled)"));
+    }
+    main.append(rkSpan(
+      m.unbound ? "rk-badge is-muted" : "rk-badge is-info",
+      m.unbound ? "unbound" : `bound (${m.bound.length})`,
+      m.unbound ? "Runner using this key can take any task" : "Runner using this key can only take the bound tasks",
+    ));
+    main.append(rkSpan(
+      m.active ? "rk-badge is-ok" : "rk-badge is-muted",
+      m.active ? `● ${m.runners.length} ${m.runners.length === 1 ? "runner" : "runners"}` : "0 runners",
+    ));
+
+    const acts = document.createElement("div");
+    acts.className = "rk-actions";
+    if (m.key) {
+      acts.appendChild(credentialButton("⧉ Copy key", async (b) => {
+        const ok = await writeClipboardText(m.key);
+        b.textContent = ok ? "✓ copied" : "copy failed";
+        setTimeout(() => { b.textContent = "⧉ Copy key"; }, 1200);
+      }));
+    }
+    acts.appendChild(credentialButton("✕ Unenroll", async () => {
+      if (!confirm(`Unenroll key ${m.prefix}${m.hasLabel ? ` (${m.label})` : ""}?\nA runner holding it can no longer register; the dial records on it are removed.`)) return;
+      await runForceFlow((force) => window.harness.runnerUnenrollOffer(m.key, force));
+      refreshSnapshot();
+      loadRunnerKeys();
+    }, "danger"));
+    head.append(main, acts);
+    card.append(head);
+
+    if (m.runners.length) {
+      card.append(rkField("Runners", m.runners.map((r) => rkSpan("rk-chip is-runner", r))));
+    }
+    if (m.bound.length) {
+      card.append(rkField("Bound tasks", m.bound.map((b) => rkSpan("rk-chip is-mono", b.short, rkTaskTooltip(b.id)))));
+    }
+    const meta = document.createElement("div");
+    meta.className = "rk-meta";
+    meta.append(rkSpan("", `Enrolled by ${m.enrolledBy}`));
+    if (m.enrolledAt) {
+      meta.append(rkSpan("", `· ${m.enrolledAt}`, m.enrolledAtFull));
+    }
+    card.append(meta);
+    return card;
+  };
+  const renderDialCard = (d, keys) => {
+    const m = runnerDialRowModel(d, keys);
+    const card = document.createElement("div");
+    card.className = "rk-card";
+
+    const head = document.createElement("div");
+    head.className = "rk-head";
+    const main = document.createElement("div");
+    main.className = "rk-head-main";
+    main.append(rkSpan(`rk-badge is-${m.stateKind}`, `● ${m.state}`));
+    if (m.label) main.append(rkSpan("rk-label", m.label));
+    main.append(rkSpan(m.label ? "rk-prefix" : "rk-prefix is-primary", m.id));
+
+    const acts = document.createElement("div");
+    acts.className = "rk-actions";
+    acts.appendChild(credentialButton("✕ Remove", async () => {
+      if (!confirm(`Remove dial record ${m.id}?\nThe server stops dialing ${m.candidates.join(", ")}.`)) return;
+      try {
+        appendCmdOutput((await window.harness.runnerDialRemove(m.id)).text.trimEnd(), true);
+      } catch (err) {
+        appendCmdOutput(err.message, true);
+      }
+      loadRunnerKeys();
+    }, "danger"));
+    head.append(main, acts);
+    card.append(head);
+
+    card.append(rkField("Key", rkSpan("rk-chip is-mono", m.keyDisplay, m.keyPrefix)));
+    if (m.candidates.length) {
+      card.append(rkField("Candidates", m.candidates.map((c) => rkSpan("rk-chip is-mono", c))));
+    }
+    if (m.lastError) {
+      const errEl = document.createElement("div");
+      errEl.className = "rk-error";
+      errEl.textContent = m.lastError;
+      card.append(errEl);
+    }
+    return card;
   };
   const loadRunnerKeys = async () => {
     setRkView("list", "Runner keys");
@@ -1692,33 +1802,20 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       const [keys, dials] = await Promise.all([window.harness.runnerKeyViews(), window.harness.runnerDialViews()]);
       if (!rkLatest.current(tok) || rkView !== "list") return;
       rkKeys = keys.views;
-      const out = [credentialNote("notify-meta", `keys=${keys.views.length}`)];
-      for (const k of keys.views) {
-        out.push(rkRow(k.prefix, [
-          `label=${k.label || "-"}`, `by=${k.enrolledBy}`,
-          k.bound.length ? `bound=${k.bound.map((id) => id.slice(0, 8)).join(",")}` : "unbound",
-          `runners=${k.runners.length}${k.runners.length ? `: ${k.runners.join(", ")}` : ""}`,
-        ], [credentialButton("✕ Unenroll", async () => {
-          if (!confirm(`Unenroll key ${k.prefix}${k.label ? ` (${k.label})` : ""}?\nA runner holding it can no longer register; the dial records on it are removed.`)) return;
-          await runForceFlow((force) => window.harness.runnerUnenrollOffer(k.key, force));
-          refreshSnapshot();
-          loadRunnerKeys();
-        }, "danger")]));
+      const out = [];
+      out.push(rkSectionHead("Enrolled keys", keys.views.length));
+      if (!keys.views.length) {
+        out.push(credentialNote("schedule-empty", "No enrolled keys — ＋ Enroll adds a runner's public key."));
+      } else {
+        for (const k of keys.views) out.push(renderKeyCard(k));
       }
-      out.push(credentialNote("notify-meta", `dial records=${dials.views.length}`));
-      for (const d of dials.views) {
-        out.push(rkRow(d.id, [
-          `key=${d.keyPrefix}`, `label=${d.label || "-"}`, `state=${d.state}`,
-          `candidates=${d.candidates.join(",")}`, ...(d.lastError ? [`last_error=${d.lastError}`] : []),
-        ], [credentialButton("✕ Remove", async () => {
-          if (!confirm(`Remove dial record ${d.id}?\nThe server stops dialing ${d.candidates.join(", ")}.`)) return;
-          try {
-            appendCmdOutput((await window.harness.runnerDialRemove(d.id)).text.trimEnd(), true);
-          } catch (err) {
-            appendCmdOutput(err.message, true);
-          }
-          loadRunnerKeys();
-        }, "danger")]));
+      const dialHead = rkSectionHead("Dial records", dials.views.length);
+      dialHead.classList.add("is-spaced");
+      out.push(dialHead);
+      if (!dials.views.length) {
+        out.push(credentialNote("schedule-empty", "No dial records — ＋ Dial record makes the server dial a listening runner."));
+      } else {
+        for (const d of dials.views) out.push(renderDialCard(d, keys.views));
       }
       rkBody.replaceChildren(...out);
     } catch (e) {

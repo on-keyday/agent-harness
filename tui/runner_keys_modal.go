@@ -405,7 +405,12 @@ func (m *RunnerKeysModal) View() string {
 		case rkDialAdd:
 			key := "(none enrolled — n enrolls one)"
 			if m.keyIx < len(m.keys) {
-				key = m.keys[m.keyIx].Prefix + " " + m.keys[m.keyIx].Label
+				k := m.keys[m.keyIx]
+				if lbl := strings.TrimSpace(k.Label); lbl != "" {
+					key = lbl + " (" + k.Prefix + ")"
+				} else {
+					key = k.Prefix
+				}
 			}
 			b.WriteString(mark(m.row == 0) + "candidates  " + m.cands.View() + "\n")
 			b.WriteString(mark(m.row == 1) + "key         ◂ " + key + " ▸\n")
@@ -429,30 +434,101 @@ func (m *RunnerKeysModal) View() string {
 		if m.loadErr != nil {
 			b.WriteString(ErrorStyle.Render(m.loadErr.Error()) + "\n")
 		}
-		b.WriteString(fmt.Sprintf("keys=%d\n", len(m.keys)))
+		keyLabels := make(map[string]string, len(m.keys))
+		for _, k := range m.keys {
+			if lbl := strings.TrimSpace(k.Label); lbl != "" {
+				keyLabels[k.Prefix] = lbl
+			}
+		}
+
+		b.WriteString(HeaderStyle.Render("Enrolled keys") + " " + MutedStyle.Render(fmt.Sprintf("(%d)", len(m.keys))) + "\n")
+		if len(m.keys) == 0 {
+			b.WriteString(MutedStyle.Render("  (none — press n to enroll a runner key)") + "\n")
+		}
 		for i, k := range m.keys {
-			bound := "unbound"
+			lbl := strings.TrimSpace(k.Label)
+			var head string
+			if lbl != "" {
+				head = HeaderStyle.Render(lbl) + " " + MutedStyle.Render(k.Prefix)
+			} else {
+				head = HeaderStyle.Render(k.Prefix) + " " + MutedStyle.Render("(unlabeled)")
+			}
+			scopeBadge := MutedStyle.Render("[unbound]")
+			if len(k.Bound) > 0 {
+				scopeBadge = FocusedStyle.Render(fmt.Sprintf("[bound:%d]", len(k.Bound)))
+			}
+			runnerBadge := MutedStyle.Render("0 runners")
+			if n := len(k.Runners); n > 0 {
+				unit := "runners"
+				if n == 1 {
+					unit = "runner"
+				}
+				runnerBadge = OKStyle.Render(fmt.Sprintf("● %d %s", n, unit))
+			}
+			b.WriteString(mark(i == m.cur) + head + "  " + scopeBadge + "  " + runnerBadge + "\n")
+
+			if len(k.Runners) > 0 {
+				b.WriteString("    " + MutedStyle.Render("runners: ") + OKStyle.Render(strings.Join(k.Runners, ", ")) + "\n")
+			}
 			if len(k.Bound) > 0 {
 				ids := make([]string, len(k.Bound))
 				for j, id := range k.Bound {
-					ids[j] = id[:8]
+					if len(id) > 8 {
+						ids[j] = id[:8]
+					} else {
+						ids[j] = id
+					}
 				}
-				bound = "bound=" + strings.Join(ids, ",")
+				b.WriteString("    " + MutedStyle.Render("bound:   ") + strings.Join(ids, ", ") + "\n")
 			}
-			b.WriteString(fmt.Sprintf("%s%s label=%s by=%s %s runners=%d", mark(i == m.cur), k.Prefix, k.Label, k.EnrolledBy, bound, len(k.Runners)))
-			if len(k.Runners) > 0 {
-				b.WriteString(": " + strings.Join(k.Runners, ", "))
+			by := k.EnrolledBy
+			if by == "" {
+				by = "-"
 			}
-			b.WriteString("\n")
+			meta := "enrolled by " + by
+			if k.EnrolledAtMs > 0 {
+				meta += " · " + time.UnixMilli(k.EnrolledAtMs).UTC().Format("2006-01-02 15:04 UTC")
+			}
+			b.WriteString("    " + MutedStyle.Render(meta) + "\n")
 		}
-		b.WriteString(fmt.Sprintf("dial records=%d\n", len(m.dials)))
+
+		b.WriteString("\n" + HeaderStyle.Render("Dial records") + " " + MutedStyle.Render(fmt.Sprintf("(%d)", len(m.dials))) + "\n")
+		if len(m.dials) == 0 {
+			b.WriteString(MutedStyle.Render("  (none — press a to add a dial record)") + "\n")
+		}
 		for i, d := range m.dials {
-			line := fmt.Sprintf("%s%s key=%s label=%s state=%s candidates=%s", mark(len(m.keys)+i == m.cur),
-				d.ID, d.KeyPrefix, d.Label, d.State, strings.Join(d.Candidates, ","))
-			if d.LastError != "" {
-				line += " last_error=" + d.LastError
+			state := d.State
+			if state == "" {
+				state = "unknown"
 			}
-			b.WriteString(line + "\n")
+			var stateBadge string
+			switch state {
+			case "connected":
+				stateBadge = OKStyle.Render("● " + state)
+			case "dialing", "waiting":
+				stateBadge = WarnStyle.Render("● " + state)
+			default:
+				stateBadge = MutedStyle.Render("● " + state)
+			}
+			var head string
+			if lbl := strings.TrimSpace(d.Label); lbl != "" {
+				head = HeaderStyle.Render(lbl) + " " + MutedStyle.Render(d.ID)
+			} else {
+				head = HeaderStyle.Render(d.ID)
+			}
+			b.WriteString(mark(len(m.keys)+i == m.cur) + stateBadge + "  " + head + "\n")
+
+			keyDisplay := d.KeyPrefix
+			if kl, ok := keyLabels[d.KeyPrefix]; ok {
+				keyDisplay = kl + " (" + d.KeyPrefix + ")"
+			}
+			b.WriteString("    " + MutedStyle.Render("key:        ") + keyDisplay + "\n")
+			if len(d.Candidates) > 0 {
+				b.WriteString("    " + MutedStyle.Render("candidates: ") + strings.Join(d.Candidates, ", ") + "\n")
+			}
+			if d.LastError != "" {
+				b.WriteString("    " + ErrorStyle.Render("error:      "+d.LastError) + "\n")
+			}
 		}
 		if m.mode == rkConfirm {
 			b.WriteString(WarnStyle.Render(m.prompt) + "\n")

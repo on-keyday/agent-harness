@@ -167,3 +167,63 @@ function dialFormErrors(f) {
   if (!(f.keyPrefix || "").trim()) errs.push("an enrolled key: a runner answering under another key is refused");
   return errs;
 }
+
+// formatUtcMinute formats a unix-ms timestamp as "YYYY-MM-DD HH:MM UTC" for
+// compact metadata lines, or "" when absent/invalid.
+function formatUtcMinute(ms) {
+  if (!ms || !Number.isFinite(ms) || ms <= 0) return "";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+// runnerKeyRowModel shapes a cli.RunnerKeyView for the Runner keys modal:
+// human-readable label first, key prefix + full key for copy/tooltip, bound
+// tasks and active runners separated for scanning.
+function runnerKeyRowModel(k) {
+  const key = (k && k.key) || "";
+  const prefix = (k && k.prefix) || key.slice(0, 16);
+  const label = ((k && k.label) || "").trim();
+  const bound = ((k && k.bound) || []).map((id) => ({ id: String(id), short: String(id).slice(0, 8) }));
+  const runners = ((k && k.runners) || []).map((r) => String(r));
+  const ms = k && k.enrolledAtMs;
+  const enrolledAt = formatUtcMinute(ms);
+  const enrolledAtFull = enrolledAt ? new Date(ms).toISOString() : "";
+  return {
+    key,
+    prefix,
+    label,
+    hasLabel: label.length > 0,
+    enrolledBy: (k && k.enrolledBy) || "-",
+    enrolledAt,
+    enrolledAtFull,
+    bound,
+    unbound: bound.length === 0,
+    runners,
+    active: runners.length > 0,
+  };
+}
+
+// runnerDialRowModel shapes a cli.RunnerDialView for the Runner keys modal,
+// resolving the dial record's keyPrefix against the loaded enrolled keys so
+// the operator sees the key's label rather than matching 16-hex prefixes by eye.
+function runnerDialRowModel(d, keys) {
+  const keyPrefix = (d && d.keyPrefix) || "";
+  const match = (keys || []).find((k) => k && k.prefix === keyPrefix);
+  const keyLabel = ((match && match.label) || "").trim();
+  const state = (d && d.state) || "unknown";
+  let stateKind = "muted";
+  if (state === "connected") stateKind = "ok";
+  else if (state === "dialing" || state === "waiting") stateKind = "warn";
+  return {
+    id: (d && d.id) || "",
+    label: ((d && d.label) || "").trim(),
+    keyPrefix,
+    keyLabel,
+    keyDisplay: keyLabel ? `${keyLabel} (${keyPrefix})` : keyPrefix,
+    state,
+    stateKind,
+    candidates: ((d && d.candidates) || []).map((c) => String(c)),
+    lastError: (d && d.lastError) || "",
+  };
+}

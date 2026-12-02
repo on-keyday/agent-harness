@@ -3,15 +3,17 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 func rkViews() ([]cli.RunnerKeyView, []cli.RunnerDialView) {
+	ts := time.Date(2026, 12, 2, 11, 30, 0, 0, time.UTC).UnixMilli()
 	return []cli.RunnerKeyView{{Key: strings.Repeat("0a", 32), Prefix: "0a0a0a0a0a0a0a0a", Label: "lab", EnrolledBy: "operator",
-			Bound: []string{}, Runners: []string{"aa000000 h1"}}},
-		[]cli.RunnerDialView{{ID: "00000007", KeyPrefix: "0a0a0a0a0a0a0a0a", State: "waiting", Candidates: []string{"h:7001"}}}
+			EnrolledAtMs: ts, Bound: []string{}, Runners: []string{"aa000000 h1"}}},
+		[]cli.RunnerDialView{{ID: "00000007", KeyPrefix: "0a0a0a0a0a0a0a0a", State: "waiting", Candidates: []string{"h:7001"}, LastError: "dial refused"}}
 }
 
 func TestRunnerKeysModalListsKeysAndDials(t *testing.T) {
@@ -20,9 +22,27 @@ func TestRunnerKeysModalListsKeysAndDials(t *testing.T) {
 	m.Open(nil, nil)
 	m.SetViews(rkViews())
 	v := m.View()
-	for _, want := range []string{"0a0a0a0a0a0a0a0a", "label=lab", "unbound", "aa000000 h1", "00000007", "candidates=h:7001", "state=waiting"} {
+	for _, want := range []string{
+		"Enrolled keys", "(1)",
+		"lab", "0a0a0a0a0a0a0a0a", "[unbound]", "1 runner", "aa000000 h1",
+		"enrolled by operator · 2026-12-02 11:30 UTC",
+		"Dial records", "waiting", "00000007", "lab (0a0a0a0a0a0a0a0a)", "h:7001", "dial refused",
+	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("modal lacks %q:\n%s", want, v)
+		}
+	}
+}
+
+func TestRunnerKeysModalEmptyStates(t *testing.T) {
+	m := NewRunnerKeysModal()
+	m.SetSize(120, 30)
+	m.Open(nil, nil)
+	m.SetViews(nil, nil)
+	v := m.View()
+	for _, want := range []string{"Enrolled keys", "(0)", "press n to enroll", "Dial records", "press a to add"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("empty modal lacks %q:\n%s", want, v)
 		}
 	}
 }
