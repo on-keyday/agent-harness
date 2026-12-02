@@ -804,10 +804,110 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // session is auto-included. The global "グリッド表示" button opens the grid of
   // all currently-included sessions (activity-desc).
   const gridExcluded = new Set();
-  // Each task's PTY records as last fetched for its sheet (A-D28). The sheet
-  // is rebuilt on every snapshot tick, so what it shows is kept here, not in
-  // the DOM, and redrawn from here.
-  const recordCache = new Map();
+  // PTY records (A-D28): a dialog like 会話記録, rather than inline rows in
+  // the task sheet (which rebuilds on every snapshot tick). Lists each run's
+  // record with size and expiry, downloads raw or asciicast, adjusts expiry or
+  // deletes; a live terminal also switches recording on/off from the footer.
+  const recordModal = document.getElementById("record-modal");
+  const recordList = document.getElementById("record-modal-list");
+  const recordSwitchBtn = document.getElementById("record-modal-switch");
+  let recordState = null; // { t, recs }
+  const recordLatest = latestLoad();
+  document.getElementById("record-modal-close").addEventListener("click", () => recordModal.close());
+  document.getElementById("record-modal-refresh").addEventListener("click", () => {
+    if (recordState) loadRecords(recordState.t);
+  });
+  const syncRecordSwitch = (t, recs) => {
+    const cur = (lastTasks || []).find((x) => x.id === t.id) || t;
+    const m = recordSheetModel(cur, recs || []);
+    if (m.switchTo) {
+      recordSwitchBtn.hidden = false;
+      recordSwitchBtn.textContent = m.switchTo === "on" ? "● PTY 記録を開始" : "■ PTY 記録を停止";
+      recordSwitchBtn.dataset.switchTo = m.switchTo;
+    } else {
+      recordSwitchBtn.hidden = true;
+      delete recordSwitchBtn.dataset.switchTo;
+    }
+    return m;
+  };
+  recordSwitchBtn.addEventListener("click", async () => {
+    if (!recordState) return;
+    const switchTo = recordSwitchBtn.dataset.switchTo;
+    if (!switchTo) return;
+    const t = recordState.t;
+    recordSwitchBtn.disabled = true;
+    try {
+      await window.harness.recordSwitch(t.id, switchTo === "on");
+      appendCmdOutput(`record ${switchTo} ${t.id.slice(0, 12)}`, true);
+      t.recording = switchTo === "on";
+      refreshSnapshot();
+      await loadRecords(t);
+    } catch (e) {
+      appendCmdOutput(e.message, true);
+    } finally {
+      recordSwitchBtn.disabled = false;
+    }
+  });
+  const renderRecords = () => {
+    const st = recordState;
+    const m = syncRecordSwitch(st.t, st.recs);
+    recordList.replaceChildren();
+    if (m.rows.length === 0) recordList.appendChild(transcriptLine("transcript-note", "PTY 記録なし"));
+    for (const row of m.rows) {
+      const block = document.createElement("div");
+      block.className = "transcript-session";
+      block.appendChild(transcriptLine("transcript-row", row.text));
+      const acts = document.createElement("div");
+      acts.className = "transcript-actions";
+      const ref = `${st.t.id}#${row.run}`;
+      for (const act of row.actions) {
+        const label = { delete: "🗑 削除", keep: "⏲ 期限", raw: "⤓ raw" }[act] || "⤓ .cast";
+        const b = transcriptButton(label, async () => {
+          if (act === "keep") {
+            const v = window.prompt(`${ref} の保存期限 (run の終了から): forever / 168h / 30m`, "forever");
+            if (v === null) return;
+            appendCmdOutput(await window.harness.recordKeep(ref, v), true);
+            await loadRecords(st.t);
+          } else if (act === "delete") {
+            if (!window.confirm(`${ref} の PTY 記録を削除しますか?`)) return;
+            await window.harness.recordDelete(ref, false);
+            appendCmdOutput(`record rm ${ref}`, true);
+            await loadRecords(st.t);
+          } else {
+            const name = recordDownloadName(st.t.id, row.run, act);
+            appendCmdOutput(`record get ${ref} (${act}): 取得中…`, true);
+            const bytes = await window.harness.recordGet(ref, act, true);
+            triggerDownload(bytes, name);
+            appendCmdOutput(`record get ${ref}: ${name}`, true);
+          }
+        });
+        if (act === "delete") b.className = "danger";
+        acts.appendChild(b);
+      }
+      block.appendChild(acts);
+      recordList.appendChild(block);
+    }
+  };
+  const loadRecords = async (t) => {
+    const cur = (lastTasks || []).find((x) => x.id === t.id) || t;
+    syncRecordSwitch(cur, []);
+    recordList.replaceChildren(transcriptLine("transcript-note", "読み込み中…"));
+    const tok = recordLatest.begin();
+    try {
+      const recs = await window.harness.recordList(cur.id);
+      if (!recordLatest.current(tok)) return;
+      recordState = { t: cur, recs };
+      renderRecords();
+    } catch (e) {
+      if (recordLatest.current(tok)) recordList.replaceChildren(transcriptLine("transcript-note", e.message));
+    }
+  };
+  const openRecords = (t) => {
+    document.getElementById("record-modal-title").textContent = `${t.id.slice(0, 12)} — PTY 記録`;
+    recordState = { t, recs: [] };
+    if (!recordModal.open) recordModal.showModal();
+    loadRecords(t);
+  };
   // Agent transcripts (pillar B): a dialog, read from the task's runner on
   // demand — nothing is kept on the server. A session opens to list its
   // files; each file, or the whole session as a tar, downloads. A dialog
@@ -8434,80 +8534,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       }
     }
 
-    // PTY records (A-D28): listed with size and expiry, downloaded raw or as
-    // asciicast, deleted; a live terminal switches its recording.
-    const recModel = recordSheetModel(t, recordCache.get(t.id) || []);
-    addItem(recordCache.has(t.id) ? "▤ PTY 記録を更新" : "▤ PTY 記録を表示", "", async () => {
-      try {
-        recordCache.set(t.id, await window.harness.recordList(t.id));
-        refreshSnapshot();
-      } catch (e) {
-        appendCmdOutput(e.message, true);
-      }
-    });
-    if (recordCache.has(t.id)) {
-      if (recModel.rows.length === 0) {
-        const none = document.createElement("div");
-        none.className = "task-id";
-        none.textContent = "PTY 記録なし";
-        sheet.appendChild(none);
-      }
-      for (const row of recModel.rows) {
-        const line = document.createElement("div");
-        line.className = "task-id";
-        const text = document.createElement("span");
-        text.className = "task-id-text";
-        text.textContent = row.text;
-        line.appendChild(text);
-        const ref = `${t.id}#${row.run}`;
-        for (const act of row.actions) {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = "task-action";
-          b.textContent = { delete: "🗑 削除", keep: "⏲ 期限", raw: "⤓ raw" }[act] || "⤓ .cast";
-          b.addEventListener("click", async (e) => {
-            e.stopPropagation();
-            try {
-              if (act === "keep") {
-                // A prompt, as the background switch above: the sheet is
-                // rebuilt on every snapshot tick, which wipes an inline field.
-                const v = window.prompt(`${ref} の保存期限 (run の終了から): forever / 168h / 30m`, "forever");
-                if (v === null) return;
-                appendCmdOutput(await window.harness.recordKeep(ref, v), true);
-                recordCache.set(t.id, await window.harness.recordList(t.id));
-                refreshSnapshot();
-              } else if (act === "delete") {
-                if (!window.confirm(`${ref} の PTY 記録を削除しますか?`)) return;
-                await window.harness.recordDelete(ref, false);
-                recordCache.set(t.id, await window.harness.recordList(t.id));
-                appendCmdOutput(`record rm ${ref}`, true);
-                refreshSnapshot();
-              } else {
-                const bytes = await window.harness.recordGet(ref, act, true);
-                triggerDownload(bytes, recordDownloadName(t.id, row.run, act));
-              }
-            } catch (err) {
-              // The bridge already names the verb ("record keep: …").
-              appendCmdOutput(err.message, true);
-            }
-          });
-          line.appendChild(b);
-        }
-        sheet.appendChild(line);
-      }
-    }
-    if (recModel.switchTo) {
-      addItem(recModel.switchTo === "on" ? "● PTY 記録を開始" : "■ PTY 記録を停止", "", async () => {
-        try {
-          await window.harness.recordSwitch(t.id, recModel.switchTo === "on");
-          appendCmdOutput(`record ${recModel.switchTo} ${t.id.slice(0, 12)}`, true);
-          if (recordCache.has(t.id)) recordCache.set(t.id, await window.harness.recordList(t.id));
-          refreshSnapshot();
-        } catch (e) {
-          appendCmdOutput(e.message, true);
-        }
-      });
-    }
+    // PTY records (A-D28) open in their own dialog, like 会話記録 below.
+    addItem("▤ PTY 記録", "", () => openRecords(t));
 
     // Agent transcripts (pillar B) open in their own dialog.
     addItem("✎ 会話記録", "", () => openTranscripts(t));

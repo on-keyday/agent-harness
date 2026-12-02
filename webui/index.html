@@ -736,6 +736,17 @@
 <!-- The one watch menu (🔔): what to be notified about — an await-idle
      signal or the next progress line. Body-level for the top-layer reason the
      other picker dialogs are. -->
+<dialog id="record-modal" class="picker-modal transcript-modal">
+  <form method="dialog" class="picker-form">
+    <h3 class="picker-title" id="record-modal-title">PTY 記録</h3>
+    <div id="record-modal-list" class="transcript-list"></div>
+    <menu class="picker-actions">
+      <button type="button" id="record-modal-switch" hidden></button>
+      <button type="button" id="record-modal-refresh">↻ 更新</button>
+      <button type="button" id="record-modal-close">Close</button>
+    </menu>
+  </form>
+</dialog>
 <dialog id="transcript-modal" class="picker-modal transcript-modal">
   <form method="dialog" class="picker-form">
     <h3 class="picker-title" id="transcript-modal-title">会話記録</h3>
