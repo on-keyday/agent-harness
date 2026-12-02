@@ -118,6 +118,7 @@ Anti-goals — this fails even if it compiles and the suite is green when:
 | D17 | P3's request-only schedule, runner-key and action reads take a gate value, as §5.6 has them; the board read wrappers are built in P4 with the board effects' wrappers (Amendment 2026-12-01 (2)). | operator, 2026-12-01 |
 | D18 | F14 is fixed with P4's pubsub migration: the parent hop's status event is projected as its list row is (B3). | operator, 2026-12-01 |
 | D19 | F13 is fixed now: a `-L` connection's open is refused `no_such_forward` unless the registration it names is the admitted task's (Amendment 2026-12-01 (3)). | operator, 2026-12-01 |
+| D20 | F6: both await sinks are checked again when the watcher fires, against the requester's identity resolved at that moment — notify needs the notify bit and the target's visibility, board needs board reach and the target's visibility. A connection that closed is not a revocation: the watcher still fires (Amendment 2026-12-02). | operator, 2026-12-02 |
 
 ## 4. Approaches
 
@@ -386,7 +387,7 @@ eight justifications; each gets one constructor:
 | `gate.FromSchedule(id)` | `Facts.ScheduleGrant`: the stored grant authorized at create/edit | `schedule_fire.go:291, 299, 357, 387, 437` |
 | `gate.FromQueuedOpen(taskHex)` | the task is Queued and its record carries the grant its open was authorized with | `server.go:301`→`session_start.go:240`; `session_start.go:212` |
 | `gate.OnReadopt(r, taskHex)` | the runner holds the task (`readoptTakes`) | `readopt.go:295` |
-| watcher fire | the permit minted when the watcher was armed is stored in the watcher | `progress.go:84, 117`; `await_idle_handler.go:182, 187` |
+| watcher fire | ~~the permit minted when the watcher was armed is stored in the watcher~~ — amended (D20): the requester's identity is stored, and the permit is minted when the watcher fires | `progress.go:84, 117`; `await_idle_handler.go:182, 187` |
 
 The list of server functions allowed to call each constructor lives in
 `server/gate/callers.go` and is enforced by G4 (§5.8). The constructors can only
@@ -546,7 +547,7 @@ names no decision is undecided.
 | F3 | `task_handler.go:1591`, `capabilities.go:365` | open-resume reads the target in `grantFor` before the resume target gate; a refusal message may depend on it | survey; fixed (D15) |
 | F4 | `task_handler.go:2001`, `candidates.go:18-23` | the open picker returns runner identity, hostname and roots without the visibility rule `ls` applies to runners | survey |
 | F5 | `task_handler.go:2516`, `background_open.go:221` | `WaitReason` reveals runner availability to a caller shown zero runners | survey |
-| F6 | `await_idle_handler.go:218, 260`; progress fires | armed notify/board watchers fire after the requester's grant is narrowed or its connection is gone | survey; planned with P4 (D16) |
+| F6 | `await_idle_handler.go:218, 260`; progress fires | armed notify/board watchers fire after the requester's grant is narrowed or its connection is gone | survey; planned with P4 (D16); both sinks checked at fire (D20) |
 | F7 | `schedule_handler.go:1214-1216, 1160, 465` | schedule detail/history name creator, editor and other schedule ids without a visibility check | survey |
 | F8 | `action_handler.go:172-189` | `HoldersRefused` counts over every task and schedule | survey |
 | F9 | `server.go:624-627` | `task_pruned` events are published unfiltered | survey |
@@ -566,7 +567,7 @@ phase 1's code).
 | P1 | `server/gate` with `Identity`, `Principal`, `Facts`, `Route`, `Call`; the check helpers moved in; the TaskControl switch replaced by routes for every kind, the lookup-decided kinds still checking inline through `Call` methods that return `bool`; the 20 zero-principal sites moved to `IsOperator`; B5; G1, G3, G5; `land.py` notice (§5.9). |
 | P2 | `Later.ID`; typed permits; every effect in §5.4 takes its permit; internal permits (§5.5); B1; G4. Built as two plans (`2026-11-30-authz-gate-p2a.md`, `-p2b.md`). `FromQueuedOpen` / `OnReadopt` are not built: the only effect they fed, arming a run watcher, adds a deadline and takes no permit; disarming takes the SessionMode admission (P2b B-a). |
 | P3 | Reads (§5.6): permitted accessors, `RedactedParent`, the projection; B3; G2. |
-| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). Amended (D16): F6, for both sinks. Amended (D17): the board read wrappers, with the effect wrappers. Amended (D18): F14, the parent hop's status event projected. |
+| P4 | pubsub, board wrappers, runner routes, telemetry (§5.7); B2, B4; watcher fire (§5.5's last row): its board sink takes `BoardReach` with the board wrappers, and its notify sink has no lookup-decided requirement (P2b B-c). Amended (D16): F6, for both sinks. Amended (D17): the board read wrappers, with the effect wrappers. Amended (D18): F14, the parent hop's status event projected. Amended (D20): both sinks checked at fire. Built as `2026-12-02-authz-gate-p4.md`. |
 
 ## 8. Verification
 
@@ -740,6 +741,25 @@ it is the task the open's Condition permit admitted; another task's answers
 admitted task's runner and target, so no traffic was redirected.
 Verification: `TestOpenPortForwardRefusesAnotherTasksRegistration` (red
 before the fix: `ok`).
+
+## Amendment 2026-12-02 — F6's notify sink is checked at fire too (D20)
+
+D16 left open whether the notify sink is checked again at fire time. The
+board sink's fire publishes on a topic the requester reads, so a fire after
+the target left the requester's visibility hands it the target's new progress
+(reproduced, findings F6). The notify sink delivers to the operator only
+(the notifications topic, which only a caller that sees everything joins, and
+the notify hook), so what it leaks is the requester's ability to raise an
+operator notification: once per watcher it armed before losing `notify`.
+
+**D20, operator (2026-12-02): both sinks are checked at fire.** A watcher
+stores the requester's identity — task and credential key, not only the task
+id — and each fire resolves it again: the notify sink needs `notify` and the
+target in the requester's visible set, the board sink needs board reach on its
+topic and the target in the visible set. A fire that fails is dropped. The
+requester's connection closing is not a revocation: notify and board watchers
+outlive the request as before, and a reply watcher still ends with its
+connection. This reverses §5.5's last row (a permit stored at arm).
 
 **D18, operator (2026-12-01): F14 with P4.** The parent hop's `tasks.status`
 event is still redacted by clearing fields; P4's pubsub migration projects it
