@@ -308,6 +308,60 @@ route; `NewRunnerRouter` panics on a nil `Names` or `Handle`.
   answers routed by connection and request id — Review Focus 5). Commit them
   skipped with `t.Skip("B2: Task 5")`, so main stays green.
 
+### Task 1 record (2026-12-02)
+
+**Pins.** Already pinned and not repeated: board retain / flush / archive /
+membership refusals and operator passes (`board_retain_test.go`,
+`board_archive_handler_test.go`, `board_membership_test.go`), agent send's
+reply-to and guessed-route refusals, the agent read verbs' refusals
+(`reach_handlers_test.go`, `agent_read_page_test.go`), a runner's JOIN
+refused on every topic and a client's JOIN after its handshake
+(`pubsub_authz_e2e_test.go`), `forward_ended` from another connection
+(`runner_state_forward_test.go`). A runner's hello is part of its PSK
+handshake (`RunnerHello` inside `PskAuthRequest`), so a runner connection
+that speaks pubsub before its hello does not exist on the wire.
+New: `parent_status_event_pin_test.go` pins the parent hop's event of a
+fully populated `TaskStatusEvent` (every flag bit, the schedule id) after
+`redactTaskStatusEvent` against the clearing as a test-only reference,
+sha256 `8a54f82b…`.
+
+**B2, written red.** `runner_route_b2_test.go`: run unskipped against this
+revision, all four fail for the reason named — runner B's
+`remote_forward_conn`, `forward_setup_result` and `data_plane_finished` for
+runner A's forward / grant reach the handler, and A's telemetry question
+takes B's answer. Committed skipped.
+
+**Board inventory** (`TestStoreAccessInventory`, 75 references outside
+agentboard):
+
+- Reach-guarded effects → wrappers: `Send` (`handleAgentSend`,
+  `fireIdleBoard`, `fireProgressBoard`; `boardPublish` under the BoardSend
+  admission, P-5), `Retain` / `ClearRetain` (`handleBoardRetain`), `Flush`,
+  `Archive`, and in `handleBoardMembership` `Join` (grant reach) and
+  `SubscribeTask` / `UnsubscribeTask` / `Leave` (the target in
+  `board_member`'s scope, not self).
+- Agent-face reads → wrappers: `ListRetained` (`handleAgentListRetained`:
+  `Readable` chooses the whole topic or the caller's own rows),
+  `ListRetained` / `PageLive` (`handleAgentReadPage`, `Subscribes`),
+  `Retained` (`handleAgentReadSeq`: seq → topic → `Subscribes`), `Archives`
+  (`handleAgentArchives`, `Readable`), `ArchiveOf` / `ArchivePageLive`
+  (`handleAgentArchiveRead`: id → topic → `Readable`).
+- Operator-face reads → wrappers under the `board_observe` admission:
+  `handleBoardRead` (`ListRetained`, `ListRetracted`, `Page`),
+  `handleBoardTopics` (`ListTopics`, `RetentionOf`, `RetractedCount`,
+  `RingFloor`), `handleBoardSubscribers`, `handleBoardArchives`,
+  `handleBoardArchiveRead` (`ArchiveOf`, `ArchivePage`).
+- Own-state (P-6), listed: `Inbox`, `InboxAdvance`, `Contacts`,
+  `ListSubscriptions` + `IsMember` (self), `Subscribe`, `Unsubscribe`,
+  `Wait`, `RetractSeq` (own rows), `NoteDelivered` (`deliveredBody`).
+- Central-bit effects, unchanged: `ClearContacts`, `PurgeSeq`, `PurgeTopic`,
+  `ForceRetractSeq`, `Wake`, `ArchivePurge` (+ its `ArchiveOf`),
+  `MaxPayload`.
+- Internal: attach / detach / ticket lifecycle (`establishAgentIdentity`,
+  `removeAgentConn`, `boardkey.go`, `handleConnection`), wiring (`SetBoard`,
+  `wireAgentBoardWake`), reply routing (`resolveReplyTarget`,
+  `retireRepliedParent`).
+
 ## Task 2 — Runner identity, JOIN by identity, pubsub B4, F14
 
 - P-1, P-2 as above; G3 lists `RecordRunnerIdentity`.
