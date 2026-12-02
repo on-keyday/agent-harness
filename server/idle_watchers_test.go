@@ -92,9 +92,13 @@ func agentboardForTest(t *testing.T) *agentboard.Board {
 // session mux: these tests are about who may see and end one, not about
 // firing.
 func armBoardWatcher(h *TaskHandler, taskHex string, requester protocol.TaskID, cid objproto.ConnectionID) uint64 {
+	id := gate.OperatorIdentity() // a zero requester is the operator
+	if requester.Id != ([16]byte{}) {
+		id = gate.TaskIdentity(requester, [32]byte{})
+	}
 	return h.idleWatchers().add(&idleWatcher{
 		taskIDHex: taskHex, sink: protocol.AwaitSink_Board, topic: "chat.x",
-		requester: requester, clientCID: cid, stop: make(chan struct{}),
+		requester: id, clientCID: cid, stop: make(chan struct{}),
 	})
 }
 

@@ -36,9 +36,11 @@ type idleWatcher struct {
 	topic     string
 	threshold time.Duration
 	armedAt   time.Time
-	// requester is the arming principal, resolved at arm time because the
-	// board/notify sinks outlive the arming connection. Zero = operator.
-	requester  protocol.TaskID
+	// requester is who armed the watcher, recorded at arm time because the
+	// board/notify sinks outlive the arming connection. A fire resolves it
+	// again (gate.RequireWatcherFire, D20); its Task() is the attribution, zero
+	// for the operator.
+	requester  gate.Identity
 	clientCID  objproto.ConnectionID
 	clientKind protocol.ClientKind
 	// stop ends the SessionMux goroutine early. Closed only by the path that
@@ -131,7 +133,7 @@ func (h *TaskHandler) idleWatcherVisibleTo(p gate.Principal, w *idleWatcher) boo
 	if all {
 		return true
 	}
-	return p.Actor() == w.requester && allowed[w.taskIDHex]
+	return p.Actor() == w.requester.Task() && allowed[w.taskIDHex]
 }
 
 func (h *TaskHandler) visibleIdleWatchers(p gate.Principal, filter protocol.TaskID) []protocol.AwaitIdleWatcherInfo {
@@ -155,7 +157,7 @@ func idleWatcherInfo(w *idleWatcher) protocol.AwaitIdleWatcherInfo {
 		Sink:        w.sink,
 		ThresholdMs: uint32(w.threshold / time.Millisecond),
 		ArmedUnixMs: uint64(w.armedAt.UnixMilli()),
-		Requester:   w.requester,
+		Requester:   w.requester.Task(),
 		OriginKind:  w.clientKind,
 		Condition:   w.condition,
 		Signal:      w.signal,

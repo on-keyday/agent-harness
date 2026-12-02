@@ -480,6 +480,27 @@ agentboard):
   "task ended" fire still reaches a requester that holds its bits (P-7); a
   re-keyed credential requester's watcher does not fire.
 
+### Task 4 record (2026-12-02)
+
+- `gate.RequireWatcherFire(f, id, kind, sink, targetHex, topic)`
+  (`gate/watcher.go`): the requester holds anything, sees the target (or the
+  target is gone, P-7), meets the clauses `authority.RequestNeed` gives the
+  kind and sink (notify for the notify sink), and for the board sink
+  `RequireBoardReachBy(topic)`. G4 lists its four callers.
+- `idleWatcher.requester` is a `gate.Identity`; attribution and `watch ls`
+  read `requester.Task()`. Both board fires publish through `boardSend`;
+  `Board.Send` is now callable only from the two send wrappers.
+- `TestAuthzFindingF6NotifyDroppedAfterRevocation` /
+  `TestAuthzFindingF6BoardDroppedAfterVisibilityRevocation` replace the
+  characterization tests (red first: "got 1 notifications", the progress row
+  on the topic). `watcher_fire_test.go`: revoking notify alone drops the
+  notify fire and keeps the board fire, a re-keyed credential's watcher does
+  not fire (both red first); an operator-armed watcher, a requester whose
+  connection closed, and a pruned target's "ended" still fire (green before
+  and after — they pin what must keep working). The findings record names the
+  new tests.
+- `go test ./server/... ./agentboard/... ./pubsub/...`: ok.
+
 ## Task 5 — Runner routes, telemetry, G5
 
 - `RunnerRouter`, routes for all 16 kinds, `Facts.RunnerOwnsTask`,

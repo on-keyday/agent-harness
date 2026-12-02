@@ -68,7 +68,7 @@ func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, p gate.Principal, tar
 		return
 	}
 
-	requester := h.lookupPrincipal(connID)
+	requester := h.identityOf(connID)
 	w := &idleWatcher{
 		taskIDHex:  taskIDHex,
 		condition:  protocol.AwaitCondition_Progress,
@@ -87,7 +87,7 @@ func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, p gate.Principal, tar
 		w.onCancel = func() { respond(protocol.AwaitProgressStatus_Cancelled, 0, "", w.id) }
 	case protocol.AwaitSink_Notify:
 		w.fireProgress = func(st protocol.AwaitProgressStatus, text string, at int64) {
-			h.fireProgressNotify(taskIDHex, connID, st, text)
+			h.fireProgressNotify(taskIDHex, connID, requester, st, text)
 		}
 	case protocol.AwaitSink_Board:
 		w.fireProgress = func(st protocol.AwaitProgressStatus, text string, at int64) {
@@ -142,7 +142,12 @@ func (h *TaskHandler) fireProgressWatchers(taskHex string, status protocol.Await
 // fireProgressNotify delivers through the notify path, both legs, as
 // fireIdleNotify does. Origin=external: the server wrote this text around the
 // task's line, the task did not send it.
-func (h *TaskHandler) fireProgressNotify(taskIDHex string, requesterConnID objproto.ConnectionID, status protocol.AwaitProgressStatus, text string) {
+func (h *TaskHandler) fireProgressNotify(taskIDHex string, requesterConnID objproto.ConnectionID, requester gate.Identity, status protocol.AwaitProgressStatus, text string) {
+	// Checked again now, against the requester as it stands (D20).
+	if _, ok := gate.RequireWatcherFire(gateFacts{h}, requester, protocol.TaskControlKind_AwaitProgress, protocol.AwaitSink_Notify, taskIDHex, ""); !ok {
+		slog.Warn("await-progress: notify fire dropped, the requester no longer may", "task", taskIDHex, "requester_conn", requesterConnID)
+		return
+	}
 	short := taskIDHex
 	if len(short) > 8 {
 		short = short[:8]
@@ -172,7 +177,13 @@ func (h *TaskHandler) fireProgressNotify(taskIDHex string, requesterConnID objpr
 // fireProgressBoard publishes the outcome to the topic the requester named,
 // attributed to the requester's principal and stamped sender_kind=server, as
 // fireIdleBoard does. The line is JSON-encoded, never spliced into the text.
-func (h *TaskHandler) fireProgressBoard(topic, taskIDHex string, requester protocol.TaskID, status protocol.AwaitProgressStatus, text string, at int64) {
+func (h *TaskHandler) fireProgressBoard(topic, taskIDHex string, requester gate.Identity, status protocol.AwaitProgressStatus, text string, at int64) {
+	// Checked again now, against the requester as it stands (D20).
+	reach, ok := gate.RequireWatcherFire(gateFacts{h}, requester, protocol.TaskControlKind_AwaitProgress, protocol.AwaitSink_Board, taskIDHex, topic)
+	if !ok {
+		slog.Warn("await-progress: board fire dropped, the requester no longer may", "task", taskIDHex, "topic", topic)
+		return
+	}
 	st := "fired"
 	if status == protocol.AwaitProgressStatus_TaskEnded {
 		st = "task_ended"
@@ -188,8 +199,8 @@ func (h *TaskHandler) fireProgressBoard(topic, taskIDHex string, requester proto
 		slog.Warn("await-progress: encode board payload failed", "task", taskIDHex, "err", err)
 		return
 	}
-	if _, _, err := h.Board.Send(topic, payload, protocol.RunnerID{}, requester, "server", "", 0,
-		agentboard.WithSenderKind(protocol.SenderKind_Server)); err != nil {
+	if _, _, err := h.boardSend(reach, gate.Permit[gate.BoardReach]{}, topic, boardMessage{payload: payload,
+		from: requester.Task(), fromHost: "server"}, agentboard.WithSenderKind(protocol.SenderKind_Server)); err != nil {
 		slog.Warn("await-progress: board publish failed", "topic", topic, "task", taskIDHex, "err", err)
 	}
 }

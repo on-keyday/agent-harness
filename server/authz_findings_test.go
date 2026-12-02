@@ -5,7 +5,6 @@ package server
 // policy. When a policy is changed deliberately, update these observations
 // with it.
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -175,7 +174,10 @@ func TestAuthzFindingF5WaitReasonWithoutRunnerList(t *testing.T) {
 	}
 }
 
-func TestAuthzFindingF6NotifyAfterRevocation(t *testing.T) {
+// F6, decided by D20: a notify watcher is checked again when it fires, so a
+// revoked requester raises nothing; a requester whose connection closed with
+// its grant unchanged still does.
+func TestAuthzFindingF6NotifyDroppedAfterRevocation(t *testing.T) {
 	f := newProgressFixture(t)
 	actor := findingTask(t, f.h, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_Notify,
 		Scope: authority.Scope{IDs: []string{f.tHex}}})
@@ -193,8 +195,8 @@ func TestAuthzFindingF6NotifyAfterRevocation(t *testing.T) {
 		t.Fatal("fixture: authority not revoked")
 	}
 	f.set(t, "private progress after revocation", false)
-	if len(got) != 1 {
-		t.Fatalf("after revocation: got %d notifications", len(got))
+	if len(got) != 0 {
+		t.Fatalf("after revocation: got %d notifications, want none", len(got))
 	}
 	// Restore, arm again, then execute the real connection teardown hook.
 	f.h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), actor, GrantUpdate{Caps: true, Scope: true, To: authority.Grant{Caps: protocol.Capability_Notify, Scope: authority.Scope{IDs: []string{f.tHex}}}}, AuthorityWrite{})
@@ -206,12 +208,14 @@ func TestAuthzFindingF6NotifyAfterRevocation(t *testing.T) {
 	f.h.ConnectionEnded(cid, f.h.connGenOf(cid))
 	time.Sleep(time.Millisecond)
 	f.set(t, "after requester disconnect", false)
-	if len(got) != 2 {
-		t.Fatalf("disconnected requester: got %d notifications", len(got))
+	if len(got) != 1 {
+		t.Fatalf("disconnected requester: got %d notifications, want 1", len(got))
 	}
 }
 
-func TestAuthzFindingF6BoardAfterVisibilityRevocation(t *testing.T) {
+// F6, decided by D20: a board watcher is checked again when it fires, so a
+// requester that no longer sees the target is not handed its progress.
+func TestAuthzFindingF6BoardDroppedAfterVisibilityRevocation(t *testing.T) {
 	f := newProgressFixture(t)
 	f.h.Board = newTestBoard(t)
 	f.h.Board.SetReach(storeReach{f.h.Tasks})
@@ -231,9 +235,8 @@ func TestAuthzFindingF6BoardAfterVisibilityRevocation(t *testing.T) {
 		t.Fatal("fixture: target must be invisible")
 	}
 	f.set(t, "private progress after narrowing", false)
-	msgs, _ := f.h.Board.ListRetained(topic)
-	if len(msgs) != 1 || !strings.Contains(string(msgs[0].Payload), "private progress after narrowing") || !f.h.Board.Readable(state, topic) {
-		t.Fatalf("retained progress = %+v", msgs)
+	if msgs, _ := f.h.Board.ListRetained(topic); len(msgs) != 0 {
+		t.Fatalf("progress reached the requester's topic after narrowing: %+v", msgs)
 	}
 }
 

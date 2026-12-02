@@ -58,6 +58,13 @@ var InternalPermitCallers = map[string][]string{
 		"port_forward.go:registerRemoteForward",
 	},
 	"RollbackOf": {"exec_run.go:openExecRun"},
+	// A watcher's fire, checked against its requester as it stands (D20).
+	"RequireWatcherFire": {
+		"await_idle_handler.go:fireIdleBoard",
+		"await_idle_handler.go:fireIdleNotify",
+		"await_progress_handler.go:fireProgressBoard",
+		"await_progress_handler.go:fireProgressNotify",
+	},
 	// A schedule firing's act: the stored grant, record flag and bound task.
 	"FromSchedule": {"schedule_fire.go:fireScheduleChecked"},
 	"TestPermit":   {},

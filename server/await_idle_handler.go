@@ -131,7 +131,7 @@ func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, p gate.Principal, target 
 	// Resolve the requester's identity NOW — by fire time the conn may be
 	// gone (sink=notify/board deliberately outlive the request).
 	requesterConnID := conn.ConnectionID()
-	requester := h.lookupPrincipal(requesterConnID)
+	requester := h.identityOf(requesterConnID)
 
 	w := &idleWatcher{
 		taskIDHex:  taskIDHex,
@@ -167,7 +167,7 @@ func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, p gate.Principal, target 
 	case protocol.AwaitSink_Notify:
 		respond(protocol.AwaitIdleStatus_Armed, mux.idleReadings(spec), id)
 		deliver = func(f IdleFire) {
-			h.fireIdleNotify(taskIDHex, requesterConnID, f)
+			h.fireIdleNotify(taskIDHex, requesterConnID, requester, f)
 		}
 	case protocol.AwaitSink_Board:
 		respond(protocol.AwaitIdleStatus_Armed, mux.idleReadings(spec), id)
@@ -207,7 +207,12 @@ func idleNotifyText(taskIDHex string, f IdleFire) string {
 // live leg (OnNotify → ring + topic) and the egress leg (NotifyHook), same
 // two legs as a client-sent notify. Origin=external: the text was
 // synthesized by the server, not sent from inside a worker.
-func (h *TaskHandler) fireIdleNotify(taskIDHex string, requesterConnID objproto.ConnectionID, f IdleFire) {
+func (h *TaskHandler) fireIdleNotify(taskIDHex string, requesterConnID objproto.ConnectionID, requester gate.Identity, f IdleFire) {
+	// Checked again now, against the requester as it stands (D20).
+	if _, ok := gate.RequireWatcherFire(gateFacts{h}, requester, protocol.TaskControlKind_AwaitIdle, protocol.AwaitSink_Notify, taskIDHex, ""); !ok {
+		slog.Warn("await-idle: notify fire dropped, the requester no longer may", "task", taskIDHex, "requester_conn", requesterConnID)
+		return
+	}
 	text := idleNotifyText(taskIDHex, f)
 	ts := time.Now().Unix()
 	ev := protocol.NotifyEvent{
@@ -251,7 +256,13 @@ type sessionIdlePayload struct {
 // arming agent's inbox hook wakes it). Attributed to the requester's
 // principal task (zero for an operator) with a zero RunnerID, and stamped
 // sender_kind=server.
-func (h *TaskHandler) fireIdleBoard(topic, taskIDHex string, requester protocol.TaskID, signal protocol.AwaitIdleSignal, f IdleFire) {
+func (h *TaskHandler) fireIdleBoard(topic, taskIDHex string, requester gate.Identity, signal protocol.AwaitIdleSignal, f IdleFire) {
+	// Checked again now, against the requester as it stands (D20).
+	reach, ok := gate.RequireWatcherFire(gateFacts{h}, requester, protocol.TaskControlKind_AwaitIdle, protocol.AwaitSink_Board, taskIDHex, topic)
+	if !ok {
+		slog.Warn("await-idle: board fire dropped, the requester no longer may", "task", taskIDHex, "topic", topic)
+		return
+	}
 	status := "fired"
 	if f.Stopped {
 		status = "session_stopped"
@@ -274,8 +285,8 @@ func (h *TaskHandler) fireIdleBoard(topic, taskIDHex string, requester protocol.
 	// The agent profile is empty because this publish originates in the
 	// server itself, not in any agent. The kind is what identifies it; the
 	// "server" hostname stays for readers that predate the kind.
-	if _, _, err := h.Board.Send(topic, payload, protocol.RunnerID{}, requester, "server", "", 0,
-		agentboard.WithSenderKind(protocol.SenderKind_Server)); err != nil {
+	if _, _, err := h.boardSend(reach, gate.Permit[gate.BoardReach]{}, topic, boardMessage{payload: payload,
+		from: requester.Task(), fromHost: "server"}, agentboard.WithSenderKind(protocol.SenderKind_Server)); err != nil {
 		slog.Warn("await-idle: board publish failed", "topic", topic, "task", taskIDHex, "err", err)
 	}
 }
