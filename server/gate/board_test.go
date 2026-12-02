@@ -39,6 +39,11 @@ func TestRequireBoardReach(t *testing.T) {
 	if _, ok := Resolve(f, Identity{}).RequireBoardReach(boardCID, "chat.x"); ok {
 		t.Error("no identity was admitted")
 	}
+	// The connection's state answers for its own task only (review fix I2).
+	f.board.strangers[hexOf(c)] = true
+	if _, ok := task.RequireBoardReach(boardCID, "chat.x"); ok {
+		t.Error("a connection state that belongs to another task admitted the caller")
+	}
 }
 
 func TestRequireBoardReachByAndGrantReach(t *testing.T) {
@@ -192,8 +197,8 @@ func TestTopicRead(t *testing.T) {
 				t.Errorf("%s: CoversRead(%s) = %v", name, topic, got)
 			}
 		}
-		if c.r.CoversRead("") {
-			t.Errorf("%s covers the empty topic", name)
+		if got := c.r.CoversRead(""); got != c.all {
+			t.Errorf("%s: CoversRead(\"\") = %v, want %v (only an every-topic read covers a topic it was not checked for)", name, got, c.all)
 		}
 		if got := c.r.All(); got != c.all {
 			t.Errorf("%s: All() = %v", name, got)

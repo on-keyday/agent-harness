@@ -26,13 +26,13 @@ func TestGateBoardFactsAreAgentboards(t *testing.T) {
 	f := gateFacts{h}
 	cid := conn.ConnectionID()
 	for _, topic := range []string{own, other, "free", agentboard.OperatorTopic} {
-		if got, want := f.BoardPublishable(cid, topic), h.Board.Publishable(st, topic); got != want {
+		if got, want := f.BoardPublishable(cid, tid, topic), h.Board.Publishable(st, topic); got != want {
 			t.Errorf("BoardPublishable(%s) = %v, agentboard says %v", topic, got, want)
 		}
-		if got, want := f.BoardReadable(cid, topic), h.Board.Readable(st, topic); got != want {
+		if got, want := f.BoardReadable(cid, tid, topic), h.Board.Readable(st, topic); got != want {
 			t.Errorf("BoardReadable(%s) = %v, agentboard says %v", topic, got, want)
 		}
-		if got, want := f.BoardSubscribes(cid, topic), h.Board.Subscribes(st, topic); got != want {
+		if got, want := f.BoardSubscribes(cid, tid, topic), h.Board.Subscribes(st, topic); got != want {
 			t.Errorf("BoardSubscribes(%s) = %v, agentboard says %v", topic, got, want)
 		}
 		if got, want := f.BoardPublishableBy(tid, topic), h.Board.PublishableBy(tid, topic); got != want {
@@ -56,7 +56,23 @@ func TestGateBoardFactsAreAgentboards(t *testing.T) {
 		}
 		return nil
 	}
-	if f.BoardPublishable(stranger, own) || f.BoardReadable(stranger, own) || f.BoardSubscribes(stranger, own) {
+	if f.BoardPublishable(stranger, tid, own) || f.BoardReadable(stranger, tid, own) || f.BoardSubscribes(stranger, tid, own) {
 		t.Error("a connection with no board state was answered yes")
+	}
+}
+
+// Review fix I2: a connection's board state answers only for the task it
+// belongs to; asked about another task, the gate's board facts say no.
+func TestGateBoardFactsBindTheStateToItsTask(t *testing.T) {
+	h, conn, _, tid := reachHandler(t, protocol.Capability_BoardPeer)
+	other := protocol.TaskID{Id: [16]byte{0xee}}
+	f := gateFacts{h}
+	cid := conn.ConnectionID()
+	own := agentboard.SelfTopic(tid)
+	if !f.BoardPublishable(cid, tid, own) || !f.BoardReadable(cid, tid, own) {
+		t.Fatal("the state's own task was refused its own chat")
+	}
+	if f.BoardPublishable(cid, other, own) || f.BoardReadable(cid, other, own) || f.BoardSubscribes(cid, other, own) {
+		t.Error("a connection's board state answered for another task")
 	}
 }

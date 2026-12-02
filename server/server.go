@@ -1836,7 +1836,7 @@ func (s *Server) SetBoard(b *agentboard.Board) {
 	s.runnerHandler.Board = b
 	s.wireAgentBoardWake(b)
 	// Reach is decided from the task store on every board read and publish;
-	// without this the board enforces nothing (agentboard.SetReach).
+	// without this the board allows nothing (agentboard.SetReach, B4).
 	b.SetReach(storeReach{s.tasks})
 	// Each message freezes its sender task's display name (from_name).
 	b.SetNameSource(func(tid protocol.TaskID) string {

@@ -202,25 +202,17 @@ func (h *TaskHandler) handleAgentSend(conn ConnHandle, requestID uint32, p gate.
 				return
 			}
 		}
-		var sendOpts []agentboard.SendOption
-		if noRetire {
-			sendOpts = append(sendOpts, agentboard.NoRetireOnReply())
-		}
-		if noContact {
-			sendOpts = append(sendOpts, agentboard.NoContact())
-		}
-		if excludeSelf {
-			sendOpts = append(sendOpts, agentboard.WithExcludeSelf())
-		}
+		kind := protocol.SenderKind_Agent
 		if credential {
-			sendOpts = append(sendOpts, agentboard.WithSenderKind(protocol.SenderKind_Credential))
+			kind = protocol.SenderKind_Credential
 		}
 		// replyTo is where the SENDER wants replies to this message to go.
 		// Recorded on the retained entry and read back by resolveReplyTarget,
 		// so the replier needs no knowledge of it.
 		seq, deliveredTo, sendErr := h.boardSend(dest, replyRoute, destTopic, boardMessage{payload: payload,
 			fromRunner: fromRid, from: fromTid, fromHost: fromHost, fromProfile: fromProfile,
-			inReplyTo: inReplyTo, replyTo: replyToTopic}, sendOpts...)
+			inReplyTo: inReplyTo, replyTo: replyToTopic, senderKind: kind,
+			noRetire: noRetire, noContact: noContact, excludeSelf: excludeSelf})
 		var status protocol.SendStatus
 		switch sendErr {
 		case nil:

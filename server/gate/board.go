@@ -8,7 +8,9 @@ import (
 
 // The board's checks (spec §5.7, authz gate P4 Task 3). Only a task's
 // connection holds a board state: an agent-face check refuses every other
-// identity before it asks agentboard. Reach stays
+// identity before it asks agentboard, and asks about the board state of cid
+// for the caller's own task, so a state that belongs to another task answers
+// no. Reach stays
 // agentboard's (D13): each check asks Facts for agentboard's own decision and,
 // when it holds, mints the permit the server's board wrapper takes. A board
 // permit covers one topic, and its target is the task that acts ("" for the
@@ -37,10 +39,7 @@ func topicPermit[L any](actor, topic string, object uint64) Permit[L] {
 // an await's board sink at arm). The operator is not reach-checked: the
 // operator face publishes anywhere.
 func (p Principal) RequireBoardReach(cid objproto.ConnectionID, topic string) (Permit[BoardReach], bool) {
-	if topic == "" {
-		return Permit[BoardReach]{}, false
-	}
-	if !p.IsOperator() && (p.id.kind != identityTask || !p.f.BoardPublishable(cid, topic)) {
+	if !p.IsOperator() && (p.id.kind != identityTask || !p.f.BoardPublishable(cid, p.id.task, topic)) {
 		return Permit[BoardReach]{}, false
 	}
 	return topicPermit[BoardReach](p.actorHex(), topic, 0), true
@@ -50,9 +49,6 @@ func (p Principal) RequireBoardReach(cid objproto.ConnectionID, topic string) (P
 // request, or a watcher's fire, where no agent board state is at hand: its
 // contacts are those of any board state the task holds (PublishableBy).
 func (p Principal) RequireBoardReachBy(topic string) (Permit[BoardReach], bool) {
-	if topic == "" {
-		return Permit[BoardReach]{}, false
-	}
 	if !p.IsOperator() && (p.id.kind != identityTask || !p.f.BoardPublishableBy(p.id.task, topic)) {
 		return Permit[BoardReach]{}, false
 	}
@@ -62,9 +58,6 @@ func (p Principal) RequireBoardReachBy(topic string) (Permit[BoardReach], bool) 
 // RequireGrantReach is a board join's bound: the caller hands out only a
 // topic it may publish on itself, contacts excluded (GrantableBy).
 func (p Principal) RequireGrantReach(topic string) (Permit[GrantReach], bool) {
-	if topic == "" {
-		return Permit[GrantReach]{}, false
-	}
 	if !p.IsOperator() && (p.id.kind != identityTask || !p.f.BoardGrantableBy(p.id.task, topic)) {
 		return Permit[GrantReach]{}, false
 	}
@@ -73,7 +66,7 @@ func (p Principal) RequireGrantReach(topic string) (Permit[GrantReach], bool) {
 
 // RequireBoardRead is an agent read of a topic.
 func (p Principal) RequireBoardRead(cid objproto.ConnectionID, topic string) (Permit[BoardRead], bool) {
-	if topic == "" || p.id.kind != identityTask || !p.f.BoardReadable(cid, topic) {
+	if p.id.kind != identityTask || !p.f.BoardReadable(cid, p.id.task, topic) {
 		return Permit[BoardRead]{}, false
 	}
 	return topicPermit[BoardRead](p.actorHex(), topic, 0), true
@@ -91,7 +84,7 @@ func (p Principal) RequireBoardArchive(cid objproto.ConnectionID, id string) (Pe
 
 // RequireBoardSubscribed is an agent read through its subscriptions.
 func (p Principal) RequireBoardSubscribed(cid objproto.ConnectionID, topic string) (Permit[BoardSubscribed], bool) {
-	if topic == "" || p.id.kind != identityTask || !p.f.BoardSubscribes(cid, topic) {
+	if p.id.kind != identityTask || !p.f.BoardSubscribes(cid, p.id.task, topic) {
 		return Permit[BoardSubscribed]{}, false
 	}
 	return topicPermit[BoardSubscribed](p.actorHex(), topic, 0), true
@@ -140,9 +133,10 @@ type TopicRead interface {
 type topicRead struct {
 	topic string
 	all   bool
+	ok    bool
 }
 
-func (r topicRead) CoversRead(topic string) bool { return topic != "" && (r.all || r.topic == topic) }
+func (r topicRead) CoversRead(topic string) bool { return r.ok && (r.all || r.topic == topic) }
 func (r topicRead) All() bool                    { return r.all }
 func (topicRead) sealed()                        {}
 
@@ -151,7 +145,7 @@ func ReadOf(p Permit[BoardRead]) TopicRead {
 	if !p.ok {
 		return topicRead{}
 	}
-	return topicRead{topic: p.topic, all: p.anyTopic}
+	return topicRead{topic: p.topic, all: p.anyTopic, ok: true}
 }
 
 // SubscribedOf is an agent's subscription permit as a TopicRead.
@@ -159,7 +153,7 @@ func SubscribedOf(p Permit[BoardSubscribed]) TopicRead {
 	if !p.ok {
 		return topicRead{}
 	}
-	return topicRead{topic: p.topic, all: p.anyTopic}
+	return topicRead{topic: p.topic, all: p.anyTopic, ok: true}
 }
 
 // Observing is the Router's admission of a kind whose central bit is
@@ -172,10 +166,10 @@ func Observing(k Permit[KindAdmitted]) TopicRead {
 	if bit, ok := authority.CentralCap(protocol.TaskControlKind(k.object)); !ok || bit != protocol.Capability_BoardObserve {
 		return topicRead{}
 	}
-	return topicRead{all: true}
+	return topicRead{all: true, ok: true}
 }
 
 // TestObserving is a TopicRead over every topic, for a test that calls a
 // board read as the operator. The server's guard test (G4) refuses a call to
 // it from any non-test server file.
-func TestObserving() TopicRead { return topicRead{all: true} }
+func TestObserving() TopicRead { return topicRead{all: true, ok: true} }

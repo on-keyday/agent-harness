@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"time"
 
+	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -392,19 +393,36 @@ func (h *TaskHandler) RecordCredentialIdentity(cid objproto.ConnectionID, conn C
 // state the connection holds (boardStateOf) or for a task named by id. A
 // server with no board answers no.
 
-func (f gateFacts) BoardPublishable(cid objproto.ConnectionID, topic string) bool {
-	st := f.h.boardStateOf(cid)
-	return st != nil && f.h.Board != nil && f.h.Board.Publishable(st, topic)
+func (f gateFacts) BoardPublishable(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool {
+	st := f.boardStateFor(cid, task)
+	return st != nil && f.h.Board.Publishable(st, topic)
 }
 
-func (f gateFacts) BoardReadable(cid objproto.ConnectionID, topic string) bool {
-	st := f.h.boardStateOf(cid)
-	return st != nil && f.h.Board != nil && f.h.Board.Readable(st, topic)
+func (f gateFacts) BoardReadable(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool {
+	st := f.boardStateFor(cid, task)
+	return st != nil && f.h.Board.Readable(st, topic)
 }
 
-func (f gateFacts) BoardSubscribes(cid objproto.ConnectionID, topic string) bool {
+func (f gateFacts) BoardSubscribes(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool {
+	st := f.boardStateFor(cid, task)
+	return st != nil && f.h.Board.Subscribes(st, topic)
+}
+
+// boardStateFor is cid's board state when it belongs to task: the gate asks
+// about the caller's own task, and a state that is another task's answers
+// for nothing.
+func (f gateFacts) boardStateFor(cid objproto.ConnectionID, task protocol.TaskID) *agentboard.ConnState {
+	if f.h.Board == nil {
+		return nil
+	}
 	st := f.h.boardStateOf(cid)
-	return st != nil && f.h.Board != nil && f.h.Board.Subscribes(st, topic)
+	if st == nil {
+		return nil
+	}
+	if _, tid, _, _ := st.Identity(); tid != task {
+		return nil
+	}
+	return st
 }
 
 func (f gateFacts) BoardPublishableBy(task protocol.TaskID, topic string) bool {

@@ -189,7 +189,7 @@ func (h *TaskHandler) handleBoardArchivePurge(conn ConnHandle, requestID uint32,
 // with the same not_found.
 func (h *TaskHandler) handleAgentArchives(conn ConnHandle, requestID uint32, p gate.Principal, topic string) {
 	read, ok := p.RequireBoardRead(conn.ConnectionID(), topic)
-	if h.Board == nil || !ok {
+	if topic == "" || h.Board == nil || !ok {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AgentArchives, RequestId: requestID}
 		resp.SetAgentArchives(protocol.BoardArchivesResponse{RequestId: requestID, Status: protocol.BoardStatus_NotFound})
 		respondAgent(conn, resp)

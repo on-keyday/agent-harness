@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -286,7 +285,7 @@ func (h *TaskHandler) fireIdleBoard(topic, taskIDHex string, requester gate.Iden
 	// server itself, not in any agent. The kind is what identifies it; the
 	// "server" hostname stays for readers that predate the kind.
 	if _, _, err := h.boardSend(reach, gate.Permit[gate.BoardReach]{}, topic, boardMessage{payload: payload,
-		from: requester.Task(), fromHost: "server"}, agentboard.WithSenderKind(protocol.SenderKind_Server)); err != nil {
+		from: requester.Task(), fromHost: "server", senderKind: protocol.SenderKind_Server}); err != nil {
 		slog.Warn("await-idle: board publish failed", "topic", topic, "task", taskIDHex, "err", err)
 	}
 }

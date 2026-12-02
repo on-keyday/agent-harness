@@ -275,19 +275,10 @@ func (h *TaskHandler) boardPublish(k gate.Permit[gate.KindAdmitted], by protocol
 	if st != protocol.SendStatus_Ok {
 		return 0, 0, st
 	}
-	opts := []agentboard.SendOption{agentboard.WithSenderKind(protocol.SenderKind_Operator)}
-	if noRetire {
-		opts = append(opts, agentboard.NoRetireOnReply())
-	}
-	if noWake {
-		opts = append(opts, agentboard.WithNoWake())
-	}
-	if excludeSelf {
-		opts = append(opts, agentboard.WithExcludeSelf())
-	}
 	// A zero RunnerID, as fireIdleBoard passes for a publish no runner made.
 	// RunnerID is 16 opaque bytes, so zero encodes.
-	seq, delivered, err := h.boardSendAdmitted(k, dest, boardMessage{payload: payload, from: by, inReplyTo: inReplyTo, replyTo: replyTo}, opts...)
+	seq, delivered, err := h.boardSendAdmitted(k, dest, boardMessage{payload: payload, from: by, inReplyTo: inReplyTo,
+		replyTo: replyTo, noRetire: noRetire, noWake: noWake, excludeSelf: excludeSelf})
 	switch err {
 	case nil:
 		return seq, delivered, protocol.SendStatus_Ok

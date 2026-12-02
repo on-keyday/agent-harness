@@ -20,7 +20,9 @@ import (
 // sees it.
 var errBoardNotPermitted = errors.New("board: the permit does not cover this effect")
 
-// boardMessage is one publish: what it carries and who it is from.
+// boardMessage is one publish: what it carries, who it is from and how it is
+// routed. The wrappers turn it into the board's send options themselves, so
+// nothing about a publish reaches the board past their checks.
 type boardMessage struct {
 	payload     []byte
 	fromRunner  protocol.RunnerID
@@ -31,6 +33,38 @@ type boardMessage struct {
 	// replyTo is a declared reply route: a topic the sender's own reach covers
 	// (it becomes the recipient's contact), so it needs a permit of its own.
 	replyTo string
+	// senderKind is stamped on the row; zero is an agent. boardSend refuses
+	// the operator, whose publish is boardSendAdmitted's.
+	senderKind  protocol.SenderKind
+	noRetire    bool
+	noContact   bool
+	excludeSelf bool
+	noWake      bool
+}
+
+// options is m's routing as the board's send options, the reply route and
+// the sender kind included.
+func (m boardMessage) options() []agentboard.SendOption {
+	var opts []agentboard.SendOption
+	if m.senderKind != protocol.SenderKind_Agent {
+		opts = append(opts, agentboard.WithSenderKind(m.senderKind))
+	}
+	if m.replyTo != "" {
+		opts = append(opts, agentboard.WithReplyTo(m.replyTo))
+	}
+	if m.noRetire {
+		opts = append(opts, agentboard.NoRetireOnReply())
+	}
+	if m.noContact {
+		opts = append(opts, agentboard.NoContact())
+	}
+	if m.excludeSelf {
+		opts = append(opts, agentboard.WithExcludeSelf())
+	}
+	if m.noWake {
+		opts = append(opts, agentboard.WithNoWake())
+	}
+	return opts
 }
 
 // taskHexOrEmpty is the hex a permit names for task: "" for the zero task,
@@ -44,31 +78,27 @@ func taskHexOrEmpty(task protocol.TaskID) string {
 
 // boardSend publishes m on topic under p (agent send, a watcher's board fire).
 // replyTo is the permit for m.replyTo, zero when m declares none.
-func (h *TaskHandler) boardSend(p, replyTo gate.Permit[gate.BoardReach], topic string, m boardMessage, opts ...agentboard.SendOption) (uint64, int, error) {
+func (h *TaskHandler) boardSend(p, replyTo gate.Permit[gate.BoardReach], topic string, m boardMessage) (uint64, int, error) {
 	from := taskHexOrEmpty(m.from)
-	if !p.CoversTopic(topic) || !p.Covers(from, 0) {
+	if !p.CoversTopic(topic) || !p.Covers(from, 0) || m.senderKind == protocol.SenderKind_Operator {
 		return 0, 0, errBoardNotPermitted
 	}
-	if m.replyTo != "" {
-		if !replyTo.CoversTopic(m.replyTo) || !replyTo.Covers(from, 0) {
-			return 0, 0, errBoardNotPermitted
-		}
-		opts = append(opts, agentboard.WithReplyTo(m.replyTo))
+	if m.replyTo != "" && (!replyTo.CoversTopic(m.replyTo) || !replyTo.Covers(from, 0)) {
+		return 0, 0, errBoardNotPermitted
 	}
-	return h.Board.Send(topic, m.payload, m.fromRunner, m.from, m.fromHost, m.fromProfile, m.inReplyTo, opts...)
+	return h.Board.Send(topic, m.payload, m.fromRunner, m.from, m.fromHost, m.fromProfile, m.inReplyTo, m.options()...)
 }
 
 // boardSendAdmitted is the operator-face publish (board_send): its kind's
 // central bit is the whole of its check, so it takes the Router's admission
-// of that kind, for any topic and any declared reply route (P-5).
-func (h *TaskHandler) boardSendAdmitted(k gate.Permit[gate.KindAdmitted], topic string, m boardMessage, opts ...agentboard.SendOption) (uint64, int, error) {
-	if !k.Covers("", uint64(protocol.TaskControlKind_BoardSend)) {
+// of that kind, for any topic and any declared reply route (P-5). It is
+// stamped sender_kind=operator and attributed to the admitted caller.
+func (h *TaskHandler) boardSendAdmitted(k gate.Permit[gate.KindAdmitted], topic string, m boardMessage) (uint64, int, error) {
+	if !k.Covers(taskHexOrEmpty(m.from), uint64(protocol.TaskControlKind_BoardSend)) {
 		return 0, 0, errBoardNotPermitted
 	}
-	if m.replyTo != "" {
-		opts = append(opts, agentboard.WithReplyTo(m.replyTo))
-	}
-	return h.Board.Send(topic, m.payload, m.fromRunner, m.from, m.fromHost, m.fromProfile, m.inReplyTo, opts...)
+	m.senderKind = protocol.SenderKind_Operator
+	return h.Board.Send(topic, m.payload, m.fromRunner, m.from, m.fromHost, m.fromProfile, m.inReplyTo, m.options()...)
 }
 
 // boardRetain sets topic's retention; r.SetBy is the permit's actor.

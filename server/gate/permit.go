@@ -36,10 +36,11 @@ func (p Permit[L]) Target() string { return p.target }
 // record run), so an effect acts on that one rather than resolving it again.
 func (p Permit[L]) Object() uint64 { return p.object }
 
-// CoversTopic reports whether the permit was checked against a board topic,
-// this one. No permit covers the empty topic.
+// CoversTopic reports whether the permit was checked against this board
+// topic. The empty topic is a topic like any other here: the board answers
+// for it, as it did before the permits.
 func (p Permit[L]) CoversTopic(topic string) bool {
-	return p.ok && topic != "" && (p.anyTopic || p.topic == topic)
+	return p.ok && (p.anyTopic || p.topic == topic)
 }
 
 func permitFor[L any](target string, object uint64) Permit[L] {

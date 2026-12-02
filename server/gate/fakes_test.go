@@ -152,26 +152,29 @@ type fakeBoard struct {
 	publishableBy, grantableBy        map[string]bool // task hex|topic
 	seqTopic                          map[uint64]string
 	archiveTopic                      map[string]string
+	strangers                         map[string]bool // tasks no connection state belongs to
 }
 
 func (b *fakeBoard) init() {
 	if b.publishable == nil {
 		*b = fakeBoard{publishable: map[string]bool{}, readable: map[string]bool{}, subscribes: map[string]bool{},
 			publishableBy: map[string]bool{}, grantableBy: map[string]bool{},
-			seqTopic: map[uint64]string{}, archiveTopic: map[string]string{}}
+			seqTopic: map[uint64]string{}, archiveTopic: map[string]string{}, strangers: map[string]bool{}}
 	}
 }
 
 func cidKey(cid objproto.ConnectionID, topic string) string { return cid.String() + "|" + topic }
 
-func (f *fakeFacts) BoardPublishable(cid objproto.ConnectionID, topic string) bool {
-	return f.board.publishable[cidKey(cid, topic)]
+// The fake's connection states belong to whichever task asks, except a task
+// listed in strangers.
+func (f *fakeFacts) BoardPublishable(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool {
+	return !f.board.strangers[hexOf(task)] && f.board.publishable[cidKey(cid, topic)]
 }
-func (f *fakeFacts) BoardReadable(cid objproto.ConnectionID, topic string) bool {
-	return f.board.readable[cidKey(cid, topic)]
+func (f *fakeFacts) BoardReadable(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool {
+	return !f.board.strangers[hexOf(task)] && f.board.readable[cidKey(cid, topic)]
 }
-func (f *fakeFacts) BoardSubscribes(cid objproto.ConnectionID, topic string) bool {
-	return f.board.subscribes[cidKey(cid, topic)]
+func (f *fakeFacts) BoardSubscribes(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool {
+	return !f.board.strangers[hexOf(task)] && f.board.subscribes[cidKey(cid, topic)]
 }
 func (f *fakeFacts) BoardPublishableBy(task protocol.TaskID, topic string) bool {
 	return f.board.publishableBy[hexOf(task)+"|"+topic]

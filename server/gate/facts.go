@@ -54,9 +54,11 @@ type Facts interface {
 	// The board's reach decisions, agentboard's own: for the board state the
 	// agent connection cid holds (false when it holds none), or for a task
 	// named by id. The gate only asks; it keeps no copy of the rules.
-	BoardPublishable(cid objproto.ConnectionID, topic string) bool
-	BoardReadable(cid objproto.ConnectionID, topic string) bool
-	BoardSubscribes(cid objproto.ConnectionID, topic string) bool
+	// The cid forms answer for task only: a board state that belongs to
+	// another task answers no.
+	BoardPublishable(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool
+	BoardReadable(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool
+	BoardSubscribes(cid objproto.ConnectionID, task protocol.TaskID, topic string) bool
 	BoardPublishableBy(task protocol.TaskID, topic string) bool
 	BoardGrantableBy(task protocol.TaskID, topic string) bool
 	// The topic a retained message / an archive is on, for a read that names

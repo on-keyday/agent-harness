@@ -100,3 +100,30 @@ func TestBoardReadsActOnlyOnCoveredTopics(t *testing.T) {
 		t.Errorf("board_observe listed %d topics, want 2", len(topics))
 	}
 }
+
+// Review fix I1: a send's routing and sender kind are fields the wrapper turns
+// into options itself, so nothing reaches the board past its checks: the
+// agent-face send cannot claim the operator, and the operator-face send is
+// bound to the admitted caller.
+func TestBoardSendBoundsSenderKindAndActor(t *testing.T) {
+	h, _ := newBoardTestHandler(t)
+	a := protocol.TaskID{Id: [16]byte{0xa1}}
+	aHex := hex.EncodeToString(a.Id[:])
+	onT := gate.TestTopicPermit[gate.BoardReach](aHex, "t")
+	if _, _, err := h.boardSend(onT, gate.Permit[gate.BoardReach]{}, "t",
+		boardMessage{payload: []byte("x"), from: a, senderKind: protocol.SenderKind_Operator}); !errors.Is(err, errBoardNotPermitted) {
+		t.Errorf("an agent-face send claimed the operator: %v", err)
+	}
+	if _, _, err := h.boardSend(onT, gate.Permit[gate.BoardReach]{}, "t",
+		boardMessage{payload: []byte("x"), from: a, senderKind: protocol.SenderKind_Credential, noContact: true}); err != nil {
+		t.Errorf("a credential's send: %v", err)
+	}
+	if msgs, _ := h.Board.ListRetained("t"); len(msgs) != 1 || msgs[0].SenderKind != protocol.SenderKind_Credential || !msgs[0].NoContact {
+		t.Fatalf("t holds %+v, want one credential send with no_contact", msgs)
+	}
+	asA := gate.TestPermit[gate.KindAdmitted](aHex, uint64(protocol.TaskControlKind_BoardSend))
+	b := protocol.TaskID{Id: [16]byte{0xb2}}
+	if _, _, err := h.boardSendAdmitted(asA, "u", boardMessage{payload: []byte("y"), from: b}); !errors.Is(err, errBoardNotPermitted) {
+		t.Errorf("an operator-face send admitted for a stamped b: %v", err)
+	}
+}

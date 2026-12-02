@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -200,7 +199,7 @@ func (h *TaskHandler) fireProgressBoard(topic, taskIDHex string, requester gate.
 		return
 	}
 	if _, _, err := h.boardSend(reach, gate.Permit[gate.BoardReach]{}, topic, boardMessage{payload: payload,
-		from: requester.Task(), fromHost: "server"}, agentboard.WithSenderKind(protocol.SenderKind_Server)); err != nil {
+		from: requester.Task(), fromHost: "server", senderKind: protocol.SenderKind_Server}); err != nil {
 		slog.Warn("await-progress: board publish failed", "topic", topic, "task", taskIDHex, "err", err)
 	}
 }
