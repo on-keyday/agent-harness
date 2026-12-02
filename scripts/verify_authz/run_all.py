@@ -19,6 +19,8 @@ DECIDED = {
     "conns/explicit-scope-id": ("D14", "missing", "listed"),
     "conns/hidden-descendant": ("D14", "listed", "absent"),
     "resume/unreachable-target-existence": ("D15", "distinguishable", "indistinguishable"),
+    "f6/notify-after-revocation": ("D20", "fired", "dropped"),
+    "f6/board-after-narrowing": ("D20", "fired", "dropped"),
 }
 
 

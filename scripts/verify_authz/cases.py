@@ -241,7 +241,7 @@ finally:
 
     if selected("decided"):
         # Findings the operator decided after the baseline (authz gate spec
-        # D14, D15). These cases record what they observe; run_all.DECIDED
+        # D14, D15, D20). These cases record what they observe; run_all.DECIDED
         # expects the finding on the baseline and the decision on the current
         # revision, so the baseline run is each case's negative control.
         def answered(argv, allowed):
@@ -311,6 +311,37 @@ finally:
         c.observe("resume/unreachable-target-existence",
                   "indistinguishable" if responses["existing"] == responses["missing"] else "distinguishable",
                   responses)
+
+        # D20: a notify or board watcher is checked again when it fires. The
+        # actor arms on the target, loses the authority it armed with, and
+        # the target then writes progress; the fire is dropped, where the
+        # baseline delivered it.
+        def notifications(seconds=3):
+            # The operator's notification stream replays its recent backlog
+            # to a new subscriber, so a fire before this call is in it.
+            p = subprocess.Popen(c.cli + ["notify-watch"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+            time.sleep(seconds)
+            p.terminate()
+            out, _ = p.communicate(timeout=10)
+            return out
+
+        grant("notify", "ids:" + target)
+        answered(["await-progress", "--notify", target], True)
+        grant("none", "none")
+        op("exec", target, c.cli[0], "progress", "f6-notify-marker")
+        time.sleep(.3)
+        c.observe("f6/notify-after-revocation",
+                  "fired" if "f6-notify-marker" in notifications() else "dropped")
+
+        own_chat = "chat." + actor[:8]
+        grant("none", "ids:" + target)
+        answered(["await-progress", "--topic", own_chat, target], True)
+        grant("none", "none")
+        op("exec", target, c.cli[0], "progress", "f6-board-marker")
+        time.sleep(.3)
+        c.observe("f6/board-after-narrowing",
+                  "fired" if "f6-board-marker" in op("board", "read", "--json", own_chat) else "dropped")
 
     if selected("identity"):
         # Identity-derived writes require a strict descendant, not merely an id

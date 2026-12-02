@@ -42,7 +42,10 @@ partial/failed run do not mean that the whole suite passed.
 - Findings decided after the baseline (`decided`): `conns` for a task named
   in the scope's ids and for a descendant the scope no longer shows (D14),
   and an open-resume of an unreachable existing target against a missing id
-  (D15). Each connection is held by a client running inside its task.
+  (D15). Each connection is held by a client running inside its task. A
+  progress watcher armed by the actor and fired after its authority was
+  revoked, on the notify sink (read from the operator's notification
+  backlog) and on the board sink (its own chat topic) (D20).
 - Host logs, runner enroll/dial records/kick/unenroll, actions and conditioned
   command execution.
 - Board observation, send/wake, retention/archive/flush/retract/purge,
