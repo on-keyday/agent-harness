@@ -209,6 +209,15 @@ function repoBasename(p) {
   return cut >= 0 ? p.slice(cut + 1) || p : p;
 }
 
+// treeNodeRepoLabel is the line below the status on a task-tree node: the repo
+// basename for a regular task, or the credential's name for a Credential task
+// (which has no repo). Returns "" when neither is present.
+function treeNodeRepoLabel(t) {
+  if (!t) return "";
+  if (t.kind === "Credential") return (t.name || "").trim();
+  return t.repoPath ? repoBasename(t.repoPath) : "";
+}
+
 // renderTaskTreeGraph draws the creator hierarchy as a node-link diagram into
 // #task-tree-graph, or hides the panel when the toggle is off.
 //
@@ -451,13 +460,13 @@ function renderTaskTreeGraph(nodes, grantEdges, tasks, statusColor, onSelect, op
     }
     g.appendChild(sub);
 
-    // Which repo the task belongs to. The fleet serves several, and without
-    // this a subtree is a set of ids with no idea what they are working on.
-    // Basename only — a full path is far wider than a node's slot, and the
-    // tooltip already carries it.
-    if (t && t.repoPath) {
+    // Which repo the task belongs to — or, for a Credential task (which has no
+    // repo), the credential's name. Basename only for repos — a full path is
+    // far wider than a node's slot, and the tooltip already carries it.
+    const repoLabel = treeNodeRepoLabel(t);
+    if (repoLabel) {
         const repo = svgEl("text", { class: "tt-repo", y: R + 26 });
-        repo.textContent = repoBasename(t.repoPath);
+        repo.textContent = repoLabel;
         g.appendChild(repo);
     }
 
@@ -480,7 +489,8 @@ function renderTaskTreeGraph(nodes, grantEdges, tasks, statusColor, onSelect, op
     }
 
     const title = svgEl("title", {});
-    const lines = t ? [n.id, `${t.status}  ${t.repoPath || ""}`] : [n.id];
+    const tipTarget = t ? (t.kind === "Credential" ? (t.name || "") : (t.repoPath || "")) : "";
+    const lines = t ? [n.id, `${t.status}  ${tipTarget}`.trimEnd()] : [n.id];
     if (n.orphan) lines.push("作成者が一覧に居ない（prune 済み / スコープ外）");
     if (n.global) {
       lines.push(n.global === "view"

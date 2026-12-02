@@ -862,6 +862,15 @@ test("tree node progress: cut line, full tooltip, cleared marker", () => {
   eq(page.treeNodeProgress({ progress: "", progressAt: "0", liveTerminal: true, title: "✳ topic" }), { line: null, cleared: false, tooltip: ["title: ✳ topic"] });
 });
 
+test("tree node repo label: repo basename for tasks, credential name for Credential tasks", () => {
+  eq(page.treeNodeRepoLabel({ kind: "Interactive", repoPath: "/home/u/ws/my-repo" }), "my-repo");
+  eq(page.treeNodeRepoLabel({ kind: "Interactive", repoPath: "C:\\src\\win-repo" }), "win-repo");
+  eq(page.treeNodeRepoLabel({ kind: "Credential", name: "deploy-bot", repoPath: "" }), "deploy-bot");
+  eq(page.treeNodeRepoLabel({ kind: "Credential", name: "  ci-key  " }), "ci-key");
+  eq(page.treeNodeRepoLabel({ kind: "Credential", name: "" }), "");
+  eq(page.treeNodeRepoLabel(null), "");
+});
+
 // The runner list is rows like the task list, built from one model per
 // runner. The model is what the row shows; the DOM is a projection of it.
 test("a runner row: agents as a list, roots one per line, load and status", () => {
