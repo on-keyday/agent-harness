@@ -433,3 +433,20 @@ func (f gateFacts) BoardArchiveTopic(id string) (string, bool) {
 	}
 	return info.Topic, true
 }
+
+// Runner messages (gate.Facts, the RunnerRouter's questions).
+
+func (f gateFacts) RunnerOwnsTask(cid objproto.ConnectionID, taskHex string) bool {
+	return f.h.Registry != nil && f.h.Registry.ownsTask(cid, taskHex)
+}
+
+func (f gateFacts) DataPlaneGrantRunner(grant [16]byte) (objproto.ConnectionID, bool) {
+	if f.h.DataPlaneGrantRunner == nil {
+		return objproto.ConnectionID{}, false
+	}
+	return f.h.DataPlaneGrantRunner(grant)
+}
+
+func (f gateFacts) AwaitsAnswer(cid objproto.ConnectionID, kind gate.AnswerKind, requestID uint32) bool {
+	return f.h.AwaitsAnswer != nil && f.h.AwaitsAnswer(cid, kind, requestID)
+}

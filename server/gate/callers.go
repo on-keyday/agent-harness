@@ -46,9 +46,11 @@ var InternalPermitCallers = map[string][]string{
 		"exec_run.go:DropExecRunsForConn",
 		"port_forward_list.go:DropPortForwardsForConn",
 	},
-	"OnRunnerGone":    {"port_forward_list.go:DropRunnerStateForwards"},
-	"OnRunnerForward": {"port_forward_list.go:handleForwardEnded"},
-	"OnRunnerExec":    {"exec_run.go:handleExecRunFinished"},
+	"OnRunnerGone": {"port_forward_list.go:DropRunnerStateForwards"},
+	// Minted by the RunnerRouter (runner_route.go) from the message's own
+	// ownership check; no server function calls them.
+	"OnRunnerForward": {},
+	"OnRunnerExec":    {},
 	"CascadeFrom":     {"set_caps_handler.go:finishSetCaps"},
 	// Derived from a request's own Condition permit; listed so that a
 	// handler holding one for another kind cannot end a forward or an exec it
@@ -69,11 +71,18 @@ var InternalPermitCallers = map[string][]string{
 	"FromSchedule": {"schedule_fire.go:fireScheduleChecked"},
 	"TestPermit":   {},
 	// Their board counterparts: test-only, like TestPermit.
-	"TestTopicPermit": {},
-	"TestObserving":   {},
+	"TestTopicPermit":           {},
+	"TestObserving":             {},
+	"TestRunnerForwardReport":   {},
+	"TestRunnerDataPlaneReport": {},
 }
 
 // ServeCallers may serve the Router (gateRouter().Serve): Router.Serve
 // accepts any Identity, so only the function that serves a request with the
 // identity of the connection it arrived on may call it.
 var ServeCallers = []string{"task_handler.go:Handle"}
+
+// RunnerServeCallers may serve the RunnerRouter (router().Serve): it checks
+// ownership against the connection it is handed, so only the function that
+// serves a message with the connection it arrived on may call it.
+var RunnerServeCallers = []string{"runner_handler.go:Handle"}

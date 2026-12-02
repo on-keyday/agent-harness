@@ -635,7 +635,7 @@ func runSetupRegister(t *testing.T, h *TaskHandler, clientConn *fakeConn, req *p
 	br.SetDetail([]byte(detail))
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		h.handleForwardSetupResult(runnerConn, br)
+		h.handleForwardSetupResult(gate.TestRunnerForwardReport(runnerConn.ConnectionID(), br.ForwardId), br)
 		select {
 		case r := <-respCh:
 			return r
@@ -707,7 +707,7 @@ func TestHandleRemoteForwardConn_NotifiesClient(t *testing.T) {
 	// The next client stream (the data stream) is assigned id 556.
 	clientConn.nextStreamID = 556
 
-	h.handleRemoteForwardConn(runnerConn, &protocol.RemoteForwardConn{ForwardId: resp.ForwardId, StreamId: 900})
+	h.handleRemoteForwardConn(runnerConn, gate.TestRunnerForwardReport(runnerConn.ConnectionID(), resp.ForwardId), &protocol.RemoteForwardConn{ForwardId: resp.ForwardId, StreamId: 900})
 
 	var ev protocol.PortForwardEvent
 	if _, err := ev.Decode(ctrl.Written()); err != nil {

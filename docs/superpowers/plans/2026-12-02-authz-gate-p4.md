@@ -515,6 +515,43 @@ agentboard):
   through `scripts/dummy-harness.sh` (spec V5's last item), and a runner
   restart mid-forward ends the forward as today.
 
+### Task 5 record (2026-12-02)
+
+- `gate/runner_route.go`: `Owned` (task, forward, exec, data-plane grant,
+  answer, self, dead), `RunnerRouter` / `RunnerRoute` / `RunnerCall`,
+  `RunnerTaskReport`, `RunnerDataPlaneReport`, `AcceptAnswer`. Facts gains
+  `RunnerOwnsTask`, `DataPlaneGrantRunner`, `AwaitsAnswer`; the latter two
+  read the Server's tables through `TaskHandler` hooks wired in `New`.
+  `OnRunnerForward` / `OnRunnerExec` are called only by the router now
+  (their G4 entries are empty). `gate/runner_route_test.go`.
+- `RunnerHandler.Handle` decodes and serves the router; `dispatch` is the
+  old switch, run only after the router's check, and the effects take the
+  report: `handleForwardEnded`, `handleForwardSetupResult`,
+  `handleRemoteForwardConn` (`RunnerForwardReport`), `handleExecRunFinished`
+  (`RunnerExecReport`), `finishDataPlane` (`RunnerDataPlaneReport`).
+  `acceptTaskReport` is gone. A handler built without `Facts` (tests) reads
+  `gateFacts` over its own registry and task store: ownership is still
+  checked and no answer is awaited.
+- Telemetry: `Dispatcher.OnTelemetryResponse(from, payload)`; the pending
+  table records the connection each question was put on.
+- B2: the four `runner_route_b2_test.go` tests run (red in Task 1, green
+  now). G5 `TestEveryRunnerMessageTypeHasARoute` (enumerates every named
+  kind; negative control: removing the heartbeat route fails it naming
+  `Heartbeat`); `RunnerServeCallers` (`router().Serve` only from `Handle`).
+- **Departure:** a forward removed while its registration waits for the
+  runner's setup answer now signals that waiter "connection ended during
+  setup" (`portForwardRegistry.remove`). Before, the waiter got that answer
+  only when the runner's answer arrived after the row was gone — which B2
+  now drops, since the row no longer names the runner — and otherwise
+  waited out its timeout. Same status, same detail; the answer comes at the
+  removal instead of at the timeout
+  (`TestRegisterIPLink_RunnerGoneDuringSetup`).
+- Tests that call a forward / exec effect for its mechanics take
+  `gate.TestRunnerForwardReport` / `TestRunnerDataPlaneReport` (G4: tests
+  only); the ownership tests go through a production-wired `RunnerHandler`
+  (`runnerSends`).
+- `go test ./server/... ./cli/...`: ok.
+
 ## Task 6 — Verification and record
 
 - `make test`, `make test-integration`, `go build ./...`,

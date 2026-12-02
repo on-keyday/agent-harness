@@ -82,17 +82,17 @@ func TestExecCompletionRequiresCurrentRunner(t *testing.T) {
 	ctrl := newRecordingBidiStream(1)
 	id := h.execs().add(&execRun{runnerID: identity, control: ctrl})
 	fin := &protocol.ExecRunFinished{ExecId: id, Kind: protocol.ExecEventKind_Exited}
-	h.handleExecRunFinished(wrong, fin)
+	runnerSends(t, h, wrong, execFinishedMsg(fin))
 	if _, ok := h.execs().get(id); !ok || len(ctrl.Written()) != 0 {
 		t.Fatal("another runner completed the exec")
 	}
 	replacement := &fakeConn{id: tcid("exec-replacement")}
 	h.Registry.Add(&RunnerEntry{ID: replacement.id, Identity: identity, Conn: replacement})
-	h.handleExecRunFinished(owner, fin)
+	runnerSends(t, h, owner, execFinishedMsg(fin))
 	if _, ok := h.execs().get(id); !ok || len(ctrl.Written()) != 0 {
 		t.Fatal("displaced runner completed the exec")
 	}
-	h.handleExecRunFinished(replacement, fin)
+	runnerSends(t, h, replacement, execFinishedMsg(fin))
 	if _, ok := h.execs().get(id); ok || !ctrl.Ended() {
 		t.Fatal("current owning runner failed to complete the exec")
 	}

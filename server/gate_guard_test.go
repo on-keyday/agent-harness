@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 )
 
@@ -174,4 +175,68 @@ func TestRouterServedOnlyFromHandle(t *testing.T) {
 		}
 	}
 	checkCallers(t, "gateRouter().Serve", sites, gate.ServeCallers)
+	checkCallers(t, "router().Serve", routerServeSites(t, "router"), gate.RunnerServeCallers)
+}
+
+// routerServeSites lists the functions that call <inner>().Serve.
+func routerServeSites(t *testing.T, inner string) map[string]bool {
+	t.Helper()
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	sites := map[string]bool{}
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			ast.Inspect(fd, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Serve" {
+					return true
+				}
+				if call, ok := sel.X.(*ast.CallExpr); ok {
+					if f, ok := call.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == inner {
+						sites[name+":"+fd.Name.Name] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	return sites
+}
+
+// G5: every runner message kind the protocol names has a route, so a kind
+// added to the schema is a decision about what it names, not a default.
+func TestEveryRunnerMessageTypeHasARoute(t *testing.T) {
+	routed := map[protocol.RunnerMessageType]bool{}
+	for _, k := range (&RunnerHandler{}).router().Kinds() {
+		routed[k] = true
+	}
+	n := 0
+	for i := 0; i < 256; i++ {
+		k := protocol.RunnerMessageType(i)
+		if strings.HasPrefix(k.String(), "RunnerMessageType(") {
+			continue
+		}
+		n++
+		if !routed[k] {
+			t.Errorf("runner message kind %v has no route", k)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no runner message kind found: the scan is broken")
+	}
 }

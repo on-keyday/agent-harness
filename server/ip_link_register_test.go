@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 func TestValidForwardShape(t *testing.T) {
@@ -211,7 +212,7 @@ func TestRegisterIPLink_RunnerGoneDuringSetup(t *testing.T) {
 	h.DropRunnerStateForwards(runnerConn.ConnectionID())
 	br := &protocol.ForwardSetupResult{ForwardId: 1}
 	br.SetOk(true)
-	h.handleForwardSetupResult(runnerConn, br)
+	h.handleForwardSetupResult(gate.TestRunnerForwardReport(runnerConn.ConnectionID(), br.ForwardId), br)
 	select {
 	case resp := <-respCh:
 		if resp.Status != protocol.OpenPortForwardStatus_LinkFailed {

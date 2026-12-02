@@ -59,7 +59,7 @@ type Dispatcher struct {
 	// OnTelemetryResponse receives a peer's answer to a question this server
 	// asked it. The only server -> peer request direction there is; see
 	// server/telemetry.go for why one exists.
-	OnTelemetryResponse func(payload []byte)
+	OnTelemetryResponse func(from ConnHandle, payload []byte)
 
 	// RecordClientIdentity records the client kind / principal for the given
 	// connection WITHOUT sending a wire response. Called by pskDispatchIdentity
@@ -119,7 +119,7 @@ func (d *Dispatcher) Dispatch(conn ConnHandle, msg []byte) {
 		// other way on the same kind, and the direction is what tells them
 		// apart -- a peer never asks and this server never answers.
 		if d.OnTelemetryResponse != nil {
-			d.OnTelemetryResponse(payload)
+			d.OnTelemetryResponse(conn, payload)
 		}
 	default:
 		// An unroutable kind used to be dropped in silence, which is the worst

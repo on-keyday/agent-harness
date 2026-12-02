@@ -7,14 +7,13 @@ import (
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 // B2 (authz gate spec §6.1): a runner message about a forward or a data-plane
 // grant is acted on only when its sender is the runner connection that holds
 // it, and a telemetry answer only when it comes from the connection the
-// question was put to. Written in P4 Task 1, enabled by Task 5.
-
-const b2Pending = "B2: enabled by authz gate P4 Task 5 (runner routes)"
+// question was put to. Written in P4 Task 1 (red), enabled by Task 5.
 
 // b2Server is a server with two registered runners, A and B.
 func b2Server(t *testing.T) (*Server, *fakeConn, *fakeConn) {
@@ -41,11 +40,10 @@ func sendRunnerMessage(t *testing.T, s *Server, from *fakeConn, msg *protocol.Ru
 }
 
 func TestB2RemoteForwardConnOnlyFromItsRunner(t *testing.T) {
-	t.Skip(b2Pending)
 	s, a, b := b2Server(t)
 	fid := b2RemoteForward(s, a)
 	calls := make(chan ConnHandle, 4)
-	s.runnerHandler.OnRemoteForwardConn = func(conn ConnHandle, _ *protocol.RemoteForwardConn) { calls <- conn }
+	s.runnerHandler.OnRemoteForwardConn = func(conn ConnHandle, _ gate.RunnerForwardReport, _ *protocol.RemoteForwardConn) { calls <- conn }
 	msg := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_RemoteForwardConn}
 	msg.SetRemoteForwardConn(protocol.RemoteForwardConn{ForwardId: fid, StreamId: 9})
 
@@ -67,11 +65,16 @@ func TestB2RemoteForwardConnOnlyFromItsRunner(t *testing.T) {
 }
 
 func TestB2ForwardSetupResultOnlyFromItsRunner(t *testing.T) {
-	t.Skip(b2Pending)
 	s, a, b := b2Server(t)
 	fid := b2RemoteForward(s, a)
 	var from []ConnHandle
-	s.runnerHandler.OnForwardSetupResult = func(conn ConnHandle, _ *protocol.ForwardSetupResult) { from = append(from, conn) }
+	s.runnerHandler.OnForwardSetupResult = func(by gate.RunnerForwardReport, m *protocol.ForwardSetupResult) {
+		if by.CoversForward(gate.ForwardFacts{ID: m.ForwardId, RunnerCID: a.ConnectionID().String()}) {
+			from = append(from, a)
+		} else {
+			from = append(from, b)
+		}
+	}
 	msg := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_ForwardSetupResult}
 	msg.SetForwardSetupResult(protocol.ForwardSetupResult{ForwardId: fid})
 
@@ -86,7 +89,6 @@ func TestB2ForwardSetupResultOnlyFromItsRunner(t *testing.T) {
 }
 
 func TestB2DataPlaneFinishedOnlyFromItsRunner(t *testing.T) {
-	t.Skip(b2Pending)
 	s, a, b := b2Server(t)
 	entryA, ok := s.registry.Get(a.ConnectionID())
 	if !ok {
@@ -96,7 +98,7 @@ func TestB2DataPlaneFinishedOnlyFromItsRunner(t *testing.T) {
 	s.rememberGrant("00112233445566778899aabbccddeeff", issuedGrant{grantID: grant, entry: &entryA,
 		issuedUnixMs: uint64(time.Now().UnixMilli())})
 	var finished [][16]byte
-	s.runnerHandler.OnDataPlaneFinished = func(id [16]byte) { finished = append(finished, id) }
+	s.runnerHandler.OnDataPlaneFinished = func(_ gate.RunnerDataPlaneReport, id [16]byte) { finished = append(finished, id) }
 	msg := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_DataPlaneFinished}
 	msg.SetDataPlaneFinished(protocol.DataPlaneFinished{GrantId: grant})
 
@@ -113,7 +115,6 @@ func TestB2DataPlaneFinishedOnlyFromItsRunner(t *testing.T) {
 // Also Review Focus 5: two questions in flight to two peers, each answered by
 // its own peer, both arrive.
 func TestB2TelemetryAnswerOnlyFromTheAskedConnection(t *testing.T) {
-	t.Skip(b2Pending)
 	s, a, b := b2Server(t)
 	type result struct {
 		resp protocol.TelemetryResponse
@@ -174,4 +175,27 @@ func TestB2TelemetryAnswerOnlyFromTheAskedConnection(t *testing.T) {
 			t.Fatalf("%s's own answer did not arrive", name)
 		}
 	}
+}
+
+// runnerSends delivers msg from conn through a RunnerHandler wired to h as
+// Server.New wires the server's: the router checks ownership against h's
+// facts, then h's effects run with the report it minted.
+func runnerSends(t *testing.T, h *TaskHandler, conn ConnHandle, msg *protocol.RunnerMessage) {
+	t.Helper()
+	rh := &RunnerHandler{Registry: h.Registry, Tasks: h.Tasks, Now: time.Now, Facts: gateFacts{h},
+		OnForwardEnded: h.handleForwardEnded, OnExecRunFinished: h.handleExecRunFinished,
+		OnForwardSetupResult: h.handleForwardSetupResult, OnRemoteForwardConn: h.handleRemoteForwardConn}
+	rh.Handle(conn, encodeRunnerMessage(t, msg))
+}
+
+func forwardEndedMsg(fe *protocol.ForwardEnded) *protocol.RunnerMessage {
+	m := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_ForwardEnded}
+	m.SetForwardEnded(*fe)
+	return m
+}
+
+func execFinishedMsg(fin *protocol.ExecRunFinished) *protocol.RunnerMessage {
+	m := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_ExecRunFinished}
+	m.SetExecRunFinished(*fin)
+	return m
 }

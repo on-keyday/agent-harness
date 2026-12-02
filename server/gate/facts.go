@@ -63,6 +63,14 @@ type Facts interface {
 	// the message or the archive rather than the topic.
 	BoardSeqTopic(seq uint64) (string, bool)
 	BoardArchiveTopic(id string) (string, bool)
+
+	// Runner messages (RunnerRouter): cid is the connection of the runner the
+	// task is assigned to (today's Registry ownsTask: a displaced connection
+	// of the same runner owns nothing); the connection a data-plane grant was
+	// issued on; whether an answer of kind to requestID is awaited from cid.
+	RunnerOwnsTask(cid objproto.ConnectionID, taskHex string) bool
+	DataPlaneGrantRunner(grant [16]byte) (objproto.ConnectionID, bool)
+	AwaitsAnswer(cid objproto.ConnectionID, kind AnswerKind, requestID uint32) bool
 }
 
 // StoredSchedule is what a firing acts with: the schedule as the store holds it.

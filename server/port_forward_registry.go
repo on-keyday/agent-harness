@@ -237,5 +237,15 @@ func (r *portForwardRegistry) remove(by gate.ForwardEnd, id uint64) (*portForwar
 		return nil, false
 	}
 	delete(r.m, id)
+	// A registration still waiting for its runner's setup answer learns now
+	// that the row is gone, rather than at its timeout. Its runner's late
+	// answer, if one comes, is no longer accepted: the forward no longer
+	// names that runner connection (B2).
+	if ch := r.pending[id]; ch != nil {
+		select {
+		case ch <- setupResult{detail: "connection ended during setup"}:
+		default:
+		}
+	}
 	return pf, true
 }

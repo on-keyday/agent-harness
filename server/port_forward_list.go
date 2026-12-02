@@ -302,14 +302,7 @@ func (h *TaskHandler) reapTaskPortForwards(taskIDHex string) {
 // stopped working after setup (a tun read or write failed). Only the
 // connection holding the forward may say so: a forward_id is an identifier,
 // not an authorisation, the same rule the datagram relay applies.
-func (h *TaskHandler) handleForwardEnded(conn ConnHandle, msg *protocol.ForwardEnded) {
-	if conn == nil {
-		return
-	}
-	report, ok := gate.OnRunnerForward(gateFacts{h}, conn.ConnectionID(), msg.ForwardId)
-	if !ok {
-		return
-	}
+func (h *TaskHandler) handleForwardEnded(report gate.RunnerForwardReport, msg *protocol.ForwardEnded) {
 	pf, ok := h.pforwards().get(msg.ForwardId)
 	if !ok {
 		return

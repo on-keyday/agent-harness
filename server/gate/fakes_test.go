@@ -37,6 +37,7 @@ type fakeFacts struct {
 	recordDefault bool
 	schedules     map[string]StoredSchedule
 	board         fakeBoard
+	rf            fakeRunnerFacts
 }
 
 func newFakeFacts() *fakeFacts {
@@ -45,6 +46,7 @@ func newFakeFacts() *fakeFacts {
 		retention: map[string]fakeRetention{}, gens: map[objproto.ConnectionID]uint64{},
 		runners: map[objproto.ConnectionID]protocol.RunnerID{}, schedules: map[string]StoredSchedule{}}
 	f.board.init()
+	f.rf = fakeRunnerFacts{owns: map[string]bool{}, grants: map[[16]byte]objproto.ConnectionID{}, awaited: map[string]bool{}}
 	return f
 }
 
@@ -184,4 +186,26 @@ func (f *fakeFacts) BoardSeqTopic(seq uint64) (string, bool) {
 func (f *fakeFacts) BoardArchiveTopic(id string) (string, bool) {
 	t, ok := f.board.archiveTopic[id]
 	return t, ok
+}
+
+// fakeRunnerFacts: which connection owns which task, which runner a grant was
+// issued on, and which answers are awaited.
+type fakeRunnerFacts struct {
+	owns    map[string]bool // cid|taskHex
+	grants  map[[16]byte]objproto.ConnectionID
+	awaited map[string]bool // cid|kind|requestID
+}
+
+func (f *fakeFacts) RunnerOwnsTask(cid objproto.ConnectionID, taskHex string) bool {
+	return f.rf.owns[cid.String()+"|"+taskHex]
+}
+func (f *fakeFacts) DataPlaneGrantRunner(grant [16]byte) (objproto.ConnectionID, bool) {
+	c, ok := f.rf.grants[grant]
+	return c, ok
+}
+func (f *fakeFacts) AwaitsAnswer(cid objproto.ConnectionID, kind AnswerKind, requestID uint32) bool {
+	return f.rf.awaited[awaitKey(cid, kind, requestID)]
+}
+func awaitKey(cid objproto.ConnectionID, kind AnswerKind, requestID uint32) string {
+	return cid.String() + "|" + string(rune('0'+kind)) + "|" + string(rune(requestID))
 }

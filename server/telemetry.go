@@ -10,6 +10,8 @@ import (
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // peerTelemetryTimeout bounds one round trip to a peer. Short: the answer is a
@@ -31,19 +33,35 @@ type telemetryPending struct {
 	seq atomic.Uint32
 
 	mu sync.Mutex
-	ch map[uint32]chan protocol.TelemetryResponse
+	ch map[uint32]pendingAnswer
 }
 
-func (p *telemetryPending) register() (uint32, chan protocol.TelemetryResponse) {
+// pendingAnswer is one question in flight: where its answer goes, and the
+// connection it was put on -- the only one whose answer is accepted (B2).
+type pendingAnswer struct {
+	ch     chan protocol.TelemetryResponse
+	sentTo objproto.ConnectionID
+}
+
+func (p *telemetryPending) register(sentTo objproto.ConnectionID) (uint32, chan protocol.TelemetryResponse) {
 	id := p.seq.Add(1)
 	respCh := make(chan protocol.TelemetryResponse, 1)
 	p.mu.Lock()
 	if p.ch == nil {
-		p.ch = map[uint32]chan protocol.TelemetryResponse{}
+		p.ch = map[uint32]pendingAnswer{}
 	}
-	p.ch[id] = respCh
+	p.ch[id] = pendingAnswer{ch: respCh, sentTo: sentTo}
 	p.mu.Unlock()
 	return id, respCh
+}
+
+// sentTo is the connection request id was put on; false when no such
+// question is in flight (it timed out, or never was).
+func (p *telemetryPending) sentTo(id uint32) (objproto.ConnectionID, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	a, ok := p.ch[id]
+	return a.sentTo, ok
 }
 
 func (p *telemetryPending) forget(id uint32) {
@@ -54,8 +72,9 @@ func (p *telemetryPending) forget(id uint32) {
 
 func (p *telemetryPending) deliver(resp protocol.TelemetryResponse) {
 	p.mu.Lock()
-	ch, ok := p.ch[resp.RequestId]
+	a, ok := p.ch[resp.RequestId]
 	p.mu.Unlock()
+	ch := a.ch
 	if !ok {
 		// A late answer to a request that already timed out. Not worth a
 		// warning: --watch produces these whenever a peer is slow once.
@@ -86,7 +105,7 @@ func (s *Server) askTelemetry(ctx context.Context, conn ConnHandle, req protocol
 	if conn == nil {
 		return zero, fmt.Errorf("peer offline")
 	}
-	id, respCh := s.telemetry.register()
+	id, respCh := s.telemetry.register(conn.ConnectionID())
 	defer s.telemetry.forget(id)
 
 	req.RequestId = id
@@ -143,15 +162,47 @@ func (s *Server) connByID(cid protocol.ConnID) ConnHandle {
 }
 
 // deliverTelemetryResponse routes a peer's answer to whoever asked. Every peer
-// kind arrives here: the answer says which request it belongs to, and nothing
-// downstream has to care who sent it.
-func (s *Server) deliverTelemetryResponse(payload []byte) {
+// kind arrives here; the answer names the request it belongs to, and is
+// accepted only from the connection that request was put on (B2): request
+// ids are a dense counter, so any peer could otherwise answer another's.
+func (s *Server) deliverTelemetryResponse(from ConnHandle, payload []byte) {
 	var resp protocol.TelemetryResponse
 	if _, err := resp.Decode(payload); err != nil {
 		s.cfg.Logger.Warn("telemetry: undecodable response", "err", err)
 		return
 	}
+	if _, inFlight := s.telemetry.sentTo(resp.RequestId); !inFlight {
+		// A late answer to a request that already timed out; --watch
+		// produces these whenever a peer is slow once.
+		return
+	}
+	if from == nil || !gate.AcceptAnswer(gateFacts{s.taskHandler}, from.ConnectionID(), gate.AnswerTelemetry, resp.RequestId) {
+		s.cfg.Logger.Warn("telemetry: answer from a connection the question was not put on; dropped", "request_id", resp.RequestId)
+		return
+	}
 	s.telemetry.deliver(resp)
+}
+
+// awaitsAnswer is the server's pending tables as the gate asks them: a
+// telemetry question by request id and the connection it was put on, a relay
+// or data-plane push by the connection its waiter is keyed by.
+func (s *Server) awaitsAnswer(cid objproto.ConnectionID, kind gate.AnswerKind, requestID uint32) bool {
+	switch kind {
+	case gate.AnswerTelemetry:
+		sentTo, ok := s.telemetry.sentTo(requestID)
+		return ok && sentTo == cid
+	case gate.AnswerEstablishRelay:
+		s.relayRespChMu.Lock()
+		defer s.relayRespChMu.Unlock()
+		_, ok := s.relayRespCh[cid]
+		return ok
+	case gate.AnswerAuthorizeDataPlane:
+		s.dpRespChMu.Lock()
+		defer s.dpRespChMu.Unlock()
+		_, ok := s.dpRespCh[cid]
+		return ok
+	}
+	return false
 }
 
 // peerForwardDrops asks one endpoint what IT dropped for a forward.

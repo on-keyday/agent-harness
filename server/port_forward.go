@@ -325,7 +325,11 @@ const remoteForwardBindTimeout = 5 * time.Second
 
 // handleForwardSetupResult delivers a runner's setup result to the
 // registration goroutine blocked in registerRemoteForward.
-func (h *TaskHandler) handleForwardSetupResult(_ ConnHandle, msg *protocol.ForwardSetupResult) {
+func (h *TaskHandler) handleForwardSetupResult(report gate.RunnerForwardReport, msg *protocol.ForwardSetupResult) {
+	pf, ok := h.pforwards().get(msg.ForwardId)
+	if !ok || !report.CoversForward(forwardFacts(pf)) {
+		return
+	}
 	h.pforwards().signalSetup(msg.ForwardId, msg.Ok(), string(msg.Detail))
 }
 
@@ -356,10 +360,14 @@ func sendClosePortForward(rc ConnHandle, forwardID uint64) {
 // on a remote-forward listener. It picks up the runner-created data stream,
 // allocates a client-side stream, splices the two, and notifies the client over
 // the control stream so it dials its local target and picks up the stream by id.
-func (h *TaskHandler) handleRemoteForwardConn(runnerConn ConnHandle, msg *protocol.RemoteForwardConn) {
+func (h *TaskHandler) handleRemoteForwardConn(runnerConn ConnHandle, report gate.RunnerForwardReport, msg *protocol.RemoteForwardConn) {
 	pf, ok := h.pforwards().get(msg.ForwardId)
 	if !ok {
 		return // registration gone; the runner stream will EOF and clean up
+	}
+	// Only the forward the runner's report was checked against (I9, B2).
+	if !report.CoversForward(forwardFacts(pf)) {
+		return
 	}
 	runnerStream := peer.WaitForBidirectionalStream(context.Background(), runnerConn, trsf.StreamID(msg.StreamId))
 	if runnerStream == nil {

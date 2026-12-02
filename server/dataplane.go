@@ -10,6 +10,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -305,7 +306,10 @@ func (s *Server) revokeDataPlaneForTask(taskIDHex string) int {
 // objproto proxy TTL are the backstop for a runner that dies without saying
 // anything, not the mechanism: without this the entry's lifetime is the TTL
 // rather than the transfer's.
-func (s *Server) finishDataPlane(grantID [16]byte) {
+func (s *Server) finishDataPlane(by gate.RunnerDataPlaneReport, grantID [16]byte) {
+	if !by.Covers(grantID) {
+		return
+	}
 	var found *issuedGrant
 	s.grantsMu.Lock()
 	for task, gs := range s.issuedGrants {
@@ -384,6 +388,21 @@ func (s *Server) sendRevokeDataPlaneRequest(entry *RunnerEntry, grantID [16]byte
 	rr.Kind = protocol.RunnerRequestType_RevokeDataPlane
 	rr.SetRevokeDataPlane(protocol.RevokeDataPlaneRequest{GrantId: grantID})
 	_ = sendRunnerRequest(entry.Conn, &rr)
+}
+
+// dataPlaneGrantRunner is the runner connection grant was issued on: the
+// only connection whose data_plane_finished for it is acted on (B2).
+func (s *Server) dataPlaneGrantRunner(grant [16]byte) (objproto.ConnectionID, bool) {
+	s.grantsMu.Lock()
+	defer s.grantsMu.Unlock()
+	for _, gs := range s.issuedGrants {
+		for _, g := range gs {
+			if g.grantID == grant && g.entry != nil {
+				return g.entry.ID, true
+			}
+		}
+	}
+	return objproto.ConnectionID{}, false
 }
 
 // deliverAuthorizeDataPlaneResponse routes a runner's answer back to the

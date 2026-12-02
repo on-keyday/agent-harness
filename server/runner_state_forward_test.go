@@ -154,7 +154,7 @@ func TestForwardEndedTearsDownWithDetail(t *testing.T) {
 	pf, ctrl := linkRowOn(t, h, taskHex, runnerConn)
 	msg := protocol.ForwardEnded{ForwardId: pf.forwardID}
 	msg.SetDetail([]byte("read: file descriptor in bad state"))
-	h.handleForwardEnded(runnerConn, &msg)
+	runnerSends(t, h, runnerConn, forwardEndedMsg(&msg))
 	if _, ok := h.pforwards().get(pf.forwardID); ok {
 		t.Fatal("the row survived ForwardEnded")
 	}
@@ -171,7 +171,7 @@ func TestForwardEndedFromOtherConnIgnored(t *testing.T) {
 	pf, ctrl := linkRowOn(t, h, taskHex, runnerConn)
 	msg := protocol.ForwardEnded{ForwardId: pf.forwardID}
 	msg.SetDetail([]byte("forged"))
-	h.handleForwardEnded(&fakeConn{id: tcid("someone-else")}, &msg)
+	runnerSends(t, h, &fakeConn{id: tcid("someone-else")}, forwardEndedMsg(&msg))
 	if _, ok := h.pforwards().get(pf.forwardID); !ok {
 		t.Fatal("a connection that does not hold the forward ended it")
 	}

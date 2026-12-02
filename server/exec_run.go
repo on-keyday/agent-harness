@@ -344,14 +344,7 @@ func execBodyStatus(err error) protocol.ExecRunStatus {
 
 // handleExecRunFinished accepts network reports only from the runner that owns
 // this exec. Execs can outlive their task, so use the exec's stored assignment.
-func (h *TaskHandler) handleExecRunFinished(conn ConnHandle, fin *protocol.ExecRunFinished) {
-	if conn == nil {
-		return
-	}
-	report, ok := gate.OnRunnerExec(gateFacts{h}, conn.ConnectionID(), fin.ExecId)
-	if !ok {
-		return
-	}
+func (h *TaskHandler) handleExecRunFinished(report gate.RunnerExecReport, fin *protocol.ExecRunFinished) {
 	h.onExecRunFinished(report, fin)
 }
 

@@ -269,6 +269,13 @@ type TaskHandler struct {
 	// deciding that is why no verb has to.
 	BoardConnState func(cid objproto.ConnectionID) *agentboard.ConnState
 
+	// DataPlaneGrantRunner is the runner connection a data-plane grant was
+	// issued on, and AwaitsAnswer whether an answer of kind to requestID is
+	// awaited from cid (the server's pending tables). The gate's runner facts
+	// read them; nil (test wiring) knows of no grant and awaits nothing.
+	DataPlaneGrantRunner func(grant [16]byte) (objproto.ConnectionID, bool)
+	AwaitsAnswer         func(cid objproto.ConnectionID, kind gate.AnswerKind, requestID uint32) bool
+
 	// DropConnsForPrincipal, when non-nil, closes every live connection whose
 	// principal is the given task, and returns how many it closed. Wired by
 	// Server to reach activeConns. set_caps calls it when a re-grant removes

@@ -7,6 +7,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -118,7 +119,7 @@ func TestFinishDataPlaneDropsTheRecord(t *testing.T) {
 	s.rememberGrant("t1", issuedGrant{grantID: [16]byte{1}, issuedUnixMs: now})
 	s.rememberGrant("t1", issuedGrant{grantID: [16]byte{2}, issuedUnixMs: now})
 
-	s.finishDataPlane([16]byte{1})
+	s.finishDataPlane(gate.TestRunnerDataPlaneReport([16]byte{1}), [16]byte{1})
 	s.grantsMu.Lock()
 	left := s.issuedGrants["t1"]
 	s.grantsMu.Unlock()
@@ -126,7 +127,7 @@ func TestFinishDataPlaneDropsTheRecord(t *testing.T) {
 		t.Fatalf("finish removed the wrong record: %+v", left)
 	}
 
-	s.finishDataPlane([16]byte{2})
+	s.finishDataPlane(gate.TestRunnerDataPlaneReport([16]byte{2}), [16]byte{2})
 	s.grantsMu.Lock()
 	_, taskKept := s.issuedGrants["t1"]
 	s.grantsMu.Unlock()
@@ -136,7 +137,7 @@ func TestFinishDataPlaneDropsTheRecord(t *testing.T) {
 
 	// A finish for something already gone is a no-op, not a panic: the message
 	// can arrive twice, or after a narrowing caps change already withdrew it.
-	s.finishDataPlane([16]byte{9})
+	s.finishDataPlane(gate.TestRunnerDataPlaneReport([16]byte{9}), [16]byte{9})
 }
 
 // The age floor is for a runner that died mid transfer and sent nothing. It

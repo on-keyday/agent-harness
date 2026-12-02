@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"sync"
 	"time"
 
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -29,8 +31,13 @@ type RunnerHandler struct {
 	// KickConn ends a connection from the server side (Server.kickConn).
 	KickConn func(cid objproto.ConnectionID)
 
-	Registry      *Registry
-	Tasks         *TaskStore
+	Registry *Registry
+	Tasks    *TaskStore
+	// Facts are the gate's server facts the runner routes check ownership
+	// against (gateFacts over the server's TaskHandler, wired in Server.New).
+	Facts         gate.Facts
+	routerOnce    sync.Once
+	runnerRouter  *gate.RunnerRouter[ConnHandle]
 	Now           func() time.Time
 	OnChange      func()              // called after any state mutation, used to trigger Scheduler.Tick
 	OnTaskStarted func(taskID string) // optional; called when the runner reports TaskStarted
@@ -54,7 +61,7 @@ type RunnerHandler struct {
 	// OnDataPlaneFinished is the runner reporting that one data-plane
 	// connection has ended, so the forwarding entry and the record of the
 	// grant go now rather than on a timer.
-	OnDataPlaneFinished func(grantID [16]byte)
+	OnDataPlaneFinished func(by gate.RunnerDataPlaneReport, grantID [16]byte)
 
 	// OnHeldTasksReported reconciles a reconnecting runner's held-task report
 	// against the log and returns what the server accepted. Called at the
@@ -75,7 +82,7 @@ type RunnerHandler struct {
 	//
 	// Nil-safe: a runner handler with no exec registry behind it drops the
 	// report, which is what a test constructing one in isolation wants.
-	OnExecRunFinished func(conn ConnHandle, fin *protocol.ExecRunFinished)
+	OnExecRunFinished func(by gate.RunnerExecReport, fin *protocol.ExecRunFinished)
 
 	// TakePendingDialOrigin, when non-nil, retrieves and removes the
 	// DialOrigin stashed by the OnDialed callback for the given ConnectionID.
@@ -92,17 +99,17 @@ type RunnerHandler struct {
 	// OnRemoteForwardConn, when non-nil, handles RunnerMessage{RemoteForwardConn}
 	// (a connection accepted on a remote-forward listener). Wired to
 	// TaskHandler.handleRemoteForwardConn in Server.New.
-	OnRemoteForwardConn func(conn ConnHandle, msg *protocol.RemoteForwardConn)
+	OnRemoteForwardConn func(conn ConnHandle, by gate.RunnerForwardReport, msg *protocol.RemoteForwardConn)
 
 	// OnForwardSetupResult, when non-nil, handles
 	// RunnerMessage{ForwardSetupResult} (the runner's setup result for a forward).
 	// Wired to TaskHandler.handleForwardSetupResult in Server.New.
-	OnForwardSetupResult func(conn ConnHandle, msg *protocol.ForwardSetupResult)
+	OnForwardSetupResult func(by gate.RunnerForwardReport, msg *protocol.ForwardSetupResult)
 
 	// OnForwardEnded, when non-nil, handles RunnerMessage{ForwardEnded}: the
 	// runner's end of a forward failed after setup. Wired to
 	// TaskHandler.handleForwardEnded in Server.New.
-	OnForwardEnded func(conn ConnHandle, msg *protocol.ForwardEnded)
+	OnForwardEnded func(by gate.RunnerForwardReport, msg *protocol.ForwardEnded)
 
 	// OnRunnerDisplaced, when non-nil, is called with the connection a hello
 	// took the runner's identity from (Registry.Add's displaced id). That
@@ -131,7 +138,136 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 		slog.Error("RunnerHandler: failed to decode RunnerMessage", "error", err)
 		return
 	}
+	h.router().Serve(conn, &msg)
+}
 
+// runnerRoutes is what each runner message kind is about (spec §5.7): the
+// RunnerRouter accepts it only from the runner connection that owns that,
+// and dispatch runs it. A kind whose variant is absent names nothing and is
+// dropped with the "variant is nil" error dispatch used to log.
+func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.RunnerRoute[ConnHandle] {
+	task := func(get func(*protocol.RunnerMessage) *protocol.TaskID) func(*protocol.RunnerMessage) gate.Owned {
+		return func(m *protocol.RunnerMessage) gate.Owned {
+			if id := get(m); id != nil {
+				return gate.OwnedTask(*id)
+			}
+			return gate.Owned{}
+		}
+	}
+	forward := func(id uint64, ok bool) gate.Owned {
+		if !ok {
+			return gate.Owned{}
+		}
+		return gate.OwnedForward(id)
+	}
+	self := func(present bool) gate.Owned {
+		if !present {
+			return gate.Owned{}
+		}
+		return gate.Self()
+	}
+	route := func(names func(*protocol.RunnerMessage) gate.Owned) gate.RunnerRoute[ConnHandle] {
+		return gate.RunnerRoute[ConnHandle]{Names: names, Handle: h.dispatch}
+	}
+	return map[protocol.RunnerMessageType]gate.RunnerRoute[ConnHandle]{
+		protocol.RunnerMessageType_Hello: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.Hello() != nil) }),
+		protocol.RunnerMessageType_TaskAccepted: route(task(func(m *protocol.RunnerMessage) *protocol.TaskID {
+			if v := m.TaskAccepted(); v != nil {
+				return &v.TaskId
+			}
+			return nil
+		})),
+		protocol.RunnerMessageType_TaskStarted: route(task(func(m *protocol.RunnerMessage) *protocol.TaskID {
+			if v := m.TaskStarted(); v != nil {
+				return &v.TaskId
+			}
+			return nil
+		})),
+		protocol.RunnerMessageType_TaskFinished: route(task(func(m *protocol.RunnerMessage) *protocol.TaskID {
+			if v := m.TaskFinished(); v != nil {
+				return &v.TaskId
+			}
+			return nil
+		})),
+		protocol.RunnerMessageType_Heartbeat:         route(func(*protocol.RunnerMessage) gate.Owned { return gate.Dead() }),
+		protocol.RunnerMessageType_TrsfStateResponse: route(func(*protocol.RunnerMessage) gate.Owned { return gate.Dead() }),
+		protocol.RunnerMessageType_EstablishRelayResponse: route(func(m *protocol.RunnerMessage) gate.Owned {
+			if m.EstablishRelayResponse() == nil {
+				return gate.Owned{}
+			}
+			return gate.AnswersRequest(gate.AnswerEstablishRelay, 0)
+		}),
+		protocol.RunnerMessageType_AuthorizeDataPlaneResponse: route(func(m *protocol.RunnerMessage) gate.Owned {
+			if m.AuthorizeDataPlaneResponse() == nil {
+				return gate.Owned{}
+			}
+			return gate.AnswersRequest(gate.AnswerAuthorizeDataPlane, 0)
+		}),
+		// The server keeps no waiter for a revoke answer: its one effect is a
+		// log line naming the sender (P-8).
+		protocol.RunnerMessageType_RevokeDataPlaneResponse: route(func(m *protocol.RunnerMessage) gate.Owned {
+			return self(m.RevokeDataPlaneResponse() != nil)
+		}),
+		protocol.RunnerMessageType_RequestChainedRelay: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RequestChainedRelay() != nil) }),
+		// Keyed by the sender's own identity (deliverHoldTasksAck).
+		protocol.RunnerMessageType_HoldTasksAck: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HoldTasksAck() != nil) }),
+		protocol.RunnerMessageType_RemoteForwardConn: route(func(m *protocol.RunnerMessage) gate.Owned {
+			v := m.RemoteForwardConn()
+			return forward(func() uint64 {
+				if v == nil {
+					return 0
+				}
+				return v.ForwardId
+			}(), v != nil)
+		}),
+		protocol.RunnerMessageType_ForwardSetupResult: route(func(m *protocol.RunnerMessage) gate.Owned {
+			v := m.ForwardSetupResult()
+			if v == nil {
+				return gate.Owned{}
+			}
+			return forward(v.ForwardId, true)
+		}),
+		protocol.RunnerMessageType_ForwardEnded: route(func(m *protocol.RunnerMessage) gate.Owned {
+			v := m.ForwardEnded()
+			if v == nil {
+				return gate.Owned{}
+			}
+			return forward(v.ForwardId, true)
+		}),
+		protocol.RunnerMessageType_ExecRunFinished: route(func(m *protocol.RunnerMessage) gate.Owned {
+			if v := m.ExecRunFinished(); v != nil {
+				return gate.OwnedExec(v.ExecId)
+			}
+			return gate.Owned{}
+		}),
+		protocol.RunnerMessageType_DataPlaneFinished: route(func(m *protocol.RunnerMessage) gate.Owned {
+			if v := m.DataPlaneFinished(); v != nil {
+				return gate.OwnedDataPlane(v.GrantId)
+			}
+			return gate.Owned{}
+		}),
+	}
+}
+
+// router is the RunnerRouter over runnerRoutes, built once. Its facts are the
+// server's (Facts, wired in Server.New); a handler built alone in a test reads
+// the same implementation over its own registry and task store, so ownership
+// is still checked and an answer is awaited by nobody.
+func (h *RunnerHandler) router() *gate.RunnerRouter[ConnHandle] {
+	h.routerOnce.Do(func() {
+		f := h.Facts
+		if f == nil {
+			f = gateFacts{&TaskHandler{Registry: h.Registry, Tasks: h.Tasks}}
+		}
+		h.runnerRouter = gate.NewRunnerRouter(f, h.runnerRoutes())
+	})
+	return h.runnerRouter
+}
+
+// dispatch runs one runner message the router admitted. The ownership it
+// checked arrives on c as a report, which the effect that needs it takes.
+func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
+	conn, msg := c.Conn(), c.Msg()
 	runnerID := conn.ConnectionID()
 	now := h.Now()
 
@@ -286,7 +422,7 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 			return
 		}
 		accepted := hex.EncodeToString(ta.TaskId.Id[:])
-		if !h.acceptTaskReport(runnerID, accepted) {
+		if !c.TaskReport().Covers(accepted) {
 			return
 		}
 		if !h.Registry.NoteTaskActivity(runnerID, now) {
@@ -301,7 +437,7 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 			return
 		}
 		taskID := hex.EncodeToString(taskStarted.TaskId.Id[:])
-		if !h.acceptTaskReport(runnerID, taskID) {
+		if !c.TaskReport().Covers(taskID) {
 			return
 		}
 		if !h.Tasks.SetWorktreeDir(taskID, string(taskStarted.WorktreeDir)) {
@@ -314,7 +450,7 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 
 	case protocol.RunnerMessageType_ExecRunFinished:
 		if fin := msg.ExecRunFinished(); fin != nil && h.OnExecRunFinished != nil {
-			h.OnExecRunFinished(conn, fin)
+			h.OnExecRunFinished(c.ExecReport(), fin)
 		}
 
 	case protocol.RunnerMessageType_TaskFinished:
@@ -324,7 +460,7 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 			return
 		}
 		taskID := hex.EncodeToString(tf.TaskId.Id[:])
-		if !h.acceptTaskReport(runnerID, taskID) {
+		if !c.TaskReport().Covers(taskID) {
 			return
 		}
 		// Tasks.Finish silently no-ops if task is not found — that is acceptable.
@@ -387,7 +523,7 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 			return
 		}
 		if h.OnDataPlaneFinished != nil {
-			h.OnDataPlaneFinished(df.GrantId)
+			h.OnDataPlaneFinished(c.DataPlaneReport(), df.GrantId)
 		}
 		return
 
@@ -436,7 +572,7 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 			// for the runner-created data stream, and this dispatch runs on the
 			// connection's recv goroutine — blocking it would stall the very
 			// stream-frame demux we are waiting on (self-deadlock until timeout).
-			go h.OnRemoteForwardConn(conn, rfc)
+			go h.OnRemoteForwardConn(conn, c.ForwardReport(), rfc)
 		}
 		// Does not mutate Registry/Tasks; suppress the trailing OnChange.
 		return
@@ -449,7 +585,7 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 		}
 		if h.OnForwardSetupResult != nil {
 			// Non-blocking (signals a buffered channel); safe to run inline.
-			h.OnForwardSetupResult(conn, br)
+			h.OnForwardSetupResult(c.ForwardReport(), br)
 		}
 		return
 
@@ -461,7 +597,7 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 		}
 		if h.OnForwardEnded != nil {
 			// Inline: teardown writes one record per stream and blocks on nothing.
-			h.OnForwardEnded(conn, fe)
+			h.OnForwardEnded(c.ForwardReport(), fe)
 		}
 		return
 
@@ -473,14 +609,6 @@ func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
 	if h.OnChange != nil {
 		h.OnChange()
 	}
-}
-
-func (h *RunnerHandler) acceptTaskReport(runner objproto.ConnectionID, taskID string) bool {
-	if h.Registry != nil && h.Registry.ownsTask(runner, taskID) {
-		return true
-	}
-	slog.Warn("runner_handler: task report from non-owner", "runner", runner, "task_id", taskID)
-	return false
 }
 
 // runnerEntryFromHello is the registry entry a runner's hello describes. Its

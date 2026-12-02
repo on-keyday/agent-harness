@@ -470,6 +470,11 @@ func New(cfg Config) *Server {
 	s.runnerHandler.OnRemoteForwardConn = s.taskHandler.handleRemoteForwardConn
 	// A runner the registry accepted holds a runner identity (authz gate P4).
 	s.runnerHandler.OnRunnerRegistered = s.taskHandler.RecordRunnerIdentity
+	// The runner routes check ownership against the server's facts; the
+	// grant and answer tables they read live on the Server.
+	s.runnerHandler.Facts = gateFacts{s.taskHandler}
+	s.taskHandler.DataPlaneGrantRunner = s.dataPlaneGrantRunner
+	s.taskHandler.AwaitsAnswer = s.awaitsAnswer
 	// Same wiring, same reason: an out-of-band exec's outcome arrives on the
 	// runner connection and belongs to the registry the TaskHandler holds.
 	s.runnerHandler.OnExecRunFinished = s.taskHandler.handleExecRunFinished
