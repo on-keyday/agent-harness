@@ -47,7 +47,7 @@ scripts/sandbox/build.sh --build-arg CLAUDE_VERSION=2.1.169
 ```
 
 Produces `harness-agent-sandbox:latest` (override via `HARNESS_SANDBOX_IMAGE`):
-`node:22` base + `git` + `ripgrep` + `python3`/`pip`/`venv` + the egress-firewall
+`node:22` base + `git` + `ripgrep` + `make` + `python3`/`pip`/`venv`/`psutil` + the egress-firewall
 tools (`iptables`/`ipset`/`iproute2`/`dnsutils`/`aggregate`/`jq`/`gosu`) +
 `@anthropic-ai/claude-code`.
 

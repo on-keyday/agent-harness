@@ -46,7 +46,7 @@ workflow, and `python3 examples/memory-viewer/memviewer.py --memory-dir DIR
 
 ## Toolchains (`--toolchain=NAME`, opt-in)
 
-The image has no compiler. Pass `--agent-arg --toolchain=go` to mount a host
+The image has no compiler (it has `make`). Pass `--agent-arg --toolchain=go` to mount a host
 toolchain into the container, so the agent can build and test instead of only
 suggesting edits. The flag is consumed by the wrapper and never reaches the
 agent binary. Absent the flag the container is byte-identical to today's.
@@ -70,10 +70,18 @@ measured inside the container under the usual seccomp and firewall (6.7s and
 What it does not do: install dependencies. `GOMODCACHE` is read-only, so
 `go get`/`go mod download` fail with `EROFS`. Adding a writable module cache is
 a config change (a dedicated cache directory, not the host's real one), not a
-code change. `make` and `gcc` are not bridged: the host's `make` is dynamic and
-cannot run against the image's glibc, and this repository needs no cgo. Build
-with `go` directly; `make`-only targets (`make scripts-test`) stay unavailable
-in the sandbox.
+code change. `make` is in the image itself (the host's is dynamic and cannot
+run against the image's glibc), and so is `python3-psutil`. `gcc` is in
+neither: this repository needs no cgo.
+
+Measured 2026-12-03 with `--toolchain=go` in this repository: `go test ./...`
+passes in the sandbox. `make test` does not yet. Two kinds of python suite
+fail. `test_restart`, `test_dummy_harness` and `test_local_harness` reach
+`bootstrap.ensure_venv()`, which re-executes into the worktree's `scripts/.venv`.
+That venv was created by the host's python, so in the container its
+`bin/python3` resolves to the image's 3.11 and finds none of the host
+version's packages. The `scripts/sandbox` suite needs `tarfile`'s `filter=`,
+which the image's Python 3.11.2 lacks.
 
 Refusals exit 2 before the container starts: an unknown name, a missing or
 malformed config, a mount that does not exist (and is not `create`), a mount

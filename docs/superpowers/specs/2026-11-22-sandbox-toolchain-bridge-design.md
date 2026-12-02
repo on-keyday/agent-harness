@@ -335,6 +335,7 @@ look.
 | D7 | The shipped `go` entry declares no `allow_domains`. Dependency installation inside the sandbox is deferred; when wanted it is a config change (a dedicated writable `GOMODCACHE` plus domains), never the host's own cache | operator, 2026-11-22 |
 | D8 | Host-path variables are not forwarded into the container. `HARNESS_SANDBOX_TOOLCHAINS` is excluded, and `HARNESS_SANDBOX_MEMORY_ROOTS` is excluded in the same change because it is the same class of value and leaks today; nothing inside the container reads either (`git grep` shows only the host-side wrapper and its tests) | this spec |
 | D9 | The container is memory-bounded with `--memory`/`--memory-swap` (default 3g, override `HARNESS_SANDBOX_MEMORY`, `none` disables). Without a bound a runaway build can push the host into global OOM and the kernel kills the runner's own process (measured 2026-11-22); measured peaks are ~0.9 GB cold build + ~0.6 GB agent, so 3g leaves headroom | operator, 2026-11-22 |
+| D10 | **Reverses D2's "`make` is not baked into the image".** `make` is now an apt package in the `Containerfile`, and `python3-psutil` is added with it. The fact that moved the decision was a measurement: in a container of this image, `apt-get install --no-install-recommends` costs 1.6 MB for `make` (984 kB for `python3-psutil`), against 202 MB for `make gcc libc6-dev` (2026-12-03). `gcc` stays out: this repository has no cgo, and the Makefile has no `-race`. The image-per-toolchain path (§9) stays deferred. Measured with this image and `--toolchain=go`: `go test ./...` passes; `make test` still fails in `scripts-test` (the host-created `scripts/.venv`, and Python 3.11.2's `tarfile` without `filter=`). Both are open, not decided here | operator, 2026-12-03 |
 
 ## 7. Left to the builder
 
@@ -349,7 +350,7 @@ look.
   (§2), so `make test` and `make scripts-test` are unavailable in-sandbox. `go
   test ./...` — what `make test` runs — is available directly; the python/bash
   tests behind `make scripts-test` are not. `make` is deferred to §9, not dropped
-  as unnecessary.
+  as unnecessary. (Superseded by D10: `make` is now in the image.)
 - Replacing the host's land/build path; landing stays a host action.
 - Installing dependencies inside the sandbox in v1 (D7).
 
