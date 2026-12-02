@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 func TestValidForwardShape(t *testing.T) {
@@ -210,16 +209,21 @@ func TestRegisterIPLink_RunnerGoneDuringSetup(t *testing.T) {
 	}
 	h.Registry.Remove(runnerConn.ConnectionID()) // as the connection teardown does first
 	h.DropRunnerStateForwards(runnerConn.ConnectionID())
+	// A setup answer that arrives once the row is gone names a forward no
+	// runner holds any more: the runner routes drop it (B2), and the
+	// registration answers as one whose runner never answered.
 	br := &protocol.ForwardSetupResult{ForwardId: 1}
 	br.SetOk(true)
-	h.handleForwardSetupResult(gate.TestRunnerForwardReport(runnerConn.ConnectionID(), br.ForwardId), br)
+	m := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_ForwardSetupResult}
+	m.SetForwardSetupResult(*br)
+	runnerSends(t, h, runnerConn, m)
 	select {
 	case resp := <-respCh:
 		if resp.Status != protocol.OpenPortForwardStatus_LinkFailed {
 			t.Fatalf("status = %v (%s), want LinkFailed", resp.Status, resp.Detail)
 		}
-		if !strings.Contains(string(resp.Detail), "connection ended during setup") {
-			t.Fatalf("detail = %q", resp.Detail)
+		if !strings.Contains(string(resp.Detail), "no answer within") {
+			t.Fatalf("detail = %q, want the no-answer timeout (B2 drops the late answer)", resp.Detail)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("registration did not answer")

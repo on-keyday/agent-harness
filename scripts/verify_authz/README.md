@@ -10,8 +10,11 @@ Requires Git, Go, make, Python, a POSIX bash, an SSH client, and permission to
 listen on loopback. This is currently a Linux verification suite. The existing
 repository Python bootstrap prepares `scripts/.venv` when necessary.
 
-The runner builds the current checkout and baseline `a2496ff4` (extracted to a
-temporary directory). It uses the **same current CLI binary** against both
+The runner builds the current checkout and baseline `79886136`, main just
+before authz gate P4 (extracted to a temporary directory). Through P3 the
+baseline was `a2496ff4`, before the gate; the notify wire changed after it
+(`NotifyEvent.server_epoch`), so today's CLI cannot run the notify cases
+against that server. It uses the **same current CLI binary** against both
 server/runner revisions. Each revision gets an ordinary dummy and a separate
 dummy with server-default recording enabled. Only disposable repositories,
 keys, data directories and loopback listeners are used; the live fleet is not

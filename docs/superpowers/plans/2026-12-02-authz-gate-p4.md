@@ -538,14 +538,17 @@ agentboard):
   now). G5 `TestEveryRunnerMessageTypeHasARoute` (enumerates every named
   kind; negative control: removing the heartbeat route fails it naming
   `Heartbeat`); `RunnerServeCallers` (`router().Serve` only from `Handle`).
-- **Departure:** a forward removed while its registration waits for the
-  runner's setup answer now signals that waiter "connection ended during
-  setup" (`portForwardRegistry.remove`). Before, the waiter got that answer
-  only when the runner's answer arrived after the row was gone — which B2
-  now drops, since the row no longer names the runner — and otherwise
-  waited out its timeout. Same status, same detail; the answer comes at the
-  removal instead of at the timeout
-  (`TestRegisterIPLink_RunnerGoneDuringSetup`).
+- **B2's consequence for setup:** a runner's setup answer that arrives after
+  its forward was torn down names a forward no runner holds, and the routes
+  drop it; the registration then answers as one whose runner never answered
+  (`runner: no answer within 5s`, LinkFailed/BindFailed), where it used to
+  answer `connection ended during setup`.
+  `TestRegisterIPLink_RunnerGoneDuringSetup` now sends that late answer
+  through the runner routes and expects the timeout. (A first version
+  signalled the waiter from `portForwardRegistry.remove` instead; the final
+  review showed that changed the common case — a runner dying with no
+  answer — from the timeout to an immediate answer, outside §6.1, and it
+  was reverted.)
 - Tests that call a forward / exec effect for its mechanics take
   `gate.TestRunnerForwardReport` / `TestRunnerDataPlaneReport` (G4: tests
   only); the ownership tests go through a production-wired `RunnerHandler`
@@ -571,6 +574,37 @@ agentboard):
   listing them as live-verified.
 - Record commands and outcomes in this plan. `land.py` prints the
   `server/gate/` change block; relay it verbatim.
+
+### Task 6 record (2026-12-03)
+
+- `make test` (exit 0), `make test-integration` (exit 0; integration 115 s,
+  `-R` / UDP `-R` / IP-link / relay e2e with a real runner included),
+  `go vet` over server, gate, agentboard, pubsub.
+- `python3 scripts/verify_authz`: `PASS: 351 cases on each revision; 2
+  decided cases changed as decided; no other differences`. Baseline
+  `79886136` observed `f6/notify-after-revocation fired` and
+  `f6/board-after-narrowing fired`; this branch observed both `dropped`. The
+  spec V5 list is inside the suite (files, session, forward with real data,
+  pubsub `watch` and notify-watch, agent send, operator ls).
+- **Baseline moved** from `a2496ff4` to `79886136`: run against `a2496ff4`,
+  the F6 notify case read `dropped` on the baseline and the identity
+  section's `notify` timed out. Reproduced on a baseline dummy with today's
+  CLI: the client cannot decode that server's `NotifyEvent` (no
+  `server_epoch`, added on main after `a2496ff4`) and its `notify` hangs
+  (exit 124) — a wire change unrelated to P4. D14/D15 are on the new
+  baseline, so they left `DECIDED` and their cases now observe the same on
+  both revisions (they did: listed / absent / indistinguishable).
+- Not live-verified: B2 and B4 (no real runner or production wiring sends
+  a non-owner's message or runs an unwired board); their evidence is the
+  unit tests of Tasks 1, 2, 3 and 5. The live run built the tree before the
+  final review's revert of the setup-signal change, a path the suite does
+  not reach (a runner dying mid-setup); `make test` ran after it.
+- Final review (fresh reviewer): no Critical; the Important finding was the
+  missing Task 6 evidence (above); the setup-signal change was an unlisted
+  answer change and is reverted (Task 5 record). Two Minor findings are
+  deferred: the `RunnerServeCallers` guard matches only `router().Serve`
+  call sites, and log wording / one scheduler tick for dropped runner
+  messages.
 
 ## Review focus
 

@@ -9,16 +9,18 @@ import tarfile
 import tempfile
 
 
-BASELINE = "a2496ff4"
+# The revision before the authz gate phase under test. a2496ff4 (before the
+# gate) was the baseline through P3; the notify wire changed after it
+# (NotifyEvent.server_epoch), so today's CLI cannot run the notify cases
+# against it. 79886136 is main just before P4.
+BASELINE = "79886136"
 
 # Cases whose answer an operator decision changed after BASELINE, by the authz
 # gate spec's decision number: (decision, observed on BASELINE, observed now).
 # The baseline must still show the finding, so a case that stops reaching the
-# decided path fails instead of passing on both revisions.
+# decided path fails instead of passing on both revisions. D14 and D15 are on
+# BASELINE already; their cases now observe the same value on both revisions.
 DECIDED = {
-    "conns/explicit-scope-id": ("D14", "missing", "listed"),
-    "conns/hidden-descendant": ("D14", "listed", "absent"),
-    "resume/unreachable-target-existence": ("D15", "distinguishable", "indistinguishable"),
     "f6/notify-after-revocation": ("D20", "fired", "dropped"),
     "f6/board-after-narrowing": ("D20", "fired", "dropped"),
 }

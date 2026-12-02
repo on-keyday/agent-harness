@@ -240,10 +240,12 @@ finally:
         op("cancel", parent)
 
     if selected("decided"):
-        # Findings the operator decided after the baseline (authz gate spec
-        # D14, D15, D20). These cases record what they observe; run_all.DECIDED
-        # expects the finding on the baseline and the decision on the current
-        # revision, so the baseline run is each case's negative control.
+        # Findings the operator decided (authz gate spec D14, D15, D20).
+        # These cases record what they observe. For a decision made after
+        # run_all's BASELINE (listed in run_all.DECIDED) the baseline must
+        # show the finding and the current revision the decision, so the
+        # baseline run is that case's negative control; the others must
+        # observe the same on both revisions.
         def answered(argv, allowed):
             before = c.state()
             r = request(*argv)
