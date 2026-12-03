@@ -74,7 +74,9 @@ func TestCapsAuditModalToggles(t *testing.T) {
 		t.Fatal("a did not add the ended task's bit")
 	}
 	a = press(t, a, runes("e"))
-	if !strings.Contains(a.capsAuditModal.View(), "notify") {
+	// host_log rather than notify: notify is the last row and falls below
+	// the modal's height once the table grows a bit (worktree_mode did).
+	if !strings.Contains(a.capsAuditModal.View(), "host_log") {
 		t.Fatal("e did not add the unheld bits")
 	}
 }
