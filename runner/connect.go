@@ -506,11 +506,6 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	// The registry outlives this Session, so a held task's output can find
 	// whatever connection is current instead of the one it started on.
 	cfg.Tasks.setSender(sender)
-	// The hello registered the roots but not a reread's failure reason; the
-	// watcher sends one in force on this connection.
-	if cfg.RootsWatcher != nil {
-		go cfg.RootsWatcher.OnConnected()
-	}
 
 	// The uplink: one connection multiplexing every task on this runner, and the
 	// end that SENDS every pull. Its congestion state was unobservable before
@@ -596,6 +591,22 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		}
 		return nil, pskErr
 	}
+	// Once the server answered the hello, the runner may speak unasked: the
+	// hello registered the roots but not a reread's failure reason, which the
+	// watcher sends again on this connection. Before the answer a message of
+	// its own would reach the server ahead of the authentication, and the
+	// server closes such a connection (roots-reload review C1).
+	go func() {
+		select {
+		case <-h.helloSeen:
+		case <-pc.Done():
+			return
+		}
+		cfg.Tasks.markHelloSeen(sender)
+		if cfg.RootsWatcher != nil {
+			cfg.RootsWatcher.OnConnected()
+		}
+	}()
 	return h, nil
 }
 

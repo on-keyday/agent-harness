@@ -224,8 +224,11 @@ func TestWatcherResendsAfterConnect(t *testing.T) {
 	r.w.Poll()
 	sent := len(r.sent)
 	r.w.OnConnected()
-	if len(r.sent) != sent {
-		t.Fatal("a cleared reason resent on connect")
+	// Every answered connection gets the current configuration once: a
+	// reread that landed between the hello's build and its answer was not
+	// sendable, and the hello carried the roots from before it.
+	if len(r.sent) != sent+1 || r.sent[sent].ErrorPresent() {
+		t.Fatalf("on connect with no reason: %+v", r.sent[sent:])
 	}
 }
 
@@ -265,6 +268,7 @@ func TestSendRunnerConfigFramesAsRunnerControl(t *testing.T) {
 	reg := NewTaskRegistry()
 	ms := &mockSender{}
 	reg.setSender(ms)
+	reg.markHelloSeen(ms)
 	if err := reg.SendRunnerConfig(RunnerConfigOf(rootsAt("/a"), "")); err != nil {
 		t.Fatal(err)
 	}
@@ -274,5 +278,30 @@ func TestSendRunnerConfigFramesAsRunnerControl(t *testing.T) {
 	var m protocol.RunnerMessage
 	if err := m.DecodeExact(ms.sent[0][1:]); err != nil || m.Kind != protocol.RunnerMessageType_RunnerConfig {
 		t.Fatalf("decode: kind %v err %v", m.Kind, err)
+	}
+}
+
+// A runner_config goes only on a connection whose hello the server answered:
+// the server closes a connection whose first message is not its
+// authentication (found by review).
+func TestRunnerConfigWaitsForHello(t *testing.T) {
+	reg := NewTaskRegistry()
+	ms := &mockSender{}
+	reg.setSender(ms)
+	if err := reg.SendRunnerConfig(RunnerConfigOf(rootsAt("/a"), "")); !errors.Is(err, ErrNoConnection) || len(ms.sent) != 0 {
+		t.Fatalf("before the hello's answer: err %v, sent %d", err, len(ms.sent))
+	}
+	reg.markHelloSeen(ms)
+	if err := reg.SendRunnerConfig(RunnerConfigOf(rootsAt("/a"), "")); err != nil || len(ms.sent) != 1 {
+		t.Fatalf("after: err %v, sent %d", err, len(ms.sent))
+	}
+	next := &mockSender{}
+	reg.setSender(next) // a reconnect: not answered yet
+	if err := reg.SendRunnerConfig(RunnerConfigOf(rootsAt("/a"), "")); !errors.Is(err, ErrNoConnection) || len(next.sent) != 0 {
+		t.Fatalf("a new connection before its answer: err %v, sent %d", err, len(next.sent))
+	}
+	reg.markHelloSeen(ms) // a late answer for the old connection changes nothing
+	if err := reg.SendRunnerConfig(RunnerConfigOf(rootsAt("/a"), "")); !errors.Is(err, ErrNoConnection) {
+		t.Fatalf("the old connection's answer opened the new one: %v", err)
 	}
 }

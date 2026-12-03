@@ -57,6 +57,12 @@ type TaskRegistry struct {
 	// depend on the transport agreeing that the peer is gone.
 	senderGone bool
 
+	// answered is the sender whose connection's hello the server answered
+	// (RunnerHelloResponse): the server closes a connection whose first
+	// message is not its authentication, so a message the runner volunteers
+	// (runner_config) waits for this (roots-reload review C1).
+	answered TaskSender
+
 	// hold is the hold currently armed, if any. Set by a HoldTasksRequest and
 	// cleared when it expires, when the children are killed, or when the
 	// server accepts or refuses each task after the reconnect.

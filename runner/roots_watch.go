@@ -169,15 +169,13 @@ func (w *RootsWatcher) report() {
 	w.sentErr = w.lastErr
 }
 
-// OnConnected runs once a connection's hello has registered the runner. The
-// hello carries the roots but not a failure reason, so one in force is sent
-// again.
+// OnConnected runs once the server answered a connection's hello. It sends
+// the configuration in use, and a failure reason in force, which the hello
+// does not carry; and a reread that landed between the hello's build and its
+// answer could not be sent then, so the hello's roots may be the older ones.
 func (w *RootsWatcher) OnConnected() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.lastErr == "" {
-		return
-	}
 	w.report()
 }
 
@@ -217,7 +215,26 @@ func (r *TaskRegistry) SendRunnerConfig(c protocol.RunnerConfig) error {
 	if err != nil {
 		return err
 	}
+	r.mu.Lock()
+	ready := r.sender != nil && r.sender == r.answered
+	r.mu.Unlock()
+	if !ready {
+		return ErrNoConnection // OnConnected sends it once the hello is answered
+	}
 	return r.sendControl(data)
+}
+
+// markHelloSeen records that s's connection had its hello answered. An answer
+// for a connection that is no longer current changes nothing.
+func (r *TaskRegistry) markHelloSeen(s TaskSender) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.sender == s {
+		r.answered = s
+	}
+	r.mu.Unlock()
 }
 
 // sendControl sends one control message on the current connection, checked
