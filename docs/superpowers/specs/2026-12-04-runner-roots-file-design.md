@@ -190,6 +190,12 @@ worktree-less when its recorded `WorktreeDir` equals its repo path (what a
 `--no-worktree` runner reports, `runner/session.go:850`, `:866`), as a worktree
 task when `WorktreeDir` is set to anything else, and as its root's current mode
 when `WorktreeDir` is empty; its injection is its recorded `SkillsInjected`.
+**Corrected after review (§8):** `WorktreeDir` is held in memory only — no WAL
+event carries it — so this inference works only until the server restarts.
+A task from before this build that is resumed after the upgrade's restart
+takes its root's current mode. From this build on, a run whose mode the
+server did not decide (an old runner's) records the mode it started with
+(`task_work_mode`, written at TaskStarted), so it survives a restart.
 
 The runner requests that can concern a task the runner no longer holds carry
 the mode, each with a presence bit so a runner can tell a server from before
@@ -306,11 +312,22 @@ shipped; none changes a decision of §3.
   the command input. A switch of a running task to background offers neither.
 - **The flags conflict with `--exact`** at parse time, as the server's
   `resume_exact_mismatch` would refuse them anyway.
-- **`ls` marks**: `[no-worktree]`, `[no-skills]`, `[no-worktree,skills]`; a
-  root at the defaults, or of a runner that declared no modes, is unmarked.
+- **`ls` marks**: `[no-worktree]`, `[no-skills]`, `[no-worktree+skills]` (no
+  comma: `roots=` is a comma-separated list); a root at the defaults, or of a
+  runner that declared no modes, is unmarked.
   `ls --json` has `root_modes: [{path, worktree, inject}]` only for a runner
   that declared them. The TUI runners table shows the first root with its
   mark (the path is truncated, never the mark); the runner detail lists
   every root.
 - **The startup log** names the file (`roots file`) when `--roots-file` is
   given; each root's mode is in the `runner config` line at connect.
+- **A run on a runner that declared no modes** (an old runner) is sent none
+  and runs in that runner's own mode, so the server decides nothing for it:
+  an opener's choice stays pending for the next run on a runner that can
+  honour it (not refused, not shown as applied), `+skills` is that runner's,
+  and the mode is recorded from where the run started (§5.4 correction).
+- **The conversation guard is in `TaskStore.Resume`** as well as the open
+  handler, since a schedule's firing resumes without the handler: a firing
+  whose stored layout would switch the bound task's worktree mode while
+  `resume_conversation` is set is skipped as refused, with the reason in its
+  history.

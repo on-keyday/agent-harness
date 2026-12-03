@@ -126,6 +126,8 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 				return refuse(protocol.OpenInteractiveStatus_ResumeNotFound, credentialResumeRefusal(b.resumeHex))
 			case errors.Is(err, ResumeErrNotTerminal):
 				return refuse(protocol.OpenInteractiveStatus_ResumeNotTerminal, "")
+			case errors.Is(err, ResumeErrModeChangeWithConversation):
+				return refuse(protocol.OpenInteractiveStatus_ModeChangeWithConversation, err.Error())
 			default:
 				return refuse(protocol.OpenInteractiveStatus_InternalError, "")
 			}

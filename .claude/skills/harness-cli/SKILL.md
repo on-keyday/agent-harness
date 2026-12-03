@@ -334,7 +334,7 @@ harness-cli ls
 # RUNNERS                      (withheld unless your visibility rank is global)
 #   Idle    host=<h>  tasks=N/M  agent=<names>[+skills]  roots=<paths>  id=<runner-cid>
 #           (+skills here: every root injects; a root marked [no-worktree],
-#           [no-skills] or [no-worktree,skills] differs from the default)
+#           [no-skills] or [no-worktree+skills] differs from the default)
 # TASKS
 #   <task-id>  <status>  <kind>  repo=<path>  from=<origin>  agent=<name>[+skills]
 #     [act=busy|idle:Nm] [cowrite=N viewer=N]  caps=<...>  prompt="..."

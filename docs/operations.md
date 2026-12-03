@@ -90,7 +90,7 @@ each root its own:
   with `worktree_unavailable` and the reason.
 
 `ls` marks a root that differs from the default (`/path [no-worktree]`,
-`[no-skills]`, `[no-worktree,skills]`); `ls --json` lists `root_modes`. The TUI
+`[no-skills]`, `[no-worktree+skills]`); `ls --json` lists `root_modes`. The TUI
 runners table and detail and the WebUI runner rows show the same marks.
 
 **A task keeps the mode it first ran with.** Its root's setting is recorded on

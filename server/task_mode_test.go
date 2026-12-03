@@ -192,3 +192,93 @@ func TestChosenModeOnResumeReplaces(t *testing.T) {
 		t.Fatalf("mode = %+v, want no worktree with the recorded inject", e.Mode)
 	}
 }
+
+func replayed(t *testing.T, path string) *TaskStore {
+	t.Helper()
+	events, _, err := ReadWAL(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewTaskStore()
+	r.ReplayEvents(events)
+	return r
+}
+
+// Review I1: a task on a runner that declared no modes gets the mode it
+// actually ran with, from the directory TaskStarted reports, and keeps it
+// across a server restart (WorktreeDir itself is not persisted).
+func TestOldRunnerTaskModeRecordedAtStartSurvivesReplay(t *testing.T) {
+	for _, tc := range []struct {
+		dir  string
+		want WorkMode
+	}{
+		{"/r", WorkMode{NoWorktree: true, Inject: false}},
+		{"/r/.harness-worktrees/x", WorkMode{NoWorktree: false, Inject: false}},
+	} {
+		path := filepath.Join(t.TempDir(), "events.log")
+		w, err := OpenWAL(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := NewTaskStore()
+		s.SetWAL(w)
+		id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
+		s.Assign(id, rid, "", nil, false)
+		s.SetWorktreeDir(id, tc.dir)
+		_ = w.Close()
+		e, _ := replayed(t, path).Get(id)
+		if e.Mode == nil || *e.Mode != tc.want {
+			t.Errorf("dir %q: mode after replay %+v, want %+v", tc.dir, e.Mode, tc.want)
+		}
+	}
+}
+
+// Review I2: an old runner runs a task in its own runner-wide mode, so the
+// server neither guesses a mode for it nor shows the choice as applied; the
+// opener's choice stays pending for a runner that can honour it.
+func TestOldRunnerDoesNotTakeTheChoice(t *testing.T) {
+	s := NewTaskStore()
+	id := createForMode(t, s, "/r", &LayoutChoice{Inject: boolPtr(true)}, protocol.RunMode_Foreground)
+	s.Assign(id, rid, "", nil, false)
+	e, _ := s.Get(id)
+	if e.Mode != nil || e.Layout == nil || e.SkillsInjected {
+		t.Fatalf("on an old runner: mode %+v layout %+v skills %v; want no mode, the choice pending, the runner's skills", e.Mode, e.Layout, e.SkillsInjected)
+	}
+	s.SetWorktreeDir(id, "/r")
+	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: false}, false)
+	if e, _ := s.Get(id); e.Mode == nil || !e.Mode.NoWorktree || !e.Mode.Inject || e.Layout != nil {
+		t.Fatalf("on a new runner afterwards: mode %+v layout %+v; want the run's own mode with the choice applied", e.Mode, e.Layout)
+	}
+}
+
+func TestOldRunnerShowsItsOwnSkills(t *testing.T) {
+	s := NewTaskStore()
+	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
+	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	s.Assign(id, rid, "", nil, false)
+	if e, _ := s.Get(id); e.SkillsInjected {
+		t.Fatal("+skills shown for a run on a runner that does not inject")
+	}
+}
+
+// Review M4: a resume that keeps the conversation must not move the task to
+// another directory, whoever resumes — a schedule's firing reaches
+// TaskStore.Resume without the open handler's check.
+func TestResumeRefusesWorktreeSwitchWithConversation(t *testing.T) {
+	s := NewTaskStore()
+	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
+	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	s.Cancel(id, protocol.EndReason_Cancelled, protocol.TaskID{})
+	resume := func(conv bool, l *LayoutChoice) error {
+		_, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)),
+			id, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Schedule, GrantUpdate{}, protocol.TaskKind_Interactive, "claude",
+			protocol.TaskID{}, conv, RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}, Layout: l})
+		return err
+	}
+	if err := resume(true, &LayoutChoice{Worktree: boolPtr(false)}); err != ResumeErrModeChangeWithConversation {
+		t.Fatalf("switch with the conversation: %v", err)
+	}
+	if err := resume(true, &LayoutChoice{Worktree: boolPtr(true)}); err != nil {
+		t.Fatalf("the same mode with the conversation: %v", err)
+	}
+}

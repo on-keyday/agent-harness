@@ -225,7 +225,7 @@ knowing: it is a *declaration* of the task's setting (the injection write
 itself is warn-only), and a task with no runner yet carries no marker —
 absent is "unknown", not "bare agent". A runner row's own `+skills` means
 every one of its roots injects; `ls` marks a root that differs from the
-default (`[no-worktree]`, `[no-skills]`, `[no-worktree,skills]`).
+default (`[no-worktree]`, `[no-skills]`, `[no-worktree+skills]`).
 
 ### Where the injected skills come from
 

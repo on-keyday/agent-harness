@@ -5,7 +5,7 @@ import "github.com/on-keyday/agent-harness/runner/protocol"
 // RootLabel is a runner root as the runner listings show it: the path, marked
 // when the root differs from the defaults (its own worktree per task, the
 // harness settings and skills injected) — "[no-worktree]", "[no-skills]", or
-// "[no-worktree,skills]" for a worktree-less root that injects (roots-file
+// "[no-worktree+skills]" for a worktree-less root that injects (roots-file
 // spec). A nil mode (a runner that declared none) is unmarked.
 func RootLabel(path string, m *protocol.TaskWorkMode) string {
 	if m == nil {
@@ -13,7 +13,7 @@ func RootLabel(path string, m *protocol.TaskWorkMode) string {
 	}
 	switch {
 	case m.NoWorktree() && m.Inject():
-		return path + " [no-worktree,skills]"
+		return path + " [no-worktree+skills]"
 	case m.NoWorktree():
 		return path + " [no-worktree]"
 	case !m.Inject():

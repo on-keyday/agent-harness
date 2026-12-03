@@ -27,7 +27,7 @@ func TestRootLabel(t *testing.T) {
 		{workMode(false, true), "/r"},
 		{workMode(true, false), "/r [no-worktree]"},
 		{workMode(false, false), "/r [no-skills]"},
-		{workMode(true, true), "/r [no-worktree,skills]"},
+		{workMode(true, true), "/r [no-worktree+skills]"},
 	} {
 		if got := RootLabel("/r", c.mode); got != c.want {
 			t.Errorf("RootLabel(%+v) = %q, want %q", c.mode, got, c.want)
@@ -75,5 +75,14 @@ func TestLsJSONRootModes(t *testing.T) {
 	}
 	if _, ok := decode(runnerWithModes(t, []string{"/a"}, nil))["root_modes"]; ok {
 		t.Fatal("a runner that declared no modes has root_modes")
+	}
+}
+
+// roots= is a comma-separated list; a mark must not contain its separator.
+func TestRootLabelHasNoListSeparator(t *testing.T) {
+	for _, m := range []*protocol.TaskWorkMode{workMode(true, true), workMode(true, false), workMode(false, false)} {
+		if strings.Contains(RootLabel("/r", m), ",") {
+			t.Errorf("RootLabel(%+v) = %q contains ','", m, RootLabel("/r", m))
+		}
 	}
 }

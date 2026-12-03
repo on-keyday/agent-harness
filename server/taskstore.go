@@ -732,6 +732,12 @@ const (
 	// ResumeErrRecordUnauthorized: the run says record, and nothing that may
 	// store that flag covers the task (gate.RecordAuth).
 	ResumeErrRecordUnauthorized
+	// ResumeErrModeChangeWithConversation: the run keeps the agent's
+	// conversation and its layout moves the task into or out of a worktree,
+	// where that conversation is not (roots-file spec D10). The open handler
+	// refuses it first; this is the guard for every other resumer (a
+	// schedule's firing).
+	ResumeErrModeChangeWithConversation
 )
 
 func (e ResumeError) Error() string {
@@ -744,6 +750,8 @@ func (e ResumeError) Error() string {
 		return "a credential task is re-keyed, not resumed"
 	case ResumeErrRecordUnauthorized:
 		return "resume_record_unauthorized"
+	case ResumeErrModeChangeWithConversation:
+		return "mode_change_with_conversation: the layout switches the worktree mode, and the agent's conversation is not in the other directory; drop resume_conversation or the worktree choice"
 	default:
 		return "resume_unknown_error"
 	}
@@ -802,6 +810,12 @@ func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt s
 	default:
 		s.mu.Unlock()
 		return TaskEntry{}, ResumeErrNotTerminal
+	}
+	if resumeConversation {
+		if base := e.recordedMode(); base != nil && run.Layout.changesWorktree(*base) {
+			s.mu.Unlock()
+			return TaskEntry{}, ResumeErrModeChangeWithConversation
+		}
 	}
 
 	// Reset the per-run fields. CreatedAt is preserved (first submission
@@ -953,25 +967,23 @@ func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir stri
 	e.AssignedTo = runner
 	e.WorktreeDir = worktreeDir
 	// The first run decides a task's mode from its root; later runs keep it
-	// (roots-file spec D8). SkillsInjected follows the recorded mode, and only
-	// for a task with none (an old runner) the runner-wide declaration —
-	// re-stamped on re-attach too, as a Detached task can come back on a
-	// different runner.
-	if e.Layout != nil || (e.Mode == nil && rootMode != nil) {
-		var base WorkMode
-		switch {
-		case e.Mode != nil:
-			base = *e.Mode
-		case rootMode != nil:
-			base = *rootMode
-		default: // an old runner: the --roots rule's worktree default
-			base = WorkMode{NoWorktree: false, Inject: runnerWideSkills}
-		}
-		m := e.Layout.apply(base)
-		e.Mode, e.Layout = &m, nil
-	}
+	// (roots-file spec D8), and an opener's choice applies over either. A
+	// runner that declared no modes (an old one) is sent none and runs in its
+	// own runner-wide mode, so nothing is decided here for it: the choice
+	// stays pending for a runner that can honour it, the mode is recorded
+	// from where the run actually started (SetWorktreeDir), and the skills
+	// shown are that runner's — re-stamped on re-attach too, as a Detached
+	// task can come back on a different runner.
 	skillsInjected := runnerWideSkills
-	if e.Mode != nil {
+	if rootMode != nil {
+		if e.Layout != nil || e.Mode == nil {
+			base := *rootMode
+			if e.Mode != nil {
+				base = *e.Mode
+			}
+			m := e.Layout.apply(base)
+			e.Mode, e.Layout = &m, nil
+		}
 		skillsInjected = e.Mode.Inject
 	}
 	e.SkillsInjected = skillsInjected
@@ -995,7 +1007,7 @@ func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir stri
 		// task_assigned would overwrite StartedAt on WAL replay, and the
 		// OnAssign hook would publish a duplicate TaskAssigned pubsub event.
 		if s.wal != nil {
-			if err := s.wal.Write(WALEvent{Type: "task_assigned", TaskID: id, RunnerID: runner.Hex(), WorktreeDir: worktreeDir, SkillsInjected: skillsInjected, Mode: e.Mode, DeadlineNs: e.DeadlineAt, Ts: now.UnixNano()}); err != nil {
+			if err := s.wal.Write(WALEvent{Type: "task_assigned", TaskID: id, RunnerID: runner.Hex(), WorktreeDir: worktreeDir, SkillsInjected: skillsInjected, Mode: e.Mode, Layout: e.Layout, DeadlineNs: e.DeadlineAt, Ts: now.UnixNano()}); err != nil {
 				slog.Error("WAL write failed", "op", "task_assigned", "task_id", id, "err", err)
 			}
 		}
@@ -1213,6 +1225,11 @@ func (s *TaskStore) MarkFailed(id, reason string) {
 
 // SetWorktreeDir updates the worktree path for a task (called when the runner reports TaskStarted).
 // Returns false if the task is not present.
+//
+// A task with no recorded mode (it ran on a runner that declared none) gets
+// the one it actually started with — in the repo itself or not, its
+// injection the runner's — written to the WAL, since WorktreeDir is not
+// persisted and a later resume must not take its root's mode instead.
 func (s *TaskStore) SetWorktreeDir(id, wt string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1221,6 +1238,14 @@ func (s *TaskStore) SetWorktreeDir(id, wt string) bool {
 		return false
 	}
 	t.WorktreeDir = wt
+	if t.Mode == nil && wt != "" {
+		t.Mode = t.recordedMode()
+		if s.wal != nil {
+			if err := s.wal.Write(WALEvent{Type: "task_work_mode", TaskID: id, Mode: t.Mode, Ts: time.Now().UnixNano()}); err != nil {
+				slog.Error("WAL write failed", "op", "task_work_mode", "task_id", id, "err", err)
+			}
+		}
+	}
 	return true
 }
 
@@ -1548,9 +1573,15 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				}
 				t.WorktreeDir = ev.WorktreeDir
 				t.SkillsInjected = ev.SkillsInjected
+				if ev.Layout != nil {
+					l := *ev.Layout
+					t.Layout = &l
+				} else {
+					t.Layout = nil // applied by this assignment, or none
+				}
 				if ev.Mode != nil {
 					m := *ev.Mode
-					t.Mode, t.Layout = &m, nil
+					t.Mode = &m
 				}
 				ts := time.Unix(0, ev.Ts)
 				t.StartedAt = &ts
@@ -1612,6 +1643,11 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				t.ErrorMsg = []byte(ev.Reason)
 				t.EndReason = protocol.EndReason(ev.EndReason)
 				t.DeadlineAt, t.QueueDeadlineAt = 0, 0
+			}
+		case "task_work_mode":
+			if t, ok := s.tasks[ev.TaskID]; ok && ev.Mode != nil {
+				m := *ev.Mode
+				t.Mode = &m
 			}
 		case "task_record_changed":
 			if t, ok := s.tasks[ev.TaskID]; ok {

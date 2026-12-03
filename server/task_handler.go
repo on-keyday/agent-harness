@@ -2195,6 +2195,10 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 				return resp, body
 			case ResumeErrNotTerminal:
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotTerminal)
+			case ResumeErrModeChangeWithConversation:
+				resp, body := errResp(protocol.OpenInteractiveStatus_ModeChangeWithConversation)
+				resp.SetErrorMsg([]byte(err.Error()))
+				return resp, body
 			default:
 				return errResp(protocol.OpenInteractiveStatus_InternalError)
 			}

@@ -364,7 +364,7 @@ Arguments: $ARGUMENTS
 4. **Pre-flight: detect dispatch-ambiguity collision**. Before spawning, run `harness-cli ls` and scan the RUNNERS section. The server picks a runner whose `AllowedRoots` contains an entry equal to the repo, plus the selector; when two runners on the *same reported hostname* serve the *same exact roots string*, dispatch (`session new`) with the default `Any` selector returns `AmbiguousRunner`, and a `--host <name>` pin cannot disambiguate them either.
 
    - Compute `intended_roots_csv` (the resolved `--roots` value, the `path`s of a `roots-file=` in order, or `.` if omitted).
-   - Compare against each existing row's `host=<H>` and `roots=<csv>` (exact string match on both, after dropping the ` [no-worktree]` / ` [no-skills]` / ` [no-worktree,skills]` marks `ls` appends to a root).
+   - Compare against each existing row's `host=<H>` and `roots=<csv>` (exact string match on both, after dropping the ` [no-worktree]` / ` [no-skills]` / ` [no-worktree+skills]` marks `ls` appends to a root).
    - **If a collision exists with `host == $HARNESS_HOSTNAME` AND `roots == intended_roots_csv`**, stop and present the situation to the user. Offer three paths:
      1. **Abort** — do nothing (often the right call: fold the new workload into the existing slot's `--max-tasks` capacity).
      2. **Differentiate via `--hostname`** — append `--hostname $HARNESS_HOSTNAME-<tag>` so this slot is independently pinnable via `--host $HARNESS_HOSTNAME-<tag>` from CLI / WebUI. The default `Any` selector remains ambiguous; users must pin from now on.
