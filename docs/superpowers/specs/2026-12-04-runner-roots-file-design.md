@@ -58,8 +58,8 @@ Anti-goals — this fails even if the suite is green when:
 
 - a task opened under a worktree root gets no worktree, or one under a
   worktree-less root gets one;
-- changing a root's mode in the file changes anything about a task that
-  already exists: where it resumes, what `diff`, `exec`, file transfer and
+- changing a root's mode in the file (rather than naming a mode on a resume,
+  D8) changes anything about a task that already exists: where it resumes, what `diff`, `exec`, file transfer and
   transcripts read, or who may read its transcripts;
 - a task is shown `+skills` (or not) differently from what its runner did;
 - a runner built before this change cannot register with a server built after
@@ -75,9 +75,10 @@ Anti-goals — this fails even if the suite is green when:
 | D4 | Worktree mode and skill injection are carried per root in `RunnerHello`; the server stamps a task's `SkillsInjected` from its root. | author, approved |
 | D5 | Registration stays compatible: a new server registers old runners (no per-root section, every root takes the runner-wide values) for as long as they exist, with no removal date. A new runner against an old server is refused `no_identity` and retries until the server is updated, so the server is updated first (Pitfall 10). | author, approved; the transition rule is the operator's standing one for the registration path |
 | D6 | `ls` shows worktree mode and skill injection per root on CLI, TUI and WebUI; the task row's `+skills` is unchanged in meaning. | author, approved |
-| D8 | A task's worktree mode and skill injection are fixed when the task is created, from its root's mode then, recorded on the task by the server, and sent to the runner with every request about the task (§5.4). A later change of the root's mode affects new tasks only. | operator, 2026-12-04 |
+| D8 | A task's worktree mode and skill injection are recorded on the task by the server when it is created, from its root's mode then, and sent to the runner with every request about the task (§5.4). A later change of the root's mode affects new tasks only. A resume keeps the recorded mode unless it names one (D10), which then becomes the task's recorded mode. | operator, 2026-12-04 (recorded at creation; changeable on a resume, the agent's conversation given up) |
 | D9 | The file holds the roots only (not the rest of the runner's settings), conventionally at `<home>/.config/harness/roots/<slot>.json`, with no default: `--roots-file` is always given. `/runner-up` writes it from its `roots=` / `no-worktree` arguments when it does not exist yet; after that the operator edits it. | author (proposed to the operator 2026-12-04, not answered; the narrower choice, a whole-runner settings file left for later) |
-| D10 | The opener of a new task may choose its worktree mode and injection; the root's setting is the default when it does not. A resume cannot change them (D8). | operator, 2026-12-04 |
+| D10 | The opener of a task may choose its worktree mode and injection: on a new task the root's setting is the default, on a resume the task's recorded one. A resume that changes the worktree mode together with `--resume-conversation` is refused: the agent keeps its conversations per working directory, so it would answer "no conversation found" anyway. | operator, 2026-12-04 |
+| D12 | An open that would make a worktree checks, at that moment, that the root is the top of a git work tree whose HEAD is a commit, and refuses otherwise, naming which, before a task is created. The runner also warns at startup about a `worktree: true` root that fails the same check (a warning: the root can be fixed later, e.g. by `git init` and a commit, with no restart). | author, discussed with the operator 2026-12-04 |
 | D11 | Choosing needs a new capability bit, appended after `host_log`; without it an open takes the root's defaults, and an open that names a mode anyway is refused `permission_denied` naming the bit rather than silently given the default (as `scope_not_permitted` refuses rather than clamps). No scope: creating names no task, as for `spawn`. | operator, 2026-12-04 (the bit; default without it); author (refusal over silent default, no scope) |
 | D7 | Skill injection (`.claude/settings.json` and the skills, what `--force-inject-harness-settings` turns on) is a per-root setting in the file too, `inject`, defaulting to the root's `worktree` value. `--force-inject-harness-settings` stays for `--roots` and is refused with `--roots-file`. | operator, 2026-12-04 (per root); author (the default, and `inject: false` allowed on a worktree root) |
 
@@ -207,10 +208,35 @@ request that creates a task:
 
 - without the presence bit: stamps the root's modes (§5.4);
 - with it: requires the new bit (D11), then stamps the requested values;
-- on a resume: refuses the presence bit with a new status, `mode_on_resume`,
-  whose message says the mode was fixed when the task was created (D8). A
-  combination the open cannot honour has a status of its own here, as
-  `conditions_without_background` and `oneshot_stream` do.
+- on a resume: without the presence bit, the task keeps its recorded modes;
+  with it, requires the new bit, then records and sends the requested values.
+  Changing the worktree mode together with `resume_conversation` is refused
+  with a new status, `mode_change_with_conversation`, whose message says to
+  resume without the conversation (TUI `R` rather than `r`). A combination the
+  open cannot honour has a status of its own here, as
+  `conditions_without_background` and `oneshot_stream` do. Resume reach is
+  checked as for every resume; the bit has no scope of its own.
+
+What a switch leaves behind, stated in the help of both options:
+
+- from a worktree to none: the task's branch `harness/<id>`, and its worktree
+  if it held uncommitted changes, stay where they are; the agent, now in the
+  repo itself, does not see them;
+- from none to a worktree: the worktree starts from the repo's current HEAD
+  (or re-attaches `harness/<id>` if an earlier run left it); uncommitted
+  changes in the repo itself are not carried over.
+
+### 5.5a Checking a worktree root (D12)
+
+Before an open that makes a worktree — a new task, a resume that keeps or
+switches to one — the server asks nothing new; the runner checks, in
+`handleOpenExec` before it creates anything, that the task's root is the top
+of its work tree (`git rev-parse --show-toplevel` equals the root) and that
+`HEAD` resolves to a commit. A root inside another repo would otherwise get a
+worktree of the enclosing repo, and an empty repo fails in `git worktree add`.
+Failing either refuses the open with a reason naming which; today the same case
+ends a created task with `worktree_error`. The check runs at every open, not
+once at startup, so a root made a repo later works without a restart.
 
 The bit is default-off and attenuated like every other; the operator holds
 it. The caps vocabulary gives it `ScopeNone`.
@@ -240,7 +266,8 @@ options and the new bit.
 | V1 | Is the file read as §5.1 says? | unit tests: valid file; missing `roots`; relative path; duplicate; unknown key; wrong type; `--roots-file` with `--roots` and with `--no-worktree` |
 | V2 | Does every former reader of `NoWorktree` follow the request's mode? | a runner test per reader, the request carrying each mode; and a request without the presence bit falling back to the root's mode |
 | V3 | Is a task's mode its root's at creation, and kept? | server test: one runner, two roots of different modes, a foreground open and a queued background task on each; then the root's mode changed (the runner re-registered with the other mode) and the task resumed: its mode, `SkillsInjected` and the mode sent to the runner unchanged |
-| V7 | Choosing at open | server test: an open naming modes with the bit gets them; without the bit is refused; without naming them gets the root's; a resume naming them is refused; a schedule's task follows its spec |
+| V7 | Choosing at open | server test: an open naming modes with the bit gets them; without the bit is refused; without naming them gets the root's; a resume naming another mode switches the record and what the runner is sent; with `--resume-conversation` it is refused; a schedule's task follows its spec |
+| V8 | Worktree root check | runner test: a root that is not a repo, a repo with no commit, a subdirectory of a repo — each refused before anything is created; the same root after `git init` and a commit opens without a restart |
 | V6 | Old records | WAL replay of a task with `WorktreeDir` = repo path, one under `.harness-worktrees`, and one empty |
 | V4 | Compatibility | an old-shape hello registers with the new server (test); `scripts/wire-skew-check.sh` for the other direction |
 | V5 | Live | `scripts/dummy-harness.sh` with a runner on a roots file of one worktree root and one worktree-less root: a task on each opens in the right directory, `ls` marks the second root on CLI, TUI and WebUI |
