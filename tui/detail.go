@@ -336,6 +336,11 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	for i, root := range cli.RunnerRootLabels(r) {
 		fmt.Fprintf(&sb, "root[%d]:       %s\n", i, root)
 	}
+	// The last reread of its roots file failed: these roots are the ones
+	// still in use (roots-reload spec R4).
+	if e := r.RootsFileError(); r.RootsFileErrorPresent() && e != nil {
+		fmt.Fprintf(&sb, "roots file:    not reread — %s\n", string(*e))
+	}
 	if len(r.ActiveTasks) > 0 {
 		for i, at := range r.ActiveTasks {
 			fmt.Fprintf(&sb, "active[%d]:     %s  %s\n", i,
