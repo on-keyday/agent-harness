@@ -789,8 +789,12 @@ the only choice left to placement is between machines.
 4. Then the runner visibility and placement designs are redone on this
    premise (the entry above; the on-hold `runner_view` spec).
 
-**What it costs.** A runner restart ends every agent on its machine. Accepted
-for now (restarts are mostly restart-all); the answer if it starts to hurt is
-a runner whose restart its agents survive — a per-task supervisor holding the
-PTY, as a container shim does for kubelet — extending the server-restart hold
-to runner restarts.
+**What it costs, and why that is not simply a cost.** A runner restart ends
+every agent on its machine. Accepted (operator, 2026-12-04): restarts are
+mostly restart-all already, and a periodic restart has a use of its own — it
+moves every agent onto the current version of its CLI, which nothing else
+forces. A runner whose restart its agents survive (a per-task supervisor
+holding the PTY, as a container shim does for kubelet) would not remove
+restarts either: the supervisor itself has to be updated and restarted in
+time. So it is not the planned answer; it is an option if a restart's reach
+starts to hurt.
