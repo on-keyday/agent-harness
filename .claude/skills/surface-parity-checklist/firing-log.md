@@ -4774,3 +4774,22 @@ omitted: 4 (r/R carry no choice; `y`'s prefilled line takes the flags),
          spec; unmarked is ambiguous only for a runner that declared no
          modes — put to the operator).
 missed:  —
+
+### 2026-12-04 (pre-landing) — roots file reread: roots_file_error, runner_updated, max_tasks in the file
+
+1–39 for a runner field (`roots_file_error`), a status event kind
+(`runner_updated`) and a file key (`max_tasks`, no verb).
+done:    11, 12 (`roots_file_error` on the row and in `--json`, omitted when
+         absent), 18 (TUI detail `roots file:` line), 18a (`!` before the
+         roots cell — the path is truncated, never the mark), 6 / 23 (WebUI
+         runner row under its roots; `rootsFileError` on the bridge), 24 (a
+         removed root: new opens refused, a held task keeps git/exec/
+         transcript — the per-path meaning written as spec R11), 31 (shown
+         only when an error exists: an existence gate, not a value elision),
+         35 (operations.md, /runner-up), 37 (roots-file spec §8 notes D9
+         revisited), 39 (reload spec §5.5 walked: agent-runner help, ls,
+         watch — prints every kind by name, no change —, TUI refresh on the
+         event, WebUI polls).
+omitted: 36 (the harness-cli skill's `ls` example row does not list every
+         optional suffix; the error is an operator concern, not an agent's).
+missed:  —
