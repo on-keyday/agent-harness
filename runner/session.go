@@ -195,6 +195,10 @@ type Sender interface {
 type taskEntry struct {
 	cancel   context.CancelFunc
 	repoPath string
+	// mode is how this task's directory was made when it opened (roots-file
+	// spec D8): file transfer and the cleanup read it, never the root's
+	// current mode.
+	mode taskMode
 
 	// wake delivers one wake to the running agent, in the form its stdin
 	// takes: a PTY session gets the marker typed and submitted, a stream
@@ -335,6 +339,11 @@ func (e *taskEntry) childLive() bool {
 // Session manages the runner's task lifecycle. It is created once per connection
 // and handles concurrent tasks through its internal maps.
 type Session struct {
+	// Roots are the roots this runner serves with their modes (roots-file
+	// spec). When nil, AllowedRoots / NoWorktree / ForceInjectHarnessSettings
+	// describe them, one mode for every root (roots()): the form --roots
+	// starts a runner with, and the one most tests build a Session in.
+	Roots        []Root
 	AllowedRoots []string // absolute paths this runner is allowed to serve
 
 	// transcriptEnv is the environment the agents' transcript stores are
@@ -541,16 +550,57 @@ func (s *Session) getWorktreeManager(repoPath string) *WorktreeManager {
 	return wm
 }
 
-// repoAllowed reports whether repoPath equals one of AllowedRoots. Uses
-// protocol.RootMatches, the predicate the server's Registry.Candidates uses,
-// so a repo below a root is refused here as it is there (G9).
-func (s *Session) repoAllowed(repoPath string) bool {
-	for _, root := range s.AllowedRoots {
-		if protocol.RootMatches(root, repoPath) {
-			return true
+// roots is the runner's roots with their modes: Roots, or the runner-wide
+// flags' description of every AllowedRoots entry. The only reader of
+// NoWorktree / ForceInjectHarnessSettings (TestNoRunnerWideModeReaders).
+func (s *Session) roots() []Root {
+	if s.Roots != nil {
+		return s.Roots
+	}
+	return RootsFromFlags(s.AllowedRoots, s.NoWorktree, s.ForceInjectHarnessSettings)
+}
+
+// rootsConfigured is false for a Session built without roots (tests), which
+// the repo gates skip.
+func (s *Session) rootsConfigured() bool { return len(s.roots()) > 0 }
+
+// root is the root repoPath equals, by protocol.RootMatches, the predicate
+// the server's Registry.Candidates uses, so a repo below a root is refused
+// here as it is there (G9).
+func (s *Session) root(repoPath string) (Root, bool) {
+	for _, r := range s.roots() {
+		if protocol.RootMatches(r.Path, repoPath) {
+			return r, true
 		}
 	}
-	return false
+	return Root{}, false
+}
+
+// repoAllowed reports whether repoPath is one of the roots.
+func (s *Session) repoAllowed(repoPath string) bool {
+	_, ok := s.root(repoPath)
+	return ok
+}
+
+// taskMode is how one task's directory is made: its own worktree or the repo
+// itself, and whether the harness settings and skills are written into it.
+type taskMode struct {
+	noWorktree bool
+	inject     bool
+}
+
+// modeFor is a task's mode: the one its request carries (the server's record
+// of the task, roots-file spec D8) when present, else its root's own — what
+// a server from before per-root modes leaves the runner to decide. A repo
+// that is no root (an unconfigured Session) takes the runner-wide flags.
+func (s *Session) modeFor(repoPath string, present, noWorktree, inject bool) taskMode {
+	if present {
+		return taskMode{noWorktree: noWorktree, inject: inject}
+	}
+	if r, ok := s.root(repoPath); ok {
+		return taskMode{noWorktree: !r.Worktree, inject: r.Inject}
+	}
+	return taskMode{noWorktree: s.NoWorktree, inject: !s.NoWorktree || s.ForceInjectHarnessSettings}
 }
 
 func (s *Session) logger() *slog.Logger {
@@ -741,7 +791,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	}
 
 	// Gate: check repo is one of the allowed roots.
-	if len(s.AllowedRoots) > 0 && !s.repoAllowed(repoPath) {
+	if s.rootsConfigured() && !s.repoAllowed(repoPath) {
 		refuse("repo_not_allowed: " + repoPath)
 		return
 	}
@@ -815,8 +865,14 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	}
 
 	// Fallback if RepoPath not set.
-	if repoPath == "" && len(s.AllowedRoots) > 0 {
-		repoPath = s.AllowedRoots[0]
+	if rs := s.roots(); repoPath == "" && len(rs) > 0 {
+		repoPath = rs[0].Path
+	}
+	var mode taskMode
+	if m := oer.Mode(); m != nil && oer.ModePresent() {
+		mode = s.modeFor(repoPath, true, m.NoWorktree(), m.Inject())
+	} else {
+		mode = s.modeFor(repoPath, false, false, false)
 	}
 
 	// Register per-task cancellable context.
@@ -826,7 +882,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// What ends a task on a disconnect is now an explicit decision:
 	// Session.cancelTasksUnlessHeld.
 	taskCtx, cancel := context.WithCancel(s.taskRootCtx(ctx))
-	entry := &taskEntry{cancel: cancel, repoPath: repoPath, ticket: oer.AuthTicket, noPTY: oer.NoPty()}
+	entry := &taskEntry{cancel: cancel, repoPath: repoPath, mode: mode, ticket: oer.AuthTicket, noPTY: oer.NoPty()}
 	s.mu.Lock()
 	s.initMaps()
 	registered := s.reg.putUnlessCancelled(taskIDHex, entry)
@@ -843,13 +899,18 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		s.mu.Unlock()
 	}()
 
-	// Step 2: worktree (skipped in NoWorktree mode — agent runs in repoPath directly).
+	// Step 2: worktree (skipped for a worktree-less task — agent runs in repoPath directly).
 	var dir string
 	var wm *WorktreeManager
-	if s.NoWorktree {
+	if mode.noWorktree {
 		dir = repoPath
 		log.Info("no-worktree mode: using repo path as cwd", "task_id", taskIDHex, "repo", repoPath)
 	} else {
+		// Before anything is made on disk (roots-file spec D12).
+		if problem := worktreeRootProblem(repoPath); problem != "" {
+			refuse("worktree_unavailable: " + problem)
+			return
+		}
 		wm = s.getWorktreeManager(repoPath)
 		d, err := wm.Create(taskIDHex)
 		if err != nil {
@@ -870,8 +931,9 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 
 	// Write Claude Code and Codex hook settings into the worktree.
 	// Non-fatal: task continues even if settings file can't be written.
-	// Skipped in NoWorktree mode by default; ForceInjectHarnessSettings overrides.
-	if !s.NoWorktree || s.ForceInjectHarnessSettings {
+	// Written when the task's mode injects (a worktree task by default, a
+	// worktree-less one only when its root or its opener says so).
+	if mode.inject {
 		if err := WriteAgentSettings(dir); err != nil {
 			log.Warn("write agent settings failed", "task_id", taskIDHex, "err", err)
 		}
@@ -996,7 +1058,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 			_ = s.sendTaskMsg(taskIDHex, m.MustAppend([]byte{byte(appwire.AppKind_RunnerControl)}))
 		}
 
-		if !s.NoWorktree {
+		if !mode.noWorktree {
 			switch r := wm.RemoveIfClean(taskIDHex, HarnessInjectedPaths); {
 			case r.StatusErr != nil:
 				log.Warn("worktree cleanup skipped", "task_id", taskIDHex, "err", r.StatusErr)
@@ -1141,7 +1203,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// harness-injected paths) is empty, so uncommitted work survives to a
 	// resume; the long tail is `harness-cli prune-local`'s. Errors are logged
 	// and never bubble up: TaskFinished is already sent.
-	if !s.NoWorktree {
+	if !mode.noWorktree {
 		switch r := wm.RemoveIfClean(taskIDHex, HarnessInjectedPaths); {
 		case r.StatusErr != nil:
 			log.Warn("worktree cleanup skipped", "task_id", taskIDHex, "err", r.StatusErr)

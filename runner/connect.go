@@ -36,11 +36,25 @@ func agentBinBase(agentBin string) string {
 	return filepath.Base(agentBin)
 }
 
-// skillsInjected reports whether the runner injects .claude/{settings.json,skills}
-// for its tasks. Mirrors the guard in runner/session.go (!NoWorktree ||
-// ForceInjectHarnessSettings).
-func skillsInjected(noWorktree, forceInject bool) bool {
-	return !noWorktree || forceInject
+// skillsInjected reports whether every root injects .claude/{settings.json,skills}
+// for its tasks: RunnerHello.skills_injected's meaning since per-root modes
+// (roots-file spec §5.3).
+func skillsInjected(roots []Root) bool {
+	for _, r := range roots {
+		if !r.Inject {
+			return false
+		}
+	}
+	return true
+}
+
+// rootsOf is the roots cfg serves: Roots, or AllowedRoots under the
+// runner-wide NoWorktree / ForceInjectHarnessSettings.
+func rootsOf(cfg Config) []Root {
+	if cfg.Roots != nil {
+		return cfg.Roots
+	}
+	return RootsFromFlags(cfg.AllowedRoots, cfg.NoWorktree, cfg.ForceInjectHarnessSettings)
 }
 
 // Config holds the configuration for the runner connection.
@@ -64,6 +78,10 @@ type Config struct {
 	// HostLog reads this runner's process log for RunnerRequestType_HostLog (pillar C).
 	HostLog *hostlog.Reader
 
+	// Roots are the repos this runner serves with their worktree and inject
+	// modes (--roots-file). When nil, AllowedRoots with NoWorktree /
+	// ForceInjectHarnessSettings describe them (--roots).
+	Roots        []Root
 	AllowedRoots []string // absolute repo paths this runner serves; a task's repo must equal one
 	MaxTasks     int      // maximum concurrent tasks (0 → defaults to 1)
 	Hostname     string   // hostname reported in Hello (empty → no hostname sent)
@@ -300,9 +318,12 @@ func ConnectWith(ctx context.Context, ep objproto.Endpoint, cfg Config) (*RunHan
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	cfg.Logger.Info("runner config",
-		"no_worktree", cfg.NoWorktree,
-		"force_inject_harness_settings", cfg.ForceInjectHarnessSettings)
+	roots := rootsOf(cfg)
+	modes := make([]string, len(roots))
+	for i, r := range roots {
+		modes[i] = fmt.Sprintf("%s worktree=%t inject=%t", r.Path, r.Worktree, r.Inject)
+	}
+	cfg.Logger.Info("runner config", "roots", modes)
 
 	var lastErr error
 	all := cfg.ServerCandidates.All()
@@ -439,6 +460,7 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	session := &Session{
 		reg:            cfg.Tasks,
 		processCtx:     cfg.ProcessCtx,
+		Roots:          rootsOf(cfg),
 		AllowedRoots:   cfg.AllowedRoots,
 		Profiles:       cfg.Profiles,
 		ServerCID:      serverCID,
@@ -455,13 +477,11 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		// The uplink is the connection every task shares. Registered here
 		// because this is where it becomes the Session's, and it is the end
 		// that SENDS every pull -- the state nobody could see before.
-		Logger:                     cfg.Logger,
-		HostLog:                    cfg.HostLog,
-		Now:                        time.Now,
-		NoWorktree:                 cfg.NoWorktree,
-		ForceInjectHarnessSettings: cfg.ForceInjectHarnessSettings,
-		AgentSkillsFS:              cfg.AgentSkillsFS,
-		openTun:                    cfg.TunOpener,
+		Logger:        cfg.Logger,
+		HostLog:       cfg.HostLog,
+		Now:           time.Now,
+		AgentSkillsFS: cfg.AgentSkillsFS,
+		openTun:       cfg.TunOpener,
 		// Endpoint is set by Connect (dial mode) or handleServerConn (listen
 		// mode) after driveAfterConn returns, so the ep is available.
 	}
@@ -585,13 +605,23 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	if cfg.Hostname != "" {
 		hh.SetHostname([]byte(cfg.Hostname))
 	}
-	roots := make([]protocol.AllowedRoot, 0, len(cfg.AllowedRoots))
-	for _, r := range cfg.AllowedRoots {
+	served := rootsOf(cfg)
+	roots := make([]protocol.AllowedRoot, 0, len(served))
+	modes := make([]protocol.TaskWorkMode, 0, len(served))
+	for _, r := range served {
 		var ar protocol.AllowedRoot
-		ar.SetPath([]byte(r))
+		ar.SetPath([]byte(r.Path))
 		roots = append(roots, ar)
+		var m protocol.TaskWorkMode
+		m.SetNoWorktree(!r.Worktree)
+		m.SetInject(r.Inject)
+		modes = append(modes, m)
 	}
 	hh.SetAllowedRoots(roots)
+	// Per-root modes, always declared by this build (roots-file spec D4); the
+	// server writes a task's recorded mode only to a runner that did.
+	hh.SetRootModesPresent(true)
+	hh.SetRootModes(modes)
 	// agent_bin advertises the default profile's basename (empty ProfileSet →
 	// Resolve("") errors and the zero-value AgentProfile{} yields "", the same
 	// as an unset --agent-bin previously did).
@@ -605,7 +635,7 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 		profileNames = append(profileNames, pn)
 	}
 	hh.SetAgentProfiles(profileNames)
-	hh.SetSkillsInjected(skillsInjected(cfg.NoWorktree, cfg.ForceInjectHarnessSettings))
+	hh.SetSkillsInjected(skillsInjected(served))
 	// This build answers RunnerRequestType.transcript (pillar B); the server
 	// asks no runner that does not say so.
 	hh.SetTranscripts(true)

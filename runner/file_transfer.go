@@ -109,12 +109,11 @@ func rejectIfSymlinkInPath(worktreeRoot, fullPath string) error {
 func (s *Session) worktreeDirFor(taskIDHex string) string {
 	s.mu.Lock()
 	te, ok := s.reg.get(taskIDHex)
-	noWorktree := s.NoWorktree
 	s.mu.Unlock()
 	if !ok || te == nil {
 		return ""
 	}
-	if noWorktree {
+	if te.mode.noWorktree {
 		return te.repoPath
 	}
 	return filepath.Join(te.repoPath, ".harness-worktrees", taskIDHex)

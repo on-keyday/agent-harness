@@ -82,7 +82,7 @@ func transcriptFail(op protocol.TranscriptOp, st protocol.TranscriptStatus, msg 
 func (s *Session) transcriptAnswer(req *protocol.RunnerTranscriptRequest) (protocol.TranscriptResult, io.ReadCloser) {
 	op := req.Op
 	repo := string(req.RepoPath)
-	if len(s.AllowedRoots) > 0 && !s.repoAllowed(repo) {
+	if s.rootsConfigured() && !s.repoAllowed(repo) {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, "repo "+repo+" is not one of this runner's roots"), nil
 	}
 	session, file := string(req.Session), string(req.File)
@@ -97,7 +97,7 @@ func (s *Session) transcriptAnswer(req *protocol.RunnerTranscriptRequest) (proto
 	// task's alone; a --no-worktree task ran in the repo itself.
 	dir := filepath.Join(repo, ".harness-worktrees", hex.EncodeToString(req.TaskId.Id[:]))
 	shared := false
-	if s.NoWorktree {
+	if s.modeFor(repo, req.ModePresent(), req.NoWorktree(), false).noWorktree {
 		dir, shared = repo, true
 	}
 	if shared && !req.IncludeShared() {

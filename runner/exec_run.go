@@ -37,8 +37,8 @@ import (
 // retained harness/<id> branch — is deliberately NOT copied: it is safe for a
 // read-only git view and wrong for an arbitrary command, which would silently
 // act on a different tree than the caller named.
-func (s *Session) execRunDir(repoPath, taskIDHex string) (string, bool) {
-	if s.NoWorktree {
+func (s *Session) execRunDir(repoPath, taskIDHex string, noWorktree bool) (string, bool) {
+	if noWorktree {
 		st, err := os.Stat(repoPath)
 		return repoPath, err == nil && st.IsDir()
 	}
@@ -194,12 +194,12 @@ func (s *Session) handleExecRun(ctx context.Context, req *protocol.RunnerExecRun
 	// The repo path came from the SERVER's task record, so re-validate it here
 	// the way buildGitResult does: the runner decides what it will run in.
 	// AllowedRoots empty means an unconfigured Session (tests).
-	if len(s.AllowedRoots) > 0 && !s.repoAllowed(repoPath) {
+	if s.rootsConfigured() && !s.repoAllowed(repoPath) {
 		_ = stream.CloseBoth()
 		finish(protocol.ExecEventKind_Failed, -1, "repo is not one of this runner's --roots: "+repoPath)
 		return
 	}
-	dir, ok := s.execRunDir(repoPath, taskIDHex)
+	dir, ok := s.execRunDir(repoPath, taskIDHex, s.modeFor(repoPath, req.ModePresent(), req.NoWorktree(), false).noWorktree)
 	if !ok {
 		_ = stream.CloseBoth()
 		finish(protocol.ExecEventKind_Failed, -1, "no worktree for task "+taskIDHex)

@@ -18,14 +18,15 @@ func TestAgentBinBase(t *testing.T) {
 }
 
 func TestSkillsInjected(t *testing.T) {
-	// injected unless no-worktree without force-inject
-	if !skillsInjected(false, false) {
+	// The --roots rule per root: injected unless no-worktree without
+	// force-inject; the hello says "every root injects".
+	if !skillsInjected(RootsFromFlags([]string{"/r"}, false, false)) {
 		t.Error("worktree mode should inject")
 	}
-	if skillsInjected(true, false) {
+	if skillsInjected(RootsFromFlags([]string{"/r"}, true, false)) {
 		t.Error("no-worktree without force should NOT inject")
 	}
-	if !skillsInjected(true, true) {
+	if !skillsInjected(RootsFromFlags([]string{"/r"}, true, true)) {
 		t.Error("no-worktree with force should inject")
 	}
 }

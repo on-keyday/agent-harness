@@ -213,8 +213,10 @@ func TestOpenExecWorktreeFailureReportsFinished(t *testing.T) {
 	if tf.ExitCode == 0 {
 		t.Fatalf("expected non-zero exit on worktree failure, got %+v", tf)
 	}
-	if !bytes.Contains(tf.ErrorMessage, []byte("worktree_error")) {
-		t.Fatalf("expected 'worktree_error' in ErrorMessage, got %q", tf.ErrorMessage)
+	// Caught by the root check before git worktree add runs (roots-file spec
+	// D12), so the reason names the cause rather than git's error.
+	if !bytes.Contains(tf.ErrorMessage, []byte("worktree_unavailable")) {
+		t.Fatalf("expected 'worktree_unavailable' in ErrorMessage, got %q", tf.ErrorMessage)
 	}
 }
 

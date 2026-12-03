@@ -355,16 +355,6 @@ func scrubOperatorSecret() {
 	}
 }
 
-// rootPaths bridges the roots to the runner's path list until the runner
-// takes per-root modes (the next commit).
-func rootPaths(roots []runner.Root) []string {
-	out := make([]string, len(roots))
-	for i, r := range roots {
-		out[i] = r.Path
-	}
-	return out
-}
-
 func main() {
 	fs := flag.CommandLine
 	cfg := newMainConfig()
@@ -417,6 +407,12 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
 		os.Exit(1)
+	}
+	// A worktree root that cannot give a task a worktree is warned about, not
+	// refused: it can be fixed later (git init, a commit) with no restart, and
+	// every open checks it again (roots-file spec D12).
+	for _, problem := range runner.WorktreeRootProblems(roots) {
+		slog.Warn("worktree root unusable until fixed", "problem", problem)
 	}
 	profiles, err := cfg.buildProfiles(os.Stderr)
 	if err != nil {
@@ -530,22 +526,20 @@ func main() {
 	// the hold exists to survive. ctx is the process's, for the same reason.
 	tasks := runner.NewTaskRegistry()
 	runCfg := runner.Config{
-		RunnerID:                   runnerID,
-		Tasks:                      tasks,
-		ProcessCtx:                 ctx,
-		AllowedRoots:               rootPaths(roots),
-		MaxTasks:                   cfg.MaxTasks,
-		Hostname:                   hostname,
-		Profiles:                   cfg.Profiles,
-		Logger:                     slog.Default(),
-		HostLog:                    hostLogReader,
-		ServerPubKey:               serverPubKey,
-		RunnerKey:                  runnerKey,
-		NotEnrolledOnce:            new(sync.Once),
-		NoWorktree:                 cfg.NoWorktree,
-		ForceInjectHarnessSettings: cfg.ForceInjectHarnessSettings,
-		AgentSkillsFS:              agentSkillsFS,
-		PingInterval:               cfg.PingInterval,
+		RunnerID:        runnerID,
+		Tasks:           tasks,
+		ProcessCtx:      ctx,
+		Roots:           roots,
+		MaxTasks:        cfg.MaxTasks,
+		Hostname:        hostname,
+		Profiles:        cfg.Profiles,
+		Logger:          slog.Default(),
+		HostLog:         hostLogReader,
+		ServerPubKey:    serverPubKey,
+		RunnerKey:       runnerKey,
+		NotEnrolledOnce: new(sync.Once),
+		AgentSkillsFS:   agentSkillsFS,
+		PingInterval:    cfg.PingInterval,
 		// runner kick: end the tasks, close the connection, exit 0. Dial
 		// mode's PersistLoop does not reconnect after the cancel; listen
 		// mode's ListenAndServe drains and returns.

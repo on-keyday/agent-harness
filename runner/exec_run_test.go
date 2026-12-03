@@ -22,7 +22,7 @@ func TestExecRunDir(t *testing.T) {
 	id := "0123456789abcdef0123456789abcdef"
 	wt := filepath.Join(repo, ".harness-worktrees", id)
 
-	dir, ok := s.execRunDir(repo, id)
+	dir, ok := s.execRunDir(repo, id, false)
 	if dir != wt {
 		t.Errorf("dir = %q, want the task's worktree %q", dir, wt)
 	}
@@ -37,13 +37,13 @@ func TestExecRunDir(t *testing.T) {
 	// exists and holds no .git, and a command run in it would act on something
 	// that is not the task's tree while reporting success. Same predicate
 	// git_query uses (isWorktreeRoot).
-	if _, ok := s.execRunDir(repo, id); ok {
+	if _, ok := s.execRunDir(repo, id, false); ok {
 		t.Error("a directory with no .git entry must not count as a worktree")
 	}
 	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: /elsewhere\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.execRunDir(repo, id); !ok {
+	if _, ok := s.execRunDir(repo, id, false); !ok {
 		t.Error("a real worktree checkout must be reported")
 	}
 }
@@ -62,7 +62,7 @@ func TestExecRunDirRejectsAFile(t *testing.T) {
 	if err := os.WriteFile(wt, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.execRunDir(repo, id); ok {
+	if _, ok := s.execRunDir(repo, id, false); ok {
 		t.Error("a plain file must not count as a worktree")
 	}
 }
@@ -74,9 +74,9 @@ func TestExecRunDirRejectsAFile(t *testing.T) {
 func TestExecRunDirNoWorktreeMode(t *testing.T) {
 	repo := t.TempDir()
 	id := "0123456789abcdef0123456789abcdef"
-	s := &Session{NoWorktree: true}
+	s := &Session{}
 
-	dir, ok := s.execRunDir(repo, id)
+	dir, ok := s.execRunDir(repo, id, true)
 	if dir != repo {
 		t.Errorf("dir = %q, want the repo itself %q", dir, repo)
 	}
@@ -87,7 +87,7 @@ func TestExecRunDirNoWorktreeMode(t *testing.T) {
 	// No .git required here: the repo is the agent's cwd in this mode whether
 	// or not it is a checkout, and demanding one would refuse the very setup
 	// the mode exists for.
-	if _, ok := (&Session{NoWorktree: true}).execRunDir(filepath.Join(repo, "nope"), id); ok {
+	if _, ok := (&Session{}).execRunDir(filepath.Join(repo, "nope"), id, true); ok {
 		t.Error("a repo path that does not exist must still be refused")
 	}
 }
