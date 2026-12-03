@@ -2,6 +2,13 @@
 
 Date: 2026-12-04. Line references are to `main` at `db9b6193`.
 
+**Status: ON HOLD (operator, 2026-12-04). Rewrite before building.** Running
+the placement scenarios (`scripts/placement-scenarios.py`) against the current
+code led to "One runner per machine" (`docs/backlog.md`), which removes the
+case most of §5.3 and D9 are about: several runners of one machine serving one
+repo. This design is redone on that premise once the runners are
+consolidated; it is kept as the record of what was decided and why.
+
 A task sees the fleet's runners today exactly when it sees every task. This
 design gives runner visibility its own capability bit, `runner_view`, applies
 it to every answer that names a runner, and says where a task that may not see

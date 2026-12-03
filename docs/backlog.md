@@ -734,3 +734,63 @@ bit comes first, deciding only who sees runners; the range waits until the
 task–runner relation is defined. Revisit when a fleet runs all its agents
 sandboxed, when two runners come to serve one repo path, or with pillar D's
 provisioned runners.
+
+**Update (operator, 2026-12-04):** the `runner_view` bit is on hold too. Both
+wait for "One runner per machine" below, which removes most of the cases this
+entry and the bit were designed around.
+
+---
+
+## One runner per machine
+
+**What.** A machine runs one runner, serving every repo of that machine
+through its `--roots`, the way a node runs one kubelet. Today the operator's
+main machine runs one runner per repo.
+
+**DECIDED (operator, 2026-12-04): this is the direction.** The per-repo
+slots are history, not need: restart-all is the usual way to restart, keeping
+some slots up while restarting others is occasional, and the slots' other
+purpose — showing that many runners on one server do not break it — is met.
+
+**Evidence** (2026-12-03, the argv of the 11 runners on one machine, compared
+flag by flag): every flag is the same on all of them except `--roots` (one
+repo each), `--no-worktree` (set on 3), one `--hostname` (a sandbox slot) and
+one bash-only agent set. So the only per-repo setting that needs a slot of its
+own is whether the repo gets a worktree.
+
+**Why it matters beyond tidiness.** The design distortions found while
+designing runner visibility (the entry above, and the authz gate findings
+F4/F5) mostly come from a runner being a slot rather than a machine:
+
+- several runners of one machine share a hostname, so `--host` cannot pick
+  one and the open is answered ambiguous (`scripts/placement-scenarios.py`,
+  scenarios `one-machine-*` and `herd`);
+- "same machine" can only be guessed from a shared enrolled key;
+- the hostname is used both to name one pet and to name a herd.
+
+With a runner per machine, a runner is a machine, the hostname names it, and
+the only choice left to placement is between machines.
+
+**What it needs, in order:**
+
+1. **Worktree mode per repo, not per runner.** `--no-worktree` becomes an
+   attribute of a root (design in progress, 2026-12-04), so the three
+   `--no-worktree` slots can join the others.
+2. **Roots changeable without a restart.** With one runner per machine, a
+   restart ends every agent on the machine (the runner is their parent), so
+   adding or removing a repo must not need one. Today the roots are sent once,
+   in `RunnerHello.allowed_roots` (`runner/connect.go:588`), and the server
+   keeps them from registration (`server/runner_handler.go:619`); a change
+   needs a message of its own and the runner's own gates reading the live set.
+   A running task whose root is removed keeps running; new opens there are
+   refused.
+3. **Consolidate the slots** (operations: `/runner-up`, the autostart units),
+   deciding whether the sandbox slot stays apart as an all-sandbox runner.
+4. Then the runner visibility and placement designs are redone on this
+   premise (the entry above; the on-hold `runner_view` spec).
+
+**What it costs.** A runner restart ends every agent on its machine. Accepted
+for now (restarts are mostly restart-all); the answer if it starts to hurt is
+a runner whose restart its agents survive — a per-task supervisor holding the
+PTY, as a container shim does for kubelet — extending the server-restart hold
+to runner restarts.
