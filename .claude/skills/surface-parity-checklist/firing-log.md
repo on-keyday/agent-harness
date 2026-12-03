@@ -4754,3 +4754,23 @@ omitted: S4 under `--firewall` (ip mode) and a region other than us-east-1
          the container (unmeasured); `check_agent_releases.py` has no kiro
          source (not on this list, noted so it is not read as covered).
 missed:  —
+
+### 2026-12-04 (pre-landing) — roots file: per-root worktree / inject, the open's choice, worktree_mode
+
+1–39 for a runner field (per-root modes), two open options
+(`--worktree` / `--inject` pairs) and a capability bit.
+done:    1, 2, 5 (TUI background / resume / schedule form), 6 (Compose
+         selects, the Resume… dialog, schedule-edit "default" only while none
+         is stored), 11, 12, 15, 18, 18a (first root keeps its mark; the path
+         is truncated, not the mark), 22, 23 (`rootLabels` beside raw
+         `roots`), 24, 25, 26, 27, 28, 28a, 30, 32 (`cli.RootLabel`), 33, 34a,
+         35 (operations.md "Runner roots", architecture.md), 36, 37 (spec §8),
+         39 (§5.6 walked: the startup log did not name the roots file — fixed
+         in this walk).
+omitted: 4 (r/R carry no choice; `y`'s prefilled line takes the flags),
+         16/17/20 (a task's recorded worktree mode is displayed nowhere; only
+         `+skills` shows its injection — not in the spec's surfaces),
+         31 (marks only on a root that differs from the default, per the
+         spec; unmarked is ambiguous only for a runner that declared no
+         modes — put to the operator).
+missed:  —

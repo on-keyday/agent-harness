@@ -163,8 +163,10 @@ func (m *BgFormModel) reset(purpose bgFormPurpose) {
 	m.fields[bgFieldDeadline].SetValue(defaultBgDeadline)
 	m.fields[bgFieldRecord].Placeholder = "default (default|on|off)"
 	m.fields[bgFieldPty].Placeholder = "default (default|on|off)"
-	m.fields[bgFieldWorktree].Placeholder = "default: the root's (default|on|off; needs worktree_mode)"
-	m.fields[bgFieldInject].Placeholder = "default: the root's (default|on|off; needs worktree_mode)"
+	// default: the task's recorded mode, or its root's. The field is 30
+	// cells wide, so the placeholder says only what to type.
+	m.fields[bgFieldWorktree].Placeholder = "default (default|on|off)"
+	m.fields[bgFieldInject].Placeholder = "default (default|on|off)"
 	m.fields[bgFieldArgs].Placeholder = "none (shell-quoted, e.g. --toolchain=go --history-window)"
 	m.fields[bgFieldArgs].CharLimit = 4096
 	m.setFocus(-1)

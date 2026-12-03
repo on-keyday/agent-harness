@@ -165,9 +165,9 @@ func spawnFlags(k spawnKind) []Flag {
 		// Neither = the root's on the runner it lands on (a resume: the
 		// task's recorded mode); naming one needs worktree_mode.
 		Flag{Name: "worktree", Type: FlagBool, Default: false, Field: "Worktree",
-			Help: "run the task in its own git worktree, whatever its root's setting (needs worktree_mode; a resume moves it into a worktree, without its conversation)"},
+			Help: "run the task in its own git worktree, whatever its root's setting (needs worktree_mode). On a resume of a worktree-less task: not with --resume-conversation; the worktree starts from the repo's HEAD (or re-attaches harness/<id>), and uncommitted changes in the repo are not carried over"},
 		Flag{Name: "no-worktree", Type: FlagBool, Default: false, Field: "NoWorktree",
-			Help: "run the task in the repo itself, no worktree, whatever its root's setting (needs worktree_mode)"},
+			Help: "run the task in the repo itself, no worktree, whatever its root's setting (needs worktree_mode). On a resume of a worktree task: not with --resume-conversation; its branch harness/<id>, and its worktree if it held uncommitted changes, stay behind where the agent does not see them"},
 		Flag{Name: "inject", Type: FlagBool, Default: false, Field: "Inject",
 			Help: "write the harness settings and skills into the task's directory, whatever its root's setting (needs worktree_mode)"},
 		Flag{Name: "no-inject", Type: FlagBool, Default: false, Field: "NoInject",

@@ -408,6 +408,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
 		os.Exit(1)
 	}
+	// Each root's mode is logged as "runner config" at connect; the file is
+	// named here, since the runner package never sees it.
+	if cfg.RootsFile != "" {
+		slog.Info("roots file", "path", cfg.RootsFile, "roots", len(roots))
+	}
 	// A worktree root that cannot give a task a worktree is warned about, not
 	// refused: it can be fixed later (git init, a commit) with no restart, and
 	// every open checks it again (roots-file spec D12).

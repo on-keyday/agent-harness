@@ -189,7 +189,11 @@ one address it actually connected on, never the list.
 
 By default the runner creates a `git worktree` per task under
 `<repo>/.harness-worktrees/<task-id>/` and runs the agent in that
-isolated checkout. Two flags adjust this:
+isolated checkout. Two flags adjust this for every root of a `--roots`
+runner; a roots file (`--roots-file`) sets the same two things per root
+instead — see [Runner roots](operations.md#runner-roots). A task's mode is
+recorded at its first run and kept; an opener holding `worktree_mode` may
+choose it (`--worktree` / `--no-worktree`, `--inject` / `--no-inject`).
 
 - `--no-worktree`: skip worktree creation and run each task directly
   in the bound repo path (the request's `--repo`, which must match
@@ -207,19 +211,21 @@ isolated checkout. Two flags adjust this:
   persist after task end (no auto-cleanup); manage them manually if
   desired.
 
-However these two resolve, the runner declares the outcome
-(`!--no-worktree || --force-inject-harness-settings`) in its
-`RunnerHello`. The server stamps that bit onto **every task it assigns**
-to the runner, so it is visible per task as the `+skills` suffix on the
+However these resolve, the runner declares each root's worktree mode and
+injection in its `RunnerHello`. The server records the task's own at its
+first run (its root's, or the opener's choice), so whether a task was
+injected is visible per task as the `+skills` suffix on the
 `agent=` column in `ls`, the TUI Agent column and its `d` detail popup,
 and the WebUI task rows — plus a per-task `skills_injected` bool in
 `ls --json` / `session ls`. It rides on the task rather than being
 joined from the RUNNERS section because a caller whose visibility rank
 is below `global` is served no runners at all, and a confined agent judging whether a peer
 follows the agentboard conventions is the main reader. Two limits worth
-knowing: it is a *declaration* of how the runner is configured (the
-injection write itself is warn-only), and a task with no runner yet
-carries no marker — absent is "unknown", not "bare agent".
+knowing: it is a *declaration* of the task's setting (the injection write
+itself is warn-only), and a task with no runner yet carries no marker —
+absent is "unknown", not "bare agent". A runner row's own `+skills` means
+every one of its roots injects; `ls` marks a root that differs from the
+default (`[no-worktree]`, `[no-skills]`, `[no-worktree,skills]`).
 
 ### Where the injected skills come from
 

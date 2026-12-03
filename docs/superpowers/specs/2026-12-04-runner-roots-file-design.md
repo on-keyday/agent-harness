@@ -285,3 +285,32 @@ options and the new bit.
 
 - Field names in the schema and in `--json`, and the exact marks in `ls`.
 - How the commits are split.
+
+## 8. Amendment — decided while building (2026-12-04)
+
+Each was decided by the builder and is listed so this document matches what
+shipped; none changes a decision of §3.
+
+- **A schedule's choice is shown and edited by halves.** `ScheduleDetail`
+  carries the stored `layout` (`schedule show`, its `--json`, and the TUI and
+  WebUI schedule forms read it). An edit naming one half keeps the other
+  stored half. A stored half can be changed but not cleared back to the
+  root's — the spec has no way to say "clear" — so the forms refuse that edit
+  rather than drop it.
+- **Where the choice is offered.** CLI: `session new`, `schedule new` /
+  `edit`. TUI: the background form (`N`), its resume, the schedule form, and
+  the command line; the TUI has no form for a foreground open, so a
+  foreground choice there is typed (`session new --no-worktree …`, or `y`'s
+  prefilled resume line). WebUI: Compose (both tabs, every kind — a
+  directory is made for an event-stream task too), the Resume… dialog, and
+  the command input. A switch of a running task to background offers neither.
+- **The flags conflict with `--exact`** at parse time, as the server's
+  `resume_exact_mismatch` would refuse them anyway.
+- **`ls` marks**: `[no-worktree]`, `[no-skills]`, `[no-worktree,skills]`; a
+  root at the defaults, or of a runner that declared no modes, is unmarked.
+  `ls --json` has `root_modes: [{path, worktree, inject}]` only for a runner
+  that declared them. The TUI runners table shows the first root with its
+  mark (the path is truncated, never the mark); the runner detail lists
+  every root.
+- **The startup log** names the file (`roots file`) when `--roots-file` is
+  given; each root's mode is in the `runner config` line at connect.
