@@ -93,3 +93,40 @@ func TestLookupRoot(t *testing.T) {
 		t.Fatal("/a/c matched a root it is only under")
 	}
 }
+
+// Roots-reload spec R5: the file may carry max_tasks, 1..65535.
+func TestParseRootsConfigMaxTasks(t *testing.T) {
+	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/a"}]}`))
+	if err != nil || c.MaxTasks != 0 {
+		t.Fatalf("absent: %+v %v", c, err)
+	}
+	c, err = ParseRootsConfig([]byte(`{"max_tasks":24,"roots":[{"path":"/a"}]}`))
+	if err != nil || c.MaxTasks != 24 || len(c.Roots) != 1 {
+		t.Fatalf("24: %+v %v", c, err)
+	}
+	for _, bad := range []string{`0`, `-1`, `65536`, `"8"`, `1.5`} {
+		if _, err := ParseRootsConfig([]byte(`{"max_tasks":` + bad + `,"roots":[{"path":"/a"}]}`)); err == nil || !strings.Contains(err.Error(), "max_tasks") {
+			t.Errorf("max_tasks %s: %v, want an error naming max_tasks", bad, err)
+		}
+	}
+}
+
+func TestEffectiveMaxTasks(t *testing.T) {
+	if n := EffectiveMaxTasks(RootsConfig{MaxTasks: 24}, 4); n != 24 {
+		t.Errorf("file 24, flag 4: %d", n)
+	}
+	if n := EffectiveMaxTasks(RootsConfig{}, 4); n != 4 {
+		t.Errorf("no key, flag 4: %d", n)
+	}
+}
+
+func TestMarshalRootsConfigMaxTasks(t *testing.T) {
+	in := RootsConfig{Roots: []Root{{Path: "/a", Worktree: true, Inject: true}}, MaxTasks: 6}
+	got, err := ParseRootsConfig(MarshalRootsConfig(in))
+	if err != nil || got.MaxTasks != 6 {
+		t.Fatalf("round trip: %+v %v", got, err)
+	}
+	if b := MarshalRootsConfig(RootsConfig{Roots: in.Roots}); strings.Contains(string(b), "max_tasks") {
+		t.Fatalf("no max_tasks written: %s", b)
+	}
+}

@@ -45,13 +45,13 @@ func parseRootsFlag(s string) ([]string, error) {
 // --no-worktree / --force-inject-harness-settings as before. explicit holds
 // the flags set on the command line (--roots has a default, so its value
 // alone cannot say whether it was given).
-func resolveRoots(c *mainConfig, explicit map[string]bool) ([]runner.Root, error) {
+func resolveRoots(c *mainConfig, explicit map[string]bool) (runner.RootsConfig, error) {
 	if c.RootsFile == "" {
 		paths, err := parseRootsFlag(c.Roots)
 		if err != nil {
-			return nil, err
+			return runner.RootsConfig{}, err
 		}
-		return runner.RootsFromFlags(paths, c.NoWorktree, c.ForceInjectHarnessSettings), nil
+		return runner.RootsConfig{Roots: runner.RootsFromFlags(paths, c.NoWorktree, c.ForceInjectHarnessSettings)}, nil
 	}
 	for _, conflict := range []struct {
 		flag string
@@ -62,21 +62,21 @@ func resolveRoots(c *mainConfig, explicit map[string]bool) ([]runner.Root, error
 		{"--force-inject-harness-settings", c.ForceInjectHarnessSettings},
 	} {
 		if conflict.set {
-			return nil, fmt.Errorf("%s and --roots-file contradict each other: the file names every root and its mode", conflict.flag)
+			return runner.RootsConfig{}, fmt.Errorf("%s and --roots-file contradict each other: the file names every root and its mode", conflict.flag)
 		}
 	}
 	data, err := os.ReadFile(c.RootsFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("--roots-file %s does not exist; make one with: %s", c.RootsFile, writeRootsFileUsage)
+		return runner.RootsConfig{}, fmt.Errorf("--roots-file %s does not exist; make one with: %s", c.RootsFile, writeRootsFileUsage)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("--roots-file %s: %w", c.RootsFile, err)
+		return runner.RootsConfig{}, fmt.Errorf("--roots-file %s: %w", c.RootsFile, err)
 	}
-	roots, err := runner.ParseRootsFile(data)
+	rc, err := runner.ParseRootsConfig(data)
 	if err != nil {
-		return nil, fmt.Errorf("--roots-file %s: %w", c.RootsFile, err)
+		return runner.RootsConfig{}, fmt.Errorf("--roots-file %s: %w", c.RootsFile, err)
 	}
-	return roots, nil
+	return rc, nil
 }
 
 // writeRootsFileAction is --write-roots-file: the roots the flags describe,
@@ -93,7 +93,13 @@ func writeRootsFileAction(c *mainConfig, explicit map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	data := runner.MarshalRootsFile(runner.RootsFromFlags(paths, c.NoWorktree, c.ForceInjectHarnessSettings))
+	rc := runner.RootsConfig{Roots: runner.RootsFromFlags(paths, c.NoWorktree, c.ForceInjectHarnessSettings)}
+	// An explicit --max-tasks moves into the file, so the converted runner
+	// needs no flag (roots-reload spec R8).
+	if explicit["max-tasks"] {
+		rc.MaxTasks = c.MaxTasks
+	}
+	data := runner.MarshalRootsConfig(rc)
 	if err := os.MkdirAll(filepath.Dir(c.WriteRootsFile), 0o755); err != nil {
 		return fmt.Errorf("--write-roots-file %s: %w", c.WriteRootsFile, err)
 	}

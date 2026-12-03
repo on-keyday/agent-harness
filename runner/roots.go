@@ -23,7 +23,27 @@ type Root struct {
 const maxRoots = 255
 
 type rootsFileJSON struct {
-	Roots *[]rootEntryJSON `json:"roots"`
+	MaxTasks *int             `json:"max_tasks,omitempty"`
+	Roots    *[]rootEntryJSON `json:"roots"`
+}
+
+// RootsConfig is what a roots file says: the roots and, when the file has
+// the key, max_tasks (0 = the file has none; roots-reload spec R5).
+type RootsConfig struct {
+	Roots    []Root
+	MaxTasks int
+}
+
+// maxMaxTasks is RunnerHello.max_tasks' range (u16).
+const maxMaxTasks = 65535
+
+// EffectiveMaxTasks is the runner's max_tasks: the file's when it has one,
+// else --max-tasks (roots-reload spec R5).
+func EffectiveMaxTasks(c RootsConfig, flag int) int {
+	if c.MaxTasks > 0 {
+		return c.MaxTasks
+	}
+	return flag
 }
 
 type rootEntryJSON struct {
@@ -32,36 +52,43 @@ type rootEntryJSON struct {
 	Inject   *bool   `json:"inject,omitempty"`
 }
 
-// ParseRootsFile reads a roots file (spec §5.1). Every problem is an error
-// naming it; nothing falls back to a default root.
+// ParseRootsFile is ParseRootsConfig's roots.
 func ParseRootsFile(data []byte) ([]Root, error) {
+	c, err := ParseRootsConfig(data)
+	return c.Roots, err
+}
+
+// ParseRootsConfig reads a roots file (roots-file spec §5.1, roots-reload
+// §5.1). Every problem is an error naming it; nothing falls back to a default
+// root.
+func ParseRootsConfig(data []byte) (RootsConfig, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var f rootsFileJSON
 	if err := dec.Decode(&f); err != nil {
-		return nil, fmt.Errorf("roots file: %w (want {\"roots\": [{\"path\": ...}, ...]})", err)
+		return RootsConfig{}, fmt.Errorf("roots file: %w (want {\"roots\": [{\"path\": ...}, ...]})", err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("roots file: more than one JSON value")
+		return RootsConfig{}, errors.New("roots file: more than one JSON value")
 	}
 	if f.Roots == nil || len(*f.Roots) == 0 {
-		return nil, errors.New("roots file: \"roots\" must list at least one root")
+		return RootsConfig{}, errors.New("roots file: \"roots\" must list at least one root")
 	}
 	if len(*f.Roots) > maxRoots {
-		return nil, fmt.Errorf("roots file: %d roots, at most %d", len(*f.Roots), maxRoots)
+		return RootsConfig{}, fmt.Errorf("roots file: %d roots, at most %d", len(*f.Roots), maxRoots)
 	}
 	seen := map[string]bool{}
 	out := make([]Root, 0, len(*f.Roots))
 	for i, e := range *f.Roots {
 		if e.Path == nil || *e.Path == "" {
-			return nil, fmt.Errorf("roots file: root %d has no \"path\"", i)
+			return RootsConfig{}, fmt.Errorf("roots file: root %d has no \"path\"", i)
 		}
 		if !filepath.IsAbs(*e.Path) {
-			return nil, fmt.Errorf("roots file: root %q is not an absolute path", *e.Path)
+			return RootsConfig{}, fmt.Errorf("roots file: root %q is not an absolute path", *e.Path)
 		}
 		p := cleanRoot(*e.Path)
 		if seen[p] {
-			return nil, fmt.Errorf("roots file: root %q is listed twice", p)
+			return RootsConfig{}, fmt.Errorf("roots file: root %q is listed twice", p)
 		}
 		seen[p] = true
 		r := Root{Path: p, Worktree: true}
@@ -74,7 +101,14 @@ func ParseRootsFile(data []byte) ([]Root, error) {
 		}
 		out = append(out, r)
 	}
-	return out, nil
+	c := RootsConfig{Roots: out}
+	if f.MaxTasks != nil {
+		if *f.MaxTasks < 1 || *f.MaxTasks > maxMaxTasks {
+			return RootsConfig{}, fmt.Errorf("roots file: max_tasks %d, want 1..%d", *f.MaxTasks, maxMaxTasks)
+		}
+		c.MaxTasks = *f.MaxTasks
+	}
+	return c, nil
 }
 
 // cleanRoot is what --roots does to an entry once it is absolute: the wire
@@ -94,9 +128,16 @@ func RootsFromFlags(paths []string, noWorktree, forceInject bool) []Root {
 	return out
 }
 
-// MarshalRootsFile writes roots in the file's shape, naming a mode only where
-// it differs from the default, so the file reads as the exceptions it holds.
+// MarshalRootsFile is MarshalRootsConfig without max_tasks.
 func MarshalRootsFile(roots []Root) []byte {
+	return MarshalRootsConfig(RootsConfig{Roots: roots})
+}
+
+// MarshalRootsConfig writes a roots file, naming a mode only where it differs
+// from the default, so the file reads as the exceptions it holds; max_tasks
+// only when set.
+func MarshalRootsConfig(c RootsConfig) []byte {
+	roots := c.Roots
 	entries := make([]rootEntryJSON, len(roots))
 	for i, r := range roots {
 		p := r.Path
@@ -110,7 +151,12 @@ func MarshalRootsFile(roots []Root) []byte {
 			entries[i].Inject = &v
 		}
 	}
-	b, err := json.MarshalIndent(rootsFileJSON{Roots: &entries}, "", "  ")
+	f := rootsFileJSON{Roots: &entries}
+	if c.MaxTasks > 0 {
+		n := c.MaxTasks
+		f.MaxTasks = &n
+	}
+	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		panic("runner: roots file does not marshal: " + err.Error()) // plain structs; cannot fail
 	}

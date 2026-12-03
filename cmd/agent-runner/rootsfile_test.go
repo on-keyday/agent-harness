@@ -54,7 +54,7 @@ func TestMissingRootsFileNamesTheWriter(t *testing.T) {
 func TestRootsFromFlagsUnchanged(t *testing.T) {
 	got, err := resolveRoots(rootsCfg("/a, /b/", "", true, true), map[string]bool{"roots": true})
 	want := []runner.Root{{Path: "/a", Worktree: false, Inject: true}, {Path: "/b", Worktree: false, Inject: true}}
-	if err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
+	if err != nil || fmt.Sprint(got.Roots) != fmt.Sprint(want) {
 		t.Fatalf("roots = %+v, %v; want %+v", got, err, want)
 	}
 }
@@ -68,7 +68,7 @@ func TestWriteRootsFileRoundTrip(t *testing.T) {
 	}
 	back, err := resolveRoots(rootsCfg(".", file, false, false), nil)
 	want := runner.RootsFromFlags([]string{"/a", "/b"}, true, false)
-	if err != nil || fmt.Sprint(back) != fmt.Sprint(want) {
+	if err != nil || fmt.Sprint(back.Roots) != fmt.Sprint(want) {
 		t.Fatalf("read back %+v, %v; want %+v", back, err, want)
 	}
 	if err := writeRootsFileAction(c, map[string]bool{"roots": true}); err == nil || !strings.Contains(err.Error(), "exists") {
@@ -85,5 +85,29 @@ func TestWriteRootsFileNeedsRoots(t *testing.T) {
 	c.RootsFile = "/x.json"
 	if err := writeRootsFileAction(c, map[string]bool{"roots": true}); err == nil || !strings.Contains(err.Error(), "--roots-file") {
 		t.Fatalf("err = %v, want a refusal of --roots-file with --write-roots-file", err)
+	}
+}
+
+// Roots-reload spec R8: --max-tasks given explicitly is written into the file.
+func TestWriteRootsFileWritesMaxTasks(t *testing.T) {
+	dir := t.TempDir()
+	with := filepath.Join(dir, "with.json")
+	c := rootsCfg("/a", "", false, false)
+	c.WriteRootsFile, c.MaxTasks = with, 6
+	if err := writeRootsFileAction(c, map[string]bool{"roots": true, "max-tasks": true}); err != nil {
+		t.Fatal(err)
+	}
+	back, err := resolveRoots(rootsCfg(".", with, false, false), nil)
+	if err != nil || back.MaxTasks != 6 {
+		t.Fatalf("explicit --max-tasks: %+v %v", back, err)
+	}
+	without := filepath.Join(dir, "without.json")
+	c = rootsCfg("/a", "", false, false)
+	c.WriteRootsFile, c.MaxTasks = without, 6
+	if err := writeRootsFileAction(c, map[string]bool{"roots": true}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(without); strings.Contains(string(b), "max_tasks") {
+		t.Fatalf("--max-tasks not given, yet written: %s", b)
 	}
 }
