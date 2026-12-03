@@ -62,6 +62,11 @@ type RunnerEntry struct {
 	// profiles — HasProfile/DefaultProfile fall back to AgentBin in that case.
 	AgentProfiles  []string
 	SkillsInjected bool // from RunnerHello.skills_injected
+	// RootModes are the per-root modes the hello declared, one per
+	// AllowedRoots entry in the same order (roots-file spec D4); nil for a
+	// runner from before them, which is never sent a task's recorded mode on
+	// an open (§5.4) and whose tasks get no recorded mode at assignment.
+	RootModes []protocol.TaskWorkMode
 	// Transcripts: the runner answers transcript requests (RunnerHello's
 	// transcripts bit, pillar B). One without it is never sent one: an unknown
 	// request type makes it drop the connection.
@@ -127,6 +132,21 @@ func (e *RunnerEntry) snapshot() RunnerEntry {
 // takes reports whether the runner's key binding admits taskID (hex): any
 // task when unbound; when bound, only a task in the binding, never "" (no task
 // yet), which matches no binding.
+// rootMode is the mode of the root repo equals (protocol.RootMatches, as
+// Candidates matches it), false for a runner without per-root modes or a repo
+// that is none of its roots.
+func (e RunnerEntry) rootMode(repo string) (protocol.TaskWorkMode, bool) {
+	if e.RootModes == nil {
+		return protocol.TaskWorkMode{}, false
+	}
+	for i, root := range e.AllowedRoots {
+		if i < len(e.RootModes) && protocol.RootMatches(root, repo) {
+			return e.RootModes[i], true
+		}
+	}
+	return protocol.TaskWorkMode{}, false
+}
+
 func (e RunnerEntry) takes(taskID string) bool {
 	if e.Bound == nil {
 		return true

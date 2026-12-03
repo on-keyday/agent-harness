@@ -2735,6 +2735,10 @@ func toRunnerInfo(r RunnerEntry) protocol.RunnerInfo {
 		roots[i] = ar
 	}
 	info.SetAllowedRoots(roots)
+	if r.RootModes != nil {
+		info.SetRootModesPresent(true)
+		info.SetRootModes(r.RootModes)
+	}
 
 	// Populate ActiveTasks.
 	activeTasks := make([]protocol.ActiveTaskRef, 0, len(r.ActiveTasks))
