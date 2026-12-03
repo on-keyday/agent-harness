@@ -207,10 +207,10 @@ request that creates a task:
 
 - without the presence bit: stamps the root's modes (§5.4);
 - with it: requires the new bit (D11), then stamps the requested values;
-- on a resume: refuses the presence bit with the status a resume setting
-  gets today (`resume_exact_mismatch`'s neighbour for a plain resume is the
-  builder's to pick from the existing statuses), since the mode is the task's
-  for its life (D8).
+- on a resume: refuses the presence bit with a new status, `mode_on_resume`,
+  whose message says the mode was fixed when the task was created (D8). A
+  combination the open cannot honour has a status of its own here, as
+  `conditions_without_background` and `oneshot_stream` do.
 
 The bit is default-off and attenuated like every other; the operator holds
 it. The caps vocabulary gives it `ScopeNone`.
