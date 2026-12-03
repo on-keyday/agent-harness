@@ -465,13 +465,16 @@ flags the slot has now, then edit it:
 ```
 
 and pass `--roots-file <path>` instead of those three flags (together they are
-refused at startup). For a registered slot, keep the file somewhere stable:
-the unit carries its path.
+refused at startup). Use `<path>` = `<home>/.config/harness/roots/<tag>.json`
+(beside `runner-key`, on every OS): the registered unit carries the path, so
+it must not move.
 
-**Adding or changing a root:** edit the file, then restart the slot
-(`scripts/restart.sh agent-runner-<tag>`). The file is read at startup only. A
-restart ends the slot's running agents; a task keeps the worktree mode it first
-ran with whatever the file now says.
+**Adding or changing a root, or `max_tasks`:** edit the file and save. The
+runner rereads it within a few seconds — no restart, no agent stopped. A
+removed root takes no new work while its running tasks carry on; a task keeps
+the worktree mode it first ran with whatever the file now says. Check
+`harness-cli ls`: the runner row shows the new roots, or
+`roots_file_error="…"` when the file did not read (the old roots stay in use).
 
 ### Corner cases for `persist`
 

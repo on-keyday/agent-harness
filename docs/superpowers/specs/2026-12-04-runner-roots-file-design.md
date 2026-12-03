@@ -326,6 +326,10 @@ shipped; none changes a decision of §3.
   an opener's choice stays pending for the next run on a runner that can
   honour it (not refused, not shown as applied), `+skills` is that runner's,
   and the mode is recorded from where the run started (§5.4 correction).
+- **D9 is revisited by `2026-12-04-runner-roots-reload-design.md`**: the file
+  is reread while the runner runs, and holds `max_tasks` beside the roots
+  (R5 there). The suggested path D9 promised is now in `docs/operations.md`
+  and `/runner-up`: `<home>/.config/harness/roots/<slot>.json`.
 - **The conversation guard is in `TaskStore.Resume`** as well as the open
   handler, since a schedule's firing resumes without the handler: a firing
   whose stored layout would switch the bound task's worktree mode while

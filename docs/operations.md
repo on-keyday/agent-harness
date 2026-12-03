@@ -83,7 +83,23 @@ each root its own:
   from the flags you have, then edit it:
   `agent-runner --roots P,P [--no-worktree] [--force-inject-harness-settings] --write-roots-file FILE`
   (refuses to overwrite).
-- The file is read at startup only: after an edit, restart the slot.
+- The file is reread while the runner runs: a saved edit applies within a few
+  seconds (it is read once it has stopped changing for two 2-second polls),
+  with no restart and no task stopped. A removed root takes no new work;
+  tasks already running there keep running and keep `git diff`, `exec`,
+  transcripts and file transfer. A file that does not read — bad JSON, a
+  relative path, a missing file — changes nothing: the runner keeps the
+  roots in use, and the reason shows as `roots_file_error=` on its `ls` row
+  (`--json`: `roots_file_error`), with a `!` and a `roots file:` line in the
+  TUI runners table and detail, and under its roots in the WebUI. Fixing the
+  file clears it.
+- `"max_tasks": N` at the top of the file sets the runner's concurrency and
+  is reread like the roots; it wins over `--max-tasks`, which applies when
+  the file has none. Lowering it stops no running task; new work waits until
+  the count is under it.
+- Keep the file at `<home>/.config/harness/roots/<slot>.json`, beside
+  `runner-key`: the same rule on every OS (the home directory, not
+  `XDG_CONFIG_HOME` or `%APPDATA%`), one file per slot.
 - A worktree root must be the top of a git work tree with a commit. That is
   checked when a task opens, not at startup, so `git init` plus a first commit
   in a root makes it usable without a restart; until then an open there ends
