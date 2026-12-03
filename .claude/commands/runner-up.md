@@ -86,12 +86,20 @@ Arguments: $ARGUMENTS
    default seccomp profile, for a task that runs bubblewrap, rootless podman
    or `unshare`), `--allow-domain=D[,D…]` (let the task reach more hosts, in
    either firewall mode), `--default-domains` (put the shared GitHub/npm/PyPI
-   hosts back on the allowlist; `--no-default-domains` states the default), and `--omit-harness-cli` (drop the control-plane
-   bridge for full isolation). A contradictory pair
+   hosts back on the allowlist; `--no-default-domains` states the default),
+   `--runtime=gvisor` (gVisor's sentry serves the agent's syscalls instead of
+   the host kernel; memory is bounded by a systemd user scope), `--toolchain=NAME[,NAME…]`
+   (mount a named host toolchain from `scripts/sandbox/toolchains.json` so the
+   container can build and test), `--memory-seed=DIR` (expose a memory directory
+   read-only at `/run/harness-memory`), and `--omit-harness-cli` (drop the control-plane
+   bridge for full isolation; without it a wrapper that finds no `harness-cli`
+   on PATH exits 2). A contradictory pair
    (`--no-firewall` with either firewall flag, `--no-proxy-log` with
-   `--proxy-log`, `--default-domains` with `--no-default-domains`, any two of `--token-auth` / `--mount-auth` / `--inject-auth`)
+   `--proxy-log`, `--default-domains` with `--no-default-domains`, any two of `--token-auth` / `--mount-auth` / `--inject-auth`,
+   two different `--runtime` values)
    exits 2, and so do pi and claude under `--firewall` or `--no-firewall`
-   without `--mount-auth`, since only the proxy can inject — see
+   without `--mount-auth`, since only the proxy can inject, and `--runtime=gvisor`
+   with `--firewall` (gVisor has no ipset) — see
    `scripts/sandbox/README.md`.
    Because the roots
    usually overlap a broad existing slot (e.g. the `bash` runner serving

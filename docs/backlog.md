@@ -560,36 +560,6 @@ they fit, and the fix is in a part of the page that work did not touch.
 
 ---
 
-## Three small faults in the sandbox wrapper, older than gVisor
-
-**What.** In `scripts/sandbox/agent-in-podman.sh`:
-
-1. The harness-cli bridge does `hcli=$(command -v harness-cli 2>/dev/null)`
-   under `set -e`. With no `harness-cli` on PATH the wrapper exits 1 with no
-   message. The runner always provides one, so it bites only a direct
-   invocation (it bit the offline test, which now stubs one).
-2. The reaper logs `echo "$(date …) reaper: rm rc=$? …"`: `$(date)` runs
-   first, so `rc=` is always date's status, 0. The log then reads "rm rc=0"
-   next to "cannot remove container".
-3. The reaper loop runs while the cidfile exists. When podman's own `--rm`
-   cleanup removes the container and the cidfile between two attempts, the
-   loop ends with `removed=0`, so the history root is kept as if the
-   container were still there. The gVisor sentry-kill path now checks
-   `podman container exists` instead (spec
-   `2026-11-29-sandbox-gvisor-runtime-design.md` D12); the plain path does not.
-
-**Evidence** (2026-11-29, at `1188a6c5`): (1) `bash -x` of the wrapper under a
-PATH without harness-cli stops right after `++ command -v harness-cli`, rc 1;
-(2) the live wedge test's reaper log: `rm rc=0 … Error: cannot remove
-container …`; (3) read, and seen as the missing `removed` line in the same
-test before D12.
-
-**Why deferred.** Found while adding `--runtime=gvisor`; none is
-gVisor-specific and each is a separate one-line change to code the runc path
-shares.
-
----
-
 ## Hooks that name files outside the per-run claude config fail under injection
 
 **What.** Under credential injection (claude's default) the container's
@@ -608,30 +578,6 @@ failed` on an interactive start — identically under runc and gVisor.
 injection design's mount list, not the runtime. The choices (mount more of
 `~/.claude` read-only, mount whatever paths the hooks name, or drop hooks
 whose target is absent) are a decision about what a sandboxed claude may run.
-
----
-
-## Small follow-ups to `--runtime=gvisor`
-
-**What**, from the final review of `1188a6c5`:
-
-- `HARNESS_SANDBOX_MEMORY=0` passes the size check and becomes `MemoryMax=0`,
-  which kills the sandbox at start; under runc podman likely reads
-  `--memory 0` as unlimited (not verified). Refuse `0`.
-- The missing-runsc message says "and none on PATH" even when
-  `HARNESS_SANDBOX_RUNSC` is set, in which case PATH is not consulted.
-- `test_gvisor_missing_runsc_refused` fails on a host with `/usr/bin/runsc`:
-  point `HARNESS_SANDBOX_RUNSC` at a missing path instead.
-- `.claude/commands/runner-up.md` (wrapper controls, contradicting pairs) and
-  the top-level `README.md` sandbox paragraph list the wrapper's flags without
-  `--runtime` (both also lack `--toolchain` and `--memory-seed`).
-- The wrapper's header comment still says memory is always bounded with
-  `--memory/--memory-swap`.
-- `test_gvisor_scope_binding_follows_own_cgroup` can only take the branch of
-  the test process's own cgroup (bound inside a `.service`, unbound outside).
-
-**Why deferred.** None changes what a task gets on a host where the feature
-works; each is a few lines.
 
 ---
 

@@ -42,7 +42,8 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 #                       that quietly ran the wrong agent would look like the
 #                       right one in every listing.
 #   --omit-harness-cli  run with NO harness control plane in the container (full
-#                       isolation); default is to bridge harness-cli + HARNESS_* in.
+#                       isolation); default is to bridge harness-cli + HARNESS_* in,
+#                       and with no harness-cli on PATH that default exits 2.
 #   --firewall-proxy    the DEFAULT egress mode: deny-all + an in-container
 #                       allowlisting CONNECT proxy (cmd/sandbox-connect-proxy); the
 #                       agent gets no raw egress and its API/WebFetch funnel
@@ -141,9 +142,11 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 #                       "gVisor runtime" in README.md and
 #                       docs/superpowers/specs/2026-11-29-sandbox-gvisor-runtime-design.md.
 #
-# Container memory is bounded with --memory/--memory-swap (default 3g) so a
-# runaway build cannot push the host into global OOM. Override the limit with
-# HARNESS_SANDBOX_MEMORY in the runner's env; "none" removes the bound.
+# Container memory is bounded (default 3g) so a runaway build cannot push the
+# host into global OOM: under runc with --memory/--memory-swap, under gVisor
+# with a systemd user scope (see "Container memory bound" below). Override the
+# limit with HARNESS_SANDBOX_MEMORY in the runner's env; "none" removes the
+# bound, and a zero size is refused.
 # Agent selection comes from ARGV[0], not from a flag, and that is load-bearing.
 # The runner builds a fresh interactive launch as bin + args with NO argv
 # template at all (runner/agent_command.go buildInteractiveArgs returns `extra`
@@ -268,6 +271,18 @@ conflict() { echo "[agent-in-podman] $1 and $2 contradict each other" >&2; exit 
 [ "$inject_auth" = 1 ] && [ "$mount_auth" = 1 ] && conflict --inject-auth --mount-auth
 [ "$inject_auth" = 1 ] && [ "$token_auth" = 1 ] && conflict --inject-auth --token-auth
 [ "$default_domains" = 1 ] && [ "$no_default_domains_flag" = 1 ] && conflict --default-domains --no-default-domains
+
+# The control-plane bridge needs a harness-cli to mount. The runner always puts
+# one on PATH; a direct invocation may not, and the lookup used to run under
+# set -e far below, ending the wrapper with exit 1 and no message.
+hcli=""
+if [ "$bridge_cli" = 1 ]; then
+  hcli=$(command -v harness-cli 2>/dev/null || true)
+  if [ -z "$hcli" ]; then
+    echo "[agent-in-podman] no harness-cli on PATH to bridge into the container (the runner puts one there); pass --omit-harness-cli to run without the control plane" >&2
+    exit 2
+  fi
+fi
 fw_mode=proxy
 if [ "$firewall_proxy" = 1 ]; then fw_mode=proxy
 elif [ "$firewall" = 1 ]; then fw_mode=ip
@@ -315,6 +330,13 @@ runsc_bin=""
 mem_limit="${HARNESS_SANDBOX_MEMORY:-3g}"   # see "Container memory bound" below
 mem_note=""
 declare -a PODMAN_GLOBAL=() SCOPE=()
+# A zero size is no bound under runc and a kill at start under gVisor
+# (MemoryMax=0), so it is refused with the rest: "none" says "unbounded".
+if [ "$mem_limit" != none ] &&
+   { [[ ! "$mem_limit" =~ ^[0-9]+[bkmgBKMG]?$ ]] || [[ "$mem_limit" =~ ^0+[bkmgBKMG]?$ ]]; }; then
+  echo "[agent-in-podman] HARNESS_SANDBOX_MEMORY=$mem_limit: not a size above zero (want e.g. 3g, 512m, or none)" >&2
+  exit 2
+fi
 case "$runtime" in
   runc) ;;
   gvisor)
@@ -325,7 +347,11 @@ case "$runtime" in
     runsc_bin="${HARNESS_SANDBOX_RUNSC:-$(command -v runsc 2>/dev/null || true)}"
     [ -n "$runsc_bin" ] && runsc_bin=$(readlink -f -- "$runsc_bin" 2>/dev/null || true)
     if [ -z "$runsc_bin" ] || [ ! -x "$runsc_bin" ]; then
-      echo "[agent-in-podman] --runtime=gvisor: no executable runsc (HARNESS_SANDBOX_RUNSC=${HARNESS_SANDBOX_RUNSC:-<unset>} in the runner's env, and none on PATH)" >&2
+      if [ -n "${HARNESS_SANDBOX_RUNSC:-}" ]; then
+        echo "[agent-in-podman] --runtime=gvisor: HARNESS_SANDBOX_RUNSC=$HARNESS_SANDBOX_RUNSC (the runner's env) is not an executable runsc" >&2
+      else
+        echo "[agent-in-podman] --runtime=gvisor: no runsc on PATH (or set HARNESS_SANDBOX_RUNSC in the runner's env)" >&2
+      fi
       exit 2
     fi
     # ignore-cgroups: rootless runsc otherwise fails creating its cgroup through
@@ -347,10 +373,6 @@ case "$runtime" in
     #     with no reaper. Bound, it stops with the unit, as a runc task does.
     #     Measured: stopping the unit left no container and no sentry.
     if [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; then
-      if [[ ! "$mem_limit" =~ ^[0-9]+[bkmgBKMG]?$ ]]; then
-        echo "[agent-in-podman] --runtime=gvisor: HARNESS_SANDBOX_MEMORY=$mem_limit: not a size (want e.g. 3g, 512m, or none)" >&2
-        exit 2
-      fi
       mem_systemd=$(printf %s "$mem_limit" | sed 's/[bB]$//; s/k$/K/; s/m$/M/; s/g$/G/')
       # The probe creates a scope with the same bound and reads memory.max back
       # from inside it: a user manager without the memory controller delegated
@@ -1147,8 +1169,7 @@ declare -a TTY=()
 # the operator. Only a NEW container picks up a rebuild.
 declare -a CLI=()
 if [ "$bridge_cli" = 1 ]; then
-  hcli=$(command -v harness-cli 2>/dev/null)
-  [ -n "$hcli" ] && CLI+=( -v "$(readlink -f "$hcli"):/usr/local/bin/harness-cli:ro" )
+  CLI+=( -v "$(readlink -f "$hcli"):/usr/local/bin/harness-cli:ro" )
   while IFS='=' read -r name _; do
     case "$name" in
       # Host paths are not container mounts: the container has no such path.
@@ -1452,13 +1473,15 @@ setsid bash -c '
     polls=$((polls + 1))
     [ $((polls % 10)) -eq 0 ] && { export_rollouts; sync_config; }
   done
-  echo "$(date "+%F %T") reaper: wrapper $wrapper_pid gone cid=$(head -c12 "$cidfile" 2>/dev/null || echo no-cidfile)" >>"$log"
+  cid=$(cat "$cidfile" 2>/dev/null); short=${cid:0:12}
+  echo "$(date "+%F %T") reaper: wrapper $wrapper_pid gone cid=${short:-no-cidfile}" >>"$log"
   deadline=$((SECONDS + 60))
   removed=0
   [ -e "$cidfile" ] || removed=1   # podman never created a container
   while [ -e "$cidfile" ] && [ "$SECONDS" -lt "$deadline" ]; do
-    err=$(timeout 10 podman rm -f -i -t 1 --cidfile "$cidfile" 2>&1) && { echo "$(date "+%F %T") reaper: removed" >>"$log"; removed=1; break; }
-    echo "$(date "+%F %T") reaper: rm rc=$? ${err}" >>"$log"
+    err=$(timeout 10 podman rm -f -i -t 1 --cidfile "$cidfile" 2>&1); rc=$?
+    if [ "$rc" = 0 ]; then echo "$(date "+%F %T") reaper: removed" >>"$log"; removed=1; break; fi
+    echo "$(date "+%F %T") reaper: rm rc=$rc ${err}" >>"$log"
     # A wedged gVisor sandbox ignores podman'"'"'s SIGKILL and every rm fails;
     # killing its sentry (the container'"'"'s State.Pid) from inside podman'"'"'s
     # user namespace is what stopped one (measured 2026-11-29).
@@ -1485,6 +1508,16 @@ setsid bash -c '
     fi
     sleep 1
   done
+  # podman'"'"'s own --rm cleanup removes the container and the cidfile between
+  # two attempts, which ends the loop with removed=0 although nothing is left;
+  # the container itself decides (exists: 1 = gone).
+  if [ "$removed" = 0 ] && [ -n "$cid" ] && [ ! -e "$cidfile" ]; then
+    timeout 10 podman container exists "$cid"; erc=$?
+    if [ "$erc" = 1 ]; then
+      echo "$(date "+%F %T") reaper: removed (gone with its cidfile)" >>"$log"
+      removed=1
+    fi
+  fi
   rm -f "$cidfile"
   sync_config
   [ -n "$seccomp_file" ] && rm -f "$seccomp_file"

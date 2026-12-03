@@ -12,15 +12,39 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 WRAPPER = Path(__file__).resolve().parent / "agent-in-podman.sh"
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+
+
+def user_manager_runs_units():
+    try:
+        return subprocess.run([SYSTEMD_RUN, "--user", "--scope", "--quiet", "--collect", "true"],
+                              capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 STUB = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps([os.path.basename(sys.argv[0])] + sys.argv[1:]) + "\\n")
+if os.environ.get("STUB_PODMAN_RM_RACE") and sys.argv[0].endswith("podman"):
+    # podman's own --rm cleanup winning the race against the reaper: run
+    # records a container, every rm fails and the cidfile vanishes with the
+    # container, which `container exists` then reports gone (rc 1).
+    a = sys.argv[1:]
+    if "run" in a and "--cidfile" in a:
+        with open(a[a.index("--cidfile") + 1], "w") as f:
+            f.write("c0ffee" * 10)
+    elif a[:1] == ["rm"]:
+        os.unlink(a[a.index("--cidfile") + 1])
+        sys.stderr.write("Error: no container with ID or name\\n")
+        sys.exit(2)
+    elif a[:2] == ["container", "exists"]:
+        sys.exit(1)
 if sys.argv[0].endswith("systemd-run"):
     rc = int(os.environ.get("STUB_SYSTEMD_RC", "0"))
     # The wrapper's probe reads memory.max back from inside the scope; the stub
@@ -42,8 +66,8 @@ class RuntimeTests(unittest.TestCase):
             p = self.stubs / name
             p.write_text(STUB)
             p.chmod(0o755)
-        # The runner always puts harness-cli on PATH; without one the wrapper's
-        # bridge lookup exits under `set -e` before reaching anything tested here.
+        # The runner always puts harness-cli on PATH, and the bridge refuses to
+        # start without one (test_missing_harness_cli_refused).
         hcli = self.stubs / "harness-cli"
         hcli.write_text("#!/bin/sh\nexit 0\n")
         hcli.chmod(0o755)
@@ -59,7 +83,7 @@ class RuntimeTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def run_wrapper(self, *args, env_extra=None, drop=()):
+    def run_wrapper(self, *args, env_extra=None, drop=(), unit=None):
         env = {
             "PATH": f"{self.stubs}:/usr/bin:/bin",
             "TMPDIR": str(self.tmp),
@@ -72,8 +96,19 @@ class RuntimeTests(unittest.TestCase):
         env.update(env_extra or {})
         for k in drop:
             env.pop(k, None)
+        cmd = [str(self.entry), "--allow-userns", *args]
+        if unit == "scope":
+            # The real systemd-run (the stub on PATH stands in for the
+            # wrapper's own calls): the wrapper starts inside a .scope.
+            cmd = [SYSTEMD_RUN, "--user", "--scope", "--quiet", "--collect", *cmd]
+        elif unit is not None:
+            # Inside a .service: a service does not inherit the caller's
+            # environment or directory, so both are handed over.
+            cmd = [SYSTEMD_RUN, "--user", "--wait", "--pipe", "--quiet", "--collect",
+                   f"--unit={unit}", f"--working-directory={self.wt}",
+                   *[f"-E{k}={v}" for k, v in env.items()], *cmd]
         result = subprocess.run(
-            [str(self.entry), "--allow-userns", *args],
+            cmd,
             cwd=self.wt, env=env, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=60,
         )
@@ -147,8 +182,50 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("contradict", result.stderr)
 
     def test_gvisor_missing_runsc_refused(self):
-        result = self.refused("--runtime=gvisor", drop=("HARNESS_SANDBOX_RUNSC",))
-        self.assertIn("HARNESS_SANDBOX_RUNSC", result.stderr)
+        # A path that does not exist, not an unset variable: unset falls back to
+        # PATH, which on a host with runsc installed finds one.
+        missing = self.tmp / "no-runsc"
+        result = self.refused("--runtime=gvisor", env_extra={"HARNESS_SANDBOX_RUNSC": str(missing)})
+        self.assertIn(f"HARNESS_SANDBOX_RUNSC={missing}", result.stderr)
+        self.assertNotIn("PATH", result.stderr)
+
+    def test_missing_harness_cli_refused(self):
+        (self.stubs / "harness-cli").unlink()
+        if any((Path(d) / "harness-cli").exists() for d in ("/usr/bin", "/bin")):
+            self.skipTest("a harness-cli is installed system-wide")
+        result = self.refused()
+        self.assertIn("no harness-cli on PATH", result.stderr)
+        self.assertIn("--omit-harness-cli", result.stderr)
+
+    def test_missing_harness_cli_with_omit_runs(self):
+        (self.stubs / "harness-cli").unlink()
+        result, calls = self.run_wrapper("--omit-harness-cli")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNotNone(self.podman_run(calls))
+
+    def test_zero_memory_refused_under_both_runtimes(self):
+        for runtime in ("runc", "gvisor"):
+            for given in ("0", "0g", "00m"):
+                with self.subTest(runtime=runtime, given=given):
+                    if self.log.exists():
+                        self.log.unlink()
+                    result = self.refused(f"--runtime={runtime}", env_extra={"HARNESS_SANDBOX_MEMORY": given})
+                    self.assertIn("above zero", result.stderr)
+
+    def test_runc_bad_memory_refused(self):
+        result = self.refused(env_extra={"HARNESS_SANDBOX_MEMORY": "3GB"})
+        self.assertIn("3GB", result.stderr)
+
+    def test_reaper_counts_a_container_gone_with_its_cidfile_as_removed(self):
+        result, _ = self.run_wrapper(env_extra={"STUB_PODMAN_RM_RACE": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = self.tmp / "sandbox-reaper.log"
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and "gone with its cidfile" not in (log.read_text() if log.exists() else ""):
+            time.sleep(0.2)
+        text = log.read_text() if log.exists() else ""
+        self.assertIn("reaper: rm rc=2 Error: no container", text)
+        self.assertIn("reaper: removed (gone with its cidfile)", text)
 
     def test_gvisor_ip_firewall_refused(self):
         result = self.refused("--runtime=gvisor", "--firewall")
@@ -194,14 +271,6 @@ class RuntimeTests(unittest.TestCase):
     def scope_call(self, calls):
         return next(c for c in self.systemd_calls(calls) if "podman" in c)
 
-    @staticmethod
-    def own_unit():
-        for line in Path("/proc/self/cgroup").read_text().splitlines():
-            if line.startswith("0::"):
-                last = line.rsplit("/", 1)[-1]
-                return last if last.endswith(".service") else None
-        return None
-
     def test_gvisor_probe_runs_first(self):
         result, calls = self.run_wrapper("--runtime=gvisor")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -231,19 +300,27 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("--runtime", self.global_flags(tail))
         self.assertNotIn("--memory", tail)
 
-    def test_gvisor_scope_binding_follows_own_cgroup(self):
-        result, calls = self.run_wrapper("--runtime=gvisor")
+    # Both branches of the binding, each from a unit of its own kind, so neither
+    # depends on where the test process itself runs.
+    @unittest.skipUnless(user_manager_runs_units(), "no systemd user manager to start a unit")
+    def test_gvisor_scope_binds_to_the_service_it_runs_in(self):
+        unit = f"sandbox-runtime-test-{os.getpid()}-{time.time_ns()}.service"
+        result, calls = self.run_wrapper("--runtime=gvisor", unit=unit)
         self.assertEqual(result.returncode, 0, result.stderr)
         sc = self.scope_call(calls)
         head = sc[:sc.index("--")]
-        unit = self.own_unit()
-        if unit:
-            self.assertIn(f"BindsTo={unit}", head)
-            self.assertIn(f"After={unit}", head)
-            self.assertIn(f" bind={unit}", self.summary(result.stderr))
-        else:
-            self.assertFalse([a for a in head if a.startswith(("BindsTo=", "After="))])
-            self.assertIn(" bind=none", self.summary(result.stderr))
+        self.assertIn(f"BindsTo={unit}", head)
+        self.assertIn(f"After={unit}", head)
+        self.assertIn(f" bind={unit}", self.summary(result.stderr))
+
+    @unittest.skipUnless(user_manager_runs_units(), "no systemd user manager to start a unit")
+    def test_gvisor_scope_unbound_outside_a_service(self):
+        result, calls = self.run_wrapper("--runtime=gvisor", unit="scope")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sc = self.scope_call(calls)
+        head = sc[:sc.index("--")]
+        self.assertFalse([a for a in head if a.startswith(("BindsTo=", "After="))])
+        self.assertIn(" bind=none", self.summary(result.stderr))
 
     def test_gvisor_memory_units_converted(self):
         for given, want in (("512m", "MemoryMax=512M"), ("1073741824", "MemoryMax=1073741824"), ("2G", "MemoryMax=2G")):
