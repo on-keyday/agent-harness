@@ -6891,7 +6891,10 @@ format ScheduleDetail:
     record :u1
     pty_set :u1
     pty :u1
-    reserved :u2
+    # 1 = layout follows action_overlap: the stored worktree / inject choice
+    # of the task each firing runs (roots-file spec D10).
+    layout_present :u1
+    reserved :u1
     kind :TaskKind              # the kind each firing runs the task as
     prompt_len :u32
     prompt :[prompt_len]u8
@@ -6920,6 +6923,8 @@ format ScheduleDetail:
     # Appended: the stored authority's overlap warning, as
     # TaskInfo.action_overlap, computed over the task each firing runs as.
     action_overlap :Capability
+    if layout_present == 1:
+        layout :OpenLayout
 
 # --- host logs (pillar C, docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md) ---
 

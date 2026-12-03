@@ -80,6 +80,38 @@ func layoutChoiceOf(l *protocol.OpenLayout) *LayoutChoice {
 	return c
 }
 
+// over is c with the halves it leaves unset taken from prev.
+func (c *LayoutChoice) over(prev *LayoutChoice) *LayoutChoice {
+	if prev == nil {
+		return c
+	}
+	out := *c
+	if out.Worktree == nil {
+		out.Worktree = prev.Worktree
+	}
+	if out.Inject == nil {
+		out.Inject = prev.Inject
+	}
+	return &out
+}
+
+// wire is the inverse of layoutChoiceOf, nil for a nil choice.
+func (c *LayoutChoice) wire() *protocol.OpenLayout {
+	if c == nil {
+		return nil
+	}
+	var l protocol.OpenLayout
+	if c.Worktree != nil {
+		l.SetWorktreeSet(true)
+		l.SetWorktree(*c.Worktree)
+	}
+	if c.Inject != nil {
+		l.SetInjectSet(true)
+		l.SetInject(*c.Inject)
+	}
+	return &l
+}
+
 // WorkMode is how a task's directory is made: its own git worktree or the
 // repo itself (NoWorktree), and whether the harness settings and skills are
 // written into it (Inject). Recorded on the task (TaskEntry.Mode) and sent

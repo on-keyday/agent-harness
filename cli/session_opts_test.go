@@ -107,3 +107,30 @@ func TestResumeNotTerminalIsRecognisable(t *testing.T) {
 		t.Fatalf("runner_busy reads as ErrResumeNotTerminal: %v", err)
 	}
 }
+
+// Roots-file spec D10: --no-worktree names one half of the layout; naming
+// neither leaves the ext's layout out.
+func TestOpenOptsLayout(t *testing.T) {
+	var o SessionOpts
+	RunModeFlags{WorktreeSet: true, Worktree: false}.Apply(&o)
+	oi := buildOpenInteractiveRequest("/r", o)
+	ext := oi.Ext()
+	if !oi.ExtPresent() || ext == nil || !ext.LayoutPresent() {
+		t.Fatal("--no-worktree sent no layout")
+	}
+	if l := ext.Layout(); l == nil || !l.WorktreeSet() || l.Worktree() || l.InjectSet() {
+		t.Fatalf("layout %+v", l)
+	}
+	if _, err := oi.Append(nil); err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	var inj SessionOpts
+	RunModeFlags{InjectSet: true, Inject: true}.Apply(&inj)
+	injReq := buildOpenInteractiveRequest("/r", inj)
+	if l := injReq.Ext().Layout(); l == nil || l.WorktreeSet() || !l.InjectSet() || !l.Inject() {
+		t.Fatalf("--inject layout %+v", l)
+	}
+	if none := buildOpenInteractiveRequest("/r", SessionOpts{PtySet: true}); none.Ext().LayoutPresent() {
+		t.Fatal("no layout named, yet the ext carries one")
+	}
+}

@@ -615,12 +615,13 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	}
 	// The fired task's worktree mode and injection (roots-file spec D10,
 	// D11): naming one needs worktree_mode, as an open's does; an edit that
-	// says nothing keeps the stored choice.
+	// says nothing keeps the stored choice, and one naming a half keeps the
+	// other.
 	if l := layoutChoiceOf(authority.SpecLayout(spec)); l != nil {
 		if !held.Has(authority.WorktreeModeCap) {
 			return refuse(protocol.ScheduleStatus_WorktreeModeNotPermitted, "choosing a task's worktree mode or skill injection needs worktree_mode")
 		}
-		sc.Run.Layout = l
+		sc.Run.Layout = l.over(sc.Run.Layout)
 	}
 	// The conditions (R17): each has its own presence bit, and only the present
 	// ones overlay the stored block, here under the schedule's firing mutex (an
@@ -1260,6 +1261,10 @@ func (h *TaskHandler) scheduleDetail(who caller, id protocol.ScheduleID) (*proto
 	d.SetRecord(sc.Run.Record)
 	d.SetPtySet(true)
 	d.SetPty(!sc.Run.NoPTY)
+	if l := sc.Run.Layout.wire(); l != nil {
+		d.SetLayoutPresent(true)
+		d.SetLayout(*l)
+	}
 	if !d.Row.PromptHidden() {
 		d.SetPrompt([]byte(sc.Prompt))
 	}

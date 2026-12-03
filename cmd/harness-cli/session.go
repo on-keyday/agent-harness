@@ -392,6 +392,8 @@ func runSessionNewWith(ctx context.Context, cid objproto.ConnectionID, a verb.Sp
 		Deadline: a.Deadline, Quiet: a.QuietFor, Blocked: a.BlockedFor, QueueTimeout: a.QueueTimeout,
 		TurnEnd: turnEnd, RecordSet: a.Record || a.NoRecord, Record: a.Record, Oneshot: a.Oneshot,
 		PtySet: a.Pty || a.NoPty, Pty: a.Pty,
+		WorktreeSet: a.Worktree || a.NoWorktree, Worktree: a.Worktree,
+		InjectSet: a.Inject || a.NoInject, Inject: a.Inject,
 	}.Apply(&sopts)
 	// --background implies --detach (and so does a resume carrying conditions).
 	detach, x11, x11Display := a.Detach || sopts.Detached, a.X11, int(a.X11Display)

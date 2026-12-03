@@ -125,6 +125,12 @@ type SessionOpts struct {
 	// server resolves (A-D33). Shares the ext byte too.
 	PtySet bool
 	Pty    bool
+	// WorktreeSet / InjectSet: this open names the task's worktree mode
+	// (Worktree) or skill injection (Inject), --worktree / --no-worktree and
+	// --inject / --no-inject (roots-file spec D10); unset leaves the task's
+	// recorded mode, or the root's. Naming either needs worktree_mode.
+	WorktreeSet, Worktree bool
+	InjectSet, Inject     bool
 }
 
 // buildOpenInteractiveRequest constructs the wire OpenInteractiveRequest from
@@ -170,12 +176,21 @@ func buildOpenInteractiveRequest(repoPath string, opts SessionOpts) protocol.Ope
 		oi.SetConditionsPresent(true) // the discriminator before its block
 		oi.SetConditions(*opts.Conditions)
 	}
-	if opts.RecordSet || opts.PtySet {
+	if opts.RecordSet || opts.PtySet || opts.WorktreeSet || opts.InjectSet {
 		var ext protocol.OpenInteractiveExt
 		ext.SetRecordSet(opts.RecordSet)
 		ext.SetRecord(opts.RecordSet && opts.Record)
 		ext.SetPtySet(opts.PtySet)
 		ext.SetPty(opts.PtySet && opts.Pty)
+		if opts.WorktreeSet || opts.InjectSet {
+			var l protocol.OpenLayout
+			l.SetWorktreeSet(opts.WorktreeSet)
+			l.SetWorktree(opts.WorktreeSet && opts.Worktree)
+			l.SetInjectSet(opts.InjectSet)
+			l.SetInject(opts.InjectSet && opts.Inject)
+			ext.SetLayoutPresent(true) // the discriminator before its byte
+			ext.SetLayout(l)
+		}
 		oi.SetExtPresent(true) // the discriminator before its byte
 		oi.SetExt(ext)
 	}

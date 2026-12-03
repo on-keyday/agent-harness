@@ -282,6 +282,12 @@ type RunModeFlags struct {
 	// leaving it to the mode's default, which the server resolves (A-D33).
 	// Carried here for the record switch's reason.
 	PtySet, Pty bool
+	// WorktreeSet / InjectSet: the open names the task's worktree mode
+	// (Worktree) or its skill injection (Inject) rather than leaving them to
+	// the recorded mode or the root's (roots-file spec D10). Carried here for
+	// the record switch's reason.
+	WorktreeSet, Worktree bool
+	InjectSet, Inject     bool
 }
 
 // Conditions is the background conditions block the flags describe, nil when
@@ -316,4 +322,6 @@ func (f RunModeFlags) Apply(o *SessionOpts) {
 	o.RecordSet, o.Record = f.RecordSet, f.RecordSet && f.Record
 	o.Oneshot = f.Oneshot
 	o.PtySet, o.Pty = f.PtySet, f.PtySet && f.Pty
+	o.WorktreeSet, o.Worktree = f.WorktreeSet, f.WorktreeSet && f.Worktree
+	o.InjectSet, o.Inject = f.InjectSet, f.InjectSet && f.Inject
 }

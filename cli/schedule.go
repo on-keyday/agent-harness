@@ -53,6 +53,8 @@ type ScheduleSpecOpts struct {
 	Kind               *protocol.TaskKind // --stream: stream, --stream=false: interactive; nil = not named
 	Record             *bool              // --record true, --no-record false
 	Pty                *bool              // --pty true, --no-pty false
+	Worktree           *bool              // --worktree true, --no-worktree false (roots-file spec D10)
+	Inject             *bool              // --inject true, --no-inject false
 
 	// The authority block, as OpenInteractiveRequest's: Scope gates Overrides
 	// too (ScopePresent), exactly as --scope / --scope-for do.
@@ -154,6 +156,22 @@ func ScheduleSpecOptsFromAction(a verb.ScheduleSpecAction) (ScheduleSpecOpts, er
 	case a.NoPty:
 		v := false
 		o.Pty = &v
+	}
+	switch {
+	case a.Worktree:
+		v := true
+		o.Worktree = &v
+	case a.NoWorktree:
+		v := false
+		o.Worktree = &v
+	}
+	switch {
+	case a.Inject:
+		v := true
+		o.Inject = &v
+	case a.NoInject:
+		v := false
+		o.Inject = &v
 	}
 	if a.ScopePresent {
 		o.ScopePresent = true
@@ -276,6 +294,19 @@ func buildScheduleSpec(o ScheduleSpecOpts, promptStreamID uint64) protocol.Sched
 		s.SetPtySet(true)
 		s.SetPty(*o.Pty)
 	}
+	if o.Worktree != nil || o.Inject != nil {
+		var l protocol.OpenLayout
+		if o.Worktree != nil {
+			l.SetWorktreeSet(true)
+			l.SetWorktree(*o.Worktree)
+		}
+		if o.Inject != nil {
+			l.SetInjectSet(true)
+			l.SetInject(*o.Inject)
+		}
+		s.SetLayoutPresent(true)
+		s.SetLayout(l)
+	}
 	if o.Caps != nil {
 		s.SetRequestedCapsPresent(true)
 		s.SetRequestedCaps(*o.Caps)
@@ -384,6 +415,17 @@ var scheduleStatusGloss = map[protocol.ScheduleStatus]string{
 	protocol.ScheduleStatus_PtyStream:                "--pty: an event-stream (--stream) schedule has no PTY",
 	protocol.ScheduleStatus_BadGrantConditions:       "the server refused the --grant-condition body",
 	protocol.ScheduleStatus_WorktreeModeNotPermitted: "choosing a task's worktree mode or skill injection (--worktree / --no-worktree / --inject / --no-inject) needs worktree_mode",
+}
+
+// scheduleDetailLayout is the detail's worktree and inject words: a stored
+// choice's on / off, else unset, which leaves each firing's task to its
+// recorded mode or its root's (roots-file spec D10).
+func scheduleDetailLayout(d protocol.ScheduleDetail, unset string) (worktree, inject string) {
+	l := d.Layout()
+	if !d.LayoutPresent() || l == nil {
+		return unset, unset
+	}
+	return schedTriState(l.WorktreeSet(), l.Worktree(), unset), schedTriState(l.InjectSet(), l.Inject(), unset)
 }
 
 // scheduleDetailPty is the detail's PTY word. A stream run has no PTY, and the
@@ -687,6 +729,8 @@ func scheduleChangeList(o ScheduleSpecOpts) string {
 	add(o.Kind != nil && *o.Kind != protocol.TaskKind_Oneshot, "stream")
 	add(o.Record != nil, "record")
 	add(o.Pty != nil, "pty")
+	add(o.Worktree != nil, "worktree")
+	add(o.Inject != nil, "inject")
 	add(o.Prompt != "", "prompt")
 	add(o.Deadline != nil, "deadline")
 	add(o.Quiet != nil, "quiet")
@@ -1064,6 +1108,9 @@ func ScheduleDetailParts(d protocol.ScheduleDetail, now time.Time) ScheduleDetai
 	line("kind: %s", ScheduleKindWord(d.Kind))
 	line("record: %s", schedTriState(d.RecordSet(), d.Record(), "server default"))
 	line("pty: %s", scheduleDetailPty(d, "the mode's default"))
+	wt, inj := scheduleDetailLayout(d, "the root's")
+	line("worktree: %s", wt)
+	line("inject: %s", inj)
 	line("conditions: %s", schedConditions(d.Conditions))
 	auth := fmt.Sprintf("caps=%s scope=%s", CapsLabel(d.Caps), ScopeLabel(d.Scope))
 	if ov := OverridesLabel(d.Overrides); ov != "" {
@@ -1232,6 +1279,8 @@ type scheduleDetailJSON struct {
 	Oneshot            bool              `json:"oneshot"`
 	Record             string            `json:"record"`
 	Pty                string            `json:"pty"`
+	Worktree           string            `json:"worktree"` // on | off | default (the root's)
+	Inject             string            `json:"inject"`
 	Conditions         conditionsJSON    `json:"conditions"`
 	Caps               string            `json:"caps"`
 	Scope              string            `json:"scope"`
@@ -1254,7 +1303,9 @@ type scheduleDetailJSON struct {
 
 func writeScheduleDetailJSON(w io.Writer, d protocol.ScheduleDetail, now time.Time) error {
 	n, median, max := WaitStats(d.History)
+	wt, inj := scheduleDetailLayout(d, "default")
 	j := scheduleDetailJSON{
+		Worktree: wt, Inject: inj,
 		scheduleRowJSON: newScheduleRowJSON(d.Row),
 		Prompt:          string(d.Prompt), ExtraArgs: append([]string{}, d.ExtraArgs.AsStrings()...),
 		Selector:           schedSelectorLabel(d.Selector),

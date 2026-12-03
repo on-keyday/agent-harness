@@ -135,4 +135,53 @@ func TestScheduleLayoutNeedsTheBitAndIsStored(t *testing.T) {
 	if got.Run.Layout == nil || got.Run.Layout.Worktree == nil || *got.Run.Layout.Worktree {
 		t.Fatalf("stored layout %+v, want --no-worktree", got.Run.Layout)
 	}
+	// schedule show reports it, so a reader can tell what each firing runs.
+	op := schedOpConn(e.h)
+	r := e.call(t, op, protocol.TaskControlKind_ScheduleShow, sc.ID)
+	var d protocol.ScheduleDetail
+	op.streamBody(t, r.StreamId, &d)
+	if dl := d.Layout(); !d.LayoutPresent() || dl == nil || !dl.WorktreeSet() || dl.Worktree() || dl.InjectSet() {
+		t.Fatalf("detail layout %+v present %v", dl, d.LayoutPresent())
+	}
+}
+
+// An edit naming one half keeps the other stored half.
+func TestScheduleEditLayoutOverlays(t *testing.T) {
+	e := newSchedEnv(t)
+	sc := e.seed(t, 3, protocol.ScheduleTaskState_Unbound, "", "")
+	edit := func(worktree, inject *bool) {
+		var l protocol.OpenLayout
+		if worktree != nil {
+			l.SetWorktreeSet(true)
+			l.SetWorktree(*worktree)
+		}
+		if inject != nil {
+			l.SetInjectSet(true)
+			l.SetInject(*inject)
+		}
+		sp := &protocol.ScheduleSpec{}
+		sp.SetLayoutPresent(true)
+		sp.SetLayout(l)
+		if r := e.edit(t, objproto.ConnectionID{}, sc.ID, sp, ""); r.Status != protocol.ScheduleStatus_Ok {
+			t.Fatalf("edit: %v", r.Status)
+		}
+	}
+	edit(boolPtr(false), nil)
+	edit(nil, boolPtr(false))
+	got, _ := e.store.Get(sc.ID)
+	if l := got.Run.Layout; l == nil || l.Worktree == nil || *l.Worktree || l.Inject == nil || *l.Inject {
+		t.Fatalf("stored layout %+v, want no worktree and no inject", l)
+	}
+}
+
+func TestScheduleDetailWithoutLayout(t *testing.T) {
+	e := newSchedEnv(t)
+	sc := e.seed(t, 3, protocol.ScheduleTaskState_Unbound, "", "")
+	op := schedOpConn(e.h)
+	r := e.call(t, op, protocol.TaskControlKind_ScheduleShow, sc.ID)
+	var d protocol.ScheduleDetail
+	op.streamBody(t, r.StreamId, &d)
+	if d.LayoutPresent() {
+		t.Fatal("a schedule with no choice reports one")
+	}
 }

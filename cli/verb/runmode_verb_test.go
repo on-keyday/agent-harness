@@ -122,3 +122,26 @@ func TestSessionNewPtyFlags(t *testing.T) {
 		}
 	}
 }
+
+// Roots-file spec D10: --worktree / --no-worktree and --inject / --no-inject
+// are each two answers to one question; an exact resume takes the task's
+// recorded mode.
+func TestSessionNewLayoutFlags(t *testing.T) {
+	act, _, err := ParseCLICommand(strings.Fields("session new --repo /r -d --no-worktree --inject --agent bash"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := act.(SpawnAction); !ok || !a.NoWorktree || a.Worktree || !a.Inject || a.NoInject {
+		t.Fatalf("parsed %+v", act)
+	}
+	for _, line := range []string{
+		"session new --repo /r -d --worktree --no-worktree --agent bash",
+		"session new --repo /r -d --inject --no-inject --agent bash",
+		"session new --resume 0123456789abcdef0123456789abcdef --exact -d --no-worktree",
+		"schedule new --cron @daily --repo /r --agent bash --prompt p --deadline 1h --worktree --no-worktree",
+	} {
+		if _, _, err := ParseCLICommand(strings.Fields(line), nil); err == nil {
+			t.Fatalf("%s: accepted", line)
+		}
+	}
+}

@@ -161,6 +161,17 @@ func spawnFlags(k spawnKind) []Flag {
 			Help: "run the child in a PTY (an interactive open's default; with --oneshot, where the default is pipes: a pager env is set, and stdin is the terminal)"},
 		Flag{Name: "no-pty", Type: FlagBool, Default: false, Field: "NoPty",
 			Help: "run the child on pipes, no PTY (a --oneshot's default: stdin /dev/null, output byte for byte; interactive: stdin is your input, and nothing echoes it)"},
+		// Roots-file spec D10: the task's worktree mode and skill injection.
+		// Neither = the root's on the runner it lands on (a resume: the
+		// task's recorded mode); naming one needs worktree_mode.
+		Flag{Name: "worktree", Type: FlagBool, Default: false, Field: "Worktree",
+			Help: "run the task in its own git worktree, whatever its root's setting (needs worktree_mode; a resume moves it into a worktree, without its conversation)"},
+		Flag{Name: "no-worktree", Type: FlagBool, Default: false, Field: "NoWorktree",
+			Help: "run the task in the repo itself, no worktree, whatever its root's setting (needs worktree_mode)"},
+		Flag{Name: "inject", Type: FlagBool, Default: false, Field: "Inject",
+			Help: "write the harness settings and skills into the task's directory, whatever its root's setting (needs worktree_mode)"},
+		Flag{Name: "no-inject", Type: FlagBool, Default: false, Field: "NoInject",
+			Help: "do not write the harness settings and skills into the task's directory (needs worktree_mode)"},
 	)
 	if k == spawnSchedule {
 		return scheduleFlags(out)
@@ -248,6 +259,10 @@ func scheduleExclusive() []Rule {
 			Reason: "they are the two answers to one question"},
 		{Flags: []string{"pty", "no-pty"},
 			Reason: "they are the two answers to one question"},
+		{Flags: []string{"worktree", "no-worktree"},
+			Reason: "they are the two answers to one question"},
+		{Flags: []string{"inject", "no-inject"},
+			Reason: "they are the two answers to one question"},
 		{Flags: []string{"oneshot", "stream"},
 			Reason: "a one-shot runs in a PTY; an event-stream session has none"},
 		{Flags: []string{"pty", "stream"},
@@ -316,7 +331,7 @@ func spawnRules(k spawnKind) ([]Rule, []Requirement) {
 	}}
 	// --exact takes the task's recorded settings — the last run's prompt and
 	// --oneshot among them — so every flag that sets one contradicts it.
-	exactConflicts := []string{"prompt", "oneshot", "agent", "agent-arg", "caps", "scope", "scope-for", "grant-condition", "delegate-caps", "delegate-scope", "spawn-depth", "max-descendants"}
+	exactConflicts := []string{"prompt", "oneshot", "agent", "agent-arg", "caps", "scope", "scope-for", "grant-condition", "delegate-caps", "delegate-scope", "spawn-depth", "max-descendants", "worktree", "no-worktree", "inject", "no-inject"}
 	for _, f := range exactConflicts {
 		excl = append(excl, Rule{Flags: []string{"exact", f}, Reason: "an exact resume takes the task's recorded settings"})
 	}
@@ -336,6 +351,10 @@ func spawnRules(k spawnKind) ([]Rule, []Requirement) {
 		Rule{Flags: []string{"oneshot", "stream"},
 			Reason: "a one-shot runs in a PTY; an event-stream session has none"},
 		Rule{Flags: []string{"pty", "no-pty"},
+			Reason: "they are the two answers to one question"},
+		Rule{Flags: []string{"worktree", "no-worktree"},
+			Reason: "they are the two answers to one question"},
+		Rule{Flags: []string{"inject", "no-inject"},
 			Reason: "they are the two answers to one question"},
 		Rule{Flags: []string{"pty", "stream"},
 			Reason: "an event-stream session has no PTY; the server refuses the pair too"},

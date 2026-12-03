@@ -1619,6 +1619,10 @@
           "default": "",
           "type": "string"
         },
+        "inject": {
+          "default": false,
+          "type": "boolean"
+        },
         "ip": {
           "default": "",
           "type": "string"
@@ -1627,11 +1631,19 @@
           "default": "",
           "type": "string"
         },
+        "no-inject": {
+          "default": false,
+          "type": "boolean"
+        },
         "no-pty": {
           "default": false,
           "type": "boolean"
         },
         "no-record": {
+          "default": false,
+          "type": "boolean"
+        },
+        "no-worktree": {
           "default": false,
           "type": "boolean"
         },
@@ -1701,6 +1713,10 @@
         "turn-end": {
           "default": "",
           "type": "string"
+        },
+        "worktree": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -3034,6 +3050,10 @@
           "default": "",
           "type": "string"
         },
+        "inject": {
+          "default": false,
+          "type": "boolean"
+        },
         "ip": {
           "default": "",
           "type": "string"
@@ -3042,11 +3062,19 @@
           "default": "",
           "type": "string"
         },
+        "no-inject": {
+          "default": false,
+          "type": "boolean"
+        },
         "no-pty": {
           "default": false,
           "type": "boolean"
         },
         "no-record": {
+          "default": false,
+          "type": "boolean"
+        },
+        "no-worktree": {
           "default": false,
           "type": "boolean"
         },
@@ -3120,6 +3148,10 @@
         "tz": {
           "default": "",
           "type": "string"
+        },
+        "worktree": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -3183,6 +3215,10 @@
           "default": "",
           "type": "string"
         },
+        "inject": {
+          "default": false,
+          "type": "boolean"
+        },
         "ip": {
           "default": "",
           "type": "string"
@@ -3195,11 +3231,19 @@
           "default": false,
           "type": "boolean"
         },
+        "no-inject": {
+          "default": false,
+          "type": "boolean"
+        },
         "no-pty": {
           "default": false,
           "type": "boolean"
         },
         "no-record": {
+          "default": false,
+          "type": "boolean"
+        },
+        "no-worktree": {
           "default": false,
           "type": "boolean"
         },
@@ -3277,6 +3321,10 @@
         "tz": {
           "default": "",
           "type": "string"
+        },
+        "worktree": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [

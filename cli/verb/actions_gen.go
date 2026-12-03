@@ -900,7 +900,15 @@ type ScheduleSpecAction struct {
 	Pty bool
 	// run the child on pipes, no PTY (a --oneshot's default: stdin /dev/null, output byte for byte; intera…
 	NoPty bool
-	Sub   string
+	// run the task in its own git worktree, whatever its root's setting (needs worktree_mode; a resume mov…
+	Worktree bool
+	// run the task in the repo itself, no worktree, whatever its root's setting (needs worktree_mode)
+	NoWorktree bool
+	// write the harness settings and skills into the task's directory, whatever its root's setting (needs …
+	Inject bool
+	// do not write the harness settings and skills into the task's directory (needs worktree_mode)
+	NoInject bool
+	Sub      string
 	// empty the stored agent args (--agent-arg replaces them; naming neither keeps them)
 	NoAgentArgs bool
 	ID          string
@@ -1215,7 +1223,15 @@ type SpawnAction struct {
 	Pty bool
 	// run the child on pipes, no PTY (a --oneshot's default: stdin /dev/null, output byte for byte; intera…
 	NoPty bool
-	Kind  string
+	// run the task in its own git worktree, whatever its root's setting (needs worktree_mode; a resume mov…
+	Worktree bool
+	// run the task in the repo itself, no worktree, whatever its root's setting (needs worktree_mode)
+	NoWorktree bool
+	// write the harness settings and skills into the task's directory, whatever its root's setting (needs …
+	Inject bool
+	// do not write the harness settings and skills into the task's directory (needs worktree_mode)
+	NoInject bool
+	Kind     string
 }
 
 // TranscriptGetAction is built by: transcript get.
@@ -2998,6 +3014,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			return a, nil
 		},
 		"session new\x00tui": func(b Bound) (Action, error) {
@@ -3093,6 +3113,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			return a, nil
 		},
 		"session new\x00webui": func(b Bound) (Action, error) {
@@ -3186,6 +3210,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			return a, nil
 		},
 		"session send\x00cli": func(b Bound) (Action, error) {
@@ -4757,6 +4785,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			return a, nil
 		},
 		"schedule new\x00tui": func(b Bound) (Action, error) {
@@ -4858,6 +4890,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			return a, nil
 		},
 		"schedule new\x00webui": func(b Bound) (Action, error) {
@@ -4959,6 +4995,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			return a, nil
 		},
 		"schedule edit\x00cli": func(b Bound) (Action, error) {
@@ -5061,6 +5101,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -5166,6 +5210,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -5271,6 +5319,10 @@ func init() {
 			a.Oneshot = b.Bool("oneshot")
 			a.Pty = b.Bool("pty")
 			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}

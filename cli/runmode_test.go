@@ -157,3 +157,11 @@ func TestRowsColsZeroSendsNoSize(t *testing.T) {
 		t.Fatalf("size %v x %v, want 0 x 0 (the server applies none)", r, c)
 	}
 }
+
+// The refusal says how to resume instead: without the conversation (TUI R).
+func TestModeChangeWithConversationMessage(t *testing.T) {
+	err := runModeStatusError(protocol.OpenInteractiveStatus_ModeChangeWithConversation)
+	if err == nil || !strings.Contains(err.Error(), "--resume-conversation") || !strings.Contains(err.Error(), "TUI R") {
+		t.Fatalf("message: %v", err)
+	}
+}

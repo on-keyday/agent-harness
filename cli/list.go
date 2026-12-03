@@ -255,10 +255,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 		fmt.Fprintln(out, "  (none)")
 	}
 	for _, r := range lr.Runners {
-		roots := make([]string, len(r.AllowedRoots))
-		for i, ar := range r.AllowedRoots {
-			roots[i] = string(ar.Path)
-		}
+		roots := RunnerRootLabels(r)
 		fmt.Fprintf(out, "  %s  host=%s  os=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
@@ -510,10 +507,7 @@ func renderListTree(lr *protocol.ListResultBody, out io.Writer) {
 		fmt.Fprintln(out, "  (none)")
 	}
 	for _, r := range lr.Runners {
-		roots := make([]string, len(r.AllowedRoots))
-		for i, ar := range r.AllowedRoots {
-			roots[i] = string(ar.Path)
-		}
+		roots := RunnerRootLabels(r)
 		fmt.Fprintf(out, "  %s  host=%s  os=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
@@ -578,6 +572,9 @@ type runnerJSON struct {
 	Agents         []string `json:"agents"`
 	SkillsInjected bool     `json:"skills_injected"`
 	Roots          []string `json:"roots"`
+	// RootModes is each root's worktree mode and skill injection, omitted
+	// for a runner that declared none (roots-file spec).
+	RootModes []rootModeJSON `json:"root_modes,omitempty"`
 	// Key is the enrolled key's hex; KeyLabel is that key's label in the
 	// enrollment store.
 	Key      string `json:"key"`
@@ -823,6 +820,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, out io.Writer, groups []s
 			Agents:         agentProfileNames(r.AgentProfiles, string(r.AgentBin)),
 			SkillsInjected: r.SkillsInjected(),
 			Roots:          roots,
+			RootModes:      rootModesJSON(r),
 			Key:            hex.EncodeToString(r.Key[:]),
 			KeyLabel:       string(r.KeyLabel),
 			Link:           r.Link.String(),

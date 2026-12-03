@@ -963,3 +963,60 @@ func TestScheduleDetailShowsActionOverlap(t *testing.T) {
 		t.Fatalf("json: %v %s", err, buf.String())
 	}
 }
+
+// Roots-file spec D10: --no-worktree / --inject on a schedule travel as one
+// layout, each half only when named.
+func TestScheduleLayoutFlags(t *testing.T) {
+	o, err := ScheduleSpecOptsFromAction(parseScheduleLine(t, "edit "+schedHexID+" --no-worktree --inject"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv := buildScheduleSpec(o, 0)
+	s := &sv
+	if l := s.Layout(); !s.LayoutPresent() || l == nil || !l.WorktreeSet() || l.Worktree() || !l.InjectSet() || !l.Inject() {
+		t.Fatalf("layout %+v present %v", l, s.LayoutPresent())
+	}
+	if got := scheduleChangeList(o); !strings.Contains(got, "worktree") || !strings.Contains(got, "inject") {
+		t.Fatalf("change list %q", got)
+	}
+	o2, _ := ScheduleSpecOptsFromAction(parseScheduleLine(t, "edit "+schedHexID+" --pty"))
+	if s2 := buildScheduleSpec(o2, 0); s2.LayoutPresent() {
+		t.Fatal("no layout named, yet the spec carries one")
+	}
+}
+
+func TestScheduleDetailShowsLayout(t *testing.T) {
+	d := schedDetail()
+	if got := ScheduleDetailText(d, schedNow); !strings.Contains(got, "worktree: the root's") || !strings.Contains(got, "inject: the root's") {
+		t.Fatalf("no layout: %s", got)
+	}
+	var l protocol.OpenLayout
+	l.SetWorktreeSet(true)
+	d.SetLayoutPresent(true)
+	d.SetLayout(l)
+	got := ScheduleDetailText(d, schedNow)
+	if !strings.Contains(got, "worktree: off") || !strings.Contains(got, "inject: the root's") {
+		t.Fatalf("layout: %s", got)
+	}
+	if f := ScheduleFormOf(d); f.Worktree != "off" || f.Inject != "" {
+		t.Fatalf("form worktree %q inject %q", f.Worktree, f.Inject)
+	}
+}
+
+// A stored choice can be changed; going back to the root's is refused, not
+// dropped (the wire has no way to clear it).
+func TestScheduleEditArgsLayout(t *testing.T) {
+	was := ScheduleFormOf(formDetail())
+	now := was
+	now.Worktree = "off"
+	args, err := ScheduleEditArgs("ab", was, now)
+	if err != nil || !strings.Contains(strings.Join(args, " "), "--no-worktree") {
+		t.Fatalf("args %v err %v", args, err)
+	}
+	was.Inject = "on"
+	now = was
+	now.Inject = ""
+	if _, err := ScheduleEditArgs("ab", was, now); err == nil || !strings.Contains(err.Error(), "inject:") {
+		t.Fatalf("inject back to the root's: %v", err)
+	}
+}

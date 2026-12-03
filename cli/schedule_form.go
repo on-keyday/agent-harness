@@ -26,9 +26,11 @@ type ScheduleForm struct {
 	// PromptHidden: the editor could not read the bound task's prompt; Prompt
 	// is then "" and is sent only when the editor types a new one.
 	PromptHidden       bool     `json:"promptHidden"`
-	Kind               string   `json:"kind"`   // interactive | oneshot | stream
-	Record             string   `json:"record"` // on | off (a stored schedule's; "" only on a new one: the server's default)
-	Pty                string   `json:"pty"`    // on | off (a stored schedule's; "" only on a new one: the mode's default)
+	Kind               string   `json:"kind"`     // interactive | oneshot | stream
+	Record             string   `json:"record"`   // on | off (a stored schedule's; "" only on a new one: the server's default)
+	Pty                string   `json:"pty"`      // on | off (a stored schedule's; "" only on a new one: the mode's default)
+	Worktree           string   `json:"worktree"` // on | off | "" (the root's; a stored "" stays until changed)
+	Inject             string   `json:"inject"`   // on | off | ""
 	ResumeConversation bool     `json:"resumeConversation"`
 	Deadline           string   `json:"deadline"` // durations: "" means none
 	TurnEnd            string   `json:"turnEnd"`
@@ -74,6 +76,9 @@ func ScheduleFormOf(d protocol.ScheduleDetail) ScheduleForm {
 		Deadline:           formDuration(d.Conditions.DeadlineMs), TurnEnd: EnumWireName(d.Conditions.TurnEnd.String()),
 		Quiet: formDuration(d.Conditions.QuietMs), Blocked: formDuration(d.Conditions.BlockedMs),
 		QueueTimeout: formDuration(d.Conditions.QueueTimeoutMs),
+	}
+	if l := d.Layout(); d.LayoutPresent() && l != nil {
+		f.Worktree, f.Inject = formTri(l.WorktreeSet(), l.Worktree()), formTri(l.InjectSet(), l.Inject())
 	}
 	f.SetAuthority(d.Caps, d.Scope, d.Overrides, d.GrantConditions, d.DelegateCaps, d.DelegateScope, d.SpawnDepth, d.MaxDescendants)
 	if d.Row.TaskState == protocol.ScheduleTaskState_Bound {
@@ -167,9 +172,19 @@ func ScheduleEditArgs(id string, was, now ScheduleForm) ([]string, error) {
 			return nil, fmt.Errorf("kind %q: want interactive, oneshot or stream", now.Kind)
 		}
 	}
-	for _, t := range []struct{ name, on, off, a, b string }{
-		{"record", "--record", "--no-record", was.Record, now.Record},
-		{"pty", "--pty", "--no-pty", was.Pty, now.Pty},
+	for _, t := range []struct {
+		name, on, off, a, b string
+		// noDefault is why "" cannot be sent once the schedule holds a value.
+		noDefault string
+	}{
+		// Create resolves the default to on or off (server/schedule_handler.go),
+		// so a stored schedule has no default to return to.
+		{"record", "--record", "--no-record", was.Record, now.Record, "a schedule holds on or off; there is no default to return to"},
+		{"pty", "--pty", "--no-pty", was.Pty, now.Pty, "a schedule holds on or off; there is no default to return to"},
+		// A stored layout half can be changed, not cleared: an edit naming no
+		// half keeps it (roots-file spec D10).
+		{"worktree", "--worktree", "--no-worktree", was.Worktree, now.Worktree, "a stored choice can be changed, not cleared back to the root's"},
+		{"inject", "--inject", "--no-inject", was.Inject, now.Inject, "a stored choice can be changed, not cleared back to the root's"},
 	} {
 		if t.a == t.b {
 			continue
@@ -180,9 +195,7 @@ func ScheduleEditArgs(id string, was, now ScheduleForm) ([]string, error) {
 		case "off":
 			args = append(args, t.off)
 		default:
-			// Create resolves the default to on or off (server/schedule_handler.go),
-			// so a stored schedule has no default to return to.
-			return nil, fmt.Errorf("%s: a schedule holds on or off; there is no default to return to", t.name)
+			return nil, fmt.Errorf("%s: %s", t.name, t.noDefault)
 		}
 	}
 	if now.ResumeConversation != was.ResumeConversation {
