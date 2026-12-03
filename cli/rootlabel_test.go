@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
@@ -84,5 +85,34 @@ func TestRootLabelHasNoListSeparator(t *testing.T) {
 		if strings.Contains(RootLabel("/r", m), ",") {
 			t.Errorf("RootLabel(%+v) = %q contains ','", m, RootLabel("/r", m))
 		}
+	}
+}
+
+// Roots-reload spec R4: a runner's failed reread shows on its row and in
+// --json, and nothing shows without one.
+func TestLsRootsFileError(t *testing.T) {
+	r := runnerWithModes(t, []string{"/a"}, []protocol.TaskWorkMode{*workMode(false, true)})
+	r.SetRootsFileErrorPresent(true)
+	r.SetRootsFileError([]byte("roots file: unexpected EOF"))
+	lr := &protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}
+	for _, render := range []func(*protocol.ListResultBody, io.Writer){func(l *protocol.ListResultBody, w io.Writer) { renderList(l, w) }, renderListTree} {
+		var out strings.Builder
+		render(lr, &out)
+		if !strings.Contains(out.String(), `roots_file_error="roots file: unexpected EOF"`) {
+			t.Fatalf("row lacks the error:\n%s", out.String())
+		}
+	}
+	var buf bytes.Buffer
+	renderListJSON(lr, &buf)
+	if !strings.Contains(buf.String(), `"roots_file_error":"roots file: unexpected EOF"`) {
+		t.Fatalf("json lacks the error: %s", buf.String())
+	}
+	clean := runnerWithModes(t, []string{"/a"}, nil)
+	var out strings.Builder
+	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{clean}, RunnersLen: 1}, &out)
+	buf.Reset()
+	renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{clean}, RunnersLen: 1}, &buf)
+	if strings.Contains(out.String()+buf.String(), "roots_file_error") {
+		t.Fatal("an error shown for a runner without one")
 	}
 }

@@ -256,7 +256,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
@@ -269,6 +269,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
+			runnerRootsFileErrorSuffix(r),
 		)
 	}
 
@@ -508,7 +509,7 @@ func renderListTree(lr *protocol.ListResultBody, out io.Writer) {
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
@@ -521,6 +522,7 @@ func renderListTree(lr *protocol.ListResultBody, out io.Writer) {
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
+			runnerRootsFileErrorSuffix(r),
 		)
 	}
 
@@ -572,6 +574,9 @@ type runnerJSON struct {
 	Agents         []string `json:"agents"`
 	SkillsInjected bool     `json:"skills_injected"`
 	Roots          []string `json:"roots"`
+	// RootsFileError is why the runner's last reread of its roots file
+	// failed; omitted when it read well (roots-reload spec R4).
+	RootsFileError string `json:"roots_file_error,omitempty"`
 	// RootModes is each root's worktree mode and skill injection, omitted
 	// for a runner that declared none (roots-file spec).
 	RootModes []rootModeJSON `json:"root_modes,omitempty"`
@@ -821,6 +826,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, out io.Writer, groups []s
 			SkillsInjected: r.SkillsInjected(),
 			Roots:          roots,
 			RootModes:      rootModesJSON(r),
+			RootsFileError: runnerRootsFileError(r),
 			Key:            hex.EncodeToString(r.Key[:]),
 			KeyLabel:       string(r.KeyLabel),
 			Link:           r.Link.String(),

@@ -1,6 +1,10 @@
 package cli
 
-import "github.com/on-keyday/agent-harness/runner/protocol"
+import (
+	"strconv"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
 
 // RootLabel is a runner root as the runner listings show it: the path, marked
 // when the root differs from the defaults (its own worktree per task, the
@@ -60,4 +64,22 @@ func rootModesJSON(r protocol.RunnerInfo) []rootModeJSON {
 		out = append(out, rootModeJSON{Path: string(r.AllowedRoots[i].Path), Worktree: !mode.NoWorktree(), Inject: mode.Inject()})
 	}
 	return out
+}
+
+// runnerRootsFileError is why r's last reread of its roots file failed, ""
+// when it read well (roots-reload spec R4).
+func runnerRootsFileError(r protocol.RunnerInfo) string {
+	if e := r.RootsFileError(); r.RootsFileErrorPresent() && e != nil {
+		return string(*e)
+	}
+	return ""
+}
+
+// runnerRootsFileErrorSuffix is the runner row's roots_file_error="…", shown
+// only when there is one.
+func runnerRootsFileErrorSuffix(r protocol.RunnerInfo) string {
+	if e := runnerRootsFileError(r); e != "" {
+		return "  roots_file_error=" + strconv.Quote(e)
+	}
+	return ""
 }
