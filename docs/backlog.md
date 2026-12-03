@@ -680,3 +680,82 @@ whose target is absent) are a decision about what a sandboxed claude may run.
 
 **Why deferred.** None changes what a task gets on a host where the feature
 works; each is a few lines.
+
+---
+
+## A sandboxed agent can move any branch of its repository
+
+**What.** In worktree mode the sandbox wrapper bind-mounts the repository's
+shared `objects/`, `refs/` and `logs/` read-write
+(`scripts/sandbox/agent-in-podman.sh`, `mount_rw "$common/refs"` and its
+siblings), because a commit in the task's worktree writes there. The mount is
+per directory, so it opens every ref, not only `refs/heads/harness/<id>`. An
+agent inside the container can point `main`, or any other branch, at a commit
+it made. `docs/sandbox-security.md` closes the paths that make the host's git
+execute code (`hooks/`, `config`, a writable `.git`); it does not discuss ref
+writes, and only deletion fails (it needs `packed-refs.lock`).
+
+**Evidence** (2026-12-03, at `d0878000`, dummy harness, runc). A dummy
+started with `scripts/dummy-harness.sh up --detach --name sbx --agent fake --
+--agent-profiles <bash and sandbox-bash from agent_profiles_json>
+--no-worktree=false` (worktree mode, as a fleet sandbox runner uses), one
+`sandbox-bash` session, and in it, through `session exec`:
+
+```
+$ test -e <host home>/.config/harness/runner-key && echo KEY_VISIBLE || echo KEY_ABSENT
+KEY_ABSENT
+$ echo evil > evil.txt && git add evil.txt && git commit -qm injected && echo COMMIT_OK
+COMMIT_OK
+$ git update-ref refs/heads/main HEAD && echo MAIN_MOVED
+MAIN_MOVED
+$ git update-ref refs/heads/zz-sandbox-probe HEAD && echo NEW_REF_OK
+NEW_REF_OK
+$ git branch -D zz-sandbox-probe || echo DELETE_FAIL
+DELETE_FAIL
+```
+
+and on the host, `git -C "$REPO" log --oneline -1 main` printed the
+container's `injected` commit. The runner key itself stays out of reach (not
+mounted), so this is the sandbox's remaining way to change something the host
+later acts on.
+
+What follows from it is read, not exercised: the host's main checkout keeps
+its old tree, so the moved `main` shows as staged changes there; a landing
+whose branch is not ahead of the moved `main` fails its fast-forward before
+pushing, but one built on top of it pushes the injected commit.
+
+**Shape considered: the agent hands back commits, a trusted side takes them.**
+The agent writes nothing shared; the runner imports only its branch.
+
+- The container gets a git directory of its own: the shared object store
+  read-only through `objects/info/alternates`, its new objects and its refs in
+  a per-task directory. The agent commits as often as it likes.
+- At task end, or on demand, the runner takes a `git bundle` of
+  `refs/heads/harness/<id>` out of it and fetches that one ref into the
+  repository. Nothing else the container wrote reaches the host.
+- The import is a place to check the change: flag paths the host later runs
+  (`Makefile`, `scripts/`, `.github/`, `*_test.go`).
+- Making only `refs/heads/harness/<id>` writable inside the shared directory
+  does not work: git's files backend writes `packed-refs` and lock files
+  beside the refs, so a per-ref mount cannot express "this branch only".
+
+**Its limit.** Separating git moves the risk; it does not remove it. A
+patch's code still runs on the host when the host builds or tests it:
+`scripts/land.py` runs `make wasm-check` and `make build` there (the
+`Makefile`'s recipes execute as the operator) and, when a `.bgn` changed,
+`scripts/wire-skew-check.sh`, which starts the new binaries; and whoever
+verifies the branch with `make test` on the host runs its test code. Against an agent that is hostile, the
+import helps only together with a human reading the diff or with build and
+test run inside the sandbox (the toolchain bridge can host them).
+
+Costs: one more step before a parent sees a child's commits (today they are
+visible the moment they are made), and a per-task git directory to create and
+remove.
+
+**Why deferred.** Found while working out where accident prevention ends and
+a hostile agent begins (authz gate findings, 2026-12-03). Today's sandboxed
+agents read only the operator's and their peers' input, so the accident model
+holds for them. Revisit when a sandboxed agent is to read input written
+outside the fleet — the planned triage of new issues and pull requests (run
+modes grand design, G40) is the first — and decide this together with whether
+such a task's landing builds on the host.
