@@ -785,6 +785,16 @@ the only choice left to placement is between machines.
    needs a message of its own and the runner's own gates reading the live set.
    A running task whose root is removed keeps running; new opens there are
    refused.
+   **`--max-tasks` rides the same reread (operator, 2026-12-04).** It is sent
+   once, in `RunnerHello.max_tasks` (`runner/connect.go:600`), and only the
+   server enforces it, from the registration (`server/registry.go:185`,
+   `:438`, `server/task_handler.go:2168`); the runner never checks it. So
+   with one runner per machine, raising it ends every agent on the machine
+   today. The reread's message carries it with the roots, and the server
+   replaces the registered value; tasks already running past a lowered value
+   keep running. The roots file then holds more than roots, which revisits
+   D9 of `2026-12-04-runner-roots-file-design.md` ("the file holds the roots
+   only").
 3. **Consolidate the slots** (operations: `/runner-up`, the autostart units).
    **DECIDED (operator, 2026-12-04): every slot joins.** Compared 2026-12-04:
    ten slots run the same `--agents all` set and differ only in roots,
