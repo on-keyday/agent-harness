@@ -36,8 +36,9 @@ same file.
 Goals:
 
 - A runner can serve worktree and worktree-less repos at once.
-- Every place that decides by worktree mode decides by the mode the task was
-  created with: its root's mode at that moment, kept for the task's life.
+- Every place that decides by worktree mode decides by the task's recorded
+  mode: its root's mode when it was created, or the one an opener named
+  (D8, D10).
 - The server knows, per root, whether a task there gets the skills, and says
   so on every surface that says it per runner today.
 - The roots come from a file the runner can read again later (step 2).
@@ -56,8 +57,7 @@ Non-goals:
 
 Anti-goals — this fails even if the suite is green when:
 
-- a task opened under a worktree root gets no worktree, or one under a
-  worktree-less root gets one;
+- a task runs, or is queried, in a worktree mode other than its recorded one;
 - changing a root's mode in the file (rather than naming a mode on a resume,
   D8) changes anything about a task that already exists: where it resumes, what `diff`, `exec`, file transfer and
   transcripts read, or who may read its transcripts;
