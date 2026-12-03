@@ -88,7 +88,10 @@ type Config struct {
 	// RootsState, when set, is the current roots and max_tasks, which a
 	// reread of the roots file replaces (roots-reload spec §5.2); it wins
 	// over Roots, AllowedRoots and MaxTasks.
-	RootsState   *RootsState
+	RootsState *RootsState
+	// RootsWatcher, when set, rereads the roots file; each connection tells
+	// it once its hello has registered the runner (OnConnected).
+	RootsWatcher *RootsWatcher
 	AllowedRoots []string // absolute repo paths this runner serves; a task's repo must equal one
 	MaxTasks     int      // maximum concurrent tasks (0 → defaults to 1)
 	Hostname     string   // hostname reported in Hello (empty → no hostname sent)
@@ -503,6 +506,11 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	// The registry outlives this Session, so a held task's output can find
 	// whatever connection is current instead of the one it started on.
 	cfg.Tasks.setSender(sender)
+	// The hello registered the roots but not a reread's failure reason; the
+	// watcher sends one in force on this connection.
+	if cfg.RootsWatcher != nil {
+		go cfg.RootsWatcher.OnConnected()
+	}
 
 	// The uplink: one connection multiplexing every task on this runner, and the
 	// end that SENDS every pull. Its congestion state was unobservable before

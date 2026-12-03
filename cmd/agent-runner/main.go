@@ -147,7 +147,7 @@ func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&c.RotateKey, "rotate-key", c.RotateKey, "write a new key (the old one is kept as <key file>.prev), print its public key, and exit. Running runners keep the old key until restarted; enroll the new one first")
 	fs.BoolVar(&c.NoWorktree, "no-worktree", c.NoWorktree, "skip per-task git worktree creation; run agent processes directly in the bound repo path. Disables .claude/settings.json and .claude/skills/ injection by default (see --force-inject-harness-settings).")
 	fs.BoolVar(&c.ForceInjectHarnessSettings, "force-inject-harness-settings", c.ForceInjectHarnessSettings, "only meaningful with --no-worktree: re-enable .claude/settings.json and .claude/skills/ injection at the bound repo path.")
-	fs.StringVar(&c.RootsFile, "roots-file", c.RootsFile, "a JSON file on this host listing the roots and, per root, whether a task gets a git worktree (\"worktree\") and the harness settings and skills (\"inject\"): {\"roots\": [{\"path\": \"/abs/repo\"}, {\"path\": \"/abs/ws\", \"worktree\": false}]}. Replaces --roots, --no-worktree and --force-inject-harness-settings, which it refuses beside it. Read at startup: an edit needs a restart")
+	fs.StringVar(&c.RootsFile, "roots-file", c.RootsFile, "a JSON file on this host listing the roots and, per root, whether a task gets a git worktree (\"worktree\") and the harness settings and skills (\"inject\"): {\"roots\": [{\"path\": \"/abs/repo\"}, {\"path\": \"/abs/ws\", \"worktree\": false}]}. Replaces --roots, --no-worktree and --force-inject-harness-settings, which it refuses beside it. Reread while running: a saved edit applies within a few seconds, and a file that does not read changes nothing (\"max_tasks\" may be set here too)")
 	fs.StringVar(&c.WriteRootsFile, "write-roots-file", c.WriteRootsFile, "write the roots --roots, --no-worktree and --force-inject-harness-settings describe as a --roots-file at this path, and exit; refuses a path that exists")
 	fs.StringVar(&c.AgentSkillsDir, "agentskills-dir", c.AgentSkillsDir, "hot-reload: inject agent skills from this directory on disk instead of the embedded copy (env: HARNESS_AGENTSKILLS_DIR). Point it at the repo's runner/agentskills dir; then editing a SKILL.md reaches the NEXT task with no runner rebuild or restart. A subdirectory counts as a skill only if it holds a SKILL.md, so non-skill files in the directory are ignored. Empty (default) injects the embedded copy, which is frozen at this process's launch.")
 	fs.BoolVar(&c.Persist, "persist", c.Persist, "auto-reconnect on disconnect (set --no-persist to disable)")
@@ -531,13 +531,24 @@ func main() {
 	// link, or a held child's cancel func dies with the connection whose loss
 	// the hold exists to survive. ctx is the process's, for the same reason.
 	tasks := runner.NewTaskRegistry()
+	rootsState := runner.NewRootsState(rootsCfg, cfg.MaxTasks)
+	// A roots file is reread while the runner runs (roots-reload spec R1):
+	// the watcher swaps rootsState and reports to the server on whatever
+	// connection is current.
+	var rootsWatcher *runner.RootsWatcher
+	if cfg.RootsFile != "" {
+		rootsWatcher = runner.NewRootsWatcher(cfg.RootsFile, rootsState, tasks.SendRunnerConfig, slog.Default())
+		rootsWatcher.Prime()
+		go rootsWatcher.Run(ctx, runner.RootsWatchInterval)
+	}
 	runCfg := runner.Config{
 		RunnerID:        runnerID,
 		Tasks:           tasks,
 		ProcessCtx:      ctx,
 		Roots:           roots,
 		MaxTasks:        runner.EffectiveMaxTasks(rootsCfg, cfg.MaxTasks),
-		RootsState:      runner.NewRootsState(rootsCfg, cfg.MaxTasks),
+		RootsState:      rootsState,
+		RootsWatcher:    rootsWatcher,
 		Hostname:        hostname,
 		Profiles:        cfg.Profiles,
 		Logger:          slog.Default(),
