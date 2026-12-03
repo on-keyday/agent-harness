@@ -107,7 +107,7 @@ func (s *Server) readoptHeldTasks(identity protocol.RunnerID, report protocol.He
 			// silence is what let the wrong key survive.
 			log.Warn("readopt: no live connection for this identity; capacity not bound",
 				"task", taskID, "runner", identity.Hex())
-		} else if !s.registry.BindTask(e.ID, taskID) {
+		} else if !s.registry.BindHeldTask(e.ID, taskID) {
 			log.Warn("readopt: could not bind capacity",
 				"task", taskID, "runner", identity.Hex(), "cid", e.ID,
 				"active", len(e.ActiveTasks), "max", e.MaxTasks)

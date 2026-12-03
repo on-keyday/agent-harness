@@ -235,6 +235,7 @@ func TestToRunnerInfoMapsEveryField(t *testing.T) {
 		AgentProfiles:    []string{"claude", "codex"},
 		SkillsInjected:   true,
 		RootModes:        []protocol.TaskWorkMode{{}},
+		RootsFileError:   "roots file: bad",
 		Key:              ed25519.PublicKey(bytes.Repeat([]byte{0x5a}, ed25519.PublicKeySize)),
 		Link:             protocol.RunnerLink_Via,
 		LinkRecord:       9,

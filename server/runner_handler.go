@@ -122,6 +122,10 @@ type RunnerHandler struct {
 	// Wired in Server.New to TaskHandler.RecordRunnerIdentity.
 	OnRunnerRegistered func(conn ConnHandle, r protocol.RunnerID)
 
+	// OnRunnerUpdated, when non-nil, is called after a runner_config put a
+	// reread roots-file configuration in place (roots-reload spec R9).
+	OnRunnerUpdated func(RunnerEntry)
+
 	// OnConnIdentified, when non-nil, is called after a runner has been
 	// registered via RunnerHello so the server can emit a conn_identified event
 	// on conns.status. Called with the runner's connection ID string.
@@ -211,6 +215,8 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		protocol.RunnerMessageType_RequestChainedRelay: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RequestChainedRelay() != nil) }),
 		// Keyed by the sender's own identity (deliverHoldTasksAck).
 		protocol.RunnerMessageType_HoldTasksAck: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HoldTasksAck() != nil) }),
+		// The runner's own configuration (roots-reload spec §5.4).
+		protocol.RunnerMessageType_RunnerConfig: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RunnerConfig() != nil) }),
 		protocol.RunnerMessageType_RemoteForwardConn: route(func(m *protocol.RunnerMessage) gate.Owned {
 			v := m.RemoteForwardConn()
 			return forward(func() uint64 {
@@ -600,6 +606,26 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 			h.OnForwardEnded(c.ForwardReport(), fe)
 		}
 		return
+
+	case protocol.RunnerMessageType_RunnerConfig:
+		rc := msg.RunnerConfig()
+		roots := make([]string, len(rc.AllowedRoots))
+		for i, ar := range rc.AllowedRoots {
+			roots[i] = path.Clean(string(ar.Path)) // as a hello's (runnerEntryFromHello)
+		}
+		var errText string
+		if e := rc.Error(); rc.ErrorPresent() && e != nil {
+			errText = string(*e)
+		}
+		entry, ok := h.Registry.UpdateConfig(runnerID, roots, rc.RootModes, rc.SkillsInjected(), int(rc.MaxTasks), errText)
+		if !ok {
+			return
+		}
+		slog.Info("RunnerHandler: runner reread its roots file", "runnerID", runnerID,
+			"roots", len(roots), "max_tasks", entry.MaxTasks, "error", errText)
+		if h.OnRunnerUpdated != nil {
+			h.OnRunnerUpdated(entry)
+		}
 
 	default:
 		slog.Error("RunnerHandler: unhandled message kind", "runnerID", runnerID, "kind", msg.Kind)

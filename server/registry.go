@@ -67,6 +67,10 @@ type RunnerEntry struct {
 	// runner from before them, which is never sent a task's recorded mode on
 	// an open (§5.4) and whose tasks get no recorded mode at assignment.
 	RootModes []protocol.TaskWorkMode
+	// RootsFileError is the reason the runner's last reread of its roots
+	// file failed ("" = it read well, or was never reread); its roots above
+	// are then the ones still in use (roots-reload spec R4).
+	RootsFileError string
 	// Transcripts: the runner answers transcript requests (RunnerHello's
 	// transcripts bit, pillar B). One without it is never sent one: an unknown
 	// request type makes it drop the connection.
@@ -429,13 +433,24 @@ func (r *Registry) NoteTaskActivity(id objproto.ConnectionID, ts time.Time) bool
 // the runner is unknown or already at capacity. Caller (dispatcher) must
 // call UnbindTask on send failure to roll back the reservation.
 func (r *Registry) BindTask(id objproto.ConnectionID, taskID string) bool {
+	return r.bindTask(id, taskID, true)
+}
+
+// BindHeldTask binds a task the runner already runs, whatever max_tasks
+// says: re-adoption (roots-reload spec R10). Capacity gates new admission
+// only; a task left unbound would be invisible to failAndRevokeTasksOf.
+func (r *Registry) BindHeldTask(id objproto.ConnectionID, taskID string) bool {
+	return r.bindTask(id, taskID, false)
+}
+
+func (r *Registry) bindTask(id objproto.ConnectionID, taskID string, capped bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	e, ok := r.runners[id]
 	if !ok {
 		return false
 	}
-	if len(e.ActiveTasks) >= e.MaxTasks {
+	if capped && len(e.ActiveTasks) >= e.MaxTasks {
 		return false
 	}
 	if e.ActiveTasks == nil {
@@ -444,6 +459,28 @@ func (r *Registry) BindTask(id objproto.ConnectionID, taskID string) bool {
 	e.ActiveTasks[taskID] = struct{}{}
 	e.LastTaskActivity = time.Now()
 	return true
+}
+
+// UpdateConfig puts a runner's reread roots-file configuration in place of
+// what its hello registered (roots-reload spec §5.4): roots, their modes, the
+// runner-wide skills flag, max_tasks (at least 1) and the reread's error.
+// Nothing else changes. Reports the entry after, and whether id is known.
+func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes []protocol.TaskWorkMode, skills bool, maxTasks int, rootsErr string) (RunnerEntry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.runners[id]
+	if !ok {
+		return RunnerEntry{}, false
+	}
+	if maxTasks < 1 {
+		maxTasks = 1
+	}
+	e.AllowedRoots = append([]string(nil), roots...)
+	e.RootModes = append([]protocol.TaskWorkMode{}, modes...)
+	e.SkillsInjected = skills
+	e.MaxTasks = maxTasks
+	e.RootsFileError = rootsErr
+	return e.snapshot(), true
 }
 
 // TaskBound reports whether any runner still holds a slot for taskID: the

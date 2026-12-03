@@ -2770,6 +2770,10 @@ func toRunnerInfo(r RunnerEntry) protocol.RunnerInfo {
 		info.SetRootModesPresent(true)
 		info.SetRootModes(r.RootModes)
 	}
+	if r.RootsFileError != "" {
+		info.SetRootsFileErrorPresent(true)
+		info.SetRootsFileError([]byte(r.RootsFileError))
+	}
 
 	// Populate ActiveTasks.
 	activeTasks := make([]protocol.ActiveTaskRef, 0, len(r.ActiveTasks))

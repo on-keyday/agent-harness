@@ -854,6 +854,9 @@ func New(cfg Config) *Server {
 	}
 
 	// Wire registry hooks.
+	s.runnerHandler.OnRunnerUpdated = func(entry RunnerEntry) {
+		publishRunnerEvent(entry.Identity, protocol.StatusEventKind_RunnerUpdated, entry.Status())
+	}
 	s.registry.OnAdd = func(entry RunnerEntry) {
 		publishRunnerEvent(entry.Identity, protocol.StatusEventKind_RunnerRegistered, protocol.RunnerStatus_Idle)
 	}
