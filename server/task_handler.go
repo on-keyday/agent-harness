@@ -2017,12 +2017,39 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// final answer, so a runner never applies a default of its own.
 	noPTY := resolveNoPTY(req, kind, exactRec)
 
+	// The opener's layout choice (roots-file spec D10, D11): it needs
+	// worktree_mode; an exact resume takes the recorded one; a resume that
+	// moves the working directory cannot continue the agent's conversation,
+	// which the agent keeps per directory.
+	layout := layoutChoiceOf(authority.OpenLayout(req))
+	if layout != nil {
+		if !held.Has(authority.WorktreeModeCap) {
+			resp, body := errResp(protocol.OpenInteractiveStatus_WorktreeModeNotPermitted)
+			resp.SetErrorMsg([]byte("choosing a task's worktree mode or skill injection needs worktree_mode"))
+			return resp, body
+		}
+		if exactRec != nil {
+			resp, body := errResp(protocol.OpenInteractiveStatus_ResumeExactMismatch)
+			resp.SetErrorMsg([]byte("resume_exact: the worktree mode is a setting; an exact resume takes the task's recorded one"))
+			return resp, body
+		}
+		if resuming && req.ResumeConversation() {
+			if existing, ok := taskFor(h, resumeTarget); ok {
+				if base := existing.recordedMode(); base != nil && layout.changesWorktree(*base) {
+					resp, body := errResp(protocol.OpenInteractiveStatus_ModeChangeWithConversation)
+					resp.SetErrorMsg([]byte("a resume that switches the worktree mode starts in another directory, where the agent has no conversation to continue: resume without --resume-conversation (TUI R, not r)"))
+					return resp, body
+				}
+			}
+		}
+	}
+
 	// A background open is queued, never placed here (A-D4); Tick places it.
 	if h.resolveRunMode(req, resumeTarget) == protocol.RunMode_Background {
 		return h.openBackground(backgroundOpen{
 			req: req, kind: kind, origin: origin, creator: creator, grant: grant,
 			resumeHex: existingTaskIDHex, target: resumeTarget, exactRec: exactRec, repo: repo, args: args, prompt: prompt,
-			record: record, noPTY: noPTY, resume: resume, rec: rec,
+			record: record, noPTY: noPTY, layout: layout, resume: resume, rec: rec,
 		}), nil
 	}
 	// Background conditions on an open that resolved to foreground would
@@ -2158,7 +2185,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// persisting it here closes the Task 6 gap where handleOpenInteractive
 		// threaded `resolved` to OpenExec but never wrote it back through
 		// Tasks.Resume.
-		if _, err := h.Tasks.Resume(resume, rec, existingTaskIDHex, prompt, args, req.Selector, runner.ID.String(), origin, grant, kind, resolved, creator, req.ResumeConversation(), RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY}); err != nil {
+		if _, err := h.Tasks.Resume(resume, rec, existingTaskIDHex, prompt, args, req.Selector, runner.ID.String(), origin, grant, kind, resolved, creator, req.ResumeConversation(), RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY, Layout: layout}); err != nil {
 			switch err {
 			case ResumeErrNotFound:
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
@@ -2182,7 +2209,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// resolved is the (runner,profile) combo's profile — the server-chosen
 		// profile the runner must exec with (empty only when the sole candidate
 		// advertises no profile, i.e. a legacy runner → its AgentBin default).
-		created, err := h.Tasks.CreateWithinLimits(rec, repo, prompt, kind, origin, creator, runner.ID.String(), req.Selector, req.ExtraArgs.AsStrings(), grant.To, resolved, RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY})
+		created, err := h.Tasks.CreateWithinLimits(rec, repo, prompt, kind, origin, creator, runner.ID.String(), req.Selector, req.ExtraArgs.AsStrings(), grant.To, resolved, RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY, Layout: layout})
 		if err != nil {
 			resp, body := errResp(protocol.OpenInteractiveStatus_SpawnLimit)
 			resp.SetErrorMsg([]byte(err.Error()))

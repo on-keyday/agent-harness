@@ -33,7 +33,7 @@ func fullSchedule(t *testing.T, id string, n int) Schedule {
 		Run: RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{
 			Deadline: time.Hour, Quiet: 3 * time.Minute, Blocked: 4 * time.Minute, QueueTimeout: 90 * time.Second,
 			TurnEnd: protocol.TurnEndSignal_Lifecycle, Rows: 24, Cols: 80,
-		}, Record: true, NoPTY: true, Layout: &WorkMode{NoWorktree: true, Inject: true}},
+		}, Record: true, NoPTY: true, Layout: &LayoutChoice{Worktree: new(bool), Inject: boolPtr(true)}},
 		Grant: authority.Grant{
 			Caps: protocol.Capability_FileRead | protocol.Capability_ScheduleEdit,
 			Scope: authority.Scope{Base: protocol.ScopeBase_Global, IDs: []string{strings.Repeat("cd", 16)},
@@ -394,7 +394,7 @@ const schedulesFixtureV1 = `{
         "record": true,
         "oneshot": true,
         "no_pty": true,
-        "layout": {"no_worktree": true, "inject": true}
+        "layout": {"worktree": false, "inject": true}
       },
       "grant": {
         "caps": 536870920,
@@ -490,7 +490,7 @@ func TestScheduleFileFixtureV1(t *testing.T) {
 		Run: RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{
 			Deadline: time.Hour, Quiet: 3 * time.Minute, Blocked: 4 * time.Minute, QueueTimeout: 90 * time.Second,
 			TurnEnd: protocol.TurnEndSignal_Lifecycle, Rows: 24, Cols: 80,
-		}, Record: true, NoPTY: true, Layout: &WorkMode{NoWorktree: true, Inject: true}},
+		}, Record: true, NoPTY: true, Layout: &LayoutChoice{Worktree: new(bool), Inject: boolPtr(true)}},
 		Grant: authority.Grant{
 			Caps: protocol.Capability_FileRead | protocol.Capability_ScheduleEdit,
 			Scope: authority.Scope{Base: protocol.ScopeBase_Global, IDs: []string{cid("cd")},

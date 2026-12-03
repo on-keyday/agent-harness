@@ -486,6 +486,24 @@ func OpenAsksRecord(oi *protocol.OpenInteractiveRequest) bool {
 	return oi.ExtPresent() && ext != nil && ext.RecordSet() && ext.Record()
 }
 
+// OpenLayout is the open's layout choice (roots-file spec D10), nil when the
+// open names none.
+func OpenLayout(oi *protocol.OpenInteractiveRequest) *protocol.OpenLayout {
+	ext := oi.Ext()
+	if !oi.ExtPresent() || ext == nil || !ext.LayoutPresent() {
+		return nil
+	}
+	return ext.Layout()
+}
+
+// SpecLayout is OpenLayout for a schedule spec.
+func SpecLayout(s *protocol.ScheduleSpec) *protocol.OpenLayout {
+	if !s.LayoutPresent() {
+		return nil
+	}
+	return s.Layout()
+}
+
 // SpecBinds reports whether a schedule spec binds a task (--task).
 func SpecBinds(s *protocol.ScheduleSpec) bool { return s.TaskPresent() && s.TaskId() != nil }
 

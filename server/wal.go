@@ -121,10 +121,13 @@ type WALEvent struct {
 	// on task_created / task_resumed when the opener chose one (or the task
 	// already had one), on task_assigned always once known. Absent in a
 	// record from before, which replays with no recorded mode.
-	Mode        *WorkMode `json:"mode,omitempty"`
-	WorktreeDir string    `json:"worktree_dir,omitempty"`
-	ExitCode    *int32    `json:"exit_code,omitempty"`
-	DiffInfo    []byte    `json:"diff_info,omitempty"`
+	Mode *WorkMode `json:"mode,omitempty"`
+	// Layout is an opener's choice not yet applied (task_created /
+	// task_resumed), so a queued task keeps it across a restart.
+	Layout      *LayoutChoice `json:"layout,omitempty"`
+	WorktreeDir string        `json:"worktree_dir,omitempty"`
+	ExitCode    *int32        `json:"exit_code,omitempty"`
+	DiffInfo    []byte        `json:"diff_info,omitempty"`
 	// BoundRunnerID, when non-empty, pins the task to a specific runner.
 	BoundRunnerID string `json:"bound_runner_id,omitempty"`
 	// Reason holds a human-readable failure description (used by task_failed events).
@@ -247,6 +250,7 @@ type walEventJSON struct {
 	ResumeConversation          bool               `json:"resume_conversation,omitempty"`
 	SkillsInjected              bool               `json:"skills_injected,omitempty"`
 	Mode                        *WorkMode          `json:"mode,omitempty"`
+	Layout                      *LayoutChoice      `json:"layout,omitempty"`
 	WorktreeDir                 string             `json:"worktree_dir,omitempty"`
 	ExitCode                    *int32             `json:"exit_code,omitempty"`
 	DiffInfo                    []byte             `json:"diff_info,omitempty"`
@@ -322,6 +326,7 @@ func (e WALEvent) MarshalJSON() ([]byte, error) {
 		ResumeConversation:          e.ResumeConversation,
 		SkillsInjected:              e.SkillsInjected,
 		Mode:                        e.Mode,
+		Layout:                      e.Layout,
 		WorktreeDir:                 e.WorktreeDir,
 		ExitCode:                    e.ExitCode,
 		DiffInfo:                    e.DiffInfo,
@@ -402,6 +407,7 @@ func (e *WALEvent) UnmarshalJSON(b []byte) error {
 	e.ResumeConversation = j.ResumeConversation
 	e.SkillsInjected = j.SkillsInjected
 	e.Mode = j.Mode
+	e.Layout = j.Layout
 	e.WorktreeDir = j.WorktreeDir
 	e.ExitCode = j.ExitCode
 	e.DiffInfo = j.DiffInfo

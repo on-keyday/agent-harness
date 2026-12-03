@@ -563,7 +563,7 @@ type runSpecJSON struct {
 	NoPTY          bool                   `json:"no_pty"`
 	// Layout is the fired task's worktree mode and injection (roots-file spec
 	// D10); absent in a file written before it, which loads with none.
-	Layout *WorkMode `json:"layout,omitempty"`
+	Layout *LayoutChoice `json:"layout,omitempty"`
 }
 
 type historyEntryJSON struct {

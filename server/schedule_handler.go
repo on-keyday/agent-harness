@@ -613,6 +613,15 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	case create:
 		sc.Run.Record = h.RecordDefault
 	}
+	// The fired task's worktree mode and injection (roots-file spec D10,
+	// D11): naming one needs worktree_mode, as an open's does; an edit that
+	// says nothing keeps the stored choice.
+	if l := layoutChoiceOf(authority.SpecLayout(spec)); l != nil {
+		if !held.Has(authority.WorktreeModeCap) {
+			return refuse(protocol.ScheduleStatus_WorktreeModeNotPermitted, "choosing a task's worktree mode or skill injection needs worktree_mode")
+		}
+		sc.Run.Layout = l
+	}
 	// The conditions (R17): each has its own presence bit, and only the present
 	// ones overlay the stored block, here under the schedule's firing mutex (an
 	// edit holds it) so two edits of different fields both survive. A present

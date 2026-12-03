@@ -46,6 +46,9 @@ type backgroundOpen struct {
 	resume gate.ResumeAuth
 	rec    gate.RecordAuth
 	noPTY  bool // the run's child has no PTY, as resolved (A-D33)
+	// layout is the opener's worktree / inject choice (roots-file spec D10),
+	// applied when Tick places the run.
+	layout *LayoutChoice
 }
 
 // openBackground queues a background session task (A-D4): it never chooses a
@@ -110,7 +113,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 	if r, c := req.InitialRows(), req.InitialCols(); r != nil && c != nil {
 		cond.Rows, cond.Cols = *r, *c
 	}
-	run := RunSpec{Mode: protocol.RunMode_Background, Cond: cond, Record: b.record, NoPTY: b.noPTY}
+	run := RunSpec{Mode: protocol.RunMode_Background, Cond: cond, Record: b.record, NoPTY: b.noPTY, Layout: b.layout}
 
 	var taskIDHex string
 	if b.resumeHex != "" {

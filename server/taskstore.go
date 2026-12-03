@@ -182,6 +182,9 @@ type TaskEntry struct {
 	// across runs until an opener names another. nil = not decided yet, or a
 	// task only ever placed on runners from before per-root modes.
 	Mode *WorkMode
+	// Layout is an opener's choice waiting for the run's assignment, where it
+	// is applied over Mode (or the root's) and cleared.
+	Layout *LayoutChoice
 
 	// Credential tasks (Kind == TaskKind_Credential; credential_store.go).
 	// CredentialPubKey is the Ed25519 public key a connection must sign with;
@@ -954,9 +957,18 @@ func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir stri
 	// for a task with none (an old runner) the runner-wide declaration —
 	// re-stamped on re-attach too, as a Detached task can come back on a
 	// different runner.
-	if e.Mode == nil && rootMode != nil {
-		m := *rootMode
-		e.Mode = &m
+	if e.Layout != nil || (e.Mode == nil && rootMode != nil) {
+		var base WorkMode
+		switch {
+		case e.Mode != nil:
+			base = *e.Mode
+		case rootMode != nil:
+			base = *rootMode
+		default: // an old runner: the --roots rule's worktree default
+			base = WorkMode{NoWorktree: false, Inject: runnerWideSkills}
+		}
+		m := e.Layout.apply(base)
+		e.Mode, e.Layout = &m, nil
 	}
 	skillsInjected := runnerWideSkills
 	if e.Mode != nil {
@@ -1538,7 +1550,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				t.SkillsInjected = ev.SkillsInjected
 				if ev.Mode != nil {
 					m := *ev.Mode
-					t.Mode = &m
+					t.Mode, t.Layout = &m, nil
 				}
 				ts := time.Unix(0, ev.Ts)
 				t.StartedAt = &ts
@@ -1894,10 +1906,7 @@ func (e *TaskEntry) applyRunSpec(run RunSpec, now int64) {
 	e.Cond = run.Cond
 	e.Record = run.Record
 	e.NoPTY = run.NoPTY
-	if run.Layout != nil {
-		m := *run.Layout
-		e.Mode = &m
-	}
+	e.Layout = run.Layout
 	e.DeadlineAt, e.QueueDeadlineAt, e.ModeSwitchedAt = 0, 0, 0
 	e.EndReason, e.CancelledBy = protocol.EndReason_None, protocol.TaskID{}
 	if run.Mode == protocol.RunMode_Background && run.Cond.QueueTimeout > 0 {
@@ -1910,6 +1919,7 @@ func (e *TaskEntry) runSpecToWAL(ev *WALEvent) {
 	ev.Record = e.Record
 	ev.NoPTY = e.NoPTY
 	ev.Mode = e.Mode
+	ev.Layout = e.Layout
 	e.Cond.toWAL(ev)
 	ev.QueueDeadlineNs = e.QueueDeadlineAt
 }
@@ -1929,6 +1939,7 @@ func (e *TaskEntry) runSpecFromWAL(ev WALEvent) {
 		m := *ev.Mode
 		e.Mode = &m
 	}
+	e.Layout = ev.Layout
 	e.Cond = conditionsFromWAL(ev)
 	e.QueueDeadlineAt = ev.QueueDeadlineNs
 	e.DeadlineAt, e.ModeSwitchedAt = 0, 0

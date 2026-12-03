@@ -11,7 +11,7 @@ keeping a session's PTY record — switching recording on or keeping a record lo
 deleting one, switching recording off or shortening its retention (`record_delete`),
 reading the agents' own transcripts of a task's working directory (`transcript_read`),
 creating, editing, running and deleting a server-kept cron schedule and unbinding a task from one (`schedule_edit` / `schedule_run`, see [Schedules](schedules.md)), issuing or re-keying a credential task (`credential_issue`, see [Credential tasks](credentials.md)) and
-defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`)) — and a **target scope** bounding WHICH tasks those
+defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`), choosing a task's worktree mode and skill injection instead of its root's (`worktree_mode`, no scope; `session new` / `schedule new` `--worktree` / `--no-worktree` / `--inject` / `--no-inject`, see [Runner roots](operations.md#runner-roots))) — and a **target scope** bounding WHICH tasks those
 capabilities may be pointed at.
 
 Attaching to a session is three capabilities, not one, because the three

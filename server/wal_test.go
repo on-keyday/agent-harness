@@ -215,6 +215,7 @@ func TestWALEventJSONRoundTripCopiesEveryField(t *testing.T) {
 		Oneshot:                     true,
 		NoPTY:                       true,
 		Mode:                        &WorkMode{NoWorktree: true, Inject: true},
+		Layout:                      &LayoutChoice{Worktree: new(bool)},
 		CredentialPubKey:            "0101010101010101010101010101010101010101010101010101010101010101",
 		ExpiresAtNs:                 1234567896,
 		Name:                        "nightly",

@@ -30,9 +30,54 @@ type RunSpec struct {
 	// interactive open, none for a oneshot one).
 	NoPTY bool
 	// Layout: the opener's choice of the task's worktree mode and skill
-	// injection (roots-file spec D10); nil leaves the task's recorded mode,
-	// or for a task that has none, its root's at the first assignment.
-	Layout *WorkMode
+	// injection (roots-file spec D10), either half possibly unset; nil leaves
+	// the task's recorded mode, or for a task that has none, its root's.
+	// Applied at the run's assignment, over the recorded mode or the root's.
+	Layout *LayoutChoice
+}
+
+// LayoutChoice is an opener's OpenLayout: each half nil when not named.
+type LayoutChoice struct {
+	Worktree *bool `json:"worktree,omitempty"`
+	Inject   *bool `json:"inject,omitempty"`
+}
+
+// apply is base with the named halves replaced; a nil choice is base.
+func (c *LayoutChoice) apply(base WorkMode) WorkMode {
+	if c == nil {
+		return base
+	}
+	if c.Worktree != nil {
+		base.NoWorktree = !*c.Worktree
+	}
+	if c.Inject != nil {
+		base.Inject = *c.Inject
+	}
+	return base
+}
+
+// changesWorktree reports whether c moves the working directory off base:
+// what a resume cannot do while continuing the agent's conversation (D10).
+func (c *LayoutChoice) changesWorktree(base WorkMode) bool {
+	return c != nil && c.Worktree != nil && *c.Worktree == base.NoWorktree
+}
+
+// layoutChoiceOf is the open's or the schedule's OpenLayout as a choice, nil
+// when it names neither half.
+func layoutChoiceOf(l *protocol.OpenLayout) *LayoutChoice {
+	if l == nil || (!l.WorktreeSet() && !l.InjectSet()) {
+		return nil
+	}
+	c := &LayoutChoice{}
+	if l.WorktreeSet() {
+		v := l.Worktree()
+		c.Worktree = &v
+	}
+	if l.InjectSet() {
+		v := l.Inject()
+		c.Inject = &v
+	}
+	return c
 }
 
 // WorkMode is how a task's directory is made: its own git worktree or the

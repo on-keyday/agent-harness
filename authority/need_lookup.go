@@ -92,6 +92,11 @@ const ResizeCap = protocol.Capability_ExecResize
 // Keeping takes the server's disk and pushes older records out under the cap.
 const RecordOnCap = protocol.Capability_RecordPersist
 
+// WorktreeModeCap is the bit an opener needs to choose a task's worktree mode
+// or skill injection instead of its root's (roots-file spec D11): an open or
+// a schedule naming a layout.
+const WorktreeModeCap = protocol.Capability_WorktreeMode
+
 // UnbindCap is the bit that unbinding a task from its schedule needs (S-D15):
 // a foreground resume or a mode switch of a bound task.
 const UnbindCap = protocol.Capability_ScheduleEdit

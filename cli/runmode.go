@@ -132,6 +132,10 @@ func runModeStatusError(status protocol.OpenInteractiveStatus) error {
 		return fmt.Errorf("interactive bad_grant_conditions: the server refused the --grant-condition body")
 	case protocol.OpenInteractiveStatus_ConditionsWithoutBackground:
 		return fmt.Errorf("interactive conditions_without_background: --deadline/--turn-end/--quiet/--blocked/--queue-timeout belong to a background session; add --background")
+	case protocol.OpenInteractiveStatus_WorktreeModeNotPermitted:
+		return fmt.Errorf("interactive worktree_mode_not_permitted: choosing a task's worktree mode or skill injection (--worktree / --no-worktree / --inject / --no-inject) needs worktree_mode")
+	case protocol.OpenInteractiveStatus_ModeChangeWithConversation:
+		return fmt.Errorf("interactive mode_change_with_conversation: switching the worktree mode starts the agent in another directory, where it has no conversation to continue; resume without --resume-conversation (TUI R, not r)")
 	}
 	return nil
 }

@@ -10,7 +10,9 @@ import (
 	"github.com/on-keyday/agent-harness/server/gate"
 )
 
-func createForMode(t *testing.T, s *TaskStore, repo string, layout *WorkMode, mode protocol.RunMode) string {
+func boolPtr(b bool) *bool { return &b }
+
+func createForMode(t *testing.T, s *TaskStore, repo string, layout *LayoutChoice, mode protocol.RunMode) string {
 	t.Helper()
 	run := RunSpec{Mode: mode, Layout: layout}
 	if mode == protocol.RunMode_Background {
@@ -50,7 +52,7 @@ func TestModeKeptAcrossResume(t *testing.T) {
 
 func TestChosenModeOnCreate(t *testing.T) {
 	s := NewTaskStore()
-	id := createForMode(t, s, "/r", &WorkMode{NoWorktree: true, Inject: true}, protocol.RunMode_Foreground)
+	id := createForMode(t, s, "/r", &LayoutChoice{Worktree: boolPtr(false), Inject: boolPtr(true)}, protocol.RunMode_Foreground)
 	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
 	if e, _ := s.Get(id); e.Mode == nil || !e.Mode.NoWorktree {
 		t.Fatalf("mode = %+v, want the opener's choice", e.Mode)
@@ -78,7 +80,7 @@ func TestQueuedChoiceSurvivesRestart(t *testing.T) {
 	}
 	s := NewTaskStore()
 	s.SetWAL(w)
-	id := createForMode(t, s, "/r", &WorkMode{NoWorktree: true, Inject: true}, protocol.RunMode_Background)
+	id := createForMode(t, s, "/r", &LayoutChoice{Worktree: boolPtr(false), Inject: boolPtr(true)}, protocol.RunMode_Background)
 	_ = w.Close()
 	events, _, err := ReadWAL(path)
 	if err != nil {
@@ -164,5 +166,29 @@ func TestOpenExecModeOnlyToDeclaringRunner(t *testing.T) {
 	setOpenExecMode(&none, RunnerEntry{RootModes: []protocol.TaskWorkMode{{}}}, nil)
 	if none.ModePresent() {
 		t.Fatal("a task without a recorded mode sent one")
+	}
+}
+
+// A choice naming one half takes the other from the root's mode.
+func TestPartialChoiceFillsFromRoot(t *testing.T) {
+	s := NewTaskStore()
+	id := createForMode(t, s, "/r", &LayoutChoice{Inject: boolPtr(false)}, protocol.RunMode_Foreground)
+	s.Assign(id, rid, "", &WorkMode{NoWorktree: true, Inject: true}, true)
+	if e, _ := s.Get(id); e.Mode == nil || !e.Mode.NoWorktree || e.Mode.Inject {
+		t.Fatalf("mode = %+v, want the root's worktree mode with inject off", e.Mode)
+	}
+}
+
+// A resume's choice applies over the recorded mode, not the root's.
+func TestChosenModeOnResumeReplaces(t *testing.T) {
+	s := NewTaskStore()
+	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
+	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	s.mu.Lock()
+	s.tasks[id].applyRunSpec(RunSpec{Layout: &LayoutChoice{Worktree: boolPtr(false)}}, 0)
+	s.mu.Unlock()
+	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: false}, false)
+	if e, _ := s.Get(id); e.Mode == nil || !e.Mode.NoWorktree || !e.Mode.Inject {
+		t.Fatalf("mode = %+v, want no worktree with the recorded inject", e.Mode)
 	}
 }

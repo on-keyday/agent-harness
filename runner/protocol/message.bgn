@@ -2775,6 +2775,10 @@ enum OpenInteractiveStatus:
     # directory, so it would find none (roots-file spec D10). Resume without
     # the conversation.
     mode_change_with_conversation = "mode_change_with_conversation"
+    # The open names a worktree mode or skill injection (OpenLayout) without
+    # worktree_mode (roots-file spec D11), as record_not_permitted refuses
+    # --record without record_persist.
+    worktree_mode_not_permitted = "worktree_mode_not_permitted"
 
 # One RUNNER offered when a spawn is ambiguous: more than one (runner, agent
 # profile) choice matched. profiles lists the agents the caller may pick on
@@ -6800,6 +6804,8 @@ enum ScheduleStatus:
     pty_stream              # stream with --pty
     # appended (grant conditions C6): as OpenInteractiveStatus.bad_grant_conditions.
     bad_grant_conditions
+    # appended (roots-file spec D11): as OpenInteractiveStatus.worktree_mode_not_permitted.
+    worktree_mode_not_permitted
 
 # message: why, for the statuses that have more to say. stream_id is non-zero
 # for list and show (a ScheduleRow list / a ScheduleDetail on that stream).
