@@ -41,6 +41,8 @@ Goals:
 - The server knows, per root, whether a task there gets the skills, and says
   so on every surface that says it per runner today.
 - The roots come from a file the runner can read again later (step 2).
+- Whoever opens a task, and holds the bit for it, can choose the task's
+  worktree mode and injection instead of taking the root's (D10, D11).
 
 Non-goals:
 
@@ -49,7 +51,8 @@ Non-goals:
 - Any per-root setting other than worktree mode and skill injection.
 - Roots set from the server or a client. Roots are the runner owner's
   declaration of what a remote server may make the host touch (grand design
-  G9), so they stay on the runner's host.
+  G9), so they stay on the runner's host. A root's default mode set from a
+  client is step 2's question; a task's own mode chosen at open is in (D10).
 
 Anti-goals — this fails even if the suite is green when:
 
@@ -74,6 +77,8 @@ Anti-goals — this fails even if the suite is green when:
 | D6 | `ls` shows worktree mode and skill injection per root on CLI, TUI and WebUI; the task row's `+skills` is unchanged in meaning. | author, approved |
 | D8 | A task's worktree mode and skill injection are fixed when the task is created, from its root's mode then, recorded on the task by the server, and sent to the runner with every request about the task (§5.4). A later change of the root's mode affects new tasks only. | operator, 2026-12-04 |
 | D9 | The file holds the roots only (not the rest of the runner's settings), conventionally at `<home>/.config/harness/roots/<slot>.json`, with no default: `--roots-file` is always given. `/runner-up` writes it from its `roots=` / `no-worktree` arguments when it does not exist yet; after that the operator edits it. | author (proposed to the operator 2026-12-04, not answered; the narrower choice, a whole-runner settings file left for later) |
+| D10 | The opener of a new task may choose its worktree mode and injection; the root's setting is the default when it does not. A resume cannot change them (D8). | operator, 2026-12-04 |
+| D11 | Choosing needs a new capability bit, appended after `host_log`; without it an open takes the root's defaults, and an open that names a mode anyway is refused `permission_denied` naming the bit rather than silently given the default (as `scope_not_permitted` refuses rather than clamps). No scope: creating names no task, as for `spawn`. | operator, 2026-12-04 (the bit; default without it); author (refusal over silent default, no scope) |
 | D7 | Skill injection (`.claude/settings.json` and the skills, what `--force-inject-harness-settings` turns on) is a per-root setting in the file too, `inject`, defaulting to the root's `worktree` value. `--force-inject-harness-settings` stays for `--roots` and is refused with `--roots-file`. | operator, 2026-12-04 (per root); author (the default, and `inject: false` allowed on a worktree root) |
 
 ## 4. Approaches
@@ -194,19 +199,39 @@ take the bits from; `RunnerListFilesRequest` has none. These are formats the
 runner decodes, so the restart order matters as for any such change
 (`scripts/wire-skew-check.sh`).
 
-### 5.5 Surfaces
+### 5.5 Choosing at open
+
+`OpenInteractiveRequest` (and the schedule's task spec, which creates the
+schedule's task) gains a presence bit and the two values. The server, on a
+request that creates a task:
+
+- without the presence bit: stamps the root's modes (§5.4);
+- with it: requires the new bit (D11), then stamps the requested values;
+- on a resume: refuses the presence bit with the status a resume setting
+  gets today (`resume_exact_mismatch`'s neighbour for a plain resume is the
+  builder's to pick from the existing statuses), since the mode is the task's
+  for its life (D8).
+
+The bit is default-off and attenuated like every other; the operator holds
+it. The caps vocabulary gives it `ScopeNone`.
+
+### 5.6 Surfaces
 
 | Surface | Change |
 |---|---|
 | `agent-runner` | `--roots-file`; the startup refusals of §5.1 and D3; its help text; the startup log line names the file and each root's mode |
 | `scripts/runner.py`, `scripts/runner-autostart.py` | pass `--roots-file` through |
 | `/runner-up` | writes `<home>/.config/harness/roots/<tag>.json` from `roots=` / `no-worktree` when it is missing (D9) and starts the slot with `--roots-file`; its "add a repo" flow says to edit the file and restart the slot (until step 2) |
+| CLI `session new`, `schedule new` | `--worktree` / `--no-worktree`, `--inject` / `--no-inject` (absent = the root's default) |
+| TUI, WebUI open and schedule forms | the same two choices, defaulting to "the root's" |
+| caps vocabulary, `caps set`, the three UIs' caps editors | the new bit (surface parity, as every bit) |
 | CLI `ls` | each root shown with a mark when worktree-less and when it does not inject skills; `--json` gains the per-root modes |
 | TUI | the runners table shows the same marks |
 | WebUI | the runners panel shows the same marks |
 | docs | `docs/operations.md` (runner setup); the no-worktree spec gets a line pointing here; the embedded skill text that describes `+skills` per runner and the `roots=` column (`runner/agentskills/harness-cli/references/peers.md`, `runner/agentskills/harness-cli/SKILL.md`) |
 
-Walk `surface-parity-checklist` for the new runner field.
+Walk `surface-parity-checklist` for the new runner field, the two open
+options and the new bit.
 
 ## 6. Verification
 
@@ -215,6 +240,7 @@ Walk `surface-parity-checklist` for the new runner field.
 | V1 | Is the file read as §5.1 says? | unit tests: valid file; missing `roots`; relative path; duplicate; unknown key; wrong type; `--roots-file` with `--roots` and with `--no-worktree` |
 | V2 | Does every former reader of `NoWorktree` follow the request's mode? | a runner test per reader, the request carrying each mode; and a request without the presence bit falling back to the root's mode |
 | V3 | Is a task's mode its root's at creation, and kept? | server test: one runner, two roots of different modes, a foreground open and a queued background task on each; then the root's mode changed (the runner re-registered with the other mode) and the task resumed: its mode, `SkillsInjected` and the mode sent to the runner unchanged |
+| V7 | Choosing at open | server test: an open naming modes with the bit gets them; without the bit is refused; without naming them gets the root's; a resume naming them is refused; a schedule's task follows its spec |
 | V6 | Old records | WAL replay of a task with `WorktreeDir` = repo path, one under `.harness-worktrees`, and one empty |
 | V4 | Compatibility | an old-shape hello registers with the new server (test); `scripts/wire-skew-check.sh` for the other direction |
 | V5 | Live | `scripts/dummy-harness.sh` with a runner on a roots file of one worktree root and one worktree-less root: a task on each opens in the right directory, `ls` marks the second root on CLI, TUI and WebUI |
