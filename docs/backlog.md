@@ -773,9 +773,10 @@ the only choice left to placement is between machines.
 
 **What it needs, in order:**
 
-1. **Worktree mode per repo, not per runner.** `--no-worktree` becomes an
-   attribute of a root (design in progress, 2026-12-04), so the three
-   `--no-worktree` slots can join the others.
+1. **Worktree mode per repo, not per runner.** Done (`a0d05cb1`,
+   `2026-12-04-runner-roots-file-design.md`): `--roots-file` gives each root
+   its worktree mode and skill injection, so the three `--no-worktree` slots
+   can join the others.
 2. **Roots changeable without a restart.** With one runner per machine, a
    restart ends every agent on the machine (the runner is their parent), so
    adding or removing a repo must not need one. Today the roots are sent once,
@@ -786,6 +787,12 @@ the only choice left to placement is between machines.
    refused.
 3. **Consolidate the slots** (operations: `/runner-up`, the autostart units),
    deciding whether the sandbox slot stays apart as an all-sandbox runner.
+   The slots whose argv differs only in roots and `--no-worktree` join first.
+   Two behaviours change for the others: the bash-only slot's root gains
+   every agent, so an open there without `--agent` is answered
+   `ambiguous_runner`; and the sandbox slot's own `--hostname` goes, so a
+   selector pinning it (`--host`) finds no runner — `--agent sandbox-*`
+   selects the same agents.
 4. Then the runner visibility and placement designs are redone on this
    premise (the entry above; the on-hold `runner_view` spec).
 
@@ -798,3 +805,45 @@ holding the PTY, as a container shim does for kubelet) would not remove
 restarts either: the supervisor itself has to be updated and restarted in
 time. So it is not the planned answer; it is an option if a restart's reach
 starts to hurt.
+
+**Reconsidered (operator, 2026-12-04): the direction stands.** What a slot
+isolates was weighed after step 1 landed. Each slot is its own systemd unit
+and cgroup, so a slot is a kill domain (`systemctl --user restart` of one
+unit, `scripts/cgroup_adopt.py`) and its use can be read per slot. No slot
+has a resource limit, and the crashes that heavy builds and browser use cause
+are kernel OOM kills of one large process, which a slot does not confine:
+
+```
+$ journalctl -k --since 2026-09-01 | grep 'Killed process'   # log starts at the last boot
+9 kills: 3 global (two test binaries, one other user process), 6 inside a
+user container's own memory limit; none was agent-runner. systemd-oomd: inactive.
+```
+
+So a slot does not protect against that accident; a memory limit per task
+does (the entry below). What consolidating gives up is restarting some slots
+while others run, a runner's own crash taking one slot rather than the
+machine, and trying a new runner build on one slot.
+
+---
+
+## A memory limit per host task
+
+**What.** A task running on the host (not in the sandbox) lives in its
+runner's cgroup with no limit, so a build, a test binary or a browser that
+grows takes the machine's memory, and the kernel OOM killer picks the largest
+process anywhere on it. A process in a container with a memory limit is
+killed inside that limit instead.
+
+**Evidence** (2026-12-04, one machine with 15 GB; the command above): since
+the last boot, 9 OOM kills, none of them a runner (3 global, of processes at
+3.5–6 GB resident; 6 inside user containers' memory limits).
+The runners' resident size is about 18 MB, so the killer never picks one.
+
+**Shape.** Start each host task in a cgroup of its own with a `MemoryMax`
+(e.g. a transient `systemd-run --user --scope` unit, where systemd is
+available), so an OOM kill ends that task and a task's use is readable on its
+own. It is independent of how many runners a machine runs.
+
+**Why deferred.** Found while weighing slot isolation for "One runner per
+machine" above. It needs a limit the operator chooses (per runner? per
+agent profile?) and has no equivalent on Windows runners.
