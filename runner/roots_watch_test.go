@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -252,5 +253,26 @@ func TestSendControlChecksSize(t *testing.T) {
 	}
 	if err := NewTaskRegistry().sendControl([]byte{1}); !errors.Is(err, ErrNoConnection) {
 		t.Fatalf("no connection: %v", err)
+	}
+}
+
+// The bytes SendRunnerConfig puts on the connection are a runner control
+// message, framed as every other runner message: the AppKind byte, then the
+// RunnerMessage. Found live: without the byte the server read the message
+// kind as an AppKind, called it outside the runner's role and dropped the
+// connection.
+func TestSendRunnerConfigFramesAsRunnerControl(t *testing.T) {
+	reg := NewTaskRegistry()
+	ms := &mockSender{}
+	reg.setSender(ms)
+	if err := reg.SendRunnerConfig(RunnerConfigOf(rootsAt("/a"), "")); err != nil {
+		t.Fatal(err)
+	}
+	if len(ms.sent) != 1 || len(ms.sent[0]) < 2 || ms.sent[0][0] != byte(appwire.AppKind_RunnerControl) {
+		t.Fatalf("sent %v, want the RunnerControl byte first", ms.sent)
+	}
+	var m protocol.RunnerMessage
+	if err := m.DecodeExact(ms.sent[0][1:]); err != nil || m.Kind != protocol.RunnerMessageType_RunnerConfig {
+		t.Fatalf("decode: kind %v err %v", m.Kind, err)
 	}
 }

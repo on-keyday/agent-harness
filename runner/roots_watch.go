@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -211,7 +212,8 @@ func (r *TaskRegistry) SendRunnerConfig(c protocol.RunnerConfig) error {
 	var m protocol.RunnerMessage
 	m.Kind = protocol.RunnerMessageType_RunnerConfig
 	m.SetRunnerConfig(c)
-	data, err := m.Append(nil)
+	// Framed as every runner message: the AppKind byte, then the message.
+	data, err := m.Append([]byte{byte(appwire.AppKind_RunnerControl)})
 	if err != nil {
 		return err
 	}
