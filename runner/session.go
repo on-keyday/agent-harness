@@ -343,7 +343,10 @@ type Session struct {
 	// spec). When nil, AllowedRoots / NoWorktree / ForceInjectHarnessSettings
 	// describe them, one mode for every root (roots()): the form --roots
 	// starts a runner with, and the one most tests build a Session in.
-	Roots        []Root
+	Roots []Root
+	// rootsState, when set, is the process's current roots (roots-reload
+	// spec §5.2), which roots() reads instead of Roots.
+	rootsState   *RootsState
 	AllowedRoots []string // absolute paths this runner is allowed to serve
 
 	// transcriptEnv is the environment the agents' transcript stores are
@@ -554,6 +557,9 @@ func (s *Session) getWorktreeManager(repoPath string) *WorktreeManager {
 // flags' description of every AllowedRoots entry. The only reader of
 // NoWorktree / ForceInjectHarnessSettings (TestNoRunnerWideModeReaders).
 func (s *Session) roots() []Root {
+	if s.rootsState != nil {
+		return s.rootsState.Load().Roots
+	}
 	if s.Roots != nil {
 		return s.Roots
 	}
@@ -574,6 +580,17 @@ func (s *Session) root(repoPath string) (Root, bool) {
 		}
 	}
 	return Root{}, false
+}
+
+// heldOrRoot is the gate of a request about one task (git, exec,
+// transcript): its repo is a root, or this runner holds the task there. A
+// removed root stops new work only (roots-reload spec R11).
+func (s *Session) heldOrRoot(repoPath, taskIDHex string) bool {
+	if s.repoAllowed(repoPath) {
+		return true
+	}
+	e, ok := s.reg.get(taskIDHex)
+	return ok && e.repoPath == repoPath
 }
 
 // repoAllowed reports whether repoPath is one of the roots.

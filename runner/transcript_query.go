@@ -82,7 +82,7 @@ func transcriptFail(op protocol.TranscriptOp, st protocol.TranscriptStatus, msg 
 func (s *Session) transcriptAnswer(req *protocol.RunnerTranscriptRequest) (protocol.TranscriptResult, io.ReadCloser) {
 	op := req.Op
 	repo := string(req.RepoPath)
-	if s.rootsConfigured() && !s.repoAllowed(repo) {
+	if s.rootsConfigured() && !s.heldOrRoot(repo, hex.EncodeToString(req.TaskId.Id[:])) {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, "repo "+repo+" is not one of this runner's roots"), nil
 	}
 	session, file := string(req.Session), string(req.File)

@@ -564,13 +564,13 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 	}
 
 	repoPath := string(req.RepoPath)
+	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
 	// AllowedRoots empty means an unconfigured Session (tests); the assign /
 	// open-exec paths guard the same way.
-	if s.rootsConfigured() && !s.repoAllowed(repoPath) {
+	if s.rootsConfigured() && !s.heldOrRoot(repoPath, taskIDHex) {
 		return fail(protocol.GitRunStatus_RepoNotAllowed, "repo is not one of this runner's --roots")
 	}
 
-	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
 	mode := s.modeFor(repoPath, req.ModePresent(), req.NoWorktree(), false)
 	cwd, tip, hasWorktree, st := gitSourceFor(repoPath, taskIDHex, mode.noWorktree)
 	if st != protocol.GitRunStatus_Ok {

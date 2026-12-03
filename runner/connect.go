@@ -51,6 +51,9 @@ func skillsInjected(roots []Root) bool {
 // rootsOf is the roots cfg serves: Roots, or AllowedRoots under the
 // runner-wide NoWorktree / ForceInjectHarnessSettings.
 func rootsOf(cfg Config) []Root {
+	if cfg.RootsState != nil {
+		return cfg.RootsState.Load().Roots
+	}
 	if cfg.Roots != nil {
 		return cfg.Roots
 	}
@@ -81,7 +84,11 @@ type Config struct {
 	// Roots are the repos this runner serves with their worktree and inject
 	// modes (--roots-file). When nil, AllowedRoots with NoWorktree /
 	// ForceInjectHarnessSettings describe them (--roots).
-	Roots        []Root
+	Roots []Root
+	// RootsState, when set, is the current roots and max_tasks, which a
+	// reread of the roots file replaces (roots-reload spec §5.2); it wins
+	// over Roots, AllowedRoots and MaxTasks.
+	RootsState   *RootsState
 	AllowedRoots []string // absolute repo paths this runner serves; a task's repo must equal one
 	MaxTasks     int      // maximum concurrent tasks (0 → defaults to 1)
 	Hostname     string   // hostname reported in Hello (empty → no hostname sent)
@@ -461,6 +468,7 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		reg:            cfg.Tasks,
 		processCtx:     cfg.ProcessCtx,
 		Roots:          rootsOf(cfg),
+		rootsState:     cfg.RootsState,
 		AllowedRoots:   cfg.AllowedRoots,
 		Profiles:       cfg.Profiles,
 		ServerCID:      serverCID,
@@ -598,6 +606,9 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	// hello time; it cannot change without a reconnect.
 	hh.SetGoos([]byte(runtime.GOOS))
 	maxTasks := cfg.MaxTasks
+	if cfg.RootsState != nil {
+		maxTasks = cfg.RootsState.Load().MaxTasks
+	}
 	if maxTasks < 1 {
 		maxTasks = 1
 	}

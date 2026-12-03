@@ -537,6 +537,7 @@ func main() {
 		ProcessCtx:      ctx,
 		Roots:           roots,
 		MaxTasks:        runner.EffectiveMaxTasks(rootsCfg, cfg.MaxTasks),
+		RootsState:      runner.NewRootsState(rootsCfg, cfg.MaxTasks),
 		Hostname:        hostname,
 		Profiles:        cfg.Profiles,
 		Logger:          slog.Default(),

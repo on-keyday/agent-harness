@@ -194,7 +194,7 @@ func (s *Session) handleExecRun(ctx context.Context, req *protocol.RunnerExecRun
 	// The repo path came from the SERVER's task record, so re-validate it here
 	// the way buildGitResult does: the runner decides what it will run in.
 	// AllowedRoots empty means an unconfigured Session (tests).
-	if s.rootsConfigured() && !s.repoAllowed(repoPath) {
+	if s.rootsConfigured() && !s.heldOrRoot(repoPath, taskIDHex) {
 		_ = stream.CloseBoth()
 		finish(protocol.ExecEventKind_Failed, -1, "repo is not one of this runner's --roots: "+repoPath)
 		return
