@@ -34,6 +34,8 @@ Usage:
 Flags after `--` go to agent-runner verbatim, appended last. The runner here
 defaults to --no-worktree, which switches skill/settings injection OFF; add
 `-- --force-inject-harness-settings` when the check needs them injected.
+`-- --roots-file FILE` replaces that default root with the file's roots (the
+dummy repo is then a root only if the file lists it).
 
 --tls serves wss:// and an https:// WebUI with a throwaway self-signed
 certificate for 127.0.0.1 (needs openssl); the instance's CID is then wss:.
@@ -419,6 +421,17 @@ def webui_url(port: int, tls: bool, psk: str) -> str | None:
     return f"{'https' if tls else 'http'}://127.0.0.1:{port}/#psk={psk}"
 
 
+def default_root_args(repo: Path, extra: list[str]) -> list[str]:
+    """The runner's root: the dummy repo, worktree-less — unless the flags
+    after `--` name a roots file, which agent-runner refuses beside --roots /
+    --no-worktree. The file then decides every root, the dummy repo included
+    only if it lists it."""
+    for a in extra:
+        if a.lstrip("-").split("=", 1)[0] == "roots-file":
+            return []
+    return ["--roots", str(repo), "--no-worktree"]
+
+
 def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool,
            extra: list[str], server_args: list[str], known_psk: bool = False) -> int:
     if agent not in ("claude", "kiro", "fake"):
@@ -494,7 +507,7 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
     runner_args: list[str] = [
         str(daemon.bin_path("agent-runner")),
         "--server-cid", runner_cid, "--runner-key-file", str(runner_key),
-        "--roots", str(repo), "--no-worktree",
+        *default_root_args(repo, extra),
         "--max-tasks", "4",
     ]
     # No profile at all beats one that registers and then fails per task: an

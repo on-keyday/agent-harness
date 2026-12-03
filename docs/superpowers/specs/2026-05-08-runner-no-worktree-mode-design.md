@@ -3,6 +3,11 @@
 Status: Approved
 Date: 2026-05-08
 
+Superseded in part by `2026-12-04-runner-roots-file-design.md`: the mode is
+now per root and recorded per task, the runner-wide flags only fill every root
+of a `--roots` runner, and "one runner = one mode" and "no protocol changes"
+below no longer hold.
+
 ## Motivation
 
 The harness creates a `git worktree` per task under `<repo>/.harness-worktrees/<task-id>/` for isolation between parallel claude sessions. That isolation matters for the original use case (concurrent claude-code runs on the same repo) but is dead weight for "generic process runner" workloads — e.g. `agent-runner --claude-bin bash`, where the spawned process does not edit files and does not need a per-task git checkout. The worktree creation, branch ref, settings injection, and conditional cleanup all become noise.

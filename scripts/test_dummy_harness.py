@@ -146,5 +146,20 @@ class KnownPskTest(unittest.TestCase):
         self.assertIsNone(dummy_harness.webui_url(41234, tls=False, psk="dummy-random123"))
 
 
+
+class RootArgsTest(unittest.TestCase):
+    """The runner's default root (the dummy repo, worktree-less) yields to a
+    roots file passed after `--`: agent-runner refuses --roots-file beside
+    --roots / --no-worktree, so keeping both would stop the instance."""
+
+    def test_default_root(self):
+        self.assertEqual(dummy_harness.default_root_args(Path("/t/repo"), []),
+                         ["--roots", "/t/repo", "--no-worktree"])
+
+    def test_roots_file_replaces_it(self):
+        for extra in (["--roots-file", "/t/r.json"], ["--roots-file=/t/r.json"], ["-roots-file", "/t/r.json"]):
+            self.assertEqual(dummy_harness.default_root_args(Path("/t/repo"), extra), [], extra)
+
+
 if __name__ == "__main__":
     unittest.main()

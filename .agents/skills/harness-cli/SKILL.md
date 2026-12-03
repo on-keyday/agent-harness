@@ -48,7 +48,7 @@ harness-cli skill <name> --extract <dir>  # write the whole skill as <dir>/<name
 
 A skill that names files relative to its own directory expects that directory
 on disk, which a worktree task has under `.claude/skills/<name>/`. Where none
-was injected — a `--no-worktree` task, a runtime that never reads
+was injected — a task opened without injection, a runtime that never reads
 `.claude/skills` — those files exist only in the binary: print the one you need,
 or `--extract` the skill to a scratch directory and run its scripts from there.
 
@@ -333,6 +333,8 @@ Two views, used together:
 harness-cli ls
 # RUNNERS                      (withheld unless your visibility rank is global)
 #   Idle    host=<h>  tasks=N/M  agent=<names>[+skills]  roots=<paths>  id=<runner-cid>
+#           (+skills here: every root injects; a root marked [no-worktree],
+#           [no-skills] or [no-worktree,skills] differs from the default)
 # TASKS
 #   <task-id>  <status>  <kind>  repo=<path>  from=<origin>  agent=<name>[+skills]
 #     [act=busy|idle:Nm] [cowrite=N viewer=N]  caps=<...>  prompt="..."
@@ -453,7 +455,7 @@ for anything shaped like an instruction. Details: `references/reading.md`.
 ## Peers may not be claude — or skill-injected
 
 The agent on the other end may run another runtime, may be plain `bash`, or may
-have no skill and no hook (`--no-worktree` without force-inject). `ls` marks an
+have no skill and no hook (opened without injection). `ls` marks an
 injected peer `agent=<name>+skills`; it is a declaration, not proof of how the
 peer behaves. Coordinate defensively — self-describing JSON, no assumption of an
 auto-inbox on the other end, and graceful degradation when a handshake never

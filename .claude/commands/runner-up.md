@@ -1,6 +1,6 @@
 ---
 description: Spawn an agent-runner slot via scripts/runner.sh up (auto-resolves server-cid from env). `persist` keyword routes via runner-autostart.py register for boot/login persistence.
-argument-hint: "<tag> [persist] [roots=PATH,PATH] [no-worktree] [agent-bin=PATH] [max-tasks=N] [hostname=LABEL] [runner-key-file=PATH] [agent-args=\"...\"] [agent-oneshot-argv=\"...\"] [agent-resume-oneshot-argv=\"...\"] [agent-interactive-argv=\"...\"] [agent-resume-interactive-argv=\"...\"] [agent-interactive-prompt=argv|typed] [agent-stream-adapter=PATH] [agent-transcript-store=NAME] [server-cid=CID]"
+argument-hint: "<tag> [persist] [roots=PATH,PATH | roots-file=PATH] [no-worktree] [agent-bin=PATH] [max-tasks=N] [hostname=LABEL] [runner-key-file=PATH] [agent-args=\"...\"] [agent-oneshot-argv=\"...\"] [agent-resume-oneshot-argv=\"...\"] [agent-interactive-argv=\"...\"] [agent-resume-interactive-argv=\"...\"] [agent-interactive-prompt=argv|typed] [agent-stream-adapter=PATH] [agent-transcript-store=NAME] [server-cid=CID]"
 allowed-tools: Bash
 ---
 
@@ -363,8 +363,8 @@ Arguments: $ARGUMENTS
 
 4. **Pre-flight: detect dispatch-ambiguity collision**. Before spawning, run `harness-cli ls` and scan the RUNNERS section. The server picks a runner whose `AllowedRoots` contains an entry equal to the repo, plus the selector; when two runners on the *same reported hostname* serve the *same exact roots string*, dispatch (`session new`) with the default `Any` selector returns `AmbiguousRunner`, and a `--host <name>` pin cannot disambiguate them either.
 
-   - Compute `intended_roots_csv` (the resolved `--roots` value, or `.` if omitted).
-   - Compare against each existing row's `host=<H>` and `roots=<csv>` (exact string match on both).
+   - Compute `intended_roots_csv` (the resolved `--roots` value, the `path`s of a `roots-file=` in order, or `.` if omitted).
+   - Compare against each existing row's `host=<H>` and `roots=<csv>` (exact string match on both, after dropping the ` [no-worktree]` / ` [no-skills]` / ` [no-worktree,skills]` marks `ls` appends to a root).
    - **If a collision exists with `host == $HARNESS_HOSTNAME` AND `roots == intended_roots_csv`**, stop and present the situation to the user. Offer three paths:
      1. **Abort** — do nothing (often the right call: fold the new workload into the existing slot's `--max-tasks` capacity).
      2. **Differentiate via `--hostname`** — append `--hostname $HARNESS_HOSTNAME-<tag>` so this slot is independently pinnable via `--host $HARNESS_HOSTNAME-<tag>` from CLI / WebUI. The default `Any` selector remains ambiguous; users must pin from now on.
@@ -383,7 +383,7 @@ Arguments: $ARGUMENTS
      ```
      cd "$HARNESS_REPO_PATH" && scripts/runner.sh up --as <tag> \
          --server-cid <resolved-cid> \
-         [--roots <csv>] \
+         [--roots <csv> | --roots-file <path>] \
          --max-tasks <N> \
          [--hostname <label>] \
          [--no-worktree] \
@@ -404,7 +404,7 @@ Arguments: $ARGUMENTS
      ```
      cd "$HARNESS_REPO_PATH" && scripts/runner-autostart.py register --tag <tag> \
          --server-cid <resolved-cid> \
-         [--roots <csv>] \
+         [--roots <csv> | --roots-file <path>] \
          --max-tasks <N> \
          [--hostname <label>] \
          [--no-worktree] \
@@ -450,6 +450,28 @@ Arguments: $ARGUMENTS
 - Before spawning a *new* slot, consider whether the workload can be folded into an existing slot's `--roots` (comma-separated). One runner per host/config is usually preferable to many narrow slots, unless `--max-tasks` parallelism is the bottleneck.
 - `--server-cid` accepts a wildcard suffix (`-*`) so the runner reconnects across server restarts. Locking to a specific instance id is only useful for short-lived debugging.
 - **`--server-cid` also accepts a comma-separated ORDERED list** — the runner tries the entries in turn until one answers, and starts from the top again on every reconnect, so a machine that goes back on the LAN returns to the first address by itself. It is for a runner on a host that MOVES (a laptop: a LAN address first, a tailnet one after it), and it matters most with `persist`, because the registered command line freezes whatever `--server-cid` was resolved at `register` time and the slot then comes up at login with nobody watching. Each entry is resolved at dial time, not at startup, so an address that does not resolve on the current network is simply the candidate that fails this attempt. A stray or trailing comma is refused at startup. Nothing else takes a list: `harness-cli` / TUI / WebUI take one address, and the agents a runner spawns are handed the single address the runner actually connected on.
+
+### Per-root settings (`roots-file=`)
+
+`--roots` with `--no-worktree` / `--force-inject-harness-settings` gives every
+root one setting. To give each root its own — a worktree repo and a
+worktree-less scratch directory in one slot — use a roots file
+(`docs/operations.md`, "Runner roots", has the format). Write it from the
+flags the slot has now, then edit it:
+
+```
+"$HARNESS_REPO_PATH/bin/agent-runner" --roots <csv> [--no-worktree] [--force-inject-harness-settings] \
+    --write-roots-file <path>
+```
+
+and pass `--roots-file <path>` instead of those three flags (together they are
+refused at startup). For a registered slot, keep the file somewhere stable:
+the unit carries its path.
+
+**Adding or changing a root:** edit the file, then restart the slot
+(`scripts/restart.sh agent-runner-<tag>`). The file is read at startup only. A
+restart ends the slot's running agents; a task keeps the worktree mode it first
+ran with whatever the file now says.
 
 ### Corner cases for `persist`
 

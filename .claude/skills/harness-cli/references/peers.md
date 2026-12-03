@@ -19,15 +19,16 @@ agent-runner flags):
   oneshot resume needs the non-interactive subcommand
   shape `exec resume --last {args} {prompt}`; top-level `resume` is
   interactive.
-- `--no-worktree` (without `--force-inject-harness-settings`) skips injecting
-  `.claude/settings.json` and `.claude/skills/` — so even a claude peer there
-  has neither this skill nor the automatic inbox hook: it won't auto-receive
-  your messages or follow these conventions.
+- Each of a runner's roots says whether a task there gets its own worktree
+  and whether `.claude/settings.json` and `.claude/skills/` are injected into
+  it; an operator can also choose either for one task. A task opened without
+  injection — even a claude one — has neither this skill nor the automatic
+  inbox hook: it won't auto-receive your messages or follow these conventions.
 
 `ls` shows each task's agent identity: an `agent=<name>` column (the agent
 profile the task runs under — `claude` / `gemini` / `codex` / `bash` …), with
-`+skills` when the runner it was assigned to declares it injects harness
-instructions + this skill. Injection is **cross-tool** — `AGENTS.md`/`GEMINI.md`/
+`+skills` when the task was opened with harness instructions + this skill
+injected (its root's setting, or the operator's choice for it). Injection is **cross-tool** — `AGENTS.md`/`GEMINI.md`/
 `CLAUDE.md` pointers plus the skill under both `.claude/skills/` and
 `.agents/skills/` — so `+skills` means a skill-aware peer regardless of agent.
 `.claude/settings.json` rides the same injection, so a `+skills` peer has the
@@ -37,9 +38,9 @@ marker cannot tell you. So:
 - `agent=<anything>+skills` — a skill-following peer that was given the hook
   file. It receives automatically if its runtime reads that file, which Claude
   Code does and at least one other runtime does. Do not assume from the name.
-- `agent=claude` (no `+skills`), or `agent=bash` — the assigned runner declares
-  no injection: no skill and no hook file (e.g. a `--no-worktree` runner
-  without force-inject). This peer polls or hears nothing.
+- `agent=claude` (no `+skills`), or `agent=bash` — the task was opened without
+  injection: no skill and no hook file (e.g. on a root that does not inject).
+  This peer polls or hears nothing.
 
 Neither line is about being woken. **A one-shot of any runtime cannot be
 woken at all** — its print-mode agent takes one turn — so a peer opened with
@@ -59,8 +60,8 @@ the bare `agent` name, so a script never has to parse the suffix off a string.
   runner yet, so it has nothing to declare and renders without one. The TUI `d`
   detail popup separates the cases — `unknown (not assigned to a runner yet)`
   vs `not declared by the assigned runner`; a compact row cannot.
-- **It reports configuration, not outcome.** The bit is
-  `!--no-worktree || --force-inject-harness-settings`, sent once at handshake.
+- **It reports configuration, not outcome.** The bit is the task's recorded
+  inject setting, fixed when the task first ran (a resume may change it).
   The injection write itself is non-fatal, so `+skills` alongside a worktree
   with no `.claude/skills/` is a reachable state. If you are asking about your
   OWN worktree, look at the directory instead — that is an observation.

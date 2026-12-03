@@ -60,6 +60,50 @@ the runner starts: an address that does not resolve yet is simply the
 candidate that fails this attempt, and the reconnect backoff tries the list
 again.
 
+## Runner roots
+
+A runner serves the repos it is given, each with its own setting for how a
+task's directory is made. `--roots P[,P…]` gives every root the same one
+(`--no-worktree`, `--force-inject-harness-settings`); a **roots file** gives
+each root its own:
+
+```json
+{"roots": [
+  {"path": "/abs/repo"},
+  {"path": "/abs/scratch", "worktree": false, "inject": true}
+]}
+```
+
+- `worktree` (default `true`): each task gets its own git worktree under
+  `<root>/.harness-worktrees/`; `false` runs tasks in the root itself.
+  `inject` (default: the root's `worktree`) writes the harness settings and
+  skills into the task's directory.
+- `agent-runner --roots-file FILE` reads it; with `--roots`, `--no-worktree` or
+  `--force-inject-harness-settings` as well it refuses to start. Write the file
+  from the flags you have, then edit it:
+  `agent-runner --roots P,P [--no-worktree] [--force-inject-harness-settings] --write-roots-file FILE`
+  (refuses to overwrite).
+- The file is read at startup only: after an edit, restart the slot.
+- A worktree root must be the top of a git work tree with a commit. That is
+  checked when a task opens, not at startup, so `git init` plus a first commit
+  in a root makes it usable without a restart; until then an open there ends
+  with `worktree_unavailable` and the reason.
+
+`ls` marks a root that differs from the default (`/path [no-worktree]`,
+`[no-skills]`, `[no-worktree,skills]`); `ls --json` lists `root_modes`. The TUI
+runners table and detail and the WebUI runner rows show the same marks.
+
+**A task keeps the mode it first ran with.** Its root's setting is recorded on
+the task at its first run; a later change to the file does not move it. The
+opener may choose instead, with `--worktree` / `--no-worktree` and `--inject` /
+`--no-inject` on `session new` and `schedule new` / `edit` (the TUI background,
+resume and schedule forms; the WebUI Compose and Resume… dialog). Choosing
+needs the `worktree_mode` capability. A resume may switch the worktree mode,
+but not together with `--resume-conversation` (TUI `r`): the agent would start
+in another directory, where its conversation is not — the open is refused
+`mode_change_with_conversation`. Design:
+`docs/superpowers/specs/2026-12-04-runner-roots-file-design.md`.
+
 ## Runner enrollment
 
 A runner proves an Ed25519 key, and the server lets it register only if that
