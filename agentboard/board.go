@@ -648,6 +648,12 @@ func (b *Board) Wait(ctx context.Context, c *ConnState, topicName string, since,
 		}
 		select {
 		case <-c.notify:
+			// Checked again before the re-scan: the reader may have lost
+			// the topic since the wait began (reach spec D11), and a ping
+			// for another topic would otherwise hand this one over.
+			if !b.readableTopic(c.task, topicName) {
+				return nil, false, ErrNotPermitted
+			}
 			continue
 		case <-c.done:
 			// The agent's connection is gone; nobody is left to receive

@@ -119,6 +119,7 @@ Anti-goals — this fails even if it compiles and the suite is green when:
 | D18 | F14 is fixed with P4's pubsub migration: the parent hop's status event is projected as its list row is (B3). | operator, 2026-12-01 |
 | D19 | F13 is fixed now: a `-L` connection's open is refused `no_such_forward` unless the registration it names is the admitted task's (Amendment 2026-12-01 (3)). | operator, 2026-12-01 |
 | D20 | F6: both await sinks are checked again when the watcher fires, against the requester's identity resolved at that moment — notify needs the notify bit and the target's visibility, board needs board reach and the target's visibility. A connection that closed is not a revocation: the watcher still fires (Amendment 2026-12-02). | operator, 2026-12-02 |
+| D21 | F10 and F15 are fixed: board reach treats a credential past its expiry or revoked as holding nothing, and `Board.Wait` checks reach again before each re-scan (Amendment 2026-12-03). | operator, 2026-12-03 |
 
 ## 4. Approaches
 
@@ -551,11 +552,12 @@ names no decision is undecided.
 | F7 | `schedule_handler.go:1214-1216, 1160, 465` | schedule detail/history name creator, editor and other schedule ids without a visibility check | survey |
 | F8 | `action_handler.go:172-189` | `HoldersRefused` counts over every task and schedule | survey |
 | F9 | `server.go:624-627` | `task_pruned` events are published unfiltered | survey |
-| F10 | `taskstore_reach.go:30` | board reach reads the raw task entry, not the live principal record | survey |
+| F10 | `taskstore_reach.go:30` | board reach reads the raw task entry, not the live principal record | survey; fixed (D21) |
 | F11 | handshake | `dataplane` / `unspecified` client kinds record as operator (§5.2 keeps today's rule) | survey |
 | F12 | `dataplane.go:269` | revocation by requester never matches an operator-requested grant (requester `""`) | survey |
 | F13 | `port_forward.go` `handleOpenPortForward` | a `-L` connection's open names its registration by `forward_id` and is not checked to be the admitted task's: the connection is counted and tapped on another task's registration, and `no_such_forward` against `ok` tells whether a forward id exists | read (P3 build); fixed (D19) |
 | F14 | `task_event_audience.go` `redactTaskStatusEvent` | the parent hop's `tasks.status` event is redacted by clearing fields, I10's shape: a field `TaskStatusEvent` gains later reaches the parent hop | read (P3 build); planned with P4 (D18) |
+| F15 | `agentboard/board.go` `Board.Wait` | reach is decided once, when the wait begins: a wait in progress returns a message published after its reader lost the topic, once anything pings the connection (reach spec D11 says it must not) | reproduced (F10's investigation); fixed (D21) |
 
 ## 7. Phases
 
@@ -764,3 +766,47 @@ connection. This reverses §5.5's last row (a permit stored at arm).
 **D18, operator (2026-12-01): F14 with P4.** The parent hop's `tasks.status`
 event is still redacted by clearing fields; P4's pubsub migration projects it
 as `parentRow` projects the list row.
+
+## Amendment 2026-12-03 — F10 and F15 fixed (D21)
+
+Investigating F10 found F15, a wider case of the same shape: a board decision
+made once and kept after the facts it was made from changed.
+
+**F15.** `Board.Wait` checked reach when the wait began and never again: its
+loop re-scans the topic on every ping of the connection, and a ping can come
+from any topic the reader still reads. So a wait in progress across a change
+to the reader's reach that leaves its connection open (for one,
+`caps set --keep-conns` taking `board_observe`) handed over a message
+published after the change. Reach spec D11 says a reader
+that is no longer authorized reads nothing, and `Inbox` / `InboxAdvance` /
+`read_seq` already follow it. §5.7's "`Board.Subscribe` and `Board.Wait`
+already decide reach inside the effect, so check and effect cannot drift
+apart there" held for the wait's start only.
+
+**F10.** Board reach (`storeReach`) answered from the stored task entry, so a
+credential past its expiry kept its stored bits and membership until the
+deadline watcher ended it and the cancel closed its connections. In that
+window the fan-out still pinged its board state and a wait it had begun
+returned. New requests were already refused: `boardStateOf` resolves the
+credential's liveness first.
+
+**D21, operator (2026-12-03): both are fixed.**
+
+- `ReachSource` gains `Lapsed(tid)`: a credential past its expiry or revoked,
+  read through `TaskStore.CredentialLive`, which compares the expiry itself.
+  `readableFor` and `publishableFor` answer false for a lapsed task on every
+  topic, its own included. A task missing from the store is not lapsed; the
+  existing checks fail it closed as before.
+- `Board.Wait` checks reach again after each ping, before it re-scans, and
+  answers `ErrNotPermitted` (the handler's denial, as at the wait's start)
+  once the topic is no longer readable. A wait that is never pinged times out
+  with nothing, so no message is handed over without the check.
+
+Surfaces: no wire, CLI, TUI or WebUI change; an `agent wait` in progress
+across a narrowing ends with the denial a new wait gets. Verification:
+`agentboard` `TestWaitInProgressStopsAtRevocation` and
+`TestLapsedReaderReadsAndPublishesNothing`, `server`
+`TestAuthzFindingF10ReachEndsAtCredentialExpiry` and
+`TestStoreReachLapsedOnlyForAnEndedCredential`. The two `agentboard` tests
+were red before the fix (the wait returned the message; the lapsed reader read
+and published every topic); the `server` tests pin the new `Lapsed`.

@@ -19,6 +19,7 @@ func (allowReach) HasChild(protocol.TaskID, string) bool   { return false }
 func (allowReach) PeerCovers(protocol.TaskID, string) bool { return true }
 func (allowReach) PeerGlobal(protocol.TaskID) bool         { return true }
 func (allowReach) Len() int                                { return 0 }
+func (allowReach) Lapsed(protocol.TaskID) bool             { return false }
 
 // newOpenBoard is New with allowReach installed.
 func newOpenBoard(cfg Config) *Board {

@@ -139,7 +139,7 @@ var RawStoreAccess = map[string][]string{
 	"TaskStore.BackgroundDeadlines":      {"deadline_watch.go:runDeadlineWatcher"},
 	"TaskStore.CheckSpawnLimits":         {"read_access.go:spawnRoomOf"},
 	"TaskStore.CountByStatus":            {"server.go:serve"},
-	"TaskStore.CredentialLive":           {"gate_facts.go:LiveRecord", "gate_facts.go:RecordCredentialIdentity", "server.go:credentialRevived", "server.go:handleConnection"},
+	"TaskStore.CredentialLive":           {"gate_facts.go:LiveRecord", "gate_facts.go:RecordCredentialIdentity", "server.go:credentialRevived", "server.go:handleConnection", "taskstore_reach.go:Lapsed"},
 	"TaskStore.DescendantCounts":         {"read_access.go:descendantsFor"},
 	"TaskStore.Get":                      {"agent_handler.go:establishAgentIdentity", "agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "gate_facts.go:LiveRecord", "gate_facts.go:RunEnded", "gate_facts.go:TaskExists", "hold.go:RunHoldSequence", "hold.go:captureHeldScreen", "hold.go:sweepHeldScreens", "read_access.go:boundTaskStatus", "read_access.go:grantOnto", "read_access.go:ownTask", "read_access.go:parentEntry", "read_access.go:recordsIn", "read_access.go:taskFor", "read_access.go:visibleTask", "readopt.go:readoptHeldTasks", "readopt.go:rebindHeldSessions", "record_wiring.go:finishRecording", "record_wiring.go:startRecording", "run_watch.go:runInputsOf", "schedule_fire.go:fireScheduleChecked", "schedule_fire.go:scheduleTaskEvent", "schedule_fire.go:startSchedules", "scheduler.go:Tick", "server.go:SetBoard", "server.go:eventTask", "server.go:serve", "session_start.go:StartQueuedSession", "session_start.go:startSession", "task_handler.go:afterMuxStopped", "taskstore_reach.go:PeerCovers", "taskstore_reach.go:PeerGlobal"},
 	"TaskStore.List":                     {"capabilities.go:childIndexOf", "hold.go:expireHeldTasks", "read_access.go:actionHolders", "read_access.go:visibleTasks", "readopt.go:readoptHeldTasks", "server.go:serve"},
@@ -211,6 +211,7 @@ var ReadHelperCallers = map[string][]string{
 	"taskstore_reach.go:HasChild":   {},
 	"taskstore_reach.go:PeerCovers": {},
 	"taskstore_reach.go:PeerGlobal": {},
+	"taskstore_reach.go:Lapsed":     {},
 	"taskstore_reach.go:Len":        {},
 	// The Facts implementation: the gate calls it through the gate.Facts
 	// interface, which the call graph does not attribute, so an entry with

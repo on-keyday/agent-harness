@@ -28,6 +28,12 @@ type ReachSource interface {
 	// that opens free-form topics (reach spec D16). Neither checks the bit.
 	PeerCovers(tid protocol.TaskID, short string) bool
 	PeerGlobal(tid protocol.TaskID) bool
+	// Lapsed reports a task that can no longer act although its record
+	// remains: a credential past its expiry or revoked. It reads and
+	// publishes nothing from that moment, not from when the server's cleanup
+	// drops its board state (authz gate spec F10). A task missing from the
+	// store is not lapsed; the checks above already fail it closed.
+	Lapsed(tid protocol.TaskID) bool
 }
 
 // SetReach installs the source every reach check reads. A board without one
@@ -108,6 +114,9 @@ func (b *Board) Readable(c *ConnState, topic string) bool {
 }
 
 func (b *Board) readableFor(r ReachSource, self protocol.TaskID, topic string) bool {
+	if r.Lapsed(self) {
+		return false
+	}
 	if strings.HasPrefix(topic, SelfTopicPrefix) {
 		if topic != OperatorTopic && isOwnChat(self, topic) {
 			return true
@@ -169,6 +178,9 @@ func (b *Board) GrantableBy(tid protocol.TaskID, topic string) bool {
 }
 
 func (b *Board) publishableFor(r ReachSource, self protocol.TaskID, hasContact func(string) bool, topic string) bool {
+	if r.Lapsed(self) {
+		return false
+	}
 	if x, ok := parseTreeTopic(topic); ok {
 		return b.member(r, self, x) // no bit opens a tree the task is not in (D7)
 	}

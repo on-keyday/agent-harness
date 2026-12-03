@@ -48,7 +48,8 @@ server handler / store のテストで確認した。F9 は既存の購読者別
 - F7: `TestAuthzFindingF7ScheduleAttributionIsUnfiltered`。実装: `scheduleDetail` / `historyEntryWire` / `scheduleBinding`。
 - F8: `TestAuthzFindingF8HiddenHoldersCounted`。実装: `actionEditRefusals` と `handleActionPut` の `HoldersRefused`。
 - F9: 既存の `TestTaskEvents_FilteredByListVisibility`。実装: `server.go` の `TaskPruned` 分岐。
-- F10: `TestAuthzFindingF10RawReachIgnoresCredentialExpiry`。実装: `taskstore_reach.go` / `gate_facts.go` / `agent_taskcontrol.go` の `boardState`、`credential_handler.go` と `server.go` の credential cleanup。
+- F10: 調査時は `TestAuthzFindingF10RawReachIgnoresCredentialExpiry`。修正後 (D21) は `TestAuthzFindingF10ReachEndsAtCredentialExpiry` が期限後・cleanup 前の credential を `storeReach.Lapsed` が lapsed と答えることを検査する。board 側は `agentboard` の `TestLapsedReaderReadsAndPublishesNothing`。実装: `taskstore_reach.go` / `gate_facts.go` / `agent_taskcontrol.go` の `boardState`、`credential_handler.go` と `server.go` の credential cleanup。
+- F15 (F10 の追加検証で発見): `agentboard` の `TestWaitInProgressStopsAtRevocation`。実装: `agentboard/board.go` の `Board.Wait`。
 - F11: `TestAuthzFindingF11OperatorKindsRequirePSK`、既存の `TestNonAgentClientKindsRecordOperator` / `TestAuthenticatedConnectionRoles` / `TestUnauthenticatedConnectionHasNoRoleAuthority`。実装: `psk.go` の `binderKey` / `Check`、`RecordClientIdentity`。
 - F12: `TestAuthzFindingF12OperatorGrantStillRevocableByTarget`。実装: `dataplane.go` の `revokeDataPlaneForTask`。
 
@@ -61,8 +62,9 @@ spec の D14–D16 と [Amendment 2026-12-01](../specs/2026-11-29-authz-gate-des
 | F2 | D14: P3 前に修正 | `ConnList` の独自 subtree BFS を廃し、`handleListConns` が caller の `Principal.VisibleSet()` を渡す。`conns.status` stream と同じ集合で判定する。明示 ID の task の接続は出る、scope 縮小で見えなくなった子孫の接続は出ない、live でない principal は何も見ない。 |
 | F3 | D15: P3 前に修正 | `handleOpenInteractiveWith` で `RequireResumeTarget` を `grantFor` の前に移す。resume scope 外の対象は存在の有無によらず `resume_not_found`。他の `grantFor` 呼び出し元 (`set_caps` / credential re-key / schedule / action) は既に対象の gate が先にあり、同じ問題はない (コード確認)。 |
 | F6 | D16: P4 で扱う。D20 (2026-12-02): 両 sink を fire 時に再検査 | spec §7 P4 の watcher fire (board sink が `BoardReach` を取る) と一緒に計画する。notify sink も fire 時に検査する (D20)。arm 時の identity を保存し、fire 時に解決し直す。切断だけでは止めない。 |
+| F10 / F15 | D21 (2026-12-03): 修正 | 追加検証で、cleanup 前の delivery は実在した: fan-out が raw reach で期限切れ credential の board state を ping し、期限前に始めた `Board.Wait` が期限後のメッセージを返す。同じ検証で、`Board.Wait` が reach を開始時にしか判定しないこと (F15) も見つかった — `--keep-conns` で `board_observe` を外しても、進行中の wait は別 topic の ping で再走査し外した topic のメッセージを返す (reach spec D11 違反)。修正: `ReachSource.Lapsed` (期限切れ・失効の credential は全 topic で読めず書けない) と、wait の再走査前の reach 再判定。spec Amendment 2026-12-03。 |
 
-F1 / F4 / F5 / F7 / F8 / F9 / F10 / F11 / F12 は未判断のまま。以下は当初の提案順で、F2 / F3 / F6 については上の判断で置き換えた。
+F1 / F4 / F5 / F7 / F8 / F9 / F11 / F12 は未判断のまま。以下は当初の提案順で、F2 / F3 / F6 / F10 については上の判断で置き換えた。
 
 ## 次に判断する順序
 

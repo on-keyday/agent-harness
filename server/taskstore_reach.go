@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/hex"
 	"strings"
+	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -82,6 +83,15 @@ func (r storeReach) PeerGlobal(tid protocol.TaskID) bool {
 	}
 	base, _, _ := e.Scope.ForCap(protocol.Capability_BoardPeer)
 	return base == protocol.ScopeBase_Global
+}
+
+// Lapsed is a credential whose key no longer works: past its expiry or
+// revoked. CredentialLive compares the expiry itself, so this holds from the
+// expiry on, before the deadline watcher ends the credential (credential-tasks
+// D8).
+func (r storeReach) Lapsed(tid protocol.TaskID) bool {
+	_, state, ok := r.s.CredentialLive(hex.EncodeToString(tid.Id[:]), time.Now())
+	return ok && state != CredentialLive
 }
 
 func (r storeReach) Len() int {

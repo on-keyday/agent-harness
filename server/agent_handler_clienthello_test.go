@@ -42,6 +42,7 @@ func (openReach) HasChild(protocol.TaskID, string) bool   { return false }
 func (openReach) PeerCovers(protocol.TaskID, string) bool { return true }
 func (openReach) PeerGlobal(protocol.TaskID) bool         { return true }
 func (openReach) Len() int                                { return 0 }
+func (openReach) Lapsed(protocol.TaskID) bool             { return false }
 
 // makeProtoRunnerID derives a stable runner identity from a connection-id
 // string, so a test can build an AgentInfo.RunnerId matching whatever it

@@ -282,7 +282,7 @@ func TestAuthzFindingF8HiddenHoldersCounted(t *testing.T) {
 	}
 }
 
-func TestAuthzFindingF10RawReachIgnoresCredentialExpiry(t *testing.T) {
+func TestAuthzFindingF10ReachEndsAtCredentialExpiry(t *testing.T) {
 	h := newTestHandler(t)
 	_, pub := newCredentialKey(t)
 	id, tid := issueCredential(t, h.Tasks, authority.Grant{Caps: protocol.Capability_BoardObserve}, pub, time.Now().Add(time.Hour))
@@ -293,8 +293,25 @@ func TestAuthzFindingF10RawReachIgnoresCredentialExpiry(t *testing.T) {
 	if _, live := (gateFacts{h}).LiveRecord(tid, pub); live {
 		t.Fatal("fixture: expired credential must not be live")
 	}
-	if caps, ok := (storeReach{h.Tasks}).CapsOf(tid); !ok || caps&protocol.Capability_BoardObserve == 0 {
-		t.Fatal("raw reach no longer holds stored capability")
+	if !(storeReach{h.Tasks}).Lapsed(tid) {
+		t.Fatal("board reach still treats an expired credential as able to act before its cleanup")
+	}
+}
+
+func TestStoreReachLapsedOnlyForAnEndedCredential(t *testing.T) {
+	h := newTestHandler(t)
+	_, pub := newCredentialKey(t)
+	_, live := issueCredential(t, h.Tasks, authority.Grant{Caps: protocol.Capability_BoardObserve}, pub, time.Now().Add(time.Hour))
+	task := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
+	r := storeReach{h.Tasks}
+	if r.Lapsed(live) {
+		t.Error("a live credential reads as lapsed")
+	}
+	if r.Lapsed(taskIDFromHex(task)) {
+		t.Error("a task that is not a credential reads as lapsed")
+	}
+	if r.Lapsed(protocol.TaskID{Id: [16]byte{0xee}}) {
+		t.Error("a task missing from the store reads as lapsed")
 	}
 }
 

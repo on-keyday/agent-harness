@@ -21,14 +21,18 @@ type fakeReach struct {
 	// the task itself.
 	peerAll map[protocol.TaskID]bool
 	peerIDs map[protocol.TaskID][]protocol.TaskID
+	lapsed  map[protocol.TaskID]bool
 }
 
 func newFakeReach() *fakeReach {
 	return &fakeReach{
 		creator: map[protocol.TaskID]protocol.TaskID{}, caps: map[protocol.TaskID]protocol.Capability{},
 		peerAll: map[protocol.TaskID]bool{}, peerIDs: map[protocol.TaskID][]protocol.TaskID{},
+		lapsed: map[protocol.TaskID]bool{},
 	}
 }
+
+func (f *fakeReach) Lapsed(t protocol.TaskID) bool { return f.lapsed[t] }
 
 func (f *fakeReach) PeerGlobal(t protocol.TaskID) bool { return f.peerAll[t] }
 
@@ -592,5 +596,104 @@ func TestForgottenContactIsNotRevivedByARetainedMessage(t *testing.T) {
 	read()
 	if !b.Publishable(c, SelfTopic(peer)) {
 		t.Error("a message published after the clear did not reopen the route")
+	}
+}
+
+// startWait runs Board.Wait on its own goroutine and returns once the wait is
+// registered, so a test's later change to the reach source happens after the
+// wait's own first check.
+func startWait(t *testing.T, b *Board, c *ConnState, topic string) <-chan error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		msgs, _, err := b.Wait(context.Background(), c, topic, 0, 0)
+		if err == nil && len(msgs) > 0 {
+			err = fmt.Errorf("returned %d messages, first %q", len(msgs), msgs[0].Payload)
+		}
+		done <- err
+	}()
+	for deadline := time.Now().Add(2 * time.Second); !c.task.isWaiting(topic); {
+		if time.Now().After(deadline) {
+			t.Fatal("the wait never registered")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return done
+}
+
+// reach spec D11 holds for a wait in progress too: a wait begun while the
+// reader could read the topic must not hand over a message published after it
+// no longer can. The publish itself pings nobody (the fan-out filters the
+// reader out); any other ping on the connection made the wait re-scan the
+// topic and return it.
+func TestWaitInProgressStopsAtRevocation(t *testing.T) {
+	r := newFakeReach()
+	owner, snoop := tidN(1), tidN(2)
+	r.add(owner, protocol.TaskID{}, 0)
+	r.add(snoop, protocol.TaskID{}, protocol.Capability_BoardObserve)
+	b := reachBoard(t, r)
+	cs := b.Attach(protocol.RunnerID{}, snoop, "h", "bash")
+	if err := b.Subscribe(cs, SelfTopic(snoop)); err != nil {
+		t.Fatal(err)
+	}
+	done := startWait(t, b, cs, SelfTopic(owner))
+	r.caps[snoop] = 0 // caps set --keep-conns takes the bit away
+	if _, _, err := b.Send(SelfTopic(owner), []byte("after"), protocol.RunnerID{}, tidN(9), "h", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	// A ping from the reader's own topic, which it still reads.
+	if _, _, err := b.Send(SelfTopic(snoop), []byte("ping"), protocol.RunnerID{}, tidN(9), "h", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrNotPermitted) {
+			t.Errorf("wait after revocation: %v, want ErrNotPermitted", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the wait did not end on the ping")
+	}
+}
+
+// A credential past its expiry, or revoked, holds nothing on the board from
+// that moment, not from when the server's cleanup closes its connections
+// (authz gate spec F10).
+func TestLapsedReaderReadsAndPublishesNothing(t *testing.T) {
+	r := newFakeReach()
+	root, cred, peer := tidN(1), tidN(2), tidN(3)
+	r.add(root, protocol.TaskID{}, 0)
+	r.add(cred, root, protocol.Capability_BoardObserve|protocol.Capability_BoardPeer)
+	r.peerAll[cred] = true
+	r.add(peer, protocol.TaskID{}, 0)
+	b := reachBoard(t, r)
+	c := b.Attach(protocol.RunnerID{}, cred, "h", "")
+	if err := b.Subscribe(c, SelfTopic(peer)); err != nil {
+		t.Fatal(err)
+	}
+	done := startWait(t, b, c, SelfTopic(peer))
+	r.lapsed[cred] = true
+
+	for _, topic := range []string{SelfTopic(cred), treeOf(root), SelfTopic(peer), "build.events"} {
+		if b.Readable(c, topic) {
+			t.Errorf("a lapsed reader reads %s", topic)
+		}
+		if b.Publishable(c, topic) {
+			t.Errorf("a lapsed reader publishes on %s", topic)
+		}
+	}
+	if _, delivered, err := b.Send(SelfTopic(peer), []byte("after"), protocol.RunnerID{}, tidN(9), "h", "", 0); err != nil || delivered != 0 {
+		t.Errorf("publish after the lapse: delivered=%d err=%v, want 0", delivered, err)
+	}
+	if msgs, _ := b.Inbox(c, 0); len(msgs) != 0 {
+		t.Errorf("inbox after the lapse returned %d rows", len(msgs))
+	}
+	c.ping() // whatever wakes it, the wait must not hand the message over
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrNotPermitted) {
+			t.Errorf("wait after the lapse: %v, want ErrNotPermitted", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the wait did not end on the ping")
 	}
 }
