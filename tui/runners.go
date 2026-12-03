@@ -314,7 +314,10 @@ func runnerRootsCell(r protocol.RunnerInfo) string {
 	if len(r.AllowedRoots) == 0 {
 		return "(any)"
 	}
-	first := truncateLeft(string(r.AllowedRoots[0].Path), 24)
+	// The path is truncated, never its mark (cli.RootLabel).
+	labels := cli.RunnerRootLabels(r)
+	path := string(r.AllowedRoots[0].Path)
+	first := truncateLeft(path, 24) + strings.TrimPrefix(labels[0], path)
 	if len(r.AllowedRoots) > 1 {
 		return fmt.Sprintf("%s (+%d)", first, len(r.AllowedRoots)-1)
 	}

@@ -35,6 +35,11 @@ const (
 	bgFieldQueue
 	bgFieldRecord
 	bgFieldPty
+	// The task's worktree mode and skill injection (roots-file spec D10):
+	// default leaves the recorded mode or the root's; not on a switch, whose
+	// task's directory is already made.
+	bgFieldWorktree
+	bgFieldInject
 	// The schedule form's own (bgSchedule only).
 	bgFieldCron
 	bgFieldZone
@@ -56,7 +61,7 @@ const (
 // Enter on it opens the authority picker (PickerModeSchedule).
 const bgFocusAuthority = -2
 
-var bgFieldLabels = [bgFieldCount]string{"agent", "deadline", "turn end", "quiet", "blocked", "queue timeout", "record", "pty",
+var bgFieldLabels = [bgFieldCount]string{"agent", "deadline", "turn end", "quiet", "blocked", "queue timeout", "record", "pty", "worktree", "inject",
 	"cron", "zone", "repo", "task", "kind", "conversation", "agent args"}
 
 // defaultBgDeadline is the deadline the form starts with: the front-end
@@ -158,6 +163,8 @@ func (m *BgFormModel) reset(purpose bgFormPurpose) {
 	m.fields[bgFieldDeadline].SetValue(defaultBgDeadline)
 	m.fields[bgFieldRecord].Placeholder = "default (default|on|off)"
 	m.fields[bgFieldPty].Placeholder = "default (default|on|off)"
+	m.fields[bgFieldWorktree].Placeholder = "default: the root's (default|on|off; needs worktree_mode)"
+	m.fields[bgFieldInject].Placeholder = "default: the root's (default|on|off; needs worktree_mode)"
 	m.fields[bgFieldArgs].Placeholder = "none (shell-quoted, e.g. --toolchain=go --history-window)"
 	m.fields[bgFieldArgs].CharLimit = 4096
 	m.setFocus(-1)
@@ -235,6 +242,7 @@ func (m *BgFormModel) OpenScheduleEdit(id string, f cli.ScheduleForm, auth Autho
 		bgFieldCron: f.Cron, bgFieldZone: f.Tz, bgFieldRepo: f.Repo, bgFieldTarget: f.Task, bgFieldAgent: f.Agent,
 		bgFieldDeadline: f.Deadline, bgFieldTurnEnd: f.TurnEnd, bgFieldQuiet: f.Quiet, bgFieldBlocked: f.Blocked,
 		bgFieldQueue: f.QueueTimeout, bgFieldRecord: orDefault(f.Record), bgFieldPty: orDefault(f.Pty),
+		bgFieldWorktree: orDefault(f.Worktree), bgFieldInject: orDefault(f.Inject),
 		bgFieldKind: f.Kind,
 		bgFieldConv: yesNo(f.ResumeConversation),
 		bgFieldArgs: cli.ShellQuoteArgs(f.AgentArgs),
@@ -268,7 +276,7 @@ func (m *BgFormModel) scheduleFormValue() (cli.ScheduleForm, error) {
 	for _, t := range []struct {
 		i   int
 		out *string
-	}{{bgFieldRecord, &f.Record}, {bgFieldPty, &f.Pty}} {
+	}{{bgFieldRecord, &f.Record}, {bgFieldPty, &f.Pty}, {bgFieldWorktree, &f.Worktree}, {bgFieldInject, &f.Inject}} {
 		switch v := val(t.i); v {
 		case "", "default":
 			*t.out = ""
@@ -359,13 +367,13 @@ func (m *BgFormModel) order() []int {
 	if m.purpose == bgSchedule && m.editID != "" {
 		// An edit cannot move a schedule to another repo or task.
 		return []int{bgFieldCron, bgFieldZone, -1, bgFieldAgent, bgFieldArgs, bgFieldDeadline, bgFieldTurnEnd,
-			bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty, bgFieldKind, bgFieldConv, bgFocusAuthority}
+			bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty, bgFieldWorktree, bgFieldInject, bgFieldKind, bgFieldConv, bgFocusAuthority}
 	}
 	if m.purpose == bgSchedule {
 		return []int{bgFieldCron, bgFieldZone, bgFieldRepo, bgFieldTarget, -1, bgFieldAgent, bgFieldArgs, bgFieldDeadline, bgFieldTurnEnd,
-			bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty, bgFieldKind, bgFieldConv, bgFocusAuthority}
+			bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty, bgFieldWorktree, bgFieldInject, bgFieldKind, bgFieldConv, bgFocusAuthority}
 	}
-	return []int{-1, bgFieldAgent, bgFieldArgs, bgFieldDeadline, bgFieldTurnEnd, bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty}
+	return []int{-1, bgFieldAgent, bgFieldArgs, bgFieldDeadline, bgFieldTurnEnd, bgFieldQuiet, bgFieldBlocked, bgFieldQueue, bgFieldRecord, bgFieldPty, bgFieldWorktree, bgFieldInject}
 }
 
 func (m *BgFormModel) setFocus(f int) {
@@ -455,6 +463,20 @@ func (m *BgFormModel) Values() (cli.RunModeFlags, string, error) {
 		f.PtySet, f.Pty = true, v == "on"
 	default:
 		return f, "", fmt.Errorf("pty: %q: want default, on or off", v)
+	}
+	if m.purpose != bgSwitch {
+		for _, t := range []struct {
+			i        int
+			set, val *bool
+		}{{bgFieldWorktree, &f.WorktreeSet, &f.Worktree}, {bgFieldInject, &f.InjectSet, &f.Inject}} {
+			switch v := strings.TrimSpace(m.fields[t.i].Value()); v {
+			case "", "default":
+			case "on", "off":
+				*t.set, *t.val = true, v == "on"
+			default:
+				return f, "", fmt.Errorf("%s: %q: want default, on or off", bgFieldLabels[t.i], v)
+			}
+		}
 	}
 	agent := strings.TrimSpace(m.fields[bgFieldAgent].Value())
 	if m.purpose != bgSwitch {
@@ -546,7 +568,8 @@ func (m *BgFormModel) ScheduleArgs(resolve func(string) (string, error)) ([]stri
 	for _, f := range []struct {
 		i       int
 		on, off string
-	}{{bgFieldRecord, "--record", "--no-record"}, {bgFieldPty, "--pty", "--no-pty"}} {
+	}{{bgFieldRecord, "--record", "--no-record"}, {bgFieldPty, "--pty", "--no-pty"},
+		{bgFieldWorktree, "--worktree", "--no-worktree"}, {bgFieldInject, "--inject", "--no-inject"}} {
 		switch v := val(f.i); v {
 		case "", "default":
 		case "on":

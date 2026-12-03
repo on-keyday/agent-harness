@@ -333,8 +333,8 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	}
 	fmt.Fprintf(&sb, "agent:         %s\n", agentProfilesDescriptor(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()))
 	fmt.Fprintf(&sb, "tasks:         %d active / %d max\n", r.ActiveTasksLen, r.MaxTasks)
-	for i, root := range r.AllowedRoots {
-		fmt.Fprintf(&sb, "root[%d]:       %s\n", i, string(root.Path))
+	for i, root := range cli.RunnerRootLabels(r) {
+		fmt.Fprintf(&sb, "root[%d]:       %s\n", i, root)
 	}
 	if len(r.ActiveTasks) > 0 {
 		for i, at := range r.ActiveTasks {
