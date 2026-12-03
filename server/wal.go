@@ -116,10 +116,15 @@ type WALEvent struct {
 	// declares it injects .claude/{settings.json,skills} + .agents/skills.
 	// Written on task_assigned; legacy entries default to false, which reads
 	// as "unknown / not declared" rather than a positive "bare agent" claim.
-	SkillsInjected bool   `json:"skills_injected,omitempty"`
-	WorktreeDir    string `json:"worktree_dir,omitempty"`
-	ExitCode       *int32 `json:"exit_code,omitempty"`
-	DiffInfo       []byte `json:"diff_info,omitempty"`
+	SkillsInjected bool `json:"skills_injected,omitempty"`
+	// Mode is the task's worktree mode and injection (roots-file spec D8):
+	// on task_created / task_resumed when the opener chose one (or the task
+	// already had one), on task_assigned always once known. Absent in a
+	// record from before, which replays with no recorded mode.
+	Mode        *WorkMode `json:"mode,omitempty"`
+	WorktreeDir string    `json:"worktree_dir,omitempty"`
+	ExitCode    *int32    `json:"exit_code,omitempty"`
+	DiffInfo    []byte    `json:"diff_info,omitempty"`
 	// BoundRunnerID, when non-empty, pins the task to a specific runner.
 	BoundRunnerID string `json:"bound_runner_id,omitempty"`
 	// Reason holds a human-readable failure description (used by task_failed events).
@@ -241,6 +246,7 @@ type walEventJSON struct {
 	AgentProfile                string             `json:"agent_profile,omitempty"`
 	ResumeConversation          bool               `json:"resume_conversation,omitempty"`
 	SkillsInjected              bool               `json:"skills_injected,omitempty"`
+	Mode                        *WorkMode          `json:"mode,omitempty"`
 	WorktreeDir                 string             `json:"worktree_dir,omitempty"`
 	ExitCode                    *int32             `json:"exit_code,omitempty"`
 	DiffInfo                    []byte             `json:"diff_info,omitempty"`
@@ -315,6 +321,7 @@ func (e WALEvent) MarshalJSON() ([]byte, error) {
 		AgentProfile:                e.AgentProfile,
 		ResumeConversation:          e.ResumeConversation,
 		SkillsInjected:              e.SkillsInjected,
+		Mode:                        e.Mode,
 		WorktreeDir:                 e.WorktreeDir,
 		ExitCode:                    e.ExitCode,
 		DiffInfo:                    e.DiffInfo,
@@ -394,6 +401,7 @@ func (e *WALEvent) UnmarshalJSON(b []byte) error {
 	e.AgentProfile = j.AgentProfile
 	e.ResumeConversation = j.ResumeConversation
 	e.SkillsInjected = j.SkillsInjected
+	e.Mode = j.Mode
 	e.WorktreeDir = j.WorktreeDir
 	e.ExitCode = j.ExitCode
 	e.DiffInfo = j.DiffInfo

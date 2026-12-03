@@ -52,7 +52,7 @@ func TestBackgroundCreateStoresConditionsAndQueueDeadline(t *testing.T) {
 func TestAssignResolvesTheDeadlineFromRunStart(t *testing.T) {
 	s := NewTaskStore()
 	id := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	s.Assign(id, testRunnerID("r1"), "", false)
+	s.Assign(id, testRunnerID("r1"), "", nil, false)
 	e, _ := s.Get(id)
 	if e.StartedAt == nil || e.DeadlineAt-e.StartedAt.UnixNano() != int64(time.Hour) {
 		t.Fatalf("deadline %d started %v", e.DeadlineAt, e.StartedAt)
@@ -101,7 +101,7 @@ func TestCancelRecordsReasonAndActor(t *testing.T) {
 func TestFinishAfterCancelKeepsTheCancelReason(t *testing.T) {
 	s := NewTaskStore()
 	id := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	s.Assign(id, testRunnerID("r1"), "", false)
+	s.Assign(id, testRunnerID("r1"), "", nil, false)
 	s.Cancel(id, protocol.EndReason_TurnDoneLifecycle, protocol.TaskID{})
 	s.Finish(id, 0, nil)
 	e, _ := s.Get(id)
@@ -127,7 +127,7 @@ func TestFinishMinusOneIsFailedReason(t *testing.T) {
 func TestMarkFailedRunnerDisconnectedIsFailedReason(t *testing.T) {
 	s := NewTaskStore()
 	id := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	s.Assign(id, testRunnerID("r1"), "", false)
+	s.Assign(id, testRunnerID("r1"), "", nil, false)
 	s.MarkFailed(id, "runner_disconnected")
 	e, _ := s.Get(id)
 	if e.Status != protocol.TaskStatus_Failed || e.EndReason != protocol.EndReason_Failed || string(e.ErrorMsg) != "runner_disconnected" {
@@ -146,17 +146,17 @@ func TestSwitchRunModeRefusesQueuedAndNonSession(t *testing.T) {
 	}
 	// Oneshot is a live session kind, so switching its run mode succeeds.
 	o := createBG(t, s, protocol.TaskKind_Oneshot, RunSpec{})
-	s.Assign(o, testRunnerID("r1"), "", false)
+	s.Assign(o, testRunnerID("r1"), "", nil, false)
 	if _, err := s.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), o, protocol.RunMode_Background, RunConditions{Deadline: time.Hour}, 1); err != nil {
 		t.Fatalf("oneshot: err = %v, want nil", err)
 	}
 	// Credential is not a session kind.
 	cred := createBG(t, s, protocol.TaskKind_Credential, RunSpec{})
-	s.Assign(cred, testRunnerID("r1"), "", false)
+	s.Assign(cred, testRunnerID("r1"), "", nil, false)
 	if _, err := s.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), cred, protocol.RunMode_Background, RunConditions{Deadline: time.Hour}, 1); !errors.Is(err, ErrSwitchNotSession) {
 		t.Fatalf("credential: err = %v, want ErrSwitchNotSession", err)
 	}
-	s.Assign(q, testRunnerID("r1"), "", false)
+	s.Assign(q, testRunnerID("r1"), "", nil, false)
 	s.Cancel(q, protocol.EndReason_Cancelled, protocol.TaskID{})
 	if _, err := s.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), q, protocol.RunMode_Foreground, RunConditions{}, 1); !errors.Is(err, ErrSwitchNotActive) {
 		t.Fatalf("terminal: err = %v", err)
@@ -166,7 +166,7 @@ func TestSwitchRunModeRefusesQueuedAndNonSession(t *testing.T) {
 func TestSwitchRunModeSetsAndClearsTheDeadline(t *testing.T) {
 	s := NewTaskStore()
 	id := createBG(t, s, protocol.TaskKind_Interactive, RunSpec{})
-	s.Assign(id, testRunnerID("r1"), "", false)
+	s.Assign(id, testRunnerID("r1"), "", nil, false)
 	now := time.Now().UnixNano()
 	e, err := s.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), id, protocol.RunMode_Background, RunConditions{Deadline: time.Minute}, now)
 	if err != nil || e.RunMode != protocol.RunMode_Background || e.DeadlineAt != now+int64(time.Minute) || e.ModeSwitchedAt != now {
@@ -181,7 +181,7 @@ func TestSwitchRunModeSetsAndClearsTheDeadline(t *testing.T) {
 func TestBackgroundDeadlinesReportsDueAndNext(t *testing.T) {
 	s := NewTaskStore()
 	run := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	s.Assign(run, testRunnerID("r1"), "", false)
+	s.Assign(run, testRunnerID("r1"), "", nil, false)
 	queued := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour)) // queue timeout 3m
 	e, _ := s.Get(run)
 	due, next := s.BackgroundDeadlines(e.DeadlineAt)
@@ -204,7 +204,7 @@ func TestBackgroundDeadlinesReportsDueAndNext(t *testing.T) {
 func TestRunFieldsSurviveWALReplay(t *testing.T) {
 	s, path := storeWithWAL(t)
 	id := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	s.Assign(id, testRunnerID("r1"), "", false)
+	s.Assign(id, testRunnerID("r1"), "", nil, false)
 	switchedAt := time.Now().UnixNano()
 	if _, err := s.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), id, protocol.RunMode_Background, RunConditions{Deadline: 2 * time.Hour, TurnEnd: protocol.TurnEndSignal_Quiet, Quiet: 7 * time.Minute, Rows: 40, Cols: 120}, switchedAt); err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestRunFieldsSurviveWALReplay(t *testing.T) {
 	wantQ, _ := s.Get(queued)
 
 	failed := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	s.Assign(failed, testRunnerID("r1"), "", false)
+	s.Assign(failed, testRunnerID("r1"), "", nil, false)
 	s.MarkFailed(failed, "runner_disconnected")
 
 	got := replayInto(t, path)
@@ -248,7 +248,7 @@ func TestRunFieldsSurviveWALReplay(t *testing.T) {
 func TestReplaySweepSetsFailedReason(t *testing.T) {
 	s, path := storeWithWAL(t)
 	id := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	s.Assign(id, testRunnerID("r1"), "", false)
+	s.Assign(id, testRunnerID("r1"), "", nil, false)
 	if e, _ := replayInto(t, path).Get(id); e.Status != protocol.TaskStatus_Failed || e.EndReason != protocol.EndReason_Failed {
 		t.Fatalf("swept %v %v", e.Status, e.EndReason)
 	}

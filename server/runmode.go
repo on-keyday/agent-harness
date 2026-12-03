@@ -29,6 +29,37 @@ type RunSpec struct {
 	// resolved it: --pty/--no-pty, else the mode's default (a PTY for an
 	// interactive open, none for a oneshot one).
 	NoPTY bool
+	// Layout: the opener's choice of the task's worktree mode and skill
+	// injection (roots-file spec D10); nil leaves the task's recorded mode,
+	// or for a task that has none, its root's at the first assignment.
+	Layout *WorkMode
+}
+
+// WorkMode is how a task's directory is made: its own git worktree or the
+// repo itself (NoWorktree), and whether the harness settings and skills are
+// written into it (Inject). Recorded on the task (TaskEntry.Mode) and sent
+// with the runner requests that need it (roots-file spec D8).
+type WorkMode struct {
+	NoWorktree bool `json:"no_worktree"`
+	Inject     bool `json:"inject"`
+}
+
+// modeBits is a recorded mode as a request's presence bit and values.
+func modeBits(m *WorkMode) (present, noWorktree, inject bool) {
+	if m == nil {
+		return false, false, false
+	}
+	return true, m.NoWorktree, m.Inject
+}
+
+// workModeOf is the mode of the root repo is on runner r, nil for a runner
+// that declared none (an old runner) or a repo that is none of its roots.
+func workModeOf(r RunnerEntry, repo string) *WorkMode {
+	m, ok := r.rootMode(repo)
+	if !ok {
+		return nil
+	}
+	return &WorkMode{NoWorktree: m.NoWorktree(), Inject: m.Inject()}
 }
 
 const (

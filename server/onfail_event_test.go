@@ -50,7 +50,7 @@ func detachedTask(t *testing.T, s *Server) string {
 
 		"")
 
-	s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", false)
+	s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", nil, false)
 	if err := s.tasks.SetDetached(id); err != nil {
 		t.Fatalf("SetDetached: %v", err)
 	}

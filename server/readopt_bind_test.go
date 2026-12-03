@@ -122,7 +122,7 @@ func TestReadoptRebuildsAPipeSessionAsPipe(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			store.Assign(taskID, identity, "/wt", false)
+			store.Assign(taskID, identity, "/wt", nil, false)
 			reg.Add(&RunnerEntry{
 				ID: cid, Identity: identity, Hostname: "h", MaxTasks: 4,
 				ActiveTasks: map[string]struct{}{},

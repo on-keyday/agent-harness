@@ -55,7 +55,7 @@ func (h *TaskHandler) handleGitQuery(conn ConnHandle, target gate.TaskPermit, re
 	}
 
 	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_GitQuery}
-	rreq.SetGitQuery(runnerGitRequest(req, task.RepoPath, uint64(runnerStream.ID())))
+	rreq.SetGitQuery(runnerGitRequest(req, task.RepoPath, uint64(runnerStream.ID()), task.recordedMode()))
 	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
 		_ = clientStream.CloseBoth()
 		_ = runnerStream.CloseBoth()
@@ -75,7 +75,11 @@ func (h *TaskHandler) handleGitQuery(conn ConnHandle, target gate.TaskPermit, re
 // It is a separate function so a test can assert that EVERY field survives:
 // this is one relay site for a growing struct, which is exactly the shape that
 // has silently dropped a new field on this project before.
-func runnerGitRequest(req *protocol.GitQueryRequest, repoPath string, streamID uint64) protocol.RunnerGitQueryRequest {
+//
+// mode is the task's recorded mode (roots-file spec D8), a parameter for the
+// reason runnerExecRunMessages gives for its ticket: it is not relayed from
+// the client, so a caller that forgets it is a compile error.
+func runnerGitRequest(req *protocol.GitQueryRequest, repoPath string, streamID uint64, mode *WorkMode) protocol.RunnerGitQueryRequest {
 	body := protocol.RunnerGitQueryRequest{
 		TaskId:     req.TaskId,
 		StreamId:   streamID,
@@ -85,6 +89,9 @@ func runnerGitRequest(req *protocol.GitQueryRequest, repoPath string, streamID u
 		MaxBytes:   req.MaxBytes,
 	}
 	body.SetRepoPath([]byte(repoPath))
+	present, noWorktree, _ := modeBits(mode)
+	body.SetModePresent(present)
+	body.SetNoWorktree(noWorktree)
 	body.SetBaseRev(req.BaseRev)
 	body.SetTargetRev(req.TargetRev)
 	body.SetPath(req.Path)

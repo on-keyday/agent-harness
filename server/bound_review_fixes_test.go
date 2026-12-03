@@ -40,7 +40,7 @@ func TestScheduleOnBoundTaskAcceptsItsBoundRunner(t *testing.T) {
 	e := newSchedEnv(t)
 	taskHex := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead}, "claude")
-	e.h.Tasks.Assign(taskHex, testRunnerID("RB"), "/wt", false)
+	e.h.Tasks.Assign(taskHex, testRunnerID("RB"), "/wt", nil, false)
 	e.h.Tasks.Finish(taskHex, 0, nil)
 	now := time.Now()
 	e.h.Registry.Add(&RunnerEntry{ID: tcid("RB"), Identity: testRunnerID("RB"), Hostname: "h", AllowedRoots: []string{"/r"},

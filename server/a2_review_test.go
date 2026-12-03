@@ -55,14 +55,14 @@ func TestAssignIfQueuedRefusesCancelled(t *testing.T) {
 	s := NewTaskStore()
 	id := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
 	s.Cancel(id, protocol.EndReason_QueueTimeout, protocol.TaskID{})
-	if s.AssignIfQueued(id, testRunnerID("r1"), false) {
+	if s.AssignIfQueued(id, testRunnerID("r1"), nil, false) {
 		t.Fatal("AssignIfQueued assigned a cancelled task")
 	}
 	if e, _ := s.Get(id); e.Status != protocol.TaskStatus_Cancelled || e.DeadlineAt != 0 {
 		t.Fatalf("status %v deadline %d", e.Status, e.DeadlineAt)
 	}
 	q := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	if !s.AssignIfQueued(q, testRunnerID("r1"), false) {
+	if !s.AssignIfQueued(q, testRunnerID("r1"), nil, false) {
 		t.Fatal("AssignIfQueued refused a queued task")
 	}
 }
@@ -93,7 +93,7 @@ func TestConditionsOutOfRangeRefused(t *testing.T) {
 func TestBackgroundResumeOfRunningTaskIsNotTerminal(t *testing.T) {
 	h := newTestHandler(t)
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	h.Tasks.Assign(id, testRunnerID("r1"), "", false)
+	h.Tasks.Assign(id, testRunnerID("r1"), "", nil, false)
 	oi := resumeReq(id, detachedOpen(0, 0)) // no prompt, no deadline
 	if r := openBG(h, oi, ""); r.Status != protocol.OpenInteractiveStatus_ResumeNotTerminal {
 		t.Fatalf("status %v", r.Status)

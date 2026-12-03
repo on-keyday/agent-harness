@@ -17,7 +17,7 @@ func TestResumeFromTerminal(t *testing.T) {
 	tasks := NewTaskStore()
 	id := tasks.Create("/repo", "old prompt", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "runnerA", protocol.RunnerSelector{}, []string{"--A"}, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	// Drive task through Assign + Finish to a terminal state.
-	tasks.Assign(id, testRunnerID("runnerA"), "/wt", false)
+	tasks.Assign(id, testRunnerID("runnerA"), "/wt", nil, false)
 	tasks.Finish(id, 0, nil) // Succeeded
 
 	got, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "new prompt", []string{"--B"}, protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}, "runnerB", protocol.ClientKind_Unspecified, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
@@ -64,7 +64,7 @@ func TestResumeRejectsNonTerminal(t *testing.T) {
 
 	t.Run("running", func(t *testing.T) {
 		id := tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
-		tasks.Assign(id, testRunnerID("r1"), "/wt", false)
+		tasks.Assign(id, testRunnerID("r1"), "/wt", nil, false)
 		_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "x", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Unspecified, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
 		if err != ResumeErrNotTerminal {
 			t.Errorf("got %v, want ResumeErrNotTerminal", err)
@@ -88,7 +88,7 @@ func TestResumeRejectsUnknown(t *testing.T) {
 func TestResumeConcurrentSingleWinner(t *testing.T) {
 	tasks := NewTaskStore()
 	id := tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
-	tasks.Assign(id, testRunnerID("r1"), "/wt", false)
+	tasks.Assign(id, testRunnerID("r1"), "/wt", nil, false)
 	tasks.Finish(id, 0, nil)
 
 	const N = 16

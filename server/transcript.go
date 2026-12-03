@@ -109,7 +109,7 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 		return fail(protocol.TranscriptStatus_InternalError)
 	}
 	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_Transcript}
-	rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, task.RepoPath, includeShared, uint64(runnerStream.ID())))
+	rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, task.RepoPath, includeShared, uint64(runnerStream.ID()), task.recordedMode()))
 	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
 		_ = clientStream.CloseBoth()
 		_ = runnerStream.CloseBoth()
@@ -122,9 +122,12 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 
 // runnerTranscriptRequest builds the runner's request: one relay site for a
 // struct that may grow, so a test asserts every field reaches it.
-func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, repoPath string, includeShared bool, streamID uint64) protocol.RunnerTranscriptRequest {
+func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, repoPath string, includeShared bool, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
 	r := protocol.RunnerTranscriptRequest{TaskId: taskID, StreamId: streamID, Op: op}
 	r.SetIncludeShared(includeShared)
+	present, noWorktree, _ := modeBits(mode)
+	r.SetModePresent(present)
+	r.SetNoWorktree(noWorktree)
 	r.SetRepoPath([]byte(repoPath))
 	r.SetSession(session)
 	r.SetFile(file)

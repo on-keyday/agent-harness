@@ -25,7 +25,7 @@ func seedGitTask(t *testing.T, h *TaskHandler, finish bool) protocol.TaskID {
 
 		"")
 
-	h.Tasks.Assign(id, testRunnerID("runner-that-is-gone"), "/srv/repo/.harness-worktrees/"+id, false)
+	h.Tasks.Assign(id, testRunnerID("runner-that-is-gone"), "/srv/repo/.harness-worktrees/"+id, nil, false)
 	if finish {
 		h.Tasks.Finish(id, 0, nil)
 	}
@@ -119,7 +119,7 @@ func TestRunnerGitRequestRelaysEveryField(t *testing.T) {
 	req.SetSubrepo([]byte("pkg/inner"))
 	req.SetSubmoduleDiff(true)
 
-	got := runnerGitRequest(&req, "/srv/repo", 77)
+	got := runnerGitRequest(&req, "/srv/repo", 77, nil)
 
 	if got.TaskId != req.TaskId {
 		t.Errorf("task id: %v", got.TaskId)

@@ -233,7 +233,7 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 		_ = runnerStream.CloseBoth()
 		return errResp(protocol.ExecRunStatus_InternalError)
 	}
-	env, rbody := runnerExecRunMessages(body, req, execID, task.RepoPath, uint64(runnerStream.ID()), uint64(bodyStream.ID()), ticket)
+	env, rbody := runnerExecRunMessages(body, req, execID, task.RepoPath, uint64(runnerStream.ID()), uint64(bodyStream.ID()), ticket, task.recordedMode())
 	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_OpenExecRun}
 	rreq.SetOpenExecRun(env)
 	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
@@ -310,7 +310,7 @@ func execArgvStrings(a protocol.ExecArgv) []string {
 // missing. It is a parameter rather than something read off req for exactly
 // that reason — a caller has to pass it, and one that forgets is a compile
 // error rather than a zero.
-func runnerExecRunMessages(body *protocol.ExecRunBody, req *protocol.ExecRunRequest, execID uint64, repoPath string, dataStreamID, bodyStreamID uint64, authTicket [16]byte) (protocol.RunnerExecRunRequest, protocol.RunnerExecRunBody) {
+func runnerExecRunMessages(body *protocol.ExecRunBody, req *protocol.ExecRunRequest, execID uint64, repoPath string, dataStreamID, bodyStreamID uint64, authTicket [16]byte, mode *WorkMode) (protocol.RunnerExecRunRequest, protocol.RunnerExecRunBody) {
 	env := protocol.RunnerExecRunRequest{
 		ExecId:       execID,
 		TaskId:       req.TaskId,
@@ -321,6 +321,9 @@ func runnerExecRunMessages(body *protocol.ExecRunBody, req *protocol.ExecRunRequ
 	env.SetSshdParent(req.SshdParent())
 	env.SetStdinEnabled(req.StdinEnabled())
 	env.SetPty(req.Pty())
+	present, noWorktree, _ := modeBits(mode)
+	env.SetModePresent(present)
+	env.SetNoWorktree(noWorktree)
 	rb := protocol.RunnerExecRunBody{AuthTicket: authTicket, Argv: body.Argv}
 	rb.SetRepoPath([]byte(repoPath))
 	rb.SetTerm(body.Term)

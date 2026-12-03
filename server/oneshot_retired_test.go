@@ -31,7 +31,7 @@ func TestReplayHandlesOneshotSessions(t *testing.T) {
 	}
 	queued, held, running, done := mk(), mk(), mk(), mk()
 	for _, id := range []string{held, running, done} {
-		s.Assign(id, testRunnerID("R"), "", false)
+		s.Assign(id, testRunnerID("R"), "", nil, false)
 	}
 	if err := s.MarkHold(held, "aa", "bb", 0); err != nil {
 		t.Fatal(err)

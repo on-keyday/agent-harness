@@ -407,7 +407,7 @@ func TestConnList_RunnerConnCarriesItsIdentityAndJoinsToAssignedTasks(t *testing
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
-	s.tasks.Assign(taskID, identity, "/wt", false)
+	s.tasks.Assign(taskID, identity, "/wt", nil, false)
 
 	infos := s.ConnList(true, nil)
 	var runnerInfo, cliInfo *protocol.ConnInfo

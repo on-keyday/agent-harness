@@ -391,7 +391,7 @@ func TestCrashAfterResume(t *testing.T) {
 		protocol.TaskKind_Interactive, "claude", protocol.TaskID{}, false, sc.Run); err != nil {
 		t.Fatal(err)
 	}
-	s1.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", false)
+	s1.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", nil, false)
 	if err := wal.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -603,7 +603,7 @@ func TestResumedByRecorded(t *testing.T) {
 		t.Errorf("a resumed_by wait is not the schedule's, yet entry carries %v / %v", e.QueuedAt, e.StartedAt)
 	}
 	// The run's own start must not complete this entry (it is not the schedule's wait).
-	s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", false)
+	s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", nil, false)
 	if got := getSched(t, s, sc.ID).History[0]; !got.StartedAt.IsZero() {
 		t.Errorf("resumed_by entry got a started_at: %+v", got)
 	}
@@ -617,7 +617,7 @@ func TestHistoryCompletedFromEvents(t *testing.T) {
 	if got := s.fireSchedule(sc.ID, sc.NextAt, false); got != protocol.ScheduleOutcome_Fired {
 		t.Fatalf("outcome %v", got)
 	}
-	s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", false)
+	s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", nil, false)
 	e := getSched(t, s, sc.ID).History[0]
 	if e.StartedAt.IsZero() || !e.EndedAt.IsZero() {
 		t.Fatalf("after assign: %+v", e)

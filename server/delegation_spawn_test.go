@@ -27,7 +27,7 @@ func delegFixture(t *testing.T, scope authority.Scope, dcaps protocol.Capability
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: delegHeld, Scope: scope, DelegateCaps: dcaps, DelegateScope: dscope}, "")
 	r = h.Tasks.Create("/r", "r", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, p), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-	h.Tasks.Assign(r, testRunnerID("R"), "/wt/r", false)
+	h.Tasks.Assign(r, testRunnerID("R"), "/wt/r", nil, false)
 	h.Tasks.Finish(r, 0, nil)
 	cid = bindPrincipal(t, h, p)
 	return h, p, cid, r

@@ -33,7 +33,7 @@ func newTranscriptServerFixture(t *testing.T, runnerServes bool) *transcriptFixt
 	})
 	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
-	h.Tasks.Assign(id, testRunnerID("R"), "/r/.harness-worktrees/"+id, false)
+	h.Tasks.Assign(id, testRunnerID("R"), "/r/.harness-worktrees/"+id, nil, false)
 	return &transcriptFixture{h: h, runner: rc, taskHex: id}
 }
 
@@ -169,7 +169,7 @@ func TestRunnerEntryRecordsTranscriptsFromHello(t *testing.T) {
 // Every field the server relays reaches the runner.
 func TestRunnerTranscriptRequestCopiesEveryField(t *testing.T) {
 	tid := protocol.TaskID{Id: [16]byte{1, 2, 3}}
-	r := runnerTranscriptRequest(tid, protocol.TranscriptOp_Get, []byte("sess"), []byte("file"), "/repo", true, 77)
+	r := runnerTranscriptRequest(tid, protocol.TranscriptOp_Get, []byte("sess"), []byte("file"), "/repo", true, 77, nil)
 	if r.TaskId != tid || r.Op != protocol.TranscriptOp_Get || string(r.Session) != "sess" || string(r.File) != "file" ||
 		string(r.RepoPath) != "/repo" || !r.IncludeShared() || r.StreamId != 77 {
 		t.Fatalf("relayed %+v", r)

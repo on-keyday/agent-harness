@@ -103,7 +103,7 @@ func (s *Scheduler) Tick() {
 			// Assign first, as handleOpenInteractive does: the session starts
 			// on a Running task. A failed start has already failed the task
 			// (finishWithError told the runner and the board).
-			if !s.store.AssignIfQueued(task.ID, c.Identity, c.SkillsInjected) {
+			if !s.store.AssignIfQueued(task.ID, c.Identity, workModeOf(c, task.RepoPath), c.SkillsInjected) {
 				// Cancelled since the re-read above.
 				s.reg.UnbindTask(c.ID, task.ID)
 				break

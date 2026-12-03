@@ -140,7 +140,7 @@ func TestRunnerExecRunRequestCarriesEveryField(t *testing.T) {
 	body := &protocol.ExecRunBody{Argv: argv}
 	body.SetTerm([]byte("xterm-256color"))
 
-	out, ob := runnerExecRunMessages(body, in, 7, "/repo", 42, 43, [16]byte{})
+	out, ob := runnerExecRunMessages(body, in, 7, "/repo", 42, 43, [16]byte{}, nil)
 	if out.ExecId != 7 || out.StreamId != 42 || out.BodyStreamId != 43 {
 		t.Errorf("exec id / stream id / body stream = %d / %d / %d, want 7 / 42 / 43", out.ExecId, out.StreamId, out.BodyStreamId)
 	}
@@ -226,7 +226,7 @@ func TestRunnerExecRunRequestCarriesTheTasksTicket(t *testing.T) {
 		ticket[i] = byte(i + 1)
 	}
 	in := &protocol.ExecRunRequest{TaskId: protocol.TaskID{Id: [16]byte{9}}}
-	_, out := runnerExecRunMessages(&protocol.ExecRunBody{}, in, 7, "/repo", 42, 43, ticket)
+	_, out := runnerExecRunMessages(&protocol.ExecRunBody{}, in, 7, "/repo", 42, 43, ticket, nil)
 	if out.AuthTicket != ticket {
 		t.Fatalf("auth ticket = %x, want %x — a zero ticket is refused by the PSK gate, "+
 			"and blocks the PSK fallback that would otherwise work", out.AuthTicket, ticket)

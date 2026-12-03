@@ -111,7 +111,7 @@ func TestPtyQueuedRunStartsWithStoredChoice(t *testing.T) {
 	if !h.Registry.BindTask(runner.ID, e.ID) {
 		t.Fatal("bind")
 	}
-	h.Tasks.Assign(e.ID, runner.Identity, "", false)
+	h.Tasks.Assign(e.ID, runner.Identity, "", nil, false)
 	if err := h.StartQueuedSession(runner.ID, e.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func recordedNoPTY(t *testing.T, h *TaskHandler, on string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.Tasks.Assign(id, testRunnerID(on), "/wt", false)
+	h.Tasks.Assign(id, testRunnerID(on), "/wt", nil, false)
 	h.Tasks.Finish(id, 0, nil)
 	return id
 }
@@ -245,7 +245,7 @@ func TestListAndEventsCarryNoPTY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", false)
+	s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", nil, false)
 	s.tasks.MarkFailed(id, "runner_disconnected")
 	seen := false
 	for _, ev := range getEvents() {

@@ -129,6 +129,9 @@ func (h *TaskHandler) startSession(ss sessionStart) (trsf.BidirectionalStream, p
 	oer.SetEventStream(ss.EventStream)
 	oer.SetRepoPath([]byte(ss.Repo))
 	oer.SetAgentProfile([]byte(ss.Profile)) // server-resolved profile the runner execs with (empty → runner default)
+	if e, ok := h.Tasks.Get(taskIDHex); ok {
+		setOpenExecMode(&oer, runner, e.recordedMode())
+	}
 	if ss.X11 != nil && ss.EventStream {
 		return fail("x11 forwarding is a terminal feature and an event-stream task has no terminal")
 	}
@@ -265,4 +268,21 @@ func (h *TaskHandler) StartQueuedSession(runnerID objproto.ConnectionID, taskID 
 		return fmt.Errorf("start queued session %s: %v %s", taskID, st, msg)
 	}
 	return nil
+}
+
+// setOpenExecMode writes the task's recorded mode on its open, only for a
+// runner whose hello declared per-root modes: an old runner never receives
+// the trailing byte it could not decode (roots-file spec §5.4). A task with
+// no recorded mode sends none, and the runner takes its root's own.
+func setOpenExecMode(oer *protocol.OpenExecRunnerRequest, runner RunnerEntry, mode *WorkMode) {
+	present, noWorktree, inject := modeBits(mode)
+	if runner.RootModes == nil || !present {
+		oer.SetModePresent(false)
+		return
+	}
+	var m protocol.TaskWorkMode
+	m.SetNoWorktree(noWorktree)
+	m.SetInject(inject)
+	oer.SetModePresent(true)
+	oer.SetMode(m)
 }

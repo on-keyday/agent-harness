@@ -177,6 +177,11 @@ type TaskEntry struct {
 	// NoPTY: the current run's child has no PTY (A-D33); a queued one is
 	// started without one, and an exact resume takes it unless it says.
 	NoPTY bool
+	// Mode is the task's worktree mode and skill injection (roots-file spec
+	// D8): an opener's choice, or its root's at the first assignment; kept
+	// across runs until an opener names another. nil = not decided yet, or a
+	// task only ever placed on runners from before per-root modes.
+	Mode *WorkMode
 
 	// Credential tasks (Kind == TaskKind_Credential; credential_store.go).
 	// CredentialPubKey is the Ed25519 public key a connection must sign with;
@@ -802,6 +807,11 @@ func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt s
 	// CreatorTaskID is intentionally NOT reset — resume never touches the
 	// parent link; SetParent/SwapWithParent (operator-only) are the only
 	// writers after Create.
+	// A task recorded before per-root modes takes the mode it ran under from
+	// where it ran, before the fresh run forgets it (roots-file spec §5.4).
+	if e.Mode == nil {
+		e.Mode = e.recordedMode()
+	}
 	e.Status = protocol.TaskStatus_Queued
 	e.AssignedTo = protocol.RunnerID{}
 	e.WorktreeDir = ""
@@ -909,23 +919,25 @@ func (s *TaskStore) Get(id string) (TaskEntry, bool) {
 // Allowed source states: Queued (initial dispatch) and Detached (re-attach).
 // For a Detached → Running transition, DetachedAt is cleared and IsAttached
 // is set to true (a new client has taken the session).
-// skillsInjected is the assigned runner's RunnerEntry.SkillsInjected. It is a
-// parameter rather than a registry lookup inside the store so the compiler
-// names every dispatch site when the value's meaning changes; both
-// (scheduler, handleOpenInteractive) already hold the RunnerEntry.
-func (s *TaskStore) Assign(id string, runner protocol.RunnerID, worktreeDir string, skillsInjected bool) {
-	s.assign(id, runner, worktreeDir, skillsInjected, false)
+// rootMode is the mode of the task's root on the assigned runner (workModeOf;
+// nil for an old runner), runnerWideSkills that runner's
+// RunnerEntry.SkillsInjected. Parameters rather than a registry lookup inside
+// the store so the compiler names every dispatch site when their meaning
+// changes; both (scheduler, handleOpenInteractive) already hold the
+// RunnerEntry.
+func (s *TaskStore) Assign(id string, runner protocol.RunnerID, worktreeDir string, rootMode *WorkMode, runnerWideSkills bool) {
+	s.assign(id, runner, worktreeDir, rootMode, runnerWideSkills, false)
 }
 
 // AssignIfQueued is Assign for a task that must still be Queued, checked and
 // moved under one hold of the lock: Tick's placement of a background task
 // uses it so a cancel (a human's, or a queue timeout's) landing after Tick's
 // queue snapshot is not turned back into Running. Reports whether it assigned.
-func (s *TaskStore) AssignIfQueued(id string, runner protocol.RunnerID, skillsInjected bool) bool {
-	return s.assign(id, runner, "", skillsInjected, true)
+func (s *TaskStore) AssignIfQueued(id string, runner protocol.RunnerID, rootMode *WorkMode, runnerWideSkills bool) bool {
+	return s.assign(id, runner, "", rootMode, runnerWideSkills, true)
 }
 
-func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir string, skillsInjected bool, requireQueued bool) bool {
+func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir string, rootMode *WorkMode, runnerWideSkills bool, requireQueued bool) bool {
 	now := time.Now()
 	s.mu.Lock()
 	e, ok := s.tasks[id]
@@ -937,9 +949,19 @@ func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir stri
 	e.Status = protocol.TaskStatus_Running
 	e.AssignedTo = runner
 	e.WorktreeDir = worktreeDir
-	// Re-stamped on re-attach too: a Detached task can come back on a
-	// different runner, and the stale value would then describe a worktree
-	// nobody is running in.
+	// The first run decides a task's mode from its root; later runs keep it
+	// (roots-file spec D8). SkillsInjected follows the recorded mode, and only
+	// for a task with none (an old runner) the runner-wide declaration —
+	// re-stamped on re-attach too, as a Detached task can come back on a
+	// different runner.
+	if e.Mode == nil && rootMode != nil {
+		m := *rootMode
+		e.Mode = &m
+	}
+	skillsInjected := runnerWideSkills
+	if e.Mode != nil {
+		skillsInjected = e.Mode.Inject
+	}
 	e.SkillsInjected = skillsInjected
 	if !wasDetached {
 		// Initial dispatch: record StartedAt. A background run's deadline
@@ -961,7 +983,7 @@ func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir stri
 		// task_assigned would overwrite StartedAt on WAL replay, and the
 		// OnAssign hook would publish a duplicate TaskAssigned pubsub event.
 		if s.wal != nil {
-			if err := s.wal.Write(WALEvent{Type: "task_assigned", TaskID: id, RunnerID: runner.Hex(), WorktreeDir: worktreeDir, SkillsInjected: skillsInjected, DeadlineNs: e.DeadlineAt, Ts: now.UnixNano()}); err != nil {
+			if err := s.wal.Write(WALEvent{Type: "task_assigned", TaskID: id, RunnerID: runner.Hex(), WorktreeDir: worktreeDir, SkillsInjected: skillsInjected, Mode: e.Mode, DeadlineNs: e.DeadlineAt, Ts: now.UnixNano()}); err != nil {
 				slog.Error("WAL write failed", "op", "task_assigned", "task_id", id, "err", err)
 			}
 		}
@@ -1514,6 +1536,10 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				}
 				t.WorktreeDir = ev.WorktreeDir
 				t.SkillsInjected = ev.SkillsInjected
+				if ev.Mode != nil {
+					m := *ev.Mode
+					t.Mode = &m
+				}
 				ts := time.Unix(0, ev.Ts)
 				t.StartedAt = &ts
 				t.DeadlineAt = ev.DeadlineNs
@@ -1868,6 +1894,10 @@ func (e *TaskEntry) applyRunSpec(run RunSpec, now int64) {
 	e.Cond = run.Cond
 	e.Record = run.Record
 	e.NoPTY = run.NoPTY
+	if run.Layout != nil {
+		m := *run.Layout
+		e.Mode = &m
+	}
 	e.DeadlineAt, e.QueueDeadlineAt, e.ModeSwitchedAt = 0, 0, 0
 	e.EndReason, e.CancelledBy = protocol.EndReason_None, protocol.TaskID{}
 	if run.Mode == protocol.RunMode_Background && run.Cond.QueueTimeout > 0 {
@@ -1879,6 +1909,7 @@ func (e *TaskEntry) runSpecToWAL(ev *WALEvent) {
 	ev.RunMode = uint8(e.RunMode)
 	ev.Record = e.Record
 	ev.NoPTY = e.NoPTY
+	ev.Mode = e.Mode
 	e.Cond.toWAL(ev)
 	ev.QueueDeadlineNs = e.QueueDeadlineAt
 }
@@ -1894,6 +1925,10 @@ func (e *TaskEntry) runSpecFromWAL(ev WALEvent) {
 		e.Kind = protocol.TaskKind_Oneshot
 	}
 	e.NoPTY = ev.NoPTY
+	if ev.Mode != nil {
+		m := *ev.Mode
+		e.Mode = &m
+	}
 	e.Cond = conditionsFromWAL(ev)
 	e.QueueDeadlineAt = ev.QueueDeadlineNs
 	e.DeadlineAt, e.ModeSwitchedAt = 0, 0
@@ -2035,5 +2070,25 @@ func (s *TaskStore) deadlineSet(set bool) {
 	s.mu.RUnlock()
 	if f != nil {
 		f()
+	}
+}
+
+// recordedMode is the task's worktree mode: Mode, or for a task recorded
+// before per-root modes, what its last run's directory says — the repo itself
+// (a --no-worktree runner reports the repo as its worktree) or a worktree;
+// injection is what it declared then. nil when neither is known (roots-file
+// spec §5.4: the root's current mode then decides).
+func (e TaskEntry) recordedMode() *WorkMode {
+	if e.Mode != nil {
+		m := *e.Mode
+		return &m
+	}
+	switch {
+	case e.WorktreeDir == "":
+		return nil
+	case e.WorktreeDir == e.RepoPath:
+		return &WorkMode{NoWorktree: true, Inject: e.SkillsInjected}
+	default:
+		return &WorkMode{NoWorktree: false, Inject: e.SkillsInjected}
 	}
 }

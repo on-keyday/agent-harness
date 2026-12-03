@@ -58,7 +58,7 @@ func TestDispatcherOnCancel_ForwardsToRunner(t *testing.T) {
 
 	// Create a task and manually assign it (simulating a scheduler dispatch).
 	taskID := tasks.Create("/repo", "work", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	tasks.Assign(taskID, testRunnerID(runnerID.String()), "", false)
+	tasks.Assign(taskID, testRunnerID(runnerID.String()), "", nil, false)
 	// Also bind it in the registry (as Scheduler.Tick would have done).
 	reg.BindTask(runnerID, taskID)
 
@@ -117,7 +117,7 @@ func TestDispatcherOnCancel_WiredViaTaskStoreCallback(t *testing.T) {
 	})
 
 	taskID := tasks.Create("/repo", "work", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	tasks.Assign(taskID, testRunnerID(runnerID.String()), "", false)
+	tasks.Assign(taskID, testRunnerID(runnerID.String()), "", nil, false)
 	reg.BindTask(runnerID, taskID)
 
 	// Wire the OnCancel callback as server.go should (chain with existing publish).

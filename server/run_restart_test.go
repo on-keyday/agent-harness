@@ -16,7 +16,7 @@ import (
 func TestProgressSnapshotCarriesLifecycleWorkingAt(t *testing.T) {
 	s, path := storeWithWAL(t)
 	id := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	s.Assign(id, testRunnerID("r1"), "", false)
+	s.Assign(id, testRunnerID("r1"), "", nil, false)
 	now := time.Now().UnixNano()
 	s.SetLifecycle(id, protocol.LifecycleState_Working, now, now)
 	s.SetLifecycle(id, protocol.LifecycleState_Idle, now+1, now+1)
@@ -75,7 +75,7 @@ func readoptedRun(t *testing.T, states []string, carry bool) (*TaskHandler, stri
 	recordOperator(h, objproto.ConnectionID{})
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive,
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}.WithDefaults(protocol.TaskKind_Interactive)})
-	h.Tasks.Assign(id, testRunnerID("r1"), "", false)
+	h.Tasks.Assign(id, testRunnerID("r1"), "", nil, false)
 	time.Sleep(2 * time.Millisecond)
 
 	before := newFakeStream(t)

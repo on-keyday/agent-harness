@@ -561,6 +561,9 @@ type runSpecJSON struct {
 	Record         bool                   `json:"record"`
 	Oneshot        bool                   `json:"oneshot"`
 	NoPTY          bool                   `json:"no_pty"`
+	// Layout is the fired task's worktree mode and injection (roots-file spec
+	// D10); absent in a file written before it, which loads with none.
+	Layout *WorkMode `json:"layout,omitempty"`
 }
 
 type historyEntryJSON struct {
@@ -647,7 +650,7 @@ func (s Schedule) toJSON() (scheduleJSON, error) {
 		Run: runSpecJSON{
 			Mode: s.Run.Mode, DeadlineNs: int64(c.Deadline), QuietNs: int64(c.Quiet), BlockedNs: int64(c.Blocked),
 			QueueTimeoutNs: int64(c.QueueTimeout), TurnEnd: c.TurnEnd, Rows: c.Rows, Cols: c.Cols,
-			Record: s.Run.Record, NoPTY: s.Run.NoPTY,
+			Record: s.Run.Record, NoPTY: s.Run.NoPTY, Layout: s.Run.Layout,
 		},
 		Grant: grantJSON{
 			Caps: s.Grant.Caps, Scope: scopeToJSON(s.Grant.Scope),
@@ -687,7 +690,7 @@ func (j scheduleJSON) schedule() (Schedule, error) {
 		Repo: j.Repo, Agent: j.Agent, Selector: sel,
 		Prompt: j.Prompt, ExtraArgs: j.ExtraArgs, ResumeConversation: j.ResumeConversation,
 		Run: RunSpec{
-			Mode: r.Mode, Record: r.Record, NoPTY: r.NoPTY,
+			Mode: r.Mode, Record: r.Record, NoPTY: r.NoPTY, Layout: r.Layout,
 			Cond: RunConditions{
 				Deadline: time.Duration(r.DeadlineNs), Quiet: time.Duration(r.QuietNs), Blocked: time.Duration(r.BlockedNs),
 				QueueTimeout: time.Duration(r.QueueTimeoutNs), TurnEnd: r.TurnEnd, Rows: r.Rows, Cols: r.Cols,

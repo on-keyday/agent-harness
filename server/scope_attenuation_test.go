@@ -262,7 +262,7 @@ func TestResumeOfOutOfScopeTaskIsNotFound(t *testing.T) {
 	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
 	// Make u terminal so a missing gate really would resume it.
-	h.Tasks.Assign(u, testRunnerID("runner-x"), "/wt/u", false)
+	h.Tasks.Assign(u, testRunnerID("runner-x"), "/wt/u", nil, false)
 	h.Tasks.Finish(u, 0, nil)
 
 	oi := detachedOpen(40, 120)
