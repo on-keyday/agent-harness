@@ -162,7 +162,7 @@
 ### Task 7: Choosing at open, the bit, the refusal
 
 **Files:**
-- Modify: `server/task_handler.go` (`handleOpenInteractiveWith` `:1836`), `authority/need.go` (if the open's clauses list optional-option bits there — follow how `record_persist` is required for `record on`), `server/schedule_handler.go` + `server/schedule_fire.go` (spec carries the layout to its task), `cli/verb/caps.go` (`:92`, `:216`, the tier table `:528`), `cli/verb/caps_audit_table_test.go`, `server/scope_percap_completeness_test.go`, `docs/capabilities.md`
+- Modify: `server/task_handler.go` (`handleOpenInteractiveWith` `:1836`), `authority/need.go` (if the open's clauses list optional-option bits there — follow how `record_persist` is required for `record on`), `server/schedule_handler.go` + `server/schedule_fire.go` (spec carries the layout to its task) + `server/schedule_store.go` (the stored schedule keeps the layout in `schedules.json`, new fields `omitempty` so a file written before this change loads unchanged — the disk axis), `cli/verb/caps.go` (`:92`, `:216`, the tier table `:528`), `cli/verb/caps_audit_table_test.go`, `server/scope_percap_completeness_test.go`, `docs/capabilities.md`
 - Test: `server/open_layout_test.go` (new)
 
 **Interfaces:**
