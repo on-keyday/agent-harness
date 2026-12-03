@@ -60,6 +60,8 @@ type mainConfig struct {
 	RotateKey                  bool
 	NoWorktree                 bool
 	ForceInjectHarnessSettings bool
+	RootsFile                  string
+	WriteRootsFile             string
 	AgentSkillsDir             string
 	Persist                    bool
 	NoPersist                  bool
@@ -145,6 +147,8 @@ func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&c.RotateKey, "rotate-key", c.RotateKey, "write a new key (the old one is kept as <key file>.prev), print its public key, and exit. Running runners keep the old key until restarted; enroll the new one first")
 	fs.BoolVar(&c.NoWorktree, "no-worktree", c.NoWorktree, "skip per-task git worktree creation; run agent processes directly in the bound repo path. Disables .claude/settings.json and .claude/skills/ injection by default (see --force-inject-harness-settings).")
 	fs.BoolVar(&c.ForceInjectHarnessSettings, "force-inject-harness-settings", c.ForceInjectHarnessSettings, "only meaningful with --no-worktree: re-enable .claude/settings.json and .claude/skills/ injection at the bound repo path.")
+	fs.StringVar(&c.RootsFile, "roots-file", c.RootsFile, "a JSON file on this host listing the roots and, per root, whether a task gets a git worktree (\"worktree\") and the harness settings and skills (\"inject\"): {\"roots\": [{\"path\": \"/abs/repo\"}, {\"path\": \"/abs/ws\", \"worktree\": false}]}. Replaces --roots, --no-worktree and --force-inject-harness-settings, which it refuses beside it. Read at startup: an edit needs a restart")
+	fs.StringVar(&c.WriteRootsFile, "write-roots-file", c.WriteRootsFile, "write the roots --roots, --no-worktree and --force-inject-harness-settings describe as a --roots-file at this path, and exit; refuses a path that exists")
 	fs.StringVar(&c.AgentSkillsDir, "agentskills-dir", c.AgentSkillsDir, "hot-reload: inject agent skills from this directory on disk instead of the embedded copy (env: HARNESS_AGENTSKILLS_DIR). Point it at the repo's runner/agentskills dir; then editing a SKILL.md reaches the NEXT task with no runner rebuild or restart. A subdirectory counts as a skill only if it holds a SKILL.md, so non-skill files in the directory are ignored. Empty (default) injects the embedded copy, which is frozen at this process's launch.")
 	fs.BoolVar(&c.Persist, "persist", c.Persist, "auto-reconnect on disconnect (set --no-persist to disable)")
 	fs.BoolVar(&c.NoPersist, "no-persist", c.NoPersist, "shortcut for --persist=false")
@@ -351,6 +355,16 @@ func scrubOperatorSecret() {
 	}
 }
 
+// rootPaths bridges the roots to the runner's path list until the runner
+// takes per-root modes (the next commit).
+func rootPaths(roots []runner.Root) []string {
+	out := make([]string, len(roots))
+	for i, r := range roots {
+		out[i] = r.Path
+	}
+	return out
+}
+
 func main() {
 	fs := flag.CommandLine
 	cfg := newMainConfig()
@@ -374,11 +388,23 @@ func main() {
 	// Detect whether --server-cid was explicitly set on the command line
 	// (as opposed to retaining its default value). fs.Visit only visits
 	// flags that were explicitly set.
+	explicit := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) {
+		explicit[f.Name] = true
 		if f.Name == "server-cid" {
 			cfg.serverCIDExplicit = true
 		}
 	})
+	// The roots file's writer exits here, beside the key actions: it needs
+	// no server and no profile, only --roots.
+	if cfg.WriteRootsFile != "" {
+		if err := writeRootsFileAction(cfg, explicit); err != nil {
+			fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Fprintf(os.Stderr, "agent-runner: wrote %s\n", cfg.WriteRootsFile)
+		return
+	}
 
 	if err := cfg.validate(); err != nil {
 		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
@@ -387,27 +413,9 @@ func main() {
 
 	connauth.WebSocketPath = cfg.WSPath
 
-	rawRoots := strings.Split(cfg.Roots, ",")
-	var abs []string
-	for _, r := range rawRoots {
-		r = strings.TrimSpace(r)
-		if r == "" {
-			continue
-		}
-		a, err := filepath.Abs(r)
-		if err != nil {
-			slog.Error("roots abs", "root", r, "err", err)
-			os.Exit(1)
-		}
-		// Wire is POSIX '/'-paths. Linux: ToSlash is no-op. Windows: converts
-		// '\' separators (and lower-cased drive letters survive as-is). The
-		// server treats wire paths as opaque POSIX strings (path package, not
-		// path/filepath), so any OS-mismatch between server and runner stays
-		// inside the runner binary.
-		abs = append(abs, filepath.ToSlash(filepath.Clean(a)))
-	}
-	if len(abs) < 1 {
-		fmt.Fprintf(os.Stderr, "agent-runner: --roots must contain at least one non-empty path\n")
+	roots, err := resolveRoots(cfg, explicit)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
 		os.Exit(1)
 	}
 	profiles, err := cfg.buildProfiles(os.Stderr)
@@ -525,7 +533,7 @@ func main() {
 		RunnerID:                   runnerID,
 		Tasks:                      tasks,
 		ProcessCtx:                 ctx,
-		AllowedRoots:               abs,
+		AllowedRoots:               rootPaths(roots),
 		MaxTasks:                   cfg.MaxTasks,
 		Hostname:                   hostname,
 		Profiles:                   cfg.Profiles,

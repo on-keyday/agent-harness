@@ -1,0 +1,95 @@
+package runner
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestParseRootsFile(t *testing.T) {
+	ok := `{
+  "roots": [
+    { "path": "/abs/path/repo-a" },
+    { "path": "/abs/path/workspace", "worktree": false },
+    { "path": "/abs/path/shared-repo", "worktree": false, "inject": true }
+  ]
+}`
+	got, err := ParseRootsFile([]byte(ok))
+	if err != nil {
+		t.Fatalf("valid file: %v", err)
+	}
+	want := []Root{
+		{Path: "/abs/path/repo-a", Worktree: true, Inject: true},
+		{Path: "/abs/path/workspace", Worktree: false, Inject: false},
+		{Path: "/abs/path/shared-repo", Worktree: false, Inject: true},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("roots = %+v, want %+v", got, want)
+	}
+
+	many := make([]string, 256)
+	for i := range many {
+		many[i] = fmt.Sprintf(`{"path":"/r%d"}`, i)
+	}
+	for _, tc := range []struct{ name, file, wantErr string }{
+		{"no roots key", `{}`, "roots"},
+		{"empty roots", `{"roots":[]}`, "roots"},
+		{"relative path", `{"roots":[{"path":"rel/x"}]}`, "rel/x"},
+		{"duplicate after cleaning", `{"roots":[{"path":"/a/b"},{"path":"/a/b/"}]}`, "/a/b"},
+		{"unknown key", `{"roots":[{"path":"/a","wt":false}]}`, "wt"},
+		{"wrong type", `{"roots":[{"path":"/a","worktree":"no"}]}`, "worktree"},
+		{"too many", `{"roots":[` + strings.Join(many, ",") + `]}`, "255"},
+		{"not json", `roots: /a`, "roots"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseRootsFile([]byte(tc.file))
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want one mentioning %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// Review Focus 1: a Windows root reads as `--roots` sends it today.
+func TestParseRootsFileWindowsPath(t *testing.T) {
+	got, err := ParseRootsFile([]byte(`{"roots":[{"path":"C:\\ws\\x"}]}`))
+	if runtime.GOOS != "windows" {
+		if err == nil {
+			t.Fatalf("a drive path on %s parsed as absolute: %+v", runtime.GOOS, got)
+		}
+		return
+	}
+	if err != nil || got[0].Path != "C:/ws/x" {
+		t.Fatalf("got %+v, %v; want C:/ws/x", got, err)
+	}
+}
+
+func TestMarshalRootsFileRoundTrip(t *testing.T) {
+	for _, in := range [][]Root{
+		RootsFromFlags([]string{"/a", "/b"}, true, true),
+		RootsFromFlags([]string{"/a"}, false, false),
+		RootsFromFlags([]string{"/a"}, true, false),
+	} {
+		got, err := ParseRootsFile(MarshalRootsFile(in))
+		if err != nil || fmt.Sprint(got) != fmt.Sprint(in) {
+			t.Fatalf("round trip of %+v = %+v, %v", in, got, err)
+		}
+	}
+	if got := RootsFromFlags([]string{"/a"}, true, true); got[0].Worktree || !got[0].Inject {
+		t.Fatalf("--no-worktree --force-inject-harness-settings = %+v", got[0])
+	}
+	if got := RootsFromFlags([]string{"/a"}, true, false); got[0].Worktree || got[0].Inject {
+		t.Fatalf("--no-worktree = %+v", got[0])
+	}
+}
+
+func TestLookupRoot(t *testing.T) {
+	roots := []Root{{Path: "/a", Worktree: true, Inject: true}, {Path: "/a/b", Inject: true}}
+	if r, ok := LookupRoot(roots, "/a/b"); !ok || r.Worktree {
+		t.Fatalf("lookup /a/b = %+v, %v", r, ok)
+	}
+	if _, ok := LookupRoot(roots, "/a/c"); ok {
+		t.Fatal("/a/c matched a root it is only under")
+	}
+}

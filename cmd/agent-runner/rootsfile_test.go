@@ -1,0 +1,89 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/on-keyday/agent-harness/runner"
+)
+
+func rootsCfg(roots, file string, noWorktree, force bool) *mainConfig {
+	c := newMainConfig()
+	c.Roots = roots
+	c.RootsFile = file
+	c.NoWorktree = noWorktree
+	c.ForceInjectHarnessSettings = force
+	return c
+}
+
+func TestRootsFileConflictsWithRootFlags(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "roots.json")
+	if err := os.WriteFile(file, []byte(`{"roots":[{"path":"/a"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		explicit map[string]bool
+		cfg      *mainConfig
+	}{
+		{"--roots", map[string]bool{"roots": true}, rootsCfg("/b", file, false, false)},
+		{"--no-worktree", nil, rootsCfg(".", file, true, false)},
+		{"--force-inject-harness-settings", nil, rootsCfg(".", file, false, true)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := resolveRoots(tc.cfg, tc.explicit)
+			if err == nil || !strings.Contains(err.Error(), tc.name) || !strings.Contains(err.Error(), "--roots-file") {
+				t.Fatalf("err = %v, want a refusal naming %s and --roots-file", err, tc.name)
+			}
+		})
+	}
+}
+
+func TestMissingRootsFileNamesTheWriter(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "nope.json")
+	_, err := resolveRoots(rootsCfg(".", file, false, false), nil)
+	want := "agent-runner --roots <paths> [--no-worktree] [--force-inject-harness-settings] --write-roots-file"
+	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), file) {
+		t.Fatalf("err = %v, want it to name %s and %q", err, file, want)
+	}
+}
+
+func TestRootsFromFlagsUnchanged(t *testing.T) {
+	got, err := resolveRoots(rootsCfg("/a, /b/", "", true, true), map[string]bool{"roots": true})
+	want := []runner.Root{{Path: "/a", Worktree: false, Inject: true}, {Path: "/b", Worktree: false, Inject: true}}
+	if err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("roots = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestWriteRootsFileRoundTrip(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "sub", "roots.json")
+	c := rootsCfg("/a,/b", "", true, false)
+	c.WriteRootsFile = file
+	if err := writeRootsFileAction(c, map[string]bool{"roots": true}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	back, err := resolveRoots(rootsCfg(".", file, false, false), nil)
+	want := runner.RootsFromFlags([]string{"/a", "/b"}, true, false)
+	if err != nil || fmt.Sprint(back) != fmt.Sprint(want) {
+		t.Fatalf("read back %+v, %v; want %+v", back, err, want)
+	}
+	if err := writeRootsFileAction(c, map[string]bool{"roots": true}); err == nil || !strings.Contains(err.Error(), "exists") {
+		t.Fatalf("second write over the file: %v, want a refusal", err)
+	}
+}
+
+func TestWriteRootsFileNeedsRoots(t *testing.T) {
+	c := rootsCfg(".", "", false, false)
+	c.WriteRootsFile = filepath.Join(t.TempDir(), "roots.json")
+	if err := writeRootsFileAction(c, nil); err == nil || !strings.Contains(err.Error(), "--roots") {
+		t.Fatalf("err = %v, want a refusal naming --roots", err)
+	}
+	c.RootsFile = "/x.json"
+	if err := writeRootsFileAction(c, map[string]bool{"roots": true}); err == nil || !strings.Contains(err.Error(), "--roots-file") {
+		t.Fatalf("err = %v, want a refusal of --roots-file with --write-roots-file", err)
+	}
+}
