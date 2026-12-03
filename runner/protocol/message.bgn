@@ -29,6 +29,9 @@ enum RunnerMessageType:
                                    # alive across a deliberate server restart
     forward_ended                  # the runner's end of a forward stopped
                                    # working after setup succeeded
+    runner_config                  # appended: the runner reread its roots file
+                                   # (roots-reload spec R6); replaces what the
+                                   # hello registered
 
 enum RunnerRequestType:
     :u8
@@ -552,7 +555,25 @@ format RunnerMessage:
         RunnerMessageType.trsf_state_response => trsf_state_response :RunnerTrsfStateResponse
         RunnerMessageType.hold_tasks_ack => hold_tasks_ack :HoldTasksAck
         RunnerMessageType.forward_ended => forward_ended :ForwardEnded
+        RunnerMessageType.runner_config => runner_config :RunnerConfig
         .. => error("Unexpected message")
+
+# RunnerConfig is a runner's configuration after it reread its roots file
+# (docs/superpowers/specs/2026-12-04-runner-roots-reload-design.md §5.3): the
+# hello's roots, per-root modes, runner-wide skills flag and max_tasks, which
+# the server puts in place of the registered ones, and the reason of the last
+# reread that failed (then the rest is the configuration still in use).
+format RunnerConfig:
+    max_tasks :u16
+    skills_injected :u1        # every root injects (RunnerHello.skills_injected)
+    error_present :u1
+    reserved :u6
+    allowed_roots_len :u8
+    allowed_roots :[allowed_roots_len]AllowedRoot
+    root_modes :[allowed_roots_len]TaskWorkMode
+    if error_present == 1:
+        error_len :u16
+        error :[error_len]u8     # at most 256 bytes
 
 format RunnerRequest:
     kind :RunnerRequestType
@@ -1201,7 +1222,10 @@ format RunnerInfo:
     # its hello (RunnerHello.root_modes_present). 0 = an old runner: clients
     # show no per-root mark and the runner-wide skills_injected.
     root_modes_present :u1
-    reserved :u6
+    # 1 = roots_file_error follows root_modes: the runner's last reread of its
+    # roots file failed, and why (roots-reload spec R4).
+    roots_file_error_present :u1
+    reserved :u5
     # named agent profiles this runner can launch a session under (mirrors
     # RunnerHello.agent_profiles). Echoed by the server.
     agent_profiles_len :u8
@@ -1228,6 +1252,9 @@ format RunnerInfo:
     bound :[bound_len]TaskID
     if root_modes_present == 1:
         root_modes :[allowed_roots_len]TaskWorkMode
+    if roots_file_error_present == 1:
+        roots_file_error_len :u16
+        roots_file_error :[roots_file_error_len]u8
 
 enum RunnerLink:
     :u8
@@ -4104,6 +4131,8 @@ enum StatusEventKind:
     task_schedule       # appended: the task's schedule binding changed (bound,
                         # unbound, its schedule deleted). Payload of interest is
                         # schedule_present / schedule_id.
+    runner_updated      # appended: a runner reread its roots file and its roots,
+                        # max_tasks or roots-file error changed (roots-reload R9)
 
 format TaskStatusEvent:
     kind :StatusEventKind
