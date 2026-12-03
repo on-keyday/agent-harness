@@ -1823,12 +1823,15 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"hostname": string(r.Hostname),
 					// Which platform a runner is decides real things — the shell
 					// an `ssh host cmd` reaches, how its roots are spelled.
-					"goos":             cli.RunnerGOOSStr(r.Goos),
-					"status":           r.Status.String(),
-					"tasks":            float64(r.ActiveTasksLen),
-					"maxTasks":         float64(r.MaxTasks),
-					"roots":            roots,
-					"rootLabels":       rootLabels,
+					"goos":       cli.RunnerGOOSStr(r.Goos),
+					"status":     r.Status.String(),
+					"tasks":      float64(r.ActiveTasksLen),
+					"maxTasks":   float64(r.MaxTasks),
+					"roots":      roots,
+					"rootLabels": rootLabels,
+					// Why the last reread of its roots file failed, "" when
+					// it read well (roots-reload spec R4).
+					"rootsFileError":   runnerRootsFileError(r),
 					"connectedAt":      float64(r.ConnectedAt),
 					"lastTaskActivity": float64(r.LastTaskActivity),
 					"agentBin":         string(r.AgentBin),
@@ -6710,4 +6713,12 @@ func harnessBoardArchivePurge(this js.Value, args []js.Value) any {
 		}
 		return map[string]any{"purged": float64(purged), "found": found}, nil
 	})
+}
+
+// runnerRootsFileError is r's reread error as text, "" when it has none.
+func runnerRootsFileError(r protocol.RunnerInfo) string {
+	if e := r.RootsFileError(); r.RootsFileErrorPresent() && e != nil {
+		return string(*e)
+	}
+	return ""
 }

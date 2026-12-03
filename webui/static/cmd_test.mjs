@@ -883,8 +883,16 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     status: "Busy", host: "host1", os: "linux", load: "8/8", full: true,
     agents: ["claude", "codex"], skills: true, roots: ["/a", "/b"],
     id: "01234567", cid: "ws:h:1-2", key: "gmk", link: "dial:3fa9c012",
-    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1",
+    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "",
   });
+});
+
+// Roots-reload spec R4: a runner whose last reread of its roots file failed
+// says why on its row.
+test("a runner row carries its roots-file error, empty without one", () => {
+  eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1, rootsFileError: "roots file: unexpected EOF" }).rootsFileError,
+    "roots file: unexpected EOF");
+  eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1 }).rootsFileError, "");
 });
 
 test("a runner row falls back where a runner reported nothing", () => {

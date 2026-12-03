@@ -306,6 +306,9 @@ function runnerRowModel(r) {
     // The dial-record URL a named cid (@<hex>) stands for, as `ls` prints
     // target=; "" when the runner has none.
     target: r.linkTarget || "",
+    // Why the runner's last reread of its roots file failed; "" when it read
+    // well (roots-reload spec R4). Its roots above are then the ones in use.
+    rootsFileError: r.rootsFileError || "",
   };
 }
 
@@ -391,6 +394,7 @@ function renderRunnerRows(container, runners, via) {
     const roots = document.createElement("div");
     roots.className = "runner-roots";
     for (const root of m.roots) roots.appendChild(span("runner-root", root));
+    if (m.rootsFileError) roots.appendChild(span("task-err", `roots file: not reread — ${m.rootsFileError}`));
 
     const meta = document.createElement("div");
     meta.className = "task-row-meta";
