@@ -90,6 +90,9 @@ func GrantableCaps() []protocol.Capability {
 		// (pillar C, C-D2). No scope: a host's process log mixes every task on
 		// that host (G19).
 		protocol.Capability_HostLog,
+		// worktree_mode after host_log: an opener's choice of a task's worktree
+		// mode and skill injection (roots-file spec D10, D11). No scope.
+		protocol.Capability_WorktreeMode,
 		protocol.Capability_All,
 	}
 }
@@ -215,6 +218,8 @@ func CapDescription(c protocol.Capability) string {
 		return "define, edit and delete server-defined actions, the named commands an ActionSet-conditioned exec_run may run (action new / edit / rm; action ls also admits exec_run). No scope; an edit is refused unless you could re-grant every task and schedule whose grant names the action, as caps set would need, and never when your own grant names it"
 	case protocol.Capability_HostLog:
 		return "read the server's and connected runners' process logs as a tail or byte range (server log, runner log). No scope: a process log mixes every task on that host"
+	case protocol.Capability_WorktreeMode:
+		return "choose a task's worktree mode and skill injection when opening or resuming it (--worktree / --no-worktree, --inject / --no-inject) instead of its root's. No scope: creating names no task; a resume is bounded by your resume scope"
 	case protocol.Capability_All:
 		return "full capability set (operator-equivalent)"
 	default:
@@ -525,12 +530,15 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_ActionAdmin:     {tier: TierStrong, scope: ScopeNone},
 	// Strong: a host's process log mixes every task on that host and cannot be
 	// scoped to a subset of tasks (pillar C, G19).
-	protocol.Capability_HostLog:         {tier: TierStrong, scope: ScopeNone},
-	protocol.Capability_ResumeExact:     {tier: TierMid, impliedBy: []protocol.Capability{protocol.Capability_Resume}},
-	protocol.Capability_ExecView:        {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_ExecCowrite, protocol.Capability_ExecControl}},
-	protocol.Capability_ExecResize:      {tier: TierWeak},
-	protocol.Capability_FileRead:        {tier: TierWeak},
-	protocol.Capability_Notify:          {tier: TierWeak, scope: ScopeNone},
+	protocol.Capability_HostLog: {tier: TierStrong, scope: ScopeNone},
+	// Strong: a task without a worktree writes in the repo checkout every
+	// other task and the operator share.
+	protocol.Capability_WorktreeMode: {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_ResumeExact:  {tier: TierMid, impliedBy: []protocol.Capability{protocol.Capability_Resume}},
+	protocol.Capability_ExecView:     {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_ExecCowrite, protocol.Capability_ExecControl}},
+	protocol.Capability_ExecResize:   {tier: TierWeak},
+	protocol.Capability_FileRead:     {tier: TierWeak},
+	protocol.Capability_Notify:       {tier: TierWeak, scope: ScopeNone},
 }
 
 // CapTierOf is c's audit tier. A bit missing from the table reads as strong,

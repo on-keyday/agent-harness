@@ -97,6 +97,16 @@ format AgentProfileName:
 # RunnerHello replaces the old single-repo shape.
 # hostname is the runner's short hostname (for display / pinning).
 # max_tasks is the concurrency limit this runner enforces (>=1; 0 -> server rejects).
+# TaskWorkMode is how a task's directory is made: a git worktree of its own
+# or the repo itself (no_worktree), and whether .claude/settings.json and the
+# skills are written into it (inject). Per root in RunnerHello / RunnerInfo,
+# per task on the runner requests that need it. See
+# docs/superpowers/specs/2026-12-04-runner-roots-file-design.md (D4, D8).
+format TaskWorkMode:
+    no_worktree :u1
+    inject :u1
+    reserved :u6
+
 # allowed_roots lists every repo root the runner can serve.
 format RunnerHello:
     version :u8
@@ -139,7 +149,12 @@ format RunnerHello:
     # this runner answers RunnerRequestType.host_log (pillar C, C-D5). A runner
     # from before it sends 0 and is never asked.
     host_logs :u1
-    reserved :u4
+    # 1 = root_modes follows held: one TaskWorkMode per allowed_roots entry,
+    # in the same order (roots-file spec D4). A runner from before it sends 0,
+    # and every root then takes skills_injected above; the server registers it
+    # unchanged (D5).
+    root_modes_present :u1
+    reserved :u3
     # named agent profiles this runner can launch a session under (empty =
     # runner has no profile concept beyond its single --agent-bin).
     agent_profiles_len :u8
@@ -149,6 +164,11 @@ format RunnerHello:
     # rather than a window the server must hold open before it may fail held
     # tasks.
     held :HeldTasksReport
+    # Appended after held, the end of the message (roots-file spec D5): a
+    # server from before it decodes exactly and refuses a hello carrying it,
+    # which the runner retries until the server is updated.
+    if root_modes_present == 1:
+        root_modes :[allowed_roots_len]TaskWorkMode
 
 # AuthRole discriminates which identity type is carried in a PskAuthRequest.
 #
@@ -451,7 +471,12 @@ format OpenExecRunnerRequest:
     # the bit and run a PTY under the server's pipe line discipline, and that
     # skew is not supported — both ends are deployed together.
     no_pty :u1
-    reserved :u2
+    # 1 = mode follows prompt_stream_id: the task's recorded TaskWorkMode
+    # (roots-file spec D8). Written only to a runner whose hello set
+    # root_modes_present, so a runner from before it never receives it; 0 =
+    # the runner takes its root's own mode.
+    mode_present :u1
+    reserved :u1
     # agent_profile: relayed from OpenInteractiveRequest.agent_profile /
     # AssignTaskBody.agent_profile.
     agent_profile_len :u8
@@ -460,6 +485,8 @@ format OpenExecRunnerRequest:
         x11 :X11Forward  # relayed verbatim from OpenInteractiveRequest.x11
     if prompt_present == 1:
         prompt_stream_id :u64
+    if mode_present == 1:
+        mode :TaskWorkMode
 
 format TaskWakeRequest:
     task_id :TaskID
@@ -1170,7 +1197,11 @@ format RunnerInfo:
     agent_bin_len :u8
     agent_bin :[agent_bin_len]u8
     skills_injected :u1
-    reserved :u7
+    # 1 = root_modes follows bound: the per-root modes the runner declared in
+    # its hello (RunnerHello.root_modes_present). 0 = an old runner: clients
+    # show no per-root mark and the runner-wide skills_injected.
+    root_modes_present :u1
+    reserved :u6
     # named agent profiles this runner can launch a session under (mirrors
     # RunnerHello.agent_profiles). Echoed by the server.
     agent_profiles_len :u8
@@ -1195,6 +1226,8 @@ format RunnerInfo:
     # the tasks a runner authenticated with this key may take. Empty = unbound.
     bound_len :u8
     bound :[bound_len]TaskID
+    if root_modes_present == 1:
+        root_modes :[allowed_roots_len]TaskWorkMode
 
 enum RunnerLink:
     :u8
@@ -2645,9 +2678,25 @@ format OpenInteractiveExt:
     # 1 = the client writes a GrantConditions body on the send stream named
     # below, for the overrides it marked conditioned (grant conditions C6).
     grant_conditions_present :u1
-    reserved :u2
+    # 1 = layout follows: the opener's choice of worktree mode and skill
+    # injection (roots-file spec D10). Naming one needs worktree_mode (D11).
+    layout_present :u1
+    reserved :u1
     if grant_conditions_present == 1:
         grant_conditions_stream_id :u64
+    if layout_present == 1:
+        layout :OpenLayout
+
+# OpenLayout is an opener's choice of a task's TaskWorkMode (roots-file spec
+# D10). A *_set bit of 0 leaves that half to the default: the root's on a new
+# task, the task's recorded one on a resume. worktree / inject are meaningful
+# only with their *_set bit.
+format OpenLayout:
+    worktree_set :u1
+    worktree :u1
+    inject_set :u1
+    inject :u1
+    reserved :u4
 
 enum OpenInteractiveStatus:
     :u8
@@ -2721,6 +2770,11 @@ enum OpenInteractiveStatus:
     # conditioned override without a body, or puts a kind on a bit it does not
     # apply to (grant conditions C6, C9). Nothing is created. Appended.
     bad_grant_conditions = "bad_grant_conditions"
+    # A resume changed the task's worktree mode together with
+    # resume_conversation: the agent keeps its conversations per working
+    # directory, so it would find none (roots-file spec D10). Resume without
+    # the conversation.
+    mode_change_with_conversation = "mode_change_with_conversation"
 
 # One RUNNER offered when a spawn is ambiguous: more than one (runner, agent
 # profile) choice matched. profiles lists the agents the caller may pick on
@@ -5199,6 +5253,10 @@ enum Capability:
     # (pillar C, C-D2). No scope: a host's process log mixes every task on that
     # host (G19). Default-off, appended.
     host_log = 0x200000000, "host_log"
+    # worktree_mode lets an opener choose a task's worktree mode and skill
+    # injection instead of its root's, on a new task or a resume (roots-file
+    # spec D10, D11). No scope: creating names no task. Default-off, appended.
+    worktree_mode = 0x400000000, "worktree_mode"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -5207,14 +5265,15 @@ enum Capability:
     # board_persist; nor, at 0x1ffffff, board_member; nor, at 0xfffffff,
     # record_delete and record_persist; nor, at 0xfffffff, transcript_read; nor, at
     # 0x1fffffff, schedule_edit; nor, at 0x3fffffff, schedule_run; nor, at 0x7fffffff, credential_issue;
-    # nor, at 0xffffffff, action_admin; nor, at 0x1ffffffff, host_log).
+    # nor, at 0xffffffff, action_admin; nor, at 0x1ffffffff, host_log; nor, at
+    # 0x3ffffffff, worktree_mode).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x3ffffffff, "all"
+    all            = 0x7ffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,
@@ -6023,7 +6082,11 @@ format RunnerGitQueryRequest:
     subrepo_len    :u16
     subrepo        :[subrepo_len]u8
     submodule_diff :u1
-    reserved       :u7
+    # 1 = no_worktree is the task's recorded mode (roots-file spec D8); 0 = a
+    # server from before it, and the runner takes the root's own mode.
+    mode_present   :u1
+    no_worktree    :u1
+    reserved       :u5
 
 enum GitRunStatus:
     :u8
@@ -6157,7 +6220,11 @@ format RunnerTranscriptRequest:
     stream_id :u64
     op :TranscriptOp
     include_shared :u1
-    reserved :u7
+    # 1 = no_worktree is the task's recorded mode (roots-file spec D8); 0 = a
+    # server from before it, and the runner takes the root's own mode.
+    mode_present :u1
+    no_worktree :u1
+    reserved :u5
     repo_path_len :u16
     repo_path :[repo_path_len]u8
     session_len :u16
@@ -6410,7 +6477,11 @@ format RunnerExecRunRequest:
     sshd_parent :u1
     # Relayed verbatim; see ExecRunRequest.pty.
     pty :u1
-    reserved :u4
+    # 1 = no_worktree is the task's recorded mode (roots-file spec D8); 0 = a
+    # server from before it, and the runner takes the root's own mode.
+    mode_present :u1
+    no_worktree :u1
+    reserved :u2
     # A server-initiated send-stream carrying RunnerExecRunBody until EOF.
     # AssignTask.stream_id's pattern, for ExecRunRequest.payload_stream_id's
     # reason.
@@ -6624,7 +6695,10 @@ format ScheduleSpec:
     # kind_unsupported. Absent on a create = interactive; absent on an edit =
     # unchanged.
     kind_present :u1
-    reserved :u3
+    # 1 = layout follows grant_conditions_stream_id: the worktree mode and
+    # skill injection of the task this schedule fires (roots-file spec D10).
+    layout_present :u1
+    reserved :u2
     if cron_present == 1:
         cron_len :u16
         cron :[cron_len]u8
@@ -6678,6 +6752,8 @@ format ScheduleSpec:
     # GrantConditions for the overrides marked conditioned; read only with
     # scope_present. 0 = none.
     grant_conditions_stream_id :u64
+    if layout_present == 1:
+        layout :OpenLayout
 
 format ScheduleCreateRequest:
     spec :ScheduleSpec
