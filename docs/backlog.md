@@ -785,14 +785,21 @@ the only choice left to placement is between machines.
    needs a message of its own and the runner's own gates reading the live set.
    A running task whose root is removed keeps running; new opens there are
    refused.
-3. **Consolidate the slots** (operations: `/runner-up`, the autostart units),
-   deciding whether the sandbox slot stays apart as an all-sandbox runner.
-   The slots whose argv differs only in roots and `--no-worktree` join first.
-   Two behaviours change for the others: the bash-only slot's root gains
-   every agent, so an open there without `--agent` is answered
-   `ambiguous_runner`; and the sandbox slot's own `--hostname` goes, so a
-   selector pinning it (`--host`) finds no runner — `--agent sandbox-*`
-   selects the same agents.
+3. **Consolidate the slots** (operations: `/runner-up`, the autostart units).
+   **DECIDED (operator, 2026-12-04): every slot joins.** Compared 2026-12-04:
+   ten slots run the same `--agents all` set and differ only in roots,
+   `--no-worktree` and, on the sandbox slot, `--hostname` (its root is a
+   throwaway repo for trying the sandbox, and its agents are the same set:
+   every slot can run the `sandbox-*` agents). The eleventh is the bash-only
+   slot. Two behaviours change: the bash-only slot's root gains every agent,
+   so an open there without `--agent` is answered `ambiguous_runner`; and the
+   sandbox slot's `--hostname` goes, so a selector pinning it (`--host`) finds
+   no runner (none existed: no schedule, no task with that selector).
+   A runner that crashes is not restarted: its unit is `Type=oneshot`,
+   `RemainAfterExit=yes`, `Restart=no`, so systemd does not track the
+   process. With one runner the machine is then out of the harness's reach.
+   Kept as it is: the operator recovers over ssh, so no slot is kept apart as
+   a way back in.
 4. Then the runner visibility and placement designs are redone on this
    premise (the entry above; the on-hold `runner_view` spec).
 
