@@ -180,6 +180,24 @@
         </select>
       </label>
         </span>
+        <span data-field="worktree">
+      <label class="limit-field" title="task を自分の git worktree で走らせるか (--worktree / --no-worktree)。root の設定 = その runner の root に書かれた既定。選ぶには worktree_mode が要る">worktree
+        <select id="compose-worktree">
+          <option value="default">root の設定</option>
+          <option value="on">on</option>
+          <option value="off">off</option>
+        </select>
+      </label>
+        </span>
+        <span data-field="inject">
+      <label class="limit-field" title="harness の設定と skill を task のディレクトリに書き込むか (--inject / --no-inject)。選ぶには worktree_mode が要る">inject
+        <select id="compose-inject">
+          <option value="default">root の設定</option>
+          <option value="on">on</option>
+          <option value="off">off</option>
+        </select>
+      </label>
+        </span>
       </div>
       <div data-field="deadline">
       <div id="compose-bg" class="bg-block">
@@ -877,6 +895,19 @@
       <label id="resume-runner-assigned"><input type="radio" name="resume-runner" value="assigned"> assigned (前回の runner)</label>
       <label><input type="radio" name="resume-runner" value="any"> any runner</label>
       <label><input type="checkbox" id="resume-conv"> 会話も再開</label>
+    </div>
+    <div class="resume-row" title="worktree を切り替えた再開は別のディレクトリで始まるので、会話は再開できない (会話も再開 を外す)。選ぶには worktree_mode が要る">worktree
+      <select id="resume-worktree">
+          <option value="default">root の設定</option>
+          <option value="on">on</option>
+          <option value="off">off</option>
+        </select>
+      inject
+      <select id="resume-inject">
+          <option value="default">root の設定</option>
+          <option value="on">on</option>
+          <option value="off">off</option>
+        </select>
     </div>
     <div class="resume-row">Agent <select id="resume-agent"></select>
       args <input id="resume-args" type="text" size="40" placeholder='e.g. --settings "..."'></div>

@@ -1800,6 +1800,12 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				for _, root := range r.AllowedRoots {
 					roots = append(roots, string(root.Path))
 				}
+				// rootLabels: the roots as ls marks them (cli.RootLabel);
+				// roots stays the bare paths the selects match repos against.
+				rootLabels := make([]any, 0, len(r.AllowedRoots))
+				for _, l := range cli.RunnerRootLabels(r) {
+					rootLabels = append(rootLabels, l)
+				}
 				// agentProfiles is the runner's advertised named-profile set
 				// (multi-agent-profile design §2/§6); the new-session form and
 				// each task-sheet's resume agent dropdown populate their
@@ -1822,6 +1828,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"tasks":            float64(r.ActiveTasksLen),
 					"maxTasks":         float64(r.MaxTasks),
 					"roots":            roots,
+					"rootLabels":       rootLabels,
 					"connectedAt":      float64(r.ConnectedAt),
 					"lastTaskActivity": float64(r.LastTaskActivity),
 					"agentBin":         string(r.AgentBin),
@@ -4112,6 +4119,19 @@ func runModeFromOpts(opts js.Value) (cli.RunModeFlags, error) {
 		f.PtySet, f.Pty = true, v == "on"
 	default:
 		return f, fmt.Errorf("pty %q: want default, on or off", v)
+	}
+	// --worktree / --inject (roots-file spec D10), read like pty.
+	for _, t := range []struct {
+		key      string
+		set, val *bool
+	}{{"worktree", &f.WorktreeSet, &f.Worktree}, {"inject", &f.InjectSet, &f.Inject}} {
+		switch v := optString(opts, t.key); v {
+		case "", "default":
+		case "on", "off":
+			*t.set, *t.val = true, v == "on"
+		default:
+			return f, fmt.Errorf("%s %q: want default, on or off", t.key, v)
+		}
 	}
 	return f, recordFromOpts(opts, &f)
 }

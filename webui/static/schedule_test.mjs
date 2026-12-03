@@ -128,6 +128,18 @@ test("Compose's tokens are a line the shared declaration parses, carrying the ba
   assert.equal(b.flags["spawn-depth"], "3");
 });
 
+test("Compose's worktree / inject choice is a flag the shared declaration parses; default is none", () => {
+  const tokens = page.composeScheduleTokens(form({ worktree: "off", inject: "on" }));
+  const b = page.bridge.parseCommand(["schedule", "new", ...tokens], {});
+  assert.equal(b.error, undefined, b.error);
+  assert.equal(b.flags["no-worktree"], true);
+  assert.equal(b.flags.inject, true);
+  const none = page.composeScheduleTokens(form({ worktree: "default", inject: "default" })).join(" ");
+  assert.ok(!none.includes("worktree") && !none.includes("inject"), none);
+  const sf = page.scheduleFormFromCompose(form({ worktree: "off", inject: "default" }));
+  eq([sf.worktree, sf.inject], ["off", ""]);
+});
+
 test("Compose: an empty zone is the server's zone, a named one is sent; a task target binds instead of --repo", () => {
   assert.ok(!page.composeScheduleTokens(form({ tz: "" })).includes("--tz"));
   const bound = page.composeScheduleTokens(form({ task: ID }));

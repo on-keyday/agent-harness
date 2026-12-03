@@ -1022,6 +1022,47 @@ test("resumeRegrantFlags: what was given is what is re-granted", () => {
 // (interactive / one-shot / event-stream) and the run mode (foreground /
 // background) are one choice each inside them, so one-shot and event-stream
 // cannot both be picked; the button names what the choices make.
+// Roots-file spec D10: --worktree / --no-worktree and --inject / --no-inject
+// reach the request as two options; neither sends nothing (the recorded mode,
+// or the root's).
+test("session new --no-worktree and --inject reach the request", async () => {
+  const r = await run("session new -d --no-worktree --inject --agent bash");
+  const req = named(r.calls, "sessionReq")[0][1];
+  assert.equal(req.worktree, "off");
+  assert.equal(req.inject, "on");
+  const dflt = named((await run("session new -d --agent bash")).calls, "sessionReq")[0][1];
+  assert.equal(dflt.worktree, "");
+  assert.equal(dflt.inject, "");
+  for (const line of ["session new -d --worktree --no-worktree", "session new -d --inject --no-inject"]) {
+    const bad = await run(line);
+    assert.ok(bad.err, `${line}: accepted`);
+    assert.equal(named(bad.calls, "openSession").length, 0, line);
+  }
+});
+
+test("composeTabModel: worktree and inject on both tabs, whatever the kind", () => {
+  const f = (tab, kind, runMode) => page.composeTabModel(tab, { kind, runMode }).fields;
+  for (const [tab, kind, mode] of [["session", "interactive", "foreground"], ["session", "stream", "foreground"], ["session", "oneshot", "background"], ["schedule", "stream", ""]]) {
+    assert.ok(f(tab, kind, mode).includes("worktree") && f(tab, kind, mode).includes("inject"), `${tab}/${kind}/${mode}`);
+  }
+  const reset = page.composeFormFor("session", { worktree: "off", inject: "on", kind: "interactive", runMode: "foreground" });
+  eq([reset.worktree, reset.inject], ["off", "on"]);
+});
+
+test("the resume dialog carries a worktree / inject choice; default sends none", () => {
+  const t = { id: ID, assignedTo: "" };
+  const base = { kind: "interactive", runMode: "foreground", runner: "any", conversation: false, agent: "", args: [], prompt: "" };
+  const r = page.resumeDialogRequest({ ...base, worktree: "on", inject: "default" }, t);
+  eq([r.worktree, r.inject], ["on", ""]);
+  const d = page.resumeDialogRequest(base, t);
+  eq([d.worktree, d.inject], ["", ""]);
+});
+
+test("a runner row shows its roots marked when the bridge marked them", () => {
+  const m = page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1, roots: ["/a", "/b"], rootLabels: ["/a", "/b [no-worktree]"] });
+  eq(m.roots, ["/a", "/b [no-worktree]"]);
+});
+
 test("composeTabModel: two tabs, the button named by the choices", () => {
   eq(page.COMPOSE_TABS, ["session", "schedule"]);
   const label = (tab, kind, runMode) => page.composeTabModel(tab, { kind, runMode }).label;

@@ -388,7 +388,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
                         prompt = "", runMode = "", deadlineMs = 0, quietMs = 0,
                         blockedMs = 0, queueTimeoutMs = 0, turnEnd = "",
                         rows = 0, cols = 0, record = "", oneshot = false,
-                        pty = "", detached = false }) {
+                        pty = "", worktree = "", inject = "", detached = false }) {
     // An exact resume takes the task's recorded agent, args, prompt,
     // --oneshot, caps and scope, and the server refuses a request that
     // carries any of them, so none of the Compose state rides along.
@@ -445,6 +445,10 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // the server resolves. Allowed on an exact resume: the PTY is a
       // terminal-shape setting like -d and the size.
       pty,
+      // --worktree / --no-worktree, --inject / --no-inject (roots-file spec
+      // D10): "" leaves the recorded mode, or the root's. Refused on an exact
+      // resume by the server, which keeps the recorded mode.
+      worktree, inject,
       // session new -d from the command input: open without attaching. No
       // Compose control sets it; a background open is detached by its run
       // mode, and a stream open by its kind.
@@ -5514,6 +5518,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     runMode: composeChoice("compose-runmode", "foreground"),
     record: (document.getElementById("compose-record") || {}).value,
     pty: (document.getElementById("compose-pty") || {}).value,
+    worktree: (document.getElementById("compose-worktree") || {}).value,
+    inject: (document.getElementById("compose-inject") || {}).value,
     resumeConversation: !!(resumeConvBox && resumeConvBox.checked),
     deadline: bgInput("bg-deadline").value.trim(),
     turnEnd: bgInput("bg-turn-end").value,
@@ -5542,6 +5548,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       record: composeRecordOption(f.record),
       oneshot: f.oneshot,
       pty: composePtyOption(f.pty),
+      worktree: composeLayoutOption(f.worktree),
+      inject: composeLayoutOption(f.inject),
     });
   };
 
@@ -6655,6 +6663,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     radio("resume-runner", d.runner);
     $("resume-runner-assigned").hidden = !t.assignedTo;
     $("resume-conv").checked = d.conversation;
+    $("resume-worktree").value = "default";
+    $("resume-inject").value = "default";
     populateAgentSelect($("resume-agent"), knownAgentProfiles, d.agent, t.agentProfile);
     $("resume-args").value = argsLine(d.args);
     $("resume-prompt").value = "";
@@ -6685,6 +6695,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
           kind: picked("resume-kind", "interactive"), runMode: picked("resume-runmode", "foreground"),
           runner: (modal.querySelector('input[name="resume-runner"]:checked') || {}).value || "any",
           conversation: $("resume-conv").checked, agent: $("resume-agent").value,
+          worktree: $("resume-worktree").value, inject: $("resume-inject").value,
           args: $("resume-args").value.trim() ? tokenize($("resume-args").value.trim()) : [],
           prompt: $("resume-prompt").value,
           cond: { deadline: $("resume-deadline").value, turnEnd: $("resume-turn-end").value, quiet: $("resume-quiet").value,
@@ -6949,6 +6960,12 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       const o = [...(document.getElementById(id) || { options: [] }).options].find((x) => x.value === "default");
       if (o) o.disabled = on;
     }
+    if (!on) {
+      for (const id of ["compose-worktree", "compose-inject"]) {
+        const o = [...(document.getElementById(id) || { options: [] }).options].find((x) => x.value === "default");
+        if (o) o.disabled = false;
+      }
+    }
     composeEditBanner.hidden = !on;
   };
   async function editScheduleInCompose(id) {
@@ -6983,6 +7000,15 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     setComposeChoice("compose-kind", f.kind);
     document.getElementById("compose-record").value = f.record || "default";
     document.getElementById("compose-pty").value = f.pty || "default";
+    // A stored worktree / inject choice can be changed but not cleared back
+    // to the root's (an edit naming neither keeps it), so "default" is
+    // offered only while the schedule holds none.
+    for (const [id, v] of [["compose-worktree", f.worktree], ["compose-inject", f.inject]]) {
+      const sel = document.getElementById(id);
+      sel.value = v || "default";
+      const o = [...sel.options].find((x) => x.value === "default");
+      if (o) o.disabled = !!v;
+    }
     if (resumeConvBox) resumeConvBox.checked = f.resumeConversation;
     bgInput("bg-deadline").value = f.deadline;
     bgInput("bg-turn-end").value = f.turnEnd;

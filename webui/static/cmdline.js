@@ -257,6 +257,10 @@ async function runSessionNew(tokens, ctx) {
     record: b.flags.record ? "on" : b.flags["no-record"] ? "off" : "",
     oneshot: !!b.flags.oneshot,
     pty: b.flags.pty ? "on" : b.flags["no-pty"] ? "off" : "",
+    // The task's worktree mode and skill injection (roots-file spec D10):
+    // "" leaves the recorded mode, or the root's.
+    worktree: b.flags.worktree ? "on" : b.flags["no-worktree"] ? "off" : "",
+    inject: b.flags.inject ? "on" : b.flags["no-inject"] ? "off" : "",
   });
   const say = (r, id) => {
     if (r.runMode === "background") return `background: ${id} queued`;

@@ -287,7 +287,10 @@ function runnerRowModel(r) {
     // "+skills" belongs to a runner that advertises an agent; with none it
     // would be noise.
     skills: !!r.skillsInjected && agents.length > 0,
-    roots: (r.roots && r.roots.length > 0) ? r.roots.slice() : ["(any)"],
+    // rootLabels: the roots as `ls` marks them (cli.RootLabel); roots is the
+    // bare paths, which the selects match repos against.
+    roots: (r.rootLabels && r.rootLabels.length > 0) ? r.rootLabels.slice()
+      : (r.roots && r.roots.length > 0) ? r.roots.slice() : ["(any)"],
     id: r.id ? r.id.slice(0, 8) : "-",
     cid: r.cid || "-",
     // The enrolled key's label or its prefix — the same string `ls` prints
@@ -423,6 +426,13 @@ function composeRecordOption(v) {
 // composePtyOption is Compose's PTY select as the open's `pty` option (A-D33):
 // "" (the mode's default, which the server resolves), "on" or "off".
 function composePtyOption(v) {
+  return v === "on" || v === "off" ? v : "";
+}
+
+// composeLayoutOption is Compose's worktree / inject select as the open's
+// option (roots-file spec D10): "" (the recorded mode, or the root's), "on"
+// or "off".
+function composeLayoutOption(v) {
   return v === "on" || v === "off" ? v : "";
 }
 
@@ -591,6 +601,10 @@ function composeScheduleTokens(f) {
   else if (f.record === "off") t.push("--no-record");
   if (f.pty === "on") t.push("--pty");
   else if (f.pty === "off") t.push("--no-pty");
+  if (f.worktree === "on") t.push("--worktree");
+  else if (f.worktree === "off") t.push("--no-worktree");
+  if (f.inject === "on") t.push("--inject");
+  else if (f.inject === "off") t.push("--no-inject");
   if (f.resumeConversation) t.push("--resume-conversation");
   // The authority block, as the chips and pickers hold it: the stored
   // authority is bounded by the operator's, from the same flags session new has.
@@ -644,8 +658,9 @@ function scheduleFailureLine(verbName, id, err) {
 const COMPOSE_TABS = ["session", "schedule"];
 
 // The fields every tab reads, and each tab's own. Keys are composeForm()'s;
-// the authority panel and the PTY record are shared and always read.
-const COMPOSE_SHARED_FIELDS = ["repo", "host", "agent", "agentArgs", "prompt", "record",
+// the authority panel, the PTY record and the worktree / inject choice are
+// shared and always read (a directory is made for every kind).
+const COMPOSE_SHARED_FIELDS = ["repo", "host", "agent", "agentArgs", "prompt", "record", "worktree", "inject",
   "caps", "scope", "scopeFor", "grantConditions", "delegateCaps", "delegateScope", "spawnDepth", "maxDescendants"];
 const COMPOSE_COND_FIELDS = ["deadline", "turnEnd", "quiet", "blocked", "queueTimeout"];
 
@@ -675,7 +690,7 @@ function composeFormFor(tab, raw) {
   for (const k of Object.keys(out)) {
     if (read.has(k)) continue;
     const v = out[k];
-    out[k] = typeof v === "boolean" ? false : Array.isArray(v) ? [] : k === "pty" || k === "record" ? "default" : "";
+    out[k] = typeof v === "boolean" ? false : Array.isArray(v) ? [] : ["pty", "record", "worktree", "inject"].includes(k) ? "default" : "";
   }
   out.oneshot = read.has("kind") && raw.kind === "oneshot";
   out.stream = read.has("kind") && raw.kind === "stream";
@@ -859,6 +874,10 @@ function resumeDialogRequest(f, t) {
     // conditions with them, or the re-grant would widen the task.
     scopeFor: f.override ? (t.scopeForSpecs || []) : null,
     grantConditions: f.override ? (t.grantConditionSpecs || []) : null,
+    // A resume may move the task into or out of a worktree (roots-file spec
+    // D10); the server refuses that with the conversation kept.
+    worktree: composeLayoutOption(f.worktree),
+    inject: composeLayoutOption(f.inject),
   };
   if (bg) {
     const c = f.cond || {};
@@ -964,6 +983,7 @@ function scheduleFormFromCompose(f, extra) {
     agent: f.agent || "", agentArgs: [...(f.agentArgs || [])],
     prompt: f.prompt || "", promptHidden: !!(extra && extra.promptHidden),
     kind: f.kind || "interactive", record: tri(f.record), pty: tri(f.pty),
+    worktree: tri(f.worktree), inject: tri(f.inject),
     resumeConversation: !!f.resumeConversation,
     deadline: f.deadline || "", turnEnd: f.turnEnd || "", quiet: f.quiet || "", blocked: f.blocked || "",
     queueTimeout: f.queueTimeout || "",
