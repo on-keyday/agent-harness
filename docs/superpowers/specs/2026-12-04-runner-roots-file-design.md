@@ -78,7 +78,7 @@ Anti-goals — this fails even if the suite is green when:
 | D8 | A task's worktree mode and skill injection are recorded on the task by the server when it is created, from its root's mode then, and sent to the runner with every request about the task (§5.4). A later change of the root's mode affects new tasks only. A resume keeps the recorded mode unless it names one (D10), which then becomes the task's recorded mode. | operator, 2026-12-04 (recorded at creation; changeable on a resume, the agent's conversation given up) |
 | D9 | The file holds the roots only (not the rest of the runner's settings); `--roots-file` is always given, with no default path (docs suggest `<home>/.config/harness/roots/<slot>.json`). Only `agent-runner` writes one: `--write-roots-file PATH`, with `--roots` and optionally `--no-worktree` / `--force-inject-harness-settings`, writes those settings as a file and exits, refusing an existing PATH — the shape of `--print-pubkey`. A `--roots-file` that does not exist stops the runner with that command in the message; it is never created implicitly. `scripts/runner.py`, `/runner-up` and a human at a shell all use this one writer. | operator, 2026-12-04 (one writer, reachable from a manual launch); author (roots only, no default path) |
 | D10 | The opener of a task may choose its worktree mode and injection: on a new task the root's setting is the default, on a resume the task's recorded one. A resume that changes the worktree mode together with `--resume-conversation` is refused: the agent keeps its conversations per working directory, so it would answer "no conversation found" anyway. | operator, 2026-12-04 |
-| D12 | An open that would make a worktree checks, at that moment, that the root is the top of a git work tree whose HEAD is a commit, and refuses otherwise, naming which, before a task is created. The runner also warns at startup about a `worktree: true` root that fails the same check (a warning: the root can be fixed later, e.g. by `git init` and a commit, with no restart). | author, discussed with the operator 2026-12-04 |
+| D12 | An open that would make a worktree checks, at that moment, that the root is the top of a git work tree whose HEAD is a commit, and refuses otherwise, naming which, before anything is created on disk. The check is the runner's (the root is on its host), so the task record exists and ends failed with that reason, as a refused open does today; what changes is that the reason names the cause instead of `git worktree add`'s error. (Corrected while planning: "before a task is created" would need the server to ask the runner first.) The runner also warns at startup about a `worktree: true` root that fails the same check (a warning: the root can be fixed later, e.g. by `git init` and a commit, with no restart). | author, discussed with the operator 2026-12-04 |
 | D11 | Choosing needs a new capability bit, appended after `host_log`; without it an open takes the root's defaults, and an open that names a mode anyway is refused `permission_denied` naming the bit rather than silently given the default (as `scope_not_permitted` refuses rather than clamps). No scope: creating names no task, as for `spawn`. | operator, 2026-12-04 (the bit; default without it); author (refusal over silent default, no scope) |
 | D7 | Skill injection (`.claude/settings.json` and the skills, what `--force-inject-harness-settings` turns on) is a per-root setting in the file too, `inject`, defaulting to the root's `worktree` value. `--force-inject-harness-settings` stays for `--roots` and is refused with `--roots-file`. | operator, 2026-12-04 (per root); author (the default, and `inject: false` allowed on a worktree root) |
 
@@ -191,14 +191,20 @@ worktree-less when its recorded `WorktreeDir` equals its repo path (what a
 task when `WorktreeDir` is set to anything else, and as its root's current mode
 when `WorktreeDir` is empty; its injection is its recorded `SkillsInjected`.
 
-Every runner request about a task carries the two: `OpenExecRunnerRequest`,
-`RunnerOpenFileTransferRequest`, `RunnerListFilesRequest`,
-`RunnerGitQueryRequest`, `RunnerTranscriptRequest`, `RunnerExecRunRequest`,
-each with a presence bit so a runner can tell a server from before this change
-(and fall back to the root's mode). Five of the six have a `reserved` field to
-take the bits from; `RunnerListFilesRequest` has none. These are formats the
-runner decodes, so the restart order matters as for any such change
-(`scripts/wire-skew-check.sh`).
+The runner requests that can concern a task the runner no longer holds carry
+the mode, each with a presence bit so a runner can tell a server from before
+this change (and fall back to the root's mode): `RunnerGitQueryRequest`,
+`RunnerTranscriptRequest`, `RunnerExecRunRequest` take `mode_present` and
+`no_worktree` from their `reserved` bits, so an old runner ignores them.
+`OpenExecRunnerRequest` has two reserved bits for three values: it takes
+`mode_present` from them and carries the mode in a byte after its last field,
+which the server writes only to a runner whose hello declared per-root modes,
+so an old runner never receives it. File transfer
+(`RunnerOpenFileTransferRequest`, `RunnerListFilesRequest`) needs nothing on
+the wire: it reaches only a task the runner holds (`worktreeDirFor`,
+`runner/file_transfer.go:108`), whose mode the runner recorded when it opened
+it. (Corrected after reading the code while planning: the first version listed
+six requests.)
 
 ### 5.5 Choosing at open
 
@@ -234,8 +240,10 @@ switches to one — the server asks nothing new; the runner checks, in
 of its work tree (`git rev-parse --show-toplevel` equals the root) and that
 `HEAD` resolves to a commit. A root inside another repo would otherwise get a
 worktree of the enclosing repo, and an empty repo fails in `git worktree add`.
-Failing either refuses the open with a reason naming which; today the same case
-ends a created task with `worktree_error`. The check runs at every open, not
+Failing either ends the open with a reason naming which, before anything is
+created on disk; the task record ends failed with that reason. Today the same
+case ends it with `git worktree add`'s own error, or (a root inside another
+repo) does not fail at all. The check runs at every open, not
 once at startup, so a root made a repo later works without a restart.
 
 The bit is default-off and attenuated like every other; the operator holds
