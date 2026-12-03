@@ -657,3 +657,80 @@ holds for them. Revisit when a sandboxed agent is to read input written
 outside the fleet — the planned triage of new issues and pull requests (run
 modes grand design, G40) is the first — and decide this together with whether
 such a task's landing builds on the host.
+
+---
+
+## Runners have no scope of their own
+
+**What.** A task's authority over other tasks has a scope (subtree, `ids:`,
+global, per capability). Nothing like it exists for runners. Which runners a
+task sees, and where it may start work, are decided by unrelated rules:
+
+| Relation | Decided by |
+|---|---|
+| may take a task | `Registry.Candidates`: a root equal to the repo (grand design G9), the selector, the profile |
+| reserved for tasks | a key enrolled with `--bind` (grant conditions spec C2) |
+| runs a task now | the run's assignment; changes on resume |
+| holds its data | the worktree and transcripts on the runner's host |
+| proxies an agent | the agent reaches the server through its runner |
+| is visible | `runnersFor` (`server/read_access.go`): every runner when the caller's TASK visibility is global, none otherwise |
+| is managed | `runner_enroll` (scoped over bound tasks), `runner_admin` |
+
+`authority` has no repository dimension at all: a task holding `spawn` may
+open in any repo some runner serves.
+
+**Why it matters only in some fleets.** An agent outside a sandbox runs as its
+runner's uid and sees every runner's process and arguments with `ps`, so
+hiding runners in the harness changes nothing for it. In a fleet whose agents
+all run sandboxed (an `--agents all-sandbox` slot), the harness is the only
+window onto the runners, and narrowing it has an effect. A second reason holds
+in every fleet: what an agent sees enters its context, and stray paths and
+host names invite suggestions nobody asked for.
+
+**Evidence** (2026-12-03, `harness-cli ls --json --finished all`, 40 tasks,
+15 runners):
+
+- No two runners share a root, so today a repo names one runner and the
+  ambiguity this entry is about never arises.
+- 13 tasks have a parent. 6 are in the parent's repo, all workers of that
+  repo. 7 are in another repo, and every one of those is a shell or tool on
+  another machine or environment (a shell rooted at a workspace directory, a
+  Windows `cmd`, a CI runner's work directory, an agent on another host);
+  3 of the 7 were started by an agent, 4 by the operator. No task held
+  `spawn` at the time, so this is usage under today's restrictions.
+
+**Shape considered** (with the operator, 2026-12-03):
+
+- A task's runner range is a set of (repository, machine) pairs, either part
+  possibly "any". It is literally the set of open requests the task may make,
+  so a runner is visible exactly when the task could open on it, and the two
+  cannot disagree (the shape of authz gate findings F4/F5).
+- The machine part cannot be a runner id: `NewRunnerID`
+  (`runner/identity.go`) mints one per process and never persists it, on
+  purpose — a restart must read as a new process. Stable candidates are the
+  enrolled key (operator-assigned, the runner cannot forge it, but one key is
+  shared by every slot of a machine by default) and the hostname (per slot,
+  but declared by the runner: any key holder may claim any name). Pets would
+  be named by key, with a key per slot where slots must be told apart
+  (`--runner-key-file`); a herd of interchangeable runners by a shared
+  hostname or a shared key.
+- One range per task, not one per capability: splitting "may see" from "may
+  open on" brings the F4/F5 mismatch back.
+- Independent of the task tree: since `set-parent`, the tree is a current
+  arrangement rather than a history, and a range tied to it would change on
+  every re-parent. A child would take a range no wider than its parent's at
+  spawn, like its caps.
+- Placement for a caller that may not see the candidates: its own runner
+  first, then any candidate on the same key (one machine), otherwise refused
+  without naming runners. Same machine is safe to treat as interchangeable;
+  across machines the choice is the operator's.
+
+**Related.** The multi-tenancy entry above records runner assignment as one
+flat namespace with no field to hang a tenant on; a runner range is one
+answer to its runner half.
+
+**Why deferred. DECIDED (operator, 2026-12-04):** a `runner_view` capability
+bit comes first, deciding only who sees runners; the range waits until the
+task–runner relation is defined. Revisit when a fleet runs all its agents
+sandboxed, when two runners come to serve one repo path, or with pillar D's
+provisioned runners.
