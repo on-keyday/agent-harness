@@ -134,8 +134,9 @@ it, and the entrypoint will not start the agent.
 - podman gets `--runtime <runsc> --runtime-flag ignore-cgroups` (rootless
   runsc cannot create its cgroup through systemd), plus `net-raw` in proxy
   mode (gVisor's iptables needs it; the agent never holds `CAP_NET_RAW`) and
-  `host-uds=open` when claude's credential relay socket is mounted (runsc
-  refuses host unix sockets otherwise).
+  `host-uds=open` when claude's credential relay socket or the
+  [host HTTP](#host-http-services-harness_sandbox_host_http-opt-in-per-slot)
+  pipe's sockets are mounted (runsc refuses host unix sockets otherwise).
 - The proxy firewall switches to `iptables-legacy` (gVisor has no nft), ends
   with a TCP RST plus DROP instead of an ICMP REJECT, and treats a failed IPv6
   rule as fatal (the container has live IPv6). A direct DNS lookup by the agent
@@ -253,6 +254,65 @@ read-only memory seed can be supplied separately (see [Selected memory](#selecte
   hours behind the host's.
 
 Design and measurements: `docs/superpowers/specs/2026-10-26-sandbox-history-window-design.md`.
+
+## Host HTTP services (`HARNESS_SANDBOX_HOST_HTTP`, opt-in, per slot)
+
+An HTTP service on the **host's loopback** — a local, OpenAI-compatible model
+server, say — reachable from the sandbox at the same address. Set it in the
+runner's environment:
+
+```sh
+HARNESS_SANDBOX_HOST_HTTP=8090/v1/          # PORT[/PREFIX][,PORT[/PREFIX]...]
+```
+
+The agent then reaches the host's `127.0.0.1:8090` as `127.0.0.1:8090` in the
+container, so its configuration (a provider `baseURL` of
+`http://127.0.0.1:8090/v1`) is the same inside and out. With a prefix only
+paths under it are forwarded; anything else is answered `403` by the
+container's proxy and never reaches the host. Without one every path is
+forwarded. A port may be listed with several prefixes; listed both with and
+without, it is refused.
+
+```
+agent ──http://127.0.0.1:PORT──▶ listener in the container's proxy (proxy uid; path check)
+      ──/run/harness-host-http/PORT.sock (a directory only the proxy uid may enter)──▶
+      sandbox-connect-proxy host-pipe on the host (copies bytes, parses nothing) ──▶ host 127.0.0.1:PORT
+```
+
+The container gets no route to the host's loopback: no pasta option, no
+firewall change. What reaches the host is one socket per listed port. The
+agent's own headers pass through (its key included, which the host service
+checks); `Host` is `127.0.0.1:PORT`. Neither half cuts a silent connection, so
+a model may take minutes before its first byte.
+
+- **Per slot, not per task, on purpose.** A task's `--agent-arg` and the slot's
+  `--agent-args` reach the wrapper as one argv, so a flag would let anyone who
+  can create a task on the slot — another agent with the spawn cap included —
+  open any HTTP service on the host's loopback.
+- **Say `127.0.0.1`, not `localhost`.** The listener is IPv4 loopback, and
+  `NO_PROXY` names `127.0.0.1` only; a `localhost` URL goes to the CONNECT
+  proxy, which answers plain HTTP `405`.
+- **Refused (exit 2, nothing created):** a malformed entry; a mode other than
+  the proxy (`--firewall`, `--no-firewall`: the listener lives in the proxy);
+  port 18080 (the proxy's) or 18081 (the injector's), in any configuration; the
+  harness server's port when the server is on the host's loopback; no host
+  binary; a host pipe that does not start (with its log's last line).
+- **What it needs:** `bin/sandbox-connect-proxy` (`make build`, or
+  `HARNESS_SANDBOX_RELAY_BIN`), and **an image rebuilt** with `build.sh`: the
+  listeners live in the proxy binary and the socket directory's ownership in
+  `entrypoint.sh`. On an older image the agent's requests are refused
+  (connection refused on `127.0.0.1:PORT`) and `probe.sh` shows `000`.
+- **Under gVisor** podman gets `--runtime-flag host-uds=open`, as for claude's
+  relay; the only host sockets in the container are the ones mounted.
+- **Where to see it:** the runner log's line reads `host-http=<spec>`; the
+  proxy log has `host-http: listening …` and one
+  `HOST  <method> <port> <path> -> <status>` per request (`DENY  host-http …`
+  for a refused path, `FAIL  host-http …` when the pipe is gone); the host pipe
+  logs connection failures to `${TMPDIR:-/tmp}/sandbox-host-pipe-<task-id>.log`.
+  `probe.sh` reports `host_http_<port>`, `host_http_<port>_outside_prefix` and
+  `host_http_socket_dir`.
+
+Design: `docs/superpowers/specs/2026-12-04-sandbox-host-http-design.md`.
 
 ## Credential injection (`--inject-auth`, pi and claude, on by default)
 

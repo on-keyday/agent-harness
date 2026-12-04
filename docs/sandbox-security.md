@@ -46,8 +46,8 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   go to the sentry and only the sentry's go to the host. The seccomp profile
   still applies there (runsc loads it inside the sandbox). What it loosens:
   runsc's `net-raw` (proxy mode; the agent uid holds no `CAP_NET_RAW`) and
-  `host-uds=open` when claude's relay socket is mounted (that socket sits in a
-  directory only the proxy uid may enter).
+  `host-uds=open` when claude's relay socket or the host HTTP pipe's sockets
+  are mounted (each sits in a directory only the proxy uid may enter).
 - **Exposed (intentional):** the mounted repo worktree (that's where edits go),
   plus — under **mount auth** (`--mount-auth` for claude) — `~/.claude` +
   `~/.claude.json`, bind-mounted **read-write** (login/session/config; the
@@ -150,6 +150,18 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   `server-forward=tcp/<port>`. Measured through local-harness and a
   `sandbox-bash` one-shot: `harness-cli ls` failed (`ecdh: message channel
   closed`) before and connected after, in proxy mode and under `--no-firewall`.
+
+  **HTTP services on the host's loopback** (`HARNESS_SANDBOX_HOST_HTTP`, per
+  slot; see [Host HTTP services](sandbox-features.md#host-http-services-harness_sandbox_host_http-opt-in-per-slot))
+  are the other way in, and a narrower one: the agent's request goes to a
+  listener in the proxy process, which forwards it over a unix socket to a
+  host-side process that copies bytes to that one port. The container gets no
+  route to the host's loopback, so which ports are reachable is decided by
+  which sockets exist, not by a firewall rule. What it opens is everything
+  behind the listed ports — every path, unless the slot set a prefix — to
+  whatever the agent sends; the host service is the next thing an injected
+  agent probes. The host-side process parses nothing, so it adds no HTTP
+  handling outside the sandbox.
 - **Network: the `--firewall-proxy` mode (below) by default.** Pass
   `--agent-arg --firewall` for the ip allowlist described here instead, or
   `--agent-arg --no-firewall` for an open network (exits 2 together with

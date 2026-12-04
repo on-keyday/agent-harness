@@ -46,6 +46,15 @@ if [ "${SANDBOX_FIREWALL_PROXY:-0}" = "1" ]; then
       }
       ;;
   esac
+  # Host HTTP services (SANDBOX_HOST_HTTP): the host pipe's sockets are mounted
+  # under one directory, gated the same way — only the proxy uid, whose
+  # listeners forward to them, may enter it.
+  if [ -n "${SANDBOX_HOST_HTTP:-}" ]; then
+    chown "$PROXY_UID" /run/harness-host-http && chmod 0700 /run/harness-host-http || {
+      echo "FATAL: cannot restrict /run/harness-host-http to the proxy uid; refusing to expose the host pipes to the agent" >&2
+      exit 1
+    }
+  fi
   ( if [ -n "${SANDBOX_PROXY_LOG:-}" ]; then exec 2>>"$SANDBOX_PROXY_LOG"; fi
     gosu "$PROXY_UID" env SANDBOX_PROXY_PORT="$PROXY_PORT" \
       /usr/local/bin/sandbox-connect-proxy & )
@@ -72,6 +81,22 @@ if [ "${SANDBOX_FIREWALL_PROXY:-0}" = "1" ]; then
       exit 1
     }
   fi
+  # Host HTTP services: one listener per port, in the same proxy process. An
+  # agent configured for one would only fail on every request without it.
+  if [ -n "${SANDBOX_HOST_HTTP:-}" ]; then
+    for e in ${SANDBOX_HOST_HTTP//,/ }; do
+      p=${e%%/*}
+      up=0
+      for _ in $(seq 1 50); do
+        if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then up=1; break; fi
+        sleep 0.1
+      done
+      [ "$up" = 1 ] || {
+        echo "FATAL: host-http listener not listening on 127.0.0.1:$p; refusing to start the agent without it" >&2
+        exit 1
+      }
+    done
+  fi
   unset SANDBOX_INJECT_KEY
   /usr/local/bin/sandbox-init-firewall-proxy.sh || {
     echo "FATAL: proxy-broker firewall setup failed; refusing to run unconfined" >&2
@@ -80,11 +105,12 @@ if [ "${SANDBOX_FIREWALL_PROXY:-0}" = "1" ]; then
   P="http://127.0.0.1:$PROXY_PORT"
   export HTTPS_PROXY="$P" HTTP_PROXY="$P" https_proxy="$P" http_proxy="$P"
   export NO_PROXY="" no_proxy=""
-  # The injector is reached directly, not through the CONNECT proxy, which
-  # refuses loopback targets. Lower case too: undici (pi) reads no_proxy before
-  # NO_PROXY, so an empty no_proxy hides any NO_PROXY (measured 2026-10-29: pi
-  # tunnelled 127.0.0.1:18081 through the proxy and got 403).
-  if [ -n "${SANDBOX_INJECT_UPSTREAM:-}" ]; then
+  # The injector and the host-http listeners are reached directly, not through
+  # the CONNECT proxy, which refuses loopback targets (and answers plain HTTP
+  # 405). Lower case too: undici (pi) reads no_proxy before NO_PROXY, so an
+  # empty no_proxy hides any NO_PROXY (measured 2026-10-29: pi tunnelled
+  # 127.0.0.1:18081 through the proxy and got 403).
+  if [ -n "${SANDBOX_INJECT_UPSTREAM:-}" ] || [ -n "${SANDBOX_HOST_HTTP:-}" ]; then
     export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
   fi
 fi

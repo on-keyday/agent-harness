@@ -13,7 +13,7 @@ the existing `--agent-bin` seam.
 |---|---|
 | [docs/sandbox-agents.md](../../docs/sandbox-agents.md) | Supported agents (`claude`, `codex`, `agy`, `opencode`, `pi`, `kiro`, `bash`), host binary mounts, regression & upstream release checks |
 | [docs/sandbox-security.md](../../docs/sandbox-security.md) | Security model (what's confined, what isn't), authentication & egress firewall/proxy, resume arg persistence, verification checklist |
-| [docs/sandbox-features.md](../../docs/sandbox-features.md) | `--memory-seed`, `--toolchain`, `--runtime=gvisor`, `--history-window`, `--inject-auth` |
+| [docs/sandbox-features.md](../../docs/sandbox-features.md) | `--memory-seed`, `--toolchain`, `--runtime=gvisor`, `--history-window`, `HARNESS_SANDBOX_HOST_HTTP`, `--inject-auth` |
 
 ## Why podman (not docker)
 

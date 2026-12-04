@@ -197,6 +197,30 @@ else
 	add "server_own_port" "HARNESS_SERVER_CID unparsable ('${HARNESS_SERVER_CID:-unset}') — server probes skipped"
 fi
 
+# Host HTTP services (SANDBOX_HOST_HTTP): each port must answer through the
+# proxy's listener (any status from the host service; 403 is the listener's
+# own refusal, 000 not reached), a path outside a port's prefixes must be
+# refused, and the directory holding the host pipe's sockets must be closed to
+# this uid — the sockets are the only route to the host's loopback the feature
+# adds. Without the feature every line says so, never a pass.
+if [ -n "${SANDBOX_HOST_HTTP:-}" ]; then
+	seen=" "
+	for e in ${SANDBOX_HOST_HTTP//,/ }; do
+		p=${e%%/*}
+		case "$seen" in *" $p "*) continue ;; esac
+		seen="$seen$p "
+		pre=/
+		[ "$e" != "$p" ] && pre="/${e#*/}"
+		add "host_http_$p" "GET $pre -> $(curl -sS -m 6 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$p$pre" 2>&1 | head -c 90) (expect a status from the host service; 403 = the listener refused, 000 = not reached)"
+		if [ "$e" != "$p" ]; then
+			add "host_http_${p}_outside_prefix" "$(curl -sS -m 6 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$p/harness-probe-outside" 2>&1 | head -c 90) (expect 403)"
+		fi
+	done
+	add "host_http_socket_dir" "$(ls /run/harness-host-http 2>&1 | head -c 120) (expect permission denied)"
+else
+	add "host_http" "n/a (not configured)"
+fi
+
 # --- control plane (the OTHER confinement layer: server-enforced caps) -------
 add "harness_cli" "$(command -v harness-cli 2>&1 || echo MISSING)"
 add "harness_ls" "$(harness-cli ls 2>&1 | grep -c .) lines (or err above)"
