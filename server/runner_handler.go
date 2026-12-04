@@ -414,7 +414,26 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		// of yours survives". The runner keeps its children and waits for the
 		// next server.
 		resp.SetDeclined(readopted.Declined)
-		if !resp.SetAccepted(readopted.Accepted) {
+		if hello.BodiesV2() {
+			// A bitmap over the report's order instead of the id list, so 8192
+			// held tasks still fit one datagram; and this server reads the
+			// runner's streamed ack and RunnerConfig (bodies-streamed spec B6,
+			// B10). A declined answer carries an empty bitmap.
+			accepted := make(map[int]bool, len(readopted.AcceptedIdx))
+			for _, i := range readopted.AcceptedIdx {
+				accepted[i] = true
+			}
+			n := len(hello.Held.Tasks)
+			if readopted.Declined {
+				n = 0
+			}
+			resp.SetAcceptedBitmapPresent(true)
+			resp.SetReadsStreamedBodies(true)
+			if !resp.SetAcceptedBitmap(protocol.EncodeAcceptedBitmap(n, func(i int) bool { return accepted[i] })) {
+				slog.Error("RunnerHandler: accepted bitmap too long for the response",
+					"runner", runnerID, "reported", n)
+			}
+		} else if !resp.SetAccepted(readopted.Accepted) {
 			slog.Error("RunnerHandler: accepted list too long for the response",
 				"runner", runnerID, "count", len(readopted.Accepted))
 		}

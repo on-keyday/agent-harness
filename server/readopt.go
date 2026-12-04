@@ -21,6 +21,10 @@ import (
 // runner kills every held child not named here.
 type ReadoptResult struct {
 	Accepted []protocol.TaskID
+	// AcceptedIdx are the positions in the report of the Accepted ids, in the
+	// same order: the answer to a bodies_v2 runner is a bitmap over the
+	// report's order (bodies-streamed spec B10).
+	AcceptedIdx []int
 	// Declined says this server did not reconcile the report at all (it is
 	// shutting down). The runner must NOT read the empty accepted list as a
 	// refusal — nobody looked.
@@ -57,7 +61,7 @@ func (s *Server) readoptHeldTasks(identity protocol.RunnerID, report protocol.He
 	reportHold := hex.EncodeToString(report.HoldId.Id[:])
 	acceptedIDs := make(map[string]bool, len(report.Tasks))
 
-	for _, ht := range report.Tasks {
+	for i, ht := range report.Tasks {
 		taskID := hex.EncodeToString(ht.TaskId.Id[:])
 
 		t, ok := s.tasks.Get(taskID)
@@ -136,6 +140,7 @@ func (s *Server) readoptHeldTasks(identity protocol.RunnerID, report protocol.He
 		}
 		acceptedIDs[taskID] = true
 		out.Accepted = append(out.Accepted, ht.TaskId)
+		out.AcceptedIdx = append(out.AcceptedIdx, i)
 		log.Info("readopt: accepted", "task", taskID, "runner", identity.Hex(),
 			"kind", t.Kind.String())
 	}
