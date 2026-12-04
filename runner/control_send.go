@@ -24,6 +24,7 @@ type controlSink struct {
 	CreateSendStream func() trsf.SendStream // nil: cannot stream
 	Transport        string                 // "udp", "ws", ...
 	Budget           func() int             // MaxDatagramSize now
+	Log              *slog.Logger           // nil: slog.Default()
 }
 
 // sinkFor is pc's sink. cfg.ControlBudgetOverride makes it check as udp with
@@ -37,6 +38,7 @@ func sinkFor(pc *peer.Conn, cfg Config) controlSink {
 		CreateSendStream: func() trsf.SendStream { return pc.Transport().CreateSendStream() },
 		Transport:        pc.Connection().ConnectionID().Transport,
 		Budget:           pc.MaxDatagramSize,
+		Log:              cfg.Logger,
 	}
 	return withBudgetOverride(s, cfg.ControlBudgetOverride)
 }
@@ -109,7 +111,11 @@ func sendInlineOrStreamed(ctx context.Context, s controlSink, inline []byte, bod
 		_ = st.Close()
 		return true, fmt.Errorf("body stream %d: %w", st.ID(), err)
 	}
-	slog.Info("control message streamed: it does not fit one datagram",
+	log := s.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	log.Info("control message streamed: it does not fit one datagram",
 		"inline_bytes", len(inline), "budget", budget, "body_bytes", len(body), "stream", st.ID())
 	return true, nil
 }

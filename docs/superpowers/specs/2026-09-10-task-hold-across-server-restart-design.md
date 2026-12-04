@@ -1149,6 +1149,14 @@ into §6 because three of the four are server-side obligations.
 
 ## 6b. Every control message is ONE datagram, and an oversized one vanishes
 
+**Superseded (2026-12-04).** The `K` bound below was never built: nothing reads
+`protocol.HeldTaskSize`, and the guard test does not exist, so §9.12's failure
+stayed reachable. It is closed another way instead: a hello, a hold ack or a
+`RunnerConfig` that does not fit one datagram sends its lists on a stream, so
+no task is left out of a hold for size. See
+`2026-12-04-runner-control-bodies-streamed-design.md`. The mechanism and the
+budget below still describe the transport.
+
 This is a property of the existing transport that the change has to be sized
 against, not something the change introduces.
 

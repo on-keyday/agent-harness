@@ -95,8 +95,13 @@ each root its own:
   file clears it.
 - `"max_tasks": N` at the top of the file sets the runner's concurrency and
   is reread like the roots; it wins over `--max-tasks`, which applies when
-  the file has none. Lowering it stops no running task; new work waits until
-  the count is under it.
+  the file has none. Either is 1..8192; a value outside is refused at startup
+  and, on a reread, kept out like any bad file. Lowering it stops no running
+  task; new work waits until the count is under it.
+- Over udp, a hello, a reread or a hold ack too long for one datagram sends
+  its lists on a stream instead, so a long roots list (up to 255 roots) or
+  many held tasks no longer stop a runner registering or holding. Design:
+  `docs/superpowers/specs/2026-12-04-runner-control-bodies-streamed-design.md`.
 - Keep the file at `<home>/.config/harness/roots/<slot>.json`, beside
   `runner-key`: the same rule on every OS (the home directory, not
   `XDG_CONFIG_HOME` or `%APPDATA%`), one file per slot.
