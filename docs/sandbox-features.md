@@ -156,6 +156,28 @@ zero, exits 2. The log line adds `cpus=N` and `pids=N` when set. A limit set
 too low fails parallel builds (`cargo -j`, node workers) at fork or slows them
 down; it protects the host and the other tasks, not the task's own tree.
 
+**What the agent sees.** Under gVisor neither limit is visible inside: they
+are enforced by the systemd scope outside the sandbox, and gVisor's own
+`nproc`, `/proc/cpuinfo`, `/proc/meminfo` and cgroup files report the host
+(measured 2026-12-05 on a 4-CPU, 16 GB host with `HARNESS_SANDBOX_CPUS=1`
+and `HARNESS_SANDBOX_MEMORY=1g`: `nproc` 4, `MemTotal` 16 GB, the cgroup
+memory limit 16 GB and no CPU quota). Running runsc with real cgroups instead
+of `ignore-cgroups` fails rootless (podman passes it no cgroup path). Under runc
+`nproc` and `MemTotal` show the host too, but the container's cgroup files
+carry both limits, which cgroup-aware tools read.
+- **CPU:** when `HARNESS_SANDBOX_CPUS` is set, the container gets
+  `CARGO_BUILD_JOBS` and `GOMAXPROCS` at the limit rounded up (`1.5` → `2`),
+  in both runtimes, so cargo and Go do not start one job per host CPU against
+  the quota. Other tools still size themselves by the host's count. (Pinning
+  the sandbox to that many cores would fix `nproc` itself — gVisor follows
+  its CPU affinity — at the cost of sandboxes crowding the same cores.)
+- **Memory:** nothing tells the agent. A tool that sizes itself by total
+  memory (Node's heap, a parallel build) plans for the host's, and under
+  gVisor reaching the bound ends the **whole session**. Leave headroom in
+  `HARNESS_SANDBOX_MEMORY` there, or bound the tool itself (`cargo -j`,
+  `--max-old-space-size` for that one command; a global `NODE_OPTIONS` would
+  bound the node-based agents too).
+
 ## gVisor runtime (`--runtime=gvisor`, opt-in)
 
 `--agent-arg --runtime=gvisor` runs the container under gVisor's `runsc`

@@ -444,6 +444,8 @@ if [ -n "$cpu_limit" ]; then
     exit 2
   fi
   cpu_quota="${cpu_pct}%"
+  # The limit as a whole number of CPUs, rounded up, for the build tools.
+  cpu_jobs=$(( (cpu_pct + 99) / 100 ))
 fi
 pids_limit="${HARNESS_SANDBOX_PIDS:-}"
 [ "$pids_limit" = none ] && pids_limit=""
@@ -1766,6 +1768,13 @@ fi
 if [ "$runtime" = runc ]; then
   if [ -n "$cpu_limit" ]; then MEMLIMIT+=( --cpus "$cpu_limit" ); fi
   if [ -n "$pids_limit" ]; then MEMLIMIT+=( --pids-limit "$pids_limit" ); fi
+fi
+# Under gVisor the agent sees the host's CPU count whatever the quota (nproc,
+# /proc/cpuinfo and its own cgroup files; measured 2026-12-05), so cargo and Go
+# would start one job per host CPU against it. They are told the limit instead,
+# under runc too, so a task builds the same way in both runtimes.
+if [ -n "$cpu_limit" ]; then
+  MEMLIMIT+=( --env "CARGO_BUILD_JOBS=$cpu_jobs" --env "GOMAXPROCS=$cpu_jobs" )
 fi
 
 # Host HTTP services: start the host pipe (validated above). Last before the
