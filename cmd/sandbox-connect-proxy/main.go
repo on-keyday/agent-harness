@@ -12,8 +12,10 @@
 // inspected, so the allowlist sees the requested host and nothing more — it
 // closes raw-socket and non-allowlisted exfil, not exfil to an allowlisted
 // domain. Plain-HTTP proxying (GET through the proxy) is refused outright.
-// The one exception is a separate listener (inject.go), configured only when
-// the wrapper hands this process an agent credential to add to requests.
+// The exceptions are separate loopback listeners, each forwarding to one fixed
+// upstream: the credential injector (inject.go), configured only when the
+// wrapper hands this process an agent credential to add to requests, and the
+// host HTTP services (hosthttp.go), configured by SANDBOX_HOST_HTTP.
 //
 // This replaces a Python implementation that had no way to notice a dead peer:
 // it selected on both sockets with no timeout and cleared every socket
@@ -218,6 +220,13 @@ func main() {
 		}
 		logf("inject: listening on %s:%s -> %s", bind, iport, upstream)
 		go serveInject(iln, upstream, unixPath, key)
+	}
+	// Host HTTP services (hosthttp.go), when the wrapper configured them.
+	if spec := os.Getenv("SANDBOX_HOST_HTTP"); spec != "" {
+		if err := startHostHTTP(spec); err != nil {
+			logf("FATAL SANDBOX_HOST_HTTP=%q: %v", spec, err)
+			os.Exit(1)
+		}
 	}
 	serve(ln, cfg)
 }

@@ -10,6 +10,10 @@ package main
 
 import (
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -141,4 +145,84 @@ func runHostHTTPSpec(args []string) int {
 	fmt.Println(formatHostHTTP(ps))
 	fmt.Println(strings.Join(ports, " "))
 	return 0
+}
+
+// pathAllowed: with no prefixes every path; otherwise a clean path (no
+// percent-encoding, no "." / ".." / empty segment but a trailing "/") that is
+// a prefix, under a prefix ending in "/", or under "<prefix>/".
+func pathAllowed(prefixes []string, u *url.URL) bool {
+	if len(prefixes) == 0 {
+		return true
+	}
+	if u.RawPath != "" || !strings.HasPrefix(u.Path, "/") {
+		return false
+	}
+	for _, s := range strings.Split(strings.TrimSuffix(u.Path[1:], "/"), "/") {
+		if s == "." || s == ".." || (s == "" && u.Path != "/") {
+			return false
+		}
+	}
+	for _, p := range prefixes {
+		if u.Path == p || (strings.HasSuffix(p, "/") && strings.HasPrefix(u.Path, p)) ||
+			strings.HasPrefix(u.Path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// newHostHTTPProxy serves one host port in the container. Unlike the
+// injector, every header passes through: the agent's own key is what the
+// host service checks. Host is what a client on the host would send.
+func newHostHTTPProxy(port int, prefixes []string, rt http.RoundTripper) http.Handler {
+	hostport := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	upstream := &url.URL{Scheme: "http", Host: hostport}
+	rp := &httputil.ReverseProxy{
+		// Rewrite, not Director: no X-Forwarded-* headers.
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(upstream)
+			r.Out.Host = hostport
+		},
+		Transport: rt,
+		ModifyResponse: func(resp *http.Response) error {
+			logf("HOST  %s %d %s -> %d", resp.Request.Method, port, resp.Request.URL.Path, resp.StatusCode)
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			logf("FAIL  host-http %d %s (%v)", port, r.URL.Path, err)
+			w.WriteHeader(http.StatusBadGateway)
+		},
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !pathAllowed(prefixes, r.URL) {
+			logf("DENY  host-http %d %s", port, r.URL.EscapedPath())
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		rp.ServeHTTP(w, r)
+	})
+}
+
+// startHostHTTP serves every port of spec on the container's loopback,
+// forwarding to the host pipe's socket for it. Any fault is fatal: the
+// entrypoint then refuses to start the agent without its service.
+func startHostHTTP(spec string) error {
+	ps, err := parseHostHTTP(spec)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p.Port)))
+		if err != nil {
+			return err
+		}
+		sock := hostHTTPSocket(hostHTTPSocketDir, p.Port)
+		logf("host-http: listening on 127.0.0.1:%d -> %s prefixes=%s", p.Port, sock, strings.Join(p.Prefixes, ","))
+		srv := &http.Server{
+			Handler:           newHostHTTPProxy(p.Port, p.Prefixes, injectTransport(sock)),
+			ReadHeaderTimeout: headerTimeout,
+		}
+		go func() { logf("host-http %d: stopped: %v", p.Port, srv.Serve(ln)) }()
+	}
+	return nil
 }
