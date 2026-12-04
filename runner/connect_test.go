@@ -274,7 +274,7 @@ func TestRunnerMergedHandshakeEncodesRoleRunner(t *testing.T) {
 
 	// No PSK: binder_len should be 0.
 	ctx := context.Background()
-	if err := sendRunnerMergedHandshake(ctx, sendFn, transcript, cfg, respCh); err != nil {
+	if _, err := sendRunnerMergedHandshake(ctx, controlSink{Send: sendFn}, transcript, cfg, respCh); err != nil {
 		t.Fatalf("sendRunnerMergedHandshake: %v", err)
 	}
 
@@ -493,7 +493,7 @@ func TestRunnerHandshake_ForgedRejectionIsNotFatal(t *testing.T) {
 
 	_, rk, _ := ed25519.GenerateKey(rand.Reader)
 	cfg := Config{RunnerID: NewRunnerID(), ServerPubKey: pub, RunnerKey: rk}
-	err := sendRunnerMergedHandshake(context.Background(), func([]byte) error { return nil }, tr, cfg, respCh)
+	_, err := sendRunnerMergedHandshake(context.Background(), controlSink{Send: func([]byte) error { return nil }}, tr, cfg, respCh)
 	var sae *connauth.ServerAuthError
 	var rej *connauth.PskRejectedError
 	if !errors.As(err, &sae) || errors.As(err, &rej) {
@@ -505,7 +505,7 @@ func TestRunnerHandshake_UndecodableReplyIsRetryable(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.DecodePskAuthReply([]byte{0})
 	_, rk, _ := ed25519.GenerateKey(rand.Reader)
-	err := sendRunnerMergedHandshake(context.Background(), func([]byte) error { return nil },
+	_, err := sendRunnerMergedHandshake(context.Background(), controlSink{Send: func([]byte) error { return nil }},
 		nil, Config{RunnerID: NewRunnerID(), RunnerKey: rk}, respCh)
 	if err == nil || !strings.Contains(err.Error(), "server response did not decode") {
 		t.Fatalf("err = %v", err)

@@ -447,6 +447,11 @@ type Session struct {
 	// happens-before.
 	runnerCanonicalID protocol.RunnerID
 
+	// sentHeld is the held.tasks order this connection's hello sent, which
+	// the answer's accepted bitmap indexes (bodies-streamed spec B10). Set
+	// before the answer can be dispatched; read only by its dispatch.
+	sentHeld []protocol.TaskID
+
 	// NoWorktree, when true, makes handleOpenExec skip the
 	// worktree create / branch / cleanup steps and run the agent process
 	// directly in the request's RepoPath. Settings/skills injection is also

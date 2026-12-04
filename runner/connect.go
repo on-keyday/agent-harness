@@ -139,6 +139,11 @@ type Config struct {
 	// real kernel device; an in-process test passes a fake.
 	TunOpener iplink.Opener
 
+	// ControlBudgetOverride, when > 0, is a test's datagram budget: the
+	// connection's control messages are checked against it as if they rode
+	// udp, so a loopback test reaches the streamed path (sinkFor).
+	ControlBudgetOverride int
+
 	// PingInterval overrides peer.DialConfig.PingInterval (default 15s).
 	PingInterval time.Duration
 
@@ -561,10 +566,10 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		case <-pskCtx.Done():
 		}
 	}()
-	pskErr := sendRunnerMergedHandshake(pskCtx, func(b []byte) error {
-		_, _, err := pc.Connection().SendMessage(b)
-		return err
-	}, pc.Connection().GetTranscript(), cfg, h.pskRespCh)
+	sentHeld, pskErr := sendRunnerMergedHandshake(pskCtx, sinkFor(pc, cfg), pc.Connection().GetTranscript(), cfg, h.pskRespCh)
+	// Before anything can dispatch the answer: OnConnect replays it, and
+	// OnConnect runs after this returns.
+	session.sentHeld = sentHeld
 	pskCancel()
 	if pskErr != nil {
 		// h.Close, not pc.Close: the udp sweep started above runs on the
@@ -681,27 +686,66 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 //
 // This is the runner-side counterpart to cli.SendMergedHandshake (which is
 // role=client).
-func sendRunnerMergedHandshake(ctx context.Context, sendFn func([]byte) error, transcript []byte, cfg Config, respCh <-chan connauth.PskAuthReply) error {
+//
+// When the request does not fit one datagram, the hello's lists go in a
+// RunnerHelloBody on a stream (bodies-streamed spec B2, §5.2): the hello is
+// the one message streamed toward any server, since a server that cannot read
+// the body cannot read the hello that does not fit either. It returns the
+// held.tasks order the hello sent, which the answer's bitmap indexes (B10).
+func sendRunnerMergedHandshake(ctx context.Context, sink controlSink, transcript []byte, cfg Config, respCh <-chan connauth.PskAuthReply) ([]protocol.TaskID, error) {
 	// role=runner proves the enrolled key by signing this connection's
 	// transcript; there is no binder.
 	if len(cfg.RunnerKey) != ed25519.PrivateKeySize {
-		return fmt.Errorf("runner: no runner key configured (Config.RunnerKey)")
+		return nil, fmt.Errorf("runner: no runner key configured (Config.RunnerKey)")
 	}
-	req := protocol.PskAuthRequest{Role: protocol.AuthRole_Runner}
-	req.SetBinder(nil)
-	auth := protocol.RunnerAuth{Hello: buildRunnerHello(cfg)}
-	copy(auth.Key[:], cfg.RunnerKey.Public().(ed25519.PublicKey))
-	copy(auth.Sig[:], connauth.SignRunnerAuth(cfg.RunnerKey, transcript))
-	if !req.SetRunnerAuth(auth) {
-		return fmt.Errorf("psk: SetRunnerAuth failed")
+	hello := buildRunnerHello(cfg)
+	hello.SetBodiesV2(true)
+	sentHeld := make([]protocol.TaskID, len(hello.Held.Tasks))
+	for i, t := range hello.Held.Tasks {
+		sentHeld[i] = t.TaskId
 	}
-
-	data, err := req.Append([]byte{byte(appwire.AppKind_PskAuth)})
+	encode := func(hl protocol.RunnerHello) ([]byte, error) {
+		req := protocol.PskAuthRequest{Role: protocol.AuthRole_Runner}
+		req.SetBinder(nil)
+		auth := protocol.RunnerAuth{Hello: hl}
+		copy(auth.Key[:], cfg.RunnerKey.Public().(ed25519.PublicKey))
+		copy(auth.Sig[:], connauth.SignRunnerAuth(cfg.RunnerKey, transcript))
+		if !req.SetRunnerAuth(auth) {
+			return nil, fmt.Errorf("psk: SetRunnerAuth failed")
+		}
+		data, err := req.Append([]byte{byte(appwire.AppKind_PskAuth)})
+		if err != nil {
+			return nil, fmt.Errorf("psk: encode: %w", err)
+		}
+		return data, nil
+	}
+	data, err := encode(hello)
 	if err != nil {
-		return fmt.Errorf("psk: encode: %w", err)
+		return nil, err
 	}
-	if err := sendFn(data); err != nil {
-		return fmt.Errorf("psk: send: %w", err)
+	var body protocol.RunnerHelloBody
+	body.SetAllowedRoots(hello.AllowedRoots)
+	if m := hello.RootModes(); m != nil {
+		body.SetRootModes(*m)
+	}
+	body.SetAgentProfiles(hello.AgentProfiles)
+	body.Held = hello.Held
+	bodyBytes, err := body.Append(nil)
+	if err != nil {
+		return nil, fmt.Errorf("psk: encode hello body: %w", err)
+	}
+	streamed := func(streamID uint64) ([]byte, error) {
+		hl := hello
+		hl.SetRootModesPresent(false)
+		hl.SetAllowedRoots(nil)
+		hl.SetAgentProfiles(nil)
+		hl.Held.SetTasks(nil) // hold_id stays inline too; the server uses the body's
+		hl.SetBodyStreamed(true)
+		hl.SetBodyStreamId(streamID)
+		return encode(hl)
+	}
+	if _, err := sendInlineOrStreamed(ctx, sink, data, bodyBytes, streamed, true); err != nil {
+		return nil, fmt.Errorf("psk: send: %w", err)
 	}
 
 	select {
@@ -712,11 +756,11 @@ func sendRunnerMergedHandshake(ctx context.Context, sendFn func([]byte) error, t
 		// verify still gets its Code via cli.NewPskRejectedError — this is the
 		// third PskRejectedError creation site the 2026-07-16 note warns about
 		// (the runner sends a RunnerHello, so it has its own handshake here).
-		return connauth.CheckPskAuthReply(reply, cfg.ServerPubKey, transcript)
+		return sentHeld, connauth.CheckPskAuthReply(reply, cfg.ServerPubKey, transcript)
 	case <-ctx.Done():
 		// Transport drop / cancellation mid-handshake — RETRYABLE: a server
 		// restart that interrupts the handshake must trigger reconnect, not exit.
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 }
 
@@ -851,8 +895,28 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 				session.logger().Info("hold: the server declined to reconcile (it is going down); keeping the children and waiting for the next one")
 			} else {
 				accepted := make(map[string]bool, len(rhr.Accepted))
-				for _, t := range rhr.Accepted {
-					accepted[hex.EncodeToString(t.Id[:])] = true
+				if rhr.AcceptedBitmapPresent() {
+					// Bit i is the i-th task this connection's hello SENT
+					// (B10). A length that does not match accepts nothing:
+					// loud, like an empty list.
+					var bm []byte
+					if p := rhr.AcceptedBitmap(); p != nil {
+						bm = *p
+					}
+					if got, ok := protocol.DecodeAcceptedBitmap(bm, len(session.sentHeld)); ok {
+						for i, a := range got {
+							if a {
+								accepted[hex.EncodeToString(session.sentHeld[i].Id[:])] = true
+							}
+						}
+					} else {
+						session.logger().Warn("hold: the accepted bitmap does not match the report; keeping none",
+							"bitmap_bytes", len(bm), "reported", len(session.sentHeld))
+					}
+				} else {
+					for _, t := range rhr.Accepted {
+						accepted[hex.EncodeToString(t.Id[:])] = true
+					}
 				}
 				session.reg.killHeldExcept(accepted, session.logger())
 			}
