@@ -183,6 +183,7 @@ mount_auth=0
 token_auth=0
 inject_auth=0
 history_window=0
+isolated_state=0
 memory_seed=""
 allow_userns=0
 runtime_flag=""
@@ -215,6 +216,7 @@ for a in "$@"; do
     --token-auth)       token_auth=1 ;;
     --inject-auth)      inject_auth=1 ;;
     --history-window)   history_window=1 ;;
+    --isolated-state)   isolated_state=1 ;;
     --memory-seed=?*)
       [ -z "$memory_seed" ] || { echo "[agent-in-podman] --memory-seed may be given only once" >&2; exit 2; }
       memory_seed="${a#*=}" ;;
@@ -503,6 +505,11 @@ fi
 #                    must see the same one (codex's writer locks)
 #   A_HISTORY_SEED   1 = the ephemeral config needs the launcher's first-run
 #                    seeding, as under token auth
+# --isolated-state field:
+#   A_RESUME_ARGS    arguments that resume an earlier session, matched exactly
+#                    or as ARG=VALUE; refused under --isolated-state, where
+#                    there is none. The preset's resume templates plus the
+#                    agent's own short forms (its --help, 2026-12-04).
 # --inject-auth fields (an agent with them injects by default):
 #   A_INJECT         the injection's name for this agent; "" = no injection
 #   A_INJECT_VIA     key = inject_auth.py reads a static credential and the
@@ -525,7 +532,7 @@ fi
 #                    container runs (config_sync.py)
 declare -a A_CONFIG_MOUNTS=() A_ALWAYS_ENV=() A_FW_ENV=() A_RO_MOUNTS=()
 declare -a A_HISTORY_ROOTS=() A_HISTORY_ROOT_FILES=() A_CRED_FILES=() A_RO_CONFIG=() A_RO_DIRS=() A_SHARED_DIRS=()
-declare -a A_INJECT_ENV=() A_INJECT_COPY=() A_INJECT_RO=() A_INJECT_SYNC=()
+declare -a A_INJECT_ENV=() A_INJECT_COPY=() A_INJECT_RO=() A_INJECT_SYNC=() A_RESUME_ARGS=()
 A_EPHEMERAL_HOME=""
 A_BIN_BUNDLE=0
 A_INJECT=""
@@ -554,6 +561,7 @@ case "$AGENT" in
     # fail-closed allowlist from having to include those CDNs. Verified A/B.
     A_FW_ENV=( CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 )
     A_DOMAINS="api.anthropic.com,platform.claude.com,console.anthropic.com,statsig.anthropic.com,statsig.com,sentry.io"
+    A_RESUME_ARGS=( --continue -c --resume -r )
     A_HOME="$HOME_DIR"
     A_EPHEMERAL_HOME=/home/node
     # projects/<enc>: every byte that is not an ASCII letter or digit becomes
@@ -605,6 +613,7 @@ case "$AGENT" in
     # API-key auth). If one is needed the proxy will refuse it BY NAME, which is
     # how this list was built in the first place — extend it then, don't guess.
     A_DOMAINS="chatgpt.com"
+    A_RESUME_ARGS=( resume fork )
     A_HOME="$HOME_DIR"
     # Rollouts are partitioned by DATE with the cwd only in their first line,
     # so there is no per-cwd directory to bind: see "History window" below.
@@ -649,6 +658,7 @@ case "$AGENT" in
     # Still absent, never seen: accounts.google.com. Still denied, seen once and
     # harmless: www.gstatic.com.
     A_DOMAINS="daily-cloudcode-pa.googleapis.com,www.googleapis.com,lh3.googleusercontent.com,oauth2.googleapis.com"
+    A_RESUME_ARGS=( --continue -c --conversation )
     A_HOME="$HOME_DIR"
     ;;
   opencode)
@@ -718,6 +728,7 @@ case "$AGENT" in
     # was reached. Add a host when the proxy refuses it BY NAME — that is how
     # this entry was built — rather than pre-allowing providers on a guess.
     A_DOMAINS="opencode.ai,models.opencode.ai"
+    A_RESUME_ARGS=( --continue -c --session -s )
     A_HOME="$HOME_DIR"
     ;;
   pi)
@@ -781,6 +792,7 @@ case "$AGENT" in
     # provider comes from settings.json. Find the host to name by running once
     # under --firewall-proxy --proxy-log and reading the DENY lines.
     A_DOMAINS="openrouter.ai"
+    A_RESUME_ARGS=( --continue -c --resume -r --session --fork )
     A_HOME="$HOME_DIR"
     # sessions/--<cwd without its leading />-- with / \ : turned into '-'
     # (pi 1.0.3 dist/core/session-manager.js:290-294). settings.json names the
@@ -821,6 +833,7 @@ case "$AGENT" in
     # an Identity Center login in another region will be refused by name on
     # that region's hosts — add them then. --firewall (ip mode) not measured.
     A_DOMAINS="management.us-east-1.kiro.dev,runtime.us-east-1.kiro.dev,app.kiro.dev"
+    A_RESUME_ARGS=( --resume -r --resume-id --resume-picker )
     A_HOME="$HOME_DIR"
     ;;
   bash)
@@ -931,6 +944,33 @@ fi
 TOKEN_FILE="$A_TOKEN_FILE"
 AGENT_HOME="$A_HOME"
 declare -a AUTH=()
+# Isolated state (--isolated-state), the same rule for every agent: the
+# container's agent state is a per-run root holding only what the seed
+# (HARNESS_SANDBOX_ISOLATED_SEED, the runner's env, laid out like a home)
+# has under the table's A_CONFIG_MOUNTS, and nothing it writes goes back to
+# the host. Built in the history-window block below.
+# See docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md.
+isolated_seed="${HARNESS_SANDBOX_ISOLATED_SEED:-}"
+if [ "$isolated_state" = 1 ]; then
+  [ "$history_window" = 1 ] && conflict --isolated-state --history-window
+  [ "$mount_auth" = 1 ] && conflict --isolated-state --mount-auth
+  for a in "$@"; do
+    [ "$a" = -- ] && break
+    for r in "${A_RESUME_ARGS[@]}"; do
+      case "$a" in "$r"|"$r"=*)
+        echo "[agent-in-podman] --isolated-state: $a resumes an earlier session, and an isolated run has none" >&2
+        exit 2 ;;
+      esac
+    done
+  done
+  if [ -n "$isolated_seed" ] && [ ! -d "$isolated_seed" ]; then
+    echo "[agent-in-podman] HARNESS_SANDBOX_ISOLATED_SEED: not a directory: $isolated_seed" >&2
+    exit 2
+  fi
+elif [ -n "$isolated_seed" ]; then
+  echo "[agent-in-podman] HARNESS_SANDBOX_ISOLATED_SEED ignored without --isolated-state (the host's config is mounted)" >&2
+  isolated_seed=""
+fi
 auth_mode="mount"
 if [ "$token_auth" = 1 ]; then
   if [ -z "$TOKEN_FILE" ]; then
@@ -950,7 +990,7 @@ inject=0
 if [ "$inject_auth" = 1 ]; then
   [ -n "$A_INJECT" ] || { echo "[agent-in-podman] --inject-auth: $AGENT has no credential injection" >&2; exit 2; }
   inject=1
-elif [ -n "$A_INJECT" ] && [ "$mount_auth" != 1 ] && [ "$token_auth" != 1 ]; then
+elif [ -n "$A_INJECT" ] && [ "$mount_auth" != 1 ] && [ "$token_auth" != 1 ] && [ "$isolated_state" != 1 ]; then
   inject=1
 fi
 if [ "$inject" = 1 ] && [ "$fw_mode" != proxy ]; then
@@ -975,6 +1015,9 @@ if [ "$token_auth" = 1 ]; then
   )
 elif [ "$inject" = 1 ]; then
   auth_mode="inject"   # the per-run config root below, without the credential
+elif [ "$isolated_state" = 1 ]; then
+  auth_mode="isolated" # whatever the seed holds (below)
+  [ "${#A_CONFIG_MOUNTS[@]}" -eq 0 ] && auth_mode="none"
 elif [ "$history_window" = 1 ]; then
   : # the history window below mounts the agent's state piece by piece
 else
@@ -1044,7 +1087,7 @@ history_root=""
 history_helper="" hist_sync="" hist_host="" hist_codex=""
 relay_dir=""
 sync_spec=""
-if [ "$history_window" = 1 ] || [ "$inject" = 1 ]; then
+if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; then
   hw_refuse() { echo "[agent-in-podman] --history-window: $1" >&2; exit 2; }
   if [ "$history_window" = 1 ]; then
     [ -n "$A_HISTORY" ] || hw_refuse "$AGENT has no window (no way to show one task's conversations alone)"
@@ -1060,14 +1103,23 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ]; then
     fi
   fi
   declare -a hist_creds=()
-  [ "$token_auth" = 1 ] || [ "$inject" = 1 ] || hist_creds=( "${A_CRED_FILES[@]}" )
+  [ "$token_auth" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ] || hist_creds=( "${A_CRED_FILES[@]}" )
   for f in "${hist_creds[@]}"; do
     [ -f "$HOME_DIR/$f" ] || hw_refuse "no credential file $HOME_DIR/$f (is $AGENT logged in on this host?)"
   done
-  declare -a hist_ro=()
-  for f in "${A_RO_CONFIG[@]}"; do [ -f "$HOME_DIR/$f" ] && hist_ro+=( "$f" ); done
-  declare -a hist_ro_dirs=()
-  for d in "${A_RO_DIRS[@]}"; do [ -d "$HOME_DIR/$d" ] && hist_ro_dirs+=( "$d" ); done
+  declare -a hist_ro=() hist_ro_dirs=()
+  # The root's own dirs and {} files, and the host dirs shared into it.
+  declare -a root_dirs=( "${A_HISTORY_ROOTS[@]}" ) root_files=( "${A_HISTORY_ROOT_FILES[@]}" ) shared_dirs=( "${A_SHARED_DIRS[@]}" )
+  if [ "$isolated_state" = 1 ]; then
+    root_dirs=() shared_dirs=()
+    for cfg in "${A_CONFIG_MOUNTS[@]}"; do
+      rel="${cfg#"$HOME_DIR/"}"
+      [[ " ${root_files[*]} " == *" $rel "* ]] || root_dirs+=( "$rel" )
+    done
+  else
+    for f in "${A_RO_CONFIG[@]}"; do [ -f "$HOME_DIR/$f" ] && hist_ro+=( "$f" ); done
+    for d in "${A_RO_DIRS[@]}"; do [ -d "$HOME_DIR/$d" ] && hist_ro_dirs+=( "$d" ); done
+  fi
   inject_cfg="" inject_upstream="" relay_pid=""
   if [ "$inject" = 1 ] && [ "$A_INJECT_VIA" = relay ]; then
     inj_refuse() {
@@ -1111,7 +1163,7 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ]; then
     unset inject_out
   fi
   hist_src="$HOME_DIR/$hist_store"
-  if [ "$A_HISTORY" = sync ]; then
+  if [ "$A_HISTORY" = sync ] && [ "$isolated_state" != 1 ]; then
     # codex: rollouts live at sessions/YYYY/MM/DD/ with the cwd only in their
     # first line, and a rollout placed at any other depth is resumable by id
     # but never listed (measured, codex 0.164.0), so `resume --last` would not
@@ -1132,13 +1184,14 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ]; then
   fi
 
   [ "$history_window" = 1 ] && history_mode=window
+  [ "$isolated_state" = 1 ] && history_mode=isolated
   history_root=$(mktemp -d "${TMPDIR:-/tmp}/harness-sandbox-root.XXXXXX")
-  for d in "${A_HISTORY_ROOTS[@]}" "$hist_store" "${hist_ro_dirs[@]}" "${A_SHARED_DIRS[@]}"; do mkdir -p "$history_root/$d"; done
-  for f in "${A_HISTORY_ROOT_FILES[@]}"; do echo '{}' >"$history_root/$f"; done
+  for d in "${root_dirs[@]}" "$hist_store" "${hist_ro_dirs[@]}" "${shared_dirs[@]}"; do mkdir -p "$history_root/$d"; done
+  for f in "${root_files[@]}"; do echo '{}' >"$history_root/$f"; done
   declare -a hist_files=( "${hist_creds[@]}" "${hist_ro[@]}" )
   [ "$inject" = 1 ] && [ -n "$A_INJECT_CONFIG" ] && hist_files+=( "$A_INJECT_CONFIG" )
   declare -a inj_ro=()
-  if [ "$inject" = 1 ] && [ "$history_window" != 1 ]; then
+  if [ "$inject" = 1 ] && [ "$history_window" != 1 ] && [ "$isolated_state" != 1 ]; then
     for f in "${A_INJECT_COPY[@]}"; do
       [ -f "$HOME_DIR/$f" ] || continue
       mkdir -p "$(dirname "$history_root/$f")"
@@ -1163,13 +1216,30 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ]; then
     done
   fi
   for f in "${hist_files[@]}"; do mkdir -p "$(dirname "$history_root/$f")"; : >"$history_root/$f"; done
-  mkdir -p "$HOME_DIR/$hist_store"
+  # The seed: for each of the root's entries, the seed's copy of it.
+  # Followed symlinks: the container could not follow one to a host path.
+  if [ -n "$isolated_seed" ]; then
+    for x in "${root_dirs[@]}" "${root_files[@]}"; do
+      if [ -d "$isolated_seed/$x" ]; then cp -RL -- "$isolated_seed/$x/." "$history_root/$x/"
+      elif [ -e "$isolated_seed/$x" ]; then cp -L -- "$isolated_seed/$x" "$history_root/$x"
+      else continue; fi || {
+        if [ -n "${relay_pid:-}" ]; then kill "$relay_pid" 2>/dev/null || true; fi
+        if [ -n "$relay_dir" ]; then rm -rf -- "$relay_dir"; fi
+        rm -rf -- "$history_root"
+        echo "[agent-in-podman] HARNESS_SANDBOX_ISOLATED_SEED: cannot copy $isolated_seed/$x (above)" >&2
+        exit 2
+      }
+    done
+  fi
   # Parents before what sits inside them: the config root, then the window in it.
-  for x in "${A_HISTORY_ROOTS[@]}" "${A_HISTORY_ROOT_FILES[@]}"; do AUTH+=( -v "$history_root/$x:$AGENT_HOME/$x" ); done
-  AUTH+=( -v "$hist_src:$AGENT_HOME/$hist_store" )
+  for x in "${root_dirs[@]}" "${root_files[@]}"; do AUTH+=( -v "$history_root/$x:$AGENT_HOME/$x" ); done
+  if [ "$isolated_state" != 1 ]; then
+    mkdir -p "$HOME_DIR/$hist_store"
+    AUTH+=( -v "$hist_src:$AGENT_HOME/$hist_store" )
+  fi
   for f in "${hist_creds[@]}"; do AUTH+=( -v "$HOME_DIR/$f:$AGENT_HOME/$f" ); done
   for f in "${hist_ro[@]}" "${hist_ro_dirs[@]}"; do AUTH+=( -v "$HOME_DIR/$f:$AGENT_HOME/$f:ro" ); done
-  for d in "${A_SHARED_DIRS[@]}"; do mkdir -p "$HOME_DIR/$d"; AUTH+=( -v "$HOME_DIR/$d:$AGENT_HOME/$d" ); done
+  for d in "${shared_dirs[@]}"; do mkdir -p "$HOME_DIR/$d"; AUTH+=( -v "$HOME_DIR/$d:$AGENT_HOME/$d" ); done
   for x in "${inj_ro[@]}"; do AUTH+=( -v "$HOME_DIR/$x:$AGENT_HOME/$x:ro" ); done
   if [ "$inject" = 1 ]; then
     for e in "${A_INJECT_ENV[@]}"; do AUTH+=( --env "$e" ); done
@@ -1523,7 +1593,7 @@ if [ -n "$host_http_spec" ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
+echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$({ [ "$isolated_state" = 1 ] || [ -n "${run_dir:-}" ]; } && echo " archive=${run_dir:-none}")" >&2
 
 # Container lifecycle. We MUST `exec` podman so it stays the foreground owner of
 # the TTY — otherwise interactive keystrokes never reach claude. But with exec,
