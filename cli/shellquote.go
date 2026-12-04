@@ -6,7 +6,7 @@ import "strings"
 // (github.com/google/shlex, which the TUI's command line and its args fields
 // use) turns back into the same args. An arg made only of characters no
 // splitter treats specially is left bare; any other is single-quoted, an
-// embedded ' written as '"'"'. An empty arg becomes ''.
+// embedded ' written as '"'"'. An empty arg becomes two single quotes.
 func ShellQuoteArgs(args []string) string {
 	out := make([]string, len(args))
 	for i, a := range args {

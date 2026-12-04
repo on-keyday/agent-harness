@@ -61,7 +61,9 @@ func TestPendingRootsErrorSentAfterHello(t *testing.T) {
 			attempts.Add(1)
 			return runner.ConnectWith(dctx, ep, cfg)
 		},
-		func(rc context.Context, h connauth.PersistHandle) error { return runner.OnConnect(rc, h.(*runner.RunHandle)) },
+		func(rc context.Context, h connauth.PersistHandle) error {
+			return runner.OnConnect(rc, h.(*runner.RunHandle))
+		},
 		connauth.PersistConfig{Enabled: true, InitialBackoff: 50 * time.Millisecond})
 
 	deadline := time.Now().Add(6 * time.Second)

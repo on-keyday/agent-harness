@@ -73,7 +73,7 @@ func (m *HostLogModal) OpenLoading(target, runnerID string, opts cli.HostLogOpts
 
 func (m *HostLogModal) Close() { m.open = false }
 
-func (m *HostLogModal) RunnerID() string     { return m.runnerID }
+func (m *HostLogModal) RunnerID() string      { return m.runnerID }
 func (m *HostLogModal) Opts() cli.HostLogOpts { return m.opts }
 
 func (m *HostLogModal) SetResult(msg HostLogResultMsg) {

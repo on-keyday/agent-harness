@@ -153,7 +153,7 @@ type App struct {
 	runnerKeysModal RunnerKeysModal
 	// hostLogModal shows server or runner process logs (`l` on runners, `server log`, `runner log`).
 	hostLogModal HostLogModal
-	kickAsk         *kickQuestion
+	kickAsk      *kickQuestion
 	// idleWatchersModal lists armed await-idle watchers; opened with `I`.
 	idleWatchersModal IdleWatchersModal
 	// capsAuditModal lists, per capability, the tasks holding it; opened with `i`.

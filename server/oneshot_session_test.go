@@ -152,13 +152,13 @@ func TestOneshotFlagSurvivesReplay(t *testing.T) {
 	legacyID := "0123456789abcdef0123456789abcdef"
 	legacy := NewTaskStore()
 	legacy.ReplayEvents([]WALEvent{{
-		Type:    "task_created",
-		TaskID:  legacyID,
+		Type:     "task_created",
+		TaskID:   legacyID,
 		RepoPath: "/r",
-		Prompt:  "p",
-		Kind:    uint8(protocol.TaskKind_Interactive),
-		RunMode: uint8(protocol.RunMode_Background),
-		Oneshot: true,
+		Prompt:   "p",
+		Kind:     uint8(protocol.TaskKind_Interactive),
+		RunMode:  uint8(protocol.RunMode_Background),
+		Oneshot:  true,
 	}})
 	if e, ok := legacy.Get(legacyID); !ok || e.Kind != protocol.TaskKind_Oneshot {
 		t.Fatalf("legacy A3 WAL replay: ok=%v kind=%v, want TaskKind_Oneshot", ok, e.Kind)

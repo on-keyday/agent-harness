@@ -63,20 +63,20 @@ type mainKeyMap struct {
 	// ResumeEdit yanks the resume r would send onto the command line, its
 	// agent args spelled out, for the operator to edit and send. Not m: that
 	// was the old watch key, kept unbound on the tasks pane on purpose.
-	ResumeEdit     string
-	BackgroundOpen string
-	RunMode                string
-	X11Open                string
-	ViewOnly               string
-	AwaitIdle              string
-	AwaitIdleNotify        string
-	ProgressClear          string
-	ForwardLocal           string
-	ForwardLocalStop       string
-	ForwardRemote          string
-	ForwardRemoteStop      string
-	ForwardLink            string
-	RawConnect             string
+	ResumeEdit        string
+	BackgroundOpen    string
+	RunMode           string
+	X11Open           string
+	ViewOnly          string
+	AwaitIdle         string
+	AwaitIdleNotify   string
+	ProgressClear     string
+	ForwardLocal      string
+	ForwardLocalStop  string
+	ForwardRemote     string
+	ForwardRemoteStop string
+	ForwardLink       string
+	RawConnect        string
 	// Schedules table: n (now) fires the selected schedule, x deletes it
 	// after a y/n confirm. r is the tasks pane's resume key and d is shared
 	// with the other tables, so run-now takes the free letter n.
