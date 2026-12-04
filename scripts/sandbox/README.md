@@ -45,7 +45,7 @@ scripts/sandbox/build.sh
 ```
 
 Produces `harness-agent-sandbox:latest` (override via `HARNESS_SANDBOX_IMAGE`):
-`node:22` base + `git` + `ripgrep` + `make` + `python3`/`pip`/`venv`/`psutil` + the egress-firewall
+`node:22` base + `git` + `ripgrep` + `make` + `python3`/`pip`/`venv`/`psutil` + `gcc`/`libc6-dev` (the host linker for `--toolchain=rust`) + the egress-firewall
 tools (`iptables`/`ipset`/`iproute2`/`dnsutils`/`aggregate`/`jq`/`gosu`). No
 agent is in the image: each runs the host's own binary (see
 [docs/sandbox-agents.md](../../docs/sandbox-agents.md)).

@@ -46,8 +46,9 @@ workflow, and `python3 examples/memory-viewer/memviewer.py --memory-dir DIR
 
 ## Toolchains (`--toolchain=NAME`, opt-in)
 
-The image has no compiler (it has `make`). Pass `--agent-arg --toolchain=go` to mount a host
-toolchain into the container, so the agent can build and test instead of only
+The image has no language toolchain (it has `make`, and `gcc` with libc
+headers as a host linker). Pass `--agent-arg --toolchain=go` (or `=rust`) to
+mount a host toolchain into the container, so the agent can build and test instead of only
 suggesting edits. The flag is consumed by the wrapper and never reaches the
 agent binary. Absent the flag the container is byte-identical to today's.
 
@@ -71,8 +72,30 @@ What it does not do: install dependencies. `GOMODCACHE` is read-only, so
 `go get`/`go mod download` fail with `EROFS`. Adding a writable module cache is
 a config change (a dedicated cache directory, not the host's real one), not a
 code change. `make` is in the image itself (the host's is dynamic and cannot
-run against the image's glibc), and so is `python3-psutil`. `gcc` is in
-neither: this repository needs no cgo.
+run against the image's glibc), and so is `python3-psutil`.
+
+The shipped `rust` entry bridges the host's **rustup** default toolchain: its
+sysroot (`cargo`, `rustc`, and every target installed into it, e.g.
+`wasm32-unknown-unknown`) and `$CARGO_HOME/registry`, both read-only, with
+`CARGO_HOME` pointing at the host's and `CARGO_NET_OFFLINE=true`. Nothing else
+of `~/.cargo` is mounted (not `bin/`, not a `credentials.toml`). Its probe asks
+rustc for the sysroot from `/`, so a `rust-toolchain.toml` in the task's tree
+does not choose the toolchain (and `RUSTUP_AUTO_INSTALL=0`, so the probe never
+downloads one); rustup's `$CARGO_HOME/bin/rustc` wins over a distribution
+`rustc` on `PATH`, and a sysroot that is a system directory (`/usr`, a
+distribution package's) exits 2, since mounting it would replace the image's
+own. Crates must already be fetched **and unpacked** on the host (`cargo
+fetch` in the project does both): cargo cannot download or unpack into the
+read-only registry. Build scripts and proc macros link with the image's `gcc`,
+so an image built before it fails them with "linker `cc` not found". Measured
+2026-12-05 (rustc 1.90.0 stable, runc and gVisor, through the wrapper with
+`--writable=src,target --git-readonly` and no egress): a crate with two
+dependencies and a `build.rs` built to `wasm32-unknown-unknown`. With
+`--writable`, list `target` (or set `CARGO_TARGET_DIR` inside the writable
+set), and keep `Cargo.lock` up to date on the host: cargo cannot rewrite a
+read-only one. Not covered: git dependencies (`$CARGO_HOME/git` is not
+mounted) and tools rustup does not put in the sysroot (`wasm-bindgen`,
+`wasm-pack`).
 
 Measured 2026-12-03 with `--toolchain=go` in this repository: `go test ./...`
 passes in the sandbox. `make test` does not yet. Two kinds of python suite
@@ -92,8 +115,9 @@ wrapper's summary line names the toolchain (`toolchain=go`).
 **Egress.** Naming a toolchain adds no domain on its own. An entry may declare
 `allow_domains`, which joins the allowlist exactly like `--allow-domain`
 (validated as host names, shown as `allow+=…` in the summary, ignored with a
-warning under `--no-firewall`). The shipped `go` entry declares none: with a
-read-only module cache there is nothing for it to reach.
+warning under `--no-firewall`). The shipped `go` and `rust` entries declare
+none: with a read-only module cache or registry there is nothing for them to
+reach.
 
 **Costs and residuals.** The build cache is shared by every sandboxed task on
 the host (D3 of the design), so a compromised task could poison a cache another

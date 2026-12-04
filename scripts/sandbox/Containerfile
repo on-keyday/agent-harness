@@ -15,14 +15,19 @@
 ARG NODE_TAG=22-bookworm-slim
 FROM node:${NODE_TAG}
 
+# gcc + libc6-dev: the host linker cargo needs for build scripts and proc
+# macros (--toolchain=rust), which run on the build machine even when the
+# target is wasm.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       git ripgrep ca-certificates curl less make \
       python3 python3-pip python3-venv python3-psutil \
+      gcc libc6-dev \
       iptables ipset iproute2 dnsutils aggregate jq gosu \
  && rm -rf /var/lib/apt/lists/* \
  && python3 --version \
- && make --version
+ && make --version \
+ && cc --version
 
 # Egress-firewall kit (used only when the wrapper passes --firewall; see
 # entrypoint.sh / init-firewall.sh). Harmless dead weight otherwise.
