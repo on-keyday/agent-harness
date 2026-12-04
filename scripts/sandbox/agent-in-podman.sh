@@ -442,7 +442,21 @@ if [[ "${HARNESS_SANDBOX_HOST_HTTP:-}" =~ [^[:space:]] ]]; then
   [ "$fw_mode" = proxy ] ||
     hh_refuse "its listener lives in the egress proxy, and firewall=$fw_mode has none; use the proxy mode (the default)"
   [ -x "$relay_bin" ] || hh_refuse "no host binary at $relay_bin (make build)"
-  hh_out=$("$relay_bin" host-http-spec "$HARNESS_SANDBOX_HOST_HTTP" 2>&1) || hh_refuse "${hh_out#host-http-spec: }"
+  # Exit 2 + "host-http-spec: " is the grammar's refusal. Anything else is a
+  # binary from before this subcommand: it falls through to the proxy and
+  # serves forever, hence the timeout.
+  hh_rc=0
+  hh_out=$(timeout 5 "$relay_bin" host-http-spec "$HARNESS_SANDBOX_HOST_HTTP" 2>&1) || hh_rc=$?
+  if [ "$hh_rc" = 2 ] && [[ "$hh_out" == "host-http-spec: "* ]]; then
+    hh_refuse "${hh_out#host-http-spec: }"
+  elif [ "$hh_rc" != 0 ]; then
+    hh_refuse "$relay_bin does not know host-http-spec (exit $hh_rc): built before this feature? (make build)"
+  fi
+  # The image's entrypoint is what closes /run/harness-host-http to the agent;
+  # one built before this feature leaves the sockets open to it, a raw pipe
+  # past the prefixes. Refused, not worked around.
+  [ "$(podman image inspect "$IMAGE" --format '{{index .Config.Labels "harness.sandbox.host-http"}}' 2>/dev/null)" = 1 ] ||
+    hh_refuse "image $IMAGE predates this feature (no harness.sandbox.host-http label); rebuild it: scripts/sandbox/build.sh"
   host_http_spec=${hh_out%%$'\n'*}
   read -r -a host_http_ports <<<"${hh_out#*$'\n'}"
   for p in "${host_http_ports[@]}"; do

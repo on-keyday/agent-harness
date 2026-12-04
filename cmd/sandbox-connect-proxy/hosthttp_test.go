@@ -188,3 +188,43 @@ func TestHostHTTPBadGatewayWhenPipeCloses(t *testing.T) {
 		t.Errorf("status %d, want 502", resp.StatusCode)
 	}
 }
+
+// An upgraded connection is a raw byte stream after the 101, so no later
+// request on it is path-checked: under a prefix, an upgrade is refused.
+func TestHostHTTPRefusesUpgradeUnderPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		prefixes []string
+		want     int
+		reaches  bool
+	}{
+		{"prefix", []string{"/v1/"}, http.StatusForbidden, false},
+		{"no prefix", nil, http.StatusOK, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := make(chan struct{}, 1)
+			sock := unixUpstream(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called <- struct{}{} }))
+			req, _ := http.NewRequest("GET", hostHTTPFront(t, sock, tc.prefixes)+"/v1/models", nil)
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Errorf("status %d, want %d", resp.StatusCode, tc.want)
+			}
+			select {
+			case <-called:
+				if !tc.reaches {
+					t.Error("a refused upgrade reached the upstream")
+				}
+			default:
+				if tc.reaches {
+					t.Error("the request did not reach the upstream")
+				}
+			}
+		})
+	}
+}

@@ -45,6 +45,9 @@ if os.environ.get("STUB_PODMAN_RM_RACE") and sys.argv[0].endswith("podman"):
         sys.exit(2)
     elif a[:2] == ["container", "exists"]:
         sys.exit(1)
+if sys.argv[0].endswith("podman") and sys.argv[1:3] == ["image", "inspect"]:
+    # The image's labels / env, as the wrapper's --format asks for them.
+    print(os.environ.get("STUB_IMAGE_INSPECT", ""))
 if sys.argv[0].endswith("systemd-run"):
     rc = int(os.environ.get("STUB_SYSTEMD_RC", "0"))
     # The wrapper's probe reads memory.max back from inside the scope; the stub

@@ -95,6 +95,8 @@ Refusals, exit 2, before anything is created on the host:
 | `PORT` = 18081, whether or not injection is on | the credential injector |
 | `PORT` = the harness server's port when the server is on the host's loopback | the harness server |
 | the host pipe binary is missing or does not start (§3.3) | the binary path, or the pipe's last log line |
+| the host binary predates `host-http-spec` (any outcome but its own exit 2, within 5 s) | the binary path, "make build" |
+| the image lacks `LABEL harness.sandbox.host-http="1"` (§3.6) | the image, `scripts/sandbox/build.sh` |
 
 18080 is the port the container's proxy actually listens on: the wrapper does
 not pass `SANDBOX_PROXY_PORT` into the container, so `entrypoint.sh:23`
@@ -206,7 +208,11 @@ When a port has prefixes, a request is forwarded only if:
 - the path equals a prefix, or starts with a prefix that ends in `/`, or
   starts with `<prefix>/` for a prefix that does not.
 
-Otherwise `403`, logged. Without prefixes every path is forwarded unchanged.
+Otherwise `403`, logged. Under prefixes a request carrying `Upgrade` is
+refused the same way, whatever its path: after a `101` the connection is a raw
+byte stream and no later request on it is path-checked (final review,
+2026-12-04). Without prefixes every path is forwarded unchanged, upgrades
+included.
 Why: otherwise every endpoint of the host service is reachable, and an LLM
 server can have administrative endpoints that write files on the host.
 `HARNESS_SANDBOX_HOST_HTTP=8090/v1/` limits the agent to the API.
@@ -234,9 +240,15 @@ entrypoint also leaves `HTTP_PROXY`/`http_proxy` unset for the agent
 plain-HTTP request 405 already. Decided now; built only if the gate needs it.
 
 A stale image (built before this change) runs the old proxy and entrypoint,
-which ignore `SANDBOX_HOST_HTTP`; the agent's requests are refused
-(connection refused on `127.0.0.1:PORT`). No fallback; the docs say to
-rebuild the image (`scripts/sandbox/build.sh`), and `probe.sh` shows it.
+which ignore `SANDBOX_HOST_HTTP` and never close `/run/harness-host-http`: the
+mounted sockets (0666, owned by the agent's uid under keep-id) would be a raw
+pipe to every path, past the prefixes. (This paragraph first said the
+requests would merely be refused; the final review found the open socket.)
+So the image carries `LABEL harness.sandbox.host-http="1"` and the wrapper
+refuses, exit 2, an image without it, naming `scripts/sandbox/build.sh`. Not
+a fallback: the run does not start. Likewise a host binary from before
+`host-http-spec` (which falls through to serving the proxy forever) is run
+under a 5 s timeout and refused with "make build".
 
 ### 3.7 Visibility
 
@@ -337,7 +349,7 @@ service. Gate 3's proxy log shows `HOST  POST 18690 /v1/chat/completions ->
 | D5 | Proxy mode only | me (follows from D1) |
 | D6 | 18080 and 18081 refused unconditionally; the proxy-port check uses the container's constant | me |
 | D7 | Host side copies bytes, parses nothing; no idle deadline | me |
-| D8 | Stale image: no fallback, documented | me |
+| D8 | Stale image or host binary: refused (image label, `host-http-spec` timeout), no fallback | me (revised after the final review) |
 | D9 | Drop `HTTP_PROXY` for the agent only if gate 3 requires it | me |
 
 ## 7. Left to the builder

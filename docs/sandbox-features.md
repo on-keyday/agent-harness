@@ -269,8 +269,10 @@ The agent then reaches the host's `127.0.0.1:8090` as `127.0.0.1:8090` in the
 container, so its configuration (a provider `baseURL` of
 `http://127.0.0.1:8090/v1`) is the same inside and out. With a prefix only
 paths under it are forwarded; anything else is answered `403` by the
-container's proxy and never reaches the host. Without one every path is
-forwarded. A port may be listed with several prefixes; listed both with and
+container's proxy and never reaches the host. So is a protocol upgrade
+(`Upgrade:`, e.g. a WebSocket) on any path: after a `101` the connection is a
+raw byte stream no prefix check sees. Without a prefix every path is
+forwarded, upgrades included. A port may be listed with several prefixes; listed both with and
 without, it is refused.
 
 ```
@@ -296,12 +298,15 @@ a model may take minutes before its first byte.
   the proxy (`--firewall`, `--no-firewall`: the listener lives in the proxy);
   port 18080 (the proxy's) or 18081 (the injector's), in any configuration; the
   harness server's port when the server is on the host's loopback; no host
-  binary; a host pipe that does not start (with its log's last line).
+  binary, or one built before this feature; an image built before it (no
+  `harness.sandbox.host-http` label); a host pipe that does not start (with
+  its log's last line).
 - **What it needs:** `bin/sandbox-connect-proxy` (`make build`, or
   `HARNESS_SANDBOX_RELAY_BIN`), and **an image rebuilt** with `build.sh`: the
   listeners live in the proxy binary and the socket directory's ownership in
-  `entrypoint.sh`. On an older image the agent's requests are refused
-  (connection refused on `127.0.0.1:PORT`) and `probe.sh` shows `000`.
+  `entrypoint.sh`. An older image's entrypoint would leave the sockets open to
+  the agent — a raw pipe to every path, past the prefix — so the wrapper
+  refuses an image without the `harness.sandbox.host-http` label.
 - **Under gVisor** podman gets `--runtime-flag host-uds=open`, as for claude's
   relay; the only host sockets in the container are the ones mounted.
 - **Where to see it:** the runner log's line reads `host-http=<spec>`; the

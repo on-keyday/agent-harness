@@ -39,6 +39,9 @@ COPY init-firewall-proxy.sh /usr/local/bin/sandbox-init-firewall-proxy.sh
 COPY sandbox-connect-proxy  /usr/local/bin/sandbox-connect-proxy
 COPY agent-launch.sh        /usr/local/bin/sandbox-agent-launch.sh
 COPY entrypoint.sh          /usr/local/bin/sandbox-entrypoint.sh
+# The entrypoint and proxy above serve HARNESS_SANDBOX_HOST_HTTP; the wrapper
+# refuses that setting on an image without this label.
+LABEL harness.sandbox.host-http="1"
 RUN chmod +x /usr/local/bin/sandbox-init-firewall.sh \
              /usr/local/bin/sandbox-init-firewall-proxy.sh \
              /usr/local/bin/sandbox-connect-proxy \

@@ -66,6 +66,7 @@ class HostHTTPTests(unittest.TestCase):
             "HARNESS_SANDBOX_RUNSC": str(self.runsc),
             "HARNESS_SANDBOX_MEMORY": "none",
             "HARNESS_SANDBOX_RELAY_BIN": str(self.proxy),
+            "STUB_IMAGE_INSPECT": "1",  # the image carries the host-http label
         }
         if spec is not None:
             env["HARNESS_SANDBOX_HOST_HTTP"] = spec
@@ -125,9 +126,13 @@ class HostHTTPTests(unittest.TestCase):
     def test_mounts_and_env(self):
         result, argv = self.ok(spec="9000,8090/v1/")
         self.assertEqual(self.env_value(argv, "SANDBOX_HOST_HTTP"), "8090/v1/,9000")
-        [d] = self.hosthttp_dirs()
-        self.assertEqual(self.socket_mounts(argv), [f"{d}/8090.sock:/run/harness-host-http/8090.sock",
-                                                    f"{d}/9000.sock:/run/harness-host-http/9000.sock"])
+        # The directory is read from the mounts, not globbed: the reaper may
+        # already have removed it once the (stub) container is gone.
+        mounts = self.socket_mounts(argv)
+        d = mounts[0].split(":", 1)[0].rsplit("/", 1)[0] if mounts else ""
+        self.assertRegex(d, r"/harness-sandbox-hosthttp\.[^/]+$")
+        self.assertEqual(mounts, [f"{d}/8090.sock:/run/harness-host-http/8090.sock",
+                                  f"{d}/9000.sock:/run/harness-host-http/9000.sock"])
         self.assertIn(" host-http=8090/v1/,9000", self.summary(result.stderr))
         self.assertNotIn("--network", argv)
 
@@ -165,6 +170,20 @@ class HostHTTPTests(unittest.TestCase):
         for (args, spec, env), contains in cases:
             with self.subTest(spec=spec, args=args, env=env):
                 self.refused(*args, spec=spec, env_extra=env, contains=contains)
+
+    def test_refuses_image_without_label(self):
+        # An image built before this feature runs an entrypoint that leaves
+        # /run/harness-host-http open to the agent: a raw pipe past the prefix.
+        self.refused(spec="8090/v1/", env_extra={"STUB_IMAGE_INSPECT": ""}, contains="build.sh")
+
+    def test_refuses_stale_host_binary(self):
+        # A binary built before host-http-spec falls through to the proxy and
+        # serves forever; the wrapper must not wait on it.
+        stub = self.tmp / "old-proxy"
+        stub.write_text("#!/bin/sh\nexec sleep 30\n")
+        stub.chmod(0o755)
+        result = self.refused(spec="8090", env_extra={"HARNESS_SANDBOX_RELAY_BIN": str(stub)}, contains="make build")
+        self.assertIn(str(stub), result.stderr)
 
     def test_pipe_start_failure_cleans_up(self):
         stub = self.tmp / "proxy-stub"

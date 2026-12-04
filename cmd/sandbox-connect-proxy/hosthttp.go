@@ -194,7 +194,10 @@ func newHostHTTPProxy(port int, prefixes []string, rt http.RoundTripper) http.Ha
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !pathAllowed(prefixes, r.URL) {
+		// After a 101 the connection is a raw byte stream and nothing on it
+		// is path-checked again, so under a prefix no upgrade is forwarded.
+		// (ReverseProxy upgrades only when Upgrade is set.)
+		if !pathAllowed(prefixes, r.URL) || (len(prefixes) > 0 && r.Header.Get("Upgrade") != "") {
 			logf("DENY  host-http %d %s", port, r.URL.EscapedPath())
 			w.WriteHeader(http.StatusForbidden)
 			return
