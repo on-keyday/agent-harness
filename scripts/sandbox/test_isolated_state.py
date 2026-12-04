@@ -7,7 +7,12 @@ docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md.
 
 import json
 import os
+import re
+import sys
+import tarfile
+import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import test_history_window as thw
@@ -186,6 +191,139 @@ class IsolatedStateTests(unittest.TestCase):
         self.assertIn("HARNESS_SANDBOX_ISOLATED_SEED", err)
         self.assertIn("ignored", err)
         self.assertIn(f"{self.home}/.config/opencode:{self.home}/.config/opencode", self.mounts(argv))
+
+
+
+def wait_for_run(run, timeout=20):
+    """The reaper writes run.txt's `container` line last; wait for it."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        txt = run / "run.txt"
+        if txt.exists() and "\ncontainer " in txt.read_text():
+            return txt.read_text()
+        time.sleep(0.2)
+    log = run.parent.parent / "sandbox-reaper.log"
+    raise AssertionError(f"no finished run.txt in {run}: " + (log.read_text() if log.exists() else "no reaper log"))
+
+
+class ArchiveTests(IsolatedStateTests):
+    """HARNESS_SANDBOX_RUN_ARCHIVE; the reaper runs (the real setsid)."""
+
+    # The isolated-state tests already ran in the parent class.
+    test_every_agent_mounts_only_the_root = None
+    test_inject_auth_composes = None
+    test_refusals = None
+    test_resume_scan_stops_at_double_dash = None
+    test_seed_copies_only_this_agents_entries = None
+    test_seed_symlink_is_dereferenced = None
+    test_seed_file_entry = None
+    test_seed_without_flag_warns_and_mounts_host = None
+
+    def setUp(self):
+        super().setUp()
+        (self.tools / "setsid").unlink()
+        self.archive = self.tmp / "run archive"  # a space: every use must quote it
+        self.env["HARNESS_SANDBOX_RUN_ARCHIVE"] = str(self.archive)
+        self.env["HARNESS_TASK_ID"] = "t1"
+
+    def podman(self, on_run="", rm_fails=False):
+        """A podman whose `run` records argv, then runs on_run (python, argv in a)."""
+        body = (f"#!{sys.executable}\nimport json,sys,pathlib\n" + self.podman_info
+                + "a = sys.argv[1:]\n"
+                "if a[:1] == ['run']:\n"
+                f"    open({str(self.capture)!r}, 'w').write(json.dumps(a))\n"
+                + "".join("    " + l + "\n" for l in on_run.splitlines()))
+        if rm_fails:
+            body += ("    open(a[a.index('--cidfile') + 1], 'w').write('c0ffee' * 10)\n"
+                     "if a[:1] == ['rm']: sys.exit(1)\n"
+                     "if a[:2] == ['container', 'exists']: sys.exit(0)\n")
+        executable(self.tools / "podman", body)
+
+    def runs(self):
+        return sorted(self.archive.iterdir()) if self.archive.exists() else []
+
+    def the_run(self):
+        runs = self.runs()
+        self.assertEqual(len(runs), 1, runs)
+        return runs[0]
+
+    def test_archive_run_dir(self):
+        self.podman()
+        err, _ = self.ok("opencode")
+        run = self.the_run()
+        self.assertRegex(run.name, r"^t1-\d{8}T\d{6}Z$")
+        self.assertEqual(run.stat().st_mode & 0o777, 0o700)
+        self.assertIn(f" archive={run}", self.summary(err))
+        wait_for_run(run)
+
+    def test_refuses_unwritable_archive(self):
+        a_file = self.tmp / "archive-file"
+        a_file.write_text("x")
+        ro = self.tmp / "archive-ro"
+        ro.mkdir()
+        ro.chmod(0o500)
+        self.addCleanup(ro.chmod, 0o700)
+        for bad in (a_file, ro):
+            with self.subTest(archive=bad):
+                self.env["HARNESS_SANDBOX_RUN_ARCHIVE"] = str(bad)
+                rc, err, argv = self.wrap("opencode", "--isolated-state")
+                self.assertEqual(rc, 2, err)
+                self.assertIn("HARNESS_SANDBOX_RUN_ARCHIVE", err)
+                self.assertIsNone(argv)
+                self.assertEqual(self.roots(), [])
+                self.assertEqual(list(ro.iterdir()), [])
+
+    def test_run_dir_collision_gets_a_suffix(self):
+        self.podman()
+        self.archive.mkdir()
+        now = datetime.now(timezone.utc)
+        taken = {f"t1-{(now + timedelta(seconds=d)):%Y%m%dT%H%M%SZ}" for d in range(4)}
+        for name in taken:
+            (self.archive / name).mkdir()
+        self.ok("opencode")
+        new = [r for r in self.runs() if r.name not in taken]
+        self.assertEqual(len(new), 1, self.runs())
+        self.assertRegex(new[0].name, r"^t1-\d{8}T\d{6}Z-\d$")
+        wait_for_run(new[0])
+
+    def test_reaper_archives_isolated_run(self):
+        seed = self.tmp / "seed"
+        (seed / ".config/opencode").mkdir(parents=True)
+        (seed / ".config/opencode/opencode.json").write_text("{}")
+        self.env["HARNESS_SANDBOX_ISOLATED_SEED"] = str(seed)
+        self.podman(on_run=(
+            f"src = next(x.split(':')[0] for x in a if x.endswith(':{self.home}/.local/share/opencode'))\n"
+            "(pathlib.Path(src) / 'opencode.db').write_text('session')\n"))
+        err, argv = self.ok("opencode", "--isolated-state")
+        run = self.the_run()
+        txt = wait_for_run(run)
+        self.assertIn(self.summary(err), txt)
+        self.assertRegex(txt, r"\nstart \d{4}-\d\d-\d\dT")
+        self.assertRegex(txt, r"\nend \d{4}-\d\d-\d\dT")
+        self.assertIn("\ncontainer removed", txt)
+        with tarfile.open(run / "state.tar") as t:
+            names = t.getnames()
+        self.assertIn("./.config/opencode/opencode.json", names)
+        self.assertIn("./.local/share/opencode/opencode.db", names)
+        self.assertIn("agent=opencode", (run / "proxy.log").read_text())
+        self.assertEqual(self.roots(), [], "the root goes once the container is gone")
+
+    def test_reaper_archives_when_container_kept(self):
+        self.env["HARNESS_SANDBOX_REAPER_RM_SECONDS"] = "2"
+        self.podman(rm_fails=True)
+        self.ok("opencode", "--isolated-state")
+        run = self.the_run()
+        txt = wait_for_run(run)
+        self.assertIn("\ncontainer kept", txt)
+        self.assertTrue((run / "state.tar").exists())
+        self.assertEqual(len(self.roots()), 1, "a root still mounted by a container is kept")
+
+    def test_archive_without_isolated_has_no_state_tar(self):
+        self.podman()
+        self.ok("opencode")
+        run = self.the_run()
+        wait_for_run(run)
+        self.assertFalse((run / "state.tar").exists())
 
 
 if __name__ == "__main__":

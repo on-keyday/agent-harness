@@ -470,6 +470,20 @@ if [[ "${HARNESS_SANDBOX_HOST_HTTP:-}" =~ [^[:space:]] ]]; then
   done
 fi
 
+# Run archive (HARNESS_SANDBOX_RUN_ARCHIVE, the runner's env): one directory
+# per run under it, never mounted into the container, made just before the
+# host pipe and filled by the reaper once the container is gone (run.txt, the
+# isolated state's state.tar, log copies) and by the host pipe while it runs
+# (host-http/, the traffic record). Validated here, before anything is made.
+# See docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md.
+run_archive="${HARNESS_SANDBOX_RUN_ARCHIVE:-}"
+if [ -n "$run_archive" ]; then
+  if ! mkdir -p -- "$run_archive" || [ ! -d "$run_archive" ] || [ ! -w "$run_archive" ]; then
+    echo "[agent-in-podman] HARNESS_SANDBOX_RUN_ARCHIVE: cannot write $run_archive" >&2
+    exit 2
+  fi
+fi
+
 # --- agent table -------------------------------------------------------------
 # The ONE place per-agent differences live.
 #
@@ -1558,12 +1572,36 @@ fi
 # summary, so no refusal can come after it; its own failure removes what this
 # run created so far. The pipe exits with this pid and removes its sockets;
 # the reaper removes the directory.
+# What this run made so far, removed when a step below refuses.
+undo_created() {
+  if [ -n "${relay_pid:-}" ]; then kill "$relay_pid" 2>/dev/null || true; fi
+  case "$relay_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-relay.*) rm -rf -- "$relay_dir" ;; esac
+  case "$history_root" in "${TMPDIR:-/tmp}"/harness-sandbox-root.*) rm -rf -- "$history_root" ;; esac
+  if [ -n "$run_dir" ]; then rm -rf -- "$run_dir"; fi
+}
+# The run's archive directory. A name already taken (the same task started
+# twice in one second) gets a suffix rather than a shared directory.
+run_dir=""
+if [ -n "$run_archive" ]; then
+  run_base="$run_archive/${HARNESS_TASK_ID:-pid$$}-$(date -u +%Y%m%dT%H%M%SZ)"
+  for sfx in "" -2 -3 -4 -5 -6 -7 -8 -9; do
+    if (umask 077 && mkdir -- "$run_base$sfx") 2>/dev/null; then run_dir="$run_base$sfx"; break; fi
+  done
+  if [ -z "$run_dir" ]; then
+    undo_created
+    echo "[agent-in-podman] HARNESS_SANDBOX_RUN_ARCHIVE: cannot make $run_base (or a suffixed one)" >&2
+    exit 2
+  fi
+fi
+
 host_http_dir=""
 declare -a HOSTHTTP=()
 if [ -n "$host_http_spec" ]; then
   host_http_dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-sandbox-hosthttp.XXXXXX")
   host_pipe_log="${TMPDIR:-/tmp}/sandbox-host-pipe-${HARNESS_TASK_ID:-$$}.log"
-  "$relay_bin" host-pipe --parent-pid "$$" --dir "$host_http_dir" --spec "$host_http_spec" </dev/null >"$host_pipe_log" 2>&1 &
+  declare -a capture=()
+  [ -n "$run_dir" ] && capture=( --capture "$run_dir/host-http" )
+  "$relay_bin" host-pipe --parent-pid "$$" --dir "$host_http_dir" --spec "$host_http_spec" "${capture[@]}" </dev/null >"$host_pipe_log" 2>&1 &
   host_pipe_pid=$!
   hh_up=0
   for _ in $(seq 1 50); do
@@ -1575,9 +1613,7 @@ if [ -n "$host_http_spec" ]; then
   done
   if [ "$hh_up" != 1 ]; then
     kill "$host_pipe_pid" 2>/dev/null || true
-    if [ -n "${relay_pid:-}" ]; then kill "$relay_pid" 2>/dev/null || true; fi
-    case "$relay_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-relay.*) rm -rf -- "$relay_dir" ;; esac
-    case "$history_root" in "${TMPDIR:-/tmp}"/harness-sandbox-root.*) rm -rf -- "$history_root" ;; esac
+    undo_created
     rm -rf -- "$host_http_dir"
     echo "[agent-in-podman] HARNESS_SANDBOX_HOST_HTTP: the host pipe did not start ($(tail -n 1 "$host_pipe_log" 2>/dev/null))" >&2
     exit 2
@@ -1593,7 +1629,9 @@ if [ -n "$host_http_spec" ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$({ [ "$isolated_state" = 1 ] || [ -n "${run_dir:-}" ]; } && echo " archive=${run_dir:-none}")" >&2
+summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+echo "$summary_line" >&2
+if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 
 # Container lifecycle. We MUST `exec` podman so it stays the foreground owner of
 # the TTY — otherwise interactive keystrokes never reach claude. But with exec,
@@ -1624,6 +1662,7 @@ cidfile="$(mktemp -u "${TMPDIR:-/tmp}/sandbox-cid.XXXXXX")"
 setsid bash -c '
   wrapper_pid="$1"; cidfile="$2"; history_root="$3"
   helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"; runtime="${12}"; host_http_dir="${13}"
+  run_dir="${14}"; isolated="${15}"; proxy_log="${16}"; host_pipe_log="${17}"
   log="${TMPDIR:-/tmp}/sandbox-reaper.log"
   # codex history window: link the rollouts the container created into the
   # host store, every 5s while it runs (so the host can list and resume the
@@ -1651,7 +1690,10 @@ setsid bash -c '
   done
   cid=$(cat "$cidfile" 2>/dev/null); short=${cid:0:12}
   echo "$(date "+%F %T") reaper: wrapper $wrapper_pid gone cid=${short:-no-cidfile}" >>"$log"
-  deadline=$((SECONDS + 60))
+  # HARNESS_SANDBOX_REAPER_RM_SECONDS shortens the budget for tests.
+  rm_budget="${HARNESS_SANDBOX_REAPER_RM_SECONDS:-60}"
+  case "$rm_budget" in ""|*[!0-9]*) rm_budget=60 ;; esac
+  deadline=$((SECONDS + rm_budget))
   removed=0
   [ -e "$cidfile" ] || removed=1   # podman never created a container
   while [ -e "$cidfile" ] && [ "$SECONDS" -lt "$deadline" ]; do
@@ -1712,6 +1754,23 @@ setsid bash -c '
   # its hardlinks would otherwise outlive conversations the host deletes.
   [ -n "$sync_dir" ] &&
     python3 "$helper" codex-prune --task-dir "$sync_dir" --host-sessions "$host_sessions" --cwd "$wt" >>"$log" 2>&1
+  # The run archive: the isolated state as the run left it, and copies of the
+  # logs; run.txt last, so its `container` line says the archive is complete.
+  if [ -n "$run_dir" ]; then
+    if [ "$isolated" = 1 ] && [ -n "$history_root" ]; then
+      tar -C "$history_root" -cf "$run_dir/state.tar" . >>"$log" 2>&1 ||
+        echo "$(date "+%F %T") reaper: state.tar of $history_root failed" >>"$log"
+    fi
+    for pair in "$proxy_log:proxy.log" "$host_pipe_log:host-pipe.log"; do
+      src="${pair%:*}"
+      [ -n "$src" ] && [ -f "$src" ] || continue
+      cp -- "$src" "$run_dir/${pair##*:}" >>"$log" 2>&1 ||
+        echo "$(date "+%F %T") reaper: copy of $src failed" >>"$log"
+    done
+    { echo "end $(date -u +%FT%TZ)"
+      if [ "$removed" = 1 ]; then echo "container removed"; else echo "container kept"; fi
+    } >>"$run_dir/run.txt"
+  fi
   # The history window root is the live config dir of a container that is
   # still there, so it goes only once the container is gone.
   if [ -n "$history_root" ]; then
@@ -1721,7 +1780,7 @@ setsid bash -c '
       echo "$(date "+%F %T") reaper: kept $history_root" >>"$log"
     fi
   fi
-' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" "$host_http_dir" </dev/null >/dev/null 2>&1 &
+' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" "$host_http_dir" "$run_dir" "$isolated_state" "$proxy_log" "${host_pipe_log:-}" </dev/null >/dev/null 2>&1 &
 
 # --init is load-bearing, not hygiene. Every layer of our command chain execs
 # (entrypoint.sh -> gosu -> agent-launch.sh -> the agent), so the AGENT itself ends

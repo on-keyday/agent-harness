@@ -192,6 +192,15 @@ class HostHTTPTests(unittest.TestCase):
         stub.chmod(0o755)
         self.refused(spec="8090", env_extra={"HARNESS_SANDBOX_RELAY_BIN": str(stub)}, contains="boom")
 
+    def test_archive_captures_host_http(self):
+        from test_isolated_state import wait_for_run
+        archive = self.tmp / "run archive"
+        self.ok(spec="8090", env_extra={"HARNESS_SANDBOX_RUN_ARCHIVE": str(archive), "HARNESS_TASK_ID": "t1"})
+        (run,) = archive.iterdir()
+        wait_for_run(run)
+        self.assertTrue((run / "host-http").is_dir())
+        self.assertIn(f"capturing to {run}/host-http", (run / "host-pipe.log").read_text())
+
     def test_proxy_port_check_ignores_runner_env(self):
         # The container's proxy always listens on 18080: the wrapper does not
         # pass SANDBOX_PROXY_PORT in, so the runner's value must not move the check.
