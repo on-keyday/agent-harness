@@ -172,11 +172,17 @@ _KNOB_KEYS = ("delay_ms", "jitter_ms", "loss_pct", "reorder_pct", "rate",
 
 
 def knobs_from_args(args) -> shaping.Knobs:
+    """The resolved knobs, warning on stderr when --mtu is below trsf's floor.
+    Here because `up` and `shape` both resolve through it."""
     overrides = {k: getattr(args, k) for k in _KNOB_KEYS}
     try:
-        return shaping.resolve_knobs(args.profile, **overrides)
+        knobs = shaping.resolve_knobs(args.profile, **overrides)
     except ValueError as e:
         die(str(e))
+    warning = shaping.mtu_floor_warning(knobs)
+    if warning:
+        print(f"netem-lab: WARNING: {warning}", file=sys.stderr)
+    return knobs
 
 
 # Device names, (endpoint side, router side). The kernel caps an interface name
@@ -447,12 +453,22 @@ def _tail(path: Path, n: int) -> str:
         return f"(no {path.name})"
 
 
+# How long `up` waits for the runner to show in `ls`, the probe calls included.
+# Each probe gets what is left of it: an `ls` whose reply the path cannot carry
+# never returns, and with no limit it held `up` forever.
+_REGISTER_TIMEOUT_S = 30.0
+
+
 def start_harness(st: dict, args, extra: list[str]) -> None:
     """Start harness-server in `srv` and agent-runner in `cli`.
 
     make build, not go build: harness-server embeds webui/static/main.wasm and
     refuses to start without it. A server that never starts would make every
     later check trivially pass, which is worse than a loud failure.
+
+    Each daemon's pid is written to the state file as soon as it exists: `down`
+    kills only what that file names, and `up` can fail or be killed at any
+    point after a spawn.
     """
     dh.build()
 
@@ -502,6 +518,7 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
         *getattr(args, "server_args", []),
     ], tmp / "server.log")
     st["SERVER_PID"] = server.pid
+    write_state(args.name, st)
 
     ready = False
     for _ in range(60):
@@ -553,14 +570,22 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
 
     runner = _ns_spawn(st, "cli", runner_args, tmp / "runner.log")
     st["RUNNER_PID"] = runner.pid
+    write_state(args.name, st)
 
     os.environ["HARNESS_OPERATOR_PSK"] = psk
     cli_bin = str(dh.daemon.bin_path("harness-cli"))
     registered = False
-    for _ in range(80):
+    probe_hung = False
+    deadline = time.monotonic() + _REGISTER_TIMEOUT_S
+    while time.monotonic() < deadline:
         if runner.poll() is not None:
             break
-        out = ns_run(st, "cli", [cli_bin, "--server-cid", cid, "ls"], check=False)
+        try:
+            out = ns_run(st, "cli", [cli_bin, "--server-cid", cid, "ls"], check=False,
+                         timeout=max(deadline - time.monotonic(), 0.1))
+        except subprocess.TimeoutExpired:
+            probe_hung = True
+            break
         if "agent=" in out.stdout:
             registered = True
             break
@@ -569,6 +594,10 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
         sys.stderr.write(_tail(tmp / "runner.log", 2000))
         dh.kill_pid(runner.pid)
         dh.kill_pid(server.pid)
+        if probe_hung:
+            setup_err(f"the registration probe (`harness-cli ls`) got no answer "
+                      f"within {_REGISTER_TIMEOUT_S:g}s; a reply the path cannot "
+                      f"carry looks like this (is --mtu below the floor?)")
         setup_err("runner never registered")
 
     st.update({"HARNESS_OPERATOR_PSK": psk, "CID": cid, "RUNNER_CID": runner_cid,

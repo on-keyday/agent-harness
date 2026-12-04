@@ -77,6 +77,27 @@ def resolve_knobs(profile: str | None, **overrides) -> Knobs:
     return replace(base, **given)
 
 
+# The narrowest IPv4 MTU trsf can run over: its base datagram is 1200 bytes of
+# UDP payload (the RFC 9000 floor), plus 8 of UDP and 20 of IPv4 header.
+TRSF_MIN_IP_MTU = 1228
+
+
+def mtu_floor_warning(k: Knobs) -> str | None:
+    """A warning when --mtu is below what trsf assumes every path carries.
+
+    A warning, not a refusal: such a path is a legitimate thing to test (trsf's
+    mtu_base_unusable counter exists for it). But on one, small calls succeed
+    and any reply that fills a packet never arrives -- the kernel refuses it
+    locally and the transport drops it at debug level -- which reads as a bug
+    in whatever was being measured.
+    """
+    if k.mtu is None or k.mtu >= TRSF_MIN_IP_MTU:
+        return None
+    return (f"--mtu {k.mtu} is below trsf's floor of {TRSF_MIN_IP_MTU} "
+            f"(a 1200-byte UDP payload): small messages cross this path, any "
+            f"full-size trsf packet does not, so a large reply hangs")
+
+
 def _num(v: float) -> str:
     """Render 75.0 as "75" and 0.5 as "0.5", so the emitted command line reads
     the way the operator typed it."""

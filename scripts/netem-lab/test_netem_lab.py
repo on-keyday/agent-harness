@@ -74,6 +74,23 @@ class TestProfiles(unittest.TestCase):
                 self.assertTrue(k.nat)
 
 
+class TestMtuFloor(unittest.TestCase):
+    """trsf assumes every path carries a 1200-byte UDP payload, 1228 bytes of
+    IPv4. Narrower, a connection answers small calls and hangs on any reply
+    that fills a packet -- which once read as a bug in the code under test."""
+
+    def test_below_the_floor_warns_and_names_it(self):
+        w = shaping.mtu_floor_warning(shaping.resolve_knobs("lan", mtu=1200))
+        self.assertIsNotNone(w)
+        self.assertIn("1228", w)
+
+    def test_at_the_floor_is_silent(self):
+        self.assertIsNone(shaping.mtu_floor_warning(shaping.resolve_knobs("lan", mtu=1228)))
+
+    def test_no_mtu_is_silent(self):
+        self.assertIsNone(shaping.mtu_floor_warning(shaping.resolve_knobs("lan")))
+
+
 class TestNetemArgv(unittest.TestCase):
     def test_limit_is_always_emitted(self):
         for name in [None, *shaping.PROFILES]:
@@ -248,6 +265,56 @@ class TestState(unittest.TestCase):
         # `down` report nothing to stop, and a server and runner leak.
         os.environ["TMP"] = "/definitely/not/here"
         self.assertNotIn("definitely", str(netem_lab.state_dir()))
+
+
+class TestStartHarnessLeavesAKillableRecord(unittest.TestCase):
+    """`down` kills only the pids the state file names. `up` once recorded the
+    server's and the runner's only after the registration probe, and that
+    probe had no time limit: an `ls` whose reply the path could not carry hung
+    `up`, killing it left both daemons running, and `down` could not see them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self._env = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self._env)))
+        os.environ["TMPDIR"] = self.tmp.name
+
+    def test_a_probe_that_never_answers_fails_up_with_both_pids_recorded(self):
+        st = {"USERNS_PID": 1, "SRV_PID": 2, "CLI_PID": 3, "TMP": self.tmp.name,
+              "SRV_IP": "10.90.0.2"}
+        args = unittest.mock.Mock(transport="udp", agent="fake", server_args=[])
+        args.name = "t"  # Mock(name=...) names the mock, not an attribute
+        spawned =[unittest.mock.Mock(pid=4444), unittest.mock.Mock(pid=5555)]
+        for m in spawned:
+            m.poll.return_value = None
+
+        def hung_ls(st_, ns, argv, check=True, **kw):
+            raise netem_lab.subprocess.TimeoutExpired(argv, kw.get("timeout", 0))
+
+        patches = [
+            unittest.mock.patch.object(netem_lab.dh, "build"),
+            unittest.mock.patch.object(netem_lab.dh, "pick_port", return_value=9000),
+            unittest.mock.patch.object(netem_lab.dh, "seed_runner_key"),
+            unittest.mock.patch.object(netem_lab.dh, "bash_bin", return_value=None),
+            unittest.mock.patch.object(netem_lab.dh, "kill_pid"),
+            unittest.mock.patch.object(netem_lab.dh.daemon, "bin_path", return_value="bin"),
+            unittest.mock.patch.object(netem_lab.subprocess, "run"),
+            unittest.mock.patch.object(netem_lab, "_ns_spawn", side_effect=spawned),
+            unittest.mock.patch.object(netem_lab, "_ns_listening", return_value=True),
+            unittest.mock.patch.object(netem_lab, "ns_run", side_effect=hung_ls),
+            unittest.mock.patch.object(netem_lab, "_REGISTER_TIMEOUT_S", 0.2),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+        with self.assertRaises(SystemExit):
+            netem_lab.start_harness(st, args, [])
+        rec = netem_lab.read_state("t")
+        self.assertIsNotNone(rec, "nothing recorded: `down` cannot find the daemons")
+        self.assertEqual(rec.get("SERVER_PID"), 4444)
+        self.assertEqual(rec.get("RUNNER_PID"), 5555)
 
 
 class TestBenchSummary(unittest.TestCase):

@@ -139,7 +139,7 @@ as a congestion-control result, so it must be switched on deliberately.
 
 | knob | what it models |
 |---|---|
-| `--mtu N` | a narrow link **beyond** the router (applied to the srv leg only, both ends). PMTU discovery still works: the router answers `frag needed, mtu = N`. |
+| `--mtu N` | a narrow link **beyond** the router (applied to the srv leg only, both ends). PMTU discovery still works: the router answers `frag needed, mtu = N`. Below **1228** (trsf's 1200-byte UDP payload floor) small calls work and any reply that fills a packet never arrives; `up` and `shape` warn. |
 | `--pmtu-blackhole` | that router also **drops the ICMP**. Oversized packets vanish and nothing reports why. |
 | `--conntrack-udp-timeout SEC` | a NAT whose mapping expires after `SEC`. Set it below the keepalive interval to make a mapping die under a live connection. Per-namespace: the host's value is untouched. |
 | `--no-nat` | the control case. If a symptom survives `--no-nat`, the NAT did not cause it. |
@@ -355,6 +355,7 @@ to look when a UDP flow stops being translated.
 | `SETUP: a user namespace could not create a veth with netem attached` | this kernel does not autoload qdisc modules from a user namespace. `sudo modprobe sch_netem sch_htb` once, permanently. |
 | `setgroups failed: Operation not permitted` | an `nsenter` built without `--preserve-credentials`. A `--map-root-user` namespace has `setgroups` permanently denied. |
 | loss you did not configure, at high delay | a `netem` argv missing `limit`. Every one this tool emits carries it; a hand-typed `tc` command will not. |
+| the runner registers, then `ls` over udp hangs | `--mtu` below 1228. The server's own interface refuses every full-size trsf packet and the transport drops it at debug level, so only small messages cross. `up` fails its probe after 30s with a hint instead of hanging. |
 
 ## What this cannot reach
 
