@@ -8,6 +8,7 @@ docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md.
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import time
@@ -185,6 +186,21 @@ class IsolatedStateTests(unittest.TestCase):
         root = self.root_of(argv, ".claude")
         self.assertEqual(json.loads((root / ".claude.json").read_text()), {"seeded": True})
 
+    def test_host_paths_not_forwarded(self):
+        # The wrapper forwards HARNESS_* into the container; these two name
+        # host paths (the archive's included) the agent has no business seeing.
+        executable(self.tools / "harness-cli", "#!/bin/sh\nexit 0\n")
+        self.seed()
+        self.env["HARNESS_SANDBOX_RUN_ARCHIVE"] = str(self.tmp / "archive")
+        self.env["HARNESS_SOMETHING_ELSE"] = "x"
+        result = subprocess.run(["bash", str(thw.WRAPPER), "--sandbox-agent", "opencode", "--isolated-state"],
+                                env=self.env, cwd=self.wt, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = json.loads(self.capture.read_text())
+        self.assertIn("HARNESS_SOMETHING_ELSE", argv)
+        self.assertNotIn("HARNESS_SANDBOX_ISOLATED_SEED", argv)
+        self.assertNotIn("HARNESS_SANDBOX_RUN_ARCHIVE", argv)
+
     def test_seed_without_flag_warns_and_mounts_host(self):
         self.seed()
         err, argv = self.ok("opencode")
@@ -218,6 +234,7 @@ class ArchiveTests(IsolatedStateTests):
     test_seed_symlink_is_dereferenced = None
     test_seed_file_entry = None
     test_seed_without_flag_warns_and_mounts_host = None
+    test_host_paths_not_forwarded = None
 
     def setUp(self):
         super().setUp()

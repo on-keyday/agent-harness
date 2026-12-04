@@ -1326,7 +1326,10 @@ if [ "$bridge_cli" = 1 ]; then
   while IFS='=' read -r name _; do
     case "$name" in
       # Host paths are not container mounts: the container has no such path.
+      # The seed and the run archive besides: where its own record is kept
+      # is not the agent's to know.
       HARNESS_MEMORY_DIR|HARNESS_SANDBOX_MEMORY_ROOTS|HARNESS_SANDBOX_TOOLCHAINS) ;;
+      HARNESS_SANDBOX_ISOLATED_SEED|HARNESS_SANDBOX_RUN_ARCHIVE) ;;
       # Passed by value below, once the loopback forward has decided it.
       HARNESS_SERVER_CID) ;;
       HARNESS_*) CLI+=( --env "$name" ) ;;
