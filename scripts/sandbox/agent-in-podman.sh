@@ -1467,15 +1467,19 @@ fi
 # Egress firewall (on unless --no-firewall). Start as container-root with the
 # caps the iptables setup needs; the entrypoint applies the allowlist then drops
 # to the keep-id host user to run claude. The harness server (server_* above) is
-# allowlisted so the bridged harness-cli still reaches it.
+# allowlisted so the bridged harness-cli still reaches it — and only then: under
+# --omit-harness-cli nothing in the container has a reason to dial it, so the
+# firewall scripts get no server and open no port for it.
 declare -a FW=()
 if [ "$fw_mode" != none ]; then
+  fw_server_ip="" fw_server_port=""
+  [ "$bridge_cli" = 1 ] && fw_server_ip="$server_ip" fw_server_port="$server_port"
   FW=(
     --user 0
     --cap-add=NET_ADMIN --cap-add=NET_RAW
     --env DROP_UID="$(id -u)" --env DROP_GID="$(id -g)"
-    --env SANDBOX_SERVER_IP="$server_ip"
-    --env SANDBOX_SERVER_PORT="$server_port"
+    --env SANDBOX_SERVER_IP="$fw_server_ip"
+    --env SANDBOX_SERVER_PORT="$fw_server_port"
     --env SANDBOX_SERVER_PROTO="$server_proto"
     # Disable claude's non-essential egress (telemetry → datadog, statsig
     # feature-flags, auto-update, error reporting). Verified A/B that this drops

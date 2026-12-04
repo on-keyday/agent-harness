@@ -147,6 +147,10 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
 
   For full control-plane removal (no harness-cli at all inside the container),
   use `--agent-arg --omit-harness-cli` / `--agent-args "--omit-harness-cli"`.
+  It also drops the firewall's carve-out to the harness server (below), in
+  both modes: with nothing inside that dials the server, its port is not
+  reachable from the container either. Until 2026-12-05 the port stayed open
+  under this flag.
   (Behind `HARNESS_PROXY_VIA_RUNNER` the bridge does not work yet.)
 
   **A server on the host's loopback** (`scripts/local-harness.py`,
@@ -240,7 +244,8 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   modes; `--no-default-domains` is still accepted and states the default
   (the two together exit 2). Without them a task reaches only what it named;
   under credential injection that leaves the agent no host at all but the
-  harness server, its model API being reached by the injector (measured:
+  harness server (and not that one under `--omit-harness-cli`), its model API
+  being reached by the injector (measured:
   claude and pi answered with an empty proxy allowlist). Inside, `git
   fetch`/`push` to GitHub and package installs fail, and claude's plugin
   update check is refused (four `DENY registry.npmjs.org` per start,

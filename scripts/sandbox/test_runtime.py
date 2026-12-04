@@ -437,6 +437,17 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.network(argv), [])
         self.assertIsNone(self.env_value(argv, "HARNESS_SERVER_CID"))
 
+    def test_omit_harness_cli_opens_no_server_port(self):
+        # No harness-cli in the container, so nothing in it has a reason to reach
+        # the server: neither firewall mode gets the carve-out.
+        for cid in (self.LOOP, "ws:192.0.2.10:8539-*"):
+            for mode in ("--firewall-proxy", "--firewall"):
+                with self.subTest(cid=cid, mode=mode):
+                    result, argv = self.run_cid(cid, "--omit-harness-cli", mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(self.env_value(argv, "SANDBOX_SERVER_IP"), (None, ""))
+                    self.assertIn(self.env_value(argv, "SANDBOX_SERVER_PORT"), (None, ""))
+
 
 if __name__ == "__main__":
     unittest.main()
