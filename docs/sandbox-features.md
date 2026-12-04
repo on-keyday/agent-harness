@@ -451,6 +451,18 @@ after the per-run root exists removes it, with the seed's copy.
   whatever key the seed carried is in the archive twice. Share an archive
   with that in mind.
 - Nothing prunes the archive or bounds its size.
+- **A runner restart still completes it.** The reaper that writes
+  `state.tar`, the log copies and the `end`/`container` lines, and that removes
+  the container and the per-run root, runs in a systemd scope of its own when
+  the wrapper runs inside a service, so stopping the runner's unit does not
+  take it along (outside a service, or without a user manager to make the
+  scope, it is a plain `setsid` process as before). Until 2026-12-05 it was in
+  the unit's cgroup and died with it: measured with a stopped unit, `run.txt`
+  held only `start`, `state.tar` and `proxy.log` were missing, and the per-run
+  root (with the seed's copy), the seccomp file, the cidfile and a stopped
+  container were left behind. Measured after the change, runc and gVisor: a
+  stopped unit's run archived complete, ending `container removed`, with
+  nothing left.
 
 Design: `docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md`.
 

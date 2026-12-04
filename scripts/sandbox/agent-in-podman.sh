@@ -410,6 +410,16 @@ fi
 # go before `run`); SCOPE, when set, is the command podman is exec'd under.
 runtime="${runtime_flag:-runc}"
 runsc_bin=""
+# From systemd 254 systemd-run expands ${NAME} in the command it runs, a
+# scope's included (measured on 262: an argument `${X}` arrived empty), so a
+# command it starts for us would be rewritten with the host's environment.
+# Older systemd-run has no such option and refuses it. Asked only where a scope
+# is made, so a plain runc start runs no systemd-run.
+sd_no_expand_flag() {
+  local v
+  v=$(systemd-run --version 2>/dev/null | sed -n '1s/^systemd \([0-9][0-9]*\).*/\1/p')
+  if [ -n "$v" ] && [ "$v" -ge 254 ]; then echo --expand-environment=no; fi
+}
 mem_limit="${HARNESS_SANDBOX_MEMORY:-3g}"   # see "Container memory bound" below
 mem_note=""
 declare -a PODMAN_GLOBAL=() SCOPE=()
@@ -511,12 +521,8 @@ case "$runtime" in
     if [ "${#scope_props[@]}" -gt 0 ]; then
       scope_unit=$(sed -n 's|^0::.*/\([^/]*\.service\)$|\1|p' /proc/self/cgroup)
       SCOPE=( systemd-run --user --scope --quiet --collect "${scope_props[@]}" )
-      # From systemd 254 systemd-run expands ${NAME} in the command line, a
-      # scope's included (measured on 262: an argument `${X}` arrived empty), so
-      # the agent's own argv would be rewritten with the host's environment.
-      # Older systemd-run has no such option and refuses it.
-      sd_version=$(systemd-run --version 2>/dev/null | sed -n '1s/^systemd \([0-9][0-9]*\).*/\1/p')
-      if [ -n "$sd_version" ] && [ "$sd_version" -ge 254 ]; then SCOPE+=( --expand-environment=no ); fi
+      # The agent's own argv is part of this command (sd_no_expand_flag).
+      SCOPE+=( $(sd_no_expand_flag) )
       if [ -n "$scope_unit" ]; then SCOPE+=( -p "BindsTo=$scope_unit" -p "After=$scope_unit" ); fi
       SCOPE+=( -- )
       PODMAN_GLOBAL=( --cgroup-manager=cgroupfs "${PODMAN_GLOBAL[@]}" )
@@ -1845,8 +1851,22 @@ if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%
 # Reaper diagnostics go to a log, not /dev/null — when a container outlives
 # its session anyway, the per-attempt podman errors there are the only
 # post-mortem evidence of why.
+#
+# Inside a systemd service (the runner's unit) setsid is not enough: stopping or
+# restarting the unit kills every process in its cgroup, and a new session does
+# not leave it. The reaper died with the unit before it removed the container,
+# the per-run root (the seed's copy included) or wrote the archive (measured
+# 2026-12-05: run.txt with `start` only, no proxy.log, the root and a stopped
+# container left behind). So there it runs in a systemd scope of its own, not
+# bound to the unit, which outlives the stop and finishes the job. Without a
+# user manager to make one, plain setsid as before.
 cidfile="$(mktemp -u "${TMPDIR:-/tmp}/sandbox-cid.XXXXXX")"
-setsid bash -c '
+declare -a REAPER_LAUNCH=()
+reaper_unit=$(sed -n 's|^0::.*/\([^/]*\.service\)$|\1|p' /proc/self/cgroup)
+if [ -n "$reaper_unit" ] && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1; then
+  REAPER_LAUNCH=( systemd-run --user --scope --quiet --collect $(sd_no_expand_flag) -- )
+fi
+setsid "${REAPER_LAUNCH[@]}" bash -c '
   wrapper_pid="$1"; cidfile="$2"; history_root="$3"
   helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"; runtime="${12}"; host_http_dir="${13}"
   run_dir="${14}"; isolated="${15}"; proxy_log="${16}"; host_pipe_log="${17}"

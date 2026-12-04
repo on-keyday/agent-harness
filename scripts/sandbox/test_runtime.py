@@ -49,6 +49,10 @@ if sys.argv[0].endswith("podman") and sys.argv[1:3] == ["image", "inspect"]:
     # The image's labels / env, as the wrapper's --format asks for them.
     print(os.environ.get("STUB_IMAGE_INSPECT", ""))
 if sys.argv[0].endswith("systemd-run"):
+    # A scope runs its command; the reaper's (bash) is run for real, so the
+    # tests that need a live reaper get one wherever they run.
+    if "--" in sys.argv and sys.argv[sys.argv.index("--") + 1:][:1] == ["bash"]:
+        os.execvp("bash", sys.argv[sys.argv.index("--") + 1:])
     if sys.argv[1:] == ["--version"]:
         print(os.environ.get("STUB_SYSTEMD_VERSION", "systemd 262 (262.2-1)"))
         sys.exit(0)
@@ -168,7 +172,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("--memory", argv)
         self.assertEqual(argv[argv.index("--memory") + 1], "3g")
         self.assertEqual(argv[argv.index("--memory-swap") + 1], "3g")
-        self.assertFalse([c for c in calls if c[0] == "systemd-run"])
+        self.assertFalse(self.systemd_calls(calls))
 
     def test_runtime_runc_explicit_same_as_default(self):
         _, default_calls = self.run_wrapper()
@@ -286,7 +290,11 @@ class RuntimeTests(unittest.TestCase):
     # --- gVisor memory bound: a systemd scope ---------------------------------
 
     def systemd_calls(self, calls):
-        return [c[1:] for c in calls if c[0] == "systemd-run"]
+        """systemd-run calls for the container (its memory/CPU scope), not the
+        reaper's own scope, its probe or the version check."""
+        def reaper_machinery(c):
+            return c[1:] == ["--version"] or c[-1:] == ["true"] or ("bash" in c and "-c" in c)
+        return [c[1:] for c in calls if c[0] == "systemd-run" and not reaper_machinery(c)]
 
     def scope_call(self, calls):
         return next(c for c in self.systemd_calls(calls) if "podman" in c)
@@ -357,6 +365,41 @@ class RuntimeTests(unittest.TestCase):
         result, calls = self.run_wrapper("--runtime=gvisor", env_extra={"STUB_SYSTEMD_VERSION": "systemd 252 (252.30-1)"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("--expand-environment=no", self.scope_call(calls))
+
+    # --- the reaper outlives the runner's unit ------------------------------
+
+    @staticmethod
+    def reaper_launch(calls):
+        """The systemd-run call that starts the reaper, if any."""
+        return next((c for c in calls if c[0] == "systemd-run" and "bash" in c and "-c" in c), None)
+
+    @unittest.skipUnless(user_manager_runs_units(), "no systemd user manager to start a unit")
+    def test_reaper_runs_in_a_scope_of_its_own_inside_a_service(self):
+        # Stopping or restarting the runner's unit kills every process in its
+        # cgroup; setsid does not leave it, so the reaper died before archiving
+        # and removing anything (measured 2026-12-05).
+        unit = f"sandbox-reaper-test-{os.getpid()}-{time.time_ns()}.service"
+        result, calls = self.run_wrapper(unit=unit)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        launch = self.reaper_launch(calls)
+        self.assertIsNotNone(launch, calls)
+        head = launch[:launch.index("--")]
+        self.assertEqual(head[1:5], ["--user", "--scope", "--quiet", "--collect"])
+        self.assertIn("--expand-environment=no", head)
+        self.assertFalse([a for a in head if a.startswith(("BindsTo=", "After="))])
+
+    @unittest.skipUnless(user_manager_runs_units(), "no systemd user manager to start a unit")
+    def test_reaper_falls_back_to_setsid_when_no_scope_can_be_made(self):
+        unit = f"sandbox-reaper-test-{os.getpid()}-{time.time_ns()}.service"
+        result, calls = self.run_wrapper(unit=unit, env_extra={"STUB_SYSTEMD_RC": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(self.reaper_launch(calls))
+
+    @unittest.skipUnless(user_manager_runs_units(), "no systemd user manager to start a unit")
+    def test_reaper_outside_a_service_is_not_scoped(self):
+        result, calls = self.run_wrapper(unit="scope")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(self.reaper_launch(calls))
 
     def test_gvisor_memory_units_converted(self):
         for given, want in (("512m", "MemoryMax=512M"), ("1073741824", "MemoryMax=1073741824"), ("2G", "MemoryMax=2G")):
