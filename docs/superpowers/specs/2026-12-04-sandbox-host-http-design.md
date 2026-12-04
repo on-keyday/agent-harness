@@ -76,7 +76,14 @@ HARNESS_SANDBOX_HOST_HTTP=PORT[/PREFIX][,PORT[/PREFIX]...]
   Starts with `/`, only `[A-Za-z0-9._~/-]`, no `.`/`..`/empty segment. A port
   listed several times accumulates prefixes. A port listed both with and
   without a prefix is a contradiction.
-- Unset or empty: the feature is off and nothing below happens.
+- Whitespace around entries is ignored. Unset or empty: the feature is off
+  and nothing below happens.
+- The grammar lives in one place, Go (`cmd/sandbox-connect-proxy`): the
+  wrapper validates and normalises the value by running
+  `sandbox-connect-proxy host-http-spec "$HARNESS_SANDBOX_HOST_HTTP"` (the
+  host binary the feature needs anyway, §3.3), which prints the normalised
+  spec and the port list, or exits 2 naming the bad entry. The container's
+  proxy parses the normalised spec with the same function.
 
 Refusals, exit 2, before anything is created on the host:
 
@@ -119,10 +126,11 @@ route to the host's loopback from this feature; the harness-server forward
 A new subcommand of the existing binary (as `relay` is, `main.go:148-150`):
 
 ```
-sandbox-connect-proxy host-pipe --parent-pid PID --pipe SOCKET=PORT [--pipe SOCKET=PORT ...]
+sandbox-connect-proxy host-pipe --parent-pid PID --dir DIR --spec SPEC
 ```
 
-- Listens on each `SOCKET` (unix), chmod `0666` (access is gated by the
+- Listens on `DIR/PORT.sock` (unix) for each port of `SPEC`, chmod `0666`
+  (access is gated by the
   directories around it, as for the relay, `relay_unix.go:219-226`).
 - Per accepted connection: dial `tcp4 127.0.0.1:PORT` (`dialTimeout`), then
   copy bytes both ways until both directions end; EOF in one direction is
@@ -145,8 +153,8 @@ The wrapper, when the feature is on:
 1. resolves the binary as the relay does (`HARNESS_SANDBOX_RELAY_BIN`, else
    `bin/sandbox-connect-proxy` beside the repo, `:1009`); missing → exit 2;
 2. `mktemp -d ${TMPDIR:-/tmp}/harness-sandbox-hosthttp.XXXXXX` (0700);
-3. starts `host-pipe` in the background with `--parent-pid $$` and one
-   `--pipe <dir>/PORT.sock=PORT` per port; waits up to 5 s for every socket;
+3. starts `host-pipe` in the background with `--parent-pid $$ --dir <dir>
+   --spec <normalised spec>`; waits up to 5 s for every socket;
    on failure kills it, removes the dir, exits 2 with the log's last line;
 4. adds `-v <dir>/PORT.sock:/run/harness-host-http/PORT.sock` per port,
    `--env SANDBOX_HOST_HTTP=<normalised spec>`;
