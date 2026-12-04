@@ -370,10 +370,13 @@ to every agent: **what comes in is the seed, and nothing goes back.**
 
 **The run archive.** `HARNESS_SANDBOX_RUN_ARCHIVE=DIR` in the runner's
 environment keeps every run, isolated or not, in
-`DIR/<task-id>-<UTC %Y%m%dT%H%M%SZ>/` (mode 0700; a name already taken gets
-`-2`, `-3`, …). It is never mounted into a container, and its path is not in
-the container's environment. A `DIR` that cannot be made or written exits 2
-before anything is created.
+`DIR/<task-id>-<UTC %Y%m%dT%H%M%SZ>/` (`pid<N>` in place of the task id
+outside a runner; mode 0700; a name already taken gets `-2`, `-3`, …). It is
+never mounted into a container, and its path is not in the container's
+environment. `DIR` and the seed must be absolute paths outside the task
+worktree (the worktree is the agent's to write); a `DIR` that is not, or that
+cannot be made or written, exits 2 before anything is created. A refusal
+after the per-run root exists removes it, with the seed's copy.
 
 | file | what | written by |
 |---|---|---|
@@ -392,7 +395,9 @@ before anything is created.
   somewhere that is not an agent's home; for opencode, read `opencode.db`
   with `sqlite3`.
 - `host-http/` holds the agent's requests as sent, its `Authorization` header
-  (the host service's key) included.
+  (the host service's key) included, and `state.tar` holds the seed's copy:
+  whatever key the seed carried is in the archive twice. Share an archive
+  with that in mind.
 - Nothing prunes the archive or bounds its size.
 
 Design: `docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md`.

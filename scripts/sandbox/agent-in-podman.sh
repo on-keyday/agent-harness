@@ -484,8 +484,20 @@ fi
 # isolated state's state.tar, log copies) and by the host pipe while it runs
 # (host-http/, the traffic record). Validated here, before anything is made.
 # See docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md.
+# A host path from the runner's env must be absolute and outside the task
+# worktree: a relative one resolves against the worktree, which the container
+# mounts read-write, so the agent could rewrite its own record or the next
+# run's seed.
+host_path_ok() {
+  case "$1" in /*) ;; *) return 1 ;; esac
+  case "$(readlink -m -- "$1")/" in "$(readlink -f -- "$WT")"/*) return 1 ;; esac
+}
 run_archive="${HARNESS_SANDBOX_RUN_ARCHIVE:-}"
 if [ -n "$run_archive" ]; then
+  if ! host_path_ok "$run_archive"; then
+    echo "[agent-in-podman] HARNESS_SANDBOX_RUN_ARCHIVE: $run_archive must be an absolute path outside the task worktree" >&2
+    exit 2
+  fi
   if ! mkdir -p -- "$run_archive" || [ ! -d "$run_archive" ] || [ ! -w "$run_archive" ]; then
     echo "[agent-in-podman] HARNESS_SANDBOX_RUN_ARCHIVE: cannot write $run_archive" >&2
     exit 2
@@ -985,6 +997,10 @@ if [ "$isolated_state" = 1 ]; then
       esac
     done
   done
+  if [ -n "$isolated_seed" ] && ! host_path_ok "$isolated_seed"; then
+    echo "[agent-in-podman] HARNESS_SANDBOX_ISOLATED_SEED: $isolated_seed must be an absolute path outside the task worktree" >&2
+    exit 2
+  fi
   if [ -n "$isolated_seed" ] && [ ! -d "$isolated_seed" ]; then
     echo "[agent-in-podman] HARNESS_SANDBOX_ISOLATED_SEED: not a directory: $isolated_seed" >&2
     exit 2
@@ -1109,6 +1125,20 @@ history_root=""
 history_helper="" hist_sync="" hist_host="" hist_codex=""
 relay_dir=""
 sync_spec=""
+# What this run makes from here on (the per-run root may hold the seed's key),
+# removed by any exit before the reaper exists to do it: the EXIT trap is
+# cleared once the reaper is forked.
+inject_cfg="" seccomp_file="" run_dir="" host_http_dir=""
+undo_created() {
+  if [ -n "${relay_pid:-}" ]; then kill "$relay_pid" 2>/dev/null || true; fi
+  case "$relay_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-relay.*) rm -rf -- "$relay_dir" ;; esac
+  case "$history_root" in "${TMPDIR:-/tmp}"/harness-sandbox-root.*) rm -rf -- "$history_root" ;; esac
+  case "$inject_cfg" in "${TMPDIR:-/tmp}"/harness-sandbox-inject.*) rm -f -- "$inject_cfg" ;; esac
+  case "$seccomp_file" in "${TMPDIR:-/tmp}"/sandbox-seccomp.*) rm -f -- "$seccomp_file" ;; esac
+  case "$host_http_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-hosthttp.*) rm -rf -- "$host_http_dir" ;; esac
+  if [ -n "$run_dir" ]; then rm -rf -- "$run_dir"; fi
+}
+trap undo_created EXIT
 if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; then
   hw_refuse() { echo "[agent-in-podman] --history-window: $1" >&2; exit 2; }
   if [ "$history_window" = 1 ]; then
@@ -1583,13 +1613,6 @@ fi
 # summary, so no refusal can come after it; its own failure removes what this
 # run created so far. The pipe exits with this pid and removes its sockets;
 # the reaper removes the directory.
-# What this run made so far, removed when a step below refuses.
-undo_created() {
-  if [ -n "${relay_pid:-}" ]; then kill "$relay_pid" 2>/dev/null || true; fi
-  case "$relay_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-relay.*) rm -rf -- "$relay_dir" ;; esac
-  case "$history_root" in "${TMPDIR:-/tmp}"/harness-sandbox-root.*) rm -rf -- "$history_root" ;; esac
-  if [ -n "$run_dir" ]; then rm -rf -- "$run_dir"; fi
-}
 # The run's archive directory. A name already taken (the same task started
 # twice in one second) gets a suffix rather than a shared directory.
 run_dir=""
@@ -1792,6 +1815,7 @@ setsid bash -c '
     fi
   fi
 ' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" "$host_http_dir" "$run_dir" "$isolated_state" "$proxy_log" "${host_pipe_log:-}" </dev/null >/dev/null 2>&1 &
+trap - EXIT   # the reaper owns what this run made from here on
 
 # --init is load-bearing, not hygiene. Every layer of our command chain execs
 # (entrypoint.sh -> gosu -> agent-launch.sh -> the agent), so the AGENT itself ends

@@ -144,6 +144,48 @@ class IsolatedStateTests(unittest.TestCase):
                 finally:
                     self.env = saved
 
+    def test_late_refusal_leaves_no_root(self):
+        # Refusals that come after the per-run root holds the seed's copy (its
+        # key included) must remove it: no reaper exists yet to do so.
+        seed = self.seed()
+        (seed / ".config/opencode/key").write_text("SECRET-KEY")
+        for env in ({"HARNESS_SANDBOX_OPENCODE_BIN": str(self.tmp / "no-such-bin")},
+                    {"HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE": "bad_host!"}):
+            with self.subTest(env=env):
+                saved = dict(self.env)
+                self.env.update(env)
+                try:
+                    rc, err, argv = self.wrap("opencode", "--isolated-state")
+                finally:
+                    self.env = saved
+                self.assertEqual(rc, 2, err)
+                self.assertEqual(self.roots(), [])
+                self.assertEqual(list(self.tmp.glob("harness-sandbox-inject.*")), [])
+                self.assertEqual(list(self.tmp.glob("sandbox-seccomp.*")), [])
+
+    def test_paths_must_be_absolute_and_outside_the_worktree(self):
+        # A relative path resolves against the task worktree, which the
+        # container mounts read-write: the agent could rewrite its own record
+        # or plant the next run's seed.
+        seed = self.seed()
+        inside = self.wt / "seed-in-wt"
+        inside.mkdir()
+        cases = [
+            ({"HARNESS_SANDBOX_RUN_ARCHIVE": "archive"}, "HARNESS_SANDBOX_RUN_ARCHIVE"),
+            ({"HARNESS_SANDBOX_RUN_ARCHIVE": str(self.wt / "archive")}, "HARNESS_SANDBOX_RUN_ARCHIVE"),
+            ({"HARNESS_SANDBOX_ISOLATED_SEED": "seed-in-wt"}, "HARNESS_SANDBOX_ISOLATED_SEED"),
+            ({"HARNESS_SANDBOX_ISOLATED_SEED": str(inside)}, "HARNESS_SANDBOX_ISOLATED_SEED"),
+        ]
+        for env, contains in cases:
+            with self.subTest(env=env):
+                saved = dict(self.env)
+                self.env.update(env)
+                try:
+                    self.refused("opencode", "--isolated-state", contains=contains)
+                finally:
+                    self.env = saved
+                self.assertFalse((self.wt / "archive").exists())
+
     def test_resume_scan_stops_at_double_dash(self):
         self.ok("claude", "--isolated-state", "--", "--continue")
 
@@ -235,6 +277,8 @@ class ArchiveTests(IsolatedStateTests):
     test_seed_file_entry = None
     test_seed_without_flag_warns_and_mounts_host = None
     test_host_paths_not_forwarded = None
+    test_late_refusal_leaves_no_root = None
+    test_paths_must_be_absolute_and_outside_the_worktree = None
 
     def setUp(self):
         super().setUp()
