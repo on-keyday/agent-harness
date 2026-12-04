@@ -1595,8 +1595,17 @@ if [ "$fw_mode" != none ]; then
         echo "[agent-in-podman] proxy log: cannot write $proxy_log (--no-proxy-log keeps it on stderr)" >&2
         exit 2
       fi
-      FW+=( -v "$(readlink -f "$proxy_log"):/run/sandbox-proxy.log"
-            --env SANDBOX_PROXY_LOG=/run/sandbox-proxy.log )
+      # Two mounts of the one file. The entrypoint opens the proxy's stderr as
+      # container root from the first, which sits in a tmpfs only root may
+      # enter; the agent reads the second, read-only. A single rw mount let the
+      # agent — the file's owner under keep-id — truncate it and write lines of
+      # its own (measured 2026-12-05), and nothing in here needs to write it by
+      # path.
+      proxy_log_real=$(readlink -f "$proxy_log")
+      FW+=( --mount type=tmpfs,destination=/run/sandbox-proxy,tmpfs-mode=0700
+            -v "$proxy_log_real:/run/sandbox-proxy/proxy.log"
+            -v "$proxy_log_real:/run/sandbox-proxy.log:ro"
+            --env SANDBOX_PROXY_LOG=/run/sandbox-proxy/proxy.log )
     fi
   else
     FW+=( --env SANDBOX_FIREWALL=1 )

@@ -386,6 +386,32 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(self.systemd_calls(calls))
 
 
+    # --- the proxy log: readable, never writable, from inside ----------------
+
+    def test_proxy_log_agent_reads_it_read_only(self):
+        # The proxy writes through an fd the entrypoint opens as root, from a
+        # mount inside a root-only tmpfs; the agent's path to the same file is
+        # a read-only mount. Before, the one rw mount let the agent truncate it
+        # and write lines of its own (measured 2026-12-05).
+        for rt in ("runc", "gvisor"):
+            with self.subTest(runtime=rt):
+                if self.log.exists():
+                    self.log.unlink()
+                result, calls = self.run_wrapper(f"--runtime={rt}", env_extra={"HARNESS_SANDBOX_MEMORY": "none"})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                argv = self.podman_run(calls)
+                host = os.path.realpath(self.tmp / f"sandbox-proxy-{self.pid_of(result)}.log")
+                mounts = [argv[i + 1] for i, a in enumerate(argv) if a in ("-v", "--mount")]
+                self.assertIn("type=tmpfs,destination=/run/sandbox-proxy,tmpfs-mode=0700", mounts)
+                self.assertIn(f"{host}:/run/sandbox-proxy/proxy.log", mounts)
+                self.assertIn(f"{host}:/run/sandbox-proxy.log:ro", mounts)
+                self.assertNotIn(f"{host}:/run/sandbox-proxy.log", mounts)
+                self.assertIn("SANDBOX_PROXY_LOG=/run/sandbox-proxy/proxy.log", argv)
+
+    def pid_of(self, result):
+        line = self.summary(result.stderr)
+        return line.split("proxy-log=", 1)[1].split()[0].rsplit("sandbox-proxy-", 1)[1].removesuffix(".log")
+
     # --- a harness server on the host's loopback ----------------------------
     # In the container 127.0.0.1 is its own loopback; what pasta does with these
     # flags was measured (README "A server on the host's loopback"), not here.

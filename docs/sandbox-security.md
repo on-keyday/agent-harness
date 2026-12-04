@@ -298,7 +298,14 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   `POST https://play.googleapis.com/log` (Clearcut) twice every 5s and every
   attempt is a `DENY`. Each container start truncates the file and writes a
   header line naming the agent and task id, so it holds the current run only:
-  the file is bind-mounted into the container, and the agent can read it.
+  the agent can read it (at `/run/sandbox-proxy.log`, mounted read-only) but
+  not write, truncate or chmod it. The proxy writes through an fd the
+  entrypoint opens as container root from a second mount of the file, inside
+  a tmpfs only root may enter (`/run/sandbox-proxy/`, mode 0700). Until
+  2026-12-05 there was one read-write mount, and the agent — the file's owner
+  under keep-id — could empty it and write lines of its own (measured: a
+  `DENY` line gone, a forged `ALLOW` left; with the two mounts the same
+  writes fail with "Read-only file system", runc and gVisor).
   The runner log's `[agent-in-podman]` summary line names the file. Nothing
   deletes these files, and since 2026-10-25 every proxy-mode task writes one.
   The redirect lives in `entrypoint.sh`, so it takes effect only after

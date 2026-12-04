@@ -414,10 +414,11 @@ after the per-run root exists removes it, with the seed's copy.
 | `proxy.log`, `host-pipe.log` | copies of the run's logs | the reaper |
 | `host-http/<port>-<n>.up`, `.down` | every byte of connection `n` to that host service, each direction, as forwarded | the host pipe, during the run (`HARNESS_SANDBOX_HOST_HTTP` only) |
 
-- **Two kinds of record.** `state.tar` and `proxy.log` are what the agent
-  could write or read: a hijacked agent can edit its own state, and the proxy
-  log is mounted into the container. `host-http/` is written on the host and
-  the agent cannot touch it. A capture file that cannot be written closes that
+- **Two kinds of record.** `state.tar` is what the agent could write: a
+  hijacked agent can edit its own state. `proxy.log` and `host-http/` it can
+  only shape by the connections it makes: the proxy log is mounted read-only
+  for the agent (since 2026-12-05; before, it could rewrite it), and
+  `host-http/` is written on the host and the agent cannot touch it. A capture file that cannot be written closes that
   connection instead of letting it go on unrecorded.
 - **Read `state.tar`; never run an agent on it.** It holds whatever the run
   planted (a plugin, an extension, a hook, a poisoned session). Unpack it

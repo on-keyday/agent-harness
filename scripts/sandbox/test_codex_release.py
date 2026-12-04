@@ -148,7 +148,7 @@ class CodexReleaseTests(unittest.TestCase):
             return result, (json.loads(capture.read_text()) if capture.exists() else None)
 
         claude_mount = f"{home}/.claude:{home}/.claude"
-        proxy_log_mount = os.path.realpath(self.root / "sandbox-proxy-t1.log") + ":/run/sandbox-proxy.log"
+        proxy_log_mount = os.path.realpath(self.root / "sandbox-proxy-t1.log") + ":/run/sandbox-proxy.log:ro"
 
         # No flags but the auth one: proxy firewall, proxy log in a host file,
         # and no token used just because a token file exists.
@@ -171,12 +171,12 @@ class CodexReleaseTests(unittest.TestCase):
 
         _, args = run("--no-proxy-log")
         self.assertIn("SANDBOX_FIREWALL_PROXY=1", args)
-        self.assertNotIn("SANDBOX_PROXY_LOG=/run/sandbox-proxy.log", args)
+        self.assertFalse([a for a in args if a.startswith("SANDBOX_PROXY_LOG=")])
 
         _, args = run("--firewall")
         self.assertIn("SANDBOX_FIREWALL=1", args)
         self.assertNotIn("SANDBOX_FIREWALL_PROXY=1", args)
-        self.assertNotIn("SANDBOX_PROXY_LOG=/run/sandbox-proxy.log", args)
+        self.assertFalse([a for a in args if a.startswith("SANDBOX_PROXY_LOG=")])
 
         _, args = run("--no-firewall")
         self.assertNotIn("--user", args)
