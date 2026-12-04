@@ -308,6 +308,38 @@ task sheet), and
 
 Design: `docs/superpowers/specs/2026-11-29-resume-agent-args-design.md`.
 
+## Residual risk of the narrowest configuration
+
+"Not a boundary against a hostile agent" above is the general rule. This
+section is for one configuration, built for an agent that reads text an
+attacker chose (for example recorded HTTP requests) and writes a reply, with
+a model served on the host's loopback:
+
+- `--runtime=gvisor`, `--omit-harness-cli`, `--git-readonly`;
+- `--isolated-state` with a seed holding the agent's config and the model key;
+- the agent's allowlist set empty with `HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=`
+  (set, empty), and no `--default-domains`, `--allow-domain`,
+  `SANDBOX_PROXY_ALLOW` or `--toolchain` domains;
+- one host HTTP service, the model, in `HARNESS_SANDBOX_HOST_HTTP`;
+- a fresh worktree per task (the runner's default), not NoWorktree mode.
+
+The reply is part of the job, so this configuration is not "no way out":
+rows 5 and 6 stay open by design, and what they can carry is decided by what
+is inside, not by the sandbox.
+
+| # | Path | State | What closes it, or why it stays | Basis |
+|---|---|---|---|---|
+| 1 | The harness server's port | closed | `--omit-harness-cli` drops the firewall's carve-out (until 2026-12-05 it stayed open under this flag) | measured: the firewall reports `harness server none:none` |
+| 2 | The agent's own API hosts | closed only when the list is set empty | opencode's default list is `opencode.ai,models.opencode.ai`, and opencode.ai answered a prompt from a home with no login: left on the list, it is a way out to a third party that needs no credential | measured 2026-12-05, opencode 2.4.2 |
+| 3 | The host's agent config and sessions | closed | `--isolated-state`: per-run directories from the seed, nothing written back | measured 2026-12-04 (see [Isolated state](sandbox-features.md#isolated-state-and-run-archives---isolated-state-harness_sandbox_run_archive-opt-in)) |
+| 4 | Other ports on the host's loopback, the LAN, the internet | closed | the agent uid has no raw egress, the proxy allows no host, and the host HTTP pipe opens only the listed ports | measured with the host HTTP pipe (see above) |
+| 5 | The listed port | open by design | everything behind it, every path unless the slot set a prefix: the model server's other endpoints included. Give the prefix the agent needs (`PORT/v1`) | reasoning |
+| 6 | The reply | open by design | whatever consumes it gets anything the agent can read: the request, the worktree, the seed's contents including the model key. Keep the seed and the worktree to what the job needs | reasoning |
+| 7 | The worktree, from one run to the next | closed across tasks; open within one | opencode loads every file in `.opencode/plugin/` and `.opencode/plugins/` under its cwd at startup, so a file planted there runs in the next opencode started in that worktree, sandboxed or on the host. Instruction files the agent reads (`AGENTS.md` and the like) carry text the same way. A new task gets a new worktree, cut from the repo's `HEAD`; without `--git-readonly` the agent can commit what it planted and point the branch `HEAD` names at that commit (row "git directories" above), and the next task starts from it. Still open: a resumed task, NoWorktree mode, and anyone running an agent in that worktree on the host | plugins measured 2026-12-05, opencode 2.4.2; instruction files not measured |
+| 8 | The host kernel | narrowed | gVisor's sentry serves the agent's syscalls, and a bug in it is a way out. `host-uds=open` is on for the host HTTP sockets, which sit in a directory only the proxy uid may enter | see "Kernel" above |
+| 9 | Whoever reads the archive | open | `state.tar` and `host-http/` hold the attacker's text and the model key. An LLM asked to read them takes that text as input; `state.tar` must never become an agent's home | reasoning |
+| 10 | Load | partly bounded | memory is bounded (3g, a systemd scope under gVisor); the wrapper sets no CPU or process limit, and the model server's capacity is shared with whatever else uses it | read from the wrapper |
+
 
 ## Verifying the above, instead of trusting it
 
