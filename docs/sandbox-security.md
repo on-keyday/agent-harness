@@ -23,6 +23,19 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   runner's NoWorktree mode the cwd *is* the checkout the host builds, so there
   is no boundary: only `hooks/` and `config` are made read-only there.
   `probe.sh`'s `git_exec_surfaces` line reports each of these.
+  What stays writable is enough to move any branch of the shared repo:
+  `git update-ref refs/heads/<any> HEAD` from inside the container created
+  that branch in the host's repo (measured 2026-12-05).
+  **`--agent-arg --git-readonly`** mounts every git directory read-only — the
+  common dir with no rw re-mounts under it, and in NoWorktree mode the whole
+  `.git` over the writable checkout — so `add`, `commit`, `stash`, `rebase`
+  and `update-ref` fail with "Read-only file system" while `status`, `diff`
+  and `log` work (measured 2026-12-05). The agent's changes then reach the
+  host only as uncommitted files in the worktree, which the diff view shows
+  and which the runner keeps when the session ends (a dirty worktree is not
+  removed); the host reads them and commits. Ask the agent not to commit, or
+  it reports the failure. The log line reads `git=ro`, or `git=none` outside
+  a git checkout.
 - **User namespaces: refused unless `--allow-userns`.** podman's default
   seccomp profile lets a process create user namespaces, nested ones included
   (measured two levels below the container, uid 0 in each). Inside one, an

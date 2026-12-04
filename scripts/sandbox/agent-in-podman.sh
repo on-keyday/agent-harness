@@ -128,6 +128,13 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 #                       they cannot (see "User namespaces" below), which also
 #                       stops a sandbox an agent brings along (bubblewrap) from
 #                       starting.
+#   --git-readonly      mount every git directory read-only: commit, add, stash,
+#                       rebase and every other write to .git fail in here, so
+#                       the agent's changes stay uncommitted in the worktree for
+#                       the host to read and commit. git status / diff / log
+#                       still work. Nothing to do outside a git checkout (the
+#                       log line then reads git=none). See "git directories"
+#                       below and docs/sandbox-security.md.
 #   --runtime=NAME      the OCI runtime: runc (podman's default, and ours) or
 #                       gvisor (runsc: the agent's syscalls are served by gVisor's
 #                       sentry instead of the host kernel). runsc is
@@ -192,6 +199,7 @@ token_auth=0
 inject_auth=0
 history_window=0
 isolated_state=0
+git_readonly=0
 memory_seed=""
 allow_userns=0
 runtime_flag=""
@@ -225,6 +233,7 @@ for a in "$@"; do
     --inject-auth)      inject_auth=1 ;;
     --history-window)   history_window=1 ;;
     --isolated-state)   isolated_state=1 ;;
+    --git-readonly)     git_readonly=1 ;;
     --memory-seed=?*)
       [ -z "$memory_seed" ] || { echo "[agent-in-podman] --memory-seed may be given only once" >&2; exit 2; }
       memory_seed="${a#*=}" ;;
@@ -922,8 +931,14 @@ esac
 # directory inside it): the agent edits the very files the host builds, so there
 # is no boundary to keep. hooks/ and config go ro so git itself is not the
 # vector; the rest stays writable.
+#
+# --git-readonly drops every rw re-mount above and, in NoWorktree mode, mounts
+# the whole .git read-only over the writable checkout: the container then
+# writes no git directory at all, and the agent's changes reach the host only
+# as uncommitted files in the worktree.
 declare -a MOUNTS=() SEED_PATHS=()
 linked_wt=0
+git_mode=""
 mount_rw() { MOUNTS+=( -v "$1:$1" ); }
 mount_ro() { MOUNTS+=( -v "$1:$1:ro" ); }
 if gitdir=$(git -C "$WT" rev-parse --absolute-git-dir 2>/dev/null) &&
@@ -935,22 +950,30 @@ if gitdir=$(git -C "$WT" rev-parse --absolute-git-dir 2>/dev/null) &&
     linked_wt=1
     # git creates logs/ on the first reflog write, which it cannot do under a ro
     # common dir.
-    mkdir -p "$common/logs"
     mount_ro "$common"
-    mount_rw "$common/objects"; mount_rw "$common/refs"; mount_rw "$common/logs"
-    mount_rw "$gitdir"
-    for f in commondir gitdir; do [ -f "$gitdir/$f" ] && mount_ro "$gitdir/$f"; done
+    if [ "$git_readonly" != 1 ]; then
+      mkdir -p "$common/logs"
+      mount_rw "$common/objects"; mount_rw "$common/refs"; mount_rw "$common/logs"
+      mount_rw "$gitdir"
+      for f in commondir gitdir; do [ -f "$gitdir/$f" ] && mount_ro "$gitdir/$f"; done
+    fi
     mount_rw "$WT"
     [ -f "$WT/.git" ] && mount_ro "$WT/.git"
   else
     mount_rw "$root"
     case "$WT/" in "$root"/*) ;; *) mount_rw "$WT" ;; esac
-    mount_ro "$common/config"
-    [ -d "$common/hooks" ] && mount_ro "$common/hooks"
+    if [ "$git_readonly" = 1 ]; then
+      mount_ro "$common"
+    else
+      mount_ro "$common/config"
+      [ -d "$common/hooks" ] && mount_ro "$common/hooks"
+    fi
   fi
+  [ "$git_readonly" = 1 ] && git_mode=ro
 else
   SEED_PATHS+=( "$WT" )
   mount_rw "$WT"
+  [ "$git_readonly" = 1 ] && git_mode=none
 fi
 
 # Auth. Three modes, and which are AVAILABLE is a property of the agent (table):
@@ -1667,7 +1690,7 @@ if [ -n "$host_http_spec" ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${git_mode:+ git=$git_mode}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 
