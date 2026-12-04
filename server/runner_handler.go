@@ -131,19 +131,21 @@ type RunnerHandler struct {
 	// on conns.status. Called with the runner's connection ID string.
 	// Nil-safe; tests that do not exercise the event path leave it unwired.
 	OnConnIdentified func(cid objproto.ConnectionID)
+
+	// How long a streamed body may take from the message that names it
+	// (docs/superpowers/specs/2026-12-04-runner-control-bodies-streamed-design.md
+	// B8, B12). Zero: 10 s for a hello or RunnerConfig body, the hold-ack
+	// timeout for an ack body.
+	HelloBodyTimeout  time.Duration
+	ConfigBodyTimeout time.Duration
+	AckBodyTimeout    time.Duration
+
+	queues runnerQueues
 }
 
 // Handle decodes a RunnerMessage payload (the full bytes including the Kind byte,
 // as produced by RunnerMessage.MustAppend) and applies it to the Registry and TaskStore.
 // Decode failures and missing inner variants are logged and silently dropped (no panic).
-func (h *RunnerHandler) Handle(conn ConnHandle, payload []byte) {
-	var msg protocol.RunnerMessage
-	if err := msg.DecodeExact(payload); err != nil {
-		slog.Error("RunnerHandler: failed to decode RunnerMessage", "error", err)
-		return
-	}
-	h.router().Serve(conn, &msg)
-}
 
 // runnerRoutes is what each runner message kind is about (spec §5.7): the
 // RunnerRouter accepts it only from the runner connection that owns that,

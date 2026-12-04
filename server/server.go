@@ -1686,6 +1686,10 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 	// consumed by the Hello handler (connection closed before Hello arrived).
 	s.takePendingDialOrigin(session.ConnectionID())
 	s.removeAgentConn(session.ConnectionID())
+	// A runner message still waiting for its body is finished or abandoned
+	// BEFORE the registry forgets this connection: a registration completing
+	// after Remove would never be removed (bodies-streamed spec B11).
+	s.runnerHandler.ConnectionClosing(session.ConnectionID())
 	s.registry.Remove(session.ConnectionID())
 	s.scheduler.Tick()
 }

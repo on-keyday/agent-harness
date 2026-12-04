@@ -85,4 +85,9 @@ var ServeCallers = []string{"task_handler.go:Handle"}
 // RunnerServeCallers may serve the RunnerRouter (router().Serve): it checks
 // ownership against the connection it is handed, so only the function that
 // serves a message with the connection it arrived on may call it.
-var RunnerServeCallers = []string{"runner_handler.go:Handle"}
+//
+// handleNow serves a message as it arrives; finishBody serves one whose body
+// was on a stream, once read, with the same connection the message arrived on
+// (docs/superpowers/specs/2026-12-04-runner-control-bodies-streamed-design.md
+// B7). Both are reached only from RunnerHandler.Handle.
+var RunnerServeCallers = []string{"runner_bodies.go:handleNow", "runner_bodies.go:finishBody"}
