@@ -42,14 +42,13 @@ created in a bind mount are owned by `1000:1000` on the host.
 
 ```sh
 scripts/sandbox/build.sh
-# pin the claude version for a reproducible image:
-scripts/sandbox/build.sh --build-arg CLAUDE_VERSION=2.1.169
 ```
 
 Produces `harness-agent-sandbox:latest` (override via `HARNESS_SANDBOX_IMAGE`):
 `node:22` base + `git` + `ripgrep` + `make` + `python3`/`pip`/`venv`/`psutil` + the egress-firewall
-tools (`iptables`/`ipset`/`iproute2`/`dnsutils`/`aggregate`/`jq`/`gosu`) +
-`@anthropic-ai/claude-code`.
+tools (`iptables`/`ipset`/`iproute2`/`dnsutils`/`aggregate`/`jq`/`gosu`). No
+agent is in the image: each runs the host's own binary (see
+[docs/sandbox-agents.md](../../docs/sandbox-agents.md)).
 
 ## Use it from a runner
 

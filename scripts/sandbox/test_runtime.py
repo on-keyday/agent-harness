@@ -200,6 +200,17 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("no harness-cli on PATH", result.stderr)
         self.assertIn("--omit-harness-cli", result.stderr)
 
+    def test_claude_without_host_binary_refused(self):
+        # The image carries no claude: a missing host binary is an error, as
+        # for every other agent, not a run of some other copy.
+        claude = self.tmp / "claude-in-podman.sh"
+        claude.symlink_to(WRAPPER)
+        self.entry = claude
+        result, calls = self.run_wrapper("--mount-auth", "--omit-harness-cli", "-p", "hi")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(f"no host binary at {self.tmp}/.local/bin/claude", result.stderr)
+        self.assertIsNone(self.podman_run(calls))
+
     def test_missing_harness_cli_with_omit_runs(self):
         (self.stubs / "harness-cli").unlink()
         result, calls = self.run_wrapper("--omit-harness-cli")

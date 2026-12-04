@@ -99,11 +99,6 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 #                       DIR must lie in the task's worktree or under a root
 #                       listed (colon-separated) in HARNESS_SANDBOX_MEMORY_ROOTS
 #                       in the runner's env; anything else exits 2.
-#   --image-agent      run the image's own copy of the agent instead of bridging
-#                       the host binary in (see "Host binary bridge" below). Only
-#                       claude has an image copy. --image-claude is accepted as a
-#                       deprecated alias: it can still appear in a live runner
-#                       slot's recorded --agent-args.
 #   --allow-domain=D[,D...]  let this task reach more hosts, in both firewall
 #                       modes, on top of the agent's own (repeatable; a domain
 #                       also covers its subdomains in proxy mode). Pass it per
@@ -185,7 +180,6 @@ token_auth=0
 inject_auth=0
 history_window=0
 memory_seed=""
-image_agent=0
 allow_userns=0
 runtime_flag=""
 default_domains=0
@@ -222,7 +216,6 @@ for a in "$@"; do
       memory_seed="${a#*=}" ;;
     --memory-seed|--memory-seed=)
       echo "[agent-in-podman] --memory-seed needs a value: --memory-seed=DIR" >&2; exit 2 ;;
-    --image-agent|--image-claude) image_agent=1 ;;
     --allow-userns)     allow_userns=1 ;;
     --default-domains)  default_domains=1 ;;
     --no-default-domains) no_default_domains_flag=1 ;;
@@ -477,7 +470,7 @@ fi
 #   A_HOST_BIN       host path bridged in (readlink -f'd below); "" = image only
 #   A_CONTAINER_BIN  where the agent is exposed inside the container
 #   A_BIN_BUNDLE     1 = bridge the resolved binary's directory, including helpers
-#   A_IMAGE_FALLBACK 1 = the image ships a usable copy if the host bin is absent
+#   A_IMAGE_BIN      1 = the agent is a program of the image itself (bash); no host bin
 #   A_CONFIG_MOUNTS  host paths bind-mounted at IDENTICAL paths in mount auth
 #   A_RO_MOUNTS      host paths bind-mounted read-only at IDENTICAL paths on
 #                    every run: an agent that is a package directory, not one file
@@ -547,7 +540,7 @@ case "$AGENT" in
   claude)
     A_HOST_BIN="$HOME_DIR/.local/bin/claude"
     A_CONTAINER_BIN=/usr/local/bin/claude
-    A_IMAGE_FALLBACK=1
+    A_IMAGE_BIN=0
     A_CONFIG_MOUNTS=( "$HOME_DIR/.claude" "$HOME_DIR/.claude.json" )
     A_TOKEN_FILE="${HARNESS_SANDBOX_CLAUDE_TOKEN_FILE:-$HOME_DIR/.config/harness/sandbox-claude-token}"
     A_TOKEN_ENV=CLAUDE_CODE_OAUTH_TOKEN
@@ -596,7 +589,7 @@ case "$AGENT" in
     A_HOST_BIN="$HOME_DIR/.local/bin/codex"
     A_CONTAINER_BIN=/opt/harness-codex-bin/codex
     A_BIN_BUNDLE=1
-    A_IMAGE_FALLBACK=0
+    A_IMAGE_BIN=0
     A_CONFIG_MOUNTS=( "$HOME_DIR/.codex" )
     A_TOKEN_FILE=""
     A_TOKEN_ENV=""
@@ -624,7 +617,7 @@ case "$AGENT" in
   agy)
     A_HOST_BIN="$HOME_DIR/.local/bin/agy"
     A_CONTAINER_BIN=/usr/local/bin/agy
-    A_IMAGE_FALLBACK=0
+    A_IMAGE_BIN=0
     # The whole ~/.gemini, not just its antigravity-cli/ subtree: the narrow
     # mount authenticates fine for one-shots but needs ~/.gemini to pre-exist
     # writable in the image and is unverified for interactive sessions
@@ -664,7 +657,7 @@ case "$AGENT" in
     # glibc and reports 1.18.18 inside the container.
     A_HOST_BIN="${HARNESS_SANDBOX_OPENCODE_BIN:-/usr/bin/opencode}"
     A_CONTAINER_BIN=/usr/local/bin/opencode
-    A_IMAGE_FALLBACK=0
+    A_IMAGE_BIN=0
     # THREE paths, each load-bearing for a different reason:
     #   ~/.config/opencode      config + installed plugins
     #   ~/.local/share/opencode auth.json AND opencode.db. The db is where
@@ -750,7 +743,7 @@ case "$AGENT" in
     fi
     A_HOST_BIN=""
     A_CONTAINER_BIN="$pi_pkg/dist/bundle/cli.js"
-    A_IMAGE_FALLBACK=0
+    A_IMAGE_BIN=0
     A_RO_MOUNTS=( "$pi_pkg" )
     # ~/.pi holds auth.json, settings.json, trust.json and sessions/<cwd>/,
     # which --continue reads. Mounted whole only under --mount-auth: by default
@@ -805,7 +798,7 @@ case "$AGENT" in
     # carries it.
     A_HOST_BIN="$HOME_DIR/.local/bin/kiro-cli"
     A_CONTAINER_BIN=/usr/local/bin/kiro-cli
-    A_IMAGE_FALLBACK=0
+    A_IMAGE_BIN=0
     # Everything kiro keeps is under these two (measured 2026-12-02: a run on
     # an empty HOME created only them, and the logged-in host has no other):
     #   ~/.kiro                  settings, sessions (the transcript store),
@@ -833,7 +826,7 @@ case "$AGENT" in
     # that exists rather than at a host path nobody mounted.
     A_HOST_BIN=""
     A_CONTAINER_BIN=/bin/bash
-    A_IMAGE_FALLBACK=1
+    A_IMAGE_BIN=1
     A_TOKEN_FILE=""
     A_TOKEN_ENV=""
     A_DOMAINS=""
@@ -1374,25 +1367,23 @@ if [ "$fw_mode" != none ]; then
   fi
 fi
 
-# Host binary bridge (default ON; --image-agent opts out where a copy exists).
-# The image bakes in an npm-installed claude that goes stale within days (claude
-# releases often) and then nags about upgrading, while the mounted-ro binary
-# can't self-update. Instead bind-mount the host's auto-updated binary over the
-# image path — measured 2026-08-18 that all three host binaries run on the
+# Host binary bridge: every agent but bash runs the host's own binary,
+# bind-mounted read-only, so it is the host's auto-updated version. The image
+# carries no agent: its npm-installed claude went stale within days and was
+# removed (2026-12-04). Measured 2026-08-18 that all three host binaries run on the
 # image's glibc 2.36: claude (Bun ELF), agy (glibc-dynamic, 197MB) and codex
 # (static-pie musl, so libc-independent by construction); opencode (Bun ELF,
 # Arch-packaged) added 2026-08-19 and likewise runs there.
-# DISABLE_AUTOUPDATER (claude's A_ALWAYS_ENV) silences update attempts either
-# way: the ro mount can't be replaced, and the image copy is fixed until the
-# next image build.
+# DISABLE_AUTOUPDATER (claude's A_ALWAYS_ENV) silences update attempts: the ro
+# mount can't be replaced.
 #
-# An agent with NO image fallback and no host binary is a hard error. Falling
-# through would exec a container path that does not exist, which surfaces as an
-# opaque podman/exec failure several layers from the actual cause.
+# A missing host binary is a hard error. Falling through would exec a container
+# path that does not exist, which surfaces as an opaque podman/exec failure
+# several layers from the actual cause.
 declare -a HOSTBIN=()
 for e in "${A_ALWAYS_ENV[@]}"; do HOSTBIN+=( --env "$e" ); done
 agent_src="image"
-if [ -n "$A_HOST_BIN" ] && [ "$image_agent" != 1 ]; then
+if [ -n "$A_HOST_BIN" ]; then
   hbin="$(readlink -f "$A_HOST_BIN" 2>/dev/null || true)"
   if [ -n "$hbin" ] && [ -x "$hbin" ]; then
     if [ "$A_BIN_BUNDLE" = 1 ]; then
@@ -1401,12 +1392,12 @@ if [ -n "$A_HOST_BIN" ] && [ "$image_agent" != 1 ]; then
       HOSTBIN+=( -v "$hbin:$A_CONTAINER_BIN:ro" )
     fi
     agent_src="host:$(basename "$hbin")"
-  elif [ "$A_IMAGE_FALLBACK" != 1 ]; then
-    echo "[agent-in-podman] $AGENT: no host binary at $A_HOST_BIN and no image fallback" >&2
+  else
+    echo "[agent-in-podman] $AGENT: no host binary at $A_HOST_BIN" >&2
     exit 2
   fi
-elif [ -z "$A_HOST_BIN" ] && [ "$A_IMAGE_FALLBACK" != 1 ] && [ "${#A_RO_MOUNTS[@]}" -eq 0 ]; then
-  echo "[agent-in-podman] $AGENT: no host binary and no image fallback" >&2
+elif [ "$A_IMAGE_BIN" != 1 ] && [ "${#A_RO_MOUNTS[@]}" -eq 0 ]; then
+  echo "[agent-in-podman] $AGENT: no host binary" >&2
   exit 2
 fi
 for m in "${A_RO_MOUNTS[@]}"; do

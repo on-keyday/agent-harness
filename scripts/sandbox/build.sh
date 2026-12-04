@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Build the agent sandbox image used by agent-in-podman.sh.
 #
-#   scripts/sandbox/build.sh                       # :latest, claude latest
-#   scripts/sandbox/build.sh --build-arg CLAUDE_VERSION=2.1.169
+#   scripts/sandbox/build.sh                       # :latest
 #   HARNESS_SANDBOX_IMAGE=foo:dev scripts/sandbox/build.sh
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,7 +1,7 @@
 # Sandbox image for running a coding agent confined in a ROOTLESS podman
-# container. The agent binaries themselves are bridged in from the host by the
-# wrapper (measured: claude/codex/agy all run on this image's glibc), so only
-# claude has a copy baked in here, as a fallback.
+# container. The image carries no agent: the agent binaries are bridged in from
+# the host by the wrapper (measured: claude/codex/agy all run on this image's
+# glibc). node is the base because pi is a node package that runs on it.
 #
 # Built to be run as `podman run --userns=keep-id` (see agent-in-podman.sh):
 # keep-id maps the invoking host user (e.g. uid 1000) into the container
@@ -10,15 +10,10 @@
 # worktree edits owned by the host user on disk.
 #
 # No USER line and no app account: the runtime uid is supplied by keep-id at
-# `podman run` time, and the wrapper sets HOME + cwd. claude installs to
-# /usr/local/bin so any uid can execute it.
+# `podman run` time, and the wrapper sets HOME + cwd.
 
 ARG NODE_TAG=22-bookworm-slim
 FROM node:${NODE_TAG}
-
-# Pin to a specific Claude Code release for reproducible images, or override:
-#   podman build --build-arg CLAUDE_VERSION=2.1.169 ...
-ARG CLAUDE_VERSION=latest
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -26,9 +21,6 @@ RUN apt-get update \
       python3 python3-pip python3-venv python3-psutil \
       iptables ipset iproute2 dnsutils aggregate jq gosu \
  && rm -rf /var/lib/apt/lists/* \
- && npm install -g "@anthropic-ai/claude-code@${CLAUDE_VERSION}" \
- && npm cache clean --force \
- && claude --version \
  && python3 --version \
  && make --version
 

@@ -9,15 +9,15 @@ per-agent difference lives in ONE table at the top of `agent-in-podman.sh`.
 An unknown name exits 2 rather than falling back to claude: a slot quietly
 running the wrong agent looks identical to the right one in every listing.
 
-| agent | host binary bridged in | config mounted (mount auth) | token auth | image fallback |
-|---|---|---|---|---|
-| claude | `~/.local/bin/claude` | `~/.claude` + `~/.claude.json`, only under `--mount-auth`: by default the credential is injected (see "Credential injection") | yes (`setup-token`) | yes (npm copy) |
-| codex | resolved release `bin/` directory, including helpers | `~/.codex` | **no** | no |
-| agy | `~/.local/bin/agy` | `~/.gemini` | **no** | no |
-| opencode | `/usr/bin/opencode` | `~/.config/opencode` + `~/.local/share/opencode` + `~/.cache/opencode` + `~/.local/state/opencode` | **no** | no |
-| pi | the `pi-coding-agent` package directory (ro) | `~/.pi`, only under `--mount-auth`: by default the credential is injected (see "Credential injection") | **no** | no |
-| kiro | `~/.local/bin/kiro-cli` | `~/.kiro` + `~/.local/share/kiro-cli` | **no** | no |
-| bash | — (the image's own) | — | — | yes |
+| agent | host binary bridged in | config mounted (mount auth) | token auth |
+|---|---|---|---|
+| claude | `~/.local/bin/claude` | `~/.claude` + `~/.claude.json`, only under `--mount-auth`: by default the credential is injected (see "Credential injection") | yes (`setup-token`) |
+| codex | resolved release `bin/` directory, including helpers | `~/.codex` | **no** |
+| agy | `~/.local/bin/agy` | `~/.gemini` | **no** |
+| opencode | `/usr/bin/opencode` | `~/.config/opencode` + `~/.local/share/opencode` + `~/.cache/opencode` + `~/.local/state/opencode` | **no** |
+| pi | the `pi-coding-agent` package directory (ro) | `~/.pi`, only under `--mount-auth`: by default the credential is injected (see "Credential injection") | **no** |
+| kiro | `~/.local/bin/kiro-cli` | `~/.kiro` + `~/.local/share/kiro-cli` | **no** |
+| bash | — (the image's own) | — | — |
 
 No agent is installed into the image: the host binary is bind-mounted over the
 container path. Measured 2026-08-18 that all three run on the image's glibc
@@ -25,9 +25,10 @@ container path. Measured 2026-08-18 that all three run on the image's glibc
 musl and so libc-independent by construction; opencode (Bun ELF, added
 2026-08-19) likewise. kiro-cli 3.8.0 (added 2026-12-02) is one glibc-dynamic
 ELF linking only libc, libm and libgcc_s, and needs glibc >= 2.34 on x86_64,
-which 2.36 meets. Only claude keeps an image copy, as a fallback; the others
-hard-error when their host binary is missing, because exec'ing a container path
-that does not exist surfaces several layers from the actual cause.
+which 2.36 meets. A missing host binary is an error (exit 2) for every agent,
+because exec'ing a container path that does not exist surfaces several layers
+from the actual cause. (claude used to fall back to an npm copy in the image,
+or run it under `--image-agent`; both were removed 2026-12-04.)
 
 opencode is the one whose host binary is **not** under your home: the Arch
 package installs it at `/usr/bin/opencode`. Nothing in the bridge cares, but
