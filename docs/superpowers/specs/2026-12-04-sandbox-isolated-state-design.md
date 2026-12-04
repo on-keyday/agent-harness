@@ -211,8 +211,9 @@ the same bytes to the file as to the peer.
    host's four opencode directories are byte-identical before and after
    (`find … -newer` + checksums).
 2. A plugin written into `~/.config/opencode/plugins/` during an isolated run
-   does not run in a host `opencode run` afterwards, nor in the next isolated
-   run.
+   does not reach the host's opencode directories (their digest is
+   unchanged) and does not run in the next isolated run. A host `opencode run`
+   is not part of the gate: it would write the operator's real opencode state.
 3. Archive: the run directory holds `run.txt`, `state.tar` (the session in
    its `opencode.db`), `proxy.log`, `host-pipe.log`, and `host-http/` whose
    `.up` contains the prompt text and `.down` the stub's SSE answer.
@@ -224,6 +225,42 @@ the same bytes to the file as to the peer.
 
 codex, agy, kiro and pi are not measured with a real seed: their mount shapes
 are tested offline, and the docs say their empty start is unmeasured.
+
+### Results (measured 2026-12-04)
+
+Host: Linux 7.3, podman 6.2.1, runsc release-20261123.1, opencode 2.4.2,
+claude 2.1.336; `harness-agent-sandbox:latest` as built for the host-http
+gates (this design changes nothing in the image). The host binary was built
+from this tree. Common environment, `<G>` a scratch directory:
+
+```
+python3 scripts/sandbox/host_http_stub.py 18690 &
+E="HARNESS_SANDBOX_RELAY_BIN=<G>/sandbox-connect-proxy HARNESS_SANDBOX_RUN_ARCHIVE=<G>/archive"
+O="$E HARNESS_SANDBOX_HOST_HTTP=18690/v1/ HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE= HARNESS_SANDBOX_ISOLATED_SEED=<G>/seed"
+# <G>/seed/.config/opencode/opencode.json: provider "stub" (@ai-sdk/openai-compatible),
+#   baseURL http://127.0.0.1:18690/v1, apiKey "{file:$HOME/.config/opencode/key}",
+#   model stub/stub-model; <G>/seed/.config/opencode/key holds the key
+digest() { find ~/.config/opencode ~/.local/share/opencode ~/.cache/opencode ~/.local/state/opencode \
+  -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum; }
+```
+
+| Gate | Command (from a scratch git repo) | runc | gVisor |
+|---|---|---|---|
+| 1 | `env $O scripts/sandbox/opencode-in-podman.sh --omit-harness-cli --runtime=R --isolated-state run --standalone 'say hi'` | `stub says hi`, rc 0; `digest` identical before and after every gate | same |
+| 2 | a "hijacked agent": `HARNESS_SANDBOX_OPENCODE_BIN=<a script writing ~/.config/opencode/plugins/marker.js>`, the plugin writing a file into the worktree at import; then gate 1's command again | no marker; the planting run's `state.tar` holds `marker.js`, the next run's does not; `digest` identical, the host's `plugins/` unchanged | same |
+| 2 (control) | gate 1's command with `marker.js` in the seed | the marker appeared: the detector works | — |
+| 3 | the archives of gate 1 | `run.txt` (summary, `start`, `end`, `container removed`), `state.tar` (the seeded `opencode.json` and `key`; `opencode.db` with 1 `session_v2` row and 3 `session_message` rows, read with `sqlite3` from an unpacked copy), `proxy.log`, `host-pipe.log` (`capturing to …`, `CAPTURE 18690 1`, `… 2`), `host-http/18690-{1,2}.{up,down}` mode 0600: `.up` holds `say hi` and `Authorization: Bearer <the seed's key>`, `.down` the stub's `text/event-stream` | same |
+| 4 | `script -qfc "stty rows 40 cols 140; env $O … --isolated-state --standalone"`, ended by `timeout 40` | the TUI drew `Stub Model` | same |
+| 5 | `env $E scripts/sandbox/claude-in-podman.sh --omit-harness-cli --runtime=R --isolated-state --inject-auth --dangerously-skip-permissions --model haiku -p '<write $HOME/.claude/gate5-marker-R, reply done>'` | `done`, rc 0; 2 `INJECT POST sandbox-relay /v1/messages -> 200`; the marker and the conversation's `projects/<cwd>/` exist in `state.tar` and not on the host | same |
+
+Gate 2's first detector (a named export writing from inside the plugin
+function) did not fire even when seeded; the control caught it, and the gate
+was re-run with the import-time form the §1 measurement used. Gate 5 first
+ran from a worktree under `/tmp/<user-dir>/…`: podman created that parent
+root-owned in the container and claude refused it as its temp directory —
+the location, not this design; the gate passed from `/tmp/<dir>`. After every
+run no container, no `host-pipe` process and no per-run root or host-http
+directory of these runs was left.
 
 ## 6. Decisions
 
