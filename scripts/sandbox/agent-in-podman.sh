@@ -182,6 +182,13 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 # with a systemd user scope (see "Container memory bound" below). Override the
 # limit with HARNESS_SANDBOX_MEMORY in the runner's env; "none" removes the
 # bound, and a zero size is refused.
+#
+# CPU and processes are unbounded by default (podman's own default of 2048
+# processes applies under runc). HARNESS_SANDBOX_CPUS=N (e.g. 1.5) bounds CPU:
+# --cpus under runc, CPUQuota= on the systemd scope under gVisor.
+# HARNESS_SANDBOX_PIDS=N bounds processes under runc (--pids-limit); under
+# gVisor nothing can (the agent's processes are not host tasks), so it is
+# reported ignored and the memory bound is what stops a fork bomb.
 # Agent selection comes from ARGV[0], not from a flag, and that is load-bearing.
 # The runner builds a fresh interactive launch as bin + args with NO argv
 # template at all (runner/agent_command.go buildInteractiveArgs returns `extra`
@@ -413,6 +420,28 @@ if [ "$mem_limit" != none ] &&
   echo "[agent-in-podman] HARNESS_SANDBOX_MEMORY=$mem_limit: not a size above zero (want e.g. 3g, 512m, or none)" >&2
   exit 2
 fi
+# CPU and process limits (the runner's env; unset or "none" = no limit of ours).
+cpu_limit="${HARNESS_SANDBOX_CPUS:-}"
+[ "$cpu_limit" = none ] && cpu_limit=""
+cpu_quota=""
+if [ -n "$cpu_limit" ]; then
+  cpu_pct=""
+  if [[ "$cpu_limit" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+    cpu_pct=$(awk -v c="$cpu_limit" 'BEGIN { printf "%d", c * 100 + 0.5 }')
+  fi
+  if [ -z "$cpu_pct" ] || [ "$cpu_pct" -lt 1 ]; then
+    echo "[agent-in-podman] HARNESS_SANDBOX_CPUS=$cpu_limit: not a number of CPUs of 0.01 or more (want e.g. 2, 1.5, or none)" >&2
+    exit 2
+  fi
+  cpu_quota="${cpu_pct}%"
+fi
+pids_limit="${HARNESS_SANDBOX_PIDS:-}"
+[ "$pids_limit" = none ] && pids_limit=""
+if [ -n "$pids_limit" ] && { [[ ! "$pids_limit" =~ ^[0-9]+$ ]] || [[ "$pids_limit" =~ ^0+$ ]]; }; then
+  echo "[agent-in-podman] HARNESS_SANDBOX_PIDS=$pids_limit: not a whole number above zero (want e.g. 512, or none)" >&2
+  exit 2
+fi
+pids_shown="$pids_limit"
 case "$runtime" in
   runc) ;;
   gvisor)
@@ -448,6 +477,12 @@ case "$runtime" in
     #     cgroup, so a runner restart would otherwise leave the sandbox running
     #     with no reaper. Bound, it stops with the unit, as a runc task does.
     #     Measured: stopping the unit left no container and no sentry.
+    # Processes: the agent's run inside the sentry, so no host limit counts them.
+    if [ -n "$pids_limit" ]; then
+      echo "[agent-in-podman] warning: HARNESS_SANDBOX_PIDS=$pids_limit has no effect under --runtime=gvisor (its processes are not host tasks); the memory bound is what stops a runaway fork" >&2
+      pids_shown="$pids_limit(ignored)"
+    fi
+    declare -a scope_props=()
     if [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; then
       mem_systemd=$(printf %s "$mem_limit" | sed 's/[bB]$//; s/k$/K/; s/m$/M/; s/g$/G/')
       # The probe creates a scope with the same bound and reads memory.max back
@@ -459,8 +494,23 @@ case "$runtime" in
         echo "[agent-in-podman] --runtime=gvisor bounds memory with a systemd user scope and could not create one that enforces it (memory.max read '$mem_max'); set HARNESS_SANDBOX_MEMORY=none to start without a bound" >&2
         exit 2
       fi
+      scope_props+=( -p "MemoryMax=$mem_systemd" -p MemorySwapMax=0 )
+    fi
+    # CPU: the sentry runs every process of the sandbox, so a quota on the scope
+    # bounds them all. Probed like memory: a manager without the cpu controller
+    # delegated would accept CPUQuota= and enforce nothing.
+    if [ -n "$cpu_quota" ]; then
+      cpu_max=$(systemd-run --user --scope --quiet --collect -p "CPUQuota=$cpu_quota" \
+        sh -c 'cat "/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)/cpu.max"') || cpu_max=""
+      if [[ ! "$cpu_max" =~ ^[0-9]+\ [0-9]+$ ]]; then
+        echo "[agent-in-podman] --runtime=gvisor bounds CPU with a systemd user scope and could not create one that enforces it (cpu.max read '$cpu_max'); unset HARNESS_SANDBOX_CPUS to start without a bound" >&2
+        exit 2
+      fi
+      scope_props+=( -p "CPUQuota=$cpu_quota" )
+    fi
+    if [ "${#scope_props[@]}" -gt 0 ]; then
       scope_unit=$(sed -n 's|^0::.*/\([^/]*\.service\)$|\1|p' /proc/self/cgroup)
-      SCOPE=( systemd-run --user --scope --quiet --collect -p "MemoryMax=$mem_systemd" -p MemorySwapMax=0 )
+      SCOPE=( systemd-run --user --scope --quiet --collect "${scope_props[@]}" )
       # From systemd 254 systemd-run expands ${NAME} in the command line, a
       # scope's included (measured on 262: an argument `${X}` arrived empty), so
       # the agent's own argv would be rewritten with the host's environment.
@@ -1706,6 +1756,11 @@ declare -a MEMLIMIT=()
 if [ "$runtime" = runc ] && [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; then
   MEMLIMIT=( --memory "$mem_limit" --memory-swap "$mem_limit" )
 fi
+# CPU and process limits under runc (under gVisor: the scope above, or nothing).
+if [ "$runtime" = runc ]; then
+  if [ -n "$cpu_limit" ]; then MEMLIMIT+=( --cpus "$cpu_limit" ); fi
+  if [ -n "$pids_limit" ]; then MEMLIMIT+=( --pids-limit "$pids_limit" ); fi
+fi
 
 # Host HTTP services: start the host pipe (validated above). Last before the
 # summary, so no refusal can come after it; its own failure removes what this
@@ -1761,7 +1816,7 @@ if [ -n "$host_http_spec" ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 

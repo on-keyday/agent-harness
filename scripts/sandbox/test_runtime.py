@@ -56,7 +56,10 @@ if sys.argv[0].endswith("systemd-run"):
     # The wrapper's probe reads memory.max back from inside the scope; the stub
     # answers for it (the podman exec carries no `sh`).
     if rc == 0 and "sh" in sys.argv[1:]:
-        print(os.environ.get("STUB_MEMORY_MAX", "3221225472"))
+        if any("cpu.max" in a for a in sys.argv[1:]):
+            print(os.environ.get("STUB_CPU_MAX", "150000 100000"))
+        else:
+            print(os.environ.get("STUB_MEMORY_MAX", "3221225472"))
     sys.exit(rc)
 sys.exit(0)
 """
@@ -385,6 +388,71 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.systemd_calls(calls))
 
+
+    # --- CPU and process limits (HARNESS_SANDBOX_CPUS / _PIDS) ---------------
+
+    def test_runc_cpu_and_pids_limits(self):
+        result, calls = self.run_wrapper(env_extra={"HARNESS_SANDBOX_CPUS": "1.5", "HARNESS_SANDBOX_PIDS": "256"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = self.podman_run(calls)
+        self.assertEqual(argv[argv.index("--cpus") + 1], "1.5")
+        self.assertEqual(argv[argv.index("--pids-limit") + 1], "256")
+        self.assertIn(" cpus=1.5 pids=256", self.summary(result.stderr))
+
+    def test_limits_unset_change_nothing(self):
+        for env in ({}, {"HARNESS_SANDBOX_CPUS": "none", "HARNESS_SANDBOX_PIDS": "none"}):
+            with self.subTest(env=env):
+                if self.log.exists():
+                    self.log.unlink()
+                result, calls = self.run_wrapper(env_extra=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                argv = self.podman_run(calls)
+                self.assertNotIn("--cpus", argv)
+                self.assertNotIn("--pids-limit", argv)
+                self.assertNotIn(" cpus=", self.summary(result.stderr))
+                self.assertNotIn(" pids=", self.summary(result.stderr))
+
+    def test_bad_limits_refused(self):
+        for name, value in (("HARNESS_SANDBOX_CPUS", "0"), ("HARNESS_SANDBOX_CPUS", "0.0"),
+                            ("HARNESS_SANDBOX_CPUS", "-1"), ("HARNESS_SANDBOX_CPUS", "1.5.2"),
+                            ("HARNESS_SANDBOX_CPUS", "two"), ("HARNESS_SANDBOX_PIDS", "0"),
+                            ("HARNESS_SANDBOX_PIDS", "1.5"), ("HARNESS_SANDBOX_PIDS", "many")):
+            with self.subTest(name=name, value=value):
+                if self.log.exists():
+                    self.log.unlink()
+                result = self.refused(env_extra={name: value})
+                self.assertIn(f"{name}={value}", result.stderr)
+
+    def test_gvisor_cpu_limit_is_a_scope_quota(self):
+        result, calls = self.run_wrapper("--runtime=gvisor", env_extra={"HARNESS_SANDBOX_CPUS": "2"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sc = self.scope_call(calls)
+        head = sc[:sc.index("--")]
+        self.assertIn("CPUQuota=200%", head)
+        self.assertIn("MemoryMax=3G", head)
+        self.assertNotIn("--cpus", sc)
+        self.assertIn(" cpus=2", self.summary(result.stderr))
+
+    def test_gvisor_cpu_limit_without_memory_bound_still_scopes(self):
+        result, calls = self.run_wrapper("--runtime=gvisor", env_extra={
+            "HARNESS_SANDBOX_CPUS": "0.5", "HARNESS_SANDBOX_MEMORY": "none"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sc = self.scope_call(calls)
+        head, tail = sc[:sc.index("--")], sc[sc.index("--") + 1:]
+        self.assertIn("CPUQuota=50%", head)
+        self.assertFalse([a for a in head if a.startswith("MemoryMax=")])
+        self.assertEqual(tail[:2], ["podman", "--cgroup-manager=cgroupfs"])
+
+    def test_gvisor_unenforced_cpu_quota_refused(self):
+        result = self.refused("--runtime=gvisor", env_extra={"HARNESS_SANDBOX_CPUS": "1", "STUB_CPU_MAX": "max 100000"})
+        self.assertIn("HARNESS_SANDBOX_CPUS", result.stderr)
+
+    def test_gvisor_pids_limit_is_reported_ignored(self):
+        result, calls = self.run_wrapper("--runtime=gvisor", env_extra={"HARNESS_SANDBOX_PIDS": "256"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("--pids-limit", self.scope_call(calls))
+        self.assertIn("HARNESS_SANDBOX_PIDS", result.stderr)
+        self.assertIn(" pids=256(ignored)", self.summary(result.stderr))
 
     # --- the proxy log: readable, never writable, from inside ----------------
 

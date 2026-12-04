@@ -134,6 +134,28 @@ a cold `go build ./...` ≈ 0.9 GB and the agent itself ≈ 0.6 GB, so 3g leaves
 headroom. The persistent cache is still the mitigation for repeat builds; on a
 memory-tight host also bound the build itself (`GOMAXPROCS=2 go build -p 2 ./...`).
 
+## CPU and process limits (`HARNESS_SANDBOX_CPUS`, `HARNESS_SANDBOX_PIDS`, opt-in, per slot)
+
+Unset, the wrapper bounds neither: CPU is unlimited, and processes get
+podman's own default of 2048 under runc and no limit at all under gVisor
+(measured 2026-12-05: 120 processes started under gVisor even with
+`--pids-limit 50`). Set them in the runner's environment, like
+`HARNESS_SANDBOX_MEMORY`; `none` states the default.
+
+| | runc | gVisor |
+|---|---|---|
+| `HARNESS_SANDBOX_CPUS=N` (e.g. `1.5`) | `--cpus N` | `CPUQuota=N×100%` on the systemd scope (created for it even under `HARNESS_SANDBOX_MEMORY=none`), probed first like the memory bound: a scope whose `cpu.max` does not read back a quota exits 2 |
+| `HARNESS_SANDBOX_PIDS=N` | `--pids-limit N` | **no effect**: the agent's processes run inside the sentry and are not host tasks, so neither podman's limit nor the scope's `TasksMax=` counts them. The wrapper warns and the log line reads `pids=N(ignored)`; the memory bound is what ends a runaway fork there (the whole session) |
+
+Measured 2026-12-05 through the wrapper: a fixed shell loop took 1.45s under
+gVisor and 3.52s with `HARNESS_SANDBOX_CPUS=0.5` (runc: 1.48s and 3.45s); under
+runc the container's `cpu.max` read `100000 100000` for `=1` and `pids.max`
+`64` for `HARNESS_SANDBOX_PIDS=64`, and forks past it failed. A value that is
+not a number of CPUs of 0.01 or more, or not a whole number of processes above
+zero, exits 2. The log line adds `cpus=N` and `pids=N` when set. A limit set
+too low fails parallel builds (`cargo -j`, node workers) at fork or slows them
+down; it protects the host and the other tasks, not the task's own tree.
+
 ## gVisor runtime (`--runtime=gvisor`, opt-in)
 
 `--agent-arg --runtime=gvisor` runs the container under gVisor's `runsc`
