@@ -135,6 +135,17 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 #                       still work. Nothing to do outside a git checkout (the
 #                       log line then reads git=none). See "git directories"
 #                       below and docs/sandbox-security.md.
+#   --writable=DIR[,DIR...]  mount the task's tree READ-ONLY and only these
+#                       directories under it writable (repeatable; relative to
+#                       the tree, created when missing). The agent then cannot
+#                       create or change anything else in the tree, AGENTS.md,
+#                       opencode.json and .opencode/ included. Read-only paths
+#                       inside a writable tree would not hold: a parent can be
+#                       renamed away and the path made again. An absolute path,
+#                       '..', a colon, the whole tree, anything under .git
+#                       (git directories follow --git-readonly) and a path that
+#                       resolves outside the tree exit 2. See
+#                       docs/sandbox-security.md.
 #   --runtime=NAME      the OCI runtime: runc (podman's default, and ours) or
 #                       gvisor (runsc: the agent's syscalls are served by gVisor's
 #                       sentry instead of the host kernel). runsc is
@@ -200,6 +211,7 @@ inject_auth=0
 history_window=0
 isolated_state=0
 git_readonly=0
+declare -a writable_raw=()
 memory_seed=""
 allow_userns=0
 runtime_flag=""
@@ -234,6 +246,8 @@ for a in "$@"; do
     --history-window)   history_window=1 ;;
     --isolated-state)   isolated_state=1 ;;
     --git-readonly)     git_readonly=1 ;;
+    --writable=?*)      writable_raw+=( "${a#*=}" ) ;;
+    --writable|--writable=) echo "[agent-in-podman] --writable needs a value: --writable=src" >&2; exit 2 ;;
     --memory-seed=?*)
       [ -z "$memory_seed" ] || { echo "[agent-in-podman] --memory-seed may be given only once" >&2; exit 2; }
       memory_seed="${a#*=}" ;;
@@ -287,6 +301,39 @@ if [ -n "$memory_seed" ]; then
     memory_refuse "directory needs MEMORY.md or _index.md: $memory_seed"
   MEMORY=( -v "$memory_seed:/run/harness-memory:ro" --env HARNESS_MEMORY_DIR=/run/harness-memory )
   memory_mode="seed:$memory_seed"
+fi
+
+# --writable: each entry resolved against the tree and checked before anything
+# is created; the directories are made and mounted with the tree below.
+declare -a WRITABLE=()
+writable_shown=""
+if [ "${#writable_raw[@]}" -gt 0 ]; then
+  writable_refuse() { echo "[agent-in-podman] --writable: $1" >&2; exit 2; }
+  wt_real=$(readlink -f -- "$WT")
+  for raw in "${writable_raw[@]}"; do
+    rest="$raw"
+    while :; do
+      entry="${rest%%,*}"
+      [ -n "$entry" ] || writable_refuse "empty entry in '$raw'"
+      case "$entry" in *:*|*$'\n'*) writable_refuse "'$entry' contains a colon or newline" ;; esac
+      case "$entry" in /*) writable_refuse "'$entry' must be relative to the task's tree" ;; esac
+      case "/$entry/" in */../*) writable_refuse "'$entry' contains '..'" ;; esac
+      resolved=$(readlink -m -- "$wt_real/$entry")
+      [ "$resolved" != "$wt_real" ] || writable_refuse "'$entry' names the whole tree; leave --writable out instead"
+      case "$resolved" in "$wt_real"/*) ;; *) writable_refuse "'$entry' resolves outside the task's tree ($resolved)" ;; esac
+      rel="${resolved#"$wt_real"/}"
+      case "$rel" in .git|.git/*) writable_refuse "'$entry' is under .git; git directories follow --git-readonly" ;; esac
+      [ ! -e "$resolved" ] || [ -d "$resolved" ] || writable_refuse "'$entry' is not a directory"
+      seen=0
+      for w in "${WRITABLE[@]}"; do [ "$w" = "$resolved" ] && seen=1; done
+      if [ "$seen" = 0 ]; then
+        WRITABLE+=( "$resolved" )
+        writable_shown="${writable_shown:+$writable_shown,}$rel"
+      fi
+      [ "$rest" != "${rest#*,}" ] || break
+      rest="${rest#*,}"
+    done
+  done
 fi
 
 # A contradictory pair is refused rather than settled by order: these flags
@@ -941,6 +988,9 @@ linked_wt=0
 git_mode=""
 mount_rw() { MOUNTS+=( -v "$1:$1" ); }
 mount_ro() { MOUNTS+=( -v "$1:$1:ro" ); }
+# The task's tree: read-only under --writable, its listed directories mounted
+# writable over it after this block.
+mount_tree() { if [ "${#WRITABLE[@]}" -gt 0 ]; then mount_ro "$1"; else mount_rw "$1"; fi; }
 if gitdir=$(git -C "$WT" rev-parse --absolute-git-dir 2>/dev/null) &&
    common=$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
   gitdir=$(readlink -f "$gitdir"); common=$(readlink -f "$common")
@@ -957,14 +1007,16 @@ if gitdir=$(git -C "$WT" rev-parse --absolute-git-dir 2>/dev/null) &&
       mount_rw "$gitdir"
       for f in commondir gitdir; do [ -f "$gitdir/$f" ] && mount_ro "$gitdir/$f"; done
     fi
-    mount_rw "$WT"
+    mount_tree "$WT"
     [ -f "$WT/.git" ] && mount_ro "$WT/.git"
   else
-    mount_rw "$root"
-    case "$WT/" in "$root"/*) ;; *) mount_rw "$WT" ;; esac
+    mount_tree "$root"
+    case "$WT/" in "$root"/*) ;; *) mount_tree "$WT" ;; esac
     if [ "$git_readonly" = 1 ]; then
       mount_ro "$common"
     else
+      # A read-only tree would take .git with it; it keeps the writes it had.
+      [ "${#WRITABLE[@]}" -gt 0 ] && mount_rw "$common"
       mount_ro "$common/config"
       [ -d "$common/hooks" ] && mount_ro "$common/hooks"
     fi
@@ -972,9 +1024,13 @@ if gitdir=$(git -C "$WT" rev-parse --absolute-git-dir 2>/dev/null) &&
   [ "$git_readonly" = 1 ] && git_mode=ro
 else
   SEED_PATHS+=( "$WT" )
-  mount_rw "$WT"
+  mount_tree "$WT"
   [ "$git_readonly" = 1 ] && git_mode=none
 fi
+for d in "${WRITABLE[@]}"; do
+  mkdir -p -- "$d"
+  mount_rw "$d"
+done
 
 # Auth. Three modes, and which are AVAILABLE is a property of the agent (table):
 #
@@ -1690,7 +1746,7 @@ if [ -n "$host_http_spec" ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${git_mode:+ git=$git_mode}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 

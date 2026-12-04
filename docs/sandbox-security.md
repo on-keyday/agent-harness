@@ -38,6 +38,21 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   removed); the host reads them and commits. Ask the agent not to commit, or
   it reports the failure. The log line reads `git=ro`, or `git=none` outside
   a git checkout.
+- **The task's tree, writable only where listed (`--writable=DIR[,DIR...]`,
+  opt-in):** the tree is mounted read-only and each listed directory under it
+  writable (relative to the tree, created when missing, repeatable). The agent
+  cannot create or change anything else there — `AGENTS.md`, `opencode.json`,
+  `.opencode/`, a `Makefile` — and cannot move or remove a listed directory
+  (measured 2026-12-05, runc and gVisor: writing `src/` worked, writing
+  `AGENTS.md`, `mkdir .opencode`, `mv src` and `rm -rf src` failed with
+  "Read-only file system"). It is an allowlist because a denylist does not
+  hold: a read-only path inside a writable tree resists writes and renames
+  (EBUSY), but its parent can be renamed away and the path made again
+  (measured the same day: `mv .opencode .x` then a new
+  `.opencode/plugins/p.js` worked in both runtimes). git directories keep
+  their own rule (`--git-readonly`); an entry under `.git`, an absolute path,
+  `..`, the whole tree and a path resolving outside it exit 2. The log line
+  reads `writable=<dirs>`.
 - **User namespaces: refused unless `--allow-userns`.** podman's default
   seccomp profile lets a process create user namespaces, nested ones included
   (measured two levels below the container, uid 0 in each). Inside one, an
@@ -335,7 +350,7 @@ is inside, not by the sandbox.
 | 4 | Other ports on the host's loopback, the LAN, the internet | closed | the agent uid has no raw egress, the proxy allows no host, and the host HTTP pipe opens only the listed ports | measured with the host HTTP pipe (see above) |
 | 5 | The listed port | open by design | everything behind it, every path unless the slot set a prefix: the model server's other endpoints included. Give the prefix the agent needs (`PORT/v1`) | reasoning |
 | 6 | The reply | open by design | whatever consumes it gets anything the agent can read: the request, the worktree, the seed's contents including the model key. Keep the seed and the worktree to what the job needs | reasoning |
-| 7 | The worktree, from one run to the next | closed across tasks; open within one | opencode loads every file in `.opencode/plugin/` and `.opencode/plugins/` under its cwd at startup, so a file planted there runs in the next opencode started in that worktree, sandboxed or on the host. Instruction files the agent reads (`AGENTS.md` and the like) carry text the same way. A new task gets a new worktree, cut from the repo's `HEAD`; without `--git-readonly` the agent can commit what it planted and point the branch `HEAD` names at that commit (row "git directories" above), and the next task starts from it. Still open: a resumed task, NoWorktree mode, and anyone running an agent in that worktree on the host | plugins measured 2026-12-05, opencode 2.4.2; instruction files not measured |
+| 7 | The worktree, from one run to the next | closed across tasks; open within one | opencode loads every file in `.opencode/plugin/` and `.opencode/plugins/` under its cwd at startup, so a file planted there runs in the next opencode started in that worktree, sandboxed or on the host. Instruction files the agent reads (`AGENTS.md` and the like) carry text the same way. A new task gets a new worktree, cut from the repo's `HEAD`; without `--git-readonly` the agent can commit what it planted and point the branch `HEAD` names at that commit (row "git directories" above), and the next task starts from it. Still open: a resumed task, NoWorktree mode, and anyone running an agent in that worktree on the host — unless `--writable` lists only directories no agent reads its config or instructions from, which closes it within one task too | plugins measured 2026-12-05, opencode 2.4.2; instruction files not measured |
 | 8 | The host kernel | narrowed | gVisor's sentry serves the agent's syscalls, and a bug in it is a way out. `host-uds=open` is on for the host HTTP sockets, which sit in a directory only the proxy uid may enter | see "Kernel" above |
 | 9 | Whoever reads the archive | open | `state.tar` and `host-http/` hold the attacker's text and the model key. An LLM asked to read them takes that text as input; `state.tar` must never become an agent's home | reasoning |
 | 10 | Load | partly bounded | memory is bounded (3g, a systemd scope under gVisor); the wrapper sets no CPU or process limit, and the model server's capacity is shared with whatever else uses it | read from the wrapper |
