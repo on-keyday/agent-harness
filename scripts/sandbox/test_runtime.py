@@ -49,6 +49,9 @@ if sys.argv[0].endswith("podman") and sys.argv[1:3] == ["image", "inspect"]:
     # The image's labels / env, as the wrapper's --format asks for them.
     print(os.environ.get("STUB_IMAGE_INSPECT", ""))
 if sys.argv[0].endswith("systemd-run"):
+    if sys.argv[1:] == ["--version"]:
+        print(os.environ.get("STUB_SYSTEMD_VERSION", "systemd 262 (262.2-1)"))
+        sys.exit(0)
     rc = int(os.environ.get("STUB_SYSTEMD_RC", "0"))
     # The wrapper's probe reads memory.max back from inside the scope; the stub
     # answers for it (the podman exec carries no `sh`).
@@ -335,6 +338,22 @@ class RuntimeTests(unittest.TestCase):
         head = sc[:sc.index("--")]
         self.assertFalse([a for a in head if a.startswith(("BindsTo=", "After="))])
         self.assertIn(" bind=none", self.summary(result.stderr))
+
+    def test_gvisor_scope_does_not_expand_the_agents_argv(self):
+        # systemd-run expands ${NAME} in a scope's command line (systemd 254
+        # onward, measured on 262): an agent argument holding ${...} would reach
+        # the agent with the HOST's value, or empty.
+        result, calls = self.run_wrapper("--runtime=gvisor", "-c", "echo ${HOME}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sc = self.scope_call(calls)
+        self.assertIn("--expand-environment=no", sc[:sc.index("--")])
+        self.assertIn("echo ${HOME}", sc)
+
+    def test_gvisor_scope_on_old_systemd_omits_the_flag(self):
+        # Before 254 systemd-run has no such option and would refuse it.
+        result, calls = self.run_wrapper("--runtime=gvisor", env_extra={"STUB_SYSTEMD_VERSION": "systemd 252 (252.30-1)"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("--expand-environment=no", self.scope_call(calls))
 
     def test_gvisor_memory_units_converted(self):
         for given, want in (("512m", "MemoryMax=512M"), ("1073741824", "MemoryMax=1073741824"), ("2G", "MemoryMax=2G")):

@@ -179,6 +179,11 @@ it, and the entrypoint will not start the agent.
   that cannot enforce it (no memory controller delegated: the bound would be
   accepted and ignored) or is unreachable → exit 2.
   `HARNESS_SANDBOX_MEMORY=none` starts without a bound.
+  From systemd 254 `systemd-run` expands `${NAME}` in the command it runs,
+  and the agent's argv is part of it: until 2026-12-05 an argument holding
+  `${…}` reached the agent with the host's value, or empty (measured on
+  systemd 262). The scope now gets `--expand-environment=no` when
+  `systemd-run --version` reads 254 or later; older ones have no such option.
 - **A runner restart still ends the task.** The scope is `BindsTo=` the
   `.service` unit the wrapper runs in (read from `/proc/self/cgroup`), so
   stopping or restarting the unit stops the sandbox (measured both with a

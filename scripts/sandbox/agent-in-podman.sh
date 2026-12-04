@@ -461,6 +461,12 @@ case "$runtime" in
       fi
       scope_unit=$(sed -n 's|^0::.*/\([^/]*\.service\)$|\1|p' /proc/self/cgroup)
       SCOPE=( systemd-run --user --scope --quiet --collect -p "MemoryMax=$mem_systemd" -p MemorySwapMax=0 )
+      # From systemd 254 systemd-run expands ${NAME} in the command line, a
+      # scope's included (measured on 262: an argument `${X}` arrived empty), so
+      # the agent's own argv would be rewritten with the host's environment.
+      # Older systemd-run has no such option and refuses it.
+      sd_version=$(systemd-run --version 2>/dev/null | sed -n '1s/^systemd \([0-9][0-9]*\).*/\1/p')
+      if [ -n "$sd_version" ] && [ "$sd_version" -ge 254 ]; then SCOPE+=( --expand-environment=no ); fi
       if [ -n "$scope_unit" ]; then SCOPE+=( -p "BindsTo=$scope_unit" -p "After=$scope_unit" ); fi
       SCOPE+=( -- )
       PODMAN_GLOBAL=( --cgroup-manager=cgroupfs "${PODMAN_GLOBAL[@]}" )
