@@ -152,6 +152,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "host-http-spec" {
 		os.Exit(runHostHTTPSpec(os.Args[2:]))
 	}
+	// The host half of HARNESS_SANDBOX_HOST_HTTP (hostpipe_unix.go).
+	if len(os.Args) > 1 && os.Args[1] == "host-pipe" {
+		os.Exit(runHostPipe(os.Args[2:]))
+	}
 	bind := os.Getenv("SANDBOX_PROXY_BIND")
 	if bind == "" {
 		bind = "127.0.0.1"
@@ -386,17 +390,24 @@ func tunnel(client, upstream net.Conn, idle time.Duration, target string) {
 // deadline of the peer it was forwarded to, which is what makes the window
 // bound the TUNNEL instead of one half of it. Both peers silent is still
 // reclaimed — that is the case the window exists for.
+//
+// idle <= 0 sets no deadline at all (the host pipe: a model's silence before
+// its first byte is not a dead peer). Not now+0, which times out at once.
 func copyIdle(dst, src net.Conn, idle time.Duration) (int64, error) {
 	buf := make([]byte, 32<<10)
 	var total int64
 	for {
-		if err := src.SetReadDeadline(time.Now().Add(idle)); err != nil {
-			return total, err
+		if idle > 0 {
+			if err := src.SetReadDeadline(time.Now().Add(idle)); err != nil {
+				return total, err
+			}
 		}
 		n, rerr := src.Read(buf)
 		if n > 0 {
-			if err := dst.SetWriteDeadline(time.Now().Add(idle)); err != nil {
-				return total, err
+			if idle > 0 {
+				if err := dst.SetWriteDeadline(time.Now().Add(idle)); err != nil {
+					return total, err
+				}
 			}
 			if _, werr := dst.Write(buf[:n]); werr != nil {
 				return total, werr
@@ -404,7 +415,9 @@ func copyIdle(dst, src net.Conn, idle time.Duration) (int64, error) {
 			total += int64(n)
 			// Deadline setters are goroutine-safe, and one set while a Read is
 			// already blocked re-arms that Read rather than waiting it out.
-			_ = dst.SetReadDeadline(time.Now().Add(idle))
+			if idle > 0 {
+				_ = dst.SetReadDeadline(time.Now().Add(idle))
+			}
 		}
 		if rerr != nil {
 			if errors.Is(rerr, io.EOF) {
