@@ -55,7 +55,8 @@ agent binary. Absent the flag the container is byte-identical to today's.
 A toolchain is a named entry in `scripts/sandbox/toolchains.json`: host mounts
 (a path, `ro` or `rw`, optionally created if missing), env, an optional host
 `probe` whose JSON output fills `{PLACEHOLDER}`s, and an optional
-`allow_domains`. Override the file for a slot with
+`allow_domains`. Two placeholders are built in: `{HOME}`, and `{CPUS}`, the
+slot's CPU limit for a tool's job count (see [CPU and process limits](#cpu-and-process-limits-harness_sandbox_cpus-harness_sandbox_pids-opt-in-per-slot)). Override the file for a slot with
 `HARNESS_SANDBOX_TOOLCHAINS=/path/to/toolchains.json` in the runner's
 environment. The config is trusted input: its probe runs on the host as the
 host user, so treat it like the wrapper itself.
@@ -165,10 +166,16 @@ memory limit 16 GB and no CPU quota). Running runsc with real cgroups instead
 of `ignore-cgroups` fails rootless (podman passes it no cgroup path). Under runc
 `nproc` and `MemTotal` show the host too, but the container's cgroup files
 carry both limits, which cgroup-aware tools read.
-- **CPU:** when `HARNESS_SANDBOX_CPUS` is set, the container gets
-  `CARGO_BUILD_JOBS` and `GOMAXPROCS` at the limit rounded up (`1.5` → `2`),
-  in both runtimes, so cargo and Go do not start one job per host CPU against
-  the quota. Other tools still size themselves by the host's count. (Pinning
+- **CPU:** a [toolchain](#toolchains---toolchainname-opt-in) entry hands
+  the limit to its tools through the `{CPUS}` placeholder: the limit rounded
+  up (`1.5` → `2`), allowed in `env` only, and the entry's line left out when
+  no limit is set. The shipped `rust` entry sets `CARGO_BUILD_JOBS={CPUS}` and
+  `go` sets `GOMAXPROCS={CPUS}`, in both runtimes, so cargo and Go do not start
+  one job per host CPU against the quota (measured under gVisor with
+  `HARNESS_SANDBOX_CPUS=1.5`: `nproc` 4, `CARGO_BUILD_JOBS=2`). The wrapper
+  sets no tool's variable itself; a tool no entry covers still sizes itself by
+  the host's count, and a new entry adds its own line (`UV_THREADPOOL_SIZE`,
+  `MAKEFLAGS=-j{CPUS}`, …). (Pinning
   the sandbox to that many cores would fix `nproc` itself — gVisor follows
   its CPU affinity — at the cost of sandboxes crowding the same cores.)
 - **Memory:** nothing tells the agent. A tool that sizes itself by total

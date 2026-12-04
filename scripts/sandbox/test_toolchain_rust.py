@@ -60,6 +60,15 @@ class RustToolchainTests(unittest.TestCase):
         self.assertIn("CARGO_NET_OFFLINE=true", tokens)
         self.assertIn(f"PATH={self.sysroot}/bin:/usr/bin:/bin", tokens)
 
+    def test_cpu_limit_becomes_cargo_build_jobs(self):
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(self.tmp), "CARGO_HOME": str(self.cargo_home)}
+        for extra, want in ((("--cpus", "2"), ["CARGO_BUILD_JOBS=2"]), ((), [])):
+            with self.subTest(extra=extra):
+                result = subprocess.run([sys.executable, str(HELPER), "--config", str(CONFIG), "--name", "rust", *extra],
+                                        cwd=self.tree, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([t for t in result.stdout.split("\0") if t.startswith("CARGO_BUILD_JOBS=")], want)
+
     def test_probe_ignores_the_trees_toolchain_file(self):
         self.resolve(path_has_rustc=True)
         cwd, auto_install = self.cwd_log.read_text().splitlines()

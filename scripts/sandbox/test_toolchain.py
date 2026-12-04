@@ -65,6 +65,32 @@ class ToolchainTests(unittest.TestCase):
             self.assertIn(reason, result.stderr)
         return result
 
+    # --- {CPUS}: the slot's CPU limit, for the tools' job counts -------------
+
+    def tokens(self, result):
+        return [t for t in result.stdout.split("\0") if t]
+
+    def test_cpus_placeholder_fills_env(self):
+        config = self.write({"go": self.entry(env={"GOROOT": "{GOROOT}", "GOMAXPROCS": "{CPUS}"})})
+        result = self.invoke("go", config=config, extra=("--cpus", "3"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("GOMAXPROCS=3", self.tokens(result))
+
+    def test_cpus_unset_leaves_the_entry_out(self):
+        config = self.write({"go": self.entry(env={"GOROOT": "{GOROOT}", "GOMAXPROCS": "{CPUS}"})})
+        result = self.invoke("go", config=config)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tokens = self.tokens(result)
+        self.assertFalse([t for t in tokens if t.startswith("GOMAXPROCS=")], tokens)
+        self.assertIn(f"GOROOT={self.goroot}", tokens)
+
+    def test_cpus_outside_env_is_refused(self):
+        config = self.write({"go": self.entry(path_prepend=["/opt/{CPUS}/bin"])})
+        self.refused("go", config=config, extra=("--cpus", "2"), reason="{CPUS}")
+
+    def test_cpus_must_be_a_positive_integer(self):
+        self.refused("go", extra=("--cpus", "0"), reason="--cpus")
+
     # --- config loading -------------------------------------------------
 
     def test_missing_config_is_a_refusal(self):

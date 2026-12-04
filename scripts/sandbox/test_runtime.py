@@ -455,26 +455,28 @@ class RuntimeTests(unittest.TestCase):
                 self.assertNotIn(" cpus=", self.summary(result.stderr))
                 self.assertNotIn(" pids=", self.summary(result.stderr))
 
-    def test_cpu_limit_reaches_build_tools_as_env(self):
+    def test_cpu_limit_reaches_toolchains_as_cpus(self):
         # gVisor shows the host's CPU count inside whatever the quota (measured
-        # 2026-12-05: nproc 4 under CPUQuota=100%), so cargo and Go are told:
-        # the limit rounded up, in both runtimes alike.
+        # 2026-12-05: nproc 4 under CPUQuota=100%), so a toolchain entry can hand
+        # the limit, rounded up, to its tools through {CPUS}; without a limit the
+        # entry's line is left out. The wrapper itself sets no tool's variable.
+        config = self.tmp / "toolchains.json"
+        config.write_text(json.dumps({"t": {"env": {"JOBS": "{CPUS}", "KEEP": "1"}}}))
         env_value = lambda argv, k: next((a.split("=", 1)[1] for a in argv if a.startswith(k + "=")), None)
-        for rt, cpus, want in (("runc", "1.5", "2"), ("gvisor", "0.5", "1"), ("gvisor", "3", "3")):
+        for rt, cpus, want in (("runc", "1.5", "2"), ("gvisor", "0.5", "1"), ("gvisor", None, None)):
             with self.subTest(runtime=rt, cpus=cpus):
                 if self.log.exists():
                     self.log.unlink()
-                result, calls = self.run_wrapper(f"--runtime={rt}", env_extra={"HARNESS_SANDBOX_CPUS": cpus})
+                extra = {"HARNESS_SANDBOX_TOOLCHAINS": str(config)}
+                if cpus:
+                    extra["HARNESS_SANDBOX_CPUS"] = cpus
+                result, calls = self.run_wrapper(f"--runtime={rt}", "--toolchain=t", env_extra=extra)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 argv = self.podman_run(calls)
-                self.assertEqual(env_value(argv, "CARGO_BUILD_JOBS"), want)
-                self.assertEqual(env_value(argv, "GOMAXPROCS"), want)
-        if self.log.exists():
-            self.log.unlink()
-        result, calls = self.run_wrapper("--runtime=gvisor")
-        argv = self.podman_run(calls)
-        self.assertIsNone(env_value(argv, "CARGO_BUILD_JOBS"))
-        self.assertIsNone(env_value(argv, "GOMAXPROCS"))
+                self.assertEqual(env_value(argv, "JOBS"), want)
+                self.assertEqual(env_value(argv, "KEEP"), "1")
+                self.assertIsNone(env_value(argv, "CARGO_BUILD_JOBS"))
+                self.assertIsNone(env_value(argv, "GOMAXPROCS"))
 
     def test_bad_limits_refused(self):
         for name, value in (("HARNESS_SANDBOX_CPUS", "0"), ("HARNESS_SANDBOX_CPUS", "0.0"),

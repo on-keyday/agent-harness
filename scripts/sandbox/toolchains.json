@@ -30,7 +30,8 @@
       "GOMODCACHE": "{GOMODCACHE}",
       "GOCACHE": "{HOME}/.cache/harness-sandbox/go-build",
       "GOTOOLCHAIN": "local",
-      "GOFLAGS": "-mod=readonly"
+      "GOFLAGS": "-mod=readonly",
+      "GOMAXPROCS": "{CPUS}"
     },
     "path_prepend": [
       "{GOROOT}/bin"
@@ -61,7 +62,8 @@
     ],
     "env": {
       "CARGO_HOME": "{CARGO_HOME}",
-      "CARGO_NET_OFFLINE": "true"
+      "CARGO_NET_OFFLINE": "true",
+      "CARGO_BUILD_JOBS": "{CPUS}"
     },
     "path_prepend": [
       "{SYSROOT}/bin"

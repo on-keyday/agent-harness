@@ -8,13 +8,19 @@ helper runs the entry's host probe, resolves its placeholders, validates
 everything and prints NUL-separated argv tokens on stdout; the wrapper never
 parses the JSON.
 
-    toolchain.py --config FILE --name NAME[,NAME...] [--container-path PATH]
+    toolchain.py --config FILE --name NAME[,NAME...] [--container-path PATH] [--cpus N]
     toolchain.py --config FILE --name NAME[,NAME...] --domains
 
 --domains prints the merged allow_domains as one comma-separated line and runs
 no probes, so the wrapper can fold a toolchain's domains into its allowlist
 before the firewall is built. Every refusal exits 2 with a named reason on
 stderr. See docs/superpowers/specs/2026-11-22-sandbox-toolchain-bridge-design.md.
+
+Two placeholders are built in. {HOME} is the host home. {CPUS} is the slot's
+CPU limit as a whole number (--cpus, from HARNESS_SANDBOX_CPUS rounded up), for
+a tool's job count: gVisor shows the agent the host's CPU count whatever the
+quota. It is allowed in env only, and an env entry using it is left out when
+no limit is set.
 """
 
 from __future__ import annotations
@@ -38,6 +44,10 @@ PROBE_TIMEOUT = 120
 
 class Refusal(Exception):
     """A reason the wrapper prints and exits 2 on."""
+
+
+class CpusUnset(Exception):
+    """An env value names {CPUS} and no CPU limit is set: leave it out."""
 
 
 def refuse(reason: str) -> None:
@@ -109,7 +119,9 @@ def run_probe(name: str, entry: dict) -> dict[str, str]:
     return values
 
 
-def substitute(expression: object, name: str, values: dict[str, str], where: str) -> str:
+def substitute(
+    expression: object, name: str, values: dict[str, str], where: str, cpus: int | None = None, in_env: bool = False
+) -> str:
     if not isinstance(expression, str):
         refuse(f"toolchain {name}: {where} must be a string")
 
@@ -117,6 +129,12 @@ def substitute(expression: object, name: str, values: dict[str, str], where: str
         key = match.group(1)
         if key == "HOME":
             return os.environ.get("HOME") or os.path.expanduser("~")
+        if key == "CPUS":
+            if not in_env:
+                refuse(f"toolchain {name}: {{CPUS}} is for env only, not {where}")
+            if cpus is None:
+                raise CpusUnset
+            return str(cpus)
         if key not in values:
             refuse(f"toolchain {name}: unknown placeholder {{{key}}} in {where}")
         value = values[key]
@@ -206,7 +224,9 @@ def create_mount_dirs(mounts: list[dict]) -> None:
             refuse(f"cannot create mount directory {mount['path']}: {error.strerror or error}")
 
 
-def resolve_env(chosen: list[tuple[str, dict]], values_by_name: dict[str, dict[str, str]]) -> dict[str, str]:
+def resolve_env(
+    chosen: list[tuple[str, dict]], values_by_name: dict[str, dict[str, str]], cpus: int | None = None
+) -> dict[str, str]:
     env: dict[str, str] = {}
     owner: dict[str, str] = {}
     for name, entry in chosen:
@@ -216,7 +236,10 @@ def resolve_env(chosen: list[tuple[str, dict]], values_by_name: dict[str, dict[s
         for key, expression in table.items():
             if not key or "=" in key or "\n" in key:
                 refuse(f"toolchain {name}: env name {key!r} is not a valid name")
-            value = substitute(expression, name, values_by_name[name], f"env.{key}")
+            try:
+                value = substitute(expression, name, values_by_name[name], f"env.{key}", cpus, in_env=True)
+            except CpusUnset:
+                continue
             if key in env and env[key] != value:
                 refuse(
                     f"env {key} is set by {owner[key]} and {name} to different values"
@@ -287,9 +310,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--name", required=True, help="toolchain name[,NAME...]")
     parser.add_argument("--domains", action="store_true", help="print allow_domains only")
     parser.add_argument("--container-path", default=DEFAULT_BASE_PATH, help="the image's PATH")
+    parser.add_argument("--cpus", help="the CPU limit as a whole number, for {CPUS}")
     args = parser.parse_args(argv)
 
     try:
+        cpus = None
+        if args.cpus is not None:
+            if not args.cpus.isdigit() or int(args.cpus) < 1:
+                refuse(f"--cpus must be a whole number above zero, not {args.cpus!r}")
+            cpus = int(args.cpus)
         config = load_config(args.config)
         chosen = chosen_entries(config, args.name.split(","))
         if args.domains:
@@ -308,7 +337,7 @@ def main(argv: list[str]) -> int:
         create_mount_dirs(mounts)
         emit(
             mounts,
-            resolve_env(chosen, values_by_name),
+            resolve_env(chosen, values_by_name, cpus),
             resolve_path_prepend(chosen, values_by_name),
             args.container_path,
         )

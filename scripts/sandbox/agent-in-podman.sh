@@ -433,7 +433,7 @@ fi
 # CPU and process limits (the runner's env; unset or "none" = no limit of ours).
 cpu_limit="${HARNESS_SANDBOX_CPUS:-}"
 [ "$cpu_limit" = none ] && cpu_limit=""
-cpu_quota=""
+cpu_quota="" cpu_jobs=""
 if [ -n "$cpu_limit" ]; then
   cpu_pct=""
   if [[ "$cpu_limit" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
@@ -1743,8 +1743,13 @@ if [ -n "$toolchain_names" ]; then
     --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | sed -n 's/^PATH=//p' | head -1) || true
   [ -n "$tc_base_path" ] || tc_base_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   tc_file=$(mktemp "${TMPDIR:-/tmp}/sandbox-toolchain.XXXXXX") || exit 2
+  # {CPUS} in an entry's env: the CPU limit rounded up. gVisor shows the agent
+  # the host's CPU count whatever the quota (measured 2026-12-05), so a tool
+  # told nothing starts one job per host CPU against it.
+  declare -a tc_cpus=()
+  if [ -n "$cpu_jobs" ]; then tc_cpus=( --cpus "$cpu_jobs" ); fi
   if ! python3 "$sandbox_dir/toolchain.py" --config "$toolchain_config" \
-      --name "$toolchain_names" --container-path "$tc_base_path" >"$tc_file"; then
+      --name "$toolchain_names" --container-path "$tc_base_path" "${tc_cpus[@]}" >"$tc_file"; then
     rm -f "$tc_file"
     exit 2
   fi
@@ -1768,13 +1773,6 @@ fi
 if [ "$runtime" = runc ]; then
   if [ -n "$cpu_limit" ]; then MEMLIMIT+=( --cpus "$cpu_limit" ); fi
   if [ -n "$pids_limit" ]; then MEMLIMIT+=( --pids-limit "$pids_limit" ); fi
-fi
-# Under gVisor the agent sees the host's CPU count whatever the quota (nproc,
-# /proc/cpuinfo and its own cgroup files; measured 2026-12-05), so cargo and Go
-# would start one job per host CPU against it. They are told the limit instead,
-# under runc too, so a task builds the same way in both runtimes.
-if [ -n "$cpu_limit" ]; then
-  MEMLIMIT+=( --env "CARGO_BUILD_JOBS=$cpu_jobs" --env "GOMAXPROCS=$cpu_jobs" )
 fi
 
 # Host HTTP services: start the host pipe (validated above). Last before the
