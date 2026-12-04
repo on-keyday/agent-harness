@@ -296,6 +296,36 @@ rebuild the image (`scripts/sandbox/build.sh`), and `probe.sh` shows it.
 4. A request that takes longer than 5 minutes before its first byte completes
    (no idle cut in the pipe or the listener).
 
+### Results (measured 2026-12-04)
+
+Host: Linux 7.3, podman 6.2.1, runsc release-20261123.1, opencode v2.4.2.
+Every run used an image built from this tree under its own tag and the host
+binary built from it:
+
+```
+HARNESS_SANDBOX_IMAGE=harness-agent-sandbox:host-http-test scripts/sandbox/build.sh
+go build -o <bin> ./cmd/sandbox-connect-proxy
+# common env for every run below
+E="HARNESS_SANDBOX_IMAGE=harness-agent-sandbox:host-http-test HARNESS_SANDBOX_RELAY_BIN=<bin>"
+```
+
+The host service is `scripts/sandbox/host_http_stub.py` (an OpenAI-compatible
+stub: SSE when `stream` is true, `--delay` holds the first byte).
+
+| Gate | Command | runc | gVisor |
+|---|---|---|---|
+| 3 | stub on 18690; opencode config: provider `@ai-sdk/openai-compatible`, `baseURL` `http://127.0.0.1:18690/v1`; `env $E HARNESS_SANDBOX_HOST_HTTP=18690/v1/ scripts/sandbox/opencode-in-podman.sh --omit-harness-cli [--runtime=gvisor] run -m stub/stub-model 'say hi'` | `stub says hi`, rc 0 | same |
+| 1 | `env $E HARNESS_SANDBOX_HOST_HTTP=18690/v1/ scripts/sandbox/bash-in-podman.sh --omit-harness-cli --runtime=R -c 'bash scripts/sandbox/probe.sh'` | `host_http_18690: GET /v1/ -> 404`, `_outside_prefix: 403`, `socket_dir: Permission denied` | same |
+| 2 | `scripts/dummy-harness.sh up --agent fake`; a one-shot `bash` task on it runs the gate-1 command without `--omit-harness-cli` | `server_own_port 127.0.0.1:P open`, `harness_whoami` ok, the three `host_http` lines as gate 1 | same, server at `169.254.1.3:P` |
+| 4 | stub with `--delay 330` on 18691; `-c 'curl -m 450 -d "{\"stream\":true}" http://127.0.0.1:18691/v1/chat/completions'` | `200`, first byte 330.0 s | same |
+
+The 404 in gate 1 is the stub's answer to `GET /v1/` (it serves only
+`/v1/models` and `/v1/chat/completions`): the request reached the host
+service. Gate 3's proxy log shows `HOST  POST 18690 /v1/chat/completions ->
+200` and no CONNECT, so opencode honours `NO_PROXY`; the §3.6 fallback (drop
+`HTTP_PROXY`) is **not** built. After every run no `host-pipe` process and no
+`harness-sandbox-hosthttp.*` directory was left on the host.
+
 ## 6. Decisions
 
 | # | Decision | By |
