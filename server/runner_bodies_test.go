@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -232,5 +233,110 @@ func TestStreamedHelloCarriesTheHeldReport(t *testing.T) {
 	r.mu.Unlock()
 	if rep.HoldId.Id[0] != 0x77 || len(rep.Tasks) != 2 || rep.Tasks[1].TaskId.Id[0] != 2 {
 		t.Fatalf("report %+v, want the body's", rep)
+	}
+}
+
+// streamedConfig is a runner_config whose roots are a RootsBody on stream id.
+func streamedConfig(t *testing.T, id uint64, paths []string) (*protocol.RunnerMessage, []byte) {
+	t.Helper()
+	m := runnerConfigMsg(nil, nil, 4, "")
+	rc := m.RunnerConfig()
+	rc.SetRootsStreamed(true)
+	rc.SetRootsStreamId(id)
+	m.SetRunnerConfig(*rc)
+	var b protocol.RootsBody
+	roots := make([]protocol.AllowedRoot, len(paths))
+	modes := make([]protocol.TaskWorkMode, len(paths))
+	for i, p := range paths {
+		roots[i].SetPath([]byte(p))
+		modes[i] = workMode(false, true)
+	}
+	b.SetAllowedRoots(roots)
+	b.SetRootModes(modes)
+	body, err := b.Append(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, body
+}
+
+// Bodies-streamed spec B4: a RunnerConfig whose roots are on a stream applies
+// them like an inline one.
+func TestStreamedRunnerConfigApplies(t *testing.T) {
+	r := newReloadRig(t, []string{"/w/a"}, 4)
+	r.conn.recvByID = map[trsf.StreamID]trsf.ReceiveStream{}
+	m, body := streamedConfig(t, 11, []string{"/w/x", "/w/y", "/w/z"})
+	st := newGatedRecv(body)
+	close(st.release)
+	r.conn.recvByID[11] = st
+	r.rh.Handle(r.conn, encodeRunnerMessage(t, m))
+	waitFor(t, func() bool {
+		e, ok := r.h.Registry.Get(r.conn.id)
+		return ok && len(e.AllowedRoots) == 3
+	})
+	if len(r.updated) == 0 {
+		t.Fatal("runner_updated was not published")
+	}
+}
+
+// B8: a RunnerConfig body that fails leaves the connection and its roots, and
+// shows why as the runner's roots-file error; the next reread still applies.
+func TestStreamedRunnerConfigFailureKeepsTheConnection(t *testing.T) {
+	r := newReloadRig(t, []string{"/w/a"}, 4)
+	kicked := 0
+	r.rh.KickConn = func(objproto.ConnectionID) { kicked++ }
+	r.rh.ConfigBodyTimeout = 50 * time.Millisecond
+	r.conn.recvByID = map[trsf.StreamID]trsf.ReceiveStream{}
+	m, body := streamedConfig(t, 12, []string{"/w/x"})
+	r.conn.recvByID[12] = newGatedRecv(body) // never released
+	r.rh.Handle(r.conn, encodeRunnerMessage(t, m))
+	waitFor(t, func() bool {
+		e, _ := r.h.Registry.Get(r.conn.id)
+		return strings.HasPrefix(e.RootsFileError, "roots reread not received:")
+	})
+	e, _ := r.h.Registry.Get(r.conn.id)
+	if kicked != 0 || len(e.AllowedRoots) != 1 || e.AllowedRoots[0] != "/w/a" {
+		t.Fatalf("kicked=%d roots=%v, want the connection and its roots kept", kicked, e.AllowedRoots)
+	}
+	r.rh.Handle(r.conn, encodeRunnerMessage(t, runnerConfigMsg([]string{"/w/b"}, []protocol.TaskWorkMode{workMode(false, true)}, 4, "")))
+	waitFor(t, func() bool {
+		e, _ := r.h.Registry.Get(r.conn.id)
+		return len(e.AllowedRoots) == 1 && e.AllowedRoots[0] == "/w/b"
+	})
+}
+
+// B9, B12: hold_tasks_ack_streamed announces the ack at once, then hands the
+// body's ids to the hold sequence as a HoldTasksAck.
+func TestStreamedAckDeliversTheBody(t *testing.T) {
+	r := newReloadRig(t, []string{"/w/a"}, 4)
+	var pending []string
+	var acks []protocol.HoldTasksAck
+	var mu sync.Mutex
+	r.rh.OnHoldTasksAckPending = func(id string) { mu.Lock(); pending = append(pending, id); mu.Unlock() }
+	r.rh.OnHoldTasksAck = func(_ string, a protocol.HoldTasksAck) { mu.Lock(); acks = append(acks, a); mu.Unlock() }
+	r.conn.recvByID = map[trsf.StreamID]trsf.ReceiveStream{}
+	var l protocol.TaskIDList
+	ids := make([]protocol.TaskID, 3)
+	ids[2].Id[0] = 9
+	l.SetTasks(ids)
+	body, _ := l.Append(nil)
+	st := newGatedRecv(body)
+	r.conn.recvByID[13] = st
+	m := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_HoldTasksAckStreamed}
+	var a protocol.HoldTasksAckStreamed
+	a.HoldId.Id[0] = 4
+	a.TasksStreamId = 13
+	m.SetHoldTasksAckStreamed(a)
+	r.rh.Handle(r.conn, encodeRunnerMessage(t, m))
+	mu.Lock()
+	np := len(pending)
+	mu.Unlock()
+	if np != 1 {
+		t.Fatalf("pending announced %d times before the body, want 1", np)
+	}
+	close(st.release)
+	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(acks) == 1 })
+	if acks[0].HoldId.Id[0] != 4 || len(acks[0].Tasks) != 3 || acks[0].Tasks[2].Id[0] != 9 {
+		t.Fatalf("ack %+v", acks[0])
 	}
 }

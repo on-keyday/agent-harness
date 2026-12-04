@@ -78,6 +78,22 @@ func (s *Server) deliverHoldTasksAck(identityHex string, ack protocol.HoldTasksA
 	}
 }
 
+// deliverHoldTasksAckPending says a runner's ack has arrived with its ids still
+// on a stream (hold_tasks_ack_streamed), so its wait gets one more ack timeout
+// for the body (bodies-streamed spec B12).
+func (s *Server) deliverHoldTasksAckPending(identityHex string) {
+	s.holdRespMu.Lock()
+	ch, ok := s.holdPending[identityHex]
+	s.holdRespMu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
 // heldSet is what one runner committed to keeping, by task id hex.
 type heldSet struct {
 	identity protocol.RunnerID
@@ -147,8 +163,10 @@ func (s *Server) RunHoldSequence() int {
 	s.holdRespMu.Lock()
 	if s.holdRespCh == nil {
 		s.holdRespCh = make(map[string]chan protocol.HoldTasksAck)
+		s.holdPending = make(map[string]chan struct{})
 	}
 	chans := make(map[string]chan protocol.HoldTasksAck, len(runners))
+	pendings := make(map[string]chan struct{}, len(runners))
 	for _, r := range runners {
 		if r.Conn == nil || r.Identity.IsZero() {
 			continue
@@ -157,12 +175,16 @@ func (s *Server) RunHoldSequence() int {
 		ch := make(chan protocol.HoldTasksAck, 1)
 		s.holdRespCh[idHex] = ch
 		chans[idHex] = ch
+		pending := make(chan struct{}, 1)
+		s.holdPending[idHex] = pending
+		pendings[idHex] = pending
 	}
 	s.holdRespMu.Unlock()
 	defer func() {
 		s.holdRespMu.Lock()
 		for idHex := range chans {
 			delete(s.holdRespCh, idHex)
+			delete(s.holdPending, idHex)
 		}
 		s.holdRespMu.Unlock()
 	}()
@@ -185,6 +207,7 @@ func (s *Server) RunHoldSequence() int {
 		if !ok {
 			continue
 		}
+		pending := pendings[idHex]
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -195,24 +218,37 @@ func (s *Server) RunHoldSequence() int {
 				log.Warn("hold: send failed", "runner", idHex, "err", err)
 				return
 			}
+			var ack protocol.HoldTasksAck
 			select {
 			case <-ctx.Done():
 				// A runner that does not ack in time holds nothing: its tasks
 				// take the normal path. Loss here fails safe.
 				log.Warn("hold: no ack in time", "runner", idHex)
-			case ack := <-ch:
-				if ack.HoldId.Id != hold.Id {
-					log.Warn("hold: ack for a different hold", "runner", idHex)
+				return
+			case <-pending:
+				// The ack arrived in time with its ids on a stream: the body
+				// gets one more ack timeout, and no more (B12).
+				ext := time.NewTimer(ackTimeout)
+				defer ext.Stop()
+				select {
+				case <-ext.C:
+					log.Warn("hold: streamed ack's ids not received in time", "runner", idHex)
 					return
+				case ack = <-ch:
 				}
-				set := heldSet{identity: entry.Identity, tasks: make(map[string]bool, len(ack.Tasks))}
-				for _, t := range ack.Tasks {
-					set.tasks[hex.EncodeToString(t.Id[:])] = true
-				}
-				mu.Lock()
-				acked = append(acked, set)
-				mu.Unlock()
+			case ack = <-ch:
 			}
+			if ack.HoldId.Id != hold.Id {
+				log.Warn("hold: ack for a different hold", "runner", idHex)
+				return
+			}
+			set := heldSet{identity: entry.Identity, tasks: make(map[string]bool, len(ack.Tasks))}
+			for _, t := range ack.Tasks {
+				set.tasks[hex.EncodeToString(t.Id[:])] = true
+			}
+			mu.Lock()
+			acked = append(acked, set)
+			mu.Unlock()
 		}()
 	}
 	wg.Wait()

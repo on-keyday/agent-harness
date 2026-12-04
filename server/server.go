@@ -168,6 +168,8 @@ type Server struct {
 	// is the correlation key and no request id is needed.
 	holdRespMu sync.Mutex
 	holdRespCh map[string]chan protocol.HoldTasksAck
+	// holdPending: a streamed ack's announcement, same key (deliverHoldTasksAckPending).
+	holdPending map[string]chan struct{}
 
 	// stopAccepting closes the listeners without touching live connections.
 	// The hold sequence calls it the moment it has its acks, and that timing
@@ -484,6 +486,8 @@ func New(cfg Config) *Server {
 		s.taskHandler.DropRunnerStateForwards(id)
 	}
 	s.runnerHandler.OnHoldTasksAck = s.deliverHoldTasksAck
+	s.runnerHandler.OnHoldTasksAckPending = s.deliverHoldTasksAckPending
+	s.runnerHandler.AckBodyTimeout = cfg.HoldAckTimeout // zero: defaultHoldAckTimeout (runner_bodies.go bodyOf)
 	s.runnerHandler.OnHeldTasksReported = func(identity protocol.RunnerID, report protocol.HeldTasksReport) ReadoptResult {
 		if s.shuttingDown.Load() {
 			// This server is on its way out and has already handed its held

@@ -483,6 +483,20 @@ func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes 
 	return e.snapshot(), true
 }
 
+// SetRootsFileError records why a runner's last roots reread did not apply,
+// leaving what it registered in place (bodies-streamed spec B8). Reports the
+// entry after, and whether id is known.
+func (r *Registry) SetRootsFileError(id objproto.ConnectionID, text string) (RunnerEntry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.runners[id]
+	if !ok {
+		return RunnerEntry{}, false
+	}
+	e.RootsFileError = text
+	return e.snapshot(), true
+}
+
 // TaskBound reports whether any runner still holds a slot for taskID: the
 // runner has not yet reported that task's last run finished. A cancel makes a
 // task terminal at once, but its runner reports the end only once the agent

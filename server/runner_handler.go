@@ -74,6 +74,10 @@ type RunnerHandler struct {
 	// is the correlation key: one hold goes to every registered runner and
 	// each answers once.
 	OnHoldTasksAck func(identityHex string, ack protocol.HoldTasksAck)
+	// OnHoldTasksAckPending says a hold ack is on its way on a stream
+	// (hold_tasks_ack_streamed), as soon as the message arrives, so the hold
+	// sequence gives its body one more ack timeout (bodies-streamed spec B12).
+	OnHoldTasksAckPending func(identityHex string)
 
 	// OnExecRunFinished, when non-nil, hands an out-of-band exec's outcome to
 	// the TaskHandler that registered it — a func field rather than a handler
@@ -217,6 +221,11 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		protocol.RunnerMessageType_RequestChainedRelay: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RequestChainedRelay() != nil) }),
 		// Keyed by the sender's own identity (deliverHoldTasksAck).
 		protocol.RunnerMessageType_HoldTasksAck: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HoldTasksAck() != nil) }),
+		// Never served as itself: Handle reads its ids off the stream and serves
+		// the HoldTasksAck they make (runner_bodies.go finishBody).
+		protocol.RunnerMessageType_HoldTasksAckStreamed: route(func(m *protocol.RunnerMessage) gate.Owned {
+			return self(m.HoldTasksAckStreamed() != nil)
+		}),
 		// The runner's own configuration (roots-reload spec §5.4).
 		protocol.RunnerMessageType_RunnerConfig: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RunnerConfig() != nil) }),
 		protocol.RunnerMessageType_RemoteForwardConn: route(func(m *protocol.RunnerMessage) gate.Owned {

@@ -174,7 +174,7 @@ var StoreEffects = []string{
 	"Board.SetReach", "Board.Wake", "RecordStore.CompressLeftovers", "RecordStore.Delete",
 	"RecordStore.FinishRun", "RecordStore.OpenRun", "RecordStore.SetRetention", "Registry.Add",
 	"Registry.BindHeldTask", "Registry.BindTask", "Registry.NoteTaskActivity", "Registry.Remove", "Registry.SetLink",
-	"Registry.UnbindTask", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "ScheduleStore.Delete",
+	"Registry.SetRootsFileError", "Registry.UnbindTask", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "ScheduleStore.Delete",
 	"ScheduleStore.Put", "ScheduleStore.Settle", "ScheduleStore.Update", "ScheduleStore.UpdateForTask",
 	"TaskStore.Assign", "TaskStore.AssignIfQueued", "TaskStore.BindBackground", "TaskStore.Cancel",
 	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential",

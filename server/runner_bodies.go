@@ -73,6 +73,11 @@ func (h *RunnerHandler) handleNow(conn ConnHandle, payload []byte) bool {
 		return false
 	}
 	if id, timeout, ok := h.bodyOf(&msg); ok {
+		if msg.Kind == protocol.RunnerMessageType_HoldTasksAckStreamed && h.OnHoldTasksAckPending != nil {
+			// The ack itself has arrived; only its ids are still on the way.
+			// Said now, so the hold sequence waits for the body (B12).
+			h.OnHoldTasksAckPending(identityOfConn(h.Registry, conn.ConnectionID()).Hex())
+		}
 		return h.startBody(conn, &msg, id, timeout)
 	}
 	h.router().Serve(conn, &msg)
@@ -87,6 +92,16 @@ func (h *RunnerHandler) bodyOf(msg *protocol.RunnerMessage) (uint64, time.Durati
 			if id := hl.BodyStreamId(); id != nil {
 				return *id, durationOr(h.HelloBodyTimeout, defaultRunnerBodyTimeout), true
 			}
+		}
+	case protocol.RunnerMessageType_RunnerConfig:
+		if rc := msg.RunnerConfig(); rc != nil && rc.RootsStreamed() {
+			if id := rc.RootsStreamId(); id != nil {
+				return *id, durationOr(h.ConfigBodyTimeout, defaultRunnerBodyTimeout), true
+			}
+		}
+	case protocol.RunnerMessageType_HoldTasksAckStreamed:
+		if a := msg.HoldTasksAckStreamed(); a != nil {
+			return a.TasksStreamId, durationOr(h.AckBodyTimeout, defaultHoldAckTimeout), true
 		}
 	}
 	return 0, 0, false
@@ -184,6 +199,55 @@ func (h *RunnerHandler) finishBody(conn ConnHandle, msg *protocol.RunnerMessage,
 		var m protocol.RunnerMessage
 		m.Kind = protocol.RunnerMessageType_Hello
 		m.SetHello(merged)
+		h.router().Serve(conn, &m)
+
+	case protocol.RunnerMessageType_RunnerConfig:
+		var b protocol.RootsBody
+		if err == nil {
+			err = b.DecodeExact(body)
+		}
+		if err != nil {
+			// The connection keeps what it registered; the reread's failure
+			// shows where a roots-file error does, and the next one applies.
+			slog.Warn("RunnerHandler: RunnerConfig roots not received; keeping the runner's roots", "runner", cid, "err", err)
+			entry, ok := h.Registry.SetRootsFileError(cid, "roots reread not received: "+err.Error())
+			if !ok {
+				return
+			}
+			if h.OnRunnerUpdated != nil {
+				h.OnRunnerUpdated(entry)
+			}
+			if h.OnChange != nil {
+				h.OnChange()
+			}
+			return
+		}
+		rc := *msg.RunnerConfig()
+		rc.SetAllowedRoots(b.AllowedRoots)
+		rc.SetRootModes(b.RootModes)
+		rc.SetRootsStreamed(false)
+		var m protocol.RunnerMessage
+		m.Kind = protocol.RunnerMessageType_RunnerConfig
+		m.SetRunnerConfig(rc)
+		h.router().Serve(conn, &m)
+
+	case protocol.RunnerMessageType_HoldTasksAckStreamed:
+		var l protocol.TaskIDList
+		if err == nil {
+			err = l.DecodeExact(body)
+		}
+		if err != nil {
+			// No ack is delivered: the hold sequence's extension runs out and
+			// this runner's tasks are not held (B8).
+			slog.Warn("RunnerHandler: hold ack ids not received", "runner", cid, "err", err)
+			return
+		}
+		var ack protocol.HoldTasksAck
+		ack.HoldId = msg.HoldTasksAckStreamed().HoldId
+		ack.SetTasks(l.Tasks)
+		var m protocol.RunnerMessage
+		m.Kind = protocol.RunnerMessageType_HoldTasksAck
+		m.SetHoldTasksAck(ack)
 		h.router().Serve(conn, &m)
 	}
 }
