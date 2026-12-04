@@ -91,11 +91,18 @@ func TestRunnerInfoRootsFileError(t *testing.T) {
 	}
 }
 
-// One datagram: the reread configuration for the roots the hello budget test
-// registers with (TestPskAuthRequestRunnerAuthFitsDatagram), plus the longest
-// reason, fits the udp floor the hello does.
+// One datagram: the reread configuration for a whole host's roots, at the
+// path lengths of one host's slots measured on 2026-12-04 (14 roots, 22-56
+// bytes), plus the longest reason, fits the udp floor. A runner with more or
+// longer roots streams them (bodies-streamed spec B4).
 func TestRunnerConfigFitsDatagram(t *testing.T) {
-	roots, modes := reloadRoots(4, 56)
+	var roots []AllowedRoot
+	var modes []TaskWorkMode
+	for _, n := range []int{22, 28, 36, 38, 40, 40, 42, 47, 48, 50, 53, 53, 55, 56} {
+		var r AllowedRoot
+		r.SetPath([]byte("/" + strings.Repeat("p", n-1)))
+		roots, modes = append(roots, r), append(modes, TaskWorkMode{})
+	}
 	var c RunnerConfig
 	c.MaxTasks = 64
 	c.SetAllowedRoots(roots)

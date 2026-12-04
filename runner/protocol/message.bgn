@@ -30,6 +30,7 @@ enum RunnerMessageType:
     forward_ended                  # the runner's end of a forward stopped
                                    # working after setup succeeded
     runner_config                  # appended: the runner reread its roots file
+    hold_tasks_ack_streamed        # appended: a hold ack whose ids are on a stream
                                    # (roots-reload spec R6); replaces what the
                                    # hello registered
 
@@ -157,7 +158,17 @@ format RunnerHello:
     # and every root then takes skills_injected above; the server registers it
     # unchanged (D5).
     root_modes_present :u1
-    reserved :u3
+    # 1 = the lists (allowed_roots, root_modes, agent_profiles, held.tasks) are
+    # in a RunnerHelloBody the runner wrote on the send stream body_stream_id;
+    # inline they are empty and root_modes_present is 0. Set only when the
+    # inline hello would not fit one datagram, where an old server could not
+    # have received it anyway (docs/superpowers/specs/2026-12-04-runner-control-bodies-streamed-design.md, B2, B5).
+    body_streamed :u1
+    # 1 = this runner implements that spec: answer it with the accepted bitmap
+    # (RunnerHelloResponse.accepted_bitmap_present) and say whether you read
+    # streamed bodies (B6, B10).
+    bodies_v2 :u1
+    reserved :u1
     # named agent profiles this runner can launch a session under (empty =
     # runner has no profile concept beyond its single --agent-bin).
     agent_profiles_len :u8
@@ -172,6 +183,19 @@ format RunnerHello:
     # which the runner retries until the server is updated.
     if root_modes_present == 1:
         root_modes :[allowed_roots_len]TaskWorkMode
+    if body_streamed == 1:
+        body_stream_id :u64
+
+# RunnerHelloBody is what a hello with body_streamed carries on its stream:
+# every list whose length the runner's configuration decides. held.hold_id is
+# also inline; the server uses this one.
+format RunnerHelloBody:
+    allowed_roots_len :u8
+    allowed_roots :[allowed_roots_len]AllowedRoot
+    root_modes :[allowed_roots_len]TaskWorkMode
+    agent_profiles_len :u8
+    agent_profiles :[agent_profiles_len]AgentProfileName
+    held :HeldTasksReport
 
 # AuthRole discriminates which identity type is carried in a PskAuthRequest.
 #
@@ -521,7 +545,21 @@ format RunnerHelloResponse:
     # shutdown reconnects inside its first backoff, and the dying server would
     # otherwise answer with an empty list it never computed.
     declined :u1
-    reserved2 :u7
+    # 1 = the accepted set is accepted_bitmap below and accepted is empty. Set
+    # on every answer to a bodies_v2 runner, declined ones included. Bit i is
+    # byte i/8, bit i%8 from the least significant bit, and names the i-th
+    # entry of the report's held.tasks in the order the runner sent them;
+    # accepted_bitmap_len is ceil(n/8). A different length reads as nothing
+    # accepted (the polarity above). 8192 tasks are 1 KiB, which is why a
+    # runner's max_tasks is at most MaxRunnerTasks (docs/superpowers/specs/2026-12-04-runner-control-bodies-streamed-design.md, B10).
+    accepted_bitmap_present :u1
+    # 1 = this server reads hold_tasks_ack_streamed and a RunnerConfig with
+    # roots_streamed; a runner streams neither before it has seen this (B6).
+    reads_streamed_bodies :u1
+    reserved2 :u5
+    if accepted_bitmap_present == 1:
+        accepted_bitmap_len :u16
+        accepted_bitmap :[accepted_bitmap_len]u8
 
 format TaskAccepted:
     task_id :TaskID
@@ -556,6 +594,7 @@ format RunnerMessage:
         RunnerMessageType.hold_tasks_ack => hold_tasks_ack :HoldTasksAck
         RunnerMessageType.forward_ended => forward_ended :ForwardEnded
         RunnerMessageType.runner_config => runner_config :RunnerConfig
+        RunnerMessageType.hold_tasks_ack_streamed => hold_tasks_ack_streamed :HoldTasksAckStreamed
         .. => error("Unexpected message")
 
 # RunnerConfig is a runner's configuration after it reread its roots file
@@ -567,13 +606,40 @@ format RunnerConfig:
     max_tasks :u16
     skills_injected :u1        # every root injects (RunnerHello.skills_injected)
     error_present :u1
-    reserved :u6
+    # 1 = the roots are a RootsBody on the send stream roots_stream_id and the
+    # inline lists are empty. Only toward a server whose answer carried
+    # reads_streamed_bodies (bodies-streamed spec B4, B6).
+    roots_streamed :u1
+    reserved :u5
     allowed_roots_len :u8
     allowed_roots :[allowed_roots_len]AllowedRoot
     root_modes :[allowed_roots_len]TaskWorkMode
     if error_present == 1:
         error_len :u16
         error :[error_len]u8     # at most 256 bytes
+    if roots_streamed == 1:
+        roots_stream_id :u64
+
+# RootsBody: a RunnerConfig's roots when they do not fit one datagram.
+format RootsBody:
+    allowed_roots_len :u8
+    allowed_roots :[allowed_roots_len]AllowedRoot
+    root_modes :[allowed_roots_len]TaskWorkMode
+
+# TaskIDList: the body of hold_tasks_ack_streamed.
+format TaskIDList:
+    tasks_len :u16
+    tasks :[tasks_len]TaskID
+
+# Runner -> server, RunnerMessageType.hold_tasks_ack_streamed: a HoldTasksAck
+# whose task list did not fit one datagram; the ids are a TaskIDList on the
+# send stream tasks_stream_id. A new kind rather than a field on HoldTasksAck,
+# which has no reserved bit, so an old server's exact decode of HoldTasksAck is
+# untouched (bodies-streamed spec B9). Sent only toward a server whose answer
+# carried reads_streamed_bodies.
+format HoldTasksAckStreamed:
+    hold_id :HoldID
+    tasks_stream_id :u64
 
 format RunnerRequest:
     kind :RunnerRequestType
