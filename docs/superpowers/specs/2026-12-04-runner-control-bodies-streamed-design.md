@@ -1,6 +1,6 @@
 # A runner's hello, its answer and the hold ack stream what does not fit one datagram — Design
 
-Status: draft for operator review. Supersedes the `K` guard of the task-hold
+Status: approved (operator, 2026-12-04) and built. Supersedes the `K` guard of the task-hold
 spec (`2026-09-10-task-hold-across-server-restart-design.md` §6b), which was
 designed and never built.
 
@@ -48,9 +48,13 @@ Goals:
   over UDP, up to the 8192 tasks a runner may run (B10). The hello, the answer
   and the hold ack all arrive.
 - **G3** A reread roots file reaches the server over UDP whatever its roots.
-- **G4** Toward a peer that predates this change, every message is byte for
-  byte what it is today. A message that fits one datagram is never streamed.
-- **G5** Every mix of old and new server and runner that works today still works.
+- **G4** Toward a peer that predates this change, every message that fits the
+  budget is byte for byte what it is today, apart from the `bodies_v2` bit a new
+  runner sets in its hello, which an old server does not read. A message that
+  fits is never streamed.
+- **G5** Every mix of old and new server and runner that works today still works,
+  except one band: a new runner whose hello exceeds the budget but fits its path
+  reaches an old server only once that server is upgraded (B6, §5.5).
 
 Non-goals:
 
@@ -80,7 +84,7 @@ Anti-goals (a version that does these is wrong even if it works):
 | B3 | The streamed hello body carries roots, root modes and agent profiles as well as the held report, so a runner with many roots also registers over UDP. | operator, 2026-12-04 (approved the author's recommendation) |
 | B4 | The hold ack and `RunnerConfig` stream too when they do not fit. One defect, fixed at every message that has it. The answer's accepted list is not streamed: it becomes one bit per reported held task (B10). | author |
 | B5 | A message is streamed **only when it does not fit**: over UDP, its inline encoding exceeds the connection's `MaxDatagramSize()` (the predicate is `protocol.CheckControlMessage`). Over ws nothing is ever streamed. | author |
-| B6 | A runner announces this change with a new `RunnerHello` bit, `bodies_v2`. The server then always answers it with the accepted bitmap and announces in its answer that it reads streamed acks and `RunnerConfig`. A runner streams those only after that announcement. The hello itself needs no announcement: a hello that does not fit is lost on an old server either way. | author |
+| B6 | A runner announces this change with a new `RunnerHello` bit, `bodies_v2`. The server then always answers it with the accepted bitmap and announces in its answer that it reads streamed acks and `RunnerConfig`. A runner streams those only after that announcement. The hello itself is streamed without an announcement whenever it exceeds the budget. An old server cannot decode a streamed hello (its exact decode fails on the trailing `body_stream_id`) and refuses it with the retryable `no_identity`, so that runner keeps retrying and registers once the server is upgraded. Over a path wider than the budget the old server would have received that hello inline, so a hello between the budget and the path's MTU regresses until the server is upgraded. Accepted, relying on the server-first restart order (§5.5). | author; the old-server regression accepted by the operator, 2026-12-04 |
 | B7 | Only the **server** reads streamed bodies (B10 removes the runner's only one). While it reads one, later runner-control messages from the same connection wait in a queue and run after it, in arrival order. Messages that are not streamed run exactly as today, on the receive loop. | author |
 | B8 | The server reads a body only after the gate has answered `ok`, at most 1 MiB and within 10 s of the message that names it. On failure it acts according to what is already bound to the connection: a hello body failure ends the connection (nothing is registered yet, so the runner just retries); a `RunnerConfig` body failure drops that reread, keeps the connection and records the reason as the runner's roots-file error; a hold-ack body failure means those tasks are not held, as a lost ack means today. Ending a registered runner's connection would fail every task bound to it (`failAndRevokeTasksOf`), so only the hello may do that. | author, after the builder check |
 | B9 | The hold ack's streamed form is a new message kind, not a field on `HoldTasksAck`, because `HoldTasksAck` has no reserved bit and an appended field would break an old server's exact decode. | author |
@@ -289,11 +293,12 @@ it grants authority (hold spec D6).
 |---|---|---|
 | old | old | today |
 | new | old | the runner never sets `bodies_v2`, so it gets today's accepted id list and never receives a new shape |
-| old | new | the runner streams only a hello that does not fit, which the old server could not have received anyway. The old server answers with an id list and without `accepted_bitmap_present`, and the runner reads that list as today. It streams nothing else, because the answer lacks `reads_streamed_bodies` |
+| old | new | a runner whose hello exceeds the budget streams it; the old server cannot decode it and answers the retryable `no_identity`, so the runner retries until the server is upgraded (B6). Over a path wider than the budget that hello used to arrive inline: this is a regression until the server restarts. A runner whose hello fits sends it inline; the old server answers with an id list and without `accepted_bitmap_present`, and the runner reads that list as today. It streams nothing else, because the answer lacks `reads_streamed_bodies` |
 | new | new | the runner streams whatever does not fit; the answer carries a bitmap |
 
-The restart order stays server first. `scripts/wire-skew-check.sh` runs as part
-of landing.
+The restart order stays server first, and the old|new row relies on it: its
+regression lasts only until the server restarts. `scripts/wire-skew-check.sh`
+runs as part of landing.
 
 ### 5.6 What changes for the operator
 
