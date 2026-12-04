@@ -143,6 +143,10 @@ type Config struct {
 	// connection's control messages are checked against it as if they rode
 	// udp, so a loopback test reaches the streamed path (sinkFor).
 	ControlBudgetOverride int
+	// PostHelloBudgetOverride, when > 0, replaces ControlBudgetOverride for
+	// the messages after the hello (the hold ack, a RunnerConfig): a test
+	// streams a small ack while the hello's own streamed form still fits.
+	PostHelloBudgetOverride int
 
 	// PingInterval overrides peer.DialConfig.PingInterval (default 15s).
 	PingInterval time.Duration
@@ -213,6 +217,11 @@ func (h *RunHandle) noteHello(kind appwire.AppKind, payload []byte) {
 	var req protocol.RunnerRequest
 	if _, err := req.Decode(payload); err != nil || req.Kind != protocol.RunnerRequestType_RunnerHelloResponse {
 		return
+	}
+	// Before helloSeen: what it releases (the first RunnerConfig) reads this
+	// (bodies-streamed spec B6).
+	if r := req.RunnerHelloResponse(); r != nil && r.ReadsStreamedBodies() {
+		h.cfg.Tasks.setServerReadsStreamed(h.sender)
 	}
 	h.helloSeenOnce.Do(func() { close(h.helloSeen) })
 }
@@ -511,6 +520,8 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	// The registry outlives this Session, so a held task's output can find
 	// whatever connection is current instead of the one it started on.
 	cfg.Tasks.setSender(sender)
+	sink := sinkFor(pc, cfg)
+	cfg.Tasks.setControlSink(sender, withBudgetOverride(sink, cfg.PostHelloBudgetOverride))
 
 	// The uplink: one connection multiplexing every task on this runner, and the
 	// end that SENDS every pull. Its congestion state was unobservable before
@@ -566,7 +577,7 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		case <-pskCtx.Done():
 		}
 	}()
-	sentHeld, pskErr := sendRunnerMergedHandshake(pskCtx, sinkFor(pc, cfg), pc.Connection().GetTranscript(), cfg, h.pskRespCh)
+	sentHeld, pskErr := sendRunnerMergedHandshake(pskCtx, sink, pc.Connection().GetTranscript(), cfg, h.pskRespCh)
 	// Before anything can dispatch the answer: OnConnect replays it, and
 	// OnConnect runs after this returns.
 	session.sentHeld = sentHeld

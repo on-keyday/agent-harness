@@ -63,6 +63,14 @@ type TaskRegistry struct {
 	// (runner_config) waits for this (roots-reload review C1).
 	answered TaskSender
 
+	// sink is the current sender's controlSink, set beside it by the
+	// connection that installed it; zero when none was (a bare Session in a
+	// test). readsStreamed: the current connection's server answered with
+	// reads_streamed_bodies (bodies-streamed spec B6). setSender clears both:
+	// a new connection starts unknown.
+	sink          controlSink
+	readsStreamed bool
+
 	// hold is the hold currently armed, if any. Set by a HoldTasksRequest and
 	// cleared when it expires, when the children are killed, or when the
 	// server accepts or refuses each task after the reconnect.
@@ -157,7 +165,56 @@ func (r *TaskRegistry) setSender(s TaskSender) {
 	}
 	r.mu.Lock()
 	r.sender, r.senderGone = s, false
+	r.sink, r.readsStreamed = controlSink{}, false
 	r.mu.Unlock()
+}
+
+// setControlSink records sink as s's connection's, while s is current.
+func (r *TaskRegistry) setControlSink(s TaskSender, sink controlSink) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.sender == s {
+		r.sink = sink
+	}
+	r.mu.Unlock()
+}
+
+// setServerReadsStreamed records that s's server reads streamed bodies, while
+// s is current.
+func (r *TaskRegistry) setServerReadsStreamed(s TaskSender) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.sender == s {
+		r.readsStreamed = true
+	}
+	r.mu.Unlock()
+}
+
+func (r *TaskRegistry) serverReadsStreamed() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.readsStreamed
+}
+
+// controlSinkOf is s's connection's sink and whether its server reads
+// streamed bodies; ok is false unless s is current and has a sink.
+func (r *TaskRegistry) controlSinkOf(s TaskSender) (sink controlSink, reads, ok bool) {
+	if r == nil || s == nil {
+		return controlSink{}, false, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sender != s || r.sink.Send == nil {
+		return controlSink{}, false, false
+	}
+	return r.sink, r.readsStreamed, true
 }
 
 // clearSender retires a connection's sender when that connection ends.
@@ -576,6 +633,7 @@ func (s *Session) handleHoldTasks(req *protocol.HoldTasksRequest) {
 	var m protocol.RunnerMessage
 	m.Kind = protocol.RunnerMessageType_HoldTasksAck
 	ack := protocol.HoldTasksAck{HoldId: req.HoldId}
+	frame := []byte{byte(appwire.AppKind_RunnerControl)}
 	tasks := make([]protocol.TaskID, 0, len(ids))
 	for _, id := range ids {
 		var tid protocol.TaskID
@@ -591,7 +649,24 @@ func (s *Session) handleHoldTasks(req *protocol.HoldTasksRequest) {
 		return
 	}
 	m.SetHoldTasksAck(ack)
-	if err := s.Sender.Send(m.MustAppend([]byte{byte(appwire.AppKind_RunnerControl)})); err != nil {
+	inline := m.MustAppend(frame)
+	var err error
+	if sink, reads, ok := s.reg.controlSinkOf(s.Sender); ok {
+		// An ack of more ids than one datagram holds goes as
+		// hold_tasks_ack_streamed, its ids on a stream (bodies-streamed B9).
+		var l protocol.TaskIDList
+		l.SetTasks(tasks)
+		body := l.MustAppend(nil)
+		err = sendControlStreamable(sink, reads, inline, body, func(streamID uint64) ([]byte, error) {
+			var sm protocol.RunnerMessage
+			sm.Kind = protocol.RunnerMessageType_HoldTasksAckStreamed
+			sm.SetHoldTasksAckStreamed(protocol.HoldTasksAckStreamed{HoldId: req.HoldId, TasksStreamId: streamID})
+			return sm.Append(frame)
+		})
+	} else {
+		err = s.Sender.Send(inline)
+	}
+	if err != nil {
 		log.Warn("hold: ack send failed", "err", err)
 		return
 	}

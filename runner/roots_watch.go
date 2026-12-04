@@ -216,12 +216,35 @@ func (r *TaskRegistry) SendRunnerConfig(c protocol.RunnerConfig) error {
 		return err
 	}
 	r.mu.Lock()
-	ready := r.sender != nil && r.sender == r.answered
+	sender := r.sender
+	ready := sender != nil && sender == r.answered
 	r.mu.Unlock()
 	if !ready {
 		return ErrNoConnection // OnConnected sends it once the hello is answered
 	}
-	return r.sendControl(data)
+	sink, reads, ok := r.controlSinkOf(sender)
+	if !ok {
+		return r.sendControl(data)
+	}
+	// Roots that do not fit one datagram go on a stream (bodies-streamed B4).
+	var b protocol.RootsBody
+	b.SetAllowedRoots(c.AllowedRoots)
+	b.SetRootModes(c.RootModes)
+	body, err := b.Append(nil)
+	if err != nil {
+		return err
+	}
+	return sendControlStreamable(sink, reads, data, body, func(streamID uint64) ([]byte, error) {
+		s := c
+		s.SetAllowedRoots(nil)
+		s.SetRootModes(nil)
+		s.SetRootsStreamed(true)
+		s.SetRootsStreamId(streamID)
+		var sm protocol.RunnerMessage
+		sm.Kind = protocol.RunnerMessageType_RunnerConfig
+		sm.SetRunnerConfig(s)
+		return sm.Append([]byte{byte(appwire.AppKind_RunnerControl)})
+	})
 }
 
 // markHelloSeen records that s's connection had its hello answered. An answer

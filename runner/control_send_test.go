@@ -4,8 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/trsf"
 )
 
@@ -116,5 +122,130 @@ func TestSendInlineOrStreamedPeerCannotRead(t *testing.T) {
 	}
 	if len(f.sent) != 0 || len(f.streams) != 0 {
 		t.Fatalf("sent=%d streams=%d, want nothing", len(f.sent), len(f.streams))
+	}
+}
+
+// holdOf80 is a session whose registry holds 80 live children, on a
+// connection whose control sink is f's (udp, 1170 B).
+func holdOf80(t *testing.T, f *fakeSink, reads bool) (*Session, *bytes.Buffer) {
+	t.Helper()
+	reg := NewTaskRegistry()
+	for i := 0; i < 80; i++ {
+		k := false
+		reg.put(fmt.Sprintf("%032x", i+1), heldEntry(&k))
+	}
+	ms := &mockSender{}
+	reg.setSender(ms)
+	reg.setControlSink(ms, f.sink("udp", 1170))
+	if reads {
+		reg.setServerReadsStreamed(ms)
+	}
+	var logs bytes.Buffer
+	s := &Session{reg: reg, Sender: ms, Now: time.Now, Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	t.Cleanup(func() { reg.disarm() })
+	return s, &logs
+}
+
+// B9: an ack of 80 tasks (16 B each) does not fit 1170 B; toward a server
+// that reads streamed bodies it goes as hold_tasks_ack_streamed.
+func TestHoldAckStreamedWhenServerReads(t *testing.T) {
+	var f fakeSink
+	s, _ := holdOf80(t, &f, true)
+	var hold protocol.HoldID
+	hold.Id[0] = 7
+	s.handleHoldTasks(&protocol.HoldTasksRequest{HoldId: hold, HoldMs: 60000})
+	if len(f.sent) != 1 || len(f.streams) != 1 {
+		t.Fatalf("sent=%d streams=%d, want one message and one stream", len(f.sent), len(f.streams))
+	}
+	var m protocol.RunnerMessage
+	if err := m.DecodeExact(f.sent[0][1:]); err != nil || m.Kind != protocol.RunnerMessageType_HoldTasksAckStreamed {
+		t.Fatalf("kind %v err %v, want hold_tasks_ack_streamed", m.Kind, err)
+	}
+	a := m.HoldTasksAckStreamed()
+	if a.HoldId != hold || a.TasksStreamId != uint64(f.streams[0].id) {
+		t.Fatalf("ack %+v", a)
+	}
+	var l protocol.TaskIDList
+	if err := l.DecodeExact(f.streams[0].buf.Bytes()); err != nil || len(l.Tasks) != 80 {
+		t.Fatalf("body: %d ids, err %v; want 80", len(l.Tasks), err)
+	}
+}
+
+// §5.2 step 4: toward a server that cannot read the body, nothing is sent
+// (the datagram would have been dropped on the path) and the log says so.
+func TestHoldAckNotSentWhenServerCannotRead(t *testing.T) {
+	var f fakeSink
+	s, logs := holdOf80(t, &f, false)
+	s.handleHoldTasks(&protocol.HoldTasksRequest{HoldMs: 60000})
+	if len(f.sent) != 0 || len(f.streams) != 0 {
+		t.Fatalf("sent=%d streams=%d, want nothing", len(f.sent), len(f.streams))
+	}
+	if !strings.Contains(logs.String(), "hold: ack send failed") {
+		t.Fatalf("no log line for the unsent ack:\n%s", logs.String())
+	}
+}
+
+// B4: a RunnerConfig of 40 roots of 50 B does not fit; its roots go on a
+// stream toward a server that reads them.
+func TestRunnerConfigStreamedWhenServerReads(t *testing.T) {
+	var f fakeSink
+	reg := NewTaskRegistry()
+	ms := &mockSender{}
+	reg.setSender(ms)
+	reg.setControlSink(ms, f.sink("udp", 1170))
+	reg.markHelloSeen(ms)
+	reg.setServerReadsStreamed(ms)
+	paths := make([]string, 40)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("/%s%02d", strings.Repeat("r", 47), i)
+	}
+	if err := reg.SendRunnerConfig(RunnerConfigOf(rootsAt(paths...), "")); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 1 || len(f.streams) != 1 {
+		t.Fatalf("sent=%d streams=%d", len(f.sent), len(f.streams))
+	}
+	var m protocol.RunnerMessage
+	if err := m.DecodeExact(f.sent[0][1:]); err != nil || m.Kind != protocol.RunnerMessageType_RunnerConfig {
+		t.Fatalf("kind %v err %v", m.Kind, err)
+	}
+	rc := m.RunnerConfig()
+	if !rc.RootsStreamed() || len(rc.AllowedRoots) != 0 || rc.RootsStreamId() == nil || *rc.RootsStreamId() != uint64(f.streams[0].id) {
+		t.Fatalf("streamed=%v inline=%d", rc.RootsStreamed(), len(rc.AllowedRoots))
+	}
+	var b protocol.RootsBody
+	if err := b.DecodeExact(f.streams[0].buf.Bytes()); err != nil || len(b.AllowedRoots) != 40 || len(b.RootModes) != 40 {
+		t.Fatalf("body: %d roots, err %v", len(b.AllowedRoots), err)
+	}
+}
+
+// Review Focus 5: the bit is recorded before helloSeen closes, so the first
+// RunnerConfig (sent on helloSeen) already knows the server reads bodies.
+func TestReadsStreamedRecordedBeforeHelloSeen(t *testing.T) {
+	reg := NewTaskRegistry()
+	ps := &peerSender{}
+	reg.setSender(ps)
+	h := &RunHandle{cfg: Config{Tasks: reg}, sender: ps, helloSeen: make(chan struct{})}
+	seen := make(chan bool, 1)
+	go func() {
+		<-h.helloSeen
+		seen <- reg.serverReadsStreamed()
+	}()
+	var r protocol.RunnerHelloResponse
+	r.SetReadsStreamedBodies(true)
+	req := &protocol.RunnerRequest{Kind: protocol.RunnerRequestType_RunnerHelloResponse}
+	req.SetRunnerHelloResponse(r)
+	payload, err := req.Append(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.bufferOrDispatch(appwire.AppKind_RunnerControl, payload)
+	select {
+	case ok := <-seen:
+		if !ok {
+			t.Fatal("helloSeen closed before the server's reads_streamed_bodies was recorded")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("helloSeen never closed")
 	}
 }

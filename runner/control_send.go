@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -37,11 +38,28 @@ func sinkFor(pc *peer.Conn, cfg Config) controlSink {
 		Transport:        pc.Connection().ConnectionID().Transport,
 		Budget:           pc.MaxDatagramSize,
 	}
-	if n := cfg.ControlBudgetOverride; n > 0 {
+	return withBudgetOverride(s, cfg.ControlBudgetOverride)
+}
+
+// withBudgetOverride checks s as udp with budget n, when n > 0.
+func withBudgetOverride(s controlSink, n int) controlSink {
+	if n > 0 {
 		s.Transport = "udp"
 		s.Budget = func() int { return n }
 	}
 	return s
+}
+
+// controlBodyWriteTimeout bounds writing one body after its message went out.
+const controlBodyWriteTimeout = 10 * time.Second
+
+// sendControlStreamable is sendInlineOrStreamed for a message the runner
+// sends on its own (the hold ack, a RunnerConfig), with a bounded write.
+func sendControlStreamable(sink controlSink, peerReads bool, inline, body []byte, streamed func(streamID uint64) ([]byte, error)) error {
+	ctx, cancel := context.WithTimeout(context.Background(), controlBodyWriteTimeout)
+	defer cancel()
+	_, err := sendInlineOrStreamed(ctx, sink, inline, body, streamed, peerReads)
+	return err
 }
 
 // sendInlineOrStreamed sends inline when it fits the sink's datagram budget.
