@@ -26,8 +26,8 @@ For an agent that reads attacker-supplied text this gives a hijacked agent:
 
 Every other agent shares host state too (claude's `projects/`, pi's sessions,
 `~/.codex`, `~/.gemini`, kiro's store); `--history-window` narrows it for
-claude, pi and codex. This design fixes opencode and leaves the shape open for
-the others (§9).
+claude, pi and codex. This design gives every agent the same way out, by one
+rule (§3.1).
 
 At the same time, a run that meets a real prompt injection is research
 material: discarding its state at the end loses it. And the state the agent
@@ -51,48 +51,70 @@ value of the same flag (§9).
 
 ### 3.1 `--isolated-state` (wrapper flag)
 
-`--isolated-state`: the agent's config directories (the table's
-`A_CONFIG_MOUNTS`) are not mounted from the host. Each path gets an empty
-directory of a per-run root instead, mounted at the same path — the mechanism
-`--history-window` and injection already use (`history_root`,
-`harness-sandbox-root.XXXXXX`, created with every mount target so podman does
-not create root-owned parents; removed by the reaper once the container is
-gone).
+`--isolated-state`, one rule for every agent: **what comes in is the seed
+(§3.2), and nothing goes back.**
 
+- **In.** No host directory or file of the agent's state is mounted. Each
+  entry of the table's `A_CONFIG_MOUNTS` (relative to the home) gets an empty
+  directory of a per-run root instead, mounted at the same path under the
+  container's home — the mechanism `--history-window` and injection already
+  use (`history_root`, `harness-sandbox-root.XXXXXX`, created with every mount
+  target so podman does not create root-owned parents; removed by the reaper
+  once the container is gone). An entry the table lists as a file
+  (`A_HISTORY_ROOT_FILES`, claude's `.claude.json`) gets a file holding `{}`,
+  as under the history window. Not copied from the host either: injection's
+  `A_INJECT_COPY` / `A_INJECT_RO`, the history window's `A_RO_CONFIG` /
+  `A_RO_DIRS` / `A_CRED_FILES`, `A_SHARED_DIRS`, the codex rollout import.
+- **Out.** Nothing the run writes reaches the host's agent state: no
+  `A_INJECT_SYNC` carry-back, no codex rollout export or re-index.
+- **The credential is not the wrapper's judgment.** Whatever the agent needs
+  to reach its model comes in the seed (a local model's endpoint and key, or a
+  vendor login file the operator chooses to expose), or through injection when
+  the operator also passes `--inject-auth` (claude, pi): injection puts nothing
+  in the agent's state, so it does not break the rule. Under `--isolated-state`
+  injection is not the default (it is otherwise for claude and pi): a seed may
+  point the agent elsewhere, and pi's injected `models.json` would shadow the
+  seed's. An agent the seed does not equip fails as an agent with no login
+  does. (My call, from the operator's "the same handling for every agent",
+  2026-12-04.)
+- Every agent, `bash` included (its table mounts nothing, so the flag changes
+  only the summary). Exits 2 with `--history-window` and with `--mount-auth`:
+  both mount host state.
 - A flag, not runner env: it only narrows. A task adding it loses nothing; a
   slot that puts it in `--agent-args` cannot have it removed by a task (args
   are concatenated, and there is no opposite flag).
-- Agents: opencode only (`A_ISOLATED=1` in the table). Any other agent exits 2:
-  codex, agy and kiro keep their login in those directories, so an empty one
-  has no login; claude and pi already keep the credential out by injection and
-  narrow history with `--history-window`.
-- Exits 2 together with `--history-window` and with `--mount-auth`.
-- **Exits 2 when the agent args ask for a resume** (opencode: `--continue`,
-  `-c`, `--session`, `-s`). The resume templates of the opencode preset pass
-  `--continue`; under isolated state there is no earlier session, and a
-  resume that silently starts a new conversation is the failure the opencode
-  table comment already warns about. (My call, from the operator's acceptance
-  of "no resume across runs".)
-- Summary line: `auth=isolated` (in place of `mount`), `history=isolated`.
-- Starting from empty is measured to work offline: opencode 2.4.2 answered
-  through `@ai-sdk/openai-compatible` with no provider package in its cache
-  (it is bundled), and with its model-catalog fetch denied
+- **Exits 2 when the agent args ask for a resume.** Under isolated state there
+  is no earlier session, and a resume that silently starts a new conversation
+  is the failure the opencode table comment already warns about. The resume
+  arguments are data in the table, `A_RESUME_ARGS`: what the agent's preset
+  resume templates pass, plus the agent's own short forms (`--help`); the scan
+  stops at `--`. (My call, from the operator's acceptance of "no resume across
+  runs".)
+- Summary line: `auth=isolated` (or `auth=inject` with `--inject-auth`),
+  `history=isolated`.
+- Starting from empty is measured to work offline for opencode: 2.4.2
+  answered through `@ai-sdk/openai-compatible` with no provider package in its
+  cache (it is bundled), and with its model-catalog fetch denied
   (`HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE=`, 2026-12-04). Gate 1 re-measures
   it with all four directories empty.
 
 ### 3.2 Seeding the config (runner env)
 
-`HARNESS_SANDBOX_ISOLATED_SEED_<AGENT>=DIR` (opencode:
-`HARNESS_SANDBOX_ISOLATED_SEED_OPENCODE`): the contents of `DIR` are copied
-into the per-run `~/.config/opencode` before the container starts. This is
-where the provider definition (`baseURL`, model) and the key live; a key file
-inside `DIR` is copied with it. Copied, not mounted: the copy is the run's own
-and is archived with it; the host directory is never visible to the container.
+`HARNESS_SANDBOX_ISOLATED_SEED=DIR`, one variable for every agent. `DIR` is
+laid out like a home: `DIR/.config/opencode/opencode.json`,
+`DIR/.codex/config.toml`, `DIR/.claude/settings.json`. For each entry of the
+running agent's `A_CONFIG_MOUNTS`, `DIR/<entry>` is copied, if it exists, into
+the per-run root before the container starts; the rest of `DIR` is not
+(one seed can serve several agents of a slot). This is where a provider
+definition (`baseURL`, model) and its key live. Copied, not mounted: the copy
+is the run's own and is archived with it; `DIR` is never visible to the
+container. Symlinks are followed (`cp -RL`): the container could not follow a
+link to a host path.
 
 - Missing or not a directory: exit 2. Set without `--isolated-state`: ignored
   with a warning (the host's config is mounted then).
-- Unset: the run starts with an empty config (opencode's defaults).
-- The table field naming the seeded directory: `A_ISOLATED_SEED=".config/opencode"`.
+- Unset, or holding nothing for this agent: the run starts empty (the agent's
+  defaults).
 
 ### 3.3 Run archive (runner env)
 
@@ -116,15 +138,15 @@ after the container is gone:
   with the run (approach C). The summary line carries `archive=<dir>` or
   `archive=none` whenever `--isolated-state` is on, so a discarding slot is
   visible. (My call.)
-- `state.tar` may hold whatever the agent planted (a plugin, a poisoned
-  session). The docs say to unpack it for reading only, never as an opencode
-  home.
+- `state.tar` may hold whatever the agent planted (a plugin, an extension, a
+  hook, a poisoned session). The docs say to unpack it for reading only, never
+  as an agent's home.
 - The proxy log is mounted into the container and written there; it is the
   agent-reachable record. `host-http/` is the one the agent cannot touch.
 - The harness's transcripts (`transcript ls/show`, the TUI's and WebUI's
-  transcript views) read opencode through the host's opencode CLI and the
-  host's store (`runner/transcript/opencode.go`), so an isolated run has no
-  transcript there. Its record is the archive. **DECIDED (operator,
+  transcript views) read the host's agent stores (for opencode through the
+  host's opencode CLI, `runner/transcript/opencode.go`), so an isolated run
+  has no transcript there. Its record is the archive. **DECIDED (operator,
   2026-12-04): accepted**; the docs say so.
 - The archive is not pruned. Retention is the operator's.
 - Unwritable `DIR` (not creatable, not a directory): exit 2 before anything is
@@ -151,7 +173,9 @@ the same bytes to the file as to the peer.
 
 - `docs/sandbox-features.md`: a section "Isolated state and run archives",
   including that an isolated run has no harness transcript (§3.3).
-- `docs/sandbox-agents.md`: opencode's paragraph on its four mounts points to it.
+- `docs/sandbox-agents.md`: one line in the shared part pointing to it, and
+  which agents' empty start is measured (opencode, claude with injection) and
+  which is not.
 - `docs/sandbox-security.md`: the plugin path (§1) as a property of mount
   auth for opencode; isolated state as its fix; the archive's two kinds of
   record (agent-writable vs. not).
@@ -162,13 +186,14 @@ the same bytes to the file as to the peer.
 `scripts/sandbox/` (stub podman, the real `sandbox-connect-proxy` built as in
 `test_host_http.py`):
 
-- `--isolated-state` with opencode: no host config path in any `-v`; the four
-  paths mounted from one `harness-sandbox-root.*`; `auth=isolated` in the
-  summary.
-- Refusals: another agent; with `--history-window`; with `--mount-auth`; a
-  missing seed directory; an unwritable archive directory.
-- Seed: a file in the seed directory appears in the per-run
-  `.config/opencode`; the seed directory itself is not mounted.
+- `--isolated-state` for each agent of the table: no `-v` source under the
+  fake home; every `A_CONFIG_MOUNTS` entry mounted from one
+  `harness-sandbox-root.*`; `auth=isolated` in the summary. claude and pi with
+  `--inject-auth`: the injection's mounts and env, and no host config copied.
+- Refusals: with `--history-window`; with `--mount-auth`; each agent's resume
+  arguments; a missing seed directory; an unwritable archive directory.
+- Seed: a file under the seed's `.config/opencode` appears in opencode's
+  per-run root, one under `.codex` does not; the seed itself is not mounted.
 - Archive: the run directory exists with mode 0700; after the (stub)
   container is gone the reaper writes `run.txt`, `state.tar` (holding the
   seeded file), the log copies; with host-http, `--capture` reaches the pipe.
@@ -192,7 +217,13 @@ the same bytes to the file as to the peer.
    its `opencode.db`), `proxy.log`, `host-pipe.log`, and `host-http/` whose
    `.up` contains the prompt text and `.down` the stub's SSE answer.
 4. The interactive TUI starts with `--isolated-state` and the seeded model.
-5. gVisor and runc.
+5. claude one-shot with `--isolated-state --inject-auth` and an empty seed:
+   the answer arrives through the relay; the host's `~/.claude` and
+   `~/.claude.json` are byte-identical before and after.
+6. gVisor and runc.
+
+codex, agy, kiro and pi are not measured with a real seed: their mount shapes
+are tested offline, and the docs say their empty start is unmeasured.
 
 ## 6. Decisions
 
@@ -201,12 +232,13 @@ the same bytes to the file as to the peer.
 | D1 | Empty per-run state, archived (B) | operator, 2026-12-04 |
 | D2 | Traffic recorded outside the sandbox as well | operator, 2026-12-04 |
 | D3 | Flag for isolation (narrows); runner env for the seed and the archive (they name host paths) | me |
-| D4 | opencode only for now; the table field makes it per-agent | me |
-| D5 | Seed copied, not mounted | me |
+| D4 | Every agent by one rule (seed in, nothing back); per-agent differences only as table data (`A_RESUME_ARGS`) | operator, 2026-12-04 |
+| D5 | Seed copied, not mounted; one variable, laid out like a home | me |
 | D6 | Raw bytes per connection and direction, no parsing | me (follows from the host pipe's design) |
 | D7 | A capture write error closes the connection | me |
 | D8 | No harness transcript for an isolated run; the archive is its record | operator, 2026-12-04 |
 | D9 | Resume args refused under isolated state; `archive=none` allowed and shown | me (operator reviewed, 2026-12-04) |
+| D10 | The credential comes from the seed or from an explicit `--inject-auth`; injection is not the default under isolated state | me |
 
 ## 7. Left to the builder
 
@@ -220,18 +252,18 @@ test helper names.
 | per slot or task, opencode's four XDG directories replaced | §3.1 (per run, which is narrower than per slot) |
 | the key inside that dedicated config | §3.2 |
 | (operator, added) keep each run for study | §3.3, §3.4 |
+| (operator, added) the same handling for every agent | §3.1, §3.2 |
 
 ## 9. Follow-ups / non-goals
 
 - A persistent volume as `--isolated-state=NAME` (approach A), if a use
   appears that wants resume.
-- Other agents: needs a login story per agent (codex, agy, kiro) or composes
-  with injection (claude, pi).
+- Measuring the empty start of codex, agy, kiro and pi with a real seed.
 - The project-level `.opencode/plugins/` in the worktree: the worktree is
   writable by design, so a host opencode started in it later loads what the
   sandbox wrote there. Not closed by this design; it belongs in the residual
   risk write-up (request 3).
 - Archive pruning, size bounds on the traffic record.
 - A transcript reader for archived runs (D8). It would read the archived
-  `opencode.db` with sqlite directly: running opencode on the archive loads
-  whatever plugin the run planted.
+  stores directly (for opencode, `opencode.db` with sqlite): running an agent
+  on the archive loads whatever the run planted.
