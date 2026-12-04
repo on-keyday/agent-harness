@@ -142,6 +142,16 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 #                       "gVisor runtime" in README.md and
 #                       docs/superpowers/specs/2026-11-29-sandbox-gvisor-runtime-design.md.
 #
+# HTTP services on the host's loopback are set per SLOT, in the runner's env:
+# HARNESS_SANDBOX_HOST_HTTP=PORT[/PREFIX][,PORT[/PREFIX]...] makes each PORT
+# reachable in the container at the same 127.0.0.1:PORT (the agent must say
+# 127.0.0.1, not localhost), limited to paths under PREFIX when one is given.
+# Proxy mode only; 18080, 18081 and a loopback harness server's port exit 2.
+# Not a flag on purpose: a task's --agent-arg and the slot's --agent-args reach
+# this script as one argv, so a flag would let anyone who can create a task on
+# the slot open any HTTP service on the host's loopback. See "Host HTTP
+# services" below and docs/sandbox-features.md.
+#
 # Container memory is bounded (default 3g) so a runaway build cannot push the
 # host into global OOM: under runc with --memory/--memory-swap, under gVisor
 # with a systemd user scope (see "Container memory bound" below). Override the
@@ -187,6 +197,9 @@ declare -a ARGS=() allow_domains=()
 want_agent=0
 toolchain_names=""
 sandbox_dir=$(dirname "$(readlink -f "$0")")
+# The host-side sandbox-connect-proxy: the credential relay and the host-http
+# pipe (both started below), and the host-http spec check.
+relay_bin="${HARNESS_SANDBOX_RELAY_BIN:-$sandbox_dir/../../bin/sandbox-connect-proxy}"
 toolchain_config="${HARNESS_SANDBOX_TOOLCHAINS:-$sandbox_dir/toolchains.json}"
 for a in "$@"; do
   if [ "$want_agent" = 1 ]; then AGENT="$a"; want_agent=0; continue; fi
@@ -396,6 +409,53 @@ case "$runtime" in
     exit 2
     ;;
 esac
+
+# The harness server the bridged harness-cli dials, split from HARNESS_SERVER_CID
+# into the fields the firewall carve-out and the loopback forward below need.
+# Format is objproto ConnectionID.String(): "<transport>:<host>:<port>-<id>" (the
+# id may be a literal "*"). Both firewall modes used to pass only the IP and
+# allow the whole host: measured 2026-08-18 from inside a --firewall-proxy
+# container, every port on the server machine was reachable, its sshd included.
+# The server is an ordinary LAN box, not a single-purpose appliance, so the
+# carve-out has to name the one port harness-cli actually dials.
+cid="${HARNESS_SERVER_CID:-}"
+server_hostport="${cid#*:}"; server_hostport="${server_hostport%-*}"
+server_ip="${server_hostport%:*}"
+server_port="${server_hostport##*:}"
+case "${cid%%:*}" in udp) server_proto=udp ;; *) server_proto=tcp ;; esac
+# An unparsable port means NO carve-out (the firewall scripts warn and skip) and
+# no forward: losing the control plane is the fail-closed outcome, re-opening
+# the host is not.
+[[ "$server_port" =~ ^[0-9]+$ ]] || server_port=""
+
+# Host HTTP services (HARNESS_SANDBOX_HOST_HTTP, the runner's env): an HTTP
+# service on the host's loopback, reached in the container at the same
+# 127.0.0.1:PORT through a listener in the proxy and a byte pipe on the host
+# (sandbox-connect-proxy host-pipe), joined by a unix socket. Validated here,
+# before anything is created; started just before podman. The grammar is the
+# binary's (host-http-spec), not restated here. See
+# docs/superpowers/specs/2026-12-04-sandbox-host-http-design.md.
+host_http_spec=""
+declare -a host_http_ports=()
+if [[ "${HARNESS_SANDBOX_HOST_HTTP:-}" =~ [^[:space:]] ]]; then
+  hh_refuse() { echo "[agent-in-podman] HARNESS_SANDBOX_HOST_HTTP: $1" >&2; exit 2; }
+  [ "$fw_mode" = proxy ] ||
+    hh_refuse "its listener lives in the egress proxy, and firewall=$fw_mode has none; use the proxy mode (the default)"
+  [ -x "$relay_bin" ] || hh_refuse "no host binary at $relay_bin (make build)"
+  hh_out=$("$relay_bin" host-http-spec "$HARNESS_SANDBOX_HOST_HTTP" 2>&1) || hh_refuse "${hh_out#host-http-spec: }"
+  host_http_spec=${hh_out%%$'\n'*}
+  read -r -a host_http_ports <<<"${hh_out#*$'\n'}"
+  for p in "${host_http_ports[@]}"; do
+    case "$p" in
+      18080) hh_refuse "port $p is the one the egress proxy listens on inside the container" ;;
+      18081) hh_refuse "port $p is the one the credential injector listens on inside the container" ;;
+    esac
+    case "$server_ip" in
+      127.*|localhost|'[::1]')
+        [ "$p" = "$server_port" ] && hh_refuse "port $p is the harness server's, on the host's loopback" ;;
+    esac
+  done
+fi
 
 # --- agent table -------------------------------------------------------------
 # The ONE place per-agent differences live.
@@ -1006,7 +1066,6 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ]; then
       echo "[agent-in-podman] --inject-auth: $1; pass --mount-auth to mount the credential instead" >&2
       exit 2
     }
-    relay_bin="${HARNESS_SANDBOX_RELAY_BIN:-$(dirname "$(readlink -f "$0")")/../../bin/sandbox-connect-proxy}"
     [ -x "$relay_bin" ] || inj_refuse "no relay binary at $relay_bin (make build)"
     relay_agent=$(readlink -f "$A_HOST_BIN" 2>/dev/null || true)
     [ -n "$relay_agent" ] && [ -x "$relay_agent" ] || inj_refuse "no host $AGENT at $A_HOST_BIN to refresh the credential with"
@@ -1195,24 +1254,6 @@ if [ "${#allow_domains[@]}" -gt 0 ]; then
   A_DOMAINS="${A_DOMAINS:+$A_DOMAINS,}$allow_extra"
 fi
 
-# The harness server the bridged harness-cli dials, split from HARNESS_SERVER_CID
-# into the fields the firewall carve-out and the loopback forward below need.
-# Format is objproto ConnectionID.String(): "<transport>:<host>:<port>-<id>" (the
-# id may be a literal "*"). Both firewall modes used to pass only the IP and
-# allow the whole host: measured 2026-08-18 from inside a --firewall-proxy
-# container, every port on the server machine was reachable, its sshd included.
-# The server is an ordinary LAN box, not a single-purpose appliance, so the
-# carve-out has to name the one port harness-cli actually dials.
-cid="${HARNESS_SERVER_CID:-}"
-server_hostport="${cid#*:}"; server_hostport="${server_hostport%-*}"
-server_ip="${server_hostport%:*}"
-server_port="${server_hostport##*:}"
-case "${cid%%:*}" in udp) server_proto=udp ;; *) server_proto=tcp ;; esac
-# An unparsable port means NO carve-out (the firewall scripts warn and skip) and
-# no forward: losing the control plane is the fail-closed outcome, re-opening
-# the host is not.
-[[ "$server_port" =~ ^[0-9]+$ ]] || server_port=""
-
 # A server on the host's LOOPBACK (scripts/local-harness.py, dummy-harness) is
 # out of reach as-is: in here 127.0.0.1 is the container's own loopback, and
 # pasta's host.containers.internal reaches the host's LAN address, not its
@@ -1243,7 +1284,7 @@ if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ]; then
   case "$server_ip" in
     127.*|localhost|'[::1]')
       reserved=""
-      [ "$fw_mode" = proxy ] && [ "$server_port" = "${SANDBOX_PROXY_PORT:-18080}" ] && reserved="the egress proxy"
+      [ "$fw_mode" = proxy ] && [ "$server_port" = 18080 ] && reserved="the egress proxy"
       [ "$inject" = 1 ] && [ "$server_port" = "$inject_port" ] && reserved="the credential injector"
       if [ "$runtime" = gvisor ]; then
         if [ "$fw_mode" = none ]; then
@@ -1416,8 +1457,46 @@ if [ "$runtime" = runc ] && [ -n "$mem_limit" ] && [ "$mem_limit" != none ]; the
   MEMLIMIT=( --memory "$mem_limit" --memory-swap "$mem_limit" )
 fi
 
+# Host HTTP services: start the host pipe (validated above). Last before the
+# summary, so no refusal can come after it; its own failure removes what this
+# run created so far. The pipe exits with this pid and removes its sockets;
+# the reaper removes the directory.
+host_http_dir=""
+declare -a HOSTHTTP=()
+if [ -n "$host_http_spec" ]; then
+  host_http_dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-sandbox-hosthttp.XXXXXX")
+  host_pipe_log="${TMPDIR:-/tmp}/sandbox-host-pipe-${HARNESS_TASK_ID:-$$}.log"
+  "$relay_bin" host-pipe --parent-pid "$$" --dir "$host_http_dir" --spec "$host_http_spec" </dev/null >"$host_pipe_log" 2>&1 &
+  host_pipe_pid=$!
+  hh_up=0
+  for _ in $(seq 1 50); do
+    hh_up=1
+    for p in "${host_http_ports[@]}"; do [ -S "$host_http_dir/$p.sock" ] || hh_up=0; done
+    [ "$hh_up" = 1 ] && break
+    kill -0 "$host_pipe_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [ "$hh_up" != 1 ]; then
+    kill "$host_pipe_pid" 2>/dev/null || true
+    if [ -n "${relay_pid:-}" ]; then kill "$relay_pid" 2>/dev/null || true; fi
+    case "$relay_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-relay.*) rm -rf -- "$relay_dir" ;; esac
+    case "$history_root" in "${TMPDIR:-/tmp}"/harness-sandbox-root.*) rm -rf -- "$history_root" ;; esac
+    rm -rf -- "$host_http_dir"
+    echo "[agent-in-podman] HARNESS_SANDBOX_HOST_HTTP: the host pipe did not start ($(tail -n 1 "$host_pipe_log" 2>/dev/null))" >&2
+    exit 2
+  fi
+  HOSTHTTP=( --env SANDBOX_HOST_HTTP="$host_http_spec" )
+  for p in "${host_http_ports[@]}"; do
+    HOSTHTTP+=( -v "$host_http_dir/$p.sock:/run/harness-host-http/$p.sock" )
+  done
+  # runsc refuses a host unix socket unless told; the relay may have said so.
+  if [ "$runtime" = gvisor ] && [ -z "$relay_dir" ]; then
+    PODMAN_GLOBAL+=( --runtime-flag host-uds=open )
+  fi
+fi
+
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
+echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
 
 # Container lifecycle. We MUST `exec` podman so it stays the foreground owner of
 # the TTY — otherwise interactive keystrokes never reach claude. But with exec,
@@ -1447,7 +1526,7 @@ echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-c
 cidfile="$(mktemp -u "${TMPDIR:-/tmp}/sandbox-cid.XXXXXX")"
 setsid bash -c '
   wrapper_pid="$1"; cidfile="$2"; history_root="$3"
-  helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"; runtime="${12}"
+  helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"; runtime="${12}"; host_http_dir="${13}"
   log="${TMPDIR:-/tmp}/sandbox-reaper.log"
   # codex history window: link the rollouts the container created into the
   # host store, every 5s while it runs (so the host can list and resume the
@@ -1524,6 +1603,9 @@ setsid bash -c '
   # The relay leaves on its own once the wrapper pid is gone; its directory
   # is removed here.
   case "$relay_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-relay.*) rm -rf -- "$relay_dir" ;; esac
+  # The host pipe removed its sockets when this wrapper went; the directory is
+  # left to here, once the container that mounted them is gone.
+  case "$host_http_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-hosthttp.*) rm -rf -- "$host_http_dir" ;; esac
   export_rollouts
   # ...and have the codex of the host index them: resume --last asks its state
   # DB first, and that DB never saw a thread the container created.
@@ -1542,7 +1624,7 @@ setsid bash -c '
       echo "$(date "+%F %T") reaper: kept $history_root" >>"$log"
     fi
   fi
-' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" </dev/null >/dev/null 2>&1 &
+' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" "$host_http_dir" </dev/null >/dev/null 2>&1 &
 
 # --init is load-bearing, not hygiene. Every layer of our command chain execs
 # (entrypoint.sh -> gosu -> agent-launch.sh -> the agent), so the AGENT itself ends
@@ -1589,6 +1671,7 @@ exec "${SCOPE[@]}" podman "${PODMAN_GLOBAL[@]}" run --rm -i "${TTY[@]}" \
   "${AUTH[@]}" \
   "${CLI[@]}" \
   "${NET[@]}" \
+  "${HOSTHTTP[@]}" \
   "${FW[@]}" \
   "${HOSTBIN[@]}" \
   "${MOUNTS[@]}" \
