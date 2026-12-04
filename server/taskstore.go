@@ -215,6 +215,10 @@ type TaskStore struct {
 	order []string // insertion order; used by List and QueuedTasks
 	wal   *WAL
 
+	// replaySwept lists the tasks ReplayEvents failed with server_restart, for
+	// PersistReplaySweep to write once the WAL is attached.
+	replaySwept []string
+
 	OnCreate func(id string)                                         // optional; called after each Create. Server uses this to register pubsub taps.
 	OnAssign func(id, runnerID, worktreeDir string)                  // optional; called after Assign transitions a task to Running.
 	OnFinish func(id string, exit int32, status protocol.TaskStatus) // optional; called after Finish marks a task terminal.
@@ -253,6 +257,38 @@ type TaskStore struct {
 // SetWAL attaches a WAL to which subsequent mutations append. nil disables WAL hooks.
 // Not concurrency-safe; call once during server startup before Run.
 func (s *TaskStore) SetWAL(w *WAL) { s.wal = w }
+
+// PersistReplaySweep writes a task_failed record for each task ReplayEvents
+// failed with server_restart, and returns how many it wrote. Call it once,
+// right after SetWAL.
+//
+// Without the record the WAL still says Running, so every boot swept the task
+// again and stamped a fresh EndedAt: a task dead for months read as ended a
+// minute ago after each restart, and the retention prune never reached it.
+func (s *TaskStore) PersistReplaySweep() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	swept := s.replaySwept
+	s.replaySwept = nil
+	if s.wal == nil {
+		return 0
+	}
+	n := 0
+	for _, id := range swept {
+		e, ok := s.tasks[id]
+		if !ok || e.Status != protocol.TaskStatus_Failed || e.EndedAt == nil {
+			continue
+		}
+		ev := WALEvent{Type: "task_failed", TaskID: id, Reason: string(e.ErrorMsg),
+			EndReason: uint8(e.EndReason), Ts: e.EndedAt.UnixNano()}
+		if err := s.wal.Write(ev); err != nil {
+			slog.Error("WAL write failed", "op", "task_failed", "task_id", id, "err", err)
+			continue
+		}
+		n++
+	}
+	return n
+}
 
 // NewTaskStore creates an empty TaskStore.
 func NewTaskStore() *TaskStore {
@@ -1765,7 +1801,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 	// when the runner comes back WITHOUT it, or when its deadline passes —
 	// never by being swept here, or the whole hold would be undone by the
 	// replay that was supposed to restore it.
-	for _, t := range s.tasks {
+	for id, t := range s.tasks {
 		// A foreground session left Queued (a crash between its create or
 		// resume and its Assign) has nothing to place it: Tick places only
 		// background work. Failed like a Running survivor.
@@ -1780,6 +1816,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 			t.ErrorMsg = []byte("server_restart")
 			t.EndReason = protocol.EndReason_Failed
 			t.DeadlineAt, t.QueueDeadlineAt = 0, 0
+			s.replaySwept = append(s.replaySwept, id)
 		}
 	}
 }

@@ -180,7 +180,7 @@ var StoreEffects = []string{
 	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential",
 	"TaskStore.CreateWithinLimits", "TaskStore.CreateWithinLimitsID", "TaskStore.ExpireCredential",
 	"TaskStore.FailHeld", "TaskStore.Finish", "TaskStore.MarkAttached", "TaskStore.MarkFailed",
-	"TaskStore.MarkHold", "TaskStore.MarkReadopted", "TaskStore.PruneByIDs", "TaskStore.PruneTerminal",
+	"TaskStore.MarkHold", "TaskStore.MarkReadopted", "TaskStore.PersistReplaySweep", "TaskStore.PruneByIDs", "TaskStore.PruneTerminal",
 	"TaskStore.RekeyCredential", "TaskStore.RekeyCredentialDeferred", "TaskStore.ReplayEvents",
 	"TaskStore.RestoreFromWAL", "TaskStore.Resume", "TaskStore.SetCaps", "TaskStore.SetDetached",
 	"TaskStore.SetLifecycle", "TaskStore.SetName", "TaskStore.SetParent", "TaskStore.SetProgress",

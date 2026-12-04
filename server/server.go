@@ -1033,6 +1033,9 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 		}
 		defer wal.Close()
 		s.tasks.SetWAL(wal)
+		if n := s.tasks.PersistReplaySweep(); n > 0 {
+			s.cfg.Logger.Info("replay: failed tasks a crash left running", "reason", "server_restart", "tasks", n)
+		}
 
 		// Auto-prune terminal tasks older than TaskRetention. Skipped when retention is 0.
 		if s.cfg.TaskRetention > 0 {
