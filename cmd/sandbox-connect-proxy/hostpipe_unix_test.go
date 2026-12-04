@@ -3,10 +3,14 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -34,13 +38,19 @@ func tcpUpstream(t *testing.T, handle func(net.Conn)) int {
 // pipeFor serves a host pipe to port on a fresh unix socket and returns it.
 func pipeFor(t *testing.T, port, max int) string {
 	t.Helper()
+	return pipeCapture(t, port, max, "")
+}
+
+// pipeCapture is pipeFor recording into capture ("" = no record).
+func pipeCapture(t *testing.T, port, max int, capture string) string {
+	t.Helper()
 	sock := filepath.Join(t.TempDir(), "p.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	go serveHostPipe(ln, port, max)
+	go serveHostPipe(ln, port, max, capture)
 	return sock
 }
 
@@ -148,5 +158,110 @@ func TestWatchParentReturnsWhenParentExits(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("watchParent did not return after its parent exited")
+	}
+}
+
+// captured reads DIR/<port>-<n>.<dir>, failing the test if it is missing.
+func captured(t *testing.T, dir string, port, n int, way string) string {
+	t.Helper()
+	p := filepath.Join(dir, fmt.Sprintf("%d-%d.%s", port, n, way))
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
+		t.Errorf("%s: mode %v, want 0600 (it holds the host service's key)", p, fi.Mode().Perm())
+	}
+	return string(b)
+}
+
+func TestHostPipeCaptureRecordsBothDirections(t *testing.T) {
+	port := tcpUpstream(t, func(c net.Conn) {
+		defer c.Close()
+		io.Copy(io.Discard, c)
+		c.Write([]byte("done"))
+	})
+	dir := t.TempDir()
+	c := dialUnix(t, pipeCapture(t, port, 4, dir))
+	c.Write([]byte("request"))
+	c.CloseWrite()
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if b, err := io.ReadAll(c); err != nil || string(b) != "done" {
+		t.Fatalf("read %q, %v: capturing must not change what is forwarded (half-close included)", b, err)
+	}
+	if got := captured(t, dir, port, 1, "up"); got != "request" {
+		t.Errorf(".up = %q", got)
+	}
+	if got := captured(t, dir, port, 1, "down"); got != "done" {
+		t.Errorf(".down = %q", got)
+	}
+}
+
+func TestHostPipeCaptureNumbersConnections(t *testing.T) {
+	port := tcpUpstream(t, func(c net.Conn) { defer c.Close(); io.Copy(c, c) })
+	dir := t.TempDir()
+	sock := pipeCapture(t, port, 4, dir)
+	for i, msg := range []string{"one", "two"} {
+		c := dialUnix(t, sock)
+		c.Write([]byte(msg))
+		buf := make([]byte, len(msg))
+		_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, err := io.ReadFull(c, buf); err != nil {
+			t.Fatalf("connection %d: %v", i+1, err)
+		}
+		c.Close()
+		if got := captured(t, dir, port, i+1, "up"); got != msg {
+			t.Errorf("connection %d .up = %q, want %q", i+1, got, msg)
+		}
+	}
+}
+
+func TestHostPipeCaptureRefusesExistingFile(t *testing.T) {
+	port := tcpUpstream(t, func(c net.Conn) { defer c.Close(); io.Copy(c, c) })
+	dir := t.TempDir()
+	old := filepath.Join(dir, strconv.Itoa(port)+"-1.up")
+	if err := os.WriteFile(old, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := dialUnix(t, pipeCapture(t, port, 4, dir))
+	c.Write([]byte("new"))
+	if !readsEOF(c, 2*time.Second) {
+		t.Fatal("a connection that could not be recorded was kept open")
+	}
+	if b, _ := os.ReadFile(old); string(b) != "old" {
+		t.Fatalf("an existing capture file was written through: %q", b)
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestTeeConnWriteErrorFailsRead(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	go a.Write([]byte("secret"))
+	n, err := (&teeConn{Conn: b, w: failWriter{}}).Read(make([]byte, 16))
+	if err == nil || n != 0 {
+		t.Fatalf("Read = %d, %v: bytes that could not be recorded must not be forwarded", n, err)
+	}
+}
+
+func TestRunHostPipeRefusesUnwritableCapture(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "not-a-dir")
+	os.WriteFile(file, nil, 0o600)
+	done := make(chan int, 1)
+	go func() {
+		done <- runHostPipe([]string{"--parent-pid", strconv.Itoa(os.Getpid()),
+			"--dir", t.TempDir(), "--spec", "8090", "--capture", file})
+	}()
+	select {
+	case rc := <-done:
+		if rc == 0 {
+			t.Fatal("started with a capture directory it cannot write")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("started with a capture directory it cannot write (still serving)")
 	}
 }
