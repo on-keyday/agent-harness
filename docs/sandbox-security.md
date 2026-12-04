@@ -59,7 +59,12 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   exposure and keeps resume; token auth removes it too, without resume. For
   codex, agy, opencode and kiro mount auth is the only mode, so their config
   directories (see [Supported agents](sandbox-agents.md#supported-agents)) are always in that set,
-  with the login they hold: for kiro, `~/.local/share/kiro-cli/data.sqlite3`. Do
+  with the login they hold: for kiro, `~/.local/share/kiro-cli/data.sqlite3`.
+  Those directories are also code the host's agent runs later: opencode loads
+  every file in `~/.config/opencode/plugins/` at startup (measured 2026-12-04,
+  opencode 2.4.2), so what a sandboxed opencode leaves there runs on the host
+  as you. `--isolated-state` takes any agent's config paths out of the set (see
+  [Authentication](#authentication)). Do
   **not** treat the container as a boundary against a hostile agent; it reduces
   *accidental* blast radius for dogfood use.
 
@@ -76,6 +81,14 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
 - **Credential injection (`--inject-auth`, pi and claude, their default):** the
   credential stays with the proxy (pi) or on the host (claude); see the section
   below.
+- **Isolated state (`--isolated-state`, every agent, opt-in):** the agent's
+  config paths are empty per-run directories filled only from a seed
+  (`HARNESS_SANDBOX_ISOLATED_SEED`), nothing goes back to the host, and no
+  resume is possible. The credential is whatever the seed holds, or the
+  injector's with `--inject-auth`. With `HARNESS_SANDBOX_RUN_ARCHIVE` each run
+  is kept: its state as the agent left it (agent-writable, so the agent's own
+  account) and, for host HTTP services, a byte record taken on the host that
+  the agent cannot touch. See [Isolated state and run archives](sandbox-features.md#isolated-state-and-run-archives---isolated-state-harness_sandbox_run_archive-opt-in).
 - **Token auth (`--token-auth`, claude only, opt-in):** put a dedicated,
   revocable token in a file and the wrapper authenticates via
   `CLAUDE_CODE_OAUTH_TOKEN` **without mounting `~/.claude`** — so a leak means

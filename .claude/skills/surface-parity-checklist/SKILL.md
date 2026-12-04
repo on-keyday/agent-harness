@@ -403,7 +403,10 @@ S3. Agent table — the `case "$AGENT" in` block in that wrapper is the ONE
     image since 2026-12-04), config mounts, token file + token env,
     always-env, firewall-only env, egress domains (replaceable from the
     runner's env per agent, `HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>`, below
-    the table), HOME (mount auth) and ephemeral HOME (token auth). An agent
+    the table), HOME (mount auth) and ephemeral HOME (token auth), and the
+    agent's resume arguments (`A_RESUME_ARGS`: what its preset's resume
+    templates pass plus its `--help`'s short forms; `--isolated-state` refuses
+    them, so a form missing there resumes nothing, silently). An agent
     with no revocable-token mode is
     mount-auth ONLY —
     state that, because it puts that provider's credentials in the
@@ -415,7 +418,11 @@ S4. Firewall-only fields — `A_DOMAINS` and `A_FW_ENV` take effect ONLY
     abort on someone else's task.
 S5. Env and addressing contract — the wrapper forwards env by PREFIX
     (`HARNESS_*`), so a new `HARNESS_…` var rides along automatically and
-    a differently-named one silently does not. Separately it parses
+    a differently-named one silently does not. A new `HARNESS_SANDBOX_…`
+    var that names a HOST path rides along too, unless it is added to the
+    exclusion arm of that loop (`HARNESS_SANDBOX_MEMORY_ROOTS`,
+    `…_ISOLATED_SEED`, `…_RUN_ARCHIVE`, …): the run archive's path reached
+    the container's env that way until the 2026-12-04 walk. Separately it parses
     `HARNESS_SERVER_CID` into ip/proto/port to build the harness-server
     carve-out; if the format changes and the parse fails, the carve-out is
     skipped entirely (deliberately fail-closed) and the bridged

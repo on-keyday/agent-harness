@@ -319,6 +319,84 @@ a model may take minutes before its first byte.
 
 Design: `docs/superpowers/specs/2026-12-04-sandbox-host-http-design.md`.
 
+## Isolated state and run archives (`--isolated-state`, `HARNESS_SANDBOX_RUN_ARCHIVE`, opt-in)
+
+For an agent that reads text you do not trust. Under mount auth the container
+writes the agent's host state, and some of that state is code the host's own
+agent runs: opencode loads every file in `~/.config/opencode/plugins/` at
+startup, so a file a sandboxed opencode leaves there runs under the next
+`opencode` on the host (measured 2026-12-04, opencode 2.4.2). The same
+directories hold every other session the host keeps.
+
+`--agent-arg --isolated-state` (or the slot's `--agent-args`) applies one rule
+to every agent: **what comes in is the seed, and nothing goes back.**
+
+- **In.** Each of the agent's state paths (the "config mounted" column in
+  [Supported agents](sandbox-agents.md#supported-agents)) is an empty per-run
+  directory, `${TMPDIR:-/tmp}/harness-sandbox-root.*`, which the reaper removes
+  once the container is gone (claude's `~/.claude.json` is a file holding
+  `{}`). Nothing else of the host's agent state is mounted or copied: no
+  credential file, no `settings.json`, `CLAUDE.md` or skills, no history
+  window, no codex lock dir.
+- **The seed** is `HARNESS_SANDBOX_ISOLATED_SEED=DIR` in the runner's
+  environment, laid out like a home. For opencode talking to a local model
+  through [Host HTTP services](#host-http-services-harness_sandbox_host_http-opt-in-per-slot),
+  `DIR/.config/opencode/opencode.json` names the provider's `baseURL` and its
+  key. Only the running agent's state paths are copied from it (so one seed
+  serves every agent of a slot), with symlinks followed: the container could
+  not follow a link to a host path. It is copied, never mounted, and its path
+  is not in the container's environment. Set without `--isolated-state` it is
+  ignored with a warning.
+- **Out.** Nothing the run writes reaches the host's agent state: claude's
+  `/model` carry-back and codex's rollout export do not run.
+- **The credential is whatever the seed holds**, or the injector's, when the
+  task also passes `--inject-auth` (claude, pi; see
+  [Credential injection](#credential-injection---inject-auth-pi-and-claude-on-by-default)).
+  Injection is not the default here, as it is otherwise for those two: a seed
+  may point the agent elsewhere, and pi's injected `models.json` would hide
+  the seed's. An agent the seed does not equip fails as one with no login does.
+- **No resume.** There is no earlier session, so the agent's resume arguments
+  (`--continue`, `-c`, `--resume`, codex's `resume`, … — the table's
+  `A_RESUME_ARGS`) exit 2 up to a `--`. A resume of such a task from any UI
+  therefore fails at start; open a new task instead.
+- **No harness transcript.** `transcript ls/show` and the TUI's and WebUI's
+  transcript views read the host's agent stores, which an isolated run never
+  writes. Its record is the archive (below).
+- **Refused (exit 2):** together with `--history-window` or `--mount-auth`
+  (both mount host state); a seed that is not a directory.
+- The runner log's line reads `auth=isolated` (or `auth=inject`),
+  `history=isolated` and `archive=<run dir>|none`; `SANDBOX_HISTORY=isolated`
+  in the container, which `probe.sh`'s `config_history` reports.
+
+**The run archive.** `HARNESS_SANDBOX_RUN_ARCHIVE=DIR` in the runner's
+environment keeps every run, isolated or not, in
+`DIR/<task-id>-<UTC %Y%m%dT%H%M%SZ>/` (mode 0700; a name already taken gets
+`-2`, `-3`, …). It is never mounted into a container, and its path is not in
+the container's environment. A `DIR` that cannot be made or written exits 2
+before anything is created.
+
+| file | what | written by |
+|---|---|---|
+| `run.txt` | the runner log's summary line, `start`, `end`, `container removed` or `kept` | the wrapper, then the reaper (the `container` line last: the archive is complete once it is there) |
+| `state.tar` | the per-run state root as the run left it | the reaper, under `--isolated-state` |
+| `proxy.log`, `host-pipe.log` | copies of the run's logs | the reaper |
+| `host-http/<port>-<n>.up`, `.down` | every byte of connection `n` to that host service, each direction, as forwarded | the host pipe, during the run (`HARNESS_SANDBOX_HOST_HTTP` only) |
+
+- **Two kinds of record.** `state.tar` and `proxy.log` are what the agent
+  could write or read: a hijacked agent can edit its own state, and the proxy
+  log is mounted into the container. `host-http/` is written on the host and
+  the agent cannot touch it. A capture file that cannot be written closes that
+  connection instead of letting it go on unrecorded.
+- **Read `state.tar`; never run an agent on it.** It holds whatever the run
+  planted (a plugin, an extension, a hook, a poisoned session). Unpack it
+  somewhere that is not an agent's home; for opencode, read `opencode.db`
+  with `sqlite3`.
+- `host-http/` holds the agent's requests as sent, its `Authorization` header
+  (the host service's key) included.
+- Nothing prunes the archive or bounds its size.
+
+Design: `docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md`.
+
 ## Credential injection (`--inject-auth`, pi and claude, on by default)
 
 The agent gets a placeholder key and an API base URL on loopback, where the

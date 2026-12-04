@@ -4809,3 +4809,24 @@ done:    S3 (override applied after the table, per agent; S3 wording updated),
          variable it replaces), S6 (docs/sandbox-agents.md, sandbox-security.md,
          wrapper header; summary line `agent-domains=<list>|none`).
 missed:  —
+
+### 2026-12-04 — `--isolated-state`, `HARNESS_SANDBOX_ISOLATED_SEED`, `HARNESS_SANDBOX_RUN_ARCHIVE`
+
+S1–S6 for a new credential mode on every agent (and injection no longer the
+default under it).
+done:    S3 (`A_RESUME_ARGS` per agent, from the presets' resume templates and
+         each host `--help`; the isolated root derives from `A_CONFIG_MOUNTS`;
+         S3 wording names the new field), S5 (both new variables were forwarded
+         into the container by the `HARNESS_*` prefix — the archive's path
+         included; added to the exclusion arm, test
+         `test_host_paths_not_forwarded`; S5 wording names the arm), S6
+         (docs/sandbox-features.md section, sandbox-agents.md, sandbox-security.md,
+         README's docs table, wrapper header; probe's `config_history` already
+         prints `SANDBOX_HISTORY`, which now reads `isolated`).
+omitted: S1 (no preset change: every sandbox preset's resume template passes
+         its resume argument, so a resume of an isolated task exits 2 by
+         design, said in the docs), S4 (no domain change; `--inject-auth` under
+         isolation keeps its proxy-only check). Pre-existing, not fixed here:
+         `HARNESS_SANDBOX_CLAUDE_TOKEN_FILE`, `…_RELAY_BIN`, `…_PI_PKG`,
+         `…_OPENCODE_BIN` (host paths) still reach the container's env.
+missed:  —

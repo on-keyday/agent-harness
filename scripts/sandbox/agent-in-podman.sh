@@ -151,6 +151,14 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 # runner's env with HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=host[,host...]
 # (<AGENT> upper-case); set but empty = none. See docs/sandbox-agents.md.
 #
+# --isolated-state gives any agent empty per-run state in place of its host
+# config paths, filled only from HARNESS_SANDBOX_ISOLATED_SEED=DIR (the
+# runner's env, laid out like a home); nothing goes back to the host, and
+# resume arguments exit 2. HARNESS_SANDBOX_RUN_ARCHIVE=DIR (the runner's env)
+# keeps each run under DIR: run.txt, the isolated state, log copies, and the
+# host HTTP traffic as recorded on the host. See "Isolated state and run
+# archives" in docs/sandbox-features.md.
+#
 # Container memory is bounded (default 3g) so a runaway build cannot push the
 # host into global OOM: under runc with --memory/--memory-swap, under gVisor
 # with a systemd user scope (see "Container memory bound" below). Override the

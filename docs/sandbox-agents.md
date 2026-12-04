@@ -116,6 +116,15 @@ the container (see [Credential injection](sandbox-features.md#credential-injecti
 read-write for what the host's own agent loads and runs — pi's `settings.json`
 and `extensions/`, claude's `settings.json` hooks and plugins.
 
+**`--isolated-state` takes every agent off its host state** (see
+[Isolated state and run archives](sandbox-features.md#isolated-state-and-run-archives---isolated-state-harness_sandbox_run_archive-opt-in)):
+the paths in the table's "config mounted" column become empty per-run
+directories filled only from a seed you prepare, and nothing is written back.
+Whether an agent then works depends on what the seed gives it. Measured:
+opencode with a local model, and claude with `--inject-auth` and no seed (see
+the design's §5). codex, agy, kiro and pi are not measured from an empty
+start.
+
 **opencode needs four mounts, and each is load-bearing.** It spreads across all
 four XDG directories: config + plugins, `auth.json` + `opencode.db`, the
 models.dev catalog cache, and `model.json` + `locks/`. Omitting one is not a
@@ -124,7 +133,10 @@ parents root-owned, so anything opencode tries to `mkdir` under HOME that the
 table does not name aborts before the first token (`EACCES: mkdir
 '$HOME/.cache'`). Dropping the data dir would be worse than an abort: it
 authenticates fine and then makes `run --continue` find no session, i.e. a
-resume that silently starts a new conversation.
+resume that silently starts a new conversation. Its config directory is also
+code the host runs: a plugin left in `~/.config/opencode/plugins/` runs under
+the next host `opencode`. `--isolated-state` (above) replaces all four with
+empty per-run directories.
 
 **Which agent runs is decided by the BIN, not by a flag.** Each preset points
 at that agent's `<agent>-in-podman.sh` symlink, all of which are the same
