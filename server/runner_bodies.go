@@ -280,7 +280,6 @@ func (h *RunnerHandler) ConnectionClosing(cid objproto.ConnectionID) {
 	q.closed = true
 	q.pending = nil
 	cancel, done := q.cancel, q.done
-	delete(h.queues.m, cid)
 	h.queues.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -288,6 +287,14 @@ func (h *RunnerHandler) ConnectionClosing(cid objproto.ConnectionID) {
 	if done != nil {
 		<-done
 	}
+	// Only now: until the read in flight has returned, its drain may still
+	// reach startBody, which must find this closed queue and refuse rather
+	// than find none and start a read of its own.
+	h.queues.mu.Lock()
+	if h.queues.m[cid] == q {
+		delete(h.queues.m, cid)
+	}
+	h.queues.mu.Unlock()
 }
 
 // readRunnerBody reads a runner-written stream to EOF, within ctx and max.

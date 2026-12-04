@@ -260,10 +260,22 @@ func streamedConfig(t *testing.T, id uint64, paths []string) (*protocol.RunnerMe
 	return m, body
 }
 
+// lockedUpdates replaces the rig's runner_updated and change callbacks with
+// ones a body goroutine may call while the test reads: it returns how many
+// runner_updated were published so far.
+func lockedUpdates(r *reloadRig) func() int {
+	var mu sync.Mutex
+	n := 0
+	r.rh.OnRunnerUpdated = func(RunnerEntry) { mu.Lock(); n++; mu.Unlock() }
+	r.rh.OnChange = func() {}
+	return func() int { mu.Lock(); defer mu.Unlock(); return n }
+}
+
 // Bodies-streamed spec B4: a RunnerConfig whose roots are on a stream applies
 // them like an inline one.
 func TestStreamedRunnerConfigApplies(t *testing.T) {
 	r := newReloadRig(t, []string{"/w/a"}, 4)
+	updates := lockedUpdates(r)
 	r.conn.recvByID = map[trsf.StreamID]trsf.ReceiveStream{}
 	m, body := streamedConfig(t, 11, []string{"/w/x", "/w/y", "/w/z"})
 	st := newGatedRecv(body)
@@ -272,17 +284,15 @@ func TestStreamedRunnerConfigApplies(t *testing.T) {
 	r.rh.Handle(r.conn, encodeRunnerMessage(t, m))
 	waitFor(t, func() bool {
 		e, ok := r.h.Registry.Get(r.conn.id)
-		return ok && len(e.AllowedRoots) == 3
+		return ok && len(e.AllowedRoots) == 3 && updates() > 0
 	})
-	if len(r.updated) == 0 {
-		t.Fatal("runner_updated was not published")
-	}
 }
 
 // B8: a RunnerConfig body that fails leaves the connection and its roots, and
 // shows why as the runner's roots-file error; the next reread still applies.
 func TestStreamedRunnerConfigFailureKeepsTheConnection(t *testing.T) {
 	r := newReloadRig(t, []string{"/w/a"}, 4)
+	lockedUpdates(r)
 	kicked := 0
 	r.rh.KickConn = func(objproto.ConnectionID) { kicked++ }
 	r.rh.ConfigBodyTimeout = 50 * time.Millisecond
@@ -338,5 +348,60 @@ func TestStreamedAckDeliversTheBody(t *testing.T) {
 	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(acks) == 1 })
 	if acks[0].HoldId.Id[0] != 4 || len(acks[0].Tasks) != 3 || acks[0].Tasks[2].Id[0] != 9 {
 		t.Fatalf("ack %+v", acks[0])
+	}
+}
+
+// B11, found by review: ConnectionClosing can land between the drain taking a
+// queued message off the queue and that message's body read starting. The
+// read must not start, and nothing of the connection may stay behind.
+// OnHoldTasksAckPending runs exactly in that window, so the test closes the
+// connection from inside it.
+func TestConnectionClosingDuringDrainStartsNoBody(t *testing.T) {
+	r := newBodyRig(t)
+	m, body := streamedHello(t, 20, []string{"/w/a"}, 0)
+	first := newGatedRecv(body)
+	r.conn.recvByID[20] = first
+	var l protocol.TaskIDList
+	l.SetTasks(make([]protocol.TaskID, 2))
+	ackBody, _ := l.Append(nil)
+	second := newGatedRecv(ackBody)
+	close(second.release)
+	r.conn.recvByID[21] = second
+
+	closing := make(chan struct{})
+	var acks int
+	var mu sync.Mutex
+	r.rh.OnHoldTasksAck = func(string, protocol.HoldTasksAck) { mu.Lock(); acks++; mu.Unlock() }
+	r.rh.OnHoldTasksAckPending = func(string) {
+		go func() {
+			r.rh.ConnectionClosing(r.conn.id)
+			close(closing)
+		}()
+		waitFor(t, func() bool { // teardown has begun, but cannot finish until we return
+			r.rh.queues.mu.Lock()
+			defer r.rh.queues.mu.Unlock()
+			q := r.rh.queues.m[r.conn.id]
+			return q == nil || q.closed
+		})
+	}
+	r.rh.Handle(r.conn, encodeRunnerMessage(t, m))
+	a := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_HoldTasksAckStreamed}
+	a.SetHoldTasksAckStreamed(protocol.HoldTasksAckStreamed{TasksStreamId: 21})
+	r.rh.Handle(r.conn, encodeRunnerMessage(t, a)) // queued behind the hello's body
+	close(first.release)
+
+	select {
+	case <-closing:
+	case <-time.After(3 * time.Second):
+		t.Fatal("ConnectionClosing did not return")
+	}
+	time.Sleep(50 * time.Millisecond)
+	r.rh.queues.mu.Lock()
+	_, left := r.rh.queues.m[r.conn.id]
+	r.rh.queues.mu.Unlock()
+	mu.Lock()
+	defer mu.Unlock()
+	if left || acks != 0 {
+		t.Fatalf("after teardown: queue entry left=%v, acks served=%d; want neither", left, acks)
 	}
 }
