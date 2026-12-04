@@ -1,7 +1,5 @@
 package protocol
 
-
-
 // Fixtures built exactly as today's senders build them (no field this change
 // adds is set).
 func fixtureHello() RunnerHello {
@@ -46,4 +44,3 @@ func fixtureConfig() RunnerConfig {
 	c.SetError([]byte("bad"))
 	return c
 }
-

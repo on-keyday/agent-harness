@@ -121,7 +121,7 @@ func newMainConfig() *mainConfig {
 func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&c.ServerCID, "server-cid", c.ServerCID, "server ConnectionID (e.g. ws:host:port-id, * for random); mutually exclusive with --listen/--udp-listen. Takes a comma-separated list, tried in order until one answers, and re-tried from the top on every reconnect — for a runner that moves between networks (a LAN address first, a tailnet one after it). harness-cli/TUI/WebUI take a single address: the operator who moved knows which network they are on, and this runner may come back up with nobody present. Agents are unaffected either way; they are handed the ONE address this runner connected on.")
 	fs.StringVar(&c.Roots, "roots", c.Roots, "comma-separated list of absolute repo paths this runner serves; a task's repo must equal one of them (no subdirectories)")
-	fs.IntVar(&c.MaxTasks, "max-tasks", c.MaxTasks, "maximum number of concurrent tasks (>= 1); a --roots-file's \"max_tasks\" wins over it")
+	fs.IntVar(&c.MaxTasks, "max-tasks", c.MaxTasks, "maximum number of concurrent tasks (1..8192); a --roots-file's \"max_tasks\" wins over it")
 	fs.StringVar(&c.AgentBin, "agent-bin", c.AgentBin, "path to the agent binary")
 	fs.StringVar(&c.AgentArgs, "agent-args", c.AgentArgs, "extra args passed to the agent before the task args (whitespace-separated, e.g. \"--dangerously-skip-permissions\")")
 	fs.StringVar(&c.AgentOneshotArgv, "agent-oneshot-argv", c.AgentOneshotArgv, "argv template for `session new --oneshot`; tokens {args} and {prompt}; default \"{args} -p {prompt}\"")
@@ -196,8 +196,8 @@ func (c *mainConfig) validate() error {
 	if _, err := c.serverCandidates(); err != nil {
 		return err
 	}
-	if c.MaxTasks < 1 {
-		return fmt.Errorf("--max-tasks must be >= 1, got %d", c.MaxTasks)
+	if c.MaxTasks < 1 || c.MaxTasks > protocol.MaxRunnerTasks {
+		return fmt.Errorf("--max-tasks must be 1..%d, got %d", protocol.MaxRunnerTasks, c.MaxTasks)
 	}
 	if strings.TrimSpace(c.AgentOneshotArgv) != "" && strings.TrimSpace(c.AgentResumeOneshotArgv) == "" {
 		return fmt.Errorf("--agent-resume-oneshot-argv is required when --agent-oneshot-argv is customized")

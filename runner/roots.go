@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 // Root is one repo root a runner serves, with how a task's directory is made
@@ -34,8 +36,10 @@ type RootsConfig struct {
 	MaxTasks int
 }
 
-// maxMaxTasks is RunnerHello.max_tasks' range (u16).
-const maxMaxTasks = 65535
+// maxMaxTasks is the most tasks one runner may run: the answer to its hello
+// carries one bit per held task in a single datagram (bodies-streamed spec
+// B10).
+const maxMaxTasks = protocol.MaxRunnerTasks
 
 // EffectiveMaxTasks is the runner's max_tasks: the file's when it has one,
 // else --max-tasks (roots-reload spec R5).

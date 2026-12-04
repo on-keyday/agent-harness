@@ -94,7 +94,7 @@ func TestLookupRoot(t *testing.T) {
 	}
 }
 
-// Roots-reload spec R5: the file may carry max_tasks, 1..65535.
+// Roots-reload spec R5: the file may carry max_tasks, 1..8192 (bodies-streamed spec B10).
 func TestParseRootsConfigMaxTasks(t *testing.T) {
 	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/a"}]}`))
 	if err != nil || c.MaxTasks != 0 {
@@ -128,5 +128,17 @@ func TestMarshalRootsConfigMaxTasks(t *testing.T) {
 	}
 	if b := MarshalRootsConfig(RootsConfig{Roots: in.Roots}); strings.Contains(string(b), "max_tasks") {
 		t.Fatalf("no max_tasks written: %s", b)
+	}
+}
+
+// Bodies-streamed spec B10: a runner runs at most protocol.MaxRunnerTasks
+// tasks, so the answer's accepted bitmap fits one datagram.
+func TestRootsFileMaxTasksBound(t *testing.T) {
+	if c, err := ParseRootsConfig([]byte(`{"max_tasks":8192,"roots":[{"path":"/a"}]}`)); err != nil || c.MaxTasks != 8192 {
+		t.Fatalf("8192: %+v %v", c, err)
+	}
+	_, err := ParseRootsConfig([]byte(`{"max_tasks":8193,"roots":[{"path":"/a"}]}`))
+	if err == nil || !strings.Contains(err.Error(), "8192") {
+		t.Fatalf("8193: %v, want an error naming 8192", err)
 	}
 }
