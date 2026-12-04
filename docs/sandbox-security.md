@@ -171,7 +171,9 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   `--default-domains` only, GitHub IP ranges (api.github.com/meta) + the
   shared dev hosts (npm / pypi); always **the running
   agent's own endpoints** (`SANDBOX_AGENT_DOMAINS`, from the agent table — so a
-  codex container allowlists chatgpt.com and not anthropic's API) + the harness
+  codex container allowlists chatgpt.com and not anthropic's API; a runner
+  replaces one agent's list with `HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>`, see
+  [Supported agents](sandbox-agents.md#supported-agents)) + the harness
   server (**its one port**) + the default-route gateway (**/32**), IPv6 blocked, everything else
   REJECTed. Two more deltas from upstream, both narrowing: upstream's blanket
   `--dport 22 ACCEPT` (ssh to *any* host — a general-purpose tunnel that reopens
@@ -203,7 +205,8 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   API/WebFetch are forced through it via `HTTPS_PROXY`. Wins over `--firewall`:
   client-side **WebFetch works** (routed through the proxy), domain-based allowlist
   (no CDN-IP rotation / ipset), and injected code cannot open a raw socket at all.
-  Default proxy allowlist = the agent's own domains from the table (none for
+  Default proxy allowlist = the agent's own domains from the table, or the
+  runner's `HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>` (none for
   an agent whose credential is injected: its API is reached by the injector,
   not the agent); the shared dev hosts are off unless the task passes
   `--default-domains` (below). Extend it for one task with

@@ -30,6 +30,22 @@ because exec'ing a container path that does not exist surfaces several layers
 from the actual cause. (claude used to fall back to an npm copy in the image,
 or run it under `--image-agent`; both were removed 2026-12-04.)
 
+**Each agent's own egress domains** (the agent table's `A_DOMAINS`: its API,
+login and telemetry hosts, reached under `--firewall-proxy` and `--firewall`)
+can be replaced per agent from the runner's environment:
+`HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=host[,host…]`, `<AGENT>` upper-case
+(`…_OPENCODE`, `…_PI`). Set but empty means **none**: opencode with a provider
+on the host's loopback (see [Host HTTP services](sandbox-features.md#host-http-services-harness_sandbox_host_http-opt-in-per-slot))
+runs without `opencode.ai` and `models.opencode.ai`. It still tries them —
+`models.opencode.ai` for its model catalog, and the TUI `opencode.ai` too —
+so the proxy log shows their `DENY`s; measured 2026-12-04 (opencode 2.4.2,
+gVisor): a one-shot answered through the host service, and the TUI started
+with the local model selected. Per agent because one
+runner carries several sandboxed agents. Unset keeps the table's list; a value
+that is not a host name exits 2; credential injection still empties the list,
+and `--allow-domain` still adds to it. The runner log's line reads
+`agent-domains=<list>` or `agent-domains=none` when it is set.
+
 opencode is the one whose host binary is **not** under your home: the Arch
 package installs it at `/usr/bin/opencode`. Nothing in the bridge cares, but
 check which one `opencode` resolves to before assuming — the upstream
@@ -61,8 +77,9 @@ this was measured on, not pi's**, and it matters only under `--mount-auth`:
 by default (credential injection) the provider is reached by the injector and
 taken from `settings.json`, and pi's domain list is not used. Under
 `--mount-auth`, on a host whose `~/.pi/agent` uses another provider, set
-`HARNESS_SANDBOX_PI_DOMAINS=<host>[,<host>…]` in the runner's environment. It replaces the list in both firewall modes (`SANDBOX_PROXY_ALLOW`
-would reach `--firewall-proxy` only). To find the name, run once and read the
+`HARNESS_SANDBOX_AGENT_DOMAINS_PI=<host>[,<host>…]` in the runner's
+environment (above; it replaced `HARNESS_SANDBOX_PI_DOMAINS` on 2026-12-04,
+which is no longer read). To find the name, run once and read the
 `DENY` lines in the proxy log (the runner log's `[agent-in-podman]` line names
 the file). The wrapper turns off pi's version check on every run
 (`PI_SKIP_VERSION_CHECK`; the read-only package cannot be updated from inside)

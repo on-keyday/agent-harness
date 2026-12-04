@@ -55,8 +55,9 @@ the runner's environment; there is **no per-task flag**. A task's
 `--agent-arg` and the slot's `--agent-args` reach the wrapper as one argv
 (`runner/extraargs.go:11-19`), so a task flag would let anyone who can create
 a task on the slot — another agent with the spawn cap included — reach any
-HTTP service on the host's loopback. The use case runs on a dedicated slot.
-Request bullet 1's per-task form is therefore not built (§8).
+HTTP service on the host's loopback. The setting applies to every sandboxed
+agent the runner carries; which agents a runner carries is the operator's
+choice. Request bullet 1's per-task form is therefore not built (§8).
 
 ## 3. Design
 
@@ -380,9 +381,10 @@ prefixes given in §3.4.
   comment.
 - Per-slot opencode state (its four XDG directories) instead of the host's.
 - `docs/sandbox-security.md`: what remains for gVisor + `--omit-harness-cli`
-  + empty allowlist + this feature + separate opencode state. Note for it:
-  opencode's `A_DOMAINS` (`opencode.ai,models.opencode.ai`, `:649`) stay
-  reachable under an "empty" allowlist.
+  + empty allowlist + this feature + separate opencode state. opencode's own
+  domains (`opencode.ai,models.opencode.ai`) were reachable under an "empty"
+  allowlist; `HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE=` (2026-12-04) removes
+  them.
 
 ## 10. Non-goals
 

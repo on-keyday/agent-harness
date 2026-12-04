@@ -147,6 +147,10 @@ HOME_DIR="${HOME:-/home/$(id -un)}"
 # the slot open any HTTP service on the host's loopback. See "Host HTTP
 # services" below and docs/sandbox-features.md.
 #
+# An agent's own egress domains (the table's A_DOMAINS) are replaced from the
+# runner's env with HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=host[,host...]
+# (<AGENT> upper-case); set but empty = none. See docs/sandbox-agents.md.
+#
 # Container memory is bounded (default 3g) so a runaway build cannot push the
 # host into global OOM: under runc with --memory/--memory-swap, under gVisor
 # with a systemd user scope (see "Container memory bound" below). Override the
@@ -771,13 +775,12 @@ case "$AGENT" in
     # interactive session, pi.dev:443 (the version check the env above now
     # turns off). openrouter.ai is THIS host's provider, not pi's: pi dials
     # whichever provider ~/.pi/agent is configured for, so the list is a
-    # per-host setting. HARNESS_SANDBOX_PI_DOMAINS (comma-separated, in the
-    # runner's env) REPLACES it, for both firewall modes; SANDBOX_PROXY_ALLOW
-    # would cover --firewall-proxy only. Under injection (the default) the
+    # per-host setting: HARNESS_SANDBOX_AGENT_DOMAINS_PI (below the table)
+    # replaces it, for both firewall modes. Under injection (the default) the
     # list is not used at all: the injector reaches the provider, and the
     # provider comes from settings.json. Find the host to name by running once
     # under --firewall-proxy --proxy-log and reading the DENY lines.
-    A_DOMAINS="${HARNESS_SANDBOX_PI_DOMAINS:-openrouter.ai}"
+    A_DOMAINS="openrouter.ai"
     A_HOME="$HOME_DIR"
     # sessions/--<cwd without its leading />-- with / \ : turned into '-'
     # (pi 1.0.3 dist/core/session-manager.js:290-294). settings.json names the
@@ -1254,7 +1257,26 @@ fi
 # agents' A_DOMAINS is that API path (and claude's login endpoints, which only
 # the host's claude uses now), so the list drops whole; leaving it would let the
 # agent reach the provider directly for nothing but a way out.
+# HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT> (the runner's env) replaces the agent
+# table's A_DOMAINS for that agent; set but empty = none. Per agent, because
+# one runner carries several sandboxed agents. Injection below still empties
+# the list; --allow-domain still adds to it.
+agent_domains_var="HARNESS_SANDBOX_AGENT_DOMAINS_${AGENT^^}"
+agent_domains_set=""
+if [ "$fw_mode" != none ] && [ -n "${!agent_domains_var+x}" ]; then
+  agent_domains_set=1
+  IFS=, read -r -a _ad <<<"${!agent_domains_var}"
+  A_DOMAINS=""
+  for d in "${_ad[@]}"; do
+    d="${d//[[:space:]]/}"
+    [ -n "$d" ] || continue
+    [[ "$d" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] ||
+      { echo "[agent-in-podman] $agent_domains_var: '$d' is not a host name" >&2; exit 2; }
+    A_DOMAINS="${A_DOMAINS:+$A_DOMAINS,}$d"
+  done
+fi
 [ "$inject" = 1 ] && A_DOMAINS=""
+agent_domains_shown="${A_DOMAINS:-none}"
 allow_extra=""
 if [ "${#allow_domains[@]}" -gt 0 ]; then
   allow_extra=$(IFS=,; printf %s "${allow_domains[*]}")
@@ -1501,7 +1523,7 @@ if [ -n "$host_http_spec" ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
+echo "[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note runtime=$runtime${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}" >&2
 
 # Container lifecycle. We MUST `exec` podman so it stays the foreground owner of
 # the TTY — otherwise interactive keystrokes never reach claude. But with exec,

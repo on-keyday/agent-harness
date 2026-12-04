@@ -398,10 +398,13 @@ S2. Wrapper dispatch — `scripts/sandbox/agent-in-podman.sh` selects the
     wrong-binary class as a fresh interactive launch carrying no argv
     template — the BIN is the only selector every launch path carries.
 S3. Agent table — the `case "$AGENT" in` block in that wrapper is the ONE
-    place per-agent differences live: host bin, container bin, image
-    fallback, config mounts, token file + token env, always-env,
-    firewall-only env, egress domains, HOME (mount auth) and ephemeral
-    HOME (token auth). An agent with no revocable-token mode is
+    place per-agent differences live: host bin, container bin,
+    `A_IMAGE_BIN` (bash only: the image's own program; no agent is in the
+    image since 2026-12-04), config mounts, token file + token env,
+    always-env, firewall-only env, egress domains (replaceable from the
+    runner's env per agent, `HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>`, below
+    the table), HOME (mount auth) and ephemeral HOME (token auth). An agent
+    with no revocable-token mode is
     mount-auth ONLY —
     state that, because it puts that provider's credentials in the
     container with no narrower option.

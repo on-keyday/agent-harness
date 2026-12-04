@@ -4793,3 +4793,19 @@ done:    11, 12 (`roots_file_error` on the row and in `--json`, omitted when
 omitted: 36 (the harness-cli skill's `ls` example row does not list every
          optional suffix; the error is an operator concern, not an agent's).
 missed:  —
+
+### 2026-12-04 — SKIPPED: image claude and `--image-agent` removed (ad9fc20b)
+
+S1–S6 trigger (an agent's bin resolution changed: claude lost its image
+fallback) did not fire; noticed on the next walk, when S3 still listed
+"image fallback". S3's wording fixed in that walk.
+
+### 2026-12-04 — `HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>` (egress domains per agent)
+
+S1–S6 for an egress-domain change (replaces `HARNESS_SANDBOX_PI_DOMAINS`).
+done:    S3 (override applied after the table, per agent; S3 wording updated),
+         S4 (firewall modes only; injection still empties it; measured under
+         `--firewall-proxy`), S5 (rides the `HARNESS_*` forward like the pi
+         variable it replaces), S6 (docs/sandbox-agents.md, sandbox-security.md,
+         wrapper header; summary line `agent-domains=<list>|none`).
+missed:  —
