@@ -20,7 +20,7 @@
         "mode": "ro"
       },
       {
-        "path": "{HOME}/.cache/harness-sandbox/go-build",
+        "path": "{CACHE}/go-build",
         "mode": "rw",
         "create": true
       }
@@ -28,7 +28,7 @@
     "env": {
       "GOROOT": "{GOROOT}",
       "GOMODCACHE": "{GOMODCACHE}",
-      "GOCACHE": "{HOME}/.cache/harness-sandbox/go-build",
+      "GOCACHE": "{CACHE}/go-build",
       "GOTOOLCHAIN": "local",
       "GOFLAGS": "-mod=readonly",
       "GOMAXPROCS": "{CPUS}"

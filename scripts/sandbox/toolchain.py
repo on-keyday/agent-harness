@@ -8,7 +8,7 @@ helper runs the entry's host probe, resolves its placeholders, validates
 everything and prints NUL-separated argv tokens on stdout; the wrapper never
 parses the JSON.
 
-    toolchain.py --config FILE --name NAME[,NAME...] [--container-path PATH] [--cpus N]
+    toolchain.py --config FILE --name NAME[,NAME...] [--container-path PATH] [--cpus N] [--cache DIR]
     toolchain.py --config FILE --name NAME[,NAME...] --domains
 
 --domains prints the merged allow_domains as one comma-separated line and runs
@@ -16,11 +16,14 @@ no probes, so the wrapper can fold a toolchain's domains into its allowlist
 before the firewall is built. Every refusal exits 2 with a named reason on
 stderr. See docs/superpowers/specs/2026-11-22-sandbox-toolchain-bridge-design.md.
 
-Two placeholders are built in. {HOME} is the host home. {CPUS} is the slot's
-CPU limit as a whole number (--cpus, from HARNESS_SANDBOX_CPUS rounded up), for
-a tool's job count: gVisor shows the agent the host's CPU count whatever the
-quota. It is allowed in env only, and an env entry using it is left out when
-no limit is set.
+Three placeholders are built in. {HOME} is the host home. {CACHE} is the
+sandbox's cache directory on the host (--cache: <user cache dir>/harness/sandbox,
+which the wrapper resolves through scripts/harness_dirs.sh), for a tool's cache
+shared across runs; an entry using it without --cache is refused. {CPUS} is
+the slot's CPU limit as a whole number (--cpus, from HARNESS_SANDBOX_CPUS
+rounded up), for a tool's job count: gVisor shows the agent the host's CPU
+count whatever the quota. It is allowed in env only, and an env entry using it
+is left out when no limit is set.
 """
 
 from __future__ import annotations
@@ -120,7 +123,8 @@ def run_probe(name: str, entry: dict) -> dict[str, str]:
 
 
 def substitute(
-    expression: object, name: str, values: dict[str, str], where: str, cpus: int | None = None, in_env: bool = False
+    expression: object, name: str, values: dict[str, str], where: str, cpus: int | None = None, in_env: bool = False,
+    cache: str | None = None,
 ) -> str:
     if not isinstance(expression, str):
         refuse(f"toolchain {name}: {where} must be a string")
@@ -129,6 +133,10 @@ def substitute(
         key = match.group(1)
         if key == "HOME":
             return os.environ.get("HOME") or os.path.expanduser("~")
+        if key == "CACHE":
+            if cache is None:
+                refuse(f"toolchain {name}: {where} names {{CACHE}} and no --cache was given")
+            return cache
         if key == "CPUS":
             if not in_env:
                 refuse(f"toolchain {name}: {{CPUS}} is for env only, not {where}")
@@ -145,7 +153,7 @@ def substitute(
     return PLACEHOLDER.sub(replace, expression)
 
 
-def resolve_mounts(name: str, entry: dict, values: dict[str, str]) -> list[dict]:
+def resolve_mounts(name: str, entry: dict, values: dict[str, str], cache: str | None = None) -> list[dict]:
     mounts = entry.get("mounts", [])
     if not isinstance(mounts, list):
         refuse(f"toolchain {name}: mounts must be a list")
@@ -154,7 +162,7 @@ def resolve_mounts(name: str, entry: dict, values: dict[str, str]) -> list[dict]
         where = f"mounts[{index}]"
         if not isinstance(mount, dict):
             refuse(f"toolchain {name}: {where} must be a JSON object")
-        path = substitute(mount.get("path"), name, values, f"{where}.path")
+        path = substitute(mount.get("path"), name, values, f"{where}.path", cache=cache)
         mode = mount.get("mode", "ro")
         create = mount.get("create", False)
         if mode not in ("ro", "rw"):
@@ -225,7 +233,8 @@ def create_mount_dirs(mounts: list[dict]) -> None:
 
 
 def resolve_env(
-    chosen: list[tuple[str, dict]], values_by_name: dict[str, dict[str, str]], cpus: int | None = None
+    chosen: list[tuple[str, dict]], values_by_name: dict[str, dict[str, str]], cpus: int | None = None,
+    cache: str | None = None,
 ) -> dict[str, str]:
     env: dict[str, str] = {}
     owner: dict[str, str] = {}
@@ -237,7 +246,8 @@ def resolve_env(
             if not key or "=" in key or "\n" in key:
                 refuse(f"toolchain {name}: env name {key!r} is not a valid name")
             try:
-                value = substitute(expression, name, values_by_name[name], f"env.{key}", cpus, in_env=True)
+                value = substitute(expression, name, values_by_name[name], f"env.{key}", cpus, in_env=True,
+                                   cache=cache)
             except CpusUnset:
                 continue
             if key in env and env[key] != value:
@@ -250,7 +260,7 @@ def resolve_env(
 
 
 def resolve_path_prepend(
-    chosen: list[tuple[str, dict]], values_by_name: dict[str, dict[str, str]]
+    chosen: list[tuple[str, dict]], values_by_name: dict[str, dict[str, str]], cache: str | None = None
 ) -> list[str]:
     prepend: list[str] = []
     for name, entry in chosen:
@@ -258,7 +268,7 @@ def resolve_path_prepend(
         if not isinstance(entries, list):
             refuse(f"toolchain {name}: path_prepend must be a list")
         for index, expression in enumerate(entries):
-            value = substitute(expression, name, values_by_name[name], f"path_prepend[{index}]")
+            value = substitute(expression, name, values_by_name[name], f"path_prepend[{index}]", cache=cache)
             if value not in prepend:
                 prepend.append(value)
     return prepend
@@ -311,6 +321,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--domains", action="store_true", help="print allow_domains only")
     parser.add_argument("--container-path", default=DEFAULT_BASE_PATH, help="the image's PATH")
     parser.add_argument("--cpus", help="the CPU limit as a whole number, for {CPUS}")
+    parser.add_argument("--cache", help="the sandbox's cache directory on the host, for {CACHE}")
     args = parser.parse_args(argv)
 
     try:
@@ -319,6 +330,8 @@ def main(argv: list[str]) -> int:
             if not args.cpus.isdigit() or int(args.cpus) < 1:
                 refuse(f"--cpus must be a whole number above zero, not {args.cpus!r}")
             cpus = int(args.cpus)
+        if args.cache is not None and not os.path.isabs(args.cache):
+            refuse(f"--cache must be an absolute path, not {args.cache!r}")
         config = load_config(args.config)
         chosen = chosen_entries(config, args.name.split(","))
         if args.domains:
@@ -330,15 +343,15 @@ def main(argv: list[str]) -> int:
             [
                 mount
                 for name, entry in chosen
-                for mount in resolve_mounts(name, entry, values_by_name[name])
+                for mount in resolve_mounts(name, entry, values_by_name[name], args.cache)
             ]
         )
         check_mounts_exist(mounts)
         create_mount_dirs(mounts)
         emit(
             mounts,
-            resolve_env(chosen, values_by_name, cpus),
-            resolve_path_prepend(chosen, values_by_name),
+            resolve_env(chosen, values_by_name, cpus, args.cache),
+            resolve_path_prepend(chosen, values_by_name, args.cache),
             args.container_path,
         )
         return 0

@@ -478,6 +478,21 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIsNone(env_value(argv, "CARGO_BUILD_JOBS"))
                 self.assertIsNone(env_value(argv, "GOMAXPROCS"))
 
+    def test_toolchain_cache_is_under_the_harness_cache(self):
+        # {CACHE} is <user cache dir>/harness/sandbox, resolved by
+        # scripts/harness_dirs.sh, so a shared build cache never lands beside
+        # the harness's own directory.
+        config = self.tmp / "toolchains.json"
+        config.write_text(json.dumps({"t": {"env": {"C": "{CACHE}"}}}))
+        for extra, want in (({}, f"{self.tmp}/.cache/harness/sandbox"),
+                            ({"XDG_CACHE_HOME": f"{self.tmp}/xc"}, f"{self.tmp}/xc/harness/sandbox")):
+            with self.subTest(extra=extra):
+                if self.log.exists():
+                    self.log.unlink()
+                result, calls = self.run_wrapper("--toolchain=t", env_extra={"HARNESS_SANDBOX_TOOLCHAINS": str(config), **extra})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"C={want}", self.podman_run(calls))
+
     def test_bad_limits_refused(self):
         for name, value in (("HARNESS_SANDBOX_CPUS", "0"), ("HARNESS_SANDBOX_CPUS", "0.0"),
                             ("HARNESS_SANDBOX_CPUS", "-1"), ("HARNESS_SANDBOX_CPUS", "1.5.2"),

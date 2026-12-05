@@ -140,8 +140,8 @@ Where the coordinator keeps its private records of the parallel work (state,
 instructions sent, message log, questions to the owner), outside the repository:
 <a path relative to `~` — never a user name or an absolute path>.
 
-  e.g. `~/.local/state/running-parallel-workers/<repo>` on Linux and macOS,
-  `%LOCALAPPDATA%\running-parallel-workers\<repo>` on Windows.
+  e.g. `~/.local/state/harness/running-parallel-workers/<repo>` on Linux and
+  macOS, `%LOCALAPPDATA%\harness\running-parallel-workers\<repo>` on Windows.
 
 ## Experiments
 

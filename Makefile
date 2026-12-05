@@ -112,6 +112,9 @@ scripts-test:
 	python3 scripts/test_land.py
 	python3 scripts/test_runner_autostart.py
 	python3 scripts/test_check_local_identifiers.py
+	python3 scripts/test_check_home_dirs.py
+	python3 scripts/test_harness_dirs.py
+	python3 scripts/test_parallel_common.py
 	python3 -m unittest discover -s scripts/sandbox -p 'test_*.py'
 	python3 scripts/kvm-runner/test_kvm_runner.py
 
@@ -190,7 +193,7 @@ clean:
 # Regenerate Go from .bgn schemas via the brgen local api server.
 # Default target set is runner/protocol/message.bgn only. Pass paths
 # as arguments or use --all to sweep every .bgn in the repo. First
-# invocation downloads ~/.cache/brgen-kit (~20 MB tarball + npm install,
+# invocation downloads ~/.cache/harness/brgen-kit (~20 MB tarball + npm install,
 # one-time ~10 s); subsequent runs are ~5 s server start + ~1 s codegen.
 #   make protoregen
 #   make protoregen ARGS='runner/protocol/message.bgn'

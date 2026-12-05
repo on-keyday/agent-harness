@@ -715,7 +715,7 @@ class WrapperTests(unittest.TestCase):
         rollout(self.host_sessions, DAY + "/rollout-b.jsonl", self.plain_dir)
         self.task_id = "0" * 31 + "1"
         self.env.update(XDG_STATE_HOME=str(self.tmp / "state"), HARNESS_TASK_ID=self.task_id)
-        return self.tmp / "state/harness-sandbox/codex" / self.task_id
+        return self.tmp / "state/harness/sandbox/codex" / self.task_id
 
     def test_codex_window_mounts_and_imports(self):
         d = self.codex_fixture()

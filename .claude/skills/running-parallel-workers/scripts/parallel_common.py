@@ -174,9 +174,9 @@ def tasks():
 #
 # Where the records go is a repository convention: the owner picks it while the
 # conventions document is written, and the document names it (relative to ~).
-# The recommended place is <state root>/running-parallel-workers/<repo>, the state
-# root being $XDG_STATE_HOME (else ~/.local/state) on Linux and macOS and
-# %LOCALAPPDATA% on Windows. <records>/.repo names the main checkout the records
+# The recommended place is <state root>/harness/running-parallel-workers/<repo>,
+# beside the harness's other state, the state root being $XDG_STATE_HOME (else
+# ~/.local/state) on Linux and macOS and %LOCALAPPDATA% on Windows. <records>/.repo names the main checkout the records
 # belong to, so records of another repository are refused rather than mixed in.
 
 APP = "running-parallel-workers"
@@ -216,7 +216,7 @@ def suggested_records_dir(cwd=None):
         base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
     else:
         base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
-    return os.path.join(base, APP, os.path.basename(checkout))
+    return os.path.join(base, "harness", APP, os.path.basename(checkout))
 
 
 def _check(path, checkout):

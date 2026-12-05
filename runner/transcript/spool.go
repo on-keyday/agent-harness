@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/on-keyday/agent-harness/harnessdirs"
 )
 
 // Spool is a temp file that is gone once closed. It lives under the user
@@ -14,8 +16,8 @@ type Spool struct{ *os.File }
 // NewSpool creates an empty Spool.
 func NewSpool() (*Spool, error) {
 	dir := os.TempDir()
-	if c, err := os.UserCacheDir(); err == nil {
-		d := filepath.Join(c, "harness-transcripts")
+	if c, err := harnessdirs.Cache(); err == nil {
+		d := filepath.Join(c, "transcripts")
 		if os.MkdirAll(d, 0o700) == nil {
 			dir = d
 		}

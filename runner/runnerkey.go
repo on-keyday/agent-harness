@@ -10,20 +10,17 @@ import (
 	"path/filepath"
 
 	"github.com/on-keyday/agent-harness/connauth"
+	"github.com/on-keyday/agent-harness/harnessdirs"
 )
 
-// DefaultRunnerKeyPath is <home>/.config/harness/runner-key on every OS —
-// beside the other per-user files this repo keeps there (server-key.pub,
-// sandbox-claude-token). It deliberately does not follow XDG_CONFIG_HOME
-// (os.UserConfigDir): a runner started by a systemd user unit and an agent's
-// shell running --print-pubkey can disagree about that variable, and then the
-// key that was enrolled is not the key the runner presents.
+// DefaultRunnerKeyPath is <home>/.config/harness/runner-key on every OS
+// (harnessdirs.Config says why it is not under XDG_CONFIG_HOME).
 func DefaultRunnerKeyPath() (string, error) {
-	home, err := os.UserHomeDir()
+	dir, err := harnessdirs.Config()
 	if err != nil {
-		return "", fmt.Errorf("runner key: no home directory: %w", err)
+		return "", fmt.Errorf("runner key: %w", err)
 	}
-	return filepath.Join(home, ".config", "harness", "runner-key"), nil
+	return filepath.Join(dir, "runner-key"), nil
 }
 
 // LoadOrCreateRunnerKey reads the runner's Ed25519 key (a hex seed, the

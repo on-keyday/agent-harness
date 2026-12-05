@@ -10,6 +10,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"github.com/on-keyday/agent-harness/harnessdirs"
 )
 
 // stageSSHDShim returns an absolute path to an executable named sshd.exe that
@@ -105,8 +107,8 @@ var shimStageMu sync.Mutex
 
 // shimDir is the per-runner directory the shim is staged into.
 //
-// %LOCALAPPDATA% (what os.UserCacheDir returns on Windows), not %TEMP% and not
-// the runner's BinDir:
+// %LOCALAPPDATA%\harness\shim (harnessdirs.Cache on Windows), not %TEMP% and
+// not the runner's BinDir:
 //   - user-writable: the runner is non-admin (measured ADMIN=False on A), so a
 //     machine-wide location such as %ProgramFiles% or System32 is out.
 //   - stable across runner restarts and reboots: %TEMP% is subject to Disk
@@ -121,13 +123,13 @@ var shimStageMu sync.Mutex
 // A wipe of %TEMP% in the fallback path is self-healing: the next exec finds no
 // dest and re-stages, so correctness never depends on the fallback surviving.
 func shimDir() (string, error) {
-	if cache, err := os.UserCacheDir(); err == nil && cache != "" {
-		return filepath.Join(cache, "agent-harness", "shim"), nil
+	if cache, err := harnessdirs.Cache(); err == nil {
+		return filepath.Join(cache, "shim"), nil
 	}
 	// Degraded fallback for the rare context where %LOCALAPPDATA% is unset (some
 	// bare service accounts). Less stable, but self-healing as noted above, and
 	// strictly better than failing every exec.
-	return filepath.Join(os.TempDir(), "agent-harness", "shim"), nil
+	return filepath.Join(os.TempDir(), "harness", "shim"), nil
 }
 
 // systemCmdExe resolves System32\cmd.exe by asking the OS for the system

@@ -23,7 +23,7 @@ first, so a symlink in the worktree pointing elsewhere is judged by its target,
 and a root matches whole path components only (`/a/mem` does not admit
 `/a/mem-other`). Anything else exits 2 naming the variable. To seed from a
 memory store outside the repository, list its directory there, e.g.
-`HARNESS_SANDBOX_MEMORY_ROOTS=$HOME/.local/share/harness-seeds` in the slot's
+`HARNESS_SANDBOX_MEMORY_ROOTS=$HOME/.local/share/harness/seeds` in the slot's
 unit, and copy the selected notes under it.
 
 This works for all wrapper agents and with `--history-window`, without mounting
@@ -55,15 +55,17 @@ agent binary. Absent the flag the container is byte-identical to today's.
 A toolchain is a named entry in `scripts/sandbox/toolchains.json`: host mounts
 (a path, `ro` or `rw`, optionally created if missing), env, an optional host
 `probe` whose JSON output fills `{PLACEHOLDER}`s, and an optional
-`allow_domains`. Two placeholders are built in: `{HOME}`, and `{CPUS}`, the
-slot's CPU limit for a tool's job count (see [CPU and process limits](#cpu-and-process-limits-harness_sandbox_cpus-harness_sandbox_pids-opt-in-per-slot)). Override the file for a slot with
+`allow_domains`. Three placeholders are built in: `{HOME}`; `{CACHE}`, the
+sandbox's cache directory on the host (`~/.cache/harness/sandbox`, under
+`$XDG_CACHE_HOME` when that is set) for a cache shared across runs; and
+`{CPUS}`, the slot's CPU limit for a tool's job count (see [CPU and process limits](#cpu-and-process-limits-harness_sandbox_cpus-harness_sandbox_pids-opt-in-per-slot)). Override the file for a slot with
 `HARNESS_SANDBOX_TOOLCHAINS=/path/to/toolchains.json` in the runner's
 environment. The config is trusted input: its probe runs on the host as the
 host user, so treat it like the wrapper itself.
 
 The shipped `go` entry bridges the host's Go (`GOROOT` and `GOMODCACHE`
 read-only) and keeps a **persistent** build cache at
-`~/.cache/harness-sandbox/go-build` (read-write, created on first use). It sets
+`{CACHE}/go-build` (read-write, created on first use). It sets
 `GOTOOLCHAIN=local` and `GOFLAGS=-mod=readonly`, so the sandbox never downloads
 a toolchain or a module. `go build ./...` and `go test ./cli/verb/` were
 measured inside the container under the usual seccomp and firewall (6.7s and
@@ -311,7 +313,7 @@ read-only memory seed can be supplied separately (see [Selected memory](#selecte
   update (spec gate V2).
 - **codex has no per-cwd directory** (rollouts are filed by date, with the cwd
   in their first line). The window is
-  `${XDG_STATE_HOME:-~/.local/state}/harness-sandbox/codex/<task-id>/`,
+  `${XDG_STATE_HOME:-~/.local/state}/harness/sandbox/codex/<task-id>/`,
   rebuilt at every start from hardlinks to the host rollouts of this cwd and
   removed by the reaper after the run — unless it holds a rollout that never
   reached the host, which is then kept and logged rather than deleted.

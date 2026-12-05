@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/on-keyday/agent-harness/harnessdirs"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -295,11 +296,11 @@ func hookStatePath(taskHex string) (string, bool) {
 	if taskHex == "" {
 		return "", false
 	}
-	dir, err := os.UserCacheDir()
+	dir, err := harnessdirs.Cache()
 	if err != nil {
 		return "", false
 	}
-	return filepath.Join(dir, "harness", "lifecycle-"+taskHex+".json"), true
+	return filepath.Join(dir, "lifecycle-"+taskHex+".json"), true
 }
 
 // withHookState runs fn on the task's state under an exclusive lock and saves

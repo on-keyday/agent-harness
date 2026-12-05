@@ -91,6 +91,27 @@ class ToolchainTests(unittest.TestCase):
     def test_cpus_must_be_a_positive_integer(self):
         self.refused("go", extra=("--cpus", "0"), reason="--cpus")
 
+    # --- {CACHE}: the sandbox's cache directory under the harness's own -------
+
+    def test_cache_placeholder_takes_the_cache_argument(self):
+        cache = self.tmp / "harness-cache" / "sandbox"
+        config = self.write({"go": self.entry(
+            mounts=[{"path": "{CACHE}/go-build", "mode": "rw", "create": True}],
+            env={"GOCACHE": "{CACHE}/go-build"})})
+        result = self.invoke("go", config=config, extra=("--cache", str(cache)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tokens = self.tokens(result)
+        self.assertIn(f"{cache}/go-build:{cache}/go-build:rw", tokens)
+        self.assertIn(f"GOCACHE={cache}/go-build", tokens)
+        self.assertTrue((cache / "go-build").is_dir())
+
+    def test_cache_placeholder_without_the_argument_is_refused(self):
+        config = self.write({"go": self.entry(env={"GOCACHE": "{CACHE}/go-build"})})
+        self.refused("go", config=config, reason="--cache")
+
+    def test_cache_must_be_absolute(self):
+        self.refused("go", extra=("--cache", "rel/dir"), reason="--cache")
+
     # --- config loading -------------------------------------------------
 
     def test_missing_config_is_a_refusal(self):

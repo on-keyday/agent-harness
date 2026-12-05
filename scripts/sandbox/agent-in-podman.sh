@@ -231,6 +231,11 @@ declare -a ARGS=() allow_domains=()
 want_agent=0
 toolchain_names=""
 sandbox_dir=$(dirname "$(readlink -f "$0")")
+# The harness's own directories on the host (harness_cache_dir,
+# harness_state_dir, harness_config_dir): everything this wrapper keeps in the
+# home goes under them.
+. "$sandbox_dir/../harness_dirs.sh"
+harness_dirs "$HOME_DIR"
 # The host-side sandbox-connect-proxy: the credential relay and the host-http
 # pipe (both started below), and the host-http spec check.
 relay_bin="${HARNESS_SANDBOX_RELAY_BIN:-$sandbox_dir/../../bin/sandbox-connect-proxy}"
@@ -707,7 +712,7 @@ case "$AGENT" in
     A_CONTAINER_BIN=/usr/local/bin/claude
     A_IMAGE_BIN=0
     A_CONFIG_MOUNTS=( "$HOME_DIR/.claude" "$HOME_DIR/.claude.json" )
-    A_TOKEN_FILE="${HARNESS_SANDBOX_CLAUDE_TOKEN_FILE:-$HOME_DIR/.config/harness/sandbox-claude-token}"
+    A_TOKEN_FILE="${HARNESS_SANDBOX_CLAUDE_TOKEN_FILE:-$harness_config_dir/sandbox-claude-token}"
     A_TOKEN_ENV=CLAUDE_CODE_OAUTH_TOKEN
     A_ALWAYS_ENV=( DISABLE_AUTOUPDATER=1 )
     # Only under a firewall: disabling non-essential egress (telemetry ->
@@ -1368,7 +1373,7 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
     # Kept across runs only so a rollout the reaper never got to link (it died
     # with the host) is linked by the next start before the rebuild.
     history_helper="$(dirname "$(readlink -f "$0")")/history_window.py"
-    hist_sync="${XDG_STATE_HOME:-$HOME_DIR/.local/state}/harness-sandbox/codex/${HARNESS_TASK_ID:-cwd-$(printf %s "$WT" | sha256sum | cut -c1-32)}"
+    hist_sync="$harness_state_dir/sandbox/codex/${HARNESS_TASK_ID:-cwd-$(printf %s "$WT" | sha256sum | cut -c1-32)}"
     hist_host="$HOME_DIR/$hist_store"
     mkdir -p "$hist_sync" "$hist_host"
     python3 "$history_helper" codex-import --task-dir "$hist_sync" --host-sessions "$hist_host" --cwd "$WT" || exit $?
@@ -1749,7 +1754,8 @@ if [ -n "$toolchain_names" ]; then
   declare -a tc_cpus=()
   if [ -n "$cpu_jobs" ]; then tc_cpus=( --cpus "$cpu_jobs" ); fi
   if ! python3 "$sandbox_dir/toolchain.py" --config "$toolchain_config" \
-      --name "$toolchain_names" --container-path "$tc_base_path" "${tc_cpus[@]}" >"$tc_file"; then
+      --name "$toolchain_names" --container-path "$tc_base_path" "${tc_cpus[@]}" \
+      --cache "$harness_cache_dir/sandbox" >"$tc_file"; then
     rm -f "$tc_file"
     exit 2
   fi
