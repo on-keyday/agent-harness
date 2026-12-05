@@ -969,6 +969,22 @@ accept item was re-checked 2026-12-05 and still holds.
   - Not measured: a UDP server's datagrams to the guest after the NAT entry
     has idled out (about 120 s) are dropped; whether harness-cli's keepalives
     prevent that was not checked.
+- **Firecracker stage 2b, claude, pi and opencode** (same spec, §5 2b):
+  - `sandbox-vm extract` writes `skipped.txt` at the top of the extracted
+    home, over an agent's own `~/skipped.txt`, and the reaper's `run.txt`
+    note fires on that file too.
+  - A `tar` failure after a successful extract is logged as an extract
+    failure, and a partial `state.tar` is left beside the kept `state.ext4`.
+  - The mount points under the home (the worktree's and git's parents, pi's
+    package under `~/.nvm`) are made by the guest's PID 1 as root on the
+    user's state disk, so the agent cannot add siblings there (`~/workspace/x`).
+  - No free-space check before staging (up to 4 GiB) and `mkfs` (about as
+    much again), both in the cache directory.
+  - The `HOSTBIN` half of the wrapper's translator refuses no form; it holds
+    only `--env N=V` and read-only mounts today.
+  - Test gaps: the copied `CLAUDE.md`'s content (the placeholder-then-copy
+    order), and firecracker cases for a claude not logged in and a pi OAuth
+    credential (the shared podman path refuses both before anything is made).
 
 **Why deferred.** Each was graded by its effect on a person using the feature
 and found minor: no data loss and no break of confinement (those were fixed
