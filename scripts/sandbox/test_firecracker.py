@@ -428,6 +428,9 @@ class FirecrackerTests(unittest.TestCase):
         self.assertEqual(c["inject_port"], 18081)
         self.assertEqual(c["proxy_pass_env"], [])
         self.assertIn(" auth=inject", self.summary(r))
+        # No conversation store enters the VM: nothing is shared.
+        self.assertIn(" history=none", self.summary(r))
+        self.assertIn("SANDBOX_HISTORY=none", c["env"])
 
     def test_pi_key_by_name(self):
         r = self.run_agent("pi", "-p", "hi")
@@ -456,6 +459,8 @@ class FirecrackerTests(unittest.TestCase):
         for rel in ("opencode.db", "storage", "snapshot"):
             self.assertFalse((st / ".local/share/opencode" / rel).exists(), rel)
         self.assertEqual(self.config()["inject_port"], 0)
+        self.assertIn(" history=none", self.summary(r))
+        self.assertIn(" auth=copy", self.summary(r))
         (self.tmp / ".local/share/opencode/auth.json").unlink()
         r = self.run_agent("opencode", "run", "hi")
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -1595,6 +1595,8 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
     AUTH+=( --env SANDBOX_SEED_CONFIG=1 --env SANDBOX_SEED_PROJECTS="$(printf '%s\n' "${SEED_PATHS[@]}")" )
   fi
 fi
+# The VM gets no conversation store at all (spec Req 5): nothing shared.
+if [ "$runtime" = firecracker ] && [ "$history_mode" = shared ]; then history_mode=none; fi
 # The relay socket is a host unix socket; runsc refuses to connect to one
 # unless told (its default is host-uds=none: measured ConnectionRefusedError).
 if [ "$runtime" = gvisor ] && [ -n "$relay_dir" ]; then
