@@ -25,6 +25,7 @@ const (
 	tapPrefix = "169.254.200.1/30"
 	tapSubnet = "169.254.200.0/30"
 	guestAddr = "169.254.200.2/30"
+	guestIP   = "169.254.200.2"
 )
 
 // netns is the run's namespaces: a holder process that keeps them alive, and
@@ -150,8 +151,10 @@ func (n *netns) Close() {
 func nftRules(proxyPort int, fwd *forward) string {
 	var fwdRules, nat string
 	if fwd != nil {
-		fwdRules = fmt.Sprintf("\t\tct state established,related accept\n\t\tiifname %q ip daddr %s %s dport %d accept\n",
-			tapName, fwd.IP, fwd.Proto, fwd.Port)
+		// The guest's own address only: a forged source would leave
+		// unmasqueraded (review of 76f0cbf8, M1).
+		fwdRules = fmt.Sprintf("\t\tct state established,related accept\n\t\tiifname %q ip saddr %s ip daddr %s %s dport %d accept\n",
+			tapName, guestIP, fwd.IP, fwd.Proto, fwd.Port)
 		nat = fmt.Sprintf("\tchain nat {\n\t\ttype nat hook postrouting priority 100;\n\t\tip saddr %s oifname != %q masquerade\n\t}\n",
 			tapSubnet, tapName)
 	}

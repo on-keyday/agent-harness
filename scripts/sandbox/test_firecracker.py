@@ -297,7 +297,9 @@ class FirecrackerTests(unittest.TestCase):
     def test_bridge_unforwardable_server_warns(self):
         own = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True).stdout.split()
         own = [w.split("/")[0] for i, w in enumerate(own) if own[i - 1] == "inet" and not w.startswith("127.")]
-        cases = ["tcp:server.example:7000-*", "tcp:[::1]:7000-*", "tcp:192.0.2.10:x-*"]
+        # 127.0.0.2: pasta maps the gateway to the host's 127.0.0.1 only, so
+        # another loopback address would land on whatever listens there.
+        cases = ["tcp:server.example:7000-*", "tcp:[::1]:7000-*", "tcp:192.0.2.10:x-*", "tcp:127.0.0.2:7000-*"]
         if own:
             cases.append(f"tcp:{own[0]}:7000-*")
         for cid in cases:

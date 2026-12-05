@@ -1717,8 +1717,8 @@ fi
 
 # Firecracker: the guest reaches the server through one forward rule of the
 # run's netns (sandbox-vm), at the server's IPv4 or, for a server on the
-# host's loopback, at the netns gateway, which pasta maps to the host's
-# loopback (spec §2 row 12). An address of this host itself is local inside
+# host's 127.0.0.1, at the netns gateway, which pasta maps to it (spec §2
+# row 12). An address of this host itself is local inside
 # that netns (pasta gives it a copy of the host's address), so it is not
 # forwardable; neither is a name (the guest has no DNS) or IPv6. Those warn
 # and forward nothing, as --runtime=gvisor does for what it cannot reach.
@@ -1729,7 +1729,10 @@ if [ "$runtime" = firecracker ] && [ "$bridge_cli" = 1 ] && [ -n "$cid" ]; then
     fc_why="no port in it"
   else
     case "$server_ip" in
-      127.*|localhost) fc_loop=1 ;;
+      # pasta maps the gateway to the host's 127.0.0.1 alone: another
+      # loopback address would land on whatever listens there.
+      127.0.0.1|localhost) fc_loop=1 ;;
+      127.*) fc_why="a loopback address other than 127.0.0.1, which the VM reaches only as 127.0.0.1" ;;
       *)
         if [[ ! "$server_ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
           fc_why="not an IPv4 address"

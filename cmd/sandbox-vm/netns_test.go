@@ -59,7 +59,7 @@ func TestNftRulesForwardOnlyServer(t *testing.T) {
 	fwd := r[strings.Index(r, "chain forward"):]
 	fwd = fwd[:strings.Index(fwd, "}")]
 	for _, want := range []string{"policy drop", "ct state established,related accept",
-		`iifname "tap0" ip daddr 10.0.2.2 udp dport 7000 accept`} {
+		`iifname "tap0" ip saddr 169.254.200.2 ip daddr 10.0.2.2 udp dport 7000 accept`} {
 		if !strings.Contains(fwd, want) {
 			t.Fatalf("forward chain lacks %q:\n%s", want, r)
 		}
