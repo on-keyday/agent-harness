@@ -1,4 +1,4 @@
-"""Offline regressions for agent-in-podman.sh --runtime=firecracker (stage 1).
+"""Offline regressions for agent-in-podman.sh --runtime=firecracker (stages 1, 2a).
 
 `sandbox-vm` is a stub that records its argv and the run config it is given;
 what the real one does is tested in cmd/sandbox-vm and measured live. See
@@ -144,7 +144,6 @@ class FirecrackerTests(unittest.TestCase):
             ("host-http", ["--omit-harness-cli"], {"HARNESS_SANDBOX_HOST_HTTP": "8090"}, None, "HARNESS_SANDBOX_HOST_HTTP"),
             ("firewall", ["--firewall", "--omit-harness-cli"], {}, None, "--firewall"),
             ("no-firewall", ["--no-firewall", "--omit-harness-cli"], {}, None, "--no-firewall"),
-            ("harness-cli", [], {}, None, "--omit-harness-cli"),
             ("noworktree", ["--omit-harness-cli"], {}, self.repo, "linked worktree"),
             ("no kvm", ["--omit-harness-cli"], {"HARNESS_SANDBOX_KVM": str(self.tmp / "nokvm")}, None, "kvm"),
             ("no firecracker", ["--omit-harness-cli"], {"HARNESS_SANDBOX_FIRECRACKER": str(self.tmp / "nofc")}, None, "HARNESS_SANDBOX_FIRECRACKER"),
@@ -243,6 +242,82 @@ class FirecrackerTests(unittest.TestCase):
         run_dir = Path(self.config()["run_dir"])
         self.assertTrue(self.wait_for(lambda: not run_dir.exists()), "run dir left")
         self.assertEqual([c for c in self.calls() if c[:1] == ["rescue"]], [])
+
+
+    # --- stage 2a: the harness-cli bridge -------------------------------
+
+    def summary(self, r):
+        return next(l for l in r.stderr.splitlines() if l.startswith("[agent-in-podman] agent=")) + " "
+
+    def test_bridge_config(self):
+        r = self.run_wrapper(env={"HARNESS_SERVER_CID": "tcp:192.0.2.10:7000-*", "HARNESS_TASK_ID": "t1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = self.config()
+        self.assertEqual(c["programs"], [{"host": str((self.stubs / "harness-cli").resolve()), "guest": "/usr/local/bin/harness-cli"}])
+        self.assertIn("HARNESS_TASK_ID", c["pass_env"])
+        self.assertNotIn("HARNESS_SERVER_CID", c["pass_env"])
+        for excluded in ("HARNESS_SANDBOX_ISOLATED_SEED", "HARNESS_SANDBOX_RUN_ARCHIVE", "HARNESS_MEMORY_DIR"):
+            self.assertNotIn(excluded, c["pass_env"])
+        self.assertEqual(c["server"], {"transport": "tcp", "proto": "tcp", "ip": "192.0.2.10", "port": 7000, "id": "*",
+                                       "host_loopback": False})
+        self.assertEqual(c["cache"], str(self.tmp / "cache/harness/sandbox/firecracker"))
+        line = self.summary(r)
+        self.assertIn(" harness-cli=on ", line)
+        self.assertIn(" server-forward=tcp/7000 ", line)
+
+    def test_bridge_excludes_host_paths(self):
+        seed = self.tmp / "seed"
+        seed.mkdir()
+        r = self.run_wrapper(env={"HARNESS_SERVER_CID": "tcp:192.0.2.10:7000-*", "HARNESS_SANDBOX_RUN_ARCHIVE": str(self.tmp / "arch"),
+                                  "HARNESS_MEMORY_DIR": str(self.tmp / "mem")})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = self.config()
+        self.assertNotIn("HARNESS_SANDBOX_RUN_ARCHIVE", c["pass_env"])
+        self.assertNotIn("HARNESS_MEMORY_DIR", c["pass_env"])
+
+    def test_bridge_loopback_server(self):
+        r = self.run_wrapper(env={"HARNESS_SERVER_CID": "udp:127.0.0.1:7001-ab"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.config()["server"], {"transport": "udp", "proto": "udp", "ip": "", "port": 7001, "id": "ab",
+                                                   "host_loopback": True})
+        self.assertEqual(self.summary(r).count("server-forward="), 1, self.summary(r))
+        self.assertIn(" server-forward=udp/7001 ", self.summary(r))
+        # The podman loopback forward (pasta -T on the container's loopback)
+        # does not apply: 18080 is the proxy's port there, not in the VM.
+        r = self.run_wrapper(env={"HARNESS_SERVER_CID": "tcp:127.0.0.1:18080-*"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.config()["server"]["port"], 18080)
+
+    def test_bridge_config_holds_names_not_values(self):
+        r = self.run_wrapper(env={"HARNESS_SERVER_CID": "tcp:192.0.2.10:7000-*", "HARNESS_TASK_KEY": "SECRET-VALUE-123"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("HARNESS_TASK_KEY", self.config()["pass_env"])
+        self.assertNotIn("SECRET-VALUE-123", Path(str(self.log) + ".runcfg").read_text())
+
+    def test_bridge_unforwardable_server_warns(self):
+        own = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True).stdout.split()
+        own = [w.split("/")[0] for i, w in enumerate(own) if own[i - 1] == "inet" and not w.startswith("127.")]
+        cases = ["tcp:server.example:7000-*", "tcp:[::1]:7000-*", "tcp:192.0.2.10:x-*"]
+        if own:
+            cases.append(f"tcp:{own[0]}:7000-*")
+        for cid in cases:
+            with self.subTest(cid):
+                r = self.run_wrapper(env={"HARNESS_SERVER_CID": cid})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("cannot be forwarded into the VM", r.stderr)
+                self.assertIn("will not connect", r.stderr)
+                c = self.config()
+                self.assertNotIn("server", c)
+                self.assertEqual(len(c["programs"]), 1)
+                self.assertNotIn("server-forward=", self.summary(r))
+
+    def test_omit_keeps_stage1_config(self):
+        r = self.run_wrapper("--omit-harness-cli", env={"HARNESS_SERVER_CID": "tcp:192.0.2.10:7000-*"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = self.config()
+        self.assertEqual((c["programs"], c["pass_env"]), ([], []))
+        self.assertNotIn("server", c)
+        self.assertIn(" harness-cli=off ", self.summary(r))
 
 
 if __name__ == "__main__":

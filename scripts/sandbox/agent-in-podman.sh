@@ -591,7 +591,6 @@ case "$runtime" in
     [ -n "${HARNESS_SANDBOX_HOST_HTTP:-}" ] && fc_refuse "HARNESS_SANDBOX_HOST_HTTP is not supported yet"
     [ "$fw_mode" = ip ] && fc_refuse "--firewall: egress is filtered outside the guest, through the proxy only"
     [ "$fw_mode" = none ] && fc_refuse "--no-firewall: egress is filtered outside the guest, through the proxy only"
-    [ "$bridge_cli" = 1 ] && fc_refuse "the harness-cli bridge is not supported yet; pass --omit-harness-cli"
     [ "$mem_limit" = none ] && fc_refuse "HARNESS_SANDBOX_MEMORY=none: a VM needs a memory size"
     case "$mem_limit" in
       *[gG]) fc_mem_mib=$(( ${mem_limit%?} * 1024 )) ;;
@@ -1601,9 +1600,11 @@ declare -a TTY=()
 # cannot do is judge whether that commit is current — the repo's HEAD is not
 # visible from in there — so the revision has to be compared against a peer or
 # the operator. Only a NEW container picks up a rebuild.
-declare -a CLI=()
-if [ "$bridge_cli" = 1 ]; then
-  CLI+=( -v "$(readlink -f "$hcli"):/usr/local/bin/harness-cli:ro" )
+# The HARNESS_* names the agent gets, one per line in env order; both
+# runtimes pass these (podman by --env NAME, firecracker by name in its run
+# config, the value read by sandbox-vm from its own environment).
+bridged_env_names() {
+  local name
   while IFS='=' read -r name _; do
     case "$name" in
       # Host paths are not container mounts: the container has no such path.
@@ -1613,9 +1614,14 @@ if [ "$bridge_cli" = 1 ]; then
       HARNESS_SANDBOX_ISOLATED_SEED|HARNESS_SANDBOX_RUN_ARCHIVE) ;;
       # Passed by value below, once the loopback forward has decided it.
       HARNESS_SERVER_CID) ;;
-      HARNESS_*) CLI+=( --env "$name" ) ;;
+      HARNESS_*) printf '%s\n' "$name" ;;
     esac
   done < <(env)
+}
+declare -a CLI=()
+if [ "$bridge_cli" = 1 ]; then
+  CLI+=( -v "$(readlink -f "$hcli"):/usr/local/bin/harness-cli:ro" )
+  while IFS= read -r name; do CLI+=( --env "$name" ); done < <(bridged_env_names)
 fi
 
 # The hosts the agent may reach. Under injection its own API host is reached by
@@ -1677,7 +1683,9 @@ fi
 loopback_map_addr=169.254.1.3
 container_cid="$cid"
 declare -a NET=()
-if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ]; then
+# Not under firecracker: its guest reaches the server through the netns
+# (below), and the container loopback this forwards to does not exist there.
+if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ] && [ "$runtime" != firecracker ]; then
   case "$server_ip" in
     127.*|localhost|'[::1]')
       reserved=""
@@ -1706,6 +1714,39 @@ if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ]; then
 fi
 
 [ "$bridge_cli" = 1 ] && [ -n "$cid" ] && CLI+=( --env "HARNESS_SERVER_CID=$container_cid" )
+
+# Firecracker: the guest reaches the server through one forward rule of the
+# run's netns (sandbox-vm), at the server's IPv4 or, for a server on the
+# host's loopback, at the netns gateway, which pasta maps to the host's
+# loopback (spec §2 row 12). An address of this host itself is local inside
+# that netns (pasta gives it a copy of the host's address), so it is not
+# forwardable; neither is a name (the guest has no DNS) or IPv6. Those warn
+# and forward nothing, as --runtime=gvisor does for what it cannot reach.
+fc_server="" fc_server_shown=""
+if [ "$runtime" = firecracker ] && [ "$bridge_cli" = 1 ] && [ -n "$cid" ]; then
+  fc_why="" fc_ip="" fc_loop=0
+  if [ -z "$server_port" ]; then
+    fc_why="no port in it"
+  else
+    case "$server_ip" in
+      127.*|localhost) fc_loop=1 ;;
+      *)
+        if [[ ! "$server_ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+          fc_why="not an IPv4 address"
+        elif ip -4 -o addr show 2>/dev/null | awk '{ sub("/.*", "", $4); print $4 }' | grep -qxF -- "$server_ip"; then
+          fc_why="an address of this host, which the VM's network namespace holds itself"
+        else
+          fc_ip="$server_ip"
+        fi ;;
+    esac
+  fi
+  if [ -n "$fc_why" ]; then
+    echo "[agent-in-podman] warning: the harness server's address $server_hostport cannot be forwarded into the VM ($fc_why; an IPv4 address or the host's IPv4 loopback only); harness-cli in this task will not connect" >&2
+  else
+    fc_server="${cid%%:*} $server_proto ${fc_ip:--} $server_port ${cid##*-} $fc_loop"
+    fc_server_shown="$server_proto/$server_port"
+  fi
+fi
 
 # Egress firewall (on unless --no-firewall). Start as container-root with the
 # caps the iptables setup needs; the entrypoint applies the allowlist then drops
@@ -1935,7 +1976,7 @@ fi
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
 conf_summary=""
 [ "$sandbox_conf_count" -gt 0 ] && conf_summary=" conf=$sandbox_conf_count"
-summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 
@@ -2022,12 +2063,20 @@ if [ "$runtime" = firecracker ]; then
   printf '%s\0' /usr/local/bin/sandbox-agent-launch.sh "$@" >"$fc_lists/argv"
   printf '%s\0' "${fc_env[@]}" >"$fc_lists/env"
   printf '%s\0' "${fc_proxy_env[@]}" >"$fc_lists/proxy_env"
+  # harness-cli, and the HARNESS_* names (never their values: sandbox-vm
+  # reads those from the environment this exec hands it).
+  fc_hcli=""
+  : >"$fc_lists/pass_env"
+  if [ "$bridge_cli" = 1 ]; then
+    fc_hcli=$(readlink -f "$hcli")
+    bridged_env_names | tr '\n' '\0' >"$fc_lists/pass_env"
+  fi
   if ! python3 - "$fc_run_dir" "$fc_lists" "$WT" "$common" "$fc_kernel" "$fc_bin" "$fc_rootfs" "$relay_bin" \
       "${proxy_log:-/dev/null}" "$fc_rescue" "${HARNESS_TASK_ID:-}" "$(id -u)" "$(id -g)" "$fc_vcpus" "$fc_mem_mib" \
-      "$AGENT_HOME" "$fc_writable" <<'PY'
+      "$AGENT_HOME" "$fc_writable" "$fc_cache" "$fc_hcli" "$fc_server" <<'PY'
 import json, os, sys
 (run_dir, lists, wt, common, kernel, fc, rootfs, proxy, proxy_log, rescue, task, uid, gid, vcpus, mem,
- home, writable) = sys.argv[1:]
+ home, writable, cache, hcli, server) = sys.argv[1:]
 def nul(name):
     data = open(os.path.join(lists, name), "rb").read().decode()
     return [x for x in data.split("\0") if x] if data else []
@@ -2036,7 +2085,13 @@ c = {"run_dir": run_dir, "worktree": os.path.realpath(wt), "git_common": os.path
      "proxy_bin": os.path.realpath(proxy), "proxy_log": os.path.abspath(proxy_log), "rescue_dir": rescue,
      "task_id": task, "proxy_env": nul("proxy_env"), "env": nul("env"), "argv": nul("argv"),
      "writable": [w for w in writable.split(",") if w], "uid": int(uid), "gid": int(gid),
-     "vcpus": int(vcpus), "mem_mib": int(mem), "proxy_port": 18080, "home": home, "byte_limit": 2 << 30}
+     "vcpus": int(vcpus), "mem_mib": int(mem), "proxy_port": 18080, "home": home, "byte_limit": 2 << 30,
+     "cache": cache, "pass_env": nul("pass_env"),
+     "programs": [{"host": hcli, "guest": "/usr/local/bin/harness-cli"}] if hcli else []}
+if server:
+    transport, proto, ip, port, ident, loop = server.split(" ")
+    c["server"] = {"transport": transport, "proto": proto, "ip": "" if ip == "-" else ip, "port": int(port),
+                   "id": ident, "host_loopback": loop == "1"}
 with open(os.path.join(run_dir, "config.json"), "w") as f:
     json.dump(c, f)
 PY
