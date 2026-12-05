@@ -1,5 +1,11 @@
 package sandboxvm
 
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+)
+
 // Mount is one disk the guest mounts: Device as the guest names it
 // (/dev/vdb), at Path, the same path as on the host.
 type Mount struct {
@@ -10,6 +16,8 @@ type Mount struct {
 
 // Manifest is everything the guest needs to start the agent, sent as JSON in
 // the first frame (it stands in for the spec's config disk, plan ruling R1).
+// The copy-in record follows it in Record frames (EncodeRecordChunks): an
+// ordinary worktree's record is larger than one frame.
 type Manifest struct {
 	UID      int      `json:"uid"`
 	GID      int      `json:"gid"`
@@ -24,6 +32,39 @@ type Manifest struct {
 	Addr     string   `json:"addr"`
 	Gateway  string   `json:"gateway"`
 	Worktree string   `json:"worktree"`
-	Record   Record   `json:"record"`
 	Writable []string `json:"writable,omitempty"`
+}
+
+// EncodeRecordChunks is the record as the guest gets it, without hashes (the
+// guest compares by size, mode, link and mtime), split into Record frame
+// payloads; RecordDone follows them.
+func EncodeRecordChunks(rec Record) ([][]byte, error) {
+	lite := make(Record, len(rec))
+	for p, e := range rec {
+		e.SHA256 = ""
+		lite[p] = e
+	}
+	b, err := json.Marshal(lite)
+	if err != nil {
+		return nil, err
+	}
+	var chunks [][]byte
+	for len(b) > MaxFramePayload {
+		chunks = append(chunks, b[:MaxFramePayload])
+		b = b[MaxFramePayload:]
+	}
+	return append(chunks, b), nil
+}
+
+// RecordAssembler joins Record frame payloads (from the host, trusted).
+type RecordAssembler struct{ buf bytes.Buffer }
+
+func (a *RecordAssembler) Add(chunk []byte) { a.buf.Write(chunk) }
+
+func (a *RecordAssembler) Record() (Record, error) {
+	rec := Record{}
+	if err := json.Unmarshal(a.buf.Bytes(), &rec); err != nil {
+		return nil, fmt.Errorf("record: %w", err)
+	}
+	return rec, nil
 }

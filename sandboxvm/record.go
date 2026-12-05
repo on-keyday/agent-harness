@@ -12,8 +12,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -36,12 +39,32 @@ type Record map[string]Entry
 // (a linked worktree's file) or in a nested repository.
 func skipName(name string) bool { return name == ".git" }
 
-// BuildRecord walks root and records its regular files and symlinks, skipping
-// .git and special files (fifos, sockets, devices), which are never synced.
+// BuildRecord is BuildRecordSkipping without the list of skipped paths.
 func BuildRecord(root string) (Record, error) {
+	rec, _, err := BuildRecordSkipping(root)
+	return rec, err
+}
+
+// BuildRecordSkipping walks root and records its regular files and symlinks,
+// skipping .git and special files (fifos, sockets, devices), which are never
+// synced, and entries it may not read, which it returns (sorted) for the log.
+func BuildRecordSkipping(root string) (Record, []string, error) {
 	rec := Record{}
+	var skipped []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		rel, rerr := filepath.Rel(root, path)
+		if rerr != nil {
+			return rerr
+		}
+		rel = filepath.ToSlash(rel)
 		if err != nil {
+			if errors.Is(err, fs.ErrPermission) && path != root {
+				skipped = append(skipped, rel)
+				if d != nil && d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			return err
 		}
 		if path == root {
@@ -56,11 +79,11 @@ func BuildRecord(root string) (Record, error) {
 		if d.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
+		e, ok, err := entryFor(path, rel, true)
+		if errors.Is(err, fs.ErrPermission) {
+			skipped = append(skipped, rel)
+			return nil
 		}
-		e, ok, err := entryFor(path, filepath.ToSlash(rel), true)
 		if err != nil || !ok {
 			return err
 		}
@@ -68,9 +91,10 @@ func BuildRecord(root string) (Record, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return rec, nil
+	sort.Strings(skipped)
+	return rec, skipped, nil
 }
 
 // entryFor describes the file at path; ok is false for special files.
@@ -104,25 +128,37 @@ func fileHash(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+	return hashReader(f)
+}
+
+func hashReader(r io.Reader) (string, error) {
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	if _, err := io.Copy(h, r); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// recordedDirs is every directory a recorded path lies under.
+func recordedDirs(rec Record) map[string]bool {
+	dirs := map[string]bool{}
+	for p := range rec {
+		for d := path.Dir(p); d != "."; d = path.Dir(d) {
+			dirs[d] = true
+		}
+	}
+	return dirs
 }
 
 // ChangedPaths compares root against the copy-in record, for the guest: a
 // file or symlink is changed when it is new or its size, mode, link target
 // or mtime (to the second) differs; a directory is changed when no recorded
 // path lies under it (a new directory the sync must create, empty or not).
-// deleted lists recorded paths that are gone.
+// deleted lists recorded paths that are gone, or that are now a directory
+// (such a path is then both deleted and changed). Send deleted first, in
+// SortDeletes order, then changed, sorted.
 func ChangedPaths(root string, rec Record) (changed, deleted []string, err error) {
-	dirs := map[string]bool{}
-	for p := range rec {
-		for d := filepath.Dir(filepath.FromSlash(p)); d != "."; d = filepath.Dir(d) {
-			dirs[filepath.ToSlash(d)] = true
-		}
-	}
+	dirs := recordedDirs(rec)
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -145,6 +181,9 @@ func ChangedPaths(root string, rec Record) (changed, deleted []string, err error
 			if !dirs[rel] {
 				changed = append(changed, rel)
 			}
+			if _, was := rec[rel]; was {
+				deleted = append(deleted, rel)
+			}
 			return nil
 		}
 		e, ok, err := entryFor(path, rel, false)
@@ -161,13 +200,23 @@ func ChangedPaths(root string, rec Record) (changed, deleted []string, err error
 		return nil, nil, err
 	}
 	for p := range rec {
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); errors.Is(err, fs.ErrNotExist) {
+		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
+		// ENOTDIR: a parent became a file.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			deleted = append(deleted, p)
 		} else if err != nil {
 			return nil, nil, err
 		}
 	}
 	return changed, deleted, nil
+}
+
+// SortDeletes orders deleted paths deepest first, so a directory's contents
+// go before it.
+func SortDeletes(deleted []string) []string {
+	out := append([]string(nil), deleted...)
+	sort.Sort(sort.Reverse(sort.StringSlice(out)))
+	return out
 }
 
 // underAny reports whether rel is one of dirs or lies under one of them,

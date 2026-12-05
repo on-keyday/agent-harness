@@ -16,12 +16,16 @@ import (
 
 // guest runs runSession on one end of a pipe and returns the host end plus a
 // channel with runSession's result.
-func guest(t *testing.T, m sandboxvm.Manifest) (net.Conn, chan int) {
+func guest(t *testing.T, m sandboxvm.Manifest, rec ...sandboxvm.Record) (net.Conn, chan int) {
 	t.Helper()
 	host, g := net.Pipe()
 	done := make(chan int, 1)
 	go func() {
-		code, err := runSession(g, m, startAgent)
+		r := sandboxvm.Record{}
+		if len(rec) > 0 {
+			r = rec[0]
+		}
+		code, err := runSession(g, m, r, startAgent)
 		if err != nil {
 			t.Errorf("runSession: %v", err)
 		}
@@ -36,7 +40,7 @@ func manifest(t *testing.T, script string) sandboxvm.Manifest {
 	t.Helper()
 	wt := t.TempDir()
 	return sandboxvm.Manifest{UID: os.Getuid(), GID: os.Getgid(), Home: wt, Cwd: wt, Worktree: wt,
-		Env: []string{"PATH=/usr/bin:/bin"}, Argv: []string{"/bin/sh", "-c", script}, Record: sandboxvm.Record{}}
+		Env: []string{"PATH=/usr/bin:/bin"}, Argv: []string{"/bin/sh", "-c", script}}
 }
 
 type frame struct {
@@ -120,8 +124,7 @@ func TestSessionSyncsChangesBeforeExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Record = rec
-	c, _ := guest(t, m)
+	c, _ := guest(t, m, rec)
 	fs := collect(t, c)
 	var order []string
 	for _, f := range fs {

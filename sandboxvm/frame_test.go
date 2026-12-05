@@ -8,7 +8,7 @@ import (
 )
 
 func TestFrameRoundTrip(t *testing.T) {
-	for typ := FrameManifest; typ <= FrameLog; typ++ {
+	for typ := FrameManifest; typ <= FrameRecordDone; typ++ {
 		var buf bytes.Buffer
 		payload := []byte{byte(typ), 0, 0xff}
 		if err := WriteFrame(&buf, typ, payload); err != nil {
@@ -69,8 +69,7 @@ func TestSyncFilePayloadRoundTrip(t *testing.T) {
 func TestManifestJSONRoundTrip(t *testing.T) {
 	m := Manifest{UID: 1000, GID: 1000, Home: "/home/u", Cwd: "/w", Env: []string{"A=1"}, Argv: []string{"/bin/bash"},
 		TTY: true, Rows: 24, Cols: 80, Mounts: []Mount{{Device: "/dev/vdb", Path: "/w", ReadOnly: false}},
-		Addr: "172.16.0.2/30", Gateway: "172.16.0.1", Worktree: "/w",
-		Record: Record{"a": {Path: "a", Mode: 0o644, Size: 1, MtimeNs: 1e9, SHA256: "00"}}, Writable: []string{"src"}}
+		Addr: "172.16.0.2/30", Gateway: "172.16.0.1", Worktree: "/w", Writable: []string{"src"}}
 	b, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)

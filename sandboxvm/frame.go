@@ -26,6 +26,8 @@ const (
 	FrameSyncDone    = wire.FrameType_SyncDone
 	FrameExit        = wire.FrameType_Exit
 	FrameLog         = wire.FrameType_Log
+	FrameRecord      = wire.FrameType_Record
+	FrameRecordDone  = wire.FrameType_RecordDone
 )
 
 // MaxFramePayload bounds one frame's payload, both ways; a file larger than

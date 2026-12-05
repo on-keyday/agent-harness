@@ -25,6 +25,8 @@ enum FrameType:
     sync_done = 12    # guest -> host: every change has been sent
     exit = 13         # guest -> host: Exit, the agent's exit code
     log = 14          # guest -> host: a line for the runner log
+    record = 15       # host -> guest: a chunk of the copy-in record, JSON
+    record_done = 16  # host -> guest: the record is complete
 
 fn isFrameTypeDefined(t :FrameType) -> bool:
     return t.is_defined

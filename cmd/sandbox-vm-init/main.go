@@ -52,13 +52,30 @@ func main() {
 	if err := json.Unmarshal(b, &m); err != nil {
 		fatal("manifest: %v", err)
 	}
+	var ra sandboxvm.RecordAssembler
+	for {
+		t, b, err := sandboxvm.ReadFrame(conn)
+		if err != nil {
+			fatal("record: %v", err)
+		}
+		if t == sandboxvm.FrameRecordDone {
+			break
+		}
+		if t == sandboxvm.FrameRecord {
+			ra.Add(b)
+		}
+	}
+	rec, err := ra.Record()
+	if err != nil {
+		fatal("%v", err)
+	}
 	if err := netUp(m.Addr, m.Gateway); err != nil {
 		sandboxvm.WriteFrame(conn, sandboxvm.FrameLog, []byte("sandbox-vm-init: network: "+err.Error()))
 	}
 	if err := mountDisks(m.Mounts); err != nil {
 		sandboxvm.WriteFrame(conn, sandboxvm.FrameLog, []byte("sandbox-vm-init: disks: "+err.Error()))
 	}
-	if _, err := runSession(conn, m, startAgent); err != nil {
+	if _, err := runSession(conn, m, rec, startAgent); err != nil {
 		fmt.Fprintf(os.Stderr, "sandbox-vm-init: session: %v\n", err)
 	}
 	conn.Close()

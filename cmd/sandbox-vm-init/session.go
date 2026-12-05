@@ -104,7 +104,7 @@ func hasEnv(env []string, name string) bool {
 // host's input, size changes and hangup in. When the agent ends, or at once
 // on a hangup, it sends every change of the worktree (sync frames, then
 // SyncDone) and finally Exit.
-func runSession(conn io.ReadWriter, m sandboxvm.Manifest, start func(sandboxvm.Manifest) (*agentProc, error)) (int, error) {
+func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, start func(sandboxvm.Manifest) (*agentProc, error)) (int, error) {
 	var wmu sync.Mutex
 	send := func(t sandboxvm.FrameType, b []byte) error {
 		wmu.Lock()
@@ -118,7 +118,7 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, start func(sandboxvm.M
 	p, err := start(m)
 	if err != nil {
 		send(sandboxvm.FrameLog, []byte("sandbox-vm-init: cannot start the agent: "+err.Error()))
-		if err := syncOut(send, m); err != nil {
+		if err := syncOut(send, m.Worktree, rec); err != nil {
 			return 127, err
 		}
 		return 127, sendExit(127)
@@ -189,7 +189,7 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, start func(sandboxvm.M
 	case <-hangup:
 		syscall.Kill(-p.PID, syscall.SIGHUP)
 	}
-	if err := syncOut(send, m); err != nil {
+	if err := syncOut(send, m.Worktree, rec); err != nil {
 		return code, err
 	}
 	if code < 0 {
@@ -212,26 +212,26 @@ func waitTimeout(wg *sync.WaitGroup, d time.Duration) {
 	}
 }
 
-// syncOut sends every change of m.Worktree against m.Record, then SyncDone.
-// Directories come before what they hold (sorted paths).
-func syncOut(send func(sandboxvm.FrameType, []byte) error, m sandboxvm.Manifest) error {
-	changed, deleted, err := sandboxvm.ChangedPaths(m.Worktree, m.Record)
+// syncOut sends every change of worktree against rec, then SyncDone:
+// deletions first, deepest first (a path whose type changed is deleted, then
+// made again), then what is new or changed, a directory before what it holds.
+func syncOut(send func(sandboxvm.FrameType, []byte) error, worktree string, rec sandboxvm.Record) error {
+	changed, deleted, err := sandboxvm.ChangedPaths(worktree, rec)
 	if err != nil {
 		send(sandboxvm.FrameLog, []byte("sandbox-vm-init: scanning the worktree: "+err.Error()))
 	}
-	sort.Strings(changed)
-	sort.Strings(deleted)
-	for _, rel := range changed {
-		if err := sendPath(send, m.Worktree, rel); err != nil {
-			return err
-		}
-	}
-	for _, rel := range deleted {
+	for _, rel := range sandboxvm.SortDeletes(deleted) {
 		b, err := sandboxvm.SyncDelete{Path: rel}.Encode()
 		if err != nil {
 			continue
 		}
 		if err := send(sandboxvm.FrameSyncDelete, b); err != nil {
+			return err
+		}
+	}
+	sort.Strings(changed)
+	for _, rel := range changed {
+		if err := sendPath(send, worktree, rel); err != nil {
 			return err
 		}
 	}
