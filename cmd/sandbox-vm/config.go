@@ -50,6 +50,9 @@ type RunConfig struct {
 	// read-only disk cached under Cache by content (spec §4.4).
 	Programs []Program `json:"programs"`
 	Cache    string    `json:"cache"`
+	// StateDir is the staged home the state disk is made from, mounted at
+	// Home in the guest; empty = no state disk (spec §4.4, plan ruling T1).
+	StateDir string `json:"state_dir"`
 }
 
 // Program is one host file (Host) the guest sees at Guest.
@@ -101,6 +104,14 @@ func loadConfig(path string) (RunConfig, error) {
 		}
 		if fi, err := os.Stat(p.Host); err != nil || !(fi.Mode().IsRegular() || fi.IsDir()) {
 			return c, fmt.Errorf("config: program %s is not a regular file or a directory", p.Host)
+		}
+	}
+	if c.StateDir != "" {
+		if fi, err := os.Stat(c.StateDir); !filepath.IsAbs(c.StateDir) || err != nil || !fi.IsDir() {
+			return c, fmt.Errorf("config: state_dir %q must be an absolute directory", c.StateDir)
+		}
+		if !filepath.IsAbs(c.Home) {
+			return c, errors.New("config: a state disk needs an absolute home")
 		}
 	}
 	if len(c.Programs) > 0 && !filepath.IsAbs(c.Cache) {
@@ -157,13 +168,29 @@ const (
 	jailGit      = "/disks/git.ext4"
 	jailVsockDir = "/run/vsock"
 	jailProgs    = "/disks/progs.ext4"
+	jailState    = "/disks/state.ext4"
 	// progsMount is where the guest mounts the program disk (plan ruling S1).
 	progsMount = "/run/sandbox-progs"
 )
 
-// firecrackerConfig is the VM's config; with progs the program disk is a
-// fourth drive (the guest's /dev/vdd).
-func firecrackerConfig(c RunConfig, progs bool) ([]byte, error) {
+// diskLetters names the guest devices of the optional disks: they follow
+// the three fixed drives in drive order, progs before state (plan ruling
+// T3); "" for one that is absent.
+func diskLetters(progs, state bool) (progsDev, stateDev string) {
+	next := 'd'
+	if progs {
+		progsDev = "/dev/vd" + string(next)
+		next++
+	}
+	if state {
+		stateDev = "/dev/vd" + string(next)
+	}
+	return progsDev, stateDev
+}
+
+// firecrackerConfig is the VM's config; the program disk and the state disk
+// follow the three fixed drives when present, in that order (diskLetters).
+func firecrackerConfig(c RunConfig, progs, state bool) ([]byte, error) {
 	type drive struct {
 		ID   string `json:"drive_id"`
 		Path string `json:"path_on_host"`
@@ -177,6 +204,9 @@ func firecrackerConfig(c RunConfig, progs bool) ([]byte, error) {
 	}
 	if progs {
 		drives = append(drives, drive{"progs", jailProgs, false, true})
+	}
+	if state {
+		drives = append(drives, drive{"state", jailState, false, false})
 	}
 	v := map[string]any{
 		"boot-source": map[string]string{
@@ -208,13 +238,18 @@ func manifestFor(c RunConfig, tty bool, rows, cols uint16, fwd *forward) sandbox
 	if fwd != nil {
 		env = append(env, fmt.Sprintf("HARNESS_SERVER_CID=%s:%s:%d-%s", c.Server.Transport, fwd.IP, fwd.Port, c.Server.ID))
 	}
-	mounts := []sandboxvm.Mount{
-		{Device: "/dev/vdb", Path: c.Worktree},
-		{Device: "/dev/vdc", Path: c.GitCommon, ReadOnly: true},
+	progsDev, stateDev := diskLetters(len(c.Programs) > 0, c.StateDir != "")
+	var mounts []sandboxvm.Mount
+	if stateDev != "" {
+		// First: the worktree and the git dir sit inside the home.
+		mounts = append(mounts, sandboxvm.Mount{Device: stateDev, Path: c.Home})
 	}
+	mounts = append(mounts,
+		sandboxvm.Mount{Device: "/dev/vdb", Path: c.Worktree},
+		sandboxvm.Mount{Device: "/dev/vdc", Path: c.GitCommon, ReadOnly: true})
 	var binds []sandboxvm.Bind
-	if len(c.Programs) > 0 {
-		mounts = append(mounts, sandboxvm.Mount{Device: "/dev/vdd", Path: progsMount, ReadOnly: true})
+	if progsDev != "" {
+		mounts = append(mounts, sandboxvm.Mount{Device: progsDev, Path: progsMount, ReadOnly: true})
 		for i, p := range c.Programs {
 			binds = append(binds, sandboxvm.Bind{Src: fmt.Sprintf("%s/%d/%s", progsMount, i, filepath.Base(p.Host)), Dst: p.Guest})
 		}

@@ -21,7 +21,7 @@ func testConfig() RunConfig {
 }
 
 func TestFirecrackerConfigShape(t *testing.T) {
-	b, err := firecrackerConfig(testConfig(), false)
+	b, err := firecrackerConfig(testConfig(), false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestLoadConfigRefusesBadBridge(t *testing.T) {
 }
 
 func TestFirecrackerConfigProgsDrive(t *testing.T) {
-	b, err := firecrackerConfig(testConfig(), true)
+	b, err := firecrackerConfig(testConfig(), true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,5 +192,49 @@ func TestManifestProgsBinds(t *testing.T) {
 	c.Programs = nil
 	if m := manifestFor(c, false, 0, 0, nil); len(m.Mounts) != 2 || m.Binds != nil {
 		t.Fatalf("no programs: mounts %+v binds %+v", m.Mounts, m.Binds)
+	}
+}
+
+func TestDiskLetters(t *testing.T) {
+	for _, c := range []struct {
+		progs, state bool
+		p, s         string
+	}{{false, false, "", ""}, {true, false, "/dev/vdd", ""}, {false, true, "", "/dev/vdd"}, {true, true, "/dev/vdd", "/dev/vde"}} {
+		if p, s := diskLetters(c.progs, c.state); p != c.p || s != c.s {
+			t.Errorf("diskLetters(%v, %v) = %q, %q; want %q, %q", c.progs, c.state, p, s, c.p, c.s)
+		}
+	}
+}
+
+func TestFirecrackerConfigStateDrive(t *testing.T) {
+	b, err := firecrackerConfig(testConfig(), false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Drives []struct {
+			ID   string `json:"drive_id"`
+			Path string `json:"path_on_host"`
+			RO   bool   `json:"is_read_only"`
+		} `json:"drives"`
+	}
+	json.Unmarshal(b, &v)
+	if len(v.Drives) != 4 || v.Drives[3].ID != "state" || v.Drives[3].Path != "/disks/state.ext4" || v.Drives[3].RO {
+		t.Fatalf("drives %+v", v.Drives)
+	}
+}
+
+func TestManifestStateFirst(t *testing.T) {
+	c := testConfig()
+	c.Home = "/home/u"
+	c.StateDir = "/r/home"
+	m := manifestFor(c, false, 0, 0, nil)
+	if len(m.Mounts) != 3 || m.Mounts[0] != (sandboxvm.Mount{Device: "/dev/vdd", Path: "/home/u"}) || m.Mounts[1].Path != c.Worktree {
+		t.Fatalf("mounts %+v", m.Mounts)
+	}
+	c.Programs = []Program{{"/x/bin/harness-cli", "/usr/local/bin/harness-cli"}}
+	m = manifestFor(c, false, 0, 0, nil)
+	if m.Mounts[0].Device != "/dev/vde" || m.Mounts[3] != (sandboxvm.Mount{Device: "/dev/vdd", Path: "/run/sandbox-progs", ReadOnly: true}) {
+		t.Fatalf("mounts with progs %+v", m.Mounts)
 	}
 }

@@ -104,7 +104,13 @@ func runVM(c RunConfig, self string) (int, error) {
 			return 0, fmt.Errorf("the program disk: %w", err)
 		}
 	}
-	vmJSON, err := firecrackerConfig(c, progsImg != "")
+	stateImg := ""
+	if c.StateDir != "" {
+		if stateImg, err = makeStateDisk(c); err != nil {
+			return 0, fmt.Errorf("the state disk: %w", err)
+		}
+	}
+	vmJSON, err := firecrackerConfig(c, progsImg != "", stateImg != "")
 	if err != nil {
 		return 0, err
 	}
@@ -139,12 +145,15 @@ func runVM(c RunConfig, self string) (int, error) {
 	if err := os.MkdirAll(fcRoot, 0o700); err != nil {
 		return 0, err
 	}
-	var progsBind []string
+	var diskBinds []string
 	if progsImg != "" {
-		progsBind = []string{"--bind", progsImg + ":" + jailProgs + ":ro"}
+		diskBinds = []string{"--bind", progsImg + ":" + jailProgs + ":ro"}
+	}
+	if stateImg != "" {
+		diskBinds = append(diskBinds, "--bind", stateImg+":"+jailState)
 	}
 	fcArgs := append([]string{"--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", fcRoot,
-		"--bind", c.Firecracker + ":/firecracker:ro"}, progsBind...)
+		"--bind", c.Firecracker + ":/firecracker:ro"}, diskBinds...)
 	fc := n.command("unshare", append(fcArgs,
 		"--bind", c.Kernel+":"+jailKernel+":ro",
 		"--bind", c.Rootfs+":"+jailRootfs+":ro",

@@ -98,3 +98,19 @@ func treeUsage(dir string) (int64, int, error) {
 	filepath.WalkDir(dir, func(string, fs.DirEntry, error) error { n++; return nil })
 	return used, n, nil
 }
+
+// makeStateDisk makes the state disk from the staged home (StateDir), owned
+// by the user from its root down, sized like the worktree's: what the stage
+// holds, twice, plus 1 GiB, sparse.
+func makeStateDisk(c RunConfig) (string, error) {
+	used, entries, err := treeUsage(c.StateDir)
+	if err != nil {
+		return "", err
+	}
+	img := filepath.Join(c.RunDir, "state.ext4")
+	owner := fmt.Sprintf("root_owner=%d:%d", c.UID, c.GID)
+	if err := mkfs(c.StateDir, img, used*2+1<<30, owner, inodesFor(entries)); err != nil {
+		return "", err
+	}
+	return img, nil
+}
