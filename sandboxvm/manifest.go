@@ -14,21 +14,30 @@ type Mount struct {
 	ReadOnly bool   `json:"read_only"`
 }
 
+// Bind is a program of the program disk (Src, under its mount) bound onto
+// the path the agent expects it at (Dst), as podman's single-file mount.
+type Bind struct {
+	Src string `json:"src"`
+	Dst string `json:"dst"`
+}
+
 // Manifest is everything the guest needs to start the agent, sent as JSON in
 // the first frame (it stands in for the spec's config disk, plan ruling R1).
 // The copy-in record follows it in Record frames (EncodeRecordChunks): an
 // ordinary worktree's record is larger than one frame.
 type Manifest struct {
-	UID      int      `json:"uid"`
-	GID      int      `json:"gid"`
-	Home     string   `json:"home"`
-	Cwd      string   `json:"cwd"`
-	Env      []string `json:"env"`
-	Argv     []string `json:"argv"`
-	TTY      bool     `json:"tty"`
-	Rows     uint16   `json:"rows"`
-	Cols     uint16   `json:"cols"`
-	Mounts   []Mount  `json:"mounts"`
+	UID    int      `json:"uid"`
+	GID    int      `json:"gid"`
+	Home   string   `json:"home"`
+	Cwd    string   `json:"cwd"`
+	Env    []string `json:"env"`
+	Argv   []string `json:"argv"`
+	TTY    bool     `json:"tty"`
+	Rows   uint16   `json:"rows"`
+	Cols   uint16   `json:"cols"`
+	Mounts []Mount  `json:"mounts"`
+	// Binds are made after Mounts.
+	Binds    []Bind   `json:"binds,omitempty"`
 	Addr     string   `json:"addr"`
 	Gateway  string   `json:"gateway"`
 	Worktree string   `json:"worktree"`

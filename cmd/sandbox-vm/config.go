@@ -46,6 +46,16 @@ type RunConfig struct {
 	// Server is the harness server the guest's harness-cli dials, when
 	// bridged: forwarded from the tap, one ip:proto:port (spec §4.2).
 	Server *Server `json:"server,omitempty"`
+	// Programs are host files the guest gets at their guest paths, from a
+	// read-only disk cached under Cache by content (spec §4.4).
+	Programs []Program `json:"programs"`
+	Cache    string    `json:"cache"`
+}
+
+// Program is one host file (Host) the guest sees at Guest.
+type Program struct {
+	Host  string `json:"host"`
+	Guest string `json:"guest"`
 }
 
 // Server is the harness server as the wrapper split it from
@@ -84,6 +94,17 @@ func loadConfig(path string) (RunConfig, error) {
 		if !strings.HasPrefix(name, "HARNESS_") || name == "HARNESS_SERVER_CID" || strings.ContainsAny(name, "= ") {
 			return c, fmt.Errorf("config: pass_env: %q is not a HARNESS_* name the guest may get", name)
 		}
+	}
+	for _, p := range c.Programs {
+		if !filepath.IsAbs(p.Host) || !filepath.IsAbs(p.Guest) {
+			return c, fmt.Errorf("config: program %+v: both paths must be absolute", p)
+		}
+		if fi, err := os.Stat(p.Host); err != nil || !fi.Mode().IsRegular() {
+			return c, fmt.Errorf("config: program %s is not a regular file", p.Host)
+		}
+	}
+	if len(c.Programs) > 0 && !filepath.IsAbs(c.Cache) {
+		return c, errors.New("config: cache must be an absolute path when there are programs")
 	}
 	if s := c.Server; s != nil {
 		ip := net.ParseIP(s.IP)
@@ -130,25 +151,34 @@ const (
 	jailWorktree = "/disks/worktree.ext4"
 	jailGit      = "/disks/git.ext4"
 	jailVsockDir = "/run/vsock"
+	jailProgs    = "/disks/progs.ext4"
+	// progsMount is where the guest mounts the program disk (plan ruling S1).
+	progsMount = "/run/sandbox-progs"
 )
 
-func firecrackerConfig(c RunConfig) ([]byte, error) {
+// firecrackerConfig is the VM's config; with progs the program disk is a
+// fourth drive (the guest's /dev/vdd).
+func firecrackerConfig(c RunConfig, progs bool) ([]byte, error) {
 	type drive struct {
 		ID   string `json:"drive_id"`
 		Path string `json:"path_on_host"`
 		Root bool   `json:"is_root_device"`
 		RO   bool   `json:"is_read_only"`
 	}
+	drives := []drive{
+		{"rootfs", jailRootfs, true, true},
+		{"worktree", jailWorktree, false, false},
+		{"git", jailGit, false, true},
+	}
+	if progs {
+		drives = append(drives, drive{"progs", jailProgs, false, true})
+	}
 	v := map[string]any{
 		"boot-source": map[string]string{
 			"kernel_image_path": jailKernel,
 			"boot_args":         "console=ttyS0 reboot=k panic=1 pci=off quiet init=/sbin/sandbox-vm-init",
 		},
-		"drives": []drive{
-			{"rootfs", jailRootfs, true, true},
-			{"worktree", jailWorktree, false, false},
-			{"git", jailGit, false, true},
-		},
+		"drives":             drives,
 		"machine-config":     map[string]int{"vcpu_count": c.Vcpus, "mem_size_mib": c.MemMiB},
 		"network-interfaces": []map[string]string{{"iface_id": "eth0", "guest_mac": "06:00:AC:10:00:02", "host_dev_name": tapName}},
 		"vsock":              map[string]any{"guest_cid": 3, "uds_path": jailVsockDir + "/v.sock"},
@@ -173,13 +203,20 @@ func manifestFor(c RunConfig, tty bool, rows, cols uint16, fwd *forward) sandbox
 	if fwd != nil {
 		env = append(env, fmt.Sprintf("HARNESS_SERVER_CID=%s:%s:%d-%s", c.Server.Transport, fwd.IP, fwd.Port, c.Server.ID))
 	}
+	mounts := []sandboxvm.Mount{
+		{Device: "/dev/vdb", Path: c.Worktree},
+		{Device: "/dev/vdc", Path: c.GitCommon, ReadOnly: true},
+	}
+	var binds []sandboxvm.Bind
+	if len(c.Programs) > 0 {
+		mounts = append(mounts, sandboxvm.Mount{Device: "/dev/vdd", Path: progsMount, ReadOnly: true})
+		for i, p := range c.Programs {
+			binds = append(binds, sandboxvm.Bind{Src: fmt.Sprintf("%s/%d/%s", progsMount, i, filepath.Base(p.Host)), Dst: p.Guest})
+		}
+	}
 	return sandboxvm.Manifest{
 		UID: c.UID, GID: c.GID, Home: c.Home, Cwd: c.Worktree, Env: env, Argv: c.Argv,
-		TTY: tty, Rows: rows, Cols: cols,
-		Mounts: []sandboxvm.Mount{
-			{Device: "/dev/vdb", Path: c.Worktree},
-			{Device: "/dev/vdc", Path: c.GitCommon, ReadOnly: true},
-		},
+		TTY: tty, Rows: rows, Cols: cols, Mounts: mounts, Binds: binds,
 		Addr: guestAddr, Gateway: tapHost, Worktree: c.Worktree, Writable: c.Writable, SyncLimit: c.ByteLimit,
 	}
 }

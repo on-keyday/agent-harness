@@ -95,7 +95,13 @@ func runVM(c RunConfig, self string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	vmJSON, err := firecrackerConfig(c)
+	progsImg := ""
+	if len(c.Programs) > 0 {
+		if progsImg, err = progsImage(c.Cache, c.Programs, c.UID, c.GID); err != nil {
+			return 0, fmt.Errorf("the program disk: %w", err)
+		}
+	}
+	vmJSON, err := firecrackerConfig(c, progsImg != "")
 	if err != nil {
 		return 0, err
 	}
@@ -130,8 +136,13 @@ func runVM(c RunConfig, self string) (int, error) {
 	if err := os.MkdirAll(fcRoot, 0o700); err != nil {
 		return 0, err
 	}
-	fc := n.command("unshare", "--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", fcRoot,
-		"--bind", c.Firecracker+":/firecracker:ro",
+	var progsBind []string
+	if progsImg != "" {
+		progsBind = []string{"--bind", progsImg + ":" + jailProgs + ":ro"}
+	}
+	fcArgs := append([]string{"--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", fcRoot,
+		"--bind", c.Firecracker + ":/firecracker:ro"}, progsBind...)
+	fc := n.command("unshare", append(fcArgs,
 		"--bind", c.Kernel+":"+jailKernel+":ro",
 		"--bind", c.Rootfs+":"+jailRootfs+":ro",
 		"--bind", wtImg+":"+jailWorktree,
@@ -140,7 +151,7 @@ func runVM(c RunConfig, self string) (int, error) {
 		"--bind", vsockDir+":"+jailVsockDir,
 		"--dev", "/dev/kvm:/dev/kvm",
 		"--dev", "/dev/net/tun:/dev/net/tun",
-		"--", "/firecracker", "--no-api", "--config-file", "/vm.json")
+		"--", "/firecracker", "--no-api", "--config-file", "/vm.json")...)
 	fc.Env = []string{"PATH=" + os.Getenv("PATH"), "SANDBOX_VM_TEST_MAIN=" + os.Getenv("SANDBOX_VM_TEST_MAIN")}
 	fc.Stdout, fc.Stderr = logf, logf
 	fc.SysProcAttr = n.groupAttr()

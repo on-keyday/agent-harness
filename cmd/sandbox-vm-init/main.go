@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -76,7 +77,13 @@ func main() {
 	if err := netUp(m.Addr, m.Gateway); err != nil {
 		sandboxvm.WriteFrame(conn, sandboxvm.FrameLog, []byte("sandbox-vm-init: network: "+err.Error()))
 	}
-	if err := mountDisks(m.Mounts); err != nil {
+	err = mountDisks(m.Mounts)
+	if err == nil {
+		// A program that is not where the agent expects it would fail later
+		// and obscurely; it stops the run as a disk does (plan ruling S5).
+		err = bindAll(m.Binds, func(src, dst string) error { return unix.Mount(src, dst, "", unix.MS_BIND, "") })
+	}
+	if err != nil {
 		// No agent and no sync: an unmounted worktree path is an empty
 		// directory, which a sync would read as "everything was deleted".
 		sandboxvm.WriteFrame(conn, sandboxvm.FrameLog, []byte("sandbox-vm-init: disks: "+err.Error()+"; the agent is not started"))
@@ -237,6 +244,26 @@ func mountDisks(ms []sandboxvm.Mount) error {
 			// mkfs.ext4 made it; the host's tree has none, and the sync
 			// would otherwise bring it back.
 			os.Remove(m.Path + "/lost+found")
+		}
+	}
+	return nil
+}
+
+// bindAll binds each program onto its path, creating the path (an empty
+// file in the overlay root) when the image has none.
+func bindAll(binds []sandboxvm.Bind, mount func(src, dst string) error) error {
+	for _, b := range binds {
+		if err := os.MkdirAll(filepath.Dir(b.Dst), 0o755); err != nil {
+			return err
+		}
+		// O_RDONLY: an existing file of the image is not copied up.
+		f, err := os.OpenFile(b.Dst, os.O_CREATE|os.O_RDONLY, 0o755)
+		if err != nil {
+			return err
+		}
+		f.Close()
+		if err := mount(b.Src, b.Dst); err != nil {
+			return fmt.Errorf("bind %s on %s: %w", b.Src, b.Dst, err)
 		}
 	}
 	return nil

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/on-keyday/agent-harness/sandboxvm"
 )
 
 func testConfig() RunConfig {
@@ -19,7 +21,7 @@ func testConfig() RunConfig {
 }
 
 func TestFirecrackerConfigShape(t *testing.T) {
-	b, err := firecrackerConfig(testConfig())
+	b, err := firecrackerConfig(testConfig(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,5 +149,48 @@ func TestLoadConfigRefusesBadBridge(t *testing.T) {
 		if _, err := loadConfig(write(c)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestFirecrackerConfigProgsDrive(t *testing.T) {
+	b, err := firecrackerConfig(testConfig(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Drives []struct {
+			ID   string `json:"drive_id"`
+			Path string `json:"path_on_host"`
+			Root bool   `json:"is_root_device"`
+			RO   bool   `json:"is_read_only"`
+		} `json:"drives"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Drives) != 4 {
+		t.Fatalf("drives %+v", v.Drives)
+	}
+	if d := v.Drives[3]; d.ID != "progs" || d.Path != "/disks/progs.ext4" || d.Root || !d.RO {
+		t.Fatalf("progs drive %+v", d)
+	}
+}
+
+func TestManifestProgsBinds(t *testing.T) {
+	c := testConfig()
+	c.Programs = []Program{{"/x/bin/harness-cli", "/usr/local/bin/harness-cli"}}
+	m := manifestFor(c, false, 0, 0, nil)
+	if len(m.Mounts) != 3 {
+		t.Fatalf("mounts %+v", m.Mounts)
+	}
+	if last := m.Mounts[2]; last.Device != "/dev/vdd" || last.Path != "/run/sandbox-progs" || !last.ReadOnly {
+		t.Fatalf("progs mount %+v", last)
+	}
+	if len(m.Binds) != 1 || m.Binds[0] != (sandboxvm.Bind{Src: "/run/sandbox-progs/0/harness-cli", Dst: "/usr/local/bin/harness-cli"}) {
+		t.Fatalf("binds %+v", m.Binds)
+	}
+	c.Programs = nil
+	if m := manifestFor(c, false, 0, 0, nil); len(m.Mounts) != 2 || m.Binds != nil {
+		t.Fatalf("no programs: mounts %+v binds %+v", m.Mounts, m.Binds)
 	}
 }
