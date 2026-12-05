@@ -119,6 +119,9 @@ func TestRestrictWritesChild(t *testing.T) {
 		done <- nil
 	}()
 	go func() { _, err := os.ReadFile(filepath.Join(out, "readable")); done <- err }()
+	if err := exec.Command("true").Run(); err != nil { // a child's stdio is /dev/null, opened for writing
+		t.Fatalf("a child cannot start: %v", err)
+	}
 	for i := 0; i < 3; i++ {
 		if err := <-done; err != nil {
 			t.Fatal(err)

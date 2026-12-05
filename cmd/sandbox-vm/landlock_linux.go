@@ -114,7 +114,9 @@ func restrictWrites(paths []string) error {
 		return fmt.Errorf("Landlock is not available on this kernel")
 	}
 	handled := llWrite & llHandledFS(abi)
-	rules := make([]llRule, 0, len(paths))
+	// /dev/null too: a child started without its own stdio gets it opened
+	// for writing (os/exec), e2fsck and debugfs in `rescue`.
+	rules := []llRule{{Path: os.DevNull, Access: handled}}
 	for _, p := range paths {
 		rules = append(rules, llRule{Path: p, Access: handled})
 	}

@@ -32,6 +32,8 @@ func main() {
 		err = rootfsMain(os.Args[2:])
 	case "jail":
 		err = jailMain(os.Args[2:])
+	case "rescue":
+		err = rescueMain(os.Args[2:])
 	case "netns-setup":
 		err = netnsSetupMain(os.Args[2:])
 	default:

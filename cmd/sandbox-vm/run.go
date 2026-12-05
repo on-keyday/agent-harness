@@ -51,6 +51,12 @@ func runVM(c RunConfig, self string) (int, error) {
 	if err := os.WriteFile(filepath.Join(c.RunDir, "pgid"), []byte(strconv.Itoa(syscall.Getpgrp())+"\n"), 0o600); err != nil {
 		return 0, err
 	}
+	// The runner ends a session with SIGHUP, SIGTERM 1 s later and SIGKILL at
+	// 2 s. Before the guest is up a signal ends the run at once; after, it is
+	// passed on as a Hangup and the guest syncs at once (spec §4.6 "Cancel").
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(sigs)
 	var cleanup []func()
 	defer func() {
 		for i := len(cleanup) - 1; i >= 0; i-- {
@@ -127,7 +133,10 @@ func runVM(c RunConfig, self string) (int, error) {
 		<-fcDone
 	})
 
-	conn, err := accept(ln, 30*time.Second, fcDone)
+	conn, sig, err := waitGuest(ln, 30*time.Second, fcDone, sigs)
+	if sig != nil {
+		return 128 + int(sig.(syscall.Signal)), nil
+	}
 	if err != nil {
 		return 0, fmt.Errorf("the guest did not connect: %v (firecracker log: %s)", err, lastLine(fcLog))
 	}
@@ -167,7 +176,13 @@ func runVM(c RunConfig, self string) (int, error) {
 	}
 	recv := &sandboxvm.Receiver{Worktree: c.Worktree, Record: rec, Writable: c.Writable, Limit: c.ByteLimit,
 		Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "[sandbox-vm] "+f+"\r\n", a...) }}
-	code, synced, err := relay(conn, os.Stdin, os.Stdout, os.Stderr, winch, recv)
+	hangup := make(chan struct{})
+	go func() {
+		if _, ok := <-sigs; ok {
+			close(hangup)
+		}
+	}()
+	code, synced, err := relay(conn, os.Stdin, os.Stdout, os.Stderr, winch, recv, hangup)
 	// The guest flushes its disks and reboots after Exit; killing the VM
 	// first would lose what it had not yet written (the rescue reads the
 	// image).
@@ -204,8 +219,9 @@ func sendManifest(conn net.Conn, m sandboxvm.Manifest, rec sandboxvm.Record) err
 	return sandboxvm.WriteFrame(conn, sandboxvm.FrameRecordDone, nil)
 }
 
-// accept waits for the guest, or for firecracker to end, or the timeout.
-func accept(ln *net.UnixListener, timeout time.Duration, fcDone <-chan struct{}) (net.Conn, error) {
+// waitGuest waits for the guest's connection, or firecracker's end, or the
+// timeout, or a signal (returned, with no error: the caller ends the run).
+func waitGuest(ln *net.UnixListener, timeout time.Duration, fcDone <-chan struct{}, sigs <-chan os.Signal) (net.Conn, os.Signal, error) {
 	type res struct {
 		c   net.Conn
 		err error
@@ -215,8 +231,10 @@ func accept(ln *net.UnixListener, timeout time.Duration, fcDone <-chan struct{})
 	go func() { c, err := ln.Accept(); ch <- res{c, err} }()
 	select {
 	case r := <-ch:
-		return r.c, r.err
+		return r.c, nil, r.err
 	case <-fcDone:
-		return nil, errors.New("firecracker exited")
+		return nil, nil, errors.New("firecracker exited")
+	case s := <-sigs:
+		return nil, s, nil
 	}
 }
