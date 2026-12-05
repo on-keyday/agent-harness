@@ -52,87 +52,14 @@ func rescueMain(args []string) error {
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return err
 	}
-	used, err := imageUsedBytes(*disk)
-	if err != nil {
-		return err
-	}
-	budget := used + *maxFile + 256<<20
-	dir := filepath.Dir(*disk)
-	var st unix.Statfs_t
-	if err := unix.Statfs(dir, &st); err != nil {
-		return err
-	}
-	avail := int64(st.Bavail) * int64(st.Bsize)
-	if avail < budget+(1<<30) {
-		return fmt.Errorf("not enough free space beside %s for the dump (%d bytes free, %d needed)", *disk, avail, budget+(1<<30))
-	}
-	tmp, err := os.MkdirTemp(dir, "rescue-")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		filepath.WalkDir(tmp, func(p string, d os.DirEntry, err error) error {
-			if d != nil && d.IsDir() {
-				os.Chmod(p, 0o700)
-			}
-			return nil
-		})
-		os.RemoveAll(tmp)
-	}()
 	if err := os.MkdirAll(filepath.Dir(*out), 0o700); err != nil {
 		return err
 	}
-	// From here this process (and debugfs, e2fsck) writes only the image's
-	// directory and beside the rescue directory.
-	if err := restrictWrites([]string{dir, filepath.Dir(*out)}); err != nil {
-		return err
-	}
-	// e2fsck: 0-2 corrected; 4 (left uncorrected) is still worth reading
-	// out as it is; more is an operational failure.
-	if err := exec.Command("e2fsck", "-fy", *disk).Run(); err != nil {
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) || ee.ExitCode() > 4 {
-			return fmt.Errorf("e2fsck %s: %w", *disk, err)
-		}
-	}
-	signal.Ignore(syscall.SIGXFSZ)
-	var old syscall.Rlimit
-	syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old)
-	syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: uint64(*maxFile) + 1, Max: old.Max})
-	dump := exec.Command("debugfs", "-R", "rdump / "+tmp, *disk)
-	err = dump.Start()
-	syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old)
+	tmp, cleanup, err := dumpImage(*disk, []string{filepath.Dir(*out)}, *maxFile)
 	if err != nil {
 		return err
 	}
-	done := make(chan error, 1)
-	go func() { done <- dump.Wait() }()
-	tick := time.NewTicker(200 * time.Millisecond)
-	defer tick.Stop()
-	for waiting := true; waiting; {
-		select {
-		case err := <-done:
-			if err != nil {
-				return fmt.Errorf("debugfs rdump: %w", err)
-			}
-			waiting = false
-		case <-tick.C:
-			var now unix.Statfs_t
-			if unix.Statfs(dir, &now) == nil && avail-int64(now.Bavail)*int64(now.Bsize) > budget {
-				dump.Process.Kill()
-				<-done
-				return fmt.Errorf("the dump grew past %d bytes; stopped", budget)
-			}
-		}
-	}
-	// The image's directory modes come along (a 0000 or 0555 directory would
-	// stop the scan or the cleanup).
-	filepath.WalkDir(tmp, func(p string, d os.DirEntry, err error) error {
-		if d != nil && d.IsDir() {
-			os.Chmod(p, 0o700)
-		}
-		return nil
-	})
+	defer cleanup()
 	var wr []string
 	if *writable != "" {
 		wr = strings.Split(*writable, ",")
@@ -174,4 +101,102 @@ func imageUsedBytes(img string) (int64, error) {
 		return 0, fmt.Errorf("dumpe2fs %s: no block counts", img)
 	}
 	return (count - free) * size, nil
+}
+
+// dumpImage reads an image the guest wrote out into a temporary directory
+// beside it, bounded on disk (final review of stage 1, I-3): free space is
+// checked first, each file is capped at maxFile (RLIMIT_FSIZE with SIGXFSZ
+// ignored, so a sparse file is not written at its apparent size; a file
+// that reached the cap is cut), and a watchdog stops debugfs once the dump
+// grows past the image's real data plus a margin. From the call on, this
+// process writes only beside the image and under writeTo (Landlock, for
+// good). cleanup removes the directory.
+func dumpImage(disk string, writeTo []string, maxFile int64) (string, func(), error) {
+	fail := func(err error) (string, func(), error) { return "", nil, err }
+	used, err := imageUsedBytes(disk)
+	if err != nil {
+		return fail(err)
+	}
+	budget := used + maxFile + 256<<20
+	dir := filepath.Dir(disk)
+	var st unix.Statfs_t
+	if err := unix.Statfs(dir, &st); err != nil {
+		return fail(err)
+	}
+	avail := int64(st.Bavail) * int64(st.Bsize)
+	if avail < budget+(1<<30) {
+		return fail(fmt.Errorf("not enough free space beside %s for the dump (%d bytes free, %d needed)", disk, avail, budget+(1<<30)))
+	}
+	tmp, err := os.MkdirTemp(dir, "rescue-")
+	if err != nil {
+		return fail(err)
+	}
+	cleanup := func() {
+		filepath.WalkDir(tmp, func(p string, d os.DirEntry, err error) error {
+			if d != nil && d.IsDir() {
+				os.Chmod(p, 0o700)
+			}
+			return nil
+		})
+		os.RemoveAll(tmp)
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			cleanup()
+		}
+	}()
+	// From here this process (and debugfs, e2fsck) writes only the image's
+	// directory and the caller's.
+	if err := restrictWrites(append([]string{dir}, writeTo...)); err != nil {
+		return "", nil, err
+	}
+	// e2fsck: 0-2 corrected; 4 (left uncorrected) is still worth reading
+	// out as it is; more is an operational failure.
+	if err := exec.Command("e2fsck", "-fy", disk).Run(); err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() > 4 {
+			return fail(fmt.Errorf("e2fsck %s: %w", disk, err))
+		}
+	}
+	signal.Ignore(syscall.SIGXFSZ)
+	var old syscall.Rlimit
+	syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old)
+	syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: uint64(maxFile) + 1, Max: old.Max})
+	dump := exec.Command("debugfs", "-R", "rdump / "+tmp, disk)
+	err = dump.Start()
+	syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old)
+	if err != nil {
+		return fail(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- dump.Wait() }()
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for waiting := true; waiting; {
+		select {
+		case err := <-done:
+			if err != nil {
+				return fail(fmt.Errorf("debugfs rdump: %w", err))
+			}
+			waiting = false
+		case <-tick.C:
+			var now unix.Statfs_t
+			if unix.Statfs(dir, &now) == nil && avail-int64(now.Bavail)*int64(now.Bsize) > budget {
+				dump.Process.Kill()
+				<-done
+				return fail(fmt.Errorf("the dump grew past %d bytes; stopped", budget))
+			}
+		}
+	}
+	// The image's directory modes come along (a 0000 or 0555 directory would
+	// stop the scan or the cleanup).
+	filepath.WalkDir(tmp, func(p string, d os.DirEntry, err error) error {
+		if d != nil && d.IsDir() {
+			os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	ok = true
+	return tmp, cleanup, nil
 }

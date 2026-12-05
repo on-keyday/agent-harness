@@ -118,7 +118,7 @@ GO_TEST_ENV := env -u HARNESS_AUTH_TICKET -u HARNESS_TASK_ID -u HARNESS_RUNNER_I
 test: js-test scripts-test
 	$(GO_TEST_ENV) go test ./...
 	# sandbox-vm's every-thread Landlock needs a cgo-free binary, as built.
-	$(GO_TEST_ENV) CGO_ENABLED=0 go test -count=1 -run 'TestRestrictWrites|TestLandlock|TestJail|TestRescueBounded' ./cmd/sandbox-vm/
+	$(GO_TEST_ENV) CGO_ENABLED=0 go test -count=1 -run 'TestRestrictWrites|TestLandlock|TestJail|TestRescueBounded|TestExtract' ./cmd/sandbox-vm/
 
 # Offline wrapper/preset regressions belong to the ordinary development path.
 scripts-test:

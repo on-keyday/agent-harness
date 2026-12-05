@@ -10,6 +10,7 @@
 //	sandbox-vm jail --root DIR [--bind ...] -- PROG ARGS
 //	sandbox-vm netns-setup --proxy-port N
 //	sandbox-vm rescue --disk IMG --record FILE --worktree DIR --out DIR
+//	sandbox-vm extract --disk IMG --out DIR
 //
 // Design: docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md.
 package main
@@ -21,7 +22,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sandbox-vm run|rootfs|jail|netns-setup|rescue ...")
+		fmt.Fprintln(os.Stderr, "usage: sandbox-vm run|rootfs|jail|netns-setup|rescue|extract ...")
 		os.Exit(2)
 	}
 	var err error
@@ -34,6 +35,8 @@ func main() {
 		err = jailMain(os.Args[2:])
 	case "rescue":
 		err = rescueMain(os.Args[2:])
+	case "extract":
+		err = extractMain(os.Args[2:])
 	case "netns-setup":
 		err = netnsSetupMain(os.Args[2:])
 	default:
