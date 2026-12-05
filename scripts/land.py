@@ -9,7 +9,10 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    fast-forward). Rebase onto origin/main first otherwise — never force.
 2. `scripts/check_local_identifiers.py <origin/main>..HEAD`: no added line may
    carry this machine's user / host / addresses or a private LAN address (the
-   repository is public). Then `scripts/wire-skew-check.sh <origin/main>`: a wire (.bgn) change must
+   repository is public). Then `scripts/check_home_dirs.py`: the harness's
+   files in the home stay under `harness/` (make test runs it too, but a file
+   new in the landing commit was untracked, so unread, when the lander ran
+   make test). Then `scripts/wire-skew-check.sh <origin/main>`: a wire (.bgn) change must
    degrade recoverably against the revision being replaced. It exits 0 at
    once when no wire file changed. Then `make wasm-check`: every package
    under cli/ must still build for GOOS=js. Step 5's `make build` builds only
@@ -26,7 +29,7 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    print a block naming the change, for the lander to relay to the operator.
 
 Each step that fails stops the run with nothing after it done, and says which
-step and why. LAND_IDENT_CMD / LAND_SKEW_CMD / LAND_WASM_CMD / LAND_BUILD_CMD replace those
+step and why. LAND_IDENT_CMD / LAND_HOMEDIRS_CMD / LAND_SKEW_CMD / LAND_WASM_CMD / LAND_BUILD_CMD replace those
 steps (tests).
 """
 from __future__ import annotations
@@ -156,14 +159,17 @@ def land(cwd: Path, *, dry_run: bool = False) -> int:
     skew = shlex.split(os.environ.get("LAND_SKEW_CMD", "")) or [str(root / "scripts" / "wire-skew-check.sh"), base]
     ident = shlex.split(os.environ.get("LAND_IDENT_CMD", "")) or [
         sys.executable, str(root / "scripts" / "check_local_identifiers.py"), f"{base}..{head}"]
+    homedirs = shlex.split(os.environ.get("LAND_HOMEDIRS_CMD", "")) or [
+        sys.executable, str(root / "scripts" / "check_home_dirs.py")]
     wasm = shlex.split(os.environ.get("LAND_WASM_CMD", "")) or ["make", "wasm-check"]
     build = shlex.split(os.environ.get("LAND_BUILD_CMD", "")) or ["make", "build"]
     if dry_run:
-        print("land: --dry-run: would run the identifier, skew and wasm checks, push, fast-forward "
+        print("land: --dry-run: would run the identifier, home directory, skew and wasm checks, push, fast-forward "
               f"{main} and build there")
         return 0
     if base != head:
         run_step("local identifier check", ident, root)
+        run_step("home directory check", homedirs, root)
         run_step("wire skew check", skew, root)
         run_step("wasm check", wasm, root)
         run_step("push", ["git", "push", "origin", f"{head}:refs/heads/main"], root)

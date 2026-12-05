@@ -7,7 +7,7 @@ Everything the harness keeps in the user's cache, state and config directories
 lives under a directory named `harness` in each: <cache>/harness,
 <state>/harness, ~/.config/harness. Before this check the tree had grown
 siblings beside them (harness-sandbox, harness-transcripts, agent-harness on
-Windows, running-parallel-workers, brgen-kit), each named where it was added.
+Windows, running-parallel-workers), each named where it was added.
 
 Three rules over the tracked files (dated records under docs/superpowers/ are
 history and are not read):
@@ -36,6 +36,7 @@ FOREIGN = {
     "libvirt": "libvirt's own qemu directory (kvm-runner reads it)",
     "systemd": "systemd's user unit directory (runner-autostart.py writes a unit there)",
     "go-build": "Go's own build cache, which the sandbox's is kept apart from",
+    "brgen-kit": "the brgen server kit, shared with other projects that use brgen (protoregen.sh)",
 }
 
 # Files that may resolve a user directory root, and why each needs to.
@@ -52,6 +53,8 @@ ROOTS = {
 }
 
 SKIP_PREFIXES = ("docs/superpowers/", "vtgrid/testdata/")
+# This check and its tests spell the shapes they refuse.
+SKIP_FILES = ("scripts/check_home_dirs.py", "scripts/test_check_home_dirs.py")
 # The last two rules read only what runs, and skip whole-line comments there.
 CODE_SUFFIXES = (".go", ".py", ".sh", ".json", ".js", ".mjs", ".ts")
 CODE_NAMES = ("Makefile",)
@@ -81,7 +84,7 @@ def is_code(path: str) -> bool:
 
 def violations(path: str, text: str) -> list[str]:
     """Every finding in one file's text, as `path:line: reason`."""
-    if path.startswith(SKIP_PREFIXES):
+    if path.startswith(SKIP_PREFIXES) or path in SKIP_FILES:
         return []
     found = []
     code = is_code(path) and not is_test(path) and path not in ROOTS
@@ -91,6 +94,8 @@ def violations(path: str, text: str) -> list[str]:
         for m in NAME_JOIN.finditer(line):
             names.append((m.group(1), m.group(2)) if m.group(1) else ("local/" + m.group(3), m.group(4)))
         for parent, name in names:
+            # A closing ${...} or a sentence's full stop is not part of it.
+            name = name.rstrip("}.")
             if name != "harness" and name not in FOREIGN:
                 found.append(f"{where}: .{parent}/{name}: the harness keeps its files under "
                              f".{parent}/harness/ (or name another program's directory in FOREIGN)")

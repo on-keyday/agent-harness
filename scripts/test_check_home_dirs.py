@@ -35,6 +35,15 @@ class NameRuleTests(unittest.TestCase):
         found = chd.violations("docs/x.md", "`${XDG_STATE_HOME:-~/.local/state}/harness-sandbox/codex/`")
         self.assertEqual(len(found), 1, found)
 
+    def test_a_closing_brace_or_full_stop_is_not_part_of_the_name(self):
+        self.assertEqual(chd.violations("scripts/x.sh", 'C="${C:-${HOME}/.cache/brgen-kit}"'), [])
+        self.assertEqual(chd.violations("docs/x.md", "kept in ~/.config/harness."), [])
+
+    def test_the_check_and_its_tests_are_not_read(self):
+        # Both spell the shapes they refuse.
+        for path in ("scripts/check_home_dirs.py", "scripts/test_check_home_dirs.py"):
+            self.assertEqual(chd.violations(path, "os.UserCacheDir() ~/.cache/harness-x"), [])
+
     def test_dated_records_are_not_read(self):
         self.assertEqual(chd.violations("docs/superpowers/specs/2026-01-01-x.md", "~/.cache/harness-sandbox"), [])
 

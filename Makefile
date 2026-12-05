@@ -193,7 +193,7 @@ clean:
 # Regenerate Go from .bgn schemas via the brgen local api server.
 # Default target set is runner/protocol/message.bgn only. Pass paths
 # as arguments or use --all to sweep every .bgn in the repo. First
-# invocation downloads ~/.cache/harness/brgen-kit (~20 MB tarball + npm install,
+# invocation downloads ~/.cache/brgen-kit (~20 MB tarball + npm install,
 # one-time ~10 s); subsequent runs are ~5 s server start + ~1 s codegen.
 #   make protoregen
 #   make protoregen ARGS='runner/protocol/message.bgn'
