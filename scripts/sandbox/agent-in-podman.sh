@@ -43,7 +43,7 @@ harness_dirs "$HOME_DIR"
 # shell variable, not exported: the env is forwarded into the container by
 # prefix. docs/sandbox-features.md "Settings file".
 sandbox_settings=(HARNESS_SANDBOX_CLAUDE_TOKEN_FILE HARNESS_SANDBOX_CPUS HARNESS_SANDBOX_FC_KERNEL
-  HARNESS_SANDBOX_FIRECRACKER HARNESS_SANDBOX_HOST_HTTP HARNESS_SANDBOX_IMAGE HARNESS_SANDBOX_ISOLATED_SEED
+  HARNESS_SANDBOX_FC_SYNC_INTERVAL HARNESS_SANDBOX_FIRECRACKER HARNESS_SANDBOX_HOST_HTTP HARNESS_SANDBOX_IMAGE HARNESS_SANDBOX_ISOLATED_SEED
   HARNESS_SANDBOX_KVM HARNESS_SANDBOX_MEMORY HARNESS_SANDBOX_MEMORY_ROOTS HARNESS_SANDBOX_OPENCODE_BIN
   HARNESS_SANDBOX_PIDS HARNESS_SANDBOX_PI_PKG HARNESS_SANDBOX_REAPER_RM_SECONDS HARNESS_SANDBOX_RELAY_BIN
   HARNESS_SANDBOX_RUNSC HARNESS_SANDBOX_RUN_ARCHIVE HARNESS_SANDBOX_TOOLCHAINS HARNESS_SANDBOX_VM_BIN
@@ -631,7 +631,12 @@ case "$runtime" in
     for b in "$vm_bin" "$vm_init" "$relay_bin"; do
       [ -x "$b" ] || fc_refuse "$b is missing (make build)"
     done
-    fc_summary=" vcpus=$fc_vcpus worktree=copy"
+    # The live sync's period (stage 3, spec D27): seconds, 0 = at the end only.
+    fc_sync="${HARNESS_SANDBOX_FC_SYNC_INTERVAL:-5}"
+    [[ "$fc_sync" =~ ^[0-9]+$ ]] && [ "$fc_sync" -le 3600 ] ||
+      fc_refuse "HARNESS_SANDBOX_FC_SYNC_INTERVAL=$fc_sync: want a whole number of seconds, 0-3600 (0 = sync at the end only)"
+    fc_sync=$((10#$fc_sync))
+    fc_summary=" vcpus=$fc_vcpus worktree=copy sync=$([ "$fc_sync" = 0 ] && echo end || echo "${fc_sync}s")"
     ;;
   *)
     echo "[agent-in-podman] --runtime: unknown '$runtime' (want: runc|gvisor|firecracker)" >&2
@@ -2207,10 +2212,10 @@ if [ "$runtime" = firecracker ]; then
   fi
   if ! python3 - "$fc_run_dir" "$fc_lists" "$WT" "$common" "$fc_kernel" "$fc_bin" "$fc_rootfs" "$relay_bin" \
       "${proxy_log:-/dev/null}" "$fc_rescue" "${HARNESS_TASK_ID:-}" "$(id -u)" "$(id -g)" "$fc_vcpus" "$fc_mem_mib" \
-      "$AGENT_HOME" "$fc_writable" "$fc_cache" "$fc_hcli" "$fc_server" "$fc_state" "$fc_relay" "$fc_inject_port" <<'PY'
+      "$AGENT_HOME" "$fc_writable" "$fc_cache" "$fc_hcli" "$fc_server" "$fc_state" "$fc_relay" "$fc_inject_port" "$fc_sync" <<'PY'
 import json, os, sys
 (run_dir, lists, wt, common, kernel, fc, rootfs, proxy, proxy_log, rescue, task, uid, gid, vcpus, mem,
- home, writable, cache, hcli, server, state, relay, inject_port) = sys.argv[1:]
+ home, writable, cache, hcli, server, state, relay, inject_port, sync_interval) = sys.argv[1:]
 def nul(name):
     data = open(os.path.join(lists, name), "rb").read().decode()
     return [x for x in data.split("\0") if x] if data else []
@@ -2224,7 +2229,7 @@ c = {"run_dir": run_dir, "worktree": os.path.realpath(wt), "git_common": os.path
      "programs": ([{"host": hcli, "guest": "/usr/local/bin/harness-cli"}] if hcli else [])
                  + [{"host": os.path.realpath(h), "guest": g} for h, g in zip(nul("prog_host"), nul("prog_guest"))],
      "state_dir": state, "relay_socket": relay, "inject_port": int(inject_port),
-     "proxy_pass_env": nul("proxy_pass_env")}
+     "proxy_pass_env": nul("proxy_pass_env"), "sync_interval": int(sync_interval)}
 if server:
     transport, proto, ip, port, ident, loop = server.split(" ")
     c["server"] = {"transport": transport, "proto": proto, "ip": "" if ip == "-" else ip, "port": int(port),

@@ -60,6 +60,9 @@ type RunConfig struct {
 	InjectPort   int      `json:"inject_port"`
 	RelaySocket  string   `json:"relay_socket"`
 	ProxyPassEnv []string `json:"proxy_pass_env"`
+	// SyncInterval is the live sync's period in seconds (stage 3); 0 syncs
+	// at the end only.
+	SyncInterval int `json:"sync_interval"`
 
 	// passVals holds ProxyPassEnv's values once takeProxyPassEnv has moved
 	// them out of this process's environment.
@@ -150,6 +153,9 @@ func loadConfig(path string) (RunConfig, error) {
 	}
 	if err := checkInject(c); err != nil {
 		return c, err
+	}
+	if c.SyncInterval < 0 || c.SyncInterval > 3600 {
+		return c, fmt.Errorf("config: sync_interval %d (want 0-3600 seconds)", c.SyncInterval)
 	}
 	if c.StateDir != "" {
 		if fi, err := os.Stat(c.StateDir); !filepath.IsAbs(c.StateDir) || err != nil || !fi.IsDir() {
@@ -336,6 +342,7 @@ func manifestFor(c RunConfig, tty bool, rows, cols uint16, fwd *forward) sandbox
 		UID: c.UID, GID: c.GID, Home: c.Home, Cwd: c.Worktree, Env: env, Argv: c.Argv,
 		TTY: tty, Rows: rows, Cols: cols, Mounts: mounts, Binds: binds,
 		Addr: guestAddr, Gateway: tapHost, Worktree: c.Worktree, Writable: c.Writable, SyncLimit: c.ByteLimit,
+		SyncInterval: c.SyncInterval,
 	}
 }
 

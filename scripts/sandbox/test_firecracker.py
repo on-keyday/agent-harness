@@ -161,6 +161,8 @@ class FirecrackerTests(unittest.TestCase):
             ("no firecracker", ["--omit-harness-cli"], {"HARNESS_SANDBOX_FIRECRACKER": str(self.tmp / "nofc")}, None, "HARNESS_SANDBOX_FIRECRACKER"),
             ("no kernel", ["--omit-harness-cli"], {"HARNESS_SANDBOX_FC_KERNEL": None}, None, "HARNESS_SANDBOX_FC_KERNEL"),
             ("memory none", ["--omit-harness-cli"], {"HARNESS_SANDBOX_MEMORY": "none"}, None, "HARNESS_SANDBOX_MEMORY"),
+            ("sync interval word", ["--omit-harness-cli"], {"HARNESS_SANDBOX_FC_SYNC_INTERVAL": "abc"}, None, "HARNESS_SANDBOX_FC_SYNC_INTERVAL"),
+            ("sync interval big", ["--omit-harness-cli"], {"HARNESS_SANDBOX_FC_SYNC_INTERVAL": "4000"}, None, "HARNESS_SANDBOX_FC_SYNC_INTERVAL"),
         ]
         for name, args, env, cwd, reason in cases:
             with self.subTest(name):
@@ -202,6 +204,16 @@ class FirecrackerTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         c = self.config()
         self.assertEqual((c["vcpus"], c["mem_mib"]), (2, 3072))
+
+    def test_sync_interval(self):
+        r = self.run_wrapper("--omit-harness-cli")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.config()["sync_interval"], 5)
+        self.assertIn(" sync=5s", self.summary(r))
+        r = self.run_wrapper("--omit-harness-cli", env={"HARNESS_SANDBOX_FC_SYNC_INTERVAL": "0"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.config()["sync_interval"], 0)
+        self.assertIn(" sync=end", self.summary(r))
 
     def test_summary_line(self):
         r = self.run_wrapper("--omit-harness-cli", env={"HARNESS_SANDBOX_PIDS": "64"})

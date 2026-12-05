@@ -372,3 +372,24 @@ func TestTakeProxyPassEnvUnsets(t *testing.T) {
 		t.Fatal("the proxy lost the key")
 	}
 }
+
+func TestManifestSyncInterval(t *testing.T) {
+	c := testConfig()
+	c.SyncInterval = 5
+	if m := manifestFor(c, false, 0, 0, nil); m.SyncInterval != 5 {
+		t.Fatalf("manifest interval %d", m.SyncInterval)
+	}
+	write := func(c RunConfig) string {
+		b, _ := json.Marshal(c)
+		p := filepath.Join(t.TempDir(), "c.json")
+		os.WriteFile(p, b, 0o600)
+		return p
+	}
+	for _, v := range []int{-1, 3601} {
+		c := testConfig()
+		c.SyncInterval = v
+		if _, err := loadConfig(write(c)); err == nil {
+			t.Errorf("sync_interval %d accepted", v)
+		}
+	}
+}
