@@ -74,13 +74,29 @@ vCPU count and memory are its real ones; expected, to be measured in stage 1.
    injecting, and the harness server's one `ip:proto:port` when harness-cli is
    bridged (none under `--omit-harness-cli`). No DNS from the guest: names
    are the proxy's to resolve.
-4. **Credential injection** for claude and pi is the default under this
-   runtime, as it is under runc and gVisor (and unlike `--isolated-state`
-   there, where a seed may carry the credential): the credential never enters
-   the guest. The seed still supplies the rest of the agent's state.
-5. **State.** `--isolated-state` semantics apply always: the agent's state
-   comes from the seed, nothing goes back to the host's agent state, the run
-   archive works. Resume arguments exit 2 until stage 5 adds a history copy.
+4. **Credentials** follow the same flags as under runc and gVisor. By
+   default claude and pi inject (claude's host relay, pi's key in the proxy's
+   environment), so the credential does not enter the guest. Under
+   `--isolated-state` the credential is whatever the seed holds, unless
+   `--inject-auth` is also passed (`2026-12-04-sandbox-isolated-state-design.md`
+   D10); a seed holding a credential puts it in the guest, as it puts it in
+   the container (D22).
+5. **State.** The agent's state is a per-run copy on the state disk; nothing
+   the run writes goes back to the host's agent state (no `A_INJECT_SYNC`
+   carry-back), and the run archive keeps it as `state.tar`. What comes in
+   follows the flags (D21):
+   - **default:** the host's configuration, copied — for claude and pi what
+     the injection mode gives the container (`A_INJECT_COPY`, `A_INJECT_RO`;
+     pi's `A_RO_CONFIG`, `A_RO_DIRS` and the generated `A_INJECT_CONFIG`),
+     never a conversation store and never an injected agent's credential.
+     For an agent without injection (opencode) the copied set is its
+     configuration without its session store; which paths, and whether its
+     login file is among them, is settled per agent in stage 2b;
+   - **`--isolated-state`:** only the seed, as under runc and gVisor.
+
+   A slot that wants no host state by default puts `--isolated-state` in its
+   preset's agent args; a task adds it for one run. Resume arguments exit 2
+   until stage 5 adds a history copy.
    NoWorktree tasks (the cwd is the main checkout, `.git` inside it) exit 2:
    syncing into the operator's own checkout is a different case from D4.
 6. **Worktree.** Copied in at start. Changes flow guest → host only: during
@@ -186,7 +202,7 @@ cannot write elsewhere in the home.
 | agent binary | ro | the host binary the other runtimes bind-mount (claude's ELF, opencode, …) | by content hash |
 | worktree | rw | the task's tree at start (`mkfs.ext4 -d`), sized with headroom | per run |
 | git | ro | the repository's common dir (`.git`), so `status`/`diff`/`log` work | per run, or by the builder's choice |
-| state | rw | the seed's copy of the agent's state paths (as `--isolated-state` builds it) | per run; archived as `state.tar` |
+| state | rw | the agent's state paths as Req 5 fills them (the host's configuration copied, or the seed under `--isolated-state`) | per run; archived as `state.tar` |
 | config | ro | a manifest: which disk mounts where, the env, the command, uid/gid | per run |
 
 The guest's root is the ro rootfs with a writable overlay in guest memory, so
@@ -303,10 +319,16 @@ Each stage lands usable; what it does not support exits 2.
    `--history-window`, `--token-auth`, `--memory-seed`, `--toolchain`, host
    HTTP, `--firewall`, `--no-firewall`, NoWorktree tasks and resume arguments
    exit 2.
-2. **Agents.** claude and pi (injection through the netns proxy: claude's
-   host relay, pi's key in the proxy's environment) and opencode (seed,
-   clean `stream-json`), the agent binary disk, the state disk with seed and
-   archive.
+2. **Agents**, landed in two parts (D23):
+   - **2a. The agent binary disk and the harness-cli bridge.** One ro disk
+     carrying host programs at their host paths, harness-cli first; the
+     `HARNESS_*` env in the manifest; the netns forward rule for the
+     server's `ip:proto:port` (§4.2). bash with harness-cli is usable;
+     `--omit-harness-cli` stops being required.
+   - **2b. claude, pi, opencode.** Their programs on the same disk; claude
+     and pi injecting through the netns proxy (claude's host relay, pi's key
+     in the proxy's environment); opencode with a clean `stream-json`; the
+     state disk filled as Req 5 says, and its archive.
 3. **Live sync.** Periodic guest → host sync during the run, so the diff view
    and `pull` follow a long interactive session.
 4. **Host HTTP, toolchains, memory seed.** An in-guest forwarder from
@@ -343,6 +365,10 @@ Each stage lands usable; what it does not support exits 2.
 | D18 | Cancel: no runner change; the final sync starts on the hangup, and what it misses goes to a rescue directory, logged, never into the worktree | operator, 2026-12-05 |
 | D19 | Host-side worktree operations (`file push`/`pull`, `exec`, `git diff`) are not routed into the guest; the limit is documented and logged | operator, 2026-12-05 |
 | D20 | The rescue directory is under the harness's state directory (`<harness state>/sandbox/rescue/`), one per run, whether or not a run archive is set; "logged" for D19 is the summary line's `worktree=copy` plus the conflict lines, since the wrapper does not see those operations happen | Claude |
+
+| D21 | Where the agent's state comes from is the existing `--isolated-state` flag, with its runc/gVisor meaning: by default the host's configuration is copied in (without conversations or an injected credential), with the flag only the seed. Replaces the first draft's "isolated-state semantics always", which had no recorded reason and took the seed-only input along with the no-carry-back output that the disk forces | operator, 2026-12-05 |
+| D22 | Under `--isolated-state` the credential is the seed's unless `--inject-auth`, as isolated-state D10 says; "the credential never enters the guest" holds for the default, not for a seed the operator chose | operator approved 2026-12-05 |
+| D23 | Stage 2 lands as 2a (binary disk + harness-cli bridge) and 2b (the agents); one disk mechanism for both | Claude (split); the bridge first, operator 2026-12-05 |
 
 ## 7. Left to the builder
 
