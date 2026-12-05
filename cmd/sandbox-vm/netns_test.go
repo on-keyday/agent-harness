@@ -11,7 +11,7 @@ import (
 )
 
 func TestNftRulesOnlyProxyPortFromTap(t *testing.T) {
-	r := nftRules(18080, nil)
+	r := nftRules(18080, 0, nil)
 	accept := strings.Index(r, `iifname "tap0" ip daddr 169.254.200.1 tcp dport 18080 accept`)
 	drop := strings.Index(r, `iifname "tap0" drop`)
 	if accept < 0 || drop < 0 || drop < accept {
@@ -28,7 +28,7 @@ func TestNftRulesParse(t *testing.T) {
 		t.Skip("no nft")
 	}
 	cmd := exec.Command("unshare", "--user", "--map-root-user", "--net", "nft", "-c", "-f", "-")
-	cmd.Stdin = strings.NewReader(nftRules(18080, nil))
+	cmd.Stdin = strings.NewReader(nftRules(18080, 0, nil))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("nft -c: %v\n%s", err, out)
 	}
@@ -49,13 +49,13 @@ const stage1Rules = `table inet sandboxvm {
 `
 
 func TestNftRulesStage1Unchanged(t *testing.T) {
-	if got := nftRules(18080, nil); got != stage1Rules {
+	if got := nftRules(18080, 0, nil); got != stage1Rules {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, stage1Rules)
 	}
 }
 
 func TestNftRulesForwardOnlyServer(t *testing.T) {
-	r := nftRules(18080, &forward{"udp", "10.0.2.2", 7000})
+	r := nftRules(18080, 0, &forward{"udp", "10.0.2.2", 7000})
 	fwd := r[strings.Index(r, "chain forward"):]
 	fwd = fwd[:strings.Index(fwd, "}")]
 	for _, want := range []string{"policy drop", "ct state established,related accept",
@@ -82,7 +82,7 @@ func TestNftRulesForwardParse(t *testing.T) {
 	}
 	for _, f := range []*forward{{"tcp", "192.0.2.10", 8549}, {"udp", "10.0.2.2", 7000}} {
 		cmd := exec.Command("unshare", "--user", "--map-root-user", "--net", "nft", "-c", "-f", "-")
-		cmd.Stdin = strings.NewReader(nftRules(18080, f))
+		cmd.Stdin = strings.NewReader(nftRules(18080, 0, f))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("nft -c %+v: %v\n%s", f, err, out)
 		}
@@ -124,10 +124,12 @@ func TestLiveNetnsProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer n.Close()
-	if err := n.setup(18080, nil); err != nil {
+	if err := n.setup(18080, 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	p, err := startProxy(n, runDir, selfForTest(t), proxy, filepath.Join(runDir, "proxy.log"), nil, 18080)
+	c := testConfig()
+	c.RunDir, c.ProxyBin, c.ProxyLog, c.ProxyEnv = runDir, proxy, filepath.Join(runDir, "proxy.log"), nil
+	p, err := startProxy(n, selfForTest(t), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,4 +149,16 @@ func selfForTest(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return self
+}
+
+func TestNftRulesInjectPort(t *testing.T) {
+	r := nftRules(18080, 18081, nil)
+	accept := strings.Index(r, `iifname "tap0" ip daddr 169.254.200.1 tcp dport 18081 accept`)
+	drop := strings.Index(r, `iifname "tap0" drop`)
+	if accept < 0 || drop < accept {
+		t.Fatalf("no inject accept before the drop:\n%s", r)
+	}
+	if nftRules(18080, 0, nil) != stage1Rules {
+		t.Fatal("no injector: the ruleset changed")
+	}
 }

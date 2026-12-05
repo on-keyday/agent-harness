@@ -122,8 +122,11 @@ func (n *netns) gateway() (string, error) {
 }
 
 // setup makes tap0 and the rules, through `sandbox-vm netns-setup`.
-func (n *netns) setup(proxyPort int, fwd *forward) error {
+func (n *netns) setup(proxyPort, injectPort int, fwd *forward) error {
 	args := []string{"netns-setup", "--proxy-port", strconv.Itoa(proxyPort)}
+	if injectPort > 0 {
+		args = append(args, "--inject-port", strconv.Itoa(injectPort))
+	}
 	if fwd != nil {
 		args = append(args, "--forward", fmt.Sprintf("%s:%s:%d", fwd.Proto, fwd.IP, fwd.Port))
 	}
@@ -147,9 +150,13 @@ func (n *netns) Close() {
 // fwd, the harness server's one ip:proto:port forwarded and masqueraded
 // (the replies come back as established). With a host-loopback server fwd's
 // ip is the netns gateway, which reaches every port on the host's loopback:
-// the port in the rule is the whole limit.
-func nftRules(proxyPort int, fwd *forward) string {
-	var fwdRules, nat string
+// the port in the rule is the whole limit. With injectPort the credential
+// injector's port on the tap address is accepted too.
+func nftRules(proxyPort, injectPort int, fwd *forward) string {
+	var inject, fwdRules, nat string
+	if injectPort > 0 {
+		inject = fmt.Sprintf("\t\tiifname %q ip daddr %s tcp dport %d accept\n", tapName, tapHost, injectPort)
+	}
 	if fwd != nil {
 		// The guest's own address only: a forged source would leave
 		// unmasqueraded (review of 76f0cbf8, M1).
@@ -162,13 +169,13 @@ func nftRules(proxyPort int, fwd *forward) string {
 	chain input {
 		type filter hook input priority 0; policy accept;
 		iifname "%[1]s" ip daddr %[2]s tcp dport %[3]d accept
-		iifname "%[1]s" drop
+%[6]s		iifname "%[1]s" drop
 	}
 	chain forward {
 		type filter hook forward priority 0; policy drop;
 %[4]s	}
 %[5]s}
-`, tapName, tapHost, proxyPort, fwdRules, nat)
+`, tapName, tapHost, proxyPort, fwdRules, nat, inject)
 }
 
 // parseForward reads netns-setup's --forward PROTO:IP:PORT.
@@ -190,11 +197,15 @@ func netnsSetupMain(args []string) error {
 	fs := flag.NewFlagSet("netns-setup", flag.ContinueOnError)
 	port := fs.Int("proxy-port", 0, "the proxy's port")
 	fwdArg := fs.String("forward", "", "PROTO:IP:PORT the guest may reach past the tap")
+	injectPort := fs.Int("inject-port", 0, "the credential injector's port, when injecting")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *port <= 0 || *port > 65535 {
 		return errors.New("--proxy-port is required")
+	}
+	if *injectPort < 0 || *injectPort > 65535 {
+		return errors.New("--inject-port out of range")
 	}
 	var fwd *forward
 	if *fwdArg != "" {
@@ -218,50 +229,81 @@ func netnsSetupMain(args []string) error {
 		}
 	}
 	nft := exec.Command("nft", "-f", "-")
-	nft.Stdin = strings.NewReader(nftRules(*port, fwd))
+	nft.Stdin = strings.NewReader(nftRules(*port, *injectPort, fwd))
 	if out, err := nft.CombinedOutput(); err != nil {
 		return fmt.Errorf("nft: %v: %s", err, out)
 	}
 	return nil
 }
 
+// relayInJail is where the jailed proxy reaches claude's host relay; the
+// wrapper's SANDBOX_INJECT_UPSTREAM names it.
+const relayInJail = "/run/harness-relay/sock"
+
+// proxyEnv is the proxy's environment: the wrapper's settings, the
+// by-name variables (the injector's key) read from this process's
+// environment, never from the config file, and where to listen.
+func proxyEnv(c RunConfig) []string {
+	env := append([]string{}, c.ProxyEnv...)
+	for _, name := range c.ProxyPassEnv {
+		if v, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+v)
+		}
+	}
+	return append(env, "PATH="+os.Getenv("PATH"), "SANDBOX_PROXY_BIND="+tapHost,
+		"SANDBOX_PROXY_PORT="+strconv.Itoa(c.ProxyPort), "SANDBOX_VM_TEST_MAIN="+os.Getenv("SANDBOX_VM_TEST_MAIN"))
+}
+
 // startProxy runs the CONNECT proxy in the namespaces, jailed: it sees only
-// itself and a resolv.conf naming the namespace's gateway (pasta's DNS), and
-// listens on the tap address. Its stderr is the run's proxy log, opened here
-// outside the jail.
-func startProxy(n *netns, runDir, self, proxyBin, logPath string, env []string, port int) (*exec.Cmd, error) {
+// itself, a resolv.conf naming the namespace's gateway (pasta's DNS) and,
+// for claude's injection, the host relay's socket; it listens on the tap
+// address, the injector beside it when injecting. Its stderr is the run's
+// proxy log, opened here outside the jail.
+func startProxy(n *netns, self string, c RunConfig) (*exec.Cmd, error) {
 	gw, err := n.gateway()
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(runDir, "proxy-root")
+	root := filepath.Join(c.RunDir, "proxy-root")
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
-	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logf, err := os.OpenFile(c.ProxyLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	defer logf.Close()
-	cmd := n.command("unshare", "--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", root,
-		"--bind", proxyBin+":/proxy:ro", "--resolv", gw, "--", "/proxy")
-	cmd.Env = append(append([]string{}, env...), "PATH="+os.Getenv("PATH"), "SANDBOX_PROXY_BIND="+tapHost,
-		"SANDBOX_PROXY_PORT="+strconv.Itoa(port), "SANDBOX_VM_TEST_MAIN="+os.Getenv("SANDBOX_VM_TEST_MAIN"))
+	args := []string{"--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", root,
+		"--bind", c.ProxyBin + ":/proxy:ro", "--resolv", gw}
+	if c.RelaySocket != "" {
+		args = append(args, "--bind", c.RelaySocket+":"+relayInJail)
+	}
+	cmd := n.command("unshare", append(args, "--", "/proxy")...)
+	cmd.Env = proxyEnv(c)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = n.groupAttr()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	probe := fmt.Sprintf("exec 3<>/dev/tcp/%s/%d", tapHost, port)
-	for i := 0; i < 50; i++ {
-		if n.command("bash", "-c", probe).Run() == nil {
-			return cmd, nil
-		}
-		time.Sleep(100 * time.Millisecond)
+	ports := []int{c.ProxyPort}
+	if c.InjectPort > 0 {
+		ports = append(ports, c.InjectPort)
 	}
-	cmd.Process.Kill()
-	cmd.Wait()
-	return nil, fmt.Errorf("the proxy did not listen on %s:%d: %s", tapHost, port, lastLine(logPath))
+	for _, port := range ports {
+		probe := fmt.Sprintf("exec 3<>/dev/tcp/%s/%d", tapHost, port)
+		up := false
+		for i := 0; i < 50 && !up; i++ {
+			if up = n.command("bash", "-c", probe).Run() == nil; !up {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if !up {
+			cmd.Process.Kill()
+			cmd.Wait()
+			return nil, fmt.Errorf("the proxy did not listen on %s:%d: %s", tapHost, port, lastLine(c.ProxyLog))
+		}
+	}
+	return cmd, nil
 }
 
 func lastLine(path string) string {

@@ -582,6 +582,9 @@ case "$runtime" in
     # A Firecracker microVM per task (sandbox-vm, cmd/sandbox-vm), stage 1:
     # the bash agent only. docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md.
     fc_refuse() { echo "[agent-in-podman] --runtime=firecracker: $1" >&2; exit 2; }
+    # The guest's side of the tap, where the proxy and the injector listen
+    # (cmd/sandbox-vm/netns.go tapHost; TestWrapperTapHostMatches pins them).
+    fc_tap_host=169.254.200.1
     [ "$AGENT" = bash ] || fc_refuse "only the bash agent runs under it yet (stage 1), not $AGENT"
     [ "$mount_auth" = 1 ] && fc_refuse "--mount-auth is not supported yet"
     [ "$token_auth" = 1 ] && fc_refuse "--token-auth is not supported yet"

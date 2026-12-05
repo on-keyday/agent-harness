@@ -238,3 +238,55 @@ func TestManifestStateFirst(t *testing.T) {
 		t.Fatalf("mounts with progs %+v", m.Mounts)
 	}
 }
+
+func TestManifestNoProxyWhenInjecting(t *testing.T) {
+	c := testConfig()
+	c.InjectPort = 18081
+	env := "\n" + strings.Join(manifestFor(c, false, 0, 0, nil).Env, "\n") + "\n"
+	for _, want := range []string{"\nNO_PROXY=169.254.200.1\n", "\nno_proxy=169.254.200.1\n"} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("env lacks %q:%s", want, env)
+		}
+	}
+	if strings.Contains(env, "\nNO_PROXY=\n") {
+		t.Fatalf("an empty NO_PROXY is left:%s", env)
+	}
+}
+
+func TestProxyPassEnvNotInManifest(t *testing.T) {
+	t.Setenv("SANDBOX_INJECT_KEY", "K-123")
+	c := testConfig()
+	c.ProxyPassEnv = []string{"SANDBOX_INJECT_KEY"}
+	c.PassEnv = []string{"HARNESS_TASK_ID"}
+	if env := strings.Join(manifestFor(c, false, 0, 0, nil).Env, "\n"); strings.Contains(env, "K-123") {
+		t.Fatalf("the key reached the guest's env:\n%s", env)
+	}
+	found := false
+	for _, e := range proxyEnv(c) {
+		found = found || e == "SANDBOX_INJECT_KEY=K-123"
+	}
+	if !found {
+		t.Fatalf("the proxy lacks the key: %v", proxyEnv(c))
+	}
+}
+
+func TestLoadConfigRefusesBadInject(t *testing.T) {
+	write := func(c RunConfig) string {
+		b, _ := json.Marshal(c)
+		p := filepath.Join(t.TempDir(), "c.json")
+		os.WriteFile(p, b, 0o600)
+		return p
+	}
+	for name, mut := range map[string]func(*RunConfig){
+		"pass HOME":       func(c *RunConfig) { c.ProxyPassEnv = []string{"HOME"} },
+		"port 70000":      func(c *RunConfig) { c.InjectPort = 70000 },
+		"relative socket": func(c *RunConfig) { c.RelaySocket = "sock" },
+		"port = proxy's":  func(c *RunConfig) { c.InjectPort = c.ProxyPort },
+	} {
+		c := testConfig()
+		mut(&c)
+		if _, err := loadConfig(write(c)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

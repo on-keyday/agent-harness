@@ -53,6 +53,13 @@ type RunConfig struct {
 	// StateDir is the staged home the state disk is made from, mounted at
 	// Home in the guest; empty = no state disk (spec §4.4, plan ruling T1).
 	StateDir string `json:"state_dir"`
+	// InjectPort is the credential injector's port on the tap address (0 =
+	// no injection); RelaySocket is claude's host relay, bound into the
+	// proxy's jail; ProxyPassEnv names what the proxy gets from this
+	// process's environment (pi's key), never written to this file.
+	InjectPort   int      `json:"inject_port"`
+	RelaySocket  string   `json:"relay_socket"`
+	ProxyPassEnv []string `json:"proxy_pass_env"`
 }
 
 // Program is one host file (Host) the guest sees at Guest.
@@ -105,6 +112,17 @@ func loadConfig(path string) (RunConfig, error) {
 		if fi, err := os.Stat(p.Host); err != nil || !(fi.Mode().IsRegular() || fi.IsDir()) {
 			return c, fmt.Errorf("config: program %s is not a regular file or a directory", p.Host)
 		}
+	}
+	for _, name := range c.ProxyPassEnv {
+		if name != "SANDBOX_INJECT_KEY" {
+			return c, fmt.Errorf("config: proxy_pass_env: %q (only SANDBOX_INJECT_KEY)", name)
+		}
+	}
+	if c.InjectPort < 0 || c.InjectPort > 65535 || (c.InjectPort != 0 && c.InjectPort == c.ProxyPort) {
+		return c, fmt.Errorf("config: inject_port %d", c.InjectPort)
+	}
+	if c.RelaySocket != "" && !filepath.IsAbs(c.RelaySocket) {
+		return c, errors.New("config: relay_socket must be an absolute path")
 	}
 	if c.StateDir != "" {
 		if fi, err := os.Stat(c.StateDir); !filepath.IsAbs(c.StateDir) || err != nil || !fi.IsDir() {
@@ -228,8 +246,14 @@ func firecrackerConfig(c RunConfig, progs, state bool) ([]byte, error) {
 // as on the host.
 func manifestFor(c RunConfig, tty bool, rows, cols uint16, fwd *forward) sandboxvm.Manifest {
 	proxy := "http://" + tapHost + ":" + strconv.Itoa(c.ProxyPort)
+	// The injector is reached directly, not through the CONNECT proxy (as
+	// entrypoint.sh does with 127.0.0.1 in a container).
+	noProxy := ""
+	if c.InjectPort > 0 {
+		noProxy = tapHost
+	}
 	env := append(append([]string{}, c.Env...),
-		"HTTPS_PROXY="+proxy, "HTTP_PROXY="+proxy, "https_proxy="+proxy, "http_proxy="+proxy, "NO_PROXY=", "no_proxy=")
+		"HTTPS_PROXY="+proxy, "HTTP_PROXY="+proxy, "https_proxy="+proxy, "http_proxy="+proxy, "NO_PROXY="+noProxy, "no_proxy="+noProxy)
 	for _, name := range c.PassEnv {
 		if v, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+v)
