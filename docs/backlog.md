@@ -803,8 +803,9 @@ remove.
 `2026-12-05-sandbox-firecracker-runtime-design.md` §4.4–4.6): the guest gets the
 repository's `.git` on a read-only disk, so nothing can be committed there,
 and the sync back refuses every path under `.git`. Its price is the same one
-the shape above pays: the agent cannot commit. Stage 1 runs only the bash
-agent, so for the other agents the podman runtimes, and this entry, remain.
+the shape above pays: the agent cannot commit. It runs only the bash agent
+so far (stage 2a), so for the other agents the podman runtimes, and this
+entry, remain.
 
 **Why deferred.** Found while working out where accident prevention ends and
 a hostile agent begins (authz gate findings, 2026-12-03). Today's sandboxed
@@ -907,8 +908,8 @@ when other agents run in the VM.
 
 ## Sandbox: what the final reviews left
 
-**What.** Minor findings of the final reviews of three sandbox features, each
-graded minor and left at landing. They are listed here because the review
+**What.** Minor findings of the final reviews of the sandbox features below,
+each graded minor and left at landing. They are listed here because the review
 ledgers were deleted with the plans' workspaces, so this is their only record.
 State as left at landing; re-check one before working on it. The host-pipe
 accept item was re-checked 2026-12-05 and still holds.
@@ -953,6 +954,21 @@ accept item was re-checked 2026-12-05 and still holds.
   - No upper bound is checked on the vCPU count.
   - Stopping a runner's unit SIGTERMs firecracker together with `sandbox-vm`
     (`KillMode=control-group`); the rescue covers it, but it is not measured.
+- **Firecracker stage 2a, the harness-cli bridge** (same spec, §5 2a):
+  - `sandbox-vm` accepts any IPv4 `server.ip` from the run config; only the
+    wrapper filters an address of the host itself (`loadConfig`,
+    `cmd/sandbox-vm/config.go`). The netns gateway's address is checked in
+    `serverForward`.
+  - The server's transport and id are checked more loosely than
+    `objproto.ParseConnectionID` parses them: a malformed id gives the guest a
+    CID harness-cli rejects.
+  - The wrapper refuses every IPv4 of the host as "an address of this host",
+    wider than what spec §2 row 12 measured (the address pasta copies into
+    the netns); a same-host server named by another of its addresses (a VPN,
+    a bridge) loses harness-cli in the VM, failing closed.
+  - Not measured: a UDP server's datagrams to the guest after the NAT entry
+    has idled out (about 120 s) are dropped; whether harness-cli's keepalives
+    prevent that was not checked.
 
 **Why deferred.** Each was graded by its effect on a person using the feature
 and found minor: no data loss and no break of confinement (those were fixed
