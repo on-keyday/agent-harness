@@ -245,6 +245,18 @@ also every few seconds during the run. The receiver in `sandbox-vm`:
   naming the path;
 - bounds total bytes per run (the builder's limit, refused loudly when hit).
 
+**Live sync (stage 3, D27).** Every `HARNESS_SANDBOX_FC_SYNC_INTERVAL`
+seconds (default 5; 0 = at the end only) the guest sends what changed since
+the last round. A round sends only files last modified at least 2 s before it
+and skips a file that changes while being sent; the final sync sends
+everything. After a path is written, the host's and the guest's baselines move
+to that version, so the next round compares against it, not against the
+copy-in; a conflict keeps the host's file and is logged once per path. A round
+ends with its own frame (`sync_round`); `sync_done` keeps meaning "the final
+sync is complete", so the reaper's rescue decision is unchanged. The byte limit
+counts, per path, the size last written, so a file rewritten many times counts
+once. A hangup during a round waits for it, then runs the final sync.
+
 If the VM dies before the final sync, the host reads the worktree disk after
 the VM is gone (rootless, e.g. `debugfs rdump` into a temporary directory) and
 applies it under the same rules. Host → guest changes during a run are not
@@ -379,6 +391,7 @@ Each stage lands usable; what it does not support exits 2.
 | D24 | opencode's default copy is its configuration without its session store, its login file (`auth.json`) included, as podman's default exposes it; `--isolated-state` is the way to keep it out | operator, 2026-12-05 |
 | D25 | What enters the VM per agent is derived from the podman path's mount and env list (`AUTH`), translated into the state disk, the guest env and the proxy's settings, so the agent table stays the one place per-agent knowledge lives. The translator refuses a form it does not know (exit 2). Not a separate firecracker table (it would drift), not a neutral list both runtimes consume (right later; now it would rewrite the podman path under Req 1) | Claude (proposed), operator approved 2026-12-06 |
 | D26 | codex under this runtime (stage 5) requires `--isolated-state`, its login a dedicated one in the seed: a copy of the host's `auth.json` that refreshes in the VM would likely leave the host's login stale (§2 row 13). agy and kiro may take a copied login (row 13: their refresh token survives a refresh) | operator, 2026-12-06 |
+| D27 | Live sync: a round every 5 s by default (`HARNESS_SANDBOX_FC_SYNC_INTERVAL`, 0 = end only), files quiet for 2 s, baselines moved on each write, a `sync_round` frame distinct from `sync_done`, the byte limit counted per path at its last size (§4.6) | Claude (proposed), operator approved 2026-12-06 |
 
 ## 7. Left to the builder
 
