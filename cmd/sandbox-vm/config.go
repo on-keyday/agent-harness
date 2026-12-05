@@ -99,8 +99,8 @@ func loadConfig(path string) (RunConfig, error) {
 		if !filepath.IsAbs(p.Host) || !filepath.IsAbs(p.Guest) {
 			return c, fmt.Errorf("config: program %+v: both paths must be absolute", p)
 		}
-		if fi, err := os.Stat(p.Host); err != nil || !fi.Mode().IsRegular() {
-			return c, fmt.Errorf("config: program %s is not a regular file", p.Host)
+		if fi, err := os.Stat(p.Host); err != nil || !(fi.Mode().IsRegular() || fi.IsDir()) {
+			return c, fmt.Errorf("config: program %s is not a regular file or a directory", p.Host)
 		}
 	}
 	if len(c.Programs) > 0 && !filepath.IsAbs(c.Cache) {

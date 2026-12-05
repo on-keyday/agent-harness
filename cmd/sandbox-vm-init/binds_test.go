@@ -15,7 +15,7 @@ func TestBindAllCreatesTargets(t *testing.T) {
 	root := t.TempDir()
 	dst := filepath.Join(root, "usr/local/bin/harness-cli")
 	var got [][2]string
-	err := bindAll([]sandboxvm.Bind{{Src: "/run/sandbox-progs/0/harness-cli", Dst: dst}}, func(src, dst string) error {
+	err := bindAll([]sandboxvm.Bind{{Src: "/run/sandbox-progs/0/harness-cli", Dst: dst}}, func(string) bool { return false }, func(src, dst string) error {
 		got = append(got, [2]string{src, dst})
 		return nil
 	})
@@ -29,7 +29,20 @@ func TestBindAllCreatesTargets(t *testing.T) {
 		t.Fatalf("mounts %v", got)
 	}
 	boom := errors.New("boom")
-	if err := bindAll([]sandboxvm.Bind{{Src: "/s", Dst: filepath.Join(root, "x")}}, func(string, string) error { return boom }); !errors.Is(err, boom) {
+	if err := bindAll([]sandboxvm.Bind{{Src: "/s", Dst: filepath.Join(root, "x")}}, func(string) bool { return false }, func(string, string) error { return boom }); !errors.Is(err, boom) {
 		t.Fatalf("error not returned: %v", err)
+	}
+}
+
+func TestBindAllDirectory(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "home/u/.nvm/pkg")
+	called := false
+	err := bindAll([]sandboxvm.Bind{{Src: "/run/sandbox-progs/0/pkg", Dst: dst}}, func(string) bool { return true },
+		func(string, string) error { called = true; return nil })
+	if err != nil || !called {
+		t.Fatalf("err %v called %v", err, called)
+	}
+	if fi, err := os.Stat(dst); err != nil || !fi.IsDir() {
+		t.Fatalf("directory target not made: %v %v", fi, err)
 	}
 }

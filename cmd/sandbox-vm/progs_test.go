@@ -156,3 +156,82 @@ func TestProgsBuildRefusesContentChangedSinceKey(t *testing.T) {
 		t.Fatalf("an image was left under the old key: %v", err)
 	}
 }
+
+// progTree is a package-like directory: a, sub/b and a relative link l -> a.
+func progTree(t *testing.T) string {
+	t.Helper()
+	d := filepath.Join(t.TempDir(), "pkg")
+	os.MkdirAll(filepath.Join(d, "sub"), 0o755)
+	os.WriteFile(filepath.Join(d, "a"), []byte("A"), 0o644)
+	os.WriteFile(filepath.Join(d, "sub", "b"), []byte("B"), 0o755)
+	os.Chmod(filepath.Join(d, "sub", "b"), 0o755)
+	if err := os.Symlink("a", filepath.Join(d, "l")); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestProgsKeyTree(t *testing.T) {
+	key := func(d string) string {
+		t.Helper()
+		k, err := progsKey([]Program{{d, "/opt/pkg"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	d := progTree(t)
+	base := key(d)
+	if key(d) != base {
+		t.Fatal("not stable")
+	}
+	for name, mut := range map[string]func(string){
+		"content": func(d string) { os.WriteFile(filepath.Join(d, "sub", "b"), []byte("C"), 0o755) },
+		"mode":    func(d string) { os.Chmod(filepath.Join(d, "a"), 0o600) },
+		"name":    func(d string) { os.Rename(filepath.Join(d, "sub", "b"), filepath.Join(d, "sub", "c")) },
+		"link":    func(d string) { os.Remove(filepath.Join(d, "l")); os.Symlink("sub/b", filepath.Join(d, "l")) },
+	} {
+		d := progTree(t)
+		mut(d)
+		if key(d) == base {
+			t.Errorf("key does not change with %s", name)
+		}
+	}
+}
+
+func TestProgsImageCopiesTree(t *testing.T) {
+	_, _ = stubTools(t)
+	// A mkfs stand-in that keeps a copy of the tree it was given.
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "mkfs.ext4"), []byte("#!/bin/sh\nfor a; do last=$a; done\n"+
+		"for a; do case $p in -d) cp -a \"$a\" \"$last.tree\";; esac; p=$a; done\necho image > \"$last\"\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	cache := t.TempDir()
+	img, err := progsImage(cache, []Program{{progTree(t), "/opt/pkg"}}, 1000, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := strings.TrimSuffix(img, ".ext4") + ".building.tree"
+	if b, err := os.ReadFile(filepath.Join(tree, "0", "pkg", "sub", "b")); err != nil || string(b) != "B" {
+		t.Fatalf("sub/b: %q %v", b, err)
+	}
+	if l, err := os.Readlink(filepath.Join(tree, "0", "pkg", "l")); err != nil || l != "a" {
+		t.Fatalf("link: %q %v", l, err)
+	}
+	if fi, err := os.Stat(filepath.Join(tree, "0", "pkg", "sub", "b")); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Fatalf("mode: %v %v", fi, err)
+	}
+}
+
+func TestCopyTreeRefusesEscapingLink(t *testing.T) {
+	for _, target := range []string{"../../etc/passwd", "/etc/passwd", "sub/../../x"} {
+		d := progTree(t)
+		os.Symlink(target, filepath.Join(d, "bad"))
+		if _, _, err := programDigest(d, filepath.Join(t.TempDir(), "out")); err == nil {
+			t.Errorf("link %q copied", target)
+		}
+		if _, err := progsKey([]Program{{d, "/opt/pkg"}}); err == nil {
+			t.Errorf("link %q accepted in the key", target)
+		}
+	}
+}

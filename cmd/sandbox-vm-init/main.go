@@ -81,7 +81,8 @@ func main() {
 	if err == nil {
 		// A program that is not where the agent expects it would fail later
 		// and obscurely; it stops the run as a disk does (plan ruling S5).
-		err = bindAll(m.Binds, func(src, dst string) error { return unix.Mount(src, dst, "", unix.MS_BIND, "") })
+		isDir := func(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() }
+		err = bindAll(m.Binds, isDir, func(src, dst string) error { return unix.Mount(src, dst, "", unix.MS_BIND, "") })
 	}
 	if err != nil {
 		// No agent and no sync: an unmounted worktree path is an empty
@@ -250,11 +251,21 @@ func mountDisks(ms []sandboxvm.Mount) error {
 }
 
 // bindAll binds each program onto its path, creating the path (an empty
-// file in the overlay root) when the image has none.
-func bindAll(binds []sandboxvm.Bind, mount func(src, dst string) error) error {
+// file, or a directory for a directory program such as pi's package) when
+// the image has none.
+func bindAll(binds []sandboxvm.Bind, isDir func(string) bool, mount func(src, dst string) error) error {
 	for _, b := range binds {
 		if err := os.MkdirAll(filepath.Dir(b.Dst), 0o755); err != nil {
 			return err
+		}
+		if isDir(b.Src) {
+			if err := os.MkdirAll(b.Dst, 0o755); err != nil {
+				return err
+			}
+			if err := mount(b.Src, b.Dst); err != nil {
+				return fmt.Errorf("bind %s on %s: %w", b.Src, b.Dst, err)
+			}
+			continue
 		}
 		// O_RDONLY: an existing file of the image is not copied up.
 		f, err := os.OpenFile(b.Dst, os.O_CREATE|os.O_RDONLY, 0o755)

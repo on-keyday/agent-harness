@@ -8,9 +8,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -39,18 +41,12 @@ func progsKeyDigests(progs []Program) (string, [][]byte, error) {
 		if err != nil {
 			return "", nil, err
 		}
-		f, err := os.Open(p.Host)
+		_, d, err := programDigest(p.Host, "")
 		if err != nil {
 			return "", nil, err
 		}
-		ch := sha256.New()
-		_, err = io.Copy(ch, f)
-		f.Close()
-		if err != nil {
-			return "", nil, err
-		}
-		digests = append(digests, ch.Sum(nil))
-		fmt.Fprintf(h, "%s\x00%s\x00%o\x00%x\x00", p.Guest, filepath.Base(p.Host), fi.Mode().Perm(), ch.Sum(nil))
+		digests = append(digests, d)
+		fmt.Fprintf(h, "%s\x00%s\x00%o\x00%x\x00", p.Guest, filepath.Base(p.Host), uint32(fi.Mode()), d)
 	}
 	return hex.EncodeToString(h.Sum(nil)), digests, nil
 }
@@ -113,7 +109,7 @@ func buildProgs(cache, name, final string, progs []Program, digests [][]byte, ui
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		n, sum, err := copyProgram(p.Host, filepath.Join(dir, filepath.Base(p.Host)))
+		n, sum, err := programDigest(p.Host, filepath.Join(dir, filepath.Base(p.Host)))
 		if err != nil {
 			return err
 		}
@@ -122,39 +118,116 @@ func buildProgs(cache, name, final string, progs []Program, digests [][]byte, ui
 		}
 		used += n
 	}
+	_, entries, err := treeUsage(stage)
+	if err != nil {
+		return err
+	}
 	owner := fmt.Sprintf("root_owner=%d:%d", uid, gid)
-	if err := mkfs(stage, tmp, used*12/10+16<<20, owner, inodesFor(2*len(progs))); err != nil {
+	if err := mkfs(stage, tmp, (used+int64(entries)*4096)*12/10+16<<20, owner, inodesFor(entries)); err != nil {
 		return err
 	}
 	return os.Rename(tmp, final)
 }
 
-// copyProgram copies a regular file with its permission bits, and returns
-// the digest of the bytes it copied.
-func copyProgram(src, dst string) (int64, []byte, error) {
+// programDigest is the digest of a program, a regular file or a directory
+// (pi's package), and, with dst, copies it there in the same pass, so the
+// digest is of what was copied. A file's digest is its content's sha256; a
+// directory's covers each entry in lexical order: its relative path, type,
+// permission bits, and its content's digest or its link target. A symlink
+// must be relative and stay inside the tree (the guest sees no host path);
+// any other kind of entry is refused.
+func programDigest(src, dst string) (int64, []byte, error) {
+	fi, err := os.Stat(src)
+	if err != nil {
+		return 0, nil, err
+	}
+	switch {
+	case fi.Mode().IsRegular():
+		return copyFileDigest(src, dst, fi.Mode().Perm())
+	case fi.IsDir():
+	default:
+		return 0, nil, fmt.Errorf("%s is neither a regular file nor a directory", src)
+	}
+	h := sha256.New()
+	var total int64
+	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			return werr
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		out := ""
+		if dst != "" {
+			out = filepath.Join(dst, rel)
+		}
+		perm := info.Mode().Perm()
+		switch {
+		case d.IsDir():
+			fmt.Fprintf(h, "%s\x00d\x00%o\n", rel, perm)
+			if out != "" {
+				if err := os.MkdirAll(out, 0o755); err != nil {
+					return err
+				}
+				return os.Chmod(out, perm|0o700)
+			}
+		case info.Mode().IsRegular():
+			n, sum, err := copyFileDigest(path, out, perm)
+			if err != nil {
+				return err
+			}
+			total += n
+			fmt.Fprintf(h, "%s\x00f\x00%o\x00%x\n", rel, perm, sum)
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			if c := filepath.Clean(filepath.Join(filepath.Dir(rel), target)); filepath.IsAbs(target) || c == ".." || strings.HasPrefix(c, "../") {
+				return fmt.Errorf("%s: the link to %s leaves the tree", path, target)
+			}
+			fmt.Fprintf(h, "%s\x00l\x00%s\n", rel, target)
+			if out != "" {
+				return os.Symlink(target, out)
+			}
+		default:
+			return fmt.Errorf("%s: not a file, directory or symlink", path)
+		}
+		return nil
+	})
+	return total, h.Sum(nil), err
+}
+
+// copyFileDigest is a file's content digest and, with dst, a copy of it with
+// perm.
+func copyFileDigest(src, dst string, perm fs.FileMode) (int64, []byte, error) {
 	in, err := os.Open(src)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer in.Close()
-	fi, err := in.Stat()
-	if err != nil {
-		return 0, nil, err
-	}
-	if !fi.Mode().IsRegular() {
-		return 0, nil, fmt.Errorf("%s is not a regular file", src)
-	}
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm())
-	if err != nil {
-		return 0, nil, err
-	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, h), in)
-	if cerr := out.Close(); err == nil {
-		err = cerr
+	var w io.Writer = h
+	var out *os.File
+	if dst != "" {
+		if out, err = os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm); err != nil {
+			return 0, nil, err
+		}
+		w = io.MultiWriter(out, h)
 	}
-	if err == nil {
-		err = os.Chmod(dst, fi.Mode().Perm())
+	n, err := io.Copy(w, in)
+	if out != nil {
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil {
+			err = os.Chmod(dst, perm)
+		}
 	}
 	return n, h.Sum(nil), err
 }
