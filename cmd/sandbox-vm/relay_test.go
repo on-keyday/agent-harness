@@ -87,6 +87,27 @@ func TestRelaySyncRoundIsNotSynced(t *testing.T) {
 	}
 }
 
+// Review of stage 3, I5: each round saves the moving record where the
+// reaper's rescue reads it.
+func TestRelaySavesRecordOnRound(t *testing.T) {
+	wt := t.TempDir()
+	recPath := filepath.Join(t.TempDir(), "record.json")
+	c := fakeGuest(t, func(g net.Conn) {
+		b, _ := sandboxvm.SyncFile{Path: "made", Mode: 0o644, Total: 2, Data: []byte("hi")}.Encode()
+		sandboxvm.WriteFrame(g, sandboxvm.FrameSyncFile, b)
+		sandboxvm.WriteFrame(g, sandboxvm.FrameSyncRound, nil)
+		e, _ := sandboxvm.Exit{Code: 0}.Encode()
+		sandboxvm.WriteFrame(g, sandboxvm.FrameExit, e)
+	})
+	recv := &sandboxvm.Receiver{Worktree: wt, Record: sandboxvm.Record{}, RecordPath: recPath}
+	if _, _, err := relay(c, bytes.NewReader(nil), &bytes.Buffer{}, &bytes.Buffer{}, nil, recv); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(recPath); err != nil || !bytes.Contains(b, []byte(`"made"`)) {
+		t.Fatalf("record.json: %s %v", b, err)
+	}
+}
+
 func TestRelayRefusesHostFrames(t *testing.T) {
 	c := fakeGuest(t, func(g net.Conn) {
 		sandboxvm.WriteFrame(g, sandboxvm.FrameManifest, []byte("{}"))

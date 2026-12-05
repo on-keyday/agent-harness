@@ -69,12 +69,19 @@ func TestReceiverLimitCountsEntries(t *testing.T) { // I2
 	if refused == 0 {
 		t.Fatal("200 directories fit in a 64 KiB limit")
 	}
-	r2, _ := newReceiver(t, t.TempDir(), nil)
+	// At most one half-received file at a time: a second one opened gives
+	// the first up (a live round's torn send, review of stage 3, C1), so no
+	// stream of unfinished files piles up temp files.
+	root2 := t.TempDir()
+	r2, _ := newReceiver(t, root2, nil)
 	if _, err := r2.File("a", 0o644, 0, 5, []byte("ab")); err != nil {
 		t.Fatal(err)
 	}
-	if o, err := r2.File("b", 0o644, 0, 5, []byte("ab")); err == nil && o != Refused {
-		t.Fatalf("a second open file: %v, %v; want refused", o, err)
+	if _, err := r2.File("b", 0o644, 0, 5, []byte("ab")); err != nil {
+		t.Fatal(err)
+	}
+	if tmps, _ := filepath.Glob(filepath.Join(root2, ".sandboxvm-sync-*")); len(tmps) != 1 || len(r2.partial) != 1 {
+		t.Fatalf("half-received files: %v (%d partial)", tmps, len(r2.partial))
 	}
 }
 

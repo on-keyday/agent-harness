@@ -5,6 +5,7 @@ package sandboxvm
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -47,6 +48,9 @@ type Receiver struct {
 	Writable []string
 	Limit    int64
 	Log      func(format string, args ...any)
+	// RecordPath, when set, is where SaveRecord keeps the moving record at
+	// each live round (the reaper's rescue reads it).
+	RecordPath string
 
 	received   int64
 	partial    map[string]*partialFile
@@ -55,6 +59,7 @@ type Receiver struct {
 	// charged, so a path sent again replaces its charge; the paths whose
 	// conflict was already logged.
 	charged    map[string]int64
+	pending    map[string]int64 // the version in flight's charge, until it is settled or forgotten
 	conflicted map[string]bool
 }
 
@@ -157,14 +162,38 @@ func (r *Receiver) conflict(rel string) (Outcome, error) {
 	return Conflict, nil
 }
 
-// charge counts n bytes for rel against Limit; false once it is exceeded.
+// charge counts n bytes of rel's version in flight against Limit; false
+// once it is exceeded. The bytes stay counted when that version is refused:
+// only a version that replaced what the host held (settle) or a removal
+// (release) frees bytes, so refused entries cannot be traded for room
+// (review of stage 3, I3).
 func (r *Receiver) charge(rel string, n int64) bool {
+	if r.pending == nil {
+		r.pending = map[string]int64{}
+	}
+	r.pending[rel] += n
+	r.received += n
+	return r.Limit <= 0 || r.received <= r.Limit
+}
+
+// settle makes rel's version in flight the one the host holds: the version
+// it replaced stops counting.
+func (r *Receiver) settle(rel string) {
 	if r.charged == nil {
 		r.charged = map[string]int64{}
 	}
-	r.charged[rel] += n
-	r.received += n
-	return r.Limit <= 0 || r.received <= r.Limit
+	r.received -= r.charged[rel]
+	r.charged[rel] = r.pending[rel]
+	delete(r.pending, rel)
+}
+
+// forget drops rel's version in flight; its bytes stay counted.
+func (r *Receiver) forget(rel string) { delete(r.pending, rel) }
+
+// release frees what the host held for rel: it is gone.
+func (r *Receiver) release(rel string) {
+	r.received -= r.charged[rel]
+	delete(r.charged, rel)
 }
 
 // copyInDirs fixes the directories that existed at copy-in before the
@@ -174,13 +203,6 @@ func (r *Receiver) copyInDirs() {
 	if r.recordDirs == nil {
 		r.recordDirs = recordedDirs(r.Record)
 	}
-}
-
-// uncharge releases what rel's earlier version was charged: it is replaced
-// or deleted.
-func (r *Receiver) uncharge(rel string) {
-	r.received -= r.charged[rel]
-	delete(r.charged, rel)
 }
 
 func (r *Receiver) overLimit(rel string) (Outcome, error) {
@@ -245,17 +267,23 @@ func (r *Receiver) File(rel string, mode uint32, offset, total int64, data []byt
 		r.partial = map[string]*partialFile{}
 	}
 	p := r.partial[rel]
+	if p != nil && offset == 0 {
+		// The same file again from its start: the guest gave up the earlier
+		// send (torn in a live round, review of stage 3, C1).
+		r.drop(rel, p)
+		p = nil
+	}
 	if p == nil {
 		if offset != 0 {
 			return Refused, fmt.Errorf("sync: %s starts at offset %d", rel, offset)
 		}
-		if len(r.partial) > 0 {
-			return Refused, fmt.Errorf("sync: %s opened while another file is incomplete", rel)
+		// Another file left incomplete was given up the same way.
+		for other, q := range r.partial {
+			r.drop(other, q)
 		}
 		p = &partialFile{total: total, mode: mode}
 		r.partial[rel] = p
 		var out Outcome
-		r.uncharge(rel)
 		switch err := ValidatePath(r.Worktree, rel, r.Writable); {
 		case err != nil:
 			out, _ = r.refuse(rel, err)
@@ -273,6 +301,7 @@ func (r *Receiver) File(rel string, mode uint32, offset, total int64, data []byt
 			p.f = f
 		}
 		if p.f == nil {
+			r.forget(rel)
 			p.failed = true
 			r.swallow(rel, p, offset, data)
 			return out, nil
@@ -287,6 +316,7 @@ func (r *Receiver) File(rel string, mode uint32, offset, total int64, data []byt
 	}
 	if !r.charge(rel, int64(len(data))) {
 		r.drop(rel, p)
+		r.forget(rel)
 		p = &partialFile{failed: true, total: p.total}
 		r.partial[rel] = p
 		r.swallow(rel, p, offset, data)
@@ -319,6 +349,7 @@ func (r *Receiver) abandon(rel string, p *partialFile, err error) (Outcome, erro
 }
 
 func (r *Receiver) drop(rel string, p *partialFile) {
+	r.forget(rel)
 	if p.f != nil {
 		name := p.f.Name()
 		p.f.Close()
@@ -335,9 +366,16 @@ func (r *Receiver) Close() {
 	}
 }
 
-func (r *Receiver) commitFile(rel string, p *partialFile) (Outcome, error) {
+func (r *Receiver) commitFile(rel string, p *partialFile) (out Outcome, err error) {
 	tmp := p.f.Name()
 	defer os.Remove(tmp)
+	defer func() {
+		if out == Written && err == nil {
+			r.settle(rel)
+		} else {
+			r.forget(rel)
+		}
+	}()
 	if err := p.f.Close(); err != nil {
 		return Refused, err
 	}
@@ -385,10 +423,16 @@ func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
 	if err := symlinkTargetOK(rel, target); err != nil {
 		return r.refuse(rel, err)
 	}
-	r.uncharge(rel)
 	if !r.charge(rel, entryCost+int64(len(rel)+len(target))) {
+		r.forget(rel)
 		return r.overLimit(rel)
 	}
+	settled := false
+	defer func() {
+		if !settled {
+			r.forget(rel)
+		}
+	}()
 	same, err := r.unchangedOnHost(rel)
 	if err != nil {
 		return Refused, err
@@ -396,6 +440,8 @@ func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
 	if !same {
 		if cur, err := os.Readlink(r.host(rel)); err == nil && cur == target {
 			r.Record[rel] = Entry{Path: rel, Link: target}
+			r.settle(rel)
+			settled = true
 			return Written, nil
 		}
 		return r.conflict(rel)
@@ -422,12 +468,15 @@ func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
 		return Refused, err
 	}
 	r.Record[rel] = Entry{Path: rel, Link: target}
+	r.settle(rel)
+	settled = true
 	return Written, nil
 }
 
 // Dir creates a directory the guest made, with its mode (owner rwx kept, so
 // what the guest puts in it can still be written).
 func (r *Receiver) Dir(rel string, mode uint32) (Outcome, error) {
+	r.copyInDirs()
 	if err := ValidatePath(r.Worktree, rel, r.Writable); err != nil {
 		return r.refuse(rel, err)
 	}
@@ -441,12 +490,17 @@ func (r *Receiver) Dir(rel string, mode uint32) (Outcome, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return Refused, err
 	}
-	if !r.charge(rel, entryCost+int64(len(rel))) {
+	ok := r.charge(rel, entryCost+int64(len(rel)))
+	r.forget(rel) // a directory's charge stays counted
+	if !ok {
 		return r.overLimit(rel)
 	}
 	if err := os.MkdirAll(r.host(rel), 0o755); err != nil {
 		return Refused, err
 	}
+	// Made here: Delete removes it once it is empty, like a copy-in
+	// directory, so a file can take its place (review of stage 3, I1).
+	r.recordDirs[rel] = true
 	if err := os.Chmod(r.host(rel), fs.FileMode(mode&0o777|0o700)); err != nil {
 		return Refused, err
 	}
@@ -463,7 +517,7 @@ func (r *Receiver) Delete(rel string) (Outcome, error) {
 	}
 	if _, err := os.Lstat(r.host(rel)); errors.Is(err, fs.ErrNotExist) {
 		delete(r.Record, rel)
-		r.uncharge(rel)
+		r.release(rel)
 		return Written, nil
 	}
 	if _, had := r.Record[rel]; !had {
@@ -480,11 +534,26 @@ func (r *Receiver) Delete(rel string) (Outcome, error) {
 		return Refused, err
 	}
 	delete(r.Record, rel)
-	r.uncharge(rel)
+	r.release(rel)
 	for d := path.Dir(rel); d != "." && r.recordDirs[d]; d = path.Dir(d) {
 		if os.Remove(r.host(d)) != nil {
 			break // not empty, or not a directory any more
 		}
 	}
 	return Written, nil
+}
+
+// SaveRecord writes the moving record (what the host now holds of each path
+// the guest synced) to path, atomically, so the reaper's rescue compares
+// against it rather than against the copy-in (review of stage 3, I5).
+func (r *Receiver) SaveRecord(path string) error {
+	b, err := json.Marshal(r.Record)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

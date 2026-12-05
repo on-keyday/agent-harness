@@ -107,7 +107,13 @@ func relay(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, winch <-cha
 			synced = true
 		case sandboxvm.FrameSyncRound:
 			// One live round (stage 3): applied as it came; the final sync is
-			// still to come, and only it makes the rescue unnecessary.
+			// still to come, and only it makes the rescue unnecessary. The
+			// rescue then compares against what the rounds brought.
+			if recv.RecordPath != "" {
+				if err := recv.SaveRecord(recv.RecordPath); err != nil {
+					fmt.Fprintf(stderr, "[sandbox-vm] saving the sync record: %v\n", err)
+				}
+			}
 		case sandboxvm.FrameExit:
 			var e sandboxvm.Exit
 			if err := e.Decode(b); err != nil {

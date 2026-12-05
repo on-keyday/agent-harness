@@ -224,7 +224,8 @@ func runVM(c RunConfig, self string) (int, error) {
 		return 0, err
 	}
 	recv := &sandboxvm.Receiver{Worktree: c.Worktree, Record: rec, Writable: c.Writable, Limit: c.ByteLimit,
-		Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "[sandbox-vm] "+f+"\r\n", a...) }}
+		RecordPath: filepath.Join(c.RunDir, "record.json"),
+		Log:        func(f string, a ...any) { fmt.Fprintf(os.Stderr, "[sandbox-vm] "+f+"\r\n", a...) }}
 	hangup := make(chan struct{})
 	go func() {
 		if _, ok := <-sigs; ok {

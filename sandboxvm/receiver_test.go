@@ -250,20 +250,121 @@ func TestReceiverSymlinkBaselineMoves(t *testing.T) {
 func TestReceiverChargesPerPath(t *testing.T) {
 	root := t.TempDir()
 	r, _ := newReceiver(t, root, nil)
-	r.Limit = 2*(entryCost+1) + 12
+	// A rewrite needs room for the new version beside the one it replaces
+	// (both are on the host until the rename); once in, only one counts.
+	one := int64(entryCost + 1 + 8)
+	r.Limit = 2 * one
 	eight := []byte("12345678")
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 5; i++ {
 		if out, err := whole(r, "a", 0o644, eight); err != nil || out != Written {
 			t.Fatalf("a #%d: %v %v", i, out, err)
 		}
 	}
-	if out, _ := whole(r, "b", 0o644, eight); out != Refused {
-		t.Fatalf("b over the limit: %v", out)
+	if r.received != one {
+		t.Fatalf("after five writes of a, %d bytes counted, want %d", r.received, one)
+	}
+	if out, _ := whole(r, "b", 0o644, eight); out != Written {
+		t.Fatalf("b beside a: %v", out)
+	}
+	if out, _ := whole(r, "c", 0o644, eight); out != Refused {
+		t.Fatalf("c over the limit: %v", out)
 	}
 	if out, _ := r.Delete("a"); out != Written {
 		t.Fatalf("delete a: %v", out)
 	}
-	if out, err := whole(r, "b", 0o644, eight); err != nil || out != Written {
-		t.Fatalf("b after a's delete: %v %v", out, err)
+	// c's refused attempt stays counted (I3), as in stage 2: a's release
+	// does not buy it back.
+	if out, _ := whole(r, "c", 0o644, eight); out != Refused {
+		t.Fatalf("c after a's delete: %v; a refused version's bytes were freed", out)
+	}
+}
+
+// Review of stage 3, C1: a file torn mid-stream in a live round leaves a
+// partial; the next file (or the same one again) starts over instead of
+// ending the relay.
+func TestReceiverNewFileAbandonsTornPartial(t *testing.T) {
+	root := t.TempDir()
+	r, _ := newReceiver(t, root, nil)
+	if _, err := r.File("big", 0o644, 0, 10, []byte("1234")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := whole(r, "z", 0o644, []byte("hi")); err != nil || out != Written {
+		t.Fatalf("next file after a torn one: %v %v", out, err)
+	}
+	if _, err := r.File("big", 0o644, 0, 10, []byte("12345")); err != nil {
+		t.Fatalf("restart of the torn file: %v", err)
+	}
+	if out, err := r.File("big", 0o644, 0, 5, []byte("12345")); err != nil || out != Written {
+		t.Fatalf("the torn file sent again whole: %v %v", out, err)
+	}
+	left, _ := filepath.Glob(filepath.Join(root, ".sandboxvm-sync-*"))
+	if len(left) != 0 {
+		t.Fatalf("temp files left: %v", left)
+	}
+}
+
+// I1: a directory a round made, emptied and replaced by a file of its name.
+func TestReceiverMadeDirReplacedByFile(t *testing.T) {
+	root := t.TempDir()
+	r, lb := newReceiver(t, root, nil)
+	if out, _ := r.Dir("out", 0o755); out != Written {
+		t.Fatalf("dir: %v", out)
+	}
+	if out, _ := whole(r, "out/a", 0o644, []byte("a")); out != Written {
+		t.Fatalf("out/a: %v", out)
+	}
+	if out, _ := r.Delete("out/a"); out != Written {
+		t.Fatalf("delete: %v", out)
+	}
+	if out, err := whole(r, "out", 0o644, []byte("x")); err != nil || out != Written {
+		t.Fatalf("file over the emptied dir: %v %v %v", out, err, lb.lines)
+	}
+	if fi, err := os.Lstat(filepath.Join(root, "out")); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("out is not the file: %v %v", fi, err)
+	}
+}
+
+// I3: releasing a replaced version's charge before the new one is in, and
+// a refused entry's charge on a delete, let a guest exceed the limit.
+func TestReceiverLimitNotBypassed(t *testing.T) {
+	root := t.TempDir()
+	r, _ := newReceiver(t, root, nil)
+	n := 20000
+	r.Limit = int64(n + 3*entryCost)
+	big := bytes.Repeat([]byte("a"), n)
+	if out, _ := whole(r, "A", 0o644, big); out != Written {
+		t.Fatalf("A: %v", out)
+	}
+	for i := 0; i < 8; i++ { // refused once over the limit
+		whole(r, fmt.Sprintf("junk%d", i), 0o644, nil)
+	}
+	whole(r, "A", 0o644, big) // refused: A's earlier version stays, and so does its charge
+	for i := 0; i < 8; i++ {
+		r.Delete(fmt.Sprintf("junk%d", i))
+	}
+	if out, _ := whole(r, "B", 0o644, big); out == Written {
+		var total int64
+		filepath.Walk(root, func(_ string, fi os.FileInfo, err error) error {
+			if err == nil && fi.Mode().IsRegular() {
+				total += fi.Size()
+			}
+			return nil
+		})
+		t.Fatalf("B written past the limit: %d bytes on the host, limit %d", total, r.Limit)
+	}
+}
+
+// I5: the moving record is saved, so a rescue knows what a round brought.
+func TestReceiverSaveRecord(t *testing.T) {
+	root := t.TempDir()
+	r, _ := newReceiver(t, root, nil)
+	whole(r, "made", 0o644, []byte("m"))
+	p := filepath.Join(t.TempDir(), "record.json")
+	if err := r.SaveRecord(p); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	if !bytes.Contains(b, []byte(`"made"`)) {
+		t.Fatalf("record.json: %s", b)
 	}
 }
