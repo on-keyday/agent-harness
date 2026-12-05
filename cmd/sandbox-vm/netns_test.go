@@ -23,10 +23,21 @@ func TestNftRulesOnlyProxyPortFromTap(t *testing.T) {
 	}
 }
 
+// userNamespaces skips a test that needs an unprivileged user namespace
+// mapping its root, where the host forbids one (GitHub's Ubuntu runners:
+// "unshare: write failed /proc/self/uid_map: Operation not permitted").
+func userNamespaces(t *testing.T) {
+	t.Helper()
+	if out, err := exec.Command("unshare", "--user", "--map-root-user", "true").CombinedOutput(); err != nil {
+		t.Skipf("no unprivileged user namespace here: %v %s", err, out)
+	}
+}
+
 func TestNftRulesParse(t *testing.T) {
 	if _, err := exec.LookPath("nft"); err != nil {
 		t.Skip("no nft")
 	}
+	userNamespaces(t)
 	cmd := exec.Command("unshare", "--user", "--map-root-user", "--net", "nft", "-c", "-f", "-")
 	cmd.Stdin = strings.NewReader(nftRules(18080, 0, nil))
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -80,6 +91,7 @@ func TestNftRulesForwardParse(t *testing.T) {
 	if _, err := exec.LookPath("nft"); err != nil {
 		t.Skip("no nft")
 	}
+	userNamespaces(t)
 	for _, f := range []*forward{{"tcp", "192.0.2.10", 8549}, {"udp", "10.0.2.2", 7000}} {
 		cmd := exec.Command("unshare", "--user", "--map-root-user", "--net", "nft", "-c", "-f", "-")
 		cmd.Stdin = strings.NewReader(nftRules(18080, 0, f))
