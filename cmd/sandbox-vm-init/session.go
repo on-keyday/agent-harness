@@ -277,6 +277,9 @@ var syncRequiresMount bool
 // errTorn: a file changed while it was being sent.
 var errTorn = errors.New("changed while being sent")
 
+// errOverLimit: a file not sent because it does not fit the run's limit.
+var errOverLimit = errors.New("over the run's sync limit")
+
 // syncer sends the worktree's changes to the host, against a baseline that
 // moves with what it sent: live rounds (stage 3) and then the final sync.
 // Both take mu, so the final sync waits for a round in progress, and no
@@ -291,6 +294,7 @@ type syncer struct {
 	limit   int64
 	over    map[string]bool // paths whose over-limit skip was logged
 	closed  bool
+	scanErr bool // a round's scan failure was logged
 	send    func(sandboxvm.FrameType, []byte) error
 	logf    func(string, ...any)
 }
@@ -342,17 +346,23 @@ func (s *syncer) final() error {
 // with one log line per path.
 func (s *syncer) pass(cutoff time.Time) (complete bool, err error) {
 	live := !cutoff.IsZero()
-	if syncRequiresMount && !isMountPoint(s.root) {
+	// A live round says once that it cannot sync, so the operator sees the
+	// live sync stopped (review of stage 3, M3).
+	sayOnce := func(f string, a ...any) {
 		if !live {
-			s.logf("%s is not the mounted worktree disk; nothing is synced", s.root)
+			s.logf(f, a...)
+		} else if !s.scanErr {
+			s.scanErr = true
+			s.logf("live sync: "+f, a...)
 		}
+	}
+	if syncRequiresMount && !isMountPoint(s.root) {
+		sayOnce("%s is not the mounted worktree disk; nothing is synced", s.root)
 		return false, nil
 	}
 	changed, deleted, err := sandboxvm.ChangedPaths(s.root, s.rec)
 	if err != nil {
-		if !live {
-			s.logf("scanning the worktree: %v; the sync is left to the rescue", err)
-		}
+		sayOnce("scanning the worktree: %v; the sync is left to the rescue", err)
 		return false, nil
 	}
 	for _, rel := range sandboxvm.SortDeletes(deleted) {
@@ -391,23 +401,49 @@ func (s *syncer) pass(cutoff time.Time) (complete bool, err error) {
 		// The baseline is taken before the send: a change made after it
 		// shows as a difference next time; a change during it tears the send.
 		prev, had := s.rec[rel]
-		if err := s.rec.Note(s.root, rel); err != nil {
-			continue
-		}
-		err = sendPath(s.send, s.root, rel, s.admit, s.logf)
-		if err == errTorn {
+		restore := func() {
 			if had {
 				s.rec[rel] = prev
 			} else {
 				delete(s.rec, rel)
 			}
+		}
+		if err := s.rec.Note(s.root, rel); err != nil {
+			if live {
+				continue
+			}
+			// The final sync cannot vouch for a file it could not read
+			// (review of stage 3, M4): left to the rescue.
+			s.logf("%s: %v; the sync is left to the rescue", rel, err)
+			return false, nil
+		}
+		if e, ok := s.rec[rel]; live && ok && e.MtimeNs > cutoff.UnixNano() {
+			// Written between the quiet check and the note: a same-size
+			// rewrite in that second would match this entry forever
+			// (review of stage 3, I6). Next round.
+			restore()
+			continue
+		}
+		charged, used := s.charged[rel], s.used
+		err = sendPath(s.send, s.root, rel, s.admit, s.logf)
+		switch {
+		case err == errOverLimit:
+			// Not sent: the earlier baseline stays, so the file is tried
+			// again when room frees (review of stage 3, I4).
+			restore()
+			continue
+		case err == errTorn:
+			// The host may hold the torn version (its last chunk arrived): a
+			// baseline no file matches makes the next pass send the file
+			// again, or its delete (review of stage 3, I2, M2).
+			s.rec[rel] = sandboxvm.Entry{Path: rel, Size: -1}
+			s.charged[rel], s.used = charged, used
 			if live {
 				continue
 			}
 			s.logf("%s %v; the sync is left to the rescue", rel, err)
 			return false, nil
-		}
-		if err != nil {
+		case err != nil:
 			return false, err
 		}
 	}
@@ -478,7 +514,7 @@ func sendPath(send func(sandboxvm.FrameType, []byte) error, root, rel string, ad
 			return errTorn
 		}
 		if !admit(rel, st.Size()) {
-			return nil
+			return errOverLimit
 		}
 		return sendOpenFile(send, f, rel, uint32(st.Mode().Perm()), st.Size())
 	}

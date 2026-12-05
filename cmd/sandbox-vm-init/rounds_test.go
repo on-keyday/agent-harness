@@ -17,11 +17,17 @@ type rec struct {
 	mu     sync.Mutex
 	frames []frame
 	gate   chan struct{} // when set, each SyncFile waits on it
+	onFile func()        // when set, called once at the first SyncFile
 }
 
 func (r *rec) send(t sandboxvm.FrameType, b []byte) error {
 	if r.gate != nil && t == sandboxvm.FrameSyncFile {
 		<-r.gate
+	}
+	if r.onFile != nil && t == sandboxvm.FrameSyncFile {
+		f := r.onFile
+		r.onFile = nil
+		f()
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -233,5 +239,65 @@ func TestRoundsRunOnTheInterval(t *testing.T) {
 		if p == "file:f" {
 			t.Fatalf("f sent again after its round: %v", got)
 		}
+	}
+}
+
+// Review of stage 3, I2: a send torn after the host committed it, then the
+// file deleted — the next round sends the delete.
+func TestTornThenDeletedIsDeleted(t *testing.T) {
+	s, r, root := newTestSyncer(t)
+	p := filepath.Join(root, "f")
+	os.WriteFile(p, []byte("v1"), 0o644)
+	aged(t, p, 3*time.Second)
+	r.onFile = func() { os.WriteFile(p, []byte("v2 longer"), 0o644) } // tears the send
+	s.round(time.Now())
+	r.take()
+	os.Remove(p)
+	s.round(time.Now())
+	if got := paths(r.take()); !eq(got, []string{"delete:f", "round"}) {
+		t.Fatalf("after a torn send and a delete: %v", got)
+	}
+}
+
+// I4: a file skipped over the limit is retried once room frees.
+func TestOverLimitRetriedAfterSpaceFrees(t *testing.T) {
+	root := t.TempDir()
+	r := &rec{}
+	s := newSyncer(r.send, root, sandboxvm.Record{}, 100)
+	os.WriteFile(filepath.Join(root, "tmp"), make([]byte, 80), 0o644)
+	os.WriteFile(filepath.Join(root, "z"), make([]byte, 50), 0o644)
+	aged(t, filepath.Join(root, "tmp"), 3*time.Second)
+	aged(t, filepath.Join(root, "z"), 3*time.Second)
+	s.round(time.Now())
+	if got := paths(r.take()); !eq(got, []string{"file:tmp", "round"}) {
+		t.Fatalf("first round %v", got)
+	}
+	os.Remove(filepath.Join(root, "tmp"))
+	s.round(time.Now())
+	if got := paths(r.take()); !eq(got, []string{"delete:tmp", "file:z", "round"}) {
+		t.Fatalf("after room freed %v", got)
+	}
+}
+
+// M3: a round that cannot scan says so, once.
+func TestRoundScanErrorLoggedOnce(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	s, r, root := newTestSyncer(t)
+	os.Mkdir(filepath.Join(root, "closed"), 0o755)
+	os.WriteFile(filepath.Join(root, "closed", "x"), nil, 0o644)
+	os.Chmod(filepath.Join(root, "closed"), 0)
+	t.Cleanup(func() { os.Chmod(filepath.Join(root, "closed"), 0o755) })
+	s.round(time.Now())
+	s.round(time.Now())
+	n := 0
+	for _, f := range r.take() {
+		if f.t == sandboxvm.FrameLog {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d log lines for a failing scan over two rounds, want 1", n)
 	}
 }
