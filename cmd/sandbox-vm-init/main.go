@@ -224,7 +224,9 @@ func mountDisks(ms []sandboxvm.Mount) error {
 			return err
 		}
 		var flags uintptr
-		data := "commit=1"
+		// commit=1,nodelalloc: data reaches the image within a second, not at
+		// the 30 s writeback (review 3, I7), for the rescue of a killed VM.
+		data := "commit=1,nodelalloc"
 		if m.ReadOnly {
 			flags, data = unix.MS_RDONLY, "noload"
 		}

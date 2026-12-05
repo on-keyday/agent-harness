@@ -22,13 +22,17 @@ import (
 // same rules as the receiver hold: no .git, writable when set, symlinks only
 // inside, nothing read through a link, limit bytes. out is made only when
 // there is something to keep. It never writes into worktree.
-func Rescue(guestTree, worktree string, rec Record, out string, writable []string, limit int64) (int, error) {
+//
+// maxFile (when > 0) is the largest single file kept: the reader that made
+// guestTree cut anything larger, so such a file is listed, not kept.
+func Rescue(guestTree, worktree string, rec Record, out string, writable []string, limit, maxFile int64) (int, error) {
 	changed, deleted, err := ChangedPaths(guestTree, rec)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	var copied int64
+	var skipped []string
 	ensure := func() error { return os.MkdirAll(out, 0o700) }
 	for _, rel := range changed {
 		if rel == "lost+found" || strings.HasPrefix(rel, "lost+found/") || (len(writable) > 0 && !underAny(rel, writable)) {
@@ -77,10 +81,12 @@ func Rescue(guestTree, worktree string, rec Record, out string, writable []strin
 			if hh, err := hashNoFollow(hostPath); err == nil && hh == gh {
 				continue
 			}
-			copied += fi.Size()
-			if limit > 0 && copied > limit {
-				return n, fmt.Errorf("rescue stopped at the byte limit (%d)", limit)
+			if (limit > 0 && copied+fi.Size() > limit) || (maxFile > 0 && fi.Size() > maxFile) {
+				// Over what is left: listed, not kept; the rest goes on.
+				skipped = append(skipped, rel)
+				continue
 			}
+			copied += fi.Size()
 			if err := ensure(); err != nil {
 				return n, err
 			}
@@ -101,6 +107,15 @@ func Rescue(guestTree, worktree string, rec Record, out string, writable []strin
 			continue
 		}
 		gone = append(gone, rel)
+	}
+	if len(skipped) > 0 {
+		if err := ensure(); err != nil {
+			return n, err
+		}
+		note := fmt.Sprintf("over the rescue's limits (%d bytes in all, %d per file), not kept:\n", limit, maxFile) + strings.Join(skipped, "\n") + "\n"
+		if err := os.WriteFile(filepath.Join(out, "skipped.txt"), []byte(note), 0o600); err != nil {
+			return n, err
+		}
 	}
 	if len(gone) > 0 {
 		if err := ensure(); err != nil {

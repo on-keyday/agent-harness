@@ -2044,16 +2044,24 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
   echo "$(date "+%F %T") reaper: wrapper $wrapper_pid gone cid=${short:-no-cidfile}" >>"$log"
   removed=0
   if [ "$runtime" = firecracker ]; then
-    # sandbox-vm (this wrapper pid, exec-ed) leads the process group of the
-    # VM, pasta, the proxy and the netns holder; whatever outlived it goes.
-    # Only that group: a pgid other than the wrapper pid is not ours to kill.
+    # The VM, pasta, the proxy and the netns holder form one process group,
+    # led by the holder (an unshare); whatever outlived sandbox-vm goes, and
+    # the disk is read only once the group is empty. Only a group led by an
+    # unshare and not this reaper own: nothing else is ours to kill.
     pg=$(cat "$fc_run_dir/pgid" 2>/dev/null)
-    if [ -n "$pg" ] && [ "$pg" = "$wrapper_pid" ]; then
-      kill -TERM -- "-$pg" 2>/dev/null; sleep 2; kill -KILL -- "-$pg" 2>/dev/null
+    case "$pg" in ""|*[!0-9]*) pg="" ;; esac
+    if [ -n "$pg" ] && [ "$pg" != "$(ps -o pgid= -p $$ | tr -d " ")" ] &&
+       [ "$(cat "/proc/$pg/comm" 2>/dev/null)" = unshare ]; then
+      kill -TERM -- "-$pg" 2>/dev/null; sleep 1; kill -KILL -- "-$pg" 2>/dev/null
+      for _ in $(seq 1 50); do kill -0 -- "-$pg" 2>/dev/null || break; sleep 0.2; done
     fi
+    # Half-received files of a sync cut short (review 3, M4).
+    find "$wt" -xdev \( -name ".sandboxvm-sync-*" -o -name ".sandboxvm-link-*" \) -delete 2>/dev/null
     # The final sync did not finish (a cancel past the runner SIGKILL, a
     # crash): keep what did not reach the worktree (spec 4.6 "Cancel").
-    if [ ! -e "$fc_run_dir/synced" ] && [ -e "$fc_run_dir/worktree.ext4" ] && [ -e "$fc_run_dir/record.json" ]; then
+    # The guest connected (its disk holds the work of the run) and the final sync
+    # did not finish (review 3, I6).
+    if [ -e "$fc_run_dir/connected" ] && [ ! -e "$fc_run_dir/synced" ] && [ -e "$fc_run_dir/worktree.ext4" ] && [ -e "$fc_run_dir/record.json" ]; then
       out=$("$vm_bin" rescue --disk "$fc_run_dir/worktree.ext4" --record "$fc_run_dir/record.json" --worktree "$wt" \
         --out "$fc_rescue" ${fc_writable:+--writable "$fc_writable"} 2>&1); rrc=$?
       echo "$(date "+%F %T") reaper: rescue rc=$rrc ${out:-nothing to rescue}" >>"$log"

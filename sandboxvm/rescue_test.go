@@ -39,7 +39,7 @@ func TestRescueOnlyWhatDidNotArrive(t *testing.T) {
 	os.Remove(filepath.Join(guest, "gone"))
 	write(t, filepath.Join(host, "new1"), "n1", 0o644) // already synced before the cancel
 	out := filepath.Join(t.TempDir(), "rescue")
-	n, err := Rescue(guest, host, rec, out, nil, 1<<30)
+	n, err := Rescue(guest, host, rec, out, nil, 1<<30, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestRescueWorktreeGone(t *testing.T) {
 	write(t, filepath.Join(guest, "new"), "n", 0o644)
 	os.RemoveAll(host)
 	out := filepath.Join(t.TempDir(), "rescue")
-	n, err := Rescue(guest, host, rec, out, nil, 1<<30)
+	n, err := Rescue(guest, host, rec, out, nil, 1<<30, 0)
 	if err != nil || n != 1 {
 		t.Fatalf("n %d err %v", n, err)
 	}
@@ -78,7 +78,7 @@ func TestRescueNothingMakesNoDir(t *testing.T) {
 	host, guest, rec := rescueFixture(t)
 	os.Mkdir(filepath.Join(guest, "lost+found"), 0o700) // mkfs.ext4's, if the guest's removal never reached the disk
 	out := filepath.Join(t.TempDir(), "rescue")
-	n, err := Rescue(guest, host, rec, out, nil, 1<<30)
+	n, err := Rescue(guest, host, rec, out, nil, 1<<30, 0)
 	if err != nil || n != 0 {
 		t.Fatalf("n %d err %v", n, err)
 	}
@@ -96,7 +96,7 @@ func TestRescueRefusesEscapes(t *testing.T) {
 	os.Symlink("keep", filepath.Join(guest, "fine"))
 	write(t, filepath.Join(guest, ".git/hooks/post-checkout"), "x", 0o755)
 	out := filepath.Join(t.TempDir(), "rescue")
-	if _, err := Rescue(guest, host, rec, out, nil, 1<<30); err != nil {
+	if _, err := Rescue(guest, host, rec, out, nil, 1<<30, 0); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{"evil", "abs", "evil/secret", ".git"} {
@@ -106,5 +106,21 @@ func TestRescueRefusesEscapes(t *testing.T) {
 	}
 	if target, err := os.Readlink(filepath.Join(out, "fine")); err != nil || target != "keep" {
 		t.Errorf("an inside link was not rescued: %q %v", target, err)
+	}
+}
+
+func TestRescueSkipsWhatIsOverTheLimit(t *testing.T) {
+	host, guest, rec := rescueFixture(t)
+	write(t, filepath.Join(guest, "a-big"), strings.Repeat("x", 100), 0o644)
+	write(t, filepath.Join(guest, "b-small"), "s", 0o644)
+	out := filepath.Join(t.TempDir(), "rescue")
+	if _, err := Rescue(guest, host, rec, out, nil, 50, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(out, "b-small")); string(got) != "s" {
+		t.Fatalf("b-small = %q", got)
+	}
+	if note, _ := os.ReadFile(filepath.Join(out, "skipped.txt")); !strings.Contains(string(note), "a-big") {
+		t.Fatalf("skipped.txt = %q", note)
 	}
 }

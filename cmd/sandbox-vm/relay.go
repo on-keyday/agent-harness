@@ -84,19 +84,25 @@ func relay(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, winch <-cha
 			if err := s.Decode(b); err != nil {
 				return -1, false, err
 			}
-			recv.Symlink(s.Path, s.Target)
+			if _, err := recv.Symlink(s.Path, s.Target); err != nil {
+				return -1, false, err
+			}
 		case sandboxvm.FrameSyncDir:
 			var s sandboxvm.SyncDir
 			if err := s.Decode(b); err != nil {
 				return -1, false, err
 			}
-			recv.Dir(s.Path, s.Mode)
+			if _, err := recv.Dir(s.Path, s.Mode); err != nil {
+				return -1, false, err
+			}
 		case sandboxvm.FrameSyncDelete:
 			var s sandboxvm.SyncDelete
 			if err := s.Decode(b); err != nil {
 				return -1, false, err
 			}
-			recv.Delete(s.Path)
+			if _, err := recv.Delete(s.Path); err != nil {
+				return -1, false, err
+			}
 		case sandboxvm.FrameSyncDone:
 			synced = true
 		case sandboxvm.FrameExit:

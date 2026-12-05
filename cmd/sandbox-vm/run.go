@@ -56,9 +56,7 @@ func runVM(c RunConfig, self string) (int, error) {
 			return 0, fmt.Errorf("setpgid: %w", err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(c.RunDir, "pgid"), []byte(strconv.Itoa(syscall.Getpgrp())+"\n"), 0o600); err != nil {
-		return 0, err
-	}
+	signal.Ignore(syscall.SIGPIPE) // a closed stdout must not end the run before the sync (review 3, M6)
 	// The runner ends a session with SIGHUP, SIGTERM 1 s later and SIGKILL at
 	// 2 s. Before the guest is up a signal ends the run at once; after, it is
 	// passed on as a Hangup and the guest syncs at once (spec §4.6 "Cancel").
@@ -76,6 +74,9 @@ func runVM(c RunConfig, self string) (int, error) {
 		return 0, err
 	}
 	cleanup = append(cleanup, n.Close)
+	if err := os.WriteFile(filepath.Join(c.RunDir, "pgid"), []byte(strconv.Itoa(n.Pgid())+"\n"), 0o600); err != nil {
+		return 0, err
+	}
 	if err := n.setup(c.ProxyPort); err != nil {
 		return 0, err
 	}
@@ -129,6 +130,7 @@ func runVM(c RunConfig, self string) (int, error) {
 		"--", "/firecracker", "--no-api", "--config-file", "/vm.json")
 	fc.Env = []string{"PATH=" + os.Getenv("PATH"), "SANDBOX_VM_TEST_MAIN=" + os.Getenv("SANDBOX_VM_TEST_MAIN")}
 	fc.Stdout, fc.Stderr = logf, logf
+	fc.SysProcAttr = n.groupAttr()
 	if err := fc.Start(); err != nil {
 		logf.Close()
 		return 0, fmt.Errorf("firecracker: %w", err)
@@ -149,6 +151,8 @@ func runVM(c RunConfig, self string) (int, error) {
 		return 0, fmt.Errorf("the guest did not connect: %v (firecracker log: %s)", err, lastLine(fcLog))
 	}
 	defer conn.Close()
+	// The guest is up: from now on its disk is worth a rescue (review 3, I6).
+	os.WriteFile(filepath.Join(c.RunDir, "connected"), nil, 0o600)
 	// Every child is running: from here on this process writes only in the
 	// worktree and the run directory (spec §4.3, the sync receiver).
 	if err := restrictWrites([]string{c.Worktree, c.RunDir}); err != nil {
@@ -191,15 +195,16 @@ func runVM(c RunConfig, self string) (int, error) {
 		}
 	}()
 	code, synced, err := relay(conn, os.Stdin, os.Stdout, os.Stderr, winch, recv, hangup)
+	if synced {
+		// At once: the runner's SIGKILL may land in the wait below (review 3, M1).
+		os.WriteFile(filepath.Join(c.RunDir, "synced"), nil, 0o600)
+	}
 	// The guest flushes its disks and reboots after Exit; killing the VM
 	// first would lose what it had not yet written (the rescue reads the
 	// image).
 	select {
 	case <-fcDone:
 	case <-time.After(5 * time.Second):
-	}
-	if synced {
-		os.WriteFile(filepath.Join(c.RunDir, "synced"), nil, 0o600)
 	}
 	if err != nil {
 		return 0, err

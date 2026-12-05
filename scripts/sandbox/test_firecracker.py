@@ -42,6 +42,8 @@ elif cmd == "run":
     open(os.path.join(c["run_dir"], "record.json"), "w").write("{}")
     with open(os.path.join(c["run_dir"], "pgid"), "w") as f:
         f.write(str(os.getpgrp()) + "\\n")
+    if os.environ.get("STUB_CONNECTED", "1") == "1":
+        open(os.path.join(c["run_dir"], "connected"), "w").close()
     if os.environ.get("STUB_SYNCED") == "1":
         open(os.path.join(c["run_dir"], "synced"), "w").close()
     sys.exit(int(os.environ.get("STUB_RUN_RC", "0")))
@@ -215,6 +217,13 @@ class FirecrackerTests(unittest.TestCase):
         self.assertTrue(self.wait_for(lambda: not run_dir.exists()), "run dir left")
         log = (self.tmp / "sandbox-reaper.log").read_text()
         self.assertIn("rescued 3 entries", log)
+
+    def test_reaper_skips_rescue_before_the_guest_connected(self):
+        r = self.run_wrapper("--omit-harness-cli", env={"STUB_CONNECTED": "0"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        run_dir = Path(self.config()["run_dir"])
+        self.assertTrue(self.wait_for(lambda: not run_dir.exists()), "run dir left")
+        self.assertEqual([c for c in self.calls() if c[:1] == ["rescue"]], [])
 
     def test_reaper_skips_rescue_when_synced(self):
         r = self.run_wrapper("--omit-harness-cli", env={"STUB_SYNCED": "1"})

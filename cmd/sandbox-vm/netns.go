@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -38,7 +39,17 @@ func startNetns(runDir, self string) (*netns, error) {
 	pidFile := filepath.Join(runDir, "holder.pid")
 	holder := exec.Command("unshare", "--user", "--map-root-user", "--net", "--mount", "--fork", "--kill-child", "--",
 		"sh", "-c", `echo $$ >"$1"; exec sleep infinity`, "sh", pidFile)
-	holder.Stderr = os.Stderr
+	// The run's processes form a group of their own, led by the holder: the
+	// runner's group kill (a pipes-mode cancel) reaches only sandbox-vm,
+	// which then hangs up the guest and syncs while the VM still runs
+	// (review 3, I1). The reaper ends this group.
+	holder.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	netLog, err := os.OpenFile(filepath.Join(runDir, "netns.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer netLog.Close()
+	holder.Stderr = netLog
 	if err := holder.Start(); err != nil {
 		return nil, fmt.Errorf("netns holder: %w", err)
 	}
@@ -61,7 +72,8 @@ func startNetns(runDir, self string) (*netns, error) {
 	// measured, and let the namespace reach the host's loopback services).
 	n.pasta = exec.Command("pasta", "--config-net", "--foreground", "--quiet",
 		"-t", "none", "-u", "none", "-T", "none", "-U", "none", strconv.Itoa(n.HolderPID))
-	n.pasta.Stderr = os.Stderr
+	n.pasta.Stderr = netLog
+	n.pasta.SysProcAttr = n.groupAttr()
 	if err := n.pasta.Start(); err != nil {
 		n.Close()
 		return nil, fmt.Errorf("pasta: %w", err)
@@ -77,6 +89,14 @@ func startNetns(runDir, self string) (*netns, error) {
 	n.Close()
 	return nil, errors.New("pasta did not configure the namespace")
 }
+
+// groupAttr puts a long-lived child into the run's process group.
+func (n *netns) groupAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{Setpgid: true, Pgid: n.holder.Process.Pid}
+}
+
+// Pgid is the run's process group (the holder leads it).
+func (n *netns) Pgid() int { return n.holder.Process.Pid }
 
 // command runs name inside the run's namespaces, as their root.
 func (n *netns) command(name string, args ...string) *exec.Cmd {
@@ -184,6 +204,7 @@ func startProxy(n *netns, runDir, self, proxyBin, logPath string, env []string, 
 	cmd.Env = append(append([]string{}, env...), "PATH="+os.Getenv("PATH"), "SANDBOX_PROXY_BIND="+tapHost,
 		"SANDBOX_PROXY_PORT="+strconv.Itoa(port), "SANDBOX_VM_TEST_MAIN="+os.Getenv("SANDBOX_VM_TEST_MAIN"))
 	cmd.Stdout, cmd.Stderr = logf, logf
+	cmd.SysProcAttr = n.groupAttr()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

@@ -207,7 +207,20 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, 
 	case code = <-exited:
 		waitTimeout(&outWG, 2*time.Second) // what it printed precedes the sync
 	case <-hangup:
+		// Stop the agent before the scan, so what it writes on its way out is
+		// in the sync and nothing is read half-written (review 3, I2): a
+		// short grace for its hangup handler, then SIGKILL.
 		syscall.Kill(-p.PID, syscall.SIGHUP)
+		select {
+		case code = <-exited:
+		case <-time.After(300 * time.Millisecond):
+			syscall.Kill(-p.PID, syscall.SIGKILL)
+			select {
+			case code = <-exited:
+			case <-time.After(time.Second):
+			}
+		}
+		waitTimeout(&outWG, 500*time.Millisecond)
 	}
 	if err := syncOut(send, m.Worktree, rec, m.SyncLimit); err != nil {
 		return code, err
