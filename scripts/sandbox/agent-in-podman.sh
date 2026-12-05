@@ -27,9 +27,57 @@
 # full-removal option (no harness-cli in the container at all). See README.md.
 set -euo pipefail
 
+HOME_DIR="${HOME:-/home/$(id -un)}"
+sandbox_dir=$(dirname "$(readlink -f "$0")")
+# The harness's own directories on the host (harness_cache_dir,
+# harness_state_dir, harness_config_dir): everything this wrapper keeps in the
+# home goes under them.
+. "$sandbox_dir/../harness_dirs.sh"
+harness_dirs "$HOME_DIR"
+
+# The settings file, read on every start so a setting changes without
+# restarting the runner: ~/.config/harness/sandbox.conf, one KEY=VALUE per
+# line, # comments. Never sourced: a value is taken as it is (a leading ~/
+# becomes the home). Only the settings below are taken, a runner env variable
+# of the same name wins (set but empty included), and what is read stays a
+# shell variable, not exported: the env is forwarded into the container by
+# prefix. docs/sandbox-features.md "Settings file".
+sandbox_settings=(HARNESS_SANDBOX_CLAUDE_TOKEN_FILE HARNESS_SANDBOX_CPUS HARNESS_SANDBOX_FC_KERNEL
+  HARNESS_SANDBOX_FIRECRACKER HARNESS_SANDBOX_HOST_HTTP HARNESS_SANDBOX_IMAGE HARNESS_SANDBOX_ISOLATED_SEED
+  HARNESS_SANDBOX_KVM HARNESS_SANDBOX_MEMORY HARNESS_SANDBOX_MEMORY_ROOTS HARNESS_SANDBOX_OPENCODE_BIN
+  HARNESS_SANDBOX_PIDS HARNESS_SANDBOX_PI_PKG HARNESS_SANDBOX_REAPER_RM_SECONDS HARNESS_SANDBOX_RELAY_BIN
+  HARNESS_SANDBOX_RUNSC HARNESS_SANDBOX_RUN_ARCHIVE HARNESS_SANDBOX_TOOLCHAINS HARNESS_SANDBOX_VM_BIN
+  HARNESS_SANDBOX_VM_INIT SANDBOX_PROXY_ALLOW)
+sandbox_conf="$harness_config_dir/sandbox.conf"
+sandbox_conf_count=0
+if [ -e "$sandbox_conf" ]; then
+  [ -r "$sandbox_conf" ] || { echo "[agent-in-podman] cannot read $sandbox_conf" >&2; exit 2; }
+  conf_n=0
+  while IFS= read -r conf_line || [ -n "$conf_line" ]; do
+    conf_n=$((conf_n + 1))
+    conf_line="${conf_line#"${conf_line%%[![:space:]]*}"}"
+    case "$conf_line" in ""|"#"*) continue ;; esac
+    conf_key=${conf_line%%=*} conf_val=${conf_line#*=}
+    if [ "$conf_key" = "$conf_line" ] || [[ ! "$conf_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      echo "[agent-in-podman] $sandbox_conf:$conf_n: not KEY=VALUE" >&2
+      exit 2
+    fi
+    conf_known=0
+    for k in "${sandbox_settings[@]}"; do [ "$k" = "$conf_key" ] && conf_known=1; done
+    [[ "$conf_key" =~ ^HARNESS_SANDBOX_AGENT_DOMAINS_[A-Z0-9_]+$ ]] && conf_known=1
+    if [ "$conf_known" != 1 ]; then
+      echo "[agent-in-podman] warning: $sandbox_conf:$conf_n: $conf_key is not a sandbox setting; ignored" >&2
+      continue
+    fi
+    [ -n "${!conf_key+x}" ] && continue    # the runner's env (or an earlier line) wins
+    case "$conf_val" in "~/"*) conf_val="$HOME_DIR/${conf_val#\~/}" ;; esac
+    printf -v "$conf_key" '%s' "$conf_val"
+    sandbox_conf_count=$((sandbox_conf_count + 1))
+  done <"$sandbox_conf"
+fi
+
 IMAGE="${HARNESS_SANDBOX_IMAGE:-harness-agent-sandbox:latest}"
 WT="$PWD"                                  # the runner sets cwd to the worktree
-HOME_DIR="${HOME:-/home/$(id -un)}"
 
 # Consume our own control flags from the arg stream (NOT agent flags, so they
 # must not reach the agent). Pass them via `--agent-arg` / runner `--agent-args`:
@@ -230,12 +278,6 @@ no_proxy_log=0
 declare -a ARGS=() allow_domains=()
 want_agent=0
 toolchain_names=""
-sandbox_dir=$(dirname "$(readlink -f "$0")")
-# The harness's own directories on the host (harness_cache_dir,
-# harness_state_dir, harness_config_dir): everything this wrapper keeps in the
-# home goes under them.
-. "$sandbox_dir/../harness_dirs.sh"
-harness_dirs "$HOME_DIR"
 # The host-side sandbox-connect-proxy: the credential relay and the host-http
 # pipe (both started below), and the host-http spec check.
 relay_bin="${HARNESS_SANDBOX_RELAY_BIN:-$sandbox_dir/../../bin/sandbox-connect-proxy}"
@@ -1891,7 +1933,9 @@ if [ -n "$host_http_spec" ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+conf_summary=""
+[ "$sandbox_conf_count" -gt 0 ] && conf_summary=" conf=$sandbox_conf_count"
+summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 

@@ -2,6 +2,34 @@
 
 For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/sandbox/README.md).
 
+## Settings file (`~/.config/harness/sandbox.conf`)
+
+Every `HARNESS_SANDBOX_*` setting below (and `SANDBOX_PROXY_ALLOW`) can be
+written in `~/.config/harness/sandbox.conf` instead of the runner's
+environment. The wrapper reads the file on every start, so a change applies to
+the next task without restarting the runner:
+
+```
+# ~/.config/harness/sandbox.conf
+HARNESS_SANDBOX_MEMORY=4g
+HARNESS_SANDBOX_FIRECRACKER=~/.local/opt/firecracker/v1.18.0/firecracker
+```
+
+- One `KEY=VALUE` per line; `#` lines and blank lines are skipped. The file is
+  never run as a shell script: a value is taken as it is, except that a
+  leading `~/` becomes the home directory.
+- A variable of the same name in the runner's environment wins, even when it
+  is set to the empty string (`HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=` keeps
+  meaning "none"). Use the environment to give one slot a different value.
+- A line that is not `KEY=VALUE`, or a file that cannot be read, exits 2
+  naming the line. A key that is not a sandbox setting (a typo, `PATH`) is
+  ignored with a warning in the runner log.
+- What the file sets is not passed into the container's environment.
+- The runner log's line adds `conf=<n>` when the file set n settings.
+- The file is the host user's, like the runner's environment: a sandboxed
+  agent cannot write it; an agent running on the host unsandboxed can, as it
+  can the runner's unit.
+
 ## Selected memory (`--memory-seed=DIR`, opt-in)
 
 Pass an existing memory/wiki directory for this task with
@@ -280,9 +308,10 @@ Stage 1 runs the `bash` agent only, and needs `--agent-arg
 **Install.** Take the Firecracker release binary
 (`firecracker-v1.18.0-<arch>.tgz` from GitHub releases, checksum verified) and
 a guest kernel (the Firecracker CI's `vmlinux-6.1.*` was measured), and point
-the runner at them with `HARNESS_SANDBOX_FIRECRACKER=/path/to/firecracker` (or
-put `firecracker` on its `PATH`) and `HARNESS_SANDBOX_FC_KERNEL=/path/to/vmlinux`
-(required). It also needs a usable `/dev/kvm` (readable and writable by the
+the wrapper at them with `HARNESS_SANDBOX_FIRECRACKER=/path/to/firecracker` (or
+put `firecracker` on the runner's `PATH`) and `HARNESS_SANDBOX_FC_KERNEL=/path/to/vmlinux`
+(required), in the [settings file](#settings-file-configharnesssandboxconf)
+(no runner restart) or the runner's environment. It also needs a usable `/dev/kvm` (readable and writable by the
 user), `pasta`, `nft`, `unshare`, `nsenter`, `ip`, `mkfs.ext4`, `debugfs` and
 `e2fsck` on `PATH`, Landlock in the host kernel, and `make build` (it builds
 `bin/sandbox-vm` and the static guest helper `bin/sandbox-vm-init`). A missing
