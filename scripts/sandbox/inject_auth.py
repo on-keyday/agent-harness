@@ -2,7 +2,7 @@
 agent's credential and write the config that points the agent at the
 in-container injector (cmd/sandbox-connect-proxy/inject.go) instead.
 
-    inject_auth.py pi --agent-dir ~/.pi/agent --config-out FILE --port 18081
+    inject_auth.py pi --agent-dir ~/.pi/agent --config-out FILE --port 18081 [--host ADDR]
 
 On success FILE holds the agent's config and stdout carries two lines: the
 upstream origin the injector forwards to, then the credential. stdout is read
@@ -47,7 +47,7 @@ def _load(path, what):
         raise Refusal(f"cannot read {what} {path}: {e}")
 
 
-def pi(agent_dir, port):
+def pi(agent_dir, port, host="127.0.0.1"):
     """Return (config, upstream origin, key) for pi's default provider.
 
     pi resolves a provider's credential from auth.json first and falls back
@@ -83,7 +83,7 @@ def pi(agent_dir, port):
     u = urlsplit(base)
     if u.scheme != "https" or not u.netloc:
         raise Refusal(f"{provider} base URL {base} is not https")
-    prov["baseUrl"] = f"http://127.0.0.1:{port}{u.path.rstrip('/')}"
+    prov["baseUrl"] = f"http://{host}:{port}{u.path.rstrip('/')}"
     prov["apiKey"] = PLACEHOLDER
     return config, f"https://{u.netloc}", key
 
@@ -125,6 +125,9 @@ def main(argv=None):
     p.add_argument("--agent-dir", required=True, type=Path)
     p.add_argument("--config-out", required=True, type=Path)
     p.add_argument("--port", required=True, type=int)
+    # Where the injector listens: the container's loopback, or the tap
+    # address under --runtime=firecracker.
+    p.add_argument("--host", default="127.0.0.1")
     c = sub.add_parser("claude")
     c.add_argument("--credentials", required=True, type=Path)
     args = ap.parse_args(argv)
@@ -132,7 +135,7 @@ def main(argv=None):
         if args.agent == "claude":
             sys.stdout.write("".join(f"{e}\n" for e in claude(args.credentials)))
             return 0
-        config, upstream, key = pi(args.agent_dir, args.port)
+        config, upstream, key = pi(args.agent_dir, args.port, args.host)
     except Refusal as e:
         print(f"[inject_auth] {e}", file=sys.stderr)
         return 2

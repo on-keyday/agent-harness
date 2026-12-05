@@ -8,6 +8,8 @@ docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md.
 import json
 import os
 import subprocess
+import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -44,9 +46,17 @@ elif cmd == "run":
         f.write(str(os.getpgrp()) + "\\n")
     if os.environ.get("STUB_CONNECTED", "1") == "1":
         open(os.path.join(c["run_dir"], "connected"), "w").close()
+    if os.environ.get("STUB_STATE") == "1":
+        open(os.path.join(c["run_dir"], "state.ext4"), "w").write("img")
     if os.environ.get("STUB_SYNCED") == "1":
         open(os.path.join(c["run_dir"], "synced"), "w").close()
     sys.exit(int(os.environ.get("STUB_RUN_RC", "0")))
+elif cmd == "extract":
+    if os.environ.get("STUB_EXTRACT_RC", "0") != "0":
+        sys.exit(int(os.environ["STUB_EXTRACT_RC"]))
+    out = sys.argv[sys.argv.index("--out") + 1]
+    os.makedirs(out)
+    open(os.path.join(out, "from-guest"), "w").write("g")
 elif cmd == "rescue":
     if os.environ.get("STUB_RESCUE_RC", "0") != "0":
         print("rescue failed (stub)")
@@ -135,7 +145,9 @@ class FirecrackerTests(unittest.TestCase):
         seed.mkdir()
         (seed / "MEMORY.md").write_text("x")
         cases = [
-            ("agent", ["--sandbox-agent", "claude", "--omit-harness-cli"], {}, None, "bash"),
+            ("agent", ["--sandbox-agent", "codex", "--omit-harness-cli"], {}, None, "codex"),
+            ("agent agy", ["--sandbox-agent", "agy", "--omit-harness-cli"], {}, None, "agy"),
+            ("agent kiro", ["--sandbox-agent", "kiro", "--omit-harness-cli"], {}, None, "kiro"),
             ("mount-auth", ["--mount-auth", "--omit-harness-cli"], {}, None, "--mount-auth"),
             ("history-window", ["--history-window", "--omit-harness-cli"], {}, None, "--history-window"),
             ("token-auth", ["--token-auth", "--omit-harness-cli"], {}, None, "--token-auth"),
@@ -320,6 +332,183 @@ class FirecrackerTests(unittest.TestCase):
         self.assertEqual((c["programs"], c["pass_env"]), ([], []))
         self.assertNotIn("server", c)
         self.assertIn(" harness-cli=off ", self.summary(r))
+
+
+    # --- stage 2b: claude, pi, opencode ---------------------------------
+
+    def agents_home(self):
+        """Host state for the three agents, a relay stand-in, the binaries."""
+        if getattr(self, "_agents_env", None):
+            return dict(self._agents_env)
+        h = self.tmp
+        (h / ".claude/skills/s").mkdir(parents=True)
+        (h / ".claude/skills/s/SKILL.md").write_text("skill")
+        (h / ".claude/.credentials.json").write_text(json.dumps({"claudeAiOauth": {
+            "accessToken": "real-access", "refreshToken": "real-refresh", "subscriptionType": "max", "rateLimitTier": "t"}}))
+        (h / ".claude/settings.json").write_text('{"host": "settings"}')
+        (h / ".claude/CLAUDE.md").write_text("# host")
+        (h / ".claude/projects/p").mkdir(parents=True)
+        (h / ".claude/projects/p/conv.jsonl").write_text("{}")
+        (h / ".claude.json").write_text('{"host": "state"}')
+        bin_dir = h / ".local/bin"
+        bin_dir.mkdir(parents=True)
+        for name in ("claude", "codex", "agy", "kiro-cli"):
+            (bin_dir / name).write_text("#!/bin/sh\n")
+            (bin_dir / name).chmod(0o755)
+        pkg = h / "pi-pkg"
+        (pkg / "dist/bundle").mkdir(parents=True)
+        (pkg / "dist/bundle/cli.js").write_text("#!/bin/sh\n")
+        (pkg / "dist/bundle/cli.js").chmod(0o755)
+        (h / ".pi/agent/bin").mkdir(parents=True)
+        (h / ".pi/agent/auth.json").write_text(json.dumps({"openrouter": {"type": "api_key", "key": "SECRET-PI-KEY"}}))
+        (h / ".pi/agent/settings.json").write_text(json.dumps({"defaultProvider": "openrouter"}))
+        (h / ".pi/agent/sessions/s").mkdir(parents=True)
+        oc = self.tmp / "opencode-bin/opencode"
+        oc.parent.mkdir()
+        oc.write_text("#!/bin/sh\n")
+        oc.chmod(0o755)
+        for rel in (".config/opencode", ".cache/opencode", ".local/state/opencode", ".local/share/opencode/storage", ".local/share/opencode/snapshot"):
+            (h / rel).mkdir(parents=True, exist_ok=True)
+        (h / ".config/opencode/opencode.json").write_text("{}")
+        (h / ".cache/opencode/x").write_text("x")
+        (h / ".local/state/opencode/model.json").write_text("{}")
+        (h / ".local/share/opencode/opencode.db").write_text("sessions")
+        (h / ".local/share/opencode/auth.json").write_text('{"k": "v"}')
+        relay = self.stubs / "fake-relay"
+        relay.write_text(f"#!{sys.executable}\n" + (
+            "import os,socket,sys,time\n"
+            "a = sys.argv[1:]\n"
+            "if not a or a[0] != 'relay': sys.exit(0)\n"
+            "s = socket.socket(socket.AF_UNIX); s.bind(a[a.index('--socket') + 1])\n"
+            "ppid = int(a[a.index('--parent-pid') + 1])\n"
+            "while True:\n"
+            "    try: os.kill(ppid, 0)\n"
+            "    except OSError: break\n"
+            "    time.sleep(0.05)\n"))
+        relay.chmod(0o755)
+        self._agents_env = {"HARNESS_SANDBOX_RELAY_BIN": str(relay), "HARNESS_SANDBOX_PI_PKG": str(pkg),
+                            "HARNESS_SANDBOX_OPENCODE_BIN": str(oc)}
+        return dict(self._agents_env)
+
+    def run_agent(self, agent, *args, env=None):
+        e = self.agents_home()
+        e.update(env or {})
+        return self.run_wrapper("--sandbox-agent", agent, "--omit-harness-cli", *args, env=e)
+
+    def staged(self):
+        return Path(self.config()["state_dir"])
+
+    def test_resume_refused(self):
+        for agent, arg in (("claude", "--continue"), ("opencode", "-c"), ("pi", "--resume")):
+            with self.subTest(agent):
+                if self.log.exists():
+                    self.log.unlink()
+                r = self.run_agent(agent, arg, "x")
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn(arg, r.stderr)
+                self.assertEqual([c for c in self.calls() if c[:1] == ["run"]], [])
+
+    def test_claude_default(self):
+        r = self.run_agent("claude", "-p", "hi")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = self.config()
+        self.assertIn({"host": str((self.tmp / ".local/bin/claude").resolve()), "guest": "/usr/local/bin/claude"}, c["programs"])
+        st = self.staged()
+        self.assertEqual((st / ".claude.json").read_text(), '{"host": "state"}')
+        self.assertEqual((st / ".claude/settings.json").read_text(), '{"host": "settings"}')
+        self.assertEqual((st / ".claude/skills/s/SKILL.md").read_text(), "skill")
+        self.assertFalse((st / ".claude/projects/p").exists(), "a conversation was copied")
+        self.assertFalse((st / ".claude/.credentials.json").exists(), "the credential was copied")
+        self.assertIn("ANTHROPIC_BASE_URL=http://169.254.200.1:18081", c["env"])
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-sandbox-placeholder", c["env"])
+        self.assertIn("SANDBOX_INJECT_UPSTREAM=unix:/run/harness-relay/sock", c["proxy_env"])
+        self.assertIn("SANDBOX_INJECT_PORT=18081", c["proxy_env"])
+        self.assertFalse(any(e.startswith("SANDBOX_INJECT") for e in c["env"]), c["env"])
+        self.assertTrue(c["relay_socket"].endswith("/sock") and os.path.isabs(c["relay_socket"]), c["relay_socket"])
+        self.assertEqual(c["inject_port"], 18081)
+        self.assertEqual(c["proxy_pass_env"], [])
+        self.assertIn(" auth=inject", self.summary(r))
+
+    def test_pi_key_by_name(self):
+        r = self.run_agent("pi", "-p", "hi")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = self.config()
+        self.assertEqual(c["proxy_pass_env"], ["SANDBOX_INJECT_KEY"])
+        self.assertNotIn("SECRET-PI-KEY", Path(str(self.log) + ".runcfg").read_text())
+        for f in self.staged().rglob("*"):
+            if f.is_file():
+                self.assertNotIn("SECRET-PI-KEY", f.read_text(errors="replace"), f)
+        models = json.loads((self.staged() / ".pi/agent/models.json").read_text())
+        self.assertEqual(models["providers"]["openrouter"]["baseUrl"], "http://169.254.200.1:18081/api/v1")
+        pkg = str((self.tmp / "pi-pkg").resolve())
+        self.assertIn({"host": pkg, "guest": pkg}, c["programs"])
+        self.assertTrue((self.staged() / ".pi/agent/settings.json").exists())
+        self.assertFalse((self.staged() / ".pi/agent/sessions/s").exists(), "a session was copied")
+        self.assertIn("SANDBOX_INJECT_UPSTREAM=https://openrouter.ai", c["proxy_env"])
+
+    def test_opencode_default_copy(self):
+        r = self.run_agent("opencode", "run", "hi")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        st = self.staged()
+        for rel in (".config/opencode/opencode.json", ".cache/opencode/x", ".local/state/opencode/model.json",
+                    ".local/share/opencode/auth.json"):
+            self.assertTrue((st / rel).is_file(), rel)
+        for rel in ("opencode.db", "storage", "snapshot"):
+            self.assertFalse((st / ".local/share/opencode" / rel).exists(), rel)
+        self.assertEqual(self.config()["inject_port"], 0)
+        (self.tmp / ".local/share/opencode/auth.json").unlink()
+        r = self.run_agent("opencode", "run", "hi")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.staged() / ".local/share/opencode").exists())
+
+    def test_isolated_seed_only(self):
+        seed = self.tmp / "seed"
+        (seed / ".claude").mkdir(parents=True)
+        (seed / ".claude/settings.json").write_text('{"seed": 1}')
+        r = self.run_agent("claude", "--isolated-state", "-p", "hi", env={"HARNESS_SANDBOX_ISOLATED_SEED": str(seed)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c, st = self.config(), self.staged()
+        self.assertEqual((st / ".claude/settings.json").read_text(), '{"seed": 1}')
+        self.assertFalse((st / ".claude/skills").exists(), "a host skill came in")
+        self.assertEqual((c["relay_socket"], c["inject_port"]), ("", 0))
+        r = self.run_agent("claude", "--isolated-state", "--inject-auth", "-p", "hi",
+                           env={"HARNESS_SANDBOX_ISOLATED_SEED": str(seed)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.config()["inject_port"], 18081)
+
+    def test_state_staging_bound(self):
+        self.agents_home()
+        big = self.tmp / "big"
+        with open(big, "wb") as f:
+            f.truncate(5 << 30)
+        (self.tmp / ".claude/skills/huge").symlink_to(big)
+        r = self.run_agent("claude", "-p", "hi")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("skills", r.stderr)
+        self.assertFalse(self.runs_dir().exists() and any(self.runs_dir().iterdir()))
+
+    def test_translator_refuses_unknown(self):
+        r = self.run_agent("claude", "-p", "hi", env={"SANDBOX_VM_TEST_AUTH_EXTRA": "--mount=type=tmpfs"})
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("--mount=type=tmpfs", r.stderr)
+        self.assertEqual([c for c in self.calls() if c[:1] == ["run"]], [])
+
+    def test_state_archive(self):
+        arch = self.tmp / "archive"
+        r = self.run_agent("claude", "--isolated-state", "--inject-auth", "-p", "hi",
+                           env={"HARNESS_SANDBOX_RUN_ARCHIVE": str(arch), "STUB_STATE": "1", "STUB_SYNCED": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.wait_for(lambda: any(arch.glob("*/state.tar"))), list(arch.rglob("*")))
+        with tarfile.open(next(arch.glob("*/state.tar"))) as t:
+            self.assertIn("./from-guest", t.getnames())
+        r = self.run_agent("claude", "--isolated-state", "--inject-auth", "-p", "hi",
+                           env={"HARNESS_SANDBOX_RUN_ARCHIVE": str(arch), "STUB_STATE": "1", "STUB_SYNCED": "1", "STUB_EXTRACT_RC": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        run_dir = Path(self.config()["run_dir"])
+        self.assertTrue(self.wait_for(lambda: not run_dir.exists()), "run dir left")
+        kept = [d for d in arch.iterdir() if (d / "state.ext4").exists()]
+        self.assertEqual(len(kept), 1, list(arch.rglob("*")))
+        self.assertIn("state", (kept[0] / "run.txt").read_text())
 
 
 if __name__ == "__main__":

@@ -456,6 +456,9 @@ fi
 # refusal leaves nothing behind. PODMAN_GLOBAL holds podman's GLOBAL flags (they
 # go before `run`); SCOPE, when set, is the command podman is exec'd under.
 runtime="${runtime_flag:-runc}"
+# Where the credential injector listens, as the agent is pointed at it: the
+# container's loopback, or the tap address under firecracker (set below).
+inject_host=127.0.0.1
 runsc_bin=""
 # From systemd 254 systemd-run expands ${NAME} in the command it runs, a
 # scope's included (measured on 262: an argument `${X}` arrived empty), so a
@@ -585,7 +588,11 @@ case "$runtime" in
     # The guest's side of the tap, where the proxy and the injector listen
     # (cmd/sandbox-vm/netns.go tapHost; TestWrapperTapHostMatches pins them).
     fc_tap_host=169.254.200.1
-    [ "$AGENT" = bash ] || fc_refuse "only the bash agent runs under it yet (stage 1), not $AGENT"
+    case "$AGENT" in
+      bash|claude|pi|opencode) ;;
+      *) fc_refuse "only bash, claude, pi and opencode run under it yet, not $AGENT" ;;
+    esac
+    inject_host="$fc_tap_host"
     [ "$mount_auth" = 1 ] && fc_refuse "--mount-auth is not supported yet"
     [ "$token_auth" = 1 ] && fc_refuse "--token-auth is not supported yet"
     [ "$history_window" = 1 ] && fc_refuse "--history-window is not supported yet"
@@ -779,7 +786,12 @@ fi
 #   A_INJECT_SYNC    "<copied file>:<key>,<key>": keys of an A_INJECT_COPY file
 #                    the reaper carries back to the host file while the
 #                    container runs (config_sync.py)
-declare -a A_CONFIG_MOUNTS=() A_ALWAYS_ENV=() A_FW_ENV=() A_RO_MOUNTS=()
+# --runtime=firecracker field (its state is a copy, never a mount):
+#   A_COPY           paths relative to the home copied in where podman's
+#                    default would mount A_CONFIG_MOUNTS: the configuration
+#                    without the session store (spec D24); agents that inject
+#                    take their injection lists instead
+declare -a A_CONFIG_MOUNTS=() A_ALWAYS_ENV=() A_FW_ENV=() A_RO_MOUNTS=() A_COPY=()
 declare -a A_HISTORY_ROOTS=() A_HISTORY_ROOT_FILES=() A_CRED_FILES=() A_RO_CONFIG=() A_RO_DIRS=() A_SHARED_DIRS=()
 declare -a A_INJECT_ENV=() A_INJECT_COPY=() A_INJECT_RO=() A_INJECT_SYNC=() A_RESUME_ARGS=()
 A_EPHEMERAL_HOME=""
@@ -835,7 +847,7 @@ case "$AGENT" in
     A_INJECT_VIA=relay
     A_INJECT_UPSTREAM=https://api.anthropic.com
     A_INJECT_CREDS=.claude/.credentials.json
-    A_INJECT_ENV=( "ANTHROPIC_BASE_URL=http://127.0.0.1:$inject_port" CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-sandbox-placeholder )
+    A_INJECT_ENV=( "ANTHROPIC_BASE_URL=http://$inject_host:$inject_port" CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-sandbox-placeholder )
     A_INJECT_COPY=( .claude.json .claude/settings.json )
     A_INJECT_RO=( .claude/CLAUDE.md .claude/skills .claude/agents .claude/commands .claude/hooks .claude/plugins )
     # What /model and /effort save as the default (measured: nothing else
@@ -977,6 +989,9 @@ case "$AGENT" in
     # was reached. Add a host when the proxy refuses it BY NAME — that is how
     # this entry was built — rather than pre-allowing providers on a guess.
     A_DOMAINS="opencode.ai,models.opencode.ai"
+    # Under firecracker: everything above but the session store (opencode.db,
+    # storage/, snapshot/ in ~/.local/share/opencode), the login kept (D24).
+    A_COPY=( .config/opencode .cache/opencode .local/state/opencode .local/share/opencode/auth.json )
     A_RESUME_ARGS=( --continue -c --session -s )
     A_HOME="$HOME_DIR"
     ;;
@@ -1247,6 +1262,15 @@ elif [ -n "$isolated_seed" ]; then
   echo "[agent-in-podman] HARNESS_SANDBOX_ISOLATED_SEED ignored without --isolated-state (the host's config is mounted)" >&2
   isolated_seed=""
 fi
+# The VM carries no conversation in, whatever the flags (spec Req 5).
+if [ "$runtime" = firecracker ]; then
+  for a in "$@"; do
+    [ "$a" = -- ] && break
+    for r in "${A_RESUME_ARGS[@]}"; do
+      case "$a" in "$r"|"$r"=*) fc_refuse "$a resumes an earlier session, and the VM carries no conversation in yet (stage 5)" ;; esac
+    done
+  done
+fi
 auth_mode="mount"
 if [ "$token_auth" = 1 ]; then
   if [ -z "$TOKEN_FILE" ]; then
@@ -1300,9 +1324,17 @@ else
   # Mount every config path the table names, skipping ones the host lacks (a
   # missing ~/.claude.json is normal on a fresh login; podman would otherwise
   # create it as a DIRECTORY and claude would fail to parse it).
-  for cfg in "${A_CONFIG_MOUNTS[@]}"; do
-    [ -e "$cfg" ] && AUTH+=( -v "$cfg:$cfg" )
-  done
+  if [ "$runtime" = firecracker ] && [ "${#A_CONFIG_MOUNTS[@]}" -gt 0 ]; then
+    # Copied into the state disk, not mounted (D24, D25): A_COPY's paths.
+    auth_mode="copy"
+    for x in "${A_COPY[@]}"; do
+      [ -e "$HOME_DIR/$x" ] && AUTH+=( -v "$HOME_DIR/$x:$AGENT_HOME/$x" )
+    done
+  else
+    for cfg in "${A_CONFIG_MOUNTS[@]}"; do
+      [ -e "$cfg" ] && AUTH+=( -v "$cfg:$cfg" )
+    done
+  fi
   # An agent with nothing to mount has no auth at all (bash). Reporting "mount"
   # there would put a credential-exposure mode in the log line for a container
   # that exposes no credentials.
@@ -1449,7 +1481,8 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
   elif [ "$inject" = 1 ]; then
     inject_cfg=$(mktemp "${TMPDIR:-/tmp}/harness-sandbox-inject.XXXXXX")
     if ! inject_out=$(python3 "$(dirname "$(readlink -f "$0")")/inject_auth.py" "$A_INJECT" \
-          --agent-dir "$HOME_DIR/$(dirname "$A_INJECT_CONFIG")" --config-out "$inject_cfg" --port "$inject_port"); then
+          --agent-dir "$HOME_DIR/$(dirname "$A_INJECT_CONFIG")" --config-out "$inject_cfg" --port "$inject_port" \
+          --host "$inject_host"); then
       rm -f "$inject_cfg"
       echo "[agent-in-podman] --inject-auth: cannot inject $AGENT's credential (above); pass --mount-auth to mount it instead" >&2
       exit 2
@@ -1504,6 +1537,9 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
     # The state sits at the root's top level, which the container never sees.
     sync_helper="$(dirname "$(readlink -f "$0")")/config_sync.py"
     n=0
+    # Under firecracker nothing goes back (spec Req 5): the VM's copy is on
+    # its state disk, never this one.
+    [ "$runtime" = firecracker ] && A_INJECT_SYNC=()
     for e in "${A_INJECT_SYNC[@]}"; do
       rel="${e%%:*}" keys="${e#*:}" st="$history_root/sync-$n.json"
       [ -f "$history_root/$rel" ] || continue
@@ -1530,7 +1566,8 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
   fi
   # Parents before what sits inside them: the config root, then the window in it.
   for x in "${root_dirs[@]}" "${root_files[@]}"; do AUTH+=( -v "$history_root/$x:$AGENT_HOME/$x" ); done
-  if [ "$isolated_state" != 1 ]; then
+  # Not under firecracker: no conversation enters the VM (spec Req 5).
+  if [ "$isolated_state" != 1 ] && [ "$runtime" != firecracker ]; then
     mkdir -p "$HOME_DIR/$hist_store"
     AUTH+=( -v "$hist_src:$AGENT_HOME/$hist_store" )
   fi
@@ -2038,10 +2075,20 @@ if [ "$runtime" = firecracker ]; then
     echo "[agent-in-podman] --runtime=firecracker: building the rootfs from $IMAGE failed" >&2
     exit 2
   fi
-  fc_run_dir="$fc_cache/runs/$fc_id"
-  if ! (umask 077 && mkdir -p -- "$fc_run_dir"); then
+  # One directory per run: the same task started twice in one second (a
+  # quick resume) gets a suffix, never the other run's disks and staged home.
+  fc_run_dir=""
+  mkdir -p -- "$fc_cache/runs" || true
+  for sfx in "" -2 -3 -4 -5 -6 -7 -8 -9; do
+    if (umask 077 && mkdir -- "$fc_cache/runs/$fc_id$sfx") 2>/dev/null; then
+      fc_id="$fc_id$sfx"
+      fc_run_dir="$fc_cache/runs/$fc_id"
+      break
+    fi
+  done
+  if [ -z "$fc_run_dir" ]; then
     undo_created
-    echo "[agent-in-podman] --runtime=firecracker: cannot make $fc_run_dir" >&2
+    echo "[agent-in-podman] --runtime=firecracker: cannot make a run directory under $fc_cache/runs" >&2
     exit 2
   fi
   fc_rescue="$harness_state_dir/sandbox/rescue/$fc_id"
@@ -2064,11 +2111,76 @@ if [ "$runtime" = firecracker ]; then
            "SANDBOX_AGENT=$AGENT" "SANDBOX_AGENT_BIN=$A_CONTAINER_BIN" "SANDBOX_HISTORY=$history_mode"
            "SANDBOX_USERNS=$userns_mode" "${A_FW_ENV[@]}" )
   [ -t 0 ] && fc_env+=( "TERM=${TERM:-xterm}" )
+  # What enters the VM per agent (spec D25): the lists the podman path built
+  # (AUTH, HOSTBIN), translated (plan 2b ruling T5) into the state disk's
+  # staged home, the guest's env, the proxy's env and by-name env, the relay
+  # socket and the programs. A form this does not know stops the run.
+  fc_bad() { undo_created; echo "[agent-in-podman] --runtime=firecracker: $1" >&2; exit 2; }
+  declare -a fc_auth=( "${AUTH[@]}" ) fc_copy_src=() fc_copy_rel=() fc_prog_host=() fc_prog_guest=() fc_proxy_pass=()
+  [ -n "${SANDBOX_VM_TEST_AUTH_EXTRA:-}" ] && fc_auth+=( "$SANDBOX_VM_TEST_AUTH_EXTRA" ) # test seam
+  fc_relay="" fc_inject_port=0
+  for ((i = 0; i < ${#fc_auth[@]}; i++)); do
+    t="${fc_auth[$i]}" v="${fc_auth[$((i + 1))]:-}"
+    case "$t" in
+      -v)
+        i=$((i + 1)); spec="${v%:ro}"; src="${spec%%:*}"; dst="${spec#*:}"
+        case "$dst" in
+          /run/harness-relay/sock) fc_relay="$src" ;;
+          "$AGENT_HOME"/*) fc_copy_src+=( "$src" ); fc_copy_rel+=( "${dst#"$AGENT_HOME"/}" ) ;;
+          *) fc_bad "cannot carry the mount $v into the VM" ;;
+        esac ;;
+      --env)
+        i=$((i + 1))
+        case "$v" in
+          SANDBOX_INJECT_KEY) fc_proxy_pass+=( "$v" ) ;;
+          SANDBOX_INJECT_UPSTREAM=*) fc_proxy_env+=( "$v" ); fc_inject_port="$inject_port" ;;
+          SANDBOX_INJECT_*=*) fc_proxy_env+=( "$v" ) ;;
+          *=*) fc_env+=( "$v" ) ;;
+          *) fc_bad "cannot carry the environment name $v into the VM" ;;
+        esac ;;
+      *) fc_bad "cannot carry $t into the VM" ;;
+    esac
+  done
+  for ((i = 0; i < ${#HOSTBIN[@]}; i++)); do
+    t="${HOSTBIN[$i]}" v="${HOSTBIN[$((i + 1))]:-}"
+    case "$t" in
+      -v) i=$((i + 1)); spec="${v%:ro}"; fc_prog_host+=( "${spec%%:*}" ); fc_prog_guest+=( "${spec#*:}" ) ;;
+      --env) i=$((i + 1)); fc_env+=( "$v" ) ;;
+      *) fc_bad "cannot carry $t into the VM" ;;
+    esac
+  done
+  # The staged home (plan 2b rulings T1, T2): copies, symlinks followed (the
+  # guest could not follow one to a host path), bounded before copying.
+  fc_state=""
+  if [ "${#fc_copy_src[@]}" -gt 0 ]; then
+    fc_total=0 fc_big=0 fc_big_rel=""
+    for ((i = 0; i < ${#fc_copy_src[@]}; i++)); do
+      n=$(du -sbL -- "${fc_copy_src[$i]}" 2>/dev/null | cut -f1) || n=0
+      fc_total=$((fc_total + ${n:-0}))
+      if [ "${n:-0}" -gt "$fc_big" ]; then fc_big=$n fc_big_rel="${fc_copy_rel[$i]}"; fi
+    done
+    [ "$fc_total" -le $((4 << 30)) ] ||
+      fc_bad "the agent's state to copy in is $((fc_total >> 20)) MiB, over 4096 MiB; the largest entry is ~/$fc_big_rel ($((fc_big >> 20)) MiB)"
+    fc_state="$fc_run_dir/home"
+    for ((i = 0; i < ${#fc_copy_src[@]}; i++)); do
+      src="${fc_copy_src[$i]}" to="$fc_state/${fc_copy_rel[$i]}"
+      mkdir -p -- "$(dirname -- "$to")" || fc_bad "cannot stage ~/${fc_copy_rel[$i]}"
+      if [ -d "$src" ]; then
+        mkdir -p -- "$to" && cp -RL -- "$src/." "$to/"
+      else
+        cp -L -- "$src" "$to"
+      fi || fc_bad "cannot copy $src into the VM's state (above; a symlink that leads nowhere stops the copy)"
+    done
+    echo "[agent-in-podman] firecracker: state disk from ${#fc_copy_src[@]} entr$([ "${#fc_copy_src[@]}" = 1 ] && echo y || echo ies), $((fc_total >> 20)) MiB" >&2
+  fi
   fc_lists="$fc_run_dir/lists"
   mkdir -p "$fc_lists"
   printf '%s\0' /usr/local/bin/sandbox-agent-launch.sh "$@" >"$fc_lists/argv"
   printf '%s\0' "${fc_env[@]}" >"$fc_lists/env"
   printf '%s\0' "${fc_proxy_env[@]}" >"$fc_lists/proxy_env"
+  printf '%s\0' "${fc_proxy_pass[@]}" >"$fc_lists/proxy_pass_env"
+  printf '%s\0' "${fc_prog_host[@]}" >"$fc_lists/prog_host"
+  printf '%s\0' "${fc_prog_guest[@]}" >"$fc_lists/prog_guest"
   # harness-cli, and the HARNESS_* names (never their values: sandbox-vm
   # reads those from the environment this exec hands it).
   fc_hcli=""
@@ -2079,10 +2191,10 @@ if [ "$runtime" = firecracker ]; then
   fi
   if ! python3 - "$fc_run_dir" "$fc_lists" "$WT" "$common" "$fc_kernel" "$fc_bin" "$fc_rootfs" "$relay_bin" \
       "${proxy_log:-/dev/null}" "$fc_rescue" "${HARNESS_TASK_ID:-}" "$(id -u)" "$(id -g)" "$fc_vcpus" "$fc_mem_mib" \
-      "$AGENT_HOME" "$fc_writable" "$fc_cache" "$fc_hcli" "$fc_server" <<'PY'
+      "$AGENT_HOME" "$fc_writable" "$fc_cache" "$fc_hcli" "$fc_server" "$fc_state" "$fc_relay" "$fc_inject_port" <<'PY'
 import json, os, sys
 (run_dir, lists, wt, common, kernel, fc, rootfs, proxy, proxy_log, rescue, task, uid, gid, vcpus, mem,
- home, writable, cache, hcli, server) = sys.argv[1:]
+ home, writable, cache, hcli, server, state, relay, inject_port) = sys.argv[1:]
 def nul(name):
     data = open(os.path.join(lists, name), "rb").read().decode()
     return [x for x in data.split("\0") if x] if data else []
@@ -2093,7 +2205,10 @@ c = {"run_dir": run_dir, "worktree": os.path.realpath(wt), "git_common": os.path
      "writable": [w for w in writable.split(",") if w], "uid": int(uid), "gid": int(gid),
      "vcpus": int(vcpus), "mem_mib": int(mem), "proxy_port": 18080, "home": home, "byte_limit": 2 << 30,
      "cache": cache, "pass_env": nul("pass_env"),
-     "programs": [{"host": hcli, "guest": "/usr/local/bin/harness-cli"}] if hcli else []}
+     "programs": ([{"host": hcli, "guest": "/usr/local/bin/harness-cli"}] if hcli else [])
+                 + [{"host": os.path.realpath(h), "guest": g} for h, g in zip(nul("prog_host"), nul("prog_guest"))],
+     "state_dir": state, "relay_socket": relay, "inject_port": int(inject_port),
+     "proxy_pass_env": nul("proxy_pass_env")}
 if server:
     transport, proto, ip, port, ident, loop = server.split(" ")
     c["server"] = {"transport": transport, "proto": proto, "ip": "" if ip == "-" else ip, "port": int(port),
@@ -2247,7 +2362,21 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
   # The run archive: the isolated state as the run left it, and copies of the
   # logs; run.txt last, so its `container` line says the archive is complete.
   if [ -n "$run_dir" ]; then
-    if [ "$isolated" = 1 ] && [ -n "$history_root" ]; then
+    if [ "$isolated" = 1 ] && [ "$runtime" = firecracker ]; then
+      # What the agent wrote is on the state disk, not in the per-run root:
+      # read out with the bounds the rescue uses (sandbox-vm extract), or the disk
+      # itself kept when that fails (plan 2b ruling T7).
+      if [ -e "$fc_run_dir/state.ext4" ]; then
+        if "$vm_bin" extract --disk "$fc_run_dir/state.ext4" --out "$fc_run_dir/state-tree" >>"$log" 2>&1 &&
+           tar -C "$fc_run_dir/state-tree" -cf "$run_dir/state.tar" . >>"$log" 2>&1; then
+          [ -f "$fc_run_dir/state-tree/skipped.txt" ] && echo "state.tar: files over the size cap left out (skipped.txt)" >>"$run_dir/run.txt"
+        else
+          echo "$(date "+%F %T") reaper: state extract failed; the state disk is kept" >>"$log"
+          mv -- "$fc_run_dir/state.ext4" "$run_dir/state.ext4" &&
+            echo "state.tar: the extract failed; the state disk is kept as state.ext4 (read it, do not run what is in it)" >>"$run_dir/run.txt"
+        fi
+      fi
+    elif [ "$isolated" = 1 ] && [ -n "$history_root" ]; then
       tar -C "$history_root" -cf "$run_dir/state.tar" . >>"$log" 2>&1 ||
         echo "$(date "+%F %T") reaper: state.tar of $history_root failed" >>"$log"
     fi

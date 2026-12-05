@@ -37,6 +37,16 @@ class PiTests(unittest.TestCase):
                                                        "apiKey": "sandbox-placeholder"}}})
         self.assertNotIn("k-1", self.out.read_text())
 
+    def test_host_flag_names_the_injector(self):
+        # Under --runtime=firecracker the injector listens on the tap address.
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            rc = ia.main(["pi", "--agent-dir", str(self.dir), "--config-out", str(self.out), "--port", "18081",
+                          "--host", "169.254.200.1"])
+        self.assertEqual(rc, 0, stderr.getvalue())
+        self.assertEqual(json.loads(self.out.read_text())["providers"]["openrouter"]["baseUrl"],
+                         "http://169.254.200.1:18081/api/v1")
+
     def test_host_models_json_is_kept_and_its_base_url_used(self):
         self.write("models.json", {"providers": {
             "openrouter": {"baseUrl": "https://gw.example/or/v1", "models": [{"id": "m"}]},
