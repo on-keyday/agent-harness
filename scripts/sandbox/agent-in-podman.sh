@@ -2152,26 +2152,40 @@ if [ "$runtime" = firecracker ]; then
     esac
   done
   # The staged home (plan 2b rulings T1, T2): copies, symlinks followed (the
-  # guest could not follow one to a host path), bounded before copying.
+  # guest could not follow one to a host path), bounded before copying. An
+  # agent that keeps state gets one even when there is nothing to copy, so
+  # its home in the guest is the user's (final review, I2).
   fc_state=""
-  if [ "${#fc_copy_src[@]}" -gt 0 ]; then
+  if [ "${#fc_copy_src[@]}" -gt 0 ] || [ "${#A_CONFIG_MOUNTS[@]}" -gt 0 ]; then
+    fc_state="$fc_run_dir/home"
+    mkdir -p -- "$fc_state" || fc_bad "cannot make $fc_state"
+    # -l: every link counted, as cp follows each one (final review, I1).
     fc_total=0 fc_big=0 fc_big_rel=""
     for ((i = 0; i < ${#fc_copy_src[@]}; i++)); do
-      n=$(du -sbL -- "${fc_copy_src[$i]}" 2>/dev/null | cut -f1) || n=0
+      n=$(du -sbLl -- "${fc_copy_src[$i]}" 2>/dev/null | cut -f1) || n=0
       fc_total=$((fc_total + ${n:-0}))
       if [ "${n:-0}" -gt "$fc_big" ]; then fc_big=$n fc_big_rel="${fc_copy_rel[$i]}"; fi
     done
     [ "$fc_total" -le $((4 << 30)) ] ||
       fc_bad "the agent's state to copy in is $((fc_total >> 20)) MiB, over 4096 MiB; the largest entry is ~/$fc_big_rel ($((fc_big >> 20)) MiB)"
-    fc_state="$fc_run_dir/home"
     for ((i = 0; i < ${#fc_copy_src[@]}; i++)); do
-      src="${fc_copy_src[$i]}" to="$fc_state/${fc_copy_rel[$i]}"
-      mkdir -p -- "$(dirname -- "$to")" || fc_bad "cannot stage ~/${fc_copy_rel[$i]}"
+      src="${fc_copy_src[$i]}" rel="${fc_copy_rel[$i]}" to="$fc_state/${fc_copy_rel[$i]}"
+      mkdir -p -- "$(dirname -- "$to")" || fc_bad "cannot stage ~/$rel"
+      # A link that leads nowhere is left out with a warning: under podman's
+      # read-only mount it cost nothing (final review, M5).
+      if [ ! -e "$src" ]; then
+        echo "[agent-in-podman] warning: ~/$rel leads nowhere; left out of the VM" >&2
+        continue
+      fi
       if [ -d "$src" ]; then
-        mkdir -p -- "$to" && cp -RL -- "$src/." "$to/"
+        dangling=$(find -L "$src" -type l 2>/dev/null)
+        if [ -n "$dangling" ]; then
+          echo "[agent-in-podman] warning: $(printf '%s\n' "$dangling" | wc -l) link(s) under ~/$rel lead nowhere and are left out of the VM (first: $(printf '%s\n' "$dangling" | head -n1))" >&2
+        fi
+        python3 -c 'import shutil, sys; shutil.copytree(sys.argv[1], sys.argv[2], ignore_dangling_symlinks=True, dirs_exist_ok=True)' "$src" "$to"
       else
         cp -L -- "$src" "$to"
-      fi || fc_bad "cannot copy $src into the VM's state (above; a symlink that leads nowhere stops the copy)"
+      fi || fc_bad "cannot copy $src into the VM's state (above)"
     done
     echo "[agent-in-podman] firecracker: state disk from ${#fc_copy_src[@]} entr$([ "${#fc_copy_src[@]}" = 1 ] && echo y || echo ies), $((fc_total >> 20)) MiB" >&2
   fi

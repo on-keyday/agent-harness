@@ -383,8 +383,10 @@ agent's home; it holds copies only, and nothing on it comes back to the host:
 - **`--isolated-state`:** the seed only, as for a container; the credential
   is the seed's unless `--inject-auth` is passed too.
 
-Symlinks in what is copied are followed; one that leads nowhere stops the
-run, and so does more than 4 GiB to copy (the largest entry is named). The
+Symlinks in what is copied are followed, each one counted; one that leads
+nowhere is left out with a warning, and more than 4 GiB to copy stops the run
+(the largest entry is named). An agent with nothing to copy still gets an
+empty state disk, so its home in the guest is the user's. The
 runner log adds `firecracker: state disk from <n> entries, <m> MiB`, and the
 summary reads `history=none` (`isolated` with the flag) and, for opencode,
 `auth=copy`. A conversation never enters the VM, so resume arguments

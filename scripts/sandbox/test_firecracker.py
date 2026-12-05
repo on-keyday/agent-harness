@@ -492,6 +492,44 @@ class FirecrackerTests(unittest.TestCase):
         self.assertIn("skills", r.stderr)
         self.assertFalse(self.runs_dir().exists() and any(self.runs_dir().iterdir()))
 
+    def test_state_staging_bound_counts_each_link(self):
+        # Two links to one 3 GiB tree copy 6 GiB (final review, I1).
+        self.agents_home()
+        big = self.tmp / "bigdir"
+        big.mkdir()
+        with open(big / "f", "wb") as f:
+            f.truncate(3 << 30)
+        (self.tmp / ".claude/skills/a").symlink_to(big)
+        (self.tmp / ".claude/skills/b").symlink_to(big)
+        r = self.run_agent("claude", "-p", "hi")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("over 4096 MiB", r.stderr)
+
+    def test_opencode_fresh_host(self):
+        # opencode never run here: still a state disk, so the guest's home is
+        # the user's and opencode can make its directories (final review, I2).
+        self.agents_home()
+        import shutil
+        for rel in (".config/opencode", ".cache/opencode", ".local/state/opencode", ".local/share/opencode"):
+            shutil.rmtree(self.tmp / rel)
+        r = self.run_agent("opencode", "run", "hi")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.config()["state_dir"], "no state disk")
+        self.assertTrue(self.staged().is_dir())
+
+    def test_dangling_symlink_skipped(self):
+        # A link that leads nowhere costs nothing under podman's ro bind; here
+        # it is left out with a warning, not a refusal (final review, M5).
+        self.agents_home()
+        (self.tmp / ".claude/plugins").mkdir()
+        (self.tmp / ".claude/plugins/keep").write_text("k")
+        (self.tmp / ".claude/plugins/gone").symlink_to(self.tmp / "nowhere")
+        r = self.run_agent("claude", "-p", "hi")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("lead nowhere", r.stderr)
+        self.assertEqual((self.staged() / ".claude/plugins/keep").read_text(), "k")
+        self.assertFalse(os.path.lexists(self.staged() / ".claude/plugins/gone"))
+
     def test_translator_refuses_unknown(self):
         r = self.run_agent("claude", "-p", "hi", env={"SANDBOX_VM_TEST_AUTH_EXTRA": "--mount=type=tmpfs"})
         self.assertEqual(r.returncode, 2, r.stderr)
