@@ -62,9 +62,11 @@ webui-build:
 # Build all native binaries into bin/. Requires webui-build first
 # (cmd/harness-server uses //go:embed which needs static/main.wasm).
 # The Firecracker runtime's binaries, Linux only and static: sandbox-vm-init is
-# the guest's PID 1 inside the sandbox image, which has no matching libc.
+# the guest's PID 1 inside the sandbox image, which has no matching libc, and
+# sandbox-vm restricts all its threads with Landlock (syscall.AllThreadsSyscall,
+# which refuses under cgo).
 ifeq ($(shell go env GOOS),linux)
-LINUX_STATIC_CMDS := sandbox-vm-init
+LINUX_STATIC_CMDS := sandbox-vm sandbox-vm-init
 LINUX_STATIC_TARGETS := $(addprefix bin/,$(LINUX_STATIC_CMDS))
 endif
 build: webui-build $(BIN_TARGETS) $(LINUX_STATIC_TARGETS)
