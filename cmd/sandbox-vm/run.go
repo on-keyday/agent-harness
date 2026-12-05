@@ -82,6 +82,9 @@ func runVM(c RunConfig, self string) (int, error) {
 		return 0, err
 	}
 	fwd := serverForward(c, gw)
+	if c.Server != nil && fwd == nil {
+		fmt.Fprintf(os.Stderr, "[sandbox-vm] warning: the harness server is at %s, the address pasta maps to this host's loopback in the VM's network; it is not forwarded, and harness-cli in this task will not connect\n", c.Server.IP)
+	}
 	if err := n.setup(c.ProxyPort, fwd); err != nil {
 		return 0, err
 	}

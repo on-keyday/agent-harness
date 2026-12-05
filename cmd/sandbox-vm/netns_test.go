@@ -102,6 +102,12 @@ func TestServerForwardLoopbackUsesGateway(t *testing.T) {
 	if f := serverForward(c, "10.0.2.2"); f == nil || *f != (forward{"tcp", "192.0.2.10", 8549}) {
 		t.Fatalf("lan: %+v", f)
 	}
+	// A server at the netns gateway's address is not reachable as itself:
+	// pasta maps that address to the host's 127.0.0.1 (final review, 1).
+	c.Server = &Server{Transport: "ws", Proto: "tcp", IP: "10.0.2.2", Port: 8549, ID: "*"}
+	if f := serverForward(c, "10.0.2.2"); f != nil {
+		t.Fatalf("server at the gateway address forwarded: %+v", f)
+	}
 }
 
 // TestLiveNetnsProxy builds the run's netns with pasta and the jailed proxy

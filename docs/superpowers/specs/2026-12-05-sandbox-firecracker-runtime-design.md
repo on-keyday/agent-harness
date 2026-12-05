@@ -323,7 +323,9 @@ Each stage lands usable; what it does not support exits 2.
    exit 2.
 2. **Agents**, landed in two parts (D23):
    - **2a. The agent binary disk and the harness-cli bridge.** One ro disk
-     carrying host programs at their host paths, harness-cli first; the
+     carrying host programs, each bound at the path the agent expects it
+     at (harness-cli at `/usr/local/bin/harness-cli`, as in the container);
+     the
      `HARNESS_*` env in the manifest; the netns forward rule for the
      server's `ip:proto:port` (§4.2). bash with harness-cli is usable;
      `--omit-harness-cli` stops being required.
@@ -367,7 +369,6 @@ Each stage lands usable; what it does not support exits 2.
 | D18 | Cancel: no runner change; the final sync starts on the hangup, and what it misses goes to a rescue directory, logged, never into the worktree | operator, 2026-12-05 |
 | D19 | Host-side worktree operations (`file push`/`pull`, `exec`, `git diff`) are not routed into the guest; the limit is documented and logged | operator, 2026-12-05 |
 | D20 | The rescue directory is under the harness's state directory (`<harness state>/sandbox/rescue/`), one per run, whether or not a run archive is set; "logged" for D19 is the summary line's `worktree=copy` plus the conflict lines, since the wrapper does not see those operations happen | Claude |
-
 | D21 | Where the agent's state comes from is the existing `--isolated-state` flag, with its runc/gVisor meaning: by default the host's configuration is copied in (without conversations or an injected credential), with the flag only the seed. Replaces the first draft's "isolated-state semantics always", which had no recorded reason and took the seed-only input along with the no-carry-back output that the disk forces | operator, 2026-12-05 |
 | D22 | Under `--isolated-state` the credential is the seed's unless `--inject-auth`, as isolated-state D10 says; "the credential never enters the guest" holds for the default, not for a seed the operator chose | operator approved 2026-12-05 |
 | D23 | Stage 2 lands as 2a (binary disk + harness-cli bridge) and 2b (the agents); one disk mechanism for both | Claude (split); the bridge first, operator 2026-12-05 |

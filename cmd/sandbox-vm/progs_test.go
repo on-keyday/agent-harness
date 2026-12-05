@@ -43,6 +43,8 @@ func TestProgsKey(t *testing.T) {
 		"mode":    k(Program{m, "/usr/local/bin/harness-cli"}),
 		"guest":   k(Program{a, "/usr/bin/harness-cli"}),
 		"order":   k(Program{c, "/x"}, Program{a, "/usr/local/bin/harness-cli"}),
+		// The image holds /<i>/<basename of Host> (final review, 3).
+		"host basename": k(Program{renamedCopy(t, a, "harness-cli-2"), "/usr/local/bin/harness-cli"}),
 	} {
 		if other == base {
 			t.Errorf("key does not change with %s", name)
@@ -121,5 +123,36 @@ func TestProgsImageRebuildsOnChangeAndPrunesOld(t *testing.T) {
 	}
 	if _, err := os.Stat(a2); err != nil {
 		t.Fatalf("fresh image of another build removed: %v", err)
+	}
+}
+
+func renamedCopy(t *testing.T, src, name string) string {
+	t.Helper()
+	b, _ := os.ReadFile(src)
+	fi, _ := os.Stat(src)
+	p := filepath.Join(t.TempDir(), name)
+	os.WriteFile(p, b, fi.Mode().Perm())
+	os.Chmod(p, fi.Mode().Perm())
+	return p
+}
+
+// A program replaced between the key and the copy (a make build racing the
+// start) must not be cached under the old content's name (final review, 2).
+func TestProgsBuildRefusesContentChangedSinceKey(t *testing.T) {
+	stubTools(t)
+	cache := t.TempDir()
+	src := progFile(t, "A", 0o755)
+	ps := []Program{{src, "/usr/local/bin/harness-cli"}}
+	key, digests, err := progsKeyDigests(ps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(src, []byte("B"), 0o755)
+	final := filepath.Join(cache, "progs-"+key[:16]+".ext4")
+	if err := buildProgs(cache, "progs-"+key[:16], final, ps, digests, 1000, 1000); err == nil {
+		t.Fatal("built from content that changed since the key")
+	}
+	if _, err := os.Stat(final); !os.IsNotExist(err) {
+		t.Fatalf("an image was left under the old key: %v", err)
 	}
 }

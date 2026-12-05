@@ -363,8 +363,9 @@ A server the guest cannot be pointed at warns and forwards nothing (the
 task runs; its harness-cli does not connect): a host name (the guest has no
 DNS), IPv6, a loopback address other than `127.0.0.1`, and an address of the
 host itself, which pasta copies into the namespace, so traffic to it never
-leaves (measured). `HARNESS_PROXY_VIA_RUNNER` is not supported, as under
-podman.
+leaves (measured). A server at the host's default gateway address is not
+forwarded either (`sandbox-vm` warns): pasta maps that address to the host's
+loopback. `HARNESS_PROXY_VIA_RUNNER` is not supported, as under podman.
 
 **Cancel and rescue.** When the session is ended, the guest stops the agent
 (SIGHUP, up to 300 ms, then SIGKILL) and sends its changes back at once

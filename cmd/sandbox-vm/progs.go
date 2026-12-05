@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -22,27 +23,36 @@ import (
 const progsMaxAge = 24 * time.Hour
 
 // progsKey is the cache key of a set of programs: their order, guest paths,
-// modes and contents.
+// names in the image, modes and contents.
 func progsKey(progs []Program) (string, error) {
+	key, _, err := progsKeyDigests(progs)
+	return key, err
+}
+
+// progsKeyDigests is progsKey and each program's content digest, which the
+// build checks its copies against.
+func progsKeyDigests(progs []Program) (string, [][]byte, error) {
 	h := sha256.New()
+	var digests [][]byte
 	for _, p := range progs {
 		fi, err := os.Stat(p.Host)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		f, err := os.Open(p.Host)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		ch := sha256.New()
 		_, err = io.Copy(ch, f)
 		f.Close()
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		fmt.Fprintf(h, "%s\x00%o\x00%x\x00", p.Guest, fi.Mode().Perm(), ch.Sum(nil))
+		digests = append(digests, ch.Sum(nil))
+		fmt.Fprintf(h, "%s\x00%s\x00%o\x00%x\x00", p.Guest, filepath.Base(p.Host), fi.Mode().Perm(), ch.Sum(nil))
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(h.Sum(nil)), digests, nil
 }
 
 // progsImage is the path of the read-only program disk for progs under
@@ -51,7 +61,7 @@ func progsKey(progs []Program) (string, error) {
 // (not .tmp: the rootfs builder sweeps *.tmp under its own lock) and is
 // renamed into place.
 func progsImage(cache string, progs []Program, uid, gid int) (string, error) {
-	key, err := progsKey(progs)
+	key, digests, err := progsKeyDigests(progs)
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +79,7 @@ func progsImage(cache string, progs []Program, uid, gid int) (string, error) {
 	name := "progs-" + key[:16]
 	final := filepath.Join(cache, name+".ext4")
 	if _, err := os.Stat(final); err != nil {
-		if err := buildProgs(cache, name, final, progs, uid, gid); err != nil {
+		if err := buildProgs(cache, name, final, progs, digests, uid, gid); err != nil {
 			return "", err
 		}
 	}
@@ -81,7 +91,10 @@ func progsImage(cache string, progs []Program, uid, gid int) (string, error) {
 	return final, nil
 }
 
-func buildProgs(cache, name, final string, progs []Program, uid, gid int) error {
+// buildProgs builds the image; a program whose copy is not the content the
+// key was taken from (replaced in between, e.g. by a make build) fails the
+// build, so no image holds other content than its name says.
+func buildProgs(cache, name, final string, progs []Program, digests [][]byte, uid, gid int) error {
 	// What an interrupted build left (its defers never ran); under the lock,
 	// so no build is in progress.
 	for _, pat := range []string{"progs-*.building", "progs-*.staging"} {
@@ -100,9 +113,12 @@ func buildProgs(cache, name, final string, progs []Program, uid, gid int) error 
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		n, err := copyProgram(p.Host, filepath.Join(dir, filepath.Base(p.Host)))
+		n, sum, err := copyProgram(p.Host, filepath.Join(dir, filepath.Base(p.Host)))
 		if err != nil {
 			return err
+		}
+		if i >= len(digests) || !bytes.Equal(sum, digests[i]) {
+			return fmt.Errorf("%s changed while the program disk was being built; start the task again", p.Host)
 		}
 		used += n
 	}
@@ -113,32 +129,34 @@ func buildProgs(cache, name, final string, progs []Program, uid, gid int) error 
 	return os.Rename(tmp, final)
 }
 
-// copyProgram copies a regular file with its permission bits.
-func copyProgram(src, dst string) (int64, error) {
+// copyProgram copies a regular file with its permission bits, and returns
+// the digest of the bytes it copied.
+func copyProgram(src, dst string) (int64, []byte, error) {
 	in, err := os.Open(src)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer in.Close()
 	fi, err := in.Stat()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return 0, fmt.Errorf("%s is not a regular file", src)
+		return 0, nil, fmt.Errorf("%s is not a regular file", src)
 	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm())
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	n, err := io.Copy(out, in)
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(out, h), in)
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
 	if err == nil {
 		err = os.Chmod(dst, fi.Mode().Perm())
 	}
-	return n, err
+	return n, h.Sum(nil), err
 }
 
 // pruneProgs removes the other program disks unused for progsMaxAge.

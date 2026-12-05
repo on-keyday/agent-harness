@@ -131,7 +131,8 @@ type forward struct {
 }
 
 // serverForward is c's server as the netns forwards it: a host-loopback
-// server at the gateway, which pasta maps to the host's loopback.
+// server at the gateway, which pasta maps to the host's loopback; nil when
+// there is none, or when the server is at the gateway's own address.
 func serverForward(c RunConfig, gateway string) *forward {
 	s := c.Server
 	if s == nil {
@@ -140,6 +141,10 @@ func serverForward(c RunConfig, gateway string) *forward {
 	ip := s.IP
 	if s.HostLoopback {
 		ip = gateway
+	} else if ip == gateway {
+		// pasta maps the gateway's address to the host's 127.0.0.1: the
+		// guest would reach a host-local port, not that server.
+		return nil
 	}
 	return &forward{Proto: s.Proto, IP: ip, Port: s.Port}
 }
