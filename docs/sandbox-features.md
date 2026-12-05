@@ -295,7 +295,7 @@ handles it: after a failed removal it kills the container's `State.Pid` (the
 then `removed` to `${TMPDIR:-/tmp}/sandbox-reaper.log`. By hand:
 `podman unshare kill -9 $(podman inspect -f '{{.State.Pid}}' <container>)`.
 
-## Firecracker runtime (`--runtime=firecracker`, opt-in, stage 2b: bash, claude, pi, opencode)
+## Firecracker runtime (`--runtime=firecracker`, opt-in, stage 3: bash, claude, pi, opencode, live sync)
 
 `--agent-arg --runtime=firecracker` runs the task in a Firecracker microVM of
 its own instead of a container: its own kernel, its disks made per run, and
@@ -327,11 +327,15 @@ piece exits 2 naming it.
   mounted at the same paths as on the host. git reads in the guest and does
   not write (`git commit` fails).
 - **The worktree is a copy.** What the agent changes comes back to the host
-  when it ends, never the other way. A host file changed since the copy was
-  made is kept and the conflict logged by path (`[sandbox-vm] sync:
-  conflict …`). `--writable` limits what may come back; `.git` never does;
-  symlinks come back only if they stay inside the tree; fifos and sockets
-  are not carried. Up to 2 GiB per run.
+  while it runs and when it ends, never the other way. Every 5 s
+  (`HARNESS_SANDBOX_FC_SYNC_INTERVAL`, seconds; `0` = only at the end) the
+  guest sends what changed: a file once it has been left alone for 2 s, so
+  one being written waits; everything still different at the end. A host
+  file changed since the guest's last version reached it is kept and the
+  conflict logged once by path (`[sandbox-vm] sync: conflict …`).
+  `--writable` limits what may come back; `.git` never does; symlinks come
+  back only if they stay inside the tree; fifos and sockets are not carried.
+  Up to 2 GiB per run, counting each path once at its latest size.
 - The guest reaches only the proxy (the same allowlist inputs as the other
   runtimes; `--allow-domain` works), on the tap address. No DNS, no other
   port, no direct egress.
@@ -341,7 +345,8 @@ piece exits 2 naming it.
 - CPUs: `HARNESS_SANDBOX_CPUS` rounded up (2 when unset), and the guest sees
   them. Memory: `HARNESS_SANDBOX_MEMORY` (3g; `none` exits 2: a VM needs a
   size). `HARNESS_SANDBOX_PIDS` has no effect yet (logged).
-- The runner log's line adds `runtime=firecracker vcpus=<n> worktree=copy`,
+- The runner log's line adds `runtime=firecracker vcpus=<n> worktree=copy
+  sync=<n>s` (`sync=end` for an interval of 0),
   and `server-forward=<proto>/<port>` when harness-cli can reach the server.
 
 **harness-cli.** The guest gets the host's harness-cli at
@@ -427,8 +432,9 @@ by the disk's real data plus a margin, and needs that much free space plus
 **Host-side operations see the copy.** `harness-cli file push`/`pull`,
 `exec` and `git diff` act on the host worktree: a pushed file does not reach
 the guest (and the guest's later version of it is then a conflict), and
-`pull`/`diff` show what has come back so far, which in stage 1 is nothing
-until the session ends.
+`pull`/`diff` show what has come back so far: the guest's changes up to a
+few seconds ago (all of them only once the session ends, or never during it
+with an interval of `0`).
 
 **Refused (exit 2) so far:** codex, agy, kiro; resume arguments;
 `--mount-auth`, `--token-auth`, `--history-window`, `--memory-seed`,
@@ -453,6 +459,14 @@ dummy's runner (a one-shot that ran the wrapper), the guest's harness-cli
 authenticated as that task. A changed harness-cli built a new
 program disk and kept the old one. The first run, building the program disk,
 took 17 s through the wrapper.
+
+Measured 2026-12-06 for the live sync, an interactive bash in the VM: a file
+written in the guest was in the host worktree 6 s later, an appended line 5 s
+later; a host edit of that file, then a guest one, kept the host's and logged
+one conflict line; a file rewritten every 0.5 s for 8 s reached the host only
+after the loop stopped (5 s later), with no limit refusal; a session hung up
+right after writing a file still delivered it in the final sync, and no rescue
+directory was made; with an interval of `0` nothing arrived before the end.
 
 Measured 2026-12-06 for the agents, through the wrapper: a claude one-shot
 (`--model haiku`, `stream-json`) returned 21 lines, every one JSON, ending in
