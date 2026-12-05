@@ -56,6 +56,13 @@ func relay(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, winch <-cha
 	}
 	defer recv.Close()
 	synced := false
+	// A run that ends without its final sync leaves the rescue to compare
+	// against what the rounds brought (final review of stage 3, M-c).
+	defer func() {
+		if !synced && recv.RecordPath != "" {
+			recv.SaveRecord(recv.RecordPath)
+		}
+	}()
 	for {
 		t, b, err := sandboxvm.ReadFrame(conn)
 		if err != nil {

@@ -140,6 +140,11 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, 
 			case <-stopRounds:
 				return
 			case now := <-tick.C:
+				select {
+				case <-stopRounds: // a tick ready with the stop: no extra round (M-b)
+					return
+				default:
+				}
 				if sy.round(now) != nil {
 					return // the host is gone; the final sync will say so
 				}
@@ -364,6 +369,15 @@ func (s *syncer) pass(cutoff time.Time) (complete bool, err error) {
 	if err != nil {
 		sayOnce("scanning the worktree: %v; the sync is left to the rescue", err)
 		return false, nil
+	}
+	// A directory a round sent and the agent removed: its delete too, so a
+	// file can take its name on the host (final review of stage 3, I-2).
+	for d := range s.dirs {
+		// Gone, or no longer a directory (rmdir, then a file of its name).
+		fi, err := os.Lstat(filepath.Join(s.root, filepath.FromSlash(d)))
+		if errors.Is(err, os.ErrNotExist) || (err == nil && !fi.IsDir()) {
+			deleted = append(deleted, d)
+		}
 	}
 	for _, rel := range sandboxvm.SortDeletes(deleted) {
 		b, err := sandboxvm.SyncDelete{Path: rel}.Encode()

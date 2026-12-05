@@ -108,6 +108,26 @@ func TestRelaySavesRecordOnRound(t *testing.T) {
 	}
 }
 
+// M-c: a run that ends without its final sync still saves the record the
+// rounds moved, for the rescue.
+func TestRelaySavesRecordAtExitWithoutSyncDone(t *testing.T) {
+	wt := t.TempDir()
+	recPath := filepath.Join(t.TempDir(), "record.json")
+	c := fakeGuest(t, func(g net.Conn) {
+		b, _ := sandboxvm.SyncFile{Path: "made", Mode: 0o644, Total: 2, Data: []byte("hi")}.Encode()
+		sandboxvm.WriteFrame(g, sandboxvm.FrameSyncFile, b)
+		e, _ := sandboxvm.Exit{Code: 0}.Encode()
+		sandboxvm.WriteFrame(g, sandboxvm.FrameExit, e)
+	})
+	recv := &sandboxvm.Receiver{Worktree: wt, Record: sandboxvm.Record{}, RecordPath: recPath}
+	if _, synced, err := relay(c, bytes.NewReader(nil), &bytes.Buffer{}, &bytes.Buffer{}, nil, recv); err != nil || synced {
+		t.Fatalf("synced %v err %v", synced, err)
+	}
+	if b, err := os.ReadFile(recPath); err != nil || !bytes.Contains(b, []byte(`"made"`)) {
+		t.Fatalf("record.json: %s %v", b, err)
+	}
+}
+
 func TestRelayRefusesHostFrames(t *testing.T) {
 	c := fakeGuest(t, func(g net.Conn) {
 		sandboxvm.WriteFrame(g, sandboxvm.FrameManifest, []byte("{}"))

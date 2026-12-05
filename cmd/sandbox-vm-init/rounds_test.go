@@ -301,3 +301,37 @@ func TestRoundScanErrorLoggedOnce(t *testing.T) {
 		t.Fatalf("%d log lines for a failing scan over two rounds, want 1", n)
 	}
 }
+
+// Final review of stage 3, I-2: a directory a round sent, gone in the guest,
+// is deleted on the host too.
+func TestRoundSendsDirDelete(t *testing.T) {
+	s, r, root := newTestSyncer(t)
+	os.Mkdir(filepath.Join(root, "out"), 0o755)
+	s.round(time.Now())
+	r.take()
+	os.Remove(filepath.Join(root, "out"))
+	s.round(time.Now())
+	if got := paths(r.take()); !eq(got, []string{"delete:out", "round"}) {
+		t.Fatalf("frames %v", got)
+	}
+	s.round(time.Now())
+	if got := paths(r.take()); !eq(got, []string{"round"}) {
+		t.Fatalf("the delete was sent again: %v", got)
+	}
+}
+
+// I-2, in one round: the directory replaced by a file of its name (live
+// check: rmdir out; echo file > out).
+func TestRoundDirReplacedByFile(t *testing.T) {
+	s, r, root := newTestSyncer(t)
+	os.Mkdir(filepath.Join(root, "out"), 0o755)
+	s.round(time.Now())
+	r.take()
+	os.Remove(filepath.Join(root, "out"))
+	os.WriteFile(filepath.Join(root, "out"), []byte("file"), 0o644)
+	aged(t, filepath.Join(root, "out"), 3*time.Second)
+	s.round(time.Now())
+	if got := paths(r.take()); !eq(got, []string{"delete:out", "file:out", "round"}) {
+		t.Fatalf("frames %v", got)
+	}
+}

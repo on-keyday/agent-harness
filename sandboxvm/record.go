@@ -30,6 +30,10 @@ type Entry struct {
 	MtimeNs int64  `json:"mtime_ns"`
 	SHA256  string `json:"sha256,omitempty"`
 	Link    string `json:"link,omitempty"`
+	// CtimeNs is set by the guest's own baseline (Note), never by the
+	// copy-in: a same-size rewrite that restores its mtime (npm's fixed
+	// mtime, cp -p, tar x) still moves it (final review of stage 3, I-3).
+	CtimeNs int64 `json:"ctime_ns,omitempty"`
 }
 
 // Record is the worktree at copy-in, keyed by Entry.Path.
@@ -104,6 +108,11 @@ func entryFor(path, rel string, hash bool) (Entry, bool, error) {
 		return Entry{}, false, err
 	}
 	e := Entry{Path: rel, Mode: uint32(fi.Mode().Perm()), MtimeNs: fi.ModTime().Truncate(time.Second).UnixNano()}
+	if !hash {
+		// Not the copy-in (which hashes): a ctime of the host's would never
+		// match the guest's disk.
+		e.CtimeNs = ctimeNs(fi)
+	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
 		if e.Link, err = os.Readlink(path); err != nil {
@@ -197,7 +206,8 @@ func ChangedPaths(root string, rec Record) (changed, deleted []string, err error
 			return err
 		}
 		old, had := rec[rel]
-		if !had || old.Size != e.Size || old.Mode != e.Mode || old.Link != e.Link || old.MtimeNs != e.MtimeNs {
+		if !had || old.Size != e.Size || old.Mode != e.Mode || old.Link != e.Link || old.MtimeNs != e.MtimeNs ||
+			(old.CtimeNs != 0 && old.CtimeNs != e.CtimeNs) {
 			changed = append(changed, rel)
 		}
 		return nil

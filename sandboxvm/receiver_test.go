@@ -250,8 +250,8 @@ func TestReceiverSymlinkBaselineMoves(t *testing.T) {
 func TestReceiverChargesPerPath(t *testing.T) {
 	root := t.TempDir()
 	r, _ := newReceiver(t, root, nil)
-	// A rewrite needs room for the new version beside the one it replaces
-	// (both are on the host until the rename); once in, only one counts.
+	// A rewrite is admitted without its own earlier version; once in, only
+	// one counts.
 	one := int64(entryCost + 1 + 8)
 	r.Limit = 2 * one
 	eight := []byte("12345678")
@@ -272,10 +272,10 @@ func TestReceiverChargesPerPath(t *testing.T) {
 	if out, _ := r.Delete("a"); out != Written {
 		t.Fatalf("delete a: %v", out)
 	}
-	// c's refused attempt stays counted (I3), as in stage 2: a's release
-	// does not buy it back.
-	if out, _ := whole(r, "c", 0o644, eight); out != Refused {
-		t.Fatalf("c after a's delete: %v; a refused version's bytes were freed", out)
+	// A refused version frees its bytes (final review of stage 3, I-1), so
+	// a's release makes room for c.
+	if out, _ := whole(r, "c", 0o644, eight); out != Written {
+		t.Fatalf("c after a's delete: %v", out)
 	}
 }
 
@@ -313,8 +313,13 @@ func TestReceiverMadeDirReplacedByFile(t *testing.T) {
 	if out, _ := whole(r, "out/a", 0o644, []byte("a")); out != Written {
 		t.Fatalf("out/a: %v", out)
 	}
+	// The guest sends its deletes deepest first: the file, then the
+	// directory it made (final review of stage 3, I-2).
 	if out, _ := r.Delete("out/a"); out != Written {
 		t.Fatalf("delete: %v", out)
+	}
+	if out, _ := r.Delete("out"); out != Written {
+		t.Fatalf("delete of the dir: %v", out)
 	}
 	if out, err := whole(r, "out", 0o644, []byte("x")); err != nil || out != Written {
 		t.Fatalf("file over the emptied dir: %v %v %v", out, err, lb.lines)
@@ -366,5 +371,131 @@ func TestReceiverSaveRecord(t *testing.T) {
 	b, _ := os.ReadFile(p)
 	if !bytes.Contains(b, []byte(`"made"`)) {
 		t.Fatalf("record.json: %s", b)
+	}
+}
+
+// Final review of stage 3, C-1: a file the agent made unreadable to its
+// owner (the guest syncer is root) must not end the relay.
+func TestReceiverUnreadableModeFile(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	root := t.TempDir()
+	r, _ := newReceiver(t, root, nil)
+	for i, m := range []uint32{0o000, 0o200, 0o000} {
+		if out, err := whole(r, "secret", m, []byte(fmt.Sprintf("v%d", i))); err != nil || out != Written {
+			t.Fatalf("write %d (mode %o): %v %v", i, m, out, err)
+		}
+	}
+	if out, err := r.Delete("secret"); err != nil || out != Written {
+		t.Fatalf("delete: %v %v", out, err)
+	}
+}
+
+// C-2: parents a file brings count against the limit, so a guest cannot
+// leave unbounded directories behind by writing and deleting deep files.
+func TestReceiverParentDirsCharged(t *testing.T) {
+	root := t.TempDir()
+	r, _ := newReceiver(t, root, nil)
+	r.Limit = 40 * entryCost
+	refused := false
+	for i := 0; i < 50 && !refused; i++ {
+		rel := fmt.Sprintf("x%d/a/b/c/f", i)
+		out, _ := whole(r, rel, 0o644, []byte("f"))
+		if out == Refused {
+			refused = true
+			break
+		}
+		r.Delete(rel)
+	}
+	if !refused {
+		t.Fatal("200 directories left behind under a 40-entry limit")
+	}
+}
+
+// I-1: a version refused, in conflict or abandoned frees its bytes; only
+// what the host holds counts.
+func TestReceiverRefusedBytesFreed(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "edited"), []byte("v0"), 0o644)
+	r, _ := newReceiver(t, root, nil)
+	r.Limit = 1 << 20
+	os.WriteFile(filepath.Join(root, "edited"), []byte("host"), 0o644) // host edit: every send conflicts
+	chunk := bytes.Repeat([]byte("x"), 100<<10)
+	for i := 0; i < 50; i++ {
+		whole(r, "edited", 0o644, chunk)
+	}
+	if out, _ := whole(r, "new", 0o644, bytes.Repeat([]byte("y"), 500<<10)); out != Written {
+		t.Fatalf("a new file after conflicts: %v (received %d)", out, r.received)
+	}
+}
+
+// I-1, B: a rewrite is admitted against the limit without its own earlier
+// version (both sit on the host only until the rename).
+func TestReceiverRewriteNeedsOneVersionOfRoom(t *testing.T) {
+	root := t.TempDir()
+	r, _ := newReceiver(t, root, nil)
+	one := int64(entryCost + 3 + 12000)
+	r.Limit = one + 100
+	big := bytes.Repeat([]byte("b"), 12000)
+	for i := 0; i < 3; i++ {
+		if out, _ := whole(r, "big", 0o644, big); out != Written {
+			t.Fatalf("big #%d: %v", i, out)
+		}
+	}
+	if r.received != one {
+		t.Fatalf("counted %d, want %d", r.received, one)
+	}
+}
+
+// I-2: a directory the receiver made, deleted by the guest, goes; so does
+// the way for a file of its name.
+func TestReceiverDeleteMadeDir(t *testing.T) {
+	root := t.TempDir()
+	os.Mkdir(filepath.Join(root, "hostdir"), 0o755)
+	r, _ := newReceiver(t, root, nil)
+	r.Dir("out", 0o755)
+	if out, err := r.Delete("out"); err != nil || out != Written {
+		t.Fatalf("delete of a made dir: %v %v", out, err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "out")); !os.IsNotExist(err) {
+		t.Fatalf("made dir still there: %v", err)
+	}
+	if out, _ := whole(r, "out", 0o644, []byte("x")); out != Written {
+		t.Fatalf("file over it: %v", out)
+	}
+	if out, _ := r.Delete("hostdir"); out != Conflict {
+		t.Fatalf("delete of a directory the receiver did not make: %v", out)
+	}
+}
+
+// M-d: a made directory emptied by a file's delete stays (the guest still
+// has it, and says when it does not).
+func TestReceiverParentCleanupKeepsMadeDirs(t *testing.T) {
+	root := t.TempDir()
+	r, _ := newReceiver(t, root, nil)
+	r.Dir("out", 0o755)
+	whole(r, "out/a", 0o644, []byte("a"))
+	r.Delete("out/a")
+	if fi, err := os.Lstat(filepath.Join(root, "out")); err != nil || !fi.IsDir() {
+		t.Fatalf("made dir removed with its last file: %v", err)
+	}
+}
+
+// Final review of stage 3, M-a: SaveRecord writes only when the record moved.
+func TestReceiverSaveRecordOnlyWhenDirty(t *testing.T) {
+	r, _ := newReceiver(t, t.TempDir(), nil)
+	p := filepath.Join(t.TempDir(), "record.json")
+	whole(r, "a", 0o644, []byte("a"))
+	r.SaveRecord(p)
+	os.Remove(p)
+	r.SaveRecord(p)
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("rewritten with nothing moved")
+	}
+	whole(r, "b", 0o644, []byte("b"))
+	r.SaveRecord(p)
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("not written after a move: %v", err)
 	}
 }

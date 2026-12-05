@@ -127,3 +127,27 @@ func TestRecordNote(t *testing.T) {
 		t.Fatal("a removed path is still recorded")
 	}
 }
+
+// Final review of stage 3, I-3: a same-size rewrite that keeps its mtime
+// (npm's fixed 1985 mtime, cp -p, tar x) still shows once the guest noted
+// the path, by its ctime; the copy-in record carries none.
+func TestChangedPathsCtimeAfterNote(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, "package.json")
+	os.WriteFile(p, []byte("1.0.0"), 0o644)
+	fixed := time.Date(1985, 10, 26, 8, 15, 0, 0, time.UTC)
+	os.Chtimes(p, fixed, fixed)
+	base, _ := BuildRecord(root)
+	if base["package.json"].CtimeNs != 0 {
+		t.Fatal("the copy-in record carries a ctime")
+	}
+	rec := Record{}
+	rec.Note(root, "package.json")
+	time.Sleep(20 * time.Millisecond)
+	os.WriteFile(p, []byte("1.0.1"), 0o644)
+	os.Chtimes(p, fixed, fixed)
+	changed, _, err := ChangedPaths(root, rec)
+	if err != nil || len(changed) != 1 {
+		t.Fatalf("changed %v %v", changed, err)
+	}
+}

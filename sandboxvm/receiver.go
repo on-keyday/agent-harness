@@ -61,6 +61,8 @@ type Receiver struct {
 	charged    map[string]int64
 	pending    map[string]int64 // the version in flight's charge, until it is settled or forgotten
 	conflicted map[string]bool
+	madeDirs   map[string]bool // directories this receiver made: a guest delete removes them once empty
+	dirty      bool            // Record changed since SaveRecord
 }
 
 type partialFile struct {
@@ -173,6 +175,15 @@ func (r *Receiver) charge(rel string, n int64) bool {
 	}
 	r.pending[rel] += n
 	r.received += n
+	// Admitted without rel's own earlier version, which this one replaces:
+	// both are on the host only until the rename, and only one file is in
+	// flight at a time (final review of stage 3, I-1).
+	return r.Limit <= 0 || r.received-r.charged[rel] <= r.Limit
+}
+
+// chargeFixed counts n bytes that stay counted for the run (a directory).
+func (r *Receiver) chargeFixed(n int64) bool {
+	r.received += n
 	return r.Limit <= 0 || r.received <= r.Limit
 }
 
@@ -187,8 +198,13 @@ func (r *Receiver) settle(rel string) {
 	delete(r.pending, rel)
 }
 
-// forget drops rel's version in flight; its bytes stay counted.
-func (r *Receiver) forget(rel string) { delete(r.pending, rel) }
+// forget drops rel's version in flight and frees its bytes: it never
+// reached the host (its temp file is gone), so a refused or conflicting
+// version cannot fill the limit (final review of stage 3, I-1).
+func (r *Receiver) forget(rel string) {
+	r.received -= r.pending[rel]
+	delete(r.pending, rel)
+}
 
 // release frees what the host held for rel: it is gone.
 func (r *Receiver) release(rel string) {
@@ -251,7 +267,16 @@ func (r *Receiver) unchangedOnHost(rel string) (bool, error) {
 		if fi.Size() != old.Size || uint32(fi.Mode().Perm()) != old.Mode {
 			return false, nil
 		}
+		// What this receiver wrote carries its exact mtime: unchanged since
+		// then without reading it, which a mode-000 file would not allow
+		// (final review of stage 3, C-1).
+		if old.MtimeNs != 0 && fi.ModTime().UnixNano() == old.MtimeNs {
+			return true, nil
+		}
 		h, err := hashNoFollow(r.host(rel))
+		if errors.Is(err, fs.ErrPermission) {
+			return false, nil // cannot tell: kept, as a host change would be
+		}
 		return err == nil && h == old.SHA256, err
 	}
 	return false, nil
@@ -291,8 +316,13 @@ func (r *Receiver) File(rel string, mode uint32, offset, total int64, data []byt
 			out, _ = r.overLimit(rel)
 		default:
 			dir := filepath.Dir(r.host(rel))
-			if err := os.MkdirAll(dir, 0o755); err != nil {
+			over, err := r.makeParents(rel)
+			if err != nil {
 				return r.abandon(rel, p, err)
+			}
+			if over {
+				out, _ = r.overLimit(rel)
+				break
 			}
 			f, err := os.CreateTemp(dir, ".sandboxvm-sync-*")
 			if err != nil {
@@ -391,25 +421,31 @@ func (r *Receiver) commitFile(rel string, p *partialFile) (out Outcome, err erro
 				a, aerr := hashNoFollow(tmp)
 				b, berr := hashNoFollow(r.host(rel))
 				if aerr == nil && berr == nil && a == b {
-					r.Record[rel] = Entry{Path: rel, Mode: uint32(fi.Mode().Perm()), Size: fi.Size(), SHA256: a}
+					r.note(Entry{Path: rel, Mode: uint32(fi.Mode().Perm()), Size: fi.Size(), SHA256: a, MtimeNs: fi.ModTime().UnixNano()})
 					return Written, nil
 				}
 			}
 		}
 		return r.conflict(rel)
 	}
-	if err := os.Chmod(tmp, fs.FileMode(p.mode&0o777)); err != nil {
-		return Refused, err
-	}
+	// Hashed before the chmod: the guest may make it unreadable (C-1).
 	sum, err := hashNoFollow(tmp)
 	if err != nil {
+		return Refused, err
+	}
+	if err := os.Chmod(tmp, fs.FileMode(p.mode&0o777)); err != nil {
 		return Refused, err
 	}
 	if err := os.Rename(tmp, r.host(rel)); err != nil {
 		return Refused, err
 	}
-	// The baseline moves to what was written (live sync, stage 3).
-	r.Record[rel] = Entry{Path: rel, Mode: p.mode & 0o777, Size: p.total, SHA256: sum}
+	// The baseline moves to what was written (live sync, stage 3), with the
+	// file's exact mtime for unchangedOnHost.
+	e := Entry{Path: rel, Mode: p.mode & 0o777, Size: p.total, SHA256: sum}
+	if fi, err := os.Lstat(r.host(rel)); err == nil {
+		e.MtimeNs = fi.ModTime().UnixNano()
+	}
+	r.note(e)
 	return Written, nil
 }
 
@@ -439,7 +475,7 @@ func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
 	}
 	if !same {
 		if cur, err := os.Readlink(r.host(rel)); err == nil && cur == target {
-			r.Record[rel] = Entry{Path: rel, Link: target}
+			r.note(Entry{Path: rel, Link: target})
 			r.settle(rel)
 			settled = true
 			return Written, nil
@@ -447,8 +483,10 @@ func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
 		return r.conflict(rel)
 	}
 	dir := filepath.Dir(r.host(rel))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if over, err := r.makeParents(rel); err != nil {
 		return Refused, err
+	} else if over {
+		return r.overLimit(rel)
 	}
 	var tmp string
 	for i := 0; ; i++ {
@@ -467,7 +505,7 @@ func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
 		os.Remove(tmp)
 		return Refused, err
 	}
-	r.Record[rel] = Entry{Path: rel, Link: target}
+	r.note(Entry{Path: rel, Link: target})
 	r.settle(rel)
 	settled = true
 	return Written, nil
@@ -490,17 +528,18 @@ func (r *Receiver) Dir(rel string, mode uint32) (Outcome, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return Refused, err
 	}
-	ok := r.charge(rel, entryCost+int64(len(rel)))
-	r.forget(rel) // a directory's charge stays counted
-	if !ok {
+	if over, err := r.makeParents(rel); err != nil {
+		return Refused, err
+	} else if over {
 		return r.overLimit(rel)
 	}
-	if err := os.MkdirAll(r.host(rel), 0o755); err != nil {
+	if !r.chargeFixed(entryCost + int64(len(rel))) {
+		return r.overLimit(rel)
+	}
+	if err := os.Mkdir(r.host(rel), 0o755); err != nil {
 		return Refused, err
 	}
-	// Made here: Delete removes it once it is empty, like a copy-in
-	// directory, so a file can take its place (review of stage 3, I1).
-	r.recordDirs[rel] = true
+	r.made(rel)
 	if err := os.Chmod(r.host(rel), fs.FileMode(mode&0o777|0o700)); err != nil {
 		return Refused, err
 	}
@@ -515,9 +554,21 @@ func (r *Receiver) Delete(rel string) (Outcome, error) {
 	if err := ValidatePath(r.Worktree, rel, r.Writable); err != nil {
 		return r.refuse(rel, err)
 	}
-	if _, err := os.Lstat(r.host(rel)); errors.Is(err, fs.ErrNotExist) {
-		delete(r.Record, rel)
+	fi, err := os.Lstat(r.host(rel))
+	if errors.Is(err, fs.ErrNotExist) {
+		r.unnote(rel)
 		r.release(rel)
+		delete(r.madeDirs, rel)
+		return Written, nil
+	}
+	if err == nil && fi.IsDir() && r.madeDirs[rel] {
+		// A directory this receiver made, gone in the guest (its contents
+		// were deleted before it): removed when empty, so a file can take
+		// its name (final review of stage 3, I-2).
+		if err := os.Remove(r.host(rel)); err != nil {
+			return r.conflict(rel)
+		}
+		delete(r.madeDirs, rel)
 		return Written, nil
 	}
 	if _, had := r.Record[rel]; !had {
@@ -533,7 +584,7 @@ func (r *Receiver) Delete(rel string) (Outcome, error) {
 	if err := os.Remove(r.host(rel)); err != nil {
 		return Refused, err
 	}
-	delete(r.Record, rel)
+	r.unnote(rel)
 	r.release(rel)
 	for d := path.Dir(rel); d != "." && r.recordDirs[d]; d = path.Dir(d) {
 		if os.Remove(r.host(d)) != nil {
@@ -547,6 +598,9 @@ func (r *Receiver) Delete(rel string) (Outcome, error) {
 // the guest synced) to path, atomically, so the reaper's rescue compares
 // against it rather than against the copy-in (review of stage 3, I5).
 func (r *Receiver) SaveRecord(path string) error {
+	if !r.dirty {
+		return nil // nothing moved since the last save (final review, M-a)
+	}
 	b, err := json.Marshal(r.Record)
 	if err != nil {
 		return err
@@ -555,5 +609,55 @@ func (r *Receiver) SaveRecord(path string) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	r.dirty = false
+	return nil
+}
+
+// note and unnote move the record (and mark it for SaveRecord).
+func (r *Receiver) note(e Entry) { r.Record[e.Path] = e; r.dirty = true }
+
+func (r *Receiver) unnote(rel string) {
+	if _, ok := r.Record[rel]; ok {
+		delete(r.Record, rel)
+		r.dirty = true
+	}
+}
+
+func (r *Receiver) made(rel string) {
+	if r.madeDirs == nil {
+		r.madeDirs = map[string]bool{}
+	}
+	r.madeDirs[rel] = true
+}
+
+// makeParents creates rel's missing parent directories one by one, each
+// counted against the limit for good and remembered as made, so a guest
+// writing and deleting deep files cannot leave unbounded directories behind
+// (final review of stage 3, C-2). over reports the limit reached.
+func (r *Receiver) makeParents(rel string) (over bool, err error) {
+	parts := strings.Split(rel, "/")
+	for i := 1; i < len(parts); i++ {
+		d := strings.Join(parts[:i], "/")
+		fi, err := os.Lstat(r.host(d))
+		if err == nil {
+			if !fi.IsDir() {
+				return false, fmt.Errorf("%s is not a directory", d)
+			}
+			continue
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+		if !r.chargeFixed(entryCost + int64(len(d))) {
+			return true, nil
+		}
+		if err := os.Mkdir(r.host(d), 0o755); err != nil {
+			return false, err
+		}
+		r.made(d)
+	}
+	return false, nil
 }
