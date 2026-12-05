@@ -988,6 +988,14 @@ accept item was re-checked 2026-12-05 and still holds.
   - Test gaps: the copied `CLAUDE.md`'s content (the placeholder-then-copy
     order), and firecracker cases for a claude not logged in and a pi OAuth
     credential (the shared podman path refuses both before anything is made).
+- **Firecracker stage 3, the live sync** (same spec, §4.6, D27):
+  - A hangup waits for a round in progress; a round sending large files can
+    push the cancel past the runner's SIGKILL, into the rescue (nothing lost).
+  - The receiver reads each received file once more to hash it.
+  - A conflict is logged once per path per run; the guest's later versions of
+    that path are kept out without a new line (as the spec says).
+  - Seen once, not reproduced in two reruns: an empty directory made in the
+    guest was not on the host within 9 s (twice it arrived in 3.5 s and 4.8 s).
 
 **Why deferred.** Each was graded by its effect on a person using the feature
 and found minor: no data loss and no break of confinement (those were fixed
