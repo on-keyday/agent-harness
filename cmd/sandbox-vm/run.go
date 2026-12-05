@@ -48,6 +48,14 @@ func runMain(args []string) error {
 // runVM starts everything for c and relays until the guest exits. Every child
 // stays in this process's group, which <RunDir>/pgid names for the reaper.
 func runVM(c RunConfig, self string) (int, error) {
+	// Lead a process group of its own (the runner's session leader already
+	// does), so the reaper can end the VM, pasta and the proxy as one group,
+	// and only those.
+	if syscall.Getpgrp() != os.Getpid() {
+		if err := syscall.Setpgid(0, 0); err != nil {
+			return 0, fmt.Errorf("setpgid: %w", err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(c.RunDir, "pgid"), []byte(strconv.Itoa(syscall.Getpgrp())+"\n"), 0o600); err != nil {
 		return 0, err
 	}

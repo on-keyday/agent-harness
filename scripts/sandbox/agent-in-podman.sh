@@ -536,8 +536,54 @@ case "$runtime" in
       mem_note="(scope) bind=${scope_unit:-none}"
     fi
     ;;
+  firecracker)
+    # A Firecracker microVM per task (sandbox-vm, cmd/sandbox-vm), stage 1:
+    # the bash agent only. docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md.
+    fc_refuse() { echo "[agent-in-podman] --runtime=firecracker: $1" >&2; exit 2; }
+    [ "$AGENT" = bash ] || fc_refuse "only the bash agent runs under it yet (stage 1), not $AGENT"
+    [ "$mount_auth" = 1 ] && fc_refuse "--mount-auth is not supported yet"
+    [ "$token_auth" = 1 ] && fc_refuse "--token-auth is not supported yet"
+    [ "$history_window" = 1 ] && fc_refuse "--history-window is not supported yet"
+    [ -n "$memory_seed" ] && fc_refuse "--memory-seed is not supported yet"
+    [ -n "$toolchain_names" ] && fc_refuse "--toolchain is not supported yet"
+    [ -n "${HARNESS_SANDBOX_HOST_HTTP:-}" ] && fc_refuse "HARNESS_SANDBOX_HOST_HTTP is not supported yet"
+    [ "$fw_mode" = ip ] && fc_refuse "--firewall: egress is filtered outside the guest, through the proxy only"
+    [ "$fw_mode" = none ] && fc_refuse "--no-firewall: egress is filtered outside the guest, through the proxy only"
+    [ "$bridge_cli" = 1 ] && fc_refuse "the harness-cli bridge is not supported yet; pass --omit-harness-cli"
+    [ "$mem_limit" = none ] && fc_refuse "HARNESS_SANDBOX_MEMORY=none: a VM needs a memory size"
+    case "$mem_limit" in
+      *[gG]) fc_mem_mib=$(( ${mem_limit%?} * 1024 )) ;;
+      *[mM]) fc_mem_mib=${mem_limit%?} ;;
+      *[kK]) fc_mem_mib=$(( ${mem_limit%?} / 1024 )) ;;
+      *[bB]) fc_mem_mib=$(( ${mem_limit%?} / 1048576 )) ;;
+      *)     fc_mem_mib=$(( mem_limit / 1048576 )) ;;
+    esac
+    [ "$fc_mem_mib" -ge 128 ] || fc_refuse "HARNESS_SANDBOX_MEMORY=$mem_limit: a VM needs at least 128m"
+    fc_vcpus="${cpu_jobs:-2}"
+    if [ -n "$pids_limit" ]; then
+      echo "[agent-in-podman] warning: HARNESS_SANDBOX_PIDS=$pids_limit has no effect under --runtime=firecracker (stage 1); the VM's memory bounds a runaway fork" >&2
+      pids_shown="$pids_limit(ignored)"
+    fi
+    fc_kvm="${HARNESS_SANDBOX_KVM:-/dev/kvm}"
+    [ -r "$fc_kvm" ] && [ -w "$fc_kvm" ] || fc_refuse "no usable $fc_kvm (it must be readable and writable by this user)"
+    fc_bin="${HARNESS_SANDBOX_FIRECRACKER:-$(command -v firecracker 2>/dev/null || true)}"
+    [ -n "$fc_bin" ] && [ -x "$fc_bin" ] ||
+      fc_refuse "no firecracker binary (set HARNESS_SANDBOX_FIRECRACKER in the runner's env, or put firecracker on PATH)"
+    fc_kernel="${HARNESS_SANDBOX_FC_KERNEL:-}"
+    [ -n "$fc_kernel" ] && [ -f "$fc_kernel" ] && [ -r "$fc_kernel" ] ||
+      fc_refuse "HARNESS_SANDBOX_FC_KERNEL (the guest kernel, in the runner's env) is required and must be a readable file"
+    for t in pasta nft unshare nsenter mkfs.ext4 debugfs e2fsck ip; do
+      command -v "$t" >/dev/null 2>&1 || fc_refuse "$t is not on PATH"
+    done
+    vm_bin="${HARNESS_SANDBOX_VM_BIN:-$sandbox_dir/../../bin/sandbox-vm}"
+    vm_init="${HARNESS_SANDBOX_VM_INIT:-$sandbox_dir/../../bin/sandbox-vm-init}"
+    for b in "$vm_bin" "$vm_init" "$relay_bin"; do
+      [ -x "$b" ] || fc_refuse "$b is missing (make build)"
+    done
+    fc_summary=" vcpus=$fc_vcpus worktree=copy"
+    ;;
   *)
-    echo "[agent-in-podman] --runtime: unknown '$runtime' (want: runc|gvisor)" >&2
+    echo "[agent-in-podman] --runtime: unknown '$runtime' (want: runc|gvisor|firecracker)" >&2
     exit 2
     ;;
 esac
@@ -1268,6 +1314,12 @@ fi
 # 2.1.312): with that root, the user-level CLAUDE.md was loaded and the
 # one-shot answered through the injector.
 # See docs/superpowers/specs/2026-10-29-sandbox-credential-injection-design.md.
+# A NoWorktree task's cwd is the main checkout: syncing a VM's changes into it
+# is not what the guest -> host sync was designed for (spec Req 5).
+if [ "$runtime" = firecracker ] && [ "$linked_wt" != 1 ]; then
+  echo "[agent-in-podman] --runtime=firecracker: $WT is not a linked worktree (NoWorktree tasks are refused)" >&2
+  exit 2
+fi
 history_mode=shared
 history_root=""
 history_helper="" hist_sync="" hist_host="" hist_codex=""
@@ -1285,6 +1337,7 @@ undo_created() {
   case "$seccomp_file" in "${TMPDIR:-/tmp}"/sandbox-seccomp.*) rm -f -- "$seccomp_file" ;; esac
   case "$host_http_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-hosthttp.*) rm -rf -- "$host_http_dir" ;; esac
   if [ -n "$run_dir" ]; then rm -rf -- "$run_dir"; fi
+  case "${fc_run_dir:-}" in */sandbox/firecracker/runs/*) rm -rf -- "$fc_run_dir" ;; esac
 }
 trap undo_created EXIT
 if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; then
@@ -1722,7 +1775,10 @@ done
 userns_mode=allow
 declare -a SECCOMP=()
 seccomp_file=""
-if [ "$allow_userns" != 1 ]; then
+# Under firecracker the agent's namespaces are the guest kernel's; podman's
+# profile has nothing to confine.
+[ "$runtime" = firecracker ] && userns_mode=guest
+if [ "$allow_userns" != 1 ] && [ "$runtime" != firecracker ]; then
   seccomp_base=$(podman info --format '{{.Host.Security.SECCOMPProfilePath}}' || true)
   if [ ! -f "$seccomp_base" ]; then
     echo "[agent-in-podman] podman names no seccomp profile file ('$seccomp_base') to deny user namespaces in; --allow-userns starts without that" >&2
@@ -1835,7 +1891,7 @@ if [ -n "$host_http_spec" ]; then
 fi
 
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
-summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 
@@ -1873,6 +1929,81 @@ if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%
 # container left behind). So there it runs in a systemd scope of its own, not
 # bound to the unit, which outlives the stop and finishes the job. Without a
 # user manager to make one, plain setsid as before.
+# Firecracker: the rootfs (cached, from the image), the run directory for the
+# VM's disks and sockets, the rescue directory a cancel may fill, and the run
+# config sandbox-vm reads. The VM runs in place of podman (the exec below).
+fc_run_dir="" fc_rescue="" fc_writable=""
+if [ "$runtime" = firecracker ]; then
+  fc_id="${HARNESS_TASK_ID:-pid$$}-$(date -u +%Y%m%dT%H%M%SZ)"
+  fc_cache="$harness_cache_dir/sandbox/firecracker"
+  image_id=$(podman image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null) || image_id=""
+  if [ -z "$image_id" ]; then
+    undo_created
+    echo "[agent-in-podman] --runtime=firecracker: no image $IMAGE (scripts/sandbox/build.sh)" >&2
+    exit 2
+  fi
+  if ! fc_rootfs=$("$vm_bin" rootfs --image "$image_id" --init "$vm_init" --cache "$fc_cache"); then
+    undo_created
+    echo "[agent-in-podman] --runtime=firecracker: building the rootfs from $IMAGE failed" >&2
+    exit 2
+  fi
+  fc_run_dir="$fc_cache/runs/$fc_id"
+  if ! (umask 077 && mkdir -p -- "$fc_run_dir"); then
+    undo_created
+    echo "[agent-in-podman] --runtime=firecracker: cannot make $fc_run_dir" >&2
+    exit 2
+  fi
+  fc_rescue="$harness_state_dir/sandbox/rescue/$fc_id"
+  # The receiver takes the --writable directories relative to the worktree.
+  for w in "${WRITABLE[@]}"; do
+    rel=$(python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$w" "$WT")
+    fc_writable="${fc_writable:+$fc_writable,}$rel"
+  done
+  # The proxy's allowlist inputs, as the podman path hands them to the
+  # container's proxy (FW above).
+  declare -a fc_proxy_env=() fc_env=()
+  for ((i = 0; i < ${#FW[@]}; i++)); do
+    if [ "${FW[$i]}" = --env ]; then
+      case "${FW[$((i + 1))]}" in
+        SANDBOX_AGENT_DOMAINS=*|SANDBOX_NO_DEFAULT_DOMAINS=*|SANDBOX_PROXY_ALLOW=*) fc_proxy_env+=( "${FW[$((i + 1))]}" ) ;;
+      esac
+    fi
+  done
+  fc_env=( "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" "HOME=$AGENT_HOME"
+           "SANDBOX_AGENT=$AGENT" "SANDBOX_AGENT_BIN=$A_CONTAINER_BIN" "SANDBOX_HISTORY=$history_mode"
+           "SANDBOX_USERNS=$userns_mode" "${A_FW_ENV[@]}" )
+  [ -t 0 ] && fc_env+=( "TERM=${TERM:-xterm}" )
+  fc_lists="$fc_run_dir/lists"
+  mkdir -p "$fc_lists"
+  printf '%s\0' /usr/local/bin/sandbox-agent-launch.sh "$@" >"$fc_lists/argv"
+  printf '%s\0' "${fc_env[@]}" >"$fc_lists/env"
+  printf '%s\0' "${fc_proxy_env[@]}" >"$fc_lists/proxy_env"
+  if ! python3 - "$fc_run_dir" "$fc_lists" "$WT" "$common" "$fc_kernel" "$fc_bin" "$fc_rootfs" "$relay_bin" \
+      "${proxy_log:-/dev/null}" "$fc_rescue" "${HARNESS_TASK_ID:-}" "$(id -u)" "$(id -g)" "$fc_vcpus" "$fc_mem_mib" \
+      "$AGENT_HOME" "$fc_writable" <<'PY'
+import json, os, sys
+(run_dir, lists, wt, common, kernel, fc, rootfs, proxy, proxy_log, rescue, task, uid, gid, vcpus, mem,
+ home, writable) = sys.argv[1:]
+def nul(name):
+    data = open(os.path.join(lists, name), "rb").read().decode()
+    return [x for x in data.split("\0") if x] if data else []
+c = {"run_dir": run_dir, "worktree": os.path.realpath(wt), "git_common": os.path.realpath(common),
+     "kernel": os.path.abspath(kernel), "firecracker": os.path.abspath(fc), "rootfs": rootfs,
+     "proxy_bin": os.path.realpath(proxy), "proxy_log": os.path.abspath(proxy_log), "rescue_dir": rescue,
+     "task_id": task, "proxy_env": nul("proxy_env"), "env": nul("env"), "argv": nul("argv"),
+     "writable": [w for w in writable.split(",") if w], "uid": int(uid), "gid": int(gid),
+     "vcpus": int(vcpus), "mem_mib": int(mem), "proxy_port": 18080, "home": home, "byte_limit": 2 << 30}
+with open(os.path.join(run_dir, "config.json"), "w") as f:
+    json.dump(c, f)
+PY
+  then
+    undo_created
+    echo "[agent-in-podman] --runtime=firecracker: cannot write the run config" >&2
+    exit 2
+  fi
+  rm -rf -- "$fc_lists"
+fi
+
 cidfile="$(mktemp -u "${TMPDIR:-/tmp}/sandbox-cid.XXXXXX")"
 declare -a REAPER_LAUNCH=()
 reaper_unit=$(sed -n 's|^0::.*/\([^/]*\.service\)$|\1|p' /proc/self/cgroup)
@@ -1883,6 +2014,7 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
   wrapper_pid="$1"; cidfile="$2"; history_root="$3"
   helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"; runtime="${12}"; host_http_dir="${13}"
   run_dir="${14}"; isolated="${15}"; proxy_log="${16}"; host_pipe_log="${17}"
+  fc_run_dir="${18}"; vm_bin="${19}"; fc_rescue="${20}"; fc_writable="${21}"
   log="${TMPDIR:-/tmp}/sandbox-reaper.log"
   # codex history window: link the rollouts the container created into the
   # host store, every 5s while it runs (so the host can list and resume the
@@ -1910,11 +2042,29 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
   done
   cid=$(cat "$cidfile" 2>/dev/null); short=${cid:0:12}
   echo "$(date "+%F %T") reaper: wrapper $wrapper_pid gone cid=${short:-no-cidfile}" >>"$log"
+  removed=0
+  if [ "$runtime" = firecracker ]; then
+    # sandbox-vm (this wrapper pid, exec-ed) leads the process group of the
+    # VM, pasta, the proxy and the netns holder; whatever outlived it goes.
+    # Only that group: a pgid other than the wrapper pid is not ours to kill.
+    pg=$(cat "$fc_run_dir/pgid" 2>/dev/null)
+    if [ -n "$pg" ] && [ "$pg" = "$wrapper_pid" ]; then
+      kill -TERM -- "-$pg" 2>/dev/null; sleep 2; kill -KILL -- "-$pg" 2>/dev/null
+    fi
+    # The final sync did not finish (a cancel past the runner SIGKILL, a
+    # crash): keep what did not reach the worktree (spec 4.6 "Cancel").
+    if [ ! -e "$fc_run_dir/synced" ] && [ -e "$fc_run_dir/worktree.ext4" ] && [ -e "$fc_run_dir/record.json" ]; then
+      out=$("$vm_bin" rescue --disk "$fc_run_dir/worktree.ext4" --record "$fc_run_dir/record.json" --worktree "$wt" \
+        --out "$fc_rescue" ${fc_writable:+--writable "$fc_writable"} 2>&1); rrc=$?
+      echo "$(date "+%F %T") reaper: rescue rc=$rrc ${out:-nothing to rescue}" >>"$log"
+      [ -n "$run_dir" ] && [ -n "$out" ] && echo "$out" >>"$run_dir/run.txt"
+    fi
+    removed=1
+  else
   # HARNESS_SANDBOX_REAPER_RM_SECONDS shortens the budget for tests.
   rm_budget="${HARNESS_SANDBOX_REAPER_RM_SECONDS:-60}"
   case "$rm_budget" in ""|*[!0-9]*) rm_budget=60 ;; esac
   deadline=$((SECONDS + rm_budget))
-  removed=0
   [ -e "$cidfile" ] || removed=1   # podman never created a container
   while [ -e "$cidfile" ] && [ "$SECONDS" -lt "$deadline" ]; do
     err=$(timeout 10 podman rm -f -i -t 1 --cidfile "$cidfile" 2>&1); rc=$?
@@ -1956,6 +2106,7 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
       removed=1
     fi
   fi
+  fi
   rm -f "$cidfile"
   sync_config
   [ -n "$seccomp_file" ] && rm -f "$seccomp_file"
@@ -1988,9 +2139,11 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
         echo "$(date "+%F %T") reaper: copy of $src failed" >>"$log"
     done
     { echo "end $(date -u +%FT%TZ)"
-      if [ "$removed" = 1 ]; then echo "container removed"; else echo "container kept"; fi
+      what=container; [ "$runtime" = firecracker ] && what=vm
+      if [ "$removed" = 1 ]; then echo "$what removed"; else echo "$what kept"; fi
     } >>"$run_dir/run.txt"
   fi
+  case "$fc_run_dir" in */sandbox/firecracker/runs/*) rm -rf -- "$fc_run_dir" ;; esac
   # The history window root is the live config dir of a container that is
   # still there, so it goes only once the container is gone.
   if [ -n "$history_root" ]; then
@@ -2000,8 +2153,11 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
       echo "$(date "+%F %T") reaper: kept $history_root" >>"$log"
     fi
   fi
-' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" "$host_http_dir" "$run_dir" "$isolated_state" "$proxy_log" "${host_pipe_log:-}" </dev/null >/dev/null 2>&1 &
+' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" "$host_http_dir" "$run_dir" "$isolated_state" "$proxy_log" "${host_pipe_log:-}" "$fc_run_dir" "${vm_bin:-}" "$fc_rescue" "$fc_writable" </dev/null >/dev/null 2>&1 &
 trap - EXIT   # the reaper owns what this run made from here on
+if [ "$runtime" = firecracker ]; then
+  exec "$vm_bin" run --config "$fc_run_dir/config.json"
+fi
 
 # --init is load-bearing, not hygiene. Every layer of our command chain execs
 # (entrypoint.sh -> gosu -> agent-launch.sh -> the agent), so the AGENT itself ends
