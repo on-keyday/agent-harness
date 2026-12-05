@@ -162,3 +162,38 @@ func TestNftRulesInjectPort(t *testing.T) {
 		t.Fatal("no injector: the ruleset changed")
 	}
 }
+
+// The injector dials an https upstream itself (pi), and the jail has no CA
+// roots of its own: the host's bundle is bound in, read-only, only then
+// (live check, 2026-12-06: x509 unknown authority without it).
+func TestProxyJailArgsCABundle(t *testing.T) {
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	os.WriteFile(ca, []byte("pem"), 0o644)
+	has := func(args []string) bool {
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "--bind" && args[i+1] == ca+":/etc/ssl/certs/ca-certificates.crt:ro" {
+				return true
+			}
+		}
+		return false
+	}
+	c := testConfig()
+	if has(proxyJailArgs(c, "10.0.2.2", ca)) {
+		t.Fatal("CA roots bound with no injector")
+	}
+	c.InjectPort = 18081
+	c.ProxyEnv = []string{"SANDBOX_INJECT_UPSTREAM=https://openrouter.ai"}
+	if !has(proxyJailArgs(c, "10.0.2.2", ca)) {
+		t.Fatalf("no CA roots for an https upstream: %v", proxyJailArgs(c, "10.0.2.2", ca))
+	}
+}
+
+func TestHostCABundle(t *testing.T) {
+	p, err := hostCABundle()
+	if err != nil {
+		t.Skip("no CA bundle on this host:", err)
+	}
+	if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() || !filepath.IsAbs(p) {
+		t.Fatalf("%s: %v %v", p, fi, err)
+	}
+}

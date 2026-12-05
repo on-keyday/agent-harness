@@ -263,6 +263,54 @@ func proxyEnv(c RunConfig) []string {
 	return env
 }
 
+// jailCA is where the jailed proxy finds the CA roots (Go's default for
+// Debian-style hosts, so no SSL_CERT_FILE is needed).
+const jailCA = "/etc/ssl/certs/ca-certificates.crt"
+
+// httpsUpstream says whether the injector dials its upstream itself (pi's
+// provider), which needs CA roots; claude's goes to the host relay.
+func httpsUpstream(c RunConfig) bool {
+	for _, e := range c.ProxyEnv {
+		if strings.HasPrefix(e, "SANDBOX_INJECT_UPSTREAM=https://") {
+			return true
+		}
+	}
+	return false
+}
+
+// proxyJailArgs is what the proxy's jail holds besides its root: the proxy,
+// a resolv.conf naming gw, the host relay's socket when claude injects, and
+// the host's CA bundle (ca, "" for none) when the injector dials an https
+// upstream.
+func proxyJailArgs(c RunConfig, gw, ca string) []string {
+	args := []string{"--bind", c.ProxyBin + ":/proxy:ro", "--resolv", gw}
+	if c.RelaySocket != "" {
+		args = append(args, "--bind", c.RelaySocket+":"+relayInJail)
+	}
+	if ca != "" && httpsUpstream(c) {
+		args = append(args, "--bind", ca+":"+jailCA+":ro")
+	}
+	return args
+}
+
+// hostCABundle is the host's CA bundle, resolved (a bind needs the file,
+// not a link into a directory the jail does not have): the first of the
+// files Go's crypto/x509 reads on Linux that exists.
+func hostCABundle() (string, error) {
+	for _, p := range []string{os.Getenv("SSL_CERT_FILE"), "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+		"/etc/ssl/ca-bundle.pem", "/etc/pki/tls/cacert.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem"} {
+		if p == "" {
+			continue
+		}
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			if fi, err := os.Stat(r); err == nil && fi.Mode().IsRegular() {
+				return r, nil
+			}
+		}
+	}
+	return "", errors.New("no CA bundle on the host for the injector's https upstream")
+}
+
 // startProxy runs the CONNECT proxy in the namespaces, jailed: it sees only
 // itself, a resolv.conf naming the namespace's gateway (pasta's DNS) and,
 // for claude's injection, the host relay's socket; it listens on the tap
@@ -282,11 +330,14 @@ func startProxy(n *netns, self string, c RunConfig) (*exec.Cmd, error) {
 		return nil, err
 	}
 	defer logf.Close()
-	args := []string{"--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", root,
-		"--bind", c.ProxyBin + ":/proxy:ro", "--resolv", gw}
-	if c.RelaySocket != "" {
-		args = append(args, "--bind", c.RelaySocket+":"+relayInJail)
+	ca := ""
+	if httpsUpstream(c) {
+		if ca, err = hostCABundle(); err != nil {
+			return nil, err
+		}
 	}
+	args := append([]string{"--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", root},
+		proxyJailArgs(c, gw, ca)...)
 	cmd := n.command("unshare", append(args, "--", "/proxy")...)
 	cmd.Env = proxyEnv(c)
 	cmd.Stdout, cmd.Stderr = logf, logf
