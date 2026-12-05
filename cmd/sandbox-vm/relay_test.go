@@ -66,6 +66,27 @@ func TestRelayAppliesSync(t *testing.T) {
 	}
 }
 
+// A live round's end (stage 3) is not the final sync: the reaper must still
+// rescue when no sync_done follows.
+func TestRelaySyncRoundIsNotSynced(t *testing.T) {
+	wt := t.TempDir()
+	c := fakeGuest(t, func(g net.Conn) {
+		b, _ := sandboxvm.SyncFile{Path: "made", Mode: 0o644, Total: 2, Data: []byte("hi")}.Encode()
+		sandboxvm.WriteFrame(g, sandboxvm.FrameSyncFile, b)
+		sandboxvm.WriteFrame(g, sandboxvm.FrameSyncRound, nil)
+		e, _ := sandboxvm.Exit{Code: 0}.Encode()
+		sandboxvm.WriteFrame(g, sandboxvm.FrameExit, e)
+	})
+	recv := &sandboxvm.Receiver{Worktree: wt, Record: sandboxvm.Record{}}
+	_, synced, err := relay(c, bytes.NewReader(nil), &bytes.Buffer{}, &bytes.Buffer{}, nil, recv)
+	if err != nil || synced {
+		t.Fatalf("synced %v err %v", synced, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(wt, "made")); string(got) != "hi" {
+		t.Fatalf("made = %q", got)
+	}
+}
+
 func TestRelayRefusesHostFrames(t *testing.T) {
 	c := fakeGuest(t, func(g net.Conn) {
 		sandboxvm.WriteFrame(g, sandboxvm.FrameManifest, []byte("{}"))

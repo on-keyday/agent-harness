@@ -29,6 +29,7 @@ const (
 	FrameType_Log         FrameType = 14
 	FrameType_Record      FrameType = 15
 	FrameType_RecordDone  FrameType = 16
+	FrameType_SyncRound   FrameType = 17
 )
 
 func (e FrameType) String() string {
@@ -65,12 +66,14 @@ func (e FrameType) String() string {
 		return "Record"
 	case FrameType_RecordDone:
 		return "RecordDone"
+	case FrameType_SyncRound:
+		return "SyncRound"
 	default:
 		return fmt.Sprintf("FrameType(%d)", e)
 	}
 }
 func IsFrameTypeDefined(T FrameType) bool {
-	return ((((((((((((((((T == FrameType_Manifest) || (T == FrameType_Stdin)) || (T == FrameType_Stdout)) || (T == FrameType_Stderr)) || (T == FrameType_Winsize)) || (T == FrameType_StdinEof)) || (T == FrameType_Hangup)) || (T == FrameType_SyncFile)) || (T == FrameType_SyncSymlink)) || (T == FrameType_SyncDir)) || (T == FrameType_SyncDelete)) || (T == FrameType_SyncDone)) || (T == FrameType_Exit)) || (T == FrameType_Log)) || (T == FrameType_Record)) || (T == FrameType_RecordDone))
+	return (((((((((((((((((T == FrameType_Manifest) || (T == FrameType_Stdin)) || (T == FrameType_Stdout)) || (T == FrameType_Stderr)) || (T == FrameType_Winsize)) || (T == FrameType_StdinEof)) || (T == FrameType_Hangup)) || (T == FrameType_SyncFile)) || (T == FrameType_SyncSymlink)) || (T == FrameType_SyncDir)) || (T == FrameType_SyncDelete)) || (T == FrameType_SyncDone)) || (T == FrameType_Exit)) || (T == FrameType_Log)) || (T == FrameType_Record)) || (T == FrameType_RecordDone)) || (T == FrameType_SyncRound))
 }
 
 type FrameHeader struct {
@@ -79,14 +82,14 @@ type FrameHeader struct {
 }
 
 func (f *FrameHeader) Write(tmp89 io.Writer) error {
-	tmp291 := [1]uint8{}
-	tmp291[0] = uint8(f.Type)
-	if _, err := tmp89.Write(tmp291[:1]); err != nil {
+	tmp292 := [1]uint8{}
+	tmp292[0] = uint8(f.Type)
+	if _, err := tmp89.Write(tmp292[:1]); err != nil {
 		return err
 	}
-	tmp119 := [4]uint8{}
-	binary.BigEndian.PutUint32(tmp119[:], uint32(f.Length))
-	if _, err := tmp89.Write(tmp119[:4]); err != nil {
+	tmp120 := [4]uint8{}
+	binary.BigEndian.PutUint32(tmp120[:], uint32(f.Length))
+	if _, err := tmp89.Write(tmp120[:4]); err != nil {
 		return err
 	}
 	return nil
@@ -107,19 +110,19 @@ func (s *FrameHeader) MustEncodeCopy(reserved []byte) []byte {
 	return buf
 }
 func (f *FrameHeader) EncodeSlice(tmp89 []byte, tmp89Offset *int) error {
-	tmp291 := []uint8{}
+	tmp292 := []uint8{}
 	if len(tmp89)-*tmp89Offset < int(1) {
 		return errors.New("not enough space to reserve data for field \"FrameHeader::Type\"")
 	}
-	tmp291 = tmp89[*tmp89Offset : *tmp89Offset+int(1)]
-	tmp291[0] = uint8(f.Type)
+	tmp292 = tmp89[*tmp89Offset : *tmp89Offset+int(1)]
+	tmp292[0] = uint8(f.Type)
 	*tmp89Offset += int(1)
-	tmp119 := []uint8{}
+	tmp120 := []uint8{}
 	if len(tmp89)-*tmp89Offset < int(4) {
 		return errors.New("not enough space to reserve data for field \"FrameHeader::Length\"")
 	}
-	tmp119 = tmp89[*tmp89Offset : *tmp89Offset+int(4)]
-	binary.BigEndian.PutUint32(tmp119[:], uint32(f.Length))
+	tmp120 = tmp89[*tmp89Offset : *tmp89Offset+int(4)]
+	binary.BigEndian.PutUint32(tmp120[:], uint32(f.Length))
 	*tmp89Offset += int(4)
 	return nil
 }
@@ -139,12 +142,12 @@ func (s *FrameHeader) MustEncode(reserved []byte) []byte {
 	return buf
 }
 func (f *FrameHeader) Append(tmp89 []byte) ([]byte, error) {
-	tmp291 := [1]uint8{}
-	tmp291[0] = uint8(f.Type)
-	tmp89 = append(tmp89, tmp291[:1]...)
-	tmp119 := [4]uint8{}
-	binary.BigEndian.PutUint32(tmp119[:], uint32(f.Length))
-	tmp89 = append(tmp89, tmp119[:4]...)
+	tmp292 := [1]uint8{}
+	tmp292[0] = uint8(f.Type)
+	tmp89 = append(tmp89, tmp292[:1]...)
+	tmp120 := [4]uint8{}
+	binary.BigEndian.PutUint32(tmp120[:], uint32(f.Length))
+	tmp89 = append(tmp89, tmp120[:4]...)
 	return tmp89, nil
 }
 func (s *FrameHeader) MustAppend(buf []byte) []byte {
@@ -157,18 +160,18 @@ func (s *FrameHeader) MustAppend(buf []byte) []byte {
 }
 
 func (f *FrameHeader) Read(tmp93 io.Reader) error {
-	tmp312 := uint8(0)
-	tmp310 := [1]uint8{}
-	if _, err := io.ReadFull(tmp93, tmp310[0:0+1]); err != nil {
+	tmp311 := uint8(0)
+	tmp309 := [1]uint8{}
+	if _, err := io.ReadFull(tmp93, tmp309[0:0+1]); err != nil {
 		return err
 	}
-	tmp312 = tmp310[0]
-	f.Type = FrameType(tmp312)
-	tmp122 := [4]uint8{}
-	if _, err := io.ReadFull(tmp93, tmp122[0:0+4]); err != nil {
+	tmp311 = tmp309[0]
+	f.Type = FrameType(tmp311)
+	tmp123 := [4]uint8{}
+	if _, err := io.ReadFull(tmp93, tmp123[0:0+4]); err != nil {
 		return err
 	}
-	f.Length = binary.BigEndian.Uint32(tmp122[:])
+	f.Length = binary.BigEndian.Uint32(tmp123[:])
 	return nil
 }
 func (s *FrameHeader) DecodeCopy(buf []byte) ([]byte, error) {
@@ -190,22 +193,22 @@ func (s *FrameHeader) DecodeExactCopy(buf []byte) error {
 	return nil
 }
 func (f *FrameHeader) DecodeSlice(tmp93 []byte, tmp93Offset *int) error {
-	tmp312 := uint8(0)
-	tmp310 := []uint8{}
+	tmp311 := uint8(0)
+	tmp309 := []uint8{}
 	if len(tmp93)-*tmp93Offset < 1 {
 		return errors.New("not enough data to read for field \"FrameHeader::Type\"")
 	}
-	tmp310 = tmp93[*tmp93Offset : *tmp93Offset+1]
+	tmp309 = tmp93[*tmp93Offset : *tmp93Offset+1]
 	*tmp93Offset += int(1)
-	tmp312 = tmp310[0]
-	f.Type = FrameType(tmp312)
-	tmp122 := []uint8{}
+	tmp311 = tmp309[0]
+	f.Type = FrameType(tmp311)
+	tmp123 := []uint8{}
 	if len(tmp93)-*tmp93Offset < 4 {
 		return errors.New("not enough data to read for field \"FrameHeader::Length\"")
 	}
-	tmp122 = tmp93[*tmp93Offset : *tmp93Offset+4]
+	tmp123 = tmp93[*tmp93Offset : *tmp93Offset+4]
 	*tmp93Offset += int(4)
-	f.Length = binary.BigEndian.Uint32(tmp122[:])
+	f.Length = binary.BigEndian.Uint32(tmp123[:])
 	return nil
 }
 func (s *FrameHeader) Decode(buf []byte) ([]byte, error) {
@@ -232,15 +235,15 @@ type Winsize struct {
 	Cols uint16
 }
 
-func (w *Winsize) Write(tmp115 io.Writer) error {
-	tmp54 := [2]uint8{}
-	binary.BigEndian.PutUint16(tmp54[:], uint16(w.Rows))
-	if _, err := tmp115.Write(tmp54[:2]); err != nil {
+func (w *Winsize) Write(tmp116 io.Writer) error {
+	tmp53 := [2]uint8{}
+	binary.BigEndian.PutUint16(tmp53[:], uint16(w.Rows))
+	if _, err := tmp116.Write(tmp53[:2]); err != nil {
 		return err
 	}
-	tmp282 := [2]uint8{}
-	binary.BigEndian.PutUint16(tmp282[:], uint16(w.Cols))
-	if _, err := tmp115.Write(tmp282[:2]); err != nil {
+	tmp283 := [2]uint8{}
+	binary.BigEndian.PutUint16(tmp283[:], uint16(w.Cols))
+	if _, err := tmp116.Write(tmp283[:2]); err != nil {
 		return err
 	}
 	return nil
@@ -260,21 +263,21 @@ func (s *Winsize) MustEncodeCopy(reserved []byte) []byte {
 	}
 	return buf
 }
-func (w *Winsize) EncodeSlice(tmp115 []byte, tmp115Offset *int) error {
-	tmp54 := []uint8{}
-	if len(tmp115)-*tmp115Offset < int(2) {
+func (w *Winsize) EncodeSlice(tmp116 []byte, tmp116Offset *int) error {
+	tmp53 := []uint8{}
+	if len(tmp116)-*tmp116Offset < int(2) {
 		return errors.New("not enough space to reserve data for field \"Winsize::Rows\"")
 	}
-	tmp54 = tmp115[*tmp115Offset : *tmp115Offset+int(2)]
-	binary.BigEndian.PutUint16(tmp54[:], uint16(w.Rows))
-	*tmp115Offset += int(2)
-	tmp282 := []uint8{}
-	if len(tmp115)-*tmp115Offset < int(2) {
+	tmp53 = tmp116[*tmp116Offset : *tmp116Offset+int(2)]
+	binary.BigEndian.PutUint16(tmp53[:], uint16(w.Rows))
+	*tmp116Offset += int(2)
+	tmp283 := []uint8{}
+	if len(tmp116)-*tmp116Offset < int(2) {
 		return errors.New("not enough space to reserve data for field \"Winsize::Cols\"")
 	}
-	tmp282 = tmp115[*tmp115Offset : *tmp115Offset+int(2)]
-	binary.BigEndian.PutUint16(tmp282[:], uint16(w.Cols))
-	*tmp115Offset += int(2)
+	tmp283 = tmp116[*tmp116Offset : *tmp116Offset+int(2)]
+	binary.BigEndian.PutUint16(tmp283[:], uint16(w.Cols))
+	*tmp116Offset += int(2)
 	return nil
 }
 func (s *Winsize) Encode(buf []byte) ([]byte, error) {
@@ -292,14 +295,14 @@ func (s *Winsize) MustEncode(reserved []byte) []byte {
 	}
 	return buf
 }
-func (w *Winsize) Append(tmp115 []byte) ([]byte, error) {
-	tmp54 := [2]uint8{}
-	binary.BigEndian.PutUint16(tmp54[:], uint16(w.Rows))
-	tmp115 = append(tmp115, tmp54[:2]...)
-	tmp282 := [2]uint8{}
-	binary.BigEndian.PutUint16(tmp282[:], uint16(w.Cols))
-	tmp115 = append(tmp115, tmp282[:2]...)
-	return tmp115, nil
+func (w *Winsize) Append(tmp116 []byte) ([]byte, error) {
+	tmp53 := [2]uint8{}
+	binary.BigEndian.PutUint16(tmp53[:], uint16(w.Rows))
+	tmp116 = append(tmp116, tmp53[:2]...)
+	tmp283 := [2]uint8{}
+	binary.BigEndian.PutUint16(tmp283[:], uint16(w.Cols))
+	tmp116 = append(tmp116, tmp283[:2]...)
+	return tmp116, nil
 }
 func (s *Winsize) MustAppend(buf []byte) []byte {
 	var err error
@@ -310,17 +313,17 @@ func (s *Winsize) MustAppend(buf []byte) []byte {
 	return buf
 }
 
-func (w *Winsize) Read(tmp116 io.Reader) error {
-	tmp56 := [2]uint8{}
-	if _, err := io.ReadFull(tmp116, tmp56[0:0+2]); err != nil {
+func (w *Winsize) Read(tmp117 io.Reader) error {
+	tmp55 := [2]uint8{}
+	if _, err := io.ReadFull(tmp117, tmp55[0:0+2]); err != nil {
 		return err
 	}
-	w.Rows = binary.BigEndian.Uint16(tmp56[:])
-	tmp285 := [2]uint8{}
-	if _, err := io.ReadFull(tmp116, tmp285[0:0+2]); err != nil {
+	w.Rows = binary.BigEndian.Uint16(tmp55[:])
+	tmp286 := [2]uint8{}
+	if _, err := io.ReadFull(tmp117, tmp286[0:0+2]); err != nil {
 		return err
 	}
-	w.Cols = binary.BigEndian.Uint16(tmp285[:])
+	w.Cols = binary.BigEndian.Uint16(tmp286[:])
 	return nil
 }
 func (s *Winsize) DecodeCopy(buf []byte) ([]byte, error) {
@@ -341,21 +344,21 @@ func (s *Winsize) DecodeExactCopy(buf []byte) error {
 	}
 	return nil
 }
-func (w *Winsize) DecodeSlice(tmp116 []byte, tmp116Offset *int) error {
-	tmp56 := []uint8{}
-	if len(tmp116)-*tmp116Offset < 2 {
+func (w *Winsize) DecodeSlice(tmp117 []byte, tmp117Offset *int) error {
+	tmp55 := []uint8{}
+	if len(tmp117)-*tmp117Offset < 2 {
 		return errors.New("not enough data to read for field \"Winsize::Rows\"")
 	}
-	tmp56 = tmp116[*tmp116Offset : *tmp116Offset+2]
-	*tmp116Offset += int(2)
-	w.Rows = binary.BigEndian.Uint16(tmp56[:])
-	tmp285 := []uint8{}
-	if len(tmp116)-*tmp116Offset < 2 {
+	tmp55 = tmp117[*tmp117Offset : *tmp117Offset+2]
+	*tmp117Offset += int(2)
+	w.Rows = binary.BigEndian.Uint16(tmp55[:])
+	tmp286 := []uint8{}
+	if len(tmp117)-*tmp117Offset < 2 {
 		return errors.New("not enough data to read for field \"Winsize::Cols\"")
 	}
-	tmp285 = tmp116[*tmp116Offset : *tmp116Offset+2]
-	*tmp116Offset += int(2)
-	w.Cols = binary.BigEndian.Uint16(tmp285[:])
+	tmp286 = tmp117[*tmp117Offset : *tmp117Offset+2]
+	*tmp117Offset += int(2)
+	w.Cols = binary.BigEndian.Uint16(tmp286[:])
 	return nil
 }
 func (s *Winsize) Decode(buf []byte) ([]byte, error) {
@@ -396,51 +399,51 @@ func (s *SyncFile) SetPath(tmp279 []uint8) bool {
 	return true
 }
 
-func (s *SyncFile) SetData(tmp255 []uint8) bool {
-	if len(tmp255) > int(4294967295) {
+func (s *SyncFile) SetData(tmp256 []uint8) bool {
+	if len(tmp256) > int(4294967295) {
 		return false
 	}
-	s.DataLen = uint32(len(tmp255))
-	s.Data = tmp255
+	s.DataLen = uint32(len(tmp256))
+	s.Data = tmp256
 	return true
 }
 
-func (s *SyncFile) Write(tmp23 io.Writer) error {
+func (s *SyncFile) Write(tmp24 io.Writer) error {
 	tmp270 := [2]uint8{}
 	binary.BigEndian.PutUint16(tmp270[:], uint16(s.PathLen))
-	if _, err := tmp23.Write(tmp270[:2]); err != nil {
+	if _, err := tmp24.Write(tmp270[:2]); err != nil {
 		return err
 	}
 	if len(s.Path) != int(int(s.PathLen)) {
 		return fmt.Errorf("size mismatch when writing field \"SyncFile::Path\": expected %d, got %d", int(int(s.PathLen)), len(s.Path))
 	}
-	if _, err := tmp23.Write(s.Path); err != nil {
+	if _, err := tmp24.Write(s.Path); err != nil {
 		return err
 	}
-	tmp265 := [4]uint8{}
-	binary.BigEndian.PutUint32(tmp265[:], uint32(s.Mode))
-	if _, err := tmp23.Write(tmp265[:4]); err != nil {
+	tmp266 := [4]uint8{}
+	binary.BigEndian.PutUint32(tmp266[:], uint32(s.Mode))
+	if _, err := tmp24.Write(tmp266[:4]); err != nil {
 		return err
 	}
-	tmp199 := [8]uint8{}
-	binary.BigEndian.PutUint64(tmp199[:], uint64(s.Offset))
-	if _, err := tmp23.Write(tmp199[:8]); err != nil {
+	tmp200 := [8]uint8{}
+	binary.BigEndian.PutUint64(tmp200[:], uint64(s.Offset))
+	if _, err := tmp24.Write(tmp200[:8]); err != nil {
 		return err
 	}
-	tmp261 := [8]uint8{}
-	binary.BigEndian.PutUint64(tmp261[:], uint64(s.Total))
-	if _, err := tmp23.Write(tmp261[:8]); err != nil {
+	tmp262 := [8]uint8{}
+	binary.BigEndian.PutUint64(tmp262[:], uint64(s.Total))
+	if _, err := tmp24.Write(tmp262[:8]); err != nil {
 		return err
 	}
-	tmp259 := [4]uint8{}
-	binary.BigEndian.PutUint32(tmp259[:], uint32(s.DataLen))
-	if _, err := tmp23.Write(tmp259[:4]); err != nil {
+	tmp260 := [4]uint8{}
+	binary.BigEndian.PutUint32(tmp260[:], uint32(s.DataLen))
+	if _, err := tmp24.Write(tmp260[:4]); err != nil {
 		return err
 	}
 	if len(s.Data) != int(int(s.DataLen)) {
 		return fmt.Errorf("size mismatch when writing field \"SyncFile::Data\": expected %d, got %d", int(int(s.DataLen)), len(s.Data))
 	}
-	if _, err := tmp23.Write(s.Data); err != nil {
+	if _, err := tmp24.Write(s.Data); err != nil {
 		return err
 	}
 	return nil
@@ -460,58 +463,58 @@ func (s *SyncFile) MustEncodeCopy(reserved []byte) []byte {
 	}
 	return buf
 }
-func (s *SyncFile) EncodeSlice(tmp23 []byte, tmp23Offset *int) error {
+func (s *SyncFile) EncodeSlice(tmp24 []byte, tmp24Offset *int) error {
 	tmp270 := []uint8{}
-	if len(tmp23)-*tmp23Offset < int(2) {
+	if len(tmp24)-*tmp24Offset < int(2) {
 		return errors.New("not enough space to reserve data for field \"SyncFile::PathLen\"")
 	}
-	tmp270 = tmp23[*tmp23Offset : *tmp23Offset+int(2)]
+	tmp270 = tmp24[*tmp24Offset : *tmp24Offset+int(2)]
 	binary.BigEndian.PutUint16(tmp270[:], uint16(s.PathLen))
-	*tmp23Offset += int(2)
+	*tmp24Offset += int(2)
 	if len(s.Path) != int(int(s.PathLen)) {
 		return fmt.Errorf("size mismatch when writing field \"SyncFile::Path\": expected %d, got %d", int(int(s.PathLen)), len(s.Path))
 	}
-	if len(tmp23)-*tmp23Offset < int(0+int(s.PathLen)) {
+	if len(tmp24)-*tmp24Offset < int(0+int(s.PathLen)) {
 		return errors.New("not enough space to write for field \"SyncFile::Path\"")
 	}
-	copy(tmp23[*tmp23Offset:*tmp23Offset+int(int(s.PathLen))], s.Path)
-	*tmp23Offset += int(int(s.PathLen))
-	tmp265 := []uint8{}
-	if len(tmp23)-*tmp23Offset < int(4) {
+	copy(tmp24[*tmp24Offset:*tmp24Offset+int(int(s.PathLen))], s.Path)
+	*tmp24Offset += int(int(s.PathLen))
+	tmp266 := []uint8{}
+	if len(tmp24)-*tmp24Offset < int(4) {
 		return errors.New("not enough space to reserve data for field \"SyncFile::Mode\"")
 	}
-	tmp265 = tmp23[*tmp23Offset : *tmp23Offset+int(4)]
-	binary.BigEndian.PutUint32(tmp265[:], uint32(s.Mode))
-	*tmp23Offset += int(4)
-	tmp199 := []uint8{}
-	if len(tmp23)-*tmp23Offset < int(8) {
+	tmp266 = tmp24[*tmp24Offset : *tmp24Offset+int(4)]
+	binary.BigEndian.PutUint32(tmp266[:], uint32(s.Mode))
+	*tmp24Offset += int(4)
+	tmp200 := []uint8{}
+	if len(tmp24)-*tmp24Offset < int(8) {
 		return errors.New("not enough space to reserve data for field \"SyncFile::Offset\"")
 	}
-	tmp199 = tmp23[*tmp23Offset : *tmp23Offset+int(8)]
-	binary.BigEndian.PutUint64(tmp199[:], uint64(s.Offset))
-	*tmp23Offset += int(8)
-	tmp261 := []uint8{}
-	if len(tmp23)-*tmp23Offset < int(8) {
+	tmp200 = tmp24[*tmp24Offset : *tmp24Offset+int(8)]
+	binary.BigEndian.PutUint64(tmp200[:], uint64(s.Offset))
+	*tmp24Offset += int(8)
+	tmp262 := []uint8{}
+	if len(tmp24)-*tmp24Offset < int(8) {
 		return errors.New("not enough space to reserve data for field \"SyncFile::Total\"")
 	}
-	tmp261 = tmp23[*tmp23Offset : *tmp23Offset+int(8)]
-	binary.BigEndian.PutUint64(tmp261[:], uint64(s.Total))
-	*tmp23Offset += int(8)
-	tmp259 := []uint8{}
-	if len(tmp23)-*tmp23Offset < int(4) {
+	tmp262 = tmp24[*tmp24Offset : *tmp24Offset+int(8)]
+	binary.BigEndian.PutUint64(tmp262[:], uint64(s.Total))
+	*tmp24Offset += int(8)
+	tmp260 := []uint8{}
+	if len(tmp24)-*tmp24Offset < int(4) {
 		return errors.New("not enough space to reserve data for field \"SyncFile::DataLen\"")
 	}
-	tmp259 = tmp23[*tmp23Offset : *tmp23Offset+int(4)]
-	binary.BigEndian.PutUint32(tmp259[:], uint32(s.DataLen))
-	*tmp23Offset += int(4)
+	tmp260 = tmp24[*tmp24Offset : *tmp24Offset+int(4)]
+	binary.BigEndian.PutUint32(tmp260[:], uint32(s.DataLen))
+	*tmp24Offset += int(4)
 	if len(s.Data) != int(int(s.DataLen)) {
 		return fmt.Errorf("size mismatch when writing field \"SyncFile::Data\": expected %d, got %d", int(int(s.DataLen)), len(s.Data))
 	}
-	if len(tmp23)-*tmp23Offset < int(0+int(s.DataLen)) {
+	if len(tmp24)-*tmp24Offset < int(0+int(s.DataLen)) {
 		return errors.New("not enough space to write for field \"SyncFile::Data\"")
 	}
-	copy(tmp23[*tmp23Offset:*tmp23Offset+int(int(s.DataLen))], s.Data)
-	*tmp23Offset += int(int(s.DataLen))
+	copy(tmp24[*tmp24Offset:*tmp24Offset+int(int(s.DataLen))], s.Data)
+	*tmp24Offset += int(int(s.DataLen))
 	return nil
 }
 func (s *SyncFile) Encode(buf []byte) ([]byte, error) {
@@ -529,31 +532,31 @@ func (s *SyncFile) MustEncode(reserved []byte) []byte {
 	}
 	return buf
 }
-func (s *SyncFile) Append(tmp23 []byte) ([]byte, error) {
+func (s *SyncFile) Append(tmp24 []byte) ([]byte, error) {
 	tmp270 := [2]uint8{}
 	binary.BigEndian.PutUint16(tmp270[:], uint16(s.PathLen))
-	tmp23 = append(tmp23, tmp270[:2]...)
+	tmp24 = append(tmp24, tmp270[:2]...)
 	if len(s.Path) != int(int(s.PathLen)) {
 		return nil, fmt.Errorf("size mismatch when writing field \"SyncFile::Path\": expected %d, got %d", int(int(s.PathLen)), len(s.Path))
 	}
-	tmp23 = append(tmp23, s.Path...)
-	tmp265 := [4]uint8{}
-	binary.BigEndian.PutUint32(tmp265[:], uint32(s.Mode))
-	tmp23 = append(tmp23, tmp265[:4]...)
-	tmp199 := [8]uint8{}
-	binary.BigEndian.PutUint64(tmp199[:], uint64(s.Offset))
-	tmp23 = append(tmp23, tmp199[:8]...)
-	tmp261 := [8]uint8{}
-	binary.BigEndian.PutUint64(tmp261[:], uint64(s.Total))
-	tmp23 = append(tmp23, tmp261[:8]...)
-	tmp259 := [4]uint8{}
-	binary.BigEndian.PutUint32(tmp259[:], uint32(s.DataLen))
-	tmp23 = append(tmp23, tmp259[:4]...)
+	tmp24 = append(tmp24, s.Path...)
+	tmp266 := [4]uint8{}
+	binary.BigEndian.PutUint32(tmp266[:], uint32(s.Mode))
+	tmp24 = append(tmp24, tmp266[:4]...)
+	tmp200 := [8]uint8{}
+	binary.BigEndian.PutUint64(tmp200[:], uint64(s.Offset))
+	tmp24 = append(tmp24, tmp200[:8]...)
+	tmp262 := [8]uint8{}
+	binary.BigEndian.PutUint64(tmp262[:], uint64(s.Total))
+	tmp24 = append(tmp24, tmp262[:8]...)
+	tmp260 := [4]uint8{}
+	binary.BigEndian.PutUint32(tmp260[:], uint32(s.DataLen))
+	tmp24 = append(tmp24, tmp260[:4]...)
 	if len(s.Data) != int(int(s.DataLen)) {
 		return nil, fmt.Errorf("size mismatch when writing field \"SyncFile::Data\": expected %d, got %d", int(int(s.DataLen)), len(s.Data))
 	}
-	tmp23 = append(tmp23, s.Data...)
-	return tmp23, nil
+	tmp24 = append(tmp24, s.Data...)
+	return tmp24, nil
 }
 func (s *SyncFile) MustAppend(buf []byte) []byte {
 	var err error
@@ -564,13 +567,13 @@ func (s *SyncFile) MustAppend(buf []byte) []byte {
 	return buf
 }
 
-func (s *SyncFile) Read(tmp26 io.Reader) error {
-	tmp308 := [2]uint8{}
-	if _, err := io.ReadFull(tmp26, tmp308[0:0+2]); err != nil {
+func (s *SyncFile) Read(tmp22 io.Reader) error {
+	tmp281 := [2]uint8{}
+	if _, err := io.ReadFull(tmp22, tmp281[0:0+2]); err != nil {
 		return err
 	}
-	s.PathLen = binary.BigEndian.Uint16(tmp308[:])
-	if seeker, ok := tmp26.(io.Seeker); ok {
+	s.PathLen = binary.BigEndian.Uint16(tmp281[:])
+	if seeker, ok := tmp22.(io.Seeker); ok {
 		current, err := seeker.Seek(0, io.SeekCurrent)
 		if err != nil {
 			return err
@@ -587,39 +590,39 @@ func (s *SyncFile) Read(tmp26 io.Reader) error {
 			return fmt.Errorf("Too large length requested: %d < %d", endOffset-current, int64(int(s.PathLen)))
 		}
 		s.Path = make([]byte, int(s.PathLen))
-		if _, err := io.ReadFull(tmp26, s.Path[0:0+int(s.PathLen)]); err != nil {
+		if _, err := io.ReadFull(tmp22, s.Path[0:0+int(s.PathLen)]); err != nil {
 			return err
 		}
 	} else {
 		// To mitigate DoS attack, use incremental buffer allocation
 		// for more performance, use (assert on DSL or safe-len-limit option) and trust-input-len option
-		io_temp_954 := bytes.NewBuffer(nil)
-		if _, err := io.CopyN(io_temp_954, tmp26, int64(int(s.PathLen))); err != nil {
+		io_temp_956 := bytes.NewBuffer(nil)
+		if _, err := io.CopyN(io_temp_956, tmp22, int64(int(s.PathLen))); err != nil {
 			return err
 		}
-		s.Path = io_temp_954.Bytes()
+		s.Path = io_temp_956.Bytes()
 	}
 	tmp278 := [4]uint8{}
-	if _, err := io.ReadFull(tmp26, tmp278[0:0+4]); err != nil {
+	if _, err := io.ReadFull(tmp22, tmp278[0:0+4]); err != nil {
 		return err
 	}
 	s.Mode = binary.BigEndian.Uint32(tmp278[:])
 	tmp201 := [8]uint8{}
-	if _, err := io.ReadFull(tmp26, tmp201[0:0+8]); err != nil {
+	if _, err := io.ReadFull(tmp22, tmp201[0:0+8]); err != nil {
 		return err
 	}
 	s.Offset = binary.BigEndian.Uint64(tmp201[:])
 	tmp274 := [8]uint8{}
-	if _, err := io.ReadFull(tmp26, tmp274[0:0+8]); err != nil {
+	if _, err := io.ReadFull(tmp22, tmp274[0:0+8]); err != nil {
 		return err
 	}
 	s.Total = binary.BigEndian.Uint64(tmp274[:])
 	tmp272 := [4]uint8{}
-	if _, err := io.ReadFull(tmp26, tmp272[0:0+4]); err != nil {
+	if _, err := io.ReadFull(tmp22, tmp272[0:0+4]); err != nil {
 		return err
 	}
 	s.DataLen = binary.BigEndian.Uint32(tmp272[:])
-	if seeker, ok := tmp26.(io.Seeker); ok {
+	if seeker, ok := tmp22.(io.Seeker); ok {
 		current, err := seeker.Seek(0, io.SeekCurrent)
 		if err != nil {
 			return err
@@ -636,17 +639,17 @@ func (s *SyncFile) Read(tmp26 io.Reader) error {
 			return fmt.Errorf("Too large length requested: %d < %d", endOffset-current, int64(int(s.DataLen)))
 		}
 		s.Data = make([]byte, int(s.DataLen))
-		if _, err := io.ReadFull(tmp26, s.Data[0:0+int(s.DataLen)]); err != nil {
+		if _, err := io.ReadFull(tmp22, s.Data[0:0+int(s.DataLen)]); err != nil {
 			return err
 		}
 	} else {
 		// To mitigate DoS attack, use incremental buffer allocation
 		// for more performance, use (assert on DSL or safe-len-limit option) and trust-input-len option
-		io_temp_828 := bytes.NewBuffer(nil)
-		if _, err := io.CopyN(io_temp_828, tmp26, int64(int(s.DataLen))); err != nil {
+		io_temp_830 := bytes.NewBuffer(nil)
+		if _, err := io.CopyN(io_temp_830, tmp22, int64(int(s.DataLen))); err != nil {
 			return err
 		}
-		s.Data = io_temp_828.Bytes()
+		s.Data = io_temp_830.Bytes()
 	}
 	return nil
 }
@@ -668,52 +671,52 @@ func (s *SyncFile) DecodeExactCopy(buf []byte) error {
 	}
 	return nil
 }
-func (s *SyncFile) DecodeSlice(tmp26 []byte, tmp26Offset *int) error {
-	tmp308 := []uint8{}
-	if len(tmp26)-*tmp26Offset < 2 {
+func (s *SyncFile) DecodeSlice(tmp22 []byte, tmp22Offset *int) error {
+	tmp281 := []uint8{}
+	if len(tmp22)-*tmp22Offset < 2 {
 		return errors.New("not enough data to read for field \"SyncFile::PathLen\"")
 	}
-	tmp308 = tmp26[*tmp26Offset : *tmp26Offset+2]
-	*tmp26Offset += int(2)
-	s.PathLen = binary.BigEndian.Uint16(tmp308[:])
-	if len(tmp26)-*tmp26Offset < int(s.PathLen) {
+	tmp281 = tmp22[*tmp22Offset : *tmp22Offset+2]
+	*tmp22Offset += int(2)
+	s.PathLen = binary.BigEndian.Uint16(tmp281[:])
+	if len(tmp22)-*tmp22Offset < int(s.PathLen) {
 		return errors.New("not enough data to read for field \"SyncFile::Path\"")
 	}
-	s.Path = tmp26[*tmp26Offset : *tmp26Offset+int(s.PathLen)]
-	*tmp26Offset += int(int(s.PathLen))
+	s.Path = tmp22[*tmp22Offset : *tmp22Offset+int(s.PathLen)]
+	*tmp22Offset += int(int(s.PathLen))
 	tmp278 := []uint8{}
-	if len(tmp26)-*tmp26Offset < 4 {
+	if len(tmp22)-*tmp22Offset < 4 {
 		return errors.New("not enough data to read for field \"SyncFile::Mode\"")
 	}
-	tmp278 = tmp26[*tmp26Offset : *tmp26Offset+4]
-	*tmp26Offset += int(4)
+	tmp278 = tmp22[*tmp22Offset : *tmp22Offset+4]
+	*tmp22Offset += int(4)
 	s.Mode = binary.BigEndian.Uint32(tmp278[:])
 	tmp201 := []uint8{}
-	if len(tmp26)-*tmp26Offset < 8 {
+	if len(tmp22)-*tmp22Offset < 8 {
 		return errors.New("not enough data to read for field \"SyncFile::Offset\"")
 	}
-	tmp201 = tmp26[*tmp26Offset : *tmp26Offset+8]
-	*tmp26Offset += int(8)
+	tmp201 = tmp22[*tmp22Offset : *tmp22Offset+8]
+	*tmp22Offset += int(8)
 	s.Offset = binary.BigEndian.Uint64(tmp201[:])
 	tmp274 := []uint8{}
-	if len(tmp26)-*tmp26Offset < 8 {
+	if len(tmp22)-*tmp22Offset < 8 {
 		return errors.New("not enough data to read for field \"SyncFile::Total\"")
 	}
-	tmp274 = tmp26[*tmp26Offset : *tmp26Offset+8]
-	*tmp26Offset += int(8)
+	tmp274 = tmp22[*tmp22Offset : *tmp22Offset+8]
+	*tmp22Offset += int(8)
 	s.Total = binary.BigEndian.Uint64(tmp274[:])
 	tmp272 := []uint8{}
-	if len(tmp26)-*tmp26Offset < 4 {
+	if len(tmp22)-*tmp22Offset < 4 {
 		return errors.New("not enough data to read for field \"SyncFile::DataLen\"")
 	}
-	tmp272 = tmp26[*tmp26Offset : *tmp26Offset+4]
-	*tmp26Offset += int(4)
+	tmp272 = tmp22[*tmp22Offset : *tmp22Offset+4]
+	*tmp22Offset += int(4)
 	s.DataLen = binary.BigEndian.Uint32(tmp272[:])
-	if len(tmp26)-*tmp26Offset < int(s.DataLen) {
+	if len(tmp22)-*tmp22Offset < int(s.DataLen) {
 		return errors.New("not enough data to read for field \"SyncFile::Data\"")
 	}
-	s.Data = tmp26[*tmp26Offset : *tmp26Offset+int(s.DataLen)]
-	*tmp26Offset += int(int(s.DataLen))
+	s.Data = tmp22[*tmp22Offset : *tmp22Offset+int(s.DataLen)]
+	*tmp22Offset += int(int(s.DataLen))
 	return nil
 }
 func (s *SyncFile) Decode(buf []byte) ([]byte, error) {
@@ -903,11 +906,11 @@ func (s *SyncSymlink) Read(tmp72 io.Reader) error {
 	} else {
 		// To mitigate DoS attack, use incremental buffer allocation
 		// for more performance, use (assert on DSL or safe-len-limit option) and trust-input-len option
-		io_temp_623 := bytes.NewBuffer(nil)
-		if _, err := io.CopyN(io_temp_623, tmp72, int64(int(s.PathLen))); err != nil {
+		io_temp_624 := bytes.NewBuffer(nil)
+		if _, err := io.CopyN(io_temp_624, tmp72, int64(int(s.PathLen))); err != nil {
 			return err
 		}
-		s.Path = io_temp_623.Bytes()
+		s.Path = io_temp_624.Bytes()
 	}
 	tmp250 := [2]uint8{}
 	if _, err := io.ReadFull(tmp72, tmp250[0:0+2]); err != nil {
@@ -937,11 +940,11 @@ func (s *SyncSymlink) Read(tmp72 io.Reader) error {
 	} else {
 		// To mitigate DoS attack, use incremental buffer allocation
 		// for more performance, use (assert on DSL or safe-len-limit option) and trust-input-len option
-		io_temp_609 := bytes.NewBuffer(nil)
-		if _, err := io.CopyN(io_temp_609, tmp72, int64(int(s.TargetLen))); err != nil {
+		io_temp_610 := bytes.NewBuffer(nil)
+		if _, err := io.CopyN(io_temp_610, tmp72, int64(int(s.TargetLen))); err != nil {
 			return err
 		}
-		s.Target = io_temp_609.Bytes()
+		s.Target = io_temp_610.Bytes()
 	}
 	return nil
 }
@@ -1024,21 +1027,21 @@ func (s *SyncDir) SetPath(tmp226 []uint8) bool {
 	return true
 }
 
-func (s *SyncDir) Write(tmp106 io.Writer) error {
+func (s *SyncDir) Write(tmp107 io.Writer) error {
 	tmp232 := [2]uint8{}
 	binary.BigEndian.PutUint16(tmp232[:], uint16(s.PathLen))
-	if _, err := tmp106.Write(tmp232[:2]); err != nil {
+	if _, err := tmp107.Write(tmp232[:2]); err != nil {
 		return err
 	}
 	if len(s.Path) != int(int(s.PathLen)) {
 		return fmt.Errorf("size mismatch when writing field \"SyncDir::Path\": expected %d, got %d", int(int(s.PathLen)), len(s.Path))
 	}
-	if _, err := tmp106.Write(s.Path); err != nil {
+	if _, err := tmp107.Write(s.Path); err != nil {
 		return err
 	}
 	tmp228 := [4]uint8{}
 	binary.BigEndian.PutUint32(tmp228[:], uint32(s.Mode))
-	if _, err := tmp106.Write(tmp228[:4]); err != nil {
+	if _, err := tmp107.Write(tmp228[:4]); err != nil {
 		return err
 	}
 	return nil
@@ -1058,29 +1061,29 @@ func (s *SyncDir) MustEncodeCopy(reserved []byte) []byte {
 	}
 	return buf
 }
-func (s *SyncDir) EncodeSlice(tmp106 []byte, tmp106Offset *int) error {
+func (s *SyncDir) EncodeSlice(tmp107 []byte, tmp107Offset *int) error {
 	tmp232 := []uint8{}
-	if len(tmp106)-*tmp106Offset < int(2) {
+	if len(tmp107)-*tmp107Offset < int(2) {
 		return errors.New("not enough space to reserve data for field \"SyncDir::PathLen\"")
 	}
-	tmp232 = tmp106[*tmp106Offset : *tmp106Offset+int(2)]
+	tmp232 = tmp107[*tmp107Offset : *tmp107Offset+int(2)]
 	binary.BigEndian.PutUint16(tmp232[:], uint16(s.PathLen))
-	*tmp106Offset += int(2)
+	*tmp107Offset += int(2)
 	if len(s.Path) != int(int(s.PathLen)) {
 		return fmt.Errorf("size mismatch when writing field \"SyncDir::Path\": expected %d, got %d", int(int(s.PathLen)), len(s.Path))
 	}
-	if len(tmp106)-*tmp106Offset < int(0+int(s.PathLen)) {
+	if len(tmp107)-*tmp107Offset < int(0+int(s.PathLen)) {
 		return errors.New("not enough space to write for field \"SyncDir::Path\"")
 	}
-	copy(tmp106[*tmp106Offset:*tmp106Offset+int(int(s.PathLen))], s.Path)
-	*tmp106Offset += int(int(s.PathLen))
+	copy(tmp107[*tmp107Offset:*tmp107Offset+int(int(s.PathLen))], s.Path)
+	*tmp107Offset += int(int(s.PathLen))
 	tmp228 := []uint8{}
-	if len(tmp106)-*tmp106Offset < int(4) {
+	if len(tmp107)-*tmp107Offset < int(4) {
 		return errors.New("not enough space to reserve data for field \"SyncDir::Mode\"")
 	}
-	tmp228 = tmp106[*tmp106Offset : *tmp106Offset+int(4)]
+	tmp228 = tmp107[*tmp107Offset : *tmp107Offset+int(4)]
 	binary.BigEndian.PutUint32(tmp228[:], uint32(s.Mode))
-	*tmp106Offset += int(4)
+	*tmp107Offset += int(4)
 	return nil
 }
 func (s *SyncDir) Encode(buf []byte) ([]byte, error) {
@@ -1098,18 +1101,18 @@ func (s *SyncDir) MustEncode(reserved []byte) []byte {
 	}
 	return buf
 }
-func (s *SyncDir) Append(tmp106 []byte) ([]byte, error) {
+func (s *SyncDir) Append(tmp107 []byte) ([]byte, error) {
 	tmp232 := [2]uint8{}
 	binary.BigEndian.PutUint16(tmp232[:], uint16(s.PathLen))
-	tmp106 = append(tmp106, tmp232[:2]...)
+	tmp107 = append(tmp107, tmp232[:2]...)
 	if len(s.Path) != int(int(s.PathLen)) {
 		return nil, fmt.Errorf("size mismatch when writing field \"SyncDir::Path\": expected %d, got %d", int(int(s.PathLen)), len(s.Path))
 	}
-	tmp106 = append(tmp106, s.Path...)
+	tmp107 = append(tmp107, s.Path...)
 	tmp228 := [4]uint8{}
 	binary.BigEndian.PutUint32(tmp228[:], uint32(s.Mode))
-	tmp106 = append(tmp106, tmp228[:4]...)
-	return tmp106, nil
+	tmp107 = append(tmp107, tmp228[:4]...)
+	return tmp107, nil
 }
 func (s *SyncDir) MustAppend(buf []byte) []byte {
 	var err error
@@ -1120,13 +1123,13 @@ func (s *SyncDir) MustAppend(buf []byte) []byte {
 	return buf
 }
 
-func (s *SyncDir) Read(tmp108 io.Reader) error {
+func (s *SyncDir) Read(tmp109 io.Reader) error {
 	tmp236 := [2]uint8{}
-	if _, err := io.ReadFull(tmp108, tmp236[0:0+2]); err != nil {
+	if _, err := io.ReadFull(tmp109, tmp236[0:0+2]); err != nil {
 		return err
 	}
 	s.PathLen = binary.BigEndian.Uint16(tmp236[:])
-	if seeker, ok := tmp108.(io.Seeker); ok {
+	if seeker, ok := tmp109.(io.Seeker); ok {
 		current, err := seeker.Seek(0, io.SeekCurrent)
 		if err != nil {
 			return err
@@ -1143,20 +1146,20 @@ func (s *SyncDir) Read(tmp108 io.Reader) error {
 			return fmt.Errorf("Too large length requested: %d < %d", endOffset-current, int64(int(s.PathLen)))
 		}
 		s.Path = make([]byte, int(s.PathLen))
-		if _, err := io.ReadFull(tmp108, s.Path[0:0+int(s.PathLen)]); err != nil {
+		if _, err := io.ReadFull(tmp109, s.Path[0:0+int(s.PathLen)]); err != nil {
 			return err
 		}
 	} else {
 		// To mitigate DoS attack, use incremental buffer allocation
 		// for more performance, use (assert on DSL or safe-len-limit option) and trust-input-len option
-		io_temp_522 := bytes.NewBuffer(nil)
-		if _, err := io.CopyN(io_temp_522, tmp108, int64(int(s.PathLen))); err != nil {
+		io_temp_523 := bytes.NewBuffer(nil)
+		if _, err := io.CopyN(io_temp_523, tmp109, int64(int(s.PathLen))); err != nil {
 			return err
 		}
-		s.Path = io_temp_522.Bytes()
+		s.Path = io_temp_523.Bytes()
 	}
 	tmp234 := [4]uint8{}
-	if _, err := io.ReadFull(tmp108, tmp234[0:0+4]); err != nil {
+	if _, err := io.ReadFull(tmp109, tmp234[0:0+4]); err != nil {
 		return err
 	}
 	s.Mode = binary.BigEndian.Uint32(tmp234[:])
@@ -1180,25 +1183,25 @@ func (s *SyncDir) DecodeExactCopy(buf []byte) error {
 	}
 	return nil
 }
-func (s *SyncDir) DecodeSlice(tmp108 []byte, tmp108Offset *int) error {
+func (s *SyncDir) DecodeSlice(tmp109 []byte, tmp109Offset *int) error {
 	tmp236 := []uint8{}
-	if len(tmp108)-*tmp108Offset < 2 {
+	if len(tmp109)-*tmp109Offset < 2 {
 		return errors.New("not enough data to read for field \"SyncDir::PathLen\"")
 	}
-	tmp236 = tmp108[*tmp108Offset : *tmp108Offset+2]
-	*tmp108Offset += int(2)
+	tmp236 = tmp109[*tmp109Offset : *tmp109Offset+2]
+	*tmp109Offset += int(2)
 	s.PathLen = binary.BigEndian.Uint16(tmp236[:])
-	if len(tmp108)-*tmp108Offset < int(s.PathLen) {
+	if len(tmp109)-*tmp109Offset < int(s.PathLen) {
 		return errors.New("not enough data to read for field \"SyncDir::Path\"")
 	}
-	s.Path = tmp108[*tmp108Offset : *tmp108Offset+int(s.PathLen)]
-	*tmp108Offset += int(int(s.PathLen))
+	s.Path = tmp109[*tmp109Offset : *tmp109Offset+int(s.PathLen)]
+	*tmp109Offset += int(int(s.PathLen))
 	tmp234 := []uint8{}
-	if len(tmp108)-*tmp108Offset < 4 {
+	if len(tmp109)-*tmp109Offset < 4 {
 		return errors.New("not enough data to read for field \"SyncDir::Mode\"")
 	}
-	tmp234 = tmp108[*tmp108Offset : *tmp108Offset+4]
-	*tmp108Offset += int(4)
+	tmp234 = tmp109[*tmp109Offset : *tmp109Offset+4]
+	*tmp109Offset += int(4)
 	s.Mode = binary.BigEndian.Uint32(tmp234[:])
 	return nil
 }
@@ -1345,11 +1348,11 @@ func (s *SyncDelete) Read(tmp149 io.Reader) error {
 	} else {
 		// To mitigate DoS attack, use incremental buffer allocation
 		// for more performance, use (assert on DSL or safe-len-limit option) and trust-input-len option
-		io_temp_420 := bytes.NewBuffer(nil)
-		if _, err := io.CopyN(io_temp_420, tmp149, int64(int(s.PathLen))); err != nil {
+		io_temp_421 := bytes.NewBuffer(nil)
+		if _, err := io.CopyN(io_temp_421, tmp149, int64(int(s.PathLen))); err != nil {
 			return err
 		}
-		s.Path = io_temp_420.Bytes()
+		s.Path = io_temp_421.Bytes()
 	}
 	return nil
 }

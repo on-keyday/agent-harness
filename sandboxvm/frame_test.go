@@ -8,7 +8,7 @@ import (
 )
 
 func TestFrameRoundTrip(t *testing.T) {
-	for typ := FrameManifest; typ <= FrameRecordDone; typ++ {
+	for typ := FrameManifest; typ <= FrameSyncRound; typ++ {
 		var buf bytes.Buffer
 		payload := []byte{byte(typ), 0, 0xff}
 		if err := WriteFrame(&buf, typ, payload); err != nil {

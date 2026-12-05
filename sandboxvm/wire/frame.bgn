@@ -27,6 +27,7 @@ enum FrameType:
     log = 14          # guest -> host: a line for the runner log
     record = 15       # host -> guest: a chunk of the copy-in record, JSON
     record_done = 16  # host -> guest: the record is complete
+    sync_round = 17   # guest -> host: one live-sync round is complete (stage 3); not the final sync
 
 fn isFrameTypeDefined(t :FrameType) -> bool:
     return t.is_defined

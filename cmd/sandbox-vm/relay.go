@@ -105,6 +105,9 @@ func relay(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, winch <-cha
 			}
 		case sandboxvm.FrameSyncDone:
 			synced = true
+		case sandboxvm.FrameSyncRound:
+			// One live round (stage 3): applied as it came; the final sync is
+			// still to come, and only it makes the rescue unnecessary.
 		case sandboxvm.FrameExit:
 			var e sandboxvm.Exit
 			if err := e.Decode(b); err != nil {
