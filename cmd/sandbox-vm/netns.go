@@ -246,12 +246,21 @@ const relayInJail = "/run/harness-relay/sock"
 func proxyEnv(c RunConfig) []string {
 	env := append([]string{}, c.ProxyEnv...)
 	for _, name := range c.ProxyPassEnv {
-		if v, ok := os.LookupEnv(name); ok {
+		v, ok := c.passVals[name]
+		if c.passVals == nil {
+			v, ok = os.LookupEnv(name)
+		}
+		if ok {
 			env = append(env, name+"="+v)
 		}
 	}
-	return append(env, "PATH="+os.Getenv("PATH"), "SANDBOX_PROXY_BIND="+tapHost,
+	env = append(env, "PATH="+os.Getenv("PATH"), "SANDBOX_PROXY_BIND="+tapHost,
 		"SANDBOX_PROXY_PORT="+strconv.Itoa(c.ProxyPort), "SANDBOX_VM_TEST_MAIN="+os.Getenv("SANDBOX_VM_TEST_MAIN"))
+	if c.InjectPort > 0 {
+		// Last, so it wins: the port nft opens and the probe waits on.
+		env = append(env, "SANDBOX_INJECT_PORT="+strconv.Itoa(c.InjectPort))
+	}
+	return env
 }
 
 // startProxy runs the CONNECT proxy in the namespaces, jailed: it sees only

@@ -69,6 +69,7 @@ func runVM(c RunConfig, self string) (int, error) {
 			cleanup[i]()
 		}
 	}()
+	c.takeProxyPassEnv() // before any child: none but the proxy gets the key
 	n, err := startNetns(c.RunDir, self)
 	if err != nil {
 		return 0, err

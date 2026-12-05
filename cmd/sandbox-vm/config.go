@@ -60,6 +60,24 @@ type RunConfig struct {
 	InjectPort   int      `json:"inject_port"`
 	RelaySocket  string   `json:"relay_socket"`
 	ProxyPassEnv []string `json:"proxy_pass_env"`
+
+	// passVals holds ProxyPassEnv's values once takeProxyPassEnv has moved
+	// them out of this process's environment.
+	passVals map[string]string
+}
+
+// takeProxyPassEnv moves the by-name proxy variables (the injector's key)
+// out of this process's environment, so the netns holder, pasta and the
+// helpers this process starts do not inherit them (review of 386dd88d, M3);
+// proxyEnv hands them to the proxy alone.
+func (c *RunConfig) takeProxyPassEnv() {
+	c.passVals = map[string]string{}
+	for _, name := range c.ProxyPassEnv {
+		if v, ok := os.LookupEnv(name); ok {
+			c.passVals[name] = v
+			os.Unsetenv(name)
+		}
+	}
 }
 
 // Program is one host file (Host) the guest sees at Guest.
@@ -121,8 +139,17 @@ func loadConfig(path string) (RunConfig, error) {
 	if c.InjectPort < 0 || c.InjectPort > 65535 || (c.InjectPort != 0 && c.InjectPort == c.ProxyPort) {
 		return c, fmt.Errorf("config: inject_port %d", c.InjectPort)
 	}
-	if c.RelaySocket != "" && !filepath.IsAbs(c.RelaySocket) {
-		return c, errors.New("config: relay_socket must be an absolute path")
+	if c.RelaySocket != "" {
+		// Bound read-write into the proxy's jail: anything but a socket (a
+		// directory by a wrapper bug) would open it to the proxy (review of
+		// 386dd88d, M1).
+		fi, err := os.Stat(c.RelaySocket)
+		if !filepath.IsAbs(c.RelaySocket) || err != nil || fi.Mode()&os.ModeSocket == 0 {
+			return c, fmt.Errorf("config: relay_socket %q is not an absolute path to a socket", c.RelaySocket)
+		}
+	}
+	if err := checkInject(c); err != nil {
+		return c, err
 	}
 	if c.StateDir != "" {
 		if fi, err := os.Stat(c.StateDir); !filepath.IsAbs(c.StateDir) || err != nil || !fi.IsDir() {
@@ -151,6 +178,33 @@ func loadConfig(path string) (RunConfig, error) {
 		}
 	}
 	return c, nil
+}
+
+// checkInject refuses a config whose injection settings disagree (review of
+// 386dd88d, M2, M4): the key's value anywhere in the file, an injector port
+// without an upstream or the reverse, a relay without a unix upstream at
+// the jail's socket or the reverse.
+func checkInject(c RunConfig) error {
+	for _, e := range append(append([]string{}, c.Env...), c.ProxyEnv...) {
+		if strings.HasPrefix(e, "SANDBOX_INJECT_KEY=") {
+			return errors.New("config: SANDBOX_INJECT_KEY has a value in the file; it is passed by name (proxy_pass_env)")
+		}
+	}
+	upstream := ""
+	for _, e := range c.ProxyEnv {
+		if v, ok := strings.CutPrefix(e, "SANDBOX_INJECT_UPSTREAM="); ok {
+			upstream = v
+		}
+	}
+	switch {
+	case (c.InjectPort > 0) != (upstream != ""):
+		return fmt.Errorf("config: inject_port %d and SANDBOX_INJECT_UPSTREAM %q disagree", c.InjectPort, upstream)
+	case strings.HasPrefix(upstream, "unix:") && upstream != "unix:"+relayInJail:
+		return fmt.Errorf("config: a unix injector upstream must be unix:%s", relayInJail)
+	case (c.RelaySocket != "") != strings.HasPrefix(upstream, "unix:"):
+		return fmt.Errorf("config: relay_socket %q and SANDBOX_INJECT_UPSTREAM %q disagree", c.RelaySocket, upstream)
+	}
+	return nil
 }
 
 // forward is the one destination the guest may reach past the tap.

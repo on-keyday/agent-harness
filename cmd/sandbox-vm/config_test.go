@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -288,5 +289,86 @@ func TestLoadConfigRefusesBadInject(t *testing.T) {
 		if _, err := loadConfig(write(c)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// injectConfig is a consistent injecting config: a relay socket that exists.
+func injectConfig(t *testing.T) RunConfig {
+	t.Helper()
+	sock := filepath.Join(t.TempDir(), "sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	c := testConfig()
+	c.InjectPort, c.RelaySocket = 18081, sock
+	c.ProxyEnv = append(c.ProxyEnv, "SANDBOX_INJECT_UPSTREAM=unix:/run/harness-relay/sock", "SANDBOX_INJECT_PORT=18081")
+	return c
+}
+
+// Review of 386dd88d, M1, M2, M4: a config the wrapper should never write
+// is refused rather than half-run.
+func TestLoadConfigRefusesInconsistentInject(t *testing.T) {
+	write := func(c RunConfig) string {
+		b, _ := json.Marshal(c)
+		p := filepath.Join(t.TempDir(), "c.json")
+		os.WriteFile(p, b, 0o600)
+		return p
+	}
+	if _, err := loadConfig(write(injectConfig(t))); err != nil {
+		t.Fatalf("a consistent injecting config refused: %v", err)
+	}
+	notSock := filepath.Join(t.TempDir(), "file")
+	os.WriteFile(notSock, nil, 0o600)
+	for name, mut := range map[string]func(*RunConfig){
+		"relay is not a socket":   func(c *RunConfig) { c.RelaySocket = notSock },
+		"relay is a directory":    func(c *RunConfig) { c.RelaySocket = t.TempDir() },
+		"key value in env":        func(c *RunConfig) { c.Env = append(c.Env, "SANDBOX_INJECT_KEY=x") },
+		"key value in proxy_env":  func(c *RunConfig) { c.ProxyEnv = append(c.ProxyEnv, "SANDBOX_INJECT_KEY=x") },
+		"port without upstream":   func(c *RunConfig) { c.ProxyEnv = []string{"SANDBOX_PROXY_ALLOW=a"} },
+		"upstream without port":   func(c *RunConfig) { c.InjectPort = 0 },
+		"unix upstream, no relay": func(c *RunConfig) { c.RelaySocket = "" },
+		"relay, https upstream":   func(c *RunConfig) { c.ProxyEnv = []string{"SANDBOX_INJECT_UPSTREAM=https://x.example"} },
+		"unix upstream elsewhere": func(c *RunConfig) { c.ProxyEnv = []string{"SANDBOX_INJECT_UPSTREAM=unix:/tmp/other"} },
+	} {
+		c := injectConfig(t)
+		mut(&c)
+		if _, err := loadConfig(write(c)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// M4: the injector's port is the config's, whatever proxy_env says.
+func TestProxyEnvSetsInjectPort(t *testing.T) {
+	c := injectConfig(t)
+	c.InjectPort = 18085
+	last := ""
+	for _, e := range proxyEnv(c) {
+		if strings.HasPrefix(e, "SANDBOX_INJECT_PORT=") {
+			last = e
+		}
+	}
+	if last != "SANDBOX_INJECT_PORT=18085" {
+		t.Fatalf("the proxy's inject port is %q", last)
+	}
+}
+
+// M3: the key leaves this process's environment before any child starts.
+func TestTakeProxyPassEnvUnsets(t *testing.T) {
+	t.Setenv("SANDBOX_INJECT_KEY", "K-9")
+	c := testConfig()
+	c.ProxyPassEnv = []string{"SANDBOX_INJECT_KEY"}
+	c.takeProxyPassEnv()
+	if v, ok := os.LookupEnv("SANDBOX_INJECT_KEY"); ok {
+		t.Fatalf("still in the environment: %q", v)
+	}
+	found := false
+	for _, e := range proxyEnv(c) {
+		found = found || e == "SANDBOX_INJECT_KEY=K-9"
+	}
+	if !found {
+		t.Fatal("the proxy lost the key")
 	}
 }
