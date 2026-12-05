@@ -12,7 +12,7 @@ import (
 
 func TestNftRulesOnlyProxyPortFromTap(t *testing.T) {
 	r := nftRules(18080)
-	accept := strings.Index(r, `iifname "tap0" ip daddr 172.16.0.1 tcp dport 18080 accept`)
+	accept := strings.Index(r, `iifname "tap0" ip daddr 169.254.200.1 tcp dport 18080 accept`)
 	drop := strings.Index(r, `iifname "tap0" drop`)
 	if accept < 0 || drop < 0 || drop < accept {
 		t.Fatalf("input chain wrong:\n%s", r)
@@ -56,7 +56,7 @@ func TestLiveNetnsProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Process.Kill()
-	out, err := n.command("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "15", "-x", "http://172.16.0.1:18080", "https://github.com/").Output()
+	out, err := n.command("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "15", "-x", "http://169.254.200.1:18080", "https://github.com/").Output()
 	if err != nil || string(out) != "200" {
 		log, _ := os.ReadFile(filepath.Join(runDir, "proxy.log"))
 		t.Fatalf("via proxy: %q %v\n%s", out, err, log)

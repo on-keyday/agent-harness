@@ -36,7 +36,7 @@ guest kernel `vmlinux-6.1.155` (the newest the CI bucket publishes, under
 |---|---|---|
 | 1 | rootless boot | ✓ a guest booted in about 1 s from a user with no extra privilege |
 | 2 | rootfs from the sandbox image | ✓ `podman export` of `harness-agent-sandbox:latest`, unpacked and turned into ext4 with `mkfs.ext4 -d` inside `podman unshare`: files stay root-owned in the image |
-| 3 | a NIC without root | ✓ `unshare --user --map-root-user --net`; `pasta --config-net <pid>` gives that netns the host's egress; inside it a `tap0` (172.16.0.1/30), `ip_forward=1` and an nft masquerade for the tap's subnet; Firecracker started in the netns on `tap0`. From the guest: HTTP by IP 301, DNS resolved (sent to the netns gateway, which pasta maps to the host's loopback resolver), HTTPS by name 200 |
+| 3 | a NIC without root | ✓ `unshare --user --map-root-user --net`; `pasta --config-net <pid>` gives that netns the host's egress; inside it a `tap0` (172.16.0.1/30), `ip_forward=1` and an nft masquerade for the tap's subnet; Firecracker started in the netns on `tap0`. From the guest: HTTP by IP 301, DNS resolved (sent to the netns gateway, which pasta maps to the host's loopback resolver), HTTPS by name 200 | <!-- local-identifier-ok: the address that measurement used -->
 | 4 | the sandbox's firewall inside the guest | ✗ the CI kernel has no nf_tables (`iptables-nft`: `Protocol not supported`), no `xt_owner` (`iptables-legacy`: `Extension owner revision 0 not supported`) and no ipset |
 | 5 | firecracker jailed rootless (§4.3) | ✓ `unshare --user --map-root-user --net --mount --fork`, inside: a tmpfs root, bind mounts of the firecracker binary, the kernel, the rootfs image (ro), `/dev/kvm` over an empty file and a socket directory, then `setpriv --no-new-privs chroot <root> /firecracker --no-api --config-file /vm.json`: the guest booted from the ro rootfs. (A rootfs image left with `needs_recovery` does not mount read-only: kernel panic until `e2fsck -fy`; a fresh `mkfs.ext4 -d` image is clean.) Landlock not yet in this measurement |
 | 6 | vsock, guest-initiated | ✓ firecracker `vsock {guest_cid 3, uds_path /run/vsock/v.sock}` with the socket directory bound from the host; the guest connected to CID 2 port 1024 (python `AF_VSOCK`), the host listened on `<dir>/v.sock_1024` (socat): bytes both ways |
@@ -128,10 +128,10 @@ it keeps its archive and cleanup duties.
 
 ### 4.2 The network namespace
 
-Inside the netns, as its user-namespace root: `tap0` 172.16.0.1/30, the guest
-at 172.16.0.2, `ip_forward=1`, and nft:
+Inside the netns, as its user-namespace root: `tap0` 169.254.200.1/30, the guest
+at 169.254.200.2, `ip_forward=1`, and nft:
 
-- **input** on `tap0`: accept TCP to 172.16.0.1 on the proxy port, the
+- **input** on `tap0`: accept TCP to 169.254.200.1 on the proxy port, the
   injector port when injecting, and (stage 4) each host HTTP port; drop the
   rest;
 - **forward** from `tap0`: accept only the harness server's
@@ -140,13 +140,13 @@ at 172.16.0.2, `ip_forward=1`, and nft:
 - nothing else from the guest leaves the netns.
 
 The guest's own network setup is irrelevant to these rules: a guest root that
-rewrites its routes or addresses still reaches nothing but 172.16.0.1's
+rewrites its routes or addresses still reaches nothing but 169.254.200.1's
 listed ports and the server port.
 
 ### 4.3 The host processes the guest reaches, confined
 
 `sandbox-connect-proxy` runs in the netns with the env the entrypoint gives
-it today (`entrypoint.sh`), listening on 172.16.0.1. Its log is the run's
+it today (`entrypoint.sh`), listening on 169.254.200.1. Its log is the run's
 proxy log on the host — unreachable from the guest. The injector reaches
 claude's host relay over the existing unix socket (the netns shares the
 host's filesystem view).
@@ -201,7 +201,7 @@ worktree links resolve as they do under podman.
 statically; drops to the host user's uid/gid (the keep-id equivalent: files it
 writes on the worktree disk carry that uid); starts the agent through the
 image's `sandbox-agent-launch.sh` with the env the wrapper decided
-(`HTTPS_PROXY=http://172.16.0.1:<port>`, the injector's base URL, …); reaps
+(`HTTPS_PROXY=http://169.254.200.1:<port>`, the injector's base URL, …); reaps
 orphans (the `--init` role); relays the terminal and the worktree changes over
 vsock; reports the exit code; reboots the guest when the agent ends.
 

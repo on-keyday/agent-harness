@@ -69,7 +69,7 @@ func TestSyncFilePayloadRoundTrip(t *testing.T) {
 func TestManifestJSONRoundTrip(t *testing.T) {
 	m := Manifest{UID: 1000, GID: 1000, Home: "/home/u", Cwd: "/w", Env: []string{"A=1"}, Argv: []string{"/bin/bash"},
 		TTY: true, Rows: 24, Cols: 80, Mounts: []Mount{{Device: "/dev/vdb", Path: "/w", ReadOnly: false}},
-		Addr: "172.16.0.2/30", Gateway: "172.16.0.1", Worktree: "/w", Writable: []string{"src"}}
+		Addr: "169.254.200.2/30", Gateway: "169.254.200.1", Worktree: "/w", Writable: []string{"src"}}
 	b, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)

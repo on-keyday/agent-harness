@@ -74,8 +74,8 @@ func TestManifestFromConfig(t *testing.T) {
 	c.Writable = []string{"src"}
 	m := manifestFor(c, true, 30, 100)
 	env := strings.Join(m.Env, "\n")
-	for _, want := range []string{"TERM=xterm", "HTTPS_PROXY=http://172.16.0.1:18080", "https_proxy=http://172.16.0.1:18080",
-		"HTTP_PROXY=http://172.16.0.1:18080", "http_proxy=http://172.16.0.1:18080", "NO_PROXY=", "no_proxy="} {
+	for _, want := range []string{"TERM=xterm", "HTTPS_PROXY=http://169.254.200.1:18080", "https_proxy=http://169.254.200.1:18080",
+		"HTTP_PROXY=http://169.254.200.1:18080", "http_proxy=http://169.254.200.1:18080", "NO_PROXY=", "no_proxy="} {
 		if !strings.Contains("\n"+env+"\n", "\n"+want+"\n") {
 			t.Fatalf("env lacks %q:\n%s", want, env)
 		}
@@ -84,7 +84,7 @@ func TestManifestFromConfig(t *testing.T) {
 		m.Mounts[1].Device != "/dev/vdc" || m.Mounts[1].Path != c.GitCommon || !m.Mounts[1].ReadOnly {
 		t.Fatalf("mounts %+v", m.Mounts)
 	}
-	if m.Cwd != c.Worktree || m.Addr != "172.16.0.2/30" || m.Gateway != "172.16.0.1" || !m.TTY || m.Rows != 30 || m.Cols != 100 ||
+	if m.Cwd != c.Worktree || m.Addr != "169.254.200.2/30" || m.Gateway != "169.254.200.1" || !m.TTY || m.Rows != 30 || m.Cols != 100 ||
 		m.UID != 1000 || m.Home != "/home/node" || m.Writable[0] != "src" {
 		t.Fatalf("manifest %+v", m)
 	}

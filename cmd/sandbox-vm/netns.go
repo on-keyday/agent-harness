@@ -20,9 +20,9 @@ import (
 // the guest reach only the proxy's port on the tap's address.
 const (
 	tapName   = "tap0"
-	tapHost   = "172.16.0.1"
-	tapPrefix = "172.16.0.1/30"
-	guestAddr = "172.16.0.2/30"
+	tapHost   = "169.254.200.1"
+	tapPrefix = "169.254.200.1/30"
+	guestAddr = "169.254.200.2/30"
 )
 
 // netns is the run's namespaces: a holder process that keeps them alive, and
