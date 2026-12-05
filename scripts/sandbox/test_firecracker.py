@@ -36,7 +36,7 @@ if cmd == "rootfs":
 elif cmd == "run":
     cfg = sys.argv[sys.argv.index("--config") + 1]
     c = json.load(open(cfg))
-    with open(log + ".config", "w") as f:
+    with open(log + ".runcfg", "w") as f:
         json.dump(c, f)
     open(os.path.join(c["run_dir"], "worktree.ext4"), "w").close()
     open(os.path.join(c["run_dir"], "record.json"), "w").write("{}")
@@ -122,7 +122,7 @@ class FirecrackerTests(unittest.TestCase):
         return [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
 
     def config(self):
-        return json.loads(Path(str(self.log) + ".config").read_text())
+        return json.loads(Path(str(self.log) + ".runcfg").read_text())
 
     def runs_dir(self):
         return self.tmp / "cache/harness/sandbox/firecracker/runs"

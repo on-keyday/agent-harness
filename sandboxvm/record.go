@@ -208,7 +208,7 @@ func ChangedPaths(root string, rec Record) (changed, deleted []string, err error
 	for p := range rec {
 		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
 		// ENOTDIR: a parent became a file.
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) { //nolint:syscallerrno ChangedPaths runs only in the Linux guest and the Linux rescue
 			deleted = append(deleted, p)
 		} else if err != nil {
 			return nil, nil, err

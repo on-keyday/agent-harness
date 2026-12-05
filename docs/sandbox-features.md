@@ -267,6 +267,83 @@ handles it: after a failed removal it kills the container's `State.Pid` (the
 then `removed` to `${TMPDIR:-/tmp}/sandbox-reaper.log`. By hand:
 `podman unshare kill -9 $(podman inspect -f '{{.State.Pid}}' <container>)`.
 
+## Firecracker runtime (`--runtime=firecracker`, opt-in, stage 1: bash)
+
+`--agent-arg --runtime=firecracker` runs the task in a Firecracker microVM of
+its own instead of a container: its own kernel, its disks made per run, and
+egress filtered outside the guest. It is rootless: the VM, its network and
+the CONNECT proxy run in a user and network namespace of the run's own.
+Stage 1 runs the `bash` agent only, and needs `--agent-arg
+--omit-harness-cli`. Design:
+`docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md`.
+
+**Install.** Take the Firecracker release binary
+(`firecracker-v1.18.0-<arch>.tgz` from GitHub releases, checksum verified) and
+a guest kernel (the Firecracker CI's `vmlinux-6.1.*` was measured), and point
+the runner at them with `HARNESS_SANDBOX_FIRECRACKER=/path/to/firecracker` (or
+put `firecracker` on its `PATH`) and `HARNESS_SANDBOX_FC_KERNEL=/path/to/vmlinux`
+(required). It also needs a usable `/dev/kvm` (readable and writable by the
+user), `pasta`, `nft`, `unshare`, `nsenter`, `ip`, `mkfs.ext4`, `debugfs` and
+`e2fsck` on `PATH`, Landlock in the host kernel, and `make build` (it builds
+`bin/sandbox-vm` and the static guest helper `bin/sandbox-vm-init`). A missing
+piece exits 2 naming it.
+
+**What happens.**
+- The guest's root is built once per image from the sandbox image itself
+  (`podman export` into an ext4 image, cached in
+  `~/.cache/harness/sandbox/firecracker/` by image ID and helper; a rebuilt
+  image builds a new one, about 9 s).
+- The worktree and the repository's git directory become per-run disks
+  mounted at the same paths as on the host. git reads in the guest and does
+  not write (`git commit` fails).
+- **The worktree is a copy.** What the agent changes comes back to the host
+  when it ends, never the other way. A host file changed since the copy was
+  made is kept and the conflict logged by path (`[sandbox-vm] sync:
+  conflict …`). `--writable` limits what may come back; `.git` never does;
+  symlinks come back only if they stay inside the tree; fifos and sockets
+  are not carried. Up to 2 GiB per run.
+- The guest reaches only the proxy (the same allowlist inputs as the other
+  runtimes; `--allow-domain` works), on the tap address. No DNS, no other
+  port, no direct egress.
+- The proxy and firecracker are jailed: a tmpfs root holding only what they
+  need, no capabilities, Landlock and a PID namespace. A compromised proxy or
+  VMM cannot read the home.
+- CPUs: `HARNESS_SANDBOX_CPUS` rounded up (2 when unset), and the guest sees
+  them. Memory: `HARNESS_SANDBOX_MEMORY` (3g; `none` exits 2: a VM needs a
+  size). `HARNESS_SANDBOX_PIDS` has no effect yet (logged).
+- The runner log's line adds `runtime=firecracker vcpus=<n> worktree=copy`.
+
+**Cancel and rescue.** When the session is ended, the guest stops the agent
+and sends its changes back at once (measured: 20 files in 53 ms). If the VM is
+killed before that finishes, the reaper reads the worktree disk and keeps
+whatever did not reach the worktree in
+`~/.local/state/harness/sandbox/rescue/<task-id>-<UTC time>/`: changed files
+at their paths and `deleted.txt` for removals. It never writes into the
+worktree, which the runner may already have removed. Files over 256 MiB, or
+past the 2 GiB total, are listed in `skipped.txt` instead. The runner log and,
+with an archive, `run.txt` name the directory. Nothing prunes it. Read what is
+in it; do not run it.
+
+**Host-side operations see the copy.** `harness-cli file push`/`pull`,
+`exec` and `git diff` act on the host worktree: a pushed file does not reach
+the guest (and the guest's later version of it is then a conflict), and
+`pull`/`diff` show what has come back so far, which in stage 1 is nothing
+until the session ends.
+
+**Refused (exit 2) in stage 1:** any agent but bash; a bridged harness-cli;
+`--mount-auth`, `--token-auth`, `--history-window`, `--memory-seed`,
+`--toolchain`; `HARNESS_SANDBOX_HOST_HTTP`; `--firewall`, `--no-firewall`;
+NoWorktree tasks.
+
+Measured 2026-12-05 through the wrapper (Firecracker 1.18.0, CI kernel 6.1,
+warm rootfs): a one-shot returns its output and exit code in about 1.3 s
+directly and 6 s through the wrapper; an interactive session gets a real PTY
+and follows resizes; `curl` reaches an allowlisted host (200) and nothing
+else; a session SIGKILLed after writing 20 files left them in the rescue
+directory and no process behind. A tool that restores mtimes (`tar x`,
+`cp -p`) can bring back a same-size change unseen: the copy is compared by
+size, mode and mtime to the second.
+
 ## History window (`--history-window`, claude / pi / codex, opt-in)
 
 Mount auth puts the agent's whole config directory in the container: every

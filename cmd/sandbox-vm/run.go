@@ -102,10 +102,18 @@ func runVM(c RunConfig, self string) (int, error) {
 	if err := os.MkdirAll(vsockDir, 0o700); err != nil {
 		return 0, err
 	}
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(vsockDir, "v.sock_"+strconv.Itoa(guestPort)), Net: "unix"})
+	// Bound through the directory's fd: the run directory's path is longer
+	// than a unix socket path may be (108 bytes).
+	dirf, err := os.Open(vsockDir)
 	if err != nil {
 		return 0, err
 	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: fmt.Sprintf("/proc/self/fd/%d/v.sock_%d", dirf.Fd(), guestPort), Net: "unix"})
+	dirf.Close()
+	if err != nil {
+		return 0, err
+	}
+	ln.SetUnlinkOnClose(false) // the name was relative to a closed fd; the reaper removes the directory
 	defer ln.Close()
 
 	fcLog := filepath.Join(c.RunDir, "firecracker.log")

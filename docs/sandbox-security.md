@@ -362,6 +362,27 @@ is inside, not by the sandbox.
 | 9 | Whoever reads the archive | open | `state.tar` and `host-http/` hold the attacker's text and the model key. An LLM asked to read them takes that text as input; `state.tar` must never become an agent's home | reasoning |
 | 10 | Load | partly bounded | memory is bounded (3g, a systemd scope under gVisor); CPU only when the slot sets `HARNESS_SANDBOX_CPUS` (a scope quota under gVisor); the process count cannot be bounded under gVisor, where the memory bound ends a runaway fork. The model server's capacity is shared with whatever else uses it | measured 2026-12-05 (see [CPU and process limits](sandbox-features.md#cpu-and-process-limits-harness_sandbox_cpus-harness_sandbox_pids-opt-in-per-slot)) |
 
+**Under `--runtime=firecracker`** (stage 1, bash only; see [Firecracker
+runtime](sandbox-features.md#firecracker-runtime---runtimefirecracker-opt-in-stage-1-bash))
+the boundary is a guest kernel behind KVM, and egress is filtered in a network
+namespace outside the guest. What it still leaves:
+
+- **KVM and the Firecracker VMM.** A bug in either crosses the boundary, into
+  a VMM jailed with no capabilities, Landlock and a PID namespace, but running
+  as the user's uid: the jailer, which would give it a uid of its own, needs
+  root and is not used. CPU side channels are not addressed.
+- **Host-side code the guest feeds.** The proxy (jailed the same way), pasta,
+  and `sandbox-vm`'s sync receiver, which may write only in the worktree and
+  the run directory (Landlock). Before the jail dropped capabilities
+  (2026-12-05), a jailed process could leave its chroot and reach the
+  session bus (measured); the jail's probe test checks that it no longer
+  can.
+- **What comes back.** The synced worktree, the rescue directory and the
+  reply carry whatever the agent wrote. The rescue directory is never run.
+- **The rescue reads a disk the guest wrote**, with e2fsprogs on the host
+  (`e2fsck`, `debugfs`), in a private mount namespace, writes restricted, and
+  output bounded by a tmpfs and a per-file cap (256 MiB).
+
 
 ## Verifying the above, instead of trusting it
 
