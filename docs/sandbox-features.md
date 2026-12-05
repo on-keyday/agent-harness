@@ -306,17 +306,26 @@ harness-cli bridged in as under the other runtimes (`--omit-harness-cli`
 drops it). Design:
 `docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md`.
 
-**Install.** Take the Firecracker release binary
-(`firecracker-v1.18.0-<arch>.tgz` from GitHub releases, checksum verified) and
-a guest kernel (the Firecracker CI's `vmlinux-6.1.*` was measured), and point
-the wrapper at them with `HARNESS_SANDBOX_FIRECRACKER=/path/to/firecracker` (or
-put `firecracker` on the runner's `PATH`) and `HARNESS_SANDBOX_FC_KERNEL=/path/to/vmlinux`
-(required), in the [settings file](#settings-file-configharnesssandboxconf)
-(no runner restart) or the runner's environment. It also needs a usable `/dev/kvm` (readable and writable by the
-user), `pasta`, `nft`, `unshare`, `nsenter`, `ip`, `mkfs.ext4`, `debugfs` and
-`e2fsck` on `PATH`, Landlock in the host kernel, and `make build` (it builds
-`bin/sandbox-vm` and the static guest helper `bin/sandbox-vm-init`). A missing
-piece exits 2 naming it.
+**Install.** `scripts/sandbox/firecracker-setup.sh` does it: it downloads the
+Firecracker release binary (`firecracker-v1.18.0-<arch>.tgz` from GitHub
+releases, checked against the release's checksum) and a guest kernel (the
+Firecracker CI's `vmlinux-6.1.155`, checked against a checksum pinned in the
+script) into `~/.local/state/harness/sandbox/firecracker/v1.18.0/`, points
+`HARNESS_SANDBOX_FIRECRACKER` and `HARNESS_SANDBOX_FC_KERNEL` at them in the
+[settings file](#settings-file-configharnesssandboxconf) (no runner restart;
+a setting already naming another existing file is kept unless `--force`), and
+then lists everything still missing, at once; `--check` only lists. It
+installs no package. The kernel comes from the bucket Firecracker's own CI
+uses, not a release, so its URL may change; a file that does not match the
+pin is refused. By hand: the same two settings (or `firecracker` on the
+runner's `PATH`), in the settings file or the runner's environment.
+
+What the check looks for, which the wrapper also refuses to start without
+(exit 2 naming it): a usable `/dev/kvm` (readable and writable by the user),
+`pasta`, `nft`, `unshare`, `nsenter`, `ip`, `mkfs.ext4`, `debugfs`, `e2fsck`
+and `dumpe2fs` on `PATH`, Landlock among the host kernel's LSMs, the sandbox
+image (`build.sh`), and `make build` (it builds `bin/sandbox-vm` and the
+static guest helper `bin/sandbox-vm-init`).
 
 **What happens.**
 - The guest's root is built once per image from the sandbox image itself

@@ -619,10 +619,10 @@ case "$runtime" in
     [ -r "$fc_kvm" ] && [ -w "$fc_kvm" ] || fc_refuse "no usable $fc_kvm (it must be readable and writable by this user)"
     fc_bin="${HARNESS_SANDBOX_FIRECRACKER:-$(command -v firecracker 2>/dev/null || true)}"
     [ -n "$fc_bin" ] && [ -x "$fc_bin" ] ||
-      fc_refuse "no firecracker binary (set HARNESS_SANDBOX_FIRECRACKER in the runner's env, or put firecracker on PATH)"
+      fc_refuse "no firecracker binary (set HARNESS_SANDBOX_FIRECRACKER in the runner's env, or put firecracker on PATH; scripts/sandbox/firecracker-setup.sh installs it)"
     fc_kernel="${HARNESS_SANDBOX_FC_KERNEL:-}"
     [ -n "$fc_kernel" ] && [ -f "$fc_kernel" ] && [ -r "$fc_kernel" ] ||
-      fc_refuse "HARNESS_SANDBOX_FC_KERNEL (the guest kernel, in the runner's env) is required and must be a readable file"
+      fc_refuse "HARNESS_SANDBOX_FC_KERNEL (the guest kernel, in the runner's env) is required and must be a readable file; scripts/sandbox/firecracker-setup.sh installs one"
     for t in pasta nft unshare nsenter mkfs.ext4 debugfs e2fsck ip; do
       command -v "$t" >/dev/null 2>&1 || fc_refuse "$t is not on PATH"
     done
