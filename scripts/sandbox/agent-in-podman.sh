@@ -2066,6 +2066,12 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
         --out "$fc_rescue" ${fc_writable:+--writable "$fc_writable"} 2>&1); rrc=$?
       echo "$(date "+%F %T") reaper: rescue rc=$rrc ${out:-nothing to rescue}" >>"$log"
       [ -n "$run_dir" ] && [ -n "$out" ] && echo "$out" >>"$run_dir/run.txt"
+      # A rescue that failed keeps the disk itself, the only copy of the work.
+      if [ "$rrc" != 0 ]; then
+        mkdir -p -- "$fc_rescue" && mv -- "$fc_run_dir/worktree.ext4" "$fc_run_dir/record.json" "$fc_rescue/" &&
+          echo "$(date "+%F %T") reaper: rescue failed; the worktree disk is kept in $fc_rescue" >>"$log"
+        [ -n "$run_dir" ] && echo "rescue failed; the worktree disk is kept in $fc_rescue" >>"$run_dir/run.txt"
+      fi
     fi
     removed=1
   else

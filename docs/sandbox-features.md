@@ -314,15 +314,21 @@ piece exits 2 naming it.
 - The runner log's line adds `runtime=firecracker vcpus=<n> worktree=copy`.
 
 **Cancel and rescue.** When the session is ended, the guest stops the agent
-and sends its changes back at once (measured: 20 files in 53 ms). If the VM is
+(SIGHUP, up to 300 ms, then SIGKILL) and sends its changes back at once
+(measured before that stop step was added: 20 files in 53 ms). If the VM is
 killed before that finishes, the reaper reads the worktree disk and keeps
 whatever did not reach the worktree in
 `~/.local/state/harness/sandbox/rescue/<task-id>-<UTC time>/`: changed files
 at their paths and `deleted.txt` for removals. It never writes into the
 worktree, which the runner may already have removed. Files over 256 MiB, or
-past the 2 GiB total, are listed in `skipped.txt` instead. The runner log and,
-with an archive, `run.txt` name the directory. Nothing prunes it. Read what is
-in it; do not run it.
+past the 2 GiB total, are listed in `skipped.txt` instead. The runner log
+names the directory as the session ends (`[sandbox-vm] ending: …`); the
+reaper's log (`${TMPDIR:-/tmp}/sandbox-reaper.log`) and, with an archive,
+`run.txt` record what was kept. A rescue that fails (no free space, a disk
+e2fsck cannot read) keeps the worktree disk itself in that directory, with
+its `record.json`. The rescue unpacks the disk beside it, on disk, bounded
+by the disk's real data plus a margin, and needs that much free space plus
+1 GiB. Nothing prunes the directory. Read what is in it; do not run it.
 
 **Host-side operations see the copy.** `harness-cli file push`/`pull`,
 `exec` and `git diff` act on the host worktree: a pushed file does not reach

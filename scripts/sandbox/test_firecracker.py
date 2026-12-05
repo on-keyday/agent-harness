@@ -48,6 +48,9 @@ elif cmd == "run":
         open(os.path.join(c["run_dir"], "synced"), "w").close()
     sys.exit(int(os.environ.get("STUB_RUN_RC", "0")))
 elif cmd == "rescue":
+    if os.environ.get("STUB_RESCUE_RC", "0") != "0":
+        print("rescue failed (stub)")
+        sys.exit(int(os.environ["STUB_RESCUE_RC"]))
     print("rescued 3 entries to " + sys.argv[sys.argv.index("--out") + 1])
 """
 
@@ -217,6 +220,15 @@ class FirecrackerTests(unittest.TestCase):
         self.assertTrue(self.wait_for(lambda: not run_dir.exists()), "run dir left")
         log = (self.tmp / "sandbox-reaper.log").read_text()
         self.assertIn("rescued 3 entries", log)
+
+    def test_reaper_keeps_the_disk_when_the_rescue_fails(self):
+        r = self.run_wrapper("--omit-harness-cli", env={"STUB_RESCUE_RC": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = self.config()
+        run_dir, rescue = Path(c["run_dir"]), Path(c["rescue_dir"])
+        self.assertTrue(self.wait_for(lambda: not run_dir.exists()), "run dir left")
+        self.assertTrue((rescue / "worktree.ext4").exists(), "the disk was deleted after a failed rescue")
+        self.assertTrue((rescue / "record.json").exists())
 
     def test_reaper_skips_rescue_before_the_guest_connected(self):
         r = self.run_wrapper("--omit-harness-cli", env={"STUB_CONNECTED": "0"})

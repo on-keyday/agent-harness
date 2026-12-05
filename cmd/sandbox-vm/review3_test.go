@@ -76,7 +76,7 @@ func TestRescueBoundedOnASparseFile(t *testing.T) { // review 3, I4
 	}
 	out := filepath.Join(dir, "rescue", "t")
 	self, _ := os.Executable()
-	cmd := exec.Command(self, "rescue", "--disk", img, "--record", recPath, "--worktree", wt, "--out", out, "--limit", "1048576")
+	cmd := exec.Command(self, "rescue", "--disk", img, "--record", recPath, "--worktree", wt, "--out", out, "--limit", "1048576", "--max-file", "1048576")
 	cmd.Env = append(os.Environ(), "SANDBOX_VM_TEST_MAIN=1")
 	o, err := cmd.CombinedOutput()
 	if err != nil && !strings.Contains(string(o), "limit") {

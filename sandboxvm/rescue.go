@@ -116,6 +116,7 @@ func Rescue(guestTree, worktree string, rec Record, out string, writable []strin
 		if err := os.WriteFile(filepath.Join(out, "skipped.txt"), []byte(note), 0o600); err != nil {
 			return n, err
 		}
+		n += len(skipped)
 	}
 	if len(gone) > 0 {
 		if err := ensure(); err != nil {

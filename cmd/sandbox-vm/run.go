@@ -199,6 +199,12 @@ func runVM(c RunConfig, self string) (int, error) {
 	hangup := make(chan struct{})
 	go func() {
 		if _, ok := <-sigs; ok {
+			// Named now, while the runner log still takes lines: if the sync
+			// does not finish before the runner's SIGKILL, the reaper keeps
+			// what did not arrive there (review, I-2).
+			if c.RescueDir != "" {
+				fmt.Fprintf(os.Stderr, "[sandbox-vm] ending: changes that do not sync in time are kept in %s\r\n", c.RescueDir)
+			}
 			close(hangup)
 		}
 	}()

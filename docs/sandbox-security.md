@@ -371,7 +371,8 @@ namespace outside the guest. What it still leaves:
   a VMM jailed with no capabilities, Landlock and a PID namespace, but running
   as the user's uid: the jailer, which would give it a uid of its own, needs
   root and is not used. CPU side channels are not addressed.
-- **Host-side code the guest feeds.** The proxy (jailed the same way), pasta,
+- **Host-side code the guest feeds.** The proxy (jailed the same way, but with
+  no syscall filter yet: its kernel attack surface is the full syscall set), pasta,
   and `sandbox-vm`'s sync receiver, which may write only in the worktree and
   the run directory (Landlock). Before the jail dropped capabilities
   (2026-12-05), a jailed process could leave its chroot and reach the
@@ -380,8 +381,10 @@ namespace outside the guest. What it still leaves:
 - **What comes back.** The synced worktree, the rescue directory and the
   reply carry whatever the agent wrote. The rescue directory is never run.
 - **The rescue reads a disk the guest wrote**, with e2fsprogs on the host
-  (`e2fsck`, `debugfs`), in a private mount namespace, writes restricted, and
-  output bounded by a tmpfs and a per-file cap (256 MiB).
+  (`e2fsck`, `debugfs`), writes restricted to the run directory and beside
+  the rescue directory, output bounded per file (256 MiB) and in all (the
+  disk's real data plus a margin; past it the dump is stopped and the disk
+  itself kept).
 
 
 ## Verifying the above, instead of trusting it

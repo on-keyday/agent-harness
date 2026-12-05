@@ -114,8 +114,12 @@ func TestRescueSkipsWhatIsOverTheLimit(t *testing.T) {
 	write(t, filepath.Join(guest, "a-big"), strings.Repeat("x", 100), 0o644)
 	write(t, filepath.Join(guest, "b-small"), "s", 0o644)
 	out := filepath.Join(t.TempDir(), "rescue")
-	if _, err := Rescue(guest, host, rec, out, nil, 50, 0); err != nil {
+	n, err := Rescue(guest, host, rec, out, nil, 50, 0)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("n = %d, want 2 (b-small kept, a-big listed)", n)
 	}
 	if got, _ := os.ReadFile(filepath.Join(out, "b-small")); string(got) != "s" {
 		t.Fatalf("b-small = %q", got)
