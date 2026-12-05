@@ -4,6 +4,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -72,7 +74,7 @@ func TestFirecrackerConfigShape(t *testing.T) {
 func TestManifestFromConfig(t *testing.T) {
 	c := testConfig()
 	c.Writable = []string{"src"}
-	m := manifestFor(c, true, 30, 100)
+	m := manifestFor(c, true, 30, 100, nil)
 	env := strings.Join(m.Env, "\n")
 	for _, want := range []string{"TERM=xterm", "HTTPS_PROXY=http://169.254.200.1:18080", "https_proxy=http://169.254.200.1:18080",
 		"HTTP_PROXY=http://169.254.200.1:18080", "http_proxy=http://169.254.200.1:18080", "NO_PROXY=", "no_proxy="} {
@@ -87,5 +89,63 @@ func TestManifestFromConfig(t *testing.T) {
 	if m.Cwd != c.Worktree || m.Addr != "169.254.200.2/30" || m.Gateway != "169.254.200.1" || !m.TTY || m.Rows != 30 || m.Cols != 100 ||
 		m.UID != 1000 || m.Home != "/home/node" || m.Writable[0] != "src" {
 		t.Fatalf("manifest %+v", m)
+	}
+}
+
+func TestManifestPassesEnvByName(t *testing.T) {
+	t.Setenv("HARNESS_TASK_ID", "abc")
+	os.Unsetenv("HARNESS_UNSET_X")
+	c := testConfig()
+	c.PassEnv = []string{"HARNESS_TASK_ID", "HARNESS_UNSET_X"}
+	c.Server = &Server{Transport: "udp", Proto: "udp", HostLoopback: true, Port: 7000, ID: "*"}
+	m := manifestFor(c, false, 0, 0, serverForward(c, "10.0.2.2"))
+	env := "\n" + strings.Join(m.Env, "\n") + "\n"
+	for _, want := range []string{"\nHARNESS_TASK_ID=abc\n", "\nHARNESS_SERVER_CID=udp:10.0.2.2:7000-*\n"} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("env lacks %q:%s", want, env)
+		}
+	}
+	if strings.Contains(env, "HARNESS_UNSET_X") {
+		t.Fatalf("an unset name was passed:%s", env)
+	}
+	// Without a server, no CID at all (the guest must not dial a host-side address).
+	c.Server = nil
+	if m := manifestFor(c, false, 0, 0, nil); strings.Contains(strings.Join(m.Env, "\n"), "HARNESS_SERVER_CID") {
+		t.Fatalf("CID without a server: %v", m.Env)
+	}
+}
+
+func TestLoadConfigRefusesBadBridge(t *testing.T) {
+	ok := testConfig()
+	ok.PassEnv = []string{"HARNESS_TASK_ID"}
+	ok.Server = &Server{Transport: "tcp", Proto: "tcp", IP: "192.0.2.10", Port: 8549, ID: "*"}
+	write := func(c RunConfig) string {
+		b, _ := json.Marshal(c)
+		p := filepath.Join(t.TempDir(), "c.json")
+		os.WriteFile(p, b, 0o600)
+		return p
+	}
+	if _, err := loadConfig(write(ok)); err != nil {
+		t.Fatalf("good config refused: %v", err)
+	}
+	for name, mut := range map[string]func(*RunConfig){
+		"not HARNESS_":       func(c *RunConfig) { c.PassEnv = []string{"PATH"} },
+		"the CID by name":    func(c *RunConfig) { c.PassEnv = []string{"HARNESS_SERVER_CID"} },
+		"port 0":             func(c *RunConfig) { c.Server.Port = 0 },
+		"port 65536":         func(c *RunConfig) { c.Server.Port = 65536 },
+		"proto sctp":         func(c *RunConfig) { c.Server.Proto = "sctp" },
+		"host name":          func(c *RunConfig) { c.Server.IP = "example.com" },
+		"ipv6":               func(c *RunConfig) { c.Server.IP = "::1" },
+		"no transport":       func(c *RunConfig) { c.Server.Transport = "" },
+		"no id":              func(c *RunConfig) { c.Server.ID = "" },
+		"transport with ':'": func(c *RunConfig) { c.Server.Transport = "a:b" },
+	} {
+		c := ok
+		s := *ok.Server
+		c.Server = &s
+		mut(&c)
+		if _, err := loadConfig(write(c)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

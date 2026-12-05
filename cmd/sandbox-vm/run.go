@@ -77,7 +77,12 @@ func runVM(c RunConfig, self string) (int, error) {
 	if err := os.WriteFile(filepath.Join(c.RunDir, "pgid"), []byte(strconv.Itoa(n.Pgid())+"\n"), 0o600); err != nil {
 		return 0, err
 	}
-	if err := n.setup(c.ProxyPort); err != nil {
+	gw, err := n.gateway()
+	if err != nil {
+		return 0, err
+	}
+	fwd := serverForward(c, gw)
+	if err := n.setup(c.ProxyPort, fwd); err != nil {
 		return 0, err
 	}
 	proxy, err := startProxy(n, c.RunDir, self, c.ProxyBin, c.ProxyLog, c.ProxyEnv, c.ProxyPort)
@@ -190,7 +195,7 @@ func runVM(c RunConfig, self string) (int, error) {
 			}
 		}()
 	}
-	m := manifestFor(c, tty, rows, cols)
+	m := manifestFor(c, tty, rows, cols, fwd)
 	if err := sendManifest(conn, m, rec); err != nil {
 		return 0, err
 	}

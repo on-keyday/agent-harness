@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,7 @@ const (
 	tapName   = "tap0"
 	tapHost   = "169.254.200.1"
 	tapPrefix = "169.254.200.1/30"
+	tapSubnet = "169.254.200.0/30"
 	guestAddr = "169.254.200.2/30"
 )
 
@@ -119,8 +121,12 @@ func (n *netns) gateway() (string, error) {
 }
 
 // setup makes tap0 and the rules, through `sandbox-vm netns-setup`.
-func (n *netns) setup(proxyPort int) error {
-	cmd := n.command(n.self, "netns-setup", "--proxy-port", strconv.Itoa(proxyPort))
+func (n *netns) setup(proxyPort int, fwd *forward) error {
+	args := []string{"netns-setup", "--proxy-port", strconv.Itoa(proxyPort)}
+	if fwd != nil {
+		args = append(args, "--forward", fmt.Sprintf("%s:%s:%d", fwd.Proto, fwd.IP, fwd.Port))
+	}
+	cmd := n.command(n.self, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("netns-setup: %v: %s", err, out)
 	}
@@ -136,9 +142,19 @@ func (n *netns) Close() {
 	}
 }
 
-// nftRules: from tap0 only the proxy's port on the tap address; nothing is
-// forwarded (stage 1 bridges no harness server).
-func nftRules(proxyPort int) string {
+// nftRules: from tap0 only the proxy's port on the tap address, and, with
+// fwd, the harness server's one ip:proto:port forwarded and masqueraded
+// (the replies come back as established). With a host-loopback server fwd's
+// ip is the netns gateway, which reaches every port on the host's loopback:
+// the port in the rule is the whole limit.
+func nftRules(proxyPort int, fwd *forward) string {
+	var fwdRules, nat string
+	if fwd != nil {
+		fwdRules = fmt.Sprintf("\t\tct state established,related accept\n\t\tiifname %q ip daddr %s %s dport %d accept\n",
+			tapName, fwd.IP, fwd.Proto, fwd.Port)
+		nat = fmt.Sprintf("\tchain nat {\n\t\ttype nat hook postrouting priority 100;\n\t\tip saddr %s oifname != %q masquerade\n\t}\n",
+			tapSubnet, tapName)
+	}
 	return fmt.Sprintf(`table inet sandboxvm {
 	chain input {
 		type filter hook input priority 0; policy accept;
@@ -147,20 +163,45 @@ func nftRules(proxyPort int) string {
 	}
 	chain forward {
 		type filter hook forward priority 0; policy drop;
-	}
+%[4]s	}
+%[5]s}
+`, tapName, tapHost, proxyPort, fwdRules, nat)
 }
-`, tapName, tapHost, proxyPort)
+
+// parseForward reads netns-setup's --forward PROTO:IP:PORT.
+func parseForward(v string) (*forward, error) {
+	p := strings.Split(v, ":")
+	if len(p) != 3 || (p[0] != "tcp" && p[0] != "udp") {
+		return nil, fmt.Errorf("--forward %q: want tcp|udp:IPv4:PORT", v)
+	}
+	ip := net.ParseIP(p[1])
+	port, err := strconv.Atoi(p[2])
+	if ip == nil || ip.To4() == nil || err != nil || port < 1 || port > 65535 {
+		return nil, fmt.Errorf("--forward %q: want tcp|udp:IPv4:PORT", v)
+	}
+	return &forward{Proto: p[0], IP: ip.String(), Port: port}, nil
 }
 
 // netnsSetupMain runs inside the namespaces (via nsenter).
 func netnsSetupMain(args []string) error {
 	fs := flag.NewFlagSet("netns-setup", flag.ContinueOnError)
 	port := fs.Int("proxy-port", 0, "the proxy's port")
+	fwdArg := fs.String("forward", "", "PROTO:IP:PORT the guest may reach past the tap")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *port <= 0 || *port > 65535 {
 		return errors.New("--proxy-port is required")
+	}
+	var fwd *forward
+	if *fwdArg != "" {
+		var err error
+		if fwd, err = parseForward(*fwdArg); err != nil {
+			return err
+		}
+		if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0o644); err != nil {
+			return fmt.Errorf("ip_forward: %w", err)
+		}
 	}
 	for _, c := range [][]string{
 		// Owned by the namespace's uid 0, so firecracker, jailed with no
@@ -174,7 +215,7 @@ func netnsSetupMain(args []string) error {
 		}
 	}
 	nft := exec.Command("nft", "-f", "-")
-	nft.Stdin = strings.NewReader(nftRules(*port))
+	nft.Stdin = strings.NewReader(nftRules(*port, fwd))
 	if out, err := nft.CombinedOutput(); err != nil {
 		return fmt.Errorf("nft: %v: %s", err, out)
 	}

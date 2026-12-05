@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/on-keyday/agent-harness/sandboxvm"
 )
@@ -37,6 +39,27 @@ type RunConfig struct {
 	ProxyPort   int      `json:"proxy_port"`
 	Home        string   `json:"home"`
 	ByteLimit   int64    `json:"byte_limit"`
+	// PassEnv names the HARNESS_* variables the guest gets; their values are
+	// read from this process's environment (the wrapper execs it), so no
+	// task credential is written into the config.
+	PassEnv []string `json:"pass_env"`
+	// Server is the harness server the guest's harness-cli dials, when
+	// bridged: forwarded from the tap, one ip:proto:port (spec §4.2).
+	Server *Server `json:"server,omitempty"`
+}
+
+// Server is the harness server as the wrapper split it from
+// HARNESS_SERVER_CID ("<transport>:<host>:<port>-<id>"). Proto is nft's
+// (udp for a udp transport, else tcp). A server on the host's loopback has
+// no IP: the guest reaches it at the netns gateway, which pasta maps to the
+// host's loopback (spec §2 row 12).
+type Server struct {
+	Transport    string `json:"transport"`
+	Proto        string `json:"proto"`
+	IP           string `json:"ip"`
+	Port         int    `json:"port"`
+	ID           string `json:"id"`
+	HostLoopback bool   `json:"host_loopback"`
 }
 
 func loadConfig(path string) (RunConfig, error) {
@@ -57,7 +80,47 @@ func loadConfig(path string) (RunConfig, error) {
 	if len(c.Argv) == 0 || c.Vcpus < 1 || c.MemMiB < 128 || c.ProxyPort < 1 {
 		return c, errors.New("config: argv, vcpus, mem_mib (>= 128) and proxy_port are required")
 	}
+	for _, name := range c.PassEnv {
+		if !strings.HasPrefix(name, "HARNESS_") || name == "HARNESS_SERVER_CID" || strings.ContainsAny(name, "= ") {
+			return c, fmt.Errorf("config: pass_env: %q is not a HARNESS_* name the guest may get", name)
+		}
+	}
+	if s := c.Server; s != nil {
+		ip := net.ParseIP(s.IP)
+		switch {
+		case s.Proto != "tcp" && s.Proto != "udp":
+			return c, fmt.Errorf("config: server proto %q (want tcp or udp)", s.Proto)
+		case s.Port < 1 || s.Port > 65535:
+			return c, fmt.Errorf("config: server port %d", s.Port)
+		case s.Transport == "" || strings.ContainsAny(s.Transport, ":- ") || s.ID == "" || strings.ContainsAny(s.ID, " "):
+			return c, fmt.Errorf("config: server transport %q / id %q", s.Transport, s.ID)
+		case s.HostLoopback && s.IP != "":
+			return c, errors.New("config: a host-loopback server has no ip")
+		case !s.HostLoopback && (ip == nil || ip.To4() == nil || strings.Contains(s.IP, ":")):
+			return c, fmt.Errorf("config: server ip %q is not IPv4", s.IP)
+		}
+	}
 	return c, nil
+}
+
+// forward is the one destination the guest may reach past the tap.
+type forward struct {
+	Proto, IP string
+	Port      int
+}
+
+// serverForward is c's server as the netns forwards it: a host-loopback
+// server at the gateway, which pasta maps to the host's loopback.
+func serverForward(c RunConfig, gateway string) *forward {
+	s := c.Server
+	if s == nil {
+		return nil
+	}
+	ip := s.IP
+	if s.HostLoopback {
+		ip = gateway
+	}
+	return &forward{Proto: s.Proto, IP: ip, Port: s.Port}
 }
 
 // The disks as the jailed firecracker sees them.
@@ -94,13 +157,22 @@ func firecrackerConfig(c RunConfig) ([]byte, error) {
 }
 
 // manifestFor is the guest's manifest: the agent's argv and env (with the
-// proxy as entrypoint.sh points the agent at it), and the disks at their
-// host paths, so git's worktree links and cwd-keyed state resolve as on the
-// host.
-func manifestFor(c RunConfig, tty bool, rows, cols uint16) sandboxvm.Manifest {
+// proxy as entrypoint.sh points the agent at it, and the bridged HARNESS_*
+// with the server's CID as the guest reaches it through fwd), and the disks
+// at their host paths, so git's worktree links and cwd-keyed state resolve
+// as on the host.
+func manifestFor(c RunConfig, tty bool, rows, cols uint16, fwd *forward) sandboxvm.Manifest {
 	proxy := "http://" + tapHost + ":" + strconv.Itoa(c.ProxyPort)
 	env := append(append([]string{}, c.Env...),
 		"HTTPS_PROXY="+proxy, "HTTP_PROXY="+proxy, "https_proxy="+proxy, "http_proxy="+proxy, "NO_PROXY=", "no_proxy=")
+	for _, name := range c.PassEnv {
+		if v, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+v)
+		}
+	}
+	if fwd != nil {
+		env = append(env, fmt.Sprintf("HARNESS_SERVER_CID=%s:%s:%d-%s", c.Server.Transport, fwd.IP, fwd.Port, c.Server.ID))
+	}
 	return sandboxvm.Manifest{
 		UID: c.UID, GID: c.GID, Home: c.Home, Cwd: c.Worktree, Env: env, Argv: c.Argv,
 		TTY: tty, Rows: rows, Cols: cols,

@@ -11,7 +11,7 @@ import (
 )
 
 func TestNftRulesOnlyProxyPortFromTap(t *testing.T) {
-	r := nftRules(18080)
+	r := nftRules(18080, nil)
 	accept := strings.Index(r, `iifname "tap0" ip daddr 169.254.200.1 tcp dport 18080 accept`)
 	drop := strings.Index(r, `iifname "tap0" drop`)
 	if accept < 0 || drop < 0 || drop < accept {
@@ -28,9 +28,79 @@ func TestNftRulesParse(t *testing.T) {
 		t.Skip("no nft")
 	}
 	cmd := exec.Command("unshare", "--user", "--map-root-user", "--net", "nft", "-c", "-f", "-")
-	cmd.Stdin = strings.NewReader(nftRules(18080))
+	cmd.Stdin = strings.NewReader(nftRules(18080, nil))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("nft -c: %v\n%s", err, out)
+	}
+}
+
+// The stage-1 ruleset, verbatim: with no server to forward, a run's rules
+// are exactly what stage 1 loaded.
+const stage1Rules = `table inet sandboxvm {
+	chain input {
+		type filter hook input priority 0; policy accept;
+		iifname "tap0" ip daddr 169.254.200.1 tcp dport 18080 accept
+		iifname "tap0" drop
+	}
+	chain forward {
+		type filter hook forward priority 0; policy drop;
+	}
+}
+`
+
+func TestNftRulesStage1Unchanged(t *testing.T) {
+	if got := nftRules(18080, nil); got != stage1Rules {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, stage1Rules)
+	}
+}
+
+func TestNftRulesForwardOnlyServer(t *testing.T) {
+	r := nftRules(18080, &forward{"udp", "10.0.2.2", 7000})
+	fwd := r[strings.Index(r, "chain forward"):]
+	fwd = fwd[:strings.Index(fwd, "}")]
+	for _, want := range []string{"policy drop", "ct state established,related accept",
+		`iifname "tap0" ip daddr 10.0.2.2 udp dport 7000 accept`} {
+		if !strings.Contains(fwd, want) {
+			t.Fatalf("forward chain lacks %q:\n%s", want, r)
+		}
+	}
+	if n := strings.Count(fwd, "accept"); n != 2 {
+		t.Fatalf("forward chain has %d accepts, want 2:\n%s", n, r)
+	}
+	if !strings.Contains(r, `ip saddr 169.254.200.0/30 oifname != "tap0" masquerade`) ||
+		!strings.Contains(r, "type nat hook postrouting priority 100;") {
+		t.Fatalf("no masquerade:\n%s", r)
+	}
+	if !strings.Contains(r, `iifname "tap0" ip daddr 169.254.200.1 tcp dport 18080 accept`) {
+		t.Fatalf("input chain changed:\n%s", r)
+	}
+}
+
+func TestNftRulesForwardParse(t *testing.T) {
+	if _, err := exec.LookPath("nft"); err != nil {
+		t.Skip("no nft")
+	}
+	for _, f := range []*forward{{"tcp", "192.0.2.10", 8549}, {"udp", "10.0.2.2", 7000}} {
+		cmd := exec.Command("unshare", "--user", "--map-root-user", "--net", "nft", "-c", "-f", "-")
+		cmd.Stdin = strings.NewReader(nftRules(18080, f))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("nft -c %+v: %v\n%s", f, err, out)
+		}
+	}
+}
+
+func TestServerForwardLoopbackUsesGateway(t *testing.T) {
+	c := testConfig()
+	if f := serverForward(c, "10.0.2.2"); f != nil {
+		t.Fatalf("no server: %+v", f)
+	}
+	c.Server = &Server{Transport: "udp", Proto: "udp", HostLoopback: true, Port: 7000, ID: "*"}
+	if f := serverForward(c, "10.0.2.2"); f == nil || *f != (forward{"udp", "10.0.2.2", 7000}) {
+		t.Fatalf("loopback: %+v", f)
+	}
+	c.Server = &Server{Transport: "ws", Proto: "tcp", IP: "192.0.2.10", Port: 8549, ID: "*"}
+	if f := serverForward(c, "10.0.2.2"); f == nil || *f != (forward{"tcp", "192.0.2.10", 8549}) {
+		t.Fatalf("lan: %+v", f)
 	}
 }
 
@@ -48,7 +118,7 @@ func TestLiveNetnsProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer n.Close()
-	if err := n.setup(18080); err != nil {
+	if err := n.setup(18080, nil); err != nil {
 		t.Fatal(err)
 	}
 	p, err := startProxy(n, runDir, selfForTest(t), proxy, filepath.Join(runDir, "proxy.log"), nil, 18080)
