@@ -46,6 +46,9 @@ type Manifest struct {
 	// guest skips a file over what is left, so it never streams one the host
 	// would discard.
 	SyncLimit int64 `json:"sync_limit,omitempty"`
+	// SyncInterval is the live sync's period in seconds (stage 3); 0 syncs
+	// at the end only.
+	SyncInterval int `json:"sync_interval,omitempty"`
 }
 
 // EncodeRecordChunks is the record as the guest gets it, without hashes (the

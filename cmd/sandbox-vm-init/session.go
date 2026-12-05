@@ -116,14 +116,36 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, 
 		b, _ := sandboxvm.Exit{Code: int32(code)}.Encode()
 		return send(sandboxvm.FrameExit, b)
 	}
+	sy := newSyncer(send, m.Worktree, rec, m.SyncLimit)
 	p, err := start(m)
 	if err != nil {
 		send(sandboxvm.FrameLog, []byte("sandbox-vm-init: cannot start the agent: "+err.Error()))
-		if err := syncOut(send, m.Worktree, rec, m.SyncLimit); err != nil {
+		if err := sy.final(); err != nil {
 			return 127, err
 		}
 		return 127, sendExit(127)
 	}
+	// Live sync (stage 3): a round every interval until the final sync.
+	stopRounds := make(chan struct{})
+	roundsDone := make(chan struct{})
+	go func() {
+		defer close(roundsDone)
+		if m.SyncInterval <= 0 {
+			return
+		}
+		tick := time.NewTicker(time.Duration(m.SyncInterval) * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stopRounds:
+				return
+			case now := <-tick.C:
+				if sy.round(now) != nil {
+					return // the host is gone; the final sync will say so
+				}
+			}
+		}
+	}()
 
 	var outWG sync.WaitGroup
 	pump := func(r io.Reader, t sandboxvm.FrameType) {
@@ -222,9 +244,11 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, 
 		}
 		waitTimeout(&outWG, 500*time.Millisecond)
 	}
-	if err := syncOut(send, m.Worktree, rec, m.SyncLimit); err != nil {
+	close(stopRounds)
+	if err := sy.final(); err != nil { // waits for a round in progress
 		return code, err
 	}
+	<-roundsDone
 	if code < 0 {
 		select {
 		case code = <-exited:
@@ -253,46 +277,159 @@ var syncRequiresMount bool
 // errTorn: a file changed while it was being sent.
 var errTorn = errors.New("changed while being sent")
 
-// syncOut sends every change of worktree against rec, then SyncDone:
-// deletions first, deepest first (a path whose type changed is deleted, then
-// made again), then what is new or changed, a directory before what it holds.
-// SyncDone means everything arrived as it is on the disk: a scan error or a
-// file that changed while it was sent ends the sync without it, and the
-// host's reaper then rescues from the final disk. limit (when > 0) skips
-// files the host would refuse anyway, with a log line.
-func syncOut(send func(sandboxvm.FrameType, []byte) error, worktree string, rec sandboxvm.Record, limit int64) error {
-	logf := func(f string, a ...any) { send(sandboxvm.FrameLog, []byte(fmt.Sprintf("sandbox-vm-init: "+f, a...))) }
-	if syncRequiresMount && !isMountPoint(worktree) {
-		logf("%s is not the mounted worktree disk; nothing is synced", worktree)
+// syncer sends the worktree's changes to the host, against a baseline that
+// moves with what it sent: live rounds (stage 3) and then the final sync.
+// Both take mu, so the final sync waits for a round in progress, and no
+// round runs after it.
+type syncer struct {
+	mu      sync.Mutex
+	root    string
+	rec     sandboxvm.Record
+	dirs    map[string]bool  // directories already sent (the record holds files only)
+	charged map[string]int64 // bytes each path's last sent version counts against limit
+	used    int64
+	limit   int64
+	over    map[string]bool // paths whose over-limit skip was logged
+	closed  bool
+	send    func(sandboxvm.FrameType, []byte) error
+	logf    func(string, ...any)
+}
+
+// quietFor is how long a file must be unmodified before a round sends it,
+// so a file the agent is still writing waits (spec §4.6, D27).
+const quietFor = 2 * time.Second
+
+func newSyncer(send func(sandboxvm.FrameType, []byte) error, root string, rec sandboxvm.Record, limit int64) *syncer {
+	return &syncer{root: root, rec: rec, dirs: map[string]bool{}, charged: map[string]int64{}, over: map[string]bool{},
+		limit: limit, send: send,
+		logf: func(f string, a ...any) { send(sandboxvm.FrameLog, []byte(fmt.Sprintf("sandbox-vm-init: "+f, a...))) }}
+}
+
+// round sends what changed and has been quiet for quietFor before now, then
+// SyncRound. A file that changes while it is sent is left for the next round.
+func (s *syncer) round(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
 		return nil
 	}
-	changed, deleted, err := sandboxvm.ChangedPaths(worktree, rec)
+	if _, err := s.pass(now.Add(-quietFor)); err != nil {
+		return err
+	}
+	return s.send(sandboxvm.FrameSyncRound, nil)
+}
+
+// final sends everything still different from the baseline, then SyncDone.
+// SyncDone means everything arrived as it is on the disk: a scan error or a
+// file that changed while it was sent ends the sync without it, and the
+// host's reaper then rescues from the final disk.
+func (s *syncer) final() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	complete, err := s.pass(time.Time{})
+	if err != nil || !complete {
+		return err
+	}
+	return s.send(sandboxvm.FrameSyncDone, nil)
+}
+
+// pass sends deletions first, deepest first (a path whose type changed is
+// deleted, then made again), then what is new or changed, a directory before
+// what it holds. With a non-zero cutoff it is a live round: files modified
+// after cutoff wait, and a torn file is skipped; otherwise a torn file ends
+// the pass incomplete. limit (when > 0) skips files the host would refuse,
+// with one log line per path.
+func (s *syncer) pass(cutoff time.Time) (complete bool, err error) {
+	live := !cutoff.IsZero()
+	if syncRequiresMount && !isMountPoint(s.root) {
+		if !live {
+			s.logf("%s is not the mounted worktree disk; nothing is synced", s.root)
+		}
+		return false, nil
+	}
+	changed, deleted, err := sandboxvm.ChangedPaths(s.root, s.rec)
 	if err != nil {
-		logf("scanning the worktree: %v; the sync is left to the rescue", err)
-		return nil
+		if !live {
+			s.logf("scanning the worktree: %v; the sync is left to the rescue", err)
+		}
+		return false, nil
 	}
 	for _, rel := range sandboxvm.SortDeletes(deleted) {
 		b, err := sandboxvm.SyncDelete{Path: rel}.Encode()
 		if err != nil {
 			continue
 		}
-		if err := send(sandboxvm.FrameSyncDelete, b); err != nil {
-			return err
+		if err := s.send(sandboxvm.FrameSyncDelete, b); err != nil {
+			return false, err
 		}
+		delete(s.rec, rel)
+		delete(s.dirs, rel)
+		s.used -= s.charged[rel]
+		delete(s.charged, rel)
 	}
 	sort.Strings(changed)
-	budget := limit
 	for _, rel := range changed {
-		err := sendPath(send, worktree, rel, &budget, logf)
+		full := filepath.Join(s.root, filepath.FromSlash(rel))
+		fi, err := os.Lstat(full)
+		if err != nil {
+			continue // gone since the scan
+		}
+		if fi.IsDir() {
+			if s.dirs[rel] {
+				continue
+			}
+			if err := sendPath(s.send, s.root, rel, s.admit, s.logf); err != nil {
+				return false, err
+			}
+			s.dirs[rel] = true
+			continue
+		}
+		if live && fi.Mode().IsRegular() && fi.ModTime().After(cutoff) {
+			continue // still being written, perhaps
+		}
+		// The baseline is taken before the send: a change made after it
+		// shows as a difference next time; a change during it tears the send.
+		prev, had := s.rec[rel]
+		if err := s.rec.Note(s.root, rel); err != nil {
+			continue
+		}
+		err = sendPath(s.send, s.root, rel, s.admit, s.logf)
 		if err == errTorn {
-			logf("%s %v; the sync is left to the rescue", rel, err)
-			return nil
+			if had {
+				s.rec[rel] = prev
+			} else {
+				delete(s.rec, rel)
+			}
+			if live {
+				continue
+			}
+			s.logf("%s %v; the sync is left to the rescue", rel, err)
+			return false, nil
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
-	return send(sandboxvm.FrameSyncDone, nil)
+	return true, nil
+}
+
+// admit counts a file of size against limit, replacing what the path's
+// earlier version counted; false (logged once per path) when it does not fit.
+func (s *syncer) admit(rel string, size int64) bool {
+	if s.limit <= 0 {
+		return true
+	}
+	if s.used-s.charged[rel]+size > s.limit {
+		if !s.over[rel] {
+			s.over[rel] = true
+			s.logf("%s (%d bytes) is over the run's sync limit; not synced", rel, size)
+		}
+		return false
+	}
+	s.used += size - s.charged[rel]
+	s.charged[rel] = size
+	return true
 }
 
 func isMountPoint(dir string) bool {
@@ -303,7 +440,7 @@ func isMountPoint(dir string) bool {
 	return a.Dev != b.Dev
 }
 
-func sendPath(send func(sandboxvm.FrameType, []byte) error, root, rel string, budget *int64, logf func(string, ...any)) error {
+func sendPath(send func(sandboxvm.FrameType, []byte) error, root, rel string, admit func(string, int64) bool, logf func(string, ...any)) error {
 	full := filepath.Join(root, filepath.FromSlash(rel))
 	fi, err := os.Lstat(full)
 	if err != nil {
@@ -340,12 +477,8 @@ func sendPath(send func(sandboxvm.FrameType, []byte) error, root, rel string, bu
 		if err != nil || !st.Mode().IsRegular() {
 			return errTorn
 		}
-		if *budget > 0 && st.Size() > *budget {
-			logf("%s (%d bytes) is over the run's sync limit; not synced", rel, st.Size())
+		if !admit(rel, st.Size()) {
 			return nil
-		}
-		if *budget > 0 {
-			*budget -= st.Size()
 		}
 		return sendOpenFile(send, f, rel, uint32(st.Mode().Perm()), st.Size())
 	}
