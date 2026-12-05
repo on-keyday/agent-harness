@@ -160,6 +160,9 @@ func recordedDirs(rec Record) map[string]bool {
 func ChangedPaths(root string, rec Record) (changed, deleted []string, err error) {
 	dirs := recordedDirs(rec)
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && path != root {
+			return nil // gone during the walk (the agent still deleting)
+		}
 		if err != nil {
 			return err
 		}
@@ -187,6 +190,9 @@ func ChangedPaths(root string, rec Record) (changed, deleted []string, err error
 			return nil
 		}
 		e, ok, err := entryFor(path, rel, false)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil || !ok {
 			return err
 		}

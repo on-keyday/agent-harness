@@ -16,7 +16,8 @@ const (
 		unix.LANDLOCK_ACCESS_FS_MAKE_CHAR | unix.LANDLOCK_ACCESS_FS_MAKE_DIR | unix.LANDLOCK_ACCESS_FS_MAKE_REG |
 		unix.LANDLOCK_ACCESS_FS_MAKE_SOCK | unix.LANDLOCK_ACCESS_FS_MAKE_FIFO | unix.LANDLOCK_ACCESS_FS_MAKE_BLOCK |
 		unix.LANDLOCK_ACCESS_FS_MAKE_SYM | unix.LANDLOCK_ACCESS_FS_REFER | unix.LANDLOCK_ACCESS_FS_TRUNCATE
-	llDev = unix.LANDLOCK_ACCESS_FS_READ_FILE | unix.LANDLOCK_ACCESS_FS_WRITE_FILE | unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
+	llDev  = unix.LANDLOCK_ACCESS_FS_READ_FILE | unix.LANDLOCK_ACCESS_FS_WRITE_FILE | unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
+	llUnix = unix.LANDLOCK_ACCESS_FS_RESOLVE_UNIX
 )
 
 // landlockABI is the kernel's Landlock ABI version, 0 when unavailable.
@@ -28,8 +29,10 @@ func landlockABI() int {
 	return int(v)
 }
 
-// llHandledFS is every filesystem right the ABI knows, up to IOCTL_DEV (ABI 5).
-// Rights an ABI lacks are left out, so an older kernel still takes the ruleset.
+// llHandledFS is every filesystem right the kernel knows: by ABI up to
+// IOCTL_DEV (ABI 5), then RESOLVE_UNIX (connecting to a pathname unix socket)
+// when the kernel accepts it. Rights a kernel lacks are left out, so an older
+// one still takes the ruleset.
 func llHandledFS(abi int) uint64 {
 	h := uint64(0x1fff) // ABI 1: EXECUTE .. MAKE_SYM
 	if abi >= 2 {
@@ -41,7 +44,30 @@ func llHandledFS(abi int) uint64 {
 	if abi >= 5 {
 		h |= unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
 	}
+	if llAccepts(h | unix.LANDLOCK_ACCESS_FS_RESOLVE_UNIX) {
+		h |= unix.LANDLOCK_ACCESS_FS_RESOLVE_UNIX
+	}
 	return h
+}
+
+// llAccepts reports whether the kernel takes a ruleset handling these rights.
+func llAccepts(handled uint64) bool {
+	attr := unix.LandlockRulesetAttr{Handled_access_fs: handled}
+	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), 8, 0)
+	if e != 0 {
+		return false
+	}
+	unix.Close(int(fd))
+	return true
+}
+
+// llScoped is what a ruleset scopes on ABI >= 6: signals to, and abstract
+// unix sockets of, processes outside the domain.
+func llScoped(abi int) uint64 {
+	if abi >= 6 {
+		return unix.LANDLOCK_SCOPE_SIGNAL | unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET
+	}
+	return 0
 }
 
 // errCgoBuild: syscall.AllThreadsSyscall refuses in a binary that links cgo.
@@ -52,12 +78,18 @@ type llRule struct {
 	Access uint64
 }
 
-// llRuleset builds a ruleset handling `handled`, allowing each rule's access
-// (masked to handled) beneath its path. The caller owns the returned fd.
-func llRuleset(rules []llRule, handled uint64) (int, error) {
+// llRuleset builds a ruleset handling `handled` (and scoping `scoped`),
+// allowing each rule's access (masked to handled) beneath its path. The
+// caller owns the returned fd.
+func llRuleset(rules []llRule, handled uint64, scoped ...uint64) (int, error) {
 	attr := unix.LandlockRulesetAttr{Handled_access_fs: handled}
-	// Only the first field is passed: older kernels take nothing larger.
-	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), 8, 0)
+	// Only the fields in use are passed: older kernels take nothing larger.
+	size := uintptr(8)
+	if len(scoped) > 0 && scoped[0] != 0 {
+		attr.Scoped = scoped[0]
+		size = unsafe.Offsetof(attr.Scoped) + 8
+	}
+	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0)
 	if e != 0 {
 		return -1, fmt.Errorf("landlock_create_ruleset: %w", e)
 	}
@@ -71,7 +103,7 @@ func llRuleset(rules []llRule, handled uint64) (int, error) {
 		if fi, err := os.Stat(r.Path); err == nil && !fi.IsDir() {
 			// A rule on a file may carry only file rights.
 			access &= unix.LANDLOCK_ACCESS_FS_EXECUTE | unix.LANDLOCK_ACCESS_FS_WRITE_FILE | unix.LANDLOCK_ACCESS_FS_READ_FILE |
-				unix.LANDLOCK_ACCESS_FS_TRUNCATE | unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
+				unix.LANDLOCK_ACCESS_FS_TRUNCATE | unix.LANDLOCK_ACCESS_FS_IOCTL_DEV | unix.LANDLOCK_ACCESS_FS_RESOLVE_UNIX
 		}
 		pb := unix.LandlockPathBeneathAttr{Allowed_access: access, Parent_fd: int32(pfd)}
 		_, _, e := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, fd, unix.LANDLOCK_RULE_PATH_BENEATH, uintptr(unsafe.Pointer(&pb)), 0, 0, 0)
@@ -84,13 +116,15 @@ func llRuleset(rules []llRule, handled uint64) (int, error) {
 	return int(fd), nil
 }
 
-// landlockRestrict confines the CALLING THREAD (and what it execs) to rules.
+// landlockRestrict confines the CALLING THREAD (and what it execs) to rules,
+// and on ABI >= 6 scopes its signals and abstract sockets to its domain.
 // no_new_privs is set first, as landlock_restrict_self requires.
 func landlockRestrict(rules []llRule, handled uint64) error {
-	if landlockABI() < 1 {
+	abi := landlockABI()
+	if abi < 1 {
 		return fmt.Errorf("Landlock is not available on this kernel")
 	}
-	fd, err := llRuleset(rules, handled)
+	fd, err := llRuleset(rules, handled, llScoped(abi))
 	if err != nil {
 		return err
 	}

@@ -108,7 +108,7 @@ func manifestFor(c RunConfig, tty bool, rows, cols uint16) sandboxvm.Manifest {
 			{Device: "/dev/vdb", Path: c.Worktree},
 			{Device: "/dev/vdc", Path: c.GitCommon, ReadOnly: true},
 		},
-		Addr: guestAddr, Gateway: tapHost, Worktree: c.Worktree, Writable: c.Writable,
+		Addr: guestAddr, Gateway: tapHost, Worktree: c.Worktree, Writable: c.Writable, SyncLimit: c.ByteLimit,
 	}
 }
 

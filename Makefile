@@ -79,6 +79,10 @@ $(BIN_TARGETS): bin/%$(GOEXE):
 	@mkdir -p bin
 	go build $(BUILD_FLAGS) -ldflags="$(strip $(LDFLAGS) $(STAMP_LDFLAGS))" -o $@ ./cmd/$*
 
+# The guest helper's bytes key the rootfs cache: no VCS stamp or paths in it,
+# or every commit would force a cold rootfs rebuild.
+bin/sandbox-vm-init: STAMP_LDFLAGS :=
+bin/sandbox-vm-init: BUILD_FLAGS += -buildvcs=false -trimpath
 .PHONY: $(LINUX_STATIC_TARGETS)
 $(LINUX_STATIC_TARGETS): bin/%:
 	@mkdir -p bin
@@ -114,7 +118,7 @@ GO_TEST_ENV := env -u HARNESS_AUTH_TICKET -u HARNESS_TASK_ID -u HARNESS_RUNNER_I
 test: js-test scripts-test
 	$(GO_TEST_ENV) go test ./...
 	# sandbox-vm's every-thread Landlock needs a cgo-free binary, as built.
-	$(GO_TEST_ENV) CGO_ENABLED=0 go test -count=1 -run 'TestRestrictWrites|TestLandlock' ./cmd/sandbox-vm/
+	$(GO_TEST_ENV) CGO_ENABLED=0 go test -count=1 -run 'TestRestrictWrites|TestLandlock|TestJail' ./cmd/sandbox-vm/
 
 # Offline wrapper/preset regressions belong to the ordinary development path.
 scripts-test:

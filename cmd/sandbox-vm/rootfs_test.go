@@ -46,6 +46,7 @@ func stubTools(t *testing.T) (string, string) {
 create) echo cid123 ;;
 export) d=$(mktemp -d); mkdir -p "$d/sbin" "$d/bin"; echo x > "$d/bin/sh"; tar -C "$d" -cf - . ; rm -rf "$d" ;;
 rm) ;;
+ps) ;;
 unshare) shift; exec "$@" ;;
 *) echo "podman stub: $*" >&2; exit 1 ;;
 esac

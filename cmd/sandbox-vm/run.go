@@ -116,7 +116,7 @@ func runVM(c RunConfig, self string) (int, error) {
 	if err := os.MkdirAll(fcRoot, 0o700); err != nil {
 		return 0, err
 	}
-	fc := n.command("unshare", "--mount", "--propagation", "private", self, "jail", "--root", fcRoot,
+	fc := n.command("unshare", "--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", fcRoot,
 		"--bind", c.Firecracker+":/firecracker:ro",
 		"--bind", c.Kernel+":"+jailKernel+":ro",
 		"--bind", c.Rootfs+":"+jailRootfs+":ro",

@@ -67,6 +67,7 @@ func rootfsMain(args []string) error {
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
 		return err
 	}
+	sweepRootfsLeftovers(*cache)
 	final := filepath.Join(*cache, name)
 	if _, err := os.Stat(final); err == nil {
 		fmt.Println(final)
@@ -92,16 +93,16 @@ func rootfsMain(args []string) error {
 // stay root-owned in the image), adds the helper as /sbin/sandbox-vm-init and
 // makes an ext4 image of it with mkfs.ext4 -d (spec §2, §4.4).
 func buildRootfs(image, initPath, cache, final string) error {
-	stage := filepath.Join(cache, fmt.Sprintf("stage-%d", os.Getpid()))
+	stage, err := os.MkdirTemp(cache, "stage-")
+	if err != nil {
+		return err
+	}
 	tmp := final + ".tmp"
 	defer func() {
 		exec.Command("podman", "unshare", "rm", "-rf", stage).Run()
 		os.Remove(tmp)
 	}()
-	if err := os.MkdirAll(stage, 0o700); err != nil {
-		return err
-	}
-	out, err := exec.Command("podman", "create", image, "true").Output()
+	out, err := exec.Command("podman", "create", "--label", rootfsLabel, image, "true").Output()
 	if err != nil {
 		return fmt.Errorf("podman create %s: %w", image, err)
 	}
@@ -157,4 +158,28 @@ func run(name string, args ...string) error {
 		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 	}
 	return nil
+}
+
+// rootfsLabel marks the containers a build creates, so one an interrupted
+// build left is found and removed by the next.
+const rootfsLabel = "harness.sandbox-vm-rootfs=1"
+
+// sweepRootfsLeftovers removes what an interrupted build left (its defers
+// never ran): stage directories (files owned inside podman's user namespace,
+// hence `podman unshare rm`), half-written images and labelled containers.
+// It runs under the cache lock, so no build is in progress (review 2, I4).
+func sweepRootfsLeftovers(cache string) {
+	stages, _ := filepath.Glob(filepath.Join(cache, "stage-*"))
+	if len(stages) > 0 {
+		exec.Command("podman", append([]string{"unshare", "rm", "-rf"}, stages...)...).Run()
+	}
+	tmps, _ := filepath.Glob(filepath.Join(cache, "*.tmp"))
+	for _, t := range tmps {
+		os.Remove(t)
+	}
+	if out, err := exec.Command("podman", "ps", "-a", "-q", "--filter", "label="+rootfsLabel).Output(); err == nil {
+		if ids := strings.Fields(string(out)); len(ids) > 0 {
+			exec.Command("podman", append([]string{"rm", "-f"}, ids...)...).Run()
+		}
+	}
 }

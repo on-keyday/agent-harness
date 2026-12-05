@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -122,7 +123,11 @@ func jailMain(args []string) error {
 			if err := unix.Statfs(dst, &st); err != nil {
 				return fmt.Errorf("jail: statfs %s: %w", dst, err)
 			}
-			locked := uintptr(st.Flags) & (unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC | unix.MS_NOATIME | unix.MS_NODIRATIME | unix.MS_RELATIME)
+			// statfs's ST_* bits equal the MS_* ones except ST_RELATIME.
+			locked := uintptr(st.Flags) & (unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC | unix.MS_NOATIME | unix.MS_NODIRATIME)
+			if st.Flags&unix.ST_RELATIME != 0 {
+				locked |= unix.MS_RELATIME
+			}
 			if err := unix.Mount("", dst, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|unix.MS_NOSUID|locked, ""); err != nil {
 				return fmt.Errorf("jail: read-only %s: %w", dst, err)
 			}
@@ -139,11 +144,21 @@ func jailMain(args []string) error {
 	if err := unix.Mount("", s.Root, "", unix.MS_REMOUNT|unix.MS_RDONLY|unix.MS_NOSUID, ""); err != nil {
 		return fmt.Errorf("jail: read-only root: %w", err)
 	}
+	lastCap, err := capLast()
+	if err != nil {
+		return err
+	}
 	if err := unix.Chroot(s.Root); err != nil {
 		return fmt.Errorf("jail: chroot: %w", err)
 	}
 	if err := unix.Chdir("/"); err != nil {
 		return err
+	}
+	// Root of the run's user namespace holds every capability there:
+	// CAP_SYS_CHROOT would leave the chroot, CAP_NET_ADMIN rewrite the netns
+	// rules, CAP_SYS_ADMIN undo the mounts. All go, for good, before exec.
+	if err := dropCapabilities(lastCap); err != nil {
+		return fmt.Errorf("jail: %w", err)
 	}
 	rules := []llRule{{Path: "/", Access: llRead}}
 	for _, b := range s.Binds {
@@ -151,11 +166,55 @@ func jailMain(args []string) error {
 		case b.Dev:
 			rules = append(rules, llRule{Path: b.Dst, Access: llDev})
 		case !b.ReadOnly:
-			rules = append(rules, llRule{Path: b.Dst, Access: llRead | llWrite})
+			rules = append(rules, llRule{Path: b.Dst, Access: llRead | llWrite | llUnix})
 		}
 	}
 	if err := landlockRestrict(rules, llHandledFS(landlockABI())); err != nil {
 		return fmt.Errorf("jail: %w", err)
 	}
 	return syscall.Exec(s.Argv[0], s.Argv, os.Environ())
+}
+
+// Securebits (linux/securebits.h).
+const (
+	secbitNoroot             = 1 << 0
+	secbitNorootLocked       = 1 << 1
+	secbitNoSetuidFixup      = 1 << 2
+	secbitNoSetuidFixupLock  = 1 << 3
+	secbitKeepCapsLocked     = 1 << 5
+	secbitNoCapAmbientRaise  = 1 << 6
+	secbitNoCapAmbientLocked = 1 << 7
+)
+
+func capLast() (int, error) {
+	b, err := os.ReadFile("/proc/sys/kernel/cap_last_cap")
+	if err != nil {
+		return 0, fmt.Errorf("jail: %w", err)
+	}
+	return strconv.Atoi(strings.TrimSpace(string(b)))
+}
+
+// dropCapabilities leaves the calling thread (and what it execs) with no
+// capability and no way back: uid 0 gets none at exec (NOROOT), the bounding
+// and ambient sets are empty, and the bits are locked.
+func dropCapabilities(lastCap int) error {
+	bits := secbitNoroot | secbitNorootLocked | secbitNoSetuidFixup | secbitNoSetuidFixupLock |
+		secbitKeepCapsLocked | secbitNoCapAmbientRaise | secbitNoCapAmbientLocked
+	if err := unix.Prctl(unix.PR_SET_SECUREBITS, uintptr(bits), 0, 0, 0); err != nil {
+		return fmt.Errorf("securebits: %w", err)
+	}
+	for c := 0; c <= lastCap; c++ {
+		if err := unix.Prctl(unix.PR_CAPBSET_DROP, uintptr(c), 0, 0, 0); err != nil {
+			return fmt.Errorf("bounding set %d: %w", c, err)
+		}
+	}
+	if err := unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0); err != nil {
+		return fmt.Errorf("ambient set: %w", err)
+	}
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var data [2]unix.CapUserData
+	if err := unix.Capset(&hdr, &data[0]); err != nil {
+		return fmt.Errorf("capset: %w", err)
+	}
+	return nil
 }

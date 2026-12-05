@@ -13,6 +13,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -76,8 +77,15 @@ func main() {
 		sandboxvm.WriteFrame(conn, sandboxvm.FrameLog, []byte("sandbox-vm-init: network: "+err.Error()))
 	}
 	if err := mountDisks(m.Mounts); err != nil {
-		sandboxvm.WriteFrame(conn, sandboxvm.FrameLog, []byte("sandbox-vm-init: disks: "+err.Error()))
+		// No agent and no sync: an unmounted worktree path is an empty
+		// directory, which a sync would read as "everything was deleted".
+		sandboxvm.WriteFrame(conn, sandboxvm.FrameLog, []byte("sandbox-vm-init: disks: "+err.Error()+"; the agent is not started"))
+		b, _ := sandboxvm.Exit{Code: 125}.Encode()
+		sandboxvm.WriteFrame(conn, sandboxvm.FrameExit, b)
+		conn.Close()
+		end()
 	}
+	syncRequiresMount = true
 	if _, err := runSession(conn, m, rec, startAgent); err != nil {
 		fmt.Fprintf(os.Stderr, "sandbox-vm-init: session: %v\n", err)
 	}
@@ -180,11 +188,31 @@ func netUp(addr, gw string) error {
 		{"link", "set", "eth0", "up"},
 		{"route", "add", "default", "via", gw},
 	} {
-		if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("ip %v: %v: %s", args, err, out)
+		if out, code := helper("ip", args...); code != 0 {
+			return fmt.Errorf("ip %v: exit %d: %s", args, code, out)
 		}
 	}
 	return nil
+}
+
+// helper runs a command and waits through the reaper, whose wait4(-1) would
+// otherwise race exec.Cmd.Wait (review 2, M1).
+func helper(name string, args ...string) (string, int) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err.Error(), -1
+	}
+	cmd := exec.Command(name, args...)
+	cmd.Stdout, cmd.Stderr = w, w
+	if err := cmd.Start(); err != nil {
+		w.Close()
+		r.Close()
+		return err.Error(), -1
+	}
+	w.Close()
+	out, _ := io.ReadAll(r)
+	r.Close()
+	return string(out), waitPID(cmd.Process.Pid)
 }
 
 // mountDisks mounts each disk at its host path. A read-write disk (the

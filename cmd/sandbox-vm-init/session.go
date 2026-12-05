@@ -17,6 +17,7 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/on-keyday/agent-harness/sandboxvm"
+	"golang.org/x/sys/unix"
 )
 
 // agentProc is the started agent. PTY is set in TTY mode, Stdin/Stdout/Stderr
@@ -118,7 +119,7 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, 
 	p, err := start(m)
 	if err != nil {
 		send(sandboxvm.FrameLog, []byte("sandbox-vm-init: cannot start the agent: "+err.Error()))
-		if err := syncOut(send, m.Worktree, rec); err != nil {
+		if err := syncOut(send, m.Worktree, rec, m.SyncLimit); err != nil {
 			return 127, err
 		}
 		return 127, sendExit(127)
@@ -153,7 +154,26 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, 
 	hang := func() { once.Do(func() { close(hangup) }) }
 	exited := make(chan int, 1)
 	go func() { exited <- p.Wait() }()
+	// Input goes through its own writer, so an agent that does not read its
+	// stdin never holds up a Hangup or a size change behind it.
+	input := make(chan []byte, 256)
 	go func() {
+		for b := range input {
+			if b == nil {
+				if p.Stdin != nil {
+					p.Stdin.Close()
+				}
+				continue
+			}
+			if p.PTY != nil {
+				p.PTY.Write(b)
+			} else {
+				p.Stdin.Write(b)
+			}
+		}
+	}()
+	go func() {
+		defer close(input)
 		for {
 			t, b, err := sandboxvm.ReadFrame(conn)
 			if err != nil {
@@ -162,14 +182,14 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, 
 			}
 			switch t {
 			case sandboxvm.FrameStdin:
-				if p.PTY != nil {
-					p.PTY.Write(b)
-				} else {
-					p.Stdin.Write(b)
+				select {
+				case input <- b:
+				default: // the agent is not reading; what it would not take is dropped
 				}
 			case sandboxvm.FrameStdinEOF:
-				if p.Stdin != nil {
-					p.Stdin.Close()
+				select {
+				case input <- nil:
+				default:
 				}
 			case sandboxvm.FrameWinsize:
 				var w sandboxvm.Winsize
@@ -189,7 +209,7 @@ func runSession(conn io.ReadWriter, m sandboxvm.Manifest, rec sandboxvm.Record, 
 	case <-hangup:
 		syscall.Kill(-p.PID, syscall.SIGHUP)
 	}
-	if err := syncOut(send, m.Worktree, rec); err != nil {
+	if err := syncOut(send, m.Worktree, rec, m.SyncLimit); err != nil {
 		return code, err
 	}
 	if code < 0 {
@@ -212,13 +232,31 @@ func waitTimeout(wg *sync.WaitGroup, d time.Duration) {
 	}
 }
 
+// syncRequiresMount (set by PID 1) refuses a sync from a worktree that is
+// not the mounted disk: an empty directory left by a failed mount would
+// otherwise read as "the agent deleted everything" (review 2, C2).
+var syncRequiresMount bool
+
+// errTorn: a file changed while it was being sent.
+var errTorn = errors.New("changed while being sent")
+
 // syncOut sends every change of worktree against rec, then SyncDone:
 // deletions first, deepest first (a path whose type changed is deleted, then
 // made again), then what is new or changed, a directory before what it holds.
-func syncOut(send func(sandboxvm.FrameType, []byte) error, worktree string, rec sandboxvm.Record) error {
+// SyncDone means everything arrived as it is on the disk: a scan error or a
+// file that changed while it was sent ends the sync without it, and the
+// host's reaper then rescues from the final disk. limit (when > 0) skips
+// files the host would refuse anyway, with a log line.
+func syncOut(send func(sandboxvm.FrameType, []byte) error, worktree string, rec sandboxvm.Record, limit int64) error {
+	logf := func(f string, a ...any) { send(sandboxvm.FrameLog, []byte(fmt.Sprintf("sandbox-vm-init: "+f, a...))) }
+	if syncRequiresMount && !isMountPoint(worktree) {
+		logf("%s is not the mounted worktree disk; nothing is synced", worktree)
+		return nil
+	}
 	changed, deleted, err := sandboxvm.ChangedPaths(worktree, rec)
 	if err != nil {
-		send(sandboxvm.FrameLog, []byte("sandbox-vm-init: scanning the worktree: "+err.Error()))
+		logf("scanning the worktree: %v; the sync is left to the rescue", err)
+		return nil
 	}
 	for _, rel := range sandboxvm.SortDeletes(deleted) {
 		b, err := sandboxvm.SyncDelete{Path: rel}.Encode()
@@ -230,15 +268,29 @@ func syncOut(send func(sandboxvm.FrameType, []byte) error, worktree string, rec 
 		}
 	}
 	sort.Strings(changed)
+	budget := limit
 	for _, rel := range changed {
-		if err := sendPath(send, worktree, rel); err != nil {
+		err := sendPath(send, worktree, rel, &budget, logf)
+		if err == errTorn {
+			logf("%s %v; the sync is left to the rescue", rel, err)
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return send(sandboxvm.FrameSyncDone, nil)
 }
 
-func sendPath(send func(sandboxvm.FrameType, []byte) error, root, rel string) error {
+func isMountPoint(dir string) bool {
+	var a, b unix.Stat_t
+	if unix.Stat(dir, &a) != nil || unix.Stat(filepath.Dir(dir), &b) != nil {
+		return false
+	}
+	return a.Dev != b.Dev
+}
+
+func sendPath(send func(sandboxvm.FrameType, []byte) error, root, rel string, budget *int64, logf func(string, ...any)) error {
 	full := filepath.Join(root, filepath.FromSlash(rel))
 	fi, err := os.Lstat(full)
 	if err != nil {
@@ -263,24 +315,47 @@ func sendPath(send func(sandboxvm.FrameType, []byte) error, root, rel string) er
 		}
 		return send(sandboxvm.FrameSyncSymlink, b)
 	case fi.Mode().IsRegular():
-		return sendFile(send, full, rel, mode, fi.Size())
+		// O_NOFOLLOW|O_NONBLOCK and an fstat: a link or fifo swapped in since
+		// the scan is not read through (review 2, M5).
+		fd, err := unix.Open(full, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return errTorn
+		}
+		f := os.NewFile(uintptr(fd), full)
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || !st.Mode().IsRegular() {
+			return errTorn
+		}
+		if *budget > 0 && st.Size() > *budget {
+			logf("%s (%d bytes) is over the run's sync limit; not synced", rel, st.Size())
+			return nil
+		}
+		if *budget > 0 {
+			*budget -= st.Size()
+		}
+		return sendOpenFile(send, f, rel, uint32(st.Mode().Perm()), st.Size())
 	}
 	return nil
 }
 
-func sendFile(send func(sandboxvm.FrameType, []byte) error, full, rel string, mode uint32, size int64) error {
-	f, err := os.Open(full)
+// sendOpenFile sends size bytes of f in chunks. A file that is shorter than
+// size, or whose size or mtime changed by the end, is torn: nothing is padded
+// or cut, the caller abandons the sync.
+func sendOpenFile(send func(sandboxvm.FrameType, []byte) error, f *os.File, rel string, mode uint32, size int64) error {
+	before, err := f.Stat()
 	if err != nil {
-		send(sandboxvm.FrameLog, []byte(fmt.Sprintf("sandbox-vm-init: cannot read %s: %v", rel, err)))
-		return nil
+		return errTorn
 	}
-	defer f.Close()
 	chunk := make([]byte, sandboxvm.MaxFramePayload-64-len(rel))
 	var off int64
-	for {
-		n, rerr := io.ReadFull(f, chunk)
-		if off+int64(n) > size {
-			n = int(size - off) // the file grew since the scan; send what it had
+	for first := true; first || off < size; first = false {
+		n := int64(len(chunk))
+		if size-off < n {
+			n = size - off
+		}
+		if _, err := io.ReadFull(f, chunk[:n]); err != nil {
+			return errTorn
 		}
 		b, err := sandboxvm.SyncFile{Path: rel, Mode: mode, Offset: uint64(off), Total: uint64(size), Data: chunk[:n]}.Encode()
 		if err != nil {
@@ -289,20 +364,11 @@ func sendFile(send func(sandboxvm.FrameType, []byte) error, full, rel string, mo
 		if err := send(sandboxvm.FrameSyncFile, b); err != nil {
 			return err
 		}
-		off += int64(n)
-		if off >= size || rerr != nil {
-			if off < size { // it shrank: pad to the announced size so the host can finish it
-				pad := make([]byte, min(int64(len(chunk)), size-off))
-				for off < size {
-					n := min(int64(len(pad)), size-off)
-					b, _ := sandboxvm.SyncFile{Path: rel, Mode: mode, Offset: uint64(off), Total: uint64(size), Data: pad[:n]}.Encode()
-					if err := send(sandboxvm.FrameSyncFile, b); err != nil {
-						return err
-					}
-					off += n
-				}
-			}
-			return nil
-		}
+		off += n
 	}
+	after, err := f.Stat()
+	if err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) || before.Size() != size {
+		return errTorn
+	}
+	return nil
 }

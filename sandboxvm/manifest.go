@@ -33,6 +33,10 @@ type Manifest struct {
 	Gateway  string   `json:"gateway"`
 	Worktree string   `json:"worktree"`
 	Writable []string `json:"writable,omitempty"`
+	// SyncLimit is the run's sync byte limit (the host enforces it too); the
+	// guest skips a file over what is left, so it never streams one the host
+	// would discard.
+	SyncLimit int64 `json:"sync_limit,omitempty"`
 }
 
 // EncodeRecordChunks is the record as the guest gets it, without hashes (the

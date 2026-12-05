@@ -56,7 +56,11 @@ func startNetns(runDir, self string) (*netns, error) {
 		n.Close()
 		return nil, errors.New("netns holder did not start")
 	}
-	n.pasta = exec.Command("pasta", "--config-net", "--foreground", "--quiet", strconv.Itoa(n.HolderPID))
+	// No port forwarding either way (pasta's default -t/-u/-T/-U auto would
+	// bind every port opened in the namespace on all the host's addresses,
+	// measured, and let the namespace reach the host's loopback services).
+	n.pasta = exec.Command("pasta", "--config-net", "--foreground", "--quiet",
+		"-t", "none", "-u", "none", "-T", "none", "-U", "none", strconv.Itoa(n.HolderPID))
 	n.pasta.Stderr = os.Stderr
 	if err := n.pasta.Start(); err != nil {
 		n.Close()
@@ -139,16 +143,15 @@ func netnsSetupMain(args []string) error {
 		return errors.New("--proxy-port is required")
 	}
 	for _, c := range [][]string{
-		{"ip", "tuntap", "add", "dev", tapName, "mode", "tap"},
+		// Owned by the namespace's uid 0, so firecracker, jailed with no
+		// capabilities, can still attach to it.
+		{"ip", "tuntap", "add", "dev", tapName, "mode", "tap", "user", "0", "group", "0"},
 		{"ip", "addr", "add", tapPrefix, "dev", tapName},
 		{"ip", "link", "set", tapName, "up"},
 	} {
 		if out, err := exec.Command(c[0], c[1:]...).CombinedOutput(); err != nil {
 			return fmt.Errorf("%s: %v: %s", strings.Join(c, " "), err, out)
 		}
-	}
-	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0o644); err != nil {
-		return err
 	}
 	nft := exec.Command("nft", "-f", "-")
 	nft.Stdin = strings.NewReader(nftRules(*port))
@@ -176,7 +179,7 @@ func startProxy(n *netns, runDir, self, proxyBin, logPath string, env []string, 
 		return nil, err
 	}
 	defer logf.Close()
-	cmd := n.command("unshare", "--mount", "--propagation", "private", self, "jail", "--root", root,
+	cmd := n.command("unshare", "--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", root,
 		"--bind", proxyBin+":/proxy:ro", "--resolv", gw, "--", "/proxy")
 	cmd.Env = append(append([]string{}, env...), "PATH="+os.Getenv("PATH"), "SANDBOX_PROXY_BIND="+tapHost,
 		"SANDBOX_PROXY_PORT="+strconv.Itoa(port), "SANDBOX_VM_TEST_MAIN="+os.Getenv("SANDBOX_VM_TEST_MAIN"))
