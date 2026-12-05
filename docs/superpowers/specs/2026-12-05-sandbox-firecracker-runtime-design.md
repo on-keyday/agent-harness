@@ -91,8 +91,11 @@ vCPU count and memory are its real ones; expected, to be measured in stage 1.
      pi's `A_RO_CONFIG`, `A_RO_DIRS` and the generated `A_INJECT_CONFIG`),
      never a conversation store and never an injected agent's credential.
      For an agent without injection (opencode) the copied set is its
-     configuration without its session store; which paths, and whether its
-     login file is among them, is settled per agent in stage 2b;
+     configuration without its session store: `~/.config/opencode`,
+     `~/.cache/opencode`, `~/.local/state/opencode`, and of
+     `~/.local/share/opencode` only `auth.json` when present — its login,
+     which podman's default mounts too — never `opencode.db`, `storage/` or
+     `snapshot/` (D24);
    - **`--isolated-state`:** only the seed, as under runc and gVisor.
 
    A slot that wants no host state by default puts `--isolated-state` in its
@@ -372,6 +375,8 @@ Each stage lands usable; what it does not support exits 2.
 | D21 | Where the agent's state comes from is the existing `--isolated-state` flag, with its runc/gVisor meaning: by default the host's configuration is copied in (without conversations or an injected credential), with the flag only the seed. Replaces the first draft's "isolated-state semantics always", which had no recorded reason and took the seed-only input along with the no-carry-back output that the disk forces | operator, 2026-12-05 |
 | D22 | Under `--isolated-state` the credential is the seed's unless `--inject-auth`, as isolated-state D10 says; "the credential never enters the guest" holds for the default, not for a seed the operator chose | operator approved 2026-12-05 |
 | D23 | Stage 2 lands as 2a (binary disk + harness-cli bridge) and 2b (the agents); one disk mechanism for both | Claude (split); the bridge first, operator 2026-12-05 |
+| D24 | opencode's default copy is its configuration without its session store, its login file (`auth.json`) included, as podman's default exposes it; `--isolated-state` is the way to keep it out | operator, 2026-12-05 |
+| D25 | What enters the VM per agent is derived from the podman path's mount and env list (`AUTH`), translated into the state disk, the guest env and the proxy's settings, so the agent table stays the one place per-agent knowledge lives. The translator refuses a form it does not know (exit 2). Not a separate firecracker table (it would drift), not a neutral list both runtimes consume (right later; now it would rewrite the podman path under Req 1) | Claude (proposed), operator approved 2026-12-06 |
 
 ## 7. Left to the builder
 
