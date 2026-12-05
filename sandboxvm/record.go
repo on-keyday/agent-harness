@@ -236,3 +236,19 @@ func underAny(rel string, dirs []string) bool {
 	}
 	return false
 }
+
+// Note refreshes rel's entry from the disk under root, without a hash: the
+// guest's baseline after it sent the path whole (live sync, stage 3). A path
+// that is gone, or no longer a file or symlink, leaves the record.
+func (r Record) Note(root, rel string) error {
+	e, ok, err := entryFor(filepath.Join(root, filepath.FromSlash(rel)), rel, false)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !ok) {
+		delete(r, rel)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	r[rel] = e
+	return nil
+}

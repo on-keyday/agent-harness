@@ -108,3 +108,22 @@ func equal(a, b []string) bool {
 	}
 	return true
 }
+
+func TestRecordNote(t *testing.T) {
+	root := t.TempDir()
+	rec := Record{}
+	os.WriteFile(filepath.Join(root, "f"), []byte("abc"), 0o640)
+	if err := rec.Note(root, "f"); err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := rec["f"]; !ok || e.Size != 3 || e.Mode != 0o640 {
+		t.Fatalf("entry %+v %v", e, ok)
+	}
+	os.Remove(filepath.Join(root, "f"))
+	if err := rec.Note(root, "f"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rec["f"]; ok {
+		t.Fatal("a removed path is still recorded")
+	}
+}

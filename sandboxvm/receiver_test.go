@@ -187,3 +187,83 @@ func TestReceiverDeleteRespectsConflict(t *testing.T) {
 		t.Fatalf("not deleted: %v", err)
 	}
 }
+
+// Live sync (stage 3): the baseline moves with each write, so a path the
+// guest changes again is not a conflict with its own earlier version.
+func TestReceiverBaselineMovesOnWrite(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "a.txt"), []byte("v1"), 0o644)
+	r, lb := newReceiver(t, root, nil)
+	for _, v := range []string{"v2", "v3"} {
+		if out, err := whole(r, "a.txt", 0o644, []byte(v)); err != nil || out != Written {
+			t.Fatalf("%s: %v %v", v, out, err)
+		}
+	}
+	os.WriteFile(filepath.Join(root, "a.txt"), []byte("host"), 0o644)
+	for _, v := range []string{"v4", "v5"} {
+		if out, err := whole(r, "a.txt", 0o644, []byte(v)); err != nil || out != Conflict {
+			t.Fatalf("%s after a host edit: %v %v", v, out, err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(b) != "host" {
+		t.Fatalf("host content %q", b)
+	}
+	n := 0
+	for _, l := range lb.lines {
+		if strings.Contains(l, "a.txt") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d log lines name a.txt, want 1: %v", n, lb.lines)
+	}
+}
+
+func TestReceiverDeleteThenRecreate(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "a.txt"), []byte("v1"), 0o644)
+	r, _ := newReceiver(t, root, nil)
+	if out, err := r.Delete("a.txt"); err != nil || out != Written {
+		t.Fatalf("delete: %v %v", out, err)
+	}
+	if out, err := whole(r, "a.txt", 0o644, []byte("new")); err != nil || out != Written {
+		t.Fatalf("recreate: %v %v", out, err)
+	}
+	if out, err := whole(r, "a.txt", 0o644, []byte("newer")); err != nil || out != Written {
+		t.Fatalf("rewrite after recreate: %v %v", out, err)
+	}
+}
+
+func TestReceiverSymlinkBaselineMoves(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "t1"), nil, 0o644)
+	os.WriteFile(filepath.Join(root, "t2"), nil, 0o644)
+	r, _ := newReceiver(t, root, nil)
+	if out, _ := r.Symlink("l", "t1"); out != Written {
+		t.Fatalf("first link: %v", out)
+	}
+	if out, _ := r.Symlink("l", "t2"); out != Written {
+		t.Fatalf("relinked: %v", out)
+	}
+}
+
+func TestReceiverChargesPerPath(t *testing.T) {
+	root := t.TempDir()
+	r, _ := newReceiver(t, root, nil)
+	r.Limit = 2*(entryCost+1) + 12
+	eight := []byte("12345678")
+	for i := 0; i < 3; i++ {
+		if out, err := whole(r, "a", 0o644, eight); err != nil || out != Written {
+			t.Fatalf("a #%d: %v %v", i, out, err)
+		}
+	}
+	if out, _ := whole(r, "b", 0o644, eight); out != Refused {
+		t.Fatalf("b over the limit: %v", out)
+	}
+	if out, _ := r.Delete("a"); out != Written {
+		t.Fatalf("delete a: %v", out)
+	}
+	if out, err := whole(r, "b", 0o644, eight); err != nil || out != Written {
+		t.Fatalf("b after a's delete: %v %v", out, err)
+	}
+}

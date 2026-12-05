@@ -51,6 +51,11 @@ type Receiver struct {
 	received   int64
 	partial    map[string]*partialFile
 	recordDirs map[string]bool
+	// Live sync (stage 3): what each path's last accepted version is
+	// charged, so a path sent again replaces its charge; the paths whose
+	// conflict was already logged.
+	charged    map[string]int64
+	conflicted map[string]bool
 }
 
 type partialFile struct {
@@ -139,15 +144,43 @@ func (r *Receiver) refuse(rel string, err error) (Outcome, error) {
 	return Refused, nil
 }
 
+// conflict keeps the host's copy and logs it, once per path: under live
+// sync the guest may send the path again every round.
 func (r *Receiver) conflict(rel string) (Outcome, error) {
-	r.logf("sync: conflict %s: changed on the host since copy-in; the host's copy is kept", rel)
+	if !r.conflicted[rel] {
+		if r.conflicted == nil {
+			r.conflicted = map[string]bool{}
+		}
+		r.conflicted[rel] = true
+		r.logf("sync: conflict %s: changed on the host since the guest's copy; the host's copy is kept", rel)
+	}
 	return Conflict, nil
 }
 
-// charge counts n bytes against Limit; false once it is exceeded.
-func (r *Receiver) charge(n int64) bool {
+// charge counts n bytes for rel against Limit; false once it is exceeded.
+func (r *Receiver) charge(rel string, n int64) bool {
+	if r.charged == nil {
+		r.charged = map[string]int64{}
+	}
+	r.charged[rel] += n
 	r.received += n
 	return r.Limit <= 0 || r.received <= r.Limit
+}
+
+// copyInDirs fixes the directories that existed at copy-in before the
+// record starts moving with the guest's writes (live sync): Delete removes
+// only those once they are empty.
+func (r *Receiver) copyInDirs() {
+	if r.recordDirs == nil {
+		r.recordDirs = recordedDirs(r.Record)
+	}
+}
+
+// uncharge releases what rel's earlier version was charged: it is replaced
+// or deleted.
+func (r *Receiver) uncharge(rel string) {
+	r.received -= r.charged[rel]
+	delete(r.charged, rel)
 }
 
 func (r *Receiver) overLimit(rel string) (Outcome, error) {
@@ -207,6 +240,7 @@ func (r *Receiver) unchangedOnHost(rel string) (bool, error) {
 // time, in order; a second file opened before the first is complete is
 // refused.
 func (r *Receiver) File(rel string, mode uint32, offset, total int64, data []byte) (Outcome, error) {
+	r.copyInDirs()
 	if r.partial == nil {
 		r.partial = map[string]*partialFile{}
 	}
@@ -221,10 +255,11 @@ func (r *Receiver) File(rel string, mode uint32, offset, total int64, data []byt
 		p = &partialFile{total: total, mode: mode}
 		r.partial[rel] = p
 		var out Outcome
+		r.uncharge(rel)
 		switch err := ValidatePath(r.Worktree, rel, r.Writable); {
 		case err != nil:
 			out, _ = r.refuse(rel, err)
-		case !r.charge(entryCost + int64(len(rel))):
+		case !r.charge(rel, entryCost+int64(len(rel))):
 			out, _ = r.overLimit(rel)
 		default:
 			dir := filepath.Dir(r.host(rel))
@@ -250,7 +285,7 @@ func (r *Receiver) File(rel string, mode uint32, offset, total int64, data []byt
 	if offset != p.next || offset+int64(len(data)) > p.total {
 		return r.abandon(rel, p, fmt.Errorf("sync: %s chunk at %d, expected %d of %d", rel, offset, p.next, p.total))
 	}
-	if !r.charge(int64(len(data))) {
+	if !r.charge(rel, int64(len(data))) {
 		r.drop(rel, p)
 		p = &partialFile{failed: true, total: p.total}
 		r.partial[rel] = p
@@ -318,6 +353,7 @@ func (r *Receiver) commitFile(rel string, p *partialFile) (Outcome, error) {
 				a, aerr := hashNoFollow(tmp)
 				b, berr := hashNoFollow(r.host(rel))
 				if aerr == nil && berr == nil && a == b {
+					r.Record[rel] = Entry{Path: rel, Mode: uint32(fi.Mode().Perm()), Size: fi.Size(), SHA256: a}
 					return Written, nil
 				}
 			}
@@ -327,22 +363,30 @@ func (r *Receiver) commitFile(rel string, p *partialFile) (Outcome, error) {
 	if err := os.Chmod(tmp, fs.FileMode(p.mode&0o777)); err != nil {
 		return Refused, err
 	}
+	sum, err := hashNoFollow(tmp)
+	if err != nil {
+		return Refused, err
+	}
 	if err := os.Rename(tmp, r.host(rel)); err != nil {
 		return Refused, err
 	}
+	// The baseline moves to what was written (live sync, stage 3).
+	r.Record[rel] = Entry{Path: rel, Mode: p.mode & 0o777, Size: p.total, SHA256: sum}
 	return Written, nil
 }
 
 // Symlink applies a symlink whose target stays inside the worktree
 // (symlinkTargetOK); any other target is refused.
 func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
+	r.copyInDirs()
 	if err := ValidatePath(r.Worktree, rel, r.Writable); err != nil {
 		return r.refuse(rel, err)
 	}
 	if err := symlinkTargetOK(rel, target); err != nil {
 		return r.refuse(rel, err)
 	}
-	if !r.charge(entryCost + int64(len(rel)+len(target))) {
+	r.uncharge(rel)
+	if !r.charge(rel, entryCost+int64(len(rel)+len(target))) {
 		return r.overLimit(rel)
 	}
 	same, err := r.unchangedOnHost(rel)
@@ -351,6 +395,7 @@ func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
 	}
 	if !same {
 		if cur, err := os.Readlink(r.host(rel)); err == nil && cur == target {
+			r.Record[rel] = Entry{Path: rel, Link: target}
 			return Written, nil
 		}
 		return r.conflict(rel)
@@ -376,6 +421,7 @@ func (r *Receiver) Symlink(rel, target string) (Outcome, error) {
 		os.Remove(tmp)
 		return Refused, err
 	}
+	r.Record[rel] = Entry{Path: rel, Link: target}
 	return Written, nil
 }
 
@@ -395,7 +441,7 @@ func (r *Receiver) Dir(rel string, mode uint32) (Outcome, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return Refused, err
 	}
-	if !r.charge(entryCost + int64(len(rel))) {
+	if !r.charge(rel, entryCost+int64(len(rel))) {
 		return r.overLimit(rel)
 	}
 	if err := os.MkdirAll(r.host(rel), 0o755); err != nil {
@@ -411,10 +457,13 @@ func (r *Receiver) Dir(rel string, mode uint32) (Outcome, error) {
 // changed since copy-in, then each parent directory that existed at copy-in
 // and is now empty (so the guest can put a file where a directory was).
 func (r *Receiver) Delete(rel string) (Outcome, error) {
+	r.copyInDirs()
 	if err := ValidatePath(r.Worktree, rel, r.Writable); err != nil {
 		return r.refuse(rel, err)
 	}
 	if _, err := os.Lstat(r.host(rel)); errors.Is(err, fs.ErrNotExist) {
+		delete(r.Record, rel)
+		r.uncharge(rel)
 		return Written, nil
 	}
 	if _, had := r.Record[rel]; !had {
@@ -430,9 +479,8 @@ func (r *Receiver) Delete(rel string) (Outcome, error) {
 	if err := os.Remove(r.host(rel)); err != nil {
 		return Refused, err
 	}
-	if r.recordDirs == nil {
-		r.recordDirs = recordedDirs(r.Record)
-	}
+	delete(r.Record, rel)
+	r.uncharge(rel)
 	for d := path.Dir(rel); d != "." && r.recordDirs[d]; d = path.Dir(d) {
 		if os.Remove(r.host(d)) != nil {
 			break // not empty, or not a directory any more
