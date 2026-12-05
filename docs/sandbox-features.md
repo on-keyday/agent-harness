@@ -295,14 +295,14 @@ handles it: after a failed removal it kills the container's `State.Pid` (the
 then `removed` to `${TMPDIR:-/tmp}/sandbox-reaper.log`. By hand:
 `podman unshare kill -9 $(podman inspect -f '{{.State.Pid}}' <container>)`.
 
-## Firecracker runtime (`--runtime=firecracker`, opt-in, stage 1: bash)
+## Firecracker runtime (`--runtime=firecracker`, opt-in, stage 2a: bash with harness-cli)
 
 `--agent-arg --runtime=firecracker` runs the task in a Firecracker microVM of
 its own instead of a container: its own kernel, its disks made per run, and
 egress filtered outside the guest. It is rootless: the VM, its network and
 the CONNECT proxy run in a user and network namespace of the run's own.
-Stage 1 runs the `bash` agent only, and needs `--agent-arg
---omit-harness-cli`. Design:
+It runs the `bash` agent only so far, with harness-cli bridged in as under
+the other runtimes (`--omit-harness-cli` drops it). Design:
 `docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md`.
 
 **Install.** Take the Firecracker release binary
@@ -340,7 +340,31 @@ piece exits 2 naming it.
 - CPUs: `HARNESS_SANDBOX_CPUS` rounded up (2 when unset), and the guest sees
   them. Memory: `HARNESS_SANDBOX_MEMORY` (3g; `none` exits 2: a VM needs a
   size). `HARNESS_SANDBOX_PIDS` has no effect yet (logged).
-- The runner log's line adds `runtime=firecracker vcpus=<n> worktree=copy`.
+- The runner log's line adds `runtime=firecracker vcpus=<n> worktree=copy`,
+  and `server-forward=<proto>/<port>` when harness-cli can reach the server.
+
+**harness-cli.** The guest gets the host's harness-cli at
+`/usr/local/bin/harness-cli` and the task's `HARNESS_*` environment, as a
+container does. The binary is on a read-only disk built from the host's copy
+at start (cached in `~/.cache/harness/sandbox/firecracker/progs-*.ext4` by
+content; one unused for a day is removed by the next build), so a `make
+build` during the run does not reach it, as with podman's single-file mount.
+The `HARNESS_*` values never touch a file: the run config names them, and
+`sandbox-vm` hands the values over vsock. The guest reaches the harness
+server through one forward rule in the run's network namespace, for the
+server's one address, protocol and port and nothing else:
+- a server on another host: at its IPv4 address, as the task's CID names it;
+- a server on the host's `127.0.0.1` (a dummy or local harness): at the
+  namespace's gateway, which pasta maps to the host's loopback; the guest's
+  `HARNESS_SERVER_CID` names that address. The mapping reaches every port of
+  the host's loopback, so the rule's port is the whole limit.
+
+A server the guest cannot be pointed at warns and forwards nothing (the
+task runs; its harness-cli does not connect): a host name (the guest has no
+DNS), IPv6, a loopback address other than `127.0.0.1`, and an address of the
+host itself, which pasta copies into the namespace, so traffic to it never
+leaves (measured). `HARNESS_PROXY_VIA_RUNNER` is not supported, as under
+podman.
 
 **Cancel and rescue.** When the session is ended, the guest stops the agent
 (SIGHUP, up to 300 ms, then SIGKILL) and sends its changes back at once
@@ -365,7 +389,7 @@ the guest (and the guest's later version of it is then a conflict), and
 `pull`/`diff` show what has come back so far, which in stage 1 is nothing
 until the session ends.
 
-**Refused (exit 2) in stage 1:** any agent but bash; a bridged harness-cli;
+**Refused (exit 2) so far:** any agent but bash;
 `--mount-auth`, `--token-auth`, `--history-window`, `--memory-seed`,
 `--toolchain`; `HARNESS_SANDBOX_HOST_HTTP`; `--firewall`, `--no-firewall`;
 NoWorktree tasks.
@@ -378,6 +402,16 @@ else; a session SIGKILLed after writing 20 files left them in the rescue
 directory and no process behind. A tool that restores mtimes (`tar x`,
 `cp -p`) can bring back a same-size change unseen: the copy is compared by
 size, mode and mtime to the second.
+
+Measured 2026-12-05 for the harness-cli bridge, through the wrapper: against
+a server on another host (ws), `harness-cli whoami` in the guest answered as
+the task, the server's other port (ssh) and direct internet were blocked;
+against a dummy harness on the host's loopback, `harness-cli ls` answered over
+ws and over udp, and another host-loopback listener was blocked; through the
+dummy's runner (a one-shot that ran the wrapper), the guest's harness-cli
+authenticated as that task. A changed harness-cli built a new
+program disk and kept the old one. The first run, building the program disk,
+took 17 s through the wrapper.
 
 ## History window (`--history-window`, claude / pi / codex, opt-in)
 

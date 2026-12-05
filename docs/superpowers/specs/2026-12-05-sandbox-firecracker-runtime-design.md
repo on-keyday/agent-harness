@@ -151,9 +151,10 @@ at 169.254.200.2, `ip_forward=1`, and nft:
 - **input** on `tap0`: accept TCP to 169.254.200.1 on the proxy port, the
   injector port when injecting, and (stage 4) each host HTTP port; drop the
   rest;
-- **forward** from `tap0`: accept only the harness server's
-  `ip:proto:port` (when bridged; a server on the host's loopback is reached
-  through pasta's gateway mapping), masquerade it; drop the rest;
+- **forward** from `tap0`: accept only the guest's address to the harness
+  server's `ip:proto:port` (when bridged; a server on the host's 127.0.0.1
+  is reached through pasta's gateway mapping, which lands on 127.0.0.1 only;
+  §2 row 12), masquerade it; drop the rest;
 - nothing else from the guest leaves the netns.
 
 The guest's own network setup is irrelevant to these rules: a guest root that
