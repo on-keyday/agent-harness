@@ -71,6 +71,10 @@ LINUX_STATIC_TARGETS := $(addprefix bin/,$(LINUX_STATIC_CMDS))
 endif
 build: webui-build $(BIN_TARGETS) $(LINUX_STATIC_TARGETS)
 
+# Static (no libc): the Firecracker runtime runs this copy jailed in the run's
+# network namespace with nothing else in its root (plan ruling R8).
+bin/sandbox-connect-proxy$(GOEXE): export CGO_ENABLED=0
+
 $(BIN_TARGETS): bin/%$(GOEXE):
 	@mkdir -p bin
 	go build $(BUILD_FLAGS) -ldflags="$(strip $(LDFLAGS) $(STAMP_LDFLAGS))" -o $@ ./cmd/$*

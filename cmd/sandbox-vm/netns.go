@@ -1,0 +1,203 @@
+//go:build linux
+
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The guest's network (spec §4.2): tap0 in a user+network namespace of the
+// run's own, pasta giving that namespace the host's egress, and nft letting
+// the guest reach only the proxy's port on the tap's address.
+const (
+	tapName   = "tap0"
+	tapHost   = "172.16.0.1"
+	tapPrefix = "172.16.0.1/30"
+	guestAddr = "172.16.0.2/30"
+)
+
+// netns is the run's namespaces: a holder process that keeps them alive, and
+// pasta attached to them. Both stay in the run's process group, which the
+// reaper kills.
+type netns struct {
+	HolderPID int
+	self      string
+	holder    *exec.Cmd
+	pasta     *exec.Cmd
+}
+
+func startNetns(runDir, self string) (*netns, error) {
+	pidFile := filepath.Join(runDir, "holder.pid")
+	holder := exec.Command("unshare", "--user", "--map-root-user", "--net", "--mount", "--fork", "--kill-child", "--",
+		"sh", "-c", `echo $$ >"$1"; exec sleep infinity`, "sh", pidFile)
+	holder.Stderr = os.Stderr
+	if err := holder.Start(); err != nil {
+		return nil, fmt.Errorf("netns holder: %w", err)
+	}
+	n := &netns{self: self, holder: holder}
+	for i := 0; i < 100; i++ {
+		if b, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 0 {
+				n.HolderPID = pid
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n.HolderPID == 0 {
+		n.Close()
+		return nil, errors.New("netns holder did not start")
+	}
+	n.pasta = exec.Command("pasta", "--config-net", "--foreground", "--quiet", strconv.Itoa(n.HolderPID))
+	n.pasta.Stderr = os.Stderr
+	if err := n.pasta.Start(); err != nil {
+		n.Close()
+		return nil, fmt.Errorf("pasta: %w", err)
+	}
+	// pasta configures the namespace before it serves; a default route is
+	// the sign it is done.
+	for i := 0; i < 100; i++ {
+		if gw, err := n.gateway(); err == nil && gw != "" {
+			return n, nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	n.Close()
+	return nil, errors.New("pasta did not configure the namespace")
+}
+
+// command runs name inside the run's namespaces, as their root.
+func (n *netns) command(name string, args ...string) *exec.Cmd {
+	a := append([]string{"--target", strconv.Itoa(n.HolderPID), "--user", "--net", "--mount", "--preserve-credentials", "--", name}, args...)
+	return exec.Command("nsenter", a...)
+}
+
+func (n *netns) gateway() (string, error) {
+	out, err := n.command("ip", "route", "show", "default").Output()
+	if err != nil {
+		return "", err
+	}
+	f := strings.Fields(string(out))
+	for i := 0; i+1 < len(f); i++ {
+		if f[i] == "via" {
+			return f[i+1], nil
+		}
+	}
+	return "", errors.New("no default route")
+}
+
+// setup makes tap0 and the rules, through `sandbox-vm netns-setup`.
+func (n *netns) setup(proxyPort int) error {
+	cmd := n.command(n.self, "netns-setup", "--proxy-port", strconv.Itoa(proxyPort))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("netns-setup: %v: %s", err, out)
+	}
+	return nil
+}
+
+func (n *netns) Close() {
+	for _, c := range []*exec.Cmd{n.pasta, n.holder} {
+		if c != nil && c.Process != nil {
+			c.Process.Kill()
+			c.Wait()
+		}
+	}
+}
+
+// nftRules: from tap0 only the proxy's port on the tap address; nothing is
+// forwarded (stage 1 bridges no harness server).
+func nftRules(proxyPort int) string {
+	return fmt.Sprintf(`table inet sandboxvm {
+	chain input {
+		type filter hook input priority 0; policy accept;
+		iifname "%[1]s" ip daddr %[2]s tcp dport %[3]d accept
+		iifname "%[1]s" drop
+	}
+	chain forward {
+		type filter hook forward priority 0; policy drop;
+	}
+}
+`, tapName, tapHost, proxyPort)
+}
+
+// netnsSetupMain runs inside the namespaces (via nsenter).
+func netnsSetupMain(args []string) error {
+	fs := flag.NewFlagSet("netns-setup", flag.ContinueOnError)
+	port := fs.Int("proxy-port", 0, "the proxy's port")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *port <= 0 || *port > 65535 {
+		return errors.New("--proxy-port is required")
+	}
+	for _, c := range [][]string{
+		{"ip", "tuntap", "add", "dev", tapName, "mode", "tap"},
+		{"ip", "addr", "add", tapPrefix, "dev", tapName},
+		{"ip", "link", "set", tapName, "up"},
+	} {
+		if out, err := exec.Command(c[0], c[1:]...).CombinedOutput(); err != nil {
+			return fmt.Errorf("%s: %v: %s", strings.Join(c, " "), err, out)
+		}
+	}
+	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0o644); err != nil {
+		return err
+	}
+	nft := exec.Command("nft", "-f", "-")
+	nft.Stdin = strings.NewReader(nftRules(*port))
+	if out, err := nft.CombinedOutput(); err != nil {
+		return fmt.Errorf("nft: %v: %s", err, out)
+	}
+	return nil
+}
+
+// startProxy runs the CONNECT proxy in the namespaces, jailed: it sees only
+// itself and a resolv.conf naming the namespace's gateway (pasta's DNS), and
+// listens on the tap address. Its stderr is the run's proxy log, opened here
+// outside the jail.
+func startProxy(n *netns, runDir, self, proxyBin, logPath string, env []string, port int) (*exec.Cmd, error) {
+	gw, err := n.gateway()
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Join(runDir, "proxy-root")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer logf.Close()
+	cmd := n.command("unshare", "--mount", "--propagation", "private", self, "jail", "--root", root,
+		"--bind", proxyBin+":/proxy:ro", "--resolv", gw, "--", "/proxy")
+	cmd.Env = append(append([]string{}, env...), "PATH="+os.Getenv("PATH"), "SANDBOX_PROXY_BIND="+tapHost,
+		"SANDBOX_PROXY_PORT="+strconv.Itoa(port), "SANDBOX_VM_TEST_MAIN="+os.Getenv("SANDBOX_VM_TEST_MAIN"))
+	cmd.Stdout, cmd.Stderr = logf, logf
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	probe := fmt.Sprintf("exec 3<>/dev/tcp/%s/%d", tapHost, port)
+	for i := 0; i < 50; i++ {
+		if n.command("bash", "-c", probe).Run() == nil {
+			return cmd, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	return nil, fmt.Errorf("the proxy did not listen on %s:%d: %s", tapHost, port, lastLine(logPath))
+}
+
+func lastLine(path string) string {
+	b, _ := os.ReadFile(path)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	return lines[len(lines)-1]
+}

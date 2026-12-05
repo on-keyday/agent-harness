@@ -116,7 +116,14 @@ func jailMain(args []string) error {
 			return fmt.Errorf("jail: bind %s: %w", b.Src, err)
 		}
 		if b.ReadOnly {
-			if err := unix.Mount("", dst, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|unix.MS_NOSUID, ""); err != nil {
+			// In a user namespace the source mount's nosuid/nodev/noexec/atime
+			// flags are locked: a remount must repeat them or it is refused.
+			var st unix.Statfs_t
+			if err := unix.Statfs(dst, &st); err != nil {
+				return fmt.Errorf("jail: statfs %s: %w", dst, err)
+			}
+			locked := uintptr(st.Flags) & (unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC | unix.MS_NOATIME | unix.MS_NODIRATIME | unix.MS_RELATIME)
+			if err := unix.Mount("", dst, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|unix.MS_NOSUID|locked, ""); err != nil {
 				return fmt.Errorf("jail: read-only %s: %w", dst, err)
 			}
 		}
