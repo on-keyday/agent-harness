@@ -378,6 +378,7 @@ Each stage lands usable; what it does not support exits 2.
 | D23 | Stage 2 lands as 2a (binary disk + harness-cli bridge) and 2b (the agents); one disk mechanism for both | Claude (split); the bridge first, operator 2026-12-05 |
 | D24 | opencode's default copy is its configuration without its session store, its login file (`auth.json`) included, as podman's default exposes it; `--isolated-state` is the way to keep it out | operator, 2026-12-05 |
 | D25 | What enters the VM per agent is derived from the podman path's mount and env list (`AUTH`), translated into the state disk, the guest env and the proxy's settings, so the agent table stays the one place per-agent knowledge lives. The translator refuses a form it does not know (exit 2). Not a separate firecracker table (it would drift), not a neutral list both runtimes consume (right later; now it would rewrite the podman path under Req 1) | Claude (proposed), operator approved 2026-12-06 |
+| D26 | codex under this runtime (stage 5) requires `--isolated-state`, its login a dedicated one in the seed: a copy of the host's `auth.json` that refreshes in the VM would likely leave the host's login stale (§2 row 13). agy and kiro may take a copied login (row 13: their refresh token survives a refresh) | operator, 2026-12-06 |
 
 ## 7. Left to the builder
 
