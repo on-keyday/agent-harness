@@ -11,6 +11,38 @@ be wrong — a backlog that only grows stops being read.
 
 ---
 
+## Contents
+
+- **Server and protocol**
+  - Aggregate the server package's logging
+  - An oversized task-control response is dropped every time, silently
+  - The MCP body-hygiene guard stops at `cmd/harness-cli`
+- **Agents and the agentboard**
+  - A dial per inbox hook
+  - Carry the messages ON the wake, not just the news of them
+  - Three pointer files with one text
+  - Somewhere to read which MODEL a task runs
+  - What the task log is for, now that oneshot is unused
+- **Authority, runners and placement**
+  - Multi-tenancy: agent clusters that do not interfere
+  - Task labels
+  - Let A message B, from two clicks on the WebUI tree
+  - Runners have no scope of their own
+  - A memory limit per host task
+- **The UIs**
+  - Verbs typable on a UI's command line with no screen there (`screenGaps`)
+- **Sandbox**
+  - Hooks that name files outside the per-run claude config fail under injection
+  - A sandboxed agent can move any branch of its repository
+  - CONNECT through the proxy can reach the host's loopback
+  - The Firecracker rescue keeps no file over 256 MiB
+  - Sandbox: what the final reviews left
+
+Entries follow in this order. Keep a new entry in its group, and add it to
+this list.
+
+---
+
 ## Aggregate the server package's logging
 
 **What.** `server/` logs two ways. `Server` methods use `s.cfg.Logger`;
@@ -29,14 +61,111 @@ $ grep -rn 'cfg\.Logger\.' server/*.go | grep -v _test | wc -l
 25
 ```
 
-So direct `slog` outnumbers the configured logger by roughly six to one, and
-`Dispatcher` has no logger field at all.
+So direct `slog` outnumbered the configured logger by roughly six to one, and
+`Dispatcher` had no logger field at all. Re-measured 2026-12-05 with the same
+two commands (the first summed over files): 307 direct calls against 37, so
+the split is growing, and `server/dispatch.go` still has no `Logger`.
 
 **Why deferred.** Found while adding one line to `server/dispatch.go`. Changing
 how ~200 call sites log is not a change to make inside a board migration, and
 the right shape is a decision (a logger field on each handler struct? a package
 `var log` the server sets? accept the split and say so?) rather than a
 mechanical sweep.
+
+---
+
+## An oversized task-control response is dropped every time, silently
+
+**What.** A control message is one objproto application message, which over UDP
+is one datagram. objproto neither fragments nor retransmits application
+messages (operator, 2026-11-26), and a datagram larger than the path is dropped
+with no error at either end. Loss in general is accepted for now (operator,
+2026-11-26). An oversized response differs from loss in one way: it is dropped
+on every retry, and nothing logs it, so the waiting client hangs with no clue.
+
+**Evidence** (2026-11-26):
+
+- Size checks exist on two send paths only: a client's task-control request
+  (`cli/client.go:385`) and the server's `RunnerRequest`
+  (`server/runner_send.go:27`), both through `protocol.CheckControlMessage`.
+- Task-control responses are sent from `respondAgent`
+  (`server/agent_taskcontrol.go:61`) and from 48 other sites:
+  `grep -rn 'AppKind_TaskControl)' server --include=*.go | grep -v _test`
+  lists 50 lines, one of them `respondAgent` itself and one a request
+  (`server/psk.go:52`).
+- `WhoAmIResponse` carries the caller's scope overrides inline, each with up to
+  `u16` task ids of 16 bytes, so a task whose overrides name about 70 ids
+  answers `whoami` with more than the ~1170-byte floor. Not reproduced.
+- Past incidents of the same property, each fixed per format: exec's inline
+  argv (2026-10-10) and board list responses (2026-10-16), both moved to
+  streams.
+
+**Shapes considered** (2026-11-26):
+
+- **Control messages on a reliable stream.** One trsf stream per connection
+  carries control; streams already segment and retransmit. Fixes size and loss
+  for every control message in both directions. Costs: an objtrsf change, the
+  handshake and runner registration ride it (a transition window, Pitfall 10),
+  head-of-line blocking between control messages, and every receive path moves
+  from a message callback to stream framing.
+- **Fragmentation in objproto.** Split an application message larger than the
+  path, reassemble at the peer. Keeps the API; still loses the whole message
+  when one fragment is lost.
+- **A guard on responses.** One server function checks every response with
+  `CheckControlMessage` and answers a new `response_too_large` over budget,
+  plus a line-scan test like `TestRunnerRequestsAreSentOnlyThroughSendRunnerRequest`.
+  Planned and withdrawn: it adds wire to treat one case of the property above.
+  A cheaper form logs on the server and changes no wire.
+
+**Why deferred.** Withdrawn from the grant conditions spec
+(`2026-11-26-grant-conditions-and-bound-enrollment-design.md`, C15) before
+implementation: that spec keeps its own additions off inline responses (C6),
+and the operator accepts control-message loss for now. Revisit when a hang is
+traced to an oversized response, or when control-message loss stops being
+acceptable — the stream shape answers both.
+
+---
+
+## The MCP body-hygiene guard stops at `cmd/harness-cli`
+
+**What.** One `harness-cli mcp` process serves many tool calls, with stdin and
+stdout carrying the JSON-RPC stream, so no tool body may end the process
+(`os.Exit`, `die`), read fd 0 or write fd 1
+(`2026-11-22-harness-cli-mcp-surface-design.md` D16).
+`TestToolBodiesDoNotTouchProcessStreams`
+(`cmd/harness-cli/body_hygiene_test.go`) enforces that, but only over the
+functions of `cmd/harness-cli`. A helper in `cli/`, `cli/agent` or
+`runner/agentskills` that a body calls is not scanned: if one of them writes
+`os.Stdout` or exits, the server's stream is corrupted or the server ends, and
+no test goes red.
+
+**Evidence** (2026-11-23, at `c4fdf963`):
+
+```
+$ grep -rnE 'os\.(Exit|Stdin|Stdout)\b|fmt\.Print(f|ln)?\(' cli runner/agentskills --include=*.go \
+    | grep -v _test.go | grep -v cli/verb/gen/
+cli/cmd_board.go:762     (a comment)
+cli/forward_stdio.go:87  spliceStdio(ctx, rc, os.Stdin, os.Stdout)   -- forward, not a tool
+```
+
+So nothing outside the package does it today (re-run 2026-12-05: the same two
+sites, the comment now at `:769`, plus two comment lines in
+`cli/forward_stdio.go`). The guard has already missed one
+case in its own package: it found `os.Exit` by name, `die` (which calls it) was
+allowlisted as the process exit, and `spawnOpts` called `die` from the
+`session_new` tool body. A bad `--runner` ended the server
+(found by review, fixed in `c4fdf963`, and the guard now refuses calls to
+`die` as well).
+
+**Shape.** Scan the packages a tool body can reach the same way, with the
+not-a-tool callers (`forward`'s `spliceStdio`) allowlisted by name and reason.
+Following calls across packages by hand is the cheap form; the exact form is
+the call graph from the `cliVerbs` methods (`golang.org/x/tools/go/callgraph`),
+which is a new dependency.
+
+**Why deferred.** Found while landing the MCP third pass; nothing reachable
+from a tool does it today, and choosing between a package list and a call
+graph is a decision of its own (operator, 2026-11-23).
 
 ---
 
@@ -335,47 +464,6 @@ ordering stops finding the tasks that matter.
 
 ---
 
-## The MCP body-hygiene guard stops at `cmd/harness-cli`
-
-**What.** One `harness-cli mcp` process serves many tool calls, with stdin and
-stdout carrying the JSON-RPC stream, so no tool body may end the process
-(`os.Exit`, `die`), read fd 0 or write fd 1
-(`2026-11-22-harness-cli-mcp-surface-design.md` D16).
-`TestToolBodiesDoNotTouchProcessStreams`
-(`cmd/harness-cli/body_hygiene_test.go`) enforces that, but only over the
-functions of `cmd/harness-cli`. A helper in `cli/`, `cli/agent` or
-`runner/agentskills` that a body calls is not scanned: if one of them writes
-`os.Stdout` or exits, the server's stream is corrupted or the server ends, and
-no test goes red.
-
-**Evidence** (2026-11-23, at `c4fdf963`):
-
-```
-$ grep -rnE 'os\.(Exit|Stdin|Stdout)\b|fmt\.Print(f|ln)?\(' cli runner/agentskills --include=*.go \
-    | grep -v _test.go | grep -v cli/verb/gen/
-cli/cmd_board.go:762     (a comment)
-cli/forward_stdio.go:87  spliceStdio(ctx, rc, os.Stdin, os.Stdout)   -- forward, not a tool
-```
-
-So nothing outside the package does it today. The guard has already missed one
-case in its own package: it found `os.Exit` by name, `die` (which calls it) was
-allowlisted as the process exit, and `spawnOpts` called `die` from the
-`session_new` tool body. A bad `--runner` ended the server
-(found by review, fixed in `c4fdf963`, and the guard now refuses calls to
-`die` as well).
-
-**Shape.** Scan the packages a tool body can reach the same way, with the
-not-a-tool callers (`forward`'s `spliceStdio`) allowlisted by name and reason.
-Following calls across packages by hand is the cheap form; the exact form is
-the call graph from the `cliVerbs` methods (`golang.org/x/tools/go/callgraph`),
-which is a new dependency.
-
-**Why deferred.** Found while landing the MCP third pass; nothing reachable
-from a tool does it today, and choosing between a package list and a call
-graph is a decision of its own (operator, 2026-11-23).
-
----
-
 ## Let A message B, from two clicks on the WebUI tree
 
 **What.** In the WebUI task tree, pick a task A, then a task B. A gets
@@ -455,55 +543,132 @@ is blocked on it: the re-grant dialog does the same thing by hand.
 
 ---
 
-## An oversized task-control response is dropped every time, silently
+## Runners have no scope of their own
 
-**What.** A control message is one objproto application message, which over UDP
-is one datagram. objproto neither fragments nor retransmits application
-messages (operator, 2026-11-26), and a datagram larger than the path is dropped
-with no error at either end. Loss in general is accepted for now (operator,
-2026-11-26). An oversized response differs from loss in one way: it is dropped
-on every retry, and nothing logs it, so the waiting client hangs with no clue.
+**What.** A task's authority over other tasks has a scope (subtree, `ids:`,
+global, per capability). Nothing like it exists for runners. Which runners a
+task sees, and where it may start work, are decided by unrelated rules:
 
-**Evidence** (2026-11-26):
+| Relation | Decided by |
+|---|---|
+| may take a task | `Registry.Candidates`: a root equal to the repo (grand design G9), the selector, the profile |
+| reserved for tasks | a key enrolled with `--bind` (grant conditions spec C2) |
+| runs a task now | the run's assignment; changes on resume |
+| holds its data | the worktree and transcripts on the runner's host |
+| proxies an agent | the agent reaches the server through its runner |
+| is visible | `runnersFor` (`server/read_access.go`): every runner when the caller's TASK visibility is global, none otherwise |
+| is managed | `runner_enroll` (scoped over bound tasks), `runner_admin` |
 
-- Size checks exist on two send paths only: a client's task-control request
-  (`cli/client.go:385`) and the server's `RunnerRequest`
-  (`server/runner_send.go:27`), both through `protocol.CheckControlMessage`.
-- Task-control responses are sent from `respondAgent`
-  (`server/agent_taskcontrol.go:61`) and from 48 other sites:
-  `grep -rn 'AppKind_TaskControl)' server --include=*.go | grep -v _test`
-  lists 50 lines, one of them `respondAgent` itself and one a request
-  (`server/psk.go:52`).
-- `WhoAmIResponse` carries the caller's scope overrides inline, each with up to
-  `u16` task ids of 16 bytes, so a task whose overrides name about 70 ids
-  answers `whoami` with more than the ~1170-byte floor. Not reproduced.
-- Past incidents of the same property, each fixed per format: exec's inline
-  argv (2026-10-10) and board list responses (2026-10-16), both moved to
-  streams.
+`authority` has no repository dimension at all: a task holding `spawn` may
+open in any repo some runner serves.
 
-**Shapes considered** (2026-11-26):
+**Why it matters only in some fleets.** An agent outside a sandbox runs as its
+runner's uid and sees every runner's process and arguments with `ps`, so
+hiding runners in the harness changes nothing for it. In a fleet whose agents
+all run sandboxed (an `--agents all-sandbox` slot), the harness is the only
+window onto the runners, and narrowing it has an effect. A second reason holds
+in every fleet: what an agent sees enters its context, and stray paths and
+host names invite suggestions nobody asked for.
 
-- **Control messages on a reliable stream.** One trsf stream per connection
-  carries control; streams already segment and retransmit. Fixes size and loss
-  for every control message in both directions. Costs: an objtrsf change, the
-  handshake and runner registration ride it (a transition window, Pitfall 10),
-  head-of-line blocking between control messages, and every receive path moves
-  from a message callback to stream framing.
-- **Fragmentation in objproto.** Split an application message larger than the
-  path, reassemble at the peer. Keeps the API; still loses the whole message
-  when one fragment is lost.
-- **A guard on responses.** One server function checks every response with
-  `CheckControlMessage` and answers a new `response_too_large` over budget,
-  plus a line-scan test like `TestRunnerRequestsAreSentOnlyThroughSendRunnerRequest`.
-  Planned and withdrawn: it adds wire to treat one case of the property above.
-  A cheaper form logs on the server and changes no wire.
+**Evidence** (2026-12-03, `harness-cli ls --json --finished all`, 40 tasks,
+15 runners):
 
-**Why deferred.** Withdrawn from the grant conditions spec
-(`2026-11-26-grant-conditions-and-bound-enrollment-design.md`, C15) before
-implementation: that spec keeps its own additions off inline responses (C6),
-and the operator accepts control-message loss for now. Revisit when a hang is
-traced to an oversized response, or when control-message loss stops being
-acceptable — the stream shape answers both.
+- No two runners share a root, so today a repo names one runner and the
+  ambiguity this entry is about never arises.
+- 13 tasks have a parent. 6 are in the parent's repo, all workers of that
+  repo. 7 are in another repo, and every one of those is a shell or tool on
+  another machine or environment (a shell rooted at a workspace directory, a
+  Windows `cmd`, a CI runner's work directory, an agent on another host);
+  3 of the 7 were started by an agent, 4 by the operator. No task held
+  `spawn` at the time, so this is usage under today's restrictions.
+
+**Shape considered** (with the operator, 2026-12-03):
+
+- A task's runner range is a set of (repository, machine) pairs, either part
+  possibly "any". It is literally the set of open requests the task may make,
+  so a runner is visible exactly when the task could open on it, and the two
+  cannot disagree (the shape of authz gate findings F4/F5).
+- The machine part cannot be a runner id: `NewRunnerID`
+  (`runner/identity.go`) mints one per process and never persists it, on
+  purpose — a restart must read as a new process. Stable candidates are the
+  enrolled key (operator-assigned, the runner cannot forge it, but one key is
+  shared by every slot of a machine by default) and the hostname (per slot,
+  but declared by the runner: any key holder may claim any name). Pets would
+  be named by key, with a key per slot where slots must be told apart
+  (`--runner-key-file`); a herd of interchangeable runners by a shared
+  hostname or a shared key.
+- One range per task, not one per capability: splitting "may see" from "may
+  open on" brings the F4/F5 mismatch back.
+- Independent of the task tree: since `set-parent`, the tree is a current
+  arrangement rather than a history, and a range tied to it would change on
+  every re-parent. A child would take a range no wider than its parent's at
+  spawn, like its caps.
+- Placement for a caller that may not see the candidates: its own runner
+  first, then any candidate on the same key (one machine), otherwise refused
+  without naming runners. Same machine is safe to treat as interchangeable;
+  across machines the choice is the operator's.
+
+**Related.** The multi-tenancy entry records runner assignment as one
+flat namespace with no field to hang a tenant on; a runner range is one
+answer to its runner half.
+
+**Why deferred. DECIDED (operator, 2026-12-04):** a `runner_view` capability
+bit comes first, deciding only who sees runners; the range waits until the
+task–runner relation is defined. Revisit when a fleet runs all its agents
+sandboxed, when two runners come to serve one repo path, or with pillar D's
+provisioned runners.
+
+**Update (operator, 2026-12-04):** the `runner_view` bit is on hold too. Both
+waited for one runner per machine (decided 2026-12-04), which removes most of
+the cases this entry and the bit were designed around.
+
+**Unblocked (2026-12-05): one runner per machine is in place.** Its three
+steps landed or were carried out: worktree mode per root (`a0d05cb1`,
+`2026-12-04-runner-roots-file-design.md`), roots and `max_tasks` reread while
+the runner runs (`2026-12-04-runner-roots-reload-design.md`, `137a2d44`,
+`74249945`, `a3f53b8f`), and the slots consolidated. On the operator's main
+machine, where eleven slots ran, one runner runs, from a roots file
+(`pgrep -a -f '[a]gent-runner'`, 2026-12-05). No two runners of one machine
+share a hostname any more, so `--host` names a machine again. What is left is this
+entry's own work: redo the runner visibility and placement designs, and the
+on-hold `runner_view` spec, on that premise.
+
+A runner restart now ends every agent on its machine. Accepted (operator,
+2026-12-04): restarts are mostly restart-all already, and one moves every
+agent onto the current version of its CLI, which nothing else forces.
+
+---
+
+## A memory limit per host task
+
+**What.** A task running on the host (not in the sandbox) lives in its
+runner's cgroup with no limit, so a build, a test binary or a browser that
+grows takes the machine's memory, and the kernel OOM killer picks the largest
+process anywhere on it. A process in a container with a memory limit is
+killed inside that limit instead.
+
+**Evidence** (2026-12-04, one machine with 15 GB):
+
+```
+$ journalctl -k --since 2026-09-01 | grep 'Killed process'   # log starts at the last boot
+9 kills: 3 global (two test binaries, one other user process), 6 inside a
+user container's own memory limit; none was agent-runner. systemd-oomd: inactive.
+```
+
+The 3 global kills were of processes at 3.5–6 GB resident. The runners'
+resident size is about 18 MB, so the killer never picks one. Since the slots
+were consolidated, every host task of the machine shares the one runner's
+cgroup, so a per-slot view of memory use is gone too.
+
+**Shape.** Start each host task in a cgroup of its own with a `MemoryMax`
+(e.g. a transient `systemd-run --user --scope` unit, where systemd is
+available), so an OOM kill ends that task and a task's use is readable on its
+own. It is independent of how many runners a machine runs.
+
+**Why deferred.** Found while weighing what a runner slot isolates before
+consolidating the slots (2026-12-04): a slot never confined these kills,
+since no slot had a limit. It needs a limit the operator chooses (per runner? per
+agent profile?) and has no equivalent on Windows runners.
 
 ---
 
@@ -516,12 +681,13 @@ a screen of its own there, unless it is a command of the line itself
 the (verb, surface) pairs that break it today. The list fails in both
 directions, so an entry has to leave when its screen is declared.
 
-**Evidence** (2026-11-27, the `screenGaps` literal): 37 verbs.
+**Evidence** (2026-12-05, the `screenGaps` literal): 35 verbs. `schedule edit`
+and `schedule new` have left the list since 2026-11-27 (37).
 
-- No screen on either UI (7): `caps`, `caps set-defaults`, `prune`, `restore`,
-  `schedule edit`, `session rename`, `session stream turn`.
-- No TUI screen (21): `caps reach`, `caps what-if`, `credential new`,
-  `record get` / `off` / `on` / `rm`, `schedule new`, `session kill`,
+- No screen on either UI (6): `caps`, `caps set-defaults`, `prune`, `restore`,
+  `session rename`, `session stream turn`.
+- No TUI screen (20): `caps reach`, `caps what-if`, `credential new`,
+  `record get` / `off` / `on` / `rm`, `session kill`,
   `session ls`, `session stream answer` / `approve` / `finish` / `interrupt`,
   `ssh-gateway status` / `stop`, `transcript get`, `workspace detach` / `rm` /
   `save` / `show`.
@@ -540,23 +706,6 @@ one — and need a declaration, not a build.
 (`2026-11-27-admin-screens-actions-runner-keys-design.md`), which took their
 own 13 verbs off the list; each remaining verb is its own screen or its own
 declaration.
-
----
-
-## The WebUI is wider than a 390 px phone screen
-
-**What.** At a 390 px viewport the page scrolls sideways before any dialog is
-open. A `.compose-tab` button (the interactive / one-shot / background /
-schedule row of the Compose section) ends 35 px past the right edge.
-
-**Evidence** (2026-11-27, headless Chromium against a `dummy-harness --known-psk`
-instance at `4c4e1d48`+, viewport 390×844): `document.documentElement` is
-`scrollWidth 425`, `clientWidth 390`; the only element past the edge that is not
-`position: fixed` is `button.compose-tab` with `right = 425`. This branch
-changed neither the compose tabs nor `style.css`, so the overflow is older.
-
-**Why deferred.** Found while checking the new admin dialogs at phone width;
-they fit, and the fix is in a part of the page that work did not touch.
 
 ---
 
@@ -650,6 +799,13 @@ Costs: one more step before a parent sees a child's commits (today they are
 visible the moment they are made), and a per-task git directory to create and
 remove.
 
+**The Firecracker runtime does not have this hole** (2026-12-05,
+`2026-12-05-sandbox-firecracker-runtime-design.md` §4.4–4.6): the guest gets the
+repository's `.git` on a read-only disk, so nothing can be committed there,
+and the sync back refuses every path under `.git`. Its price is the same one
+the shape above pays: the agent cannot commit. Stage 1 runs only the bash
+agent, so for the other agents the podman runtimes, and this entry, remain.
+
 **Why deferred.** Found while working out where accident prevention ends and
 a hostile agent begins (authz gate findings, 2026-12-03). Today's sandboxed
 agents read only the operator's and their peers' input, so the accident model
@@ -660,207 +816,145 @@ such a task's landing builds on the host.
 
 ---
 
-## Runners have no scope of their own
+## CONNECT through the proxy can reach the host's loopback
 
-**What.** A task's authority over other tasks has a scope (subtree, `ids:`,
-global, per capability). Nothing like it exists for runners. Which runners a
-task sees, and where it may start work, are decided by unrelated rules:
+**What.** The proxy's CONNECT handler checks the requested host name against
+the allowlist (`permitted()`, a string match) and dials whatever it resolves
+to. Under gVisor with a harness server on the host's loopback, the container
+reaches the host's loopback at `169.254.1.3`, so `--allow-domain=169.254.1.3`
+passes the check and a CONNECT then reaches every port on the host's
+loopback, not only the server's. The wrapper's comment above
+`loopback_map_addr` says the opposite ("the proxy refuses an IP-literal
+CONNECT").
 
-| Relation | Decided by |
-|---|---|
-| may take a task | `Registry.Candidates`: a root equal to the repo (grand design G9), the selector, the profile |
-| reserved for tasks | a key enrolled with `--bind` (grant conditions spec C2) |
-| runs a task now | the run's assignment; changes on resume |
-| holds its data | the worktree and transcripts on the runner's host |
-| proxies an agent | the agent reaches the server through its runner |
-| is visible | `runnersFor` (`server/read_access.go`): every runner when the caller's TASK visibility is global, none otherwise |
-| is managed | `runner_enroll` (scoped over bound tasks), `runner_admin` |
+**Evidence.** Found while designing host HTTP services
+(`2026-12-04-sandbox-host-http-design.md` §9, "Follow-ups", with the line
+references). Re-checked 2026-12-05: `cmd/sandbox-connect-proxy/main.go` has
+no `net.Dialer.Control` and no address check on the CONNECT dial.
 
-`authority` has no repository dimension at all: a task holding `spawn` may
-open in any repo some runner serves.
+**Shape.** The CONNECT dialer refuses `127.0.0.0/8`, `169.254.0.0/16`,
+`::1/128` and `fe80::/10` from a `net.Dialer.Control`, so the check sees the
+resolved address, and the handler answers `403` with a `DENY` log line; the
+injector and the host-http listeners do not use this dialer. Correct the
+wrapper's comment in the same change.
 
-**Why it matters only in some fleets.** An agent outside a sandbox runs as its
-runner's uid and sees every runner's process and arguments with `ps`, so
-hiding runners in the harness changes nothing for it. In a fleet whose agents
-all run sandboxed (an `--agents all-sandbox` slot), the harness is the only
-window onto the runners, and narrowing it has an effect. A second reason holds
-in every fleet: what an agent sees enters its context, and stray paths and
-host names invite suggestions nobody asked for.
-
-**Evidence** (2026-12-03, `harness-cli ls --json --finished all`, 40 tasks,
-15 runners):
-
-- No two runners share a root, so today a repo names one runner and the
-  ambiguity this entry is about never arises.
-- 13 tasks have a parent. 6 are in the parent's repo, all workers of that
-  repo. 7 are in another repo, and every one of those is a shell or tool on
-  another machine or environment (a shell rooted at a workspace directory, a
-  Windows `cmd`, a CI runner's work directory, an agent on another host);
-  3 of the 7 were started by an agent, 4 by the operator. No task held
-  `spawn` at the time, so this is usage under today's restrictions.
-
-**Shape considered** (with the operator, 2026-12-03):
-
-- A task's runner range is a set of (repository, machine) pairs, either part
-  possibly "any". It is literally the set of open requests the task may make,
-  so a runner is visible exactly when the task could open on it, and the two
-  cannot disagree (the shape of authz gate findings F4/F5).
-- The machine part cannot be a runner id: `NewRunnerID`
-  (`runner/identity.go`) mints one per process and never persists it, on
-  purpose — a restart must read as a new process. Stable candidates are the
-  enrolled key (operator-assigned, the runner cannot forge it, but one key is
-  shared by every slot of a machine by default) and the hostname (per slot,
-  but declared by the runner: any key holder may claim any name). Pets would
-  be named by key, with a key per slot where slots must be told apart
-  (`--runner-key-file`); a herd of interchangeable runners by a shared
-  hostname or a shared key.
-- One range per task, not one per capability: splitting "may see" from "may
-  open on" brings the F4/F5 mismatch back.
-- Independent of the task tree: since `set-parent`, the tree is a current
-  arrangement rather than a history, and a range tied to it would change on
-  every re-parent. A child would take a range no wider than its parent's at
-  spawn, like its caps.
-- Placement for a caller that may not see the candidates: its own runner
-  first, then any candidate on the same key (one machine), otherwise refused
-  without naming runners. Same machine is safe to treat as interchangeable;
-  across machines the choice is the operator's.
-
-**Related.** The multi-tenancy entry above records runner assignment as one
-flat namespace with no field to hang a tenant on; a runner range is one
-answer to its runner half.
-
-**Why deferred. DECIDED (operator, 2026-12-04):** a `runner_view` capability
-bit comes first, deciding only who sees runners; the range waits until the
-task–runner relation is defined. Revisit when a fleet runs all its agents
-sandboxed, when two runners come to serve one repo path, or with pillar D's
-provisioned runners.
-
-**Update (operator, 2026-12-04):** the `runner_view` bit is on hold too. Both
-wait for "One runner per machine" below, which removes most of the cases this
-entry and the bit were designed around.
+**Why deferred.** The host-HTTP feature closed its own path structurally (a
+unix socket per port, no route to the host's loopback) and left this gap,
+which predates it, to a change of its own. Reaching it needs the operator's
+own `--allow-domain` naming the address.
 
 ---
 
-## One runner per machine
+## The Firecracker rescue keeps no file over 256 MiB
 
-**What.** A machine runs one runner, serving every repo of that machine
-through its `--roots`, the way a node runs one kubelet. Today the operator's
-main machine runs one runner per repo.
+**What.** When a Firecracker run ends before its final sync (a cancel past the
+runner's SIGKILL, a crash), the reaper runs `sandbox-vm rescue` on the run's
+leftover worktree image. It runs `e2fsck -fy`, dumps the whole image with
+`debugfs -R "rdump / <tmp>"` into a directory beside it, and
+`sandboxvm.Rescue` copies what never reached the host into the rescue
+directory. The dump writes every file at its full size, so a sparse file the
+guest made could fill the host's disk; to bound it, debugfs runs under
+`RLIMIT_FSIZE` = `--max-file`, 256 MiB, with `SIGXFSZ` ignored. A file larger
+than that is cut in the dump, and the rescue lists it in `skipped.txt` and
+does not keep it, even when it fits the rescue's 2 GiB total. A skipped file
+is not a failure, and the reaper keeps the image only when the rescue fails.
+So a legitimate file over 256 MiB that the agent wrote before the crash is
+lost.
 
-**DECIDED (operator, 2026-12-04): this is the direction.** The per-repo
-slots are history, not need: restart-all is the usual way to restart, keeping
-some slots up while restarting others is occasional, and the slots' other
-purpose — showing that many runners on one server do not break it — is met.
+**Evidence** (2026-12-05, read, not reproduced with a file that large):
+`cmd/sandbox-vm/rescue.go` (`maxFile`, the `debugfs` command, the
+`RLIMIT_FSIZE` around its start), `sandboxvm/rescue.go` (`skipped.txt`), and
+the reaper branch of `scripts/sandbox/agent-in-podman.sh` (the image moves to
+the rescue directory only when `rescue` exits non-zero). The 256 MiB is plan
+ruling R9 of `2026-12-05-sandbox-firecracker-stage1.md`.
 
-**Evidence** (2026-12-03, the argv of the 11 runners on one machine, compared
-flag by flag): every flag is the same on all of them except `--roots` (one
-repo each), `--no-worktree` (set on 3), one `--hostname` (a sandbox slot) and
-one bash-only agent set. So the only per-repo setting that needs a slot of its
-own is whether the repo gets a worktree.
+**Shapes considered** (with the operator, 2026-12-05):
 
-**Why it matters beyond tidiness.** The design distortions found while
-designing runner visibility (the entry above, and the authz gate findings
-F4/F5) mostly come from a runner being a slot rather than a machine:
+- **A rescue VM.** The reaper boots a VM with the same kernel and rootfs and
+  the leftover image, with no network. The guest init, in a rescue mode,
+  starts no agent: it runs `e2fsck`, mounts the image and runs the same final
+  sync as a normal run, and the receiver writes into the rescue directory
+  instead of the worktree. The receiver takes files in chunks under one total
+  limit (`SyncLimit`), so no per-file cap, and a file over the total is
+  refused with a log line. The guest's kernel, not a host process, parses an
+  image the guest wrote: today host-side e2fsck and debugfs (libext2fs, the
+  user's uid, writes confined by Landlock) do. Costs: a VM boot (about 1 s,
+  spec §2) per rescue; a rescue mode in the init, a target directory for the
+  receiver and a boot from the reaper; and the reaper must know which rootfs
+  the run used, since the cache may have been rebuilt meanwhile (record it in
+  `record.json`).
+- **fuse2fs.** Mount the image read-only through FUSE (`core/fuse2fs` on Arch,
+  same version as e2fsprogs; not installed here) and let `Rescue` read it
+  directly: sizes are known before copying, so only the total limit applies,
+  and the dump, its free-space check and its watchdog go. Costs: a package;
+  the image is still parsed on the host (libext2fs, as now); the mount must be
+  made inside a private user and mount namespace; a stuck FUSE daemon blocks
+  its readers, so timeouts and an abort through
+  `/sys/fs/fuse/connections/*/abort` are needed; and a host without fuse2fs
+  needs the debugfs path or no rescue.
+- **debugfs per file** (unverified). Read each inode's size and blocks with
+  `debugfs stat`, and `dump` only what fits the total. No new package, but one
+  debugfs process per file, a path walk of our own, and how `dump` writes a
+  sparse file's holes is unchecked.
+- **Keep it.** Right if a crash during a run that wrote a file over 256 MiB
+  stays rare.
 
-- several runners of one machine share a hostname, so `--host` cannot pick
-  one and the open is answered ambiguous (`scripts/placement-scenarios.py`,
-  scenarios `one-machine-*` and `herd`);
-- "same machine" can only be guessed from a shared enrolled key;
-- the hostname is used both to name one pet and to name a herd.
-
-With a runner per machine, a runner is a machine, the hostname names it, and
-the only choice left to placement is between machines.
-
-**What it needs, in order:**
-
-1. **Worktree mode per repo, not per runner.** Done (`a0d05cb1`,
-   `2026-12-04-runner-roots-file-design.md`): `--roots-file` gives each root
-   its worktree mode and skill injection, so the three `--no-worktree` slots
-   can join the others.
-2. **Roots changeable without a restart.** With one runner per machine, a
-   restart ends every agent on the machine (the runner is their parent), so
-   adding or removing a repo must not need one. Today the roots are sent once,
-   in `RunnerHello.allowed_roots` (`runner/connect.go:588`), and the server
-   keeps them from registration (`server/runner_handler.go:619`); a change
-   needs a message of its own and the runner's own gates reading the live set.
-   A running task whose root is removed keeps running; new opens there are
-   refused.
-   **`--max-tasks` rides the same reread (operator, 2026-12-04).** It is sent
-   once, in `RunnerHello.max_tasks` (`runner/connect.go:600`), and only the
-   server enforces it, from the registration (`server/registry.go:185`,
-   `:438`, `server/task_handler.go:2168`); the runner never checks it. So
-   with one runner per machine, raising it ends every agent on the machine
-   today. The reread's message carries it with the roots, and the server
-   replaces the registered value; tasks already running past a lowered value
-   keep running. The roots file then holds more than roots, which revisits
-   D9 of `2026-12-04-runner-roots-file-design.md` ("the file holds the roots
-   only").
-3. **Consolidate the slots** (operations: `/runner-up`, the autostart units).
-   **DECIDED (operator, 2026-12-04): every slot joins.** Compared 2026-12-04:
-   ten slots run the same `--agents all` set and differ only in roots,
-   `--no-worktree` and, on the sandbox slot, `--hostname` (its root is a
-   throwaway repo for trying the sandbox, and its agents are the same set:
-   every slot can run the `sandbox-*` agents). The eleventh is the bash-only
-   slot. Two behaviours change: the bash-only slot's root gains every agent,
-   so an open there without `--agent` is answered `ambiguous_runner`; and the
-   sandbox slot's `--hostname` goes, so a selector pinning it (`--host`) finds
-   no runner (none existed: no schedule, no task with that selector).
-   A runner that crashes is not restarted: its unit is `Type=oneshot`,
-   `RemainAfterExit=yes`, `Restart=no`, so systemd does not track the
-   process. With one runner the machine is then out of the harness's reach.
-   Kept as it is: the operator recovers over ssh, so no slot is kept apart as
-   a way back in.
-4. Then the runner visibility and placement designs are redone on this
-   premise (the entry above; the on-hold `runner_view` spec).
-
-**What it costs, and why that is not simply a cost.** A runner restart ends
-every agent on its machine. Accepted (operator, 2026-12-04): restarts are
-mostly restart-all already, and a periodic restart has a use of its own — it
-moves every agent onto the current version of its CLI, which nothing else
-forces. A runner whose restart its agents survive (a per-task supervisor
-holding the PTY, as a container shim does for kubelet) would not remove
-restarts either: the supervisor itself has to be updated and restarted in
-time. So it is not the planned answer; it is an option if a restart's reach
-starts to hurt.
-
-**Reconsidered (operator, 2026-12-04): the direction stands.** What a slot
-isolates was weighed after step 1 landed. Each slot is its own systemd unit
-and cgroup, so a slot is a kill domain (`systemctl --user restart` of one
-unit, `scripts/cgroup_adopt.py`) and its use can be read per slot. No slot
-has a resource limit, and the crashes that heavy builds and browser use cause
-are kernel OOM kills of one large process, which a slot does not confine:
-
-```
-$ journalctl -k --since 2026-09-01 | grep 'Killed process'   # log starts at the last boot
-9 kills: 3 global (two test binaries, one other user process), 6 inside a
-user container's own memory limit; none was agent-runner. systemd-oomd: inactive.
-```
-
-So a slot does not protect against that accident; a memory limit per task
-does (the entry below). What consolidating gives up is restarting some slots
-while others run, a runner's own crash taking one slot rather than the
-machine, and trying a new runner build on one slot.
+**Why deferred. ON HOLD (operator, 2026-12-05).** Stage 1 runs only the bash
+agent, and no lost file has been seen. Revisit when one is, or with stage 2,
+when other agents run in the VM.
 
 ---
 
-## A memory limit per host task
+## Sandbox: what the final reviews left
 
-**What.** A task running on the host (not in the sandbox) lives in its
-runner's cgroup with no limit, so a build, a test binary or a browser that
-grows takes the machine's memory, and the kernel OOM killer picks the largest
-process anywhere on it. A process in a container with a memory limit is
-killed inside that limit instead.
+**What.** Minor findings of the final reviews of three sandbox features, each
+graded minor and left at landing. They are listed here because the review
+ledgers were deleted with the plans' workspaces, so this is their only record.
+State as left at landing; re-check one before working on it. The host-pipe
+accept item was re-checked 2026-12-05 and still holds.
 
-**Evidence** (2026-12-04, one machine with 15 GB; the command above): since
-the last boot, 9 OOM kills, none of them a runner (3 global, of processes at
-3.5–6 GB resident; 6 inside user containers' memory limits).
-The runners' resident size is about 18 MB, so the killer never picks one.
+- **Host HTTP services** (`2026-12-04-sandbox-host-http-design.md`):
+  - An `Accept` error in the host pipe (`serveHostPipe`,
+    `cmd/sandbox-connect-proxy/hostpipe_unix.go`) stops serving that port
+    without closing the listener, so later requests hang instead of getting a
+    502.
+  - The host pipe logs only failures; spec §3.3 says open and close per
+    connection with byte counts, and the docs follow the code. Which one is
+    right is the operator's decision.
+  - The connection cap is 256 per port; the spec says per process (the plan
+    said per port).
+  - A failed host-pipe start leaks its seccomp file (one small file).
+  - Double-encoded paths (`/v1/%252e%252e/x`) pass the prefix check; only an
+    upstream that decodes twice would traverse.
+  - Wrapper test gaps: host-uds dedupe with a relay, a loopback server under
+    gVisor, cleanup of the relay and history on failure paths, `runHostPipe`
+    socket removal.
+  - `probe.sh` prints one `n/a` line when the feature is off; the spec says
+    one per line.
+- **Isolated state and the run archive**
+  (`2026-12-04-sandbox-isolated-state-design.md`):
+  - `--token-auth` with `--isolated-state` is accepted (claude, `/home/node`
+    root) but neither documented nor tested.
+  - Overlapping runs of one task can archive each other's proxy and host-pipe
+    logs, which are keyed by task id.
+  - `HARNESS_SANDBOX_REAPER_RM_SECONDS=0` makes the reaper never remove the
+    container.
+  - No Go test asserts that nothing is written without `--capture`.
+- **Firecracker stage 1** (`2026-12-05-sandbox-firecracker-runtime-design.md`):
+  - Empty argv elements are dropped in the run config (`bash -c ''`).
+  - The refusal of an unreadable worktree entry comes after the netns and the
+    proxy are up, exits 1, and is missing from the documented refusal list.
+  - The refusal of a `NoWorktree` task comes after the run archive and
+    `--writable` directories are made.
+  - A signal while the netns or the disks are being built waits until the
+    guest is awaited.
+  - Rootfs images of older sandbox images are never pruned (GBs each).
+  - The rootfs image is renamed into place without an fsync.
+  - No upper bound is checked on the vCPU count.
+  - Stopping a runner's unit SIGTERMs firecracker together with `sandbox-vm`
+    (`KillMode=control-group`); the rescue covers it, but it is not measured.
 
-**Shape.** Start each host task in a cgroup of its own with a `MemoryMax`
-(e.g. a transient `systemd-run --user --scope` unit, where systemd is
-available), so an OOM kill ends that task and a task's use is readable on its
-own. It is independent of how many runners a machine runs.
-
-**Why deferred.** Found while weighing slot isolation for "One runner per
-machine" above. It needs a limit the operator chooses (per runner? per
-agent profile?) and has no equivalent on Windows runners.
+**Why deferred.** Each was graded by its effect on a person using the feature
+and found minor: no data loss and no break of confinement (those were fixed
+before landing). The Firecracker rootfs pruning is the one with a steady cost
+(disk), and it grows with every image rebuild.
