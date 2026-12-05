@@ -11,7 +11,9 @@ import (
 
 type logBuf struct{ lines []string }
 
-func (l *logBuf) log(format string, args ...any) { l.lines = append(l.lines, fmt.Sprintf(format, args...)) }
+func (l *logBuf) log(format string, args ...any) {
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+}
 
 func (l *logBuf) has(sub string) bool {
 	for _, s := range l.lines {
