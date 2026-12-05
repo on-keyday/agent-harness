@@ -900,9 +900,12 @@ ruling R9 of `2026-12-05-sandbox-firecracker-stage1.md`.
 - **Keep it.** Right if a crash during a run that wrote a file over 256 MiB
   stays rare.
 
-**Why deferred. ON HOLD (operator, 2026-12-05).** Stage 1 runs only the bash
-agent, and no lost file has been seen. Revisit when one is, or with stage 2,
-when other agents run in the VM.
+**Why deferred. DECIDED (operator, 2026-12-06): keep the cap.** Weighed again
+once claude, pi and opencode ran in the VM (stage 2b): fuse2fs would remove the
+cap and the dump with its free-space check and watchdog, but bring a FUSE mount
+in the user namespace, an abort for a stuck daemon, a package (`core/fuse2fs`,
+not installed here) and the debugfs path kept for hosts without it, so the code
+would not get simpler. No lost file has been seen. Revisit when one is.
 
 ---
 
