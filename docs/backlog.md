@@ -803,9 +803,9 @@ remove.
 `2026-12-05-sandbox-firecracker-runtime-design.md` §4.4–4.6): the guest gets the
 repository's `.git` on a read-only disk, so nothing can be committed there,
 and the sync back refuses every path under `.git`. Its price is the same one
-the shape above pays: the agent cannot commit. It runs only the bash agent
-so far (stage 2a), so for the other agents the podman runtimes, and this
-entry, remain.
+the shape above pays: the agent cannot commit. It runs bash, claude, pi and
+opencode so far (stage 2b), so for codex, agy and kiro the podman runtimes,
+and this entry, remain.
 
 **Why deferred.** Found while working out where accident prevention ends and
 a hostile agent begins (authz gate findings, 2026-12-03). Today's sandboxed

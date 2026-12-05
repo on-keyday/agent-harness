@@ -295,14 +295,15 @@ handles it: after a failed removal it kills the container's `State.Pid` (the
 then `removed` to `${TMPDIR:-/tmp}/sandbox-reaper.log`. By hand:
 `podman unshare kill -9 $(podman inspect -f '{{.State.Pid}}' <container>)`.
 
-## Firecracker runtime (`--runtime=firecracker`, opt-in, stage 2a: bash with harness-cli)
+## Firecracker runtime (`--runtime=firecracker`, opt-in, stage 2b: bash, claude, pi, opencode)
 
 `--agent-arg --runtime=firecracker` runs the task in a Firecracker microVM of
 its own instead of a container: its own kernel, its disks made per run, and
 egress filtered outside the guest. It is rootless: the VM, its network and
 the CONNECT proxy run in a user and network namespace of the run's own.
-It runs the `bash` agent only so far, with harness-cli bridged in as under
-the other runtimes (`--omit-harness-cli` drops it). Design:
+It runs the `bash`, `claude`, `pi` and `opencode` agents so far, with
+harness-cli bridged in as under the other runtimes (`--omit-harness-cli`
+drops it). Design:
 `docs/superpowers/specs/2026-12-05-sandbox-firecracker-runtime-design.md`.
 
 **Install.** Take the Firecracker release binary
@@ -367,6 +368,43 @@ leaves (measured). A server at the host's default gateway address is not
 forwarded either (`sandbox-vm` warns): pasta maps that address to the host's
 loopback. `HARNESS_PROXY_VIA_RUNNER` is not supported, as under podman.
 
+**Agents and their state.** The agent's program is the host's (claude's
+binary, opencode's, pi's whole package), on the same program disk as
+harness-cli. Its state is a disk of its own, made per run and mounted at the
+agent's home; it holds copies only, and nothing on it comes back to the host:
+- **default:** claude and pi get what credential injection gives a container
+  (claude: copies of `~/.claude.json` and `settings.json`, `CLAUDE.md`,
+  `skills/`, `agents/`, `commands/`, `hooks/`, `plugins/`; pi: `settings.json`,
+  `agent/bin` and the generated `models.json`), and no conversation store and
+  no credential. opencode gets `~/.config/opencode`, `~/.cache/opencode`,
+  `~/.local/state/opencode` and its login, `~/.local/share/opencode/auth.json`
+  when there is one, and none of its sessions (`opencode.db`, `storage/`,
+  `snapshot/`).
+- **`--isolated-state`:** the seed only, as for a container; the credential
+  is the seed's unless `--inject-auth` is passed too.
+
+Symlinks in what is copied are followed; one that leads nowhere stops the
+run, and so does more than 4 GiB to copy (the largest entry is named). The
+runner log adds `firecracker: state disk from <n> entries, <m> MiB`, and the
+summary reads `history=none` (`isolated` with the flag) and, for opencode,
+`auth=copy`. A conversation never enters the VM, so resume arguments
+(`--continue`, `--resume`, …) exit 2.
+
+**Credential injection.** As for a container, claude and pi never hold their
+credential: the proxy in the run's network namespace serves the injector
+beside itself, on `169.254.200.1:18081`, the only other port the guest
+reaches. claude's requests go on to the host relay (its socket bound into the
+proxy's jail); pi's key reaches the proxy from the wrapper's environment by
+name, never through a file, and leaves `sandbox-vm`'s environment before
+anything else starts. The proxy's jail gets the host's CA bundle, read-only,
+for pi's provider.
+
+**The run archive.** With `--isolated-state` and `HARNESS_SANDBOX_RUN_ARCHIVE`,
+the reaper reads the state disk out (with the rescue's bounds: a file over
+256 MiB is left out and listed in `skipped.txt`) into `state.tar`; if that
+fails the disk itself is kept as `state.ext4`. Read either; do not run what
+is in them.
+
 **Cancel and rescue.** When the session is ended, the guest stops the agent
 (SIGHUP, up to 300 ms, then SIGKILL) and sends its changes back at once
 (measured before that stop step was added: 20 files in 53 ms). If the VM is
@@ -390,7 +428,7 @@ the guest (and the guest's later version of it is then a conflict), and
 `pull`/`diff` show what has come back so far, which in stage 1 is nothing
 until the session ends.
 
-**Refused (exit 2) so far:** any agent but bash;
+**Refused (exit 2) so far:** codex, agy, kiro; resume arguments;
 `--mount-auth`, `--token-auth`, `--history-window`, `--memory-seed`,
 `--toolchain`; `HARNESS_SANDBOX_HOST_HTTP`; `--firewall`, `--no-firewall`;
 NoWorktree tasks.
@@ -413,6 +451,19 @@ dummy's runner (a one-shot that ran the wrapper), the guest's harness-cli
 authenticated as that task. A changed harness-cli built a new
 program disk and kept the old one. The first run, building the program disk,
 took 17 s through the wrapper.
+
+Measured 2026-12-06 for the agents, through the wrapper: a claude one-shot
+(`--model haiku`, `stream-json`) returned 21 lines, every one JSON, ending in
+a successful result, its requests `INJECT POST … /v1/messages -> 200` through
+the relay, and no `.credentials.json` in the guest; an interactive claude
+opened without the trust dialog, ran a command and rewrote `~/.claude.json`;
+a pi one-shot answered through the injector (`INJECT POST openrouter.ai … ->
+200`); `opencode run` answered and created `opencode.db` in the guest; claude
+with `--isolated-state --inject-auth` and an archive left `state.tar` holding
+the run's conversation; through a dummy harness's runner, a claude in the VM
+answered with its own task id from the bridged harness-cli. A host hook whose
+script lives outside the copied directories fails in the VM, as it does in a
+container (`docs/backlog.md`).
 
 ## History window (`--history-window`, claude / pi / codex, opt-in)
 
