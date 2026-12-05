@@ -1,0 +1,91 @@
+//go:build linux
+
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func testConfig() RunConfig {
+	return RunConfig{RunDir: "/r", Worktree: "/home/u/repo/.harness-worktrees/t", GitCommon: "/home/u/repo/.git",
+		Kernel: "/k/vmlinux", Firecracker: "/fc/firecracker", Rootfs: "/c/rootfs-x.ext4", ProxyBin: "/b/proxy",
+		ProxyLog: "/l/proxy.log", RescueDir: "/s/rescue/t", TaskID: "t", ProxyEnv: []string{"SANDBOX_PROXY_ALLOW=a.example"},
+		Env: []string{"TERM=xterm"}, Argv: []string{"/bin/bash"}, UID: 1000, GID: 1000, Vcpus: 2, MemMiB: 3072,
+		ProxyPort: 18080, Home: "/home/node", ByteLimit: 2 << 30}
+}
+
+func TestFirecrackerConfigShape(t *testing.T) {
+	b, err := firecrackerConfig(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Boot struct {
+			Kernel string `json:"kernel_image_path"`
+			Args   string `json:"boot_args"`
+		} `json:"boot-source"`
+		Drives []struct {
+			ID   string `json:"drive_id"`
+			Path string `json:"path_on_host"`
+			Root bool   `json:"is_root_device"`
+			RO   bool   `json:"is_read_only"`
+		} `json:"drives"`
+		Machine struct {
+			Vcpus int `json:"vcpu_count"`
+			Mem   int `json:"mem_size_mib"`
+		} `json:"machine-config"`
+		Net []struct {
+			Dev string `json:"host_dev_name"`
+		} `json:"network-interfaces"`
+		Vsock struct {
+			CID  int    `json:"guest_cid"`
+			Path string `json:"uds_path"`
+		} `json:"vsock"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Boot.Kernel != "/kernel" || v.Boot.Args != "console=ttyS0 reboot=k panic=1 pci=off quiet init=/sbin/sandbox-vm-init" {
+		t.Fatalf("boot %+v", v.Boot)
+	}
+	want := []struct {
+		path     string
+		root, ro bool
+	}{{"/disks/rootfs.ext4", true, true}, {"/disks/worktree.ext4", false, false}, {"/disks/git.ext4", false, true}}
+	if len(v.Drives) != 3 {
+		t.Fatalf("drives %+v", v.Drives)
+	}
+	for i, w := range want {
+		d := v.Drives[i]
+		if d.Path != w.path || d.Root != w.root || d.RO != w.ro {
+			t.Fatalf("drive %d = %+v, want %+v", i, d, w)
+		}
+	}
+	if v.Machine.Vcpus != 2 || v.Machine.Mem != 3072 || len(v.Net) != 1 || v.Net[0].Dev != "tap0" ||
+		v.Vsock.CID != 3 || v.Vsock.Path != "/run/vsock/v.sock" {
+		t.Fatalf("machine %+v net %+v vsock %+v", v.Machine, v.Net, v.Vsock)
+	}
+}
+
+func TestManifestFromConfig(t *testing.T) {
+	c := testConfig()
+	c.Writable = []string{"src"}
+	m := manifestFor(c, true, 30, 100)
+	env := strings.Join(m.Env, "\n")
+	for _, want := range []string{"TERM=xterm", "HTTPS_PROXY=http://172.16.0.1:18080", "https_proxy=http://172.16.0.1:18080",
+		"HTTP_PROXY=http://172.16.0.1:18080", "http_proxy=http://172.16.0.1:18080", "NO_PROXY=", "no_proxy="} {
+		if !strings.Contains("\n"+env+"\n", "\n"+want+"\n") {
+			t.Fatalf("env lacks %q:\n%s", want, env)
+		}
+	}
+	if len(m.Mounts) != 2 || m.Mounts[0].Device != "/dev/vdb" || m.Mounts[0].Path != c.Worktree || m.Mounts[0].ReadOnly ||
+		m.Mounts[1].Device != "/dev/vdc" || m.Mounts[1].Path != c.GitCommon || !m.Mounts[1].ReadOnly {
+		t.Fatalf("mounts %+v", m.Mounts)
+	}
+	if m.Cwd != c.Worktree || m.Addr != "172.16.0.2/30" || m.Gateway != "172.16.0.1" || !m.TTY || m.Rows != 30 || m.Cols != 100 ||
+		m.UID != 1000 || m.Home != "/home/node" || m.Writable[0] != "src" {
+		t.Fatalf("manifest %+v", m)
+	}
+}

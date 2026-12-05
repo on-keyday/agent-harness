@@ -1,0 +1,222 @@
+//go:build linux
+
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/on-keyday/agent-harness/sandboxvm"
+	"golang.org/x/term"
+)
+
+const guestPort = 1024 // the guest dials CID 2 port 1024: <uds_path>_1024
+
+// runMain is `sandbox-vm run --config FILE`: the whole run, in the
+// foreground of the runner's terminal (the wrapper execs it). It exits with
+// the agent's exit code.
+func runMain(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	cfgPath := fs.String("config", "", "the run config (JSON)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	c, err := loadConfig(*cfgPath)
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	code, err := runVM(c, self)
+	if err != nil {
+		return err
+	}
+	os.Exit(code)
+	return nil
+}
+
+// runVM starts everything for c and relays until the guest exits. Every child
+// stays in this process's group, which <RunDir>/pgid names for the reaper.
+func runVM(c RunConfig, self string) (int, error) {
+	if err := os.WriteFile(filepath.Join(c.RunDir, "pgid"), []byte(strconv.Itoa(syscall.Getpgrp())+"\n"), 0o600); err != nil {
+		return 0, err
+	}
+	var cleanup []func()
+	defer func() {
+		for i := len(cleanup) - 1; i >= 0; i-- {
+			cleanup[i]()
+		}
+	}()
+	n, err := startNetns(c.RunDir, self)
+	if err != nil {
+		return 0, err
+	}
+	cleanup = append(cleanup, n.Close)
+	if err := n.setup(c.ProxyPort); err != nil {
+		return 0, err
+	}
+	proxy, err := startProxy(n, c.RunDir, self, c.ProxyBin, c.ProxyLog, c.ProxyEnv, c.ProxyPort)
+	if err != nil {
+		return 0, err
+	}
+	cleanup = append(cleanup, func() { proxy.Process.Kill(); proxy.Wait() })
+
+	wtImg, gitImg, rec, err := makeDisks(c)
+	if err != nil {
+		return 0, err
+	}
+	vmJSON, err := firecrackerConfig(c)
+	if err != nil {
+		return 0, err
+	}
+	vmPath := filepath.Join(c.RunDir, "vm.json")
+	if err := os.WriteFile(vmPath, vmJSON, 0o600); err != nil {
+		return 0, err
+	}
+	vsockDir := filepath.Join(c.RunDir, "vsock")
+	if err := os.MkdirAll(vsockDir, 0o700); err != nil {
+		return 0, err
+	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(vsockDir, "v.sock_"+strconv.Itoa(guestPort)), Net: "unix"})
+	if err != nil {
+		return 0, err
+	}
+	defer ln.Close()
+
+	fcLog := filepath.Join(c.RunDir, "firecracker.log")
+	logf, err := os.OpenFile(fcLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	fcRoot := filepath.Join(c.RunDir, "fc-root")
+	if err := os.MkdirAll(fcRoot, 0o700); err != nil {
+		return 0, err
+	}
+	fc := n.command("unshare", "--mount", "--propagation", "private", self, "jail", "--root", fcRoot,
+		"--bind", c.Firecracker+":/firecracker:ro",
+		"--bind", c.Kernel+":"+jailKernel+":ro",
+		"--bind", c.Rootfs+":"+jailRootfs+":ro",
+		"--bind", wtImg+":"+jailWorktree,
+		"--bind", gitImg+":"+jailGit+":ro",
+		"--bind", vmPath+":/vm.json:ro",
+		"--bind", vsockDir+":"+jailVsockDir,
+		"--dev", "/dev/kvm:/dev/kvm",
+		"--dev", "/dev/net/tun:/dev/net/tun",
+		"--", "/firecracker", "--no-api", "--config-file", "/vm.json")
+	fc.Env = []string{"PATH=" + os.Getenv("PATH"), "SANDBOX_VM_TEST_MAIN=" + os.Getenv("SANDBOX_VM_TEST_MAIN")}
+	fc.Stdout, fc.Stderr = logf, logf
+	if err := fc.Start(); err != nil {
+		logf.Close()
+		return 0, fmt.Errorf("firecracker: %w", err)
+	}
+	logf.Close()
+	fcDone := make(chan struct{})
+	go func() { fc.Wait(); close(fcDone) }()
+	cleanup = append(cleanup, func() {
+		fc.Process.Kill()
+		<-fcDone
+	})
+
+	conn, err := accept(ln, 30*time.Second, fcDone)
+	if err != nil {
+		return 0, fmt.Errorf("the guest did not connect: %v (firecracker log: %s)", err, lastLine(fcLog))
+	}
+	defer conn.Close()
+	// Every child is running: from here on this process writes only in the
+	// worktree and the run directory (spec §4.3, the sync receiver).
+	if err := restrictWrites([]string{c.Worktree, c.RunDir}); err != nil {
+		return 0, err
+	}
+
+	stdinFd := int(os.Stdin.Fd())
+	tty := term.IsTerminal(stdinFd)
+	var rows, cols uint16
+	var winch chan [2]uint16
+	if tty {
+		if w, h, err := term.GetSize(stdinFd); err == nil {
+			cols, rows = uint16(w), uint16(h)
+		}
+		if old, err := term.MakeRaw(stdinFd); err == nil {
+			defer term.Restore(stdinFd, old)
+		}
+		winch = make(chan [2]uint16, 4)
+		sig := make(chan os.Signal, 4)
+		signal.Notify(sig, syscall.SIGWINCH)
+		defer signal.Stop(sig)
+		go func() {
+			for range sig {
+				if w, h, err := term.GetSize(stdinFd); err == nil {
+					winch <- [2]uint16{uint16(h), uint16(w)}
+				}
+			}
+		}()
+	}
+	m := manifestFor(c, tty, rows, cols)
+	if err := sendManifest(conn, m, rec); err != nil {
+		return 0, err
+	}
+	recv := &sandboxvm.Receiver{Worktree: c.Worktree, Record: rec, Writable: c.Writable, Limit: c.ByteLimit,
+		Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "[sandbox-vm] "+f+"\r\n", a...) }}
+	code, synced, err := relay(conn, os.Stdin, os.Stdout, os.Stderr, winch, recv)
+	// The guest flushes its disks and reboots after Exit; killing the VM
+	// first would lose what it had not yet written (the rescue reads the
+	// image).
+	select {
+	case <-fcDone:
+	case <-time.After(5 * time.Second):
+	}
+	if synced {
+		os.WriteFile(filepath.Join(c.RunDir, "synced"), nil, 0o600)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return code, nil
+}
+
+func sendManifest(conn net.Conn, m sandboxvm.Manifest, rec sandboxvm.Record) error {
+	b, err := jsonMarshal(m)
+	if err != nil {
+		return err
+	}
+	if err := sandboxvm.WriteFrame(conn, sandboxvm.FrameManifest, b); err != nil {
+		return err
+	}
+	chunks, err := sandboxvm.EncodeRecordChunks(rec)
+	if err != nil {
+		return err
+	}
+	for _, ch := range chunks {
+		if err := sandboxvm.WriteFrame(conn, sandboxvm.FrameRecord, ch); err != nil {
+			return err
+		}
+	}
+	return sandboxvm.WriteFrame(conn, sandboxvm.FrameRecordDone, nil)
+}
+
+// accept waits for the guest, or for firecracker to end, or the timeout.
+func accept(ln *net.UnixListener, timeout time.Duration, fcDone <-chan struct{}) (net.Conn, error) {
+	type res struct {
+		c   net.Conn
+		err error
+	}
+	ch := make(chan res, 1)
+	ln.SetDeadline(time.Now().Add(timeout))
+	go func() { c, err := ln.Accept(); ch <- res{c, err} }()
+	select {
+	case r := <-ch:
+		return r.c, r.err
+	case <-fcDone:
+		return nil, errors.New("firecracker exited")
+	}
+}

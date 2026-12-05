@@ -32,6 +32,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "sandbox-vm-init: runs only as the guest's PID 1")
 		os.Exit(2)
 	}
+	// The kernel starts init with no PATH; the helpers it runs (ip) and the
+	// agent's own lookups need one.
+	os.Setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	r := &reaper{done: map[int]int{}}
 	r.cond = sync.NewCond(&r.mu)
 	go r.loop()
@@ -199,6 +202,11 @@ func mountDisks(ms []sandboxvm.Mount) error {
 		}
 		if err := unix.Mount(m.Device, m.Path, "ext4", flags, data); err != nil {
 			return fmt.Errorf("mount %s on %s: %w", m.Device, m.Path, err)
+		}
+		if !m.ReadOnly {
+			// mkfs.ext4 made it; the host's tree has none, and the sync
+			// would otherwise bring it back.
+			os.Remove(m.Path + "/lost+found")
 		}
 	}
 	return nil

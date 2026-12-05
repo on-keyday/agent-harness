@@ -26,6 +26,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "run":
+		err = runMain(os.Args[2:])
 	case "rootfs":
 		err = rootfsMain(os.Args[2:])
 	case "jail":
