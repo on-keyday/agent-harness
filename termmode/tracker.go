@@ -1,5 +1,8 @@
-// Package termmode follows the DEC private modes, and the kitty keyboard
-// protocol's flag stack, a terminal program sets in its output. It is shared by the two places that have to know them without being a
+// Package termmode follows the terminal state a program sets in its output and
+// a terminal would otherwise forget on a replay that lacks the setting
+// sequence: the DEC private modes, the kitty keyboard flag stack, the keypad
+// mode, modifyOtherKeys, the cursor style, charset designations and the
+// palette. It is shared by the two places that have to know them without being a
 // terminal: the server, which replays a session to a client that starts from
 // defaults, and the runner, which types into an agent and has to know how the
 // agent wants input delivered.
@@ -8,6 +11,7 @@ package termmode
 import (
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -48,11 +52,26 @@ type Tracker struct {
 	kitty     []int
 	kittyBase int
 
+	// The rest of the state a replay has to restore, none of it a DEC private
+	// mode (see Modes for how each is re-emitted). Zero values are the
+	// terminal's defaults and are never emitted.
+	keypadApp   bool           // ESC = (DECKPAM) / ESC > (DECKPNM)
+	otherKeys   int            // modifyOtherKeys level, CSI > 4 ; n m
+	cursorStyle int            // DECSCUSR, CSI n SP q
+	g0, g1      string         // charset designations after ESC ( / ESC ); "" = B (ASCII)
+	shiftOut    bool           // SO (G1 invoked) / SI
+	palette     map[int]string // OSC 4 entries by index
+	dynColor    [3]string      // OSC 10 / 11 / 12: foreground, background, cursor
+
 	// Incremental parser state. It persists across Feed calls so a sequence
 	// split across two frames is still recognised at the boundary.
 	st     parseState
 	params []byte
-	intro  byte // '>', '<' or '=' for a kitty keyboard sequence in stCSIKitty
+	intro  byte   // '>', '<' or '=' for a kitty keyboard sequence in stCSIKitty
+	inter  []byte // intermediate bytes of a plain CSI, or of a charset designation
+	slot   byte   // '(' or ')' in stEscCharset
+	osc    []byte // an OSC's payload while it is collected
+	oscBig bool   // the OSC outgrew maxOSC and is being skipped
 }
 
 type parseState int
@@ -64,7 +83,15 @@ const (
 	stCSIIgnore
 	stCSIPrivate
 	stCSIKitty // after ESC [ > / < / =: collecting params for a possible kitty 'u'
+	stCSIPlain // a non-private CSI with parameters or intermediates (DECSCUSR is one)
+	stEscCharset
+	stOSC
+	stOSCEsc // ESC inside an OSC: ST if '\' follows
 )
+
+// maxOSC caps a recorded OSC. A palette entry is a few dozen bytes; anything
+// longer is skipped to its terminator rather than kept.
+const maxOSC = 256
 
 // maxModeParams caps the accumulated parameter bytes; malformed/oversized input
 // resyncs to NORMAL rather than growing without bound.
@@ -96,76 +123,257 @@ func (t *Tracker) Feed(payload []byte) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, b := range payload {
-		switch t.st {
-		case stNormal:
-			if b == 0x1b {
-				t.st = stEsc
+		t.feedByte(b)
+	}
+}
+
+// feedByte advances the parser by one byte. Caller holds t.mu.
+func (t *Tracker) feedByte(b byte) {
+	switch t.st {
+	case stNormal:
+		switch b {
+		case 0x1b:
+			t.st = stEsc
+		case 0x0e: // SO
+			t.shiftOut = true
+		case 0x0f: // SI
+			t.shiftOut = false
+		}
+	case stEsc:
+		switch b {
+		case '[':
+			t.st = stCSI
+		case ']':
+			t.st = stOSC
+			t.osc = t.osc[:0]
+			t.oscBig = false
+		case '(', ')':
+			t.st = stEscCharset
+			t.slot = b
+			t.inter = t.inter[:0]
+		case '=':
+			t.keypadApp = true
+			t.st = stNormal
+		case '>':
+			t.keypadApp = false
+			t.st = stNormal
+		case 0x1b:
+			// ESC ESC: keep waiting for the intro byte.
+		default:
+			t.st = stNormal
+		}
+	case stEscCharset:
+		switch {
+		case b >= 0x20 && b <= 0x2f && len(t.inter) < 2:
+			t.inter = append(t.inter, b)
+		case b >= 0x30 && b <= 0x7e:
+			d := string(t.inter) + string(b)
+			if d == "B" {
+				d = ""
 			}
-		case stEsc:
-			switch b {
-			case '[':
-				t.st = stCSI
-			case 0x1b:
-				// ESC ESC: keep waiting for the intro byte.
-			default:
-				t.st = stNormal
+			if t.slot == '(' {
+				t.g0 = d
+			} else {
+				t.g1 = d
 			}
-		case stCSI:
-			switch {
-			case b == '?':
-				t.st = stCSIPrivate
-				t.params = t.params[:0]
-			case b == '>' || b == '<' || b == '=':
-				t.st = stCSIKitty
-				t.intro = b
-				t.params = t.params[:0]
-			case b >= 0x40 && b <= 0x7e:
-				t.st = stNormal // a parameterless non-private CSI ended
-			default:
-				t.st = stCSIIgnore // non-private CSI: skip to its final byte
-			}
-		case stCSIIgnore:
-			if b >= 0x40 && b <= 0x7e {
-				t.st = stNormal
-			}
-		case stCSIKitty:
-			switch {
-			case (b >= '0' && b <= '9') || b == ';':
-				if len(t.params) >= maxModeParams {
-					t.st = stNormal
-					t.params = t.params[:0]
-				} else {
-					t.params = append(t.params, b)
-				}
-			case b == 'u':
-				t.applyKitty()
-				t.st = stNormal
-				t.params = t.params[:0]
-			case b >= 0x40 && b <= 0x7e: // another final (ESC[>4;1m modifyOtherKeys, ESC[>c …)
-				t.st = stNormal
-				t.params = t.params[:0]
-			default:
-				t.st = stCSIIgnore
-				t.params = t.params[:0]
-			}
-		case stCSIPrivate:
-			switch {
-			case (b >= '0' && b <= '9') || b == ';':
-				if len(t.params) >= maxModeParams {
-					t.st = stNormal
-					t.params = t.params[:0]
-				} else {
-					t.params = append(t.params, b)
-				}
-			case b == 'h' || b == 'l':
-				t.applyParams(b == 'h')
-				t.st = stNormal
-				t.params = t.params[:0]
-			default: // any other final byte (e.g. ESC[?...$p query): ignore
-				t.st = stNormal
-				t.params = t.params[:0]
+			t.st = stNormal
+		default:
+			t.st = stNormal
+		}
+	case stOSC:
+		switch b {
+		case 0x07:
+			t.applyOSC()
+			t.st = stNormal
+		case 0x1b:
+			t.st = stOSCEsc
+		default:
+			if len(t.osc) >= maxOSC {
+				t.oscBig = true
+			} else if !t.oscBig {
+				t.osc = append(t.osc, b)
 			}
 		}
+	case stOSCEsc:
+		if b == '\\' {
+			t.applyOSC()
+			t.st = stNormal
+			return
+		}
+		// An ESC that does not start ST aborts the OSC and begins a new
+		// sequence of its own.
+		t.st = stEsc
+		t.feedByte(b)
+	case stCSI:
+		switch {
+		case b == '?':
+			t.st = stCSIPrivate
+			t.params = t.params[:0]
+		case b == '>' || b == '<' || b == '=':
+			t.st = stCSIKitty
+			t.intro = b
+			t.params = t.params[:0]
+		case (b >= '0' && b <= '9') || b == ';':
+			t.st = stCSIPlain
+			t.params = append(t.params[:0], b)
+			t.inter = t.inter[:0]
+		case b >= 0x20 && b <= 0x2f:
+			t.st = stCSIPlain
+			t.params = t.params[:0]
+			t.inter = append(t.inter[:0], b)
+		case b >= 0x40 && b <= 0x7e:
+			t.st = stNormal // a parameterless non-private CSI ended
+		default:
+			t.st = stCSIIgnore // non-private CSI: skip to its final byte
+		}
+	case stCSIPlain:
+		switch {
+		case ((b >= '0' && b <= '9') || b == ';') && len(t.inter) == 0:
+			if len(t.params) >= maxModeParams {
+				t.st = stCSIIgnore
+			} else {
+				t.params = append(t.params, b)
+			}
+		case b >= 0x20 && b <= 0x2f && len(t.inter) < 2:
+			t.inter = append(t.inter, b)
+		case b >= 0x40 && b <= 0x7e:
+			if b == 'q' && string(t.inter) == " " {
+				t.cursorStyle = firstParam(t.params, 0)
+			}
+			t.st = stNormal
+			t.params = t.params[:0]
+		default:
+			t.st = stCSIIgnore
+		}
+	case stCSIIgnore:
+		if b >= 0x40 && b <= 0x7e {
+			t.st = stNormal
+		}
+	case stCSIKitty:
+		switch {
+		case (b >= '0' && b <= '9') || b == ';':
+			if len(t.params) >= maxModeParams {
+				t.st = stNormal
+				t.params = t.params[:0]
+			} else {
+				t.params = append(t.params, b)
+			}
+		case b == 'u':
+			t.applyKitty()
+			t.st = stNormal
+			t.params = t.params[:0]
+		case b == 'm' && t.intro == '>':
+			// XTMODKEYS: CSI > Pp ; Pv m. Resource 4 is modifyOtherKeys;
+			// an absent value resets it.
+			if nums := paramList(t.params); len(nums) > 0 && nums[0] == 4 {
+				v := 0
+				if len(nums) > 1 && nums[1] > 0 {
+					v = nums[1]
+				}
+				t.otherKeys = v
+			}
+			t.st = stNormal
+			t.params = t.params[:0]
+		case b >= 0x40 && b <= 0x7e: // another final (ESC[>c …)
+			t.st = stNormal
+			t.params = t.params[:0]
+		default:
+			t.st = stCSIIgnore
+			t.params = t.params[:0]
+		}
+	case stCSIPrivate:
+		switch {
+		case (b >= '0' && b <= '9') || b == ';':
+			if len(t.params) >= maxModeParams {
+				t.st = stNormal
+				t.params = t.params[:0]
+			} else {
+				t.params = append(t.params, b)
+			}
+		case b == 'h' || b == 'l':
+			t.applyParams(b == 'h')
+			t.st = stNormal
+			t.params = t.params[:0]
+		default: // any other final byte (e.g. ESC[?...$p query): ignore
+			t.st = stNormal
+			t.params = t.params[:0]
+		}
+	}
+}
+
+// paramList splits ';'-separated decimal parameters; an empty one is -1.
+func paramList(p []byte) []int {
+	var nums []int
+	start := 0
+	for i := 0; i <= len(p); i++ {
+		if i == len(p) || p[i] == ';' {
+			n := -1
+			if i > start {
+				if v, err := strconv.Atoi(string(p[start:i])); err == nil {
+					n = v
+				}
+			}
+			nums = append(nums, n)
+			start = i + 1
+		}
+	}
+	return nums
+}
+
+// firstParam is the first parameter, or def when absent.
+func firstParam(p []byte, def int) int {
+	if nums := paramList(p); len(nums) > 0 && nums[0] >= 0 {
+		return nums[0]
+	}
+	return def
+}
+
+// applyOSC records the palette state an OSC sets or resets; every other OSC,
+// and one too long to keep, is ignored. Caller holds t.mu.
+func (t *Tracker) applyOSC() {
+	if t.oscBig {
+		return
+	}
+	parts := strings.Split(string(t.osc), ";")
+	ps, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return
+	}
+	args := parts[1:]
+	switch {
+	case ps == 4:
+		for i := 0; i+1 < len(args); i += 2 {
+			idx, err := strconv.Atoi(args[i])
+			if err != nil || args[i+1] == "?" {
+				continue
+			}
+			if t.palette == nil {
+				t.palette = make(map[int]string)
+			}
+			t.palette[idx] = args[i+1]
+		}
+	case ps == 104:
+		if len(args) == 0 || (len(args) == 1 && args[0] == "") {
+			t.palette = nil
+			return
+		}
+		for _, a := range args {
+			if idx, err := strconv.Atoi(a); err == nil {
+				delete(t.palette, idx)
+			}
+		}
+	case ps >= 10 && ps <= 12:
+		// Each further parameter sets the next dynamic colour (xterm).
+		for i, a := range args {
+			if ps+i > 12 {
+				break
+			}
+			if a != "?" {
+				t.dynColor[ps+i-10] = a
+			}
+		}
+	case ps >= 110 && ps <= 112:
+		t.dynColor[ps-110] = ""
 	}
 }
 
@@ -357,6 +565,39 @@ func (t *Tracker) appendModesLocked(out []byte) []byte {
 		out = append(out, "\x1b[>"+strconv.Itoa(t.kitty[len(t.kitty)-1])+"u"...)
 	case len(t.kitty) == 0 && t.kittyBase != 0:
 		out = append(out, "\x1b[="+strconv.Itoa(t.kittyBase)+";1u"...)
+	}
+	// Then the state that is not a DEC mode, each only when it differs from
+	// the terminal's default, in a fixed order for determinism.
+	if t.keypadApp {
+		out = append(out, "\x1b="...)
+	}
+	if t.otherKeys != 0 {
+		out = append(out, "\x1b[>4;"+strconv.Itoa(t.otherKeys)+"m"...)
+	}
+	if t.cursorStyle != 0 {
+		out = append(out, "\x1b["+strconv.Itoa(t.cursorStyle)+" q"...)
+	}
+	if t.g0 != "" {
+		out = append(out, "\x1b("+t.g0...)
+	}
+	if t.g1 != "" {
+		out = append(out, "\x1b)"+t.g1...)
+	}
+	if t.shiftOut {
+		out = append(out, 0x0e)
+	}
+	idx := make([]int, 0, len(t.palette))
+	for i := range t.palette {
+		idx = append(idx, i)
+	}
+	sort.Ints(idx)
+	for _, i := range idx {
+		out = append(out, "\x1b]4;"+strconv.Itoa(i)+";"+t.palette[i]+"\x07"...)
+	}
+	for i, c := range t.dynColor {
+		if c != "" {
+			out = append(out, "\x1b]"+strconv.Itoa(10+i)+";"+c+"\x07"...)
+		}
 	}
 	return out
 }

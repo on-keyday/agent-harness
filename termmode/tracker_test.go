@@ -174,7 +174,9 @@ func TestKittyKeyboard_StackFollowsPushPopSet(t *testing.T) {
 		{"set replaces on top", "\x1b[>5u\x1b[=0;1u", ""},
 		{"set with no push", "\x1b[=1u", "\x1b[=1;1u"},
 		{"query is not a change", "\x1b[>1u\x1b[?u", "\x1b[>1u"},
-		{"modifyOtherKeys is not kitty", "\x1b[>4;1m", ""},
+		// Restored as itself (D7 of the low-bandwidth attach design), never
+		// as a kitty push.
+		{"modifyOtherKeys is not kitty", "\x1b[>4;1m", "\x1b[>4;1m"},
 		{"split across feeds", "\x1b[>|5u", "\x1b[>5u"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
