@@ -572,6 +572,15 @@ func (m *SessionMux) heldCapture() []byte {
 // session with no terminal. A held capture ends with it, and so does every
 // attach's replay.
 func (m *SessionMux) screenTail() []byte {
+	if p := m.screenTailPayload(); len(p) > 0 {
+		return encodeSynthFrame(p)
+	}
+	return nil
+}
+
+// screenTailPayload is screenTail's bytes before framing, for a recording
+// segment's head (synthEntry frames it there).
+func (m *SessionMux) screenTailPayload() []byte {
 	if !m.terminal {
 		return nil
 	}
@@ -583,8 +592,7 @@ func (m *SessionMux) screenTail() []byte {
 		return nil
 	}
 	screen := append(rp, m.modes.Modes()...)
-	screen = fmt.Appendf(screen, "\x1b[%d;%dH", y+1, x+1)
-	return encodeSynthFrame(screen)
+	return fmt.Appendf(screen, "\x1b[%d;%dH", y+1, x+1)
 }
 
 func (m *SessionMux) runnerPump() {
@@ -712,16 +720,18 @@ func (m *SessionMux) attachReplay(observer bool, r protocol.AttachReplay, limit 
 	if observer && len(m.lastWinSize) > 0 {
 		out = append(out, m.lastWinSize...)
 	}
-	tail := m.screenTail()
-	if r == protocol.AttachReplay_Screen && len(tail) > 0 {
-		return append(out, tail...), 0
+	if r == protocol.AttachReplay_Screen && m.terminal {
+		return append(out, m.screenTail()...), 0
 	}
 	if pre := m.modes.Preamble(); len(pre) > 0 {
 		out = append(out, encodeSynthFrame(pre)...)
 	}
 	history := capReplayTail(m.clientFrames(m.replaySnapshot()), limit)
 	out = append(out, history...)
-	return append(out, tail...), uint64(len(history))
+	// The screen is read AFTER the history: on the control path live frames
+	// may already be flowing to the client, and a screen read first would be
+	// older than the ring it follows.
+	return append(out, m.screenTail()...), uint64(len(history))
 }
 
 // notifyObservers dispatches the observer-set-changed hook without holding

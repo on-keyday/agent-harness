@@ -224,12 +224,13 @@ func (m *SessionMux) Recording() bool {
 }
 
 // segmentHead is what a segment after a record's first begins with: the size,
-// the terminal modes and a repaint of the screen as it is now — what an attach
-// ends its replay with — so the segment plays alone (A-D23).
+// the terminal modes and the screen as it is now — the screen tail an attach
+// ends its replay with (repaint, the modes it cleared, the cursor) — so the
+// segment plays alone (A-D23).
 func (m *SessionMux) segmentHead(ts int64) []protocol.RecordEntry {
 	head := m.sizeAndModes(ts)
-	if rp := m.screenRepaint(); len(rp) > 0 {
-		head = append(head, synthEntry(ts, rp))
+	if tail := m.screenTailPayload(); len(tail) > 0 {
+		head = append(head, synthEntry(ts, tail))
 	}
 	return head
 }

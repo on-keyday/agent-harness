@@ -243,3 +243,27 @@ func TestHeldCaptureUsesScreenTail(t *testing.T) {
 		t.Fatalf("heldCapture does not end with screenTail:\n hc   %q\n tail %q", hc, tail)
 	}
 }
+
+// A recording segment after the first begins the way an attach ends: the
+// screen, then the modes the repaint cleared, then the cursor. It used to end
+// with the bare repaint, so a segment of an app with autowrap off played back
+// with it on.
+func TestSegmentHeadRestoresAutowrapAfterRepaint(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	runner := newFakeStream(t)
+	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(1<<20), SessionHooks{})
+	feedChunked(t, mux, runner, []byte("\x1b[?7lhello\x1b[3;4H"), 4096)
+	var all strings.Builder
+	for _, e := range mux.segmentHead(1) {
+		all.Write(e.Payload)
+	}
+	s := all.String()
+	i := strings.LastIndex(s, "\x1b[?7")
+	if i < 0 || !strings.HasPrefix(s[i:], "\x1b[?7l") {
+		t.Fatalf("segment head's last autowrap word is %q, want ESC[?7l", s[i:min(i+5, len(s))])
+	}
+	if !strings.HasSuffix(s, "\x1b[3;4H") {
+		t.Fatalf("segment head does not end with the cursor: %q", s[max(0, len(s)-16):])
+	}
+}

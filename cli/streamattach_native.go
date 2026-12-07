@@ -47,9 +47,10 @@ func (c *Client) SessionStreamAttach(ctx context.Context, taskIDHex string, repl
 	go func() { _, _ = io.Copy(errOut, stream.Stderr()) }()
 
 	r := bufio.NewReader(stream.Stdout())
+	cut := replay.Limit > 0 // a capped replay may start mid-line
 	for {
 		line, rerr := r.ReadBytes('\n')
-		if len(line) > 0 {
+		if len(line) > 0 && !dropCapFragment(&cut, line, rerr) {
 			renderStreamLine(line, out, errOut)
 		}
 		if rerr != nil {

@@ -268,15 +268,26 @@ func (s *StreamSession) ReadLine() (StreamLine, error) {
 		if len(line) == 0 {
 			return StreamLine{}, err
 		}
-		out, _ := decodeStreamLine(bytes.TrimRight(line, "\r\n"))
-		if s.cut {
-			s.cut = false
-			if !out.Decoded && err == nil {
-				continue // the fragment a capped replay starts with
-			}
+		if dropCapFragment(&s.cut, line, err) {
+			continue
 		}
+		out, _ := decodeStreamLine(bytes.TrimRight(line, "\r\n"))
 		return out, err
 	}
+}
+
+// dropCapFragment reports whether line is the fragment a capped replay starts
+// with, and must be skipped: the cap is frame-aligned, not line-aligned, so the
+// first line after a capped attach may be the tail of one the cap split. Only
+// the first line is a candidate (*cut is cleared on it), and only when it is
+// not the protocol and not the stream's last (err == nil).
+func dropCapFragment(cut *bool, line []byte, err error) bool {
+	if !*cut {
+		return false
+	}
+	*cut = false
+	out, _ := decodeStreamLine(bytes.TrimRight(line, "\r\n"))
+	return !out.Decoded && err == nil
 }
 
 // ReadStderrLine returns the next line of the AGENT's stderr, which rides its

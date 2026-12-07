@@ -142,3 +142,79 @@ func TestModesRoundTripThroughAFreshTracker(t *testing.T) {
 		t.Fatalf("round trip:\n a = %q\n b = %q", a.Modes(), b.Modes())
 	}
 }
+
+// A palette spec is re-emitted on every attach, so it must not carry anything
+// a terminal would act on: CAN/SUB abort the OSC in a VT parser and C1 ST/CSI
+// (U+009C / U+009B) end it or start a new sequence, which let an app smuggle a
+// live CSI into every later attach. Only a plain colour spec is kept, and only
+// for an index a terminal has.
+func TestPaletteKeepsOnlyPlainSpecsForRealIndices(t *testing.T) {
+	for _, feed := range []string{
+		"\x1b]4;1;rgb:ff/00/00\x18X[31mPWNED\x07",
+		"\x1b]4;1;red\u009c\u009b2J\x07",
+		"\x1b]11;#000\x1a\x07",
+		"\x1b]4;300;red\x07",
+		"\x1b]4;-5;red\x07",
+	} {
+		if got := modesOf(feed); strings.Contains(got, "\x1b]") {
+			t.Errorf("feed %q kept: %q", feed, got)
+		}
+	}
+	if got := modesOf("\x1b]4;255;rgb:01/02/03\x07"); !strings.Contains(got, "\x1b]4;255;rgb:01/02/03\x07") {
+		t.Errorf("index 255 dropped: %q", got)
+	}
+}
+
+// RIS (ESC c, which `reset` sends) forgets everything; DECSTR (CSI ! p) the
+// keypad and charsets. Without it a `reset` in the session was undone on every
+// later attach.
+func TestResetsForgetState(t *testing.T) {
+	all := "\x1b[?2004h\x1b[>1u\x1b=\x1b[>4;2m\x1b[5 q\x1b(0\x1b)0\x0e\x1b]4;1;red\x07\x1b]11;#000\x07"
+	if got := modesOf(all, "\x1bc"); got != "" {
+		t.Errorf("after RIS Modes() = %q, want nothing", got)
+	}
+	got := modesOf(all, "\x1b[!p")
+	for _, gone := range []string{"\x1b=", "\x1b(0", "\x1b)0", "\x0e"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("after DECSTR Modes() = %q still has %q", got, gone)
+		}
+	}
+	if !strings.Contains(got, "\x1b[?2004h") {
+		t.Errorf("DECSTR dropped a DEC mode it does not reset: %q", got)
+	}
+}
+
+// xterm's other ways of turning modifyOtherKeys off.
+func TestModifyOtherKeysOtherResets(t *testing.T) {
+	for _, reset := range []string{"\x1b[>m", "\x1b[>4n"} {
+		if got := modesOf("\x1b[>4;2m", reset); strings.Contains(got, "\x1b[>4") {
+			t.Errorf("after %q Modes() = %q", reset, got)
+		}
+	}
+}
+
+// The parser stays in step around malformed or rare input.
+func TestResyncAroundRareSequences(t *testing.T) {
+	// An ESC inside a charset designation starts a sequence of its own.
+	if set, seen := trackerAfter("\x1b(\x1b[?2004h").Mode(2004); !seen || !set {
+		t.Errorf("ESC ( ESC[?2004h lost the mode")
+	}
+	// CAN aborts an OSC; what follows is ordinary output again.
+	if got := modesOf("\x1b]4;1;red\x18\x0e"); !strings.HasSuffix(got, "\x0e") {
+		t.Errorf("SO after a CAN-aborted OSC was swallowed: %q", got)
+	}
+	// ESC - designates a 96-character set into G1.
+	if got := modesOf("\x1b)0", "\x1b-A"); strings.Contains(got, "\x1b)0") {
+		t.Errorf("ESC - A did not replace G1: %q", got)
+	}
+	// G2/G3 designations are consumed, not misread as the next sequence.
+	if set, seen := trackerAfter("\x1b*0\x1b[?2004h").Mode(2004); !seen || !set {
+		t.Errorf("ESC * 0 swallowed the next sequence")
+	}
+}
+
+func trackerAfter(s string) *Tracker {
+	tr := New()
+	tr.Feed([]byte(s))
+	return tr
+}

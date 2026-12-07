@@ -147,10 +147,17 @@ func (t *Tracker) feedByte(b byte) {
 			t.st = stOSC
 			t.osc = t.osc[:0]
 			t.oscBig = false
-		case '(', ')':
+		case '(', ')', '-', '*', '+', '.', '/':
+			// ( designates G0, ) and - (a 96-character set) G1. G2/G3
+			// (* + . /) are parsed only to stay in step: nothing here
+			// invokes them.
 			t.st = stEscCharset
 			t.slot = b
 			t.inter = t.inter[:0]
+		case 'c':
+			// RIS, which `reset` sends: the terminal is back to defaults.
+			t.resetAll()
+			t.st = stNormal
 		case '=':
 			t.keypadApp = true
 			t.st = stNormal
@@ -164,6 +171,8 @@ func (t *Tracker) feedByte(b byte) {
 		}
 	case stEscCharset:
 		switch {
+		case b == 0x1b:
+			t.st = stEsc
 		case b >= 0x20 && b <= 0x2f && len(t.inter) < 2:
 			t.inter = append(t.inter, b)
 		case b >= 0x30 && b <= 0x7e:
@@ -171,9 +180,10 @@ func (t *Tracker) feedByte(b byte) {
 			if d == "B" {
 				d = ""
 			}
-			if t.slot == '(' {
+			switch t.slot {
+			case '(':
 				t.g0 = d
-			} else {
+			case ')', '-':
 				t.g1 = d
 			}
 			t.st = stNormal
@@ -184,6 +194,8 @@ func (t *Tracker) feedByte(b byte) {
 		switch b {
 		case 0x07:
 			t.applyOSC()
+			t.st = stNormal
+		case 0x18, 0x1a: // CAN / SUB abort the OSC, as in a VT parser
 			t.st = stNormal
 		case 0x1b:
 			t.st = stOSCEsc
@@ -237,8 +249,11 @@ func (t *Tracker) feedByte(b byte) {
 		case b >= 0x20 && b <= 0x2f && len(t.inter) < 2:
 			t.inter = append(t.inter, b)
 		case b >= 0x40 && b <= 0x7e:
-			if b == 'q' && string(t.inter) == " " {
+			switch {
+			case b == 'q' && string(t.inter) == " ":
 				t.cursorStyle = firstParam(t.params, 0)
+			case b == 'p' && string(t.inter) == "!":
+				t.softReset()
 			}
 			t.st = stNormal
 			t.params = t.params[:0]
@@ -260,6 +275,17 @@ func (t *Tracker) feedByte(b byte) {
 			}
 		case b == 'u':
 			t.applyKitty()
+			t.st = stNormal
+			t.params = t.params[:0]
+		case b == 'm' && t.intro == '>' && len(t.params) == 0:
+			// CSI > m: every XTMODKEYS resource back to its default.
+			t.otherKeys = 0
+			t.st = stNormal
+		case b == 'n' && t.intro == '>':
+			// CSI > Pp n disables resource Pp.
+			if firstParam(t.params, -1) == 4 {
+				t.otherKeys = 0
+			}
 			t.st = stNormal
 			t.params = t.params[:0]
 		case b == 'm' && t.intro == '>':
@@ -344,7 +370,7 @@ func (t *Tracker) applyOSC() {
 	case ps == 4:
 		for i := 0; i+1 < len(args); i += 2 {
 			idx, err := strconv.Atoi(args[i])
-			if err != nil || args[i+1] == "?" {
+			if err != nil || idx < 0 || idx > maxPaletteIndex || !plainColorSpec(args[i+1]) {
 				continue
 			}
 			if t.palette == nil {
@@ -368,13 +394,58 @@ func (t *Tracker) applyOSC() {
 			if ps+i > 12 {
 				break
 			}
-			if a != "?" {
+			if plainColorSpec(a) {
 				t.dynColor[ps+i-10] = a
 			}
 		}
 	case ps >= 110 && ps <= 112:
 		t.dynColor[ps-110] = ""
 	}
+}
+
+// maxPaletteIndex is the highest OSC 4 index kept: xterm's 256 colours plus
+// its special colours (256–259). Anything higher is no colour a terminal has,
+// and keeping it would let an app grow every attach without bound.
+const maxPaletteIndex = 259
+
+// plainColorSpec reports whether s is something to re-emit as a colour: a
+// non-empty run of printable ASCII, short. A spec is replayed on every attach,
+// so it must carry nothing a terminal acts on — CAN/SUB abort the OSC in a VT
+// parser and C1 bytes (as UTF-8) end it or start a new sequence, which would
+// let an app smuggle a live sequence into every later attach. "?" is a query,
+// not a colour. The same reasoning as vtgrid's title sanitising.
+func plainColorSpec(s string) bool {
+	if s == "" || s == "?" || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x21 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// resetAll is RIS: everything back to the terminal's defaults. Caller holds
+// t.mu.
+func (t *Tracker) resetAll() {
+	t.modes = make(map[int]bool)
+	t.kitty = nil
+	t.kittyBase = 0
+	t.keypadApp = false
+	t.otherKeys = 0
+	t.cursorStyle = 0
+	t.g0, t.g1, t.shiftOut = "", "", false
+	t.palette = nil
+	t.dynColor = [3]string{}
+}
+
+// softReset is DECSTR: of what this tracks, the keypad mode and the character
+// sets return to defaults (DEC STD 070); DEC private modes, the cursor style
+// and colours are left alone. Caller holds t.mu.
+func (t *Tracker) softReset() {
+	t.keypadApp = false
+	t.g0, t.g1, t.shiftOut = "", "", false
 }
 
 // applyParams records each ';'-separated mode number in t.params with value set.
