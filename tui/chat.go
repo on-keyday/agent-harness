@@ -79,7 +79,10 @@ func (m ChatModel) TaskID() string { return m.taskID }
 // Open attaches to taskID and starts the pump. The overlay opens immediately;
 // the attach happens on the goroutine, so a slow or refused attach shows up as
 // a status line rather than freezing the UI.
-func (m *ChatModel) Open(ctx context.Context, c *cli.Client, program *tea.Program, taskID string) {
+//
+// r is the replay asked for; a capped one (low bandwidth, --no-scrollback)
+// shows only the conversation's tail.
+func (m *ChatModel) Open(ctx context.Context, c *cli.Client, program *tea.Program, taskID string, r cli.Replay) {
 	m.Close()
 	m.open = true
 	m.taskID = taskID
@@ -93,7 +96,7 @@ func (m *ChatModel) Open(ctx context.Context, c *cli.Client, program *tea.Progra
 	pumpCtx, cancel := context.WithCancel(ctx)
 	m.cancel = cancel
 	go func() {
-		sess, err := c.OpenStreamSession(pumpCtx, taskID)
+		sess, err := c.OpenStreamSessionWithReplay(pumpCtx, taskID, r)
 		if err != nil {
 			program.Send(ChatEndedMsg{TaskID: taskID, Err: err})
 			return

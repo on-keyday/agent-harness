@@ -1785,7 +1785,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case GridOpenChatMsg:
-		return a, a.openChat(msg.TaskID)
+		return a, a.openChat(msg.TaskID, cli.FullReplay)
 
 	case GridRunModeMsg:
 		if t, ok := a.tasksByID[msg.TaskID]; ok {

@@ -28,6 +28,11 @@ type Options struct {
 	// AuthorizedKeysPath is optional on a loopback bind. When set, every
 	// connection is gated against it wherever the listener is bound.
 	AuthorizedKeysPath string
+	// LowBandwidth, when it reports true, makes every attach ask for the
+	// current screen without the ring's history (cli.ReplayFor). Read at each
+	// attach, so a host that toggles it (the TUI) affects the next connection
+	// and not the ones streaming. nil = off.
+	LowBandwidth func() bool
 }
 
 // Gateway is a bound listener, ready to serve. Listen returns one; Serve runs
@@ -43,6 +48,8 @@ type Gateway struct {
 	// unit tests, which never Serve; a nil channel is never ready in a select,
 	// so it needs no guard at the point of use.
 	harnessDone <-chan struct{}
+	// lowBandwidth is Options.LowBandwidth; see replay.
+	lowBandwidth func() bool
 
 	mu     sync.Mutex
 	seats  map[string]bool   // task id → a control session is live here
@@ -56,6 +63,11 @@ func newGateway(c *cli.Client) *Gateway {
 		g.harnessDone = c.Peer().Done()
 	}
 	return g
+}
+
+// replay is what the gateway's next attach asks for (Options.LowBandwidth).
+func (g *Gateway) replay() cli.Replay {
+	return cli.ReplayFor(g.lowBandwidth != nil && g.lowBandwidth(), 0)
 }
 
 // claim reserves what the mode needs, reporting whether the session may start.
@@ -118,6 +130,7 @@ func Listen(c *cli.Client, opts Options) (*Gateway, error) {
 		return nil, err
 	}
 	g := newGateway(c)
+	g.lowBandwidth = opts.LowBandwidth
 	// A gateway whose harness connection is ALREADY gone would bind, serve, and
 	// stop again in the same breath — the started-then-contradicted shape this
 	// split exists to avoid. The TUI can hand one over: between a disconnect and

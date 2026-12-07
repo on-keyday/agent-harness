@@ -320,9 +320,12 @@ func DoOpenX11Session(c *cli.Client, repo string, selOpts cli.SelectorOpts, retr
 // (the same flow as DoOpenDetachableSession).
 // Use protocol.AttachMode_Control for normal reattach (read/write) and
 // protocol.AttachMode_View for a read-only observer attach.
-func DoAttachSession(c *cli.Client, taskIDHex string, mode protocol.AttachMode) tea.Cmd {
+//
+// r is the replay asked for (App.replayFor, or the command line's
+// --no-scrollback).
+func DoAttachSession(c *cli.Client, taskIDHex string, mode protocol.AttachMode, r cli.Replay) tea.Cmd {
 	return func() tea.Msg {
-		stream, _, kind, err := c.AttachSession(context.Background(), taskIDHex, mode)
+		stream, _, kind, err := c.AttachSessionWithReplay(context.Background(), taskIDHex, mode, r)
 		if err != nil {
 			return InteractiveReadyMsg{Err: fmt.Errorf("attach session: %w", err)}
 		}

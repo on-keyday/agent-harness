@@ -267,7 +267,7 @@ func (m GridModel) attachFocused(mode protocol.AttachMode) (GridModel, tea.Cmd) 
 		m.Close()
 		return m, func() tea.Msg { return GridOpenChatMsg{TaskID: id} }
 	}
-	cmd := DoAttachSession(m.client, id, mode)
+	cmd := DoAttachSession(m.client, id, mode, cli.FullReplay)
 	m.Close()
 	return m, cmd
 }

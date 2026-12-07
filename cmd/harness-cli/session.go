@@ -135,7 +135,7 @@ func runSessionStreamAttachWith(ctx context.Context, cid objproto.ConnectionID, 
 	}
 	defer c.Close()
 
-	return c.SessionStreamAttach(ctx, taskIDHex, os.Stdout, os.Stderr)
+	return c.SessionStreamAttach(ctx, taskIDHex, cli.ReplayFor(a.NoScrollback, 0), os.Stdout, os.Stderr)
 }
 
 // defaultSendSettleMs is what `session send --snapshot` collects for when the
@@ -435,7 +435,7 @@ func runSessionNewWith(ctx context.Context, cid objproto.ConnectionID, a verb.Sp
 			return exitOnAmbiguous(err)
 		}
 		fmt.Fprintf(errOut, "harness-cli: stream session %s started\n", taskIDHex)
-		return c.SessionStreamAttach(ctx, taskIDHex, out, errOut)
+		return c.SessionStreamAttach(ctx, taskIDHex, cli.FullReplay, out, errOut)
 	}
 
 	id, err := c.Interactive(ctx, repoVal, sopts)
@@ -461,7 +461,7 @@ func runSessionAttachWith(ctx context.Context, cid objproto.ConnectionID, a verb
 	}
 	defer c.Close()
 
-	if _, err := c.SessionAttach(ctx, taskIDHex, mode); err != nil {
+	if _, err := c.SessionAttach(ctx, taskIDHex, mode, cli.ReplayFor(a.NoScrollback, 0)); err != nil {
 		return err
 	}
 	return nil

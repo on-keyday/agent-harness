@@ -57,7 +57,7 @@ func (a *App) onX11Open(msg tea.KeyMsg) (tea.Cmd, bool) {
 	act := x11OpenAction(t, a.heldX11(id))
 	switch act.Kind {
 	case actionReattach:
-		return DoAttachSession(a.client, id, protocol.AttachMode_Control), true
+		return DoAttachSession(a.client, id, protocol.AttachMode_Control, cli.FullReplay), true
 	case actionNone:
 		a.cmdresult.Append(WarnStyle.Render(act.Hint))
 		return nil, true
@@ -92,7 +92,7 @@ func (a *App) onX11Probed(msg x11ProbedMsg) tea.Cmd {
 	}
 	switch act := x11OpenAction(&t, a.heldX11(msg.TaskID)); act.Kind {
 	case actionReattach:
-		return DoAttachSession(a.client, msg.TaskID, protocol.AttachMode_Control)
+		return DoAttachSession(a.client, msg.TaskID, protocol.AttachMode_Control, cli.FullReplay)
 	case actionResume:
 		return a.openX11Resume(t)
 	case actionX11Restart:

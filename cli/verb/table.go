@@ -1250,8 +1250,10 @@ var Verbs = []VerbSpec{
 				Help: "ssh host key path (default: alongside the workspace config; generated on first run)"},
 			{Name: "authorized-keys", Type: FlagString, Default: "", Field: "AuthorizedKeys",
 				Help: "OpenSSH authorized_keys file; optional on a loopback bind, required otherwise"},
+			{Name: "low-bandwidth", Type: FlagBool, Default: false, Field: "LowBandwidth",
+				Help: "every attach sends the current screen without the scrollback (for a slow link)"},
 		},
-		Examples: []string{"ssh-gateway", "ssh-gateway --listen 127.0.0.1:2223"},
+		Examples: []string{"ssh-gateway", "ssh-gateway --listen 127.0.0.1:2223", "ssh-gateway --low-bandwidth"},
 	},
 	// The TUI's form is a different SHAPE, not the same verb with a narrower
 	// flag set: the CLI runs the gateway in the foreground with flags, while
@@ -3131,8 +3133,11 @@ var Verbs = []VerbSpec{
 		Action:   "SessionAction",
 		Const:    map[string]string{"Sub": "attach"},
 		Args:     []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
-		Flags:    []Flag{{Name: "view", Type: FlagBool, Default: false, Field: "View", Help: "attach in view-only mode"}},
-		Examples: []string{"session attach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		Flags: []Flag{
+			{Name: "view", Type: FlagBool, Default: false, Field: "View", Help: "attach in view-only mode"},
+			{Name: "no-scrollback", Type: FlagBool, Default: false, Field: "NoScrollback", Help: "send the current screen without the scrollback (for a slow link)"},
+		},
+		Examples: []string{"session attach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "session attach --no-scrollback aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	},
 	{
 		Path: []string{"session", "ls"}, CmdlineSurfaces: CLI | TUI,
@@ -3872,6 +3877,9 @@ var Verbs = []VerbSpec{
 		Action:   "SessionAction",
 		Const:    map[string]string{"Sub": "stream-attach"},
 		Args:     []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
+		// No screen for this kind: --no-scrollback caps the replay at
+		// cli.GridPaneReplayLimit instead, so the view does not open empty.
+		Flags:    []Flag{{Name: "no-scrollback", Type: FlagBool, Default: false, Field: "NoScrollback", Help: "send the current screen without the scrollback (for a slow link)"}},
 		Examples: []string{"session stream attach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	},
 	{

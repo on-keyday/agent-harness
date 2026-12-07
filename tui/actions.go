@@ -589,8 +589,8 @@ func (a *App) onSetParent(msg tea.KeyMsg) (tea.Cmd, bool) {
 // openChat opens the event-stream kind's conversation view on taskID: the one
 // way the TUI follows and drives that kind, whether reached by r or by
 // `session stream attach` on the command line.
-func (a *App) openChat(taskID string) tea.Cmd {
-	a.chat.Open(a.appCtx, a.client, a.program, taskID)
+func (a *App) openChat(taskID string, r cli.Replay) tea.Cmd {
+	a.chat.Open(a.appCtx, a.client, a.program, taskID, r)
 	a.chat.SetSize(a.width, a.height)
 	return chatTickCmd()
 }
@@ -611,7 +611,7 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 			a.cmdresult.Append(WarnStyle.Render("u/U: pick a finished task to resume without assigned runner"))
 			return nil, true
 		}
-		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_Control), true
+		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_Control, cli.FullReplay), true
 	case actionChat:
 		// The event-stream kind's take-over-equivalent. Pinning is
 		// meaningless here: the task is already RUNNING on a runner and
@@ -621,7 +621,7 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 			a.cmdresult.Append(WarnStyle.Render("u/U: pick a finished task to resume without assigned runner"))
 			return nil, true
 		}
-		return a.openChat(a.tasks.SelectedID()), true
+		return a.openChat(a.tasks.SelectedID(), cli.FullReplay), true
 	case actionResume:
 		// A background task resumes in background, and the server reuses
 		// nothing of its last run (A-D7): open the form prefilled from it
@@ -714,7 +714,7 @@ func resumeEditLine(t *protocol.TaskInfo, id string, pin protocol.RunnerID) stri
 func (a *App) onViewOnly(msg tea.KeyMsg) (tea.Cmd, bool) {
 	act := resumeReattachAction(a.tasks.SelectedTask(), true)
 	if act.Kind == actionReattach {
-		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_View), true
+		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_View, cli.FullReplay), true
 	}
 	return nil, false
 }

@@ -1320,6 +1320,7 @@ func (h cliVerbs) SshGateway(a verb.SSHGatewayAction) error {
 			Listen:             a.Listen,
 			HostKeyPath:        keyPath,
 			AuthorizedKeysPath: a.AuthorizedKeys,
+			LowBandwidth:       func() bool { return a.LowBandwidth },
 		})
 	})
 }

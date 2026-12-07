@@ -27,8 +27,8 @@ import (
 // Returns when the stream ends: the task finished, the server dropped this
 // observer for falling behind, or ctx was cancelled. Detaching (Ctrl+C on the
 // CLI) never affects the task.
-func (c *Client) SessionStreamAttach(ctx context.Context, taskIDHex string, out, errOut io.Writer) error {
-	stream, replayBytes, kind, err := c.AttachSession(ctx, taskIDHex, protocol.AttachMode_View)
+func (c *Client) SessionStreamAttach(ctx context.Context, taskIDHex string, replay Replay, out, errOut io.Writer) error {
+	stream, replayBytes, kind, err := c.AttachSessionWithReplay(ctx, taskIDHex, protocol.AttachMode_View, replay)
 	if err != nil {
 		return err
 	}

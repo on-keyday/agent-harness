@@ -776,7 +776,9 @@ type SSHGatewayAction struct {
 	HostKeyPath string
 	// OpenSSH authorized_keys file; optional on a loopback bind, required otherwise
 	AuthorizedKeys string
-	Sub            string
+	// every attach sends the current screen without the scrollback (for a slow link)
+	LowBandwidth bool
+	Sub          string
 }
 
 // ScheduleIDAction is built by: schedule rm, schedule run.
@@ -991,6 +993,8 @@ type SessionAction struct {
 	Sub  string
 	// attach in view-only mode
 	View bool
+	// send the current screen without the scrollback (for a slow link)
+	NoScrollback bool
 	// accepted for symmetry with the other listings; this one is JSON Lines either way
 	JSON bool
 	// quiescence threshold in ms (0 = server default)
@@ -2586,6 +2590,7 @@ func init() {
 			a.Listen = b.Str("listen")
 			a.HostKeyPath = b.Str("host-key")
 			a.AuthorizedKeys = b.Str("authorized-keys")
+			a.LowBandwidth = b.Bool("low-bandwidth")
 			return a, nil
 		},
 		"ssh-gateway start\x00tui": func(b Bound) (Action, error) {
@@ -4244,6 +4249,7 @@ func init() {
 			a := SessionAction{}
 			a.Sub = "attach"
 			a.View = b.Bool("view")
+			a.NoScrollback = b.Bool("no-scrollback")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -4253,6 +4259,7 @@ func init() {
 			a := SessionAction{}
 			a.Sub = "attach"
 			a.View = b.Bool("view")
+			a.NoScrollback = b.Bool("no-scrollback")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -5916,6 +5923,7 @@ func init() {
 		"session stream attach\x00cli": func(b Bound) (Action, error) {
 			a := SessionAction{}
 			a.Sub = "stream-attach"
+			a.NoScrollback = b.Bool("no-scrollback")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -5924,6 +5932,7 @@ func init() {
 		"session stream attach\x00tui": func(b Bound) (Action, error) {
 			a := SessionAction{}
 			a.Sub = "stream-attach"
+			a.NoScrollback = b.Bool("no-scrollback")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -5932,6 +5941,7 @@ func init() {
 		"session stream attach\x00webui": func(b Bound) (Action, error) {
 			a := SessionAction{}
 			a.Sub = "stream-attach"
+			a.NoScrollback = b.Bool("no-scrollback")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
