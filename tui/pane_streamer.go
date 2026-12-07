@@ -20,6 +20,9 @@ import (
 // grid has no size authority (Global Constraint) — it sizes its emulator to the
 // size the server replays and resizes on mid-stream winsize frames.
 type PaneStreamer struct {
+	// replay is what every (re)attach of this pane asks for, fixed when the
+	// grid opens: the 128 KiB tail, or the screen alone in low-bandwidth mode.
+	replay cli.Replay
 	taskID string
 
 	mu      sync.Mutex
@@ -105,7 +108,8 @@ func NewPaneStreamer(taskID string, defRows, defCols int) *PaneStreamer {
 	if defCols <= 0 {
 		defCols = 80
 	}
-	return &PaneStreamer{taskID: taskID, emu: vtgrid.New(defCols, defRows), cols: defCols, rows: defRows}
+	return &PaneStreamer{taskID: taskID, emu: vtgrid.New(defCols, defRows), cols: defCols, rows: defRows,
+		replay: cli.ReplayFor(false, cli.GridPaneReplayLimit)}
 }
 
 func (p *PaneStreamer) TaskID() string { return p.taskID }
@@ -280,7 +284,7 @@ func (p *PaneStreamer) pump(ctx context.Context, c *cli.Client) {
 		// permanent rx=0 black pane. The returned stream outlives attachCtx (it
 		// only scopes the RPC + stream-visibility wait), so cancelling here is safe.
 		attachCtx, cancelAttach := context.WithTimeout(ctx, paneAttachTimeout)
-		stream, _, kind, err := c.AttachSessionWithReplay(attachCtx, p.taskID, protocol.AttachMode_Cowrite, cli.ReplayFor(false, cli.GridPaneReplayLimit))
+		stream, _, kind, err := c.AttachSessionWithReplay(attachCtx, p.taskID, protocol.AttachMode_Cowrite, p.replay)
 		cancelAttach()
 		if err == nil && kind == protocol.TaskKind_Stream {
 			// GridModel.Open builds a StreamPane for a stream task, so this pane

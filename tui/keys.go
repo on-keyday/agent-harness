@@ -52,6 +52,9 @@ type mainKeyMap struct {
 	// own, as the credentials table's revoke is.)
 	RunnerKeys string
 	HostLog    string
+	// LowBandwidth toggles low-bandwidth mode: attaches send the current
+	// screen without the scrollback.
+	LowBandwidth string
 
 	Cancel                 string
 	ReGrant                string
@@ -109,6 +112,7 @@ var mainKeys = mainKeyMap{
 	RunAction:       "!",
 	RunnerKeys:      "K",
 	HostLog:         "l",
+	LowBandwidth:    "h",
 
 	Cancel:                 "c",
 	ReGrant:                "a",
@@ -451,6 +455,8 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.Overview}, Scope: scopeGlobal, Do: (*App).onOverview, Short: "V overview", Long: "one screen: needs you, tasks, hosts, forwards, board (enter opens the selected row)"},
 	{Keys: []string{mainKeys.Board}, Scope: scopeGlobal, Do: (*App).onBoard, Short: "O board", Long: "agentboard topics view"},
 	{Keys: []string{mainKeys.Tree}, Scope: scopeGlobal, Do: (*App).onTree, Short: "T tree", Long: "toggle the task list between flat and creator-tree order"},
+	{Keys: []string{mainKeys.LowBandwidth}, Scope: scopeGlobal, Do: (*App).onLowBandwidth, Short: "h low-bw",
+		Long: "low-bandwidth mode on/off: attaches (reattach, view, chat, grid panes, the hosted ssh gateway) send the current screen without the scrollback; also --low-bandwidth. The header shows low-bw while it is on"},
 	{Keys: []string{mainKeys.FinishedAll}, Scope: scopeGlobal, Do: (*App).onFinishedAll, Short: "H history", Long: "toggle the task list between the newest 100 finished tasks and every one (the last row says how many are not listed)"},
 	{Keys: []string{mainKeys.Order}, Scope: scopeGlobal, Do: (*App).onOrder, Short: "o order", Long: "cycle the flat task list's order: created → activity → live → state → repo (the last three grouped under headers; not in the tree view)"},
 	{Keys: []string{mainKeys.Forwards}, Scope: scopeGlobal, Do: (*App).onForwards, Short: "f forwards", Long: "port-forward list (t taps the selected row's traffic, r refreshes, x kills)"},

@@ -180,7 +180,7 @@ func (a *App) applyWorkspaceGateway(ws *workspace.Workspace) tea.Cmd {
 	}
 	if a.sshGateway == nil {
 		a.cmdresult.Append(fmt.Sprintf("workspace %s: starting ssh-gateway on %s", ws.Name, want))
-		return DoStartSSHGateway(a.client, want, sshgw.DefaultHostKeyPath(a.configPath), "", a.program)
+		return DoStartSSHGateway(a.client, want, sshgw.DefaultHostKeyPath(a.configPath), "", a.program, a.lowBandwidthNow)
 	}
 	if a.sshGateway.Listen == want {
 		return nil

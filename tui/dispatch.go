@@ -611,7 +611,7 @@ func (h tuiVerbs) SessionAttach(v verb.SessionAction) tea.Cmd {
 	if v.View {
 		mode = protocol.AttachMode_View
 	}
-	return DoAttachSession(h.a.client, full, mode, cli.ReplayFor(v.NoScrollback, 0))
+	return DoAttachSession(h.a.client, full, mode, cli.ReplayFor(v.NoScrollback || h.a.lowBandwidthNow(), 0))
 }
 
 func (h tuiVerbs) SessionMode(v verb.SessionAction) tea.Cmd {
@@ -663,7 +663,7 @@ func (h tuiVerbs) SessionStreamAttach(v verb.SessionAction) tea.Cmd {
 	}
 	// The chat IS the TUI's follower for this kind: it reads the stream the
 	// CLI's `session stream attach` reads; there is no task log (A3).
-	return h.a.openChat(full, cli.ReplayFor(v.NoScrollback, 0))
+	return h.a.openChat(full, cli.ReplayFor(v.NoScrollback || h.a.lowBandwidthNow(), 0))
 }
 
 func (h tuiVerbs) SessionStreamTurn(v verb.SessionAction) tea.Cmd      { return h.streamWrite(v) }

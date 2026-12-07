@@ -40,6 +40,7 @@ var (
 	noPersist     = flag.Bool("no-persist", false, "shortcut for --persist=false")
 	reconnectInit = flag.Duration("reconnect-initial", 500*time.Millisecond, "first backoff after disconnect")
 	reconnectMax  = flag.Duration("reconnect-max", 30*time.Second, "backoff cap")
+	lowBandwidth  = flag.Bool("low-bandwidth", false, "start in low-bandwidth mode: attaches send the current screen without the scrollback (h toggles it)")
 )
 
 func main() {
@@ -105,6 +106,7 @@ func main() {
 		WorkspacePath: wsFilePath,
 		WorkspaceName: *wsName,
 		ConfigPath:    *configPath,
+		LowBandwidth:  *lowBandwidth,
 	})
 	program := tea.NewProgram(app, tea.WithAltScreen())
 	app.BindProgram(program)

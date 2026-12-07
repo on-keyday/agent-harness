@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -196,6 +197,33 @@ func (a *App) onCapsAudit(msg tea.KeyMsg) (tea.Cmd, bool) {
 
 // onFinishedAll is H: every finished task in the list, or the newest
 // verb.FinishedDefault again. Fetched at once, since the server holds the rows.
+// replayFor is what an attach from this TUI asks the server to replay: limit
+// is the call site's own cap (0 for a full terminal, cli.GridPaneReplayLimit
+// for a pane), overridden by the low-bandwidth setting.
+func (a *App) replayFor(limit uint32) cli.Replay {
+	return cli.ReplayFor(a.lowBandwidthNow(), limit)
+}
+
+// lowBandwidthNow reports the setting; the hosted ssh gateway calls it at each
+// attach (sshgw.Options.LowBandwidth).
+func (a *App) lowBandwidthNow() bool { return a.lowBandwidth != nil && a.lowBandwidth.Load() }
+
+// `h` toggles low-bandwidth mode. It changes the NEXT attach: sessions and
+// grid panes already streaming keep what they asked for.
+func (a *App) onLowBandwidth(msg tea.KeyMsg) (tea.Cmd, bool) {
+	if a.lowBandwidth == nil {
+		a.lowBandwidth = new(atomic.Bool)
+	}
+	on := !a.lowBandwidth.Load()
+	a.lowBandwidth.Store(on)
+	if on {
+		a.cmdresult.Append("low-bandwidth: on — attaches send the current screen without the scrollback")
+	} else {
+		a.cmdresult.Append("low-bandwidth: off — attaches replay the scrollback")
+	}
+	return nil, true
+}
+
 func (a *App) onFinishedAll(msg tea.KeyMsg) (tea.Cmd, bool) {
 	a.allFinished = !a.allFinished
 	if a.allFinished {
@@ -611,7 +639,7 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 			a.cmdresult.Append(WarnStyle.Render("u/U: pick a finished task to resume without assigned runner"))
 			return nil, true
 		}
-		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_Control, cli.FullReplay), true
+		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_Control, a.replayFor(0)), true
 	case actionChat:
 		// The event-stream kind's take-over-equivalent. Pinning is
 		// meaningless here: the task is already RUNNING on a runner and
@@ -621,7 +649,7 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 			a.cmdresult.Append(WarnStyle.Render("u/U: pick a finished task to resume without assigned runner"))
 			return nil, true
 		}
-		return a.openChat(a.tasks.SelectedID(), cli.FullReplay), true
+		return a.openChat(a.tasks.SelectedID(), a.replayFor(0)), true
 	case actionResume:
 		// A background task resumes in background, and the server reuses
 		// nothing of its last run (A-D7): open the form prefilled from it
@@ -714,7 +742,7 @@ func resumeEditLine(t *protocol.TaskInfo, id string, pin protocol.RunnerID) stri
 func (a *App) onViewOnly(msg tea.KeyMsg) (tea.Cmd, bool) {
 	act := resumeReattachAction(a.tasks.SelectedTask(), true)
 	if act.Kind == actionReattach {
-		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_View, cli.FullReplay), true
+		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_View, a.replayFor(0)), true
 	}
 	return nil, false
 }

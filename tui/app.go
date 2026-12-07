@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -235,6 +236,12 @@ type App struct {
 	// that is where the new one starts. See applyWorkspaceGateway.
 	gatewayRestartTo string
 	configPath       string
+	// lowBandwidth is the low-bandwidth setting (Config.LowBandwidth, the h
+	// key). Atomic because the ssh gateway this TUI hosts reads it from its own
+	// goroutine at each attach.
+	// A pointer: App is copied by value in places, and every copy must see
+	// the same setting.
+	lowBandwidth *atomic.Bool
 
 	// port-forward state
 	portForwardModal PortForwardModal
@@ -426,6 +433,10 @@ type Config struct {
 	// from it, and that location is needed even when no config file exists —
 	// which is exactly when WorkspacePath is empty.
 	ConfigPath string
+	// LowBandwidth starts the TUI in low-bandwidth mode (--low-bandwidth):
+	// every attach asks for the current screen without the ring's history. The
+	// h key toggles it.
+	LowBandwidth bool
 }
 
 func New(cfg Config) *App {
@@ -497,6 +508,8 @@ func New(cfg Config) *App {
 			a.SetWorkspace(ws)
 		}
 	}
+	a.lowBandwidth = new(atomic.Bool)
+	a.lowBandwidth.Store(cfg.LowBandwidth)
 	return a
 }
 
@@ -1785,7 +1798,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 
 	case GridOpenChatMsg:
-		return a, a.openChat(msg.TaskID, cli.FullReplay)
+		return a, a.openChat(msg.TaskID, a.replayFor(0))
 
 	case GridRunModeMsg:
 		if t, ok := a.tasksByID[msg.TaskID]; ok {
@@ -1976,7 +1989,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 			a.cmdresult.Append("ssh-gateway: starting on " + to)
-			return a, DoStartSSHGateway(a.client, to, sshgw.DefaultHostKeyPath(a.configPath), "", a.program)
+			return a, DoStartSSHGateway(a.client, to, sshgw.DefaultHostKeyPath(a.configPath), "", a.program, a.lowBandwidthNow)
 		}
 		return a, nil
 
@@ -2379,7 +2392,11 @@ func (a *App) View() string {
 	if a.connected {
 		connectedTag = OKStyle.Render("CONNECTED")
 	}
-	header := HeaderStyle.Render(fmt.Sprintf("harness-tui · %s · %s · %s", a.server, connectedTag, a.principal))
+	head := fmt.Sprintf("harness-tui · %s · %s · %s", a.server, connectedTag, a.principal)
+	if a.lowBandwidthNow() {
+		head += " · low-bw"
+	}
+	header := HeaderStyle.Render(head)
 
 	// One table at a time: the one the focus last rested on. The tab bar
 	// above it names every table and carries the fleet summary, so the hidden
@@ -2803,7 +2820,7 @@ func (a *App) openGrid(mode cli.GridScopeMode, anchor string, ids []string) tea.
 		return nil
 	}
 	a.gridSelMode, a.gridSelAnchor, a.gridSelIDs, a.gridSelSet = mode, anchor, ids, true
-	a.grid.Open(a.appCtx, a.client, set, label)
+	a.grid.Open(a.appCtx, a.client, set, label, a.lowBandwidthNow())
 	a.grid.SetSize(a.width, a.height)
 	return gridTick()
 }

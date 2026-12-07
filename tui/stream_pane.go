@@ -62,6 +62,8 @@ func (p *PaneStreamer) OpensChat() bool     { return false }
 // N replays over one client, and the server drops an observer that falls
 // behind.
 type StreamPane struct {
+	// replay is what every (re)attach of this pane asks for; see PaneStreamer.
+	replay cli.Replay
 	taskID string
 
 	// startDelay staggers the first attach; see PaneStreamer.startDelay.
@@ -79,7 +81,7 @@ type StreamPane struct {
 }
 
 func NewStreamPane(taskID string) *StreamPane {
-	p := &StreamPane{taskID: taskID}
+	p := &StreamPane{taskID: taskID, replay: cli.ReplayFor(false, cli.GridPaneReplayLimit)}
 	p.d.reset()
 	return p
 }
@@ -121,7 +123,7 @@ func (p *StreamPane) pump(ctx context.Context, c *cli.Client) {
 			return
 		}
 		attachCtx, cancelAttach := context.WithTimeout(ctx, paneAttachTimeout)
-		sess, err := c.OpenStreamSessionWithReplay(attachCtx, p.taskID, cli.ReplayFor(false, cli.GridPaneReplayLimit))
+		sess, err := c.OpenStreamSessionWithReplay(attachCtx, p.taskID, p.replay)
 		cancelAttach()
 		if err != nil {
 			if ctx.Err() != nil {

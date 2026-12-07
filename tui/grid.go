@@ -69,14 +69,16 @@ func gridTick() tea.Cmd {
 // focus within the current page. Shift+H/J/K/L reorder the focused pane
 // (crossing page boundaries), so specific sessions can be grouped onto one page.
 type GridModel struct {
-	open   bool
-	width  int
-	height int
-	panes  []gridPane
-	focus  int // global index into panes
-	page   int
-	input  bool // input mode: keystrokes go to the focused pane (cowrite)
-	client *cli.Client
+	// lowBandwidth is the App's setting when the grid opened (see Open).
+	lowBandwidth bool
+	open         bool
+	width        int
+	height       int
+	panes        []gridPane
+	focus        int // global index into panes
+	page         int
+	input        bool // input mode: keystrokes go to the focused pane (cowrite)
+	client       *cli.Client
 	// scope is cli.GridSet's label for the set these panes were built from
 	// ("all", "<id8>+desc", "ids×3", …). Display only — the caller has already
 	// filtered — but it is what the status bar reports, because a grid showing
@@ -204,7 +206,11 @@ func (m GridModel) pageCols() int { return gridCols(m.pageEnd() - m.pageStart())
 // label come from that one call rather than being re-derived here: the pane cap
 // has to apply to the already-narrowed set, and the WebUI has to be able to
 // print the same words for the same choice.
-func (m *GridModel) Open(ctx context.Context, c *cli.Client, tasks []protocol.TaskInfo, scope string) {
+//
+// lowBandwidth is the App's setting when the grid opened: every pane asks for
+// the screen without history, and so does leaving the grid into a session.
+// The panes keep it for their life; toggling changes the next grid.
+func (m *GridModel) Open(ctx context.Context, c *cli.Client, tasks []protocol.TaskInfo, scope string, lowBandwidth bool) {
 	live := gridLiveTasks(tasks)
 	if len(live) > gridMaxPanes {
 		live = live[:gridMaxPanes]
@@ -223,12 +229,14 @@ func (m *GridModel) Open(ctx context.Context, c *cli.Client, tasks []protocol.Ta
 		delay := time.Duration(i) * gridStagger
 		if protocol.IsPTYKind(t.Kind) {
 			p := NewPaneStreamer(FormatTaskID(t.Id), 24, 80)
+			p.replay = cli.ReplayFor(lowBandwidth, cli.GridPaneReplayLimit)
 			p.startDelay = delay
 			p.Start(ctx, c)
 			m.panes = append(m.panes, p)
 			continue
 		}
 		p := NewStreamPane(FormatTaskID(t.Id))
+		p.replay = cli.ReplayFor(lowBandwidth, cli.GridPaneReplayLimit)
 		p.startDelay = delay
 		p.Start(ctx, c)
 		m.panes = append(m.panes, p)
@@ -238,6 +246,7 @@ func (m *GridModel) Open(ctx context.Context, c *cli.Client, tasks []protocol.Ta
 	m.page = 0
 	m.client = c
 	m.scope = scope
+	m.lowBandwidth = lowBandwidth
 }
 
 // Close stops every pane (idempotent — safe even if some panes already
@@ -267,7 +276,7 @@ func (m GridModel) attachFocused(mode protocol.AttachMode) (GridModel, tea.Cmd) 
 		m.Close()
 		return m, func() tea.Msg { return GridOpenChatMsg{TaskID: id} }
 	}
-	cmd := DoAttachSession(m.client, id, mode, cli.FullReplay)
+	cmd := DoAttachSession(m.client, id, mode, cli.ReplayFor(m.lowBandwidth, 0))
 	m.Close()
 	return m, cmd
 }

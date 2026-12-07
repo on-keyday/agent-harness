@@ -39,12 +39,16 @@ type SSHGatewayStatusMsg struct{ Line string }
 // already in use, a non-loopback address with no authorized-keys file — is
 // reported as a failure. Announcing "started" first and contradicting it a
 // moment later is the shape DoStartRemoteForward exists to avoid.
-func DoStartSSHGateway(c *cli.Client, listen, hostKeyPath, authKeysPath string, program *tea.Program) tea.Cmd {
+//
+// lowBandwidth is read at each attach the gateway makes (App.lowBandwidthNow),
+// so the h key reaches ssh connections opened after it.
+func DoStartSSHGateway(c *cli.Client, listen, hostKeyPath, authKeysPath string, program *tea.Program, lowBandwidth func() bool) tea.Cmd {
 	return func() tea.Msg {
 		gw, err := sshgw.Listen(c, sshgw.Options{
 			Listen:             listen,
 			HostKeyPath:        hostKeyPath,
 			AuthorizedKeysPath: authKeysPath,
+			LowBandwidth:       lowBandwidth,
 		})
 		if err != nil {
 			// Every error out of Listen already opens with "ssh-gateway:".
@@ -112,7 +116,7 @@ func (a *App) runSSHGatewayAction(v verb.SSHGatewayAction) tea.Cmd {
 		// No --authorized-keys equivalent here: the TUI's gateway is the
 		// same-machine case, and a non-loopback address without keys is refused
 		// by sshgw.Listen with a message that says so.
-		return DoStartSSHGateway(a.client, v.Listen, sshgw.DefaultHostKeyPath(a.configPath), "", a.program)
+		return DoStartSSHGateway(a.client, v.Listen, sshgw.DefaultHostKeyPath(a.configPath), "", a.program, a.lowBandwidthNow)
 
 	case verb.SubStop:
 		if a.sshGateway == nil {
