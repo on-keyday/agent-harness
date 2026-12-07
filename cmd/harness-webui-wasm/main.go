@@ -540,6 +540,9 @@ func harnessConnect(this js.Value, args []js.Value) any {
 						Enabled:      persist,
 						Kick:         reconnectKick,
 						MaxBackoffFn: persistMaxBackoff,
+						// Without this a page whose first socket went dead retried
+						// on that socket forever.
+						BeforeRedial: dropServerSocket,
 						OnState: func(s connauth.PersistState) {
 							notifyConnState(s)
 						},
@@ -1776,16 +1779,22 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 		resolve := promiseArgs[0]
 		reject := promiseArgs[1]
 		go func() {
-			c, err := currentClient()
+			// One deadline over the whole poll. Without it a request lost on a
+			// dying link left this promise pending forever, and a page awaiting
+			// it never drew its list. The wait for a client is inside it too:
+			// 'connected' fires a moment before the handle is installed.
+			ctx, cancel := context.WithTimeout(rootCtx, snapshotTimeout)
+			defer cancel()
+			c, err := waitForClient(ctx)
 			if err != nil {
-				rejectErr(reject, err)
+				rejectErr(reject, fmt.Errorf("snapshot: %w", err))
 				return
 			}
 			finished := verb.FinishedDefault
 			if len(args) > 0 && args[0].Type() == js.TypeObject && args[0].Get("allFinished").Truthy() {
 				finished = verb.FinishedAll
 			}
-			lr, err := c.SnapshotFinished(rootCtx, finished)
+			lr, err := c.SnapshotFinished(ctx, finished)
 			if err != nil {
 				rejectErr(reject, fmt.Errorf("snapshot: %w", err))
 				return
@@ -2052,7 +2061,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			// If ConnListWith fails (e.g. server lacks the capability), we return an
 			// empty array so the topology section gracefully shows "(none)" rather than
 			// breaking the entire snapshot.
-			connInfos, connErr := c.ConnListWith(rootCtx)
+			connInfos, connErr := c.ConnListWith(ctx)
 			lastConns, lastConnsErr = connInfos, connErr
 			if connErr != nil {
 				slog.Warn("snapshot: ConnListWith failed (topology will be empty)", "err", connErr)
@@ -2080,7 +2089,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			// client (Pitfall 3: never dial+close here). A failure here must
 			// not fail the whole snapshot — log and emit an empty array,
 			// exactly as the conns section above degrades.
-			fwInfos, fwErr := c.PortForwardListWith(rootCtx, cli.ForwardListQuery{})
+			fwInfos, fwErr := c.PortForwardListWith(ctx, cli.ForwardListQuery{})
 			lastForwards, lastForwardsErr = fwInfos, fwErr
 			if fwErr != nil {
 				slog.Warn("snapshot: PortForwardListWith failed (forwards will be empty)", "err", fwErr)
@@ -2093,7 +2102,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			// both are shared server-side registries with no push
 			// subscription, so a panel fed by the snapshot is as fresh as one
 			// that fetched on its own and costs no extra round trip.
-			execInfos, execErr := c.ExecRunListWith(rootCtx, "")
+			execInfos, execErr := c.ExecRunListWith(ctx, "")
 			if execErr != nil {
 				slog.Warn("snapshot: ExecRunListWith failed (execs will be empty)", "err", execErr)
 			}
@@ -2103,7 +2112,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			}
 			// Watchers ride the same poll as execs and forwards: a shared
 			// server-side registry with no push subscription.
-			watcherInfos, wErr := c.AwaitIdleListWith(rootCtx, "")
+			watcherInfos, wErr := c.AwaitIdleListWith(ctx, "")
 			if wErr != nil {
 				slog.Warn("snapshot: AwaitIdleListWith failed (watchers will be empty)", "err", wErr)
 			}

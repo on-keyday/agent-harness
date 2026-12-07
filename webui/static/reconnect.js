@@ -37,6 +37,28 @@ function installWakeReconnect(win, doc, harness, isUp) {
   win.addEventListener("pageshow", (e) => { if (e && e.persisted) wake(); });
 }
 
+// singleFlight wraps an async fn so at most one call runs at a time. A call
+// made while one is running does not start a second: every such call shares
+// ONE rerun that starts when the running one settles, so it still sees state
+// at least as new as the moment it asked. The snapshot poll is the user: on a
+// link slower than its 5s period, unguarded ticks stacked requests behind each
+// other, and each new one made the next slower.
+function singleFlight(fn) {
+  let running = null;
+  let rerun = null;
+  const run = () => {
+    if (!running) {
+      running = Promise.resolve().then(fn).finally(() => { running = null; });
+      return running;
+    }
+    if (!rerun) {
+      rerun = running.catch(() => {}).then(() => { rerun = null; return run(); });
+    }
+    return rerun;
+  };
+  return run;
+}
+
 // previewStartFailure turns a rejected harness.previewStart into the note the
 // pane shows. A timeout (the bridge's deadline) means the connection did not
 // answer, which is not the session's fault: the pane says it is waiting and

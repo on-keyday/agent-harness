@@ -143,6 +143,14 @@ type PersistConfig struct {
 	// computation (a page caps the ladder low while visible, high while hidden).
 	// A result ≤ 0 falls back to MaxBackoff.
 	MaxBackoffFn func() time.Duration
+	// BeforeRedial, when non-nil, runs before every dial except the loop's
+	// first: after a dial that failed and after a connection that ended. Both
+	// mean whatever the last attempt rode is suspect, and a caller whose
+	// transport keeps a per-peer socket must say so itself — objtrsf's
+	// WebSocket transport hands a new handshake the socket it already holds
+	// (transport.CloseUnderlayAt), so a dead one is reused by every retry and
+	// the loop never recovers. The WebUI drops that socket here.
+	BeforeRedial func()
 	Logger       *slog.Logger // default slog.Default
 	OnState      func(PersistState)
 	Now          func() time.Time
@@ -225,6 +233,9 @@ func PersistLoop(
 	}
 
 	attempt := 0
+	// Not attempt > 1: a kick or a stable connection resets attempt, and what the
+	// last connection rode is just as suspect after either.
+	redial := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil
@@ -232,6 +243,10 @@ func PersistLoop(
 		attempt++
 		cfg.emit(PersistState{Phase: PersistPhaseConnecting, Attempt: attempt})
 
+		if redial && cfg.BeforeRedial != nil {
+			cfg.BeforeRedial()
+		}
+		redial = true
 		h, err := dial(ctx)
 		if err != nil {
 			var pskErr *PSKAuthError

@@ -459,14 +459,19 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     return req;
   }
 
+  // Not awaited: nothing below needs the connection to be WIRED — tabs, forms
+  // and the command line work without it, and everything that talks to the
+  // server either waits for a client itself or runs from registerOnConnected.
+  // Awaiting it made a first connect slower than the bridge's 30s budget fatal
+  // to the page: init returned here, the persist loop connected moments later,
+  // and the status read "connected" over a page with no list, no tabs and no
+  // command line.
   setStatus("connecting…");
-  try {
-    await window.harness.connect(SERVER_CID, { persist: true });
-    setStatus("connected", "connected");
-  } catch (e) {
-    setStatus(`connect failed: ${e.message}`, "error");
-    return;
-  }
+  window.harness.connect(SERVER_CID, { persist: true }).then(
+    () => setStatus("connected", "connected"),
+    // The persist loop is still dialing; its 'connected' overwrites this.
+    (e) => { if (!connectionIsUp) setStatus(`connect failed: ${e.message}`, "error"); },
+  );
 
   // Cap chips: wasm is ready (harness.capList is synchronous) — build the row.
   initCaps();
@@ -2251,7 +2256,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     await refreshSnapshot();
   }
 
-  const refreshSnapshot = async () => {
+  const refreshSnapshot = singleFlight(async () => {
     let snap;
     try {
       snap = await takeSnapshot();
@@ -2303,7 +2308,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // bridge) plus its own board read, so it is refetched here -- and only
     // while its tab is the one on screen.
     if (document.body.dataset.activeTab === "overview") refreshOverview();
-  };
+  });
 
   // --- Raw connect pane -------------------------------------------------------
   // One entry per open connection, keyed by the pane key wasm returned. A
@@ -2989,7 +2994,11 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     }
   }
 
-  await refreshSnapshot();
+  // Drawn when the connection comes up, and again after every reconnect, so
+  // the list never waits for the next tick. Awaiting the first one here held
+  // back everything below — tabs, the command line, the poll itself — for as
+  // long as that one request took, which on a lost request was forever.
+  registerOnConnected(() => { refreshSnapshot(); });
 
   // The interval handle is held because the period is not a constant: mobile
   // mode changes it and a hidden tab drops it. setInterval bakes its period in
@@ -10628,11 +10637,13 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
 
   // Load whichever board view is showing when the board tab becomes active,
   // by a click or from code. The page may already be ON Board -- a reload
-  // restores the remembered tab before this line registers -- so it loads once
-  // here too.
+  // restores the remembered tab before this line registers -- so it also loads
+  // when the connection comes up, and again after each reconnect.
   tabActivators.board = () => {
     if (boardView === "chains") renderBoardChains();
     else renderBoardTopics();
   };
-  if (document.body.dataset.activeTab === "board") tabActivators.board();
+  registerOnConnected(() => {
+    if (document.body.dataset.activeTab === "board") tabActivators.board();
+  });
 })();

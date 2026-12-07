@@ -26,10 +26,14 @@ import (
 //     a retry every few seconds only spends battery.
 //   - previewStart gives up waiting for an unanswering connection after
 //     previewStartTimeout and says so, instead of leaving "connecting…" up.
+//   - snapshot does the same after snapshotTimeout; the page's next poll asks
+//     again. A poll is five requests in a row: 1.14s over a 1Mbit/s, 200ms-RTT
+//     link with 13 tasks, and the task list alone is ~20KB at 70 tasks.
 const (
 	visibleMaxBackoff   = 5 * time.Second
 	hiddenMaxBackoff    = 30 * time.Second // = connauth.PersistConfig's own default cap
 	previewStartTimeout = 10 * time.Second
+	snapshotTimeout     = 20 * time.Second
 )
 
 var (
@@ -50,6 +54,17 @@ type underlayDropper struct {
 
 // dropUnderlay is set once the page has built its endpoint.
 var dropUnderlay atomic.Pointer[underlayDropper]
+
+// dropServerSocket drops the page's WebSocket to the server, so the next
+// handshake dials a fresh one. The browser keeps a socket whose path died in
+// readyState OPEN with no close event, and a handshake to the same address
+// rides the socket the transport already holds (transport.CloseUnderlayAt).
+// Called when a probe goes unanswered and before every persist redial.
+func dropServerSocket() {
+	if d := dropUnderlay.Load(); d != nil {
+		transport.CloseUnderlayAt(d.ep, d.addr, slog.Default())
+	}
+}
 
 func sendKick() {
 	select {
@@ -115,11 +130,8 @@ func harnessProbeConnection(this js.Value, args []js.Value) any {
 				return
 			}
 			// Closing the connection alone is not enough after sleep: the
-			// browser still reports the WebSocket OPEN, and the next handshake
-			// would ride that dead socket. Drop it so the redial opens a new one.
-			if d := dropUnderlay.Load(); d != nil {
-				transport.CloseUnderlayAt(d.ep, d.addr, slog.Default())
-			}
+			// socket under it is the dead part.
+			dropServerSocket()
 			if cl, ok := c.(*cli.Client); ok {
 				cl.Close()
 			}

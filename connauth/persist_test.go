@@ -432,3 +432,47 @@ func TestPersistLoop_MaxBackoffFnCapsEachSleep(t *testing.T) {
 		}
 	}
 }
+
+// BeforeRedial runs before every dial but the loop's first — after a failed
+// dial and after a connection that ended alike — and never before the first,
+// where there is nothing a previous attempt could have left behind.
+func TestPersistLoop_BeforeRedialPrecedesEveryDialButTheFirst(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	var events []string
+	record := func(e string) { mu.Lock(); events = append(events, e); mu.Unlock() }
+
+	dials := 0
+	dial := func(context.Context) (PersistHandle, error) {
+		dials++
+		record("dial")
+		switch dials {
+		case 1, 2:
+			return nil, errors.New("no answer")
+		case 3:
+			h := newFakeHandle()
+			h.Close() // the connection ends at once: the loop redials
+			return h, nil
+		default:
+			cancel()
+			return nil, errors.New("stop")
+		}
+	}
+	_ = PersistLoop(ctx, dial,
+		func(runCtx context.Context, _ PersistHandle) error { <-runCtx.Done(); return nil },
+		PersistConfig{Enabled: true, Jitter: 0, Sleep: instantSleep,
+			BeforeRedial: func() { record("redial") }})
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"dial", "redial", "dial", "redial", "dial", "redial", "dial"}
+	if len(events) != len(want) {
+		t.Fatalf("events = %v, want %v", events, want)
+	}
+	for i := range want {
+		if events[i] != want[i] {
+			t.Fatalf("events = %v, want %v", events, want)
+		}
+	}
+}

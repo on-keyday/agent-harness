@@ -114,3 +114,37 @@ test("a timed-out start retries when the connection turns out to be alive, at mo
   for (let i = 0; i < 4; i++) r.push(await page.retryTimedOutStart(t.harness, t.panes, "k", t.p, 1, t.start));
   assert.deepEqual(r, ["retried", "retried", "retried", "gave-up"]);
 });
+
+test("singleFlight runs one call at a time and folds every call made meanwhile into ONE rerun", async () => {
+  let runs = 0;
+  let release;
+  const fn = () => { runs++; return new Promise((r) => { release = r; }); };
+  const run = page.singleFlight(fn);
+  const first = run();
+  const during = [run(), run(), run()]; // a slow poll: three ticks pile up behind it
+  await tick();
+  assert.equal(runs, 1, "nothing starts while one is in flight");
+  release("a");
+  assert.equal(await first, "a");
+  await tick();
+  assert.equal(runs, 2, "the calls made meanwhile share one rerun");
+  release("b");
+  assert.deepEqual(await Promise.all(during), ["b", "b", "b"]);
+  // Idle again: the next call starts at once.
+  const later = run();
+  await tick();
+  assert.equal(runs, 3);
+  release("c");
+  assert.equal(await later, "c");
+});
+
+test("singleFlight: a failed run still lets the rerun happen, and its own caller sees the failure", async () => {
+  let runs = 0;
+  const fn = async () => { runs++; if (runs === 1) throw new Error("timed out"); return "ok"; };
+  const run = page.singleFlight(fn);
+  const first = run();
+  const second = run();
+  await assert.rejects(first, /timed out/);
+  assert.equal(await second, "ok");
+  assert.equal(runs, 2);
+});
