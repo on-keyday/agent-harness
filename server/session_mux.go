@@ -562,19 +562,29 @@ func (m *SessionMux) heldCapture() []byte {
 	if wz := m.lastWinSizeBytes(); len(wz) > 0 {
 		out = append(out, wz...)
 	}
+	return append(out, m.screenTail()...)
+}
+
+// screenTail is how a client is handed the current screen: the repaint, the
+// tracker's Modes after it (the repaint clears DECOM/DECAWM to address cells
+// and selects the screen itself, see vtgrid Repaint), and the cursor placed
+// once more because restoring DECOM homes it. One synthesised frame; nil for a
+// session with no terminal. A held capture ends with it, and so does every
+// attach's replay.
+func (m *SessionMux) screenTail() []byte {
 	if !m.terminal {
-		return out
+		return nil
 	}
 	m.screenMu.Lock()
 	rp := m.screen.Repaint()
 	x, y, _ := m.screen.Cursor()
 	m.screenMu.Unlock()
-	if len(rp) > 0 {
-		screen := append(rp, m.modes.Modes()...)
-		screen = fmt.Appendf(screen, "\x1b[%d;%dH", y+1, x+1)
-		out = append(out, encodeSynthFrame(screen)...)
+	if len(rp) == 0 {
+		return nil
 	}
-	return out
+	screen := append(rp, m.modes.Modes()...)
+	screen = fmt.Appendf(screen, "\x1b[%d;%dH", y+1, x+1)
+	return encodeSynthFrame(screen)
 }
 
 func (m *SessionMux) runnerPump() {
@@ -635,11 +645,11 @@ func (m *SessionMux) fanoutToViewersLocked(fb []byte) {
 // Attach installs a new tui stream. If one is already attached it is
 // force-closed (takeover semantics). The ring buffer contents are replayed
 // to the new tui before live forwarding resumes.
-func (m *SessionMux) Attach(ctx context.Context, tui trsf.BidirectionalStream) error {
+func (m *SessionMux) Attach(ctx context.Context, tui trsf.BidirectionalStream, r protocol.AttachReplay, limit uint32) (uint64, error) {
 	m.mu.Lock()
 	if m.ctx.Err() != nil {
 		m.mu.Unlock()
-		return errors.New("session_mux: stopped")
+		return 0, errors.New("session_mux: stopped")
 	}
 	old := m.tui
 	if m.tuiCancel != nil {
@@ -655,21 +665,7 @@ func (m *SessionMux) Attach(ctx context.Context, tui trsf.BidirectionalStream) e
 		_ = old.CloseBoth()
 	}
 
-	// Replay: first re-establish terminal modes whose controlling sequence may
-	// have scrolled out of the ring window (e.g. a hidden cursor), then the
-	// buffered output. Both go out as ordinary Stdout frames the client parses
-	// exactly like live ones, so the new emulator starts from the right state.
-	var replay []byte
-	if pre := m.modes.Preamble(); len(pre) > 0 {
-		replay = append(replay, encodeSynthFrame(pre)...)
-	}
-	replay = append(replay, m.clientFrames(m.replaySnapshot())...)
-	// The screen last, so it overwrites whatever the replayed history left on
-	// it. Never capped: a replay limit bounds HISTORY, and the screen is not
-	// history.
-	if rp := m.screenRepaint(); len(rp) > 0 {
-		replay = append(replay, encodeSynthFrame(rp)...)
-	}
+	replay, history := m.attachReplay(false, r, limit)
 	if len(replay) > 0 {
 		if err := tui.AppendData(false, replay); err != nil {
 			m.mu.Lock()
@@ -679,7 +675,7 @@ func (m *SessionMux) Attach(ctx context.Context, tui trsf.BidirectionalStream) e
 			}
 			m.mu.Unlock()
 			tuiCancel()
-			return err
+			return 0, err
 		}
 	}
 
@@ -688,7 +684,44 @@ func (m *SessionMux) Attach(ctx context.Context, tui trsf.BidirectionalStream) e
 	}
 
 	go m.tuiPump(tuiCtx, tui)
-	return nil
+	return history, nil
+}
+
+// attachReplay is everything an attaching client receives ahead of live
+// output, and how many of those bytes are ring history. Both attach paths build
+// it here, so they cannot drift again (the control path once replayed the
+// whole ring whatever it asked for, and both sent the modes before the repaint
+// that overrides some of them).
+//
+//   - An observer gets the PTY size first, so its emulator resizes before
+//     anything positioned absolutely arrives. (The control client owns the
+//     size; it is never told one.)
+//   - AttachReplay_Screen on a session with a screen: screenTail alone. The
+//     repaint selects the screen and sets the cursor visibility itself, so the
+//     preamble's head has nothing to add.
+//   - Otherwise (ring, or screen on a session with no screen model — the
+//     event-stream kind, whose chat would open empty): the mode preamble, so
+//     the history renders on the right screen with the right modes; the
+//     history, capped at limit; then screenTail, which overwrites what the
+//     history left on screen and restores the modes the repaint cleared.
+//
+// The observer path calls this under m.mu (lastWinSize lives there); it takes
+// no lock of its own beyond the screen's.
+func (m *SessionMux) attachReplay(observer bool, r protocol.AttachReplay, limit uint32) ([]byte, uint64) {
+	var out []byte
+	if observer && len(m.lastWinSize) > 0 {
+		out = append(out, m.lastWinSize...)
+	}
+	tail := m.screenTail()
+	if r == protocol.AttachReplay_Screen && len(tail) > 0 {
+		return append(out, tail...), 0
+	}
+	if pre := m.modes.Preamble(); len(pre) > 0 {
+		out = append(out, encodeSynthFrame(pre)...)
+	}
+	history := capReplayTail(m.clientFrames(m.replaySnapshot()), limit)
+	out = append(out, history...)
+	return append(out, tail...), uint64(len(history))
 }
 
 // notifyObservers dispatches the observer-set-changed hook without holding
@@ -703,8 +736,8 @@ func (m *SessionMux) notifyObservers() {
 // AttachViewer adds a read-only observer (its input is discarded). Unlike
 // Attach it does NOT take the writer slot or fire onAttach. replayLimit caps the
 // replayed ring bytes (0 = full).
-func (m *SessionMux) AttachViewer(ctx context.Context, stream trsf.BidirectionalStream, replayLimit uint32, allowResize bool) error {
-	return m.attachObserver(stream, false, replayLimit, allowResize)
+func (m *SessionMux) AttachViewer(ctx context.Context, stream trsf.BidirectionalStream, r protocol.AttachReplay, replayLimit uint32, allowResize bool) (uint64, error) {
+	return m.attachObserver(stream, false, r, replayLimit, allowResize)
 }
 
 // AttachCoWriter adds a non-takeover writer: it observes output like a viewer
@@ -713,46 +746,25 @@ func (m *SessionMux) AttachViewer(ctx context.Context, stream trsf.Bidirectional
 // the PTY size). Lets an agent co-drive a session alongside a human controller
 // without kicking them; the human keeps size ownership so the PTY isn't resized
 // out from under them.
-func (m *SessionMux) AttachCoWriter(ctx context.Context, stream trsf.BidirectionalStream, replayLimit uint32, allowResize bool) error {
-	return m.attachObserver(stream, true, replayLimit, allowResize)
+func (m *SessionMux) AttachCoWriter(ctx context.Context, stream trsf.BidirectionalStream, r protocol.AttachReplay, replayLimit uint32, allowResize bool) (uint64, error) {
+	return m.attachObserver(stream, true, r, replayLimit, allowResize)
 }
 
 // attachObserver registers a viewer (forwardInput=false) or cowriter
 // (forwardInput=true): adds it to the output fan-out, replays size+modes+ring,
 // and starts its output pump plus either an input drain or an input forwarder.
-func (m *SessionMux) attachObserver(stream trsf.BidirectionalStream, forwardInput bool, replayLimit uint32, allowResize bool) error {
+func (m *SessionMux) attachObserver(stream trsf.BidirectionalStream, forwardInput bool, r protocol.AttachReplay, replayLimit uint32, allowResize bool) (uint64, error) {
 	m.mu.Lock()
 	if m.ctx.Err() != nil {
 		m.mu.Unlock()
-		return errors.New("session_mux: stopped")
+		return 0, errors.New("session_mux: stopped")
 	}
 	vctx, vcancel := context.WithCancel(m.ctx)
 	v := &viewerConn{stream: stream, ch: make(chan []byte, viewerQueueDepth), cancel: vcancel, cowriter: forwardInput, allowResize: allowResize}
 	m.viewers[v] = struct{}{}
 	// Snapshot replay state under the SAME lock as the insert so runnerPump's
 	// fan-out cannot interleave between "added" and "snapshotted".
-	var replay []byte
-	// PTY size first, so the observer's emulator resizes before consuming the
-	// absolute-positioned ring content. Verbatim wire frame (already a complete
-	// TerminalWindowSize control frame).
-	if len(m.lastWinSize) > 0 {
-		replay = append(replay, m.lastWinSize...)
-	}
-	if pre := m.modes.Preamble(); len(pre) > 0 {
-		replay = append(replay, encodeSynthFrame(pre)...)
-	}
-	// The winsize + mode preamble above are always sent in full (small, and the
-	// preamble carries the alt-screen/DEC-mode state). Only the ring SNAPSHOT is
-	// capped: an observer that requested a limit (a monitoring grid pane) gets
-	// just the last replayLimit bytes, frame-aligned, instead of the whole ~1 MiB
-	// ring it would never render.
-	replay = append(replay, capReplayTail(m.clientFrames(m.replaySnapshot()), replayLimit)...)
-	// Outside the cap, for the same reason as the control path: replayLimit is
-	// how much history this observer wants, and the screen is not history. A
-	// monitoring pane that asks for none still gets a correct screen.
-	if rp := m.screenRepaint(); len(rp) > 0 {
-		replay = append(replay, encodeSynthFrame(rp)...)
-	}
+	replay, history := m.attachReplay(true, r, replayLimit)
 	// The replay is QUEUED, not written here, and it goes in while m.mu is
 	// still held. That is what keeps it ahead of live frames: runnerPump's
 	// fan-out needs the same lock to enqueue anything, so nothing can slip in
@@ -781,7 +793,7 @@ func (m *SessionMux) attachObserver(stream trsf.BidirectionalStream, forwardInpu
 	// Announce only once the observer is actually streaming, so a subscriber
 	// that refreshes on the event sees the count it is being told about.
 	m.notifyObservers()
-	return nil
+	return history, nil
 }
 
 // viewerOutputPump drains v.ch to the viewer stream. Drops the viewer on write error.

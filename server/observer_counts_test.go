@@ -20,11 +20,11 @@ func TestObserverCountsSplitsViewersFromCowriters(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	for i := 0; i < 2; i++ {
-		if err := mux.AttachViewer(ctx, newFakeStream(t), 0, false); err != nil {
+		if _, err := mux.AttachViewer(ctx, newFakeStream(t), protocol.AttachReplay_Ring, 0, false); err != nil {
 			t.Fatalf("AttachViewer: %v", err)
 		}
 	}
-	if err := mux.AttachCoWriter(ctx, newFakeStream(t), 0, false); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, newFakeStream(t), protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachCoWriter: %v", err)
 	}
 
@@ -46,7 +46,7 @@ func TestControlAttachIsNotCountedAsObserver(t *testing.T) {
 	runner := newFakeStream(t)
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
-	if err := mux.Attach(ctx, newFakeStream(t)); err != nil {
+	if _, err := mux.Attach(ctx, newFakeStream(t), protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	v, cw := mux.ObserverCounts()
@@ -68,7 +68,7 @@ func TestViewerDoesNotOccupyControlSlot(t *testing.T) {
 	runner := newFakeStream(t)
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
-	if err := mux.AttachViewer(ctx, newFakeStream(t), 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, newFakeStream(t), protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	if mux.IsAttached() {
@@ -87,7 +87,7 @@ func TestObserverCountsDropWithTheStream(t *testing.T) {
 	runner := newFakeStream(t)
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
-	if err := mux.AttachCoWriter(ctx, newFakeStream(t), 0, false); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, newFakeStream(t), protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachCoWriter: %v", err)
 	}
 	if _, cw := mux.ObserverCounts(); cw != 1 {
@@ -125,12 +125,12 @@ func TestObserverHookFiresOnAttachAndDetach(t *testing.T) {
 	}
 
 	v := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, v, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, v, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	waitFor(t, func() bool { return count() >= 1 })
 
-	if err := mux.AttachCoWriter(ctx, newFakeStream(t), 0, false); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, newFakeStream(t), protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachCoWriter: %v", err)
 	}
 	waitFor(t, func() bool { return count() >= 2 })
@@ -169,7 +169,7 @@ func TestObserverHookIsNotCalledUnderTheMuxLock(t *testing.T) {
 		},
 	})
 
-	if err := mux.AttachViewer(ctx, newFakeStream(t), 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, newFakeStream(t), protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	select {
@@ -202,7 +202,7 @@ func TestObserverResizeIgnoredWithoutTheCapability(t *testing.T) {
 	defer mux.Stop()
 
 	s := newFakeStream(t)
-	if err := mux.AttachCoWriter(ctx, s, 0, false); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, s, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachCoWriter: %v", err)
 	}
 	s.QueueRead(makeWinSizeFrame(40, 150))
@@ -225,7 +225,7 @@ func TestObserverResizeAppliedWhenNoControlAttached(t *testing.T) {
 	defer mux.Stop()
 
 	s := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, s, 0, true); err != nil {
+	if _, err := mux.AttachViewer(ctx, s, protocol.AttachReplay_Ring, 0, true); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	want := makeWinSizeFrame(40, 150)
@@ -250,11 +250,11 @@ func TestObserverResizeIgnoredWhileControlAttached(t *testing.T) {
 	mux := NewSessionMux(ctx, "t", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 	defer mux.Stop()
 
-	if err := mux.Attach(ctx, newFakeStream(t)); err != nil {
+	if _, err := mux.Attach(ctx, newFakeStream(t), protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	s := newFakeStream(t)
-	if err := mux.AttachCoWriter(ctx, s, 0, true); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, s, protocol.AttachReplay_Ring, 0, true); err != nil {
 		t.Fatalf("AttachCoWriter: %v", err)
 	}
 	blocked := makeWinSizeFrame(40, 150)

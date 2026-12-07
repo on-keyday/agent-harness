@@ -301,7 +301,7 @@ func TestSessionMux_AttachReplaysRingBuffer(t *testing.T) {
 	waitFor(t, func() bool { return mux.RingBufferLen() == len(wire) })
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -319,7 +319,7 @@ func TestSessionMux_DetachKeepsRunnerStream(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runnerStream, NewRingBuffer(128), SessionHooks{})
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -343,12 +343,12 @@ func TestSessionMux_AttachTakeover(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(32), SessionHooks{})
 
 	first := newFakeStream(t)
-	if err := mux.Attach(ctx, first); err != nil {
+	if _, err := mux.Attach(ctx, first, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("first Attach: %v", err)
 	}
 
 	second := newFakeStream(t)
-	if err := mux.Attach(ctx, second); err != nil {
+	if _, err := mux.Attach(ctx, second, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("second Attach: %v", err)
 	}
 
@@ -371,7 +371,7 @@ func TestSessionMux_AttachViewer_ReplaysThenStreams(t *testing.T) {
 	waitFor(t, func() bool { return mux.RingBufferLen() == len(pre) })
 
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	if got := waitPTY(t, viewer, len(pre)); !bytes.Equal(got, pre) {
@@ -396,15 +396,15 @@ func TestSessionMux_FanOutWriterAndViewers(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	writer := newFakeStream(t)
-	if err := mux.Attach(ctx, writer); err != nil {
+	if _, err := mux.Attach(ctx, writer, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	v1 := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, v1, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, v1, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("v1: %v", err)
 	}
 	v2 := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, v2, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, v2, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("v2: %v", err)
 	}
 
@@ -424,12 +424,12 @@ func TestSessionMux_SlowViewerDroppedWithoutWedge(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(1<<20), SessionHooks{})
 
 	writer := newFakeStream(t)
-	if err := mux.Attach(ctx, writer); err != nil {
+	if _, err := mux.Attach(ctx, writer, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	slow := newFakeStream(t)
 	slow.SetBlockWrites(true) // its output pump blocks on the first frame
-	if err := mux.AttachViewer(ctx, slow, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, slow, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 
@@ -456,7 +456,7 @@ func TestSessionMux_ViewerInputDiscarded(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	viewer.QueueRead([]byte("rm -rf / # should never reach runner\n"))
@@ -476,7 +476,7 @@ func TestSessionMux_ViewerDoesNotFireOnAttach(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), hooks)
 
 	v := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, v, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, v, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -484,7 +484,7 @@ func TestSessionMux_ViewerDoesNotFireOnAttach(t *testing.T) {
 		t.Fatalf("onAttach fired %d times for a viewer; want 0", n)
 	}
 	w := newFakeStream(t)
-	if err := mux.Attach(ctx, w); err != nil {
+	if _, err := mux.Attach(ctx, w, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	waitFor(t, func() bool { return atomic.LoadInt32(&attaches) == 1 })
@@ -497,7 +497,7 @@ func TestSessionMux_StopClosesViewers(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	v := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, v, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, v, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	mux.Stop()
@@ -514,17 +514,17 @@ func TestSessionMux_TakeoverLeavesViewersStreaming(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	w1 := newFakeStream(t)
-	if err := mux.Attach(ctx, w1); err != nil {
+	if _, err := mux.Attach(ctx, w1, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("w1 Attach: %v", err)
 	}
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 
 	// Second control attach takes over the writer slot.
 	w2 := newFakeStream(t)
-	if err := mux.Attach(ctx, w2); err != nil {
+	if _, err := mux.Attach(ctx, w2, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("w2 Attach: %v", err)
 	}
 	if !w1.IsClosed() {

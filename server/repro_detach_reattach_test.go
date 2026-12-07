@@ -29,7 +29,7 @@ func TestSessionMux_DetachReattach_ForwardsOutput(t *testing.T) {
 
 	// Initial attach.
 	tui1 := newFakeStream(t)
-	if err := mux.Attach(ctx, tui1); err != nil {
+	if _, err := mux.Attach(ctx, tui1, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("first Attach: %v", err)
 	}
 
@@ -47,7 +47,7 @@ func TestSessionMux_DetachReattach_ForwardsOutput(t *testing.T) {
 
 	// Reattach with a fresh tui.
 	tui2 := newFakeStream(t)
-	if err := mux.Attach(ctx, tui2); err != nil {
+	if _, err := mux.Attach(ctx, tui2, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("reattach: %v", err)
 	}
 

@@ -82,7 +82,7 @@ func (f *signalFixture) output(t *testing.T, s string) {
 func (f *signalFixture) input(t *testing.T) {
 	t.Helper()
 	cw := newFakeStream(t)
-	if err := f.mux.AttachCoWriter(context.Background(), cw, 0, false); err != nil {
+	if _, err := f.mux.AttachCoWriter(context.Background(), cw, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("attach cowriter: %v", err)
 	}
 	before := f.mux.LastInputUnixNano()

@@ -44,7 +44,7 @@ func TestSessionMux_AttachAfterAltScreenExitSkipsEpisode(t *testing.T) {
 	}
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -78,7 +78,7 @@ func TestSessionMux_AttachWhileAltScreenLiveReplaysFull(t *testing.T) {
 	waitFor(t, func() bool { return mux.RingBufferLen() == total })
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -117,7 +117,7 @@ func TestSessionMux_AttachLiveAltScreenReentersEvenIfEnterEvicted(t *testing.T) 
 	waitFor(t, func() bool { return mux.RingBufferLen() == len(bulk) })
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 

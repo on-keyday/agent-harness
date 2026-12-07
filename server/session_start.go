@@ -206,7 +206,7 @@ func (h *TaskHandler) startSession(ss sessionStart) (trsf.BidirectionalStream, p
 				slog.Warn("startSession: initial size", "task", taskIDHex, "err", err)
 			}
 		}
-	} else if err := mux.Attach(parentCtx, tuiStream); err != nil {
+	} else if _, err := mux.Attach(parentCtx, tuiStream, protocol.AttachReplay_Ring, 0); err != nil {
 		mux.Stop()
 		h.Sessions.Remove(taskIDHex)
 		finishWithError("initial attach failed: " + err.Error())

@@ -54,7 +54,7 @@ func TestAttachReplayEndsWithASynthFramedRepaint(t *testing.T) {
 	waitFor(t, func() bool { return mux.RingBufferLen() == len(drew) })
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 
@@ -96,7 +96,7 @@ func TestObserverReplayCapsHistoryButNotTheScreen(t *testing.T) {
 	waitFor(t, func() bool { return mux.RingBufferLen() == len(drew) })
 
 	obs := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, obs, 1, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, obs, protocol.AttachReplay_Ring, 1, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 
@@ -130,7 +130,7 @@ func TestStreamSessionAttachCarriesNoSynthesisedFrames(t *testing.T) {
 	waitFor(t, func() bool { return mux.RingBufferLen() == len(line) })
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	for i, f := range decodeFrames(t, tui.WaitWritten(t, len(line))) {
@@ -140,7 +140,7 @@ func TestStreamSessionAttachCarriesNoSynthesisedFrames(t *testing.T) {
 	}
 
 	obs := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, obs, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, obs, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	for i, f := range decodeFrames(t, obs.WaitWritten(t, len(line))) {
@@ -166,7 +166,7 @@ func TestStreamSessionIgnoresACapturedScreen(t *testing.T) {
 		t.Fatalf("loadHeldCapture: gotScreen=%v err=%v", gotScreen, err)
 	}
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	time.Sleep(50 * time.Millisecond)

@@ -209,11 +209,11 @@ func TestAttachAfterCaptureShowsTheRestoredScreen(t *testing.T) {
 	// either one is a black screen for whoever uses that path (`r` in the TUI;
 	// `session snapshot` and every grid pane).
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 

@@ -313,11 +313,11 @@ func TestNoPTYClientsGetTerminalTranslation(t *testing.T) {
 	waitFor(t, func() bool { return mux.RingAppendCount() == 1 })
 
 	control := newFakeStream(t)
-	if err := mux.Attach(ctx, control); err != nil {
+	if _, err := mux.Attach(ctx, control, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatal(err)
 	}
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatal(err)
 	}
 	runner.QueueRead(encodeFrame(frame.FrameType_Stdout, []byte("two\n")))
@@ -343,7 +343,7 @@ func TestPTYSessionIsNotTranslated(t *testing.T) {
 	runner := newFakeStream(t)
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(1<<20), SessionHooks{})
 	control := newFakeStream(t)
-	if err := mux.Attach(ctx, control); err != nil {
+	if _, err := mux.Attach(ctx, control, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatal(err)
 	}
 	runner.QueueRead(encodeFrame(frame.FrameType_Stdout, []byte("x\n")))

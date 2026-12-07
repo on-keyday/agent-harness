@@ -53,7 +53,7 @@ func TestSessionMux_LastInputStdinOnly(t *testing.T) {
 	mux, runner, ctx := newStampMux(t)
 
 	control := newFakeStream(t)
-	if err := mux.Attach(ctx, control); err != nil {
+	if _, err := mux.Attach(ctx, control, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
 	// Non-input frames first: none of them may move the stamp.
@@ -67,7 +67,7 @@ func TestSessionMux_LastInputStdinOnly(t *testing.T) {
 	}
 
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("attach viewer: %v", err)
 	}
 	viewer.QueueRead(encodeFrame(frame.FrameType_Stdin, []byte("v")))
@@ -81,7 +81,7 @@ func TestSessionMux_LastInputStdinOnly(t *testing.T) {
 	first := mux.LastInputUnixNano()
 
 	cw := newFakeStream(t)
-	if err := mux.AttachCoWriter(ctx, cw, 0, false); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, cw, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("attach cowriter: %v", err)
 	}
 	time.Sleep(2 * time.Millisecond)

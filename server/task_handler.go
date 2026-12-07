@@ -2386,17 +2386,15 @@ func (h *TaskHandler) handleAttachSession(conn ConnHandle, p gate.Principal, tar
 		return errResp(protocol.AttachSessionStatus_InternalError)
 	}
 
-	// Capture replay size BEFORE Attach. Informational for the client UI.
-	replayBytes := uint64(mux.RingBufferLen())
-
 	parentCtx := h.Ctx
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
 
-	// Control reattach always gets the full ring; only observer attaches honor
-	// the client's replay cap (0 = full), so a monitoring grid pane isn't
-	// shipped ~1 MiB of scrollback it will never render.
+	// Every mode replays what the client asked for (req.Replay, capped by
+	// req.ReplayLimit): a monitoring grid pane isn't shipped ~1 MiB of
+	// scrollback it will never render, and a client on a slow link can take
+	// the screen alone.
 	// exec_resize is orthogonal to the mode: it says this observer's
 	// TerminalWindowSize frames are honoured rather than discarded. Resolved
 	// here because this is the only point the principal is known — the frames
@@ -2406,15 +2404,18 @@ func (h *TaskHandler) handleAttachSession(conn ConnHandle, p gate.Principal, tar
 	attach := mux.Attach
 	switch req.Mode {
 	case protocol.AttachMode_View:
-		attach = func(ctx context.Context, s trsf.BidirectionalStream) error {
-			return mux.AttachViewer(ctx, s, req.ReplayLimit, allowResize)
+		attach = func(ctx context.Context, s trsf.BidirectionalStream, r protocol.AttachReplay, limit uint32) (uint64, error) {
+			return mux.AttachViewer(ctx, s, r, limit, allowResize)
 		}
 	case protocol.AttachMode_Cowrite:
-		attach = func(ctx context.Context, s trsf.BidirectionalStream) error {
-			return mux.AttachCoWriter(ctx, s, req.ReplayLimit, allowResize)
+		attach = func(ctx context.Context, s trsf.BidirectionalStream, r protocol.AttachReplay, limit uint32) (uint64, error) {
+			return mux.AttachCoWriter(ctx, s, r, limit, allowResize)
 		}
 	}
-	if err := attach(parentCtx, tuiStream); err != nil {
+	// replayBytes is the history actually replayed, which the client may print
+	// ("replaying N bytes"); informational.
+	replayBytes, err := attach(parentCtx, tuiStream, req.Replay, req.ReplayLimit)
+	if err != nil {
 		slog.Error("AttachSession: attach", "task", idHex, "mode", req.Mode, "err", err)
 		_ = tuiStream.CloseBoth()
 		return errResp(protocol.AttachSessionStatus_InternalError)

@@ -33,7 +33,7 @@ func TestSessionMux_AttachViewer_ReplaysWindowSize(t *testing.T) {
 	// Controlling client attaches and sends its terminal size; tuiPump forwards
 	// it to the runner and records it as lastWinSize.
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	winFrame := makeWinSizeFrame(43, 167)
@@ -46,7 +46,7 @@ func TestSessionMux_AttachViewer_ReplaysWindowSize(t *testing.T) {
 
 	// A new viewer must receive the size frame as the first bytes of its replay.
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	got := viewer.WaitWritten(t, len(winFrame))
@@ -69,7 +69,7 @@ func TestSessionMux_AttachViewer_NoSizeWhenNoneSeen(t *testing.T) {
 	waitFor(t, func() bool { return mux.RingBufferLen() == len(pre) })
 
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	// Replay should be exactly the ring content, no leading size frame. The
@@ -89,7 +89,7 @@ func TestSessionMux_CoWriter_ForwardsInputDropsResize(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	cw := newFakeStream(t)
-	if err := mux.AttachCoWriter(ctx, cw, 0, false); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, cw, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachCoWriter: %v", err)
 	}
 
@@ -121,11 +121,11 @@ func TestSessionMux_CoWriter_NoTakeoverNoSizeAuthority(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	cw := newFakeStream(t)
-	if err := mux.AttachCoWriter(ctx, cw, 0, false); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, cw, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachCoWriter: %v", err)
 	}
 	if !mux.IsAttached() {
@@ -155,7 +155,7 @@ func TestSessionMux_ControlResize_FansOutToViewer(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	// Establish an initial size and a viewer that consumes the preamble.
@@ -167,7 +167,7 @@ func TestSessionMux_ControlResize_FansOutToViewer(t *testing.T) {
 		return bytes.Equal(mux.lastWinSize, first)
 	})
 	viewer := newFakeStream(t)
-	if err := mux.AttachViewer(ctx, viewer, 0, false); err != nil {
+	if _, err := mux.AttachViewer(ctx, viewer, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachViewer: %v", err)
 	}
 	viewer.WaitWritten(t, len(first)) // drain the attach preamble
@@ -188,11 +188,11 @@ func TestSessionMux_ControlResize_FansOutToCoWriter(t *testing.T) {
 	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
 
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	cw := newFakeStream(t)
-	if err := mux.AttachCoWriter(ctx, cw, 0, false); err != nil {
+	if _, err := mux.AttachCoWriter(ctx, cw, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("AttachCoWriter: %v", err)
 	}
 	resize := makeWinSizeFrame(50, 200)

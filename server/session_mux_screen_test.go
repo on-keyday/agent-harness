@@ -125,7 +125,7 @@ func TestSessionMuxScreenIgnoresObserverResizeWhileControlHoldsTheSeat(t *testin
 		t.Fatalf("control resize: %v", err)
 	}
 	tui := newFakeStream(t)
-	if err := mux.Attach(ctx, tui); err != nil {
+	if _, err := mux.Attach(ctx, tui, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
 	if err := mux.applyObserverWinSize(makeWinSizeFrame(40, 150)); err != nil {

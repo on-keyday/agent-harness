@@ -86,7 +86,7 @@ func TestRecordingCapturesOutputAndSizeNotInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	control := newFakeStream(t)
-	if err := mux.Attach(ctx, control); err != nil {
+	if _, err := mux.Attach(ctx, control, protocol.AttachReplay_Ring, 0); err != nil {
 		t.Fatal(err)
 	}
 	control.QueueRead(encodeFrame(frame.FrameType_Stdin, []byte("typed-secret")))
