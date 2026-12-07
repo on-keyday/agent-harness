@@ -34,6 +34,7 @@ const (
 	hiddenMaxBackoff    = 30 * time.Second // = connauth.PersistConfig's own default cap
 	previewStartTimeout = 10 * time.Second
 	snapshotTimeout     = 20 * time.Second
+	snapshotClientWait  = 3 * time.Second
 )
 
 var (

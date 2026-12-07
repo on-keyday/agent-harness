@@ -1779,16 +1779,33 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 		resolve := promiseArgs[0]
 		reject := promiseArgs[1]
 		go func() {
-			// One deadline over the whole poll. Without it a request lost on a
-			// dying link left this promise pending forever, and a page awaiting
-			// it never drew its list. The wait for a client is inside it too:
-			// 'connected' fires a moment before the handle is installed.
+			// The wait for a client has a short bound of its own: 'connected'
+			// fires a moment before the handle is installed, and that gap is
+			// all it is for. It used to share the requests' deadline, so a poll
+			// started while the link was down spent that deadline waiting for
+			// the reconnect and timed out the requests after it.
+			began := time.Now()
+			wctx, wcancel := context.WithTimeout(rootCtx, snapshotClientWait)
+			c, err := waitForClient(wctx)
+			wcancel()
+			waited := time.Since(began)
+			if err != nil {
+				// Its own deadline is the only way the wait fails short of a
+				// shutdown; "not connected" is what that means to the page.
+				rejectErr(reject, errors.New("snapshot: not connected"))
+				return
+			}
+			// One deadline over the poll's requests. Without it a request lost
+			// on a dying link left this promise pending forever, and a page
+			// awaiting it never drew its list.
 			ctx, cancel := context.WithTimeout(rootCtx, snapshotTimeout)
 			defer cancel()
-			c, err := waitForClient(ctx)
-			if err != nil {
-				rejectErr(reject, fmt.Errorf("snapshot: %w", err))
-				return
+			reqStart := time.Now()
+			// warnAttrs says where a slow poll's time went, for the warnings below:
+			// a link that is slow to answer and one that was down look alike
+			// otherwise.
+			warnAttrs := func(err error) []any {
+				return []any{"err", err, "waited_for_client", waited.Round(time.Millisecond), "requests_so_far", time.Since(reqStart).Round(time.Millisecond)}
 			}
 			finished := verb.FinishedDefault
 			if len(args) > 0 && args[0].Type() == js.TypeObject && args[0].Get("allFinished").Truthy() {
@@ -2064,7 +2081,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			connInfos, connErr := c.ConnListWith(ctx)
 			lastConns, lastConnsErr = connInfos, connErr
 			if connErr != nil {
-				slog.Warn("snapshot: ConnListWith failed (topology will be empty)", "err", connErr)
+				slog.Warn("snapshot: ConnListWith failed (topology will be empty)", warnAttrs(connErr)...)
 			}
 			conns := make([]any, 0, len(connInfos))
 			for _, ci := range connInfos {
@@ -2092,7 +2109,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			fwInfos, fwErr := c.PortForwardListWith(ctx, cli.ForwardListQuery{})
 			lastForwards, lastForwardsErr = fwInfos, fwErr
 			if fwErr != nil {
-				slog.Warn("snapshot: PortForwardListWith failed (forwards will be empty)", "err", fwErr)
+				slog.Warn("snapshot: PortForwardListWith failed (forwards will be empty)", warnAttrs(fwErr)...)
 			}
 			forwards := make([]any, 0, len(fwInfos))
 			for i := range fwInfos {
@@ -2104,7 +2121,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			// that fetched on its own and costs no extra round trip.
 			execInfos, execErr := c.ExecRunListWith(ctx, "")
 			if execErr != nil {
-				slog.Warn("snapshot: ExecRunListWith failed (execs will be empty)", "err", execErr)
+				slog.Warn("snapshot: ExecRunListWith failed (execs will be empty)", warnAttrs(execErr)...)
 			}
 			execs := make([]any, 0, len(execInfos))
 			for i := range execInfos {
@@ -2114,7 +2131,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			// server-side registry with no push subscription.
 			watcherInfos, wErr := c.AwaitIdleListWith(ctx, "")
 			if wErr != nil {
-				slog.Warn("snapshot: AwaitIdleListWith failed (watchers will be empty)", "err", wErr)
+				slog.Warn("snapshot: AwaitIdleListWith failed (watchers will be empty)", warnAttrs(wErr)...)
 			}
 			idleWatchers := make([]any, 0, len(watcherInfos))
 			for i := range watcherInfos {
