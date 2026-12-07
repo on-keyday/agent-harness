@@ -912,7 +912,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
             ctx.echo(`stream finish ${sid.slice(0, 8)}: sent`);
             break;
           case "attach":
-            await ctx.openChatFor(sid);
+            await ctx.openChatFor(sid, { noScrollback: !!b.flags["no-scrollback"] });
             ctx.echo(`stream attach ${sid.slice(0, 8)}: chat opened`);
             break;
           default:

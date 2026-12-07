@@ -218,6 +218,25 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     };
   })();
 
+  // Low-bandwidth mode (lowbandwidth.js). Wired before the wasm load, like
+  // mobile mode, so the button shows the remembered state from the first
+  // paint; the bridge is told once it exists, below.
+  let lowbwStore = null;
+  try { lowbwStore = window.localStorage; } catch (_) { /* blocked: not remembered */ }
+  const lowBandwidth = lowBandwidthSetting(lowbwStore);
+  const lowbwBtn = document.getElementById("lowbw-btn");
+  const reflectLowBandwidth = () => {
+    if (!lowbwBtn) return;
+    const on = lowBandwidth.isOn();
+    lowbwBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    lowbwBtn.classList.toggle("is-active", on);
+    lowbwBtn.title = on
+      ? "低帯域モード中：attach は今の画面だけを取得（タップで解除）"
+      : "低帯域モード：attach 時に scrollback を取らず、今の画面だけを取得";
+  };
+  if (lowbwBtn) lowbwBtn.addEventListener("click", () => { lowBandwidth.toggle(); reflectLowBandwidth(); });
+  reflectLowBandwidth();
+
   // 1. Load and start the wasm module.
   const go = new Go();
   setStatus("loading wasm…");
@@ -233,6 +252,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     }
     await new Promise(r => setTimeout(r, 50));
   }
+  lowBandwidth.attach(window.harness);
 
   // 3. Connect (options-bag form; persist=true enables auto-reconnect loop).
   const connectedHandlers = [];
@@ -5323,7 +5343,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   };
 
   // openChatFor attaches the chat to a stream task and shows it.
-  const openChatFor = async (taskID) => {
+  // opts.noScrollback is the command line's --no-scrollback: this chat alone
+  // asks for the tail, as low-bandwidth mode does for every attach.
+  const openChatFor = async (taskID, opts) => {
     if (!taskID) return;
     try { window.harness.streamStop(); } catch (_) { /* nothing attached */ }
     chatTaskId = taskID;
@@ -5337,7 +5359,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // reads as broken.
     chatView.setStatus("attaching… (resume 直後はエージェントが履歴を読み終えるまで無言のことがあります)");
     try {
-      await window.harness.streamStart(taskID);
+      await window.harness.streamStart(taskID, { noScrollback: !!(opts && opts.noScrollback) });
     } catch (err) {
       chatView.setStatus("attach failed: " + err.message);
       showError(err);

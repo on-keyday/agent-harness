@@ -115,6 +115,7 @@ func main() {
 		"streamFinish":        js.FuncOf(harnessStreamFinish),
 		"previewStop":         js.FuncOf(harnessPreviewStop),
 		"reconnectNow":        js.FuncOf(harnessReconnectNow),
+		"setLowBandwidth":     js.FuncOf(harnessSetLowBandwidth),
 		"setPageVisible":      js.FuncOf(harnessSetPageVisible),
 		"probeConnection":     js.FuncOf(harnessProbeConnection),
 		"previewInput":        js.FuncOf(harnessPreviewInput),
@@ -4297,7 +4298,7 @@ func harnessAttachSession(this js.Value, args []js.Value) any {
 			if len(args) > 1 && args[1].Type() == js.TypeString && args[1].String() == "view" {
 				mode = protocol.AttachMode_View
 			}
-			resultID, err := c.AttachSession(rootCtx, taskIDHex, mode, cli.ReplayFor(false, 0))
+			resultID, err := c.AttachSession(rootCtx, taskIDHex, mode, cli.ReplayFor(lowBandwidth.Load(), 0))
 			if err != nil {
 				rejectErr(reject, fmt.Errorf("attachSession: %w", err))
 				return
@@ -4357,7 +4358,7 @@ func harnessPreviewStart(this js.Value, args []js.Value) any {
 			if len(args) >= 3 && args[2].Truthy() {
 				replayLimit = cli.GridPaneReplayLimit
 			}
-			if err := c.StartReservedPreview(ctx, paneKey, gen, taskID, cli.ReplayFor(false, replayLimit)); err != nil {
+			if err := c.StartReservedPreview(ctx, paneKey, gen, taskID, cli.ReplayFor(lowBandwidth.Load(), replayLimit)); err != nil {
 				if ctx.Err() != nil && rootCtx.Err() == nil {
 					rejectCoded(reject, errPreviewTimeout, "timeout")
 					return
@@ -5798,7 +5799,7 @@ func harnessAwaitIdleKill(this js.Value, args []js.Value) any {
 
 // harnessStreamStart cowrite-attaches a stream task and starts the pump.
 //
-//	await harness.streamStart(taskIDHex)
+//	await harness.streamStart(taskIDHex, {noScrollback?})
 func harnessStreamStart(this js.Value, args []js.Value) any {
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
 		resolve, reject := promiseArgs[0], promiseArgs[1]
@@ -5813,7 +5814,9 @@ func harnessStreamStart(this js.Value, args []js.Value) any {
 				return
 			}
 			taskID := args[0].String()
-			if err := c.StartStreamChat(rootCtx, taskID, cli.ReplayFor(false, 0)); err != nil {
+			// opts.noScrollback is the command line's --no-scrollback.
+			noScrollback := len(args) >= 2 && args[1].Type() == js.TypeObject && args[1].Get("noScrollback").Truthy()
+			if err := c.StartStreamChat(rootCtx, taskID, cli.ReplayFor(lowBandwidth.Load() || noScrollback, 0)); err != nil {
 				rejectErr(reject, err)
 				return
 			}
@@ -5844,7 +5847,7 @@ func harnessStreamPaneStart(this js.Value, args []js.Value) any {
 				rejectErr(reject, errors.New("streamPaneStart: want (paneKey, taskIDHex)"))
 				return
 			}
-			if err := c.StartStreamPane(rootCtx, args[0].String(), args[1].String(), cli.ReplayFor(false, cli.GridPaneReplayLimit)); err != nil {
+			if err := c.StartStreamPane(rootCtx, args[0].String(), args[1].String(), cli.ReplayFor(lowBandwidth.Load(), cli.GridPaneReplayLimit)); err != nil {
 				rejectErr(reject, err)
 				return
 			}

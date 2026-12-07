@@ -25,6 +25,7 @@
            nothing happening. Lit = on, and the poll drops to one minute. See
            mobileMode in main.js. -->
       <button id="mobile-btn" type="button" aria-pressed="false" title="モバイルモード：一覧の自動更新を間引いてデータ通信を節約" aria-label="モバイルモード">📱</button>
+      <button id="lowbw-btn" type="button" aria-pressed="false" title="低帯域モード：attach 時に scrollback を取らず、今の画面だけを取得" aria-label="低帯域モード">🐢</button>
       <button id="keepawake-btn" type="button" aria-pressed="false" title="画面の自動消灯を抑止" aria-label="画面の自動消灯を抑止">☕</button>
       <button id="reload-btn" type="button" title="再読み込み" aria-label="再読み込み">↻</button>
       <div id="status">disconnected</div>
@@ -1035,6 +1036,7 @@
 <script src="/static/files.js" defer></script>
 <script src="/static/graph.js" defer></script>
 <script src="/static/reconnect.js" defer></script>
+<script src="/static/lowbandwidth.js" defer></script>
 <script src="/static/admin_models.js" defer></script>
 <script src="/static/notify_models.js" defer></script>
 <script src="/static/main.js" defer></script>

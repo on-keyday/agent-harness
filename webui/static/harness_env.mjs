@@ -193,7 +193,7 @@ export function recordingCtx(page, overrides = {}) {
     toggleExecTap: (e, wrap, btn, opts) => { calls.push(["toggleExecTap", e.exec_id, opts]); },
     execTapOpen: () => true,
     chatTaskID: () => overrides.chatTaskID ?? "",
-    openChatFor: async (id) => { calls.push(["openChatFor", id]); },
+    openChatFor: async (id, opts) => { calls.push(["openChatFor", id, opts]); },
     spawnDefaults: () => {
       calls.push(["spawnDefaults"]);
       return overrides.spawnDefaults ?? { caps: 0, capsLabel: "none", scope: "" };

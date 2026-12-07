@@ -46,6 +46,21 @@ var (
 
 func init() { pageVisible.Store(true) }
 
+// lowBandwidth is the page's low-bandwidth toggle (webui/static/lowbandwidth.js):
+// while it is set, every attach asks for the current screen without the
+// ring's history (cli.ReplayFor). Read at each attach.
+var lowBandwidth atomic.Bool
+
+// harnessSetLowBandwidth sets it.
+//
+//	harness.setLowBandwidth(bool)
+func harnessSetLowBandwidth(this js.Value, args []js.Value) any {
+	if len(args) >= 1 {
+		lowBandwidth.Store(args[0].Truthy())
+	}
+	return js.Undefined()
+}
+
 // underlayDropper names the page's one endpoint and the server address its
 // WebSocket goes to, so a probe that finds the link dead can drop that socket.
 type underlayDropper struct {
