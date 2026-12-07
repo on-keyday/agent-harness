@@ -2938,15 +2938,25 @@ enum AttachMode:
     cowrite = "cowrite"   # input-forwarding writer; keystrokes forwarded but resize stripped
                           # (NO size authority); non-takeover, coexists with one control + viewers
 
+# What an attach replays ahead of live output.
+enum AttachReplay:
+    :u8
+    ring   = "ring"    # ordinal 0, the behaviour before this field: the ring's
+                       # tail capped by replay_limit (0 = whole ring), then the
+                       # current screen
+    screen = "screen"  # no history: the current screen only, for a slow link.
+                       # A session with no screen model (the event-stream kind)
+                       # gets ring behaviour, capped by replay_limit
+
 format AttachSessionRequest:
     task_id :TaskID
     mode :AttachMode
     replay_limit :u32   # 0 = unlimited (full ring, default); >0 = cap the replay
                         # to the last replay_limit bytes (rounded to a frame
-                        # boundary). Only honored for observer attaches
-                        # (view/cowrite) — control reattach always gets the full
-                        # ring. A monitoring grid pane shows only a small crop, so
-                        # it requests a small limit instead of pulling ~1 MiB.
+                        # boundary). Honoured on every mode, control included. A
+                        # monitoring grid pane shows only a small crop, so it
+                        # requests a small limit instead of pulling ~1 MiB.
+    replay :AttachReplay
 
 enum AttachSessionStatus:
     :u8

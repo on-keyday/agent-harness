@@ -22,7 +22,9 @@ import (
 // the fresh-session path so the two cannot drift.
 //
 // Returns the task's hex id (same as taskIDHex) on success.
-func (c *Client) AttachSession(ctx context.Context, taskIDHex string, mode protocol.AttachMode) (string, error) {
+//
+// r is the replay asked for (FullReplay for the whole ring).
+func (c *Client) AttachSession(ctx context.Context, taskIDHex string, mode protocol.AttachMode, r Replay) (string, error) {
 	// Mark the attach as in flight BEFORE the RPC: when this browser is
 	// already the controlling client of taskIDHex, the server closes that old
 	// stream while this RPC is still running, and the old recv pump must not
@@ -32,7 +34,7 @@ func (c *Client) AttachSession(ctx context.Context, taskIDHex string, mode proto
 	setPendingAttach(taskIDHex)
 	defer clearPendingAttach()
 
-	stream, ar, err := c.attachSessionRPC(ctx, taskIDHex, mode, 0)
+	stream, ar, err := c.attachSessionRPC(ctx, taskIDHex, mode, r)
 	if err != nil {
 		return "", err
 	}

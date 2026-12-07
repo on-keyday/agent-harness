@@ -121,7 +121,7 @@ func (p *StreamPane) pump(ctx context.Context, c *cli.Client) {
 			return
 		}
 		attachCtx, cancelAttach := context.WithTimeout(ctx, paneAttachTimeout)
-		sess, err := c.OpenStreamSessionWithReplayLimit(attachCtx, p.taskID, gridReplayLimit)
+		sess, err := c.OpenStreamSessionWithReplay(attachCtx, p.taskID, cli.ReplayFor(false, cli.GridPaneReplayLimit))
 		cancelAttach()
 		if err != nil {
 			if ctx.Err() != nil {

@@ -3112,7 +3112,7 @@ var Verbs = []VerbSpec{
 			//
 			// Every tile is cowrite, on both surfaces, which is what lets the
 			// grid type into a pane in place:
-			//     tui/pane_streamer.go  AttachSessionWithReplayLimit(…Cowrite…)
+			//     tui/pane_streamer.go  AttachSessionWithReplay(…Cowrite…)
 			//     cli/preview_wasm.go   attachSessionRPC(…AttachMode_Cowrite…)
 			//
 			// grid.go's attachFocused is a different act -- leaving the grid to

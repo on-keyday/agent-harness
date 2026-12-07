@@ -4297,7 +4297,7 @@ func harnessAttachSession(this js.Value, args []js.Value) any {
 			if len(args) > 1 && args[1].Type() == js.TypeString && args[1].String() == "view" {
 				mode = protocol.AttachMode_View
 			}
-			resultID, err := c.AttachSession(rootCtx, taskIDHex, mode)
+			resultID, err := c.AttachSession(rootCtx, taskIDHex, mode, cli.ReplayFor(false, 0))
 			if err != nil {
 				rejectErr(reject, fmt.Errorf("attachSession: %w", err))
 				return
@@ -4357,7 +4357,7 @@ func harnessPreviewStart(this js.Value, args []js.Value) any {
 			if len(args) >= 3 && args[2].Truthy() {
 				replayLimit = cli.GridPaneReplayLimit
 			}
-			if err := c.StartReservedPreview(ctx, paneKey, gen, taskID, replayLimit); err != nil {
+			if err := c.StartReservedPreview(ctx, paneKey, gen, taskID, cli.ReplayFor(false, replayLimit)); err != nil {
 				if ctx.Err() != nil && rootCtx.Err() == nil {
 					rejectCoded(reject, errPreviewTimeout, "timeout")
 					return
@@ -5813,7 +5813,7 @@ func harnessStreamStart(this js.Value, args []js.Value) any {
 				return
 			}
 			taskID := args[0].String()
-			if err := c.StartStreamChat(rootCtx, taskID); err != nil {
+			if err := c.StartStreamChat(rootCtx, taskID, cli.ReplayFor(false, 0)); err != nil {
 				rejectErr(reject, err)
 				return
 			}
@@ -5844,7 +5844,7 @@ func harnessStreamPaneStart(this js.Value, args []js.Value) any {
 				rejectErr(reject, errors.New("streamPaneStart: want (paneKey, taskIDHex)"))
 				return
 			}
-			if err := c.StartStreamPane(rootCtx, args[0].String(), args[1].String()); err != nil {
+			if err := c.StartStreamPane(rootCtx, args[0].String(), args[1].String(), cli.ReplayFor(false, cli.GridPaneReplayLimit)); err != nil {
 				rejectErr(reject, err)
 				return
 			}

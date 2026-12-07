@@ -127,7 +127,7 @@ func (c *Client) CollectRaw(ctx context.Context, taskIDHex string, settle time.D
 	// which is exactly what `session snapshot --raw` means there. The VT-render
 	// callers above this sit on the PTY side; the stream kind's formatted view
 	// is `session stream snapshot` (not built yet), not a VT screen.
-	st, _, err := c.attachSessionRPC(ctx, taskIDHex, protocol.AttachMode_View, 0)
+	st, _, err := c.attachSessionRPC(ctx, taskIDHex, protocol.AttachMode_View, FullReplay)
 	if err != nil {
 		return RawCapture{}, err
 	}

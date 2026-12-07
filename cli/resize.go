@@ -42,7 +42,7 @@ func (c *Client) SessionResize(ctx context.Context, taskIDHex string, rows, cols
 	// A VIEW attach is enough: resizing is orthogonal to the mode, so asking
 	// for cowrite here would demand a strictly larger grant than the operation
 	// needs. exec_view + exec_resize is the whole requirement.
-	st, ar, err := c.attachSessionRPC(ctx, taskIDHex, protocol.AttachMode_View, 0)
+	st, ar, err := c.attachSessionRPC(ctx, taskIDHex, protocol.AttachMode_View, FullReplay)
 	if err != nil {
 		return false, err
 	}

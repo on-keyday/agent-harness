@@ -21,6 +21,37 @@ var (
 	ErrAttachTerminal = errors.New("attach: task already finished")
 )
 
+// Replay is what an attach asks the server to send ahead of live output: the
+// AttachSessionRequest's replay and replay_limit, as one value so no call site
+// can set one without the other.
+type Replay struct {
+	Mode  protocol.AttachReplay
+	Limit uint32 // bytes of history at most; 0 = the whole ring
+}
+
+// FullReplay is the whole ring, then the screen: what an attach asked for
+// before the low-bandwidth setting existed.
+var FullReplay = Replay{Mode: protocol.AttachReplay_Ring}
+
+// GridPaneReplayLimit caps a grid pane's replay — a pane shows a small crop,
+// not the full ~1 MiB ring. The single preview passes 0 (uncapped): it is a
+// full-size terminal, and the scrollback is the point.
+//
+// It is also the bound a low-bandwidth attach sends with AttachReplay_Screen:
+// a session with no screen (the event-stream kind) gets that much history
+// instead, so its chat does not open empty.
+const GridPaneReplayLimit = 128 * 1024
+
+// ReplayFor is the replay an attach asks for. limit is the call site's own cap
+// (0 for a full terminal, GridPaneReplayLimit for a pane); lowBandwidth — the
+// client's setting — overrides it with the screen alone.
+func ReplayFor(lowBandwidth bool, limit uint32) Replay {
+	if lowBandwidth {
+		return Replay{Mode: protocol.AttachReplay_Screen, Limit: GridPaneReplayLimit}
+	}
+	return Replay{Mode: protocol.AttachReplay_Ring, Limit: limit}
+}
+
 // IsAttachPermanent reports whether an AttachSession error will never succeed on
 // retry, so a reattaching caller should give up rather than back off and try
 // again.
@@ -35,17 +66,15 @@ func IsAttachPermanent(err error) bool {
 // It is shared between native (cli/attach_native.go) and WASM
 // (cli/attach_js.go) callers; neither syscall nor exec dependencies are
 // introduced here.
-// replayLimit caps the replay the server sends back (0 = full ring); only
-// observer attaches (view/cowrite) honor it. A monitoring grid pane passes a
-// small limit so it isn't shipped ~1 MiB of scrollback it will never show.
-func (c *Client) attachSessionRPC(ctx context.Context, taskIDHex string, mode protocol.AttachMode, replayLimit uint32) (trsf.BidirectionalStream, *protocol.AttachSessionResponse, error) {
+// r is what the server replays ahead of live output; see Replay.
+func (c *Client) attachSessionRPC(ctx context.Context, taskIDHex string, mode protocol.AttachMode, r Replay) (trsf.BidirectionalStream, *protocol.AttachSessionResponse, error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
 		return nil, nil, fmt.Errorf("AttachSession: parse task id: %w", err)
 	}
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_AttachSession}}
-	req.SetAttach(protocol.AttachSessionRequest{TaskId: tid, Mode: mode, ReplayLimit: replayLimit})
+	req.SetAttach(protocol.AttachSessionRequest{TaskId: tid, Mode: mode, ReplayLimit: r.Limit, Replay: r.Mode})
 
 	resp, err := c.RoundTripTaskControl(ctx, req)
 	if err != nil {

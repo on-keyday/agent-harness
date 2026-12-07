@@ -47,9 +47,9 @@ func EncodeStreamMsg(m streamagent.Msg) ([]byte, error) {
 // openStreamAttach attaches in cowrite mode and refuses a task whose data plane
 // is not NDJSON, so a write verb cannot type JSON into somebody's shell. The
 // stream is closed before the error is returned.
-// replayLimit caps the ring replay as for any observer (0 = the whole ring).
-func (c *Client) openStreamAttach(ctx context.Context, taskIDHex string, what string, replayLimit uint32) (*agentexec.CommandExecutionStream, error) {
-	st, ar, err := c.attachSessionRPC(ctx, taskIDHex, protocol.AttachMode_Cowrite, replayLimit)
+// r is the replay asked for, as for any attach.
+func (c *Client) openStreamAttach(ctx context.Context, taskIDHex string, what string, r Replay) (*agentexec.CommandExecutionStream, error) {
+	st, ar, err := c.attachSessionRPC(ctx, taskIDHex, protocol.AttachMode_Cowrite, r)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func (c *Client) writeStreamMsg(ctx context.Context, taskIDHex string, m streama
 	if err != nil {
 		return err
 	}
-	stream, err := c.openStreamAttach(ctx, taskIDHex, "`session stream "+string(m.Kind)+"`", 0)
+	stream, err := c.openStreamAttach(ctx, taskIDHex, "`session stream "+string(m.Kind)+"`", FullReplay)
 	if err != nil {
 		return err
 	}
@@ -243,20 +243,20 @@ type StreamSession struct {
 // OpenStreamSession attaches to an event-stream task for both directions,
 // replaying the whole ring.
 func (c *Client) OpenStreamSession(ctx context.Context, taskIDHex string) (*StreamSession, error) {
-	return c.OpenStreamSessionWithReplayLimit(ctx, taskIDHex, 0)
+	return c.OpenStreamSessionWithReplay(ctx, taskIDHex, FullReplay)
 }
 
-// OpenStreamSessionWithReplayLimit is OpenStreamSession with the ring replay
-// capped at replayLimit bytes — for a monitoring pane, which shows the tail
-// and would never render the rest (the stream twin of
-// AttachSessionWithReplayLimit).
-func (c *Client) OpenStreamSessionWithReplayLimit(ctx context.Context, taskIDHex string, replayLimit uint32) (*StreamSession, error) {
-	stream, err := c.openStreamAttach(ctx, taskIDHex, "the chat view", replayLimit)
+// OpenStreamSessionWithReplay is OpenStreamSession with the replay r asks for
+// — a capped ring for a monitoring pane, which shows the tail and would never
+// render the rest (the stream twin of AttachSessionWithReplay). This kind has
+// no screen, so a Screen request is served as the ring capped at r.Limit.
+func (c *Client) OpenStreamSessionWithReplay(ctx context.Context, taskIDHex string, r Replay) (*StreamSession, error) {
+	stream, err := c.openStreamAttach(ctx, taskIDHex, "the chat view", r)
 	if err != nil {
 		return nil, err
 	}
 	return &StreamSession{stream: stream, rd: bufio.NewReader(stream.Stdout()),
-		erd: bufio.NewReader(stream.Stderr()), cut: replayLimit > 0}, nil
+		erd: bufio.NewReader(stream.Stderr()), cut: r.Limit > 0}, nil
 }
 
 // ReadLine returns the next line off the stream. It BLOCKS; run it on its own

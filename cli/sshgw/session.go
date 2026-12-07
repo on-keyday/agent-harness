@@ -306,7 +306,7 @@ func (g *Gateway) runExec(ctx context.Context, ch ssh.Channel, taskID, cmdline s
 func (g *Gateway) attachAndPump(ctx context.Context, ch ssh.Channel, requests <-chan *ssh.Request,
 	taskID string, mode protocol.AttachMode, dims ptyDims, haveDims bool) {
 
-	stream, replayBytes, kind, err := g.client.AttachSessionWithReplayLimit(ctx, taskID, mode, 0)
+	stream, replayBytes, kind, err := g.client.AttachSessionWithReplay(ctx, taskID, mode, cli.FullReplay)
 	if err != nil {
 		fmt.Fprintf(ch.Stderr(), "ssh-gateway: %v\r\n", err)
 		sendExit(ch, 1)

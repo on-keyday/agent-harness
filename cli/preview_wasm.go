@@ -10,16 +10,6 @@ import (
 	agentexec "github.com/on-keyday/objtrsf/exec"
 )
 
-// GridPaneReplayLimit caps a grid pane's replay the same way the TUI does — a
-// pane shows a small crop, not the full ~1 MiB ring. The single preview passes
-// 0 (uncapped): it is a full-size terminal, and the scrollback is the point.
-//
-// This is the ONLY difference left between the two kinds of pane. It used to
-// ride on the same boolean as the attach mode, so making the single preview
-// typable would silently have shrunk its scrollback to 128 KiB as well — two
-// unrelated properties welded to one flag.
-const GridPaneReplayLimit = 128 * 1024
-
 // StartPreview cowrite-attaches taskIDHex and pumps its output to the JS hooks
 // tagged with paneKey. Any previous preview stream for paneKey is superseded
 // and closed first.
@@ -33,18 +23,18 @@ const GridPaneReplayLimit = 128 * 1024
 // looked identical to one you could, and the only feedback was the keystroke
 // vanishing.
 //
-// replayLimit caps the replayed ring (0 = uncapped); see GridPaneReplayLimit.
-func (c *Client) StartPreview(ctx context.Context, paneKey, taskIDHex string, replayLimit uint32) error {
-	return c.StartReservedPreview(ctx, paneKey, ReservePreview(paneKey), taskIDHex, replayLimit)
+// r is what the server replays first; see Replay and GridPaneReplayLimit.
+func (c *Client) StartPreview(ctx context.Context, paneKey, taskIDHex string, r Replay) error {
+	return c.StartReservedPreview(ctx, paneKey, ReservePreview(paneKey), taskIDHex, r)
 }
 
 // StartReservedPreview is StartPreview for a generation already reserved with
 // ReservePreview. A superseded reservation returns nil without attaching.
-func (c *Client) StartReservedPreview(ctx context.Context, paneKey string, gen uint64, taskIDHex string, replayLimit uint32) error {
+func (c *Client) StartReservedPreview(ctx context.Context, paneKey string, gen uint64, taskIDHex string, r Replay) error {
 	if !PreviewReserved(paneKey, gen) {
 		return nil // superseded while the caller waited: whoever superseded us owns paneKey
 	}
-	st, _, err := c.attachSessionRPC(ctx, taskIDHex, protocol.AttachMode_Cowrite, replayLimit)
+	st, _, err := c.attachSessionRPC(ctx, taskIDHex, protocol.AttachMode_Cowrite, r)
 	if err != nil {
 		return err
 	}

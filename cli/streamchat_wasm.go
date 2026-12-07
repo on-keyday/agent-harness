@@ -58,21 +58,23 @@ var (
 // JSON, so JSON.parse is reading the grammar, not a second implementation of
 // it. WRITING is the direction that must not be re-implemented, and it is not —
 // every write goes through EncodeStreamMsg over the bridge below.
-func (c *Client) StartStreamChat(ctx context.Context, taskIDHex string) error {
-	return c.startStreamSlot(ctx, streamChatKey, taskIDHex, 0, chatHooks, taskIDHex)
+//
+// r is the replay asked for (FullReplay for the whole ring).
+func (c *Client) StartStreamChat(ctx context.Context, taskIDHex string, r Replay) error {
+	return c.startStreamSlot(ctx, streamChatKey, taskIDHex, r, chatHooks, taskIDHex)
 }
 
 // StartStreamPane is StartStreamChat for a grid cell: keyed, reporting to the
-// pane hooks with the key, and with the ring replay capped like a PTY cell's —
-// a cell shows the tail and would never render the rest.
-func (c *Client) StartStreamPane(ctx context.Context, key, taskIDHex string) error {
+// pane hooks with the key. The caller caps the replay like a PTY cell's
+// (GridPaneReplayLimit) — a cell shows the tail and would never render the rest.
+func (c *Client) StartStreamPane(ctx context.Context, key, taskIDHex string, r Replay) error {
 	if key == streamChatKey {
 		return fmt.Errorf("stream pane: %q is the chat's key", key)
 	}
-	return c.startStreamSlot(ctx, key, taskIDHex, GridPaneReplayLimit, paneHooks, key)
+	return c.startStreamSlot(ctx, key, taskIDHex, r, paneHooks, key)
 }
 
-func (c *Client) startStreamSlot(ctx context.Context, key, taskIDHex string, replayLimit uint32, hooks streamHooks, ident string) error {
+func (c *Client) startStreamSlot(ctx context.Context, key, taskIDHex string, r Replay, hooks streamHooks, ident string) error {
 	streamMu.Lock()
 	old := streamSlots[key]
 	streamGen++
@@ -83,7 +85,7 @@ func (c *Client) startStreamSlot(ctx context.Context, key, taskIDHex string, rep
 		_ = old.sess.Close()
 	}
 
-	sess, err := c.OpenStreamSessionWithReplayLimit(ctx, taskIDHex, replayLimit)
+	sess, err := c.OpenStreamSessionWithReplay(ctx, taskIDHex, r)
 	if err != nil {
 		// Clear the slot we reserved, or a failed attach leaves the UI looking
 		// attached to a session that never opened.

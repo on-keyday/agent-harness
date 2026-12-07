@@ -236,14 +236,6 @@ func (p *PaneStreamer) Start(ctx context.Context, c *cli.Client) {
 	go p.pump(cctx, c)
 }
 
-// gridReplayLimit caps the scrollback the server replays to a pane: it shows
-// only a small bottom crop, so it does NOT need the full ~1 MiB ring. Opening a
-// grid of N sessions otherwise pulls ~1 MiB × N of replay over the one shared
-// client connection; the mode preamble (alt-screen, DEC modes) is sent
-// separately, so a full-screen app still repaints correctly from a capped
-// replay.
-const gridReplayLimit = 128 * 1024
-
 // paneReattachBase / paneReattachMax bound the backoff between reattach
 // attempts (see pump). Base is short so a transient drop heals almost
 // invisibly; the cap stops N panes from re-flooding the shared link if a
@@ -288,7 +280,7 @@ func (p *PaneStreamer) pump(ctx context.Context, c *cli.Client) {
 		// permanent rx=0 black pane. The returned stream outlives attachCtx (it
 		// only scopes the RPC + stream-visibility wait), so cancelling here is safe.
 		attachCtx, cancelAttach := context.WithTimeout(ctx, paneAttachTimeout)
-		stream, _, kind, err := c.AttachSessionWithReplayLimit(attachCtx, p.taskID, protocol.AttachMode_Cowrite, gridReplayLimit)
+		stream, _, kind, err := c.AttachSessionWithReplay(attachCtx, p.taskID, protocol.AttachMode_Cowrite, cli.ReplayFor(false, cli.GridPaneReplayLimit))
 		cancelAttach()
 		if err == nil && kind == protocol.TaskKind_Stream {
 			// GridModel.Open builds a StreamPane for a stream task, so this pane
