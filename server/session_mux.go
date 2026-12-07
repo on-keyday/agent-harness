@@ -591,7 +591,12 @@ func (m *SessionMux) screenTailPayload() []byte {
 	if len(rp) == 0 {
 		return nil
 	}
-	screen := append(rp, m.modes.Modes()...)
+	// ASCII in G0 and G1, G0 invoked, BEFORE the repaint: vtgrid models no
+	// charsets and its repaint selects none, so a client left in an app's DEC
+	// graphics set (by the preamble, or by the history) would draw the screen
+	// in line-drawing glyphs. Modes() puts the app's own charsets back after.
+	screen := append([]byte("\x1b(B\x1b)B\x0f"), rp...)
+	screen = append(screen, m.modes.Modes()...)
 	return fmt.Appendf(screen, "\x1b[%d;%dH", y+1, x+1)
 }
 

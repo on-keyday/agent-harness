@@ -364,13 +364,16 @@ func (g *Gateway) attachAndPump(ctx context.Context, ch ssh.Channel, requests <-
 
 	// The pump owns detach-key interception and the half-close the server reads
 	// as a detach.
-	err = stream.PumpTerminalIO(ch, ch)
+	// The output goes through a ResetWatcher, so the reset below also takes
+	// off the colours and cursor style the session set — and only those.
+	out := agentexec.NewResetWatcher(ch)
+	err = stream.PumpTerminalIO(ch, out)
 
 	// Reset the client's terminal before the channel closes. This is one of the
 	// two endings the gateway is present for; a client that disconnects on its
 	// own (~., a closed window, a dropped link) is already gone by the time we
 	// get here, and nothing can be delivered to it.
-	agentexec.WriteTerminalReset(ch)
+	agentexec.WriteTerminalResetAfter(ch, out)
 
 	if err != nil {
 		fmt.Fprintf(ch.Stderr(), "ssh-gateway: session ended: %v\r\n", err)

@@ -34,7 +34,8 @@ header h1 { margin: 0; font-size: 1.2rem; }
 }
 #reload-btn:hover { background: #555; }
 #keepawake-btn,
-#mobile-btn {
+#mobile-btn,
+#lowbw-btn {
   background: #444;
   color: #d4d4d4;
   border: 1px solid #555;
@@ -45,7 +46,8 @@ header h1 { margin: 0; font-size: 1.2rem; }
   cursor: pointer;
 }
 #keepawake-btn:hover,
-#mobile-btn:hover { background: #555; }
+#mobile-btn:hover,
+#lowbw-btn:hover { background: #555; }
 /* Mobile mode engaged. Blue, not the keep-awake green: the two toggles sit
    side by side and are unrelated, so lit-means-on must not read as the same
    thing being on. */
@@ -54,6 +56,10 @@ header h1 { margin: 0; font-size: 1.2rem; }
    for the gesture that iOS autoplay needs — amber so it reads as "tap me". */
 #keepawake-btn.is-active { background: #2d5; color: #000; border-color: #2d5; }
 #keepawake-btn.is-pending { background: #a86; color: #000; border-color: #a86; }
+/* Low-bandwidth mode engaged: violet, apart from mobile's blue and keep-awake's
+   green/amber — the toggles sit side by side and mean unrelated things, and on
+   a phone (no tooltip) the colour is the only sign the mode is on. */
+#lowbw-btn.is-active { background: #c586c0; color: #000; border-color: #c586c0; }
 #status {
   padding: 0.2rem 0.6rem;
   border-radius: 4px;
@@ -192,7 +198,8 @@ button:hover { background: #555; }
     /* Comfortable tap target for the header reload button. */
     #reload-btn,
     #keepawake-btn,
-    #mobile-btn {
+    #mobile-btn,
+    #lowbw-btn {
         min-width: 2.6rem;
         min-height: 2.4rem;
         font-size: 1.2rem;

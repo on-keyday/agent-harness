@@ -267,3 +267,24 @@ func TestSegmentHeadRestoresAutowrapAfterRepaint(t *testing.T) {
 		t.Fatalf("segment head does not end with the cursor: %q", s[max(0, len(s)-16):])
 	}
 }
+
+// vtgrid models no charsets and its repaint resets none, so a screen painted
+// while the client is in an app's DEC graphics set would come out in
+// line-drawing glyphs. The tail selects ASCII before the repaint; Modes() puts
+// the app's charsets back after it.
+func TestScreenTailPaintsInASCIIThenRestoresCharsets(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	runner := newFakeStream(t)
+	mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(1<<20), SessionHooks{})
+	feedChunked(t, mux, runner, []byte("hello\x1b(0\x1b)0\x0e"), 4096)
+	tail := string(mux.screenTailPayload())
+	paint := strings.Index(tail, "hello")
+	ascii := strings.Index(tail, "\x1b(B\x1b)B\x0f")
+	if ascii < 0 || ascii > paint {
+		t.Fatalf("no ASCII selection before the repaint: %q", tail[:min(len(tail), 80)])
+	}
+	if i := strings.LastIndex(tail, "\x1b("); i < paint || !strings.HasPrefix(tail[i:], "\x1b(0") {
+		t.Fatalf("the app's G0 is not restored after the repaint")
+	}
+}
