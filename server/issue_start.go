@@ -311,6 +311,18 @@ func (s *Server) issueTaskEvent(ev protocol.TaskStatusEvent) {
 		return
 	}
 	tid := hex.EncodeToString(ev.TaskId.Id[:])
+	// Cancelled is provisional for a task that started: the runner's report
+	// after it overwrites it with Succeeded or Failed (TaskStore.Finish), and
+	// that is the outcome the issue records. A deadline, a turn end and a cancel
+	// all take this path, so closing here would make task_cancelled the reason of
+	// nearly every run. A task that never started gets no report; it closes now.
+	// If the report never comes the issue stays running until the next server
+	// start, when startIssues closes it from the status the task then holds.
+	if ev.TaskStatus == protocol.TaskStatus_Cancelled {
+		if t, ok := s.tasks.Get(tid); ok && t.StartedAt != nil {
+			return
+		}
+	}
 	at := s.iss.now()
 	if ev.Ts != 0 {
 		at = time.Unix(0, int64(ev.Ts)).UTC()

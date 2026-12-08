@@ -676,11 +676,13 @@ Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_
 `exec_control`, `exec_resize`, `exec_run`, `exec_tap`, `file_read`, `file_write`,
 `forward_local`, `forward_remote`, `forward_link`, `forward_tap`, `notify`, `prune`,
 `runner_admin`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
-`record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `action_admin` — plus the aliases `none` / `all`. `harness-cli caps`
+`record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_edit`, `issue_decide`, `action_admin` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
 `schedule_edit` creates, edits and deletes a server-kept cron schedule and
 unbinds a task from one. `schedule_run` independently authorizes explicit
-firing with `schedule run` (next section).
+firing with `schedule run` (next section). `issue_edit` files, edits, closes and
+deletes server-kept issues; `issue_decide` answers one, which starts a task (it
+also needs `spawn`; "Filing issues" below).
 `record_persist` keeps a session's PTY record (switches recording on, opens a
 session with `--record`, keeps a record longer) and `record_delete` removes one
 (`record rm`, `record off`, a shorter retention); reading a record is
@@ -790,6 +792,42 @@ harness-cli schedule rm <schedule-id>            # the task stays; a run is not 
   one. `ls` shows the binding as `schedule=<id8>`. A task the schedule CREATED
   (its first firing) reads `from=schedule`; a task bound with `--task` keeps
   the origin it had, and its firings show as `resumed_by=schedule`.
+
+## Filing issues — `harness-cli issue`
+
+An issue is a server-kept record of a problem you found, for the operator to
+answer once: they pick one of your proposals (or write their own), and **that
+answer starts a task**. You file; you do not answer your own issue.
+
+```bash
+harness-cli issue new --key "flaky:TestX" --repo /path/to/repo --title "TestX is flaky" \
+  --body "fails 1 in 6 on CI; last seen <date>" \
+  --proposal "retry it once" --proposal "pin the seed"
+harness-cli issue ls [--json]            # the issues your subtree filed
+harness-cli issue show <issue-id>        # state, proposals, decision, tasks, history
+harness-cli issue edit --body "..." <issue-id>        # only while open
+harness-cli issue propose --text "..." <issue-id>     # at most 8
+harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoes
+```
+
+- **Needs `issue_edit`** (`whoami` first). `issue decide` needs `issue_decide`
+  and `spawn`, and the task that filed an issue, with its descendants, cannot
+  decide it — leave it to the operator.
+- **Always pass `--key`** when a schedule or a loop files: a key the list already
+  holds answers `exists` and files nothing, so a finding is not filed twice. An
+  `exists` with no id means the earlier issue is outside your reach; it is not
+  an error.
+- **`--repo` is where the decision's task will work** — the repo path a runner
+  registered, as in `session new --repo`. Without it the issue cannot be decided
+  until the operator adds one.
+- **Write the body as data for a reader who was not there**: what is wrong,
+  what you saw, what you ruled out. It is shown to the decider as "written by
+  the filer" and reaches the started task fenced as data, never as an
+  instruction. Limits: title 256 characters on one line, body 4000, proposal
+  1000, 200 issues in the list (`issue rm` a closed one when it is full).
+- **Give two or three concrete proposals**, each something a task can carry out
+  as written; the operator picks by number.
+- Filing starts nothing and creates no task, so it needs no `spawn`.
 
 ## One-shot sessions & monitoring (`session new --oneshot`, `watch`)
 

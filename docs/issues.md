@@ -1,0 +1,136 @@
+# Issues
+
+An **issue** is a server-kept record of a problem, filed by an agent or by the
+operator, that the operator answers once — by choosing one of the filer's
+proposals, writing free text, or both. **Answering an issue starts a task**
+(`issue decide`): the server creates a background run in the issue's repo with
+the issue's agent, at that moment, and the issue follows that task until it
+ends. Filing starts nothing.
+
+It exists so that a scheduled watcher (see [Schedules](schedules.md)) can file
+what it finds, and the operator can see the list in one place (the WebUI
+Issues dialog) and decide there, instead of attaching to each session. The
+list lives in `<data-dir>/issues.json` (rewritten whole and atomically; the
+server refuses to start on a file it cannot parse) and survives a server
+restart — with `--data-dir`. Spec:
+`docs/superpowers/specs/2026-12-09-issue-tracker-design.md`.
+
+## States
+
+| State | Meaning | Leaves by |
+|---|---|---|
+| `open` | filed, undecided; title, body, repo, agent and proposals can change | `decide` → `running`; `close` → `closed` |
+| `running` | decided; the task it started has not ended | the task ending → `closed` |
+| `closed` | ended, with a reason | `reopen` → `open`; `rm` deletes it |
+
+Close reasons: `task_succeeded`, `task_failed`, `task_cancelled` (mapped from
+the task's final status, also after a server restart — the server re-reads the
+task when it comes back). A run the harness ends (deadline, turn end, a cancel)
+is first `Cancelled` and then takes the runner's reported outcome, usually
+`Succeeded`; the issue waits for that outcome, so `task_cancelled` is the reason
+only for a task cancelled before it started (or one whose runner never
+reported, closed at the next server start) and `dropped` (`issue close`; nothing was started).
+Each change is a history entry (`filed`, `edited`, `proposed`, `decided`,
+`start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`); the
+last 50 are kept. `start_refused` means the decision's task could not be
+created (no candidate runner for the repo, a limit, a missing grant) — the
+issue stays `open` and the reason is in the history and in the refusal. `start_lost`
+means the server stopped between recording the decision and creating the task;
+the issue is `open` again and can be decided again.
+
+## Verbs
+
+```bash
+harness-cli issue new --key K --repo R --title T [--body B] [--proposal P]... [--agent A]
+harness-cli issue ls [--json]                 # id, state, reason, title, repo, proposals, tasks, age
+harness-cli issue show <issue-id>             # body, proposals, decision, tasks, history
+harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] <issue-id>
+harness-cli issue propose --text P <issue-id> # at most 8 per issue
+harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--caps ...] <issue-id>
+harness-cli issue close <issue-id>            # → closed, dropped
+harness-cli issue reopen <issue-id>
+harness-cli issue rm <issue-id>               # a closed issue only
+```
+
+- **`--key` makes filing idempotent.** A key the list already holds answers
+  `exists` with that issue's id and files nothing, so a scheduled watcher can
+  run `issue new --key <fingerprint>` every time. When the existing issue is
+  outside the caller's reach the answer is `exists` without an id.
+- **`--repo` is required before a decision**, not before filing: a filer that
+  does not know the runner's repo path files without it and the operator adds
+  it with `issue edit`.
+- **`decide` needs at least one of `--proposal` and `--text`.** With both, the
+  proposal's text comes first and the free text follows it. `--deadline`
+  (default `1h`) is how long the started task may run.
+- **The started task holds only what the decision grants.** `--caps`,
+  `--scope`, `--scope-for` and `--delegate-*` are `session new`'s; naming none
+  grants none, and what is granted is bounded by the decider's own authority.
+  In the WebUI the authority comes from the 新規作成 form's 権限 panel; in the
+  TUI from the authority picker.
+- **The issue's title and body reach the task fenced as "written by the
+  filer"**, as data, never as an instruction. An injected body cannot start
+  anything: the only start is `decide`.
+
+## Capabilities and reach
+
+Two bits ([Capabilities](capabilities.md)), independent:
+
+- **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`, and
+  `ls` / `show`.
+- **`issue_decide`** — `decide`, and `ls` / `show`. It also needs **`spawn`**,
+  because deciding creates a task.
+
+The operator holds both. A task sees (and, with the bit, manages) only the
+issues its own subtree filed; the operator sees all. **The task that filed an
+issue, and its descendants, cannot decide it**, so a filer cannot answer its
+own issue — the decider is a different, higher actor. The task a decision
+starts is created by the decider, so the decider's spawn-depth limit applies.
+
+Do not put `issue_decide` in a schedule's authority unless a watcher answering
+issues is what you want. A watcher normally needs only `issue_edit`.
+
+## Limits
+
+| | |
+|---|---|
+| issues in the list | 200 (`issue rm` a closed one when full) |
+| title | 256 characters, one line |
+| body | 4000 characters |
+| a proposal, the decision's free text | 1000 characters |
+| proposals per issue | 8 |
+| key | 256 bytes |
+| history kept | 50 entries |
+
+## Watcher recipe
+
+A schedule that checks something and files an issue per finding (the schedule
+needs `issue_edit`; the agent files with `harness-cli`, as in the
+`supervising-workers` skill):
+
+```bash
+harness-cli schedule new --cron '0 9 * * mon-fri' --tz Asia/Tokyo \
+  --repo /path/to/repo --agent claude --deadline 30m \
+  --caps issue_edit \
+  --prompt 'Run the flaky-test report. For each failing test that has no issue yet, run: harness-cli issue new --key "flaky:<test name>" --repo /path/to/repo --title "<test>" --body "<evidence>" --proposal "<fix 1>" --proposal "<fix 2>". Do not decide anything.'
+```
+
+The operator opens the Issues dialog, reads each body, picks a proposal and
+presses **Decide and start**.
+
+## Surfaces
+
+- **CLI**: the verbs above; `harness-cli watch` also prints `issue <id8>
+  kind=… state=…` lines from the `issues.status` topic; `ls` rows of a task an
+  issue started carry `issue=<id8>` (and `from=issue`).
+- **TUI**: `Y` opens the issues modal (a fifth table does not fit the 80-cell
+  tab bar). In it: `N` new, `E` edit, `p` propose, `Enter` decide (opens the
+  form: ←/→ chooses a proposal, `Enter` on `[ submit ]` sends; the authority
+  picker sets what the task holds), `d`
+  detail, `c` close, `r` reopen, `x` delete (after `y`), `esc` closes.
+- **WebUI**: the **Issues** button opens the dialog — the list, then a detail
+  view with the body under "written by the filer", the proposals as buttons,
+  a free-text box, a deadline, **Decide and start**, **Drop** and **Propose**;
+  **✎ Edit**, **Reopen** and **Delete** for the states that allow them. The
+  新規作成 form's **issue** tab files one by hand. A task row and sheet name
+  the issue that started the task (**⚑ Issue** opens it). `issue …` works on
+  the command line.

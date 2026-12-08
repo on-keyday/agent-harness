@@ -184,6 +184,19 @@ needs one). `--agent-arg` and `--runner` / `--host` / `--ip` replace the
 stored value when named; on an edit `--runner any` sets the selector back to
 any runner and `--no-agent-args` clears the argument list.
 
+**A watcher that files issues.** The usual use of a schedule with
+[Issues](issues.md): each firing checks something and files what it finds with
+`issue new --key <fingerprint>` (a key already in the list files nothing, so
+the same finding is not filed twice), and the operator answers from the WebUI
+Issues dialog. The schedule's authority needs `issue_edit` (and not
+`issue_decide`: the watcher files, it does not answer):
+
+```bash
+harness-cli schedule new --cron '0 9 * * mon-fri' --tz Asia/Tokyo \
+  --repo /abs/path/to/repo --agent claude --deadline 30m --caps issue_edit \
+  --prompt 'Report failing tests: for each one with no issue yet run harness-cli issue new --key "flaky:<test>" --repo /abs/path/to/repo --title "<test>" --body "<evidence>" --proposal "<fix>". Decide nothing.'
+```
+
 Surfaces. CLI: the verbs above. TUI: the **Schedules** table, where `N`
 opens a "new schedule" form (see [TUI](tui.md)). WebUI: the **Schedules** button
 opens a dialog listing the rows, with a detail view (history and wait

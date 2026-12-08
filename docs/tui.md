@@ -67,6 +67,17 @@ sends it as `schedule new` would be typed, and a refusal keeps the form open
 with the reason. Edit is the command line's `schedule edit`. The task detail
 popup names the schedule a task is bound to.
 
+**Issues** (`Y`, or the command line's `issue …`) open a modal list of the
+server-kept issues ([Issues](issues.md)): a fifth table does not fit the
+80-cell tab bar. `issue ls`'s rows, with the cursor on one: `Enter` opens the
+decision form (choose a proposal with `←` / `→`, add free text and a deadline,
+`Enter` on `[ submit ]` sends; **this starts a task** with the session-default
+authority the `a` picker holds), `d` detail (body marked as written by the
+filer, proposals, decision, tasks, history), `N` file one, `E` edit, `p` add a
+proposal, `c` drop it, `r` reopen, `x` delete after a `y`, `Esc` / `q` close. A
+refusal keeps the form open with the reason. The task detail popup and the
+tasks table's `ls` row name the issue a task was started for.
+
 The **Credentials** table (the fourth, reached with `←` / `→`; `credential ls`'s
 rows, taken from the same snapshot as the tasks table) lists `ID`, `Status`,
 `Name`, `Expires`, `Last used` (`unknown` until the credential is next used after
@@ -109,7 +120,7 @@ stale.
 
 The cmdline accepts `session {new,attach,ls,kill}
 / session await-idle [ls,kill] / await-progress [ls,kill] / session stream attach / file {ls,push,pull,delete} / git / exec
-/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / credential {new,rekey,ls,revoke} / transcript {ls,get}
+/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,edit,propose,decide,close,reopen,rm} / credential {new,rekey,ls,revoke} / transcript {ls,get}
 / forward {ls,kill,tap} / conns
 / grid / overview / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}

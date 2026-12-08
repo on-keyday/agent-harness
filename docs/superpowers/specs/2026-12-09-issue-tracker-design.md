@@ -1,0 +1,353 @@
+# Issue tracker — a server-kept list of issues, decided in the WebUI, started by the server
+
+Date: 2026-12-09. Line references are to the worktree at `79886136`.
+
+Status: **APPROVED** by the operator, 2026-12-09, as a whole including the
+Claude-marked decisions (D4–D25), which the operator was shown and did not
+change.
+
+Prior art: HikaruEgashira/ledger (a local-first agent that keeps a ledger of
+PRs / tickets and works the items whose turn it is). Read for this spec: its
+README in full and `app/src/tasks.ts` lines 1–260 of 748. What is taken from it
+is listed under Decisions (D8); the rest of ledger is not read and not relied on.
+
+## Why
+
+Operator, 2026-12-09: even when work could be automated, it ends up as
+"attach a session and tell it what to do". The operator wants a scheduler-driven
+watcher to find problems, and **one place in the WebUI** that shows each current
+problem and lets the operator say which way to fix it — and that instruction
+starts the work.
+
+Today the pieces exist separately and nothing joins them:
+
+- A schedule can start a watcher on a cron (`docs/schedules.md:3-5` names "a
+  watcher that triages new issues" as its use) — but what the watcher finds goes
+  to a chat topic and is gone from view; there is no durable list.
+- Nothing holds "this problem is waiting for a decision", so the WebUI has no
+  object to show or to answer. `docs/backlog.md` is a hand-kept markdown file
+  (`docs/backlog.md:1-12`), not a store a program can read or update.
+- Starting the fix is a separate manual act (`session new`, attach).
+
+## Goals
+
+1. A server-kept list of **issues**; each has a state, proposed approaches, the
+   operator's decision, and the tasks it started.
+2. Issues are filed by an agent (typically a scheduled watcher) **and** by the
+   operator by hand (D2).
+3. The operator answers an issue in the WebUI by choosing a proposed approach or
+   writing one; answering **starts a task** that carries it out (D3).
+4. The task's end is written back to the issue, so the list shows what is
+   running and what finished without opening a session.
+5. CLI, TUI and WebUI all reach every verb (the surface walk is in Testing).
+
+## Non-goals
+
+Each line names the use case it forbids, so the operator can reverse it cheaply.
+
+- **No reminders or timers on an issue** (ledger's `follow_up_at`). An issue that
+  sits `open` for a week stays silent. Ledger needs it because it waits on other
+  people; this list waits only on the operator.
+- **No labels, priority, assignee, comment thread.** One operator, one decision.
+- **No server-side import from GitHub or Jira.** A watcher schedule does it
+  (it files with `issue new --key <url>`, D9). The server holds no connector.
+- **No aggregate charts** (ledger's cumulative flow). Each issue keeps its own
+  history list (D10); a chart over many issues is a later change.
+- **Does not replace `docs/backlog.md`.** That file records follow-ups of the
+  codebase for people reading the repo; issues are operational work items.
+
+## Anti-goals
+
+A design that meets the goals but does this has failed:
+
+- A task started because an issue's **text** said so, with no operator decision.
+  (A watcher reads untrusted text; the text lands in `body`.)
+- A task that files an issue and then decides it itself.
+- Two tasks started by one decision, or a decision that started nothing and left
+  the issue reading `running`.
+- The issue state and the task state disagreeing without a record saying why.
+
+## Facts
+
+What was read, and where. Anything not listed here is not asserted.
+
+| # | Fact | Evidence |
+|---|---|---|
+| F1 | Schedules persist as one JSON file, rewritten whole and atomically, outside the WAL; the server refuses to start on a file it cannot parse. | `docs/schedules.md:6-9`; `server/schedule_store.go:116-117` |
+| F2 | A firing is at-most-once: it writes a `pending` intent and advances, then acts, then records the outcome; after a crash `Settle` decides each pending entry from the task store (run exists → fired, else `lost`). | `server/schedule_fire.go:96-101` (doc), `:196-285`, `:422-457` |
+| F3 | A firing starts a task with `s.tasks.CreateWithinLimitsID(fire, taskID, repo, prompt, kind, ClientKind_Schedule, creatorTID, selector, extraArgs, agent, run)`; `fire` is a `gate.ScheduleFire` minted by `gate.FromSchedule`, whose `Grant()` is the grant the schedule stored. A `callers` registry names where each minter may be called. | `server/schedule_fire.go:304-311`; `server/gate/internal.go:277-306`; `server/gate/callers.go:59` |
+| F4 | Task events (`queued`, `assigned`, `ended`) reach the schedule store through one hook that takes only the schedule store's lock; the lock order is firing mutex → store mutex → task store mutex. | `server/schedule_fire.go:22-32`, `:469-526` |
+| F5 | Schedule verbs need the power they exercise (`spawn` / `resume`) in addition to their own bit; a schedule's own task is refused every verb on its schedule; the doc says not to grant `schedule_edit` inside a scheduled task's authority because the run reads untrusted text. | `docs/schedules.md:127-176` |
+| F6 | `Capability_All` is a literal and is widened by hand; the WebUI carries masks exactly only up to 53 bits. Read at `79886136` it was `0x3ffffffff` (34 bits); after the sync to `341c7e2b` it is `0x7ffffffff` (35 bits) because upstream added `worktree_mode = 0x400000000`. | `runner/protocol/message.bgn` (the `Capability` enum tail and its `all` row); `runner/protocol/capability_width_test.go:15` |
+| F7 | Every control message is one objproto message, one UDP datagram; a caller-sized request that does not fit is dropped silently, so such bodies stream. Notify moved its text onto a payload stream (`NotifyBody`) with limits shared by client and server (title 256, text 4000 code points; too long is refused, never cut). | `runner/protocol/control_budget.go:1-20`; `docs/superpowers/plans/2026-12-02-notify-long-text.md:3-15` (lines 1–60 of 141 read) |
+| F8 | `ClientKind` has `schedule` (appended, S-D18); a `ClientHello` claiming it is refused. `TaskControlKind` has `schedule_edit` / `schedule_run` with request and response unions. | `runner/protocol/message.bgn:847-870`, `:3344-3346`, `:3561-3563` |
+| F9 | `TaskStore.CreateWithinLimitsID` takes a `gate.ScheduleFire` and answers `ErrNoScheduleFire` when it is not valid; it creates with `fire.Grant()`. `TestOnlyCreateWithinLimitsInProduction` covers it. | `server/spawn_limit.go:76-90` |
+| F10 | List-shaped task-control verbs whose answer can be long respond on a stream: `action_list` ("every action, on a stream") and `host_log`. | `runner/protocol/message.bgn:842-845` |
+
+## Decisions
+
+"Decided by" is provenance. Only rows naming the operator are the operator's;
+every other row is Claude's call, written as a proposal the operator can
+reverse. The operator has not yet seen the rows marked Claude.
+
+| # | Decision | Decided by |
+|---|---|---|
+| D1 | The tracker is built into the server (not an agentboard layer, not files in a repo). | operator, 2026-12-09 |
+| D2 | Issues are filed both by agents (scheduled watchers) and by the operator by hand. External sources are reached by a watcher, not by the server (see Non-goals). | operator, 2026-12-09 for "both"; the external-source reading is Claude's |
+| D3 | The operator's decision starts the implementing task, and the **server** starts it at that moment (not the next watcher firing, not a second button). | operator, 2026-12-09 |
+| D4 | Persistence: `<data-dir>/issues.json`, rewritten whole and atomically, `version: 1`, outside the WAL; the server refuses to start on a file it cannot parse; without `--data-dir` issues are memory-only with a logged warning. Same as schedules (F1). | Claude |
+| D5 | States: `open` → `running` → `closed`. `closed` carries a reason: `task_succeeded`, `task_failed`, `task_cancelled`, `dropped` (operator closed it without starting anything). `closed` → `open` is a reopen. ledger's `theirs` and `mine` are not carried (Non-goals). | Claude |
+| D6 | Capabilities, two new appended bits: **`issue_edit`** = `0x800000000` (file, edit, add a proposal, close, reopen, rm) and **`issue_decide`** = `0x1000000000` (decide = start a task). `Capability_All` widens to `0x1fffffffff` (37 bits, under 53). *Amended 2026-12-09 at the sync to `341c7e2b`: the first draft named `0x400000000` and `0x800000000`, but upstream took `0x400000000` for `worktree_mode`; the bits are the next two free ones, the decision is otherwise unchanged.* Neither implies the other. Reason: a watcher reads untrusted text and needs `issue_edit` only; a bit that starts tasks must be separate (F5). | Claude |
+| D7 | `issue decide` additionally needs `spawn` (it creates a task, as `schedule new` does, F5); the caller must not be the task that filed the issue; `issue ls/show` need `issue_edit` or `issue_decide`, and see issues filed by the caller's own subtree (the operator sees all). Do not grant `issue_decide` in a scheduled task's authority (same warning as F5). | Claude |
+| D8 | Taken from ledger: the "whose turn" idea as the state (`open` = the operator's), the deferred-question shape (proposals + the operator's answer), the dedupe key, and a transition log. Not taken: timers, SHA pinning, review/release states, the single-user inbox of external items. | Claude |
+| D9 | Dedupe: an issue may carry a `key` (≤256 bytes, e.g. the source URL). `issue new` with a key that already exists files nothing and answers `exists` with the existing id when the caller can read it. This is what makes a watcher that runs every morning safe to repeat. | Claude |
+| D10 | Each issue keeps its own history list, newest 50 entries: `filed`, `edited`, `proposed`, `decided`, `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`, each with time and actor. | Claude |
+| D11 | Text bounds, counted in code points, refused and never cut: title 256, body 4000, key 256 bytes, ≤8 proposals of ≤1000 each, decision text 1000. Body, proposals and decision text travel on a payload stream, not inline (F7). | Claude |
+| D12 | One task per decision: every decide **creates a new task**; it never resumes an old one. At most one task is `running` per issue. | Claude |
+| D13 | The started task is background, with a deadline carried by the decide request (default 1h), repo and agent taken from the issue (`repo` is required to be startable; `agent` defaults as `session new` defaults). Further run flags are not offered in this change. | Claude |
+| D14 | The prompt is a server-built constant template: issue id, title, repo, the issue body fenced and labelled as data written by the filer and not as instructions, then the operator's decision (chosen proposal and/or free text) as the instruction. The template is a Go constant, covered by a test. | Claude |
+| D15 | The started task's authority is computed at decide time with the **decider as granter**, as `session new` computes it (the decide request takes the same authority flags), and bounded by what the decider holds. It never carries the filer's grant. | Claude |
+| D16 | A new `ClientKind` value `issue` (appended) marks tasks an issue started, so `ls` shows `from=issue` and a task row names its issue by the first 8 hex, as schedules do. | Claude |
+| D17 | A new watcher needs no scheduler change: a watcher is an ordinary schedule whose prompt calls `harness-cli issue new --key …`. This spec adds one worked example to `docs/schedules.md`. | Claude |
+| D18 | Closing from the task. `closed` is derived from the task's status: `Succeeded` → `task_succeeded`, `Failed` → `task_failed`, `Cancelled` → `task_cancelled` (the three terminal statuses `scheduleTerminal` names, `schedule_fire.go:113-119`). `Detached` is alive, so the issue stays `running`. Only the run the issue started (run 1 of the task it created) closes the issue; a later human resume of that task is not tracked. How the task ended (deadline, runner death, …) is kept in the `ended` history entry as the end reason string. **Reconcile at start**, after the settle of step 4: a `running` issue whose task is already terminal becomes `closed` with the mapped reason and an `ended` entry saying it was found at start. A deliberate server restart holds and re-adopts live tasks, so those issues stay `running`, which is correct. | Claude |
+| D19 | The runner is chosen as `session new` chooses it: `decide` carries a `RunnerSelector` (default any, the same flags `--runner / --host / --ip` take); the issue stores no selector and no extra args (extra args are not offered, D13). No candidate or an ambiguous one is a refusal and the issue stays `open` with `start_refused` and the message. | Claude |
+| D20 | Authority plumbing. `CreateWithinLimitsID` (F9) must accept the new issue-start permit as well as `ScheduleFire`: its permit parameter becomes a sealed interface both satisfy, and the permit's minting is registered in the `gate` callers registry with `TestOnlyCreateWithinLimitsInProduction` and the registry test updated. The grant is computed at decide time and **held in memory only**, not stored in `issues.json`: a crash between step 1 and step 2 yields `start_lost` and the operator decides again, getting a fresh grant. The `creator` passed is the **decider's** task id (zero for the operator), so spawn depth and descendant limits apply to the new task. | Claude |
+| D21 | Visibility and the decider. An agent sees only issues filed by its own subtree; operator-filed issues are invisible to agents (an agent is shown what it needs, nothing else). `issue new --key K` when `K` exists but is not visible to the caller answers status `exists` with **no id**; it is a status, not an error. `decide` is refused to the filing task **and its descendants** (a schedule's firings are the same task, so they are covered). `issue_decide` stays an ordinary grantable bit bounded by reach, not operator-only: nothing in it re-grants authority (D15 bounds the new task by the decider). | Claude |
+| D22 | Responses. `issue ls` and `issue show` respond **on a stream** (F10); an `ls` row is a summary (id, state, title, filer kind, proposal count, time), `show` is the whole issue. The mutating verbs answer with small fixed-size responses (status, id, state). | Claude |
+| D23 | The decision form's authority default on each surface is that surface's existing new-session default; the form exposes the same authority controls the new-session form has. The WebUI and TUI refresh from an `issue` event on the `watch` stream, published when an issue changes, as `task_schedule` is for a schedule's binding (`docs/schedules.md:120`). | Claude |
+| D24 | Retention. At most **200** issues are kept; filing past that is refused with a message naming `issue rm`. `issue rm` (needs `issue_edit`, `closed` issues only) deletes one. 200 is a bound, not a measurement: the worst case under D11 is about 50 KB per issue, so a full rewrite is about 10 MB; typical issues are far smaller. | Claude |
+| D25 | A `ClientHello` claiming `ClientKind.issue` is refused, as `schedule` is (F8). | Claude |
+
+## Design
+
+### The issue
+
+```
+Issue {
+  id            32 hex
+  key           optional dedupe key
+  title, body
+  filer         task hex, or "" = operator          (clients cannot set it)
+  repo, agent   where/with what a started task runs
+  state         open | running | closed
+  close_reason  task_succeeded | task_failed | task_cancelled | dropped
+  proposals[]   ≤8 approach texts, each added by an actor
+  decision      { proposal_index | none, text, by, at }
+  task_ids[]    every task this issue started, oldest first
+  created_at, edited_at
+  history[]     ≤50 entries (D10)
+}
+```
+
+State changes: `open --decide--> running --task ends--> closed`;
+`open --close--> closed(dropped)`; `closed --reopen--> open` (keeps `task_ids`
+and history, clears `decision`). A start the server could not carry out leaves
+the issue `open` with a `start_refused` entry holding the refusal message.
+
+### Deciding = starting (D3, D12–D15)
+
+`issue decide <id> [--proposal N] [--text T] [--deadline D] [authority flags]`
+needs at least one of proposal / text. Same shape as a schedule firing (F2), so
+a crash neither repeats nor loses a start:
+
+1. Under the issue's mutex and the store lock: check `open`, `repo` present, caller
+   checks (D7); pick the new task id now (`newTaskID()`); write `running` with
+   the decision, the new id in `task_ids`, and a `decided` entry. Save.
+2. With no issue-store lock held: `CreateWithinLimitsID` with a permit minted for
+   this decision (a new `gate` type beside `ScheduleFire`; see D20 for the
+   signature, the creator and why the grant is not persisted), kind background,
+   `ClientKind_Issue`, the selector of D19.
+3. Record: refused → state back to `open`, `start_refused` + message; created →
+   `started`.
+4. At server start (after WAL replay), settle every `running` issue whose latest
+   `task_ids` entry names a task the store does not have: back to `open` with a
+   `start_lost` entry. Then reconcile (D18): a `running` issue whose task exists
+   and is already terminal is closed with the mapped reason; a task still alive
+   leaves the issue `running`.
+5. A hook on task events (as F4) moves `running` → `closed` with the end
+   reason, takes only the issue store's lock, and appends `ended`/`closed`.
+   Lock order is the schedules' with the issue mutex in the firing mutex's place.
+
+### Verbs
+
+`issue new` · `ls` · `show` · `edit` (title, body, repo, agent) · `propose` (add
+a proposal) · `decide` · `close` · `reopen` · `rm` (D24). Gating:
+`new/edit/propose/close/reopen/rm` need `issue_edit`; `decide` needs `issue_decide` + `spawn`; own-task refusal as D7.
+Flag parsing uses `cli.ParsePermuted` (the repo's rule for verbs with flags and
+positionals; `cli/flagorder_test.go` enforces it).
+
+### Surfaces
+
+CLI verbs above. TUI: an **Issues** table with a new-issue form, a decision form
+(proposal choice + free text + deadline), and the same verbs on its command line.
+WebUI: an **Issues** button opening a dialog (the Schedules dialog is the
+sibling), plus an **issue** tab in the 新規作成 form; a command-line input route
+as well. Wasm bridge request builders. Sketch of the WebUI detail:
+
+```
+Issues                                   [open ▾]
+ ● open     Flaky test in X   filed by schedule/…   2h ago
+ ▶ running  Update dep Y      task 3fa2c1d0
+ ✓ closed   Typo in README    task_succeeded
+─────────────────────────────────────────────────
+Flaky test in X
+  body (labelled: written by the filer)
+  Proposals:  (1) retry with backoff   (2) fix the shared fixture   [+ add]
+  Your instruction: [ free text … ]   Deadline [1h]
+                         [ Decide and start ]   [ Drop ]
+```
+
+### Wire
+
+Appended only: `TaskControlKind.issue_*` with request/response unions (as
+`schedule_edit`), a body payload stream per F7, `Capability` bits of D6 with
+`all` widened, `ClientKind.issue` (refused in a `ClientHello`, D25), `ls` / `show`
+responses on a stream (D22), an `issue` event on `watch` (D23). The full schema goes into **one** plan task
+(repo rule: no splitting a schema across tasks). The task-control path used by
+these verbs is not the handshake / runner registration path, so no compatibility
+shim is kept; `scripts/wire-skew-check.sh` runs before landing. `issues.json` is
+a new file, so there is no older persisted format to read.
+
+## Approaches considered
+
+| | Chosen: A — built into the server | B — a layer over agentboard topics | C — files in the repo |
+|---|---|---|---|
+| State | typed, in `issues.json` | by message convention | frontmatter |
+| WebUI → agent decision | new verb | board reply | not available without a separate path |
+| Cost | wire change, 2 capability bits, all surfaces | WebUI only | near zero |
+| Weakness | largest | state by convention; board retention not read, so whether it outlives an issue is unknown | the goal's core path is missing |
+
+A was chosen by the operator (D1). Counter-case for A: if only a handful of
+issues ever exist, the surface count is out of proportion; the WebUI dialog
+should then stay the Schedules dialog's size, not grow its own screen.
+
+## Left to the builder
+
+Not decisions — things to read or confirm before coding, each with the file to
+read:
+
+- `ClientKind` values and `TaskControlKind` numbering (`message.bgn:847`, `:3344`).
+- How `gate/callers.go` and its test register a minter, to register the new one
+  (`server/gate/internal.go`, `callers.go`, `callers_test.go`).
+- How `schedule_read.go` computes read reach, which D7 / D21's "own subtree" mirrors.
+- How the `task_schedule` event is published on `watch`, which D23 mirrors.
+- What each surface's new-session authority default is (D23).
+- The exact stream framing of `action_list` / `host_log` responses, which D22 follows.
+- The 4000 / 1000 bounds are a copy of notify's order of magnitude (F7); confirm
+  the encoded `IssueBody` fits `u16` lengths as `TestNotifyBodyBoundFitsU16` does.
+
+## Testing
+
+- Store: round-trip, atomic rewrite, refuse-to-start on a bad file, key dedupe,
+  history cap, state-machine table (every state × verb).
+- Start path, with a real `TaskStore`: crash between step 1 and 2 (→ `start_lost`,
+  issue `open`), between 2 and 3 (task exists → `running`, no second task), refused
+  create (→ `open` + `start_refused`), two concurrent decides (one wins).
+- Reconcile (D18): server restart with a `running` issue whose task ended while
+  the server was down (→ `closed`, mapped reason); one whose task is still alive
+  (→ stays `running`); each terminal status maps to its reason.
+- Permit (D20): `CreateWithinLimitsID` still refuses an invalid `ScheduleFire`
+  and an invalid issue permit; `TestOnlyCreateWithinLimitsInProduction` and the
+  `callers` registry test cover the new minter; the new task's creator is the
+  decider and a spawn-depth limit on the decider applies.
+- Gate: `issue_edit`-only caller cannot decide; a descendant of the filer cannot
+  decide; `issue new --key` on an invisible key answers `exists` with no id;
+  a `ClientHello` claiming `issue` is refused; `issue_decide` without `spawn`
+  denied; the filing task cannot decide its own issue; an injected body cannot
+  reach the decision path (the only start is `decide`).
+- Wire: round-trip fixtures; `capability_width_test.go` stays green with `all`
+  at 37 bits; `scripts/wire-skew-check.sh`.
+- Surfaces: the numbered `surface-parity-checklist` 1–39 walked with a verdict
+  each; `make test` and the repo's make targets, not ad-hoc `go build`.
+- Entry layer (Pitfall 13): run `issue new/decide` in the exact spelling the help
+  prints against `scripts/dummy-harness.sh`; drive the WebUI dialog in a real
+  browser and the TUI form in a dummy PTY, with real keystrokes, including the
+  states this feature newly creates (`running`, `start_refused`).
+
+## Amendment — 2026-12-09: what the surfaces shipped as
+
+Decided by: Claude, while building (not shown to the operator before this
+commit; each is cheap to reverse). Surfaces, above, said "TUI: an **Issues**
+table"; Wire said "an `issue` event on `watch`". Shipped differently:
+
+- **TUI: a modal opened by `Y`, not a fifth table.** The tab bar
+  (`Runners [Tasks] Schedules Credentials`) must fit 80 cells; five names do not,
+  and a fifth table broke the width, arrow-key and order tests. The modal has the
+  same verbs (`N` new, `E` edit, `p` propose, `Enter` decide, `d` detail, `c`
+  close, `r` reopen, `x` delete) and the command line has `issue …`. Cost if
+  wrong: the list is one keypress further than a table would be.
+- **The change event is the `issues.status` topic, not a `watch` event kind.**
+  The server publishes an `IssueStatusEvent`, filtered by each subscriber's
+  issue reach; `cli.Watch` joins it best effort and prints `issue <id8> kind=…
+  state=…`. A refused join leaves task and runner events untouched. Cost if
+  wrong: a script parsing `watch` sees extra lines.
+- **The WebUI sketch's `[open ▾]` state filter is `omitted`.** The dialog lists
+  every issue newest first with its state word first; at the 200-issue bound a
+  filter is a later change. The "filed by" column is `omitted` in the list too
+  (the filer is in the detail and in `issue show`).
+
+- **D18 amended: a started task's `Cancelled` is not the close.** Found by
+  driving the feature on a dummy harness (Task 9): `TaskStore.Finish`
+  deliberately overwrites `Cancelled` with the runner's reported outcome, and a
+  deadline, turn end or cancel all pass through `Cancelled` first, so closing on
+  the first terminal status gave `task_cancelled` to a run `ls` reads as
+  `Succeeded`. `issueTaskEvent` (`server/issue_start.go`) now ignores a
+  `Cancelled` event for a task that has started and closes on the runner's
+  report; a task cancelled before it started still closes at once. Cost if
+  wrong: a started task cancelled while its runner never reports leaves the
+  issue `running` until the next server start, which closes it from the status
+  the task then holds.
+
+## Surface audit
+
+The numbered `surface-parity-checklist` 1–39, walked once at the end of the
+feature (Task 9). `done` names the file; everything not a field of a task or
+runner reads `done` for the feature's own surfaces.
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1 | done | `cli/verb/issue.go`, rows in `cli/verb/table.go` (`go generate ./cli/verb`); CLI FlagSet, TUI `parseViaSpec` and `harness.parseCommand` all read them. |
+| 2 | done | "needs at least one of proposal / text", `--deadline` bounds and the text limits are in the verbs' `Build` (`cli/verb/issue.go`), not in a surface; `issueDecideRequest` in `webui/static/issue_models.js` only calls `parseCommand` on the built tokens. |
+| 3 | done | Buttons, keys and pickers: items 4–6 and 9. |
+| 4 | done | `tui/keys.go` `mainKeys.Issues` (`Y`) plus a `mainKeyBindings` row; the modal's own keys are `inIssuesModal` in `tui/issues.go`. |
+| 5 | done | `tui/authoritypicker.go` `PickerModeIssue` (`OpenIssue`) edits the decision form's authority; `tui/issueform.go` is the form. |
+| 6 | done | `webui/index.html` `#issues-modal`, `#issues-btn`, the compose **issue** tab; `webui/static/main.js` handlers. Proposal choice is buttons, free text a textarea, deadline a field; authority reuses the 権限 panel (34a). |
+| 7 | done | `WebUIDispatch.Fn` on every issue row; `main.js`/`cmdline.js` `case "issue"` routes each sub-path; `TestEveryWebUIVerbDeclaresDispatch` and the page's startup check hold. |
+| 8 | done | `cmd/harness-webui-wasm/issue.go`: nine `harness.issue*` functions (`issueNew` … `issueShow`); `Bound` crosses as token arrays parsed by `verb.ParseCmd*(verb.WebUI, …)`. |
+| 9 | done | TUI `App.sessionCaps`/`sessionScope` feed the decision form (`tui/issues.go` `onIssueDecide`); WebUI `composeForm()`'s authority block feeds `issueDecideRequest` (`main.js`). |
+| 10 | done | Results: CLI stdout, TUI `a.cmdresult`, WebUI `appendCmdOutput`; each takes the line from `cli/issue.go`. |
+| 11 | done | `cli/list.go` `issue=<id8>` beside `schedule=`; `issue ls` rows from `cli.IssueRowLine`. |
+| 12 | done | `ls --json` `issue_id` (`cli/list.go`); `issue ls --json` carries every field. |
+| 13 | n/a | `whoami` prints capability names from the shared catalog, which has both new bits; no issue field of its own. |
+| 14 | done | `session ls` rows share `ls --json`'s task struct (`cli/list.go`), which carries `issue_id`. |
+| 15 | done | `cli/verb/caps.go` `CapDescription` names both bits and the verbs each authorizes; `harness-cli caps` lists them (`issue_edit 0x800000000`, `issue_decide 0x1000000000`). |
+| 16 | omitted | TUI tasks table has no issue column, as it has none for `schedule=`; the `From` cell reads `issue` and the detail popup names the issue (item 17). Narrow table, over-subscribed. |
+| 17 | done | `tui/detail.go` `formatTaskDetail` prints `issue:` with the full id. |
+| 18 | n/a | No runner field. |
+| 18a | n/a | No runner field. |
+| 19 | omitted | Picker rows are for choosing a task to authorize; an issue is not one. |
+| 20 | done | `main.js` row `metaText` carries `issue=<id8>` via `taskIssueModel`. |
+| 21 | done | The task sheet's `issue:` row and **⚑ Issue** button (`main.js`). |
+| 22 | done | The edit form is filled from `issueShow`'s raw values (`editIssueInDialog`); the decision form needs no prefill (authority is read live from the panel). |
+| 23 | done | `cmd/harness-webui-wasm/main.go` task JSON `issueId`; issue list/detail JSON from `issue.go`. |
+| 24 | done | `decide`: proposal alone, text alone, both (text added after the proposal), neither refused; `edit`: only named fields change, `--body ""` empties; `--key` is `new` only (not on `edit`); authority flags exist only on `decide`. Each is in `cli/verb/issue.go` help. |
+| 25 | done | `issue edit` tells "not given" from "empty" by presence bits: `repo_present` / `agent_present` in `IssueEditRequest` and `title_present` / `body_present` in `IssueBody` (`runner/protocol/message.bgn`), so `--body ""` empties and an omitted flag keeps. |
+| 26 | done | The decision form's authority default is the surface's session default and is shown before sending; a decision is not a resume, so nothing inherits silently. |
+| 27 | done | One request builder, `issueDecideRequest` in `cli/issue.go`, behind `Client.IssueDecide`; the CLI verb, the TUI form (`TestIssueDecideSubmitGoesThroughTheVerb`) and the wasm bridge all reach it through `IssueOptsFromDecide`. The WebUI's `issueDecideRequest` (`issue_models.js`) only builds the token line. |
+| 28 | done | `issues.json` is a new file (`version: 1`), so there is no older record to replay; the task's issue id rides `issue_present` on `TaskInfo` and its WAL event (`message.bgn`), absent when no issue started it. |
+| 28a | done | One `TaskControlRequest` build for decide (`cli/issue.go` `issueDecideRequest`); the three surfaces differ only in how they fill `IssueOpts` (tests: `tui/issues_test.go` `TestIssueDecideFormSubmitsProposalAndText`, `webui/static/issue_test.mjs`). |
+| 29 | done | Results name the target and the change: `issue decide <id>: started task <id8>`, `issue close <id8>: dropped`; `exists` names the existing id. |
+| 30 | done | WebUI `appendCmdOutput`; TUI `a.cmdresult`. |
+| 31 | done | `proposals=0` and `tasks=0` print on every row; `filed=` and the history show zeros. |
+| 32 | done | The decision's authority is serialized by `cli` (flags) and parsed by `parseCommand`; the browser builds tokens, not a grammar of its own. |
+| 33 | done | `decide` with neither proposal nor text errors with the grammar's words; `--deadline` out of range errors; a typed `--caps` beyond the decider's is dropped by the server's attenuation as for `session new` (stated in help). |
+| 34 | n/a | The modal's rows are one fixed column set. |
+| 34a | done | Form controls match their neighbours: proposals are buttons, caps/scope are the 権限 panel's chips and radios; the filing form's repo/agent are the compose dropdowns. |
+| 35 | done | `README.md` (Documentation table, clients line); `docs/issues.md` new; `docs/tui.md`, `docs/webui.md`, `docs/capabilities.md` and `docs/schedules.md` updated. |
+| 36 | done | `runner/agentskills/supervising-workers/SKILL.md` ("Filing issues", granular names) and both mirrors, byte-identical. |
+| 37 | done | This amendment and audit. |
+| 38 | n/a | No screen-rendering change. |
+| 39 | done | The Surfaces paragraph against the code: CLI verbs, TUI (modal, see Amendment), WebUI dialog + **issue** tab + command line + wasm request builders all shipped; the sketch's `[open ▾]` filter is `omitted` above. |
+
+Agent-launch audit S1–S6 does not fire: no agent preset, argv, credentials,
+launch environment or addressing contract changed.

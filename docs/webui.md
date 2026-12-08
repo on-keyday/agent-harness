@@ -35,9 +35,17 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
   Reattach / resumes, which stays put while the list re-sorts), the creator
   tree (🌳) with the capability audit folded under it (権限の棚卸し), the
   **新規作成** form, and a command line.
+  - The **Issues** button opens a dialog over the server-kept issues
+    ([Issues](issues.md)): the list, then one issue's detail — the body under
+    "written by the filer", the proposals as buttons, a free-text box, a
+    deadline, and **Decide and start** (**this starts a task**, with the
+    authority 新規作成's 権限 panel holds), **Drop** and **Propose**; **✎ Edit**,
+    **Reopen** and **Delete** where the state allows. A task started by an
+    issue names it on its row and sheet (**⚑ Issue** opens it).
   - 新規作成 has one tab per action — **interactive**, **one-shot**,
-    **background**, **schedule** — and its button names the tab's action
-    (session を開く / one-shot を実行 / background で投入 / schedule を作る);
+    **background**, **schedule**, **issue** — and its button names the tab's
+    action (session を開く / one-shot を実行 / background で投入 / schedule を作る
+    / issue を起票);
     a tab shows only the fields it reads, and fields of other tabs are never
     sent. The authority (`--caps` chips, scope, delegation, spawn limits)
     folds under a one-line 権限 summary, the PTY record under 録画など. It

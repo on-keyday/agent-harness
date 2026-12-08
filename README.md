@@ -58,7 +58,7 @@ messaging, WASM transport, PSK auth, etc. are alongside it under
   runs agents in a PTY or behind `harness-stream-adapter`, and injects
   `HARNESS_*` env vars plus skills for agentboard access.
 - **Clients**: `harness-cli` (control, sessions, file transfer, port
-  forwarding, `exec`, SSH gateway, notifications, schedules, credentials),
+  forwarding, `exec`, SSH gateway, notifications, schedules, issues, credentials),
   `harness-tui` (Bubble Tea interactive frontend), and `harness-webui-wasm`
   (in-browser WASM frontend).
 - **Transport & Auth**: `objproto` (ECDH + AES-128-GCM) + `trsf` stream
@@ -122,6 +122,7 @@ and `forward tap`, and notifications.
 | [docs/capabilities.md](docs/capabilities.md) | Per-task capabilities, target scopes, delegation bounds, spawn limits |
 | [docs/agentboard.md](docs/agentboard.md) | Board reach, reading/clearing conversations, writing to the board as operator |
 | [docs/schedules.md](docs/schedules.md) | Server-kept cron schedules (`schedule {new,ls,show,edit,run,rm}`) |
+| [docs/issues.md](docs/issues.md) | Server-kept issues an agent files and the operator answers — answering starts a task (`issue {new,ls,show,edit,propose,decide,close,reopen,rm}`) |
 | [docs/credentials.md](docs/credentials.md) | Credential tasks for external scripts (`credential {keygen,new,bind,rekey,ls,revoke}`) |
 | [docs/workspace-config.md](docs/workspace-config.md) | Per-workspace `.harness/config` (`workspace` commands & `--config`/`--workspace`) |
 | [docs/tui.md](docs/tui.md) | `harness-tui` keybindings, tables, commands, and workflows |

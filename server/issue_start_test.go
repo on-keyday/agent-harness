@@ -461,3 +461,43 @@ func TestIssuePromptTemplate(t *testing.T) {
 		t.Errorf("proposal only:\n%s", prop)
 	}
 }
+
+// A run the harness ends (deadline, turn end, a cancel) is first Cancelled and
+// then — when the runner reports the process's exit — Succeeded or Failed:
+// TaskStore.Finish overwrites Cancelled on purpose. The issue follows the final
+// status, not the provisional one, or nearly every background run would close
+// its issue as task_cancelled while `ls` reads Succeeded.
+func TestIssueTaskEventWaitsForTheFinalStatusOfAStartedTask(t *testing.T) {
+	s := newIssueServer(t, t.TempDir())
+	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
+	s.tasks.Assign(task, protocol.RunnerID{}, "", nil, false)
+	id := runningIssue(t, s, task)
+
+	s.tasks.Cancel(task, protocol.EndReason_Cancelled, protocol.TaskID{})
+	s.issueTaskEvent(endedEvent(task, protocol.TaskStatus_Cancelled))
+	if i := getIssue(t, s, id); i.State != protocol.IssueState_Running {
+		t.Fatalf("after the provisional Cancelled: issue = %v / %v, want still running", i.State, i.CloseReason)
+	}
+
+	s.tasks.Finish(task, 0, nil)
+	s.issueTaskEvent(endedEvent(task, protocol.TaskStatus_Succeeded))
+	i := getIssue(t, s, id)
+	if i.State != protocol.IssueState_Closed || i.CloseReason != protocol.IssueCloseReason_TaskSucceeded {
+		t.Errorf("after the runner's report: issue = %v / %v, want closed / task_succeeded", i.State, i.CloseReason)
+	}
+	wantKinds(t, i, protocol.IssueHistoryKind_Ended)
+}
+
+// A task cancelled before it ever started has no runner report to wait for.
+func TestIssueTaskEventClosesOnCancelOfANeverStartedTask(t *testing.T) {
+	s := newIssueServer(t, t.TempDir())
+	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
+	id := runningIssue(t, s, task)
+	s.tasks.Cancel(task, protocol.EndReason_Cancelled, protocol.TaskID{})
+	s.issueTaskEvent(endedEvent(task, protocol.TaskStatus_Cancelled))
+	if i := getIssue(t, s, id); i.State != protocol.IssueState_Closed || i.CloseReason != protocol.IssueCloseReason_TaskCancelled {
+		t.Errorf("issue = %v / %v, want closed / task_cancelled", i.State, i.CloseReason)
+	}
+}
