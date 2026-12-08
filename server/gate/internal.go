@@ -2,6 +2,7 @@ package gate
 
 import (
 	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -274,6 +275,22 @@ func (p Principal) RequireRecordDefault(taskHex string) (RecordDefaultOn, bool) 
 	return RecordDefaultOn{task: taskHex, ok: true}, true
 }
 
+// TaskCreatePermit is the authority a creation without a request acts on: the
+// grant the new task gets and whether it may record. A schedule firing and an
+// issue's start are the two kinds; the interface is sealed, so no other
+// package makes a third.
+type TaskCreatePermit interface {
+	Valid() bool
+	CoversRecord(taskHex string) bool
+	Grant() authority.Grant
+	sealed()
+}
+
+var (
+	_ TaskCreatePermit = ScheduleFire{}
+	_ TaskCreatePermit = IssueStart{}
+)
+
 // ScheduleFire is a schedule firing's authority: the grant, record flag and
 // bound task the store holds for the schedule, read when it is minted. It
 // resumes only the schedule's bound task and creates with the stored grant;
@@ -303,4 +320,35 @@ func FromSchedule(f Facts, id string) (ScheduleFire, bool) {
 		return ScheduleFire{}, false
 	}
 	return ScheduleFire{stored: sc, ok: true}, true
+}
+
+// IssueStart is the authority an issue's decision starts a task with: the grant
+// computed for the decider as granter and the record flag, both fixed when it
+// is minted (docs/superpowers/specs/2026-12-09-issue-tracker-design.md, D20).
+// Unlike a schedule's, it is not read from a store: nothing about it persists.
+// It resumes nothing, so it has no CoversResume.
+type IssueStart struct {
+	grant  authority.Grant
+	record bool
+	ok     bool
+}
+
+func (s IssueStart) CoversRecord(string) bool { return s.ok && s.record }
+func (IssueStart) sealed()                    {}
+
+// Grant is the grant the started task is created with.
+func (s IssueStart) Grant() authority.Grant { return s.grant }
+
+// Valid reports whether the start was minted (a zero IssueStart acts on
+// nothing).
+func (s IssueStart) Valid() bool { return s.ok }
+
+// FromDecision mints the start for a decision by p. It is a creation, so p
+// must hold spawn (S-D17a); the caller computed g with p as granter, and
+// record is whether the decider may record the new task.
+func FromDecision(p Principal, g authority.Grant, record bool) (IssueStart, bool) {
+	if !p.Has(protocol.Capability_Spawn) {
+		return IssueStart{}, false
+	}
+	return IssueStart{grant: g, record: record, ok: true}, true
 }

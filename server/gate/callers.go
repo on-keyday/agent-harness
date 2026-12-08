@@ -69,6 +69,9 @@ var InternalPermitCallers = map[string][]string{
 	},
 	// A schedule firing's act: the stored grant, record flag and bound task.
 	"FromSchedule": {"schedule_fire.go:fireScheduleChecked"},
+	// An issue's decision starts a task with the decider's grant. No caller
+	// until the issue handler exists (it adds issue_handler.go:issueDecide).
+	"FromDecision": {},
 	"TestPermit":   {},
 	// Their board counterparts: test-only, like TestPermit.
 	"TestTopicPermit":           {},

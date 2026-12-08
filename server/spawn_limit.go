@@ -74,17 +74,25 @@ var ErrRecordUnauthorized = errors.New("recording this run is not authorized")
 // authority (gate.FromSchedule).
 var ErrNoScheduleFire = errors.New("no schedule firing authority")
 
+// ErrNoIssueStart: an issue's task was asked without its start's authority
+// (gate.FromDecision).
+var ErrNoIssueStart = errors.New("no issue start authority")
+
 // CreateWithinLimitsID is CreateWithinLimits under a caller-chosen id: the
 // same checks, in the same hold of the lock (S-D22, a schedule's first firing
 // chooses the id before it acts). It is a creation like the other, so
 // TestOnlyCreateWithinLimitsInProduction covers it. Unbound to a runner:
 // the background scheduler places the task.
 //
-// fire is the schedule firing it acts for (gate.FromSchedule): the task is
-// created with the grant the store holds for the schedule, and records only
-// if the schedule does.
-func (s *TaskStore) CreateWithinLimitsID(fire gate.ScheduleFire, id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creator protocol.TaskID, selector protocol.RunnerSelector, extraArgs []string, agentProfile string, run RunSpec) error {
+// fire is the authority it acts for: a schedule firing (gate.FromSchedule) or
+// an issue's start (gate.FromDecision). The task is created with the grant the
+// permit carries, and records only if the permit covers it. A permit that was
+// never minted refuses with the error of its kind.
+func (s *TaskStore) CreateWithinLimitsID(fire gate.TaskCreatePermit, id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creator protocol.TaskID, selector protocol.RunnerSelector, extraArgs []string, agentProfile string, run RunSpec) error {
 	if !fire.Valid() {
+		if _, issue := fire.(gate.IssueStart); issue {
+			return ErrNoIssueStart
+		}
 		return ErrNoScheduleFire
 	}
 	if run.Record && !fire.CoversRecord(id) {

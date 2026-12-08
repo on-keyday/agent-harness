@@ -212,3 +212,56 @@ func TestFromScheduleCoversOnlyTheBoundTask(t *testing.T) {
 		t.Fatal("the zero ScheduleFire acts")
 	}
 }
+
+// An issue's start is a creation, so it needs spawn (S-D17a): a principal
+// without it cannot mint the permit, whatever else it holds. The permit carries
+// the grant and record flag it was minted with and covers no resume.
+func TestIssueStartNeedsSpawn(t *testing.T) {
+	f := newFakeFacts()
+	grant := authority.Grant{Caps: protocol.Capability_IssueDecide | protocol.Capability_Cancel}
+	noSpawn := f.add(1, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_IssueDecide})
+	spawner := f.add(2, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_IssueDecide | protocol.Capability_Spawn})
+
+	if _, ok := FromDecision(Resolve(f, TaskIdentity(noSpawn, noKey)), grant, false); ok {
+		t.Fatal("a principal without spawn minted an IssueStart")
+	}
+	if _, ok := FromDecision(Resolve(f, Identity{}), grant, false); ok {
+		t.Fatal("no identity minted an IssueStart")
+	}
+	for name, p := range map[string]Principal{
+		"operator": Resolve(f, OperatorIdentity()),
+		"spawner":  Resolve(f, TaskIdentity(spawner, noKey)),
+	} {
+		st, ok := FromDecision(p, grant, true)
+		if !ok || !st.Valid() {
+			t.Fatalf("%s: not minted", name)
+		}
+		if st.Grant().Caps != grant.Caps {
+			t.Errorf("%s: the permit does not carry the grant it was minted with", name)
+		}
+		if !st.CoversRecord("any") {
+			t.Errorf("%s: record=true was not carried", name)
+		}
+		if _, ok := FromDecision(p, grant, false); !ok {
+			t.Fatalf("%s: not minted for record=false", name)
+		}
+	}
+	if st, _ := FromDecision(Resolve(f, OperatorIdentity()), grant, false); st.CoversRecord("any") {
+		t.Error("record=false covered a record flag")
+	}
+	if (IssueStart{}).Valid() || (IssueStart{}).CoversRecord("x") {
+		t.Error("the zero IssueStart acts")
+	}
+}
+
+// Both permits satisfy TaskCreatePermit, the one parameter type of
+// CreateWithinLimitsID; the zero value of each is invalid.
+func TestBothPermitsAreTaskCreatePermits(t *testing.T) {
+	var _ TaskCreatePermit = ScheduleFire{}
+	var _ TaskCreatePermit = IssueStart{}
+	for name, p := range map[string]TaskCreatePermit{"ScheduleFire": ScheduleFire{}, "IssueStart": IssueStart{}} {
+		if p.Valid() || p.CoversRecord("x") {
+			t.Errorf("zero %s acts", name)
+		}
+	}
+}
