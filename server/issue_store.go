@@ -1,0 +1,462 @@
+package server
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+// The issue store (docs/superpowers/specs/2026-12-09-issue-tracker-design.md,
+// D4): the server-kept list of issues, persisted as <data-dir>/issues.json,
+// rewritten whole and atomically (writeFileAtomic, as schedules.json is) and not
+// in the WAL. Its shape follows ScheduleStore on purpose: Load refuses a file
+// it cannot read, Update rolls memory back when the save fails, and what is
+// persisted is a file-only DTO with the states stored by name.
+//
+// What the file never holds is a grant: the started task's authority is
+// computed at decide time and lives in memory only (D20), so a crash before
+// the task exists loses the start, not a stored authority.
+
+const (
+	issueFileVersion = 1
+	// issueMax is how many issues the store keeps (D24). A bound, not a
+	// measurement: the worst case under D11 is about 50 KB an issue, so a full
+	// rewrite is about 10 MB.
+	issueMax = 200
+	// issueHistoryMax is how many history entries an issue keeps (D10).
+	issueHistoryMax = 50
+)
+
+var (
+	ErrIssueNotFound = errors.New("no such issue")
+	ErrIssueFull     = errors.New("the server holds its maximum number of issues")
+)
+
+// ErrIssueKeyExists is Add's answer for a key already taken (D9); ID is the
+// issue that holds it.
+type ErrIssueKeyExists struct{ ID string }
+
+func (e *ErrIssueKeyExists) Error() string { return "an issue with that key exists: " + e.ID }
+
+// Issue is one server-kept issue.
+type Issue struct {
+	ID    string // 32 hex
+	Key   string // optional dedupe key, unique across the store, never changed
+	Title string
+	Body  string
+	// Filer is the filing task's hex id, "" = the operator. Clients cannot set it.
+	Filer       string
+	Repo, Agent string
+	State       protocol.IssueState
+	CloseReason protocol.IssueCloseReason
+	Proposals   []IssueProposal
+	Decision    *IssueDecision
+	TaskIDs     []string // every task a decision started, oldest first
+	CreatedAt   time.Time
+	EditedAt    time.Time
+	History     []IssueHistoryEntry // oldest first, len <= issueHistoryMax
+}
+
+// IssueProposal is one approach on an issue; By is the proposing task's hex id,
+// "" = the operator.
+type IssueProposal struct {
+	Text   string
+	ByKind protocol.ClientKind
+	By     string
+}
+
+// IssueDecision is the operator's answer. Proposal is an index into
+// Issue.Proposals, -1 = none (free text only).
+type IssueDecision struct {
+	Proposal int
+	Text     string
+	ByKind   protocol.ClientKind
+	By       string
+	At       time.Time
+}
+
+// IssueHistoryEntry is one line of an issue's own history (D10).
+type IssueHistoryEntry struct {
+	Kind    protocol.IssueHistoryKind
+	At      time.Time
+	ByKind  protocol.ClientKind
+	By      string
+	TaskID  string // the task the entry is about, "" = none
+	Message string
+}
+
+func (i *Issue) appendHistory(e IssueHistoryEntry) {
+	i.History = append(i.History, e)
+	if n := len(i.History) - issueHistoryMax; n > 0 {
+		i.History = append([]IssueHistoryEntry(nil), i.History[n:]...)
+	}
+}
+
+// IssueVerb names what a caller asks of an issue, for issueAllows.
+type IssueVerb int
+
+const (
+	issueVerbEdit IssueVerb = iota + 1
+	issueVerbPropose
+	issueVerbDecide
+	issueVerbClose
+	issueVerbReopen
+	issueVerbRm
+)
+
+// issueAllows is the one rule for which verb applies to which state (D5): edit,
+// propose, decide and close need open; reopen and rm need closed; a running
+// issue allows nothing — stopping it is cancelling its task, which closes it.
+func issueAllows(from protocol.IssueState, v IssueVerb) bool {
+	switch v {
+	case issueVerbEdit, issueVerbPropose, issueVerbDecide, issueVerbClose:
+		return from == protocol.IssueState_Open
+	case issueVerbReopen, issueVerbRm:
+		return from == protocol.IssueState_Closed
+	}
+	return false
+}
+
+func newIssueID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("crypto/rand.Read failed: " + err.Error())
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// IssueStore is the set of issues, persisted as <data-dir>/issues.json.
+type IssueStore struct {
+	mu   sync.Mutex
+	path string // "" = memory only
+	m    map[string]Issue
+	// writeFn writes the file; tests replace it to inject a failed save.
+	writeFn func(path string, data []byte) error
+	now     func() time.Time
+}
+
+// LoadIssueStore reads path (absent = empty). A file that does not parse, has
+// another version, or names a state it does not know is an error: starting empty
+// would drop every issue silently.
+func LoadIssueStore(path string) (*IssueStore, error) {
+	st := &IssueStore{path: path, m: map[string]Issue{}, writeFn: writeFileAtomic, now: time.Now}
+	if path == "" {
+		return st, nil
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("issues %s: %w", path, err)
+	}
+	var f issueFileJSON
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("issues %s: %w", path, err)
+	}
+	if f.Version != issueFileVersion {
+		return nil, fmt.Errorf("issues %s: version %d is not supported (this server reads version %d)", path, f.Version, issueFileVersion)
+	}
+	for _, j := range f.Issues {
+		i, err := j.issue()
+		if err != nil {
+			return nil, fmt.Errorf("issues %s: issue %q: %w", path, j.ID, err)
+		}
+		st.m[i.ID] = i
+	}
+	return st, nil
+}
+
+func (st *IssueStore) Get(id string) (Issue, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	i, ok := st.m[id]
+	return i.clone(), ok
+}
+
+// ByKey is the issue holding key, if any.
+func (st *IssueStore) ByKey(key string) (Issue, bool) {
+	if key == "" {
+		return Issue{}, false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, i := range st.m {
+		if i.Key == key {
+			return i.clone(), true
+		}
+	}
+	return Issue{}, false
+}
+
+// List returns every issue, oldest created first.
+func (st *IssueStore) List() []Issue {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.listLocked()
+}
+
+func (st *IssueStore) listLocked() []Issue {
+	out := make([]Issue, 0, len(st.m))
+	for _, i := range st.m {
+		out = append(out, i.clone())
+	}
+	sort.Slice(out, func(a, b int) bool {
+		if !out[a].CreatedAt.Equal(out[b].CreatedAt) {
+			return out[a].CreatedAt.Before(out[b].CreatedAt)
+		}
+		return out[a].ID < out[b].ID
+	})
+	return out
+}
+
+// Add files i: it assigns the id and the times when they are empty and saves.
+// A key that is taken answers *ErrIssueKeyExists (checked before the cap, so a
+// watcher re-filing at the cap is told "exists", not "full"); a full store
+// answers ErrIssueFull. A failed save leaves the store as it was.
+func (st *IssueStore) Add(i Issue) (Issue, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if i.Key != "" {
+		for _, o := range st.m {
+			if o.Key == i.Key {
+				return Issue{}, &ErrIssueKeyExists{ID: o.ID}
+			}
+		}
+	}
+	if len(st.m) >= issueMax {
+		return Issue{}, ErrIssueFull
+	}
+	if i.ID == "" {
+		i.ID = newIssueID()
+	}
+	if i.CreatedAt.IsZero() {
+		i.CreatedAt = st.now().UTC()
+	}
+	if i.EditedAt.IsZero() {
+		i.EditedAt = i.CreatedAt
+	}
+	st.m[i.ID] = i.clone()
+	if err := st.saveLocked(); err != nil {
+		delete(st.m, i.ID)
+		return Issue{}, err
+	}
+	return i.clone(), nil
+}
+
+// Update runs f on the issue under the lock, then saves. An error from f, or
+// from the save, leaves the stored issue unchanged. f may change neither the id
+// nor the key (key uniqueness is the store's), and must not call a store method.
+func (st *IssueStore) Update(id string, f func(*Issue) error) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	prev, ok := st.m[id]
+	if !ok {
+		return ErrIssueNotFound
+	}
+	cur := prev.clone()
+	if err := f(&cur); err != nil {
+		return err
+	}
+	if cur.ID != id {
+		return errors.New("issue update changed the id")
+	}
+	if cur.Key != prev.Key {
+		return errors.New("issue update changed the key")
+	}
+	st.m[id] = cur
+	if err := st.saveLocked(); err != nil {
+		st.m[id] = prev
+		return err
+	}
+	return nil
+}
+
+// Remove deletes the issue and saves; a failed save restores it.
+func (st *IssueStore) Remove(id string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	prev, ok := st.m[id]
+	if !ok {
+		return ErrIssueNotFound
+	}
+	delete(st.m, id)
+	if err := st.saveLocked(); err != nil {
+		st.m[id] = prev
+		return err
+	}
+	return nil
+}
+
+func (st *IssueStore) saveLocked() error {
+	if st.path == "" {
+		return nil
+	}
+	f := issueFileJSON{Version: issueFileVersion, Issues: []issueJSON{}}
+	for _, i := range st.listLocked() {
+		f.Issues = append(f.Issues, i.toJSON())
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return fmt.Errorf("issues: %w", err)
+	}
+	return st.writeFn(st.path, append(data, '\n'))
+}
+
+// clone copies what a caller could otherwise share with the store.
+func (i Issue) clone() Issue {
+	i.Proposals = append([]IssueProposal(nil), i.Proposals...)
+	i.TaskIDs = append([]string(nil), i.TaskIDs...)
+	i.History = append([]IssueHistoryEntry(nil), i.History...)
+	if i.Decision != nil {
+		d := *i.Decision
+		i.Decision = &d
+	}
+	return i
+}
+
+// The JSON shape: a file-only DTO with snake_case keys, so renaming a Go field
+// cannot silently change what the file means. The state, the close reason and
+// the history kind are stored by NAME. Times are UTC instants. There is no
+// grant, caps or scope field, by design (D20).
+
+type issueFileJSON struct {
+	Version int         `json:"version"`
+	Issues  []issueJSON `json:"issues"`
+}
+
+type issueProposalJSON struct {
+	Text   string              `json:"text"`
+	ByKind protocol.ClientKind `json:"by_kind"`
+	By     string              `json:"by"`
+}
+
+type issueDecisionJSON struct {
+	Proposal int                 `json:"proposal"`
+	Text     string              `json:"text"`
+	ByKind   protocol.ClientKind `json:"by_kind"`
+	By       string              `json:"by"`
+	At       time.Time           `json:"at"`
+}
+
+type issueHistoryJSON struct {
+	Kind    string              `json:"kind"`
+	At      time.Time           `json:"at"`
+	ByKind  protocol.ClientKind `json:"by_kind"`
+	By      string              `json:"by"`
+	TaskID  string              `json:"task_id"`
+	Message string              `json:"message"`
+}
+
+type issueJSON struct {
+	ID          string              `json:"id"`
+	Key         string              `json:"key"`
+	Title       string              `json:"title"`
+	Body        string              `json:"body"`
+	Filer       string              `json:"filer"`
+	Repo        string              `json:"repo"`
+	Agent       string              `json:"agent"`
+	State       string              `json:"state"`
+	CloseReason string              `json:"close_reason"`
+	Proposals   []issueProposalJSON `json:"proposals"`
+	Decision    *issueDecisionJSON  `json:"decision,omitempty"`
+	TaskIDs     []string            `json:"task_ids"`
+	CreatedAt   time.Time           `json:"created_at"`
+	EditedAt    time.Time           `json:"edited_at"`
+	History     []issueHistoryJSON  `json:"history"`
+}
+
+var issueStateNames = map[protocol.IssueState]string{
+	protocol.IssueState_Open: "open", protocol.IssueState_Running: "running", protocol.IssueState_Closed: "closed",
+}
+
+var issueCloseReasonNames = map[protocol.IssueCloseReason]string{
+	protocol.IssueCloseReason_None:          "none",
+	protocol.IssueCloseReason_TaskSucceeded: "task_succeeded",
+	protocol.IssueCloseReason_TaskFailed:    "task_failed",
+	protocol.IssueCloseReason_TaskCancelled: "task_cancelled",
+	protocol.IssueCloseReason_Dropped:       "dropped",
+}
+
+var issueHistoryKindNames = map[protocol.IssueHistoryKind]string{
+	protocol.IssueHistoryKind_Filed:        "filed",
+	protocol.IssueHistoryKind_Edited:       "edited",
+	protocol.IssueHistoryKind_Proposed:     "proposed",
+	protocol.IssueHistoryKind_Decided:      "decided",
+	protocol.IssueHistoryKind_StartRefused: "start_refused",
+	protocol.IssueHistoryKind_StartLost:    "start_lost",
+	protocol.IssueHistoryKind_Started:      "started",
+	protocol.IssueHistoryKind_Ended:        "ended",
+	protocol.IssueHistoryKind_Closed:       "closed",
+	protocol.IssueHistoryKind_Reopened:     "reopened",
+}
+
+// byName inverts one of the name tables; ok is false for a name the table lacks.
+func byName[K comparable](names map[K]string, name string) (k K, ok bool) {
+	for key, n := range names {
+		if n == name {
+			return key, true
+		}
+	}
+	return k, false
+}
+
+func (i Issue) toJSON() issueJSON {
+	utc := func(t time.Time) time.Time { return t.UTC() }
+	j := issueJSON{
+		ID: i.ID, Key: i.Key, Title: i.Title, Body: i.Body, Filer: i.Filer, Repo: i.Repo, Agent: i.Agent,
+		State: issueStateNames[i.State], CloseReason: issueCloseReasonNames[i.CloseReason],
+		TaskIDs: i.TaskIDs, CreatedAt: utc(i.CreatedAt), EditedAt: utc(i.EditedAt),
+	}
+	for _, p := range i.Proposals {
+		j.Proposals = append(j.Proposals, issueProposalJSON{Text: p.Text, ByKind: p.ByKind, By: p.By})
+	}
+	if d := i.Decision; d != nil {
+		j.Decision = &issueDecisionJSON{Proposal: d.Proposal, Text: d.Text, ByKind: d.ByKind, By: d.By, At: utc(d.At)}
+	}
+	for _, e := range i.History {
+		j.History = append(j.History, issueHistoryJSON{Kind: issueHistoryKindNames[e.Kind], At: utc(e.At),
+			ByKind: e.ByKind, By: e.By, TaskID: e.TaskID, Message: e.Message})
+	}
+	return j
+}
+
+func (j issueJSON) issue() (Issue, error) {
+	if j.ID == "" {
+		return Issue{}, errors.New("an issue has no id")
+	}
+	state, ok := byName(issueStateNames, j.State)
+	if !ok {
+		return Issue{}, fmt.Errorf("unknown state %q", j.State)
+	}
+	reason, ok := byName(issueCloseReasonNames, j.CloseReason)
+	if !ok {
+		return Issue{}, fmt.Errorf("unknown close reason %q", j.CloseReason)
+	}
+	i := Issue{
+		ID: j.ID, Key: j.Key, Title: j.Title, Body: j.Body, Filer: j.Filer, Repo: j.Repo, Agent: j.Agent,
+		State: state, CloseReason: reason, TaskIDs: j.TaskIDs, CreatedAt: j.CreatedAt, EditedAt: j.EditedAt,
+	}
+	for _, p := range j.Proposals {
+		i.Proposals = append(i.Proposals, IssueProposal{Text: p.Text, ByKind: p.ByKind, By: p.By})
+	}
+	if d := j.Decision; d != nil {
+		i.Decision = &IssueDecision{Proposal: d.Proposal, Text: d.Text, ByKind: d.ByKind, By: d.By, At: d.At}
+	}
+	for _, e := range j.History {
+		kind, ok := byName(issueHistoryKindNames, e.Kind)
+		if !ok {
+			return Issue{}, fmt.Errorf("unknown history kind %q", e.Kind)
+		}
+		i.History = append(i.History, IssueHistoryEntry{Kind: kind, At: e.At, ByKind: e.ByKind, By: e.By, TaskID: e.TaskID, Message: e.Message})
+	}
+	return i, nil
+}
