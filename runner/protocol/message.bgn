@@ -7148,6 +7148,7 @@ enum IssueStatus:
     bad_grant_conditions    # as ScheduleStatus.bad_grant_conditions
     not_ready               # decide before the server finished starting its issues
     internal_error
+    changed                 # decide on an issue edited after the edited_at the decider named
 
 # One short text: a proposal on a new issue's body.
 format IssueText:
@@ -7227,7 +7228,10 @@ format IssueDecideRequest:
     delegate_scope_present :u1
     spawn_depth_present :u1
     max_descendants_present :u1
-    reserved :u7
+    # seen_present: the decider names the edited_at (unix ns) of the issue as they
+    # read it; the server refuses with `changed` when the issue was edited since.
+    seen_present :u1
+    reserved :u6
     if proposal_present == 1:
         proposal :u8
     if selector_present == 1:
@@ -7252,6 +7256,9 @@ format IssueDecideRequest:
     # conditioned; read only with scope_present. 0 = none.
     grant_conditions_stream_id :u64
     body_stream_id :u64
+    # Last, so a reader of the older layout stops before it (the bit above was reserved).
+    if seen_present == 1:
+        seen_edited_at :u64
 
 # close, reopen, rm and show.
 format IssueIDRequest:

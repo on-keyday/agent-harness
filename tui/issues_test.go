@@ -232,3 +232,27 @@ func TestTaskRowNamesItsIssue(t *testing.T) {
 		t.Errorf("task detail lacks its issue:\n%s", got)
 	}
 }
+
+// The decision names the issue as the form read it: the edited_at of the detail
+// it was opened on, so an edit made after the operator read it refuses the decision.
+func TestIssueDecideFormSendsTheEditedAtItRead(t *testing.T) {
+	d := issueFixDetail(9, "a", "b")
+	d.Row.EditedAt = 1765274400123456789
+	f := NewIssueForm()
+	f.OpenIssueDecide(d, Authority{})
+	if got := f.DecideOpts().SeenEditedAt; got != 1765274400123456789 {
+		t.Errorf("SeenEditedAt = %d, want the detail's edited_at", got)
+	}
+}
+
+// The decision form shows the chosen proposal whole (wrapped), not clipped: the
+// operator approves what they read.
+func TestIssueDecideFormShowsTheChosenProposalWhole(t *testing.T) {
+	long := strings.Repeat("word ", 40) + "ENDMARK"
+	f := decideForm(Authority{}, long)
+	f.SetSize(120, 40)
+	f.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if v := f.View(); !strings.Contains(v, "ENDMARK") {
+		t.Errorf("the form clipped the chosen proposal:\n%s", v)
+	}
+}

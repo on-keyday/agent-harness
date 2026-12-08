@@ -71,8 +71,11 @@ type IssueFormModel struct {
 	proposals []string
 	pick      int
 	auth      Authority
-	err       string
-	w, h      int
+	// seen is the decide form's issue as it was read (edited_at, unix ns); the
+	// decision names it so an edit made since refuses it.
+	seen uint64
+	err  string
+	w, h int
 }
 
 func NewIssueForm() IssueFormModel { return IssueFormModel{pick: -1} }
@@ -177,6 +180,7 @@ func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority) {
 		m.proposals = append(m.proposals, string(p.Text))
 	}
 	m.auth = au
+	m.seen = d.Row.EditedAt
 	if len(m.proposals) > 0 {
 		m.rows = append(m.rows, issueFormRow{kind: issueRowProposal, label: issueLblProposal})
 	}
@@ -348,6 +352,7 @@ func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
 	au := m.auth
 	o := cli.IssueOpts{
 		Text:            strings.TrimSpace(m.value(issueLblText)),
+		SeenEditedAt:    m.seen,
 		Caps:            &au.Caps,
 		ScopePresent:    true,
 		Scope:           au.Scope,
@@ -392,9 +397,13 @@ func (m *IssueFormModel) View() string {
 		case issueRowProposal:
 			v := "(none)"
 			if m.pick >= 0 {
-				v = fmt.Sprintf("%d: %s", m.pick, oneLineClip(m.proposals[m.pick], 60))
+				v = fmt.Sprintf("%d: %s", m.pick, oneLineClip(m.proposals[m.pick], 40))
 			}
 			b.WriteString(fmt.Sprintf("%s%-9s ◂ %s ▸\n", mark(i), r.label, v))
+			if m.pick >= 0 {
+				// The row above is a handle; what will be started is this, whole.
+				b.WriteString(MutedStyle.Render(lipgloss.NewStyle().Width(m.innerWidth()-2).Render(cli.IssueOneLine(m.proposals[m.pick]))) + "\n")
+			}
 		case issueRowAuthority:
 			b.WriteString(fmt.Sprintf("%s%-9s %s %s  %s\n", mark(i), r.label, cli.CapsLabel(m.auth.Caps), cli.ScopeLabel(m.auth.Scope),
 				MutedStyle.Render("(enter: edit)")))
@@ -406,6 +415,11 @@ func (m *IssueFormModel) View() string {
 		b.WriteString(ErrorStyle.Render(m.err) + "\n")
 	}
 	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal · enter on [ submit ] sends · esc close"))
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Width(m.boxWidth()).Render(b.String())
+}
+
+// boxWidth is the form's width: the terminal less its margin, between 40 and 100.
+func (m *IssueFormModel) boxWidth() int {
 	w := m.w - 4
 	if w > 100 {
 		w = 100
@@ -413,8 +427,11 @@ func (m *IssueFormModel) View() string {
 	if w < 40 {
 		w = 40
 	}
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Width(w).Render(b.String())
+	return w
 }
+
+// innerWidth is the width of the text inside the border and padding.
+func (m *IssueFormModel) innerWidth() int { return m.boxWidth() - 2 }
 
 func oneLineClip(s string, n int) string {
 	s = cli.IssueOneLine(s)

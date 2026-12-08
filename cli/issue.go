@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -36,6 +37,7 @@ type IssueOpts struct {
 	Proposal        int
 	ProposalPresent bool
 	Deadline        time.Duration // 0 = the server's default (1h)
+	SeenEditedAt    uint64        // 0 = not stated (no staleness check)
 	Selector        *protocol.RunnerSelector
 
 	// The started task's authority block, as ScheduleSpecOpts': absent halves
@@ -69,7 +71,7 @@ func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
 	o := IssueOpts{
 		Text: a.Text, Deadline: a.Deadline, Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
 		SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants, GrantConditions: a.GrantConditions,
-		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent,
+		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent, SeenEditedAt: a.SeenEditedAt,
 	}
 	if a.Deadline < 0 {
 		return IssueOpts{}, fmt.Errorf("--deadline %s: a duration cannot be negative", a.Deadline)
@@ -176,6 +178,7 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_BadGrantConditions: "the server refused the --grant-condition body",
 	protocol.IssueStatus_NotReady:           "the server is still starting its issues; try again in a moment",
 	protocol.IssueStatus_InternalError:      "the server failed; see its log",
+	protocol.IssueStatus_Changed:            "the issue was edited after you read it: read it again, then decide",
 }
 
 // issueStatusError is the error for an issue answer: nil for ok, otherwise
@@ -396,9 +399,17 @@ func issueDecideRequest(id protocol.IssueID, o IssueOpts, textStream uint64) *pr
 		d.SetSelectorPresent(true)
 		d.SetSelector(*o.Selector)
 	}
+	if o.SeenEditedAt != 0 {
+		d.SetSeenPresent(true)
+		d.SetSeenEditedAt(o.SeenEditedAt)
+	}
 	if o.Deadline > 0 {
 		d.SetDeadlinePresent(true)
-		d.SetDeadlineMs(uint64(o.Deadline / time.Millisecond))
+		ms := uint64(o.Deadline / time.Millisecond)
+		if ms == 0 {
+			ms = 1 // a sub-millisecond deadline is still one: 0 would read as the default
+		}
+		d.SetDeadlineMs(ms)
 	}
 	if o.Caps != nil {
 		d.SetRequestedCapsPresent(true)
@@ -811,6 +822,9 @@ type issueRowJSON struct {
 	TaskCount     int    `json:"task_count"`
 	CreatedAt     string `json:"created_at"`
 	EditedAt      string `json:"edited_at"`
+	// EditedAtNs is edited_at in unix nanoseconds, a string (a JSON number loses
+	// digits in jq and JavaScript): what `issue decide --seen-edited-at` takes.
+	EditedAtNs string `json:"edited_at_ns"`
 }
 
 func rfc3339(ns uint64) string {
@@ -831,7 +845,7 @@ func newIssueRowJSON(r protocol.IssueRow) issueRowJSON {
 	j := issueRowJSON{
 		ID: hex.EncodeToString(r.Id.Id[:]), State: EnumWireName(r.IssueState.String()),
 		Title: string(r.Title), Repo: string(r.Repo), Key: string(r.Key), Filer: taskHexOrEmpty(r.Filer),
-		ProposalCount: int(r.ProposalCount), TaskCount: int(r.TaskCount), CreatedAt: rfc3339(r.CreatedAt), EditedAt: rfc3339(r.EditedAt),
+		ProposalCount: int(r.ProposalCount), TaskCount: int(r.TaskCount), CreatedAt: rfc3339(r.CreatedAt), EditedAt: rfc3339(r.EditedAt), EditedAtNs: strconv.FormatUint(r.EditedAt, 10),
 	}
 	if r.IssueState == protocol.IssueState_Closed {
 		j.CloseReason = EnumWireName(r.CloseReason.String())

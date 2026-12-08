@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"syscall/js"
 	"time"
 
@@ -136,6 +137,8 @@ func issueRowJS(r protocol.IssueRow, now time.Time) map[string]any {
 		"tasks":     float64(r.TaskCount),
 		"filed":     cli.IssueAgo(r.CreatedAt, now),
 		"line":      cli.IssueRowLine(r, now),
+		// a string: unix nanoseconds do not fit a JS number
+		"editedAtNs": strconv.FormatUint(r.EditedAt, 10),
 	}
 }
 

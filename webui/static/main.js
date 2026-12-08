@@ -1321,7 +1321,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         decide.addEventListener("click", async (e) => {
           e.preventDefault();
           decide.disabled = true;
-          try { await issueDecide(id, { proposal: pick, text: text.value, deadline: deadline.value }); } finally { decide.disabled = false; }
+          try { await issueDecide(id, { proposal: pick, text: text.value, deadline: deadline.value, seenEditedAt: d.row.editedAtNs }); } finally { decide.disabled = false; }
         });
         const drop = document.createElement("button");
         drop.type = "button";

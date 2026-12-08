@@ -263,3 +263,13 @@ func TestIssueRendersStripControlCharacters(t *testing.T) {
 		t.Errorf("a newline in the body was stripped: %q", s)
 	}
 }
+
+// --deadline 500us is not "no deadline": rounding it to 0 ms made the server
+// read the default hour.
+func TestIssueDecideRequestKeepsASubMillisecondDeadline(t *testing.T) {
+	req := cli.IssueDecideRequestForTest(protocol.IssueID{}, cli.IssueOpts{Text: "x", Deadline: 500 * time.Microsecond})
+	d := req.IssueDecide()
+	if d == nil || !d.DeadlinePresent() || d.DeadlineMs() == nil || *d.DeadlineMs() < 1 {
+		t.Fatalf("deadline on the wire = %+v, want at least 1 ms", d)
+	}
+}

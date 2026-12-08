@@ -129,3 +129,12 @@ test("the issue verbs dispatch through the bridge, and the page is told the list
   const bare = await run(`issue decide ${ID}`);
   assert.ok(bare.err && bare.err.includes("issue decide"), `a bare decide is refused by the grammar: ${bare.err}`);
 });
+
+test("issueDecideRequest sends the edited_at the dialog read, and the row model carries it", () => {
+  const r = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "", seenEditedAt: "1765274400123456789", authority }, parse);
+  const i = r.tokens.indexOf("--seen-edited-at");
+  assert.ok(i >= 0 && r.tokens[i + 1] === "1765274400123456789", "the digits survive as text");
+  const none = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "", authority }, parse);
+  assert.ok(!none.tokens.includes("--seen-edited-at"));
+  assert.equal(page.issueRowModel({ id: ID, editedAtNs: "42" }).editedAtNs, "42");
+});

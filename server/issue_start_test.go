@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -539,5 +540,89 @@ func TestIssueTaskEventClosesOnCancelOfANeverStartedTask(t *testing.T) {
 	s.issueTaskEvent(endedEvent(task, protocol.TaskStatus_Cancelled))
 	if i := getIssue(t, s, id); i.State != protocol.IssueState_Closed || i.CloseReason != protocol.IssueCloseReason_TaskCancelled {
 		t.Errorf("issue = %v / %v, want closed / task_cancelled", i.State, i.CloseReason)
+	}
+}
+
+// A decision names the edited_at of the issue the decider read; an edit after
+// that (the filer's subtree can edit repo, agent and body) refuses it.
+func TestDecideRefusesAnIssueEditedSinceItWasRead(t *testing.T) {
+	s := newIssueServer(t, t.TempDir())
+	id := putIssue(t, s, Issue{Proposals: []IssueProposal{{Text: "x"}}})
+	read := getIssue(t, s, id).EditedAt.UnixNano()
+
+	if err := s.cfg.Issues.Update(id, func(i *Issue) error { i.Repo = "/elsewhere"; i.EditedAt = i.EditedAt.Add(time.Second); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	in := decideInput(t, s, 0, "")
+	in.SeenEditedAt = read
+	if _, st, _ := s.decideIssue(id, in); st != protocol.IssueStatus_Changed {
+		t.Fatalf("decide on an edited issue = %v, want changed", st)
+	}
+	if i := getIssue(t, s, id); i.State != protocol.IssueState_Open || len(i.TaskIDs) != 0 {
+		t.Errorf("a refused decision left %v with %d tasks", i.State, len(i.TaskIDs))
+	}
+
+	in.SeenEditedAt = getIssue(t, s, id).EditedAt.UnixNano() // read again
+	if _, st, msg := s.decideIssue(id, in); st != protocol.IssueStatus_Ok {
+		t.Errorf("decide on the issue as read = %v %q, want ok", st, msg)
+	}
+}
+
+// An issue with no agent cannot start a task (a background open needs a
+// profile): the decision says so and changes nothing.
+func TestDecideRefusesAnIssueWithNoAgent(t *testing.T) {
+	s := newIssueServer(t, t.TempDir())
+	id := putIssue(t, s, Issue{Proposals: []IssueProposal{{Text: "x"}}})
+	if err := s.cfg.Issues.Update(id, func(i *Issue) error { i.Agent = ""; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, st, _ := s.decideIssue(id, decideInput(t, s, 0, "")); st != protocol.IssueStatus_BadBody {
+		t.Fatalf("decide on an agentless issue = %v, want bad_body", st)
+	}
+	if i := getIssue(t, s, id); i.State != protocol.IssueState_Open || i.Decision != nil {
+		t.Errorf("a refused decision left %v / %v", i.State, i.Decision)
+	}
+}
+
+// A task that ends at once closes the issue before decide's outcome write runs:
+// `started` still reads before `ended`.
+func TestStartedIsRecordedBeforeAnEndThatBeatIt(t *testing.T) {
+	task := strings.Repeat("cd", 16)
+	i := Issue{History: []IssueHistoryEntry{
+		{Kind: protocol.IssueHistoryKind_Decided, TaskID: task},
+		{Kind: protocol.IssueHistoryKind_Ended, TaskID: task},
+	}}
+	i.recordStarted(task, issueNow)
+	var kinds []protocol.IssueHistoryKind
+	for _, h := range i.History {
+		kinds = append(kinds, h.Kind)
+	}
+	want := []protocol.IssueHistoryKind{protocol.IssueHistoryKind_Decided, protocol.IssueHistoryKind_Started, protocol.IssueHistoryKind_Ended}
+	if fmt.Sprint(kinds) != fmt.Sprint(want) {
+		t.Errorf("history = %v, want %v", kinds, want)
+	}
+	// With no end yet, started is simply appended.
+	j := Issue{History: []IssueHistoryEntry{{Kind: protocol.IssueHistoryKind_Decided, TaskID: task}}}
+	j.recordStarted(task, issueNow)
+	if n := len(j.History); n != 2 || j.History[1].Kind != protocol.IssueHistoryKind_Started {
+		t.Errorf("history = %+v", j.History)
+	}
+}
+
+// A task that was started and is gone from the store (pruned while the server
+// was down) is not a lost start: the issue closes, keeps the task id, and says so.
+func TestSettleAPrunedStartedTaskClosesInsteadOfStartLost(t *testing.T) {
+	s := newIssueServer(t, t.TempDir())
+	task := strings.Repeat("ab", 16)
+	id := putIssue(t, s, Issue{State: protocol.IssueState_Running, TaskIDs: []string{task},
+		Decision: &IssueDecision{Proposal: -1, Text: "go", At: issueNow.Add(-time.Minute)},
+		History:  []IssueHistoryEntry{{Kind: protocol.IssueHistoryKind_Started, TaskID: task}}})
+	s.startIssues()
+	i := getIssue(t, s, id)
+	if i.State != protocol.IssueState_Closed || len(i.TaskIDs) != 1 || i.Decision == nil {
+		t.Fatalf("issue = %v tasks=%v decision=%v, want closed keeping its task and decision", i.State, i.TaskIDs, i.Decision)
+	}
+	if last := i.History[len(i.History)-1]; last.Kind != protocol.IssueHistoryKind_Ended || last.TaskID != task {
+		t.Errorf("last history entry = %+v, want ended for the task", last)
 	}
 }

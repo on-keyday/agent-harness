@@ -36,6 +36,7 @@ function issueRowModel(r) {
     tasks: r.tasks,
     filed: r.filed,
     line: r.line,
+    editedAtNs: r.editedAtNs || "",
   };
 }
 
@@ -72,6 +73,7 @@ function issueDecideRequest(form, parse) {
   if (text.trim() !== "") t.push("--text", text);
   const dl = String(form.deadline || "").trim();
   if (dl) t.push("--deadline", dl);
+  if (form.seenEditedAt) t.push("--seen-edited-at", String(form.seenEditedAt));
   const a = form.authority || {};
   if (a.caps) t.push("--caps", a.caps);
   if (a.scope) t.push("--scope", a.scope);

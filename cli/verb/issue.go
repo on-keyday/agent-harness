@@ -69,6 +69,8 @@ func issueDecideFlags() []Flag {
 			Help: "choose the proposal with this number (from 0, as `issue show` numbers them); the task is started with its text"},
 		{Name: "text", Type: FlagString, Default: "", Field: "Text",
 			Help: fmt.Sprintf("free text for the task (at most %d characters): with --proposal it is added after the proposal; alone it replaces it", protocol.IssueTextMax)},
+		{Name: "seen-edited-at", Type: FlagUint64, Default: uint64(0), Field: "SeenEditedAt",
+			Help: "the issue's edited_at (unix ns: `edited_at_ns` of `issue ls --json` / `issue show --json`) as you read it: the server refuses the decision if the issue was edited since. The TUI and WebUI forms send it"},
 		{Name: "deadline", Type: FlagDuration, Default: time.Duration(0), Field: "Deadline",
 			Help: "the started task is cancelled this long after it starts (default 1h)"},
 	}

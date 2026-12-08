@@ -570,6 +570,8 @@ type IssueDecideAction struct {
 	Proposal uint
 	// free text for the task (at most 1000 characters): with --proposal it is added after the proposal; al…
 	Text string
+	// the issue's edited_at (unix ns: `edited_at_ns` of `issue ls --json` / `issue show --json`) as you re…
+	SeenEditedAt uint64
 	// the started task is cancelled this long after it starts (default 1h)
 	Deadline time.Duration
 	// whether --caps was typed, which its zero value cannot say
@@ -5633,6 +5635,7 @@ func init() {
 			a.ProposalPresent = b.Set["proposal"]
 			a.Proposal = uintOf(b.Flags["proposal"])
 			a.Text = b.Str("text")
+			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
 			a.Deadline = durationOf(b.Flags["deadline"])
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
@@ -5709,6 +5712,7 @@ func init() {
 			a.ProposalPresent = b.Set["proposal"]
 			a.Proposal = uintOf(b.Flags["proposal"])
 			a.Text = b.Str("text")
+			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
 			a.Deadline = durationOf(b.Flags["deadline"])
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
@@ -5785,6 +5789,7 @@ func init() {
 			a.ProposalPresent = b.Set["proposal"]
 			a.Proposal = uintOf(b.Flags["proposal"])
 			a.Text = b.Str("text")
+			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
 			a.Deadline = durationOf(b.Flags["deadline"])
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {

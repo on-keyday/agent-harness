@@ -753,3 +753,40 @@ func TestIssuePayloadStreamsAreNamed(t *testing.T) {
 		}
 	}
 }
+
+// A reopened issue is open again with no decision: the old one belonged to the
+// run that ended.
+func TestIssueReopenClearsTheDecision(t *testing.T) {
+	e := newIssueEnv(t)
+	op := e.operator()
+	id := e.seedIssue(t, "t", "")
+	if err := e.store.Update(id, func(i *Issue) error {
+		i.State, i.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_TaskFailed
+		i.Decision = &IssueDecision{Proposal: 0, Text: "old", At: issueNow}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := issueResp(t, e.byID(t, op, protocol.TaskControlKind_IssueReopen, id)); r.Status != protocol.IssueStatus_Ok {
+		t.Fatalf("reopen: %v", r.Status)
+	}
+	if i := e.stored(t, id); i.Decision != nil {
+		t.Errorf("a reopened issue kept its decision: %+v", i.Decision)
+	}
+}
+
+// The deadline of a decision is bounded: a runaway number is refused, not run.
+func TestIssueDecideRefusesAnAbsurdDeadline(t *testing.T) {
+	e := newIssueEnv(t)
+	op := e.operator()
+	id := e.seedIssue(t, "t", "")
+	req := protocol.IssueDecideRequest{Id: issueIDOf(t, id)}
+	req.SetProposalPresent(true)
+	req.SetProposal(0)
+	req.SetDeadlinePresent(true)
+	req.SetDeadlineMs(uint64(366 * 24 * time.Hour / time.Millisecond))
+	r := issueResp(t, e.send(t, op, protocol.TaskControlKind_IssueDecide, func(r *protocol.TaskControlRequest) { r.SetIssueDecide(req) }, nil))
+	if r.Status != protocol.IssueStatus_BadBody {
+		t.Errorf("a one-year deadline: %v, want bad_body", r.Status)
+	}
+}

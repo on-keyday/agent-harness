@@ -567,3 +567,27 @@ func (j issueJSON) issue() (Issue, error) {
 	}
 	return i, nil
 }
+
+// recordStarted logs that taskID was created. A task that ended at once closed
+// the issue before this write: `started` then goes in front of that end, so the
+// history reads in the order things happened.
+func (i *Issue) recordStarted(taskID string, at time.Time) {
+	e := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Started, At: at, TaskID: taskID}
+	for n, h := range i.History {
+		if h.Kind == protocol.IssueHistoryKind_Ended && h.TaskID == taskID {
+			i.History = append(i.History[:n:n], append([]IssueHistoryEntry{e}, i.History[n:]...)...)
+			return
+		}
+	}
+	i.appendHistory(e)
+}
+
+// startedLogged reports whether the history says taskID was created.
+func (i *Issue) startedLogged(taskID string) bool {
+	for _, h := range i.History {
+		if h.Kind == protocol.IssueHistoryKind_Started && h.TaskID == taskID {
+			return true
+		}
+	}
+	return false
+}

@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"math"
 	"path"
 	"time"
 
@@ -526,6 +525,7 @@ func (h *TaskHandler) issueReopen(who caller, id protocol.IssueID) protocol.Issu
 	now := h.Issues.now()
 	return h.issueUpdate(who, id, issueVerbReopen, func(i *Issue) *protocol.IssueResponse {
 		i.State, i.CloseReason, i.EditedAt = protocol.IssueState_Open, protocol.IssueCloseReason_None, now
+		i.Decision = nil
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Reopened, At: now, ByKind: kind, By: by})
 		return nil
 	})
@@ -614,10 +614,13 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	}
 	if req.DeadlinePresent() && req.DeadlineMs() != nil {
 		ms := *req.DeadlineMs()
-		if ms > uint64(math.MaxInt64/int64(time.Millisecond)) {
-			return issueRefusal(protocol.IssueStatus_BadBody, "the deadline is too large"), 0
+		if ms > uint64(issueMaxDeadline/time.Millisecond) {
+			return issueRefusal(protocol.IssueStatus_BadBody, "the deadline is over %s", issueMaxDeadline), 0
 		}
 		in.Deadline = time.Duration(ms) * time.Millisecond
+	}
+	if req.SeenPresent() && req.SeenEditedAt() != nil {
+		in.SeenEditedAt = int64(*req.SeenEditedAt())
 	}
 	if req.SelectorPresent() && req.Selector() != nil {
 		in.Selector = cloneSelector(*req.Selector())

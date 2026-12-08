@@ -3579,6 +3579,11 @@
           },
           "type": "array"
         },
+        "seen-edited-at": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
         "spawn-depth": {
           "default": "",
           "type": "string"

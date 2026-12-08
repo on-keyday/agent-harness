@@ -64,6 +64,12 @@ harness-cli issue rm <issue-id>               # a closed issue only
 - **`decide` needs at least one of `--proposal` and `--text`.** With both, the
   proposal's text comes first and the free text follows it. `--deadline`
   (default `1h`) is how long the started task may run.
+- **A decision can name the issue as you read it.** The TUI and WebUI forms
+  send the issue's `edited_at` they showed; if the issue was edited since
+  (anyone in the filer's subtree with `issue_edit` can change its repo, agent
+  and body), the answer is `changed` and nothing starts: read it again, then
+  decide. On the CLI, `--seen-edited-at` takes `edited_at_ns` from
+  `issue show --json`; without it nothing is checked.
 - **The started task holds only what the decision grants.** `--caps`,
   `--scope`, `--scope-for` and `--delegate-*` are `session new`'s; naming none
   grants none, and what is granted is bounded by the decider's own authority.

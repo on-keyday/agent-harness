@@ -37,6 +37,10 @@ import (
 // defaultIssueDeadline is a started task's deadline when the decision names none (D13).
 const defaultIssueDeadline = time.Hour
 
+// issueMaxDeadline bounds a decision's deadline: a longer run is not one a
+// decision starts on a typo.
+const issueMaxDeadline = 30 * 24 * time.Hour
+
 // defaultIssueQueueTimeout bounds how long a started task may wait for a runner:
 // a decision whose repo or agent no runner offers must not read running forever.
 const defaultIssueQueueTimeout = time.Hour
@@ -62,6 +66,9 @@ type IssueDecideInput struct {
 	Proposal int // an index into the issue's proposals, -1 = none
 	Text     string
 	Deadline time.Duration // 0 = defaultIssueDeadline
+	// SeenEditedAt is the issue's edited_at (unix ns) as the decider read it; 0 =
+	// not stated, nothing is checked. A different value refuses the decision.
+	SeenEditedAt int64
 	Selector protocol.RunnerSelector
 	// Permit is the authority the task is created with, minted from the
 	// decider's principal (gate.FromDecision).
@@ -171,8 +178,12 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		switch {
 		case !issueAllows(i.State, issueVerbDecide):
 			refuse, msg = protocol.IssueStatus_NotOpen, "the issue is not open"
+		case in.SeenEditedAt != 0 && in.SeenEditedAt != i.EditedAt.UnixNano():
+			refuse, msg = protocol.IssueStatus_Changed, "the issue was edited after you read it: read it again"
 		case i.Repo == "":
 			refuse, msg = protocol.IssueStatus_RepoRequired, "the issue has no repo"
+		case i.Agent == "":
+			refuse, msg = protocol.IssueStatus_BadBody, "the issue has no agent: edit it to name one"
 		case in.Proposal < -1 || in.Proposal >= len(i.Proposals):
 			refuse, msg = protocol.IssueStatus_BadBody, fmt.Sprintf("the issue has no proposal %d", in.Proposal)
 		case in.Proposal == -1 && in.Text == "":
@@ -238,7 +249,7 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		return "", status, actErr.Error()
 	}
 	err = st.Update(id, func(i *Issue) error {
-		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Started, At: s.iss.now(), TaskID: taskID})
+		i.recordStarted(taskID, s.iss.now())
 		return nil
 	})
 	if err != nil {
@@ -281,6 +292,11 @@ func (s *Server) startIssues() {
 			tid := cur.TaskIDs[len(cur.TaskIDs)-1]
 			t, ok := s.tasks.Get(tid)
 			switch {
+			case !ok && cur.startedLogged(tid):
+				// Started, then gone from the store: its outcome was never seen.
+				cur.State, cur.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_TaskCancelled
+				cur.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: now, TaskID: tid,
+					Message: "the task is no longer in the store (pruned); its outcome was not seen"})
 			case !ok:
 				cur.State, cur.Decision = protocol.IssueState_Open, nil
 				cur.TaskIDs = cur.TaskIDs[:len(cur.TaskIDs)-1]
