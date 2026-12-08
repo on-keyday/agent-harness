@@ -92,6 +92,7 @@
         <button type="button" id="grid-all-on" class="task-chip">☑ 全</button>
         <button type="button" id="grid-all-off" class="task-chip">☐ 全解除</button>
         <button type="button" id="schedules-btn" class="task-chip" title="server-kept cron schedules: list, detail, run now, delete">⏱ Schedules</button>
+        <button type="button" id="issues-btn" class="task-chip" title="server-kept issues: list, detail, decide (starts a task), propose, drop, edit">⚑ Issues</button>
         <button type="button" id="credentials-btn" class="task-chip" title="credential tasks: an expiring identity for a script outside the harness — list, issue, re-key, revoke">🔑 Credentials</button>
         <button type="button" id="actions-btn" class="task-chip" title="server-defined actions: list, define, edit, delete">⚙ Actions</button>
       </div>
@@ -138,21 +139,35 @@
       <div class="compose-tabs" role="tablist">
         <button type="button" class="compose-tab" data-tab="session">session</button>
         <button type="button" class="compose-tab" data-tab="schedule">schedule</button>
+        <button type="button" class="compose-tab" data-tab="issue">issue</button>
       </div>
       <!-- Shown while the schedule tab edits an existing schedule (Schedules → ✎ Edit). -->
       <div id="compose-edit-banner" class="compose-edit-banner" hidden><span id="compose-edit-text"></span>
         <button type="button" id="compose-edit-cancel">編集をやめる</button></div>
       <label for="runner-select">Repo:</label>
       <select id="runner-select"><option value="">(no runners)</option></select>
-      <label for="host-select">Host pin:</label>
-      <select id="host-select"><option value="">(any host)</option></select>
+      <span data-field="host"><label for="host-select">Host pin:</label>
+      <select id="host-select"><option value="">(any host)</option></select></span>
       <label for="agent-select">Agent:</label>
       <select id="agent-select"><option value="">(default)</option></select>
       <br>
-      <label for="agent-args-input">Extra agent args (shell-quoted):</label>
-      <input id="agent-args-input" type="text" size="60" placeholder='e.g. --add-dir "C:/path"'>
-      <label for="compose-prompt">Prompt (最大 16384 バイト。interactive 以外では必須):</label>
-      <textarea id="compose-prompt" rows="3" placeholder="エージェントの最初のターン"></textarea>
+      <span data-field="agentArgs"><label for="agent-args-input">Extra agent args (shell-quoted):</label>
+      <input id="agent-args-input" type="text" size="60" placeholder='e.g. --add-dir "C:/path"'></span>
+      <div data-field="prompt"><label for="compose-prompt">Prompt (最大 16384 バイト。interactive 以外では必須):</label>
+      <textarea id="compose-prompt" rows="3" placeholder="エージェントの最初のターン"></textarea></div>
+      <!-- The issue tab (issue new): what is wrong, optionally a dedup key and
+           ways to fix it. Filing starts nothing: deciding does (Issues). The repo
+           and agent are the selects above: where the decision's task works. -->
+      <div id="compose-issue" data-field="issue" class="compose-issue">
+        <label for="compose-issue-title">Title (必須):</label>
+        <input id="compose-issue-title" type="text" size="60" maxlength="400" placeholder="何が問題か">
+        <label for="compose-issue-body">Body:</label>
+        <textarea id="compose-issue-body" rows="4" placeholder="詳細 (改行可)"></textarea>
+        <label for="compose-issue-key" title="同じ key の再起票は何も起票せず、既存の issue を答える">Key (任意の重複防止キー):</label>
+        <input id="compose-issue-key" type="text" size="40" placeholder="URL / test 名など">
+        <label for="compose-issue-proposals">Proposals (1 行に 1 つ、任意):</label>
+        <textarea id="compose-issue-proposals" rows="3" placeholder="直し方の案"></textarea>
+      </div>
       <div class="compose-options">
         <span data-field="cron"><label class="limit-field" title="cron 式 (5 フィールド、または @hourly / @daily / @weekly / @monthly / @yearly)">cron
           <input id="compose-cron" type="text" size="16" placeholder="0 9 * * *  /  @daily"></label></span>
@@ -220,7 +235,7 @@
         <p class="hint">時間は 90s / 5m / 1h30m の形式。stream では turn end は off / lifecycle / any のみ。</p>
       </div>
       </div>
-      <details id="compose-authority">
+      <details id="compose-authority" data-field="authority">
         <summary id="compose-authority-summary">権限</summary>
         <div id="caps-row" class="caps-row" aria-label="Capability chips"></div>
       <div class="scope-block">
@@ -280,7 +295,7 @@
         </details>
       </div>
       </details>
-      <details id="compose-misc">
+      <details id="compose-misc" data-field="misc">
         <summary>録画など</summary>
       <label class="limit-field" title="この run の PTY 出力をサーバーに記録する (record get で読み出し)。on には record_persist が要る">PTY 記録
         <select id="compose-record">
@@ -793,6 +808,26 @@
     </menu>
   </form>
 </dialog>
+<!-- Issues: the rows of `issue ls`, and for one of them the detail (`issue show`:
+     the body under "written by the filer", the proposals as buttons, a
+     free-text box, a deadline) with Decide and start and Drop. Deciding STARTS
+     a task. #issues-modal-edit opens the issue in Compose's issue tab. Every
+     word is rendered in Go (cli.Issue*). Results go to the command output. -->
+<dialog id="issues-modal" class="picker-modal schedules-modal issues-modal">
+  <form method="dialog" class="picker-form">
+    <h3 class="picker-title" id="issues-modal-title">Issues</h3>
+    <div id="issues-modal-body" class="schedules-body"></div>
+    <menu class="picker-actions">
+      <button type="button" id="issues-modal-back" hidden>← 一覧</button>
+      <button type="button" id="issues-modal-edit" hidden>✎ Edit</button>
+      <button type="button" id="issues-modal-reopen" hidden>↺ Reopen</button>
+      <button type="button" id="issues-modal-rm" hidden>🗑 Delete</button>
+      <button type="button" id="issues-modal-new">＋ New</button>
+      <button type="button" id="issues-modal-refresh">↻ 更新</button>
+      <button type="button" id="issues-modal-close">Close</button>
+    </menu>
+  </form>
+</dialog>
 <!-- Credentials (credential tasks): the rows of `credential ls` with Revoke
      and Re-key, and the issue / re-key form (a public key pasted, or a pair
      generated in this page). A generated secret is shown in
@@ -1031,6 +1066,7 @@
 <script src="/static/board.js" defer></script>
 <script src="/static/selects.js" defer></script>
 <script src="/static/task_models.js" defer></script>
+<script src="/static/issue_models.js" defer></script>
 <script src="/static/overview.js" defer></script>
 <script src="/static/cmdline.js" defer></script>
 <script src="/static/files.js" defer></script>

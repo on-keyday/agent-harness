@@ -1071,14 +1071,17 @@ test("a runner row shows its roots marked when the bridge marked them", () => {
   eq(m.roots, ["/a", "/b [no-worktree]"]);
 });
 
-test("composeTabModel: two tabs, the button named by the choices", () => {
-  eq(page.COMPOSE_TABS, ["session", "schedule"]);
+test("composeTabModel: three tabs, the button named by the choices", () => {
+  eq(page.COMPOSE_TABS, ["session", "schedule", "issue"]);
   const label = (tab, kind, runMode) => page.composeTabModel(tab, { kind, runMode }).label;
   eq([label("session", "interactive", "foreground"), label("session", "oneshot", "foreground"),
     label("session", "stream", "foreground"), label("session", "interactive", "background"), label("schedule", "oneshot", "")],
     ["session を開く", "one-shot を実行", "chat を開く", "background で投入", "schedule を作る"]);
   eq(page.composeTabModel("schedule", {}).action, "create-schedule");
   eq(page.composeTabModel("session", { runMode: "background" }).action, "open-session");
+  // The issue tab files an issue and reads nothing a filing does not use.
+  eq(page.composeTabModel("issue", {}).action, "create-issue");
+  eq(page.composeTabModel("issue", {}).fields, ["repo", "agent", "issue"]);
 });
 
 test("composeTabModel: the end conditions only for background, no pty for event-stream", () => {

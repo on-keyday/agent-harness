@@ -2854,3 +2854,16 @@ label[for="compose-prompt"] { display: block; margin-top: 0.4rem; }
   color: #f48771; background: #2d1d1c; border-left: 3px solid #f48771;
   border-radius: 2px; padding: 0.25rem 0.5rem; overflow-wrap: anywhere;
 }
+
+/* Issues (issue tracker): the dialog reuses the schedules dialog's rows. */
+.issue-row.issue-running .schedule-cells span:first-child { color: #e0b050; }
+.issue-row.issue-closed { opacity: 0.7; }
+.issue-detail .issue-body { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid #555; padding-left: 0.6rem; }
+.issue-detail .issue-proposal { display: block; text-align: left; margin: 0.2rem 0; max-width: 100%; white-space: normal; }
+.issue-detail .issue-proposal.is-active { outline: 2px solid #4a9eff; }
+.issue-decide { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.6rem; }
+.issue-decide textarea, .issue-edit textarea { width: 100%; box-sizing: border-box; }
+.issue-decide-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.issue-edit { display: flex; flex-direction: column; gap: 0.4rem; }
+.compose-issue { display: flex; flex-direction: column; gap: 0.3rem; }
+.compose-issue textarea { width: 100%; box-sizing: border-box; }

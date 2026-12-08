@@ -1,0 +1,212 @@
+//go:build js
+
+package main
+
+import (
+	"bytes"
+	"encoding/hex"
+	"fmt"
+	"syscall/js"
+	"time"
+
+	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/cli/verb"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+// The server-kept issue list on the WebUI
+// (docs/superpowers/specs/2026-12-09-issue-tracker-design.md). Every call goes
+// through cli's own functions (IssueNewWith, IssueDecideWith, …) and renderers,
+// so an issue filed or decided from the dialog, the command line or
+// `harness-cli` is the same request and reads the same words.
+//
+// issueNew / issueEdit / issuePropose / issueDecide take the verb's own
+// argument line (the tokens after `issue <verb>`): the command line passes what
+// was typed and the dialog serializes its fields to the same grammar
+// (issueDecideRequest), so the parser stays in Go. The line is parsed BEFORE
+// the client is asked for, so a malformed one is refused with the grammar's
+// words whether or not a server is up.
+
+// issuePromise is schedulePromise for the issue verbs, whose cli errors
+// already read `issue <verb>: <status>: <message>`.
+func issuePromise(fn func(c *cli.Client) (any, error)) any {
+	return schedulePromise(func(c *cli.Client) (any, error) { return fn(c) })
+}
+
+func issueTokens(args []js.Value) []string {
+	if len(args) > 0 {
+		return commandFields(args[0])
+	}
+	return nil
+}
+
+// issueParsedPromise parses first, then asks for the client and runs.
+func issueParsedPromise[A any](tokens []string, name string,
+	parse func(verb.Surface, []string, map[string]string) (A, error),
+	run func(c *cli.Client, a A, out *bytes.Buffer) error) any {
+	a, perr := parse(verb.WebUI, tokens, nil)
+	return issuePromise(func(c *cli.Client) (any, error) {
+		if perr != nil {
+			return nil, fmt.Errorf("%s: %w", name, perr)
+		}
+		var out bytes.Buffer
+		if err := run(c, a, &out); err != nil {
+			return nil, err
+		}
+		return out.String(), nil
+	})
+}
+
+// harnessIssueNew(tokens) → Promise<string>: `issue new <tokens>`.
+func harnessIssueNew(this js.Value, args []js.Value) any {
+	return issueParsedPromise(issueTokens(args), "issue new", verb.ParseCmdIssueNew,
+		func(c *cli.Client, a verb.IssueNewAction, out *bytes.Buffer) error {
+			return cli.IssueNewWith(rootCtx, c, a, out)
+		})
+}
+
+// harnessIssueEdit(tokens) → Promise<string>: `issue edit <tokens>` (the id first).
+func harnessIssueEdit(this js.Value, args []js.Value) any {
+	return issueParsedPromise(issueTokens(args), "issue edit", verb.ParseCmdIssueEdit,
+		func(c *cli.Client, a verb.IssueEditAction, out *bytes.Buffer) error {
+			return cli.IssueEditWith(rootCtx, c, a, out)
+		})
+}
+
+// harnessIssuePropose(tokens) → Promise<string>: `issue propose <tokens>`.
+func harnessIssuePropose(this js.Value, args []js.Value) any {
+	return issueParsedPromise(issueTokens(args), "issue propose", verb.ParseCmdIssuePropose,
+		func(c *cli.Client, a verb.IssueProposeAction, out *bytes.Buffer) error {
+			return cli.IssueProposeWith(rootCtx, c, a, out)
+		})
+}
+
+// harnessIssueDecide(tokens) → Promise<string>: `issue decide <tokens>`. This
+// STARTS a task; the line it resolves to names it.
+func harnessIssueDecide(this js.Value, args []js.Value) any {
+	return issueParsedPromise(issueTokens(args), "issue decide", verb.ParseCmdIssueDecide,
+		func(c *cli.Client, a verb.IssueDecideAction, out *bytes.Buffer) error {
+			return cli.IssueDecideWith(rootCtx, c, a, out)
+		})
+}
+
+// harnessIssueClose / Reopen / Rm (id) → Promise<string>: the line the verb prints.
+func harnessIssueClose(this js.Value, args []js.Value) any {
+	return issueIDPromise(argString(args, 0), verb.SubClose)
+}
+
+func harnessIssueReopen(this js.Value, args []js.Value) any {
+	return issueIDPromise(argString(args, 0), verb.SubReopen)
+}
+
+func harnessIssueRm(this js.Value, args []js.Value) any {
+	return issueIDPromise(argString(args, 0), verb.SubRm)
+}
+
+func issueIDPromise(id, sub string) any {
+	return issuePromise(func(c *cli.Client) (any, error) {
+		var out bytes.Buffer
+		if err := cli.IssueIDWith(rootCtx, c, verb.IssueIDAction{ID: id, Sub: sub}, &out); err != nil {
+			return nil, err
+		}
+		return out.String(), nil
+	})
+}
+
+// issueRowJS is one `issue ls` row as the dialog reads it. state is cli's word
+// (IssueStateWord: closed carries its reason), stateKind the three-way split
+// the buttons key on, line ScheduleRowLine's counterpart (what the command line
+// prints).
+func issueRowJS(r protocol.IssueRow, now time.Time) map[string]any {
+	kind := "open"
+	switch r.IssueState {
+	case protocol.IssueState_Running:
+		kind = "running"
+	case protocol.IssueState_Closed:
+		kind = "closed"
+	}
+	return map[string]any{
+		"id":        hex.EncodeToString(r.Id.Id[:]),
+		"state":     cli.IssueStateWord(r.IssueState, r.CloseReason),
+		"stateKind": kind,
+		"title":     string(r.Title),
+		"repo":      string(r.Repo),
+		"key":       string(r.Key),
+		"proposals": float64(r.ProposalCount),
+		"tasks":     float64(r.TaskCount),
+		"filed":     cli.IssueAgo(r.CreatedAt, now),
+		"line":      cli.IssueRowLine(r, now),
+	}
+}
+
+// harnessIssueList({json}) → Promise<{rows, text}>: text is what `issue ls`
+// (or --json) prints, rows the same list for the dialog.
+func harnessIssueList(this js.Value, args []js.Value) any {
+	asJSON := len(args) > 0 && args[0].Type() == js.TypeObject && args[0].Get("json").Truthy()
+	return issuePromise(func(c *cli.Client) (any, error) {
+		rows, err := c.IssueList(rootCtx)
+		if err != nil {
+			return nil, err
+		}
+		now := time.Now()
+		out := make([]any, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, issueRowJS(r, now))
+		}
+		var text bytes.Buffer
+		if asJSON {
+			if err := cli.IssueListJSON(&text, rows, now); err != nil {
+				return nil, err
+			}
+		} else {
+			cli.IssueListText(&text, rows, now)
+		}
+		return map[string]any{"rows": out, "text": text.String()}, nil
+	})
+}
+
+// harnessIssueShow(id, {json}) → Promise<detail>: text is `issue show`'s output;
+// body is the filer's words (data, shown under a label that says so), proposals
+// the numbered choices a decision picks from.
+func harnessIssueShow(this js.Value, args []js.Value) any {
+	id := argString(args, 0)
+	asJSON := len(args) > 1 && args[1].Type() == js.TypeObject && args[1].Get("json").Truthy()
+	return issuePromise(func(c *cli.Client) (any, error) {
+		d, err := c.IssueShow(rootCtx, id)
+		if err != nil {
+			return nil, err
+		}
+		now := time.Now()
+		props := make([]any, 0, len(d.Proposals))
+		for i, p := range d.Proposals {
+			props = append(props, map[string]any{"n": float64(i), "text": string(p.Text), "by": cli.IssueProposalBy(p)})
+		}
+		tasks := make([]any, 0, len(d.TaskIds))
+		for _, t := range d.TaskIds {
+			tasks = append(tasks, hex.EncodeToString(t.Id[:]))
+		}
+		hist := make([]any, 0, len(d.History))
+		for _, l := range cli.IssueHistoryLines(d, now) {
+			hist = append(hist, l)
+		}
+		var text bytes.Buffer
+		if asJSON {
+			if err := cli.IssueDetailJSON(&text, d, now); err != nil {
+				return nil, err
+			}
+		} else {
+			text.WriteString(cli.IssueDetailText(d, now))
+		}
+		return map[string]any{
+			"id":        hex.EncodeToString(d.Row.Id.Id[:]),
+			"row":       issueRowJS(d.Row, now),
+			"agent":     string(d.Agent),
+			"body":      string(d.Body),
+			"proposals": props,
+			"decision":  cli.IssueDecisionLine(d, now),
+			"tasks":     tasks,
+			"history":   hist,
+			"text":      text.String(),
+		}, nil
+	})
+}

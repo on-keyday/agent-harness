@@ -37,6 +37,15 @@ func (c *Client) Watch(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("join %s: %w", runnersTopic, err)
 	}
 
+	// issues.status is joined best effort: a principal that may not read the
+	// issue list (or a server that predates it) must still get its task and
+	// runner events, so a refused join only means no `issue ...` lines.
+	issuesTopic := topics.IssuesStatus()
+	issuesStream, issuesErr := c.Peer().JoinAndGetStream(ctx, "watch", issuesTopic)
+	if issuesErr != nil {
+		slog.Debug("watch: not following issues.status", "err", issuesErr)
+	}
+
 	var mu sync.Mutex
 
 	// consumeTasks reads a stream carrying TaskStatusEvent messages.
@@ -67,10 +76,33 @@ func (c *Client) Watch(ctx context.Context, out io.Writer) error {
 		})
 	}
 
-	return watchFrames(ctx,
+	readers := []func() error{
 		func() error { return consumeTasks(tasksStream) },
 		func() error { return consumeRunners(runnersStream) },
-	)
+	}
+	if issuesErr == nil {
+		// One `issue <id8> kind=<kind> state=<state>` line per event: what an
+		// open issue list re-reads on. A failing issue stream ends only itself.
+		readers = append(readers, func() error {
+			_ = readFrames(issuesStream, issuesTopic, func(p []byte) {
+				ev := &protocol.IssueStatusEvent{}
+				if _, err := ev.Decode(p); err != nil {
+					slog.Warn("decode issue event", "err", err)
+					return
+				}
+				mu.Lock()
+				fmt.Fprintln(out, issueEventLine(ev))
+				mu.Unlock()
+			})
+			return nil
+		})
+	}
+	return watchFrames(ctx, readers...)
+}
+
+// issueEventLine is one `watch` line for an issue event.
+func issueEventLine(ev *protocol.IssueStatusEvent) string {
+	return fmt.Sprintf("issue %x kind=%s state=%s ts=%d", ev.IssueId.Id[:4], ev.Kind, IssueStateWord(ev.IssueState, ev.CloseReason), ev.Ts)
 }
 
 // Watch (package-level) is a thin wrapper that opens a fresh Client per call.

@@ -227,3 +227,15 @@ func TestIssueHelpMatchesTable(t *testing.T) {
 		}
 	}
 }
+
+// AgeStr already ends in "ago"; a renderer that adds its own printed "ago ago".
+func TestIssueRendersSayAgoOnce(t *testing.T) {
+	now := time.Now()
+	r := protocol.IssueRow{CreatedAt: uint64(now.Add(-3 * time.Second).UnixNano()), EditedAt: uint64(now.UnixNano())}
+	d := protocol.IssueDetail{Row: r}
+	for name, s := range map[string]string{"row": cli.IssueRowLine(r, now), "detail": cli.IssueDetailText(d, now)} {
+		if strings.Contains(s, "ago ago") {
+			t.Errorf("%s says ago twice: %q", name, s)
+		}
+	}
+}

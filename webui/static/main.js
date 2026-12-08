@@ -1179,6 +1179,303 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     loadScheduleList();
   });
 
+  // --- Issues ------------------------------------------------------------------
+  //
+  // The dialog behind the Issues button: the rows of `issue ls`, and for one of
+  // them the detail (`issue show`): the body under "written by the filer", the
+  // proposals as buttons, a free-text box, a deadline, and Decide and start /
+  // Drop. DECIDING STARTS A TASK, so the button says so. Every word is rendered
+  // in Go (cli.Issue*) and only arranged by issueRowModel / issueDetailModel;
+  // the request is the verb's own argument line (issueDecideRequest), parsed by
+  // the same grammar the CLI uses. Results go to the command output.
+  const issuesModal = document.getElementById("issues-modal");
+  const issuesBody = document.getElementById("issues-modal-body");
+  const issuesTitle = document.getElementById("issues-modal-title");
+  const issuesBack = document.getElementById("issues-modal-back");
+  const issuesEditBtn = document.getElementById("issues-modal-edit");
+  const issuesReopenBtn = document.getElementById("issues-modal-reopen");
+  const issuesRmBtn = document.getElementById("issues-modal-rm");
+  let issuesViewing = ""; // the issue id whose detail is open, "" = the list
+  const issuesLatest = latestLoad(); // only the newest load renders
+  const issueNote = (cls, text) => transcriptLine(cls, text);
+  const issueFailureLine = (verbName, id, err) => scheduleFailureLine(verbName, id, err);
+  const setIssueButtons = (actions) => {
+    const viewing = issuesViewing !== "";
+    issuesBack.hidden = !viewing;
+    issuesEditBtn.hidden = !(viewing && actions.includes("edit"));
+    issuesReopenBtn.hidden = !(viewing && actions.includes("reopen"));
+    issuesRmBtn.hidden = !(viewing && actions.includes("rm"));
+  };
+  const loadIssueList = async () => {
+    issuesViewing = "";
+    setIssueButtons([]);
+    issuesTitle.textContent = "Issues";
+    issuesBody.replaceChildren(issueNote("schedule-note", "読み込み中…"));
+    const tok = issuesLatest.begin();
+    try {
+      const { rows } = await window.harness.issueList({});
+      if (!issuesLatest.current(tok)) return;
+      if (!rows.length) {
+        issuesBody.replaceChildren(issueNote("schedule-empty", "no issues"));
+        return;
+      }
+      issuesBody.replaceChildren(...rows.map((r) => {
+        const m = issueRowModel(r);
+        const el = document.createElement("div");
+        el.className = "schedule-row issue-row issue-" + m.stateKind;
+        el.title = m.line;
+        const id = document.createElement("span");
+        id.className = "schedule-id";
+        id.textContent = m.idShort;
+        const cells = document.createElement("div");
+        cells.className = "schedule-cells";
+        for (const text of [m.state, m.title, m.repo, `proposals=${m.proposals}`, `tasks=${m.tasks}`, `filed=${m.filed}`]) {
+          const c = document.createElement("span");
+          c.textContent = text;
+          cells.appendChild(c);
+        }
+        el.append(id, cells);
+        el.addEventListener("click", () => loadIssueDetail(m.id));
+        return el;
+      }));
+    } catch (e) {
+      if (issuesLatest.current(tok)) issuesBody.replaceChildren(issueNote("schedule-note", e.message));
+    }
+  };
+  // issueDecide sends one decision. The authority is the 新規作成 権限 panel's
+  // (the new-session default); the decider's own bound applies server-side.
+  const issueDecide = async (id, form) => {
+    try {
+      const req = issueDecideRequest({ id, ...form, authority: composeForm() }, window.harness.parseCommand);
+      appendCmdOutput(await window.harness.issueDecide(req.tokens), true);
+    } catch (err) {
+      appendCmdOutput(issueFailureLine("issue decide", id, err), true);
+      return false;
+    }
+    refreshSnapshot();
+    refreshIssuesDialog();
+    return true;
+  };
+  const loadIssueDetail = async (id) => {
+    issuesViewing = id;
+    setIssueButtons([]);
+    issuesTitle.textContent = `issue ${id.slice(0, 8)}`;
+    issuesBody.replaceChildren(issueNote("schedule-note", "読み込み中…"));
+    const tok = issuesLatest.begin();
+    try {
+      const d = issueDetailModel(await window.harness.issueShow(id, {}));
+      if (!issuesLatest.current(tok)) return;
+      setIssueButtons(d.actions);
+      const wrap = document.createElement("div");
+      wrap.className = "schedule-detail issue-detail";
+      const head = document.createElement("pre");
+      head.textContent = [`${d.row.state}  ${d.row.title}`, `repo: ${d.row.repo}  agent: ${d.agent || "-"}` + (d.row.key ? `  key: ${d.row.key}` : ""),
+        `filed ${d.row.filed}`].join("\n");
+      const bodyLabel = document.createElement("div");
+      bodyLabel.className = "schedule-history-title";
+      bodyLabel.textContent = d.bodyLabel;
+      const body = document.createElement("pre");
+      body.className = "issue-body";
+      body.textContent = d.body;
+      wrap.append(head, bodyLabel, body);
+      const propTitle = document.createElement("div");
+      propTitle.className = "schedule-history-title";
+      propTitle.textContent = "proposals";
+      wrap.appendChild(propTitle);
+      let pick = null; // the proposal chosen for the decision, null = none
+      const propButtons = [];
+      if (!d.proposals.length) wrap.appendChild(issueNote("schedule-note", "(none)"));
+      for (const p of d.proposals) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "task-action issue-proposal";
+        b.textContent = `[${p.n}] ${p.text}`;
+        b.title = `by ${p.by}`;
+        b.hidden = false;
+        b.addEventListener("click", (e) => {
+          e.preventDefault();
+          pick = pick === p.n ? null : p.n;
+          for (const x of propButtons) x.classList.toggle("is-active", x.dataset.n === String(pick));
+        });
+        b.dataset.n = String(p.n);
+        propButtons.push(b);
+        wrap.appendChild(b);
+      }
+      if (d.decision) wrap.appendChild(issueNote("schedule-note", d.decision));
+      if (d.tasks.length) wrap.appendChild(issueNote("schedule-note", "tasks: " + d.tasks.join(" ")));
+      if (d.actions.includes("decide")) {
+        const form = document.createElement("div");
+        form.className = "issue-decide";
+        const text = document.createElement("textarea");
+        text.rows = 3;
+        text.placeholder = "free text for the task (with a proposal it is added after it)";
+        const deadline = document.createElement("input");
+        deadline.type = "text";
+        deadline.size = 8;
+        deadline.value = "1h";
+        deadline.title = "the started task is cancelled this long after it starts";
+        const decide = document.createElement("button");
+        decide.type = "button";
+        decide.textContent = "Decide and start";
+        decide.title = "starts a task now, with the 新規作成 権限 panel's authority";
+        decide.addEventListener("click", async (e) => {
+          e.preventDefault();
+          decide.disabled = true;
+          try { await issueDecide(id, { proposal: pick, text: text.value, deadline: deadline.value }); } finally { decide.disabled = false; }
+        });
+        const drop = document.createElement("button");
+        drop.type = "button";
+        drop.textContent = "Drop";
+        drop.title = "close it as dropped; nothing is started";
+        drop.addEventListener("click", async (e) => {
+          e.preventDefault();
+          try {
+            appendCmdOutput(await window.harness.issueClose(id), true);
+          } catch (err) {
+            appendCmdOutput(issueFailureLine("issue close", id, err), true);
+            return;
+          }
+          refreshIssuesDialog();
+        });
+        const propose = document.createElement("button");
+        propose.type = "button";
+        propose.textContent = "Propose";
+        propose.title = "add the text as a proposal instead of deciding";
+        propose.addEventListener("click", async (e) => {
+          e.preventDefault();
+          try {
+            appendCmdOutput(await window.harness.issuePropose([id, "--text", text.value]), true);
+          } catch (err) {
+            appendCmdOutput(issueFailureLine("issue propose", id, err), true);
+            return;
+          }
+          refreshIssuesDialog();
+        });
+        const dlLabel = document.createElement("label");
+        dlLabel.className = "limit-field";
+        dlLabel.append("deadline ", deadline);
+        const actions = document.createElement("div");
+        actions.className = "issue-decide-actions";
+        actions.append(dlLabel, decide, drop, propose);
+        form.append(text, actions);
+        wrap.appendChild(form);
+      }
+      const histTitle = document.createElement("div");
+      histTitle.className = "schedule-history-title";
+      histTitle.textContent = "history";
+      wrap.append(histTitle, ...d.history.map((h) => issueNote("schedule-history-line", h.text)));
+      issuesBody.replaceChildren(wrap);
+    } catch (e) {
+      if (issuesLatest.current(tok)) issuesBody.replaceChildren(issueNote("schedule-note", e.message));
+    }
+  };
+  // ✎ Edit: the title, body, repo and agent in the dialog, filled with what the
+  // issue holds; only what changed is sent (issueEditTokens).
+  const editIssueInDialog = async (id) => {
+    issuesBody.replaceChildren(issueNote("schedule-note", "読み込み中…"));
+    const tok = issuesLatest.begin();
+    let d;
+    try {
+      d = issueDetailModel(await window.harness.issueShow(id, {}));
+    } catch (e) {
+      if (issuesLatest.current(tok)) issuesBody.replaceChildren(issueNote("schedule-note", e.message));
+      return;
+    }
+    if (!issuesLatest.current(tok)) return;
+    const was = { title: d.row.title, body: d.body, repo: d.row.repo === "-" ? "" : d.row.repo, agent: d.agent };
+    const inputs = {};
+    const form = document.createElement("div");
+    form.className = "issue-edit";
+    for (const k of ["title", "body", "repo", "agent"]) {
+      const lab = document.createElement("label");
+      lab.textContent = k + " ";
+      const el = k === "body" ? document.createElement("textarea") : document.createElement("input");
+      if (k === "body") el.rows = 5; else el.size = 50;
+      el.value = was[k];
+      inputs[k] = el;
+      lab.appendChild(el);
+      form.appendChild(lab);
+    }
+    const save = document.createElement("button");
+    save.type = "button";
+    save.textContent = "Save";
+    save.addEventListener("click", async (e) => {
+      e.preventDefault();
+      const now = Object.fromEntries(Object.keys(inputs).map((k) => [k, inputs[k].value]));
+      const tokens = issueEditTokens(id, was, now);
+      if (tokens.length === 1) {
+        appendCmdOutput(`issue edit ${id.slice(0, 8)}: nothing changed; nothing sent`, true);
+        return;
+      }
+      try {
+        appendCmdOutput(await window.harness.issueEdit(tokens), true);
+      } catch (err) {
+        appendCmdOutput(issueFailureLine("issue edit", id, err), true);
+        return;
+      }
+      loadIssueDetail(id);
+    });
+    form.appendChild(save);
+    issuesBody.replaceChildren(form);
+  };
+  const refreshIssuesDialog = () => {
+    if (!issuesModal.open) return;
+    if (issuesViewing) loadIssueDetail(issuesViewing);
+    else loadIssueList();
+  };
+  // issues.status lines (and a task event tagged issue=<id8>) reload an open dialog, coalesced.
+  const issuesOnEvent = issueEventRefresher({
+    isOpen: () => issuesModal.open,
+    load: async () => {
+      if (issuesViewing) await loadIssueDetail(issuesViewing);
+      else await loadIssueList();
+    },
+  });
+  const openIssues = (id) => {
+    if (!issuesModal.open) issuesModal.showModal();
+    if (id) loadIssueDetail(id);
+    else loadIssueList();
+  };
+  document.getElementById("issues-btn").addEventListener("click", () => openIssues(""));
+  document.getElementById("issues-modal-close").addEventListener("click", () => issuesModal.close());
+  document.getElementById("issues-modal-refresh").addEventListener("click", refreshIssuesDialog);
+  issuesBack.addEventListener("click", () => loadIssueList());
+  // ＋ New files an issue in Compose's issue tab, the form `issue new` has.
+  document.getElementById("issues-modal-new").addEventListener("click", (e) => {
+    e.preventDefault();
+    issuesModal.close();
+    setComposeTab("issue");
+    document.getElementById("compose").scrollIntoView();
+    document.getElementById("compose-issue-title").focus();
+  });
+  issuesEditBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    editIssueInDialog(issuesViewing);
+  });
+  issuesReopenBtn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const id = issuesViewing;
+    try {
+      appendCmdOutput(await window.harness.issueReopen(id), true);
+    } catch (err) {
+      appendCmdOutput(issueFailureLine("issue reopen", id, err), true);
+      return;
+    }
+    refreshIssuesDialog();
+  });
+  issuesRmBtn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const id = issuesViewing;
+    if (!confirm(`Delete issue ${id}?`)) return;
+    try {
+      appendCmdOutput(await window.harness.issueRm(id), true);
+    } catch (err) {
+      appendCmdOutput(issueFailureLine("issue rm", id, err), true);
+      return;
+    }
+    loadIssueList();
+  });
+
   // --- Credentials (credential tasks) ----------------------------------------
   //
   // The dialog behind the Credentials button: the rows of `credential ls`
@@ -3972,6 +4269,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // banner AND the snapshot kick (the 5s poll keeps the table current);
       // rendering each edge would spam the cmd output.
       schedulesOnTaskEvent(evt.line);
+      issuesOnEvent(evt.line);
       if (!taskEventRefreshes(evt.line)) return;
       // A progress write changes the row's text, so it refreshes — but it is
       // routine, so it prints no banner (taskEventBanner).
@@ -4587,6 +4885,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // A schedule verb typed on the command line changed (or read) the list the
     // open dialog shows.
     schedulesChanged: () => refreshSchedulesDialog(),
+    // An issue verb typed on the command line changed (or read) the list the
+    // open dialog shows.
+    issuesChanged: () => refreshIssuesDialog(),
     // A generated secret from a typed `credential new` / `rekey`: shown once
     // in the Credentials dialog, never in the command output.
     credentialSecret: (r) => {
@@ -7099,6 +7400,28 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       }
       return;
     }
+    if (composeTabModel(composeTab).action === "create-issue") {
+      // issue new: the form's fields as the verb's own argument line. Filing
+      // starts nothing; the Issues dialog decides.
+      try {
+        const f = composeFormFor("issue", composeForm());
+        const tokens = issueNewTokens({
+          title: document.getElementById("compose-issue-title").value,
+          body: document.getElementById("compose-issue-body").value,
+          key: document.getElementById("compose-issue-key").value.trim(),
+          repo: f.repo, agent: f.agent,
+          proposals: document.getElementById("compose-issue-proposals").value.split("\n"),
+        });
+        appendCmdOutput(await window.harness.issueNew(tokens), true);
+        for (const id of ["compose-issue-title", "compose-issue-body", "compose-issue-key", "compose-issue-proposals"]) {
+          document.getElementById(id).value = "";
+        }
+        refreshIssuesDialog();
+      } catch (e) {
+        alert(e.message);
+      }
+      return;
+    }
     if (composeTabModel(composeTab).action === "create-schedule") {
       try {
         const tokens = composeScheduleTokens(composeFormFor("schedule", composeForm()));
@@ -8283,6 +8606,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // on its value.
       const rowSched = taskScheduleModel(t);
       if (rowSched) metaText += `  ${rowSched.label}`;
+      // The issue whose decision started this task, as the ls row names it.
+      const rowIssue = taskIssueModel(t);
+      if (rowIssue) metaText += `  ${rowIssue.label}`;
       // A credential's expiry and last use, and any task's name: the ls row's
       // own words (cli.CredentialColumns), present only for a credential or
       // a named task.
@@ -8448,6 +8774,23 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       schedBtn.addEventListener("click", (e) => { e.stopPropagation(); openSchedules(sheetSched.id); });
       schedRow.append(schedText, schedBtn);
       sheet.appendChild(schedRow);
+    }
+    // The issue whose decision started this task: the full id, and the
+    // dialog's detail for it.
+    const sheetIssue = taskIssueModel(t);
+    if (sheetIssue) {
+      const issueRow = document.createElement("div");
+      issueRow.className = "task-id";
+      const issueText = document.createElement("span");
+      issueText.className = "task-id-text";
+      issueText.textContent = `issue: ${sheetIssue.id}`;
+      const issueBtn = document.createElement("button");
+      issueBtn.type = "button";
+      issueBtn.className = "task-action";
+      issueBtn.textContent = "⚑ Issue";
+      issueBtn.addEventListener("click", (e) => { e.stopPropagation(); openIssues(sheetIssue.id); });
+      issueRow.append(issueText, issueBtn);
+      sheet.appendChild(issueRow);
     }
 
     // The authority actions every task's sheet ends with, a credential's

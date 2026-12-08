@@ -659,13 +659,14 @@ function scheduleFailureLine(verbName, id, err) {
 // background) are one choice each inside them, as `session new` takes them
 // (--oneshot / --stream, --background): one value each, so a pair the server
 // refuses (one-shot with event-stream) cannot be picked.
-const COMPOSE_TABS = ["session", "schedule"];
+const COMPOSE_TABS = ["session", "schedule", "issue"];
 
 // The fields every tab reads, and each tab's own. Keys are composeForm()'s;
 // the authority panel, the PTY record and the worktree / inject choice are
 // shared and always read (a directory is made for every kind).
 const COMPOSE_SHARED_FIELDS = ["repo", "host", "agent", "agentArgs", "prompt", "record", "worktree", "inject",
-  "caps", "scope", "scopeFor", "grantConditions", "delegateCaps", "delegateScope", "spawnDepth", "maxDescendants"];
+  "caps", "scope", "scopeFor", "grantConditions", "delegateCaps", "delegateScope", "spawnDepth", "maxDescendants",
+  "authority", "misc"];
 const COMPOSE_COND_FIELDS = ["deadline", "turnEnd", "quiet", "blocked", "queueTimeout"];
 
 // composeTabModel is a tab's button label, its action and the fields it reads,
@@ -676,6 +677,13 @@ function composeTabModel(tab, choice) {
   const kind = (choice && choice.kind) || "interactive";
   const background = !!choice && choice.runMode === "background";
   const pty = kind === "stream" ? [] : ["pty"];
+  // The issue tab files an issue (issue new): a title, body, key and proposals
+  // and the repo and agent the decision's task will use. Nothing else is read:
+  // filing starts nothing, so there is no prompt, run mode or authority to
+  // choose (the decision carries them, from the Issues dialog).
+  if (tab === "issue") {
+    return { label: "issue を起票", action: "create-issue", fields: ["repo", "agent", "issue"] };
+  }
   if (tab === "schedule") {
     return { label: "schedule を作る", action: "create-schedule",
       fields: [...COMPOSE_SHARED_FIELDS, ...COMPOSE_COND_FIELDS, "cron", "tz", "task", "kind", ...pty, "resumeConversation"] };

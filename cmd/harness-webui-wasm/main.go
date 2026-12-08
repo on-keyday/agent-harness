@@ -138,6 +138,15 @@ func main() {
 		"scheduleRun":         js.FuncOf(harnessScheduleRun),
 		"scheduleList":        js.FuncOf(harnessScheduleList),
 		"scheduleShow":        js.FuncOf(harnessScheduleShow),
+		"issueNew":            js.FuncOf(harnessIssueNew),
+		"issueEdit":           js.FuncOf(harnessIssueEdit),
+		"issuePropose":        js.FuncOf(harnessIssuePropose),
+		"issueDecide":         js.FuncOf(harnessIssueDecide),
+		"issueClose":          js.FuncOf(harnessIssueClose),
+		"issueReopen":         js.FuncOf(harnessIssueReopen),
+		"issueRm":             js.FuncOf(harnessIssueRm),
+		"issueList":           js.FuncOf(harnessIssueList),
+		"issueShow":           js.FuncOf(harnessIssueShow),
 		"credentialNew":       js.FuncOf(harnessCredentialNew),
 		"credentialRekey":     js.FuncOf(harnessCredentialRekey),
 		"credentialList":      js.FuncOf(harnessCredentialList),
@@ -1901,6 +1910,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// "" when bound to none: the row prints its first 8
 					// characters and the sheet the whole id (item 22/23).
 					"scheduleId": cli.TaskScheduleHex(&t),
+					"issueId":    cli.TaskIssueHex(&t),
 					// The task's display name (D21, any kind) and a
 					// credential's expiry / last use: raw nanos (0 = not a
 					// credential, or a last use not seen since the server

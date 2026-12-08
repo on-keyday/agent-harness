@@ -354,6 +354,28 @@ async function runVerbCommandDispatch(tokens, ctx) {
       if (ctx.schedulesChanged) ctx.schedulesChanged();
       break;
     }
+    case "issue": {
+      // The nine issue verbs. Parsed (and -h answered) by the shared
+      // declaration first, then the bridge parses the tail again into the typed
+      // action: one grammar, and the result text is cli's own. `issue decide`
+      // starts a task; the line it prints names it.
+      const b = parseOrHelp(ctx, tokens, {});
+      const rest = tokens.slice(2);
+      switch (tokens[1]) {
+        case "new": out = await ctx.harness.issueNew(rest); break;
+        case "edit": out = await ctx.harness.issueEdit(rest); break;
+        case "propose": out = await ctx.harness.issuePropose(rest); break;
+        case "decide": out = await ctx.harness.issueDecide(rest); break;
+        case "close": out = await ctx.harness.issueClose(b.args[0]); break;
+        case "reopen": out = await ctx.harness.issueReopen(b.args[0]); break;
+        case "rm": out = await ctx.harness.issueRm(b.args[0]); break;
+        case "ls": out = (await ctx.harness.issueList({ json: !!b.flags.json })).text; break;
+        case "show": out = (await ctx.harness.issueShow(b.args[0], { json: !!b.flags.json })).text; break;
+        default: throw new Error(`issue: unknown sub-verb ${tokens[1]}`);
+      }
+      if (ctx.issuesChanged) ctx.issuesChanged();
+      break;
+    }
     case "credential": {
       // new / rekey / ls / revoke (keygen and bind are CLI only: they write a
       // secret file on the host that will use it). Parsed by the shared

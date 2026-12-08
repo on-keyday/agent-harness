@@ -1,0 +1,131 @@
+// The issue list on the WebUI, under `node --test` with the real wasm bridge
+// (harness_env.mjs). `make js-test` runs this.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadPage, recordingCtx, named } from "./harness_env.mjs";
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const plain = (v) => JSON.parse(JSON.stringify(v ?? null));
+const eq = (a, b, m) => assert.deepEqual(plain(a), plain(b), m);
+const page = await loadPage(dir);
+const ID = "0123456789abcdef".repeat(2);
+
+const run = async (line, overrides) => {
+  const ctx = recordingCtx(page, overrides);
+  let out, err;
+  try {
+    out = await page.runVerbCommand(page.tokenize(line), ctx);
+  } catch (e) {
+    err = e.message;
+  }
+  return { out, err, calls: ctx.calls };
+};
+
+test("the bridge exports the nine issue calls, each named by a dispatch entry", () => {
+  const fns = { new: "issueNew", edit: "issueEdit", propose: "issuePropose", decide: "issueDecide",
+    close: "issueClose", reopen: "issueReopen", rm: "issueRm", ls: "issueList", show: "issueShow" };
+  for (const [sub, fn] of Object.entries(fns)) {
+    assert.equal(typeof page.bridge[fn], "function", fn);
+    const how = page.bridge.dispatch()[`issue ${sub}`];
+    assert.ok(how && how.fn === fn, `issue ${sub}: dispatch names ${how && how.fn}, want ${fn}`);
+  }
+});
+
+test("issueActions: which buttons a state shows", () => {
+  eq(page.issueActions({ stateKind: "open" }), ["propose", "decide", "drop", "edit"]);
+  eq(page.issueActions({ stateKind: "running" }), []);
+  eq(page.issueActions({ stateKind: "closed" }), ["reopen", "rm"]);
+  eq(page.issueActions(undefined), []);
+});
+
+test("issueStateLabel is the Go cell: a closed issue carries its reason", () => {
+  assert.equal(page.issueStateLabel({ state: "closed:task_succeeded" }), "closed:task_succeeded");
+  assert.equal(page.issueStateLabel({}), "");
+});
+
+const parse = (line) => page.bridge.parseCommand(line);
+const authority = { caps: "file_read", scope: "subtree", scopeFor: [], grantConditions: [], delegateCaps: "none", delegateScope: "subtree", spawnDepth: "unbounded", maxDescendants: "unbounded" };
+
+test("issueDecideRequest: a proposal alone, text alone, and both parse with the verb's own grammar", () => {
+  const p = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "1h", authority }, parse);
+  assert.equal(p.id, ID);
+  assert.ok(p.tokens.join(" ").includes("--proposal 0"), "proposal 0 is a choice, not an absent one");
+  assert.ok(!p.tokens.includes("--text"));
+  const t = page.issueDecideRequest({ id: ID, proposal: null, text: "do it by hand", deadline: "", authority }, parse);
+  assert.ok(t.tokens.includes("--text") && !t.tokens.includes("--proposal") && !t.tokens.includes("--deadline"));
+  const both = page.issueDecideRequest({ id: ID, proposal: 1, text: "and add a test", deadline: "30m", authority }, parse);
+  assert.ok(both.tokens.includes("--proposal") && both.tokens.includes("--text"));
+  assert.ok(both.tokens.includes("--caps") && both.tokens.includes("file_read"), "the authority is sent, whole");
+});
+
+test("issueDecideRequest: neither a proposal nor text is refused with the verb's own words", () => {
+  const want = parse(["issue", "decide", ID]);
+  assert.ok(want.error, "the grammar refuses a bare decide");
+  assert.throws(() => page.issueDecideRequest({ id: ID, proposal: null, text: "   ", deadline: "1h", authority }, parse),
+    (e) => e.message === want.error);
+});
+
+test("issueNewTokens and issueEditTokens", () => {
+  assert.throws(() => page.issueNewTokens({ title: "  " }), /title is required/);
+  const t = page.issueNewTokens({ title: "flaky", body: "1 in 6", key: "k", repo: "/r", agent: "claude", proposals: ["retry", " ", "pin"] });
+  eq(t, ["--title", "flaky", "--body", "1 in 6", "--key", "k", "--repo", "/r", "--agent", "claude", "--proposal", "retry", "--proposal", "pin"]);
+  assert.ok(!parse(["issue", "new", ...t]).error, "the tokens parse");
+  eq(page.issueEditTokens(ID, { title: "a", body: "x", repo: "/r", agent: "" }, { title: "a", body: "", repo: "/q", agent: "" }),
+    [ID, "--repo", "/q", "--body", ""]);
+});
+
+test("the two issue capability bits survive the BigInt path", () => {
+  const issueEdit = 34359738368, issueDecide = 68719476736; // 2^35, 2^36: past 32 bits
+  assert.equal(page.capHas(issueEdit, issueEdit), true);
+  assert.equal(page.capHas(issueEdit, issueDecide), false);
+  assert.equal(page.capHas(page.capOr(issueEdit, issueDecide), issueDecide), true);
+  const caps = page.bridge.capList();
+  for (const [name, bit] of [["issue_edit", issueEdit], ["issue_decide", issueDecide]]) {
+    const c = caps.find((x) => x.name === name);
+    assert.ok(c, `${name} is in the capability list`);
+    assert.equal(c.bit, bit);
+  }
+});
+
+test("a task started by an issue renders issue=<id8> where schedule= renders", () => {
+  assert.equal(page.taskIssueModel({ issueId: "" }), null);
+  assert.equal(page.taskIssueModel({}), null);
+  const m = page.taskIssueModel({ issueId: ID });
+  assert.equal(m.label, "issue=01234567");
+  assert.equal(m.id, ID);
+});
+
+test("issueEventRefresher: only an open dialog, only an issue line, coalesced", async () => {
+  let open = false, loads = 0, release;
+  const load = () => { loads++; return new Promise((r) => { release = r; }); };
+  const on = page.issueEventRefresher({ isOpen: () => open, load });
+  on("issue 01234567 kind=IssueChanged state=open ts=1");
+  assert.equal(loads, 0, "closed dialog");
+  open = true;
+  on("task aabbccddeeff kind=TaskEnded status=Succeeded ts=1 exit=0");
+  assert.equal(loads, 0, "an unrelated line");
+  on("issue 01234567 kind=IssueChanged state=open ts=1");
+  on("task aabbccddeeff kind=TaskEnded status=Succeeded ts=1 exit=0 issue=01234567");
+  on("issue 01234567 kind=IssueChanged state=running ts=2");
+  assert.equal(loads, 1, "one load in flight");
+  release();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(loads, 2, "the burst costs one follow-up");
+  release();
+});
+
+test("the issue verbs dispatch through the bridge, and the page is told the list changed", async () => {
+  let changed = 0;
+  const { calls, err } = await run(`issue decide ${ID} --proposal 1 --text hurry`, { issuesChanged: () => changed++ });
+  assert.equal(err, undefined);
+  const [, tokens] = named(calls, "issueDecide")[0];
+  eq(tokens, [ID, "--proposal", "1", "--text", "hurry"]);
+  const ls = await run("issue ls --json", { issueList: { rows: [], text: "[]" } });
+  assert.equal(ls.out, "[]");
+  const close = await run(`issue close ${ID}`);
+  eq(named(close.calls, "issueClose")[0].slice(1), [ID]);
+  const bare = await run(`issue decide ${ID}`);
+  assert.ok(bare.err && bare.err.includes("issue decide"), `a bare decide is refused by the grammar: ${bare.err}`);
+});
