@@ -1428,6 +1428,14 @@ func (h tuiVerbs) IssueDecide(v verb.IssueDecideAction) tea.Cmd {
 	})
 }
 
+// issueDecideOpts is issue decide for a caller that holds the options (the
+// decision form), through the same cli function the typed verb reaches.
+func (h tuiVerbs) issueDecideOpts(id string, o cli.IssueOpts) tea.Cmd {
+	return h.recordCmd("issue decide", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueDecideOptsWith(ctx, c, id, o, out)
+	})
+}
+
 func (h tuiVerbs) issueID(verbName string, v verb.IssueIDAction) tea.Cmd {
 	return h.recordCmd(verbName, func(ctx context.Context, c *cli.Client, out io.Writer) error {
 		return cli.IssueIDWith(ctx, c, v, out)

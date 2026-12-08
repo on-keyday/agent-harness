@@ -1,0 +1,462 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/cli/verb"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+// issueFormPurpose is what the issue form submits.
+type issueFormPurpose int
+
+const (
+	issueFormNew     issueFormPurpose = iota // issue new
+	issueFormEdit                            // issue edit
+	issueFormPropose                         // issue propose
+	issueFormDecide                          // issue decide
+)
+
+type issueRowKind int
+
+const (
+	issueRowText      issueRowKind = iota
+	issueRowProposal               // ←/→ picks one of the issue's proposals, or none
+	issueRowAuthority              // enter opens the authority picker
+	issueRowSubmit
+)
+
+// Row labels: the form's values are read back by label, so a row cannot be
+// read under a name it was not built with.
+const (
+	issueLblTitle     = "title"
+	issueLblBody      = "body"
+	issueLblKey       = "key"
+	issueLblRepo      = "repo"
+	issueLblAgent     = "agent"
+	issueLblText      = "text"
+	issueLblDeadline  = "deadline"
+	issueLblProposal  = "proposal"
+	issueLblAuth      = "authority"
+	issueNewProposals = 3 // proposal rows of the new-issue form; more through `issue propose`
+)
+
+type issueFormRow struct {
+	kind  issueRowKind
+	label string
+	input textinput.Model
+}
+
+// IssueFormModel is the issue forms: the new-issue form, the edit form (filled
+// with what the issue holds, only what changed is sent), the propose form and
+// the decision form. The decision form picks one of the issue's proposals
+// and/or takes free text, a deadline and the started task's authority, whose
+// default is the new-session default (D23): what `session new` would grant.
+type IssueFormModel struct {
+	open    bool
+	purpose issueFormPurpose
+	id      string // edit / propose / decide: the issue, 32 hex
+	rows    []issueFormRow
+	cur     int
+	// was is the edit form as opened, by label: only a row that differs is sent.
+	was map[string]string
+	// proposals are the decision form's choices; pick is the chosen one, -1 none.
+	proposals []string
+	pick      int
+	auth      Authority
+	err       string
+	w, h      int
+}
+
+func NewIssueForm() IssueFormModel { return IssueFormModel{pick: -1} }
+
+func (m *IssueFormModel) IsOpen() bool { return m.open }
+func (m *IssueFormModel) Close()       { m.open = false }
+
+// Hide and Show let the authority picker take the screen and give it back
+// with the form's values kept.
+func (m *IssueFormModel) Hide()                { m.open = false }
+func (m *IssueFormModel) Show()                { m.open = true }
+func (m *IssueFormModel) SetSize(w, h int)     { m.w, m.h = w, h }
+func (m *IssueFormModel) Authority() Authority { return m.auth }
+
+// SetAuthority replaces the decision's authority (the picker's answer).
+func (m *IssueFormModel) SetAuthority(au Authority) { m.auth = au }
+
+// AuthorityFocused reports whether the cursor is on the authority row.
+func (m *IssueFormModel) AuthorityFocused() bool {
+	return m.open && m.cur < len(m.rows) && m.rows[m.cur].kind == issueRowAuthority
+}
+
+func newIssueInput(placeholder string, limit int) textinput.Model {
+	in := textinput.New()
+	in.Width = 56
+	in.CharLimit = limit
+	in.Placeholder = placeholder
+	return in
+}
+
+func (m *IssueFormModel) reset(p issueFormPurpose, id string) {
+	*m = IssueFormModel{open: true, purpose: p, id: id, pick: -1, w: m.w, h: m.h}
+}
+
+func (m *IssueFormModel) text(label, placeholder string, limit int, value string) {
+	in := newIssueInput(placeholder, limit)
+	in.SetValue(value)
+	m.rows = append(m.rows, issueFormRow{kind: issueRowText, label: label, input: in})
+}
+
+func (m *IssueFormModel) finish() {
+	m.rows = append(m.rows, issueFormRow{kind: issueRowSubmit, label: "submit"})
+	m.cur = 0
+	m.focusCur()
+}
+
+func (m *IssueFormModel) focusCur() {
+	for i := range m.rows {
+		if m.rows[i].kind == issueRowText {
+			m.rows[i].input.Blur()
+		}
+	}
+	if m.cur < len(m.rows) && m.rows[m.cur].kind == issueRowText {
+		m.rows[m.cur].input.Focus()
+		m.rows[m.cur].input.CursorEnd()
+	}
+}
+
+// OpenIssueNew opens the new-issue form: a title and body, an optional key
+// (an issue filed under a key already held is not filed twice), the repo and
+// agent the decision will start its task with, and up to three proposals.
+func (m *IssueFormModel) OpenIssueNew(repo string) {
+	m.reset(issueFormNew, "")
+	m.text(issueLblTitle, "what is wrong (required)", 4096, "")
+	m.text(issueLblBody, "details", 0, "")
+	m.text(issueLblKey, "dedup key (optional)", 4096, "")
+	m.text(issueLblRepo, "repo the task will work in", 4096, repo)
+	m.text(issueLblAgent, "agent (default: the server's)", 64, "")
+	for i := 1; i <= issueNewProposals; i++ {
+		m.text(fmt.Sprintf("%s %d", issueLblProposal, i), "a way to fix it (optional)", 0, "")
+	}
+	m.finish()
+}
+
+// OpenIssueEdit opens the edit form filled with the issue's stored values.
+func (m *IssueFormModel) OpenIssueEdit(d protocol.IssueDetail) {
+	m.reset(issueFormEdit, issueHexOf(d.Row.Id))
+	m.was = map[string]string{
+		issueLblTitle: string(d.Row.Title), issueLblBody: string(d.Body),
+		issueLblRepo: string(d.Row.Repo), issueLblAgent: string(d.Agent),
+	}
+	m.text(issueLblTitle, "", 4096, m.was[issueLblTitle])
+	m.text(issueLblBody, "", 0, m.was[issueLblBody])
+	m.text(issueLblRepo, "", 4096, m.was[issueLblRepo])
+	m.text(issueLblAgent, "", 64, m.was[issueLblAgent])
+	m.finish()
+}
+
+// OpenIssuePropose opens the propose form on issue id.
+func (m *IssueFormModel) OpenIssuePropose(id string) {
+	m.reset(issueFormPropose, id)
+	m.text(issueLblText, "a way to fix it", 0, "")
+	m.finish()
+}
+
+// OpenIssueDecide opens the decision form on d: its proposals to pick from,
+// free text, the deadline, and the started task's authority, starting from au
+// (the caller passes the new-session default).
+func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority) {
+	m.reset(issueFormDecide, issueHexOf(d.Row.Id))
+	for _, p := range d.Proposals {
+		m.proposals = append(m.proposals, string(p.Text))
+	}
+	m.auth = au
+	if len(m.proposals) > 0 {
+		m.rows = append(m.rows, issueFormRow{kind: issueRowProposal, label: issueLblProposal})
+	}
+	m.text(issueLblText, "free text for the task (with a proposal it is added after it)", 0, "")
+	m.text(issueLblDeadline, "1h", 32, "1h")
+	m.rows = append(m.rows, issueFormRow{kind: issueRowAuthority, label: issueLblAuth})
+	m.finish()
+}
+
+func issueHexOf(id protocol.IssueID) string { return fmt.Sprintf("%x", id.Id[:]) }
+
+func (m *IssueFormModel) value(label string) string {
+	for _, r := range m.rows {
+		if r.label == label {
+			return r.input.Value()
+		}
+	}
+	return ""
+}
+
+// Update applies one key; true means "submit" with a form that passed Check.
+// Enter on the authority row is the caller's (it opens the picker).
+func (m *IssueFormModel) Update(msg tea.KeyMsg) bool {
+	if len(m.rows) == 0 {
+		return false
+	}
+	step := func(d int) {
+		m.cur = (m.cur + d + len(m.rows)) % len(m.rows)
+		m.focusCur()
+	}
+	switch msg.String() {
+	case "tab", "down":
+		step(+1)
+		return false
+	case "shift+tab", "up":
+		step(-1)
+		return false
+	}
+	m.err = ""
+	row := &m.rows[m.cur]
+	switch row.kind {
+	case issueRowSubmit:
+		if msg.Type == tea.KeyEnter {
+			if err := m.Check(); err != nil {
+				m.err = err.Error()
+				return false
+			}
+			return true
+		}
+	case issueRowProposal:
+		n := len(m.proposals)
+		switch msg.String() {
+		case "right":
+			m.pick++
+			if m.pick >= n {
+				m.pick = -1
+			}
+		case "left":
+			m.pick--
+			if m.pick < -1 {
+				m.pick = n - 1
+			}
+		}
+	case issueRowAuthority:
+		// enter is handled by inIssueForm.
+	default:
+		if msg.Type == tea.KeyEnter {
+			step(+1)
+			return false
+		}
+		row.input, _ = row.input.Update(msg)
+	}
+	return false
+}
+
+// Check is what the form refuses before anything is sent; the server's own
+// bounds (lengths, UTF-8) are answered by the request itself.
+func (m *IssueFormModel) Check() error {
+	switch m.purpose {
+	case issueFormNew:
+		if strings.TrimSpace(m.value(issueLblTitle)) == "" {
+			return errors.New("a title is required")
+		}
+	case issueFormEdit:
+		if len(m.changed()) == 0 {
+			return errors.New("nothing changed")
+		}
+		if _, ok := m.changed()[issueLblTitle]; ok && strings.TrimSpace(m.value(issueLblTitle)) == "" {
+			return errors.New("the title cannot be emptied")
+		}
+	case issueFormPropose:
+		if strings.TrimSpace(m.value(issueLblText)) == "" {
+			return errors.New("the proposal text is empty")
+		}
+	case issueFormDecide:
+		if m.pick < 0 && strings.TrimSpace(m.value(issueLblText)) == "" {
+			return errors.New("pick a proposal or type text: a decision that names nothing starts nothing")
+		}
+		if _, err := m.deadline(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changed is the edit form's rows that differ from what it opened with.
+func (m *IssueFormModel) changed() map[string]string {
+	out := map[string]string{}
+	for l, was := range m.was {
+		if now := m.value(l); now != was {
+			out[l] = now
+		}
+	}
+	return out
+}
+
+// deadline reads the deadline row: empty leaves the server's default (1h).
+func (m *IssueFormModel) deadline() (time.Duration, error) {
+	s := strings.TrimSpace(m.value(issueLblDeadline))
+	if s == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("deadline %q: %v", s, err)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("deadline %s: a duration cannot be negative", s)
+	}
+	return d, nil
+}
+
+// NewAction is the new-issue form as the verb `issue new` parses it.
+func (m *IssueFormModel) NewAction() verb.IssueNewAction {
+	a := verb.IssueNewAction{
+		Title: m.value(issueLblTitle), Key: m.value(issueLblKey),
+		Repo: m.value(issueLblRepo), Agent: m.value(issueLblAgent),
+	}
+	if b := m.value(issueLblBody); b != "" {
+		a.Body, a.BodyPresent = b, true
+	}
+	for i := 1; i <= issueNewProposals; i++ {
+		if p := strings.TrimSpace(m.value(fmt.Sprintf("%s %d", issueLblProposal, i))); p != "" {
+			a.Proposals = append(a.Proposals, p)
+		}
+	}
+	return a
+}
+
+// EditAction is the edit form as `issue edit` parses it: only what changed. A
+// body emptied on purpose is sent as present-and-empty.
+func (m *IssueFormModel) EditAction() verb.IssueEditAction {
+	ch := m.changed()
+	a := verb.IssueEditAction{ID: m.id, Title: ch[issueLblTitle], Repo: ch[issueLblRepo], Agent: ch[issueLblAgent]}
+	if b, ok := ch[issueLblBody]; ok {
+		a.Body, a.BodyPresent = b, true
+	}
+	return a
+}
+
+// ProposeAction is the propose form as `issue propose` parses it.
+func (m *IssueFormModel) ProposeAction() verb.IssueProposeAction {
+	return verb.IssueProposeAction{ID: m.id, Text: strings.TrimSpace(m.value(issueLblText))}
+}
+
+// DecideOpts is the decision form as cli.IssueDecide takes it. The authority
+// is always sent, whole: the form shows it, so what it shows is what is granted.
+func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
+	au := m.auth
+	o := cli.IssueOpts{
+		Text:            strings.TrimSpace(m.value(issueLblText)),
+		Caps:            &au.Caps,
+		ScopePresent:    true,
+		Scope:           au.Scope,
+		Overrides:       au.Overrides,
+		GrantConditions: au.GrantConditions,
+		DelegateCaps:    &au.DelegateCaps,
+		DelegateScope:   &au.DelegateScope,
+		SpawnDepth:      &au.SpawnDepth,
+		MaxDescendants:  &au.MaxDescendants,
+	}
+	if m.pick >= 0 {
+		o.Proposal, o.ProposalPresent = m.pick, true
+	}
+	o.Deadline, _ = m.deadline()
+	return o
+}
+
+var issueFormTitles = map[issueFormPurpose]string{
+	issueFormNew: "issue new", issueFormEdit: "issue edit", issueFormPropose: "issue propose", issueFormDecide: "issue decide",
+}
+
+func (m *IssueFormModel) View() string {
+	var b strings.Builder
+	title := issueFormTitles[m.purpose]
+	if m.id != "" {
+		title += " " + schedShort(m.id)
+	}
+	b.WriteString(FocusedStyle.Render(title) + "\n\n")
+	if m.purpose == issueFormDecide {
+		b.WriteString(MutedStyle.Render("starts a task now: needs issue_decide and spawn") + "\n")
+	}
+	mark := func(i int) string {
+		if i == m.cur {
+			return "▸ "
+		}
+		return "  "
+	}
+	for i, r := range m.rows {
+		switch r.kind {
+		case issueRowText:
+			b.WriteString(fmt.Sprintf("%s%-9s %s\n", mark(i), r.label, r.input.View()))
+		case issueRowProposal:
+			v := "(none)"
+			if m.pick >= 0 {
+				v = fmt.Sprintf("%d: %s", m.pick, oneLineClip(m.proposals[m.pick], 60))
+			}
+			b.WriteString(fmt.Sprintf("%s%-9s ◂ %s ▸\n", mark(i), r.label, v))
+		case issueRowAuthority:
+			b.WriteString(fmt.Sprintf("%s%-9s %s %s  %s\n", mark(i), r.label, cli.CapsLabel(m.auth.Caps), cli.ScopeLabel(m.auth.Scope),
+				MutedStyle.Render("(enter: edit)")))
+		case issueRowSubmit:
+			b.WriteString(mark(i) + "[ submit ]\n")
+		}
+	}
+	if m.err != "" {
+		b.WriteString(ErrorStyle.Render(m.err) + "\n")
+	}
+	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal · enter on [ submit ] sends · esc close"))
+	w := m.w - 4
+	if w > 100 {
+		w = 100
+	}
+	if w < 40 {
+		w = 40
+	}
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Width(w).Render(b.String())
+}
+
+func oneLineClip(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// inIssueForm owns every key while the issue form is open. Enter on the
+// authority row opens the picker; enter on [ submit ] sends through the same
+// tuiVerbs / cli functions the typed verbs reach.
+func (a *App) inIssueForm(msg tea.KeyMsg) tea.Cmd {
+	if msg.Type == tea.KeyEnter && a.issueForm.AuthorityFocused() {
+		a.issueForm.Hide()
+		a.authorityPicker.SetSize(a.width, a.height)
+		a.authorityPicker.OpenIssue(a.issueForm.Authority(), a.tasks.Rows())
+		if a.client != nil {
+			return DoActionViews(a.client, "picker")
+		}
+		return nil
+	}
+	if msg.Type == tea.KeyEsc {
+		a.issueForm.Close()
+		return nil
+	}
+	if !a.issueForm.Update(msg) {
+		return nil
+	}
+	f := &a.issueForm
+	h := tuiVerbs{a}
+	var cmd tea.Cmd
+	switch f.purpose {
+	case issueFormNew:
+		cmd = h.IssueNew(f.NewAction())
+	case issueFormEdit:
+		cmd = h.IssueEdit(f.EditAction())
+	case issueFormPropose:
+		cmd = h.IssuePropose(f.ProposeAction())
+	case issueFormDecide:
+		cmd = h.issueDecideOpts(f.id, f.DecideOpts())
+	}
+	f.Close()
+	return cmd
+}

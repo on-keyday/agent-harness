@@ -52,10 +52,19 @@ type App struct {
 	schedules SchedulesModel
 	// credentials is the fourth table: the credential tasks of the snapshot.
 	credentials CredentialsModel
-	notify      NotifyModel
-	cmdresult   CmdResultModel
-	cmdline     textinput.Model
-	cmdHistory  []string
+	// issues is the issue list, a modal (Y): a fifth table would not fit the
+	// tab bar in 80 cells with its names whole (the tab-bar width test).
+	issues    IssuesModel
+	issueForm IssueFormModel
+	// issueRmID is the issue (32 hex) whose delete awaits y/n; "" = none.
+	issueRmID string
+	// issueListInFlight / issueListPending: one `issue ls` out at a time, a
+	// burst of issues.status events costs at most a second (requestIssueList).
+	issueListInFlight, issueListPending, issueListWarned bool
+	notify                                               NotifyModel
+	cmdresult                                            CmdResultModel
+	cmdline                                              textinput.Model
+	cmdHistory                                           []string
 	// cmdHistoryIndex is -1 while editing a fresh command; otherwise it points
 	// at cmdHistory while Up/Down is browsing prior entries.
 	cmdHistoryIndex int
@@ -457,6 +466,8 @@ func New(cfg Config) *App {
 		tasks:             NewTasks(),
 		schedules:         NewSchedules(),
 		credentials:       NewCredentials(),
+		issues:            NewIssues(),
+		issueForm:         NewIssueForm(),
 		detail:            NewDetailPopup(),
 		notify:            NewNotify(),
 		cmdresult:         NewCmdResult(),
@@ -660,7 +671,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.overview.IsOpen() {
 			a.rebuildOverview()
 		}
-		listCmd := a.requestScheduleList()
+		listCmd := tea.Batch(a.requestScheduleList(), a.requestIssueList())
 		if a.workspaceArmed {
 			a.workspaceArmed = false
 			return a, tea.Batch(listCmd, a.applyWorkspace(), a.advanceX11Restarts())
@@ -1320,6 +1331,11 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ")) && a.client != nil {
 			return a, a.refreshSnapshot()
 		}
+		// An issue verb changed the Issues table, and a decide started a task
+		// (its row carries issue=<id8>): the list and the snapshot both.
+		if strings.HasPrefix(msg.Verb, "issue ") && a.client != nil {
+			return a, tea.Batch(a.requestIssueList(), a.refreshSnapshot())
+		}
 		return a, nil
 	case ScheduleListMsg:
 		a.schedListInFlight = false
@@ -1334,6 +1350,15 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ScheduleShowMsg:
 		a.onScheduleShowMsg(msg)
 		return a, nil
+	case IssueListMsg:
+		return a, a.onIssueListMsg(msg)
+	case IssueShowMsg:
+		a.onIssueShowMsg(msg)
+		return a, nil
+	case IssueEventMsg:
+		// Any issue event may change the list (a filing, an edit, a decision,
+		// a close, a removal): re-read it rather than patch rows from it.
+		return a, a.requestIssueList()
 	case RestoreResultMsg:
 		if msg.Err != nil {
 			a.cmdresult.Append(ErrorStyle.Render("restore failed: " + msg.Err.Error()))
@@ -2475,6 +2500,9 @@ func (a *App) View() string {
 	if a.bgform.IsOpen() {
 		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.bgform.View())
 	}
+	if a.issueForm.IsOpen() {
+		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.issueForm.View())
+	}
 	if a.popup.IsOpen() {
 		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.popup.View())
 	}
@@ -2502,6 +2530,9 @@ func (a *App) View() string {
 	}
 	if a.authorityPicker.IsOpen() {
 		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.authorityPicker.View())
+	}
+	if a.issues.IsOpen() {
+		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.issues.ModalView(a.issueRmID))
 	}
 	if a.runnerPicker.IsOpen() {
 		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.runnerPicker.View())

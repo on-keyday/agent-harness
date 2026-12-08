@@ -501,6 +501,11 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 			fmt.Fprintf(&sb, "schedule:      %s\n", hex.EncodeToString(id.Id[:]))
 		}
 	}
+	// The issue whose decision started this task: the full id, which is what
+	// `issue show` takes. Gated on the binding existing, as schedule: is.
+	if id := cli.TaskIssueHex(&t); id != "" {
+		fmt.Fprintf(&sb, "issue:         %s\n", id)
+	}
 	if t.CreatorTaskId.Id != ([16]byte{}) {
 		fmt.Fprintf(&sb, "created by:    %s\n", hex.EncodeToString(t.CreatorTaskId.Id[:]))
 	}

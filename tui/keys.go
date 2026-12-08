@@ -40,6 +40,7 @@ type mainKeyMap struct {
 	Execs           string
 	IdleWatchers    string
 	CapsAudit       string
+	Issues          string
 	FinishedAll     string
 	FilePicker      string
 	Git             string
@@ -105,6 +106,7 @@ var mainKeys = mainKeyMap{
 	Execs:           "e",
 	IdleWatchers:    "I",
 	CapsAudit:       "i",
+	Issues:          "Y",
 	FinishedAll:     "H",
 	FilePicker:      "F",
 	Git:             "G",
@@ -466,6 +468,8 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.Execs}, Scope: scopeGlobal, Do: (*App).onExecs, Short: "e execs", Long: "running-exec list (t taps the selected row's stdin/stdout/stderr, x kills)"},
 	{Keys: []string{mainKeys.IdleWatchers}, Scope: scopeGlobal, Do: (*App).onIdleWatchers, Short: "I watchers", Long: "armed await-idle watchers (x kills the selected row)"},
 	{Keys: []string{mainKeys.CapsAudit}, Scope: scopeGlobal, Do: (*App).onCapsAudit, Short: "i caps audit", Long: "who holds which capability (enter expands / opens re-grant, a ended, e empty bits)"},
+	{Keys: []string{mainKeys.Issues}, Scope: scopeGlobal, Do: (*App).onIssues, Short: "Y issues",
+		Long: "the issue list (modal): file one (N), decide one (enter: pick a proposal and/or type text — this STARTS a task), edit (E), propose (p), close (c), reopen (r), delete (x), detail (d)"},
 	{Keys: []string{mainKeys.Help}, Scope: scopeGlobal, Long: "this key list"},
 	{Keys: []string{mainKeys.Quit}, Scope: scopeGlobal, Long: "quit"},
 }

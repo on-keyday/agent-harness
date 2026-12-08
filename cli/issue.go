@@ -626,11 +626,17 @@ func IssueDecideWith(ctx context.Context, c *Client, a verb.IssueDecideAction, o
 	if err != nil {
 		return fmt.Errorf("issue decide: %w", err)
 	}
-	task, err := c.IssueDecide(ctx, a.ID, o)
+	return IssueDecideOptsWith(ctx, c, a.ID, o, out)
+}
+
+// IssueDecideOptsWith is IssueDecideWith for a caller that already holds the
+// options (the TUI's decision form builds them from its authority picker).
+func IssueDecideOptsWith(ctx context.Context, c *Client, id string, o IssueOpts, out io.Writer) error {
+	task, err := c.IssueDecide(ctx, id, o)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "issue decide %s: started task %s (the issue is running until it ends)\n", a.ID, task)
+	fmt.Fprintf(out, "issue decide %s: started task %s (the issue is running until it ends)\n", id, task)
 	return nil
 }
 
@@ -728,6 +734,9 @@ func issueAgo(ns uint64, now time.Time) string {
 	}
 	return AgeStr(uint64(d / time.Millisecond))
 }
+
+// IssueAgo is the age cell `issue ls` prints, for the TUI's table.
+func IssueAgo(ns uint64, now time.Time) string { return issueAgo(ns, now) }
 
 // IssueStateWord is an issue's state as `issue ls` prints it: open, running,
 // or closed with its reason (closed:task_succeeded, closed:dropped, …).

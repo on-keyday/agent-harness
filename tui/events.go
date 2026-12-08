@@ -112,6 +112,33 @@ func SubscribeRunnerStatus(ctx context.Context, c *cli.Client, program *tea.Prog
 	})
 }
 
+// DecodeIssueStatus decodes an IssueStatusEvent payload.
+func DecodeIssueStatus(payload []byte) (protocol.IssueStatusEvent, error) {
+	var ev protocol.IssueStatusEvent
+	if _, err := ev.Decode(payload); err != nil {
+		return protocol.IssueStatusEvent{}, fmt.Errorf("decode IssueStatusEvent: %w", err)
+	}
+	return ev, nil
+}
+
+// IssueEventMsg is one issues.status event: an issue was filed, edited,
+// decided, closed or removed. The list is re-read, not patched from it.
+type IssueEventMsg struct {
+	Event protocol.IssueStatusEvent
+}
+
+// SubscribeIssueStatus mirrors SubscribeTaskStatus for the issues.status topic.
+func SubscribeIssueStatus(ctx context.Context, c *cli.Client, program *tea.Program) {
+	subscribeAndStream(ctx, c, topics.IssuesStatus(), program, func(payload []byte) tea.Msg {
+		ev, err := DecodeIssueStatus(payload)
+		if err != nil {
+			slog.Warn("decode issue event", "err", err)
+			return nil
+		}
+		return IssueEventMsg{Event: ev}
+	})
+}
+
 // DecodeConnStatus decodes a ConnStatusEvent payload.
 func DecodeConnStatus(payload []byte) (protocol.ConnStatusEvent, error) {
 	var ev protocol.ConnStatusEvent

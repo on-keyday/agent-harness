@@ -27,6 +27,8 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.schedDeleteID != "" }, (*App).inSchedDeleteConfirm},
 	// A pending credential revoke, likewise: asked from the main view.
 	{func(a *App) bool { return a.credRevokeID != "" }, (*App).inCredRevokeConfirm},
+	// A pending issue delete, likewise: asked from the issues table.
+	{func(a *App) bool { return a.issueRmID != "" }, (*App).inIssueRmConfirm},
 	// A pending runner kick, likewise: asked from the runners table.
 	{func(a *App) bool { return a.kickAsk != nil }, (*App).inKickConfirm},
 	// A pending D restart, likewise: asked from the main view.
@@ -49,6 +51,7 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.forwardsModal.IsOpen() }, (*App).inForwardsModal},
 	// Opened from the grid (E) and drawn over it, so it comes first.
 	{func(a *App) bool { return a.bgform.IsOpen() }, (*App).inBgForm},
+	{func(a *App) bool { return a.issueForm.IsOpen() }, (*App).inIssueForm},
 	{func(a *App) bool { return a.grid.IsOpen() }, (*App).inGrid},
 	{func(a *App) bool { return a.chat.IsOpen() }, (*App).inChat},
 	{func(a *App) bool { return a.boardModal.IsOpen() }, (*App).inBoardModal},
@@ -59,6 +62,9 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.popup.IsOpen() }, (*App).inSubmitPopup},
 	{func(a *App) bool { return a.workspacePicker.IsOpen() }, (*App).inWorkspacePicker},
 	{func(a *App) bool { return a.authorityPicker.IsOpen() }, (*App).inAuthorityPicker},
+	// The issue list: the issue form and the authority picker are opened from
+	// it and drawn over it, so they come first.
+	{func(a *App) bool { return a.issues.IsOpen() }, (*App).inIssuesModal},
 	{func(a *App) bool { return a.runnerPicker.IsOpen() }, (*App).inRunnerPicker},
 	{func(a *App) bool { return a.forwardPicker.IsOpen() }, (*App).inForwardPicker},
 	{func(a *App) bool { return a.watchPicker.IsOpen() }, (*App).inWatchPicker},
@@ -959,8 +965,11 @@ func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 	switch {
 	case msg.Type == tea.KeyEsc:
 		a.authorityPicker.Close()
-		if a.authorityPicker.Mode() == PickerModeSchedule {
+		switch a.authorityPicker.Mode() {
+		case PickerModeSchedule:
 			a.bgform.Show() // back to the form, its authority as it was
+		case PickerModeIssue:
+			a.issueForm.Show()
 		}
 		return nil
 	case msg.Type == tea.KeyUp:
@@ -1050,6 +1059,21 @@ func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 		depth, maxDesc, limitsChanged := a.authorityPicker.Limits()
 		mode, target := a.authorityPicker.Mode(), a.authorityPicker.TargetID()
 		a.authorityPicker.Close()
+		if mode == PickerModeIssue {
+			sc, err := cli.ParseScope(spec)
+			if err != nil {
+				a.cmdresult.Append(ErrorStyle.Render("scope: " + err.Error()))
+				a.issueForm.Show()
+				return nil
+			}
+			a.issueForm.SetAuthority(Authority{Caps: caps, Scope: sc, Overrides: overrides, GrantConditions: grantConds,
+				DelegateCaps: dcaps, DelegateScope: dscope, SpawnDepth: depth, MaxDescendants: maxDesc})
+			for _, r := range removed {
+				a.cmdresult.Append(WarnStyle.Render("decision authority: dropped override " + r))
+			}
+			a.issueForm.Show()
+			return nil
+		}
 		if mode == PickerModeSchedule {
 			sc, err := cli.ParseScope(spec)
 			if err != nil {

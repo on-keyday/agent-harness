@@ -121,6 +121,9 @@ const (
 	// PickerModeSchedule edits the schedule form's authority (its authority
 	// row): as PickerModeSession, but apply hands it back to the form.
 	PickerModeSchedule
+	// PickerModeIssue edits the issue decision form's authority: as
+	// PickerModeSchedule, but apply hands it back to that form.
+	PickerModeIssue
 )
 
 type pickerRowKind int
@@ -189,6 +192,11 @@ func (m *AuthorityPickerModel) OpenSession(defaults Authority, tasks []protocol.
 // OpenSchedule opens the picker on a schedule form's authority.
 func (m *AuthorityPickerModel) OpenSchedule(au Authority, tasks []protocol.TaskInfo) {
 	m.openAuthority(PickerModeSchedule, au, tasks)
+}
+
+// OpenIssue opens the picker on an issue decision form's authority.
+func (m *AuthorityPickerModel) OpenIssue(au Authority, tasks []protocol.TaskInfo) {
+	m.openAuthority(PickerModeIssue, au, tasks)
 }
 
 func (m *AuthorityPickerModel) openAuthority(mode AuthorityPickerMode, defaults Authority, tasks []protocol.TaskInfo) {
@@ -589,7 +597,7 @@ func (m *AuthorityPickerModel) delegLabel() string {
 
 func (m *AuthorityPickerModel) Result() (caps protocol.Capability, scopeSpec string, cascade, keepConns bool) {
 	spec := m.scopeSpec()
-	if m.mode == PickerModeSession || m.mode == PickerModeSchedule {
+	if m.mode == PickerModeSession || m.mode == PickerModeSchedule || m.mode == PickerModeIssue {
 		return m.caps, spec, false, false
 	}
 	return m.caps, spec, m.cascade, m.keepConns
@@ -684,6 +692,8 @@ func (m *AuthorityPickerModel) View() string {
 		title = "set parent of " + m.targetHex[:8]
 	case PickerModeSchedule:
 		title = "schedule authority (enter: back to the form with it)"
+	case PickerModeIssue:
+		title = "decision authority (enter: back to the form with it)"
 	}
 
 	// The popup's width depends only on the terminal, never on the content:

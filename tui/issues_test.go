@@ -1,0 +1,234 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+func issueFixRow(b byte, title string, st protocol.IssueState, why protocol.IssueCloseReason) protocol.IssueRow {
+	r := protocol.IssueRow{Id: protocol.IssueID{Id: [16]byte{b, b, b, b}}, IssueState: st, CloseReason: why}
+	r.SetTitle([]byte(title))
+	r.SetRepo([]byte("/r"))
+	return r
+}
+
+func issueFixDetail(b byte, proposals ...string) protocol.IssueDetail {
+	d := protocol.IssueDetail{Row: issueFixRow(b, "flaky TestX", protocol.IssueState_Open, protocol.IssueCloseReason_None)}
+	for _, p := range proposals {
+		d.Proposals = append(d.Proposals, protocol.IssueProposal{TextLen: uint16(len(p)), Text: []byte(p)})
+	}
+	d.ProposalsLen = uint8(len(proposals))
+	return d
+}
+
+func issuesApp(t *testing.T, rows ...protocol.IssueRow) *App {
+	t.Helper()
+	a := oneTableApp(160, 40)
+	a.Update(IssueListMsg{Rows: rows})
+	a = press(t, a, runes("Y"))
+	if !a.issues.IsOpen() {
+		t.Fatal("Y did not open the issue list")
+	}
+	return a
+}
+
+// The modal names every state in the words `issue ls` uses; a closed issue
+// carries its reason, and a count of zero is printed as 0, not left blank.
+func TestIssuesTableRendersStates(t *testing.T) {
+	a := issuesApp(t,
+		issueFixRow(1, "open one", protocol.IssueState_Open, protocol.IssueCloseReason_None),
+		issueFixRow(2, "running one", protocol.IssueState_Running, protocol.IssueCloseReason_None),
+		issueFixRow(3, "done one", protocol.IssueState_Closed, protocol.IssueCloseReason_TaskSucceeded),
+		issueFixRow(4, "dropped one", protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped),
+	)
+	v := a.issues.ModalView("")
+	for _, want := range []string{
+		cli.IssueStateWord(protocol.IssueState_Open, protocol.IssueCloseReason_None),
+		cli.IssueStateWord(protocol.IssueState_Running, protocol.IssueCloseReason_None),
+		cli.IssueStateWord(protocol.IssueState_Closed, protocol.IssueCloseReason_TaskSucceeded),
+		cli.IssueStateWord(protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped),
+		"open one", "dropped one", "01010101",
+	} {
+		if !strings.Contains(v, want) {
+			t.Errorf("issue list lacks %q:\n%s", want, v)
+		}
+	}
+	if !strings.Contains(a.View(), "Issues") {
+		t.Error("the modal is not what the screen shows")
+	}
+	// Esc closes it, and the tab bar never gained a fifth name.
+	a = press(t, a, tea.KeyMsg{Type: tea.KeyEsc})
+	if a.issues.IsOpen() {
+		t.Error("esc left the issue list open")
+	}
+	if strings.Contains(tableStrip(focusTasks, focusTasks, nil), "Issues") {
+		t.Error("the tab bar names Issues: it must stay four tables in 80 cells")
+	}
+}
+
+func decideForm(au Authority, proposals ...string) IssueFormModel {
+	f := NewIssueForm()
+	f.OpenIssueDecide(issueFixDetail(9, proposals...), au)
+	return f
+}
+
+func typeIntoIssueForm(f *IssueFormModel, s string) {
+	for _, r := range s {
+		f.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+}
+
+// Pick proposal 1 with →, add text, leave the deadline, and submit: the
+// options carry the proposal (present, as number 1), the text, the deadline and
+// the authority the form showed.
+func TestIssueDecideFormSubmitsProposalAndText(t *testing.T) {
+	au := Authority{Caps: protocol.Capability_Spawn, Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}}
+	f := decideForm(au, "retry it", "pin the seed")
+	f.Update(tea.KeyMsg{Type: tea.KeyRight}) // 0
+	f.Update(tea.KeyMsg{Type: tea.KeyRight}) // 1
+	f.Update(tea.KeyMsg{Type: tea.KeyTab})   // text
+	typeIntoIssueForm(&f, "and add a test")
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // deadline (default 1h)
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // authority
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // submit
+	if !f.Update(tea.KeyMsg{Type: tea.KeyEnter}) {
+		t.Fatalf("enter on [ submit ] did not submit; err=%q", f.err)
+	}
+	o := f.DecideOpts()
+	if !o.ProposalPresent || o.Proposal != 1 {
+		t.Errorf("proposal = %d present=%v, want 1 present", o.Proposal, o.ProposalPresent)
+	}
+	if o.Text != "and add a test" {
+		t.Errorf("text = %q", o.Text)
+	}
+	if o.Deadline != time.Hour {
+		t.Errorf("deadline = %s, want 1h", o.Deadline)
+	}
+	if o.Caps == nil || *o.Caps != protocol.Capability_Spawn {
+		t.Errorf("caps = %v, want the form's authority", o.Caps)
+	}
+}
+
+// A decision that names nothing starts nothing: the form refuses it, and
+// proposal 0 is a choice that must not be confused with "none".
+func TestIssueDecideFormRefusesNothingAndKeepsProposalZero(t *testing.T) {
+	f := decideForm(Authority{}, "retry it")
+	if err := f.Check(); err == nil {
+		t.Error("a decision naming no proposal and no text passed Check")
+	}
+	f.Update(tea.KeyMsg{Type: tea.KeyRight}) // proposal 0
+	if err := f.Check(); err != nil {
+		t.Errorf("proposal 0 alone was refused: %v", err)
+	}
+	if o := f.DecideOpts(); !o.ProposalPresent || o.Proposal != 0 {
+		t.Errorf("proposal 0 became %d present=%v", o.Proposal, o.ProposalPresent)
+	}
+	f.Update(tea.KeyMsg{Type: tea.KeyRight}) // wraps to none
+	if o := f.DecideOpts(); o.ProposalPresent {
+		t.Error("→ past the last proposal did not return to none")
+	}
+}
+
+// D23: the form starts from the authority `session new` would grant — whatever
+// the picker's session default is now — not from a hidden second default.
+func TestIssueDecideFormDefaultAuthorityEqualsNewSessionDefault(t *testing.T) {
+	a := issuesApp(t, issueFixRow(1, "x", protocol.IssueState_Open, protocol.IssueCloseReason_None))
+	a.sessionCaps = protocol.Capability_Spawn | protocol.Capability_FileRead
+	a.sessionScope = protocol.TaskScope{Base: protocol.ScopeBase_Subtree}
+	want := a.authority()
+	m, _ := a.Update(IssueShowMsg{ID: "01010101", Purpose: issueFormDecide, Detail: issueFixDetail(1, "retry it")})
+	a = m.(*App)
+	if !a.issueForm.IsOpen() {
+		t.Fatal("the decision form did not open")
+	}
+	got := a.issueForm.Authority()
+	if got.Caps != want.Caps || got.Scope.Base != want.Scope.Base ||
+		got.DelegateCaps != want.DelegateCaps {
+		t.Errorf("decision form authority = %+v, want the session default %+v", got, want)
+	}
+	if o := a.issueForm.DecideOpts(); o.Caps == nil || *o.Caps != want.Caps {
+		t.Errorf("the request would carry caps %v, want %v", o.Caps, want.Caps)
+	}
+}
+
+// Submitting through the App reaches issue decide's own cli function; with no
+// client it says so rather than doing nothing.
+func TestIssueDecideSubmitGoesThroughTheVerb(t *testing.T) {
+	a := issuesApp(t, issueFixRow(1, "x", protocol.IssueState_Open, protocol.IssueCloseReason_None))
+	m, _ := a.Update(IssueShowMsg{ID: "01010101", Purpose: issueFormDecide, Detail: issueFixDetail(1, "retry it")})
+	a = m.(*App)
+	a = press(t, a, tea.KeyMsg{Type: tea.KeyRight}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
+		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
+	if a.issueForm.IsOpen() {
+		t.Fatalf("the form stayed open after submit: %s", a.issueForm.err)
+	}
+	if got := strings.Join(a.cmdresult.lines, "\n"); !strings.Contains(got, "issue decide: not connected") {
+		t.Errorf("no verb result line; cmdresult:\n%s", got)
+	}
+}
+
+// issues.status events and issue verbs re-read the list, one in flight at a
+// time; a burst costs one more list, whose answer is the later one.
+func TestIssuesRefreshOnIssueChangedEvent(t *testing.T) {
+	a := oneTableApp(160, 40)
+	a.client = &cli.Client{}
+	_, cmd := a.Update(IssueEventMsg{Event: protocol.IssueStatusEvent{Kind: protocol.StatusEventKind_IssueChanged}})
+	if cmd == nil || !a.issueListInFlight {
+		t.Fatal("an issue event requested no list")
+	}
+	_, cmd = a.Update(IssueEventMsg{Event: protocol.IssueStatusEvent{Kind: protocol.StatusEventKind_IssueChanged}})
+	if cmd != nil || !a.issueListPending {
+		t.Fatalf("a second event while one list is out: cmd=%v pending=%v, want a follow-up marked", cmd != nil, a.issueListPending)
+	}
+	_, cmd = a.Update(IssueListMsg{Rows: []protocol.IssueRow{issueFixRow(5, "later", protocol.IssueState_Open, protocol.IssueCloseReason_None)}})
+	if cmd == nil || a.issueListPending {
+		t.Fatal("the answer did not start the follow-up list")
+	}
+	if got := a.issues.SelectedID(); !strings.HasPrefix(got, "05050505") {
+		t.Errorf("the table did not take the answer: selected %q", got)
+	}
+	a.Update(IssueListMsg{})
+	if a.issueListInFlight {
+		t.Error("a list is still marked in flight after its answer")
+	}
+}
+
+// x only ASKS; any other key — q included — keeps the issue, y deletes.
+func TestIssueRmAsksConfirmation(t *testing.T) {
+	a := issuesApp(t, issueFixRow(1, "x", protocol.IssueState_Open, protocol.IssueCloseReason_None))
+	a.client = &cli.Client{}
+	a = press(t, a, runes("x"))
+	if a.issueRmID == "" || !strings.Contains(a.issues.ModalView(a.issueRmID), "delete it?") {
+		t.Fatalf("x did not ask: id=%q", a.issueRmID)
+	}
+	a = press(t, a, runes("q"))
+	if a.issueRmID != "" || !a.issues.IsOpen() {
+		t.Fatalf("q after the question: id=%q open=%v, want the issue kept and the modal still open", a.issueRmID, a.issues.IsOpen())
+	}
+	a = press(t, a, runes("x"))
+	m, cmd := a.Update(runes("y"))
+	a = m.(*App)
+	if a.issueRmID != "" || cmd == nil {
+		t.Fatalf("y after the question: id=%q cmd=%v, want the delete sent", a.issueRmID, cmd != nil)
+	}
+}
+
+// The task's d popup names the issue that started it (and an unbound task
+// names none), as it names its schedule.
+func TestTaskRowNamesItsIssue(t *testing.T) {
+	tk := liveTask(7, 0, 0)
+	if strings.Contains(formatTaskDetail(tk, nil), "issue:") {
+		t.Fatal("a task no issue started must not name one")
+	}
+	id := protocol.IssueID{Id: [16]byte{0xab, 0xcd}}
+	tk.SetIssuePresent(true)
+	tk.SetIssueId(id)
+	if got := formatTaskDetail(tk, nil); !strings.Contains(got, "issue:         abcd") {
+		t.Errorf("task detail lacks its issue:\n%s", got)
+	}
+}

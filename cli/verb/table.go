@@ -3696,7 +3696,7 @@ var Verbs = []VerbSpec{
 		Path: []string{"issue", "new"}, CmdlineSurfaces: CLI | TUI | WebUI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueNew},
 		WebUIDispatch: WebUIDispatch{Fn: "issueNew"},
-		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:OpenIssueNew"}, {Surface: WebUI, At: "webui/index.html#compose-issue"}},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#compose-issue"}},
 		Notes: []string{
 			"file an issue into the server's list (at most 200; `issue rm` a closed one when it is full). Needs the issue_edit capability. Filing starts nothing: an operator or a task holding issue_decide and spawn answers it with `issue decide`",
 			"--key makes filing idempotent: a key the list already holds answers `exists` with that issue's id (or none, when the issue is outside your reach) and files nothing",
@@ -3713,7 +3713,7 @@ var Verbs = []VerbSpec{
 		Path: []string{"issue", "edit"}, CmdlineSurfaces: CLI | TUI | WebUI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueEdit},
 		WebUIDispatch: WebUIDispatch{Fn: "issueEdit"},
-		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:OpenIssueEdit"}, {Surface: WebUI, At: "webui/index.html#issues-modal-edit"}},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal-edit"}},
 		Notes: []string{
 			"change an open issue's title, body, repo or agent: only the flags named are changed; the key never changes. Needs issue_edit",
 		},
@@ -3728,7 +3728,7 @@ var Verbs = []VerbSpec{
 		Path: []string{"issue", "propose"}, CmdlineSurfaces: CLI | TUI | WebUI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssuePropose},
 		WebUIDispatch: WebUIDispatch{Fn: "issuePropose"},
-		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:OpenIssuePropose"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
 			"add an approach to an open issue, for the decider to choose by number (at most 8 per issue). Needs issue_edit",
 		},
@@ -3742,7 +3742,7 @@ var Verbs = []VerbSpec{
 		Path: []string{"issue", "decide"}, CmdlineSurfaces: CLI | TUI | WebUI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueDecide},
 		WebUIDispatch: WebUIDispatch{Fn: "issueDecide"},
-		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:OpenIssueDecide"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
 			"answer an open issue by choosing a proposal (--proposal N) and/or writing free text (--text): this starts a task now, in the issue's repo with its agent, as a background run (--deadline, default 1h) and returns the task's id. The issue is running until the task ends, then closes as task_succeeded, task_failed or task_cancelled",
 			"needs issue_decide and spawn. The started task holds only what you grant by --caps / --scope / --scope-for / --delegate-*, bounded by yours; naming none grants none. The task that filed the issue, and its descendants, cannot decide it",

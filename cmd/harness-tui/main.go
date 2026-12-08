@@ -141,6 +141,7 @@ func main() {
 				// event can fall between the snapshot and the subscription.
 				go tui.SubscribeTaskStatus(runCtx, handle.C, program)
 				go tui.SubscribeRunnerStatus(runCtx, handle.C, program)
+				go tui.SubscribeIssueStatus(runCtx, handle.C, program)
 				go tui.SubscribeNotifications(runCtx, handle.C, program)
 				go tui.SubscribeConnStatus(runCtx, handle.C, program)
 				go tui.SubscribeForwardStatus(runCtx, handle.C, program)
