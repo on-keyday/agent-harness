@@ -64,6 +64,10 @@ type TaskHandler struct {
 	// internal_error.
 	Sched *ScheduleOps
 
+	// Issues is the issue verbs' reach into the server (the issue tracker);
+	// nil on a handler built without a Server.
+	Issues *IssueOps
+
 	// runWatchSet holds the background run watchers (run_watch.go).
 	runWatchOnce sync.Once
 	runWatchSet  *runWatchers

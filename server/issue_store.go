@@ -280,6 +280,36 @@ func (st *IssueStore) Update(id string, f func(*Issue) error) error {
 	return nil
 }
 
+// UpdateRunningFor runs f on the issue that is running task taskID (state
+// running, taskID its newest task), then saves when f reports a change; a
+// failed save restores the issue. It returns the issue's id, "" when none
+// matches. Like Update, f runs under the store lock and must not call a store
+// method.
+func (st *IssueStore) UpdateRunningFor(taskID string, f func(*Issue) bool) (id string, err error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for k, i := range st.m {
+		if i.State == protocol.IssueState_Running && len(i.TaskIDs) > 0 && i.TaskIDs[len(i.TaskIDs)-1] == taskID {
+			id = k
+			break
+		}
+	}
+	if id == "" {
+		return "", nil
+	}
+	prev := st.m[id]
+	cur := prev.clone()
+	if !f(&cur) {
+		return id, nil
+	}
+	st.m[id] = cur
+	if err := st.saveLocked(); err != nil {
+		st.m[id] = prev
+		return id, err
+	}
+	return id, nil
+}
+
 // Remove deletes the issue and saves; a failed save restores it.
 func (st *IssueStore) Remove(id string) error {
 	st.mu.Lock()

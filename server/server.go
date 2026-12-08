@@ -85,6 +85,10 @@ type Config struct {
 	// <data-dir>/schedules.json). nil → New starts an empty in-memory set.
 	Schedules *ScheduleStore
 
+	// Issues is the set of issues (harness-server loads <data-dir>/issues.json).
+	// nil → New starts an empty in-memory set.
+	Issues *IssueStore
+
 	// RunnerDials is the set of runners this server keeps dialing
 	// (harness-server loads <data-dir>/runner-dials.json). nil → New starts an
 	// empty in-memory set.
@@ -148,6 +152,7 @@ type Server struct {
 
 	// sched is the schedule firing machinery (server/schedule_fire.go).
 	sched scheduleRuntime
+	iss   issueRuntime
 
 	// Board is the agentboard instance, wired in by the server binary (Task 9).
 	// When nil, agent_message payloads are ignored silently.
@@ -279,6 +284,9 @@ func New(cfg Config) *Server {
 	if cfg.Schedules == nil {
 		cfg.Schedules, _ = LoadScheduleStore("")
 	}
+	if cfg.Issues == nil {
+		cfg.Issues, _ = LoadIssueStore("")
+	}
 	if cfg.RunnerDials == nil {
 		cfg.RunnerDials, _ = LoadRunnerDialStore("")
 	}
@@ -358,6 +366,10 @@ func New(cfg Config) *Server {
 		Sched: &ScheduleOps{
 			Store: cfg.Schedules, Fire: s.fireScheduleChecked, Poke: s.pokeSchedules,
 			Lock: s.sched.firingMutex, Ready: s.sched.started.Load, Now: s.sched.now,
+		},
+		Issues: &IssueOps{
+			Store: cfg.Issues, Lock: s.iss.lock, Now: s.iss.now, Ready: s.iss.started.Load,
+			OnChanged: s.issueChanged, Decide: s.decideIssue,
 		},
 		RingBufferSize: int(cfg.DetachRingBufferSize),
 		Records:        records,
@@ -610,6 +622,8 @@ func New(cfg Config) *Server {
 		// Schedule history (S-D7): outside the TaskStore's lock, which every
 		// caller of this closure has released.
 		s.scheduleTaskEvent(ev)
+		// Issues: an ended task closes the issue it was started for.
+		s.issueTaskEvent(ev)
 		payload := ev.MustAppend(nil)
 		// A task that ended or was forgotten will write no more progress:
 		// end its progress watchers rather than leave them armed forever.
@@ -1079,6 +1093,8 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 	// Schedules (pillar S): settle and run what was missed, then the loop.
 	s.startSchedules()
 	go s.runSchedules(ctx)
+	// Issues: settle a decision a crash cut short, then accept decides.
+	s.startIssues()
 
 	// PTY records (pillar A, A1): close the open segment of every run a
 	// crash or a non-held stop left open, then expire records by retention.

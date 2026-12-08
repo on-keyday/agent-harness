@@ -134,6 +134,17 @@ const serverKeyFileName = "server-key"
 const runnerKeysFileName = "runner-keys.json"
 
 const schedulesFileName = "schedules.json"
+const issuesFileName = "issues.json"
+
+// loadIssues reads <data-dir>/issues.json. A file that does not parse is a
+// startup error. With no data dir the set lives in memory only.
+func loadIssues(dataDir string) (*server.IssueStore, error) {
+	if dataDir == "" {
+		slog.Warn("no --data-dir: issues will not survive a restart")
+		return server.LoadIssueStore("")
+	}
+	return server.LoadIssueStore(filepath.Join(dataDir, issuesFileName))
+}
 
 // loadSchedules reads <data-dir>/schedules.json. A file that does not parse
 // is a startup error. With no data dir the set lives in memory only.
@@ -346,6 +357,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
 		os.Exit(1)
 	}
+	issues, err := loadIssues(*dataDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
+		os.Exit(1)
+	}
 	runnerDials, err := loadRunnerDials(*dataDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
@@ -404,6 +420,7 @@ func main() {
 		RunnerKeys:           runnerKeys,
 		Actions:              actions,
 		Schedules:            schedules,
+		Issues:               issues,
 		RunnerDials:          runnerDials,
 		WebUIFS:              webUIFS,
 		WebUINoCache:         webUINoCache,
