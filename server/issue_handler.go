@@ -1,0 +1,704 @@
+package server
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math"
+	"path"
+	"time"
+
+	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/objtrsf/objproto"
+)
+
+// The nine issue verbs (docs/superpowers/specs/2026-12-09-issue-tracker-design.md):
+// new, edit, propose, decide, close, reopen, rm, ls, show. The start machinery
+// is issue_start.go; this file is what a caller may ask of the tracker.
+//
+// The central gate (authority.RequestNeed) has already checked the bits: the
+// filer's verbs need issue_edit, decide needs issue_decide and spawn, ls and
+// show need either issue bit. What is left here is reach (D21): the operator
+// sees every issue, a task sees the issues its own subtree filed and nothing
+// else, and an issue out of reach answers no_such_issue, never a denial.
+
+// issueBodyReadMax bounds one IssueBody stream: the limits at four UTF-8 bytes
+// a code point (title, body, key, text, eight proposals) come to about 54 KB.
+const issueBodyReadMax = 64 << 10
+
+func issueRefusal(st protocol.IssueStatus, format string, args ...any) protocol.IssueResponse {
+	r := protocol.IssueResponse{Status: st}
+	if format != "" {
+		r.SetMessage([]byte(fmt.Sprintf(format, args...)))
+	}
+	return r
+}
+
+func issueIDFromHex(idHex string) protocol.IssueID {
+	var id protocol.IssueID
+	raw, _ := hex.DecodeString(idHex)
+	copy(id.Id[:], raw)
+	return id
+}
+
+func issueHexOf(id protocol.IssueID) string { return hex.EncodeToString(id.Id[:]) }
+
+func issueOK(i Issue) protocol.IssueResponse {
+	return protocol.IssueResponse{Status: protocol.IssueStatus_Ok, Id: issueIDFromHex(i.ID), IssueState: i.State}
+}
+
+func (o *IssueOps) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
+}
+
+func (o *IssueOps) changed(id string) {
+	if o.OnChanged != nil {
+		o.OnChanged(id)
+	}
+}
+
+func (o *IssueOps) ready() bool { return o.Ready == nil || o.Ready() }
+
+// handleIssue dispatches the nine kinds. The kinds that carry a body read it
+// from its payload stream off the receive loop, as a schedule's prompt is read.
+func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.TaskControlRequest) {
+	kind := req.Header.Kind
+	deny := func(c protocol.Capability) {
+		h.denyTaskControl(conn, kind, req.Header.RequestId, c)
+	}
+	send := func(r protocol.IssueResponse) {
+		resp := protocol.TaskControlResponse{Kind: kind, RequestId: req.Header.RequestId}
+		switch kind {
+		case protocol.TaskControlKind_IssueNew:
+			resp.SetIssueNew(r)
+		case protocol.TaskControlKind_IssueEdit:
+			resp.SetIssueEdit(r)
+		case protocol.TaskControlKind_IssuePropose:
+			resp.SetIssuePropose(r)
+		case protocol.TaskControlKind_IssueDecide:
+			resp.SetIssueDecide(r)
+		case protocol.TaskControlKind_IssueClose:
+			resp.SetIssueClose(r)
+		case protocol.TaskControlKind_IssueReopen:
+			resp.SetIssueReopen(r)
+		case protocol.TaskControlKind_IssueRm:
+			resp.SetIssueRm(r)
+		case protocol.TaskControlKind_IssueList:
+			resp.SetIssueList(r)
+		case protocol.TaskControlKind_IssueShow:
+			resp.SetIssueShow(r)
+		}
+		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+	}
+	empty := func() {
+		discardPayloadStreams(conn, req)
+		send(issueRefusal(protocol.IssueStatus_InternalError, "empty request"))
+	}
+	if h.Issues == nil || h.Issues.Store == nil {
+		discardPayloadStreams(conn, req)
+		send(issueRefusal(protocol.IssueStatus_InternalError, "this server keeps no issues"))
+		return
+	}
+	switch kind {
+	case protocol.TaskControlKind_IssueNew:
+		r := req.IssueNew()
+		if r == nil {
+			empty()
+			return
+		}
+		repo, agent := optString(r.RepoPresent(), r.RepoPath()), optString(r.AgentPresent(), r.AgentProfile())
+		h.withIssueBody(conn, r.BodyStreamId, send, func(body *protocol.IssueBody) {
+			send(h.issueNew(who, repo, agent, body))
+		})
+	case protocol.TaskControlKind_IssueEdit:
+		r := req.IssueEdit()
+		if r == nil {
+			empty()
+			return
+		}
+		id := r.Id
+		repo, agent := optString(r.RepoPresent(), r.RepoPath()), optString(r.AgentPresent(), r.AgentProfile())
+		h.withIssueBody(conn, r.BodyStreamId, send, func(body *protocol.IssueBody) {
+			send(h.issueEdit(who, id, repo, agent, body))
+		})
+	case protocol.TaskControlKind_IssuePropose:
+		r := req.IssuePropose()
+		if r == nil {
+			empty()
+			return
+		}
+		id := r.Id
+		h.withIssueBody(conn, r.BodyStreamId, send, func(body *protocol.IssueBody) {
+			send(h.issuePropose(who, id, body))
+		})
+	case protocol.TaskControlKind_IssueDecide:
+		r := req.IssueDecide()
+		if r == nil {
+			empty()
+			return
+		}
+		// The decoded frame is borrowed; a re-decoded copy owns its bytes.
+		var own protocol.IssueDecideRequest
+		if err := own.DecodeExactCopy(r.MustAppend(nil)); err != nil {
+			discardPayloadStreams(conn, req)
+			send(issueRefusal(protocol.IssueStatus_InternalError, "decide: %v", err))
+			return
+		}
+		h.withIssueDecideBodies(conn, &own, send, func(text string, conds protocol.GrantConditions) {
+			resp, c := h.issueDecide(who, own.Id, &own, text, conds)
+			if c != 0 {
+				deny(c)
+				return
+			}
+			send(resp)
+		})
+	case protocol.TaskControlKind_IssueClose:
+		if r := req.IssueClose(); r != nil {
+			send(h.issueClose(who, r.Id))
+			return
+		}
+		empty()
+	case protocol.TaskControlKind_IssueReopen:
+		if r := req.IssueReopen(); r != nil {
+			send(h.issueReopen(who, r.Id))
+			return
+		}
+		empty()
+	case protocol.TaskControlKind_IssueRm:
+		if r := req.IssueRm(); r != nil {
+			send(h.issueRm(who, r.Id))
+			return
+		}
+		empty()
+	case protocol.TaskControlKind_IssueList:
+		body := h.issueListBody(who)
+		respondWithBody(conn, "issue list", &body, func(streamID uint64) {
+			send(protocol.IssueResponse{Status: protocol.IssueStatus_Ok, StreamId: streamID})
+		})
+	case protocol.TaskControlKind_IssueShow:
+		r := req.IssueShow()
+		if r == nil {
+			empty()
+			return
+		}
+		detail, refusal := h.issueDetail(who, r.Id)
+		if refusal != nil {
+			send(*refusal)
+			return
+		}
+		id := r.Id
+		respondWithBody(conn, "issue detail", detail, func(streamID uint64) {
+			send(protocol.IssueResponse{Status: protocol.IssueStatus_Ok, StreamId: streamID, Id: id, IssueState: detail.Row.IssueState})
+		})
+	}
+}
+
+// optString is a presence-gated optional text field of a request; nil when absent.
+func optString(present bool, v *[]uint8) *string {
+	if !present || v == nil {
+		return nil
+	}
+	s := string(*v)
+	return &s
+}
+
+// issueLimitOf is the limit CheckIssueBody enforced on field, for the message.
+func issueLimitOf(field string) int {
+	switch field {
+	case "title":
+		return protocol.IssueTitleMax
+	case "body":
+		return protocol.IssueBodyMax
+	case "key":
+		return protocol.IssueKeyMax
+	case "proposals":
+		return protocol.IssueProposalsMax
+	}
+	return protocol.IssueTextMax // text, proposal
+}
+
+// readIssueBody reads the IssueBody a request named on streamID, bounded and
+// cancelled past the bound, and checks its limits: refused and never cut.
+func readIssueBody(conn ConnHandle, streamID uint64) (*protocol.IssueBody, protocol.IssueStatus, string) {
+	raw, err := readAgentPayloadStream(conn, streamID, issueBodyReadMax)
+	if errors.Is(err, errPayloadTooLarge) {
+		return nil, protocol.IssueStatus_TooLong, fmt.Sprintf("the body stream exceeds %d bytes", issueBodyReadMax)
+	}
+	if err != nil {
+		return nil, protocol.IssueStatus_BadBody, "body stream: " + err.Error()
+	}
+	var b protocol.IssueBody
+	if err := b.DecodeExactCopy(raw); err != nil {
+		return nil, protocol.IssueStatus_BadBody, "body: " + err.Error()
+	}
+	switch st, field, n := protocol.CheckIssueBody(&b); st {
+	case protocol.IssueStatus_TooLong:
+		return nil, st, fmt.Sprintf("%s is %d (at most %d)", field, n, issueLimitOf(field))
+	case protocol.IssueStatus_BadBody:
+		return nil, st, field + " is not valid UTF-8"
+	}
+	return &b, protocol.IssueStatus_Ok, ""
+}
+
+// withIssueBody runs then with the body the request named on streamID, nil when
+// it named none. A body that cannot be read, or is over a limit, is answered
+// through send, and then does not run.
+func (h *TaskHandler) withIssueBody(conn ConnHandle, streamID uint64, send func(protocol.IssueResponse), then func(*protocol.IssueBody)) {
+	if streamID == 0 {
+		then(nil)
+		return
+	}
+	go func() {
+		b, st, msg := readIssueBody(conn, streamID)
+		if st != protocol.IssueStatus_Ok {
+			send(issueRefusal(st, "%s", msg))
+			return
+		}
+		then(b)
+	}()
+}
+
+// withIssueDecideBodies runs then with the decision text and the grant
+// conditions a decide named; a refusal of either is answered and then does not
+// run, and the stream not yet read is cancelled.
+func (h *TaskHandler) withIssueDecideBodies(conn ConnHandle, req *protocol.IssueDecideRequest, send func(protocol.IssueResponse), then func(string, protocol.GrantConditions)) {
+	if req.BodyStreamId == 0 && req.GrantConditionsStreamId == 0 {
+		then("", protocol.GrantConditions{})
+		return
+	}
+	go func() {
+		var text string
+		if req.BodyStreamId != 0 {
+			b, st, msg := readIssueBody(conn, req.BodyStreamId)
+			if st != protocol.IssueStatus_Ok {
+				if req.GrantConditionsStreamId != 0 {
+					discardPayloadStream(conn, req.GrantConditionsStreamId)
+				}
+				send(issueRefusal(st, "%s", msg))
+				return
+			}
+			if t := b.Text(); t != nil {
+				text = string(*t)
+			}
+		}
+		conds, err := readGrantConditions(conn, req.GrantConditionsStreamId)
+		if err != nil {
+			send(issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()))
+			return
+		}
+		then(text, conds)
+	}()
+}
+
+// --- reach ---
+
+// issueReacher is the reach predicate for who, computed once: the operator
+// reaches every issue; a task reaches the issues filed by itself or a
+// descendant (D21); no identity reaches none.
+func (h *TaskHandler) issueReacher(who caller) func(Issue) bool {
+	if who.IsOperator() {
+		return func(Issue) bool { return true }
+	}
+	self := actorHex(who.Principal)
+	if self == "" {
+		return func(Issue) bool { return false }
+	}
+	subtree := map[string]bool{}
+	authority.DescendantsOf(h.childIndex(), self, subtree)
+	return func(i Issue) bool { return i.Filer != "" && subtree[i.Filer] }
+}
+
+// issueReadReach reports whether who may know that issue i exists.
+func (h *TaskHandler) issueReadReach(who caller, i Issue) bool { return h.issueReacher(who)(i) }
+
+// issueDecideRefused: the task that filed an issue, and every descendant of it,
+// may not decide it (D21). A schedule's firings are the same task, so they are
+// covered. The operator is never refused.
+func (h *TaskHandler) issueDecideRefused(who caller, i Issue) bool {
+	self := actorHex(who.Principal)
+	if self == "" || i.Filer == "" {
+		return false
+	}
+	family := map[string]bool{}
+	authority.DescendantsOf(h.childIndex(), i.Filer, family)
+	return family[self]
+}
+
+// issueFor is the issue a verb names, once the caller may know it exists: an
+// unknown id and one out of reach answer alike.
+func (h *TaskHandler) issueFor(who caller, id protocol.IssueID) (Issue, *protocol.IssueResponse) {
+	i, ok := h.Issues.Store.Get(issueHexOf(id))
+	if !ok || !h.issueReadReach(who, i) {
+		r := issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
+		return Issue{}, &r
+	}
+	return i, nil
+}
+
+// issueVisibleTo is ls's whole test for one issue — a bit and reach — which the
+// event stream asks too, so a subscriber is never told of a row its own ls
+// would not show.
+func (h *TaskHandler) issueVisibleTo(who caller, i Issue) bool {
+	return who.HasAny(authority.IssueReadCaps) && h.issueReadReach(who, i)
+}
+
+// issueEventVisibleTo is whether the subscriber on cid is told of a change to
+// issue i: its `issue ls` would show it. A removed issue (exists false) has no
+// filer left to reach through, so only the operator is told.
+func (h *TaskHandler) issueEventVisibleTo(cid objproto.ConnectionID, i Issue, exists bool) bool {
+	who := caller{gate.Resolve(gateFacts{h}, h.identityOf(cid)), cid}
+	if !exists {
+		return who.IsOperator()
+	}
+	return h.issueVisibleTo(who, i)
+}
+
+// --- the verbs ---
+
+func (h *TaskHandler) issueNew(who caller, repo, agent *string, body *protocol.IssueBody) protocol.IssueResponse {
+	ops := h.Issues
+	if body == nil || body.Title() == nil || len(*body.Title()) == 0 {
+		return issueRefusal(protocol.IssueStatus_BadBody, "an issue needs a title")
+	}
+	kind := h.lookupClientKind(who.cid)
+	filer := actorHex(who.Principal)
+	i := Issue{Title: string(*body.Title()), Filer: filer}
+	if b := body.Body(); b != nil {
+		i.Body = string(*b)
+	}
+	if k := body.Key(); k != nil {
+		i.Key = string(*k)
+	}
+	if repo != nil && *repo != "" {
+		i.Repo = path.Clean(*repo)
+	}
+	if agent != nil {
+		i.Agent = *agent
+	}
+	for _, p := range body.Proposals {
+		if len(p.Text) == 0 {
+			return issueRefusal(protocol.IssueStatus_BadBody, "a proposal is empty")
+		}
+		i.Proposals = append(i.Proposals, IssueProposal{Text: string(p.Text), ByKind: kind, By: filer})
+	}
+	now := ops.now()
+	i.CreatedAt, i.EditedAt = now, now
+	i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Filed, At: now, ByKind: kind, By: filer})
+	added, err := ops.Store.Add(i)
+	var exists *ErrIssueKeyExists
+	switch {
+	case errors.As(err, &exists):
+		// A status, not an error; the id only when the caller may read that issue (D21).
+		r := issueRefusal(protocol.IssueStatus_Exists, "an issue with that key exists")
+		if ex, ok := ops.Store.Get(exists.ID); ok && h.issueReadReach(who, ex) {
+			r.Id = issueIDFromHex(exists.ID)
+			r.IssueState = ex.State
+		}
+		return r
+	case errors.Is(err, ErrIssueFull):
+		return issueRefusal(protocol.IssueStatus_Full, "the server holds %d issues: remove a closed one with `issue rm`", issueMax)
+	case err != nil:
+		return issueRefusal(protocol.IssueStatus_InternalError, "could not save the issue: %v", err)
+	}
+	ops.changed(added.ID)
+	return issueOK(added)
+}
+
+// issueUpdate runs f on an issue the caller reaches, under the store's lock and
+// only while the verb applies to its state; f's refusal, the state's and the
+// save's become the response. On success OnChanged is told.
+func (h *TaskHandler) issueUpdate(who caller, id protocol.IssueID, verb IssueVerb, f func(*Issue) *protocol.IssueResponse) protocol.IssueResponse {
+	cur, refusal := h.issueFor(who, id)
+	if refusal != nil {
+		return *refusal
+	}
+	var refuse *protocol.IssueResponse
+	var after Issue
+	err := h.Issues.Store.Update(cur.ID, func(i *Issue) error {
+		if !issueAllows(i.State, verb) {
+			st := protocol.IssueStatus_NotOpen
+			if verb == issueVerbReopen || verb == issueVerbRm {
+				st = protocol.IssueStatus_NotClosed
+			}
+			r := issueRefusal(st, "the issue is %s", issueStateNames[i.State])
+			refuse = &r
+			return errIssueRefused
+		}
+		if r := f(i); r != nil {
+			refuse = r
+			return errIssueRefused
+		}
+		after = i.clone()
+		return nil
+	})
+	switch {
+	case errors.Is(err, errIssueRefused):
+		return *refuse
+	case errors.Is(err, ErrIssueNotFound):
+		return issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
+	case err != nil:
+		return issueRefusal(protocol.IssueStatus_InternalError, "could not save the issue: %v", err)
+	}
+	h.Issues.changed(cur.ID)
+	return issueOK(after)
+}
+
+func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *string, body *protocol.IssueBody) protocol.IssueResponse {
+	if body != nil {
+		if body.Key() != nil {
+			return issueRefusal(protocol.IssueStatus_BadBody, "an issue's key cannot be changed")
+		}
+		if len(body.Proposals) != 0 || body.Text() != nil {
+			return issueRefusal(protocol.IssueStatus_BadBody, "edit changes the title and body only: use propose to add an approach")
+		}
+		if t := body.Title(); t != nil && len(*t) == 0 {
+			return issueRefusal(protocol.IssueStatus_BadBody, "an issue needs a title")
+		}
+	}
+	kind := h.lookupClientKind(who.cid)
+	by := actorHex(who.Principal)
+	now := h.Issues.now()
+	return h.issueUpdate(who, id, issueVerbEdit, func(i *Issue) *protocol.IssueResponse {
+		if body != nil {
+			if t := body.Title(); t != nil {
+				i.Title = string(*t)
+			}
+			if b := body.Body(); b != nil {
+				i.Body = string(*b)
+			}
+		}
+		if repo != nil {
+			i.Repo = ""
+			if *repo != "" {
+				i.Repo = path.Clean(*repo)
+			}
+		}
+		if agent != nil {
+			i.Agent = *agent
+		}
+		i.EditedAt = now
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Edited, At: now, ByKind: kind, By: by})
+		return nil
+	})
+}
+
+func (h *TaskHandler) issuePropose(who caller, id protocol.IssueID, body *protocol.IssueBody) protocol.IssueResponse {
+	if body == nil || body.Text() == nil || len(*body.Text()) == 0 {
+		return issueRefusal(protocol.IssueStatus_BadBody, "a proposal needs text")
+	}
+	text := string(*body.Text())
+	kind := h.lookupClientKind(who.cid)
+	by := actorHex(who.Principal)
+	now := h.Issues.now()
+	return h.issueUpdate(who, id, issueVerbPropose, func(i *Issue) *protocol.IssueResponse {
+		if len(i.Proposals) >= protocol.IssueProposalsMax {
+			r := issueRefusal(protocol.IssueStatus_TooLong, "proposals is %d (at most %d)", len(i.Proposals)+1, protocol.IssueProposalsMax)
+			return &r
+		}
+		i.Proposals = append(i.Proposals, IssueProposal{Text: text, ByKind: kind, By: by})
+		i.EditedAt = now
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Proposed, At: now, ByKind: kind, By: by})
+		return nil
+	})
+}
+
+// issueClose drops an open issue without starting anything.
+func (h *TaskHandler) issueClose(who caller, id protocol.IssueID) protocol.IssueResponse {
+	kind := h.lookupClientKind(who.cid)
+	by := actorHex(who.Principal)
+	now := h.Issues.now()
+	return h.issueUpdate(who, id, issueVerbClose, func(i *Issue) *protocol.IssueResponse {
+		i.State, i.CloseReason, i.EditedAt = protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped, now
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Closed, At: now, ByKind: kind, By: by})
+		return nil
+	})
+}
+
+func (h *TaskHandler) issueReopen(who caller, id protocol.IssueID) protocol.IssueResponse {
+	kind := h.lookupClientKind(who.cid)
+	by := actorHex(who.Principal)
+	now := h.Issues.now()
+	return h.issueUpdate(who, id, issueVerbReopen, func(i *Issue) *protocol.IssueResponse {
+		i.State, i.CloseReason, i.EditedAt = protocol.IssueState_Open, protocol.IssueCloseReason_None, now
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Reopened, At: now, ByKind: kind, By: by})
+		return nil
+	})
+}
+
+// issueRm deletes a closed issue.
+func (h *TaskHandler) issueRm(who caller, id protocol.IssueID) protocol.IssueResponse {
+	cur, refusal := h.issueFor(who, id)
+	if refusal != nil {
+		return *refusal
+	}
+	removed, err := h.Issues.Store.RemoveIf(cur.ID, func(i Issue) bool { return issueAllows(i.State, issueVerbRm) })
+	switch {
+	case errors.Is(err, ErrIssueNotFound):
+		return issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
+	case err != nil:
+		return issueRefusal(protocol.IssueStatus_InternalError, "could not save the issues: %v", err)
+	case !removed:
+		return issueRefusal(protocol.IssueStatus_NotClosed, "only a closed issue can be removed")
+	}
+	h.Issues.changed(cur.ID)
+	cur.State = protocol.IssueState_Closed
+	return issueOK(cur)
+}
+
+// issueDecideGrantRequest reads a decide's authority block as a grant request. A half
+// the decide does not carry is the least authority: no capabilities, the
+// default scope. The started task is bounded by the decider either way
+// (grantFor), and never carries the filer's grant (D15).
+func issueDecideGrantRequest(req *protocol.IssueDecideRequest, conds protocol.GrantConditions) (grantRequest, error) {
+	r, err := specGrantRequest(req, conds)
+	if err != nil {
+		return grantRequest{}, err
+	}
+	if !r.ScopePresent {
+		r.Scope = authority.DefaultScope()
+	}
+	return r, nil
+}
+
+// issueDecide answers an issue by starting a task. It is the only caller of
+// gate.FromDecision: the permit carries the grant computed here with the
+// decider as granter. A missing bit comes back as the capability to deny with.
+func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol.IssueDecideRequest, text string, conds protocol.GrantConditions) (protocol.IssueResponse, protocol.Capability) {
+	ops := h.Issues
+	if !ops.ready() || ops.Decide == nil {
+		return issueRefusal(protocol.IssueStatus_NotReady, "the server is still starting its issues"), 0
+	}
+	cur, refusal := h.issueFor(who, id)
+	if refusal != nil {
+		return *refusal, 0
+	}
+	if h.issueDecideRefused(who, cur) {
+		return issueRefusal(protocol.IssueStatus_SelfRefused, "the task that filed an issue, and the tasks it started, cannot decide it"), 0
+	}
+	// The cheap refusals first, so a decider hears the real reason; decideIssue
+	// checks them again atomically with the write.
+	switch {
+	case !issueAllows(cur.State, issueVerbDecide):
+		return issueRefusal(protocol.IssueStatus_NotOpen, "the issue is %s", issueStateNames[cur.State]), 0
+	case cur.Repo == "":
+		return issueRefusal(protocol.IssueStatus_RepoRequired, "the issue has no repo: edit it with --repo first"), 0
+	}
+	if actorHex(who.Principal) != "" {
+		if err := h.spawnRoomOf(who.Principal); err != nil {
+			return issueRefusal(protocol.IssueStatus_SpawnLimit, "%s", err.Error()), 0
+		}
+	}
+
+	gr, err := issueDecideGrantRequest(req, conds)
+	if err != nil {
+		return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
+	}
+	grant, err := h.storedGrant(who.Granter(who.Held()), gr, grantBase{})
+	if err != nil {
+		return issueRefusal(protocol.IssueStatus_ScopeNotPermitted, "%s", err.Error()), 0
+	}
+	permit, ok := gate.FromDecision(who.Principal, grant, false)
+	if !ok {
+		return protocol.IssueResponse{}, authority.IssueSpawnCap
+	}
+
+	in := IssueDecideInput{Proposal: -1, Text: text, Permit: permit, Decider: who.Actor(), DeciderKind: h.lookupClientKind(who.cid)}
+	if req.ProposalPresent() && req.Proposal() != nil {
+		in.Proposal = int(*req.Proposal())
+	}
+	if req.DeadlinePresent() && req.DeadlineMs() != nil {
+		ms := *req.DeadlineMs()
+		if ms > uint64(math.MaxInt64/int64(time.Millisecond)) {
+			return issueRefusal(protocol.IssueStatus_BadBody, "the deadline is too large"), 0
+		}
+		in.Deadline = time.Duration(ms) * time.Millisecond
+	}
+	if req.SelectorPresent() && req.Selector() != nil {
+		in.Selector = cloneSelector(*req.Selector())
+	}
+
+	taskHex, st, msg := ops.Decide(cur.ID, in)
+	r := protocol.IssueResponse{Status: st, Id: id}
+	if msg != "" {
+		r.SetMessage([]byte(msg))
+	}
+	if after, ok := ops.Store.Get(cur.ID); ok {
+		r.IssueState = after.State
+	}
+	if st == protocol.IssueStatus_Ok {
+		r.TaskId = taskIDFromHex(taskHex)
+	}
+	return r, 0
+}
+
+// --- ls and show ---
+
+func issueRow(i Issue) protocol.IssueRow {
+	row := protocol.IssueRow{
+		Id: issueIDFromHex(i.ID), IssueState: i.State, CloseReason: i.CloseReason, Filer: taskIDFromHex(i.Filer),
+		ProposalCount: uint8(len(i.Proposals)), TaskCount: uint16(len(i.TaskIDs)),
+		CreatedAt: unixNano(i.CreatedAt), EditedAt: unixNano(i.EditedAt),
+	}
+	row.SetTitle([]byte(i.Title))
+	row.SetRepo([]byte(i.Repo))
+	row.SetKey([]byte(i.Key))
+	return row
+}
+
+func (h *TaskHandler) issueListBody(who caller) protocol.IssueListBody {
+	reach := h.issueReacher(who)
+	var rows []protocol.IssueRow
+	for _, i := range h.Issues.Store.List() {
+		if reach(i) {
+			rows = append(rows, issueRow(i))
+		}
+	}
+	var body protocol.IssueListBody
+	body.SetRows(rows)
+	return body
+}
+
+func (h *TaskHandler) issueDetail(who caller, id protocol.IssueID) (*protocol.IssueDetail, *protocol.IssueResponse) {
+	i, refusal := h.issueFor(who, id)
+	if refusal != nil {
+		return nil, refusal
+	}
+	d := &protocol.IssueDetail{Row: issueRow(i)}
+	d.SetAgent([]byte(i.Agent))
+	d.SetBody([]byte(i.Body))
+	var props []protocol.IssueProposal
+	for _, p := range i.Proposals {
+		w := protocol.IssueProposal{ByKind: p.ByKind, By: taskIDFromHex(p.By)}
+		w.SetText([]byte(p.Text))
+		props = append(props, w)
+	}
+	d.SetProposals(props)
+	if dec := i.Decision; dec != nil {
+		w := protocol.IssueDecision{Proposal: 255, ByKind: dec.ByKind, By: taskIDFromHex(dec.By), At: unixNano(dec.At)}
+		if dec.Proposal >= 0 && dec.Proposal < 255 {
+			w.Proposal = uint8(dec.Proposal)
+		}
+		w.SetText([]byte(dec.Text))
+		d.SetDecisionPresent(true)
+		d.SetDecision(w)
+	}
+	var ids []protocol.TaskID
+	for _, t := range i.TaskIDs {
+		ids = append(ids, taskIDFromHex(t))
+	}
+	d.SetTaskIds(ids)
+	var hist []protocol.IssueHistoryEntry
+	for _, e := range i.History {
+		w := protocol.IssueHistoryEntry{Kind: e.Kind, At: unixNano(e.At), ByKind: e.ByKind, By: taskIDFromHex(e.By), TaskId: taskIDFromHex(e.TaskID)}
+		w.SetMessage([]byte(e.Message))
+		hist = append(hist, w)
+	}
+	d.SetHistory(hist)
+	return d, nil
+}

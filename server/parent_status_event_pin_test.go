@@ -66,12 +66,14 @@ func populatedTaskStatusEvent(t *testing.T) protocol.TaskStatusEvent {
 	ev.SetNoPty(true)
 	ev.SetSchedulePresent(true)
 	ev.SetScheduleId(protocol.ScheduleID{Id: [16]byte{0x5c, 1}})
-	ev.SetReserved(0x7)
+	ev.SetIssuePresent(true)
+	ev.SetIssueId(protocol.IssueID{Id: [16]byte{0x15, 2}})
+	ev.SetReserved(0x3)
 	assertNoZeroFields(t, ev, map[string]string{})
 	for name, on := range map[string]bool{
 		"live_terminal": ev.LiveTerminal(), "recording": ev.Recording(),
 		"reserved_oneshot": ev.ReservedOneshot(), "no_pty": ev.NoPty(),
-		"schedule_present": ev.SchedulePresent(), "reserved=0x7": ev.Reserved() == 0x7,
+		"schedule_present": ev.SchedulePresent(), "issue_present": ev.IssuePresent(), "reserved=0x3": ev.Reserved() == 0x3,
 	} {
 		if !on {
 			t.Fatalf("fixture leaves %s unset", name)
@@ -92,7 +94,7 @@ func encodeTaskStatusEvent(t *testing.T, ev protocol.TaskStatusEvent) []byte {
 // parentStatusEventPinSHA256 is the sha256 of the encoded reference parent-hop
 // event of populatedTaskStatusEvent. It changes only when the fixture or the
 // encoding changes, never when the redaction is reimplemented.
-const parentStatusEventPinSHA256 = "8a54f82b5ab181830723b8c07c415230279e28d122797803b2f06436818af285"
+const parentStatusEventPinSHA256 = "e98c7a519d8650d88ed83c7a0c74322fae634e9b36cf5e06b8a48b5054c3a9ed"
 
 // TestParentStatusEventMatchesClearReference: the parent hop's event is the
 // reference's, byte for byte, on an event with everything set.

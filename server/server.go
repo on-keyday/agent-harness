@@ -619,6 +619,12 @@ func New(cfg Config) *Server {
 			ev.SetSchedulePresent(true)
 			ev.SetScheduleId(scheduleIDFromHex(sid))
 		}
+		// The issue whose decision started the task, likewise read outside the
+		// TaskStore's lock.
+		if iid, ok := s.eventIssue(taskID); ok {
+			ev.SetIssuePresent(true)
+			ev.SetIssueId(issueIDFromHex(iid))
+		}
 		// Schedule history (S-D7): outside the TaskStore's lock, which every
 		// caller of this closure has released.
 		s.scheduleTaskEvent(ev)
@@ -2083,6 +2089,14 @@ func (s *Server) eventTask(id string) (TaskEntry, bool) { return s.tasks.Get(id)
 
 // eventSchedule is the schedule a task is bound to, for its status event.
 func (s *Server) eventSchedule(taskID string) (string, bool) { return s.cfg.Schedules.BoundTo(taskID) }
+
+// eventIssue is the issue whose decision started task id, if one did.
+func (s *Server) eventIssue(taskID string) (string, bool) {
+	if s.cfg.Issues == nil {
+		return "", false
+	}
+	return s.cfg.Issues.IssueOfTask(taskID)
+}
 
 // liveTasks reports whether a task is live, for the restore scope.
 func (s *Server) liveTasks(id string) bool { return s.tasks.Live(id) }

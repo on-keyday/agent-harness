@@ -12,6 +12,8 @@ import (
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/agent-harness/topics"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // Deciding an issue is starting its task (docs/superpowers/specs/2026-12-09-issue-tracker-design.md,
@@ -98,12 +100,27 @@ func (r *issueRuntime) lock(id string) *sync.Mutex {
 	return m
 }
 
-// issueChanged is told of every issue state change. The status topic is
-// published from here once it exists.
+// issueChanged is told of every issue change: it publishes IssueStatusEvent on
+// issues.status, to the subscribers that may see the issue (the same test their
+// `issue ls` applies), and tells the test hook.
 func (s *Server) issueChanged(id string) {
 	if s.iss.onChanged != nil {
 		s.iss.onChanged(id)
 	}
+	if s.pubsub == nil || s.taskHandler == nil || s.cfg.Issues == nil {
+		return
+	}
+	ev := protocol.IssueStatusEvent{Kind: protocol.StatusEventKind_IssueChanged, IssueId: issueIDFromHex(id), Ts: unixNano(s.iss.now())}
+	cur, exists := s.cfg.Issues.Get(id)
+	if exists {
+		ev.IssueState, ev.CloseReason = cur.State, cur.CloseReason
+	} else {
+		// Removed: only closed issues are removed; the subscriber re-reads its list.
+		ev.IssueState, ev.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_None
+	}
+	s.pubsub.PublishFiltered("server", topics.IssuesStatus(), ev.MustAppend(nil), func(cid objproto.ConnectionID) bool {
+		return s.taskHandler.issueEventVisibleTo(cid, cur, exists)
+	})
 }
 
 // errIssueRefused aborts an Update that decided to refuse; the refusal is in

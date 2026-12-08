@@ -310,6 +310,54 @@ func (st *IssueStore) UpdateRunningFor(taskID string, f func(*Issue) bool) (id s
 	return id, nil
 }
 
+// RemoveIf deletes the issue when ok holds for it as it stands under the lock,
+// then saves; a failed save restores it. removed is false when ok refused.
+func (st *IssueStore) RemoveIf(id string, ok func(Issue) bool) (removed bool, err error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	prev, found := st.m[id]
+	if !found {
+		return false, ErrIssueNotFound
+	}
+	if !ok(prev.clone()) {
+		return false, nil
+	}
+	delete(st.m, id)
+	if err := st.saveLocked(); err != nil {
+		st.m[id] = prev
+		return false, err
+	}
+	return true, nil
+}
+
+// IssueOfTask is the issue that started task id.
+func (st *IssueStore) IssueOfTask(taskID string) (string, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for id, i := range st.m {
+		for _, t := range i.TaskIDs {
+			if t == taskID {
+				return id, true
+			}
+		}
+	}
+	return "", false
+}
+
+// TaskIssueIDs maps every task an issue started to that issue's id, for the
+// task listing's issue column.
+func (st *IssueStore) TaskIssueIDs() map[string]string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	out := map[string]string{}
+	for id, i := range st.m {
+		for _, t := range i.TaskIDs {
+			out[t] = id
+		}
+	}
+	return out
+}
+
 // Remove deletes the issue and saves; a failed save restores it.
 func (st *IssueStore) Remove(id string) error {
 	st.mu.Lock()

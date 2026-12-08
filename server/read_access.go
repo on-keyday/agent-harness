@@ -120,6 +120,20 @@ func (h *TaskHandler) schedulesFor(v gate.VisibleSet, hop gate.ParentRead) map[s
 	return out
 }
 
+// issuesFor is the issue whose decision started each row a listing may show.
+func (h *TaskHandler) issuesFor(v gate.VisibleSet, hop gate.ParentRead) map[string]string {
+	out := map[string]string{}
+	if h.Issues == nil || h.Issues.Store == nil {
+		return out
+	}
+	for task, issue := range h.Issues.Store.TaskIssueIDs() {
+		if shown(v, hop, task) {
+			out[task] = issue
+		}
+	}
+	return out
+}
+
 // execCountFor is how many execs run in id's worktree, for a row a listing
 // may show; 0 otherwise.
 func (h *TaskHandler) execCountFor(v gate.VisibleSet, hop gate.ParentRead, id string) uint16 {

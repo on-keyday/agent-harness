@@ -360,11 +360,29 @@ func scheduleGrantRefusal(err error) protocol.ScheduleResponse {
 	return scheduleRefusal(protocol.ScheduleStatus_ScopeNotPermitted, "%s", err.Error())
 }
 
+// grantSpec is the authority half a request carries as presence-bit fields: a
+// schedule's spec and an issue's decide read alike, field for field.
+type grantSpec interface {
+	RequestedCapsPresent() bool
+	RequestedCaps() *protocol.Capability
+	ScopePresent() bool
+	Scope() *protocol.TaskScope
+	Overrides() *[]protocol.ScopeOverride
+	DelegateCapsPresent() bool
+	DelegateCaps() *protocol.Capability
+	DelegateScopePresent() bool
+	DelegateScope() *protocol.TaskScope
+	SpawnDepthPresent() bool
+	SpawnDepth() *protocol.SpawnLimit
+	MaxDescendantsPresent() bool
+	MaxDescendants() *protocol.SpawnLimit
+}
+
 // specGrantRequest is the authority half of a spec, as grantFor reads an
 // open's: a half the spec does not carry is zero with its presence bit off.
 // conds attach to the scope the spec writes; a refused body is a
 // *BadGrantConditionsError.
-func specGrantRequest(spec *protocol.ScheduleSpec, conds protocol.GrantConditions) (grantRequest, error) {
+func specGrantRequest(spec grantSpec, conds protocol.GrantConditions) (grantRequest, error) {
 	var r grantRequest
 	if spec.RequestedCapsPresent() && spec.RequestedCaps() != nil {
 		r.Caps, r.CapsPresent = *spec.RequestedCaps(), true

@@ -9,14 +9,14 @@ import (
 
 // lastKind is the highest TaskControlKind the protocol defines. The test below
 // fails when a kind is added past it, so the bound cannot go stale silently.
-const lastKind = protocol.TaskControlKind_HostLog
+const lastKind = protocol.TaskControlKind_IssueShow
 
 func reqOf(k protocol.TaskControlKind) *protocol.TaskControlRequest {
 	return &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: k}}
 }
 
 func TestEveryKindIsClassified(t *testing.T) {
-	if s := (lastKind + 1).String(); s != "TaskControlKind(93)" {
+	if s := (lastKind + 1).String(); s != "TaskControlKind(102)" {
 		t.Fatalf("kind %d is now %q: a kind was added past lastKind; classify it in RequestNeed and move lastKind", lastKind+1, s)
 	}
 	for k := protocol.TaskControlKind(0); k <= lastKind; k++ {
@@ -136,6 +136,34 @@ func TestNoBitKinds(t *testing.T) {
 			if n.Class != class || len(n.Clauses) != 0 || len(n.Later) != 0 {
 				t.Errorf("%v: RequestNeed = %+v, want class %v and nothing else", k, n, class)
 			}
+		}
+	}
+}
+
+// The issue tracker's needs (design D6, D7): the filer's verbs are one bit,
+// deciding is its own bit plus spawn, and reading takes either bit.
+func TestIssueNeeds(t *testing.T) {
+	edit := []Clause{{ID: ClauseCentral, AnyOf: protocol.Capability_IssueEdit, Report: protocol.Capability_IssueEdit}}
+	for _, k := range []protocol.TaskControlKind{
+		protocol.TaskControlKind_IssueNew, protocol.TaskControlKind_IssueEdit, protocol.TaskControlKind_IssuePropose,
+		protocol.TaskControlKind_IssueClose, protocol.TaskControlKind_IssueReopen, protocol.TaskControlKind_IssueRm,
+	} {
+		if got := RequestNeed(reqOf(k)); got.Class != NeedBits || !reflect.DeepEqual(got.Clauses, edit) || len(got.Later) != 0 {
+			t.Errorf("%v: %+v, want exactly issue_edit", k, got)
+		}
+	}
+	decide := RequestNeed(reqOf(protocol.TaskControlKind_IssueDecide))
+	want := []Clause{
+		{ID: ClauseCentral, AnyOf: protocol.Capability_IssueDecide, Report: protocol.Capability_IssueDecide},
+		{ID: ClauseIssueSpawn, AnyOf: protocol.Capability_Spawn, Report: protocol.Capability_Spawn},
+	}
+	if decide.Class != NeedBits || !reflect.DeepEqual(decide.Clauses, want) || len(decide.Later) != 0 {
+		t.Errorf("decide: %+v, want issue_decide then spawn, nothing deferred", decide)
+	}
+	read := []Clause{{ID: ClauseIssueRead, AnyOf: protocol.Capability_IssueEdit | protocol.Capability_IssueDecide, Report: protocol.Capability_IssueEdit}}
+	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow} {
+		if got := RequestNeed(reqOf(k)); got.Class != NeedBits || !reflect.DeepEqual(got.Clauses, read) {
+			t.Errorf("%v: %+v, want issue_edit or issue_decide", k, got)
 		}
 	}
 }

@@ -53,6 +53,8 @@ func populatedParentRow(t *testing.T) protocol.TaskInfo {
 	// count, wait reason and the live-session reads.
 	info.SetSchedulePresent(true)
 	info.SetScheduleId(protocol.ScheduleID{Id: [16]byte{0x5c, 1}})
+	info.SetIssuePresent(true)
+	info.SetIssueId(protocol.IssueID{Id: [16]byte{0x15, 2}})
 	info.Descendants = 7
 	info.WaitReason = protocol.WaitReason_AllBusy
 	info.LastOutputAt = 1_800_000_000_000_000_000
@@ -71,7 +73,7 @@ func populatedParentRow(t *testing.T) protocol.TaskInfo {
 	info.SetCancelledByHidden(true)
 	info.SetRecording(true)
 	info.SetReservedOneshot(true)
-	info.SetReserved(0x7f)
+	info.SetReserved(0x3f)
 
 	assertNoZeroFields(t, info, map[string]string{})
 	for name, on := range map[string]bool{
@@ -79,7 +81,7 @@ func populatedParentRow(t *testing.T) protocol.TaskInfo {
 		"live_terminal": info.LiveTerminal(), "authority_actor_hidden": info.AuthorityActorHidden(),
 		"cancelled_by_hidden": info.CancelledByHidden(), "recording": info.Recording(),
 		"reserved_oneshot": info.ReservedOneshot(), "no_pty": info.NoPty(),
-		"schedule_present": info.SchedulePresent(), "reserved=0x7f": info.Reserved() == 0x7f,
+		"schedule_present": info.SchedulePresent(), "issue_present": info.IssuePresent(), "reserved=0x3f": info.Reserved() == 0x3f,
 	} {
 		if !on {
 			t.Fatalf("fixture leaves %s unset", name)
@@ -100,7 +102,7 @@ func encodeTaskInfo(t *testing.T, info protocol.TaskInfo) []byte {
 // parentRowPinSHA256 is the sha256 of the encoded reference parent row of
 // populatedParentRow. It changes only when the fixture or the TaskInfo
 // encoding changes, never when the redaction is reimplemented.
-const parentRowPinSHA256 = "2e60b92214c8e5c78db9039cb0917a7f37e2ec75452a855a4a0393b2ee486aac"
+const parentRowPinSHA256 = "71febf3412c0b0473c840f25e36cdfa517f9275d867e294eb162fbad9b1ed656"
 
 // TestParentRowMatchesClearListReference: the parent row the list handler
 // emits is the reference's, byte for byte, on a row with everything set.

@@ -93,6 +93,10 @@ func GrantableCaps() []protocol.Capability {
 		// worktree_mode after host_log: an opener's choice of a task's worktree
 		// mode and skill injection (roots-file spec D10, D11). No scope.
 		protocol.Capability_WorktreeMode,
+		// issue_edit and issue_decide after worktree_mode: the issue tracker
+		// (issue tracker D6). No scope: an issue is the tracker's, not a task.
+		protocol.Capability_IssueEdit,
+		protocol.Capability_IssueDecide,
 		protocol.Capability_All,
 	}
 }
@@ -220,6 +224,10 @@ func CapDescription(c protocol.Capability) string {
 		return "read the server's and connected runners' process logs as a tail or byte range (server log, runner log). No scope: a process log mixes every task on that host"
 	case protocol.Capability_WorktreeMode:
 		return "choose a task's worktree mode and skill injection when opening or resuming it (--worktree / --no-worktree, --inject / --no-inject) instead of its root's. No scope: creating names no task; a resume is bounded by your resume scope"
+	case protocol.Capability_IssueEdit:
+		return "file, edit, propose approaches for, drop, reopen and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm), and list and show the issues your own subtree filed. Starts nothing. No scope: an issue is the tracker's, not a task; you see only issues filed by you and your descendants"
+	case protocol.Capability_IssueDecide:
+		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn, and the started task is bounded by your own grant. Refused to the task that filed the issue and its descendants. No scope: an issue is the tracker's, not a task; you decide only issues filed by you and your descendants"
 	case protocol.Capability_All:
 		return "full capability set (operator-equivalent)"
 	default:
@@ -534,11 +542,15 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	// Strong: a task without a worktree writes in the repo checkout every
 	// other task and the operator share.
 	protocol.Capability_WorktreeMode: {tier: TierStrong, scope: ScopeNone},
-	protocol.Capability_ResumeExact:  {tier: TierMid, impliedBy: []protocol.Capability{protocol.Capability_Resume}},
-	protocol.Capability_ExecView:     {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_ExecCowrite, protocol.Capability_ExecControl}},
-	protocol.Capability_ExecResize:   {tier: TierWeak},
-	protocol.Capability_FileRead:     {tier: TierWeak},
-	protocol.Capability_Notify:       {tier: TierWeak, scope: ScopeNone},
+	// Mid: it plants text a decider may act on, and starts nothing itself.
+	protocol.Capability_IssueEdit: {tier: TierMid, scope: ScopeNone},
+	// Strong: a decision starts a task (bounded by the decider's grant and spawn).
+	protocol.Capability_IssueDecide: {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_ResumeExact: {tier: TierMid, impliedBy: []protocol.Capability{protocol.Capability_Resume}},
+	protocol.Capability_ExecView:    {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_ExecCowrite, protocol.Capability_ExecControl}},
+	protocol.Capability_ExecResize:  {tier: TierWeak},
+	protocol.Capability_FileRead:    {tier: TierWeak},
+	protocol.Capability_Notify:      {tier: TierWeak, scope: ScopeNone},
 }
 
 // CapTierOf is c's audit tier. A bit missing from the table reads as strong,

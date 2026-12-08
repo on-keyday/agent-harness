@@ -93,7 +93,7 @@ func TestEveryRequestKindHasARoute(t *testing.T) {
 	for _, k := range newTestHandler(t).gateRouter().Kinds() {
 		routed[k] = true
 	}
-	for k := protocol.TaskControlKind(0); k <= protocol.TaskControlKind_HostLog; k++ {
+	for k := protocol.TaskControlKind(0); k <= lastRequestKind; k++ {
 		if k.String() == fmt.Sprintf("TaskControlKind(%d)", int(k)) {
 			continue // a gap in the enum
 		}
@@ -110,12 +110,14 @@ func TestEveryRequestKindHasARoute(t *testing.T) {
 	}
 }
 
-// host_log is the last kind; if the enum grows past it the loop above stops
-// short and covers nothing new.
-func TestHostLogIsStillTheLastKind(t *testing.T) {
-	next := protocol.TaskControlKind(int(protocol.TaskControlKind_HostLog) + 1)
+// lastRequestKind is the highest kind the enum defines (issue_show); if the
+// enum grows past it the loop above stops short and covers nothing new.
+const lastRequestKind = protocol.TaskControlKind_IssueShow
+
+func TestLastRequestKindIsStillTheLastKind(t *testing.T) {
+	next := protocol.TaskControlKind(int(lastRequestKind) + 1)
 	if next.String() != fmt.Sprintf("TaskControlKind(%d)", int(next)) {
-		t.Fatalf("a kind was appended after host_log (%v) — raise the loop bound in "+
-			"TestEveryRequestKindHasARoute (authority's TestEveryKindIsClassified guards its own bound, lastKind)", next)
+		t.Fatalf("a kind was appended after %v (%v) — raise lastRequestKind "+
+			"(authority's TestEveryKindIsClassified guards its own bound, lastKind)", lastRequestKind, next)
 	}
 }

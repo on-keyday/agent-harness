@@ -63,6 +63,10 @@ func parentStatusEvent(full protocol.TaskStatusEvent) protocol.TaskStatusEvent {
 	ev.SetRecording(full.Recording())
 	ev.SetReservedOneshot(full.ReservedOneshot())
 	ev.SetNoPty(full.NoPty())
+	ev.SetIssuePresent(full.IssuePresent())
+	if id := full.IssueId(); id != nil {
+		ev.SetIssueId(*id)
+	}
 	ev.SetReserved(full.Reserved())
 	ev.SetSchedulePresent(full.SchedulePresent())
 	if id := full.ScheduleId(); id != nil {

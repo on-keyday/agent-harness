@@ -370,6 +370,23 @@ func payloadStreamsOf(req *protocol.TaskControlRequest) []uint64 {
 		if r := req.ScheduleEdit(); r != nil {
 			spec(&r.Spec)
 		}
+	case protocol.TaskControlKind_IssueNew:
+		if r := req.IssueNew(); r != nil {
+			add(r.BodyStreamId)
+		}
+	case protocol.TaskControlKind_IssueEdit:
+		if r := req.IssueEdit(); r != nil {
+			add(r.BodyStreamId)
+		}
+	case protocol.TaskControlKind_IssuePropose:
+		if r := req.IssuePropose(); r != nil {
+			add(r.BodyStreamId)
+		}
+	case protocol.TaskControlKind_IssueDecide:
+		if r := req.IssueDecide(); r != nil {
+			add(r.BodyStreamId)
+			add(r.GrantConditionsStreamId)
+		}
 	}
 	return out
 }

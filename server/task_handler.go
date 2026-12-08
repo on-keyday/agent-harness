@@ -1469,6 +1469,11 @@ func (h *TaskHandler) serveSchedule(c *call) {
 	h.handleSchedule(callerOf(c), conn, req)
 }
 
+// serveIssue serves the nine issue verbs.
+func (h *TaskHandler) serveIssue(c *call) {
+	h.handleIssue(callerOf(c), c.Conn(), c.Req())
+}
+
 // serveCredentialIssue serves CredentialIssue.
 func (h *TaskHandler) serveCredentialIssue(c *call) {
 	req := c.Req()
@@ -2553,12 +2558,17 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 	taskInfos := make([]protocol.TaskInfo, len(filteredTasks))
 	descendants := h.descendantsFor(v, hop)
 	scheduleOf := h.schedulesFor(v, hop)
+	issueOf := h.issuesFor(v, hop)
 	children := h.childIndex()
 	for i, t := range filteredTasks {
 		taskInfos[i] = toTaskInfo(t, children)
 		if sid, ok := scheduleOf[t.ID]; ok {
 			taskInfos[i].SetSchedulePresent(true)
 			taskInfos[i].SetScheduleId(scheduleIDFromHex(sid))
+		}
+		if iid, ok := issueOf[t.ID]; ok {
+			taskInfos[i].SetIssuePresent(true)
+			taskInfos[i].SetIssueId(issueIDFromHex(iid))
 		}
 		taskInfos[i].Descendants = descendants[t.ID]
 		// Before the live-session enrichment below, never after: the parent row
@@ -2983,6 +2993,13 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 	row.SetSchedulePresent(full.SchedulePresent())
 	if id := full.ScheduleId(); id != nil {
 		row.SetScheduleId(*id)
+	}
+	// The issue binding rides with the schedule's: a fact about how the row's
+	// own task started. The id opens nothing by itself, every issue verb
+	// checks the caller's reach (issue tracker D21).
+	row.SetIssuePresent(full.IssuePresent())
+	if id := full.IssueId(); id != nil {
+		row.SetIssueId(*id)
 	}
 	row.SetReserved(full.Reserved())
 	row.CredentialExpiresAt = full.CredentialExpiresAt

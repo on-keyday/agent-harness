@@ -53,6 +53,8 @@ const (
 	ClauseScheduleSpawn                     // SchedulePower / ScheduleRunPower: spawn
 	ClauseScheduleResume                    // SchedulePower: resume
 	ClauseScheduleRunResume                 // ScheduleRunPower: resume or resume_exact
+	ClauseIssueRead                         // IssueList / IssueShow: issue_edit or issue_decide
+	ClauseIssueSpawn                        // IssueDecide: spawn (a decision creates a task)
 )
 
 // Later is a requirement the request alone cannot decide; the handler decides
@@ -181,6 +183,17 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_ScheduleEdit:   protocol.Capability_ScheduleEdit,
 	protocol.TaskControlKind_ScheduleDelete: protocol.Capability_ScheduleEdit,
 	protocol.TaskControlKind_ScheduleRun:    protocol.Capability_ScheduleRun,
+	// The issue tracker (docs/superpowers/specs/2026-12-09-issue-tracker-design.md,
+	// D6): filing, editing, proposing, closing, reopening and removing are one
+	// power; deciding, which starts a task, is another (a watcher reads
+	// untrusted text and needs only the first). Reach is the handler's.
+	protocol.TaskControlKind_IssueNew:     protocol.Capability_IssueEdit,
+	protocol.TaskControlKind_IssueEdit:    protocol.Capability_IssueEdit,
+	protocol.TaskControlKind_IssuePropose: protocol.Capability_IssueEdit,
+	protocol.TaskControlKind_IssueClose:   protocol.Capability_IssueEdit,
+	protocol.TaskControlKind_IssueReopen:  protocol.Capability_IssueEdit,
+	protocol.TaskControlKind_IssueRm:      protocol.Capability_IssueEdit,
+	protocol.TaskControlKind_IssueDecide:  protocol.Capability_IssueDecide,
 	// Credential tasks (credential-tasks D13, D18): issuing and re-keying are
 	// one power; re-key is gated as issue, not as resume.
 	protocol.TaskControlKind_CredentialIssue: protocol.Capability_CredentialIssue,
@@ -343,6 +356,13 @@ var (
 	}
 )
 
+// IssueReadCaps are the bits that open the issue tracker to a caller: either
+// lists and shows (what it may see is then the handler's reach).
+const IssueReadCaps = protocol.Capability_IssueEdit | protocol.Capability_IssueDecide
+
+// IssueSpawnCap is the second bit a decision needs: it creates a task.
+const IssueSpawnCap = protocol.Capability_Spawn
+
 // RequestNeed is the single answer to "what does this request need". The
 // clauses come in the order the server checks them, the central clause first.
 // A request whose body is absent is read as the zero body.
@@ -377,6 +397,18 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 			AnyOf:  protocol.Capability_ActionAdmin | protocol.Capability_ExecRun,
 			Report: protocol.Capability_ExecRun,
 		})
+	case protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow:
+		// Either bit reads the tracker; a refusal names issue_edit, the
+		// filer's bit. What the caller may see of it is the handler's reach.
+		n.Clauses = append(n.Clauses, Clause{
+			ID:     ClauseIssueRead,
+			AnyOf:  IssueReadCaps,
+			Report: protocol.Capability_IssueEdit,
+		})
+	case protocol.TaskControlKind_IssueDecide:
+		// A decision creates a task, as `session new` does: spawn on top of
+		// issue_decide. Not deferred: unlike a schedule's, it is unconditional.
+		n.Clauses = append(n.Clauses, same(ClauseIssueSpawn, IssueSpawnCap))
 	case protocol.TaskControlKind_RegisterPortForward:
 		n.Clauses = append(n.Clauses, same(ClauseForwardRegister, ForwardCap(bodyOf(req.RegisterPortForward()).Direction)))
 	case protocol.TaskControlKind_RecordSwitch:

@@ -164,7 +164,18 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// checks both against this bit's own scope (pillar S, S-D17).
 	// Resolved in the gate against the schedule's target (gate/schedule_read.go).
 	protocol.Capability_ScheduleEdit: {kind: capResolvedVia, via: ".ScheduleManaged("},
-	protocol.Capability_ScheduleRun:  {kind: capResolvedVia, via: ".ScheduleRunReached("},
+	// The tracker's bits do not name a task: an issue is the server's, and what a
+	// caller may see of one is its filer's subtree (design D21), whatever scope
+	// the bit was granted with.
+	protocol.Capability_IssueEdit: {
+		kind:   capNoTargetResolution,
+		reason: "an issue is the tracker's, not a task; reach is the filer's subtree (D21), independent of this bit's scope",
+	},
+	protocol.Capability_IssueDecide: {
+		kind:   capNoTargetResolution,
+		reason: "an issue is the tracker's, not a task; reach is the filer's subtree (D21), and the started task is a new one bounded by the decider",
+	},
+	protocol.Capability_ScheduleRun: {kind: capResolvedVia, via: ".ScheduleRunReached("},
 }
 
 // serverSources concatenates the package's non-test sources, which is what the

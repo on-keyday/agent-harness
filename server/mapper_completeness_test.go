@@ -30,25 +30,28 @@ import (
 // Anything legitimately zero must be named in the skip map WITH a reason, so the
 // exemption is a deliberate, reviewable act rather than an oversight.
 
-// scheduleFieldSkips names the generated fields that carry TaskInfo's
-// schedule binding (the bit byte shared with its reserved bits, and the
-// schedule_id variant). Their names are regen counters (tmpNNN), so they are
-// found by what changes when the binding is set, not written down.
+// bindingFieldSkips names the generated fields that carry TaskInfo's two
+// server-filled bindings: the schedule's (schedule_present / schedule_id) and
+// the issue's (issue_present / issue_id). They share one bit byte, and each id
+// is a variant whose name is a regen counter (tmpNNN), so they are found by
+// what changes when the bindings are set, not written down.
 func scheduleFieldSkips(t *testing.T) map[string]string {
 	t.Helper()
 	var zero, bound protocol.TaskInfo
 	bound.SetSchedulePresent(true)
 	bound.SetScheduleId(protocol.ScheduleID{Id: [16]byte{1}})
+	bound.SetIssuePresent(true)
+	bound.SetIssueId(protocol.IssueID{Id: [16]byte{1}})
 	zv, bv := reflect.ValueOf(zero), reflect.ValueOf(bound)
 	skips := map[string]string{}
 	for i := 0; i < zv.NumField(); i++ {
 		// Printed, not Interface()d: the generated fields are unexported.
-		if fmt.Sprintf("%+v", zv.Field(i)) != fmt.Sprintf("%+v", bv.Field(i)) {
-			skips[zv.Type().Field(i).Name] = "schedule binding (schedule_present / schedule_id): filled by the list handler from the schedule store, not from TaskEntry"
+		if fmt.Sprintf("%+v", pointee(zv.Field(i))) != fmt.Sprintf("%+v", pointee(bv.Field(i))) {
+			skips[zv.Type().Field(i).Name] = "schedule / issue binding (…_present, …_id): filled by the list handler from the schedule and issue stores, not from TaskEntry"
 		}
 	}
-	if len(skips) != 2 {
-		t.Fatalf("setting the schedule binding changes %d TaskInfo fields (%v), want 2 (bit byte, id variant)", len(skips), skips)
+	if len(skips) != 3 {
+		t.Fatalf("setting the bindings changes %d TaskInfo fields (%v), want 3 (shared bit byte, schedule id variant, issue id variant)", len(skips), skips)
 	}
 	return skips
 }

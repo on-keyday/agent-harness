@@ -291,7 +291,9 @@ func (h *TaskHandler) RecordClientIdentity(cid objproto.ConnectionID, conn ConnH
 	// ClientKind.credential is given only by the credential handshake
 	// (RecordCredentialIdentity): a hello claiming it proved no key, and would
 	// be attributed as a credential while holding no principal.
-	if hello.Kind == protocol.ClientKind_Schedule || hello.Kind == protocol.ClientKind_Credential {
+	// ClientKind.issue is likewise the server's mark on what an issue's decision
+	// started (issue tracker D17).
+	if hello.Kind == protocol.ClientKind_Schedule || hello.Kind == protocol.ClientKind_Credential || hello.Kind == protocol.ClientKind_Issue {
 		return protocol.ClientHelloStatus_NotPermitted
 	}
 	if hello.Kind == protocol.ClientKind_Agent {
