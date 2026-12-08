@@ -164,17 +164,12 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// checks both against this bit's own scope (pillar S, S-D17).
 	// Resolved in the gate against the schedule's target (gate/schedule_read.go).
 	protocol.Capability_ScheduleEdit: {kind: capResolvedVia, via: ".ScheduleManaged("},
-	// The tracker's bits do not name a task: an issue is the server's, and what a
-	// caller may see of one is its filer's subtree (design D21), whatever scope
-	// the bit was granted with.
-	protocol.Capability_IssueEdit: {
-		kind:   capNoTargetResolution,
-		reason: "an issue is the tracker's, not a task; reach is the filer's subtree (D21), independent of this bit's scope",
-	},
-	protocol.Capability_IssueDecide: {
-		kind:   capNoTargetResolution,
-		reason: "an issue is the tracker's, not a task; reach is the filer's subtree (D21), and the started task is a new one bounded by the decider",
-	},
+	// An issue is reached through its filer, in the bit's own scope, as a
+	// schedule is through its target (gate/issue_reach.go). Not an exemption:
+	// these two were once classified as naming no task, and their reach was a
+	// hand-built subtree map that no scope override could widen.
+	protocol.Capability_IssueEdit:   {kind: capResolvedVia, via: ".IssueActReach("},
+	protocol.Capability_IssueDecide: {kind: capResolvedVia, via: ".IssueActReach("},
 	protocol.Capability_ScheduleRun: {kind: capResolvedVia, via: ".ScheduleRunReached("},
 }
 
@@ -218,7 +213,8 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") ||
 			strings.Contains(line, ".RequireRekey(") || strings.Contains(line, ".RequireResumeTarget(") ||
 			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".ScheduleManaged(") ||
-			strings.Contains(line, ".ScheduleRunReached(") || strings.Contains(line, ".RequireBoardMember(") {
+			strings.Contains(line, ".ScheduleRunReached(") || strings.Contains(line, ".RequireBoardMember(") ||
+			strings.Contains(line, ".IssueActReach(") {
 			out = append(out, line)
 		}
 	}

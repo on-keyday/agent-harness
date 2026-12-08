@@ -94,7 +94,7 @@ func GrantableCaps() []protocol.Capability {
 		// mode and skill injection (roots-file spec D10, D11). No scope.
 		protocol.Capability_WorktreeMode,
 		// issue_edit and issue_decide after worktree_mode: the issue tracker
-		// (issue tracker D6). No scope: an issue is the tracker's, not a task.
+		// (issue tracker D6). Scoped by the issue's filer (D21, revised).
 		protocol.Capability_IssueEdit,
 		protocol.Capability_IssueDecide,
 		protocol.Capability_All,
@@ -225,9 +225,9 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_WorktreeMode:
 		return "choose a task's worktree mode and skill injection when opening or resuming it (--worktree / --no-worktree, --inject / --no-inject) instead of its root's. No scope: creating names no task; a resume is bounded by your resume scope"
 	case protocol.Capability_IssueEdit:
-		return "file, edit, propose approaches for, drop, reopen and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm), and list and show the issues your own subtree filed. Starts nothing. No scope: an issue is the tracker's, not a task; you see only issues filed by you and your descendants"
+		return "file, edit, propose approaches for, drop, reopen and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm), and list and show issues. Starts nothing. Scoped by the issue's filer: by default you act on, and see, only issues filed by you and your descendants; a wider scope for this bit (or a global visibility rank, for ls / show) reaches more"
 	case protocol.Capability_IssueDecide:
-		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn, and the started task is bounded by your own grant. Refused to the task that filed the issue and its descendants. No scope: an issue is the tracker's, not a task; you decide only issues filed by you and your descendants"
+		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn, and the started task is bounded by your own grant. Refused to the task that filed the issue and its descendants. Scoped by the issue's filer: by default you decide only issues filed by you and your descendants; a wider scope for this bit reaches more"
 	case protocol.Capability_All:
 		return "full capability set (operator-equivalent)"
 	default:
@@ -543,9 +543,9 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	// other task and the operator share.
 	protocol.Capability_WorktreeMode: {tier: TierStrong, scope: ScopeNone},
 	// Mid: it plants text a decider may act on, and starts nothing itself.
-	protocol.Capability_IssueEdit: {tier: TierMid, scope: ScopeNone},
+	protocol.Capability_IssueEdit: {tier: TierMid},
 	// Strong: a decision starts a task (bounded by the decider's grant and spawn).
-	protocol.Capability_IssueDecide: {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_IssueDecide: {tier: TierStrong},
 	protocol.Capability_ResumeExact: {tier: TierMid, impliedBy: []protocol.Capability{protocol.Capability_Resume}},
 	protocol.Capability_ExecView:    {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_ExecCowrite, protocol.Capability_ExecControl}},
 	protocol.Capability_ExecResize:  {tier: TierWeak},

@@ -356,9 +356,18 @@ var (
 	}
 )
 
+// IssueEditCap and IssueDecideCap are the two bits an issue is reached
+// through: the filer's verbs through the first, decide through the second, and
+// either for ls / show. The handler takes them from here and resolves the
+// reach in the bit's own scope (server/gate/issue_reach.go).
+const (
+	IssueEditCap   = protocol.Capability_IssueEdit
+	IssueDecideCap = protocol.Capability_IssueDecide
+)
+
 // IssueReadCaps are the bits that open the issue tracker to a caller: either
 // lists and shows (what it may see is then the handler's reach).
-const IssueReadCaps = protocol.Capability_IssueEdit | protocol.Capability_IssueDecide
+const IssueReadCaps = IssueEditCap | IssueDecideCap
 
 // IssueSpawnCap is the second bit a decision needs: it creates a task.
 const IssueSpawnCap = protocol.Capability_Spawn

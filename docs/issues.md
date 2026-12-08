@@ -66,7 +66,7 @@ harness-cli issue rm <issue-id>               # a closed issue only
   (default `1h`) is how long the started task may run.
 - **A decision can name the issue as you read it.** The TUI and WebUI forms
   send the issue's `edited_at` they showed; if the issue was edited since
-  (anyone in the filer's subtree with `issue_edit` can change its repo, agent
+  (anyone whose `issue_edit` scope reaches the filer can change its repo, agent
   and body), the answer is `changed` and nothing starts: read it again, then
   decide. On the CLI, `--seen-edited-at` takes `edited_at_ns` from
   `issue show --json`; without it nothing is checked.
@@ -88,11 +88,28 @@ Two bits ([Capabilities](capabilities.md)), independent:
 - **`issue_decide`** — `decide`, and `ls` / `show`. It also needs **`spawn`**,
   because deciding creates a task.
 
-The operator holds both. A task sees (and, with the bit, manages) only the
-issues its own subtree filed; the operator sees all. **The task that filed an
-issue, and its descendants, cannot decide it**, so a filer cannot answer its
-own issue — the decider is a different, higher actor. The task a decision
-starts is created by the decider, so the decider's spawn-depth limit applies.
+The operator holds both. An issue is reached **through the task that filed it**,
+in a task scope, as a [schedule](schedules.md) is reached through its target;
+the operator sees all. Two reaches, kept apart:
+
+- **Acting** on an issue (`edit`, `propose`, `close`, `reopen`, `rm`, and
+  `decide`) is the bit's own scope: `issue_edit`'s for the first five,
+  `issue_decide`'s for `decide`. The default scope is the caller's subtree, so a
+  task granted nothing special acts on what it and its descendants filed.
+  `--scope-for issue_edit=global` (or `issue_decide=global`) widens it.
+- **Seeing** an issue (`ls`, `show`, the `issues.status` stream) is the caller's
+  visibility rank, or the scope of either issue bit it holds. So
+  `--scope global/subtree` lets a task read every issue and still act only on
+  its own subtree's, as it lets it read every task.
+
+An operator-filed issue has no filer task, so it is in nobody's subtree: only a
+global rank reaches it. A scope written for a bit the task does not hold
+reaches nothing. An issue out of reach answers `no_such_issue`, never a denial.
+
+**The task that filed an issue, and its descendants, cannot decide it**,
+whatever their scope, so a filer cannot answer its own issue — the decider is a
+different, higher actor. The task a decision starts is created by the decider,
+so the decider's spawn-depth limit applies.
 
 Do not put `issue_decide` in a schedule's authority unless a watcher answering
 issues is what you want. A watcher normally needs only `issue_edit`.

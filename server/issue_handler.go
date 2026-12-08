@@ -20,9 +20,11 @@ import (
 //
 // The central gate (authority.RequestNeed) has already checked the bits: the
 // filer's verbs need issue_edit, decide needs issue_decide and spawn, ls and
-// show need either issue bit. What is left here is reach (D21): the operator
-// sees every issue, a task sees the issues its own subtree filed and nothing
-// else, and an issue out of reach answers no_such_issue, never a denial.
+// show need either issue bit. What is left here is reach (D21, revised): an
+// issue is reached through its filer in the bit's task scope, and seen through
+// the visibility rank too (gate/issue_reach.go). The default scope is the
+// caller's subtree; the operator reaches every issue. An issue out of reach
+// answers no_such_issue, never a denial.
 
 // issueBodyReadMax bounds one IssueBody stream: the limits at four UTF-8 bytes
 // a code point (title, body, key, text, eight proposals) come to about 54 KB.
@@ -297,24 +299,23 @@ func (h *TaskHandler) withIssueDecideBodies(conn ConnHandle, req *protocol.Issue
 
 // --- reach ---
 
-// issueReacher is the reach predicate for who, computed once: the operator
-// reaches every issue; a task reaches the issues filed by itself or a
-// descendant (D21); no identity reaches none.
-func (h *TaskHandler) issueReacher(who caller) func(Issue) bool {
-	if who.IsOperator() {
-		return func(Issue) bool { return true }
-	}
-	self := actorHex(who.Principal)
-	if self == "" {
-		return func(Issue) bool { return false }
-	}
-	subtree := map[string]bool{}
-	authority.DescendantsOf(h.childIndex(), self, subtree)
-	return func(i Issue) bool { return i.Filer != "" && subtree[i.Filer] }
+// issueActReacher is who's reach for acting on an issue through bit
+// (issue_edit or issue_decide): the bit's own action scope over the issue's
+// filer, resolved in gate/issue_reach.go as a schedule's is. Computed once.
+func (h *TaskHandler) issueActReacher(who caller, bit protocol.Capability) func(Issue) bool {
+	reach := who.IssueActReach(bit)
+	return func(i Issue) bool { return reach(i.Filer) }
+}
+
+// issueReadReacher is who's reach for seeing an issue: its visibility rank, or
+// the action scope of the issue bit it holds. Computed once.
+func (h *TaskHandler) issueReadReacher(who caller) func(Issue) bool {
+	reach := who.IssueReadReach(authority.IssueEditCap, authority.IssueDecideCap)
+	return func(i Issue) bool { return reach(i.Filer) }
 }
 
 // issueReadReach reports whether who may know that issue i exists.
-func (h *TaskHandler) issueReadReach(who caller, i Issue) bool { return h.issueReacher(who)(i) }
+func (h *TaskHandler) issueReadReach(who caller, i Issue) bool { return h.issueReadReacher(who)(i) }
 
 // issueDecideRefused: the task that filed an issue, and every descendant of it,
 // may not decide it (D21). A schedule's firings are the same task, so they are
@@ -329,11 +330,12 @@ func (h *TaskHandler) issueDecideRefused(who caller, i Issue) bool {
 	return family[self]
 }
 
-// issueFor is the issue a verb names, once the caller may know it exists: an
-// unknown id and one out of reach answer alike.
-func (h *TaskHandler) issueFor(who caller, id protocol.IssueID) (Issue, *protocol.IssueResponse) {
+// issueFor is the issue a verb names, once the caller reaches it through reach
+// (issueActReacher for a verb that acts, issueReadReacher for one that reads):
+// an unknown id and one out of reach answer alike.
+func (h *TaskHandler) issueFor(id protocol.IssueID, reach func(Issue) bool) (Issue, *protocol.IssueResponse) {
 	i, ok := h.Issues.Store.Get(issueHexOf(id))
-	if !ok || !h.issueReadReach(who, i) {
+	if !ok || !reach(i) {
 		r := issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
 		return Issue{}, &r
 	}
@@ -413,7 +415,7 @@ func (h *TaskHandler) issueNew(who caller, repo, agent *string, body *protocol.I
 // only while the verb applies to its state; f's refusal, the state's and the
 // save's become the response. On success OnChanged is told.
 func (h *TaskHandler) issueUpdate(who caller, id protocol.IssueID, verb IssueVerb, f func(*Issue) *protocol.IssueResponse) protocol.IssueResponse {
-	cur, refusal := h.issueFor(who, id)
+	cur, refusal := h.issueFor(id, h.issueActReacher(who, authority.IssueEditCap))
 	if refusal != nil {
 		return *refusal
 	}
@@ -533,7 +535,7 @@ func (h *TaskHandler) issueReopen(who caller, id protocol.IssueID) protocol.Issu
 
 // issueRm deletes a closed issue.
 func (h *TaskHandler) issueRm(who caller, id protocol.IssueID) protocol.IssueResponse {
-	cur, refusal := h.issueFor(who, id)
+	cur, refusal := h.issueFor(id, h.issueActReacher(who, authority.IssueEditCap))
 	if refusal != nil {
 		return *refusal
 	}
@@ -574,7 +576,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	if !ops.ready() || ops.Decide == nil {
 		return issueRefusal(protocol.IssueStatus_NotReady, "the server is still starting its issues"), 0
 	}
-	cur, refusal := h.issueFor(who, id)
+	cur, refusal := h.issueFor(id, h.issueActReacher(who, authority.IssueDecideCap))
 	if refusal != nil {
 		return *refusal, 0
 	}
@@ -655,7 +657,7 @@ func issueRow(i Issue) protocol.IssueRow {
 }
 
 func (h *TaskHandler) issueListBody(who caller) protocol.IssueListBody {
-	reach := h.issueReacher(who)
+	reach := h.issueReadReacher(who)
 	var rows []protocol.IssueRow
 	for _, i := range h.Issues.Store.List() {
 		if reach(i) {
@@ -668,7 +670,7 @@ func (h *TaskHandler) issueListBody(who caller) protocol.IssueListBody {
 }
 
 func (h *TaskHandler) issueDetail(who caller, id protocol.IssueID) (*protocol.IssueDetail, *protocol.IssueResponse) {
-	i, refusal := h.issueFor(who, id)
+	i, refusal := h.issueFor(id, h.issueReadReacher(who))
 	if refusal != nil {
 		return nil, refusal
 	}

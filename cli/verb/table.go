@@ -3805,7 +3805,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueList"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
-			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. Needs issue_edit or issue_decide; an operator sees every issue, a task only those its own subtree filed",
+			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. Needs issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider issue_edit / issue_decide scope",
 		},
 		Action: "IssueLsAction",
 		Flags: []Flag{

@@ -61,8 +61,15 @@ const (
 // a connection whose principal it is.
 func (e *issueEnv) agent(t *testing.T, caps protocol.Capability, parent string) (*fakeConn, string) {
 	t.Helper()
+	return e.agentScoped(t, caps, authority.DefaultScope(), parent)
+}
+
+// agentScoped is agent with a grant whose scope is scope: the visibility rank
+// and the per-bit overrides an operator writes with --scope / --scope-for.
+func (e *issueEnv) agentScoped(t *testing.T, caps protocol.Capability, scope authority.Scope, parent string) (*fakeConn, string) {
+	t.Helper()
 	id := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, taskIDFromHex(parent), "",
-		protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: authority.DefaultScope(), DelegateCaps: protocol.Capability_All,
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope, DelegateCaps: protocol.Capability_All,
 			DelegateScope: authority.DefaultScope()}, "claude")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:98" + strconv.Itoa(int(issueConnSeq.Add(1))) + "-1"), autoSendStreams: true}
 	e.h.clientKindsMu.Lock()
