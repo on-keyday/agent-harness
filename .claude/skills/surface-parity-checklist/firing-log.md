@@ -4830,3 +4830,21 @@ omitted: S1 (no preset change: every sandbox preset's resume template passes
          `HARNESS_SANDBOX_CLAUDE_TOKEN_FILE`, `…_RELAY_BIN`, `…_PI_PKG`,
          `…_OPENCODE_BIN` (host paths) still reach the container's env.
 missed:  —
+
+### 2026-12-09 — issue tracker (`issue` verbs, `issue_edit` / `issue_decide`, Issues modal / dialog / compose tab)
+
+1–39 for a new verb family plus two capability bits; walked once at the end of the
+feature, the verdict per number is in the spec's "Surface audit"
+(`docs/superpowers/specs/2026-12-09-issue-tracker-design.md`). S1–S6 did not fire.
+done:    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 17, 20, 21, 22, 23, 24, 25,
+         26, 27, 28, 28a, 29, 30, 31, 32, 33, 34a, 35, 36, 37, 39.
+omitted: 16 (no issue column in the TUI tasks table; `From` reads `issue`, the
+         detail popup names it), 19 (picker rows choose a task, an issue is not one),
+         and from item 39: the WebUI sketch's `[open ▾]` state filter.
+         The spec said "an Issues table" for the TUI; shipped as a `Y` modal because
+         a fifth table broke the 80-cell tab bar — recorded as an amendment.
+missed:  none by the walk. Found by DRIVING it, not by a number: an issue closed
+         `task_cancelled` while its task read Succeeded (Cancelled is provisional
+         for a started task). Items 1–39 ask about surfaces, not about a status
+         the feature derives from another subsystem; the closest is 39's "check
+         against what shipped", which needs a live run to see this.
