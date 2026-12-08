@@ -33,8 +33,10 @@ reported, closed at the next server start) and `dropped` (`issue close`; nothing
 Each change is a history entry (`filed`, `edited`, `proposed`, `decided`,
 `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`); the
 last 50 are kept. `start_refused` means the decision's task could not be
-created (no candidate runner for the repo, a limit, a missing grant) — the
-issue stays `open` and the reason is in the history and in the refusal. `start_lost`
+created (a spawn limit or a missing grant on the decider) — the issue stays
+`open` and the reason is in the history and in the refusal. A repo or agent no
+runner offers is not refused: the task queues, and the queue timeout (1h) ends it,
+closing the issue as `task_cancelled` `start_lost`
 means the server stopped between recording the decision and creating the task;
 the issue is `open` again and can be decided again.
 

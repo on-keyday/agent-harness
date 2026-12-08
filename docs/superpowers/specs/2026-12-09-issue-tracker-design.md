@@ -291,12 +291,12 @@ table"; Wire said "an `issue` event on `watch`". Shipped differently:
   deliberately overwrites `Cancelled` with the runner's reported outcome, and a
   deadline, turn end or cancel all pass through `Cancelled` first, so closing on
   the first terminal status gave `task_cancelled` to a run `ls` reads as
-  `Succeeded`. `issueTaskEvent` (`server/issue_start.go`) now ignores a
-  `Cancelled` event for a task that has started and closes on the runner's
-  report; a task cancelled before it started still closes at once. Cost if
-  wrong: a started task cancelled while its runner never reports leaves the
-  issue `running` until the next server start, which closes it from the status
-  the task then holds.
+  `Succeeded`. The issue still closes at the `Cancelled` (a runner that never
+  reports must not leave it `running`), and the FIRST run's final status
+  (`TaskEnded` with `run <= 1`) then replaces the close reason
+  (`IssueStore.UpdateCancelledFor`, a second `ended` entry); a later run's end
+  (a human resume) never does. Cost if wrong: for a moment the reason reads
+  `task_cancelled` before the runner's report.
 
 ## Surface audit
 

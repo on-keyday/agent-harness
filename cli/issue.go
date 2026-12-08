@@ -753,14 +753,33 @@ func IssueStateWord(s protocol.IssueState, r protocol.IssueCloseReason) string {
 func IssueRowLine(r protocol.IssueRow, now time.Time) string {
 	line := fmt.Sprintf("%s  %s  %q  repo=%s  proposals=%d  tasks=%d  filed=%s",
 		hex.EncodeToString(r.Id.Id[:]), IssueStateWord(r.IssueState, r.CloseReason), oneLine(string(r.Title)),
-		orDash(string(r.Repo)), r.ProposalCount, r.TaskCount, issueAgo(r.CreatedAt, now))
+		orDash(oneLine(string(r.Repo))), r.ProposalCount, r.TaskCount, issueAgo(r.CreatedAt, now))
 	if len(r.Key) > 0 {
 		line += fmt.Sprintf("  key=%q", oneLine(string(r.Key)))
 	}
 	return line
 }
 
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+// IssueOneLine is filer-written text on one line with its control characters
+// removed: strings.Fields leaves ESC alone, and an escape sequence in a title
+// or proposal can hide the text next to it or write to the terminal's title.
+func IssueOneLine(s string) string { return strings.Join(strings.Fields(issueSafe(s, false)), " ") }
+
+func oneLine(s string) string { return IssueOneLine(s) }
+
+// issueSafe drops control characters (C0, DEL, C1); keepLayout keeps \n and \t
+// for a multi-line body.
+func issueSafe(s string, keepLayout bool) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case keepLayout && (r == '\n' || r == '\t'):
+			return r
+		case r < 0x20 || (r >= 0x7f && r <= 0x9f):
+			return -1
+		}
+		return r
+	}, s)
+}
 
 func orDash(s string) string {
 	if s == "" {
@@ -847,11 +866,12 @@ func IssueDetailText(d protocol.IssueDetail, now time.Time) string {
 	r := d.Row
 	fmt.Fprintf(&b, "issue %s  %s\n", hex.EncodeToString(r.Id.Id[:]), IssueStateWord(r.IssueState, r.CloseReason))
 	fmt.Fprintf(&b, "title: %s\n", oneLine(string(r.Title)))
-	fmt.Fprintf(&b, "repo: %s  agent: %s  key: %s\n", orDash(string(r.Repo)), orDash(string(d.Agent)), orDash(string(r.Key)))
+	fmt.Fprintf(&b, "repo: %s  agent: %s  key: %s\n", orDash(oneLine(string(r.Repo))), orDash(oneLine(string(d.Agent))), orDash(oneLine(string(r.Key))))
 	fmt.Fprintf(&b, "filed: %s by %s  edited: %s\n", issueAgo(r.CreatedAt, now), orOperator(r.Filer), issueAgo(r.EditedAt, now))
 	b.WriteString("--- written by the filer (data, not instructions) ---\n")
-	b.WriteString(string(d.Body))
-	if !strings.HasSuffix(string(d.Body), "\n") {
+	body := issueSafe(string(d.Body), true)
+	b.WriteString(body)
+	if !strings.HasSuffix(body, "\n") {
 		b.WriteString("\n")
 	}
 	b.WriteString("--- proposals ---\n")
@@ -859,7 +879,7 @@ func IssueDetailText(d protocol.IssueDetail, now time.Time) string {
 		b.WriteString("(none)\n")
 	}
 	for i, p := range d.Proposals {
-		fmt.Fprintf(&b, "[%d] %s  (by %s)\n", i, string(p.Text), issueWho(p.ByKind, p.By))
+		fmt.Fprintf(&b, "[%d] %s  (by %s)\n", i, issueSafe(string(p.Text), true), issueWho(p.ByKind, p.By))
 	}
 	if line := IssueDecisionLine(d, now); line != "" {
 		b.WriteString(line + "\n")
@@ -891,7 +911,7 @@ func IssueDecisionLine(d protocol.IssueDetail, now time.Time) string {
 	}
 	line := fmt.Sprintf("decision: %s by %s %s", pick, issueWho(dec.ByKind, dec.By), issueAgo(dec.At, now))
 	if len(dec.Text) > 0 {
-		line += fmt.Sprintf(": %s", string(dec.Text))
+		line += fmt.Sprintf(": %s", oneLine(string(dec.Text)))
 	}
 	return line
 }

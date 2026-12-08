@@ -310,6 +310,35 @@ func (st *IssueStore) UpdateRunningFor(taskID string, f func(*Issue) bool) (id s
 	return id, nil
 }
 
+// UpdateCancelledFor is UpdateRunningFor for an issue already closed as
+// task_cancelled whose newest task is taskID: the one place a closed issue's
+// reason may change, when the task's first run reports its real outcome.
+func (st *IssueStore) UpdateCancelledFor(taskID string, f func(*Issue) bool) (id string, err error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for k, i := range st.m {
+		if i.State == protocol.IssueState_Closed && i.CloseReason == protocol.IssueCloseReason_TaskCancelled &&
+			len(i.TaskIDs) > 0 && i.TaskIDs[len(i.TaskIDs)-1] == taskID {
+			id = k
+			break
+		}
+	}
+	if id == "" {
+		return "", nil
+	}
+	prev := st.m[id]
+	cur := prev.clone()
+	if !f(&cur) {
+		return id, nil
+	}
+	st.m[id] = cur
+	if err := st.saveLocked(); err != nil {
+		st.m[id] = prev
+		return id, err
+	}
+	return id, nil
+}
+
 // RemoveIf deletes the issue when ok holds for it as it stands under the lock,
 // then saves; a failed save restores it. removed is false when ok refused.
 func (st *IssueStore) RemoveIf(id string, ok func(Issue) bool) (removed bool, err error) {

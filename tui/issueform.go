@@ -417,7 +417,7 @@ func (m *IssueFormModel) View() string {
 }
 
 func oneLineClip(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = cli.IssueOneLine(s)
 	if r := []rune(s); len(r) > n {
 		return string(r[:n-1]) + "…"
 	}

@@ -239,3 +239,27 @@ func TestIssueRendersSayAgoOnce(t *testing.T) {
 		}
 	}
 }
+
+// The filer's words reach the operator's terminal: control characters (an ESC
+// sequence that hides the tail of a proposal, an OSC title) must not survive
+// any renderer. A newline in the body is text and stays; ESC does not.
+func TestIssueRendersStripControlCharacters(t *testing.T) {
+	now := time.Now()
+	evil := "ok\x1b[8mhidden\x1b]0;pwned\x07\x9b2J"
+	var id protocol.IssueID
+	r := protocol.IssueRow{Id: id, Title: []byte(evil), Repo: []byte("/r" + evil), Key: []byte(evil)}
+	d := protocol.IssueDetail{Row: r, Agent: []byte(evil), Body: []byte("line1\n" + evil)}
+	d.Proposals = []protocol.IssueProposal{{Text: []byte(evil)}}
+	d.History = []protocol.IssueHistoryEntry{{Message: []byte(evil)}}
+	for name, s := range map[string]string{"row": cli.IssueRowLine(r, now), "detail": cli.IssueDetailText(d, now), "oneline": cli.IssueOneLine(evil)} {
+		for _, c := range s {
+			if c != '\n' && c != '\t' && (c < 0x20 || (c >= 0x7f && c <= 0x9f)) {
+				t.Errorf("%s keeps control character %U: %q", name, c, s)
+				break
+			}
+		}
+	}
+	if s := cli.IssueDetailText(d, now); !strings.Contains(s, "line1\n") {
+		t.Errorf("a newline in the body was stripped: %q", s)
+	}
+}

@@ -163,12 +163,12 @@ func (m *IssuesModel) rebuild() {
 		row := table.Row{
 			hex.EncodeToString(r.Id.Id[:4]),
 			cli.IssueStateWord(r.IssueState, r.CloseReason),
-			strings.Join(strings.Fields(string(r.Title)), " "),
+			cli.IssueOneLine(string(r.Title)),
 			fmt.Sprint(r.ProposalCount),
 			fmt.Sprint(r.TaskCount),
 		}
 		if m.showsWide() {
-			repo := string(r.Repo)
+			repo := cli.IssueOneLine(string(r.Repo))
 			if repo == "" {
 				repo = "-"
 			}
