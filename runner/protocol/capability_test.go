@@ -1,6 +1,31 @@
 package protocol
 
-import "testing"
+import (
+	"math/bits"
+	"testing"
+)
+
+// The two issue bits are the next free ones after worktree_mode, in `all`, and
+// a grant persisted as the previous `all` does not gain them (the WAL stores
+// the number).
+func TestIssueCapabilityBits(t *testing.T) {
+	if Capability_IssueEdit != 0x800000000 || Capability_IssueDecide != 0x1000000000 {
+		t.Fatalf("issue capability bits moved: edit %#x decide %#x", uint64(Capability_IssueEdit), uint64(Capability_IssueDecide))
+	}
+	if Capability_IssueEdit&Capability_IssueDecide != 0 {
+		t.Fatal("issue_edit and issue_decide overlap")
+	}
+	both := Capability_IssueEdit | Capability_IssueDecide
+	if Capability_All&both != both {
+		t.Fatal("all does not include both issue bits; callerCaps would deny the operator")
+	}
+	if got := bits.Len64(uint64(Capability_All)); got != 37 {
+		t.Fatalf("Capability_All uses %d bits, want 37", got)
+	}
+	if uint64(0x7ffffffff)&uint64(both) != 0 {
+		t.Fatal("the previous all already holds an issue bit")
+	}
+}
 
 func TestScheduleCapabilitySplit(t *testing.T) {
 	// Persisted grants retain management access without gaining manual firing.
@@ -28,8 +53,8 @@ func TestCapabilityBits(t *testing.T) {
 	// String method, and fmt applies %x to the STRING for a Stringer — so
 	// %#x of Capability_All printed 0x616c6c ("all" in ASCII) and hid the
 	// actual value behind a plausible-looking hex number.
-	if Capability_All != 0x7ffffffff {
-		t.Fatalf("All = %#x, want 0x7ffffffff", uint64(Capability_All))
+	if Capability_All != 0x1fffffffff {
+		t.Fatalf("All = %#x, want 0x1fffffffff", uint64(Capability_All))
 	}
 	if Capability_None != 0 {
 		t.Fatalf("None = %#x, want 0", uint64(Capability_None))
@@ -45,7 +70,8 @@ func TestCapabilityBits(t *testing.T) {
 		Capability_Resume | Capability_ResumeExact | Capability_ForwardLink |
 		Capability_RunnerEnroll | Capability_BoardPersist | Capability_BoardMember |
 		Capability_RecordDelete | Capability_RecordPersist | Capability_TranscriptRead | Capability_ScheduleEdit | Capability_ScheduleRun | Capability_CredentialIssue |
-		Capability_ActionAdmin | Capability_HostLog | Capability_WorktreeMode
+		Capability_ActionAdmin | Capability_HostLog | Capability_WorktreeMode |
+		Capability_IssueEdit | Capability_IssueDecide
 	if or != Capability_All {
 		t.Fatalf("OR of bits = %#x, want All = %#x", uint64(or), uint64(Capability_All))
 	}

@@ -957,6 +957,18 @@ enum TaskControlKind:
     action_remove           # appended: delete one action
     action_list             # appended: every action, on a stream
     host_log                # appended: read server or runner process log on a stream (pillar C)
+    # Server-kept issues (docs/superpowers/specs/2026-12-09-issue-tracker-design.md).
+    # new / edit / propose / close / reopen / rm need issue_edit; decide needs
+    # issue_decide and spawn; list and show need either bit plus reach.
+    issue_new               # appended: file an issue
+    issue_edit              # appended: change an open issue's title, body, repo, agent
+    issue_propose           # appended: add one proposed approach to an open issue
+    issue_decide            # appended: choose an approach; the server starts the task
+    issue_close             # appended: drop an open issue without starting anything
+    issue_reopen            # appended: closed -> open
+    issue_rm                # appended: delete a closed issue
+    issue_list              # appended: rows on a stream
+    issue_show              # appended: one issue's detail on a stream
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -979,6 +991,10 @@ enum ClientKind:
                 # a credential task (AuthRole.credential). A principal like an
                 # agent, but with no process on a runner. Also seen as
                 # origin_kind / resumed_by_kind on what such a connection did.
+    issue       # appended (issue tracker D16, D25): a task an issue's decision
+                # started. Only ever seen as origin_kind on such a task and as
+                # an actor in an issue's history; a ClientHello claiming it is
+                # refused.
 
 # AgentInfo names the task an in-task agent speaks for. It carries no
 # credential: under AuthRole.client the agent proves its ticket with the
@@ -1529,8 +1545,11 @@ format TaskInfo:
     run :u32
     # appended (A-D20 precedent: the bit group above has no reserved bit left).
     # schedule_present: the task is bound to a schedule (pillar S).
+    # issue_present: an issue's decision started the task (issue tracker D16);
+    # issue_id is read at the end of the format.
     schedule_present :u1
-    reserved :u7
+    issue_present :u1
+    reserved :u6
     if schedule_present == 1:
         schedule_id :ScheduleID
     # Credential tasks (credential-tasks D7, D20), appended; both zero for any
@@ -1564,6 +1583,9 @@ format TaskInfo:
     # resume with them. The server still reuses nothing on a plain resume
     # (A-D7): a resume carries only what its own request sends.
     extra_args :AgentArgs
+    # Appended (issue tracker D16): the issue whose decision started this task.
+    if issue_present == 1:
+        issue_id :IssueID
 
 format ListResult:
     # Server-initiated send-stream id; client reads ListResultBody bytes
@@ -3514,6 +3536,15 @@ format TaskControlRequest:
         TaskControlKind.action_remove            => action_remove            :ActionRemoveRequest
         TaskControlKind.action_list              => action_list              :ActionListRequest
         TaskControlKind.host_log                 => host_log                 :HostLogRequest
+        TaskControlKind.issue_new                => issue_new                :IssueNewRequest
+        TaskControlKind.issue_edit               => issue_edit               :IssueEditRequest
+        TaskControlKind.issue_propose            => issue_propose            :IssueProposeRequest
+        TaskControlKind.issue_decide             => issue_decide             :IssueDecideRequest
+        TaskControlKind.issue_close              => issue_close              :IssueIDRequest
+        TaskControlKind.issue_reopen             => issue_reopen             :IssueIDRequest
+        TaskControlKind.issue_rm                 => issue_rm                 :IssueIDRequest
+        TaskControlKind.issue_list               => issue_list               :IssueListRequest
+        TaskControlKind.issue_show               => issue_show               :IssueIDRequest
         .. => error("Unexpected task")
 
 # --- credential tasks (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
@@ -3731,6 +3762,15 @@ format TaskControlResponse:
         TaskControlKind.action_remove            => action_remove            :ActionRemoveResponse
         TaskControlKind.action_list              => action_list              :ActionListResponse
         TaskControlKind.host_log                 => host_log                 :HostLogResponse
+        TaskControlKind.issue_new                => issue_new                :IssueResponse
+        TaskControlKind.issue_edit               => issue_edit               :IssueResponse
+        TaskControlKind.issue_propose            => issue_propose            :IssueResponse
+        TaskControlKind.issue_decide             => issue_decide             :IssueResponse
+        TaskControlKind.issue_close              => issue_close              :IssueResponse
+        TaskControlKind.issue_reopen             => issue_reopen             :IssueResponse
+        TaskControlKind.issue_rm                 => issue_rm                 :IssueResponse
+        TaskControlKind.issue_list               => issue_list               :IssueResponse
+        TaskControlKind.issue_show               => issue_show               :IssueResponse
 
 # --- runner enrollment (2026-10-27-runner-enrollment-design.md) --------------
 # The server lets a runner register under AuthRole.runner only when it signs
@@ -4209,6 +4249,8 @@ enum StatusEventKind:
                         # schedule_present / schedule_id.
     runner_updated      # appended: a runner reread its roots file and its roots,
                         # max_tasks or roots-file error changed (roots-reload R9)
+    issue_changed       # appended: an issue was filed, changed, started, closed or
+                        # removed. Carried by IssueStatusEvent on issues.status.
 
 format TaskStatusEvent:
     kind :StatusEventKind
@@ -4248,8 +4290,10 @@ format TaskStatusEvent:
     # no_pty: as TaskInfo.no_pty, stamped on every event.
     no_pty :u1
     # schedule_present: as TaskInfo.schedule_present (pillar S).
+    # issue_present: as TaskInfo.issue_present (issue tracker D16).
     schedule_present :u1
-    reserved :u3
+    issue_present :u1
+    reserved :u2
     progress_len :u16
     progress :[progress_len]u8
     progress_at :u64
@@ -4279,6 +4323,8 @@ format TaskStatusEvent:
     run :u32                # appended: TaskInfo.run (A-D20)
     if schedule_present == 1:
         schedule_id :ScheduleID  # appended: TaskInfo.schedule_id (pillar S)
+    if issue_present == 1:
+        issue_id :IssueID        # appended: TaskInfo.issue_id (issue tracker D16)
 
 format RunnerStatusEvent:
     kind :StatusEventKind
@@ -5366,6 +5412,17 @@ enum Capability:
     # injection instead of its root's, on a new task or a resume (roots-file
     # spec D10, D11). No scope: creating names no task. Default-off, appended.
     worktree_mode = 0x400000000, "worktree_mode"
+    # issue_edit files issues and changes them: edit, propose, close, reopen, rm.
+    # It starts nothing: a watcher that reads untrusted text holds this and no
+    # more (issue tracker D6). Scoped to the issues the holder's own subtree
+    # filed. Default-off, appended.
+    issue_edit = 0x800000000, "issue_edit"
+    # issue_decide chooses an approach for an open issue, which makes the server
+    # start a task that carries it out. Strong: it needs spawn as well, the
+    # started task holds a grant bounded by the decider, and it is refused to the
+    # task that filed the issue and that task's descendants. Independent of
+    # issue_edit. Default-off, appended.
+    issue_decide = 0x1000000000, "issue_decide"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -5375,14 +5432,15 @@ enum Capability:
     # record_delete and record_persist; nor, at 0xfffffff, transcript_read; nor, at
     # 0x1fffffff, schedule_edit; nor, at 0x3fffffff, schedule_run; nor, at 0x7fffffff, credential_issue;
     # nor, at 0xffffffff, action_admin; nor, at 0x1ffffffff, host_log; nor, at
-    # 0x3ffffffff, worktree_mode).
+    # 0x3ffffffff, worktree_mode; nor, at 0x7ffffffff, issue_edit and
+    # issue_decide).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x7ffffffff, "all"
+    all            = 0x1fffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,
@@ -7030,6 +7088,266 @@ format ScheduleDetail:
     action_overlap :Capability
     if layout_present == 1:
         layout :OpenLayout
+
+# ---------------------------------------------------------------------------
+# Server-kept issues (docs/superpowers/specs/2026-12-09-issue-tracker-design.md).
+# Every control message is one datagram: a request carries only fixed-size
+# fields, a repo path (u16) and an agent profile (u8); every long text (title,
+# body, key, proposals, the decision text) travels on a payload stream
+# (body_stream_id) as an IssueBody, as a notify's does. list and show answer on
+# a stream (an IssueListBody / an IssueDetail).
+
+format IssueID:
+    id :[16]u8
+
+enum IssueState:
+    :u8
+    open
+    running
+    closed
+
+# Why a closed issue closed (D5, D18): the three terminal statuses of the task
+# its decision started, or dropped by the operator without starting anything.
+# none while the issue is not closed.
+enum IssueCloseReason:
+    :u8
+    none
+    task_succeeded
+    task_failed
+    task_cancelled
+    dropped
+
+enum IssueHistoryKind:
+    :u8
+    filed
+    edited
+    proposed
+    decided
+    start_refused
+    start_lost
+    started
+    ended
+    closed
+    reopened
+
+enum IssueStatus:
+    :u8
+    ok
+    no_such_issue           # unknown, or out of the caller's reach
+    exists                  # new --key K where K is taken; id is set only when the caller can read it
+    too_long                # a text over its limit; message names the field and its count
+    bad_body                # a text that is not UTF-8, or a missing / undecodable body
+    full                    # the store holds its maximum number of issues
+    repo_required           # decide on an issue with no repo
+    not_open                # edit / propose / decide / close on an issue that is not open
+    not_closed              # reopen / rm on an issue that is not closed
+    self_refused            # decide by the filing task or one of its descendants
+    spawn_limit             # as ScheduleStatus.spawn_limit, for the started task
+    no_candidate            # no runner can take the task now
+    scope_not_permitted     # a grantFor refusal on the decide authority block
+    bad_grant_conditions    # as ScheduleStatus.bad_grant_conditions
+    not_ready               # decide before the server finished starting its issues
+    internal_error
+
+# One short text: a proposal on a new issue's body.
+format IssueText:
+    text_len :u16
+    text :[text_len]u8
+
+# The payload stream of new, edit, propose and decide. Each part has a presence
+# bit, so an edit or a propose sends only what it changes. title / body / key
+# are the issue's own; text is one proposal (propose) or the decision text
+# (decide); proposals are the approaches a new issue is filed with. The limits
+# are protocol.IssueTitleMax and friends (issue_limits.go): code points, so
+# every length fits u16 at four UTF-8 bytes a code point.
+format IssueBody:
+    title_present :u1
+    body_present :u1
+    key_present :u1
+    text_present :u1
+    reserved :u4
+    if title_present == 1:
+        title_len :u16
+        title :[title_len]u8
+    if body_present == 1:
+        body_len :u16
+        body :[body_len]u8
+    if key_present == 1:
+        key_len :u16
+        key :[key_len]u8
+    if text_present == 1:
+        text_len :u16
+        text :[text_len]u8
+    proposals_len :u8
+    proposals :[proposals_len]IssueText
+
+format IssueNewRequest:
+    repo_present :u1
+    agent_present :u1
+    reserved :u6
+    if repo_present == 1:
+        repo_path_len :u16
+        repo_path :[repo_path_len]u8
+    if agent_present == 1:
+        agent_profile_len :u8
+        agent_profile :[agent_profile_len]u8
+    body_stream_id :u64     # an IssueBody; title is required on a new issue
+
+format IssueEditRequest:
+    id :IssueID
+    repo_present :u1
+    agent_present :u1
+    reserved :u6
+    if repo_present == 1:
+        repo_path_len :u16
+        repo_path :[repo_path_len]u8
+    if agent_present == 1:
+        agent_profile_len :u8
+        agent_profile :[agent_profile_len]u8
+    body_stream_id :u64     # an IssueBody (title / body only); 0 = none
+
+format IssueProposeRequest:
+    id :IssueID
+    body_stream_id :u64     # an IssueBody whose text is the proposal
+
+# decide: which approach (an index into the issue's proposals), the run's
+# deadline and runner, and the authority the started task holds, computed with
+# the decider as granter. The authority block is ScheduleSpec's, field for
+# field (scope_present gates scope and overrides together). body_stream_id is an
+# IssueBody whose text is the operator's own words; 0 = none. At least one of
+# proposal and a text is required.
+format IssueDecideRequest:
+    id :IssueID
+    proposal_present :u1
+    selector_present :u1
+    deadline_present :u1
+    requested_caps_present :u1
+    scope_present :u1
+    delegate_caps_present :u1
+    delegate_scope_present :u1
+    spawn_depth_present :u1
+    max_descendants_present :u1
+    reserved :u7
+    if proposal_present == 1:
+        proposal :u8
+    if selector_present == 1:
+        selector :RunnerSelector
+    if deadline_present == 1:
+        deadline_ms :u64
+    if requested_caps_present == 1:
+        requested_caps :Capability
+    if scope_present == 1:
+        scope :TaskScope
+        overrides_len :u8
+        overrides :[overrides_len]ScopeOverride
+    if delegate_caps_present == 1:
+        delegate_caps :Capability
+    if delegate_scope_present == 1:
+        delegate_scope :TaskScope
+    if spawn_depth_present == 1:
+        spawn_depth :SpawnLimit
+    if max_descendants_present == 1:
+        max_descendants :SpawnLimit
+    # A client send stream carrying the GrantConditions for the overrides marked
+    # conditioned; read only with scope_present. 0 = none.
+    grant_conditions_stream_id :u64
+    body_stream_id :u64
+
+# close, reopen, rm and show.
+format IssueIDRequest:
+    id :IssueID
+
+format IssueListRequest:
+    reserved :u8
+
+# message: why, for the statuses that have more to say. stream_id is non-zero
+# for list and show. task_id is the task a successful decide started (zero
+# otherwise); state is the issue's state after the verb.
+format IssueResponse:
+    status :IssueStatus
+    message_len :u16
+    message :[message_len]u8
+    id :IssueID
+    task_id :TaskID
+    issue_state :IssueState     # not `state`: that is a keyword of the schema language
+    stream_id :u64
+
+# One line of `issue ls`; the list stream carries rows_len of them. filer is
+# the filing task, zero = the operator. Times are unix nanos.
+format IssueRow:
+    id :IssueID
+    issue_state :IssueState
+    close_reason :IssueCloseReason
+    filer :TaskID
+    proposal_count :u8
+    task_count :u16
+    created_at :u64
+    edited_at :u64
+    title_len :u16
+    title :[title_len]u8
+    repo_len :u16
+    repo :[repo_len]u8
+    key_len :u16
+    key :[key_len]u8
+
+format IssueListBody:
+    rows_len :u16
+    rows :[rows_len]IssueRow
+
+format IssueProposal:
+    text_len :u16
+    text :[text_len]u8
+    by_kind :ClientKind
+    by :TaskID              # zero = the operator
+
+# proposal is the chosen index, 255 = none (free text only).
+format IssueDecision:
+    proposal :u8
+    text_len :u16
+    text :[text_len]u8
+    by_kind :ClientKind
+    by :TaskID
+    at :u64
+
+format IssueHistoryEntry:
+    kind :IssueHistoryKind
+    at :u64
+    by_kind :ClientKind
+    by :TaskID
+    task_id :TaskID         # the task the entry is about; zero if none
+    message_len :u16
+    message :[message_len]u8
+
+# `issue show`: the row, the agent profile, the whole body, the proposals, the
+# decision once made, every task the issue started (oldest first) and the
+# history (oldest first).
+format IssueDetail:
+    row :IssueRow
+    decision_present :u1
+    reserved :u7
+    agent_len :u8
+    agent :[agent_len]u8
+    body_len :u32
+    body :[body_len]u8
+    proposals_len :u8
+    proposals :[proposals_len]IssueProposal
+    if decision_present == 1:
+        decision :IssueDecision
+    task_ids_len :u16
+    task_ids :[task_ids_len]TaskID
+    history_len :u8
+    history :[history_len]IssueHistoryEntry
+
+# Published on issues.status whenever an issue is filed, changed, started,
+# closed or removed (kind is always issue_changed). A removed issue is told as
+# state closed with close_reason none; a subscriber re-reads the list to see it
+# gone. Like RunnerStatusEvent it carries no text.
+format IssueStatusEvent:
+    kind :StatusEventKind
+    issue_id :IssueID
+    ts :u64
+    issue_state :IssueState
+    close_reason :IssueCloseReason
 
 # --- host logs (pillar C, docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md) ---
 
