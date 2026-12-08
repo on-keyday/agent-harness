@@ -96,5 +96,10 @@ func taskEventLine(ev *protocol.TaskStatusEvent) string {
 			line += fmt.Sprintf(" schedule=%x", id.Id[:4])
 		}
 	}
+	if ev.IssuePresent() {
+		if id := ev.IssueId(); id != nil {
+			line += fmt.Sprintf(" issue=%x", id.Id[:4])
+		}
+	}
 	return line
 }

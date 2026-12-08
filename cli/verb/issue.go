@@ -1,0 +1,144 @@
+package verb
+
+import (
+	"fmt"
+	"time"
+	"unicode/utf8"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+// The issue tracker's flag rows
+// (docs/superpowers/specs/2026-12-09-issue-tracker-design.md). The repo and
+// agent rows, the authority block and the runner pin are the spawn rows, taken
+// by name, not copies: an issue's decision starts a task, so it is written
+// with the words `session new` uses.
+
+// spawnFlagsNamed returns the spawn grammar's rows with these names, in the
+// order named.
+func spawnFlagsNamed(names ...string) []Flag {
+	all := spawnFlags(spawnSessionNew)
+	var out []Flag
+	for _, n := range names {
+		for _, f := range all {
+			if f.Name == n {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// issueTextRows are the flags that carry an issue's text.
+func issueTextFlags(isNew bool) []Flag {
+	titleHelp := fmt.Sprintf("the issue's title, one line (at most %d characters)", protocol.IssueTitleMax)
+	bodyHelp := fmt.Sprintf("what is wrong and what is known (at most %d characters); it is shown to the decider as written by the filer, never as an instruction", protocol.IssueBodyMax)
+	if !isNew {
+		titleHelp += "; on edit, omitted keeps the current one"
+		bodyHelp += "; on edit, omitted keeps the current one (--body \"\" empties it)"
+	}
+	return []Flag{
+		{Name: "title", Type: FlagString, Default: "", Field: "Title", Required: isNew, Help: titleHelp},
+		{Name: "body", Type: FlagString, Default: "", Field: "Body", PresenceField: "BodyPresent", Help: bodyHelp},
+	}
+}
+
+func issueNewFlags() []Flag {
+	out := issueTextFlags(true)
+	out = append(out,
+		Flag{Name: "key", Type: FlagString, Default: "", Field: "Key",
+			Help: fmt.Sprintf("a dedup key (at most %d bytes): filing a key the list already holds answers `exists` with that issue's id and files nothing. A watcher uses the thing it found (a URL, a test name)", protocol.IssueKeyMax)},
+		Flag{Name: "proposal", Type: FlagString, Custom: repeatedValue, Field: "Proposals", FieldType: "[]string",
+			Help: fmt.Sprintf("an approach the decider may choose, repeatable (at most %d, each at most %d characters); `issue decide --proposal N` picks one by its number, from 0", protocol.IssueProposalsMax, protocol.IssueTextMax)},
+	)
+	return append(out, spawnFlagsNamed("repo", "agent")...)
+}
+
+func issueEditFlags() []Flag {
+	return append(issueTextFlags(false), spawnFlagsNamed("repo", "agent")...)
+}
+
+// issueDecideAuthority are the spawn rows that bound the started task, and
+// the runner pin: the same words as `session new`, minus what a decision
+// cannot carry (no resume, no terminal, no run mode: the task is background).
+var issueDecideAuthority = []string{"caps", "scope", "scope-for", "grant-condition", "delegate-caps", "delegate-scope", "spawn-depth", "max-descendants", "runner", "host", "ip"}
+
+func issueDecideFlags() []Flag {
+	own := []Flag{
+		{Name: "proposal", Type: FlagUint, Default: uint(0), Field: "Proposal", PresenceField: "ProposalPresent",
+			Help: "choose the proposal with this number (from 0, as `issue show` numbers them); the task is started with its text"},
+		{Name: "text", Type: FlagString, Default: "", Field: "Text",
+			Help: fmt.Sprintf("free text for the task (at most %d characters): with --proposal it is added after the proposal; alone it replaces it", protocol.IssueTextMax)},
+		{Name: "deadline", Type: FlagDuration, Default: time.Duration(0), Field: "Deadline",
+			Help: "the started task is cancelled this long after it starts (default 1h)"},
+	}
+	return append(own, spawnFlagsNamed(issueDecideAuthority...)...)
+}
+
+// issueDecideRules: the runner pin is one runner, a condition belongs to a
+// --scope-for override, and a decision needs something to tell the task.
+func issueDecideExclusive() []Rule {
+	return []Rule{{Flags: []string{"runner", "host", "ip"}, Reason: "they each name one runner, and two of them name two"}}
+}
+
+func issueDecideRequires() []Requirement {
+	return []Requirement{{Flags: []string{"grant-condition"}, Needs: "scope-for", Reason: "a condition attaches to one --scope-for override"}}
+}
+
+// issueRuneCheck refuses text over its limit in code points, as the server
+// does: refused and never cut.
+func issueRuneCheck(flag, s string, max int) error {
+	if n := utf8.RuneCountInString(s); n > max {
+		return fmt.Errorf("--%s is %d characters, at most %d", flag, n, max)
+	}
+	return nil
+}
+
+func issueTextValidate(verbName string) func(Bound) error {
+	return func(b Bound) error {
+		for _, c := range []struct {
+			flag string
+			max  int
+		}{{"title", protocol.IssueTitleMax}, {"body", protocol.IssueBodyMax}, {"text", protocol.IssueTextMax}} {
+			if err := issueRuneCheck(c.flag, b.Str(c.flag), c.max); err != nil {
+				return fmt.Errorf("%s: %w", verbName, err)
+			}
+		}
+		if len(b.Str("key")) > protocol.IssueKeyMax {
+			return fmt.Errorf("%s: --key is %d bytes, at most %d", verbName, len(b.Str("key")), protocol.IssueKeyMax)
+		}
+		return nil
+	}
+}
+
+// issueNewValidate is issueTextValidate plus the proposals' count and size.
+func issueNewValidate(b Bound) error {
+	if err := issueTextValidate("issue new")(b); err != nil {
+		return err
+	}
+	props, _ := b.Custom["proposal"].([]string)
+	if len(props) > protocol.IssueProposalsMax {
+		return fmt.Errorf("issue new: %d --proposal given, at most %d", len(props), protocol.IssueProposalsMax)
+	}
+	for i, p := range props {
+		if p == "" {
+			return fmt.Errorf("issue new: --proposal #%d is empty", i)
+		}
+		if err := issueRuneCheck("proposal", p, protocol.IssueTextMax); err != nil {
+			return fmt.Errorf("issue new: %w", err)
+		}
+	}
+	return nil
+}
+
+func issueDecideValidate(b Bound) error {
+	if err := issueTextValidate("issue decide")(b); err != nil {
+		return err
+	}
+	if b.Set["proposal"] {
+		if n, _ := b.Flags["proposal"].(uint); n >= protocol.IssueProposalsMax {
+			return fmt.Errorf("issue decide: --proposal %d: an issue has at most %d proposals, numbered from 0", n, protocol.IssueProposalsMax)
+		}
+	}
+	return nil
+}

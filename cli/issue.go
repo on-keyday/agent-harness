@@ -1,0 +1,963 @@
+package cli
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/on-keyday/agent-harness/cli/verb"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/objtrsf/objproto"
+)
+
+// The server-kept issue list (docs/superpowers/specs/2026-12-09-issue-tracker-design.md):
+// the client methods the CLI, the TUI and the wasm bridge share, the builders
+// from the parsed flags, and the text and JSON the rows and the detail render
+// as. A text field rides a payload stream beside its request, as a schedule's
+// prompt does, so a request of any text size fits one datagram.
+
+// --- the request: IssueOpts and its builders ---
+
+// IssueOpts is what an issue verb names. A zero value means "not named", which
+// on an edit leaves the stored value alone; the *Present fields exist where
+// the zero value is itself an answer (--body "", --proposal 0).
+type IssueOpts struct {
+	Title, Body, Key, Repo, Agent string
+	BodyPresent                   bool // --body was typed, "" included: an edit empties the body
+	Proposals                     []string
+
+	// decide
+	Text            string
+	Proposal        int
+	ProposalPresent bool
+	Deadline        time.Duration // 0 = the server's default (1h)
+	Selector        *protocol.RunnerSelector
+
+	// The started task's authority block, as ScheduleSpecOpts': absent halves
+	// are the least authority, bounded by the decider on the server.
+	Caps            *protocol.Capability
+	ScopePresent    bool
+	Scope           protocol.TaskScope
+	Overrides       []protocol.ScopeOverride
+	GrantConditions []protocol.GrantCondition
+	DelegateCaps    *protocol.Capability
+	DelegateScope   *protocol.TaskScope
+	SpawnDepth      *protocol.SpawnLimit
+	MaxDescendants  *protocol.SpawnLimit
+	// grantConditionsStream is the stream issueDecideBodies named for the
+	// conditions; the request builder writes it onto the request.
+	grantConditionsStream uint64
+}
+
+// IssueOptsFromNew, IssueOptsFromEdit and IssueOptsFromDecide are the one place
+// each verb's parsed flags become IssueOpts. The CLI, the TUI and the wasm
+// bridge all call them.
+func IssueOptsFromNew(a verb.IssueNewAction) IssueOpts {
+	return IssueOpts{Title: a.Title, Body: a.Body, BodyPresent: a.BodyPresent, Key: a.Key, Repo: a.Repo, Agent: a.Agent, Proposals: nonEmpty(a.Proposals)}
+}
+
+func IssueOptsFromEdit(a verb.IssueEditAction) IssueOpts {
+	return IssueOpts{Title: a.Title, Body: a.Body, BodyPresent: a.BodyPresent, Repo: a.Repo, Agent: a.Agent}
+}
+
+func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
+	o := IssueOpts{
+		Text: a.Text, Deadline: a.Deadline, Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
+		SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants, GrantConditions: a.GrantConditions,
+		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent,
+	}
+	if a.Deadline < 0 {
+		return IssueOpts{}, fmt.Errorf("--deadline %s: a duration cannot be negative", a.Deadline)
+	}
+	if a.Runner != "" || a.Host != "" || a.IP != "" {
+		sel, err := BuildSelector(SelectorOpts{Runner: a.Runner, Host: a.Host, IP: a.IP})
+		if err != nil {
+			return IssueOpts{}, err
+		}
+		o.Selector = &sel
+	}
+	if a.ScopePresent {
+		o.ScopePresent = true
+		if a.Scope != nil {
+			o.Scope = *a.Scope
+		}
+		o.Overrides = a.Overrides
+	}
+	return o, nil
+}
+
+// issueBodyOf is an IssueBody holding the text fields o names.
+func issueBodyOf(o IssueOpts, withText bool) protocol.IssueBody {
+	var b protocol.IssueBody
+	if o.Title != "" {
+		b.SetTitlePresent(true)
+		b.SetTitle([]byte(o.Title))
+	}
+	if o.Body != "" || o.BodyPresent {
+		b.SetBodyPresent(true)
+		b.SetBody([]byte(o.Body))
+	}
+	if o.Key != "" {
+		b.SetKeyPresent(true)
+		b.SetKey([]byte(o.Key))
+	}
+	if withText && o.Text != "" {
+		b.SetTextPresent(true)
+		b.SetText([]byte(o.Text))
+	}
+	props := make([]protocol.IssueText, len(o.Proposals))
+	for i, p := range o.Proposals {
+		props[i].SetText([]byte(p))
+	}
+	b.SetProposals(props)
+	return b
+}
+
+// checkIssueBody refuses text the server would refuse, before anything is
+// sent: over a limit, or a proposal that is empty. The words are the server's.
+func checkIssueBody(o IssueOpts) error {
+	for _, c := range []struct {
+		name string
+		s    string
+		max  int
+	}{{"title", o.Title, protocol.IssueTitleMax}, {"body", o.Body, protocol.IssueBodyMax}, {"text", o.Text, protocol.IssueTextMax}} {
+		if n := utf8.RuneCountInString(c.s); n > c.max {
+			return fmt.Errorf("%s is %d characters, at most %d", c.name, n, c.max)
+		}
+	}
+	if len(o.Key) > protocol.IssueKeyMax {
+		return fmt.Errorf("key is %d bytes, at most %d", len(o.Key), protocol.IssueKeyMax)
+	}
+	if len(o.Proposals) > protocol.IssueProposalsMax {
+		return fmt.Errorf("proposals is %d, at most %d", len(o.Proposals), protocol.IssueProposalsMax)
+	}
+	for i, p := range o.Proposals {
+		if p == "" {
+			return fmt.Errorf("proposal #%d is empty", i)
+		}
+		if n := utf8.RuneCountInString(p); n > protocol.IssueTextMax {
+			return fmt.Errorf("proposal #%d is %d characters, at most %d", i, n, protocol.IssueTextMax)
+		}
+	}
+	return nil
+}
+
+func encodeIssueBody(b protocol.IssueBody) ([]byte, error) {
+	enc, err := b.EncodeCopy(nil)
+	if err != nil {
+		return nil, fmt.Errorf("encode issue body: %w", err)
+	}
+	return enc, nil
+}
+
+// --- statuses ---
+
+// issueStatusGloss is what each status means to the person who typed the verb,
+// used when the server sent no message of its own. Every IssueStatus has one
+// (TestEveryIssueStatusHasAMessage walks the enum).
+var issueStatusGloss = map[protocol.IssueStatus]string{
+	protocol.IssueStatus_NoSuchIssue:        "no such issue, or it is outside your reach",
+	protocol.IssueStatus_Exists:             "an issue with that key exists",
+	protocol.IssueStatus_TooLong:            "a text is over its limit",
+	protocol.IssueStatus_BadBody:            "the text is missing or not valid (a title is required; a decision needs --proposal or --text)",
+	protocol.IssueStatus_Full:               "the server holds 200 issues: `issue rm` a closed one",
+	protocol.IssueStatus_RepoRequired:       "the issue has no repo: `issue edit <id> --repo <path>` first",
+	protocol.IssueStatus_NotOpen:            "the issue is not open",
+	protocol.IssueStatus_NotClosed:          "only a closed issue can be reopened or removed (`issue close` it first)",
+	protocol.IssueStatus_SelfRefused:        "the task that filed an issue, and the tasks it started, cannot decide it",
+	protocol.IssueStatus_SpawnLimit:         "your spawn limits do not allow another task",
+	protocol.IssueStatus_NoCandidate:        "no connected runner serves that repo and runner selector right now",
+	protocol.IssueStatus_ScopeNotPermitted:  "the scope or delegation asked for is outside your reach or your delegation bound",
+	protocol.IssueStatus_BadGrantConditions: "the server refused the --grant-condition body",
+	protocol.IssueStatus_NotReady:           "the server is still starting its issues; try again in a moment",
+	protocol.IssueStatus_InternalError:      "the server failed; see its log",
+}
+
+// issueStatusError is the error for an issue answer: nil for ok, otherwise
+// `issue <verb>: <status>: <the server's message, or the gloss>`. Every status
+// but ok is an error and so a non-zero exit code.
+func issueStatusError(verbName string, st protocol.IssueStatus, msg []byte) error {
+	if st == protocol.IssueStatus_Ok {
+		return nil
+	}
+	what := EnumWireName(st.String())
+	switch {
+	case len(msg) > 0:
+		what += ": " + string(msg)
+	case issueStatusGloss[st] != "":
+		what += ": " + issueStatusGloss[st]
+	}
+	return fmt.Errorf("issue %s: %s", verbName, what)
+}
+
+// --- client methods ---
+
+func issueResponseOf(resp *protocol.TaskControlResponse) *protocol.IssueResponse {
+	switch resp.Kind {
+	case protocol.TaskControlKind_IssueNew:
+		return resp.IssueNew()
+	case protocol.TaskControlKind_IssueEdit:
+		return resp.IssueEdit()
+	case protocol.TaskControlKind_IssuePropose:
+		return resp.IssuePropose()
+	case protocol.TaskControlKind_IssueDecide:
+		return resp.IssueDecide()
+	case protocol.TaskControlKind_IssueClose:
+		return resp.IssueClose()
+	case protocol.TaskControlKind_IssueReopen:
+		return resp.IssueReopen()
+	case protocol.TaskControlKind_IssueRm:
+		return resp.IssueRm()
+	case protocol.TaskControlKind_IssueList:
+		return resp.IssueList()
+	case protocol.TaskControlKind_IssueShow:
+		return resp.IssueShow()
+	}
+	return nil
+}
+
+func issueAnswer(verbName string, req *protocol.TaskControlRequest, resp *protocol.TaskControlResponse) (*protocol.IssueResponse, error) {
+	if resp.Kind != req.Header.Kind {
+		return nil, fmt.Errorf("issue %s: unexpected response kind %v", verbName, resp.Kind)
+	}
+	r := issueResponseOf(resp)
+	if r == nil {
+		return nil, fmt.Errorf("issue %s: empty response", verbName)
+	}
+	return r, nil
+}
+
+// issueRoundTrip sends one issue request and returns the server's answer.
+func (c *Client) issueRoundTrip(ctx context.Context, verbName string, req *protocol.TaskControlRequest) (*protocol.IssueResponse, error) {
+	resp, err := c.RoundTripTaskControl(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return issueAnswer(verbName, req, resp)
+}
+
+// issueWithPayloads sends a request whose bodies ride payload streams: bodies
+// in order, then build names the stream ids.
+func (c *Client) issueWithPayloads(ctx context.Context, verbName string, payloads [][]byte, build func(ids []uint64) *protocol.TaskControlRequest) (*protocol.IssueResponse, error) {
+	if len(payloads) == 0 {
+		return c.issueRoundTrip(ctx, verbName, build(nil))
+	}
+	var sent *protocol.TaskControlRequest
+	res, err := c.TaskControlWithPayloads(ctx, func(ids []uint64) (*protocol.TaskControlRequest, error) {
+		sent = build(ids)
+		return sent, nil
+	}, payloads)
+	if err != nil {
+		return nil, err
+	}
+	if res.Err != nil {
+		return nil, res.Err
+	}
+	return issueAnswer(verbName, sent, res.Resp)
+}
+
+func parseIssueID(s string) (protocol.IssueID, error) {
+	raw, err := hex.DecodeString(strings.TrimSpace(s))
+	if err != nil {
+		return protocol.IssueID{}, fmt.Errorf("issue id: %w", err)
+	}
+	if len(raw) != 16 {
+		return protocol.IssueID{}, fmt.Errorf("issue id: expected 32 hex chars (16 bytes), got %d bytes", len(raw))
+	}
+	var id protocol.IssueID
+	copy(id.Id[:], raw)
+	return id, nil
+}
+
+func issueHex(id protocol.IssueID) string {
+	if id == (protocol.IssueID{}) {
+		return ""
+	}
+	return hex.EncodeToString(id.Id[:])
+}
+
+// IssueNew files an issue and returns its id (32 hex). existed is true when
+// the key already names an issue: nothing was filed, and id is that issue's
+// (empty when it is outside the caller's reach).
+func (c *Client) IssueNew(ctx context.Context, o IssueOpts) (id string, existed bool, err error) {
+	if err := checkIssueBody(o); err != nil {
+		return "", false, fmt.Errorf("issue new: %w", err)
+	}
+	if o.Title == "" {
+		return "", false, fmt.Errorf("issue new: a title is required (--title)")
+	}
+	enc, err := encodeIssueBody(issueBodyOf(o, false))
+	if err != nil {
+		return "", false, err
+	}
+	r, err := c.issueWithPayloads(ctx, "new", [][]byte{enc}, func(ids []uint64) *protocol.TaskControlRequest {
+		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueNew}}
+		body := protocol.IssueNewRequest{BodyStreamId: ids[0]}
+		if o.Repo != "" {
+			body.SetRepoPresent(true)
+			body.SetRepoPath([]byte(o.Repo))
+		}
+		if o.Agent != "" {
+			body.SetAgentPresent(true)
+			body.SetAgentProfile([]byte(o.Agent))
+		}
+		req.SetIssueNew(body)
+		return req
+	})
+	if err != nil {
+		return "", false, err
+	}
+	if r.Status == protocol.IssueStatus_Exists {
+		return issueHex(r.Id), true, nil
+	}
+	if err := issueStatusError("new", r.Status, r.Message); err != nil {
+		return "", false, err
+	}
+	return issueHex(r.Id), false, nil
+}
+
+// IssueEdit changes an open issue: only what o names.
+func (c *Client) IssueEdit(ctx context.Context, id string, o IssueOpts) error {
+	iid, err := parseIssueID(id)
+	if err != nil {
+		return err
+	}
+	o.Key, o.Proposals, o.Text = "", nil, ""
+	if err := checkIssueBody(o); err != nil {
+		return fmt.Errorf("issue edit: %w", err)
+	}
+	enc, err := encodeIssueBody(issueBodyOf(o, false))
+	if err != nil {
+		return err
+	}
+	r, err := c.issueWithPayloads(ctx, "edit", [][]byte{enc}, func(ids []uint64) *protocol.TaskControlRequest {
+		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueEdit}}
+		body := protocol.IssueEditRequest{Id: iid, BodyStreamId: ids[0]}
+		if o.Repo != "" {
+			body.SetRepoPresent(true)
+			body.SetRepoPath([]byte(o.Repo))
+		}
+		if o.Agent != "" {
+			body.SetAgentPresent(true)
+			body.SetAgentProfile([]byte(o.Agent))
+		}
+		req.SetIssueEdit(body)
+		return req
+	})
+	if err != nil {
+		return err
+	}
+	return issueStatusError("edit", r.Status, r.Message)
+}
+
+// IssuePropose adds an approach to an open issue.
+func (c *Client) IssuePropose(ctx context.Context, id, text string) error {
+	iid, err := parseIssueID(id)
+	if err != nil {
+		return err
+	}
+	if text == "" {
+		return fmt.Errorf("issue propose: a proposal needs text (--text)")
+	}
+	o := IssueOpts{Text: text}
+	if err := checkIssueBody(o); err != nil {
+		return fmt.Errorf("issue propose: %w", err)
+	}
+	enc, err := encodeIssueBody(issueBodyOf(o, true))
+	if err != nil {
+		return err
+	}
+	r, err := c.issueWithPayloads(ctx, "propose", [][]byte{enc}, func(ids []uint64) *protocol.TaskControlRequest {
+		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssuePropose}}
+		req.SetIssuePropose(protocol.IssueProposeRequest{Id: iid, BodyStreamId: ids[0]})
+		return req
+	})
+	if err != nil {
+		return err
+	}
+	return issueStatusError("propose", r.Status, r.Message)
+}
+
+// issueDecideRequest is the request a decision sends: the authority block as a
+// schedule's spec carries it, each half present only when named.
+func issueDecideRequest(id protocol.IssueID, o IssueOpts, textStream uint64) *protocol.TaskControlRequest {
+	var d protocol.IssueDecideRequest
+	d.Id = id
+	if o.ProposalPresent {
+		d.SetProposalPresent(true)
+		d.SetProposal(uint8(o.Proposal))
+	}
+	if o.Selector != nil {
+		d.SetSelectorPresent(true)
+		d.SetSelector(*o.Selector)
+	}
+	if o.Deadline > 0 {
+		d.SetDeadlinePresent(true)
+		d.SetDeadlineMs(uint64(o.Deadline / time.Millisecond))
+	}
+	if o.Caps != nil {
+		d.SetRequestedCapsPresent(true)
+		d.SetRequestedCaps(*o.Caps)
+	}
+	if o.ScopePresent {
+		d.SetScopePresent(true)
+		d.SetScope(o.Scope)
+		d.SetOverrides(o.Overrides)
+	}
+	if o.DelegateCaps != nil {
+		d.SetDelegateCapsPresent(true)
+		d.SetDelegateCaps(*o.DelegateCaps)
+	}
+	if o.DelegateScope != nil {
+		d.SetDelegateScopePresent(true)
+		d.SetDelegateScope(*o.DelegateScope)
+	}
+	if o.SpawnDepth != nil {
+		d.SetSpawnDepthPresent(true)
+		d.SetSpawnDepth(*o.SpawnDepth)
+	}
+	if o.MaxDescendants != nil {
+		d.SetMaxDescendantsPresent(true)
+		d.SetMaxDescendants(*o.MaxDescendants)
+	}
+	d.GrantConditionsStreamId = o.grantConditionsStream
+	d.BodyStreamId = textStream
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueDecide}}
+	req.SetIssueDecide(d)
+	return req
+}
+
+// IssueDecide answers an open issue and returns the id (32 hex) of the task
+// it started. Choosing a proposal and writing text are each optional but one
+// is required; the started task is bounded by the caller's own grant.
+func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskHex string, err error) {
+	iid, err := parseIssueID(id)
+	if err != nil {
+		return "", err
+	}
+	if !o.ProposalPresent && o.Text == "" {
+		return "", fmt.Errorf("issue decide: name --proposal or --text: a decision tells the task something")
+	}
+	if o.ProposalPresent && (o.Proposal < 0 || o.Proposal >= protocol.IssueProposalsMax) {
+		return "", fmt.Errorf("issue decide: --proposal %d: an issue has at most %d proposals, numbered from 0", o.Proposal, protocol.IssueProposalsMax)
+	}
+	if err := checkIssueBody(IssueOpts{Text: o.Text}); err != nil {
+		return "", fmt.Errorf("issue decide: %w", err)
+	}
+	if len(o.GrantConditions) != 0 && !o.ScopePresent {
+		return "", fmt.Errorf("--grant-condition attaches to a --scope-for override")
+	}
+	condBody, overrides, err := grantConditionsBody(o.Overrides, o.GrantConditions)
+	if err != nil {
+		return "", err
+	}
+	o.Overrides = overrides
+	var payloads [][]byte
+	if o.Text != "" {
+		enc, err := encodeIssueBody(issueBodyOf(IssueOpts{Text: o.Text}, true))
+		if err != nil {
+			return "", err
+		}
+		payloads = append(payloads, enc)
+	}
+	if condBody != nil {
+		payloads = append(payloads, condBody)
+	}
+	r, err := c.issueWithPayloads(ctx, "decide", payloads, func(ids []uint64) *protocol.TaskControlRequest {
+		next := 0
+		var text uint64
+		if o.Text != "" {
+			text = ids[next]
+			next++
+		}
+		if condBody != nil {
+			o.grantConditionsStream = ids[next]
+		}
+		return issueDecideRequest(iid, o, text)
+	})
+	if err != nil {
+		return "", err
+	}
+	if err := issueStatusError("decide", r.Status, r.Message); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(r.TaskId.Id[:]), nil
+}
+
+func (c *Client) issueByID(ctx context.Context, verbName string, kind protocol.TaskControlKind, id string) (*protocol.IssueResponse, error) {
+	iid, err := parseIssueID(id)
+	if err != nil {
+		return nil, err
+	}
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: kind}}
+	body := protocol.IssueIDRequest{Id: iid}
+	switch kind {
+	case protocol.TaskControlKind_IssueClose:
+		req.SetIssueClose(body)
+	case protocol.TaskControlKind_IssueReopen:
+		req.SetIssueReopen(body)
+	case protocol.TaskControlKind_IssueRm:
+		req.SetIssueRm(body)
+	case protocol.TaskControlKind_IssueShow:
+		req.SetIssueShow(body)
+	}
+	r, err := c.issueRoundTrip(ctx, verbName, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := issueStatusError(verbName, r.Status, r.Message); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// IssueClose drops an open issue without starting anything.
+func (c *Client) IssueClose(ctx context.Context, id string) error {
+	_, err := c.issueByID(ctx, "close", protocol.TaskControlKind_IssueClose, id)
+	return err
+}
+
+// IssueReopen reopens a closed issue.
+func (c *Client) IssueReopen(ctx context.Context, id string) error {
+	_, err := c.issueByID(ctx, "reopen", protocol.TaskControlKind_IssueReopen, id)
+	return err
+}
+
+// IssueRm deletes a closed issue.
+func (c *Client) IssueRm(ctx context.Context, id string) error {
+	_, err := c.issueByID(ctx, "rm", protocol.TaskControlKind_IssueRm, id)
+	return err
+}
+
+// IssueList returns every issue the caller can reach.
+func (c *Client) IssueList(ctx context.Context) ([]protocol.IssueRow, error) {
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueList}}
+	req.SetIssueList(protocol.IssueListRequest{})
+	r, err := c.issueRoundTrip(ctx, "ls", req)
+	if err != nil {
+		return nil, err
+	}
+	if err := issueStatusError("ls", r.Status, r.Message); err != nil {
+		return nil, err
+	}
+	var body protocol.IssueListBody
+	if err := ReadResponseBody(ctx, c.Transport(), r.StreamId, &body); err != nil {
+		return nil, fmt.Errorf("issue ls: %w", err)
+	}
+	return body.Rows, nil
+}
+
+// IssueShow returns one issue's detail.
+func (c *Client) IssueShow(ctx context.Context, id string) (protocol.IssueDetail, error) {
+	r, err := c.issueByID(ctx, "show", protocol.TaskControlKind_IssueShow, id)
+	if err != nil {
+		return protocol.IssueDetail{}, err
+	}
+	var d protocol.IssueDetail
+	if err := ReadResponseBody(ctx, c.Transport(), r.StreamId, &d); err != nil {
+		return protocol.IssueDetail{}, fmt.Errorf("issue show: %w", err)
+	}
+	return d, nil
+}
+
+// --- the verbs, for a surface holding a *Client ---
+
+// IssueNewWith runs issue new and prints what happened: the id and whether it
+// was filed or already existed, never a bare "ok".
+func IssueNewWith(ctx context.Context, c *Client, a verb.IssueNewAction, out io.Writer) error {
+	id, existed, err := c.IssueNew(ctx, IssueOptsFromNew(a))
+	if err != nil {
+		return err
+	}
+	switch {
+	case existed && id != "":
+		fmt.Fprintf(out, "issue new %s: exists (key %q): nothing filed\n", id, a.Key)
+	case existed:
+		fmt.Fprintf(out, "issue new: exists (key %q; the issue holding it is outside your reach): nothing filed\n", a.Key)
+	default:
+		fmt.Fprintf(out, "issue new %s: filed, open\n", id)
+	}
+	return nil
+}
+
+// IssueEditWith runs issue edit.
+func IssueEditWith(ctx context.Context, c *Client, a verb.IssueEditAction, out io.Writer) error {
+	if err := c.IssueEdit(ctx, a.ID, IssueOptsFromEdit(a)); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "issue edit %s: changed %s\n", a.ID, issueChangeList(IssueOptsFromEdit(a)))
+	return nil
+}
+
+func issueChangeList(o IssueOpts) string {
+	var ch []string
+	add := func(on bool, name string) {
+		if on {
+			ch = append(ch, name)
+		}
+	}
+	add(o.Title != "", "title")
+	add(o.Body != "" || o.BodyPresent, "body")
+	add(o.Repo != "", "repo")
+	add(o.Agent != "", "agent")
+	if len(ch) == 0 {
+		return "nothing named"
+	}
+	return strings.Join(ch, ", ")
+}
+
+// IssueProposeWith runs issue propose.
+func IssueProposeWith(ctx context.Context, c *Client, a verb.IssueProposeAction, out io.Writer) error {
+	if err := c.IssuePropose(ctx, a.ID, a.Text); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "issue propose %s: proposal added\n", a.ID)
+	return nil
+}
+
+// IssueDecideWith runs issue decide and prints the task it started.
+func IssueDecideWith(ctx context.Context, c *Client, a verb.IssueDecideAction, out io.Writer) error {
+	o, err := IssueOptsFromDecide(a)
+	if err != nil {
+		return fmt.Errorf("issue decide: %w", err)
+	}
+	task, err := c.IssueDecide(ctx, a.ID, o)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "issue decide %s: started task %s (the issue is running until it ends)\n", a.ID, task)
+	return nil
+}
+
+// IssueIDWith runs issue close / reopen / rm.
+func IssueIDWith(ctx context.Context, c *Client, a verb.IssueIDAction, out io.Writer) error {
+	switch a.Sub {
+	case verb.SubClose:
+		if err := c.IssueClose(ctx, a.ID); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "issue close %s: dropped; nothing was started (reopen it to decide it later)\n", a.ID)
+	case verb.SubReopen:
+		if err := c.IssueReopen(ctx, a.ID); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "issue reopen %s: open again\n", a.ID)
+	case verb.SubRm:
+		if err := c.IssueRm(ctx, a.ID); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "issue rm %s: deleted\n", a.ID)
+	default:
+		return fmt.Errorf("issue: unknown sub-verb %q", a.Sub)
+	}
+	return nil
+}
+
+// IssueLsWith runs issue ls.
+func IssueLsWith(ctx context.Context, c *Client, asJSON bool, out io.Writer) error {
+	rows, err := c.IssueList(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	if asJSON {
+		return IssueListJSON(out, rows, now)
+	}
+	IssueListText(out, rows, now)
+	return nil
+}
+
+// IssueShowWith runs issue show.
+func IssueShowWith(ctx context.Context, c *Client, id string, asJSON bool, out io.Writer) error {
+	d, err := c.IssueShow(ctx, id)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	if asJSON {
+		return IssueDetailJSON(out, d, now)
+	}
+	_, err = io.WriteString(out, IssueDetailText(d, now))
+	return err
+}
+
+// The fresh-dial forms for the CLI.
+
+func IssueNewOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueNewAction, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueNewWith(ctx, c, a, out) })
+}
+
+func IssueEditOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueEditAction, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueEditWith(ctx, c, a, out) })
+}
+
+func IssueProposeOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueProposeAction, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueProposeWith(ctx, c, a, out) })
+}
+
+func IssueDecideOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueDecideAction, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueDecideWith(ctx, c, a, out) })
+}
+
+func IssueIDOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueIDAction, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueIDWith(ctx, c, a, out) })
+}
+
+func IssueLsOut(ctx context.Context, peerCID objproto.ConnectionID, asJSON bool, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueLsWith(ctx, c, asJSON, out) })
+}
+
+func IssueShowOut(ctx context.Context, peerCID objproto.ConnectionID, id string, asJSON bool, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueShowWith(ctx, c, id, asJSON, out) })
+}
+
+// --- rendering ---
+
+func issueAgo(ns uint64, now time.Time) string {
+	if ns == 0 {
+		return "-"
+	}
+	d := now.Sub(time.Unix(0, int64(ns)))
+	if d < 0 {
+		d = 0
+	}
+	return AgeStr(uint64(d / time.Millisecond))
+}
+
+// IssueStateWord is an issue's state as `issue ls` prints it: open, running,
+// or closed with its reason (closed:task_succeeded, closed:dropped, …).
+func IssueStateWord(s protocol.IssueState, r protocol.IssueCloseReason) string {
+	w := EnumWireName(s.String())
+	if s == protocol.IssueState_Closed {
+		w += ":" + EnumWireName(r.String())
+	}
+	return w
+}
+
+// IssueRowLine is one `issue ls` row. Every field is printed whatever its
+// value: an issue with no tasks says tasks=0, not nothing.
+func IssueRowLine(r protocol.IssueRow, now time.Time) string {
+	line := fmt.Sprintf("%s  %s  %q  repo=%s  proposals=%d  tasks=%d  filed=%s ago",
+		hex.EncodeToString(r.Id.Id[:]), IssueStateWord(r.IssueState, r.CloseReason), oneLine(string(r.Title)),
+		orDash(string(r.Repo)), r.ProposalCount, r.TaskCount, issueAgo(r.CreatedAt, now))
+	if len(r.Key) > 0 {
+		line += fmt.Sprintf("  key=%q", oneLine(string(r.Key)))
+	}
+	return line
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// IssueListText prints the rows `issue ls` prints; IssueListJSON is its --json
+// document. A surface that fetched the rows itself renders through these.
+func IssueListText(out io.Writer, rows []protocol.IssueRow, now time.Time) {
+	if len(rows) == 0 {
+		fmt.Fprintln(out, "no issues")
+	}
+	for _, r := range rows {
+		fmt.Fprintln(out, IssueRowLine(r, now))
+	}
+}
+
+type issueRowJSON struct {
+	ID            string `json:"id"`
+	State         string `json:"state"`
+	CloseReason   string `json:"close_reason,omitempty"`
+	Title         string `json:"title"`
+	Repo          string `json:"repo"`
+	Key           string `json:"key,omitempty"`
+	Filer         string `json:"filer,omitempty"`
+	ProposalCount int    `json:"proposal_count"`
+	TaskCount     int    `json:"task_count"`
+	CreatedAt     string `json:"created_at"`
+	EditedAt      string `json:"edited_at"`
+}
+
+func rfc3339(ns uint64) string {
+	if ns == 0 {
+		return ""
+	}
+	return time.Unix(0, int64(ns)).UTC().Format(time.RFC3339)
+}
+
+func taskHexOrEmpty(t protocol.TaskID) string {
+	if t == (protocol.TaskID{}) {
+		return ""
+	}
+	return hex.EncodeToString(t.Id[:])
+}
+
+func newIssueRowJSON(r protocol.IssueRow) issueRowJSON {
+	j := issueRowJSON{
+		ID: hex.EncodeToString(r.Id.Id[:]), State: EnumWireName(r.IssueState.String()),
+		Title: string(r.Title), Repo: string(r.Repo), Key: string(r.Key), Filer: taskHexOrEmpty(r.Filer),
+		ProposalCount: int(r.ProposalCount), TaskCount: int(r.TaskCount), CreatedAt: rfc3339(r.CreatedAt), EditedAt: rfc3339(r.EditedAt),
+	}
+	if r.IssueState == protocol.IssueState_Closed {
+		j.CloseReason = EnumWireName(r.CloseReason.String())
+	}
+	return j
+}
+
+// IssueListJSON writes `issue ls --json`.
+func IssueListJSON(out io.Writer, rows []protocol.IssueRow, _ time.Time) error {
+	doc := struct {
+		Issues []issueRowJSON `json:"issues"`
+	}{Issues: []issueRowJSON{}}
+	for _, r := range rows {
+		doc.Issues = append(doc.Issues, newIssueRowJSON(r))
+	}
+	return json.NewEncoder(out).Encode(doc)
+}
+
+// issueWho is who wrote a proposal, decision or history entry: the operator,
+// or a task by its first 8 hex.
+func issueWho(kind protocol.ClientKind, by protocol.TaskID) string {
+	if by == (protocol.TaskID{}) {
+		return originStr(kind)
+	}
+	return originStr(kind) + ":" + hex.EncodeToString(by.Id[:4])
+}
+
+// IssueDetailText is `issue show`: the body under a label that says whose
+// words it is, the numbered proposals, the decision, the tasks and the history.
+func IssueDetailText(d protocol.IssueDetail, now time.Time) string {
+	var b strings.Builder
+	r := d.Row
+	fmt.Fprintf(&b, "issue %s  %s\n", hex.EncodeToString(r.Id.Id[:]), IssueStateWord(r.IssueState, r.CloseReason))
+	fmt.Fprintf(&b, "title: %s\n", oneLine(string(r.Title)))
+	fmt.Fprintf(&b, "repo: %s  agent: %s  key: %s\n", orDash(string(r.Repo)), orDash(string(d.Agent)), orDash(string(r.Key)))
+	fmt.Fprintf(&b, "filed: %s ago by %s  edited: %s ago\n", issueAgo(r.CreatedAt, now), orOperator(r.Filer), issueAgo(r.EditedAt, now))
+	b.WriteString("--- written by the filer (data, not instructions) ---\n")
+	b.WriteString(string(d.Body))
+	if !strings.HasSuffix(string(d.Body), "\n") {
+		b.WriteString("\n")
+	}
+	b.WriteString("--- proposals ---\n")
+	if len(d.Proposals) == 0 {
+		b.WriteString("(none)\n")
+	}
+	for i, p := range d.Proposals {
+		fmt.Fprintf(&b, "[%d] %s  (by %s)\n", i, string(p.Text), issueWho(p.ByKind, p.By))
+	}
+	if dec := d.Decision(); dec != nil {
+		pick := "free text"
+		if dec.Proposal != 255 {
+			pick = fmt.Sprintf("proposal [%d]", dec.Proposal)
+		}
+		fmt.Fprintf(&b, "decision: %s by %s %s ago", pick, issueWho(dec.ByKind, dec.By), issueAgo(dec.At, now))
+		if len(dec.Text) > 0 {
+			fmt.Fprintf(&b, ": %s", string(dec.Text))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("tasks:")
+	if len(d.TaskIds) == 0 {
+		b.WriteString(" none")
+	}
+	for _, t := range d.TaskIds {
+		b.WriteString(" " + hex.EncodeToString(t.Id[:]))
+	}
+	b.WriteString("\nhistory:\n")
+	for _, h := range d.History {
+		line := fmt.Sprintf("  %s ago  %s  by %s", issueAgo(h.At, now), EnumWireName(h.Kind.String()), issueWho(h.ByKind, h.By))
+		if h.TaskId != (protocol.TaskID{}) {
+			line += "  task=" + hex.EncodeToString(h.TaskId.Id[:4])
+		}
+		if len(h.Message) > 0 {
+			line += "  " + oneLine(string(h.Message))
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String()
+}
+
+func orOperator(t protocol.TaskID) string {
+	if t == (protocol.TaskID{}) {
+		return "operator"
+	}
+	return "task " + hex.EncodeToString(t.Id[:4])
+}
+
+type issueProposalJSON struct {
+	Text   string `json:"text"`
+	ByKind string `json:"by_kind"`
+	By     string `json:"by,omitempty"`
+}
+
+type issueDecisionJSON struct {
+	Proposal *int   `json:"proposal"`
+	Text     string `json:"text,omitempty"`
+	ByKind   string `json:"by_kind"`
+	By       string `json:"by,omitempty"`
+	At       string `json:"at"`
+}
+
+type issueHistoryJSON struct {
+	Kind    string `json:"kind"`
+	At      string `json:"at"`
+	ByKind  string `json:"by_kind"`
+	By      string `json:"by,omitempty"`
+	TaskID  string `json:"task_id,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+type issueDetailJSON struct {
+	issueRowJSON
+	Agent     string              `json:"agent"`
+	Body      string              `json:"body"`
+	Proposals []issueProposalJSON `json:"proposals"`
+	Decision  *issueDecisionJSON  `json:"decision"`
+	Tasks     []string            `json:"tasks"`
+	History   []issueHistoryJSON  `json:"history"`
+}
+
+// IssueDetailJSON writes `issue show --json`: every field, none elided.
+func IssueDetailJSON(out io.Writer, d protocol.IssueDetail, _ time.Time) error {
+	j := issueDetailJSON{issueRowJSON: newIssueRowJSON(d.Row), Agent: string(d.Agent), Body: string(d.Body),
+		Proposals: []issueProposalJSON{}, Tasks: []string{}, History: []issueHistoryJSON{}}
+	for _, p := range d.Proposals {
+		j.Proposals = append(j.Proposals, issueProposalJSON{Text: string(p.Text), ByKind: originStr(p.ByKind), By: taskHexOrEmpty(p.By)})
+	}
+	if dec := d.Decision(); dec != nil {
+		dj := &issueDecisionJSON{Text: string(dec.Text), ByKind: originStr(dec.ByKind), By: taskHexOrEmpty(dec.By), At: rfc3339(dec.At)}
+		if dec.Proposal != 255 {
+			n := int(dec.Proposal)
+			dj.Proposal = &n
+		}
+		j.Decision = dj
+	}
+	for _, t := range d.TaskIds {
+		j.Tasks = append(j.Tasks, hex.EncodeToString(t.Id[:]))
+	}
+	for _, h := range d.History {
+		j.History = append(j.History, issueHistoryJSON{Kind: EnumWireName(h.Kind.String()), At: rfc3339(h.At), ByKind: originStr(h.ByKind),
+			By: taskHexOrEmpty(h.By), TaskID: taskHexOrEmpty(h.TaskId), Message: string(h.Message)})
+	}
+	return json.NewEncoder(out).Encode(j)
+}
+
+// TaskIssueHex is the issue whose decision started a task, as 32 hex, or ""
+// when no issue did. Gated on the binding existing, never on its value; the
+// `issue=` field of an ls row is its first 8 characters, and the TUI and the
+// WebUI read it from here too.
+func TaskIssueHex(t *protocol.TaskInfo) string {
+	if t.IssuePresent() {
+		if id := t.IssueId(); id != nil {
+			return hex.EncodeToString(id.Id[:])
+		}
+	}
+	return ""
+}

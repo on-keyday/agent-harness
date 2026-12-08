@@ -561,6 +561,119 @@ type GridAction struct {
 	Mode GridScopeMode
 }
 
+// IssueDecideAction is built by: issue decide.
+type IssueDecideAction struct {
+	ActionMarker
+	// whether --proposal was typed, which its zero value cannot say
+	ProposalPresent bool
+	// choose the proposal with this number (from 0, as `issue show` numbers them); the task is started wit…
+	Proposal uint
+	// free text for the task (at most 1000 characters): with --proposal it is added after the proposal; al…
+	Text string
+	// the started task is cancelled this long after it starts (default 1h)
+	Deadline time.Duration
+	// whether --caps was typed, which its zero value cannot say
+	CapsPresent bool
+	// comma-separated capability names to grant (e.g. spawn,file_read / all / none)
+	Caps *protocol.Capability
+	// whether --scope was typed, which its zero value cannot say
+	ScopePresent bool
+	// which tasks those capabilities may target; default subtree (self + descendants)
+	Scope *protocol.TaskScope
+	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
+	Overrides []protocol.ScopeOverride
+	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
+	GrantConditions []protocol.GrantCondition
+	// whether --delegate-caps was typed, which its zero value cannot say
+	DelegateCapsPresent bool
+	// capabilities the new task may put into the tasks IT creates (default none)
+	DelegateCaps *protocol.Capability
+	// whether --delegate-scope was typed, which its zero value cannot say
+	DelegateScopePresent bool
+	// the most scope it may give them, in --scope's grammar (default subtree)
+	DelegateScope *protocol.TaskScope
+	// whether --spawn-depth was typed, which its zero value cannot say
+	SpawnDepthPresent bool
+	// generations that may still be created below the new task: N or unbounded (default: one less than you…
+	SpawnDepth *protocol.SpawnLimit
+	// whether --max-descendants was typed, which its zero value cannot say
+	MaxDescendantsPresent bool
+	// tasks the new task's subtree may hold, ended ones included until pruned: N or unbounded (default unb…
+	MaxDescendants *protocol.SpawnLimit
+	// pin to a specific runner by ConnectionID (the id= value from `ls`)
+	Runner string
+	// pin to a runner by hostname
+	Host string
+	// pin to a runner by IP address
+	IP string
+	ID string
+}
+
+// IssueEditAction is built by: issue edit.
+type IssueEditAction struct {
+	ActionMarker
+	// the issue's title, one line (at most 256 characters); on edit, omitted keeps the current one
+	Title string
+	// whether --body was typed, which its zero value cannot say
+	BodyPresent bool
+	// what is wrong and what is known (at most 4000 characters); it is shown to the decider as written by …
+	Body string
+	// repo identifier; must match a runner-registered RepoPath verbatim
+	Repo string
+	// agent profile name (empty = runner default; not to be confused with --agent-arg)
+	Agent string
+	ID    string
+}
+
+// IssueIDAction is built by: issue close, issue reopen, issue rm.
+type IssueIDAction struct {
+	ActionMarker
+	ID  string
+	Sub string
+}
+
+// IssueLsAction is built by: issue ls.
+type IssueLsAction struct {
+	ActionMarker
+	// one JSON document with every field, none elided
+	JSON bool
+}
+
+// IssueNewAction is built by: issue new.
+type IssueNewAction struct {
+	ActionMarker
+	// the issue's title, one line (at most 256 characters)
+	Title string
+	// whether --body was typed, which its zero value cannot say
+	BodyPresent bool
+	// what is wrong and what is known (at most 4000 characters); it is shown to the decider as written by …
+	Body string
+	// a dedup key (at most 256 bytes): filing a key the list already holds answers `exists` with that issu…
+	Key string
+	// an approach the decider may choose, repeatable (at most 8, each at most 1000 characters); `issue dec…
+	Proposals []string
+	// repo identifier; must match a runner-registered RepoPath verbatim
+	Repo string
+	// agent profile name (empty = runner default; not to be confused with --agent-arg)
+	Agent string
+}
+
+// IssueProposeAction is built by: issue propose.
+type IssueProposeAction struct {
+	ActionMarker
+	// the approach, at most 1000 characters
+	Text string
+	ID   string
+}
+
+// IssueShowAction is built by: issue show.
+type IssueShowAction struct {
+	ActionMarker
+	// one JSON document with every field, none elided
+	JSON bool
+	ID   string
+}
+
 // LifecycleAction is built by: lifecycle.
 type LifecycleAction struct {
 	ActionMarker
@@ -5422,6 +5535,438 @@ func init() {
 			}
 			return a, nil
 		},
+		"issue new\x00cli": func(b Bound) (Action, error) {
+			a := IssueNewAction{}
+			a.Title = b.Str("title")
+			a.BodyPresent = b.Set["body"]
+			a.Body = b.Str("body")
+			a.Key = b.Str("key")
+			a.Proposals = stringsOf(b.Custom["proposal"])
+			a.Repo = b.Str("repo")
+			a.Agent = b.Str("agent")
+			return a, nil
+		},
+		"issue new\x00tui": func(b Bound) (Action, error) {
+			a := IssueNewAction{}
+			a.Title = b.Str("title")
+			a.BodyPresent = b.Set["body"]
+			a.Body = b.Str("body")
+			a.Key = b.Str("key")
+			a.Proposals = stringsOf(b.Custom["proposal"])
+			a.Repo = b.Str("repo")
+			a.Agent = b.Str("agent")
+			return a, nil
+		},
+		"issue new\x00webui": func(b Bound) (Action, error) {
+			a := IssueNewAction{}
+			a.Title = b.Str("title")
+			a.BodyPresent = b.Set["body"]
+			a.Body = b.Str("body")
+			a.Key = b.Str("key")
+			a.Proposals = stringsOf(b.Custom["proposal"])
+			a.Repo = b.Str("repo")
+			a.Agent = b.Str("agent")
+			return a, nil
+		},
+		"issue edit\x00cli": func(b Bound) (Action, error) {
+			a := IssueEditAction{}
+			a.Title = b.Str("title")
+			a.BodyPresent = b.Set["body"]
+			a.Body = b.Str("body")
+			a.Repo = b.Str("repo")
+			a.Agent = b.Str("agent")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue edit\x00tui": func(b Bound) (Action, error) {
+			a := IssueEditAction{}
+			a.Title = b.Str("title")
+			a.BodyPresent = b.Set["body"]
+			a.Body = b.Str("body")
+			a.Repo = b.Str("repo")
+			a.Agent = b.Str("agent")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue edit\x00webui": func(b Bound) (Action, error) {
+			a := IssueEditAction{}
+			a.Title = b.Str("title")
+			a.BodyPresent = b.Set["body"]
+			a.Body = b.Str("body")
+			a.Repo = b.Str("repo")
+			a.Agent = b.Str("agent")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue propose\x00cli": func(b Bound) (Action, error) {
+			a := IssueProposeAction{}
+			a.Text = b.Str("text")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue propose\x00tui": func(b Bound) (Action, error) {
+			a := IssueProposeAction{}
+			a.Text = b.Str("text")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue propose\x00webui": func(b Bound) (Action, error) {
+			a := IssueProposeAction{}
+			a.Text = b.Str("text")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue decide\x00cli": func(b Bound) (Action, error) {
+			a := IssueDecideAction{}
+			a.ProposalPresent = b.Set["proposal"]
+			a.Proposal = uintOf(b.Flags["proposal"])
+			a.Text = b.Str("text")
+			a.Deadline = durationOf(b.Flags["deadline"])
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			a.Runner = b.Str("runner")
+			a.Host = b.Str("host")
+			a.IP = b.Str("ip")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue decide\x00tui": func(b Bound) (Action, error) {
+			a := IssueDecideAction{}
+			a.ProposalPresent = b.Set["proposal"]
+			a.Proposal = uintOf(b.Flags["proposal"])
+			a.Text = b.Str("text")
+			a.Deadline = durationOf(b.Flags["deadline"])
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			a.Runner = b.Str("runner")
+			a.Host = b.Str("host")
+			a.IP = b.Str("ip")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue decide\x00webui": func(b Bound) (Action, error) {
+			a := IssueDecideAction{}
+			a.ProposalPresent = b.Set["proposal"]
+			a.Proposal = uintOf(b.Flags["proposal"])
+			a.Text = b.Str("text")
+			a.Deadline = durationOf(b.Flags["deadline"])
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			a.Runner = b.Str("runner")
+			a.Host = b.Str("host")
+			a.IP = b.Str("ip")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue close\x00cli": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "close"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue close\x00tui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "close"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue close\x00webui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "close"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue reopen\x00cli": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "reopen"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue reopen\x00tui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "reopen"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue reopen\x00webui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "reopen"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue rm\x00cli": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "rm"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue rm\x00tui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "rm"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue rm\x00webui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "rm"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue ls\x00cli": func(b Bound) (Action, error) {
+			a := IssueLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"issue ls\x00tui": func(b Bound) (Action, error) {
+			a := IssueLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"issue ls\x00webui": func(b Bound) (Action, error) {
+			a := IssueLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"issue show\x00cli": func(b Bound) (Action, error) {
+			a := IssueShowAction{}
+			a.JSON = b.Bool("json")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue show\x00tui": func(b Bound) (Action, error) {
+			a := IssueShowAction{}
+			a.JSON = b.Bool("json")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue show\x00webui": func(b Bound) (Action, error) {
+			a := IssueShowAction{}
+			a.JSON = b.Bool("json")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
 		"credential keygen\x00cli": func(b Bound) (Action, error) {
 			a := CredentialKeygenAction{}
 			a.Out = b.Str("out")
@@ -6366,6 +6911,15 @@ const (
 	CmdScheduleRm             = "schedule rm"
 	CmdScheduleLs             = "schedule ls"
 	CmdScheduleShow           = "schedule show"
+	CmdIssueNew               = "issue new"
+	CmdIssueEdit              = "issue edit"
+	CmdIssuePropose           = "issue propose"
+	CmdIssueDecide            = "issue decide"
+	CmdIssueClose             = "issue close"
+	CmdIssueReopen            = "issue reopen"
+	CmdIssueRm                = "issue rm"
+	CmdIssueLs                = "issue ls"
+	CmdIssueShow              = "issue show"
 	CmdCredentialKeygen       = "credential keygen"
 	CmdCredentialBind         = "credential bind"
 	CmdCredentialNew          = "credential new"
@@ -6411,6 +6965,7 @@ const (
 	SubCaps            = "caps"
 	SubClear           = "clear"
 	SubClearContacts   = "clear-contacts"
+	SubClose           = "close"
 	SubContacts        = "contacts"
 	SubDetach          = "detach"
 	SubDiag            = "diag"
@@ -6440,6 +6995,7 @@ const (
 	SubReconnect       = "reconnect"
 	SubRefresh         = "refresh"
 	SubRekey           = "rekey"
+	SubReopen          = "reopen"
 	SubRepo            = "repo"
 	SubResize          = "resize"
 	SubRetain          = "retain"
@@ -9347,6 +9903,201 @@ func ParseCmdScheduleShow(sf Surface, args []string, ctx map[string]string) (Sch
 	return a, nil
 }
 
+func ParseCmdIssueNew(sf Surface, args []string, ctx map[string]string) (IssueNewAction, error) {
+	var zero IssueNewAction
+	sp, ok := Lookup("issue", "new")
+	if !ok {
+		return zero, fmt.Errorf("issue new: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueNewAction)
+	if r := sp.Resolve(b, "repo", EnvLookup, WorkspaceLookup, ctx); r != "" {
+		a.Repo = r
+	}
+	return a, nil
+}
+
+func ParseCmdIssueEdit(sf Surface, args []string, ctx map[string]string) (IssueEditAction, error) {
+	var zero IssueEditAction
+	sp, ok := Lookup("issue", "edit")
+	if !ok {
+		return zero, fmt.Errorf("issue edit: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueEditAction)
+	if r := sp.Resolve(b, "repo", EnvLookup, WorkspaceLookup, ctx); r != "" {
+		a.Repo = r
+	}
+	return a, nil
+}
+
+func ParseCmdIssuePropose(sf Surface, args []string, ctx map[string]string) (IssueProposeAction, error) {
+	var zero IssueProposeAction
+	sp, ok := Lookup("issue", "propose")
+	if !ok {
+		return zero, fmt.Errorf("issue propose: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueProposeAction)
+	return a, nil
+}
+
+func ParseCmdIssueDecide(sf Surface, args []string, ctx map[string]string) (IssueDecideAction, error) {
+	var zero IssueDecideAction
+	sp, ok := Lookup("issue", "decide")
+	if !ok {
+		return zero, fmt.Errorf("issue decide: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueDecideAction)
+	return a, nil
+}
+
+func ParseCmdIssueClose(sf Surface, args []string, ctx map[string]string) (IssueIDAction, error) {
+	var zero IssueIDAction
+	sp, ok := Lookup("issue", "close")
+	if !ok {
+		return zero, fmt.Errorf("issue close: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueIDAction)
+	return a, nil
+}
+
+func ParseCmdIssueReopen(sf Surface, args []string, ctx map[string]string) (IssueIDAction, error) {
+	var zero IssueIDAction
+	sp, ok := Lookup("issue", "reopen")
+	if !ok {
+		return zero, fmt.Errorf("issue reopen: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueIDAction)
+	return a, nil
+}
+
+func ParseCmdIssueRm(sf Surface, args []string, ctx map[string]string) (IssueIDAction, error) {
+	var zero IssueIDAction
+	sp, ok := Lookup("issue", "rm")
+	if !ok {
+		return zero, fmt.Errorf("issue rm: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueIDAction)
+	return a, nil
+}
+
+func ParseCmdIssueLs(sf Surface, args []string, ctx map[string]string) (IssueLsAction, error) {
+	var zero IssueLsAction
+	sp, ok := Lookup("issue", "ls")
+	if !ok {
+		return zero, fmt.Errorf("issue ls: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueLsAction)
+	return a, nil
+}
+
+func ParseCmdIssueShow(sf Surface, args []string, ctx map[string]string) (IssueShowAction, error) {
+	var zero IssueShowAction
+	sp, ok := Lookup("issue", "show")
+	if !ok {
+		return zero, fmt.Errorf("issue show: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueShowAction)
+	return a, nil
+}
+
 func ParseCmdCredentialKeygen(sf Surface, args []string, ctx map[string]string) (CredentialKeygenAction, error) {
 	var zero CredentialKeygenAction
 	sp, ok := Lookup("credential", "keygen")
@@ -10152,6 +10903,24 @@ type CLIDispatch[R any] interface {
 	ScheduleLs(ScheduleLsAction) R
 	// schedule show
 	ScheduleShow(ScheduleShowAction) R
+	// issue new
+	IssueNew(IssueNewAction) R
+	// issue edit
+	IssueEdit(IssueEditAction) R
+	// issue propose
+	IssuePropose(IssueProposeAction) R
+	// issue decide
+	IssueDecide(IssueDecideAction) R
+	// issue close
+	IssueClose(IssueIDAction) R
+	// issue reopen
+	IssueReopen(IssueIDAction) R
+	// issue rm
+	IssueRm(IssueIDAction) R
+	// issue ls
+	IssueLs(IssueLsAction) R
+	// issue show
+	IssueShow(IssueShowAction) R
 	// credential keygen
 	CredentialKeygen(CredentialKeygenAction) R
 	// credential bind
@@ -10909,6 +11678,60 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.ScheduleShow(a), true, nil
+	case CmdIssueNew:
+		a, perr := ParseCmdIssueNew(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueNew(a), true, nil
+	case CmdIssueEdit:
+		a, perr := ParseCmdIssueEdit(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueEdit(a), true, nil
+	case CmdIssuePropose:
+		a, perr := ParseCmdIssuePropose(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssuePropose(a), true, nil
+	case CmdIssueDecide:
+		a, perr := ParseCmdIssueDecide(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueDecide(a), true, nil
+	case CmdIssueClose:
+		a, perr := ParseCmdIssueClose(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueClose(a), true, nil
+	case CmdIssueReopen:
+		a, perr := ParseCmdIssueReopen(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueReopen(a), true, nil
+	case CmdIssueRm:
+		a, perr := ParseCmdIssueRm(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueRm(a), true, nil
+	case CmdIssueLs:
+		a, perr := ParseCmdIssueLs(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueLs(a), true, nil
+	case CmdIssueShow:
+		a, perr := ParseCmdIssueShow(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueShow(a), true, nil
 	case CmdCredentialKeygen:
 		a, perr := ParseCmdCredentialKeygen(CLI, args, ctx)
 		if perr != nil {
@@ -11370,6 +12193,27 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.ScheduleLs(a), true
 	case ScheduleShowAction:
 		return h.ScheduleShow(a), true
+	case IssueNewAction:
+		return h.IssueNew(a), true
+	case IssueEditAction:
+		return h.IssueEdit(a), true
+	case IssueProposeAction:
+		return h.IssuePropose(a), true
+	case IssueDecideAction:
+		return h.IssueDecide(a), true
+	case IssueIDAction:
+		switch a.Sub {
+		case "close":
+			return h.IssueClose(a), true
+		case "reopen":
+			return h.IssueReopen(a), true
+		case "rm":
+			return h.IssueRm(a), true
+		}
+	case IssueLsAction:
+		return h.IssueLs(a), true
+	case IssueShowAction:
+		return h.IssueShow(a), true
 	case CredentialKeygenAction:
 		return h.CredentialKeygen(a), true
 	case CredentialBindAction:
@@ -12132,6 +12976,60 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdIssueNew:
+			a, perr := ParseCmdIssueNew(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueEdit:
+			a, perr := ParseCmdIssueEdit(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssuePropose:
+			a, perr := ParseCmdIssuePropose(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueDecide:
+			a, perr := ParseCmdIssueDecide(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueClose:
+			a, perr := ParseCmdIssueClose(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueReopen:
+			a, perr := ParseCmdIssueReopen(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueRm:
+			a, perr := ParseCmdIssueRm(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueLs:
+			a, perr := ParseCmdIssueLs(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueShow:
+			a, perr := ParseCmdIssueShow(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdCredentialKeygen:
 			a, perr := ParseCmdCredentialKeygen(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -12486,6 +13384,24 @@ type TUIDispatch[R any] interface {
 	ScheduleLs(ScheduleLsAction) R
 	// schedule show
 	ScheduleShow(ScheduleShowAction) R
+	// issue new
+	IssueNew(IssueNewAction) R
+	// issue edit
+	IssueEdit(IssueEditAction) R
+	// issue propose
+	IssuePropose(IssueProposeAction) R
+	// issue decide
+	IssueDecide(IssueDecideAction) R
+	// issue close
+	IssueClose(IssueIDAction) R
+	// issue reopen
+	IssueReopen(IssueIDAction) R
+	// issue rm
+	IssueRm(IssueIDAction) R
+	// issue ls
+	IssueLs(IssueLsAction) R
+	// issue show
+	IssueShow(IssueShowAction) R
 	// credential new
 	CredentialNew(CredentialIssueAction) R
 	// credential rekey
@@ -13103,6 +14019,60 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.ScheduleShow(a), true, nil
+	case CmdIssueNew:
+		a, perr := ParseCmdIssueNew(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueNew(a), true, nil
+	case CmdIssueEdit:
+		a, perr := ParseCmdIssueEdit(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueEdit(a), true, nil
+	case CmdIssuePropose:
+		a, perr := ParseCmdIssuePropose(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssuePropose(a), true, nil
+	case CmdIssueDecide:
+		a, perr := ParseCmdIssueDecide(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueDecide(a), true, nil
+	case CmdIssueClose:
+		a, perr := ParseCmdIssueClose(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueClose(a), true, nil
+	case CmdIssueReopen:
+		a, perr := ParseCmdIssueReopen(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueReopen(a), true, nil
+	case CmdIssueRm:
+		a, perr := ParseCmdIssueRm(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueRm(a), true, nil
+	case CmdIssueLs:
+		a, perr := ParseCmdIssueLs(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueLs(a), true, nil
+	case CmdIssueShow:
+		a, perr := ParseCmdIssueShow(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueShow(a), true, nil
 	case CmdCredentialNew:
 		a, perr := ParseCmdCredentialNew(TUI, args, ctx)
 		if perr != nil {
@@ -13424,6 +14394,27 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.ScheduleLs(a), true
 	case ScheduleShowAction:
 		return h.ScheduleShow(a), true
+	case IssueNewAction:
+		return h.IssueNew(a), true
+	case IssueEditAction:
+		return h.IssueEdit(a), true
+	case IssueProposeAction:
+		return h.IssuePropose(a), true
+	case IssueDecideAction:
+		return h.IssueDecide(a), true
+	case IssueIDAction:
+		switch a.Sub {
+		case "close":
+			return h.IssueClose(a), true
+		case "reopen":
+			return h.IssueReopen(a), true
+		case "rm":
+			return h.IssueRm(a), true
+		}
+	case IssueLsAction:
+		return h.IssueLs(a), true
+	case IssueShowAction:
+		return h.IssueShow(a), true
 	case CredentialIssueAction:
 		switch a.Sub {
 		case "new":
@@ -14041,6 +15032,60 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdScheduleShow:
 			a, perr := ParseCmdScheduleShow(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueNew:
+			a, perr := ParseCmdIssueNew(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueEdit:
+			a, perr := ParseCmdIssueEdit(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssuePropose:
+			a, perr := ParseCmdIssuePropose(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueDecide:
+			a, perr := ParseCmdIssueDecide(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueClose:
+			a, perr := ParseCmdIssueClose(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueReopen:
+			a, perr := ParseCmdIssueReopen(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueRm:
+			a, perr := ParseCmdIssueRm(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueLs:
+			a, perr := ParseCmdIssueLs(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueShow:
+			a, perr := ParseCmdIssueShow(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

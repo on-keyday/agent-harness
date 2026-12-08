@@ -1480,6 +1480,44 @@ func (h cliVerbs) ScheduleLs(a verb.ScheduleLsAction) error {
 	return cli.ScheduleLsOut(h.ctx, h.cid(), a.JSON, h.stdout())
 }
 
+// --- Issues (docs/superpowers/specs/2026-12-09-issue-tracker-design.md) ---
+
+func (h cliVerbs) IssueNew(a verb.IssueNewAction) error {
+	return cli.IssueNewOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) IssueEdit(a verb.IssueEditAction) error {
+	return cli.IssueEditOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) IssuePropose(a verb.IssueProposeAction) error {
+	return cli.IssueProposeOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) IssueDecide(a verb.IssueDecideAction) error {
+	return cli.IssueDecideOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) IssueClose(a verb.IssueIDAction) error {
+	return cli.IssueIDOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) IssueReopen(a verb.IssueIDAction) error {
+	return cli.IssueIDOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) IssueRm(a verb.IssueIDAction) error {
+	return cli.IssueIDOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) IssueLs(a verb.IssueLsAction) error {
+	return cli.IssueLsOut(h.ctx, h.cid(), a.JSON, h.stdout())
+}
+
+func (h cliVerbs) IssueShow(a verb.IssueShowAction) error {
+	return cli.IssueShowOut(h.ctx, h.cid(), a.ID, a.JSON, h.stdout())
+}
+
 func (h cliVerbs) ScheduleShow(a verb.ScheduleShowAction) error {
 	return cli.ScheduleShowOut(h.ctx, h.cid(), a.ID, a.JSON, h.stdout())
 }

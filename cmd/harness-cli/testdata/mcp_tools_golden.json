@@ -3420,6 +3420,287 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
+    "description": "file an issue into the server's list (at most 200; `issue rm` a closed one when it is full). Needs the issue_edit capability. Filing starts nothing: an operator or a task holding issue_decide and spawn answers it with `issue decide`",
+    "inputSchema": {
+      "properties": {
+        "agent": {
+          "default": "",
+          "type": "string"
+        },
+        "body": {
+          "default": "",
+          "type": "string"
+        },
+        "key": {
+          "default": "",
+          "type": "string"
+        },
+        "proposal": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "repo": {
+          "default": "",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "issue_new"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "change an open issue's title, body, repo or agent: only the flags named are changed; the key never changes. Needs issue_edit",
+    "inputSchema": {
+      "properties": {
+        "agent": {
+          "default": "",
+          "type": "string"
+        },
+        "body": {
+          "default": "",
+          "type": "string"
+        },
+        "issue-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "repo": {
+          "default": "",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue-id"
+      ],
+      "type": "object"
+    },
+    "name": "issue_edit"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "add an approach to an open issue, for the decider to choose by number (at most 8 per issue). Needs issue_edit",
+    "inputSchema": {
+      "properties": {
+        "issue-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue-id"
+      ],
+      "type": "object"
+    },
+    "name": "issue_propose"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "answer an open issue by choosing a proposal (--proposal N) and/or writing free text (--text): this starts a task now, in the issue's repo with its agent, as a background run (--deadline, default 1h) and returns the task's id. The issue is running until the task ends, then closes as task_succeeded, task_failed or task_cancelled",
+    "inputSchema": {
+      "properties": {
+        "caps": {
+          "default": "",
+          "type": "string"
+        },
+        "deadline": {
+          "default": "0s",
+          "type": "string"
+        },
+        "delegate-caps": {
+          "default": "",
+          "type": "string"
+        },
+        "delegate-scope": {
+          "default": "",
+          "type": "string"
+        },
+        "grant-condition": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "host": {
+          "default": "",
+          "type": "string"
+        },
+        "ip": {
+          "default": "",
+          "type": "string"
+        },
+        "issue-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "max-descendants": {
+          "default": "",
+          "type": "string"
+        },
+        "proposal": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runner": {
+          "default": "",
+          "type": "string"
+        },
+        "scope": {
+          "default": "",
+          "type": "string"
+        },
+        "scope-for": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "spawn-depth": {
+          "default": "",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue-id"
+      ],
+      "type": "object"
+    },
+    "name": "issue_decide"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "drop an open issue without starting anything (it closes as `dropped`; it can be reopened). Needs issue_edit",
+    "inputSchema": {
+      "properties": {
+        "issue-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue-id"
+      ],
+      "type": "object"
+    },
+    "name": "issue_close"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "reopen a closed issue so it can be decided again. Needs issue_edit",
+    "inputSchema": {
+      "properties": {
+        "issue-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue-id"
+      ],
+      "type": "object"
+    },
+    "name": "issue_reopen"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "delete a closed issue (an open or running one is refused: close it first). Needs issue_edit",
+    "inputSchema": {
+      "properties": {
+        "issue-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue-id"
+      ],
+      "type": "object"
+    },
+    "name": "issue_rm"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. Needs issue_edit or issue_decide; an operator sees every issue, a task only those its own subtree filed",
+    "inputSchema": {
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "issue_ls"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "an issue's body (written by the filer), numbered proposals, decision, the tasks it started and its history (last 50 entries). Needs issue_edit or issue_decide, and the issue within your reach",
+    "inputSchema": {
+      "properties": {
+        "issue-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "json": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "issue-id"
+      ],
+      "type": "object"
+    },
+    "name": "issue_show"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
     "description": "on the host that will use the credential: generate an Ed25519 key pair, write the seed to --out (mode 0600, never overwritten) and print the public key (64 hex) for `credential new --pubkey`; the seed never leaves this host",
     "inputSchema": {
       "properties": {

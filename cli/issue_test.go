@@ -1,0 +1,229 @@
+//go:build !js
+
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/cli/verb"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/objtrsf/objproto"
+)
+
+// issueClient dials the in-process server as the operator.
+func issueClient(t *testing.T, cid objproto.ConnectionID) (*cli.Client, context.Context) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c, ctx
+}
+
+func TestIssueNewShowLs(t *testing.T) {
+	_, cid := startCredentialServer(t, "op-secret")
+	c, ctx := issueClient(t, cid)
+
+	id, existed, err := c.IssueNew(ctx, cli.IssueOpts{Title: "flaky TestX", Body: "fails 1 in 6", Key: "k-1", Repo: "/r", Agent: "claude",
+		Proposals: []string{"retry it", "pin the seed"}})
+	if err != nil || existed || len(id) != 32 {
+		t.Fatalf("new: id %q existed %v err %v", id, existed, err)
+	}
+
+	rows, err := c.IssueList(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("ls: %v rows, err %v", len(rows), err)
+	}
+	if hex.EncodeToString(rows[0].Id.Id[:]) != id || string(rows[0].Title) != "flaky TestX" || rows[0].IssueState != protocol.IssueState_Open || rows[0].ProposalCount != 2 {
+		t.Errorf("row = %+v", rows[0])
+	}
+
+	d, err := c.IssueShow(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(d.Body) != "fails 1 in 6" || string(d.Agent) != "claude" || len(d.Proposals) != 2 || string(d.Proposals[1].Text) != "pin the seed" {
+		t.Errorf("detail = %+v", d)
+	}
+
+	// The text renderers print the id in full (it is the argument of every other verb) and name the state.
+	var out bytes.Buffer
+	if err := cli.IssueLsWith(ctx, c, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{id, "open", "flaky TestX", "repo=/r", "proposals=2"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("ls text %q lacks %q", out.String(), want)
+		}
+	}
+	out.Reset()
+	if err := cli.IssueShowWith(ctx, c, id, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"fails 1 in 6", "[1] pin the seed", "written by the filer"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("show text %q lacks %q", out.String(), want)
+		}
+	}
+	out.Reset()
+	if err := cli.IssueShowWith(ctx, c, id, true, &out); err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil || doc["id"] != id || doc["state"] != "open" {
+		t.Errorf("show --json = %s (%v)", out.String(), err)
+	}
+
+	// A refusal is an error carrying the status word, and a non-zero exit.
+	if err := c.IssueRm(ctx, id); err == nil || !strings.Contains(err.Error(), "not_closed") {
+		t.Errorf("rm of an open issue: %v, want not_closed", err)
+	}
+	if err := c.IssueClose(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.IssueReopen(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.IssueClose(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.IssueRm(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.IssueRm(ctx, id); err == nil || !strings.Contains(err.Error(), "no_such_issue") {
+		t.Errorf("rm twice: %v, want no_such_issue", err)
+	}
+}
+
+func TestIssueDecideReturnsTaskID(t *testing.T) {
+	s, cid := startCredentialServer(t, "op-secret")
+	c, ctx := issueClient(t, cid)
+	id, _, err := c.IssueNew(ctx, cli.IssueOpts{Title: "t", Body: "b", Repo: "/r", Agent: "claude", Proposals: []string{"a", "b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskHex, err := c.IssueDecide(ctx, id, cli.IssueOpts{Proposal: 1, ProposalPresent: true, Deadline: 30 * time.Minute})
+	if err != nil || len(taskHex) != 32 {
+		t.Fatalf("decide: task %q err %v", taskHex, err)
+	}
+	if _, ok := s.Tasks().Get(taskHex); !ok {
+		t.Errorf("the server holds no task %s", taskHex)
+	}
+	d, err := c.IssueShow(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Row.IssueState != protocol.IssueState_Running || len(d.TaskIds) != 1 || hex.EncodeToString(d.TaskIds[0].Id[:]) != taskHex {
+		t.Errorf("after decide: state %v tasks %v", d.Row.IssueState, d.TaskIds)
+	}
+	// The same decision again is refused: the issue is running.
+	if _, err := c.IssueDecide(ctx, id, cli.IssueOpts{Proposal: 0, ProposalPresent: true}); err == nil || !strings.Contains(err.Error(), "not_open") {
+		t.Errorf("a second decide: %v, want not_open", err)
+	}
+	// A decision with neither a proposal nor text is refused before anything is sent.
+	if _, err := c.IssueDecide(ctx, id, cli.IssueOpts{}); err == nil || !strings.Contains(err.Error(), "--proposal") {
+		t.Errorf("decide naming nothing: %v, want a message naming --proposal / --text", err)
+	}
+}
+
+func TestIssueNewKeyExistsPrintsID(t *testing.T) {
+	_, cid := startCredentialServer(t, "op-secret")
+	c, ctx := issueClient(t, cid)
+	first, _, err := c.IssueNew(ctx, cli.IssueOpts{Title: "a", Key: "same", Repo: "/r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	a, err := verb.ParseCmdIssueNew(verb.CLI, []string{"--title", "b", "--key", "same", "--repo", "/r"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.IssueNewWith(ctx, c, a, &out); err != nil {
+		t.Fatalf("a duplicate key is a status, not a failure: %v", err)
+	}
+	if !strings.Contains(out.String(), first) || !strings.Contains(out.String(), "exists") {
+		t.Errorf("output %q must say exists and print the id %s", out.String(), first)
+	}
+	if rows, _ := c.IssueList(ctx); len(rows) != 1 {
+		t.Errorf("%d issues, want 1", len(rows))
+	}
+}
+
+// Flags may follow the positionals (ParsePermuted), as on every verb.
+func TestIssueFlagsAfterPositionals(t *testing.T) {
+	id := strings.Repeat("ab", 16)
+	show, err := verb.ParseCmdIssueShow(verb.CLI, []string{id, "--json"}, nil)
+	if err != nil || show.ID != id || !show.JSON {
+		t.Fatalf("issue show <id> --json: %+v, %v", show, err)
+	}
+	dec, err := verb.ParseCmdIssueDecide(verb.CLI, []string{id, "--proposal", "1", "--deadline", "30m"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec.ID != id || !dec.ProposalPresent || dec.Proposal != 1 || dec.Deadline != 30*time.Minute {
+		t.Errorf("issue decide <id> --proposal 1 --deadline 30m: %+v", dec)
+	}
+	// The authority block is the one `session new` spells.
+	dec, err = verb.ParseCmdIssueDecide(verb.CLI, []string{id, "--text", "go", "--caps", "file_read", "--scope", "subtree"}, nil)
+	if err != nil || dec.Caps == nil || *dec.Caps != protocol.Capability_FileRead || !dec.ScopePresent || dec.Text != "go" {
+		t.Errorf("decide with authority: %+v, %v", dec, err)
+	}
+	// Neither a proposal nor text is refused at the flag layer, on every surface.
+	if _, err := verb.ParseCmdIssueDecide(verb.CLI, []string{id}, nil); err == nil {
+		t.Error("issue decide with neither --proposal nor --text parsed")
+	}
+	if _, err := verb.ParseCmdIssueNew(verb.CLI, []string{"--repo", "/r"}, nil); err == nil {
+		t.Error("issue new without --title parsed")
+	}
+}
+
+// The help the table prints names what the verb needs and what it does.
+func TestIssueHelpMatchesTable(t *testing.T) {
+	block := func(path ...string) string {
+		sp, ok := verb.Lookup(path...)
+		if !ok {
+			t.Fatalf("%v is not in the verb table", path)
+		}
+		return strings.Join(sp.For(verb.CLI).HelpBlock(0), "\n")
+	}
+	for _, v := range []string{"new", "edit", "propose", "close", "reopen", "rm"} {
+		if b := block("issue", v); !strings.Contains(b, "issue_edit") {
+			t.Errorf("issue %s help does not name issue_edit:\n%s", v, b)
+		}
+	}
+	if b := block("issue", "new"); !strings.Contains(b, "200") {
+		t.Errorf("issue new help does not name the 200-issue cap:\n%s", b)
+	}
+	dec := block("issue", "decide")
+	for _, want := range []string{"issue_decide", "spawn", "starts a task", "--proposal", "--text", "--deadline", "--caps"} {
+		if !strings.Contains(dec, want) {
+			t.Errorf("issue decide help lacks %q:\n%s", want, dec)
+		}
+	}
+	for _, v := range []string{"ls", "show"} {
+		if b := block("issue", v); !strings.Contains(b, "issue_edit") || !strings.Contains(b, "issue_decide") {
+			t.Errorf("issue %s help does not name the bits that open it:\n%s", v, b)
+		}
+	}
+	// Each verb sends the one kind it is named for.
+	for v, kind := range map[string]protocol.TaskControlKind{
+		"new": protocol.TaskControlKind_IssueNew, "edit": protocol.TaskControlKind_IssueEdit, "propose": protocol.TaskControlKind_IssuePropose,
+		"decide": protocol.TaskControlKind_IssueDecide, "close": protocol.TaskControlKind_IssueClose, "reopen": protocol.TaskControlKind_IssueReopen,
+		"rm": protocol.TaskControlKind_IssueRm, "ls": protocol.TaskControlKind_IssueList, "show": protocol.TaskControlKind_IssueShow,
+	} {
+		sp, ok := verb.Lookup("issue", v)
+		if !ok || len(sp.Sends) != 1 || sp.Sends[0] != kind {
+			t.Errorf("issue %s sends %v, want [%v]", v, sp.Sends, kind)
+		}
+	}
+}

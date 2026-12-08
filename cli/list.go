@@ -380,6 +380,10 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo) st
 	if h := TaskScheduleHex(&t); h != "" {
 		sched = "  schedule=" + h[:8]
 	}
+	// The issue whose decision started this task: the same gate and shape.
+	if h := TaskIssueHex(&t); h != "" {
+		sched += "  issue=" + h[:8]
+	}
 	sched += CredentialColumns(&t)
 	act := ""
 	if t.LastOutputAt > 0 {
@@ -667,6 +671,9 @@ type taskJSON struct {
 	// ScheduleID is the schedule the task is bound to (32 hex), absent while
 	// it is bound to none: the binding is what is absent, not a zero value.
 	ScheduleID string `json:"schedule_id,omitempty"`
+	// IssueID is the issue whose decision started the task (32 hex), absent
+	// while no issue did.
+	IssueID string `json:"issue_id,omitempty"`
 	// Name is the task's display name (D21), absent while it has none.
 	// CredentialExpiresAt and CredentialLastUsedAt are present on a credential
 	// task only (RFC3339; last use is `unknown` until the server sees the
@@ -880,6 +887,7 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 	}
 	return taskJSON{
 		ScheduleID:           scheduleID,
+		IssueID:              TaskIssueHex(t),
 		Name:                 string(t.Name),
 		CredentialExpiresAt:  credExpires,
 		CredentialLastUsedAt: credLastUsed,

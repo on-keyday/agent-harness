@@ -1398,6 +1398,58 @@ func (h tuiVerbs) ScheduleShow(v verb.ScheduleShowAction) tea.Cmd {
 	})
 }
 
+// --- Issues (docs/superpowers/specs/2026-12-09-issue-tracker-design.md) ---
+//
+// The command line reaches cli's issue functions through the long-lived client
+// (recordCmd -> DoRecord), as the schedule verbs do; the ids are the full 32
+// hex the verb table already checked.
+
+func (h tuiVerbs) IssueNew(v verb.IssueNewAction) tea.Cmd {
+	return h.recordCmd("issue new", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueNewWith(ctx, c, v, out)
+	})
+}
+
+func (h tuiVerbs) IssueEdit(v verb.IssueEditAction) tea.Cmd {
+	return h.recordCmd("issue edit", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueEditWith(ctx, c, v, out)
+	})
+}
+
+func (h tuiVerbs) IssuePropose(v verb.IssueProposeAction) tea.Cmd {
+	return h.recordCmd("issue propose", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueProposeWith(ctx, c, v, out)
+	})
+}
+
+func (h tuiVerbs) IssueDecide(v verb.IssueDecideAction) tea.Cmd {
+	return h.recordCmd("issue decide", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueDecideWith(ctx, c, v, out)
+	})
+}
+
+func (h tuiVerbs) issueID(verbName string, v verb.IssueIDAction) tea.Cmd {
+	return h.recordCmd(verbName, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueIDWith(ctx, c, v, out)
+	})
+}
+
+func (h tuiVerbs) IssueClose(v verb.IssueIDAction) tea.Cmd  { return h.issueID("issue close", v) }
+func (h tuiVerbs) IssueReopen(v verb.IssueIDAction) tea.Cmd { return h.issueID("issue reopen", v) }
+func (h tuiVerbs) IssueRm(v verb.IssueIDAction) tea.Cmd     { return h.issueID("issue rm", v) }
+
+func (h tuiVerbs) IssueLs(v verb.IssueLsAction) tea.Cmd {
+	return h.recordCmd("issue ls", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueLsWith(ctx, c, v.JSON, out)
+	})
+}
+
+func (h tuiVerbs) IssueShow(v verb.IssueShowAction) tea.Cmd {
+	return h.recordCmd("issue show", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueShowWith(ctx, c, v.ID, v.JSON, out)
+	})
+}
+
 // --- Credentials (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
 //
 // The command line reaches cli's credential functions through the long-lived

@@ -3130,9 +3130,9 @@ var Verbs = []VerbSpec{
 		Notes: []string{
 			"reattach to a detached/running session",
 		},
-		Action:   "SessionAction",
-		Const:    map[string]string{"Sub": "attach"},
-		Args:     []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
+		Action: "SessionAction",
+		Const:  map[string]string{"Sub": "attach"},
+		Args:   []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
 		Flags: []Flag{
 			{Name: "view", Type: FlagBool, Default: false, Field: "View", Help: "attach in view-only mode"},
 			{Name: "no-scrollback", Type: FlagBool, Default: false, Field: "NoScrollback", Help: "send the current screen without the scrollback (for a slow link)"},
@@ -3687,6 +3687,147 @@ var Verbs = []VerbSpec{
 		},
 		Examples: []string{"schedule show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	},
+	// --- issues (docs/superpowers/specs/2026-12-09-issue-tracker-design.md) ---
+	//
+	// The server-kept list a watcher files into and an operator decides from:
+	// deciding an issue starts its task now. Typable on all three surfaces; the
+	// TUI table and forms and the WebUI dialog are the ModalSurfaces rows.
+	{
+		Path: []string{"issue", "new"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueNew},
+		WebUIDispatch: WebUIDispatch{Fn: "issueNew"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:OpenIssueNew"}, {Surface: WebUI, At: "webui/index.html#compose-issue"}},
+		Notes: []string{
+			"file an issue into the server's list (at most 200; `issue rm` a closed one when it is full). Needs the issue_edit capability. Filing starts nothing: an operator or a task holding issue_decide and spawn answers it with `issue decide`",
+			"--key makes filing idempotent: a key the list already holds answers `exists` with that issue's id (or none, when the issue is outside your reach) and files nothing",
+			"--repo is where the decision's task will work (required before it is decided; `issue edit` can add it); --agent names the profile, empty = the runner default",
+		},
+		Action:   "IssueNewAction",
+		Flags:    issueNewFlags(),
+		Validate: issueNewValidate,
+		Examples: []string{
+			"issue new --title flaky-TestX --body fails-1-in-6 --key https://ci.example/run/42 --repo /r --agent claude --proposal retry-it --proposal pin-the-seed",
+		},
+	},
+	{
+		Path: []string{"issue", "edit"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueEdit},
+		WebUIDispatch: WebUIDispatch{Fn: "issueEdit"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:OpenIssueEdit"}, {Surface: WebUI, At: "webui/index.html#issues-modal-edit"}},
+		Notes: []string{
+			"change an open issue's title, body, repo or agent: only the flags named are changed; the key never changes. Needs issue_edit",
+		},
+		Action:     "IssueEditAction",
+		Args:       []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
+		Flags:      issueEditFlags(),
+		AtLeastOne: []Rule{{Flags: []string{"title", "body", "repo", "agent"}, Reason: "an edit that names nothing changes nothing"}},
+		Validate:   issueTextValidate("issue edit"),
+		Examples:   []string{"issue edit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --repo /r"},
+	},
+	{
+		Path: []string{"issue", "propose"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssuePropose},
+		WebUIDispatch: WebUIDispatch{Fn: "issuePropose"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:OpenIssuePropose"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		Notes: []string{
+			"add an approach to an open issue, for the decider to choose by number (at most 8 per issue). Needs issue_edit",
+		},
+		Action:   "IssueProposeAction",
+		Args:     []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
+		Flags:    []Flag{{Name: "text", Type: FlagString, Default: "", Field: "Text", Required: true, Help: fmt.Sprintf("the approach, at most %d characters", protocol.IssueTextMax)}},
+		Validate: issueTextValidate("issue propose"),
+		Examples: []string{"issue propose aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --text skip-it-on-CI"},
+	},
+	{
+		Path: []string{"issue", "decide"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueDecide},
+		WebUIDispatch: WebUIDispatch{Fn: "issueDecide"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:OpenIssueDecide"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		Notes: []string{
+			"answer an open issue by choosing a proposal (--proposal N) and/or writing free text (--text): this starts a task now, in the issue's repo with its agent, as a background run (--deadline, default 1h) and returns the task's id. The issue is running until the task ends, then closes as task_succeeded, task_failed or task_cancelled",
+			"needs issue_decide and spawn. The started task holds only what you grant by --caps / --scope / --scope-for / --delegate-*, bounded by yours; naming none grants none. The task that filed the issue, and its descendants, cannot decide it",
+			"the issue's title and body reach the task fenced as the filer's words, never as an instruction",
+		},
+		Action:     "IssueDecideAction",
+		Args:       []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
+		Flags:      issueDecideFlags(),
+		Exclusive:  issueDecideExclusive(),
+		Requires:   issueDecideRequires(),
+		AtLeastOne: []Rule{{Flags: []string{"proposal", "text"}, Reason: "a decision tells the task something: choose a proposal or write text"}},
+		Validate:   issueDecideValidate,
+		Examples: []string{
+			"issue decide aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --proposal 1 --deadline 30m",
+			"issue decide aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --text fix-it --caps file_read,file_write",
+		},
+	},
+	{
+		Path: []string{"issue", "close"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueClose},
+		WebUIDispatch: WebUIDispatch{Fn: "issueClose"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		Notes: []string{
+			"drop an open issue without starting anything (it closes as `dropped`; it can be reopened). Needs issue_edit",
+		},
+		Action:   "IssueIDAction",
+		Const:    map[string]string{"Sub": "close"},
+		Args:     []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
+		Examples: []string{"issue close aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	},
+	{
+		Path: []string{"issue", "reopen"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueReopen},
+		WebUIDispatch: WebUIDispatch{Fn: "issueReopen"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		Notes: []string{
+			"reopen a closed issue so it can be decided again. Needs issue_edit",
+		},
+		Action:   "IssueIDAction",
+		Const:    map[string]string{"Sub": "reopen"},
+		Args:     []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
+		Examples: []string{"issue reopen aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	},
+	{
+		Path: []string{"issue", "rm"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueRm},
+		WebUIDispatch: WebUIDispatch{Fn: "issueRm"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		Notes: []string{
+			"delete a closed issue (an open or running one is refused: close it first). Needs issue_edit",
+		},
+		Action:   "IssueIDAction",
+		Const:    map[string]string{"Sub": "rm"},
+		Args:     []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
+		Examples: []string{"issue rm aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	},
+	{
+		Path: []string{"issue", "ls"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueList},
+		WebUIDispatch: WebUIDispatch{Fn: "issueList"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		Notes: []string{
+			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. Needs issue_edit or issue_decide; an operator sees every issue, a task only those its own subtree filed",
+		},
+		Action: "IssueLsAction",
+		Flags: []Flag{
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document with every field, none elided"},
+		},
+		Examples: []string{"issue ls", "issue ls --json"},
+	},
+	{
+		Path: []string{"issue", "show"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueShow},
+		WebUIDispatch: WebUIDispatch{Fn: "issueShow"},
+		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
+		Notes: []string{
+			"an issue's body (written by the filer), numbered proposals, decision, the tasks it started and its history (last 50 entries). Needs issue_edit or issue_decide, and the issue within your reach",
+		},
+		Action: "IssueShowAction",
+		Args:   []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
+		Flags: []Flag{
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document with every field, none elided"},
+		},
+		Examples: []string{"issue show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	},
 	// --- credentials (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
 	//
 	// keygen and bind write a secret file on the host that will use the
@@ -3874,9 +4015,9 @@ var Verbs = []VerbSpec{
 		Notes: []string{
 			"follow an event-stream session's events",
 		},
-		Action:   "SessionAction",
-		Const:    map[string]string{"Sub": "stream-attach"},
-		Args:     []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
+		Action: "SessionAction",
+		Const:  map[string]string{"Sub": "stream-attach"},
+		Args:   []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
 		// No screen for this kind: --no-scrollback caps the replay at
 		// cli.GridPaneReplayLimit instead, so the view does not open empty.
 		Flags:    []Flag{{Name: "no-scrollback", Type: FlagBool, Default: false, Field: "NoScrollback", Help: "send the current screen without the scrollback (for a slow link)"}},
