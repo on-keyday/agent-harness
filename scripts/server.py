@@ -51,8 +51,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 from bootstrap import ensure_venv
 
@@ -77,8 +77,9 @@ def _parse_tag(args: list[str]) -> tuple[str, list[str]]:
     return slot, args
 
 
-@dataclass
-class UpdatePlan:
+# A NamedTuple, not a dataclass: tests load this file by path without putting it
+# in sys.modules, and dataclasses looks the class's module up there.
+class UpdatePlan(NamedTuple):
     build: bool
     restart: bool
     notes: list[str]
