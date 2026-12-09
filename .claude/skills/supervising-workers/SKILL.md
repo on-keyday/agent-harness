@@ -842,6 +842,11 @@ harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoe
   agent profile A (and its args) instead of the issue's agent, without editing
   the issue; `issue show` records what the run was given. A name no runner
   serving the repo advertises is refused (`profile_unavailable`).
+- **An issue can carry its own agent args**: `issue new --agent claude
+  --agent-arg --model --agent-arg X`; `issue edit --agent-arg …` replaces the
+  list, `--agent-arg ""` clears it. A decision naming no `--agent-arg` runs the
+  issue's agent with them; a decision whose `--agent` names another profile
+  runs without them; a decision's own `--agent-arg` (a lone `""` = none) wins.
 - **Always pass `--key`** when a schedule or a loop files: a key the list already
   holds answers `exists` and files nothing, so a finding is not filed twice. An
   `exists` with no id means the earlier issue is outside your reach; it is not

@@ -20,7 +20,7 @@ restart — with `--data-dir`. Spec:
 
 | State | Meaning | Leaves by |
 |---|---|---|
-| `open` | filed, undecided; title, body, repo, agent and proposals can change | `decide` → `running`; `decide --drop` or `close` → `closed` |
+| `open` | filed, undecided; title, body, repo, agent, agent args and proposals can change | `decide` → `running`; `decide --drop` or `close` → `closed` |
 | `running` | decided; the run it started has not ended | that run ending → `closed` |
 | `closed` | ended, with a reason | `reopen` → `open`; `rm` deletes it |
 
@@ -50,10 +50,10 @@ resuming) the task; the issue is `open` again and can be decided again.
 ## Verbs
 
 ```bash
-harness-cli issue new --key K --repo R --title T [--body B] [--proposal P]... [--agent A]
+harness-cli issue new --key K --repo R --title T [--body B] [--proposal P]... [--agent A] [--agent-arg X]...
 harness-cli issue ls [--state S] [--json]     # id, state, reason, title, repo, proposals, tasks, age
-harness-cli issue show <issue-id>             # body, proposals, decision, tasks, history
-harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] <issue-id>
+harness-cli issue show <issue-id>             # agent, agent args, body, proposals, decision, tasks, history
+harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] [--agent-arg X]... <issue-id>
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
 harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--deliver commit|land|none] [--agent A] [--agent-arg X]... [--caps ...] <issue-id>
 harness-cli issue decide [--proposal N] [--text T] --task <ended-task-id> [--resume-conversation] <issue-id>
@@ -113,6 +113,23 @@ harness-cli issue rm <issue-id>               # a closed issue only
   (the override, else the issue's, else a resumed task's) and its args:
   `issue show` prints `agent=… extra-args=…` on both, `--json` has `agent` and
   `agent_args`.
+- **An issue keeps its own agent args.** `issue new --agent-arg X` (repeatable)
+  stores them with the issue, beside `--agent`; `issue edit --agent-arg …`
+  replaces the whole list and `issue edit --agent-arg ""` clears it (an edit
+  that names no `--agent-arg` keeps it). `issue show` prints `agent-args: …`
+  (`none` when empty) and `--json` has `agent_args`. They belong to the issue's
+  agent, so a decision's run gets:
+  - the decision's own `--agent-arg` list when it names one (a lone
+    `--agent-arg ""` = no args);
+  - else the issue's list, when the run uses the issue's agent (no `--agent`, or
+    `--agent` naming the same profile);
+  - else none: a decision whose `--agent` names another profile, or a `--task`
+    resume that runs the task's recorded agent because the issue names none.
+
+  The decision and its `decided` entry record the args the run actually got.
+  The bounds are the decide request's: the lists ride the same request shape,
+  so over UDP a request that does not fit one datagram is refused before it is
+  sent; there is no separate count or length limit.
 - **`--drop` answers "do not do this".** No task is started: the issue closes
   as `dropped` and `--text`, which a drop requires, is kept as the decision (it
   shows under `issue show`). It needs `issue_decide` but not `spawn`, and the
@@ -220,8 +237,11 @@ presses **Decide and start**.
   `conv` adds `--resume-conversation`; ←/→ on the `deliver` row cycles commit /
   land / none; the `agent` row names a profile instead of the issue's (empty
   keeps it) and the `args` row takes the run's agent args as one shell-quoted
-  line; `Enter` on `[ submit ]` sends; the
-  authority picker sets what the task holds), `d`
+  line (empty: the issue's, as above; its placeholder shows them); `Enter` on
+  `[ submit ]` sends; the
+  authority picker sets what the task holds). The `N` and `E` forms have an
+  `args` row for the issue's own agent args (on `E`, filled with the stored list;
+  emptied, it clears it), `d`
   detail, `c` close, `r` reopen, `x` delete (after `y`), `s` the next state
   filter (all → open → running → closed; the heading shows it and how many of
   the list it shows), `esc` closes.
@@ -244,5 +264,10 @@ presses **Decide and start**.
   default, `commit`, applies (`issue decide --deliver` works on its command
   line). The new page's form also has an **agent** selector — "(issue: X)"
   keeps the issue's, then every profile the runners report — and an **agent
-  args** box (shell-quoted); on the old page, `--agent` / `--agent-arg` are on
-  its command line.
+  args** box (shell-quoted; its placeholder shows the issue's own args); on the
+  old page, `--agent` / `--agent-arg` are on its command line. The new page's
+  新規作成 **issue** tab and its ✎ Edit take the issue's own args in the
+  "Extra agent args" box (an edit fills it with the stored list; emptied, it
+  clears it), and the detail shows `agent args: …`. The old page's issue tab
+  has no such box (frozen); `issue new / edit --agent-arg` works on its command
+  line.

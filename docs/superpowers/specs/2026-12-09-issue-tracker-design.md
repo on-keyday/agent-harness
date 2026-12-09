@@ -758,6 +758,124 @@ fields, `profile_unavailable` with a connected runner — fails with
 `tui/issue_agent_test.go`, `webui/static/issue_test.mjs`,
 `next/manage/issues_model_test.mjs`.
 
+## Amendment — 2026-12-10 (8): an issue's own agent args
+
+**Added to:** D13 (the run's agent comes from the issue) and Amendment 7 (a
+decision's `--agent-arg` is one-off, the issue stores none).
+
+**The use that was missing:** issue `66faf574`, filed by the operator. `issue
+new` / `issue edit` took `--agent` only, so "this issue always runs codex with
+these args" could not be set once: every decision had to repeat its
+`--agent-arg`.
+
+**Decided by the operator (2026-12-10, the decision on that issue):**
+
+- The issue record holds `agent_args`, a list of strings, with the decide
+  request's bounds.
+- `issue new` / `issue edit` take `--agent-arg` (repeatable) beside `--agent`;
+  on edit the list given replaces the whole stored list and `--agent-arg ""`
+  clears it. `issue show` prints it.
+- At decide the run uses the decision's `--agent-arg` when given, else the
+  issue's `agent_args`; a decision whose `--agent` differs from the issue's
+  agent does **not** inherit the issue's args (they belong to the issue's
+  agent) unless it gives `--agent-arg` itself.
+- Wire: `agent_args` appended to `IssueNewRequest`, `IssueEditRequest` and the
+  issue record (`IssueDetail`); an old `issues.json` record without the field
+  reads as none. Every surface: CLI, the TUI's new and edit forms, the new
+  WebUI's issue form, wasm, MCP.
+
+**Claude's details, each cheap to reverse:**
+
+- *"The decide request's bounds".* The decide request has no count or length
+  limit of its own for agent args: they are bounded by the wire (`u16` count,
+  `u16` per arg) and, over UDP, by the one-datagram check every client
+  task-control request gets (`cli.sendTaskControlFrame` →
+  `protocol.CheckControlMessage`: too big is refused before it is sent). The
+  issue's list rides the same request shape, so it has exactly those bounds and
+  no new constant. Over ws/wss nothing caps it but the `u16`s; Amendment 7's
+  decision record already persisted lists with the same bound.
+- *The inheritance rule, as one condition* (`server/issue_start.go`
+  `issueRunArgs`): the decision named a list → that list; else the issue's list
+  **when the run's agent is the issue's agent** (`EqualAgentProfileName`, and
+  the issue names one); else none. So "no `--agent`" and "`--agent` naming the
+  issue's own profile" both inherit, and a `--task` resume whose issue names no
+  agent (the task's recorded agent runs) does not.
+- *`--agent-arg ""` on decide.* The same lone-`""` rule as edit: it names an
+  empty list, so the run gets **no** args even when the issue has some. One
+  function (`cli.issueAgentArgs`) reads the rule for new, edit and decide. On
+  new a lone `""` files none. A list with `""` beside other values is passed as
+  typed.
+- *Wire shape.* Each request takes `agent_args_present :u1` from `reserved` and
+  appends `agent_args :AgentArgs` after `body_stream_id`, last, so an older
+  reader stops before it; present-and-empty on edit is "clear". `IssueDetail`
+  appends `agent_args` at its end (`issue show` is a stream). `issues.json`
+  writes `agent_args` only when non-empty.
+- *What the decision records* is the list the run got (inherited ones
+  included), as Amendment 7 records the resolved agent.
+- *Display.* `issue show`: `agent: X  agent-args: …` (`none` when empty: the
+  issue always has the field). `--json`: `agent_args`, `[]` when empty.
+- *TUI.* An `args` row on the `N` and `E` forms (one shell-quoted line, `shlex`
+  as the decision form's). `E` fills it with the stored list; a changed row
+  sends the whole list, an emptied one sends the clearing `""`. The decision
+  form's `args` placeholder names the issue's list.
+- *WebUI.* New page only. The 新規作成 **issue** tab shows the existing "Extra
+  agent args" box; ✎ Edit fills it from `issueShow`'s raw `agentArgs` (new in
+  the wasm answer). The detail line shows `agent args: …`, and the decision
+  form's args box uses the issue's list as its placeholder. The shared tab model
+  (`composeTabModel("issue")`) is unchanged: the old page reads it, and its
+  issue create sends no args, so listing the box there would show an input the
+  page ignores. The old page reaches `--agent-arg` through its command line;
+  `issueNewTokens` / `issueEditTokens` (shared) carry it when a caller passes it.
+
+**Surface walk** (`surface-parity-checklist` 1–39, for `issue new` / `issue
+edit --agent-arg` and the decide precedence; S1–S6 do not fire):
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1, 2 | done | `session new`'s `agent-arg` row on `issueNewFlags` / `issueEditFlags`; edit's `AtLeastOne` counts it. The TUI and WebUI command lines, wasm and MCP parse from them. |
+| 3, 5 | done | TUI `args` row on the new and edit forms (`tui/issueform.go`). |
+| 4 | n/a | No new key. |
+| 6, 34a | done / omitted | New page: the compose form's existing args box on the issue tab, prefilled on edit. Old page: omitted (frozen), command line only. |
+| 7, 8 | done | No new path. wasm `issueShow` returns raw `agentArgs`; MCP's schema gains `agent-arg` on `issue_new` / `issue_edit` (`mcp_tools_golden.json`). |
+| 9, 26 | n/a | Not authority; nothing reads a session default. |
+| 10, 29, 30 | done | `issue edit <id>: changed agent args ("-b" "-c")`. |
+| 11–21, 18a | n/a | No task or runner field; the run's args already show as the task's `extra-args`. |
+| 22, 23 | done | The edit form fills from `issueShow`'s raw list, not from the label. |
+| 24, 25, 33 | done | Per path: new (stored), edit (named: replace; `""`: clear; absent: keep), decide (own list / issue's when the agent is the issue's / none), drop (refused). Presence is a wire bit, so keep and clear differ. |
+| 27, 28a | done | `cli.issueAgentArgs` feeds the three request builds; every surface reaches them through `IssueOpts`. |
+| 28 | done | `issues.json` `agent_args`, absent = none (`TestIssueAgentArgsPersistAndAnOldFileReadsNone`). |
+| 31 | done | `agent-args: none` is printed, not elided. |
+| 32 | done | The browser's `tokenize` / `argsLine` split and join the box; the grammar is Go's. |
+| 34, 38 | n/a | No column set or screen rendering changes. |
+| 35, 36, 37 | done | `docs/issues.md`; the three `supervising-workers` copies; this amendment. |
+| 39 | done | The operator's decision, item by item, against the code: record, new/edit flags and the clear, `show`, the precedence, wire, the old-record read, every surface; the old page's form is the recorded omission. |
+
+Driven on `scripts/dummy-harness.sh --agent claude` (2026-12-10), argv read
+from `/proc/<pid>/cmdline`:
+
+- CLI: `issue new … --agent claude --agent-arg --append-system-prompt
+  --agent-arg "MARKER …"` → `issue show` printed the list (`--json`
+  `agent_args`); `issue decide` naming no args spawned `claude` with the
+  marker as one argument, and the decision and `decided` entry recorded it.
+  `issue edit --agent-arg -b --agent-arg -c` replaced the list, an edit naming
+  only `--title` kept it, `--agent-arg ""` cleared it (`agent-args: none`), and
+  a decision with `--agent bash` on an issue holding `-z` started its task with
+  `extra_args` `[]`.
+- TUI (`harness-tui` in a tmux PTY, real keystrokes): `N` with an `args` row
+  holding a quoted value filed it as one argument; `E` showed the stored list,
+  a changed row replaced it, an emptied row (Ctrl+U) cleared it.
+- WebUI new page (Playwright): the issue tab's args box filed the list; the
+  detail showed it and the decision box's placeholder named it; ✎ Edit filled
+  the box, a new value replaced the list, an emptied box cleared it; **Decide
+  and start** with the box empty spawned `claude` with the issue's args.
+
+**Tests:** `server/issue_args_test.go` (the file round trip and an old record,
+every precedence case, a resume with no issue agent, new / edit / clear through
+the handler and `issue show`'s wire field), `runner/protocol/issue_wire_test.go`,
+`cli/issue_args_test.go` (grammar → request bits, argv → server → `show` text and
+JSON → decide inherits / another agent does not), `tui/issue_args_test.go`,
+`webui/static/issue_test.mjs`.
+
 ## Surface audit
 
 The numbered `surface-parity-checklist` 1–39, walked once at the end of the
