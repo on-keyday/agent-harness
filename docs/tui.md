@@ -80,7 +80,12 @@ to resume that task instead of starting one, and `conv` adds
 decision instead of the issue's (`--agent`, empty keeps it) and the `args` row
 its agent args as one shell-quoted line (`--agent-arg`)), `d` detail (body marked as written by the
 filer, proposals, decision, tasks, history), `N` file one, `E` edit, `p` add a
-proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete after a `y`, `Esc` / `q` close. A
+proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete after a `y`, `Esc` / `q` close.
+`s` steps the state filter (all → open → running → closed), `R` the repo filter
+(all, then each repo the list holds, `-` for an issue with no repo), and `g`
+lists the rows under a `== repo (n) ==` heading per repo, which the cursor
+skips; the line above the list names both filters and how many issues they
+show. These are `issue ls --state / --repo / --group repo`. A
 refusal keeps the form open with the reason. The task detail popup and the
 tasks table's `ls` row name the issue a task was started for.
 

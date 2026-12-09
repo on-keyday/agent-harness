@@ -876,6 +876,103 @@ the handler and `issue show`'s wire field), `runner/protocol/issue_wire_test.go`
 JSON → decide inherits / another agent does not), `tui/issue_args_test.go`,
 `webui/static/issue_test.mjs`.
 
+## Amendment — 2026-12-10 (9): the list by repo — `ls --repo`, `--key-prefix`, `--group repo`
+
+**Added to:** D22 (`issue ls` rows) and the first Amendment's "the `[open ▾]`
+filter is `omitted`", which `ls --state` (the TUI's `s`, the WebUI's state
+chips) had already filled for states.
+
+**The use that was missing:** issue `0efa6051`, filed by the operator: issues of
+more than one repo land in one list, and a repo could be picked out only by
+typing it into the WebUI search box. `--key-prefix` comes from issue `6b789fd5`
+(a watcher's issues share a key prefix); that issue's bulk prune is not part of
+this.
+
+**Decided by the operator (2026-12-10, the decision on that issue):**
+
+- Display side only, no wire change; the `--state` machinery is reused.
+- `issue ls --repo REPO`, repeatable, matching the registered repo string
+  **exactly**; `issue ls --key-prefix P` on the same filter code; `issue ls
+  --group repo` prints a heading per repo with its rows beneath, `--json` too (a
+  `repo` field per group). An issue with no repo is its own group, `-`.
+- TUI: a key beside `s` for the repo filter, `g` toggles grouping, headings are
+  rows the cursor cannot select. New WebUI (the priority surface): repo chips
+  (one per repo present, plus all) beside the state chips and a "repo でまとめる"
+  toggle; the search box keeps working. MCP's `issue_ls` gets the flags.
+
+**Claude's details, each cheap to reverse:**
+
+- *One filter.* `verb.IssueLsAction.Admits` (`cli/verb/issue_filter.go`) is the
+  whole rule: state, then repo (any of `Repos`, compared with
+  `IssueRepoWord(repo)`, so `-` names "no repo"), then key prefix — AND across
+  flags, OR inside `--repo`. The CLI (`cli.IssueLsRender`), the TUI and the wasm
+  bridge call it; no surface compares repos itself. "Exactly" is literal: no
+  prefix, substring, trailing-slash or path cleaning, so `/src/app` matches
+  neither `/src/app/sub` nor `/src/app/`.
+- *An empty answer names the filters*: `no issues match --state open --repo
+  /src/app (12 in all)` (was `no issues in state …`).
+- *Group order* (`verb.GroupIssueRowsByRepo`): the repo strings in byte order,
+  the no-repo group last; rows keep the list's order inside a group. The text
+  heading is `== REPO (N) ==` (`cli.IssueRepoHeading`), the rows are `issue ls`'s
+  own lines, a blank line between groups. `--json --group repo` is
+  `{"groups":[{"repo":…,"issues":[…]}]}` with `repo` `""` for no repo: the
+  JSON keeps the stored value, the `-` is the text's.
+- *`--group` takes a word* (`none` | `repo`, a typed `IssueGroupBy`), so a later
+  grouping (by state) is a new word, not a new flag.
+- *TUI.* `R` (the free capital beside `s`; lower `r` is reopen) steps all, then
+  each repo the list holds (`verb.IssueRepoChoices`, the group order), as `s`
+  steps states; a typed prompt was not built because every repo in the list is
+  reachable that way and a typo cannot be made. `g` keeps the cursor on the
+  issue it was on. The headings are TasksModel's grouped-list mechanism (a
+  marker cell drawn across the line, `skipHeader` after every move).
+- *WebUI.* The bridge's `issueList({state, repo, group, query})` answers
+  `repoChips` (all, then one per repo; each counted over the rows the query and
+  the state admit) and, with `group`, `groups`; the state chips are now counted
+  over the rows the query and the repo admit, so every chip's count is the rows
+  it would show. A group heading is an `h3`, not a row. The list's chips,
+  toggle and search words are kept in module scope: opening an issue remounts
+  the list, which used to reset the state chip and would reset the grouping.
+  The old page reads only `rows` / `text` / `chips` and is unchanged.
+
+**Surface walk** (`surface-parity-checklist` 1–39, for `--repo`,
+`--key-prefix` and `--group`; S1–S6 do not fire):
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1, 2 | done | Three rows in `cli/verb/table.go`; `--group` is typed (`parseIssueGroupFlag`), so a bad word is refused at the parse on every command line. |
+| 3, 4, 5 | done | TUI `R` and `g` in `inIssuesModal`; the `Y` help line names `s`, `R`, `g`. |
+| 6, 34a | done / omitted | New page: repo chips and a toggle, as the state chips. Old page: omitted (frozen); `issue ls --repo …` works on its command line. |
+| 7, 8 | done | wasm `issueList` takes `repo` / `group`; MCP's `issue_ls` gains `repo` (array), `key-prefix`, `group` (`mcp_tools_golden.json`). |
+| 9–23, 18a, 26, 28, 28a | n/a | No task or runner field, no authority, no request or persisted record: the list answer is unchanged. |
+| 24, 25, 33 | done | Per flag in the help: `--repo` exact and repeatable, `-` = none; `--key-prefix` never matches a keyless issue; the three AND; `--json` filtered and grouped. |
+| 27, 32 | done | One filter (`IssueLsAction.Admits`) and one grouping (`GroupIssueRowsByRepo`); the browser draws what the bridge answers. |
+| 29, 30, 31 | done | The empty answer names the filters and the total. A group exists only for a repo with rows shown, so its count is never 0; a repo chip with none prints `0`. |
+| 34, 38 | done | The TUI table gains heading rows (drawn across the line, never selected); the WebUI list gains headings. |
+| 35, 36, 37 | done | `docs/issues.md`, `docs/tui.md`; this amendment. The `supervising-workers` copies show `issue ls [--json]` only, as they showed no `--state`; left as they are. |
+| 39 | done | The decision, point by point: CLI flags and JSON, TUI keys and headings, WebUI chips and toggle with the search box, MCP. |
+
+Driven on `scripts/dummy-harness.sh --agent fake` (2026-12-10) with six issues
+in two repos and one with none:
+
+- CLI: `--group repo` printed `/srv/other-repo (2)`, the dummy repo `(3)`, `-
+  (1)`; `--repo /srv/other-repo --repo -` listed three; `--repo /srv/other`
+  answered `no issues match --repo /srv/other (6 in all)`; `--key-prefix flaky:
+  --state open` listed two; `--group repo --json --state open` had three groups,
+  the last with `repo` `""`; `--group state` was refused.
+- TUI (`harness-tui` in a tmux PTY at 160x45, real keys): `R` stepped all →
+  `/srv/other-repo` → the dummy repo → `-` → all, with `s` and `g` combined;
+  under `g`, Up and Down skipped every heading (read back with `d`).
+- WebUI new page (Playwright, 1280 and 390 wide): the chips' counts followed the
+  state, the repo and the search box; a heading opened nothing; a row under a
+  heading opened its issue, and the chips and grouping were still set after
+  it; at 390 the page did not scroll sideways.
+
+**Tests:** `cli/verb/issue_filter_test.go` (exact repo match, `-`, AND, key
+prefix, group order with no-repo last), `cli/issue_test.go`
+`TestIssueLsRenderRepoAndGroup` (text, `--repo`, the empty note, grouped JSON),
+`tui/issues_test.go` `TestIssuesRepoFilterAndGrouping`,
+`next/manage/issues_model_test.mjs`.
+
 ## Surface audit
 
 The numbered `surface-parity-checklist` 1–39, walked once at the end of the

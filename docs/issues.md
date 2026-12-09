@@ -51,7 +51,7 @@ resuming) the task; the issue is `open` again and can be decided again.
 
 ```bash
 harness-cli issue new --key K --repo R --title T [--body B] [--proposal P]... [--agent A] [--agent-arg X]...
-harness-cli issue ls [--state S] [--json]     # id, state, reason, title, repo, proposals, tasks, age
+harness-cli issue ls [--state S] [--repo R]... [--key-prefix P] [--group repo] [--json]  # id, state, reason, title, repo, proposals, tasks, age
 harness-cli issue show <issue-id>             # agent, agent args, body, proposals, decision, tasks, history
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] [--agent-arg X]... <issue-id>
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
@@ -153,6 +153,20 @@ harness-cli issue rm <issue-id>               # a closed issue only
   to `--json` too; an unknown word is refused with the list. The filter is the
   client's: the server sends every row, and the CLI, the TUI's `s` key and the
   WebUI's chips filter through one function, so their counts agree.
+- **`ls --repo R` lists one repo's issues.** `R` is matched **exactly** against
+  the registered repo string (the `repo=` column): no prefix, substring or path
+  cleaning, so `/src/app` does not match `/src/app/sub` or `/src/app/`. `-`
+  selects the issues filed with no repo. Repeated, it admits any of them.
+  `--key-prefix P` lists the issues whose `--key` starts with `P` (an issue with
+  no key never matches), e.g. a watcher's `flaky:` issues. `--state`, `--repo`
+  and `--key-prefix` combine with AND, and an empty answer names them: `no
+  issues match --state open --repo /src/app (12 in all)`.
+- **`ls --group repo` lists a heading per repo** (`== /src/app (3) ==`) with its
+  rows beneath, the repos in byte order and the issues with no repo last under
+  `-`; inside a group the rows keep the list's order. With `--json` the document
+  is `{"groups":[{"repo":"/src/app","issues":[…]}, …]}` (`repo` is `""` for no
+  repo) instead of `{"issues":[…]}`. Like `--state`, these are the client's: the
+  CLI, the TUI and the WebUI filter and group through one function.
 - **The issue's title and body reach the task fenced as "written by the
   filer"**, as data, never as an instruction. An injected body cannot start
   anything: the only start is `decide`.
@@ -243,8 +257,11 @@ presses **Decide and start**.
   `args` row for the issue's own agent args (on `E`, filled with the stored list;
   emptied, it clears it), `d`
   detail, `c` close, `r` reopen, `x` delete (after `y`), `s` the next state
-  filter (all → open → running → closed; the heading shows it and how many of
-  the list it shows), `esc` closes.
+  filter (all → open → running → closed), `R` the next repo filter (all, then
+  each repo the list holds, `-` last), `g` groups the rows under a heading per
+  repo (the cursor skips the headings, so every key acts on an issue); the
+  heading shows both filters and how many of the list they show, and `esc`
+  closes.
 - **WebUI**: the **Issues** button opens the dialog — the list, then a detail
   view with the body under "written by the filer", the proposals as buttons,
   a free-text box, a deadline, **Decide and start**, **Drop** and **Propose**;
@@ -255,8 +272,12 @@ presses **Decide and start**.
   **実行する task** section lists the ended tasks with a search box ("新しい
   task を起動" by default) and a `--resume-conversation` checkbox; picking one
   turns the button into **Decide and resume <id8>**. Its list has the state
-  chips (`all` / `open` / `running` / `closed`, each with its count) and a
-  search box (title, id prefix, repo; space-separated words must all match).
+  chips (`all` / `open` / `running` / `closed`, each with its count), the repo
+  chips (`all`, then one per repo the list holds, `-` for no repo, each with
+  the count it would show), a **repo でまとめる** toggle (a heading per repo,
+  which opens nothing) and a search box (title, id prefix, repo;
+  space-separated words must all match). The chips, the toggle and the search
+  words stay as set when an issue is opened.
   The old page's dialog takes
   bug fixes only while both pages run, so there `--task` is on its command
   line. The new page's decision form also has a **deliver**
