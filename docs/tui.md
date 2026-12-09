@@ -85,12 +85,15 @@ refusal keeps the form open with the reason. The task detail popup and the
 tasks table's `ls` row name the issue a task was started for.
 
 **Caps requests** (`J`, or the command line's `caps requests` / `caps approve`
-/ `caps reject`) open a modal list of the bits tasks asked for or were refused
-([Caps requests](capabilities.md#caps-requests)), tasks with pending bits
-first: `a` approves the selected bit (a `caps set` adding it, nothing else),
-`A` every pending bit of that task, `x` rejects the bit, `d` shows the row with
-the task's reason under a label saying whose words they are, `Esc` / `q`
-close. The header carries `caps-req N (J)`, the pending count, `0` included.
+/ `caps reject`) open a modal list of the pending bits tasks asked for or were
+refused ([Caps requests](capabilities.md#caps-requests)), under every state's
+count: `a` approves the selected bit (a `caps set` adding it, nothing else),
+`A` every pending bit of that task, `x` rejects the bit, `f` forgets it in any
+state (`caps requests --forget`: the next refusal asks again), `v` adds the
+approved and rejected entries (`--all`), `d` shows the row with the task's
+reason under a label saying whose words they are and, for a decided one, when
+it expires, `Esc` / `q` close. The header carries `caps-req N (J)`, the pending
+count, `0` included.
 
 The **Credentials** table (the fourth, reached with `←` / `→`; `credential ls`'s
 rows, taken from the same snapshot as the tasks table) lists `ID`, `Status`,

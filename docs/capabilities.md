@@ -170,9 +170,11 @@ itself says so. A task may also ask ahead, with a reason:
 
 ```bash
 harness-cli caps request --caps file_read --reason "read the worker's build log"   # from inside a task
-bin/harness-cli caps requests                       # per task, pending first; --json
+bin/harness-cli caps requests                       # the pending ones, per task; --all, --json
 bin/harness-cli caps approve <task-id> [--caps …]   # every pending bit, or the ones named
 bin/harness-cli caps reject <task-id> [--caps …]
+bin/harness-cli caps requests --forget <task-id> [--need …]   # delete entries in any state
+harness-cli caps request --withdraw --caps file_read            # a task takes back its own
 ```
 
 **Approving is a `caps set`**: the task's current caps plus the approved bits,
@@ -183,15 +185,29 @@ approval that would leave a bit out is refused before anything is written,
 and the entry stays pending. Nothing is ever granted without that act.
 
 The list is bounded against a task that keeps triggering refusals: one entry
-per (task, bit), a repeat only counts; **a rejected bit stays rejected** —
-later refusals of it are counted, never shown as a new request — though `caps
-approve --caps` still grants it; at most 8 pending bits per task and 256
-entries in all (decided entries are dropped first; what still does not fit is
-counted as `dropped`). A pruned task's entries go with it. The list survives a
-restart in `<data-dir>/caps_requests.json`. The operator sees every entry; a
-task sees its own and those of the tasks it could re-grant. The TUI shows the
-pending count in its header and lists the entries under `J`; the new WebUI
-lists them on its 権限 screen; both command lines take the four verbs.
+per (task, bit), a repeat only counts; **a rejected bit stays rejected for 30
+days** — later refusals of it are counted, never shown as a new request —
+though `caps approve --caps` still grants it; at most 8 pending bits per task
+and 256 entries in all (decided entries are dropped first; what still does not
+fit is counted as `dropped`).
+
+A decided entry does not stay forever: a rejected one is removed 30 days after
+it was rejected and an approved one 90 days after it was approved
+(`CapsRequestRejectedKeep` / `ApprovedKeep` in
+`runner/protocol/caps_request_limits.go`), on the next read; the next refusal
+of the bit then asks again. A pruned task's entries go with it. Before that,
+`caps requests --forget <task-id> [--need BITS]` deletes a task's entries in
+any state — the same authority as `caps approve` — and a task takes back its
+own pending request with `caps request --withdraw --caps BITS` (never a decided
+one, which would reset a rejection).
+
+The list shows the pending entries and the count of every state; `--all` adds
+the approved and rejected ones, each with when it was decided and when it
+expires. The list survives a restart in `<data-dir>/caps_requests.json`. The
+operator sees every entry; a task sees its own and those of the tasks it could
+re-grant. The TUI shows the pending count in its header and lists the entries
+under `J` (`v` for all, `f` to forget); the new WebUI lists them on its 権限
+screen (決定済みも, 忘れる); both command lines take the verbs.
 
 ## Delegation bound
 
