@@ -1,0 +1,31 @@
+package server
+
+import (
+	"encoding/hex"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
+)
+
+// recordDenial notes a permission_denied answer to id as a caps-request
+// entry (caps-request spec D2, D12): bit is the one bit that refusal asks
+// for (authority.Clause.Least). Both encoders call it -- the gate's clause
+// loop through Router.OnDenied, every handler through denyTaskControl -- so a
+// refusal site cannot answer without recording.
+//
+// Only a task identity is recorded: an agent or a credential. A bit the task
+// already holds is not: it was refused on scope or reach, and approving the
+// bit would change nothing.
+func (h *TaskHandler) recordDenial(id gate.Identity, kind protocol.TaskControlKind, bit protocol.Capability) {
+	if h.CapsRequests == nil || bit == 0 || id.IsOperator() {
+		return
+	}
+	task := id.Task()
+	if task.Id == ([16]byte{}) {
+		return
+	}
+	if gate.Resolve(gateFacts{h}, id).Held().Caps()&bit != 0 {
+		return
+	}
+	h.CapsRequests.Note(hex.EncodeToString(task.Id[:]), bit, CapsRequestFromDenial, kind, "", false)
+}

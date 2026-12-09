@@ -21,6 +21,15 @@ func (c Clause) Least() protocol.Capability {
 	return leastOf(c.AnyOf)
 }
 
+// LeastOfReport is Least for a refusal site that holds only what it reports
+// (Report, or a later requirement's single bit), not the clause. It equals
+// Least for every clause that reports a bit -- TestLeastOfReportIsLeast
+// holds every clause to that -- because each Report is either the whole
+// AnyOf or its weakest bit.
+func LeastOfReport(report protocol.Capability) protocol.Capability {
+	return leastOf(report)
+}
+
 func leastOf(anyOf protocol.Capability) protocol.Capability {
 	if mbits.OnesCount64(uint64(anyOf)) == 1 {
 		return anyOf

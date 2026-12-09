@@ -368,6 +368,7 @@ func New(cfg Config) *Server {
 			Store: cfg.Schedules, Fire: s.fireScheduleChecked, Poke: s.pokeSchedules,
 			Lock: s.sched.firingMutex, Ready: s.sched.started.Load, Now: s.sched.now,
 		},
+		CapsRequests: NewCapsRequestStore(),
 		Issues: &IssueOps{
 			Store: cfg.Issues, Lock: s.iss.lock, Now: s.iss.now, Ready: s.iss.started.Load,
 			OnChanged: s.issueChanged, Decide: s.decideIssue,

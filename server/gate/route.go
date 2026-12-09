@@ -107,6 +107,15 @@ type Router[C Conn] struct {
 	f       Facts
 	routes  map[protocol.TaskControlKind]Route[C]
 	discard func(C, *protocol.TaskControlRequest, func())
+	denied  func(Identity, protocol.TaskControlKind, protocol.Capability)
+}
+
+// OnDenied sets what the router calls with each permission_denied it sends:
+// who was refused, the kind, and the failing clause's weakest bit
+// (authority.Clause.Least) -- the caps-request record
+// (docs/superpowers/specs/2026-12-10-caps-request-design.md, D2/D3).
+func (r *Router[C]) OnDenied(f func(Identity, protocol.TaskControlKind, protocol.Capability)) {
+	r.denied = f
 }
 
 // NewRouter checks every route against what its kind can need, and panics on
@@ -232,6 +241,9 @@ func (r *Router[C]) Serve(conn C, id Identity, req *protocol.TaskControlRequest)
 			return
 		}
 		slog.Warn("capability denied", "kind", kind, "required_cap", cl.Report)
+		if r.denied != nil {
+			r.denied(id, kind, cl.Least())
+		}
 		conn.SendMessage(EncodeDenied(kind, req.Header.RequestId, cl.Report)) //nolint:errcheck
 		r.discard(conn, req, nil)
 		return

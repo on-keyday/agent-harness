@@ -310,6 +310,7 @@ func discardThen(conn ConnHandle, req *protocol.TaskControlRequest, done func())
 func (h *TaskHandler) gateRouter() *gate.Router[ConnHandle] {
 	h.router.once.Do(func() {
 		h.router.router = gate.NewRouter(gate.Facts(gateFacts{h}), h.routes(), discardThen)
+		h.router.router.OnDenied(h.recordDenial)
 	})
 	return h.router.router
 }

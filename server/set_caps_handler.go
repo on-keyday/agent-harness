@@ -194,6 +194,10 @@ func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle
 	respond func(protocol.SetCapsStatus, []string, uint32)) {
 	targetHex := after.ID
 	affected := []string{targetHex}
+	// However the bit got there, a pending request for it is answered.
+	if h.CapsRequests != nil {
+		h.CapsRequests.Held(targetHex, after.Capabilities)
+	}
 	// Over caps and scope only: the bound is exercised over no connection, so
 	// a change to it alone tears nothing down.
 	narrowed := authority.IsNarrowing(before.Capabilities, before.Scope, after.Capabilities, after.Scope)

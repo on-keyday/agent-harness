@@ -68,6 +68,10 @@ type TaskHandler struct {
 	// nil on a handler built without a Server.
 	Issues *IssueOps
 
+	// CapsRequests records what tasks ask for and are refused
+	// (caps_request_record.go); nil records nothing.
+	CapsRequests *CapsRequestStore
+
 	// runWatchSet holds the background run watchers (run_watch.go).
 	runWatchOnce sync.Once
 	runWatchSet  *runWatchers
@@ -387,9 +391,13 @@ func (h *TaskHandler) lookupPrincipal(connID objproto.ConnectionID) protocol.Tas
 }
 
 // denyTaskControl rejects a capability-gated request with a typed
-// PermissionDenied response carrying the requested kind and the missing cap.
+// PermissionDenied response carrying the requested kind and the missing cap,
+// and records the refusal (recordDenial). required is a Report or a later
+// requirement's bit, never a clause, so the recorded bit is
+// authority.LeastOfReport's.
 func (h *TaskHandler) denyTaskControl(conn ConnHandle, reqKind protocol.TaskControlKind, requestID uint32, required protocol.Capability) {
 	slog.Warn("capability denied", "kind", reqKind, "required_cap", required)
+	h.recordDenial(h.identityOf(conn.ConnectionID()), reqKind, authority.LeastOfReport(required))
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_PermissionDenied, RequestId: requestID}
 	resp.SetPermissionDenied(protocol.PermissionDeniedResponse{RequestedKind: reqKind, RequiredCap: required})
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})

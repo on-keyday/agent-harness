@@ -29,6 +29,10 @@ var ResolveCallers = []string{
 	"pubsub_authz.go:execEventVisibleTo",
 	// issues.status: told only to the subscribers whose `issue ls` shows the issue.
 	"issue_handler.go:issueEventVisibleTo",
+	// The caps-request record: whether a task refused through denyTaskControl,
+	// which has the connection alone, already holds the bit it was refused.
+	// Read only; it decides whether a refusal is recorded, never an answer.
+	"caps_request_record.go:recordDenial",
 	"task_event_audience.go:taskEventAudience",
 	// Closing a credential's connections that hold nothing any more.
 	"server.go:dropStaleCredentialConns",

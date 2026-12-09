@@ -86,3 +86,17 @@ func TestLeastRefusesAMixedMask(t *testing.T) {
 		t.Fatalf("leastOf(0)=%#x, want 0", uint64(got))
 	}
 }
+
+// A site that knows only Report records LeastOfReport(Report); a clause
+// whose Report is a bit other than its weakest would make that site ask for
+// more than the clause needs.
+func TestLeastOfReportIsLeast(t *testing.T) {
+	for _, c := range everyClause() {
+		if c.Report == 0 {
+			continue
+		}
+		if got, want := LeastOfReport(c.Report), c.Least(); got != want {
+			t.Errorf("clause %d Report=%#x AnyOf=%#x: LeastOfReport=%#x, Least=%#x", c.ID, uint64(c.Report), uint64(c.AnyOf), uint64(got), uint64(want))
+		}
+	}
+}
