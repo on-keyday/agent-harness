@@ -1,0 +1,30 @@
+Vendored third-party ES modules for the WebUI (no build step, no npm install).
+Every file below is byte-identical to the file at the named path inside the
+registry tarball; nothing was edited. hooks.mjs imports the bare specifier
+"preact", which the page resolves with an import map (see next/index.html).
+
+Retrieved: 2026-12-09, with curl from registry.npmjs.org into an empty
+temporary directory. Each tarball's sha512 was compared with the registry's
+dist.integrity and matched. The tarballs were only extracted (tar -xzf); no
+package script was run.
+
+preact 11.3.0 (MIT)
+  source:    https://registry.npmjs.org/preact/-/preact-11.3.0.tgz
+  integrity: sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg==
+  files (vendored name <- tarball path, sha256):
+    preact.mjs     <- package/dist/preact.mjs        948b322c19f2fe6f0e9a8ba7f893fe5336666f2c731809f108dcefe4f8b84911
+    hooks.mjs      <- package/hooks/dist/hooks.mjs   b1db41409d81e5217de2ad204c9cbedb9f2c9d25e98938b08cfa43c75966a354
+    LICENSE.preact <- package/LICENSE                1fe6958409c8c257a70c587a18b6f7f412b179b456630790d30b2ec9a8e4b7d4
+  note: preact 11 ships no dist/preact.module.js; its ES module build is
+  dist/preact.mjs (package.json exports "." -> ./dist/preact.mjs).
+
+htm 3.1.1 (Apache-2.0)
+  source:    https://registry.npmjs.org/htm/-/htm-3.1.1.tgz
+  integrity: sha512-983Vyg8NwUE7JkZ6NmOqpCZ+sh1bKv2iYTlUkzlWmA5JD2acKoxd4KVxbMmxX/85mtfdnDmTFoNKcg5DGAvxNQ==
+  files (vendored name <- tarball path, sha256):
+    htm.module.js  <- package/dist/htm.module.js     ab33dd3f38059b9be4d5f5350128eefb2356639c4e0bbe9d9e8b3ba75847e9e4
+    LICENSE.htm    <- package/LICENSE                740725f7252e750af735d0028cc534970772f513331e9f68150fede8fb3ce00f
+
+To re-check a file: download the tarball, compare
+  echo "sha512-$(openssl dgst -sha512 -binary X.tgz | base64 -w0)"
+with the integrity above, extract it, and cmp the tarball path with the file here.

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>harness-webui next (spike)</title>
+<!-- hooks.mjs imports the bare specifier "preact"; the import map resolves it
+     to the vendored copy, so the vendored files stay byte-identical to the
+     registry tarball (vendor/preact/README). Must precede every module script. -->
+<script type="importmap">
+{
+  "imports": {
+    "preact": "/static/vendor/preact/preact.mjs",
+    "preact/hooks": "/static/vendor/preact/hooks.mjs",
+    "htm": "/static/vendor/preact/htm.module.js"
+  }
+}
+</script>
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #111; color: #ddd; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: #1b1b1b; }
+  h1 { font-size: 16px; margin: 0; }
+  h2 { font-size: 14px; margin: 12px; }
+  .conn { margin-left: auto; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #522; }
+  .conn.up { background: #253; }
+  .count { color: #8af; }
+  .tasks { list-style: none; margin: 0; padding: 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid #2a2a2a; }
+  .id { color: #fc6; }
+  .agent { color: #9c9; }
+  .empty, .err { padding: 0 12px; }
+  .err { color: #f88; }
+</style>
+<script src="/static/wasm_exec.js"></script>
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<div id="root"></div>
+</body>
+</html>
