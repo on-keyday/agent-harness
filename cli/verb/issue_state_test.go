@@ -26,7 +26,7 @@ func TestIssueStateFilterWords(t *testing.T) {
 			}
 		}
 	}
-	want := "all open running closed closed:none closed:task_succeeded closed:task_failed closed:task_cancelled closed:dropped"
+	want := "all open running closed closed:none closed:task_succeeded closed:task_failed closed:task_cancelled closed:dropped closed:unfinished"
 	if got := strings.Join(IssueStateWords(), " "); got != want {
 		t.Errorf("words = %q, want %q", got, want)
 	}
