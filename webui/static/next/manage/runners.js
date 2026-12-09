@@ -21,7 +21,7 @@ import {
   runnerRowModel, runnerTasks, runnerKeyRowModel, runnerDialRowModel, forceStep, enrollFormErrors, dialFormErrors, } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { report, errorText } from "./state.js";
-import { runnersInOrder } from "./runners_model.js";
+import { runnersInOrder, runnersEmptyText } from "./runners_model.js";
 import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
 
@@ -204,6 +204,7 @@ function DialOnceForm({ runners, onClose, onDone }) {
 
 export function RunnersView() {
   const runners = runnersInOrder(useStore(snapRunners));
+  const empty = useStore((s) => runnersEmptyText(s.snap));
   const tasks = useStore(snapTasks);
   const keys = useLoad(() => harness.runnerKeyViews(), []);
   const dials = useLoad(() => harness.runnerDialViews(), []);
@@ -217,7 +218,7 @@ export function RunnersView() {
       <span class="manage-label">接続中 (${runners.length})</span>
       <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
     </div>
-    ${runners.length ? null : html`<p class="manage-note">(none)</p>`}
+    ${runners.length ? null : html`<p class="manage-note">${empty}</p>`}
     <div class="manage-cards">${runners.map((r) => html`<${RunnerCard} key=${r.id || r.cid} r=${r} tasks=${tasks} onLog=${setLog} />`)}</div>
 
     <div class="manage-listhead">

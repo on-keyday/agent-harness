@@ -12,13 +12,17 @@ func TestRunnerSummaryCounts(t *testing.T) {
 		mk(protocol.RunnerStatus_Idle), mk(protocol.RunnerStatus_Busy),
 		mk(protocol.RunnerStatus_Busy), mk(protocol.RunnerStatus_Busy),
 		mk(protocol.RunnerStatus_Offline),
-	})
+	}, false)
 	if want := "runners 5: 1 idle 3 busy 1 offline"; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
 	// idle and busy keep their zero; an absent status is omitted.
-	if got, want := RunnerSummary(nil), "runners 0: 0 idle 0 busy"; got != want {
+	if got, want := RunnerSummary(nil, false), "runners 0: 0 idle 0 busy"; got != want {
 		t.Errorf("empty summary = %q, want %q", got, want)
+	}
+	// A list withheld for want of runner_view says so instead of "runners 0".
+	if got, want := RunnerSummary(nil, true), "runners: not shown: needs runner_view"; got != want {
+		t.Errorf("withheld summary = %q, want %q", got, want)
 	}
 }
 

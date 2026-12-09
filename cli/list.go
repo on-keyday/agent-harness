@@ -290,12 +290,26 @@ func FinishedLine(lr *protocol.ListResultBody) string {
 	return fmt.Sprintf("finished: %d listed, %d older left out (ls --finished all)", listed, lr.FinishedOmitted)
 }
 
+// RunnersWithheldNote is what every surface shows in place of an empty runner
+// list the server withheld (ListResultBody.runners_withheld): the caller lacks
+// runner_view, which is not the same answer as "no runner is connected"
+// (runner-view spec D7).
+const RunnersWithheldNote = "not shown: needs runner_view"
+
+// RunnersEmptyLabel is the line a runner section shows when it has no rows.
+func RunnersEmptyLabel(withheld bool) string {
+	if withheld {
+		return "(" + RunnersWithheldNote + ")"
+	}
+	return "(none)"
+}
+
 // renderListRunners writes the RUNNERS section and returns the runners by id,
 // which the task rows use to show each task's runner.
 func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]protocol.RunnerInfo {
 	fmt.Fprintln(out, "RUNNERS")
 	if len(lr.Runners) == 0 {
-		fmt.Fprintln(out, "  (none)")
+		fmt.Fprintln(out, "  "+RunnersEmptyLabel(lr.RunnersWithheld()))
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
@@ -559,7 +573,7 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	fmt.Fprintln(out, "RUNNERS")
 	if len(lr.Runners) == 0 {
-		fmt.Fprintln(out, "  (none)")
+		fmt.Fprintln(out, "  "+RunnersEmptyLabel(lr.RunnersWithheld()))
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
@@ -855,6 +869,9 @@ type listJSON struct {
 	// FinishedOmitted is ListResultBody.finished_omitted: finished tasks the
 	// caller may see that the bound left out. Always present, 0 included.
 	FinishedOmitted uint32 `json:"finished_omitted"`
+	// RunnersWithheld is ListResultBody.runners_withheld: runners is empty
+	// because the caller lacks runner_view. Always present, false included.
+	RunnersWithheld bool `json:"runners_withheld"`
 	// CapsRequestsErr is why every row's wanted is null; absent when the
 	// caps-request list was read.
 	CapsRequestsErr string `json:"caps_requests_err,omitempty"`
@@ -872,7 +889,7 @@ func renderListJSON(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 // (nil: no group key on any row).
 func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writer, groups []string) {
 	// Non-nil zero-length slices so empty sections encode as [] not null.
-	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted}
+	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld()}
 	if w.err != nil {
 		doc.CapsRequestsErr = w.err.Error()
 	}

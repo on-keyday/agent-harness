@@ -218,8 +218,8 @@ injected is visible per task as the `+skills` suffix on the
 `agent=` column in `ls`, the TUI Agent column and its `d` detail popup,
 and the WebUI task rows — plus a per-task `skills_injected` bool in
 `ls --json` / `session ls`. It rides on the task rather than being
-joined from the RUNNERS section because a caller whose visibility rank
-is below `global` is served no runners at all, and a confined agent judging whether a peer
+joined from the RUNNERS section because a caller without `runner_view` is
+served no runners at all, and an agent judging whether a peer
 follows the agentboard conventions is the main reader. Two limits worth
 knowing: it is a *declaration* of the task's setting (the injection write
 itself is warn-only), and a task with no runner yet carries no marker —

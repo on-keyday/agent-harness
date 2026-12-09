@@ -28,13 +28,13 @@ function sortRunners(runners) {
 // renderRunnerSelect rebuilds the repo <select> options from the snapshot.
 // Each option value is a root path. We de-duplicate across runners and
 // preserve the previously-selected value when still present.
-function renderRunnerSelect(sel, runners) {
+function renderRunnerSelect(sel, runners, emptyText) {
   const prev = sel.value;
   sel.innerHTML = "";
   if (!runners || runners.length === 0) {
     const opt = document.createElement("option");
     opt.value = "";
-    opt.textContent = "(no runners)";
+    opt.textContent = emptyText || "(no runners)";
     sel.appendChild(opt);
     return;
   }

@@ -22,7 +22,7 @@ import {
 import { harness } from "./bridge.js";
 import { compose, spawnDefaults, capDefs, scopeSpec, report, errorText } from "./state.js";
 import { authorityFlags, applyParsedDefaults, newAuthority, parseOverride } from "./caps_model.js";
-import { repoOptions, repoPick, hostOptions, agentOptions } from "./runners_model.js";
+import { repoOptions, repoPick, hostOptions, agentOptions, runnersEmptyText } from "./runners_model.js";
 import {
   TABS, parseComposeParam, newComposeForm, fieldsOf, buttonLabel, rawForm, formFor, sessionOpts,
   formFromSchedule, selFromSchedule, scheduleEditForm, createdId,
@@ -61,6 +61,7 @@ const TURN_END = [["", "any (既定)"], ["any", "any"], ["off", "off"], ["quiet"
 export function ComposeView({ param }) {
   const p = parseComposeParam(param);
   const runners = useStore(snapRunners);
+  const noRunners = useStore((s) => runnersEmptyText(s.snap, "(no runners)"));
   const tasks = useStore(snapTasks);
   const sel = useSlice(compose);
   const panel = useSlice(spawnDefaults);
@@ -76,7 +77,7 @@ export function ComposeView({ param }) {
   const setSel = (patch) => compose.set({ ...compose.get(), ...patch });
 
   // Repo select: the previous pick while still offered, else the first Idle.
-  const repos = repoOptions(runners);
+  const repos = repoOptions(runners, noRunners);
   useEffect(() => {
     if (editing) return;
     const pick = repoPick(sel.repo, repos);

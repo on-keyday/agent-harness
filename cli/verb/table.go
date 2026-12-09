@@ -2276,7 +2276,7 @@ var Verbs = []VerbSpec{
 			{Surface: TUI, At: "tui/runners.go:RunnersModel"},
 		},
 		Notes: []string{
-			"list runners and tasks: every task that has not ended, plus the 100 newest finished ones (--finished widens that), plus the creators of whatever is listed; --json emits one {runners,tasks,finished_omitted} object",
+			"list runners and tasks: every task that has not ended, plus the 100 newest finished ones (--finished widens that), plus the creators of whatever is listed; --json emits one {runners,tasks,finished_omitted,runners_withheld} object. Runners are listed only to a holder of runner_view (and the operator), whatever the caller's visibility of tasks",
 			"a task with pending caps requests carries wanted=<bits> (--json: wanted on every row, [] for none); when the caps-request list cannot be read the last line says so and --json sets caps_requests_err",
 		},
 		Action: "ListAction",

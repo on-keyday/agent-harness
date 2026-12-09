@@ -166,6 +166,8 @@ func openInteractiveStatusError(repo, agentProfile string, status protocol.OpenI
 		return fmt.Errorf("interactive runner_busy: runner is at capacity")
 	case protocol.OpenInteractiveStatus_AmbiguousRunner:
 		return fmt.Errorf("interactive ambiguous_runner: multiple runners match; pin one with --runner/--host/--ip")
+	case protocol.OpenInteractiveStatus_RunnerChoiceHidden:
+		return errors.New("interactive " + runnerChoiceHiddenText)
 	case protocol.OpenInteractiveStatus_PinnedNotFound:
 		return fmt.Errorf("interactive pinned_not_found: the specified runner was not found: %w", ErrPinnedNotFound)
 	case protocol.OpenInteractiveStatus_PinnedLacksRoot:

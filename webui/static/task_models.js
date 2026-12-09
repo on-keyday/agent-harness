@@ -343,7 +343,8 @@ function renderRunnerRows(container, runners, via) {
   if (!runners || runners.length === 0) {
     const empty = document.createElement("div");
     empty.className = "task-empty";
-    empty.textContent = "(none)";
+    // A list withheld for want of runner_view says so (runner-view spec D7).
+    empty.textContent = v.emptyText || "(none)";
     container.appendChild(empty);
     return;
   }

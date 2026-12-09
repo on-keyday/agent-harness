@@ -66,7 +66,7 @@ func TestIssuesTableRendersStates(t *testing.T) {
 	if a.issues.IsOpen() {
 		t.Error("esc left the issue list open")
 	}
-	if strings.Contains(tableStrip(focusTasks, focusTasks, nil), "Issues") {
+	if strings.Contains(tableStrip(focusTasks, focusTasks, nil, false), "Issues") {
 		t.Error("the tab bar names Issues: it must stay four tables in 80 cells")
 	}
 }

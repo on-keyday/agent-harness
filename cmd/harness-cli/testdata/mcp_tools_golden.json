@@ -2049,7 +2049,7 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "list runners and tasks: every task that has not ended, plus the 100 newest finished ones (--finished widens that), plus the creators of whatever is listed; --json emits one {runners,tasks,finished_omitted} object",
+    "description": "list runners and tasks: every task that has not ended, plus the 100 newest finished ones (--finished widens that), plus the creators of whatever is listed; --json emits one {runners,tasks,finished_omitted,runners_withheld} object. Runners are listed only to a holder of runner_view (and the operator), whatever the caller's visibility of tasks",
     "inputSchema": {
       "properties": {
         "finished": {

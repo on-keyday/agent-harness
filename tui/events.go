@@ -24,6 +24,9 @@ type SnapshotMsg struct {
 	// FinishedOmitted is ListResultBody.finished_omitted: finished tasks the
 	// bound asked for (RefreshSnapshot's finished) left out.
 	FinishedOmitted uint32
+	// RunnersWithheld is ListResultBody.runners_withheld: Runners is empty
+	// because this connection lacks runner_view.
+	RunnersWithheld bool
 	Err             error
 }
 

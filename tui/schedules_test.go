@@ -188,7 +188,7 @@ func TestTabBarListsEveryTableAndBracketsTheShownOne(t *testing.T) {
 	for _, shown := range tableOrder {
 		a := oneTableApp(120, 40)
 		a.setFocus(shown)
-		bar := tabBar(t, tableStrip(a.shownTable(), a.focus, nil))
+		bar := tabBar(t, tableStrip(a.shownTable(), a.focus, nil, false))
 		if len(bar) != len(tableOrder) {
 			t.Fatalf("shown %d: the bar lists %d tables, want %d: %+v", shown, len(bar), len(tableOrder), bar)
 		}
@@ -220,7 +220,7 @@ func TestTabBarArrowsMoveAlongTheListedOrder(t *testing.T) {
 		}{{tea.KeyRight, 1}, {tea.KeyLeft, -1}} {
 			a := oneTableApp(120, 40)
 			a.setFocus(from)
-			bar := tabBar(t, tableStrip(a.shownTable(), a.focus, nil))
+			bar := tabBar(t, tableStrip(a.shownTable(), a.focus, nil, false))
 			i := 0
 			for j, e := range bar {
 				if e.bracketed {
@@ -232,7 +232,7 @@ func TestTabBarArrowsMoveAlongTheListedOrder(t *testing.T) {
 			if a.focus != want {
 				t.Errorf("from %d, %v lands on %d; the bar lists %d next", from, k.key, a.focus, want)
 			}
-			after := tabBar(t, tableStrip(a.shownTable(), a.focus, nil))
+			after := tabBar(t, tableStrip(a.shownTable(), a.focus, nil, false))
 			for _, e := range after {
 				if e.bracketed != (tableFocusByName[e.name] == want) {
 					t.Errorf("after %v from %d the bracket is not on the table shown: %+v", k.key, from, after)
@@ -251,7 +251,7 @@ func TestTabBarFocusOffHintReturnsFocus(t *testing.T) {
 			a := oneTableApp(120, 40)
 			a.setFocus(shown)
 			a.setFocus(off) // the table stays shown
-			strip := tableStrip(a.shownTable(), a.focus, nil)
+			strip := tableStrip(a.shownTable(), a.focus, nil, false)
 			var keys string
 			for _, e := range tabBar(t, strip) {
 				if e.bracketed {
@@ -291,7 +291,7 @@ func TestTabBarFitsEightyColumnsAndIsTheSameAtEveryWidth(t *testing.T) {
 			if isTableFocus(f) && f != shown {
 				continue
 			}
-			strip := tableStrip(shown, f, fleet)
+			strip := tableStrip(shown, f, fleet, false)
 			for name, cond := range map[string]*runewidth.Condition{"narrow": {EastAsianWidth: false}, "wide": {EastAsianWidth: true}} {
 				if w := cond.StringWidth(strip); w > 80 {
 					t.Errorf("focus %d shown %d: strip is %d cells under %s width (> 80): %q", f, shown, w, name, strip)

@@ -1,0 +1,51 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+// A list the server withheld runners from (runners_withheld, runner-view spec
+// D7) says why in every rendering, and an empty list that was not withheld
+// keeps saying "(none)".
+func TestListSaysRunnersWereWithheld(t *testing.T) {
+	for _, withheld := range []bool{false, true} {
+		lr := &protocol.ListResultBody{}
+		lr.SetRunnersWithheld(withheld)
+		want := "(none)"
+		if withheld {
+			want = "(not shown: needs runner_view)"
+		}
+		for name, render := range map[string]func(*bytes.Buffer){
+			"ls":        func(w *bytes.Buffer) { renderList(lr, listWanted{}, w) },
+			"ls --tree": func(w *bytes.Buffer) { renderListTree(lr, listWanted{}, w) },
+		} {
+			var out bytes.Buffer
+			render(&out)
+			if !strings.Contains(out.String(), "RUNNERS\n  "+want+"\n") {
+				t.Errorf("%s withheld=%v:\n%s\nwant RUNNERS %s", name, withheld, out.String(), want)
+			}
+		}
+		var out bytes.Buffer
+		renderListJSON(lr, listWanted{}, &out)
+		var doc map[string]any
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := doc["runners_withheld"].(bool); !ok || got != withheld {
+			t.Errorf("ls --json runners_withheld = %v (%v), want %v", doc["runners_withheld"], ok, withheld)
+		}
+
+		o := BuildOverview(OverviewInput{RunnersWithheld: withheld}, time.Now())
+		var ov bytes.Buffer
+		WriteOverview(&ov, o, time.Now())
+		if got := strings.Contains(ov.String(), "hosts: not shown: needs runner_view"); got != withheld {
+			t.Errorf("overview withheld=%v:\n%s", withheld, ov.String())
+		}
+	}
+}

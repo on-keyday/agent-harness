@@ -11,7 +11,7 @@ keeping a session's PTY record — switching recording on or keeping a record lo
 deleting one, switching recording off or shortening its retention (`record_delete`),
 reading the agents' own transcripts of a task's working directory (`transcript_read`),
 creating, editing, running and deleting a server-kept cron schedule and unbinding a task from one (`schedule_edit` / `schedule_run`, see [Schedules](schedules.md)), filing, editing and closing server-kept issues (`issue_edit`) and answering one — which starts a task (`issue_decide`, which also needs `spawn`, or `resume` for `decide --task`, which resumes an ended task; see [Issues](issues.md)), issuing or re-keying a credential task (`credential_issue`, see [Credential tasks](credentials.md)) and
-defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`), choosing a task's worktree mode and skill injection instead of its root's (`worktree_mode`, no scope; `session new` / `schedule new` `--worktree` / `--no-worktree` / `--inject` / `--no-inject`, see [Runner roots](operations.md#runner-roots))) — and a **target scope** bounding WHICH tasks those
+defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`), choosing a task's worktree mode and skill injection instead of its root's (`worktree_mode`, no scope; `session new` / `schedule new` `--worktree` / `--no-worktree` / `--inject` / `--no-inject`, see [Runner roots](operations.md#runner-roots)), seeing the runners (`runner_view`, no scope; see **Seeing runners** below)) — and a **target scope** bounding WHICH tasks those
 capabilities may be pointed at.
 
 Attaching to a session is three capabilities, not one, because the three
@@ -72,10 +72,10 @@ every control-plane verb (spawn, cancel,
 attach, file read/write, forwards, notify, prune, board_purge, runner-admin,
 runner enrollment, global info) answers `permission denied` until something
 grants it.
-The `runners.status` and
-`notifications` streams go only to whom `ls` shows runners to — an
-operator, or a global visibility rank: a confined `watch` gets no runner
-events and a confined `notify-watch` is refused. Nothing a client writes on
+The `runners.status` stream goes only to whom `ls` shows runners to — an
+operator, or a holder of `runner_view` — and the `notifications` stream only
+to an operator or a global visibility rank: a `watch` without `runner_view`
+gets no runner events and a confined `notify-watch` is refused. Nothing a client writes on
 a pubsub stream is published: every topic's publisher is the server.
 `--caps NAMES` and `--scope SPEC` (on `session new`, also
 in the TUI and WebUI spawn surfaces) widen or
@@ -158,6 +158,35 @@ All of it is visible per task in `ls`, `whoami`, the TUI detail popup
 and the WebUI task rows; `ls --json` and `whoami --json` additionally
 carry `scope_by_cap`, the fully resolved capability→scope map, so a
 machine reader never redoes the override merge.
+
+## Seeing runners
+
+`runner_view` decides whether a caller is told anything that lists or
+describes a runner. It has no scope: held, every runner is shown; not held,
+none, **whatever the task's visibility of tasks** — a global view of tasks
+shows no runner without it, and a subtree task holding it sees every runner.
+Without it:
+
+- `ls` / `ls --tree` print `RUNNERS (not shown: needs runner_view)` and
+  `ls --json` has `"runners": []` with `"runners_withheld": true`; `overview`,
+  the TUI fleet line and the WebUI runner list say the same instead of "none";
+- `watch` gets no runner events, and `conns` lists no runner connection
+  (other rows still follow the visibility of tasks), nor does `trsf`;
+  asking a runner for its own trsf state answers `not_permitted`;
+- `runner log` answers as for an unknown runner, even with `host_log`;
+- a pin to a runner that lacks the repo (`pinned_lacks_root`) leaves out that
+  runner's roots, and a queued background task's wait reason is `none`;
+- an open more than one choice could take is not shown the candidates: with
+  several agent profiles and no `--agent` it answers `profile_required`
+  naming the profiles; with several runners it answers
+  `runner_choice_hidden`, and a holder of `runner_view` or the operator has to
+  pin one (`--runner`, `--host`).
+
+No task held it when it was introduced (2026-12-10), so a task whose view of
+tasks was global stopped seeing runners then; `caps set <id> --caps
+<current>,runner_view`, or approving a `caps request` for it, grants it. A
+task granted `all` before then holds the old number and does not include it.
+The design is `docs/superpowers/specs/2026-12-04-runner-view-design.md`.
 
 ## Caps requests
 

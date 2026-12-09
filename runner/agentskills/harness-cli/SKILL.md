@@ -331,7 +331,10 @@ Two views, used together:
 # Server-side view: every runner and recent task. Each running task is an
 # agent; its 32-hex task id is what you address.
 harness-cli ls
-# RUNNERS                      (withheld unless your visibility rank is global)
+# RUNNERS                      (withheld unless you hold runner_view, whatever
+#                               your visibility rank: then it reads
+#                               "(not shown: needs runner_view)", and --json
+#                               has "runners_withheld": true)
 #   Idle    host=<h>  tasks=N/M  agent=<names>[+skills]  roots=<paths>  id=<runner-cid>
 #           (+skills here: every root injects; a root marked [no-worktree],
 #           [no-skills] or [no-worktree+skills] differs from the default)
@@ -341,8 +344,8 @@ harness-cli ls
 harness-cli ls --json   # same data as one object: {"runners":[...],"tasks":[...]}
                         # jq-friendly; e.g. `harness-cli ls --json | jq -r '.tasks[].id'`
 #
-# TASKS is filtered by your visibility rank too, not just RUNNERS: a confined
-# caller sees its own row and nothing else. So an id you cannot find here is
+# TASKS is filtered by your visibility rank: a confined caller sees its own
+# row and nothing else. So an id you cannot find here is
 # not an id that does not exist, and `ls` is not a directory a script can rely
 # on enumerating — for those, the id has to be passed in.
 #

@@ -221,7 +221,8 @@ TASK_ID=$(harness-cli session new --background --repo /path/to/repo --agent clau
   `run=bg deadline=<time left> until=<clock time>`, and while queued
   `wait=all_busy` (runners that could take it are full), `wait=no_candidate`
   (none could) or `wait=lacks_root:<runner>` (the runner you pinned is
-  connected, and none of its roots is the repo).
+  connected, and none of its roots is the repo). The reason is about runners,
+  so a caller without `runner_view` sees no `wait=` at all.
 - **A directory its agent has never trusted stops the run at the trust
   dialog**, with the prompt unprocessed. The harness does not answer it: the
   operator attaches and answers once, and the agent remembers the directory.
@@ -438,6 +439,15 @@ hostname, which is why the table gives `--runner`. A pin to a runner that is
 connected but has no root that IS the repo answers `pinned_lacks_root` and
 names the runner: a clone of the repo at another path is a different repo to
 the harness.
+
+**Without `runner_view` you are not shown the candidates.** The table above
+names runners, so a caller lacking `runner_view` gets instead
+`profile_required` with the profile names when the choice is only the agent
+(re-run with `--agent`), and `runner_choice_hidden` when more than one runner
+can take it. Nothing you can pass resolves the second: ask the operator, or a
+task that holds `runner_view`, to pin one or to grant you the bit (`caps
+request --caps runner_view`). Without the bit `ls` also shows no runners
+(`RUNNERS (not shown: needs runner_view)`), whatever your visibility rank.
 
 ### Pruning tasks you spawned
 
@@ -692,8 +702,11 @@ Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_
 `exec_control`, `exec_resize`, `exec_run`, `exec_tap`, `file_read`, `file_write`,
 `forward_local`, `forward_remote`, `forward_link`, `forward_tap`, `notify`, `prune`,
 `runner_admin`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
-`record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_edit`, `issue_decide`, `action_admin` — plus the aliases `none` / `all`. `harness-cli caps`
+`record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
+`runner_view` shows the runners — `ls`'s RUNNERS, their `watch` events and
+`conns` rows, an ambiguous spawn's candidates — and has no scope; a global
+visibility rank shows no runner without it.
 `schedule_edit` creates, edits and deletes a server-kept cron schedule and
 unbinds a task from one. `schedule_run` independently authorizes explicit
 firing with `schedule run` (next section). `issue_edit` files, edits, closes and

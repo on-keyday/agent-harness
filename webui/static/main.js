@@ -2584,7 +2584,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // render functions below all observe the same stable ordering.
     const sortedRunners = sortRunners(snap.runners || []);
     lastRunnerRows = sortedRunners;
-    renderRunnerSelect(runnerSelect, sortedRunners);
+    // Withheld for want of runner_view (runner-view spec D7): say so, not "none".
+    const runnersWithheld = snap.runnersWithheld ? `(${snap.runnersWithheldNote})` : "";
+    renderRunnerSelect(runnerSelect, sortedRunners, runnersWithheld);
     renderHostSelect(hostSelect, sortedRunners);
     knownAgentProfiles = collectAgentProfiles(sortedRunners);
     renderAgentSelect(agentSelect, knownAgentProfiles);
@@ -2595,6 +2597,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // After renderTaskList, so a task line's jump finds the row it opens.
     renderRunnerRows(runnerList, sortedRunners, {
       tasks: snap.tasks, statusColor: taskStatusColor, repoTail, onTask: revealTaskInList, onKick: kickRunner, onLog: openRunnerLog,
+      emptyText: runnersWithheld,
     });
     drawTaskTree();
     renderFileTaskSelect(snap.tasks);

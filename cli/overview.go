@@ -20,14 +20,17 @@ const (
 // fills it from what it already holds plus what it fetched; an Err field
 // carries the failure of the call that would have filled the slice beside it.
 type OverviewInput struct {
-	Runners     []protocol.RunnerInfo
-	Tasks       []protocol.TaskInfo
-	Conns       []protocol.ConnInfo
-	ConnsErr    error
-	Forwards    []protocol.PortForwardInfo
-	ForwardsErr error
-	Topics      []BoardTopicRow
-	TopicsErr   error
+	Runners []protocol.RunnerInfo
+	// RunnersWithheld is the list's runners_withheld: Runners is empty because
+	// the caller lacks runner_view.
+	RunnersWithheld bool
+	Tasks           []protocol.TaskInfo
+	Conns           []protocol.ConnInfo
+	ConnsErr        error
+	Forwards        []protocol.PortForwardInfo
+	ForwardsErr     error
+	Topics          []BoardTopicRow
+	TopicsErr       error
 	// Newest is each topic's newest message, for the topics whose head was
 	// fetched (OverviewHeadTopics); a topic absent here has no head.
 	Newest map[string]*BoardMessage
@@ -109,6 +112,8 @@ type Overview struct {
 	SlotCount       int            `json:"slot_count"`
 	OperatorClients int            `json:"operator_clients"`
 	HostsErr        string         `json:"hosts_err,omitempty"`
+	// HostsWithheld: hosts is empty because the caller lacks runner_view.
+	HostsWithheld bool `json:"hosts_withheld"`
 
 	Forwards     []OverviewForward `json:"forwards"`
 	ForwardCount int               `json:"forward_count"`
@@ -258,6 +263,7 @@ func BuildOverview(in OverviewInput, now time.Time) Overview {
 	}
 
 	o.SlotCount = len(in.Runners)
+	o.HostsWithheld = in.RunnersWithheld
 	byHost := map[string][]protocol.RunnerInfo{}
 	for _, r := range in.Runners {
 		h := string(r.Hostname)

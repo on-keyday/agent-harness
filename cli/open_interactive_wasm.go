@@ -196,6 +196,8 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 		return "", &AmbiguousRunnerError{Candidates: cands}
 	case protocol.OpenInteractiveStatus_PinnedNotFound:
 		return "", fmt.Errorf("pinned_not_found: the specified runner was not found: %w", ErrPinnedNotFound)
+	case protocol.OpenInteractiveStatus_RunnerChoiceHidden:
+		return "", errors.New(runnerChoiceHiddenText)
 	case protocol.OpenInteractiveStatus_PinnedLacksRoot:
 		return "", &pinnedLacksRootError{pinnedLacksRootText}
 	case protocol.OpenInteractiveStatus_ResumeNotFound:

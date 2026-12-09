@@ -267,7 +267,7 @@ func (a *App) rebuildOverview() {
 	}
 	f := a.overviewIn
 	a.overview.Apply(cli.BuildOverview(cli.OverviewInput{
-		Runners: a.runnersSnapshot, Tasks: tasks,
+		Runners: a.runnersSnapshot, RunnersWithheld: a.runnersWithheld, Tasks: tasks,
 		Conns: f.Conns, ConnsErr: f.ConnsErr,
 		Forwards: f.Forwards, ForwardsErr: f.ForwardsErr,
 		Topics: f.Topics, TopicsErr: f.TopicsErr, Newest: f.Newest,

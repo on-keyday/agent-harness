@@ -46,7 +46,11 @@ func WriteOverview(w io.Writer, o Overview, now time.Time) {
 		g[groupReady], g[groupWorking], g[groupNoReport], g[groupQueued], g[groupFinished])
 	writeOverviewTasks(w, o.Live)
 
-	overviewLine(w, "hosts: %d (%d slots, %d operator clients)", o.HostCount, o.SlotCount, o.OperatorClients)
+	if o.HostsWithheld {
+		overviewLine(w, "hosts: %s (%d operator clients)", RunnersWithheldNote, o.OperatorClients)
+	} else {
+		overviewLine(w, "hosts: %d (%d slots, %d operator clients)", o.HostCount, o.SlotCount, o.OperatorClients)
+	}
 	writeOverviewErr(w, o.HostsErr)
 	for _, h := range o.Hosts {
 		overviewLine(w, "  %-16s %-8s idle %d busy %d offline %d  tasks %d/%d",

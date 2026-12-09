@@ -1266,6 +1266,7 @@ var lastListing []protocol.TaskInfo
 // empty one, and the overview names the failure instead.
 var (
 	lastRunners     []protocol.RunnerInfo
+	lastWithheld    bool // the snapshot's runners_withheld
 	lastConns       []protocol.ConnInfo
 	lastConnsErr    error
 	lastForwards    []protocol.PortForwardInfo
@@ -2118,6 +2119,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			// every redraw and must not wait on a request to do so.
 			lastListing = lr.Tasks
 			lastRunners = lr.Runners
+			lastWithheld = lr.RunnersWithheld()
 			taskTree, grantEdges := taskTreeOf(lr.Tasks)
 
 			// Fetch the live connection list using the same long-lived client
@@ -2208,6 +2210,11 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				"idle_watchers": idleWatchers,
 				// float64: syscall/js takes no uint32.
 				"finishedOmitted": float64(lr.FinishedOmitted),
+				// runners is empty because the caller lacks runner_view
+				// (runner-view spec D7), not because none is connected.
+				"runnersWithheld": lr.RunnersWithheld(),
+				// The words a surface shows for it, so the page does not restate them.
+				"runnersWithheldNote": cli.RunnersWithheldNote,
 			}))
 		}()
 		return nil
@@ -2232,7 +2239,7 @@ func harnessOverview(this js.Value, args []js.Value) any {
 				return
 			}
 			in := cli.OverviewInput{
-				Runners: lastRunners, Tasks: lastListing,
+				Runners: lastRunners, RunnersWithheld: lastWithheld, Tasks: lastListing,
 				Conns: lastConns, ConnsErr: lastConnsErr,
 				Forwards: lastForwards, ForwardsErr: lastForwardsErr,
 			}

@@ -3,7 +3,7 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sessionRequest, openKind, retryRequest } from "./session_req_model.js";
-import { repoOptions, repoPick, hostOptions, agentOptions, runnersInOrder } from "./runners_model.js";
+import { repoOptions, repoPick, hostOptions, agentOptions, runnersInOrder, runnersEmptyText } from "./runners_model.js";
 
 const panel = {
   capsMask: 2 ** 35, scope: "global", scopeFor: ["exec_run=none"], grantConditions: ["exec_run=actions:a"],
@@ -66,4 +66,14 @@ test("runner selects: stable order, idle-only repos, hosts with OS, agents with 
   assert.deepEqual(hostOptions(rs).map((o) => o.label), ["(any host)", "a  [Idle]  linux", "b  [Busy]  unknown"]);
   assert.deepEqual(agentOptions(rs, "gemini").map((o) => o.value), ["", "claude", "codex", "gemini"]);
   assert.deepEqual(repoOptions([]), [{ value: "", label: "(no runners)", disabled: false }]);
+});
+
+test("a runner list withheld for want of runner_view says so, an empty one says none", () => {
+  const withheld = { runners: [], runnersWithheld: true, runnersWithheldNote: "not shown: needs runner_view" };
+  assert.equal(runnersEmptyText(withheld), "(not shown: needs runner_view)");
+  assert.equal(runnersEmptyText({ runners: [], runnersWithheld: false }), "(none)");
+  assert.equal(runnersEmptyText(null), "(none)");
+  assert.equal(runnersEmptyText({ runners: [] }, "(no runners)"), "(no runners)");
+  assert.deepEqual(repoOptions([], runnersEmptyText(withheld, "(no runners)")),
+    [{ value: "", label: "(not shown: needs runner_view)", disabled: false }]);
 });

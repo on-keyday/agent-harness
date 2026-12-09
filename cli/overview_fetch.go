@@ -34,7 +34,7 @@ func (c *Client) OverviewWith(ctx context.Context, now time.Time) (Overview, err
 	if err != nil {
 		return Overview{}, err
 	}
-	in := OverviewInput{Runners: lr.Runners, Tasks: lr.Tasks}
+	in := OverviewInput{Runners: lr.Runners, RunnersWithheld: lr.RunnersWithheld(), Tasks: lr.Tasks}
 	in.Conns, in.ConnsErr = c.ConnListWith(ctx)
 	in.Forwards, in.ForwardsErr = c.PortForwardListWith(ctx, ForwardListQuery{})
 	in.Topics, in.Newest, in.TopicsErr = c.OverviewBoardWith(ctx)

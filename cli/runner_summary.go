@@ -39,7 +39,13 @@ func RunnerStatusCounts(rs []protocol.RunnerInfo) (idle, busy, offline int) {
 // table is visible: "runners N: X idle Y busy …". The labels are
 // RunnerStatusWord's, lowercased, so the vocabulary is the table's. Idle and
 // busy exist on every fleet and keep a zero; offline appears only when present.
-func RunnerSummary(rs []protocol.RunnerInfo) string {
+//
+// withheld is the list's runners_withheld: rs is empty because the caller
+// lacks runner_view, which the line then says instead of "runners 0".
+func RunnerSummary(rs []protocol.RunnerInfo, withheld bool) string {
+	if withheld && len(rs) == 0 {
+		return "runners: " + RunnersWithheldNote
+	}
 	idle, busy, offline := RunnerStatusCounts(rs)
 	var b strings.Builder
 	fmt.Fprintf(&b, "runners %d: %d %s %d %s", len(rs),

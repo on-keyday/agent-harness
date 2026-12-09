@@ -37,6 +37,13 @@ test("an empty overview still has five sections, each with its zero", () => {
   }
 });
 
+test("hosts withheld for want of runner_view say so instead of a zero", () => {
+  const s = page.overviewSectionsModel({ ...empty, hosts_withheld: true, operator_clients: 2 });
+  const hosts = s.find((x) => x.section === "hosts");
+  assert.match(hosts.header, /runner_view/);
+  assert.doesNotMatch(hosts.header, /slot/);
+});
+
 test("rows carry what a tap opens, and the bridge's text as given", () => {
   const o = {
     ...empty,
