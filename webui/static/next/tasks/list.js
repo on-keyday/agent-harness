@@ -15,6 +15,7 @@ import { useStore, useSlice } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
 import { poll } from "../kernel/runtime.js";
 import { RestoreDialog } from "./restore.js";
+import { PruneDialog } from "./prune.js";
 import { NARROW_QUERY } from "../kernel/views.js";
 import { resolveTaskIdInput } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
@@ -78,6 +79,7 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
   // (main.js:7523-7528).
   const canWiden = hit.kind === "none" && looksId && !allFinished && (snap.finishedOmitted || 0) > 0;
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [pruneOpen, setPruneOpen] = useState(false);
   const onKey = (e) => {
     if (e.key === "Enter" && hit.kind === "one") { e.preventDefault(); invoke("navigate", "task", hit.task.id); }
   };
@@ -105,7 +107,9 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
       </select>
       <${Button} size="sm" title="live な session をグリッドで見る" onClick=${() => invoke("openGridSet", { mode: "all" }).catch(() => {})}>▦ グリッド<//>
       <${Button} size="sm" title="prune で忘れた task を見て、戻す" onClick=${() => setRestoreOpen(true)}>🗑 削除済み<//>
+      <${Button} size="sm" title="終了済みの task を選んで忘れる" onClick=${() => setPruneOpen(true)}>🧹 整理<//>
     </div>
+    <${PruneDialog} open=${pruneOpen} onClose=${() => setPruneOpen(false)} />
     <${RestoreDialog} open=${restoreOpen} onClose=${() => setRestoreOpen(false)} />
   </div>`;
 }

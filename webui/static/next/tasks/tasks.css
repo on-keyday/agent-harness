@@ -218,3 +218,5 @@
 .tasks-restore-prompt { color: var(--fg); font-size: 0.9em; overflow-wrap: anywhere; }
 .tasks-restore-meta { display: flex; flex-wrap: wrap; gap: 0.6rem; color: var(--muted); font-size: 0.8em; }
 .tasks-restore-empty-warn { color: var(--status-detached); }
+.tasks-prune-bar { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
+label.tasks-restore-row { cursor: pointer; }
