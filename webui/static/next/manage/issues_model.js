@@ -1,3 +1,5 @@
+import { agentOptions } from "./runners_model.js";
+
 // The issue list's state chips and empty note. Which rows a chip admits, and
 // how many, is decided in Go (verb.ParseIssueStateFilter through the bridge's
 // issueList({state, query})): the chips are drawn from the answer's `chips`,
@@ -10,4 +12,13 @@ export function issueListView(data, state) {
   let note = "";
   if (data && !rows.length) note = total ? `一致する issue はありません(全 ${total} 件)` : "no issues";
   return { chips, rows, note };
+}
+
+// issueAgentOptions: the decision form's agent selector (`issue decide
+// --agent`). The first option, value "", keeps the issue's agent and says which
+// it is; then every profile the runners report (runners_model.js agentOptions,
+// the 新規作成 form's list), plus the current choice if no runner reports it.
+export function issueAgentOptions(runners, issueAgent, current) {
+  const keep = { value: "", label: `(issue: ${issueAgent || "-"})` };
+  return [keep, ...agentOptions(runners, current).filter((o) => o.value !== "")];
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { issueListView } from "./issues_model.js";
+import { issueListView, issueAgentOptions } from "./issues_model.js";
 
 const data = {
   rows: [{ id: "a", stateKind: "open" }],
@@ -23,4 +23,14 @@ test("a filter that admits nothing says how many it hid; an empty list says so",
 
 test("before the first answer: nothing, and no note", () => {
   assert.deepEqual(issueListView(null, "all"), { chips: [], rows: [], note: "" });
+});
+
+test("the decision's agent choices: keep the issue's first, then what the runners report", () => {
+  const runners = [{ agentProfiles: ["claude", "codex"] }, { agentProfiles: ["codex", "bash"] }];
+  const o = issueAgentOptions(runners, "claude", "");
+  assert.deepEqual(o.map((x) => x.value), ["", "claude", "codex", "bash"]);
+  assert.equal(o[0].label, "(issue: claude)");
+  // A choice no runner reports still shows, so the select never drops it.
+  assert.ok(issueAgentOptions([], "", "gone").some((x) => x.value === "gone"));
+  assert.equal(issueAgentOptions([], "", "")[0].label, "(issue: -)");
 });

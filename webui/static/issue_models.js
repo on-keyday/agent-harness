@@ -85,6 +85,11 @@ function issueDeliverChoices() {
 // task (32 hex, "" = start a new one) names an ended task to resume instead
 // (`--task`, issue-tracker spec Amendment 4); resumeConversation adds
 // `--resume-conversation`. The grammar refuses the second without the first.
+//
+// agent ("" = the issue's) and agentArgs (an array, one `--agent-arg` each)
+// are the run's agent profile and per-task agent args for this decision only
+// (`--agent` / `--agent-arg`, issue-tracker spec Amendment 7). A drop sends
+// neither.
 function issueDecideRequest(form, parse) {
   const t = [];
   if (form.drop) {
@@ -108,6 +113,8 @@ function issueDecideRequest(form, parse) {
   if (form.seenEditedAt) t.push("--seen-edited-at", String(form.seenEditedAt));
   if (form.task) t.push("--task", String(form.task));
   if (form.resumeConversation) t.push("--resume-conversation");
+  if (form.agent) t.push("--agent", String(form.agent));
+  for (const arg of form.agentArgs || []) t.push("--agent-arg", String(arg));
   const a = form.authority || {};
   if (a.caps) t.push("--caps", a.caps);
   if (a.scope) t.push("--scope", a.scope);

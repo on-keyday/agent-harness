@@ -187,6 +187,21 @@ test("issueDecideRequest: a named ended task and its conversation become --task 
   eq(named(ok.calls, "issueDecide")[0][1], [ID, "--proposal", "0", "--task", TASK]);
 });
 
+// decide --agent / --agent-arg (issue-tracker spec Amendment 7).
+test("issueDecideRequest: the run's agent and its args become --agent / one --agent-arg each", async () => {
+  const r = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "1h", agent: "codex", agentArgs: ["--model", "o3"], authority }, parse);
+  const i = r.tokens.indexOf("--agent");
+  assert.ok(i >= 0 && r.tokens[i + 1] === "codex", `no --agent: ${r.tokens.join(" ")}`);
+  eq(r.tokens.filter((_, n) => r.tokens[n - 1] === "--agent-arg"), ["--model", "o3"]);
+  const none = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "1h", agent: "", agentArgs: [], authority }, parse);
+  assert.ok(!none.tokens.includes("--agent") && !none.tokens.includes("--agent-arg"), "nothing named: the issue's agent");
+  // The grammar refuses an agent beside a drop.
+  assert.ok(parse(["issue", "decide", ID, "--drop", "--text", "no", "--agent", "codex"]).error, "--drop --agent was accepted");
+  const ok = await run(`issue decide ${ID} --proposal 0 --agent codex --agent-arg -x`);
+  assert.equal(ok.err, undefined, `decide --agent through the command line: ${ok.err}`);
+  eq(named(ok.calls, "issueDecide")[0][1], [ID, "--proposal", "0", "--agent", "codex", "--agent-arg", "-x"]);
+});
+
 test("issueResumableTasks: ended, not credential, newest ended first, narrowed by every search term", () => {
   const t = (id, status, endedAt, extra = {}) => ({ id: id.repeat(32), status, endedAt, repoPath: "/repo", prompt: "p", ...extra });
   const tasks = [

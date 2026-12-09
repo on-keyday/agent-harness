@@ -9,6 +9,9 @@
 // task to resume (--task, issue-tracker spec Amendment 4): kit's task picker
 // (radio) over the snapshot's ended tasks, "a new task" by default, and
 // --resume-conversation as a checkbox that applies only with a task picked.
+// The run's agent (--agent) is chosen from the profiles the runners report,
+// "(issue: X)" = the issue's own; its args (--agent-arg) are one shell-quoted
+// line, split as the 新規作成 form splits it (tokenize).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -18,10 +21,10 @@ import { askConfirm } from "../kit/dialog.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { invoke } from "../kernel/intents.js";
 import { useSlice, useStore } from "../kernel/use_store.js";
-import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueDeliverChoices, issueEventRefresher, scheduleFailureLine } from "../kernel/classic.js";
+import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueDeliverChoices, issueEventRefresher, scheduleFailureLine, tokenize } from "../kernel/classic.js";
 import { Check } from "./authority.js";
 import { harness } from "./bridge.js";
-import { issueListView } from "./issues_model.js";
+import { issueListView, issueAgentOptions } from "./issues_model.js";
 import { report, spawnDefaults, spawnFlags, capDefs, scopeSpec } from "./state.js";
 import { authoritySummary } from "./caps_model.js";
 import { MasterDetail, ListHead, Loading, useLoad, useTaskLines } from "./screen.js";
@@ -93,6 +96,7 @@ function IssueList({ current }) {
 }
 
 const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
+const snapRunners = (s) => (s.snap && s.snap.runners) || [];
 
 // ResumePick: which task the decision runs in. "" = a new task (the default);
 // otherwise an ended task's id, picked in kit's task picker over the tasks
@@ -122,12 +126,16 @@ function DecideForm({ id, d, onDone }) {
   const [task, setTask] = useState("");
   const [conv, setConv] = useState(false);
   const [deliver, setDeliver] = useState(issueDeliverChoices()[0].value);
+  const [agent, setAgent] = useState("");
+  const [args, setArgs] = useState("");
+  const runners = useStore(snapRunners);
   const [err, setErr] = useState("");
   const panel = useSlice(spawnDefaults);
   const send = async (form, verb) => {
     setErr("");
     try {
-      const req = issueDecideRequest({ id, ...form, authority: spawnFlags() }, harness.parseCommand);
+      const run = form.drop ? {} : { agent, agentArgs: args.trim() ? tokenize(args.trim()) : [] };
+      const req = issueDecideRequest({ id, ...form, ...run, authority: spawnFlags() }, harness.parseCommand);
       report(await harness.issueDecide(req.tokens));
     } catch (e) {
       const line = fail(verb, id, e);
@@ -162,6 +170,12 @@ function DecideForm({ id, d, onDone }) {
       <select value=${deliver} onChange=${(e) => setDeliver(e.currentTarget.value)}>
         ${issueDeliverChoices().map((c) => html`<option key=${c.value} value=${c.value} title=${c.title}>${c.label}</option>`)}
       </select></label>
+    <label class="manage-inline-field" title="--agent: the agent profile this decision's run uses, instead of the issue's">agent
+      <select value=${agent} onChange=${(e) => setAgent(e.currentTarget.value)}>
+        ${issueAgentOptions(runners, d.agent, agent).map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
+      </select></label>
+    <label class="manage-inline-field" title="--agent-arg: extra args for this run's agent, shell-quoted">agent args
+      <input type="text" size="24" value=${args} placeholder="--model o3" onInput=${(e) => setArgs(e.currentTarget.value)} /></label>
     <p class="manage-note">権限: ${authoritySummary(capDefs(), panel, scopeSpec)}
       <${Button} size="sm" title="spawn 既定の権限を変える(権限の画面)" onClick=${() => invoke("navigate", "perms", "")}>変更<//></p>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
