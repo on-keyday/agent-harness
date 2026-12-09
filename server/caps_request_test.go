@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -226,5 +227,98 @@ func TestCapsRequestFileRefusesWhatItCannotRead(t *testing.T) {
 		if _, err := LoadCapsRequestStore(path); err == nil {
 			t.Errorf("%s: loaded %s", name, body)
 		}
+	}
+}
+
+// D6/D11 as amended: a decided entry outlives its keep period only until the
+// next read; past it, a refusal of the bit asks again even before a read.
+func TestCapsRequestDecidedEntriesExpire(t *testing.T) {
+	st, now := capsReqStore()
+	st.Note("a", protocol.Capability_Notify, CapsRequestFromDenial, protocol.TaskControlKind_Notify, "", false)
+	st.Note("a", protocol.Capability_Cancel, CapsRequestFromDenial, protocol.TaskControlKind_Cancel, "", false)
+	st.Decide("a", protocol.Capability_Notify, CapsRequestRejected)
+	st.Decide("a", protocol.Capability_Cancel, CapsRequestApproved)
+	if e := capsEntry(t, st, "a", protocol.Capability_Notify); e.DecidedAt.IsZero() {
+		t.Fatal("a rejection carries no decided time")
+	}
+
+	*now = now.Add(protocol.CapsRequestRejectedKeep - time.Hour)
+	if n := len(st.List()); n != 2 {
+		t.Fatalf("inside the keep period: %d entries, want 2", n)
+	}
+	*now = now.Add(2 * time.Hour)
+	rows := st.List()
+	if len(rows) != 1 || rows[0].Bit != protocol.Capability_Cancel {
+		t.Fatalf("past the rejection's keep period: %+v, want only the approval", rows)
+	}
+	*now = now.Add(protocol.CapsRequestApprovedKeep)
+	if n := len(st.List()); n != 0 {
+		t.Fatalf("past the approval's keep period: %d entries", n)
+	}
+
+	// Expired but not yet read: the refusal still asks again.
+	st.Note("b", protocol.Capability_Notify, CapsRequestFromDenial, protocol.TaskControlKind_Notify, "", false)
+	st.Decide("b", protocol.Capability_Notify, CapsRequestRejected)
+	*now = now.Add(protocol.CapsRequestRejectedKeep + time.Hour)
+	if got := st.Note("b", protocol.Capability_Notify, CapsRequestFromDenial, protocol.TaskControlKind_Notify, "", false); got != CapsNoteRecorded {
+		t.Fatalf("a refusal after the keep period: outcome %d, want recorded", got)
+	}
+	if e := capsEntry(t, st, "b", protocol.Capability_Notify); e.Count != 1 || !e.DecidedAt.IsZero() {
+		t.Fatalf("not a fresh entry: %+v", e)
+	}
+}
+
+// Withdraw takes only the task's own pending entries; Forget takes any state.
+func TestCapsRequestWithdrawAndForget(t *testing.T) {
+	st, _ := capsReqStore()
+	st.Note("a", protocol.Capability_Notify, CapsRequestFromRequest, 0, "", false)
+	st.Note("a", protocol.Capability_Cancel, CapsRequestFromRequest, 0, "", false)
+	st.Note("b", protocol.Capability_Notify, CapsRequestFromRequest, 0, "", false)
+	st.Decide("a", protocol.Capability_Cancel, CapsRequestRejected)
+	if got := st.Withdraw("a", 0); got != protocol.Capability_Notify {
+		t.Fatalf("withdraw: %#x, want notify only", uint64(got))
+	}
+	if got := st.Withdraw("a", protocol.Capability_Cancel); got != 0 {
+		t.Fatalf("a rejected entry was withdrawn: %#x", uint64(got))
+	}
+	if capsEntry(t, st, "b", protocol.Capability_Notify).State != CapsRequestPending {
+		t.Fatal("another task's entry was touched")
+	}
+	if got := st.Forget("a", 0); got != protocol.Capability_Cancel {
+		t.Fatalf("forget: %#x, want cancel", uint64(got))
+	}
+	if got := st.Note("a", protocol.Capability_Cancel, CapsRequestFromDenial, protocol.TaskControlKind_Cancel, "", false); got != CapsNoteRecorded {
+		t.Fatalf("after forget the refusal asks again: outcome %d", got)
+	}
+}
+
+// decided_at round-trips the file; a file without it takes the last activity.
+func TestCapsRequestDecidedAtInTheFile(t *testing.T) {
+	path := t.TempDir() + "/caps_requests.json"
+	st, err := LoadCapsRequestStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Note("a", protocol.Capability_Notify, CapsRequestFromRequest, 0, "", false)
+	st.Decide("a", protocol.Capability_Notify, CapsRequestRejected)
+	at := capsEntry(t, st, "a", protocol.Capability_Notify).DecidedAt
+	again, err := LoadCapsRequestStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := capsEntry(t, again, "a", protocol.Capability_Notify).DecidedAt; !got.Equal(at) {
+		t.Fatalf("decided_at %v, want %v", got, at)
+	}
+	last := time.Now().Add(-time.Hour).UnixNano()
+	legacy := fmt.Sprintf(`{"version":1,"entries":[{"task":"a","bit":"notify","state":"rejected","count":1,"first_at":%d,"last_at":%d}]}`, last, last)
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, err := LoadCapsRequestStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := capsEntry(t, old, "a", protocol.Capability_Notify).DecidedAt; got.UnixNano() != last {
+		t.Fatalf("legacy decided_at %d, want last_at %d", got.UnixNano(), last)
 	}
 }

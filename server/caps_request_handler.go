@@ -95,7 +95,16 @@ func (h *TaskHandler) handleCapsRequest(who caller, conn ConnHandle, req *protoc
 			send(capsRequestRefusal(protocol.CapsRequestStatus_InternalError, "empty request"))
 			return
 		}
-		h.capsRequestDecide(who, conn, r.TaskId, r.Caps, r.Approve(), send)
+		switch r.Action {
+		case protocol.CapsRequestAction_Withdraw:
+			send(h.capsRequestWithdraw(who, r.Caps))
+		case protocol.CapsRequestAction_Forget:
+			send(h.capsRequestForget(who, r.TaskId, r.Caps))
+		case protocol.CapsRequestAction_Decide:
+			h.capsRequestDecide(who, conn, r.TaskId, r.Caps, r.Approve(), send)
+		default:
+			send(capsRequestRefusal(protocol.CapsRequestStatus_InternalError, "unknown action %v", r.Action))
+		}
 	}
 }
 
@@ -231,6 +240,7 @@ func capsRequestRow(e CapsRequestEntry, st *CapsRequestStore) protocol.CapsReque
 	row.SetFromRequest(e.Sources&CapsRequestFromRequest != 0)
 	row.SetFromDenial(e.Sources&CapsRequestFromDenial != 0)
 	row.SetReason([]byte(e.Reason))
+	row.DecidedAt = unixNano(e.DecidedAt)
 	return row
 }
 
@@ -280,6 +290,49 @@ func (h *TaskHandler) capsRequestDecide(who caller, conn ConnHandle, task protoc
 	// explicitly is approved here.
 	h.CapsRequests.Decide(taskHex, decide, CapsRequestApproved)
 	send(protocol.CapsRequestResponse{Status: protocol.CapsRequestStatus_Ok, Bits: decide, CapsAfter: after})
+}
+
+// capsRequestWithdraw removes the caller's own pending entries (caps 0 =
+// every one). Only a task has entries to withdraw; a decided entry is never
+// withdrawn (D6: removing a rejection would let the task ask again at once).
+func (h *TaskHandler) capsRequestWithdraw(who caller, caps protocol.Capability) protocol.CapsRequestResponse {
+	actor := who.Actor()
+	if who.IsOperator() || actor.Id == ([16]byte{}) {
+		return capsRequestRefusal(protocol.CapsRequestStatus_Operator, "only a task withdraws its own caps request; the operator forgets one with `caps requests --forget`")
+	}
+	removed := h.CapsRequests.Withdraw(hex.EncodeToString(actor.Id[:]), caps)
+	if removed == 0 {
+		what := "pending"
+		if caps != 0 {
+			what = "pending " + authority.CapsLabel(caps)
+		}
+		return capsRequestRefusal(protocol.CapsRequestStatus_NothingToForget,
+			"no %s caps request of this task to withdraw (a decided one stays until it expires or is forgotten)", what)
+	}
+	return protocol.CapsRequestResponse{Status: protocol.CapsRequestStatus_Ok, Bits: removed}
+}
+
+// capsRequestForget removes a task's entries in any state (caps 0 = every
+// one), so the next refusal of the bit asks again. Its reach is approve's:
+// the operator, or a task that could caps-set the asker (RequireRegrant).
+func (h *TaskHandler) capsRequestForget(who caller, task protocol.TaskID, caps protocol.Capability) protocol.CapsRequestResponse {
+	taskHex := hex.EncodeToString(task.Id[:])
+	if !(gateFacts{h}).TaskExists(taskHex) {
+		// A pruned task's entries are already gone on the next read.
+		return capsRequestRefusal(protocol.CapsRequestStatus_NoSuchTask, "no task %s within your reach", short(taskHex))
+	}
+	if _, ok := who.RequireRegrant(taskHex); !ok {
+		return capsRequestRefusal(protocol.CapsRequestStatus_NoSuchTask, "no task %s within your reach", short(taskHex))
+	}
+	removed := h.CapsRequests.Forget(taskHex, caps)
+	if removed == 0 {
+		what := "caps request"
+		if caps != 0 {
+			what = authority.CapsLabel(caps) + " caps request"
+		}
+		return capsRequestRefusal(protocol.CapsRequestStatus_NothingToForget, "task %s has no %s to forget", short(taskHex), what)
+	}
+	return protocol.CapsRequestResponse{Status: protocol.CapsRequestStatus_Ok, Bits: removed}
 }
 
 // capsRequestEventVisibleTo is whether the subscriber on cid is told of a

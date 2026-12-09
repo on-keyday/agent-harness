@@ -251,3 +251,64 @@ func TestPermissionDeniedCarriesRecordedCap(t *testing.T) {
 		t.Fatalf("after a rejection recorded_cap = %#x, want 0", uint64(pd.RecordedCap))
 	}
 }
+
+func capsReqAct(t *testing.T, e *issueEnv, conn *fakeConn, task string, caps protocol.Capability, action protocol.CapsRequestAction) protocol.CapsRequestResponse {
+	t.Helper()
+	return capsReqSend(t, e, conn, protocol.TaskControlKind_CapsRequestDecide, func(r *protocol.TaskControlRequest) {
+		d := protocol.CapsRequestDecideRequest{Caps: caps, Action: action}
+		if task != "" {
+			d.TaskId = taskIDFromHex(task)
+		}
+		r.SetCapsRequestDecide(d)
+	}, "")
+}
+
+// withdraw: a task removes its own pending entry, never a rejected one; the
+// operator has none to withdraw.
+func TestCapsRequestWithdrawThroughTheHandler(t *testing.T) {
+	e := newCapsReqEnv(t)
+	conn, id := e.agent(t, 0, "")
+	capsReqFile(t, e, conn, protocol.Capability_Notify|protocol.Capability_HostLog, "")
+	e.h.CapsRequests.Decide(id, protocol.Capability_HostLog, CapsRequestRejected)
+	if r := capsReqAct(t, e, conn, "", protocol.Capability_Notify, protocol.CapsRequestAction_Withdraw); r.Status != protocol.CapsRequestStatus_Ok || r.Bits != protocol.Capability_Notify {
+		t.Fatalf("withdraw: %v %#x %s", r.Status, uint64(r.Bits), r.Message)
+	}
+	if r := capsReqAct(t, e, conn, "", protocol.Capability_HostLog, protocol.CapsRequestAction_Withdraw); r.Status != protocol.CapsRequestStatus_NothingToForget {
+		t.Fatalf("withdraw of a rejected bit: %v", r.Status)
+	}
+	if capsEntry(t, e.h.CapsRequests, id, protocol.Capability_HostLog).State != CapsRequestRejected {
+		t.Fatal("the rejection is gone")
+	}
+	if r := capsReqAct(t, e, e.operator(), id, 0, protocol.CapsRequestAction_Withdraw); r.Status != protocol.CapsRequestStatus_Operator {
+		t.Fatalf("operator withdraw: %v", r.Status)
+	}
+}
+
+// forget: approve's reach; any state; the next refusal asks again.
+func TestCapsRequestForgetThroughTheHandler(t *testing.T) {
+	e := newCapsReqEnv(t)
+	parentConn, parent := e.agent(t, protocol.Capability_Resume|protocol.Capability_Spawn, "")
+	childConn, child := e.agent(t, 0, parent)
+	strangerConn, _ := e.agent(t, protocol.Capability_Resume, "")
+	capsReqFile(t, e, childConn, protocol.Capability_Notify|protocol.Capability_Cancel, "")
+	e.h.CapsRequests.Decide(child, protocol.Capability_Notify, CapsRequestRejected)
+
+	if r := capsReqAct(t, e, strangerConn, child, 0, protocol.CapsRequestAction_Forget); r.Status != protocol.CapsRequestStatus_NoSuchTask {
+		t.Fatalf("stranger forget: %v", r.Status)
+	}
+	if r := capsReqAct(t, e, childConn, child, 0, protocol.CapsRequestAction_Forget); r.Status != protocol.CapsRequestStatus_NoSuchTask {
+		t.Fatalf("self forget: %v", r.Status)
+	}
+	if r := capsReqAct(t, e, parentConn, child, protocol.Capability_Notify, protocol.CapsRequestAction_Forget); r.Status != protocol.CapsRequestStatus_Ok || r.Bits != protocol.Capability_Notify {
+		t.Fatalf("parent forget of the rejection: %v %#x %s", r.Status, uint64(r.Bits), r.Message)
+	}
+	if r := capsReqFile(t, e, childConn, protocol.Capability_Notify, ""); r.Status != protocol.CapsRequestStatus_Ok {
+		t.Fatalf("after forget the request is recorded again: %v", r.Status)
+	}
+	if r := capsReqAct(t, e, e.operator(), child, 0, protocol.CapsRequestAction_Forget); r.Status != protocol.CapsRequestStatus_Ok || r.Bits != protocol.Capability_Notify|protocol.Capability_Cancel {
+		t.Fatalf("operator forget of every entry: %v %#x", r.Status, uint64(r.Bits))
+	}
+	if r := capsReqAct(t, e, e.operator(), child, 0, protocol.CapsRequestAction_Forget); r.Status != protocol.CapsRequestStatus_NothingToForget {
+		t.Fatalf("forget with nothing left: %v", r.Status)
+	}
+}

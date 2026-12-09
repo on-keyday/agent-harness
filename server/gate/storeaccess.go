@@ -225,11 +225,12 @@ var ReadHelperCallers = map[string][]string{
 	// no callers forbids every direct call from the server.
 	"gate_facts.go:LiveRecord":           {},
 	"gate_facts.go:Children":             {},
-	// caps_request_handler.go:capsRequestDecide answers no_such_task for an id
-	// the store does not hold before it asks RequireRegrant, as caps set does;
+	// caps_request_handler.go:capsRequestDecide and capsRequestForget answer
+	// no_such_task for an id the store does not hold before they ask
+	// RequireRegrant, as caps set does;
 	// server.go:New hands TaskExists to the caps-request list, which drops
 	// the entries of a pruned task (an existence read, no row returned).
-	"gate_facts.go:TaskExists": {"board_handler.go:handleBoardMembership", "caps_request_handler.go:capsRequestDecide", "server.go:New",
+	"gate_facts.go:TaskExists": {"board_handler.go:handleBoardMembership", "caps_request_handler.go:capsRequestDecide", "caps_request_handler.go:capsRequestForget", "server.go:New",
 		"set_caps_handler.go:applySetCaps", "set_caps_handler.go:finishSetCaps", "set_parent_handler.go:handleSetParent", "task_rename.go:handleTaskRename"},
 	"gate_facts.go:ForwardOf":            {},
 	"gate_facts.go:ExecOf":               {},

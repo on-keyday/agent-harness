@@ -54,6 +54,21 @@ type CapsRequestEntry struct {
 	LastKind protocol.TaskControlKind
 	// Reason is the task's latest reason: its words, never an instruction.
 	Reason string
+	// DecidedAt is when the entry was approved or rejected; zero while
+	// pending. A decided entry is kept for protocol.CapsRequestRejectedKeep /
+	// ApprovedKeep after it (expired).
+	DecidedAt time.Time
+}
+
+// expired reports whether a decided entry has outlived its keep period at now.
+func (e *CapsRequestEntry) expired(now time.Time) bool {
+	switch e.State {
+	case CapsRequestRejected:
+		return now.Sub(e.DecidedAt) > protocol.CapsRequestRejectedKeep
+	case CapsRequestApproved:
+		return now.Sub(e.DecidedAt) > protocol.CapsRequestApprovedKeep
+	}
+	return false
 }
 
 // CapsNoteOutcome is what Note did.
@@ -122,6 +137,7 @@ type capsRequestEntryJSON struct {
 	LastKind    string `json:"last_kind,omitempty"`
 	Reason      string `json:"reason,omitempty"`
 	TaskDropped uint32 `json:"task_dropped,omitempty"`
+	DecidedAt   int64  `json:"decided_at,omitempty"`
 }
 
 // LoadCapsRequestStore reads path (absent = empty, "" = memory only). A file
@@ -187,6 +203,14 @@ func (j capsRequestEntryJSON) entry() (CapsRequestEntry, error) {
 	}
 	e := CapsRequestEntry{Task: j.Task, Bit: bit, State: state, Count: j.Count,
 		FirstAt: time.Unix(0, j.FirstAt), LastAt: time.Unix(0, j.LastAt), LastKind: kind, Reason: j.Reason}
+	if state != CapsRequestPending {
+		// A file written before decided_at existed: its last activity is the
+		// nearest time known, and a later one only keeps the entry longer.
+		e.DecidedAt = time.Unix(0, j.LastAt)
+		if j.DecidedAt != 0 {
+			e.DecidedAt = time.Unix(0, j.DecidedAt)
+		}
+	}
 	if j.Requested {
 		e.Sources |= CapsRequestFromRequest
 	}
@@ -229,6 +253,9 @@ func (st *CapsRequestStore) saveLocked() {
 			Requested: e.Sources&CapsRequestFromRequest != 0, Denied: e.Sources&CapsRequestFromDenial != 0,
 			Count: e.Count, FirstAt: e.FirstAt.UnixNano(), LastAt: e.LastAt.UnixNano(), Reason: e.Reason,
 			TaskDropped: st.taskDropped[e.Task]}
+		if !e.DecidedAt.IsZero() {
+			j.DecidedAt = e.DecidedAt.UnixNano()
+		}
 		if e.LastKind != 0 {
 			j.LastKind = e.LastKind.String()
 		}
@@ -289,6 +316,12 @@ func (st *CapsRequestStore) noteLocked(task string, bit protocol.Capability, src
 	now := st.now()
 	k := capsRequestKey{task, bit}
 	e, ok := st.m[k]
+	if ok && e.expired(now) {
+		// Past its keep period: gone, whether or not a read has swept it yet,
+		// so this occurrence asks again.
+		delete(st.m, k)
+		ok = false
+	}
 	if ok {
 		visible := (e.Sources|src) != e.Sources || (reason != "" && reason != e.Reason)
 		switch {
@@ -304,6 +337,7 @@ func (st *CapsRequestStore) noteLocked(task string, bit protocol.Capability, src
 				return CapsNoteTooMany, false
 			}
 			e.State = CapsRequestPending
+			e.DecidedAt = time.Time{}
 			visible = true
 		}
 		st.touch(e, src, kind, reason, now)
@@ -347,8 +381,9 @@ func (st *CapsRequestStore) pendingOf(task string) int {
 	return n
 }
 
-// sweep drops the entries whose task is gone. exists is asked with the
-// store's mutex released, so the task store's lock is never taken under it.
+// sweep drops the entries whose task is gone and the decided entries past
+// their keep period (expired). exists is asked with the store's mutex
+// released, so the task store's lock is never taken under it.
 func (st *CapsRequestStore) sweep() {
 	st.mu.Lock()
 	exists := st.exists
@@ -357,29 +392,38 @@ func (st *CapsRequestStore) sweep() {
 		tasks[k.task] = true
 	}
 	st.mu.Unlock()
-	if exists == nil {
-		return
-	}
 	gone := map[string]bool{}
-	for t := range tasks {
-		if !exists(t) {
-			gone[t] = true
+	if exists != nil {
+		for t := range tasks {
+			if !exists(t) {
+				gone[t] = true
+			}
 		}
 	}
-	if len(gone) == 0 {
-		return
-	}
 	st.mu.Lock()
-	for k := range st.m {
-		if gone[k.task] {
+	now := st.now()
+	touched := map[string]bool{}
+	for k, e := range st.m {
+		if gone[k.task] || e.expired(now) {
 			delete(st.m, k)
+			touched[k.task] = true
 		}
 	}
 	for t := range gone {
 		delete(st.taskDropped, t)
 	}
+	if len(touched) == 0 {
+		st.mu.Unlock()
+		return
+	}
 	st.saveLocked()
+	cb := st.onChanged
 	st.mu.Unlock()
+	if cb != nil {
+		for t := range touched {
+			cb(t)
+		}
+	}
 }
 
 // evictOldestDecided removes the decided entry with the oldest LastAt; false
@@ -415,6 +459,7 @@ func (st *CapsRequestStore) Decide(task string, bits protocol.Capability, state 
 		}
 		if e.State == CapsRequestPending || (state == CapsRequestApproved && e.State == CapsRequestRejected) {
 			e.State = state
+			e.DecidedAt = st.now()
 			changed |= k.bit
 		}
 	}
@@ -443,6 +488,38 @@ func (st *CapsRequestStore) Decidable(task string, bits protocol.Capability, app
 	return out
 }
 
+// Withdraw removes task's own pending entries whose bit is in bits (0 = every
+// pending one) and returns the bits removed. A decided entry is never
+// withdrawn: removing a rejection would let the task ask again at once.
+func (st *CapsRequestStore) Withdraw(task string, bits protocol.Capability) protocol.Capability {
+	st.mu.Lock()
+	var removed protocol.Capability
+	for k, e := range st.m {
+		if k.task == task && e.State == CapsRequestPending && (bits == 0 || bits&k.bit != 0) {
+			delete(st.m, k)
+			removed |= k.bit
+		}
+	}
+	st.finish(removed != 0, task)
+	return removed
+}
+
+// Forget removes task's entries whose bit is in bits (0 = every entry of the
+// task) in any state, and returns the bits removed: the next refusal of one
+// asks again.
+func (st *CapsRequestStore) Forget(task string, bits protocol.Capability) protocol.Capability {
+	st.mu.Lock()
+	var removed protocol.Capability
+	for k := range st.m {
+		if k.task == task && (bits == 0 || bits&k.bit != 0) {
+			delete(st.m, k)
+			removed |= k.bit
+		}
+	}
+	st.finish(removed != 0, task)
+	return removed
+}
+
 // Pending is the bits of task's pending entries.
 func (st *CapsRequestStore) Pending(task string) protocol.Capability {
 	st.mu.Lock()
@@ -464,6 +541,7 @@ func (st *CapsRequestStore) Held(task string, caps protocol.Capability) {
 	for k, e := range st.m {
 		if k.task == task && e.State == CapsRequestPending && caps&k.bit != 0 {
 			e.State = CapsRequestApproved
+			e.DecidedAt = st.now()
 			changed = true
 		}
 	}
