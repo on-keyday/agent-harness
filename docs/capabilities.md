@@ -159,6 +159,40 @@ and the WebUI task rows; `ls --json` and `whoami --json` additionally
 carry `scope_by_cap`, the fully resolved capability→scope map, so a
 machine reader never redoes the override merge.
 
+## Caps requests
+
+A task never grants itself a bit, but it does not have to wait for someone to
+notice either. Every `permission denied` a task receives is put on the
+server's **caps-request list** as the weakest bit that would have let the
+request through — for an attach in view mode that is `exec_view`, not the
+`exec_view|exec_cowrite|exec_control` the refusal names — and the refusal
+itself says so. A task may also ask ahead, with a reason:
+
+```bash
+harness-cli caps request --caps file_read --reason "read the worker's build log"   # from inside a task
+bin/harness-cli caps requests                       # per task, pending first; --json
+bin/harness-cli caps approve <task-id> [--caps …]   # every pending bit, or the ones named
+bin/harness-cli caps reject <task-id> [--caps …]
+```
+
+**Approving is a `caps set`**: the task's current caps plus the approved bits,
+with its scope, bound and limits untouched, under the approver's own `caps set`
+authority — the operator, or a task that could `caps set` the asker (a strict
+descendant inside its `resume` scope), bounded by what it may grant. An
+approval that would leave a bit out is refused before anything is written,
+and the entry stays pending. Nothing is ever granted without that act.
+
+The list is bounded against a task that keeps triggering refusals: one entry
+per (task, bit), a repeat only counts; **a rejected bit stays rejected** —
+later refusals of it are counted, never shown as a new request — though `caps
+approve --caps` still grants it; at most 8 pending bits per task and 256
+entries in all (decided entries are dropped first; what still does not fit is
+counted as `dropped`). A pruned task's entries go with it. The list survives a
+restart in `<data-dir>/caps_requests.json`. The operator sees every entry; a
+task sees its own and those of the tasks it could re-grant. The TUI shows the
+pending count in its header and lists the entries under `J`; the new WebUI
+lists them on its 権限 screen; both command lines take the four verbs.
+
 ## Delegation bound
 
 What a task may DO and what it may GIVE are separate. Every task also

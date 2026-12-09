@@ -82,6 +82,14 @@ proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete aft
 refusal keeps the form open with the reason. The task detail popup and the
 tasks table's `ls` row name the issue a task was started for.
 
+**Caps requests** (`J`, or the command line's `caps requests` / `caps approve`
+/ `caps reject`) open a modal list of the bits tasks asked for or were refused
+([Caps requests](capabilities.md#caps-requests)), tasks with pending bits
+first: `a` approves the selected bit (a `caps set` adding it, nothing else),
+`A` every pending bit of that task, `x` rejects the bit, `d` shows the row with
+the task's reason under a label saying whose words they are, `Esc` / `q`
+close. The header carries `caps-req N (J)`, the pending count, `0` included.
+
 The **Credentials** table (the fourth, reached with `←` / `→`; `credential ls`'s
 rows, taken from the same snapshot as the tasks table) lists `ID`, `Status`,
 `Name`, `Expires`, `Last used` (`unknown` until the credential is next used after
@@ -127,7 +135,7 @@ The cmdline accepts `session {new,attach,ls,kill}
 / record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,edit,propose,decide,close,reopen,rm} / credential {new,rekey,ls,revoke} / transcript {ls,get}
 / forward {ls,kill,tap} / conns
 / grid / overview / caps / scope
-/ caps set / caps set-parent / caps audit / caps reach / caps what-if / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
+/ caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
 / server {dial-runner,log} / runner {enroll,keys,unenroll,kick,log} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
 `exec <task-id> [--] <cmd>...` runs a command in that task's worktree and prints
 its output into the cmdresult pane, stdout marked `1|` and stderr `2|`;

@@ -443,6 +443,29 @@ end of the task and a deliberate server restart, but a server crash loses it.
 It is not a board message; a supervisor that wants to act on your next write
 arms `await-progress` on your task (see `supervising-workers`).
 
+## Asking for a capability you lack (`caps request`)
+
+Every `permission denied` you receive is already on the operator's
+caps-request list, as the weakest bit that would have let the request through;
+the refusal says so (`Recorded for the operator as a pending caps request for
+<bit>`). Nothing is granted until the operator — or a task above you that may
+re-grant you — approves it.
+
+```bash
+harness-cli caps request --caps file_read --reason "read the worker's build log"
+harness-cli caps requests          # your own entries: pending / approved / rejected
+```
+
+- **Ask for the least that does the job.** `harness-cli caps what-if` says
+  which bits a verb needs; a broader bit is a bigger grant to review.
+- **The reason is what the operator decides on.** Name the work, not the bit.
+  At most 500 characters; past that the request is refused, never cut.
+- **A rejected bit stays rejected.** Asking again is counted, not shown again;
+  if the work still needs it, say so on `chat.operator` and keep working on
+  what you can. At most 8 bits per task are pending at once.
+- **Do not wait for the approval.** It takes effect on your next request with
+  nothing restarted; re-run `whoami` when you come back to the work.
+
 ## Message bodies — and never reading base64 by eye
 
 `inbox` / `read` render a body as `payload` (structured, iff the bytes are

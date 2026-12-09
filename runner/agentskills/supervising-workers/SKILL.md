@@ -640,6 +640,15 @@ and the scope forms (`--json` for the machine-readable form).
   narrowing closes the worker's open attaches and transfers, as the operator's
   does. Preview it first with `harness-cli caps what-if <worker-id> --caps …`,
   which applies the same rule. Your own bound stays the operator's to widen.
+- **Your workers' caps requests are yours to answer too.** A worker's
+  `permission denied` lands on the caps-request list as the weakest bit that
+  would have let it through, and a worker may ask with `caps request --caps …
+  --reason …`. `harness-cli caps requests` shows yours and your workers'
+  entries; `caps approve <worker-id> [--caps …]` grants them — the same live
+  re-grant as `caps set`, adding only those bits, refused (and left pending) when
+  a bit is outside what you may grant — and `caps reject <worker-id>` refuses.
+  A rejected bit stays rejected, so a worker cannot re-ask its way past you.
+  What you cannot grant, the operator sees on the same list.
 - **Check your own caps with `harness-cli whoami`.** It prints THIS connection's
   own principal task id and the exact capability set and scope the server
   enforces for you, and your delegation bound (`delegate=… delegate-scope=…`)
