@@ -51,8 +51,6 @@
   overflow-wrap: anywhere;
 }
 .manage-choice input { margin: 0; }
-/* The resume picker's rows carry long labels: the control keeps its size. */
-.manage-issue-task .manage-choice input { flex: none; }
 
 .manage-checklist { display: flex; flex-direction: column; gap: 0.1rem; max-height: 16rem; overflow: auto; padding: 0.25rem 0; }
 .manage-fold { margin: 0.4rem 0; min-width: 0; }

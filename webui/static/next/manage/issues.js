@@ -6,18 +6,19 @@
 // the old dialog did not say where it came from, manage:#21). The request is
 // the verb's own argument line, checked by the command grammar before it is
 // sent (issueDecideRequest + parseCommand). The form can instead name an ENDED
-// task to resume (--task, issue-tracker spec Amendment 4): a searchable list of
-// the snapshot's ended tasks, "a new task" by default, and --resume-conversation
-// as a checkbox that applies only with a task picked.
+// task to resume (--task, issue-tracker spec Amendment 4): kit's task picker
+// (radio) over the snapshot's ended tasks, "a new task" by default, and
+// --resume-conversation as a checkbox that applies only with a task picked.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Row } from "../kit/row.js";
 import { Badge } from "../kit/badge.js";
 import { askConfirm } from "../kit/dialog.js";
+import { TaskPick } from "../kit/task_pick.js";
 import { invoke } from "../kernel/intents.js";
 import { useSlice, useStore } from "../kernel/use_store.js";
-import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueResumeRowLabel, issueEventRefresher, scheduleFailureLine } from "../kernel/classic.js";
+import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueEventRefresher, scheduleFailureLine } from "../kernel/classic.js";
 import { Check } from "./authority.js";
 import { harness } from "./bridge.js";
 import { visibleIssueRows } from "./issues_model.js";
@@ -69,31 +70,23 @@ function IssueList({ current }) {
 }
 
 const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
-const RESUME_LIST_MAX = 50; // rows drawn at once; the search narrows the rest
 
 // ResumePick: which task the decision runs in. "" = a new task (the default);
-// otherwise an ended task's id, chosen from the searchable list.
+// otherwise an ended task's id, picked in kit's task picker over the tasks
+// issueResumableTasks offers (ended, not a credential, newest ended first).
 function ResumePick({ task, setTask, conv, setConv }) {
   const tasks = useStore(snapTasks);
-  const [q, setQ] = useState("");
-  const all = useMemo(() => issueResumableTasks(tasks, ""), [tasks]);
-  const listed = useMemo(() => issueResumableTasks(tasks, q), [tasks, q]);
-  const shown = listed.slice(0, RESUME_LIST_MAX);
-  const pickedRow = task && !shown.some((t) => t.id === task) ? all.find((t) => t.id === task) : null;
-  const radio = (value, label, key) => html`<label key=${key} class="manage-choice">
-    <input type="radio" name="manage-issue-task" checked=${task === value}
-      onChange=${() => { setTask(value); if (!value) setConv(false); }} /><span>${label}</span></label>`;
+  const resumable = useMemo(() => issueResumableTasks(tasks, ""), [tasks]);
+  const offered = useMemo(() => new Set(resumable.map((t) => t.id)), [resumable]);
+  const pick = (value) => { setTask(value); if (!value) setConv(false); };
   // Folded until the operator opens it; the summary names the choice either way.
   return html`<details class="manage-fold manage-issue-task">
     <summary>実行する task: ${task ? html`<code>${task.slice(0, 8)}</code> を再開` : "新しい task を起動"}</summary>
-    <input class="manage-checklist-search" type="search" placeholder="終了済み task を検索 / id(空白区切りで AND)" value=${q}
-      aria-label="再開する終了済み task を検索" onInput=${(e) => setQ(e.currentTarget.value)} />
-    <p class="manage-note">${q.trim() ? `${listed.length} 件 / ` : ""}終了済み ${all.length} 件${listed.length > RESUME_LIST_MAX ? `(先頭 ${RESUME_LIST_MAX} 件を表示、検索で絞る)` : ""}</p>
-    <div class="manage-checklist" role="radiogroup" aria-label="task to run the decision in">
-      ${radio("", "新しい task を起動(既定)", "new")}
-      ${pickedRow ? radio(pickedRow.id, issueResumeRowLabel(pickedRow), pickedRow.id) : null}
-      ${shown.map((t) => radio(t.id, issueResumeRowLabel(t), t.id))}
+    <div class="manage-radios" role="radiogroup" aria-label="新しい task">
+      <label class="manage-choice"><input type="radio" checked=${!task} onChange=${() => pick("")} /><span>新しい task を起動(既定)</span></label>
     </div>
+    <${TaskPick} tasks=${resumable} mode="radio" filter=${(t) => offered.has(t.id)} boxed
+      value=${task ? [task] : []} onChange=${(ids) => pick(ids[0] || "")} label="再開する終了済み task を検索" />
     <${Check} checked=${conv} disabled=${!task} onChange=${setConv}
       title="--resume-conversation: the agent's own conversation is resumed too; off, it starts fresh in the task's worktree">agent の会話も引き継ぐ(--resume-conversation)<//>
   </details>`;
