@@ -104,7 +104,9 @@ export function BoardView() {
     const cursor = boardOlderCursor(msgs.map((m) => seqString(m.seq)));
     if (!cursor) return;
     try {
-      const r = await harness.boardRead(activeTopic, cursor);
+      // The bridge reads beforeSeq only with a limit after it; without one it
+      // answers every retained message again. 64 is the old page's page.
+      const r = await harness.boardRead(activeTopic, cursor, 64);
       const older = (r && r.msgs) || [];
       if (!older.length) { pushNotice({ level: "info", text: "これ以上古いメッセージはありません" }); return; }
       setMsgs((prev) => [...older, ...prev]);
@@ -277,7 +279,7 @@ export function BoardView() {
     const ok = await askConfirm({ title: "Topic Purge", message: `"${activeTopic}" の全メッセージを完全削除しますか?`, danger: true, confirmLabel: "Purge topic" });
     if (!ok) return;
     try {
-      await harness.boardPurge(activeTopic, "");
+      await harness.boardPurge(activeTopic, "0"); // seq 0 = the whole topic; "" is refused
       pushNotice({ level: "info", text: `Purge 完了: ${activeTopic}` });
       setActiveTopic("");
       await loadTopics();
@@ -456,8 +458,12 @@ export function BoardView() {
             html`<${Button} key="p" size="sm" variant="danger" onClick=${async () => {
               const ok = await askConfirm({ title: "Archive Purge", message: `アーカイブ ${a.id} を削除しますか?`, danger: true, confirmLabel: "削除" });
               if (!ok) return;
-              await harness.boardArchivePurge(a.id, "");
-              await loadArchives();
+              try {
+                await harness.boardArchivePurge(a.id, "0"); // seq 0 = the whole archive; "" is refused
+                await loadArchives();
+              } catch (e) {
+                pushNotice({ level: "error", text: e.message || String(e) });
+              }
             }}>Purge<//>`,
           ]} />`)}
       </div>` : null}
