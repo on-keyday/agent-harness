@@ -260,7 +260,12 @@ test("X1: each unit's CSS styles its own prefix; elements, [hidden] and :root on
   for (const f of nextFiles(".css")) {
     const unit = unitOf(f);
     const css = stripCss(read(f));
-    const selectors = [...css.matchAll(/([^{}@]+)\{/g)].map((m) => m[1].trim()).filter((s) => s && !/^(from|to|\d+%)$/.test(s));
+    // Every block's prelude. An at-rule's (@media, @supports, @keyframes) is
+    // not a selector and is skipped — the rules inside it are still checked;
+    // the old `[^{}@]+` capture started after the "@" and read "media (...)"
+    // as a selector with no class. Keyframe steps (from / to / N%) too.
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim())
+      .filter((s) => s && !s.startsWith("@") && !/^(from|to|\d+%)(\s*,\s*(from|to|\d+%))*$/.test(s));
     for (const group of selectors) {
       for (const sel of group.split(",").map((s) => s.trim())) {
         if (f === "kit/tokens.css") { if (sel !== ":root" && sel !== ".kit-dialog::backdrop") bad.push(`${f}: ${sel}`); continue; }

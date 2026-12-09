@@ -37,6 +37,16 @@ export const INTENTS = {
   openRecords: { unit: "session", args: "(taskId)" },
   openTranscripts: { unit: "session", args: "(taskId)" },
   resumeOneClick: { unit: "session", args: "(task, {conversation, anyRunner})" },
+  // ⇄ foreground / background (ledger T-031, T-032, S-011): the detail's ⇄
+  // calls it; session asks for the deadline in its own dialog (the old page
+  // used window.prompt, main.js:8915-8928) and calls sessionMode.
+  switchRunMode: { unit: "session", args: "(task)" },
+  // The runner picker for an ambiguous_runner rejection (S-009; the old
+  // pickRunnerAndRetry, main.js:7127). One picker for every open that can be
+  // ambiguous: session's one-tap resumes and manage's compose / Resume… /
+  // cmdline `session new`. Answers Promise<{pin, agent} | null> — null when
+  // cancelled; the caller re-issues its own request pinned to pin + agent.
+  pickRunner: { unit: "session", args: "(candidates) → Promise<{pin, agent} | null>" },
   // manage
   openSession: { unit: "manage", args: "(spec)" },
   openResumeDialog: { unit: "manage", args: "(task)" },

@@ -52,6 +52,14 @@ test("intents: only the declared unit provides, once; an unprovided intent rejec
   for (const d of Object.values(INTENTS)) assert.ok(["kernel", "tasks", "session", "manage", "data"].includes(d.unit));
 });
 
+test("intents: the run-mode switch and the one runner picker are session's (A25, A28)", async () => {
+  assert.equal(INTENTS.switchRunMode.unit, "session");
+  assert.equal(INTENTS.pickRunner.unit, "session");
+  assert.throws(() => provide("manage", "pickRunner", () => null), /provided by session/, "manage uses the picker, it does not provide one");
+  provide("session", "pickRunner", async (candidates) => ({ pin: candidates[0].pin, agent: "" }));
+  assert.deepEqual(await invoke("pickRunner", [{ pin: "r1" }]), { pin: "r1", agent: "" });
+});
+
 test("store: kernel keys only through kernelWrite; a slice name is owned once", () => {
   assert.throws(() => kernelWrite("slices", {}), /not a kernel key/);
   let seen = null;

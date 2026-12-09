@@ -4,6 +4,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeText } from "./clipboard.js";
 import { badgeTone } from "./tone.js";
+import { pushNotice, getNotices, activateNotice, dismissNotice } from "./notice.js";
+
+test("a notice with onClick: a tap runs it and dismisses; without onClick it is not tappable", () => {
+  let tapped = 0;
+  const a = pushNotice({ level: "info", text: "通知が来た", onClick: () => tapped++ });
+  const b = pushNotice({ level: "info", text: "ただの notice" });
+  assert.equal(activateNotice(b), false, "no onClick: nothing to activate");
+  assert.ok(getNotices().some((n) => n.id === b), "and it stays");
+  assert.equal(activateNotice(a), true);
+  assert.equal(tapped, 1);
+  assert.ok(!getNotices().some((n) => n.id === a), "a tap dismisses it");
+  assert.equal(activateNotice(a), false, "a dismissed notice cannot be tapped again");
+  dismissNotice(b);
+});
 
 function fakeEnv({ secure, clipboardOk = true, execOk = true }) {
   const log = [];

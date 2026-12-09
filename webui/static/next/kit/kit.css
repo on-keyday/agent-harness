@@ -197,6 +197,18 @@ button.kit-row-main { cursor: pointer; }
   background: var(--surface);
 }
 .kit-notice-text { flex: 1 1 auto; min-width: 0; color: var(--fg); display: flex; flex-direction: column; overflow-wrap: anywhere; }
+/* A notice with onClick: its text is a button (kit/notice_host.js), 44px tall
+   so a phone can tap it. */
+.kit-notice-action {
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
 
 @media (max-width: 600px) {
   /* 44px touch targets on a phone. */
