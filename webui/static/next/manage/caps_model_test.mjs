@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   PRESETS, capsLabelOf, maskOfNames, presetHeld, togglePreset, toggleBit, withoutNames,
-  scopeArgs, overrideSpecs, grantConditionSpecs, parseOverride, claimedByOthers,
+  scopeArgs, filterChecklistTasks, overrideSpecs, grantConditionSpecs, parseOverride, claimedByOthers,
   newAuthority, authorityFlags, applyParsedDefaults, newOverride, conditionKindOf,
 } from "./caps_model.js";
 
@@ -105,4 +105,16 @@ test("caps set-defaults: only the fields present change", () => {
   assert.equal(c.scope.base, "global");
   assert.equal(c.scope.visBase, "none");
   assert.equal(c.limits.max, "");
+});
+
+test("filterChecklistTasks: every term must hit; a checked task stays listed", () => {
+  const T = (id, o = {}) => ({ id: id.padEnd(32, "0"), status: "Running", repoPath: "/w/alpha", prompt: "", ...o });
+  const tasks = [T("aa", { prompt: "fix login" }), T("bb", { repoPath: "/w/beta", status: "Succeeded" }), T("cc", { name: "Login docs" })];
+  const ids = (xs) => xs.map((t) => t.id.slice(0, 2));
+  assert.deepEqual(ids(filterChecklistTasks(tasks, "", new Set())), ["aa", "bb", "cc"]);
+  assert.deepEqual(ids(filterChecklistTasks(tasks, "  LOGIN ", new Set())), ["aa", "cc"]);
+  assert.deepEqual(ids(filterChecklistTasks(tasks, "login alpha", new Set())), ["aa", "cc"]);
+  assert.deepEqual(ids(filterChecklistTasks(tasks, "beta login", new Set())), []);
+  assert.deepEqual(ids(filterChecklistTasks(tasks, "login", new Set([tasks[1].id]))), ["aa", "bb", "cc"]);
+  assert.deepEqual(filterChecklistTasks(undefined, "x"), []);
 });

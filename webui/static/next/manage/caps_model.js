@@ -24,6 +24,23 @@ export const PRESETS = [
   { key: "issue", label: "issue を見張る", caps: ["issue_edit"] },
 ];
 
+// filterChecklistTasks: the rows the task checklist shows for a search text.
+// Whitespace-separated terms, every one must hit a key (the task list's rule,
+// tasks/list_model.js filterTasks: a unit's model may not import another
+// unit's). A task already checked stays listed whatever the text says, so a
+// selection never hides behind a search.
+export function filterChecklistTasks(tasks, text, checked) {
+  const terms = String(text || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const on = checked || new Set();
+  if (!terms.length) return tasks || [];
+  return (tasks || []).filter((t) => {
+    if (on.has(t.id)) return true;
+    const keys = [t.id, t.repoPath, t.status, t.agentProfile, t.prompt, t.name, t.progress, t.title]
+      .map((v) => String(v || "").toLowerCase());
+    return terms.every((term) => keys.some((k) => k.includes(term)));
+  });
+}
+
 // allMaskOf: every grantable capability of defs ([{name, bit}], harness.capList).
 export function allMaskOf(defs) {
   return (defs || []).reduce((m, c) => capOr(m, c.bit), 0);

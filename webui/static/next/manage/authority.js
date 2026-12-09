@@ -21,7 +21,7 @@ import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
   PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, allMaskOf, withoutNames,
-  scopeText, newOverride, conditionKindOf, claimedByOthers, overrideSpecs,
+  scopeText, newOverride, filterChecklistTasks, conditionKindOf, claimedByOthers, overrideSpecs,
 } from "./caps_model.js";
 
 const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
@@ -86,16 +86,21 @@ export function TaskChecklist({ ids, onChange, excludeId = "", taskList }) {
   const live = useStore(snapTasks);
   const tasks = taskList || live;
   const set = new Set(ids || []);
+  const [text, setText] = useState("");
   const toggle = (id, on) => {
     const next = new Set(set);
     if (on) next.add(id); else next.delete(id);
     onChange([...next]);
   };
-  const listed = tasks.filter((t) => t.id !== excludeId);
-  const known = new Set(listed.map((t) => t.id));
+  const all = tasks.filter((t) => t.id !== excludeId);
+  const listed = filterChecklistTasks(all, text, set);
+  const known = new Set(all.map((t) => t.id));
   const unknown = [...set].filter((id) => !known.has(id) && id !== excludeId).sort();
-  if (!listed.length && !unknown.length) return html`<p class="manage-note">(タスクなし)</p>`;
-  return html`<div class="manage-checklist">
+  if (!all.length && !unknown.length) return html`<p class="manage-note">(タスクなし)</p>`;
+  return html`<input class="manage-checklist-search" type="search" placeholder="検索 / id(空白区切りで AND)" value=${text}
+      aria-label="対象タスクを検索" onInput=${(e) => setText(e.currentTarget.value)} />
+    ${text.trim() ? html`<p class="manage-note">${listed.length} 件 / 全 ${all.length} 件(選択済みは常に表示)</p>` : null}
+    <div class="manage-checklist">
     ${listed.map((t) => html`<${Check} key=${t.id} checked=${set.has(t.id)} onChange=${(on) => toggle(t.id, on)}>
       <code>${t.id.slice(0, 8)}</code> ${t.status} ${agentLabel(t.agentProfile, t.skillsInjected)} ${repoLabel(t.repoPath || "")} ${(t.name || t.prompt || "").slice(0, 30)}
     <//>`)}
