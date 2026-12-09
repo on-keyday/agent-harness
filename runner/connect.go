@@ -687,6 +687,7 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	hh.SetTranscripts(true)
 	hh.SetOneshotSessions(true)
 	hh.SetHostLogs(true)
+	hh.SetIsolatedState(cfg.Profiles.IsolatedState())
 	return hh
 }
 

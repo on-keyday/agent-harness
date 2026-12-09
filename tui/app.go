@@ -953,6 +953,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.gitModal.SetError(msg.Err.Error())
 			return a, nil
 		}
+		a.gitModal.SetAnswerNote(msg.Result.Note)
 		if err := msg.Result.Err(); err != nil {
 			a.gitModal.SetError(err.Error())
 			return a, nil

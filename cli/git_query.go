@@ -67,6 +67,9 @@ type GitResult struct {
 	Subrepos  []string // repo roots nested under the query's current root
 	Text      string
 	Truncated bool
+	// Note is OtherRunnerNote when another runner on the task's host
+	// answered (its own runner is offline), else "".
+	Note string
 }
 
 // Err turns a non-ok runner status into an error carrying git's own stderr.
@@ -123,6 +126,8 @@ func (c *Client) GitQuery(ctx context.Context, taskIDHex string, q GitQuery) (*G
 		return nil, errors.New("git: no such task")
 	case protocol.GitQueryStatus_RunnerOffline:
 		return nil, errors.New("git: runner offline")
+	case protocol.GitQueryStatus_RunnerAmbiguous:
+		return nil, errors.New("git: " + runnerAmbiguousText)
 	default:
 		return nil, fmt.Errorf("git: %s", r.Status.String())
 	}
@@ -143,7 +148,9 @@ func (c *Client) GitQuery(ctx context.Context, taskIDHex string, q GitQuery) (*G
 	if _, err := res.Decode(raw); err != nil {
 		return nil, fmt.Errorf("git: decode: %w", err)
 	}
-	return decodeGitResult(res), nil
+	out := decodeGitResult(res)
+	out.Note = otherRunnerNote(r.AnsweredBy)
+	return out, nil
 }
 
 func decodeGitResult(res *protocol.GitQueryResult) *GitResult {

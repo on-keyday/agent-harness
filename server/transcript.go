@@ -84,11 +84,16 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	if !ok {
 		return fail(protocol.TranscriptStatus_NoSuchTask)
 	}
-	// The task's assigned runner (B-D6). A resumed task waiting in the queue
-	// has none and answers runner_offline until it is placed again.
-	runner, ok := runnerOf(h, target, task)
-	if !ok || runner.Conn == nil {
+	// The task's assigned runner (B-D6), or the one runner on its host once
+	// that has restarted: the stores are the host's, not the process's. A
+	// resumed task waiting in the queue has none and answers runner_offline
+	// until it is placed again.
+	runner, answer := readRunnerOf(h, target, task)
+	switch answer {
+	case ReadOffline:
 		return fail(protocol.TranscriptStatus_RunnerOffline)
+	case ReadAmbiguous:
+		return fail(protocol.TranscriptStatus_RunnerAmbiguous)
 	}
 	// A runner from before pillar B would drop the connection over an
 	// unknown request type: never send it one.
@@ -117,7 +122,7 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 		return fail(protocol.TranscriptStatus_InternalError)
 	}
 	go spliceBidiHalfClose(clientStream, runnerStream, idHex)
-	return protocol.TranscriptResponse{Status: protocol.TranscriptStatus_Ok, StreamId: uint64(clientStream.ID())}
+	return protocol.TranscriptResponse{Status: protocol.TranscriptStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer)}
 }
 
 // runnerTranscriptRequest builds the runner's request: one relay site for a

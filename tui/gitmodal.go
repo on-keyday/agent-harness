@@ -56,6 +56,9 @@ type GitModal struct {
 	commits   []cli.GitCommit
 	statusSum string // "3 changed, 1 untracked", rendered on the worktree row
 	logNote   string // set when the commit list itself was truncated
+	// answerNote is the last answer's cli.GitResult.Note: another runner on
+	// the task's host answered. Shown in the header, which every view keeps.
+	answerNote string
 
 	// subrepoStack is the chain of nested repositories entered so far, each
 	// element relative to the one before it. A LEVEL is one entry, not one
@@ -387,6 +390,10 @@ func (m *GitModal) SetPathStatusContent(path string, res *cli.GitResult) {
 // SetError replaces the content with git's own words. A failed query leaves
 // the modal standing: the operator picked the wrong baseline far more often
 // than the view broke, and the fix is one keypress away.
+// SetAnswerNote records which runner answered the latest query
+// (cli.GitResult.Note; "" = the task's own).
+func (m *GitModal) SetAnswerNote(note string) { m.answerNote = note }
+
 func (m *GitModal) SetError(msg string) {
 	m.errMsg = msg
 	m.rawLines = nil
@@ -527,6 +534,9 @@ func (m GitModal) View() string {
 	if m.fileView != "" {
 		headerText = fmt.Sprintf("git — task %s   repo: %s   file: %s",
 			taskShort, repoLabel, m.fileView)
+	}
+	if m.answerNote != "" {
+		headerText += "   [" + m.answerNote + "]"
 	}
 	header := HeaderStyle.Render(headerText)
 

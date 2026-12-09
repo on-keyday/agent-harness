@@ -219,6 +219,9 @@ func TestWALEventJSONRoundTripCopiesEveryField(t *testing.T) {
 		CredentialPubKey:            "0101010101010101010101010101010101010101010101010101010101010101",
 		ExpiresAtNs:                 1234567896,
 		Name:                        "nightly",
+		RunnerKey:                   "0202020202020202020202020202020202020202020202020202020202020202",
+		RunnerHostname:              "box",
+		RunnerIsolated:              true,
 		Ts:                          1234567890,
 		Selector:                    sel,
 	}

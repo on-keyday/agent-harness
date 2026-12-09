@@ -39,6 +39,28 @@ func runnerOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntry) (R
 	return h.Registry.GetByIdentity(cur.AssignedTo)
 }
 
+// readRunnerOf is the runner a READ-ONLY query about the task p names is
+// sent to (Registry.ReadRunner): its assigned runner while that is
+// connected, else the one connected runner on the host it ran on. Every read
+// relayed to a runner about a task resolves it here — transcripts, git, file
+// ls and the reading file directions — and nothing else may: runnerOf is for
+// requests that write or run.
+func readRunnerOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntry) (RunnerEntry, ReadAnswer) {
+	cur, ok := taskFor(h, p)
+	if !ok || cur.ID != t.ID {
+		return RunnerEntry{}, ReadOffline
+	}
+	return h.Registry.ReadRunner(cur.AssignedTo, cur.AssignedHost)
+}
+
+// answeredBy is the ReadRunnerAnswer a read's response carries for how
+// ReadRunner found the runner that answers it.
+func answeredBy(a ReadAnswer) protocol.ReadRunnerAnswer {
+	var r protocol.ReadRunnerAnswer
+	r.SetOtherRunner(a == ReadOther)
+	return r
+}
+
 // visibleTasks is every task in v, in the store's order.
 func (h *TaskHandler) visibleTasks(v gate.VisibleSet) []TaskEntry {
 	var out []TaskEntry
@@ -451,13 +473,28 @@ func (h *TaskHandler) runnerKeyForDial(p gate.Principal, prefix string) (RunnerK
 	return h.RunnerKeys.Resolve(prefix)
 }
 
-// runnerForHostLog is the connected runner a host log request names:
-// host_log's central bit covers every runner, so p must hold it.
-func (h *TaskHandler) runnerForHostLog(p gate.Principal, rid protocol.RunnerID) (RunnerEntry, bool) {
+// runnerForHostLog is the runner a host log request naming rid is sent to
+// (Registry.ReadRunner): rid while it is connected, else the one connected
+// runner on the host rid ran on, which writes the same log. host_log's
+// central bit covers every runner, so p must hold it.
+func (h *TaskHandler) runnerForHostLog(p gate.Principal, rid protocol.RunnerID) (RunnerEntry, ReadAnswer) {
 	if !p.Has(requiredCentral(protocol.TaskControlKind_HostLog)) {
-		return RunnerEntry{}, false
+		return RunnerEntry{}, ReadOffline
 	}
-	return h.Registry.GetByIdentity(rid)
+	// Where rid ran: as it registered since the server started, else as a
+	// task assigned to it recorded it (a task outlives a server restart; the
+	// registry's memory does not). An identity is one process, so every such
+	// record names the same host. Only the host is read off the task.
+	host, ok := h.Registry.HostOf(rid)
+	if !ok {
+		for _, t := range h.Tasks.List(0) {
+			if t.AssignedTo == rid && t.AssignedHost.Known() {
+				host = t.AssignedHost
+				break
+			}
+		}
+	}
+	return h.Registry.ReadRunner(rid, host)
 }
 
 // actionDefinitions is every action definition, for the action_list request

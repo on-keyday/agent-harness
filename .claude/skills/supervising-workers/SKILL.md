@@ -1164,8 +1164,11 @@ in the outer repository and says nothing about it.
 The diff shows what a worker changed; its agent's transcript shows how it got
 there — its tool calls and their results, its subagents, every earlier run —
 as the agent stored it on the runner host. The runner reads it on demand, so
-the task's runner must be online (otherwise `runner_offline`); nothing is
-copied to the server. It needs `transcript_read` with the task in that bit's
+the task's runner must be online, or one runner on the same host (same
+enrollment key, hostname and isolation) must be, as after a runner restart:
+then that one answers and a `note:` line says so. Otherwise `runner_offline`,
+or `runner_ambiguous` when several runners on that host could answer; nothing
+is copied to the server. It needs `transcript_read` with the task in that bit's
 scope.
 
 ```bash

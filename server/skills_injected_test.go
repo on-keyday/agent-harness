@@ -35,7 +35,7 @@ func TestSkillsInjectedIsFalseBeforeAssign(t *testing.T) {
 func TestAssignStampsSkillsInjected(t *testing.T) {
 	s := NewTaskStore()
 	id := newTaskForSkills(t, s)
-	s.Assign(id, testRunnerID("runner-x"), "/wt", nil, true)
+	s.Assign(id, testRunnerID("runner-x"), RunnerHost{}, "/wt", nil, true)
 	got, _ := s.Get(id)
 	if !got.SkillsInjected {
 		t.Error("Assign did not stamp the runner's skills_injected onto the task")
@@ -49,9 +49,9 @@ func TestAssignStampsSkillsInjected(t *testing.T) {
 func TestReattachRestampsSkillsInjected(t *testing.T) {
 	s := NewTaskStore()
 	id := newTaskForSkills(t, s)
-	s.Assign(id, testRunnerID("runner-injecting"), "/wt", nil, true)
+	s.Assign(id, testRunnerID("runner-injecting"), RunnerHost{}, "/wt", nil, true)
 	s.SetDetached(id)
-	s.Assign(id, testRunnerID("runner-bare"), "/wt", nil, false)
+	s.Assign(id, testRunnerID("runner-bare"), RunnerHost{}, "/wt", nil, false)
 	got, _ := s.Get(id)
 	if got.SkillsInjected {
 		t.Error("re-attach on a non-injecting runner left the old true in place")
@@ -71,7 +71,7 @@ func TestSkillsInjectedSurvivesWALReplay(t *testing.T) {
 	s := NewTaskStore()
 	s.SetWAL(wal)
 	id := newTaskForSkills(t, s)
-	s.Assign(id, testRunnerID("runner-x"), "/wt", nil, true)
+	s.Assign(id, testRunnerID("runner-x"), RunnerHost{}, "/wt", nil, true)
 	if err := wal.Close(); err != nil {
 		t.Fatalf("wal.Close: %v", err)
 	}

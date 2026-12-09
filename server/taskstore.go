@@ -81,13 +81,19 @@ type TaskEntry struct {
 	// because BoundRunnerID beside it holds a connection id: both used to be
 	// bare strings with different meanings, and passing one where the other was
 	// expected compiled fine.
-	AssignedTo  protocol.RunnerID
-	WorktreeDir string
-	CreatedAt   time.Time
-	StartedAt   *time.Time
-	EndedAt     *time.Time
-	ExitCode    *int32
-	ErrorMsg    []byte
+	AssignedTo protocol.RunnerID
+	// AssignedHost is the host AssignedTo ran on, recorded with it: once that
+	// runner restarts under a new identity, a read-only query about the task
+	// is answered by the one connected runner on the same host
+	// (Registry.ReadRunner). Zero for a task assigned before it existed, which
+	// such a query then finds no runner for, as before.
+	AssignedHost RunnerHost
+	WorktreeDir  string
+	CreatedAt    time.Time
+	StartedAt    *time.Time
+	EndedAt      *time.Time
+	ExitCode     *int32
+	ErrorMsg     []byte
 
 	// Selector is the runner-selection constraint supplied at task submission.
 	// A zero value (Kind == RunnerSelectorKind_Any) means "any available runner".
@@ -867,6 +873,7 @@ func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt s
 	}
 	e.Status = protocol.TaskStatus_Queued
 	e.AssignedTo = protocol.RunnerID{}
+	e.AssignedHost = RunnerHost{}
 	e.WorktreeDir = ""
 	e.StartedAt = nil
 	e.EndedAt = nil
@@ -978,19 +985,19 @@ func (s *TaskStore) Get(id string) (TaskEntry, bool) {
 // the store so the compiler names every dispatch site when their meaning
 // changes; both (scheduler, handleOpenInteractive) already hold the
 // RunnerEntry.
-func (s *TaskStore) Assign(id string, runner protocol.RunnerID, worktreeDir string, rootMode *WorkMode, runnerWideSkills bool) {
-	s.assign(id, runner, worktreeDir, rootMode, runnerWideSkills, false)
+func (s *TaskStore) Assign(id string, runner protocol.RunnerID, host RunnerHost, worktreeDir string, rootMode *WorkMode, runnerWideSkills bool) {
+	s.assign(id, runner, host, worktreeDir, rootMode, runnerWideSkills, false)
 }
 
 // AssignIfQueued is Assign for a task that must still be Queued, checked and
 // moved under one hold of the lock: Tick's placement of a background task
 // uses it so a cancel (a human's, or a queue timeout's) landing after Tick's
 // queue snapshot is not turned back into Running. Reports whether it assigned.
-func (s *TaskStore) AssignIfQueued(id string, runner protocol.RunnerID, rootMode *WorkMode, runnerWideSkills bool) bool {
-	return s.assign(id, runner, "", rootMode, runnerWideSkills, true)
+func (s *TaskStore) AssignIfQueued(id string, runner protocol.RunnerID, host RunnerHost, rootMode *WorkMode, runnerWideSkills bool) bool {
+	return s.assign(id, runner, host, "", rootMode, runnerWideSkills, true)
 }
 
-func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir string, rootMode *WorkMode, runnerWideSkills bool, requireQueued bool) bool {
+func (s *TaskStore) assign(id string, runner protocol.RunnerID, host RunnerHost, worktreeDir string, rootMode *WorkMode, runnerWideSkills bool, requireQueued bool) bool {
 	now := time.Now()
 	s.mu.Lock()
 	e, ok := s.tasks[id]
@@ -1001,6 +1008,7 @@ func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir stri
 	wasDetached := e.Status == protocol.TaskStatus_Detached
 	e.Status = protocol.TaskStatus_Running
 	e.AssignedTo = runner
+	e.AssignedHost = host
 	e.WorktreeDir = worktreeDir
 	// The first run decides a task's mode from its root; later runs keep it
 	// (roots-file spec D8), and an opener's choice applies over either. A
@@ -1043,7 +1051,7 @@ func (s *TaskStore) assign(id string, runner protocol.RunnerID, worktreeDir stri
 		// task_assigned would overwrite StartedAt on WAL replay, and the
 		// OnAssign hook would publish a duplicate TaskAssigned pubsub event.
 		if s.wal != nil {
-			if err := s.wal.Write(WALEvent{Type: "task_assigned", TaskID: id, RunnerID: runner.Hex(), WorktreeDir: worktreeDir, SkillsInjected: skillsInjected, Mode: e.Mode, Layout: e.Layout, DeadlineNs: e.DeadlineAt, Ts: now.UnixNano()}); err != nil {
+			if err := s.wal.Write(WALEvent{Type: "task_assigned", TaskID: id, RunnerID: runner.Hex(), RunnerKey: hostKeyToWAL(host), RunnerHostname: host.Hostname, RunnerIsolated: host.IsolatedState, WorktreeDir: worktreeDir, SkillsInjected: skillsInjected, Mode: e.Mode, Layout: e.Layout, DeadlineNs: e.DeadlineAt, Ts: now.UnixNano()}); err != nil {
 				slog.Error("WAL write failed", "op", "task_assigned", "task_id", id, "err", err)
 			}
 		}
@@ -1607,6 +1615,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				if rid, err := protocol.RunnerIDFromHex(ev.RunnerID); err == nil {
 					t.AssignedTo = rid
 				}
+				t.AssignedHost = hostFromWAL(ev)
 				t.WorktreeDir = ev.WorktreeDir
 				t.SkillsInjected = ev.SkillsInjected
 				if ev.Layout != nil {
@@ -1713,6 +1722,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 			if t, ok := s.tasks[ev.TaskID]; ok {
 				t.Status = protocol.TaskStatus_Queued
 				t.AssignedTo = protocol.RunnerID{}
+				t.AssignedHost = RunnerHost{}
 				t.WorktreeDir = ""
 				t.StartedAt = nil
 				t.EndedAt = nil

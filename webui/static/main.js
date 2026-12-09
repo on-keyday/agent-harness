@@ -10386,6 +10386,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   const gitBaseResetBtn = document.getElementById("git-base-reset-btn");
   const gitRowsEl       = document.getElementById("git-rows");
   const gitNoteEl       = document.getElementById("git-note");
+  const gitAnswerEl     = document.getElementById("git-answer-note");
   const gitContentEl    = document.getElementById("git-content");
   const gitRepoEl       = document.getElementById("git-repo");
   const gitUpBtn        = document.getElementById("git-up-btn");
@@ -10604,6 +10605,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     if (!window.harness) throw new Error("not connected");
     const merged = Object.assign({ subrepo: gitSubrepo(), submodule: gitSubmodule }, opts || {});
     const res = await window.harness.gitQuery(taskID, kind, merged);
+    // Which runner answered (cli.OtherRunnerNote): its own line, which the
+    // per-view notes in git-note do not overwrite.
+    if (gitAnswerEl) gitAnswerEl.textContent = res.note || "";
     if (!res.ok) throw new Error(res.stderr || res.status);
     return res;
   }

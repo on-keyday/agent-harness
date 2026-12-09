@@ -84,7 +84,7 @@ func TestResumeSwitchingWorktreeWithConversationRefused(t *testing.T) {
 	h := newTestHandler(t)
 	resp := openWithCaps(h, bgOpen("claude"), protocol.Capability_All)
 	id := hex.EncodeToString(resp.TaskId.Id[:])
-	h.Tasks.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	h.Tasks.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: true}, true)
 	h.Tasks.Cancel(id, protocol.EndReason_Cancelled, protocol.TaskID{})
 
 	re := withLayout(resumeOf(id), boolPtr(false), nil)

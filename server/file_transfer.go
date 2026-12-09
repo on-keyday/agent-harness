@@ -32,9 +32,12 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPe
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
 		return errResp(protocol.OpenFileTransferStatus_NoSuchTask)
 	}
-	runner, ok := runnerOf(h, target, task)
-	if !ok || runner.Conn == nil {
+	runner, answer := fileTransferRunner(h, target, task, req.Direction)
+	switch answer {
+	case ReadOffline:
 		return errResp(protocol.OpenFileTransferStatus_RunnerOffline)
+	case ReadAmbiguous:
+		return errResp(protocol.OpenFileTransferStatus_RunnerAmbiguous)
 	}
 	if conn == nil {
 		slog.Error("file_transfer: nil client conn (programmer error)")
@@ -48,11 +51,12 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPe
 	}
 	if out != nil {
 		return protocol.OpenFileTransferResponse{
-			Status:    protocol.OpenFileTransferStatus_Ok,
-			GrantId:   out.GrantID,
-			SlotId:    out.Slot,
-			Mtu:       out.MTU,
-			RunnerCid: out.DialAt,
+			Status:     protocol.OpenFileTransferStatus_Ok,
+			GrantId:    out.GrantID,
+			SlotId:     out.Slot,
+			Mtu:        out.MTU,
+			RunnerCid:  out.DialAt,
+			AnsweredBy: answeredBy(answer),
 		}
 	}
 
@@ -90,9 +94,37 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPe
 	}
 	go spliceBidiHalfClose(clientStream, runnerStream, taskIDHex)
 	return protocol.OpenFileTransferResponse{
-		Status:   protocol.OpenFileTransferStatus_Ok,
-		StreamId: uint64(clientStream.ID()),
+		Status:     protocol.OpenFileTransferStatus_Ok,
+		StreamId:   uint64(clientStream.ID()),
+		AnsweredBy: answeredBy(answer),
 	}
+}
+
+// fileTransferRunner is the runner a file transfer in dir is sent to: for a
+// direction that only reads the worktree, readRunnerOf's (the task's runner,
+// or the one on its host once it restarted); for every other direction the
+// task's own runner or none, since a write on another runner would land in
+// a worktree that runner's agents may hold.
+func fileTransferRunner(h *TaskHandler, target gate.TaskPermit, task TaskEntry, dir protocol.FileTransferDirection) (RunnerEntry, ReadAnswer) {
+	if fileDirectionReads(dir) {
+		return readRunnerOf(h, target, task)
+	}
+	runner, ok := runnerOf(h, target, task)
+	if !ok || runner.Conn == nil {
+		return RunnerEntry{}, ReadOffline
+	}
+	return runner, ReadOwn
+}
+
+// fileDirectionReads reports whether a transfer in d only reads the
+// worktree. A direction this switch does not name writes, so one added later
+// is never routed to another runner by default.
+func fileDirectionReads(d protocol.FileTransferDirection) bool {
+	switch d {
+	case protocol.FileTransferDirection_Pull, protocol.FileTransferDirection_DirPull:
+		return true
+	}
+	return false
 }
 
 // handleListFiles is identical in shape to handleOpenFileTransfer but uses
@@ -111,9 +143,13 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, r
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
 		return errResp(protocol.ListFilesStatus_NoSuchTask)
 	}
-	runner, ok := runnerOf(h, target, task)
-	if !ok || runner.Conn == nil {
+	// A listing only reads: the task's runner, or the one on its host.
+	runner, answer := readRunnerOf(h, target, task)
+	switch answer {
+	case ReadOffline:
 		return errResp(protocol.ListFilesStatus_RunnerOffline)
+	case ReadAmbiguous:
+		return errResp(protocol.ListFilesStatus_RunnerAmbiguous)
 	}
 	if conn == nil {
 		slog.Error("list_files: nil client conn (programmer error)")
@@ -127,11 +163,12 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, r
 	}
 	if out != nil {
 		return protocol.ListFilesResponse{
-			Status:    protocol.ListFilesStatus_Ok,
-			GrantId:   out.GrantID,
-			SlotId:    out.Slot,
-			Mtu:       out.MTU,
-			RunnerCid: out.DialAt,
+			Status:     protocol.ListFilesStatus_Ok,
+			GrantId:    out.GrantID,
+			SlotId:     out.Slot,
+			Mtu:        out.MTU,
+			RunnerCid:  out.DialAt,
+			AnsweredBy: answeredBy(answer),
 		}
 	}
 
@@ -160,8 +197,9 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, r
 	}
 	go spliceBidiHalfClose(clientStream, runnerStream, taskIDHex)
 	return protocol.ListFilesResponse{
-		Status:   protocol.ListFilesStatus_Ok,
-		StreamId: uint64(clientStream.ID()),
+		Status:     protocol.ListFilesStatus_Ok,
+		StreamId:   uint64(clientStream.ID()),
+		AnsweredBy: answeredBy(answer),
 	}
 }
 

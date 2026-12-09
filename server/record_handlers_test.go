@@ -60,7 +60,7 @@ func (f *recFixture) liveMux(t *testing.T) *SessionMux {
 	m := NewSessionMux(ctx, f.target, protocol.TaskKind_Interactive, newFakeStream(t), NewRingBuffer(4096), SessionHooks{})
 	t.Cleanup(m.Stop)
 	f.h.Sessions.Add(f.target, m)
-	f.h.Tasks.Assign(f.target, protocol.RunnerID{}, "/wt", nil, false)
+	f.h.Tasks.Assign(f.target, protocol.RunnerID{}, RunnerHost{}, "/wt", nil, false)
 	return m
 }
 

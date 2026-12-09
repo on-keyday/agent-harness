@@ -319,7 +319,7 @@ func pinnedResume(t *testing.T, taskIDHex, name string) *protocol.OpenInteractiv
 // `on` with the given profile.
 func finishedTask(h *TaskHandler, repo, profile, on string) string {
 	id := h.Tasks.Create(repo, "orig", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, on, protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, profile)
-	h.Tasks.Assign(id, testRunnerID(on), "/wt", nil, false)
+	h.Tasks.Assign(id, testRunnerID(on), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(id, 0, nil)
 	return id
 }
@@ -461,7 +461,7 @@ func TestHandleOpenInteractiveResumeNoRunnerNamesTaskRepo(t *testing.T) {
 	h := newTestHandler(t)
 	now := time.Now()
 	taskIDHex := h.Tasks.Create("/gone/repo", "orig", protocol.TaskKind_Interactive, protocol.ClientKind_Tui, protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
-	h.Tasks.Assign(taskIDHex, testRunnerID("A"), "/wt", nil, false)
+	h.Tasks.Assign(taskIDHex, testRunnerID("A"), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(taskIDHex, 0, nil)
 	// A runner is connected, but none of its roots covers the task's repo.
 	h.Registry.Add(&RunnerEntry{ID: tcid("B"), Identity: testRunnerID("B"), Hostname: "h", AllowedRoots: []string{"/other"}, MaxTasks: 1, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
@@ -761,7 +761,7 @@ func TestOpenInteractiveUnpinnedResumeExpandsToPicker(t *testing.T) {
 
 	// Terminal interactive task, recorded profile "codex".
 	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Interactive, protocol.ClientKind_Tui, protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
-	h.Tasks.Assign(taskIDHex, testRunnerID("A"), "/wt", nil, false)
+	h.Tasks.Assign(taskIDHex, testRunnerID("A"), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(taskIDHex, 0, nil)
 
 	// The runner advertises both profiles the task could resume under.
@@ -803,7 +803,7 @@ func TestOpenInteractivePinnedResumeStillDefaultsProfile(t *testing.T) {
 	runnerIDHex := runnerCID.String()
 
 	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Interactive, protocol.ClientKind_Tui, protocol.TaskID{}, runnerIDHex, protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
-	h.Tasks.Assign(taskIDHex, testRunnerID(runnerIDHex), "/wt", nil, false)
+	h.Tasks.Assign(taskIDHex, testRunnerID(runnerIDHex), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(taskIDHex, 0, nil)
 
 	runnerIdentity := makeProtoRunnerID(t, runnerIDHex)
@@ -922,7 +922,7 @@ func TestOpenInteractiveResumeCrossModeNotRejected(t *testing.T) {
 
 	// Original task created (and finished) as Oneshot.
 	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
-	h.Tasks.Assign(taskIDHex, testRunnerID("A"), "/wt", nil, false)
+	h.Tasks.Assign(taskIDHex, testRunnerID("A"), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(taskIDHex, 0, nil)
 
 	runnerConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9210-1"), nextStreamID: 5}

@@ -2271,7 +2271,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		h.Tasks.MarkFailed(taskIDHex, "runner_busy")
 		return errResp(protocol.OpenInteractiveStatus_RunnerBusy)
 	}
-	h.Tasks.Assign(taskIDHex, runner.Identity, "", workModeOf(runner, repo), runner.SkillsInjected)
+	h.Tasks.Assign(taskIDHex, runner.Identity, runner.Host(), "", workModeOf(runner, repo), runner.SkillsInjected)
 
 	// From here the session start is shared with Tick's placement of a
 	// queued background task (A-D12): startSession.

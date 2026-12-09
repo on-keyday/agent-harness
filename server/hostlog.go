@@ -78,9 +78,12 @@ func (h *TaskHandler) serveServerHostLog(conn ConnHandle, mode protocol.HostLogM
 }
 
 func (h *TaskHandler) forwardRunnerHostLog(conn ConnHandle, p gate.Principal, runnerID protocol.RunnerID, mode protocol.HostLogMode, offset uint64, maxBytes uint32) protocol.HostLogResponse {
-	runner, ok := h.runnerForHostLog(p, runnerID)
-	if !ok || runner.Conn == nil {
+	runner, answer := h.runnerForHostLog(p, runnerID)
+	switch answer {
+	case ReadOffline:
 		return protocol.HostLogResponse{Status: protocol.HostLogStatus_RunnerOffline}
+	case ReadAmbiguous:
+		return protocol.HostLogResponse{Status: protocol.HostLogStatus_RunnerAmbiguous}
 	}
 	if !runner.HostLogs {
 		return protocol.HostLogResponse{Status: protocol.HostLogStatus_RunnerUnsupported}
@@ -112,7 +115,7 @@ func (h *TaskHandler) forwardRunnerHostLog(conn ConnHandle, p gate.Principal, ru
 		return protocol.HostLogResponse{Status: protocol.HostLogStatus_InternalError}
 	}
 	go spliceBidiHalfClose(clientStream, runnerStream, "hostlog:"+hex.EncodeToString(runnerID.Id[:4]))
-	return protocol.HostLogResponse{Status: protocol.HostLogStatus_Ok, StreamId: uint64(clientStream.ID())}
+	return protocol.HostLogResponse{Status: protocol.HostLogStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer)}
 }
 
 func readHostLogResult(rd *hostlog.Reader, mode protocol.HostLogMode, offset uint64, maxBytes uint32) (protocol.HostLogResult, []byte) {

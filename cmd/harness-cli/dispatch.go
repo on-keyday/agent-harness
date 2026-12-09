@@ -483,6 +483,9 @@ func (h cliVerbs) gitQuery(a verb.GitAction, q func(*cli.Client, cli.GitQuery) (
 			return err
 		}
 		renderGitResult(h.stdout(), res, isTTY(h.stdout()))
+		if res.Note != "" {
+			fmt.Fprintln(h.stderr(), "note: "+res.Note)
+		}
 		return nil
 	})
 }
@@ -1425,10 +1428,10 @@ func (h cliVerbs) TranscriptLs(a verb.TranscriptLsAction) error {
 // TranscriptGet writes to stdout, or to -o through cli.TranscriptToFile.
 func (h cliVerbs) TranscriptGet(a verb.TranscriptGetAction) error {
 	if a.Output == "" {
-		return cli.TranscriptGetOut(h.ctx, h.cid(), a.TaskID, a.Session, a.File, h.stdout())
+		return cli.TranscriptGetOut(h.ctx, h.cid(), a.TaskID, a.Session, a.File, h.stdout(), h.stderr())
 	}
 	return cli.TranscriptToFile(a.Output, func(w io.Writer) error {
-		return cli.TranscriptGetOut(h.ctx, h.cid(), a.TaskID, a.Session, a.File, w)
+		return cli.TranscriptGetOut(h.ctx, h.cid(), a.TaskID, a.Session, a.File, w, h.stderr())
 	})
 }
 

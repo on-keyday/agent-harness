@@ -46,11 +46,14 @@ func harnessTranscriptSessions(this js.Value, args []js.Value) any {
 	})
 }
 
-// harnessTranscriptFiles(taskId, session) → Promise<Array<file>>.
+// harnessTranscriptFiles(taskId, session) → Promise<Array<file>>. The note
+// TranscriptFiles returns is not passed on: the sheet lists a session's files
+// only from its session list, whose note (harnessTranscriptSessions) already
+// said which runner answered.
 func harnessTranscriptFiles(this js.Value, args []js.Value) any {
 	task, session := argString(args, 0), argString(args, 1)
 	return recordPromise("transcript ls", func(c *cli.Client) (any, error) {
-		fs, err := c.TranscriptFiles(rootCtx, task, session)
+		fs, _, err := c.TranscriptFiles(rootCtx, task, session)
 		if err != nil {
 			return nil, err
 		}
@@ -84,8 +87,9 @@ func (w *jsChunks) Write(p []byte) (int, error) {
 func harnessTranscriptGet(this js.Value, args []js.Value) any {
 	task, session, file := argString(args, 0), argString(args, 1), argString(args, 2)
 	return recordPromise("transcript get", func(c *cli.Client) (any, error) {
+		// The note is dropped for the reason harnessTranscriptFiles gives.
 		var w jsChunks
-		if err := cli.TranscriptGetWith(rootCtx, c, task, session, file, &w); err != nil {
+		if _, err := cli.TranscriptGetWith(rootCtx, c, task, session, file, &w); err != nil {
 			return nil, err
 		}
 		return w.parts, nil

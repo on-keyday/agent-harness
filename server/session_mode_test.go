@@ -54,7 +54,7 @@ func TestSwitchToForegroundDisarmsWatcherAndDeadline(t *testing.T) {
 
 func TestSwitchToBackgroundNeedsDeadline(t *testing.T) {
 	f := newSignalFixture(t)
-	f.h.Tasks.Assign(f.idHex, testRunnerID("r1"), "", nil, false)
+	f.h.Tasks.Assign(f.idHex, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	if r := sessionMode(t, f.h, modeOpConn(f.h), f.idHex, true, nil); r.Status != protocol.SessionModeStatus_DeadlineRequired {
 		t.Fatalf("no conditions: %v", r.Status)
 	}
@@ -65,7 +65,7 @@ func TestSwitchToBackgroundNeedsDeadline(t *testing.T) {
 
 func TestSwitchToBackgroundIgnoresTurnEndedBeforeSwitch(t *testing.T) {
 	f := newSignalFixture(t)
-	f.h.Tasks.Assign(f.idHex, testRunnerID("r1"), "", nil, false)
+	f.h.Tasks.Assign(f.idHex, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	f.lifecycle(protocol.LifecycleState_Working)
 	time.Sleep(2 * time.Millisecond)
 	f.lifecycle(protocol.LifecycleState_Idle)
@@ -109,7 +109,7 @@ func TestSwitchOutOfScopeIsNotFound(t *testing.T) {
 	h := newTestHandler(t)
 	conn, _ := modeAgentConn(t, h, "9161")
 	victim := createBG(t, h.Tasks, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	h.Tasks.Assign(victim, testRunnerID("r1"), "", nil, false)
+	h.Tasks.Assign(victim, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	if r := sessionMode(t, h, conn, victim, false, nil); r.Status != protocol.SessionModeStatus_NotFound {
 		t.Fatalf("status %v", r.Status)
 	}
@@ -123,7 +123,7 @@ func TestSwitchOutOfScopeIsNotFound(t *testing.T) {
 func TestSwitchSelfToForegroundRefused(t *testing.T) {
 	h := newTestHandler(t)
 	conn, self := modeAgentConn(t, h, "9162")
-	h.Tasks.Assign(self, testRunnerID("r1"), "", nil, false)
+	h.Tasks.Assign(self, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	if _, err := h.Tasks.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), self, protocol.RunMode_Background, RunConditions{Deadline: time.Hour}, time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestSwitchStreamRefusesQuietTurnEnd(t *testing.T) {
 	h := newTestHandler(t)
 	id := h.Tasks.Create("/r", "", protocol.TaskKind_Stream, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "claude")
-	h.Tasks.Assign(id, testRunnerID("r1"), "", nil, false)
+	h.Tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	cond := &protocol.BackgroundConditions{DeadlineMs: 1000, TurnEnd: protocol.TurnEndSignal_Quiet}
 	if r := sessionMode(t, h, modeOpConn(h), id, true, cond); r.Status != protocol.SessionModeStatus_TurnEndUnsupported {
 		t.Fatalf("status %v", r.Status)

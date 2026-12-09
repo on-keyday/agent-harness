@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/runner/transcript"
@@ -127,6 +128,31 @@ func (ps ProfileSet) Names() []string {
 	}
 	return names
 }
+
+// IsolatedState reports whether any profile passes --isolated-state (or a
+// future --isolated-state=NAME) to its agent wrapper in its agent args
+// (scripts/sandbox/agent-in-podman.sh): RunnerHello.isolated_state. The
+// server answers a read about a task whose runner restarted only from a
+// runner whose bit is the same, so a read never crosses between a slot that
+// isolates its agents and one that does not (operator, 2026-12-10). Any
+// profile, not the default's alone: a slot mixing the two counts as isolated.
+// A task's own extra args describe one run, not the slot, and are not read.
+func (ps ProfileSet) IsolatedState() bool {
+	for _, p := range ps.profiles {
+		for _, a := range p.AgentArgs {
+			if a == "--" {
+				break
+			}
+			if a == isolatedStateFlag || strings.HasPrefix(a, isolatedStateFlag+"=") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isolatedStateFlag is the agent wrapper's flag for isolated agent state.
+const isolatedStateFlag = "--isolated-state"
 
 // UnresolvableStreamAdapters returns `<name>: "<path>": <err>` for every
 // profile whose StreamAdapter is non-empty and does not currently resolve.

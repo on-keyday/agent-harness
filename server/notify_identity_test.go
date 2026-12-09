@@ -29,7 +29,7 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 
 		"")
 
-	h.Tasks.Assign(tidHex, rid, "/wt", nil, true)
+	h.Tasks.Assign(tidHex, rid, RunnerHost{}, "/wt", nil, true)
 	tid := hexToTaskID(t, tidHex)
 
 	b := agentboardForTest(t)

@@ -46,7 +46,7 @@ func runningTask(t *testing.T, s *TaskStore, runner protocol.RunnerID) string {
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
-	s.Assign(id, runner, "/wt", nil, false)
+	s.Assign(id, runner, RunnerHost{}, "/wt", nil, false)
 	return id
 }
 
@@ -502,7 +502,7 @@ func TestHoldAndReadoptPublishTheSettledStatus(t *testing.T) {
 				protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 				"")
 
-			s.Assign(id, rid, "/wt", nil, false)
+			s.Assign(id, rid, RunnerHost{}, "/wt", nil, false)
 
 			var holds []string
 			var readopts []protocol.TaskStatus
@@ -552,7 +552,7 @@ func TestReadoptLeavesASessionDetached(t *testing.T) {
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
-	store.Assign(id, rid, "/wt", nil, false)
+	store.Assign(id, rid, RunnerHost{}, "/wt", nil, false)
 	var hold protocol.HoldID
 	hold.Id[0] = 0xc0
 	if err := store.MarkHold(id, rid.Hex(), hex.EncodeToString(hold.Id[:]), time.Now().Add(time.Hour).UnixNano()); err != nil {

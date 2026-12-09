@@ -25,7 +25,7 @@ func seedGitTask(t *testing.T, h *TaskHandler, finish bool) protocol.TaskID {
 
 		"")
 
-	h.Tasks.Assign(id, testRunnerID("runner-that-is-gone"), "/srv/repo/.harness-worktrees/"+id, nil, false)
+	h.Tasks.Assign(id, testRunnerID("runner-that-is-gone"), RunnerHost{}, "/srv/repo/.harness-worktrees/"+id, nil, false)
 	if finish {
 		h.Tasks.Finish(id, 0, nil)
 	}

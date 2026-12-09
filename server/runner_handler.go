@@ -701,6 +701,7 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		Transcripts:      hello.Transcripts(),
 		OneshotSessions:  hello.OneshotSessions(),
 		HostLogs:         hello.HostLogs(),
+		IsolatedState:    hello.IsolatedState(),
 		ActiveTasks:      make(map[string]struct{}),
 		ConnectedAt:      now,
 		LastTaskActivity: now,

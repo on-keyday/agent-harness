@@ -168,7 +168,13 @@ format RunnerHello:
     # (RunnerHelloResponse.accepted_bitmap_present) and say whether you read
     # streamed bodies (B6, B10).
     bodies_v2 :u1
-    reserved :u1
+    # 1 = a profile of this runner passes --isolated-state to its agent wrapper
+    # (2026-12-04-sandbox-isolated-state-design.md): the agent's state is not
+    # the host's. The server answers a read-only query about a task whose
+    # runner is offline from another runner on the same host only when this
+    # bit matches the one the task's runner sent (ReadRunnerAnswer). Took the
+    # byte's last reserved bit, so a server from before it reads 0 and ignores it.
+    isolated_state :u1
     # named agent profiles this runner can launch a session under (empty =
     # runner has no profile concept beyond its single --agent-bin).
     agent_profiles_len :u8
@@ -4874,6 +4880,26 @@ format OpenFileTransferRequest:
     # widget passing the default -- gets the path that was always there.
     route :DataPlaneRoute
 
+# ReadRunnerAnswer is appended to the response of every read-only query the
+# server relays to a runner: a task's transcripts, its git history, file ls and
+# the reading file directions (pull, dir_pull), and a runner's host log.
+#
+# Such a query names a runner by identity, which is minted per runner PROCESS:
+# a restarted runner comes back under a new one, and the task still names the
+# old. The answer is read from the host (the agent stores under the runner's
+# home, the repo's retained branch, the worktree, the slot's log), so a runner
+# with the same enrollment key, the same hostname and the same isolated_state
+# (RunnerHello) reads the same files. When the named runner is not connected,
+# the server asks the ONE connected runner that matches all three; none is
+# runner_offline as before, several is runner_ambiguous and no runner is named.
+# Nothing that writes or runs anything (exec, port forward, push, delete,
+# mkdir, an agent open) ever goes to any runner but the task's own.
+format ReadRunnerAnswer:
+    # 1 = the named runner is offline and the matching runner above answered.
+    # 0 = the named runner answered, or the request was refused.
+    other_runner :u1
+    reserved :u7
+
 enum OpenFileTransferStatus:
     :u8
     ok             = "ok"
@@ -4885,6 +4911,10 @@ enum OpenFileTransferStatus:
     # from internal_error because it is the caller's route that is unavailable
     # and not the operation, and the caller can retry on another one.
     route_unavailable = "route_unavailable"
+    # The task's runner is offline and several runners could answer a read of
+    # it (ReadRunnerAnswer). Never for a direction that writes: those go to the
+    # task's own runner or nowhere.
+    runner_ambiguous = "runner_ambiguous"
 
 format OpenFileTransferResponse:
     status    :OpenFileTransferStatus
@@ -4909,6 +4939,8 @@ format OpenFileTransferResponse:
     # instead of two. Only ever set when both ends are on the same dialable
     # transport -- a browser on WebSocket cannot dial a runner at all.
     runner_cid :ConnID
+    # Appended: which runner answered (ReadRunnerAnswer).
+    answered_by :ReadRunnerAnswer
 
 format ListFilesRequest:
     task_id      :TaskID
@@ -4929,6 +4961,8 @@ enum ListFilesStatus:
     not_a_directory = "not_a_directory"
     io_error        = "io_error"
     internal_error  = "internal_error"
+    # Same meaning as OpenFileTransferStatus.runner_ambiguous.
+    runner_ambiguous = "runner_ambiguous"
 
 format ListFilesResponse:
     status    :ListFilesStatus
@@ -4953,6 +4987,8 @@ format ListFilesResponse:
     # instead of two. Only ever set when both ends are on the same dialable
     # transport -- a browser on WebSocket cannot dial a runner at all.
     runner_cid :ConnID
+    # Appended: which runner answered (ReadRunnerAnswer).
+    answered_by :ReadRunnerAnswer
 
 # A grant is one request on one task, for a bounded time. It is NOT the task's
 # auth_ticket: that names the task's agent, this names a request.
@@ -6268,10 +6304,15 @@ enum GitQueryStatus:
     no_such_task   = "no_such_task"
     runner_offline = "runner_offline"
     internal_error = "internal_error"
+    # The task's runner is offline and several runners could answer for it
+    # (ReadRunnerAnswer).
+    runner_ambiguous = "runner_ambiguous"
 
 format GitQueryResponse:
     status    :GitQueryStatus
     stream_id :u64              # 0 unless status == ok
+    # Appended: which runner answered (ReadRunnerAnswer).
+    answered_by :ReadRunnerAnswer
 
 format RunnerGitQueryRequest:
     task_id        :TaskID
@@ -6411,10 +6452,13 @@ enum TranscriptStatus:
     no_such_file          # not a name the session's listing produced
     store_error           # the agent's store could not be read; message says why
     runner_unsupported    # the runner predates transcripts (RunnerHello)
+    runner_ambiguous      # the task's runner is offline and several runners could answer for it (ReadRunnerAnswer)
 
 format TranscriptResponse:
     status :TranscriptStatus
     stream_id :u64        # TranscriptResult, then (get) the bytes; 0 unless ok
+    # Appended: which runner answered (ReadRunnerAnswer).
+    answered_by :ReadRunnerAnswer
 
 enum TranscriptOp:
     :u8
@@ -7644,6 +7688,9 @@ enum HostLogStatus:
     unavailable        = 4, "unavailable"
     io_error           = 5, "io_error"
     internal_error     = 6, "internal_error"
+    # The runner named is offline and several runners could answer for it
+    # (ReadRunnerAnswer).
+    runner_ambiguous   = 7, "runner_ambiguous"
 
 # HostLogRequest asks for a tail or byte-range snapshot of either the server's
 # or a connected runner's process log. Gated centrally on Capability.host_log.
@@ -7657,6 +7704,8 @@ format HostLogRequest:
 format HostLogResponse:
     status    :HostLogStatus
     stream_id :u64            # carries HostLogResult + raw bytes; 0 unless ok
+    # Appended: which runner answered (ReadRunnerAnswer).
+    answered_by :ReadRunnerAnswer
 
 format RunnerHostLogRequest:
     stream_id :u64

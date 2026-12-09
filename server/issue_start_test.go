@@ -506,7 +506,7 @@ func TestIssueTaskEventTakesTheFinalStatusAfterACancel(t *testing.T) {
 	s := newIssueServer(t, t.TempDir())
 	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
-	s.tasks.Assign(task, protocol.RunnerID{}, "", nil, false)
+	s.tasks.Assign(task, protocol.RunnerID{}, RunnerHost{}, "", nil, false)
 	id := runningIssue(t, s, task)
 
 	s.tasks.Cancel(task, protocol.EndReason_Cancelled, protocol.TaskID{})

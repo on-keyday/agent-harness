@@ -29,7 +29,7 @@ func TestStartQueuedSessionSendsPromptStreamAndDetachedMux(t *testing.T) {
 	if !h.Registry.BindTask(tcid("R"), id) {
 		t.Fatal("bind")
 	}
-	h.Tasks.Assign(id, testRunnerID("R"), "", nil, false)
+	h.Tasks.Assign(id, testRunnerID("R"), RunnerHost{}, "", nil, false)
 
 	if err := h.StartQueuedSession(tcid("R"), id); err != nil {
 		t.Fatalf("StartQueuedSession: %v", err)

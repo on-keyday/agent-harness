@@ -22,8 +22,8 @@ func TestOnRemoveMarks_ActiveTasksMarkedFailed(t *testing.T) {
 	// Create two tasks and manually set them to Running (simulating dispatch).
 	taskA := tasks.Create("/repo", "a", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	taskB := tasks.Create("/repo", "b", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	tasks.Assign(taskA, testRunnerID(runnerID.String()), "", nil, false)
-	tasks.Assign(taskB, testRunnerID(runnerID.String()), "", nil, false)
+	tasks.Assign(taskA, testRunnerID(runnerID.String()), RunnerHost{}, "", nil, false)
+	tasks.Assign(taskB, testRunnerID(runnerID.String()), RunnerHost{}, "", nil, false)
 
 	// Register runner with both tasks active.
 	reg.Add(&RunnerEntry{
@@ -81,7 +81,7 @@ func TestOnRemoveMarks_AlreadyTerminalIsIdempotent(t *testing.T) {
 
 	// Create a task and manually mark it Succeeded (terminal).
 	taskID := tasks.Create("/repo", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	tasks.Assign(taskID, testRunnerID(runnerID.String()), "", nil, false)
+	tasks.Assign(taskID, testRunnerID(runnerID.String()), RunnerHost{}, "", nil, false)
 	tasks.Finish(taskID, 0, nil) // exit 0 → Succeeded
 
 	// Register runner with the already-finished task still in ActiveTasks
@@ -170,7 +170,7 @@ func TestAfterMuxStopped_DetachedStaysBoundUntilOnRemove(t *testing.T) {
 	runnerID := fc.id
 
 	id := tasks.Create("/repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, runnerID.String(), protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	tasks.Assign(id, testRunnerID(runnerID.String()), "", nil, false)
+	tasks.Assign(id, testRunnerID(runnerID.String()), RunnerHost{}, "", nil, false)
 	if err := tasks.SetDetached(id); err != nil {
 		t.Fatalf("SetDetached: %v", err)
 	}
@@ -227,7 +227,7 @@ func TestAfterMuxStopped_RunningIsCancelledAndUnbound(t *testing.T) {
 	runnerID := fc.id
 
 	id := tasks.Create("/repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, runnerID.String(), protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	tasks.Assign(id, testRunnerID(runnerID.String()), "", nil, false)
+	tasks.Assign(id, testRunnerID(runnerID.String()), RunnerHost{}, "", nil, false)
 
 	reg.Add(&RunnerEntry{
 		ID:               runnerID,

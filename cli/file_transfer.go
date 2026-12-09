@@ -132,6 +132,16 @@ func (s *dataPlaneStream) CloseBoth() error {
 // ListFiles round-trips a list_files request and decodes the FileListing
 // payload. Returns the entries in name order.
 func (c *Client) ListFiles(ctx context.Context, taskIDHex, relPath string, route protocol.DataPlaneRoute) ([]FileEntryView, error) {
+	return c.listFiles(ctx, taskIDHex, relPath, route, nil)
+}
+
+// listFiles is ListFiles that also sets *note (when note is not nil) to
+// OtherRunnerNote when another runner on the task's host answered. Only
+// FileLs prints it: the file pickers that call ListFiles list a Running or
+// Detached task's worktree, and the server fails a runner's tasks when it
+// disconnects, so another runner answering one is possible only in the
+// window that teardown takes.
+func (c *Client) listFiles(ctx context.Context, taskIDHex, relPath string, route protocol.DataPlaneRoute, note *string) ([]FileEntryView, error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
 		return nil, fmt.Errorf("file ls: parse task id: %w", err)
@@ -155,6 +165,9 @@ func (c *Client) ListFiles(ctx context.Context, taskIDHex, relPath string, route
 	}
 	if err := listFilesStatusError(r.Status); err != nil {
 		return nil, err
+	}
+	if note != nil {
+		*note = otherRunnerNote(r.AnsweredBy)
 	}
 
 	var st trsf.BidirectionalStream
@@ -225,6 +238,8 @@ func openFileTransferStatusError(s protocol.OpenFileTransferStatus) error {
 		return errors.New("file: no such task (id unknown or task already finished)")
 	case protocol.OpenFileTransferStatus_RunnerOffline:
 		return errors.New("file: runner offline")
+	case protocol.OpenFileTransferStatus_RunnerAmbiguous:
+		return errors.New("file: " + runnerAmbiguousText)
 	case protocol.OpenFileTransferStatus_RouteUnavailable:
 		// Naming the route is the point of refusing instead of substituting:
 		// the caller has to know WHICH path was declined to decide what to
@@ -244,6 +259,8 @@ func listFilesStatusError(s protocol.ListFilesStatus) error {
 		return errors.New("file ls: no such task")
 	case protocol.ListFilesStatus_RunnerOffline:
 		return errors.New("file ls: runner offline")
+	case protocol.ListFilesStatus_RunnerAmbiguous:
+		return errors.New("file ls: " + runnerAmbiguousText)
 	case protocol.ListFilesStatus_PathInvalid:
 		return errors.New("file ls: path invalid")
 	case protocol.ListFilesStatus_NotFound:

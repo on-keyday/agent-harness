@@ -126,10 +126,10 @@ func TestInjectFlipAffectsNewTasksOnly(t *testing.T) {
 	r := newReloadRig(t, []string{"/a"}, 4)
 	e, _ := r.h.Registry.Get(r.conn.id)
 	old := createForMode(t, r.h.Tasks, "/a", nil, protocol.RunMode_Foreground)
-	r.h.Tasks.Assign(old, e.Identity, "", workModeOf(e, "/a"), e.SkillsInjected)
+	r.h.Tasks.Assign(old, e.Identity, RunnerHost{}, "", workModeOf(e, "/a"), e.SkillsInjected)
 	e = r.send(t, runnerConfigMsg([]string{"/a"}, []protocol.TaskWorkMode{workMode(false, false)}, 4, ""))
 	fresh := createForMode(t, r.h.Tasks, "/a", nil, protocol.RunMode_Foreground)
-	r.h.Tasks.Assign(fresh, e.Identity, "", workModeOf(e, "/a"), e.SkillsInjected)
+	r.h.Tasks.Assign(fresh, e.Identity, RunnerHost{}, "", workModeOf(e, "/a"), e.SkillsInjected)
 	if o, _ := r.h.Tasks.Get(old); o.Mode == nil || !o.Mode.Inject {
 		t.Fatalf("the recorded task's mode changed: %+v", o.Mode)
 	}

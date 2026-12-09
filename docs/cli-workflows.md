@@ -299,7 +299,10 @@ bin/harness-cli record on|off <task-id>
 # 5e. Agent transcripts: the conversation as the agent itself stored it — tool
 # results, subagents, every past run — fetched from the task's runner on demand.
 # Nothing is kept on the server, so a task whose runner is offline answers
-# runner_offline. `ls` lists the sessions any agent recorded for the task's
+# runner_offline — unless one runner on the same host (same enrollment key,
+# hostname and --isolated-state) is connected, as after a runner restart: that
+# one answers, and the output says so in a note. Several such runners answer
+# runner_ambiguous. `ls` lists the sessions any agent recorded for the task's
 # working directory. claude, codex and pi store JSONL files, and kiro a
 # session.json beside its messages.jsonl (V3 sessions only); opencode is read
 # through its own CLI (`session list` / `session export`, so its size is unknown until

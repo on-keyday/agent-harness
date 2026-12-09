@@ -262,7 +262,7 @@ func (e *schedEnv) running(t *testing.T, mode protocol.RunMode, creator string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.h.Tasks.Assign(id, testRunnerID("r1"), "", nil, false)
+	e.h.Tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	return id
 }
 
@@ -1146,8 +1146,8 @@ func TestStatusEventCarriesScheduleID(t *testing.T) {
 		t.Fatal(err)
 	}
 	skip := len(getEvents()) // the queued events came before the binding
-	s.tasks.Assign(task, testRunnerID("ws:127.0.0.1:8539-40"), "", nil, false)
-	s.tasks.Assign(other, testRunnerID("ws:127.0.0.1:8539-41"), "", nil, false)
+	s.tasks.Assign(task, testRunnerID("ws:127.0.0.1:8539-40"), RunnerHost{}, "", nil, false)
+	s.tasks.Assign(other, testRunnerID("ws:127.0.0.1:8539-41"), RunnerHost{}, "", nil, false)
 	var withID, without int
 	for _, ev := range getEvents()[skip:] {
 		id := hex.EncodeToString(ev.TaskId.Id[:])
@@ -1382,7 +1382,7 @@ func TestBindingChangesPublishATaskEvent(t *testing.T) {
 		t.Fatalf("no event carrying the schedule id after the bind (%d -> %d)", before, len(evs))
 	}
 	// session-mode unbind.
-	s.tasks.Assign(a, testRunnerID("r1"), "", nil, false)
+	s.tasks.Assign(a, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	conn := schedOpConn(h)
 	sm := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SessionMode, RequestId: 5}}
 	sm.SetSessionMode(protocol.SessionModeRequest{TaskId: hexToTaskID(t, a)})

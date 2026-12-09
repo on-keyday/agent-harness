@@ -5522,6 +5522,7 @@ func harnessGitQuery(this js.Value, args []js.Value) any {
 				"commits":   commits,
 				"entries":   entries,
 				"subrepos":  subrepos,
+				"note":      res.Note, // cli.OtherRunnerNote, or ""
 			}))
 		}()
 		return nil

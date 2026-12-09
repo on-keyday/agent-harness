@@ -34,7 +34,7 @@ func recordedTask(t *testing.T, h *TaskHandler, kind protocol.TaskKind, prompt s
 		protocol.RunnerSelector{}, args, authority.Grant{Caps: protocol.Capability_None, Scope: authority.DefaultScope()},
 		profile)
 
-	h.Tasks.Assign(id, testRunnerID(on), "/wt", nil, false)
+	h.Tasks.Assign(id, testRunnerID(on), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(id, 0, nil)
 	return id
 }
@@ -341,7 +341,7 @@ func recordedOneshot(t *testing.T, h *TaskHandler, prompt, on string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.Tasks.Assign(id, testRunnerID(on), "/wt", nil, false)
+	h.Tasks.Assign(id, testRunnerID(on), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(id, 0, nil)
 	return id
 }

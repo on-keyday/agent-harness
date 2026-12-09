@@ -4900,3 +4900,27 @@ missed:  none by the walk. Item 15 fired as the item says it would for a new
          catalog line never named ls / show. Found by driving: the 期間 select's
          label was cut at 390px (nothing in 1–39 asks about a control's text
          fitting; 34a asks only for its kind).
+### 2026-12-10 — reads after a runner restart answered by a runner on the same host (issue 16a78b4f: `runner_ambiguous`, `ReadRunnerAnswer.other_runner`, `RunnerHello.isolated_state`)
+
+1–39 walked after the code, for a new status on five enums, a response note
+and a persisted task field; no option, no verb. S1–S6 did not fire (no agent
+argv changes; the runner only READS its profiles' args for `--isolated-state`).
+done:    28 (`task_assigned` `runner_key` / `runner_hostname` / `runner_isolated`;
+         an older record replays as an unknown host, which matches no runner —
+         the walEventJSON round-trip guard caught the first omission), 29 / 30
+         (the note says which runner answered; the TUI's goes to the git header
+         and the `transcript get` result line), 31 (the note is gated on another
+         runner having answered, never shown blank), 36 (supervising-workers
+         transcript paragraph, embed + both mirrors), 37 (pillar B and C
+         amendments), 39 (the operator's decision is the matrix: transcript,
+         git, file ls/pull, host log; exec / forward / writes stay on runnerOf,
+         each tested).
+omitted: 17 / 18 / 18a / 20 / 21 / 23 (`AssignedHost` and `isolated_state` are
+         shown nowhere: they need TaskInfo / RunnerInfo fields; recorded in the
+         pillar B amendment), file pickers in the TUI and both WebUIs (ListFiles
+         drops the note: a file op needs a Running/Detached task and the server
+         fails a runner's tasks when it disconnects, so another runner answers
+         only during that teardown; `file ls` on CLI/TUI cmdline prints it),
+         the WebUI transcript files list and download (reached only from under
+         the session list's note).
+missed:  —

@@ -15,7 +15,7 @@ import (
 func TestSelfSwitchToBackgroundRefused(t *testing.T) {
 	h := newTestHandler(t)
 	conn, self := modeAgentConn(t, h, "9180")
-	h.Tasks.Assign(self, testRunnerID("r1"), "", nil, false)
+	h.Tasks.Assign(self, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	if _, err := h.Tasks.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), self, protocol.RunMode_Background, RunConditions{Deadline: time.Hour}, time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestRestartCarriesInputFloorAndProgramAt(t *testing.T) {
 	recordOperator(h, objproto.ConnectionID{})
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive,
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}.WithDefaults(protocol.TaskKind_Interactive)})
-	h.Tasks.Assign(id, testRunnerID("r1"), "", nil, false)
+	h.Tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	e, _ := h.Tasks.Get(id)
 	runStart := e.StartedAt.UnixNano()
 
@@ -76,7 +76,7 @@ func TestRestartCarriesInputFloorAndProgramAt(t *testing.T) {
 func TestDeadlineFireAfterSwitchToForegroundDoesNotCancel(t *testing.T) {
 	h := newTestHandler(t)
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive, RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Millisecond}})
-	h.Tasks.Assign(id, testRunnerID("r1"), "", nil, false)
+	h.Tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	time.Sleep(3 * time.Millisecond)
 	due, _ := h.Tasks.BackgroundDeadlines(time.Now().UnixNano())
 	if len(due) != 1 {

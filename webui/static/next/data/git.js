@@ -39,6 +39,9 @@ export function GitView() {
   const [out, setOut] = useState(EMPTY);
   const [fileView, setFileView] = useState(""); // path whose whole content is showing
   const [note, setNote] = useState("");
+  // Which runner answered the latest query (cli.OtherRunnerNote, or ""): kept
+  // apart from note, which each view rewrites.
+  const [answerNote, setAnswerNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const preRef = useRef(null);
@@ -47,9 +50,13 @@ export function GitView() {
 
   // Every query goes through here, so the root and the submodule setting are
   // attached in one place.
-  const query = (tid, kind, opts, ctx) => harness.gitQuery(tid, kind, {
-    subrepo: ctx.subrepos.join("/"), submodule: ctx.submodule, ...opts,
-  });
+  const query = async (tid, kind, opts, ctx) => {
+    const res = await harness.gitQuery(tid, kind, {
+      subrepo: ctx.subrepos.join("/"), submodule: ctx.submodule, ...opts,
+    });
+    setAnswerNote(res.note || "");
+    return res;
+  };
 
   const show = async (tid, row, ctx, g) => {
     const q = gitRowQuery(row, ctx.baseRev);
@@ -215,6 +222,7 @@ export function GitView() {
             ] : []} />`)}
         </div>
         <div class="data-pane">
+          ${answerNote ? html`<div class="data-git-note">${answerNote}</div>` : null}
           ${note ? html`<div class="data-git-note">${note}</div>` : null}
           <pre class="data-pre data-git-pre" ref=${preRef}>${out.empty
             ? html`<span class="data-muted">${out.text}</span>`

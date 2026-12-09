@@ -167,3 +167,18 @@ format HostLogResult:
 | WebUI cmdline | `server log [--offset N] [--max-bytes N]` | `runner log <runner> [--offset N] [--max-bytes N]` |
 | WebUI controls | "Server log" button in header/admin area opening `<dialog class="picker-modal">` log viewer | "Log" button on each runner row opening the same log viewer dialog |
 | Capability catalog & pickers | `host_log` in `cli/verb/caps.go`, TUI authority picker, WebUI cap chips, `whoami`, `ls` | Same |
+
+## Amendment (2026-12-10): a restarted runner's log is read from its host
+
+**DECIDED (operator, 2026-12-10).** A runner log request naming an identity
+that is no longer connected is answered by the one connected runner with the
+same enrollment key, hostname and `isolated_state`
+(`Registry.ReadRunner`; see pillar B's amendment of the same date): a
+restarted slot writes the same log. The host of a departed identity comes
+from the registry's memory (`Registry.HostOf`, since the server started) or
+from a task assigned to it. Several such runners answer `runner_ambiguous`
+and none is named. The header line every surface prints
+(`cli.FormatHostLogHeader`) says when another runner answered. A full
+identity is needed to name a departed runner: a prefix resolves only against
+the live list. The non-goal "reading offline runners' logs" stands for a
+host with no runner connected.

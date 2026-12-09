@@ -31,7 +31,7 @@ var rid = protocol.RunnerID{Id: [16]byte{0x71}}
 func TestModeStampedAtFirstAssignFromRoot(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/n", nil, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: true, Inject: false}, true)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: true, Inject: false}, true)
 	e, _ := s.Get(id)
 	if e.Mode == nil || !e.Mode.NoWorktree || e.Mode.Inject || e.SkillsInjected {
 		t.Fatalf("mode = %+v skills = %v; want the root's {no worktree, no inject}", e.Mode, e.SkillsInjected)
@@ -42,8 +42,8 @@ func TestModeStampedAtFirstAssignFromRoot(t *testing.T) {
 func TestModeKeptAcrossResume(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: true, Inject: false}, false)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: true, Inject: false}, false)
 	e, _ := s.Get(id)
 	if e.Mode == nil || e.Mode.NoWorktree || !e.Mode.Inject || !e.SkillsInjected {
 		t.Fatalf("mode = %+v skills = %v; want the first run's", e.Mode, e.SkillsInjected)
@@ -53,7 +53,7 @@ func TestModeKeptAcrossResume(t *testing.T) {
 func TestChosenModeOnCreate(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/r", &LayoutChoice{Worktree: boolPtr(false), Inject: boolPtr(true)}, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: true}, true)
 	if e, _ := s.Get(id); e.Mode == nil || !e.Mode.NoWorktree {
 		t.Fatalf("mode = %+v, want the opener's choice", e.Mode)
 	}
@@ -64,7 +64,7 @@ func TestChosenModeOnCreate(t *testing.T) {
 func TestOldRunnerLeavesModeUnrecorded(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", nil, true)
+	s.Assign(id, rid, RunnerHost{}, "", nil, true)
 	if e, _ := s.Get(id); e.Mode != nil || !e.SkillsInjected {
 		t.Fatalf("mode = %+v skills = %v; want none and the runner-wide value", e.Mode, e.SkillsInjected)
 	}
@@ -88,7 +88,7 @@ func TestQueuedChoiceSurvivesRestart(t *testing.T) {
 	}
 	r := NewTaskStore()
 	r.ReplayEvents(events)
-	r.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	r.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: true}, true)
 	if e, _ := r.Get(id); e.Mode == nil || !e.Mode.NoWorktree {
 		t.Fatalf("mode after replay = %+v, want the queued choice", e.Mode)
 	}
@@ -103,7 +103,7 @@ func TestAssignedModeSurvivesReplay(t *testing.T) {
 	s := NewTaskStore()
 	s.SetWAL(w)
 	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: true, Inject: true}, true)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: true, Inject: true}, true)
 	_ = w.Close()
 	events, _, _ := ReadWAL(path)
 	r := NewTaskStore()
@@ -173,7 +173,7 @@ func TestOpenExecModeOnlyToDeclaringRunner(t *testing.T) {
 func TestPartialChoiceFillsFromRoot(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/r", &LayoutChoice{Inject: boolPtr(false)}, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: true, Inject: true}, true)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: true, Inject: true}, true)
 	if e, _ := s.Get(id); e.Mode == nil || !e.Mode.NoWorktree || e.Mode.Inject {
 		t.Fatalf("mode = %+v, want the root's worktree mode with inject off", e.Mode)
 	}
@@ -183,11 +183,11 @@ func TestPartialChoiceFillsFromRoot(t *testing.T) {
 func TestChosenModeOnResumeReplaces(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: true}, true)
 	s.mu.Lock()
 	s.tasks[id].applyRunSpec(RunSpec{Layout: &LayoutChoice{Worktree: boolPtr(false)}}, 0)
 	s.mu.Unlock()
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: false}, false)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: false}, false)
 	if e, _ := s.Get(id); e.Mode == nil || !e.Mode.NoWorktree || !e.Mode.Inject {
 		t.Fatalf("mode = %+v, want no worktree with the recorded inject", e.Mode)
 	}
@@ -223,7 +223,7 @@ func TestOldRunnerTaskModeRecordedAtStartSurvivesReplay(t *testing.T) {
 		s := NewTaskStore()
 		s.SetWAL(w)
 		id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
-		s.Assign(id, rid, "", nil, false)
+		s.Assign(id, rid, RunnerHost{}, "", nil, false)
 		s.SetWorktreeDir(id, tc.dir)
 		_ = w.Close()
 		e, _ := replayed(t, path).Get(id)
@@ -239,13 +239,13 @@ func TestOldRunnerTaskModeRecordedAtStartSurvivesReplay(t *testing.T) {
 func TestOldRunnerDoesNotTakeTheChoice(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/r", &LayoutChoice{Inject: boolPtr(true)}, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", nil, false)
+	s.Assign(id, rid, RunnerHost{}, "", nil, false)
 	e, _ := s.Get(id)
 	if e.Mode != nil || e.Layout == nil || e.SkillsInjected {
 		t.Fatalf("on an old runner: mode %+v layout %+v skills %v; want no mode, the choice pending, the runner's skills", e.Mode, e.Layout, e.SkillsInjected)
 	}
 	s.SetWorktreeDir(id, "/r")
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: false}, false)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: false}, false)
 	if e, _ := s.Get(id); e.Mode == nil || !e.Mode.NoWorktree || !e.Mode.Inject || e.Layout != nil {
 		t.Fatalf("on a new runner afterwards: mode %+v layout %+v; want the run's own mode with the choice applied", e.Mode, e.Layout)
 	}
@@ -254,8 +254,8 @@ func TestOldRunnerDoesNotTakeTheChoice(t *testing.T) {
 func TestOldRunnerShowsItsOwnSkills(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
-	s.Assign(id, rid, "", nil, false)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	s.Assign(id, rid, RunnerHost{}, "", nil, false)
 	if e, _ := s.Get(id); e.SkillsInjected {
 		t.Fatal("+skills shown for a run on a runner that does not inject")
 	}
@@ -267,7 +267,7 @@ func TestOldRunnerShowsItsOwnSkills(t *testing.T) {
 func TestResumeRefusesWorktreeSwitchWithConversation(t *testing.T) {
 	s := NewTaskStore()
 	id := createForMode(t, s, "/r", nil, protocol.RunMode_Foreground)
-	s.Assign(id, rid, "", &WorkMode{NoWorktree: false, Inject: true}, true)
+	s.Assign(id, rid, RunnerHost{}, "", &WorkMode{NoWorktree: false, Inject: true}, true)
 	s.Cancel(id, protocol.EndReason_Cancelled, protocol.TaskID{})
 	resume := func(conv bool, l *LayoutChoice) error {
 		_, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)),

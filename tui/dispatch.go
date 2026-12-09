@@ -1287,14 +1287,21 @@ func (h tuiVerbs) TranscriptGet(v verb.TranscriptGetAction) tea.Cmd {
 	return func() tea.Msg {
 		// No overall bound: a whole session's tar may take long to come, and
 		// the answer itself is bounded inside the client.
+		var note string
 		err := cli.TranscriptToFile(v.Output, func(w io.Writer) error {
-			return cli.TranscriptGetWith(context.Background(), c, full, v.Session, v.File, w)
+			var err error
+			note, err = cli.TranscriptGetWith(context.Background(), c, full, v.Session, v.File, w)
+			return err
 		})
 		what := v.Session
 		if v.File != "" {
 			what += "/" + v.File
 		}
-		return RecordResultMsg{Verb: "transcript get", Text: "transcript get: " + what + " written to " + v.Output, Err: err}
+		text := "transcript get: " + what + " written to " + v.Output
+		if note != "" {
+			text += " (" + note + ")"
+		}
+		return RecordResultMsg{Verb: "transcript get", Text: text, Err: err}
 	}
 }
 

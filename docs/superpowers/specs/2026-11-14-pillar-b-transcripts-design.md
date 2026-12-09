@@ -333,3 +333,45 @@ Plan: `docs/superpowers/plans/2026-11-14-pillar-b-transcripts.md`.
   through their systemd units (`runner-autostart.py`'s `ExecStart` runs
   `runner.py up`, which re-expands `scripts/agent_presets.py`), so the preset
   change takes effect.
+
+## Amendment (2026-12-10): a restarted runner's tasks are read on its host
+
+Replaces B-D6's "a task whose runner is not connected answers
+`runner_offline`" and B-F11's consequence. **DECIDED (operator,
+2026-12-10).**
+
+- A runner identity is minted per process, so a runner restart left every
+  task it ran naming an identity no runner holds, while a runner on the same
+  host could read the same stores. Each task now records, at assignment, the
+  host its runner was on (`TaskEntry.AssignedHost`: the enrolled key, the
+  hostname and `RunnerHello.isolated_state`; WAL `task_assigned`
+  `runner_key` / `runner_hostname` / `runner_isolated`). A task assigned
+  before this has none recorded and answers as before.
+- Every read-only query relayed to a runner resolves it through one function,
+  `Registry.ReadRunner` (via `readRunnerOf`): the assigned runner while it is
+  connected; else the ONE connected runner whose key, hostname and
+  `isolated_state` all match; none is `runner_offline`; several is the new
+  status `runner_ambiguous`, which names no runner. The same function serves
+  git queries, file ls / pull / dir_pull and host logs (pillar C's
+  amendment). exec, port forwards, file writes, opens and cancels keep
+  `runnerOf` and never go to another runner.
+- `isolated_state` (the hello byte's last reserved bit) is 1 when any profile
+  of the runner hands its agent wrapper `--isolated-state`
+  (`2026-12-04-sandbox-isolated-state-design.md`). A read never crosses
+  between a slot that isolates its agents and one that does not: the slot's
+  home may differ, and a no-worktree task's sessions are found by directory,
+  so a wrong home would list other tasks' sessions.
+- Every response that may come from another runner carries
+  `ReadRunnerAnswer.other_runner`; the surfaces say so: the session list's
+  note (CLI, TUI, WebUI), `transcript ls <session>`'s and `transcript get`'s
+  note line (CLI on stderr for get; TUI result line), the git views' header
+  or note line (CLI stderr, TUI header, both WebUIs), `file ls`'s last line,
+  and the host log header (every surface). The WebUI's files list and
+  download carry no note of their own: it reaches them only from a session
+  row, under the session list's note.
+- **Shown on no surface (omitted, 2026-12-10):** `isolated_state` stays on
+  `RunnerEntry`, like `transcripts`, and `TaskEntry.AssignedHost` is not in
+  `TaskInfo`. Showing either needs a `RunnerInfo` / `TaskInfo` field and
+  every runner/task view; not asked for. The cost: an operator told
+  `runner_offline` while an isolated slot is up on the host must read that
+  slot's `--agent-args` to see why.

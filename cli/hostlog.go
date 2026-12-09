@@ -29,6 +29,9 @@ type HostLogSnapshot struct {
 	TotalSize   uint64
 	StartOffset uint64
 	Data        []byte
+	// Note is OtherRunnerNote when the runner asked for is offline and
+	// another runner on its host answered with its own log, else "".
+	Note string
 }
 
 const hostLogAnswerWait = 15 * time.Second
@@ -46,6 +49,8 @@ func hostLogStatusError(verb string, st protocol.HostLogStatus, msg []byte) erro
 		what += ": this runner predates host logs; rebuild and restart it"
 	case protocol.HostLogStatus_Unavailable:
 		what += ": host log reader is not configured on that process"
+	case protocol.HostLogStatus_RunnerAmbiguous:
+		what += ": " + runnerAmbiguousText
 	}
 	if len(msg) > 0 {
 		what += ": " + string(msg)
@@ -105,6 +110,7 @@ func (c *Client) hostLogRoundTrip(ctx context.Context, verb string, reqBody prot
 		TotalSize:   res.TotalSize,
 		StartOffset: res.StartOffset,
 		Data:        data,
+		Note:        otherRunnerNote(r.AnsweredBy),
 	}, nil
 }
 
@@ -201,6 +207,10 @@ func HostLogRunner(ctx context.Context, serverCID objproto.ConnectionID, runnerP
 // FormatHostLogHeader formats a one-line metadata header describing a snapshot.
 func FormatHostLogHeader(target string, snap HostLogSnapshot) string {
 	end := snap.StartOffset + uint64(len(snap.Data))
-	return fmt.Sprintf("%s log (%s, bytes %d..%d of %d)",
+	line := fmt.Sprintf("%s log (%s, bytes %d..%d of %d)",
 		target, EnumWireName(snap.Source.String()), snap.StartOffset, end, snap.TotalSize)
+	if snap.Note != "" {
+		line += " — " + snap.Note
+	}
+	return line
 }

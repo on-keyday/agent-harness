@@ -13,7 +13,7 @@ import (
 func bgFixture(t *testing.T, cond RunConditions) *signalFixture {
 	t.Helper()
 	f := newSignalFixture(t)
-	f.h.Tasks.Assign(f.idHex, testRunnerID("r1"), "", nil, false)
+	f.h.Tasks.Assign(f.idHex, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	if _, err := f.h.Tasks.SwitchRunMode(gate.TestPermit[gate.Admitted]("", 0), f.idHex, protocol.RunMode_Background, cond.WithDefaults(protocol.TaskKind_Interactive), time.Now().UnixNano()); err != nil {
 		t.Fatal(err)
 	}

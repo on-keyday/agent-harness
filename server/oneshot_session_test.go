@@ -212,7 +212,7 @@ func TestTaskEventCarriesOneshot(t *testing.T) {
 	}
 	plainID := detachedTask(t, s)
 	for _, id := range []string{oneID, plainID} {
-		s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), "", nil, false)
+		s.tasks.Assign(id, testRunnerID("ws:127.0.0.1:8539-40"), RunnerHost{}, "", nil, false)
 		_ = s.tasks.SetDetached(id)
 		s.tasks.MarkFailed(id, "runner_disconnected")
 	}

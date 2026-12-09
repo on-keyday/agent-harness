@@ -80,7 +80,7 @@ func TestRunNumberKeptAcrossHoldAndReadopt(t *testing.T) {
 	s := NewTaskStore()
 	id := runNumberTask(t, s)
 	resumeForRun(t, s, id)
-	s.Assign(id, protocol.RunnerID{}, "/wt", nil, false)
+	s.Assign(id, protocol.RunnerID{}, RunnerHost{}, "/wt", nil, false)
 	if err := s.MarkHold(id, "aa", "bb", 1); err != nil {
 		t.Fatalf("hold: %v", err)
 	}

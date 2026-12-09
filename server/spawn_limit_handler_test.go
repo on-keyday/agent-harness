@@ -23,7 +23,7 @@ func limitFixture(t *testing.T, depth, max protocol.SpawnLimit, n int) (h *TaskH
 	for i := 0; i < n; i++ {
 		k := h.Tasks.Create("/r", "k", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, p), "",
 			protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-		h.Tasks.Assign(k, testRunnerID("R"), "/wt/k", nil, false)
+		h.Tasks.Assign(k, testRunnerID("R"), RunnerHost{}, "/wt/k", nil, false)
 		h.Tasks.Finish(k, 0, nil)
 		kids = append(kids, k)
 	}
@@ -166,7 +166,7 @@ func TestResumeRegrantCannotWidenAncestorLimit(t *testing.T) {
 	openRunner(t, h)
 	a := h.Tasks.Create("/r", "a", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{MaxDescendants: authority.LimitOf(1)}, "")
-	h.Tasks.Assign(a, testRunnerID("R"), "/wt/a", nil, false)
+	h.Tasks.Assign(a, testRunnerID("R"), RunnerHost{}, "/wt/a", nil, false)
 	h.Tasks.Finish(a, 0, nil)
 	r := h.Tasks.Create("/r", "r", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, a), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: delegHeld, Scope: authority.Scope{IDs: []string{a}}}, "")

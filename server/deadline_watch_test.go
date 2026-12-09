@@ -54,7 +54,7 @@ func TestDeadlineWatcherEndsAtDeadlineAndQueueTimeout(t *testing.T) {
 
 	// Added after the watcher started, so only a wake can tell it.
 	run := createBG(t, store, protocol.TaskKind_Interactive, RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: 300 * time.Millisecond}})
-	store.Assign(run, testRunnerID("r1"), "", nil, false)
+	store.Assign(run, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	queued := createBG(t, store, protocol.TaskKind_Interactive, RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour, QueueTimeout: 200 * time.Millisecond}})
 	select {
 	case wake <- struct{}{}:
@@ -72,7 +72,7 @@ func TestDeadlineWatcherEndsAtDeadlineAndQueueTimeout(t *testing.T) {
 func TestDeadlineWatcherStartupPassEndsExpiredHeld(t *testing.T) {
 	store := NewTaskStore()
 	id := createBG(t, store, protocol.TaskKind_Interactive, RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Millisecond}})
-	store.Assign(id, testRunnerID("r1"), "", nil, false)
+	store.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	store.MarkHold(id, testRunnerID("r1").Hex(), "hold1", time.Now().Add(time.Hour).UnixNano())
 	time.Sleep(5 * time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -88,7 +88,7 @@ func TestDeadlineWatcherStartupPassEndsExpiredHeld(t *testing.T) {
 func TestDeadlineWatcherIgnoresTerminal(t *testing.T) {
 	store := NewTaskStore()
 	id := createBG(t, store, protocol.TaskKind_Interactive, RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: 50 * time.Millisecond}})
-	store.Assign(id, testRunnerID("r1"), "", nil, false)
+	store.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	store.MarkFailed(id, "runner_disconnected")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

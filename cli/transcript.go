@@ -43,6 +43,8 @@ func transcriptStatusError(verb string, st protocol.TranscriptStatus, msg []byte
 		what += ": the task's runner is not connected (transcripts are read from it; none is kept on the server)"
 	case protocol.TranscriptStatus_RunnerUnsupported:
 		what += ": the task's runner predates transcripts; rebuild and restart it"
+	case protocol.TranscriptStatus_RunnerAmbiguous:
+		what += ": " + runnerAmbiguousText
 	}
 	if len(msg) > 0 {
 		what += ": " + string(msg)
@@ -106,41 +108,44 @@ type streamCtxReader struct {
 func (r streamCtxReader) Read(p []byte) (int, error) { return r.st.ReadContext(r.ctx, p) }
 
 // transcriptRoundTrip sends one request and reads the answer on its stream.
-func (c *Client) transcriptRoundTrip(ctx context.Context, verb string, req *protocol.TaskControlRequest, w io.Writer) (protocol.TranscriptResult, error) {
+// note is OtherRunnerNote when another runner answered, else "".
+func (c *Client) transcriptRoundTrip(ctx context.Context, verb string, req *protocol.TaskControlRequest, w io.Writer) (res protocol.TranscriptResult, note string, err error) {
 	resp, err := awaitTranscriptAnswer(ctx, verb, transcriptAnswerWait, func(ctx context.Context) (*protocol.TaskControlResponse, error) {
 		return c.RoundTripTaskControl(ctx, req)
 	})
 	if err != nil {
-		return protocol.TranscriptResult{}, err
+		return protocol.TranscriptResult{}, "", err
 	}
 	var r *protocol.TranscriptResponse
 	switch {
 	case resp.Kind != req.Header.Kind:
-		return protocol.TranscriptResult{}, fmt.Errorf("transcript %s: unexpected response kind %v", verb, resp.Kind)
+		return protocol.TranscriptResult{}, "", fmt.Errorf("transcript %s: unexpected response kind %v", verb, resp.Kind)
 	case req.Header.Kind == protocol.TaskControlKind_TranscriptList:
 		r = resp.TranscriptList()
 	default:
 		r = resp.TranscriptGet()
 	}
 	if r == nil {
-		return protocol.TranscriptResult{}, fmt.Errorf("transcript %s: empty response", verb)
+		return protocol.TranscriptResult{}, "", fmt.Errorf("transcript %s: empty response", verb)
 	}
 	if err := transcriptStatusError(verb, r.Status, nil); err != nil {
-		return protocol.TranscriptResult{}, err
+		return protocol.TranscriptResult{}, "", err
 	}
 	st := peer.WaitForBidirectionalStream(ctx, c.Transport(), trsf.StreamID(r.StreamId))
 	if st == nil {
-		return protocol.TranscriptResult{}, fmt.Errorf("transcript %s: stream %d not visible after the response", verb, r.StreamId)
+		return protocol.TranscriptResult{}, "", fmt.Errorf("transcript %s: stream %d not visible after the response", verb, r.StreamId)
 	}
 	defer st.CloseBoth()
 	if err := st.AppendData(true); err != nil {
-		return protocol.TranscriptResult{}, fmt.Errorf("transcript %s: half-close: %w", verb, err)
+		return protocol.TranscriptResult{}, "", fmt.Errorf("transcript %s: half-close: %w", verb, err)
 	}
-	return readTranscriptAnswer(verb, bufio.NewReaderSize(streamCtxReader{ctx, st}, 64<<10), w)
+	res, err = readTranscriptAnswer(verb, bufio.NewReaderSize(streamCtxReader{ctx, st}, 64<<10), w)
+	return res, otherRunnerNote(r.AnsweredBy), err
 }
 
 // TranscriptSessions lists the sessions the agents stored for the task's
-// working directory, and Message names any store that could not be read.
+// working directory. The note names any store that could not be read, and
+// says when another runner on the task's host answered (OtherRunnerNote).
 func (c *Client) TranscriptSessions(ctx context.Context, taskIDHex string) ([]protocol.TranscriptSession, string, error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
@@ -148,7 +153,7 @@ func (c *Client) TranscriptSessions(ctx context.Context, taskIDHex string) ([]pr
 	}
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_TranscriptList}}
 	req.SetTranscriptList(protocol.TranscriptListRequest{TaskId: tid})
-	res, err := c.transcriptRoundTrip(ctx, "ls", req, io.Discard)
+	res, note, err := c.transcriptRoundTrip(ctx, "ls", req, io.Discard)
 	if err != nil {
 		return nil, "", err
 	}
@@ -156,49 +161,52 @@ func (c *Client) TranscriptSessions(ctx context.Context, taskIDHex string) ([]pr
 	if b := res.Sessions(); b != nil {
 		rows = b.Sessions
 	}
-	return rows, string(res.Message), nil
+	return rows, joinNotes(note, string(res.Message)), nil
 }
 
-// TranscriptFiles lists the files one session is made of.
-func (c *Client) TranscriptFiles(ctx context.Context, taskIDHex, session string) ([]protocol.TranscriptFile, error) {
+// TranscriptFiles lists the files one session is made of. The note is
+// OtherRunnerNote when another runner on the task's host answered.
+func (c *Client) TranscriptFiles(ctx context.Context, taskIDHex, session string) ([]protocol.TranscriptFile, string, error) {
 	if err := CheckTranscriptNames(session, ""); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	body := protocol.TranscriptListRequest{TaskId: tid}
 	body.SetSession([]byte(session))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_TranscriptList}}
 	req.SetTranscriptList(body)
-	res, err := c.transcriptRoundTrip(ctx, "ls", req, io.Discard)
+	res, note, err := c.transcriptRoundTrip(ctx, "ls", req, io.Discard)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if b := res.Files(); b != nil {
-		return b.Files, nil
+		return b.Files, note, nil
 	}
-	return nil, nil
+	return nil, note, nil
 }
 
 // TranscriptGet writes one file of a session to w, as the agent stored it, or
-// the whole session as a tar when file is empty.
-func (c *Client) TranscriptGet(ctx context.Context, taskIDHex, session, file string, w io.Writer) error {
+// the whole session as a tar when file is empty. The note is OtherRunnerNote
+// when another runner on the task's host answered: it cannot go in w, which
+// holds the file's bytes alone.
+func (c *Client) TranscriptGet(ctx context.Context, taskIDHex, session, file string, w io.Writer) (string, error) {
 	if err := CheckTranscriptNames(session, file); err != nil {
-		return err
+		return "", err
 	}
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
-		return err
+		return "", err
 	}
 	body := protocol.TranscriptGetRequest{TaskId: tid}
 	body.SetSession([]byte(session))
 	body.SetFile([]byte(file))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_TranscriptGet}}
 	req.SetTranscriptGet(body)
-	_, err = c.transcriptRoundTrip(ctx, "get", req, w)
-	return err
+	_, note, err := c.transcriptRoundTrip(ctx, "get", req, w)
+	return note, err
 }
 
 // TranscriptSessionRow is one session as `transcript ls` prints it.
@@ -228,12 +236,15 @@ func TranscriptFileRow(f protocol.TranscriptFile) string {
 // that could not be read is named after the rows, never dropped silently.
 func TranscriptLsWith(ctx context.Context, c *Client, taskIDHex, session string, out io.Writer) error {
 	if session != "" {
-		fs, err := c.TranscriptFiles(ctx, taskIDHex, session)
+		fs, note, err := c.TranscriptFiles(ctx, taskIDHex, session)
 		if err != nil {
 			return err
 		}
 		for _, f := range fs {
 			fmt.Fprintln(out, TranscriptFileRow(f))
+		}
+		if note != "" {
+			fmt.Fprintln(out, "note: "+note)
 		}
 		return nil
 	}
@@ -253,8 +264,9 @@ func TranscriptLsWith(ctx context.Context, c *Client, taskIDHex, session string,
 	return nil
 }
 
-// TranscriptGetWith writes one file, or the session's tar, to out.
-func TranscriptGetWith(ctx context.Context, c *Client, taskIDHex, session, file string, out io.Writer) error {
+// TranscriptGetWith writes one file, or the session's tar, to out, and
+// returns the note TranscriptGet does.
+func TranscriptGetWith(ctx context.Context, c *Client, taskIDHex, session, file string, out io.Writer) (string, error) {
 	return c.TranscriptGet(ctx, taskIDHex, session, file, out)
 }
 
@@ -317,7 +329,14 @@ func TranscriptLs(ctx context.Context, peerCID objproto.ConnectionID, taskIDHex,
 	return transcriptDial(ctx, peerCID, func(c *Client) error { return TranscriptLsWith(ctx, c, taskIDHex, session, out) })
 }
 
-// TranscriptGetOut is `transcript get` for the CLI, on a fresh connection.
-func TranscriptGetOut(ctx context.Context, peerCID objproto.ConnectionID, taskIDHex, session, file string, out io.Writer) error {
-	return transcriptDial(ctx, peerCID, func(c *Client) error { return TranscriptGetWith(ctx, c, taskIDHex, session, file, out) })
+// TranscriptGetOut is `transcript get` for the CLI, on a fresh connection. A
+// note (OtherRunnerNote) goes to notes, since out holds the file's bytes.
+func TranscriptGetOut(ctx context.Context, peerCID objproto.ConnectionID, taskIDHex, session, file string, out, notes io.Writer) error {
+	return transcriptDial(ctx, peerCID, func(c *Client) error {
+		note, err := TranscriptGetWith(ctx, c, taskIDHex, session, file, out)
+		if note != "" {
+			fmt.Fprintln(notes, "note: "+note)
+		}
+		return err
+	})
 }

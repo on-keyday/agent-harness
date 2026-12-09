@@ -36,9 +36,14 @@ func (h *TaskHandler) handleGitQuery(conn ConnHandle, target gate.TaskPermit, re
 	if !ok {
 		return errResp(protocol.GitQueryStatus_NoSuchTask)
 	}
-	runner, ok := runnerOf(h, target, task)
-	if !ok || runner.Conn == nil {
+	// The task's runner, or the one runner on its host once that has
+	// restarted: the repo and its retained branch are the host's.
+	runner, answer := readRunnerOf(h, target, task)
+	switch answer {
+	case ReadOffline:
 		return errResp(protocol.GitQueryStatus_RunnerOffline)
+	case ReadAmbiguous:
+		return errResp(protocol.GitQueryStatus_RunnerAmbiguous)
 	}
 	if conn == nil {
 		slog.Error("git_query: nil client conn (programmer error)")
@@ -64,8 +69,9 @@ func (h *TaskHandler) handleGitQuery(conn ConnHandle, target gate.TaskPermit, re
 	}
 	go spliceBidiHalfClose(clientStream, runnerStream, taskIDHex)
 	return protocol.GitQueryResponse{
-		Status:   protocol.GitQueryStatus_Ok,
-		StreamId: uint64(clientStream.ID()),
+		Status:     protocol.GitQueryStatus_Ok,
+		StreamId:   uint64(clientStream.ID()),
+		AnsweredBy: answeredBy(answer),
 	}
 }
 

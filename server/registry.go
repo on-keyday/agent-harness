@@ -83,6 +83,11 @@ type RunnerEntry struct {
 	// One without it is never sent one: an unknown request type makes it drop
 	// the connection.
 	HostLogs bool
+	// IsolatedState: a profile of this runner passes --isolated-state to its
+	// agent wrapper (RunnerHello.isolated_state), so its agents' state is not
+	// the host's. Part of Host(): it keeps a read about a task that ran
+	// without isolation off a runner whose agents' stores are elsewhere.
+	IsolatedState bool
 	// Key is the enrolled Ed25519 key this connection authenticated with
 	// (AuthRole.runner). The gate admits no runner without one; nil only in
 	// test wiring that leaves RunnerHandler.AuthOf unset.
@@ -131,6 +136,53 @@ func (e *RunnerEntry) snapshot() RunnerEntry {
 	c := *e
 	c.ActiveTasks = maps.Clone(e.ActiveTasks)
 	return c
+}
+
+// RunnerHost is what a runner keeps across its own restarts, where its
+// Identity does not: the enrolled key it authenticates with, the hostname it
+// reports, and whether its agents' state is isolated. Two runners with equal
+// hosts read the same files for a task — the agent stores under their home,
+// the repo and its worktrees, their log — so either may answer a READ-ONLY
+// query about a task the other ran (ReadRunner). Nothing that writes or runs
+// anything is ever routed by it.
+type RunnerHost struct {
+	Key           ed25519.PublicKey
+	Hostname      string
+	IsolatedState bool
+}
+
+// Known reports whether h can match another runner at all: a runner without
+// an enrolled key (test wiring) or without a hostname matches none.
+func (h RunnerHost) Known() bool {
+	return len(h.Key) == ed25519.PublicKeySize && h.Hostname != ""
+}
+
+// Same reports whether o is a runner on the same host as h, by every field.
+func (h RunnerHost) Same(o RunnerHost) bool {
+	return h.Known() && o.Known() && h.Key.Equal(o.Key) && h.Hostname == o.Hostname && h.IsolatedState == o.IsolatedState
+}
+
+// hostKeyToWAL is h's key as a WAL record holds it; "" for none.
+func hostKeyToWAL(h RunnerHost) string {
+	if len(h.Key) == 0 {
+		return ""
+	}
+	return hex.EncodeToString(h.Key)
+}
+
+// hostFromWAL is the RunnerHost a task_assigned record holds. A key that does
+// not decode to a public key replays as none, which matches no runner.
+func hostFromWAL(ev WALEvent) RunnerHost {
+	h := RunnerHost{Hostname: ev.RunnerHostname, IsolatedState: ev.RunnerIsolated}
+	if raw, err := hex.DecodeString(ev.RunnerKey); err == nil && len(raw) == ed25519.PublicKeySize {
+		h.Key = ed25519.PublicKey(raw)
+	}
+	return h
+}
+
+// Host is the entry's RunnerHost.
+func (e RunnerEntry) Host() RunnerHost {
+	return RunnerHost{Key: e.Key, Hostname: e.Hostname, IsolatedState: e.IsolatedState}
 }
 
 // takes reports whether the runner's key binding admits taskID (hex): any
@@ -236,6 +288,12 @@ type Registry struct {
 	// connection wait for the old to be reaped would cost a full
 	// --ping-interval, which is the latency this whole change exists to remove.
 	byIdentity map[protocol.RunnerID]objproto.ConnectionID
+	// hosts remembers the RunnerHost of every identity registered since the
+	// server started, kept after the runner is gone: a request naming a
+	// runner that has since restarted (a host log) finds where it ran by it.
+	// At most maxRememberedHosts, oldest dropped first (hostOrder).
+	hosts     map[protocol.RunnerID]RunnerHost
+	hostOrder []protocol.RunnerID
 
 	OnAdd    func(RunnerEntry)                                // optional; called after Add inserts an entry.
 	OnRemove func(id objproto.ConnectionID, snap RunnerEntry) // optional; called after Remove deletes an entry.
@@ -246,8 +304,13 @@ func NewRegistry() *Registry {
 	return &Registry{
 		runners:    make(map[objproto.ConnectionID]*RunnerEntry),
 		byIdentity: make(map[protocol.RunnerID]objproto.ConnectionID),
+		hosts:      make(map[protocol.RunnerID]RunnerHost),
 	}
 }
+
+// maxRememberedHosts bounds Registry.hosts: one entry per runner process the
+// server has seen, so it grows by one with every runner restart.
+const maxRememberedHosts = 1024
 
 // ErrIdentityKeyMismatch: the identity is held by a live connection that
 // authenticated with a different runner key.
@@ -286,6 +349,7 @@ func (r *Registry) Add(e *RunnerEntry) (displaced objproto.ConnectionID, err err
 			displaced = prev
 		}
 		r.byIdentity[e.Identity] = e.ID
+		r.rememberHost(e.Identity, e.Host())
 	}
 	snapshot := e.snapshot()
 	onAdd := r.OnAdd
@@ -294,6 +358,93 @@ func (r *Registry) Add(e *RunnerEntry) (displaced objproto.ConnectionID, err err
 		onAdd(snapshot)
 	}
 	return displaced, nil
+}
+
+// rememberHost records rid's host for HostOf. Caller holds r.mu.
+func (r *Registry) rememberHost(rid protocol.RunnerID, h RunnerHost) {
+	if r.hosts == nil {
+		r.hosts = make(map[protocol.RunnerID]RunnerHost)
+	}
+	if _, ok := r.hosts[rid]; !ok {
+		r.hostOrder = append(r.hostOrder, rid)
+		if len(r.hostOrder) > maxRememberedHosts {
+			delete(r.hosts, r.hostOrder[0])
+			r.hostOrder = r.hostOrder[1:]
+		}
+	}
+	r.hosts[rid] = h
+}
+
+// HostOf is the host of runner identity rid as it registered, connected or
+// not, if it registered since the server started.
+func (r *Registry) HostOf(rid protocol.RunnerID) (RunnerHost, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	h, ok := r.hosts[rid]
+	return h, ok
+}
+
+// ReadAnswer is how ReadRunner found the runner a read-only query goes to.
+type ReadAnswer uint8
+
+const (
+	// ReadOffline: neither the named runner nor a runner on its host is
+	// connected; the query answers runner_offline.
+	ReadOffline ReadAnswer = iota
+	// ReadOwn: the named runner is connected and answers.
+	ReadOwn
+	// ReadOther: the named runner is not connected, and the one connected
+	// runner on its host (RunnerHost.Same) answers in its place.
+	ReadOther
+	// ReadAmbiguous: the named runner is not connected and more than one
+	// connected runner is on its host. None is asked: which of them reads the
+	// files the named one did is not the server's to guess.
+	ReadAmbiguous
+)
+
+// ReadRunner resolves the runner a READ-ONLY query naming runner rid is sent
+// to: rid's connection when it is connected, else the single connected
+// runner whose RunnerHost is the same as host (the host rid ran on, as its
+// caller recorded it). A runner restart mints a new identity, so without the
+// second step a task's transcripts, its retained branch and its runner's log
+// became unreadable the moment its runner restarted, while a runner on the
+// same host could read them all.
+//
+// Only reads may use this. A request that writes or runs anything (exec, a
+// port forward, a file push or delete, an agent open, a cancel) goes to rid
+// or nowhere: the other runner's agents are not the task's.
+func (r *Registry) ReadRunner(rid protocol.RunnerID, host RunnerHost) (RunnerEntry, ReadAnswer) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !rid.IsZero() {
+		if id, ok := r.byIdentity[rid]; ok {
+			if e, ok := r.runners[id]; ok && e.Conn != nil {
+				return e.snapshot(), ReadOwn
+			}
+		}
+	}
+	if !host.Known() {
+		return RunnerEntry{}, ReadOffline
+	}
+	var match *RunnerEntry
+	n := 0
+	for id, e := range r.runners {
+		// A displaced connection (its identity taken over by a reconnect)
+		// is on its way out and is not counted twice with its successor.
+		if e.Conn == nil || e.Identity.IsZero() || r.byIdentity[e.Identity] != id || !host.Same(e.Host()) {
+			continue
+		}
+		n++
+		match = e
+	}
+	switch n {
+	case 0:
+		return RunnerEntry{}, ReadOffline
+	case 1:
+		return match.snapshot(), ReadOther
+	default:
+		return RunnerEntry{}, ReadAmbiguous
+	}
 }
 
 // SetLink records how a connected runner is held: a dial record that adopted

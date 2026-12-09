@@ -32,7 +32,7 @@ func TestResumeConversationSurvivesWALReplay(t *testing.T) {
 		}
 	}
 	finish := func(id string) {
-		s.Assign(id, testRunnerID("r"), "/wt", nil, false)
+		s.Assign(id, testRunnerID("r"), RunnerHost{}, "/wt", nil, false)
 		s.Finish(id, 0, nil)
 	}
 
@@ -80,7 +80,7 @@ func TestResumeConversationSetBeforeOnCreate(t *testing.T) {
 	s := NewTaskStore()
 	grant := authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}
 	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, grant, "")
-	s.Assign(id, testRunnerID("r"), "/wt", nil, false)
+	s.Assign(id, testRunnerID("r"), RunnerHost{}, "/wt", nil, false)
 	s.Finish(id, 0, nil)
 
 	var seen, fired bool

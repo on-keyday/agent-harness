@@ -33,7 +33,7 @@ func newTranscriptServerFixture(t *testing.T, runnerServes bool) *transcriptFixt
 	})
 	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
-	h.Tasks.Assign(id, testRunnerID("R"), "/r/.harness-worktrees/"+id, nil, false)
+	h.Tasks.Assign(id, testRunnerID("R"), RunnerHost{}, "/r/.harness-worktrees/"+id, nil, false)
 	return &transcriptFixture{h: h, runner: rc, taskHex: id}
 }
 
