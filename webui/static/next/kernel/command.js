@@ -19,7 +19,8 @@ import { runVerbCommand, tokenize } from "./classic.js";
 // (structure_test.mjs, K2, checks the list against cmdline.js).
 const commandHarness = bridgeFor("command", [
   "actionList", "actionPut", "actionRemove", "awaitIdle", "awaitIdleKill", "awaitIdleList",
-  "awaitProgress", "cancel", "capsAuditText", "capsCatalog", "capsReachText", "capsWhatIfText",
+  "awaitProgress", "cancel", "capsAuditText", "capsCatalog", "capsReachText", "capsRequestDecide",
+  "capsRequestList", "capsWhatIfText",
   "credentialList", "credentialNew", "credentialRekey", "credentialRevoke", "execRunKill",
   "execRunList", "forwardKill", "help", "issueClose", "issueDecide", "issueEdit", "issueList",
   "issueNew", "issuePropose", "issueReopen", "issueRm", "issueShow", "list", "parseAuthority",

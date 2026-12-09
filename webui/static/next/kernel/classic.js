@@ -1,6 +1,6 @@
 // The classic scripts' functions, by name (architecture spec §4.7).
 //
-// next/index.html loads these ten files as classic <script>s, as the old page
+// next/index.html loads these eleven files as classic <script>s, as the old page
 // does. They only declare at load (reconnect.js:4 says so for its own; the
 // old page's harness_env.mjs loads all of them into a vm before main.js), and
 // a top-level `function` is a property of the global object, so each name
@@ -17,6 +17,7 @@ export const CLASSIC_FILES = {
   "notify_models.js": ["notifySeenTracker", "notifyIdLabel"],
   "board.js": ["boardSendDefaults", "boardMinSeq", "boardComposeReplyDefault", "boardRowRemoval", "boardPatternLabel", "boardComposeTarget", "boardSendRequest", "boardSendResultLine", "boardOpenTopicName", "boardRetainMeta", "boardOlderCursor", "boardFlushResultLine", "boardArchiveResultLine", "boardTimeLabel", "boardRetainButtonLabel", "boardRetainResultLine"],
   "task_models.js": ["taskNowModel", "programStatusLine", "taskLifecycleModel", "taskProgramModel", "stateBadgeColor", "paneAboutText", "paneStateBadge", "resumeRegrantFlags", "sessionScopeFields", "conditionKindForCaps", "conditionForOverride", "orderedRowsModel", "treeNodeProgress", "watcherWaitsFor", "taskEventBanner", "canArmProgress", "watchChoices", "watchArm", "canClearProgress", "runnerRowModel", "runnerTasks", "runnerStatusColor", "composeRecordOption", "composePtyOption", "composeLayoutOption", "composeBoxesFromTask", "recordDownloadName", "transcriptDownloadName", "transcriptSheetModel", "recordSheetModel", "scheduleRowModel", "scheduleDetailModel", "taskScheduleModel", "taskEventRefreshes", "scheduleZoneOptions", "composeScheduleTokens", "scheduleEventRefresher", "scheduleFailureLine", "composeTabModel", "composeFormFor", "composeTargetOptions", "composeTargetPick", "resolveTaskIdInput", "taskResumeActionsModel", "resumeArgsModel", "extraArgsLabel", "parseDurationMs", "msDurationStr", "resumeDialogDefaults", "capBig", "capHas", "capOr", "capXor", "composeAuthoritySummary", "findTaskFresh", "resumeDialogRequest", "taskIdDialogModel", "latestLoad", "credentialRowModel", "credentialIssueTokens", "credentialSecretModel", "scheduleFormFromCompose"],
+  "caps_request_models.js": ["capsRequestButtonLabel", "capsRequestGroups", "capsRequestActions", "capsRequestDecideTokens", "capsRequestEventLine", "capsRequestRefresher"],
   "issue_models.js": ["issueStateLabel", "issueActions", "issueRowModel", "issueDetailModel", "issueDecideRequest", "issueResumableTasks", "issueResumeRowLabel", "issueDeliverChoices", "issueNewTokens", "issueEditTokens", "taskIssueModel", "issueEventRefresher"],
   "admin_models.js": ["actionFormModel", "actionFormToObject", "actionFormRenameParam", "actionFormRemoveParam", "actionFormErrors", "actionFormSetElementIx", "actionFormSetElement", "actionRunModel", "actionRunValueSpecs", "conditionChecklistModel", "conditionFromChecklist", "forceStep", "enrollFormErrors", "dialFormErrors", "formatUtcMinute", "runnerKeyRowModel", "runnerDialRowModel"],
   "cmdline.js": ["runVerbCommand", "tokenize", "argsLine", "agentLabel", "interactiveClosedNotice", "cmdResultToastText"],
@@ -135,6 +136,13 @@ export const issueNewTokens = need("issueNewTokens");
 export const issueEditTokens = need("issueEditTokens");
 export const taskIssueModel = need("taskIssueModel");
 export const issueEventRefresher = need("issueEventRefresher");
+// caps_request_models.js
+export const capsRequestButtonLabel = need("capsRequestButtonLabel");
+export const capsRequestGroups = need("capsRequestGroups");
+export const capsRequestActions = need("capsRequestActions");
+export const capsRequestDecideTokens = need("capsRequestDecideTokens");
+export const capsRequestEventLine = need("capsRequestEventLine");
+export const capsRequestRefresher = need("capsRequestRefresher");
 // admin_models.js
 export const actionFormModel = need("actionFormModel");
 export const actionFormToObject = need("actionFormToObject");

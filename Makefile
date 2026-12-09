@@ -193,7 +193,7 @@ js-test: webui-build
 	              webui/static/delegation_test.mjs webui/static/spawn_limit_test.mjs \
 	              webui/static/record_test.mjs webui/static/transcript_test.mjs webui/static/reconnect_test.mjs \
 	              webui/static/schedule_test.mjs webui/static/clipboard_test.mjs webui/static/overview_test.mjs \
-	              webui/static/grant_condition_test.mjs webui/static/notify_test.mjs webui/static/lowbandwidth_test.mjs webui/static/issue_test.mjs \
+	              webui/static/grant_condition_test.mjs webui/static/notify_test.mjs webui/static/lowbandwidth_test.mjs webui/static/issue_test.mjs webui/static/caps_request_test.mjs \
 	              examples/memory-viewer/maplayout_test.mjs && \
 	  { test -n "$$(find webui/static/next -name '*_test.mjs')" || { echo "js-test: no webui/static/next tests found"; exit 1; }; } && \
 	  node --test $$(find webui/static/next -name '*_test.mjs' | sort); \

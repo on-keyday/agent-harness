@@ -8,7 +8,7 @@ import vm from "node:vm";
 import { STATIC } from "./source.mjs";
 
 export const CLASSIC_ORDER = [
-  "board.js", "task_models.js", "issue_models.js", "cmdline.js", "files.js", "graph.js",
+  "board.js", "task_models.js", "issue_models.js", "caps_request_models.js", "cmdline.js", "files.js", "graph.js",
   "reconnect.js", "lowbandwidth.js", "admin_models.js", "notify_models.js",
 ];
 

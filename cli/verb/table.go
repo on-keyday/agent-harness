@@ -2833,7 +2833,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "capsRequestList"},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/capsrequests.go:CapsRequestsModel"},
-			{Surface: WebUI, At: "webui/index.html#caps-requests-modal"},
+			{Surface: WebUI, At: "webui/static/next/manage/perms.js:CapsRequests"},
 		},
 		Notes: []string{
 			"the caps-request list: per task, each bit it asked for or was refused, pending / approved / rejected, how often, the refused request's kind and the task's reason. The operator sees every task; a task sees its own and those of the tasks it could `caps set`",
@@ -2850,7 +2850,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "capsRequestDecide"},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/capsrequests.go:CapsRequestsModel"},
-			{Surface: WebUI, At: "webui/index.html#caps-requests-modal"},
+			{Surface: WebUI, At: "webui/static/next/manage/perms.js:CapsRequests"},
 		},
 		Notes: []string{
 			"grant a task the bits it asked for (or was refused): a `caps set` adding them to its current caps, nothing else changed. Without --caps, every pending bit of that task; --caps may also name a bit rejected earlier",
@@ -2872,7 +2872,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "capsRequestDecide"},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/capsrequests.go:CapsRequestsModel"},
-			{Surface: WebUI, At: "webui/index.html#caps-requests-modal"},
+			{Surface: WebUI, At: "webui/static/next/manage/perms.js:CapsRequests"},
 		},
 		Notes: []string{
 			"refuse a task's pending request: nothing changes on the task, and the bit stays rejected -- later refusals of it are counted, never asked again (`caps approve --caps` still grants it). Without --caps, every pending bit of that task",

@@ -502,6 +502,20 @@ async function runVerbCommandDispatch(tokens, ctx) {
         out = (await ctx.harness.setCaps(req)).message;
         break;
       }
+      if (sub === "requests") {
+        // The caps-request list: cli's text. The 権限 dialog draws the same
+        // rows with approve / reject on each.
+        const b = parseOrHelp(ctx, tokens, {});
+        out = (await ctx.harness.capsRequestList({ json: !!b.flags.json })).text;
+        break;
+      }
+      if (sub === "approve" || sub === "reject") {
+        // A decision: parsed by the shared declaration, then again by the
+        // bridge into the typed action. approve is a caps set adding the bits.
+        parseOrHelp(ctx, tokens, {});
+        out = await ctx.harness.capsRequestDecide(tokens.slice(2), sub === "approve");
+        break;
+      }
       if (sub !== "set-parent") {
         // Everything else on `caps` is the catalog: every grantable
         // capability with the sentence saying what it gates, from the same

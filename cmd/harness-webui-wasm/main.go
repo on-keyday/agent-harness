@@ -148,6 +148,8 @@ func main() {
 		"issueRm":             js.FuncOf(harnessIssueRm),
 		"issueList":           js.FuncOf(harnessIssueList),
 		"issueShow":           js.FuncOf(harnessIssueShow),
+		"capsRequestList":     js.FuncOf(harnessCapsRequestList),
+		"capsRequestDecide":   js.FuncOf(harnessCapsRequestDecide),
 		"credentialNew":       js.FuncOf(harnessCredentialNew),
 		"credentialRekey":     js.FuncOf(harnessCredentialRekey),
 		"credentialList":      js.FuncOf(harnessCredentialList),
