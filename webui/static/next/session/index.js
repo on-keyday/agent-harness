@@ -1,9 +1,64 @@
 // The session unit (共有端末・chat・preview / grid・通知・記録).
 //
-// register() runs once the wasm bridge is ready (app.js). It fills this unit's
-// views (shell.registerView), provides its intents (intents.provide) and
-// contributes its command-line ctx keys (command.contribute) — architecture
-// spec §3, §4.6, §4.8, §4.10. Empty in phase 0: every view of this unit draws
-// as 「準備中」.
+// register() runs once the wasm bridge is ready (app.js). It claims the Go→JS
+// hooks this unit listens to, fills its views (terminal, notify, records),
+// provides its intents and contributes its command-line ctx key — architecture
+// spec §3, §4.5, §4.6, §4.8, §4.10.
+import { registerView } from "../kernel/shell.js";
+import { provide, invoke } from "../kernel/intents.js";
+import { contribute } from "../kernel/command.js";
+import { defineSlice, subscribe, getState } from "../kernel/store.js";
+import { TerminalView, installTerminal, showTerminal, reattach, openChatFor, resumeOneClick } from "./terminal.js";
+import { installChatHooks, chatTask } from "./stream.js";
+import { installPanes, openSessionPreview, openGridSet } from "./pane.js";
+import { openWatch } from "./watch.js";
+import { NotifyView, installNotify } from "./notify.js";
+import { RecordsView } from "./records.js";
+import { resumeTarget, resumeLabel, oneTapAvailable } from "./resume_model.js";
 
-export function register() {}
+// The two one-tap resume buttons' labels for every finished task, for the
+// detail (tasks) to draw: {[taskId]: {conversation, fresh, runner, any}}. The
+// destination rule (IA §5.2 D3) lives once, in resume_model.js; the buttons
+// invoke resumeOneClick(task, {conversation}) and the same rule picks it.
+const resumeLabels = defineSlice("session", "resumeLabels", {});
+
+function trackResumeLabels() {
+  let seen = -1;
+  const update = (s) => {
+    if (!s.snap || s.snap.seq === seen) return;
+    seen = s.snap.seq;
+    const out = {};
+    for (const t of s.snap.tasks || []) {
+      if (!oneTapAvailable(t)) continue;
+      const target = resumeTarget(t, s.snap.runners);
+      out[t.id] = { conversation: resumeLabel(true, target), fresh: resumeLabel(false, target), runner: target.runner, any: target.any };
+    }
+    resumeLabels.set(out);
+  };
+  subscribe(update);
+  update(getState());
+}
+
+export function register() {
+  installTerminal();
+  installChatHooks();
+  installPanes();
+  installNotify();
+  trackResumeLabels();
+
+  registerView("session", "terminal", TerminalView);
+  registerView("session", "notify", NotifyView);
+  registerView("session", "records", RecordsView);
+
+  provide("session", "showTerminal", (taskId, note) => showTerminal(taskId, note));
+  provide("session", "reattach", (taskId) => reattach(taskId));
+  provide("session", "openChatFor", (taskId, opts) => openChatFor(taskId, opts));
+  provide("session", "openSessionPreview", (taskId) => openSessionPreview(taskId));
+  provide("session", "openGridSet", (req) => openGridSet(req));
+  provide("session", "openWatchMenu", (taskId) => openWatch(taskId));
+  provide("session", "openRecords", (taskId) => invoke("navigate", "records", taskId));
+  provide("session", "openTranscripts", (taskId) => invoke("navigate", "records", taskId));
+  provide("session", "resumeOneClick", (task, opts) => resumeOneClick(task, opts));
+
+  contribute("session", { chatTaskID: () => chatTask.get() });
+}
