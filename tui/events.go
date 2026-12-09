@@ -127,6 +127,24 @@ type IssueEventMsg struct {
 	Event protocol.IssueStatusEvent
 }
 
+// CapsRequestEventMsg is one caps_requests.status event: a task's entries
+// changed. The list is re-read, not patched from it.
+type CapsRequestEventMsg struct {
+	Event protocol.CapsRequestStatusEvent
+}
+
+// SubscribeCapsRequestStatus mirrors SubscribeIssueStatus for caps_requests.status.
+func SubscribeCapsRequestStatus(ctx context.Context, c *cli.Client, program *tea.Program) {
+	subscribeAndStream(ctx, c, topics.CapsRequestsStatus(), program, func(payload []byte) tea.Msg {
+		var ev protocol.CapsRequestStatusEvent
+		if _, err := ev.Decode(payload); err != nil {
+			slog.Warn("decode caps request event", "err", err)
+			return nil
+		}
+		return CapsRequestEventMsg{Event: ev}
+	})
+}
+
 // SubscribeIssueStatus mirrors SubscribeTaskStatus for the issues.status topic.
 func SubscribeIssueStatus(ctx context.Context, c *cli.Client, program *tea.Program) {
 	subscribeAndStream(ctx, c, topics.IssuesStatus(), program, func(payload []byte) tea.Msg {

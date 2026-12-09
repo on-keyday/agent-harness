@@ -142,6 +142,7 @@ func main() {
 				go tui.SubscribeTaskStatus(runCtx, handle.C, program)
 				go tui.SubscribeRunnerStatus(runCtx, handle.C, program)
 				go tui.SubscribeIssueStatus(runCtx, handle.C, program)
+				go tui.SubscribeCapsRequestStatus(runCtx, handle.C, program)
 				go tui.SubscribeNotifications(runCtx, handle.C, program)
 				go tui.SubscribeConnStatus(runCtx, handle.C, program)
 				go tui.SubscribeForwardStatus(runCtx, handle.C, program)

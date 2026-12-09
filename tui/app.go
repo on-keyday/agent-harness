@@ -61,6 +61,11 @@ type App struct {
 	// issueListInFlight / issueListPending: one `issue ls` out at a time, a
 	// burst of issues.status events costs at most a second (requestIssueList).
 	issueListInFlight, issueListPending, issueListWarned bool
+	// capsRequests is the caps-request modal (J); the capsReq* flags are its
+	// list's one-in-flight state (requestCapsRequestList), and capsReqKnown
+	// says a list has answered, so the header prints a count, 0 included.
+	capsRequests                                                   CapsRequestsModel
+	capsReqInFlight, capsReqPending, capsReqWarned, capsReqKnown bool
 	notify                                               NotifyModel
 	cmdresult                                            CmdResultModel
 	cmdline                                              textinput.Model
@@ -467,6 +472,7 @@ func New(cfg Config) *App {
 		schedules:         NewSchedules(),
 		credentials:       NewCredentials(),
 		issues:            NewIssues(),
+		capsRequests:      NewCapsRequests(),
 		issueForm:         NewIssueForm(),
 		detail:            NewDetailPopup(),
 		notify:            NewNotify(),
@@ -671,7 +677,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.overview.IsOpen() {
 			a.rebuildOverview()
 		}
-		listCmd := tea.Batch(a.requestScheduleList(), a.requestIssueList())
+		listCmd := tea.Batch(a.requestScheduleList(), a.requestIssueList(), a.requestCapsRequestList())
 		if a.workspaceArmed {
 			a.workspaceArmed = false
 			return a, tea.Batch(listCmd, a.applyWorkspace(), a.advanceX11Restarts())
@@ -1336,6 +1342,10 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if strings.HasPrefix(msg.Verb, "issue ") && a.client != nil {
 			return a, tea.Batch(a.requestIssueList(), a.refreshSnapshot())
 		}
+		// An approval changed a task's caps (the snapshot) and the list.
+		if (msg.Verb == "caps approve" || msg.Verb == "caps reject") && a.client != nil {
+			return a, tea.Batch(a.requestCapsRequestList(), a.refreshSnapshot())
+		}
 		return a, nil
 	case ScheduleListMsg:
 		a.schedListInFlight = false
@@ -1355,6 +1365,11 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case IssueShowMsg:
 		a.onIssueShowMsg(msg)
 		return a, nil
+	case CapsRequestListMsg:
+		return a, a.onCapsRequestListMsg(msg)
+	case CapsRequestEventMsg:
+		// Re-read rather than patch: the event carries only the task's count.
+		return a, a.requestCapsRequestList()
 	case IssueEventMsg:
 		// Any issue event may change the list (a filing, an edit, a decision,
 		// a close, a removal): re-read it rather than patch rows from it.
@@ -2399,6 +2414,7 @@ func (a *App) View() string {
 		connectedTag = OKStyle.Render("CONNECTED")
 	}
 	head := fmt.Sprintf("harness-tui · %s · %s · %s", a.server, connectedTag, a.principal)
+	head += " · " + a.capsRequestHeader()
 	if a.lowBandwidthNow() {
 		head += " · low-bw"
 	}
@@ -2514,6 +2530,9 @@ func (a *App) View() string {
 	}
 	if a.issues.IsOpen() {
 		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.issues.ModalView(a.issueRmID))
+	}
+	if a.capsRequests.IsOpen() {
+		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.capsRequests.ModalView())
 	}
 	if a.runnerPicker.IsOpen() {
 		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.runnerPicker.View())

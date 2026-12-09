@@ -65,6 +65,8 @@ var appOverlays = []overlay{
 	// The issue list: the issue form and the authority picker are opened from
 	// it and drawn over it, so they come first.
 	{func(a *App) bool { return a.issues.IsOpen() }, (*App).inIssuesModal},
+	// The caps-request modal; its detail popup is drawn over it.
+	{func(a *App) bool { return a.capsRequests.IsOpen() }, (*App).inCapsRequestsModal},
 	{func(a *App) bool { return a.runnerPicker.IsOpen() }, (*App).inRunnerPicker},
 	{func(a *App) bool { return a.forwardPicker.IsOpen() }, (*App).inForwardPicker},
 	{func(a *App) bool { return a.watchPicker.IsOpen() }, (*App).inWatchPicker},
