@@ -124,6 +124,10 @@ test("the issue verbs dispatch through the bridge, and the page is told the list
   eq(tokens, [ID, "--proposal", "1", "--text", "hurry"]);
   const ls = await run("issue ls --json", { issueList: { rows: [], text: "[]" } });
   assert.equal(ls.out, "[]");
+  const st = await run("issue ls --state open,closed:dropped", { issueList: { rows: [], text: "" } });
+  eq(named(st.calls, "issueList")[0][1], { json: false, state: "open,closed:dropped" });
+  const badState = await run("issue ls --state done", { issueList: { rows: [], text: "" } });
+  assert.ok(badState.err && badState.err.includes("not an issue state"), `the grammar refuses a bad --state: ${badState.err}`);
   const close = await run(`issue close ${ID}`);
   eq(named(close.calls, "issueClose")[0].slice(1), [ID]);
   const bare = await run(`issue decide ${ID}`);

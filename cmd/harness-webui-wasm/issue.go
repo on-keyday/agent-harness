@@ -142,29 +142,59 @@ func issueRowJS(r protocol.IssueRow, now time.Time) map[string]any {
 	}
 }
 
-// harnessIssueList({json}) → Promise<{rows, text}>: text is what `issue ls`
-// (or --json) prints, rows the same list for the dialog.
+// harnessIssueList({json, state, query}) → Promise<{rows, text, chips, total}>.
+// state is `issue ls --state`'s word (verb.ParseIssueStateFilter; "" = all),
+// query the search box's words (cli.IssueRowMatches; "" = every row). text is
+// what `issue ls --state` (or --json) prints; rows are the rows both admit;
+// chips is one {state, count} per verb.IssueStateChoices, counted over the rows
+// the query admits, so a chip's count is the rows that chip would show; total
+// is the whole list answer.
 func harnessIssueList(this js.Value, args []js.Value) any {
-	asJSON := len(args) > 0 && args[0].Type() == js.TypeObject && args[0].Get("json").Truthy()
+	var opts js.Value
+	if len(args) > 0 && args[0].Type() == js.TypeObject {
+		opts = args[0]
+	}
+	str := func(k string) string {
+		if opts.IsUndefined() || opts.Get(k).Type() != js.TypeString {
+			return ""
+		}
+		return opts.Get(k).String()
+	}
+	a := verb.IssueLsAction{JSON: !opts.IsUndefined() && opts.Get("json").Truthy()}
+	query := str("query")
 	return issuePromise(func(c *cli.Client) (any, error) {
+		if w := str("state"); w != "" {
+			f, err := verb.ParseIssueStateFilter(w)
+			if err != nil {
+				return nil, fmt.Errorf("issue ls: --state: %w", err)
+			}
+			a.State = f
+		}
 		rows, err := c.IssueList(rootCtx)
 		if err != nil {
 			return nil, err
 		}
 		now := time.Now()
-		out := make([]any, 0, len(rows))
+		var text bytes.Buffer
+		if err := cli.IssueLsRender(&text, rows, a, now); err != nil {
+			return nil, err
+		}
+		matched := make([]protocol.IssueRow, 0, len(rows))
 		for _, r := range rows {
+			if cli.IssueRowMatches(r, query) {
+				matched = append(matched, r)
+			}
+		}
+		chips := make([]any, 0, 4)
+		for _, ch := range verb.IssueStateChoices() {
+			chips = append(chips, map[string]any{"state": ch.String(), "count": float64(len(verb.FilterIssueRows(matched, ch)))})
+		}
+		shown := verb.FilterIssueRows(matched, a.State)
+		out := make([]any, 0, len(shown))
+		for _, r := range shown {
 			out = append(out, issueRowJS(r, now))
 		}
-		var text bytes.Buffer
-		if asJSON {
-			if err := cli.IssueListJSON(&text, rows, now); err != nil {
-				return nil, err
-			}
-		} else {
-			cli.IssueListText(&text, rows, now)
-		}
-		return map[string]any{"rows": out, "text": text.String()}, nil
+		return map[string]any{"rows": out, "text": text.String(), "chips": chips, "total": float64(len(rows))}, nil
 	})
 }
 

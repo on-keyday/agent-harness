@@ -1,28 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { visibleIssueRows } from "./issues_model.js";
+import { issueListView } from "./issues_model.js";
 
-const rows = [
-  { id: "a", stateKind: "open" },
-  { id: "b", stateKind: "closed" },
-  { id: "c", stateKind: "running" },
-  { id: "d", stateKind: "closed" },
-];
+const data = {
+  rows: [{ id: "a", stateKind: "open" }],
+  chips: [{ state: "all", count: 4 }, { state: "open", count: 1 }, { state: "running", count: 1 }, { state: "closed", count: 2 }],
+  total: 4,
+};
 
-test("closed issues are hidden by default and counted", () => {
-  const r = visibleIssueRows(rows, false, "");
-  assert.deepEqual(r.shown.map((x) => x.id), ["a", "c"]);
-  assert.equal(r.closed, 2);
+test("the chips are the bridge's, in its order, the current one pressed", () => {
+  const v = issueListView(data, "open");
+  assert.deepEqual(v.chips.map((c) => `${c.state} ${c.count} ${c.pressed}`),
+    ["all 4 false", "open 1 true", "running 1 false", "closed 2 false"]);
+  assert.deepEqual(v.rows.map((r) => r.id), ["a"]);
+  assert.equal(v.note, "");
 });
 
-test("showClosed shows every row", () => {
-  assert.deepEqual(visibleIssueRows(rows, true, "").shown.map((x) => x.id), ["a", "b", "c", "d"]);
+test("a filter that admits nothing says how many it hid; an empty list says so", () => {
+  assert.equal(issueListView({ ...data, rows: [] }, "running").note, "一致する issue はありません(全 4 件)");
+  assert.equal(issueListView({ rows: [], chips: [], total: 0 }, "all").note, "no issues");
 });
 
-test("the open detail's row stays even when closed", () => {
-  assert.deepEqual(visibleIssueRows(rows, false, "d").shown.map((x) => x.id), ["a", "c", "d"]);
-});
-
-test("no rows", () => {
-  assert.deepEqual(visibleIssueRows(undefined, false, ""), { shown: [], closed: 0 });
+test("before the first answer: nothing, and no note", () => {
+  assert.deepEqual(issueListView(null, "all"), { chips: [], rows: [], note: "" });
 });

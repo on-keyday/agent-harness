@@ -369,7 +369,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "close": out = await ctx.harness.issueClose(b.args[0]); break;
         case "reopen": out = await ctx.harness.issueReopen(b.args[0]); break;
         case "rm": out = await ctx.harness.issueRm(b.args[0]); break;
-        case "ls": out = (await ctx.harness.issueList({ json: !!b.flags.json })).text; break;
+        case "ls": out = (await ctx.harness.issueList({ json: !!b.flags.json, state: b.flags.state || "" })).text; break;
         case "show": out = (await ctx.harness.issueShow(b.args[0], { json: !!b.flags.json })).text; break;
         default: throw new Error(`issue: unknown sub-verb ${tokens[1]}`);
       }

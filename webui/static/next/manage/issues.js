@@ -21,7 +21,7 @@ import { useSlice, useStore } from "../kernel/use_store.js";
 import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueEventRefresher, scheduleFailureLine } from "../kernel/classic.js";
 import { Check } from "./authority.js";
 import { harness } from "./bridge.js";
-import { visibleIssueRows } from "./issues_model.js";
+import { issueListView } from "./issues_model.js";
 import { report, spawnDefaults, spawnFlags, capDefs, scopeSpec } from "./state.js";
 import { authoritySummary } from "./caps_model.js";
 import { MasterDetail, ListHead, Loading, useLoad, useTaskLines } from "./screen.js";
@@ -44,17 +44,40 @@ function useReloadOn(reload) {
 const fail = (verb, id, e) => scheduleFailureLine(verb, id, e);
 const stateTone = (kind) => (kind === "open" ? "warn" : kind === "closed" ? "muted" : "info");
 
+// The search box asks the bridge again once typing pauses: the words are
+// matched in Go (cli.IssueRowMatches), as the state chips are filtered there.
+function useSettled(value, ms) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return settled;
+}
+
+// IssueList: the state chips (all / open / running / closed, the words
+// `issue ls --state` takes, each with its count) and the search box (title,
+// id prefix, repo; words separated by spaces must all match) above the rows.
 function IssueList({ current }) {
-  const st = useLoad(() => harness.issueList({}), []);
+  const [state, setState] = useState("all");
+  const [text, setText] = useState("");
+  const query = useSettled(text, 200);
+  const st = useLoad(() => harness.issueList({ state, query }), [state, query]);
   useReloadOn(st.reload);
-  const [showClosed, setShowClosed] = useState(false);
-  const { shown: rows, closed } = visibleIssueRows(st.data && st.data.rows, showClosed, current);
+  const { chips, rows, note } = issueListView(st.data, state);
   return html`<div>
     <${ListHead} title="Issues" count=${st.data ? rows.length : undefined}
       onNew=${() => invoke("navigate", "compose", "issue")} onReload=${st.reload} />
+    <div class="manage-list-filter">
+      <input class="manage-search" type="search" placeholder="検索 / id(空白区切りで AND)" value=${text}
+        aria-label="issue を検索" onInput=${(e) => setText(e.currentTarget.value)} />
+      <div class="manage-chips" role="group" aria-label="状態で絞り込み">
+        ${chips.map((c) => html`<${Button} key=${c.state} size="sm" pressed=${c.pressed}
+          title=${`issue ls --state ${c.state}`} onClick=${() => setState(c.state)}>${c.state} ${c.count}<//>`)}
+      </div>
+    </div>
     <${Loading} st=${st} />
-    ${st.data && !rows.length ? html`<p class="manage-note">${closed ? "open な issue はありません" : "no issues"}</p>` : null}
-    ${closed ? html`<div class="manage-list-filter"><${Button} size="sm" variant="ghost" onClick=${() => setShowClosed((v) => !v)}>${showClosed ? "閉じた issue を隠す" : `閉じた ${closed} 件を表示`}<//></div>` : null}
+    ${note ? html`<p class="manage-note">${note}</p>` : null}
     <div class="manage-list">
       ${rows.map((r) => {
         const m = issueRowModel(r);
