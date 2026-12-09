@@ -165,6 +165,7 @@ func (m *IssueFormModel) OpenIssueNew(repo string) {
 	m.text(issueLblKey, "dedup key (optional)", 4096, "")
 	m.text(issueLblRepo, "repo the task will work in", 4096, repo)
 	m.text(issueLblAgent, "agent (default: the server's)", 64, "")
+	m.text(issueLblArgs, "the agent's args, shell-quoted (kept with the issue)", 0, "")
 	for i := 1; i <= issueNewProposals; i++ {
 		m.text(fmt.Sprintf("%s %d", issueLblProposal, i), "a way to fix it (optional)", 0, "")
 	}
@@ -177,11 +178,13 @@ func (m *IssueFormModel) OpenIssueEdit(d protocol.IssueDetail) {
 	m.was = map[string]string{
 		issueLblTitle: string(d.Row.Title), issueLblBody: string(d.Body),
 		issueLblRepo: string(d.Row.Repo), issueLblAgent: string(d.Agent),
+		issueLblArgs: cli.ShellQuoteArgs(d.AgentArgs.AsStrings()),
 	}
 	m.text(issueLblTitle, "", 4096, m.was[issueLblTitle])
 	m.text(issueLblBody, "", 0, m.was[issueLblBody])
 	m.text(issueLblRepo, "", 4096, m.was[issueLblRepo])
 	m.text(issueLblAgent, "", 64, m.was[issueLblAgent])
+	m.text(issueLblArgs, "the agent's args, shell-quoted (empty clears them)", 0, m.was[issueLblArgs])
 	m.finish()
 }
 
@@ -219,7 +222,11 @@ func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority, t
 		issueAgent = "none: a resumed task's own"
 	}
 	m.text(issueLblAgent, "empty: the issue's agent ("+issueAgent+")", 64, "")
-	m.text(issueLblArgs, "agent args for this run, shell-quoted (e.g. --model o3)", 0, "")
+	argsHint := "agent args for this run, shell-quoted (e.g. --model o3)"
+	if ia := d.AgentArgs.AsStrings(); len(ia) != 0 {
+		argsHint = "empty: the issue's (" + cli.ShellQuoteArgs(ia) + ") with its agent; \"\" = none"
+	}
+	m.text(issueLblArgs, argsHint, 0, "")
 	m.rows = append(m.rows, issueFormRow{kind: issueRowDeliver, label: issueLblDeliver})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowAuthority, label: issueLblAuth})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowMode, label: issueLblMode})
@@ -357,9 +364,15 @@ func (m *IssueFormModel) Check() error {
 		if strings.TrimSpace(m.value(issueLblTitle)) == "" {
 			return errors.New("a title is required")
 		}
+		if _, err := m.agentArgs(); err != nil {
+			return err
+		}
 	case issueFormEdit:
 		if len(m.changed()) == 0 {
 			return errors.New("nothing changed")
+		}
+		if _, err := m.agentArgs(); err != nil {
+			return err
 		}
 		if _, ok := m.changed()[issueLblTitle]; ok && strings.TrimSpace(m.value(issueLblTitle)) == "" {
 			return errors.New("the title cannot be emptied")
@@ -451,6 +464,7 @@ func (m *IssueFormModel) NewAction() verb.IssueNewAction {
 	if b := m.value(issueLblBody); b != "" {
 		a.Body, a.BodyPresent = b, true
 	}
+	a.ExtraArgs, _ = m.agentArgs()
 	for i := 1; i <= issueNewProposals; i++ {
 		if p := strings.TrimSpace(m.value(fmt.Sprintf("%s %d", issueLblProposal, i))); p != "" {
 			a.Proposals = append(a.Proposals, p)
@@ -466,6 +480,13 @@ func (m *IssueFormModel) EditAction() verb.IssueEditAction {
 	a := verb.IssueEditAction{ID: m.id, Title: ch[issueLblTitle], Repo: ch[issueLblRepo], Agent: ch[issueLblAgent]}
 	if b, ok := ch[issueLblBody]; ok {
 		a.Body, a.BodyPresent = b, true
+	}
+	if _, ok := ch[issueLblArgs]; ok {
+		// The row replaces the whole list; emptied, it clears it (`--agent-arg ""`).
+		a.ExtraArgs, _ = m.agentArgs()
+		if len(a.ExtraArgs) == 0 {
+			a.ExtraArgs = []string{""}
+		}
 	}
 	return a
 }
