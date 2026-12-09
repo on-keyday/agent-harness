@@ -28,6 +28,11 @@
   min-width: 0;
 }
 
+.data-bar .kit-btn,
+.data-actions .kit-btn {
+  min-width: 2.75rem;
+}
+
 .data-actions {
   display: flex;
   flex-wrap: wrap;
