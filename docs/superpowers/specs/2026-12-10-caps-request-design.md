@@ -2,10 +2,12 @@
 
 Date: 2026-12-10. Line references are to `925d7af4`.
 
-Status: **IMPLEMENTED on the task branch, not landed.** D1–D4 are the
-operator's (issue 420c7cb1's decision). The rows marked Claude have not been
-shown to the operator. The second run was told to take this spec, not the
-issue's proposal 0, as its source; where the two differ is Open question 1.
+Status: **LANDED** (`e50a5ecc`); **amended 2026-12-10** by issue 81076d10
+(D6, D11, D15–D17: the list shows pending entries by default, decided entries
+expire, a task withdraws, a decider forgets). D1–D4 and D15–D17 are the
+operator's. The rows marked Claude have not been shown to the operator. The
+second run was told to take this spec, not the issue's proposal 0, as its
+source; where the two differ is Open question 1.
 
 ## Why
 
@@ -79,15 +81,18 @@ A design that meets the goals but does this has failed:
 | D3 | A refusal records **one bit: the weakest of the failing clause's `AnyOf`**, not `Report`. "Weakest" is read as the order of implication within a family (`authority.Clause.Least`, `authority/least.go`): attach view→`exec_view`, cowrite→`exec_cowrite`; `resume\|resume_exact`→`resume_exact`; ListFiles→`file_read`; issue read→`issue_edit`. Two pairs have no implication order (`exec_run`/`action_admin`, `record_persist`/`record_delete`); for them it is the bit `Report` already names. A refusal raised on a later requirement (`authority.Later`: board reach, unbind) records its `Report`, which is a single bit for every PermissionDenied one. | operator for "AnyOf's least one bit, not Report"; Claude for reading "least" as weakest rather than lowest-numbered (F3) |
 | D4 | Consent fatigue from a compromised task is answered by merging repeats per bit, capping the count, and never granting automatically. | operator, 2026-12-10 |
 | D5 | The record is keyed by **(task, bit)**: one entry per pair. A repeat — a request or a refusal — increments `count`, sets `last_at`, ORs its source into `sources` (`requested`, `denied`), and keeps the latest `reason` and the latest refused kind. | Claude |
-| D6 | States: `pending` → `approved` \| `rejected`. **A rejected entry stays rejected**: a later refusal of the same bit increments its count and does not reopen it; a request for it answers `rejected`. `approve` also applies to a rejected entry. An approved entry reopens to `pending` only when the task no longer holds the bit (someone removed it) and is refused for it again. | Claude |
+| D6 | States: `pending` → `approved` \| `rejected`. **A rejected entry stays rejected** while it is kept: a later refusal of the same bit increments its count and does not reopen it; a request for it answers `rejected`. `approve` also applies to a rejected entry. An approved entry reopens to `pending` only when the task no longer holds the bit (someone removed it) and is refused for it again. **Amended:** a decided entry is kept `CapsRequestRejectedKeep` (30 days) / `CapsRequestApprovedKeep` (90 days) after it was decided (`decided_at`), then removed; the next refusal of the bit makes a new pending entry, even if no read has swept the old one yet. Before that, forget (D17) removes it. Sticky still holds for the keep period, which is what D4 needs; keeping the record and showing it are separate (D15). | Claude; the keep periods and the removal: operator, 2026-12-10 (issue 81076d10) |
 | D7 | Bounds: at most **8 pending entries per task** and **256 entries server-wide**. When the server-wide list is full the oldest decided entry is evicted; when only pending entries remain, the new pair is not stored and a server-wide `dropped` counter increments (shown on the list header). Past the per-task bound, a request answers `too_many` and a refusal is counted in that task's `dropped`. | Claude |
 | D8 | Who: **filing** is any task, for itself only (no bit: it writes the caller's own entries, as `progress_set`). The operator cannot file. **Deciding** is `RequireRegrant` on the entry's task — the operator, or a task that could `caps set` it (F4) — answered `not_found` otherwise, as `caps set` is. **Listing**: the operator sees every entry; a task sees its own and those of tasks it could decide. | Claude |
 | D9 | Approving is `caps set` with `caps = current \| approved bits` and nothing else present, run through `handleSetCaps`'s own path (now `applySetCaps`, the answer left to the caller): the operator's update unattenuated, a task's through `grantFor`, credential-masked bits refused, the caps-set authority source of that caller. `grantFor` CLAMPS a task's caps to what it may delegate rather than refusing, so an approval by a regranter whose bound does not cover a bit — of the request or of the task's existing caps — would write a narrower set; the approval therefore checks `u.To.Caps ⊇ current \| bits` before writing and answers `set_caps_refused` naming the missing bits, and the entry stays pending. | Claude |
 | D10 | `reason`: at most 500 code points, refused and never cut; on the request's payload stream (F5). Every surface shows it fenced as written by the task. | Claude |
-| D11 | Persistence: `<data-dir>/caps_requests.json`, as issues (F6); a file it cannot read stops the server. Written on every change a reader sees (a new entry, a state, a source, a reason); a repeat that only counts rides the next such write, so a crash can lose counts, never a state. An entry whose task is pruned is removed on the next read (`List`, and before a full list evicts) rather than by a prune hook: `PruneFn` reports counts, not ids, and the sweep also covers the age sweep. | Claude |
+| D11 | Persistence: `<data-dir>/caps_requests.json`, as issues (F6); a file it cannot read stops the server. Written on every change a reader sees (a new entry, a state, a source, a reason); a repeat that only counts rides the next such write, so a crash can lose counts, never a state. An entry whose task is pruned is removed on the next read (`List`, and before a full list evicts) rather than by a prune hook: `PruneFn` reports counts, not ids, and the sweep also covers the age sweep. **Amended:** the same sweep removes the decided entries past their keep period (D6); `decided_at` is in the file, and a file written before it reads `last_at` in its place. | Claude; the expiry: operator, 2026-12-10 (issue 81076d10) |
 | D12 | What records: every PermissionDenied sent to a **task identity** (agent or credential) from either encoder (F1). Not recorded: the operator's refusals; answers that are not PermissionDenied (`not_found` / out-of-reach, `RecordNotPermitted`, exec kill's `not_found`), because those answers exist so a refusal says nothing about the target, and a record visible to a regranter would undo that. Known imprecision carried over: a board-reach refusal on a `tree.<X>` topic reports `board_peer` although no bit opens that topic (`authority/need.go:351-353`), so the entry asks for a bit that would not help. Recorded, not fixed here. | Claude |
 | D13 | Visibility: the list verb, plus a pending count on the TUI header (`caps-req N (J)`) and the new WebUI's 権限 card title, both from the list, refreshed by `caps_requests.status` (TUI) and with each snapshot (new WebUI). No `ls` field. The old WebUI page gets the verbs on its command line only: it is frozen to bug fixes while both pages run (operator, 2026-12-09, recorded in `webui/static/next/kernel/ratchet_test.mjs`, whose raw-DOM baselines a new dialog would break). | Claude, within the operator's freeze |
 | D14 | PermissionDeniedResponse gains `recorded_cap :Capability` (appended): the bit that was recorded, 0 when nothing was (operator caller, entry rejected, bound reached). The agent's remedy text (`cli/capability_error.go`) says the refusal was recorded for the operator and names `caps request --caps <bit> --reason …` to add a reason, in place of the `chat.operator` instruction; when `recorded_cap` is 0 it keeps today's text. | Claude |
+| D15 | The default list is the **pending** entries — `caps requests`, the TUI `J` modal, the new WebUI 権限 card — headed by the count of every state, zero included. `--all` (TUI `v`, WebUI 決定済みも) adds the approved and rejected ones, each with `decided=… expires=in …`. The filter is client-side, one function (`cli.CapsRequestShown`); the list request is unchanged. | operator, 2026-12-10 (issue 81076d10); client-side filtering: Claude |
+| D16 | **Withdraw**: `caps request --withdraw --caps BITS` removes the calling task's OWN pending entries, never a decided one (that would reset a rejection). | operator, 2026-12-10 |
+| D17 | **Forget**: `caps requests --forget TASK [--need BITS]` deletes a task's entries in any state (all of them without `--need`), so the next refusal asks again. Same authority as approve (D8: `RequireRegrant`). TUI `f`, WebUI 忘れる. | operator, 2026-12-10 |
 
 ## Wire
 
@@ -107,7 +112,10 @@ As landed in `runner/protocol/message.bgn` (the schema is authoritative):
   rows[] }`, a row `{ task_id, bit, entry_state, from_request :u1, from_denial
   :u1, count, first_at, last_at, last_kind, task_dropped, reason }`.
 - `CapsRequestDecideRequest { task_id, caps (0 = every pending entry), approve
-  :u1 }`.
+  :u1, action }` — `action` (`decide | withdraw | forget`, D16/D17) appended,
+  not taken from the reserved bits, so an old server reads a forget as
+  undecodable rather than as a reject. Status `nothing_to_forget` appended.
+- `CapsRequestRow.decided_at` appended (D6); 0 while pending.
 - `CapsRequestStatusEvent { kind = caps_request_changed, task_id, ts, pending
   }` on `caps_requests.status`, to the subscribers whose list shows the task.
 - `PermissionDeniedResponse.recorded_cap` (D14).
@@ -144,11 +152,11 @@ As landed in `runner/protocol/message.bgn` (the schema is authoritative):
 
 | Surface | Entry points |
 |---|---|
-| CLI | `caps request --caps BITS [--reason TEXT]` (a task's verb; CLI and MCP only — the TUI and WebUI speak as the operator, answered `operator`), `caps requests [--json]`, `caps approve <task> [--caps BITS]`, `caps reject <task> [--caps BITS]` |
-| TUI | `J` modal (`tui/capsrequests.go`): `a` approve bit, `A` approve the task's pending bits, `x` reject bit, `d` detail with the reason; header `caps-req N (J)`; the three operator verbs on the command line |
-| WebUI (new) | the 権限 screen's caps-request card (`webui/static/next/manage/perms.js:CapsRequests`): per-bit 承認 / 却下, 全部承認 per task, the count in the title; the three verbs on the command input |
+| CLI | `caps request --caps BITS [--reason TEXT \| --withdraw]` (a task's verb; CLI and MCP only — the TUI and WebUI speak as the operator, answered `operator`), `caps requests [--all] [--json] [--forget TASK [--need BITS]]`, `caps approve <task> [--caps BITS]`, `caps reject <task> [--caps BITS]` |
+| TUI | `J` modal (`tui/capsrequests.go`): pending only, `v` all; `a` approve bit, `A` approve the task's pending bits, `x` reject bit, `f` forget bit, `d` detail with the reason and the expiry; header `caps-req N (J)`; the three operator verbs on the command line |
+| WebUI (new) | the 権限 screen's caps-request card (`webui/static/next/manage/perms.js:CapsRequests`): pending only, 決定済みも for all; per-bit 承認 / 却下 / 忘れる, 全部承認 per task, the count in the title; the three verbs on the command input |
 | WebUI (old) | the three verbs on the command input only (D13) |
-| wasm bridge | `capsRequestList`, `capsRequestDecide` (the decision parsed by the verb table's grammar) |
+| wasm bridge | `capsRequestList({json, all})`, `capsRequestDecide`, `capsRequestForget` (decision and forget parsed by the verb table's grammar) |
 | MCP | `caps_request`, `caps_requests`, `caps_approve`, `caps_reject` (`cmd/harness-cli/testdata/mcp_tools_golden.json`) |
 | refusal text, skills, docs | D14 remedy; `harness-cli` skill "Asking for a capability you lack"; `supervising-workers` "Your workers' caps requests are yours to answer too"; `docs/capabilities.md#caps-requests`; `docs/tui.md` |
 
@@ -175,6 +183,17 @@ Every row of Decisions is implemented. Verified:
   after the rejection a repeat refusal and a repeat request leave it rejected
   (count 3, nothing pending).
 
+Amendment (issue 81076d10), verified the same way: remote Go tests over
+`./...`, `make js-test`, `scripts/wire-skew-check.sh`, and on a dummy harness
+a task withdrawing its own pending `file_read` (a second withdraw answers
+`nothing_to_forget`); the operator's `caps requests` hiding a rejected
+`host_log` while counting it, `--all` showing it with `expires=in 30d`, a
+repeat refusal leaving it rejected, `--forget` deleting it and the next
+refusal making it pending again; the TUI's `J` / `v` / `d` / `f`; the new
+WebUI card's 却下, 決定済みも and 忘れる. That walk found `caps request`
+missing `caps_request_decide` from its declared Sends (fixed). Not live: the
+expiry itself (30 / 90 days), covered by the store tests with a moved clock.
+
 ## Open questions (for the operator)
 
 1. **Proposal 0 differs from this spec.** The second run's prompt carried
@@ -195,9 +214,9 @@ Every row of Decisions is implemented. Verified:
      applies directly; the dialog is still the way to grant with a narrower
      scope);
    - a frequency cap (here: the per-pair merge and the two size bounds).
-2. **Rejected is sticky (D6).** The alternative is to reopen a rejected entry
-   after N more refusals; D6 chooses never, because a reopen on repetition is
-   the loop D4 exists to stop.
+2. ~~**Rejected is sticky (D6).**~~ Answered by issue 81076d10: sticky for 30
+   days after the rejection, never reopened on repetition, and forget (D17)
+   for the operator who wants the next refusal to ask again.
 
 ## Testing
 
