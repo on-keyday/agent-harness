@@ -473,7 +473,7 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.CapsRequests}, Scope: scopeGlobal, Do: (*App).onCapsRequests, Short: "J caps requests",
 		Long: "the caps-request list (modal): pending bits tasks asked for or were refused (v adds the approved and rejected ones). a approves the selected bit (a caps set adding it, nothing else), A every pending bit of that task, x rejects it, f forgets it in any state (the next refusal asks again), d detail with the task's reason"},
 	{Keys: []string{mainKeys.Issues}, Scope: scopeGlobal, Do: (*App).onIssues, Short: "Y issues",
-		Long: "the issue list (modal): file one (N), decide one (enter: pick a proposal and/or type text — this STARTS a task), edit (E), propose (p), close (c), reopen (r), delete (x), detail (d)"},
+		Long: "the issue list (modal): file one (N), decide one (enter: pick a proposal and/or type text — this STARTS a task), edit (E), propose (p), close (c), reopen (r), delete (x), detail (d); s steps the state filter, R the repo filter (all, then each repo listed), g groups the rows under one heading per repo"},
 	{Keys: []string{mainKeys.Help}, Scope: scopeGlobal, Long: "this key list"},
 	{Keys: []string{mainKeys.Quit}, Scope: scopeGlobal, Long: "quit"},
 }

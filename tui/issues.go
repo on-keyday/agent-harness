@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -27,13 +29,21 @@ type IssuesModel struct {
 	focused  bool
 	width    int
 	w, h     int // the screen, for the modal box
-	// all is the list answer; filter (the s key) picks the rows shown, and
+	// all is the list answer; filter (the s key) and repo (the R key, a repo
+	// word or "" for every repo) pick the rows shown, and grouped (the g key)
+	// lists them under one heading per repo (verb.GroupIssueRowsByRepo).
 	// rows[i] is the full IssueRow for table row i, mirrored for the keys
-	// (which act on the full 32-hex id).
-	all    []protocol.IssueRow
-	filter verb.IssueStateFilter
-	rows   []protocol.IssueRow
-	now    func() time.Time
+	// (which act on the full 32-hex id); a heading row is a zero IssueRow
+	// with header[i] its text, and the cursor never rests on one
+	// (skipHeader), so SelectedRow only ever sees an issue.
+	all     []protocol.IssueRow
+	filter  verb.IssueStateFilter
+	repo    string
+	grouped bool
+	rows    []protocol.IssueRow
+	header  []string
+	shown   int // issues among rows (headings not counted)
+	now     func() time.Time
 }
 
 // issueWideMinWidth is the panel width from which Repo and Filed join the
@@ -119,12 +129,12 @@ func (m *IssuesModel) ModalView(rmID string) string {
 		foot = issueRmPrompt(rmID)
 	}
 	head := FocusedStyle.Render("Issues") + "  " + MutedStyle.Render(m.filterLine())
-	body := head + "\n" + m.table.View() + "\n" + MutedStyle.Render(foot)
+	body := head + "\n" + m.headerLines(m.table.View()) + "\n" + MutedStyle.Render(foot)
 	switch {
 	case len(m.all) == 0:
 		body = head + "\n" + MutedStyle.Render("no issues — N files one") + "\n" + MutedStyle.Render(foot)
-	case len(m.rows) == 0:
-		body = head + "\n" + MutedStyle.Render("none in state "+m.filter.String()+" — s shows the next state") + "\n" + MutedStyle.Render(foot)
+	case m.shown == 0:
+		body = head + "\n" + MutedStyle.Render("none match state: "+m.filter.String()+" · repo: "+m.repoLabel()+" — s / R show the next") + "\n" + MutedStyle.Render(foot)
 	}
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(body)
 }
@@ -151,6 +161,7 @@ func (m *IssuesModel) SetSize(w, h int) {
 		m.table.SetCursor(0)
 		m.table.MoveDown(cursor)
 	}
+	m.skipHeader(+1)
 }
 
 // SetRows takes the issues of a list answer. The order is the server's.
@@ -159,10 +170,35 @@ func (m *IssuesModel) SetRows(rs []protocol.IssueRow) {
 	m.applyFilter()
 }
 
-// filterLine is the modal's heading beside "Issues": the state filter and
-// how many of the issues it shows. Every count is printed, 0 included.
+// filterLine is the modal's heading beside "Issues": the state and repo
+// filters, how many of the issues they show, and the keys that change them.
+// Every count is printed, 0 included.
 func (m *IssuesModel) filterLine() string {
-	return fmt.Sprintf("state: %s · %d of %d · s next state", m.filter, len(m.rows), len(m.all))
+	group := "g group by repo"
+	if m.grouped {
+		group = "g ungroup"
+	}
+	return fmt.Sprintf("state: %s · repo: %s · %d of %d · s next state · R next repo · %s", m.filter, m.repoLabel(), m.shown, len(m.all), group)
+}
+
+func (m *IssuesModel) repoLabel() string {
+	if m.repo == "" {
+		return verb.IssueStateAll
+	}
+	return cli.IssueOneLine(m.repo)
+}
+
+// action is the list the modal shows, as `issue ls` flags would name it: the
+// state filter and the repo filter (verb.IssueLsAction.Admits).
+func (m *IssuesModel) action() verb.IssueLsAction {
+	a := verb.IssueLsAction{State: m.filter}
+	if m.repo != "" {
+		a.Repos = []string{m.repo}
+	}
+	if m.grouped {
+		a.Group = verb.IssueGroupRepo
+	}
+	return a
 }
 
 // NextFilter is the s key: the next of verb.IssueStateChoices (all → open →
@@ -171,16 +207,124 @@ func (m *IssuesModel) NextFilter() {
 	m.filter = m.filter.Next()
 	m.applyFilter()
 	m.table.SetCursor(0)
+	m.skipHeader(+1)
 }
 
-// applyFilter derives the shown rows from the list answer and the filter,
-// keeping the cursor inside the shorter list.
+// NextRepo is the R key: all, then each repo present in the list answer
+// (verb.IssueRepoChoices: byte order, - for no repo last), then all again. A
+// repo no longer in the list steps to all.
+func (m *IssuesModel) NextRepo() {
+	choices := append([]string{""}, verb.IssueRepoChoices(m.all)...)
+	next := ""
+	for i, c := range choices {
+		if c == m.repo {
+			next = choices[(i+1)%len(choices)]
+			break
+		}
+	}
+	m.repo = next
+	m.applyFilter()
+	m.table.SetCursor(0)
+	m.skipHeader(+1)
+}
+
+// ToggleGroup is the g key: one heading per repo above its rows, or none.
+// The cursor stays on the issue it was on.
+func (m *IssuesModel) ToggleGroup() {
+	keep := m.SelectedID()
+	m.grouped = !m.grouped
+	m.applyFilter()
+	m.table.SetCursor(0)
+	for i, r := range m.rows {
+		if !m.isHeader(i) && hex.EncodeToString(r.Id.Id[:]) == keep {
+			m.table.MoveDown(i)
+			break
+		}
+	}
+	m.skipHeader(+1)
+}
+
+// applyFilter derives the shown rows from the list answer and the filters,
+// with a heading row before each repo's rows when grouped, keeping the cursor
+// inside the shorter list and off a heading.
 func (m *IssuesModel) applyFilter() {
-	m.rows = verb.FilterIssueRows(m.all, m.filter)
+	a := m.action()
+	shown := a.Filter(m.all)
+	m.shown = len(shown)
+	m.rows, m.header = shown, nil
+	if m.grouped && len(shown) > 0 {
+		m.rows, m.header = nil, nil
+		for _, g := range verb.GroupIssueRowsByRepo(shown) {
+			m.rows = append(m.rows, protocol.IssueRow{})
+			m.header = append(m.header, cli.IssueRepoHeading(g))
+			for _, r := range g.Rows {
+				m.rows = append(m.rows, r)
+				m.header = append(m.header, "")
+			}
+		}
+	}
 	m.rebuild()
 	if c := m.table.Cursor(); c >= len(m.rows) && len(m.rows) > 0 {
 		m.table.SetCursor(len(m.rows) - 1)
 	}
+	m.skipHeader(-1)
+}
+
+// isHeader reports whether table row i is a repo heading.
+func (m *IssuesModel) isHeader(i int) bool {
+	return i >= 0 && i < len(m.header) && m.header[i] != ""
+}
+
+// skipHeader moves the cursor off a heading row: to the nearest issue in the
+// direction dir (+1 down, -1 up), or the other way when there is none that way
+// (the top heading). TasksModel.skipHeader's rule, for this table.
+func (m *IssuesModel) skipHeader(dir int) {
+	c := m.table.Cursor()
+	if !m.isHeader(c) {
+		return
+	}
+	for _, d := range []int{dir, -dir} {
+		for j := c + d; j >= 0 && j < len(m.rows); j += d {
+			if m.isHeader(j) {
+				continue
+			}
+			if j > c {
+				m.table.MoveDown(j - c)
+			} else {
+				m.table.MoveUp(c - j)
+			}
+			return
+		}
+	}
+}
+
+// headerLines replaces each rendered heading row (its ID cell holds
+// headerMarker and the row index) with the heading across the whole line, as
+// TasksModel.headerLines does. A heading is never selected, so the line is
+// plain text and its width is the table's.
+func (m *IssuesModel) headerLines(v string) string {
+	if len(m.header) == 0 {
+		return v
+	}
+	lines := strings.Split(v, "\n")
+	for k, l := range lines {
+		rest, ok := strings.CutPrefix(strings.TrimLeft(l, " "), headerMarker)
+		if !ok {
+			continue
+		}
+		n := 0
+		for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
+			n++
+		}
+		i, err := strconv.Atoi(rest[:n])
+		if err != nil || !m.isHeader(i) {
+			continue
+		}
+		w := runewidth.StringWidth(l)
+		h := runewidth.Truncate(" "+m.header[i], w, "…")
+		lines[k] = h + strings.Repeat(" ", max(0, w-runewidth.StringWidth(h)))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // rebuild is the only place issue cells are produced.
@@ -190,7 +334,16 @@ func (m *IssuesModel) rebuild() {
 		now = m.now()
 	}
 	rows := make([]table.Row, 0, len(m.rows))
-	for _, r := range m.rows {
+	ncols := len(issueColsFor(m.width))
+	for i, r := range m.rows {
+		if m.isHeader(i) {
+			// The ID cell carries the marker headerLines finds; no issue's ID
+			// cell (8 hex) can start with it.
+			row := make(table.Row, ncols)
+			row[0] = headerMarker + strconv.Itoa(i)
+			rows = append(rows, row)
+			continue
+		}
 		row := table.Row{
 			hex.EncodeToString(r.Id.Id[:4]),
 			cli.IssueStateWord(r.IssueState, r.CloseReason),
@@ -213,7 +366,7 @@ func (m *IssuesModel) rebuild() {
 // SelectedRow is the full row under the cursor, nil when there is none.
 func (m *IssuesModel) SelectedRow() *protocol.IssueRow {
 	idx := m.table.Cursor()
-	if idx < 0 || idx >= len(m.rows) {
+	if idx < 0 || idx >= len(m.rows) || m.isHeader(idx) {
 		return nil
 	}
 	return &m.rows[idx]
@@ -233,11 +386,17 @@ func (m IssuesModel) Update(msg tea.Msg) (IssuesModel, tea.Cmd) {
 		return m, nil
 	}
 	var cmd tea.Cmd
+	before := m.table.Cursor()
 	m.table, cmd = m.table.Update(msg)
+	dir := +1
+	if m.table.Cursor() < before {
+		dir = -1
+	}
+	m.skipHeader(dir)
 	return m, cmd
 }
 
-func (m IssuesModel) View() string { return m.table.View() }
+func (m IssuesModel) View() string { return m.headerLines(m.table.View()) }
 
 // --- list, detail ---
 
@@ -375,6 +534,10 @@ func (a *App) inIssuesModal(msg tea.KeyMsg) tea.Cmd {
 		cmd, _ = a.onIssueDetail()
 	case "s":
 		a.issues.NextFilter()
+	case "R":
+		a.issues.NextRepo()
+	case "g":
+		a.issues.ToggleGroup()
 	case "c":
 		cmd, _ = a.onIssueClose(msg)
 	case "r":

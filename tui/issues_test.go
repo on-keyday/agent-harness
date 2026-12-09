@@ -87,10 +87,10 @@ func TestIssuesStateFilterCycles(t *testing.T) {
 		hidden []string
 		first  byte
 	}{
-		{"state: open · 1 of 4", []string{"open one"}, []string{"running one", "done one"}, 1},
-		{"state: running · 1 of 4", []string{"running one"}, []string{"open one", "dropped one"}, 2},
-		{"state: closed · 2 of 4", []string{"done one", "dropped one"}, []string{"open one", "running one"}, 3},
-		{"state: all · 4 of 4", []string{"open one", "running one", "done one", "dropped one"}, nil, 1},
+		{"state: open · repo: all · 1 of 4", []string{"open one"}, []string{"running one", "done one"}, 1},
+		{"state: running · repo: all · 1 of 4", []string{"running one"}, []string{"open one", "dropped one"}, 2},
+		{"state: closed · repo: all · 2 of 4", []string{"done one", "dropped one"}, []string{"open one", "running one"}, 3},
+		{"state: all · repo: all · 4 of 4", []string{"open one", "running one", "done one", "dropped one"}, nil, 1},
 	}
 	for _, st := range steps {
 		a = press(t, a, runes("s"))
@@ -115,11 +115,103 @@ func TestIssuesStateFilterCycles(t *testing.T) {
 	// A fresh list keeps the filter; a filter that admits nothing says so.
 	a = press(t, a, runes("s")) // open
 	a.Update(IssueListMsg{Rows: []protocol.IssueRow{issueFixRow(5, "only closed", protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped)}})
-	if v := a.issues.ModalView(""); !strings.Contains(v, "state: open · 0 of 1") || !strings.Contains(v, "none in state open") {
+	if v := a.issues.ModalView(""); !strings.Contains(v, "state: open · repo: all · 0 of 1") || !strings.Contains(v, "none match state: open") {
 		t.Errorf("an empty filter result:\n%s", v)
 	}
 	if a.issues.SelectedID() != "" {
 		t.Error("a key would act on a row the filter hides")
+	}
+}
+
+func issueRepoRow(b byte, title, repo string) protocol.IssueRow {
+	r := issueFixRow(b, title, protocol.IssueState_Open, protocol.IssueCloseReason_None)
+	r.SetRepo([]byte(repo))
+	return r
+}
+
+// R steps the repo filter all → each repo listed (byte order, - last) → all;
+// g puts a heading above each repo's rows, and the cursor, moved by the arrow
+// keys, never rests on a heading: the keys act on an issue.
+func TestIssuesRepoFilterAndGrouping(t *testing.T) {
+	a := issuesApp(t,
+		issueRepoRow(1, "b one", "/src/b"),
+		issueRepoRow(2, "no repo", ""),
+		issueRepoRow(3, "a one", "/src/a"),
+		issueRepoRow(4, "b two", "/src/b"),
+	)
+	steps := []struct {
+		head  string
+		shown []string
+	}{
+		{"repo: /src/a · 1 of 4", []string{"a one"}},
+		{"repo: /src/b · 2 of 4", []string{"b one", "b two"}},
+		{"repo: - · 1 of 4", []string{"no repo"}},
+		{"repo: all · 4 of 4", []string{"a one", "b one", "b two", "no repo"}},
+	}
+	all := []string{"a one", "b one", "b two", "no repo"}
+	for _, st := range steps {
+		a = press(t, a, runes("R"))
+		v := a.issues.ModalView("")
+		if !strings.Contains(v, st.head) {
+			t.Errorf("heading lacks %q:\n%s", st.head, v)
+		}
+		for _, w := range all {
+			want := false
+			for _, s := range st.shown {
+				want = want || s == w
+			}
+			if strings.Contains(v, w) != want {
+				t.Errorf("%s: %q shown=%v, want %v", st.head, w, !want, want)
+			}
+		}
+	}
+
+	a = press(t, a, runes("g"))
+	v := a.issues.ModalView("")
+	order := []string{"== /src/a (1) ==", "a one", "== /src/b (2) ==", "b one", "b two", "== - (1) ==", "no repo"}
+	at := -1
+	for _, w := range order {
+		i := strings.Index(v, w)
+		if i < 0 || i < at {
+			t.Fatalf("grouped view lacks %q after the previous line:\n%s", w, v)
+		}
+		at = i
+	}
+	if !strings.Contains(v, "g ungroup") {
+		t.Errorf("the heading does not say g ungroups:\n%s", v)
+	}
+	// g keeps the cursor on the issue it was on (b one, the first row before
+	// grouping); every up / down lands on an issue, the top heading included.
+	sel := func(step string, id byte) {
+		t.Helper()
+		if r := a.issues.SelectedRow(); r == nil || r.Id.Id[0] != id {
+			t.Fatalf("%s: cursor on %v, want issue %d", step, r, id)
+		}
+	}
+	up, down := tea.KeyMsg{Type: tea.KeyUp}, tea.KeyMsg{Type: tea.KeyDown}
+	sel("after g", 1)
+	a = press(t, a, up)
+	sel("up over the /src/b heading", 3)
+	a = press(t, a, up)
+	sel("up onto the top heading", 3)
+	a = press(t, a, down)
+	sel("down over the /src/b heading", 1)
+	a = press(t, a, down)
+	sel("down", 4)
+	a = press(t, a, down)
+	sel("down over the - heading", 2)
+	// Ungrouping keeps the cursor on the issue it was on; the filters and the
+	// grouping combine (R in grouped mode shows that repo's heading only).
+	a = press(t, a, runes("g"))
+	sel("after ungroup", 2)
+	a = press(t, a, runes("g"))
+	a = press(t, a, runes("R"))
+	v = a.issues.ModalView("")
+	if !strings.Contains(v, "== /src/a (1) ==") || strings.Contains(v, "== /src/b") {
+		t.Errorf("grouped + repo /src/a:\n%s", v)
+	}
+	if r := a.issues.SelectedRow(); r == nil || r.Id.Id[0] != 3 {
+		t.Errorf("grouped + repo: cursor on %v, want issue 3", r)
 	}
 }
 
