@@ -7202,6 +7202,7 @@ enum IssueStatus:
     changed                 # decide on an issue edited after the edited_at the decider named
     task_running            # decide --task naming a task that is queued, running or detached
     no_such_task            # decide --task naming a task that does not exist or is out of the decider's resume reach
+    profile_unavailable     # decide whose agent no candidate runner for the repo and selector offers (as OpenInteractiveStatus.profile_unavailable)
 
 # One short text: a proposal on a new issue's body.
 format IssueText:
@@ -7278,7 +7279,11 @@ format IssueProposeRequest:
 # deadline and authority rules as a creation. resume_conversation = 1 also asks
 # the runner to resume the agent's own conversation; it needs task_present. A
 # live task (queued, running, detached) is refused as task_running. A drop takes
-# neither.
+# neither. agent_present = 1 names the agent profile the run uses instead of the
+# issue's (for this decision only; with task_present it also replaces the task's
+# recorded one, as a prompt-carrying `session new --resume --agent` does), and
+# agent_args_present = 1 the per-task agent args the run is opened with (as
+# `session new --agent-arg`); a drop takes neither.
 format IssueDecideRequest:
     id :IssueID
     proposal_present :u1
@@ -7299,7 +7304,8 @@ format IssueDecideRequest:
     # deliver_present: the decider names what the task delivers; absent = commit.
     # A drop takes none.
     deliver_present :u1
-    reserved :u2
+    agent_present :u1
+    agent_args_present :u1
     if proposal_present == 1:
         proposal :u8
     if selector_present == 1:
@@ -7333,6 +7339,12 @@ format IssueDecideRequest:
     # After task_id for the same reason.
     if deliver_present == 1:
         deliver :IssueDeliver
+    # After deliver for the same reason.
+    if agent_present == 1:
+        agent_profile_len :u8
+        agent_profile :[agent_profile_len]u8
+    if agent_args_present == 1:
+        agent_args :AgentArgs
 
 # close, reopen, rm and show.
 format IssueIDRequest:
@@ -7381,7 +7393,10 @@ format IssueProposal:
     by_kind :ClientKind
     by :TaskID              # zero = the operator
 
-# proposal is the chosen index, 255 = none (free text only).
+# proposal is the chosen index, 255 = none (free text only). agent is the
+# profile the decision's run was started with (the decide's --agent, else the
+# issue's, else a resumed task's recorded one) and agent_args the per-task
+# agent args it was opened with; both empty for a drop.
 format IssueDecision:
     proposal :u8
     text_len :u16
@@ -7389,7 +7404,13 @@ format IssueDecision:
     by_kind :ClientKind
     by :TaskID
     at :u64
+    agent_len :u8
+    agent :[agent_len]u8
+    agent_args :AgentArgs
 
+# agent / agent_args: on a `decided` entry that started or resumed a task, the
+# agent profile and per-task agent args that run was given (IssueDecision's);
+# empty on every other entry.
 format IssueHistoryEntry:
     kind :IssueHistoryKind
     at :u64
@@ -7398,6 +7419,9 @@ format IssueHistoryEntry:
     task_id :TaskID         # the task the entry is about; zero if none
     message_len :u16
     message :[message_len]u8
+    agent_len :u8
+    agent :[agent_len]u8
+    agent_args :AgentArgs
 
 # `issue show`: the row, the agent profile, the whole body, the proposals, the
 # decision once made, every task the issue started (oldest first) and the

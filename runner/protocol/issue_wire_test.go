@@ -63,6 +63,31 @@ func TestIssueRequestsRoundTrip(t *testing.T) {
 		}
 	})
 
+	t.Run("decide carries the run's agent and agent args after the deliver; a request naming neither is unchanged", func(t *testing.T) {
+		var in IssueDecideRequest
+		in.Id = id
+		in.SetDeliverPresent(true)
+		in.SetDeliver(IssueDeliver_None)
+		short := len(in.MustAppend(nil))
+		in.SetAgentPresent(true)
+		in.SetAgentProfile([]byte("codex"))
+		in.SetAgentArgsPresent(true)
+		in.SetAgentArgs(AgentArgsFromStrings([]string{"--model", "o3"}))
+		raw := in.MustAppend(nil)
+		// agent: u8 len + 5; args: u16 count + (u16 len + 7) + (u16 len + 2)
+		if want := short + 1 + 5 + 2 + 2 + 7 + 2 + 2; len(raw) != want {
+			t.Errorf("request is %d bytes, want %d", len(raw), want)
+		}
+		var out IssueDecideRequest
+		if err := out.DecodeExact(raw); err != nil {
+			t.Fatal(err)
+		}
+		if !out.AgentPresent() || string(*out.AgentProfile()) != "codex" || !out.AgentArgsPresent() ||
+			len(out.AgentArgs().AsStrings()) != 2 || out.AgentArgs().AsStrings()[1] != "o3" || *out.Deliver() != IssueDeliver_None {
+			t.Errorf("round-trip = %+v", out)
+		}
+	})
+
 	t.Run("propose and id-only", func(t *testing.T) {
 		in := IssueProposeRequest{Id: id, BodyStreamId: 3}
 		var out IssueProposeRequest
@@ -120,18 +145,24 @@ func TestIssueDetailRoundTrip(t *testing.T) {
 	dec.Proposal = 0
 	dec.SetText([]byte("do it"))
 	dec.At = 11
+	dec.SetAgent([]byte("codex"))
+	dec.AgentArgs = AgentArgsFromStrings([]string{"-x"})
 	d.SetDecision(dec)
 	var h IssueHistoryEntry
 	h.Kind = IssueHistoryKind_Decided
 	h.At = 12
 	h.SetMessage([]byte("m"))
+	h.SetAgent([]byte("codex"))
+	h.AgentArgs = AgentArgsFromStrings([]string{"-x"})
 	d.SetHistory([]IssueHistoryEntry{h})
 	var got IssueDetail
 	if err := got.DecodeExact(d.MustAppend(nil)); err != nil {
 		t.Fatal(err)
 	}
 	if got.Row.IssueState != IssueState_Running || string(got.Body) != "the body" || len(got.Proposals) != 1 ||
-		!got.DecisionPresent() || got.Decision().At != 11 || len(got.History) != 1 || got.History[0].Kind != IssueHistoryKind_Decided {
+		!got.DecisionPresent() || got.Decision().At != 11 || len(got.History) != 1 || got.History[0].Kind != IssueHistoryKind_Decided ||
+		string(got.Decision().Agent) != "codex" || got.Decision().AgentArgs.AsStrings()[0] != "-x" ||
+		string(got.History[0].Agent) != "codex" || got.History[0].AgentArgs.AsStrings()[0] != "-x" {
 		t.Errorf("detail round-trip = %+v", got)
 	}
 }
