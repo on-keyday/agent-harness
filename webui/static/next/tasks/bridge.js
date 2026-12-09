@@ -9,8 +9,11 @@
 //   cancel          ✕ Cancel (tasks:C35)
 //   progressClear   🧹 進捗を消す (tasks:C12)
 //   sessionMode     ⇄ foreground / background (tasks:C13, C14)
+//   restorable      the 削除済み list: what a prune forgot and a restore could put back
+//   restore         復元 (the ids come from restorable)
 import { bridgeFor } from "../kernel/bridge.js";
 
 export const harness = bridgeFor("tasks", [
   "orderTasks", "reachOf", "capsAuditOrder", "cancel", "progressClear", "sessionMode",
+  "restorable", "restore",
 ]);

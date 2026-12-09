@@ -209,3 +209,12 @@
   .tasks-row > .tasks-line:first-child { height: auto; flex-wrap: wrap; row-gap: 0.2rem; overflow: visible; white-space: normal; }
   .tasks-row > .tasks-line:first-child .tasks-title { order: -1; flex: 1 0 100%; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 }
+
+/* ---- 削除済み (restore.js) ---- */
+.tasks-restore-list { display: flex; flex-direction: column; }
+.tasks-restore-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border-soft); }
+.tasks-restore-main { flex: 1 1 auto; min-width: 0; }
+.tasks-restore-title { font-weight: 600; overflow-wrap: anywhere; }
+.tasks-restore-prompt { color: var(--fg); font-size: 0.9em; overflow-wrap: anywhere; }
+.tasks-restore-meta { display: flex; flex-wrap: wrap; gap: 0.6rem; color: var(--muted); font-size: 0.8em; }
+.tasks-restore-empty-warn { color: var(--status-detached); }

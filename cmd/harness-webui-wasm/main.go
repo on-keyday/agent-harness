@@ -98,6 +98,7 @@ func main() {
 		"connect":             js.FuncOf(harnessConnect),
 		"list":                js.FuncOf(harnessList),
 		"restore":             js.FuncOf(harnessRestore),
+		"restorable":          js.FuncOf(harnessRestorable),
 		"snapshot":            js.FuncOf(harnessSnapshot),
 		"overview":            js.FuncOf(harnessOverview),
 		"gridSet":             js.FuncOf(harnessGridSet),
