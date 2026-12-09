@@ -9,6 +9,7 @@ import { Button } from "../kit/button.js";
 import { NARROW_QUERY } from "../kernel/views.js";
 import { onHook } from "../kernel/hooks.js";
 import { invoke } from "../kernel/intents.js";
+import { useStore } from "../kernel/use_store.js";
 
 export function useNarrow() {
   const mq = globalThis.matchMedia ? matchMedia(NARROW_QUERY) : null;
@@ -33,10 +34,14 @@ export function useTaskLines(fn) {
 
 // useLoad(load, deps): {data, error, loading, reload}, where only the newest
 // of overlapping loads lands (the old page's latestLoad).
+// A load waits for the connection: a screen opened by URL mounts before the
+// bridge is up, and its first RPC would fail "not connected" for good.
 export function useLoad(load, deps) {
   const [st, setSt] = useState({ data: null, error: "", loading: true });
   const [gen, setGen] = useState(0);
+  const up = useStore((s) => s.conn.phase === "connected");
   useEffect(() => {
+    if (!up) return undefined;
     let live = true;
     setSt((s) => ({ ...s, loading: true }));
     Promise.resolve().then(load).then(
@@ -44,7 +49,7 @@ export function useLoad(load, deps) {
       (e) => { if (live) setSt({ data: null, error: String((e && e.message) || e), loading: false }); },
     );
     return () => { live = false; };
-  }, [...deps, gen]);
+  }, [...deps, gen, up]);
   return { ...st, reload: () => setGen((g) => g + 1) };
 }
 
