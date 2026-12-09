@@ -37,7 +37,6 @@ import { ChatPanel, openChat, closeChat, chatTask } from "./stream.js";
 import { pickRunner } from "./picker.js";
 import { openWatch } from "./watch.js";
 import { observable, useObservable } from "./state.js";
-import { SessionLayers } from "./layers.js";
 
 // What the shell's header chip and other units read: the task this page is
 // driving, in the shared xterm ("pty") or the chat ("chat"). kernel/views.js
@@ -447,7 +446,6 @@ function TerminalView() {
     ${!chatMode && wasUsed ? html`<${XtermHost} column=${column} narrow=${narrow} />` : null}
     ${!chatMode && wasUsed && !a.taskId ? html`<${Empty} />` : null}
     ${!chatMode && wasUsed && narrow ? html`<${TouchKeys} mods=${mods} send=${(seq) => harness.sendInteractive(seq)} getTerm=${() => term} />` : null}
-    <${SessionLayers} />
   </div>`;
 }
 

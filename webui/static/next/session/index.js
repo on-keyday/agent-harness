@@ -5,6 +5,7 @@
 // provides its intents and contributes its command-line ctx key — architecture
 // spec §3, §4.5, §4.6, §4.8, §4.10.
 import { registerView } from "../kernel/shell.js";
+import { registerLayer } from "../kernel/layers.js";
 import { provide, invoke } from "../kernel/intents.js";
 import { contribute } from "../kernel/command.js";
 import { defineSlice, subscribe, getState } from "../kernel/store.js";
@@ -14,6 +15,7 @@ import { installPanes, openSessionPreview, openGridSet } from "./pane.js";
 import { openWatch } from "./watch.js";
 import { NotifyView, installNotify } from "./notify.js";
 import { RecordsView } from "./records.js";
+import { SessionLayers } from "./layers.js";
 import { resumeTarget, resumeLabel, oneTapAvailable } from "./resume_model.js";
 
 // The two one-tap resume buttons' labels for every finished task, for the
@@ -49,6 +51,8 @@ export function register() {
   registerView("session", "terminal", TerminalView);
   registerView("session", "notify", NotifyView);
   registerView("session", "records", RecordsView);
+  // The preview, the grid, the watch menu and the runner picker: over any screen.
+  registerLayer("session", SessionLayers);
 
   provide("session", "showTerminal", (taskId, note) => showTerminal(taskId, note));
   provide("session", "reattach", (taskId) => reattach(taskId));

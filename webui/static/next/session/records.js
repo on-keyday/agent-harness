@@ -19,7 +19,6 @@ import {
 } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { report } from "./terminal.js";
-import { SessionLayers } from "./layers.js";
 
 const recordLatest = latestLoad();
 const transcriptLatest = latestLoad();
@@ -146,6 +145,5 @@ export function RecordsView({ param }) {
     <p class="session-mono session-muted">${param}</p>
     <${RecordsSection} task=${t} />
     <${TranscriptsSection} task=${t} />
-    <${SessionLayers} />
   </div>`;
 }

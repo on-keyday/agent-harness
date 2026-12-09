@@ -12,7 +12,6 @@ import { invoke } from "../kernel/intents.js";
 import { harness } from "./bridge.js";
 import { watchMenu, watchResultLine } from "./notify_model.js";
 import { observable, useObservable } from "./state.js";
-import { layersShown } from "./layers.js";
 import { report } from "./terminal.js";
 
 const prefs = prefFor("session");
@@ -32,7 +31,6 @@ export function openWatch(taskId) {
     report(`watch ${taskId.slice(0, 12)}: a finished task has nothing left to watch`);
     return;
   }
-  if (!layersShown("知らせる…")) return;
   open.set(t);
 }
 

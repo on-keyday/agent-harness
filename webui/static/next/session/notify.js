@@ -21,7 +21,6 @@ import { createFeed, feedActions } from "./notify_model.js";
 import { observable, useObservable } from "./state.js";
 import { reattach, openChatFor, resumeOneClick, report } from "./terminal.js";
 import { openSessionPreview } from "./pane.js";
-import { SessionLayers } from "./layers.js";
 
 const prefs = prefFor("session");
 const feed = createFeed();
@@ -192,6 +191,5 @@ export function NotifyView() {
       ${tabs.map(([id, label]) => html`<${Button} key=${id} pressed=${tab === id} onClick=${() => setTab(id)}>${label}<//>`)}
     </div>
     ${tab === "feed" ? html`<${Feed} />` : tab === "send" ? html`<${SendForm} />` : html`<${Watching} />`}
-    <${SessionLayers} />
   </div>`;
 }

@@ -40,7 +40,6 @@ import { observable, useObservable } from "./state.js";
 import { reattach, openChatFor, report, createMods, TouchKeys } from "./terminal.js";
 import { openStreamCell, StreamPanel } from "./stream.js";
 import { openWatch } from "./watch.js";
-import { layersShown } from "./layers.js";
 
 const FONT = '"Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, "Courier New", monospace';
 
@@ -327,7 +326,6 @@ let previewCropChoice = null;      // the operator's last 表示 toggle on this 
 
 export function openSessionPreview(taskId) {
   if (!taskId) return;
-  if (!layersShown("プレビュー")) return;
   preview.set({ taskId, n: Date.now() });
 }
 
@@ -380,7 +378,6 @@ export async function openGridSet(req) {
   const r = gridIds(ordered, inSet, gridExcluded.get());
   const line = gridSetLine(label, r.total, inSet.size);
   if (r.total === 0) return line;
-  if (!layersShown("グリッド")) return line;
   grid.set({ label, candidates: ordered.filter((t) => inSet.has(t.id)).map((t) => t.id), n: Date.now() });
   return line;
 }

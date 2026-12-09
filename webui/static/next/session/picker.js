@@ -9,7 +9,6 @@ import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Dialog } from "../kit/dialog.js";
 import { observable, useObservable } from "./state.js";
-import { layersShown } from "./layers.js";
 
 const request = observable(null); // {candidates, resolve}
 
@@ -18,7 +17,6 @@ export function pickRunner(candidates) {
   return new Promise((resolve) => {
     const prev = request.get();
     if (prev) prev.resolve(null);
-    if (!layersShown("runner の選択")) { resolve(null); return; }
     request.set({ candidates: candidates || [], resolve });
   });
 }
