@@ -39,7 +39,7 @@ export const INTENTS = {
   resumeOneClick: { unit: "session", args: "(task, {conversation, anyRunner})" },
   // ⇄ foreground / background (ledger T-031, T-032, S-011): the detail's ⇄
   // calls it; session asks for the deadline in its own dialog (the old page
-  // used window.prompt, main.js:8915-8928) and calls sessionMode.
+  // used window.prompt, main.js:8915-8918) and calls sessionMode.
   switchRunMode: { unit: "session", args: "(task)" },
   // The runner picker for an ambiguous_runner rejection (S-009; the old
   // pickRunnerAndRetry, main.js:7127). One picker for every open that can be

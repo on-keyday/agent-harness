@@ -22,6 +22,15 @@
   --warn-bg: #3a2f10;          /* --orange-3a2f10 */
   --ok-bg: #1e4628;            /* --green-1e4628 */
   --error-bg: #5a1a1a;         /* --red-5a1a1a */
+  /* The task tree (tasks/tree.js over graph.js): one hue per grant kind and
+     one for reach, as the old style.css:2425-2457, 2699-2706 drew them, so a
+     grant edge never reads as reach or as a task's status (spec A30). */
+  --grant-action: #c586c0;     /* --pink-c586c0: action grant edge / arrow / legend; what-if ring */
+  --grant-override: #dcdcaa;   /* --yellow-dcdcaa: override grant */
+  --grant-view: #6a9955;       /* --green-6a9955: view grant */
+  --reach: #4fc1ff;            /* --blue-4fc1ff: reach ring (act solid, see dashed) */
+  --reach-fill: rgba(79, 193, 255, 0.35); /* --rgba-4fc1ff-a35: inside an act reach ring */
+  --reach-wider: #d7ba7d;      /* --orange-d7ba7d: what-if's wider reach */
 }
 
 /* ::backdrop inherited no custom property before Chrome 122 / Firefox 120 /
