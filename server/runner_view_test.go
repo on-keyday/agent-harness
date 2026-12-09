@@ -126,7 +126,8 @@ func TestRunnerHostLogNeedsRunnerView(t *testing.T) {
 	h := newTestHandler(t)
 	h.Registry.Add(&RunnerEntry{ID: tcid("R"), Identity: testRunnerID("R"), Hostname: "h", MaxTasks: 1, ActiveTasks: map[string]struct{}{}, Conn: stubConn{}})
 	for _, c := range runnerViewCallers(t, h, "9330", protocol.Capability_HostLog) {
-		_, ok := h.runnerForHostLog(pOf(h, c.cid), testRunnerID("R"))
+		_, ans := h.runnerForHostLog(pOf(h, c.cid), testRunnerID("R"))
+		ok := ans == ReadOwn || ans == ReadOther
 		if ok != c.sees {
 			t.Errorf("%s: runner found for host log=%v, want %v", c.name, ok, c.sees)
 		}
