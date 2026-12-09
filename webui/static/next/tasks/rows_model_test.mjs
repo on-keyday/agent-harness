@@ -1,7 +1,7 @@
-// node --test webui/static/next/task_rows_test.mjs
+// node --test webui/static/next/tasks/rows_model_test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { taskRowsModel } from "./task_rows.js";
+import { taskRowsModel } from "./rows_model.js";
 
 test("an absent or empty snapshot is zero rows", () => {
   assert.deepEqual(taskRowsModel(null), { count: 0, rows: [], byStatus: {} });

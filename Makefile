@@ -185,7 +185,9 @@ js-test: webui-build
 	              webui/static/record_test.mjs webui/static/transcript_test.mjs webui/static/reconnect_test.mjs \
 	              webui/static/schedule_test.mjs webui/static/clipboard_test.mjs webui/static/overview_test.mjs \
 	              webui/static/grant_condition_test.mjs webui/static/notify_test.mjs webui/static/lowbandwidth_test.mjs webui/static/issue_test.mjs \
-	              examples/memory-viewer/maplayout_test.mjs; \
+	              examples/memory-viewer/maplayout_test.mjs && \
+	  { test -n "$$(find webui/static/next -name '*_test.mjs')" || { echo "js-test: no webui/static/next tests found"; exit 1; }; } && \
+	  node --test 'webui/static/next/**/*_test.mjs'; \
 	else echo "js-test: no node on PATH, skipping"; fi
 
 # The integration suite lives behind the `integration` build tag and is NOT
