@@ -56,6 +56,8 @@ type App struct {
 	// tab bar in 80 cells with its names whole (the tab-bar width test).
 	issues    IssuesModel
 	issueForm IssueFormModel
+	// issueStats is the issues modal's S summary (tui/issue_stats.go).
+	issueStats IssueStatsModel
 	// issueRmID is the issue (32 hex) whose delete awaits y/n; "" = none.
 	issueRmID string
 	// issueListInFlight / issueListPending: one `issue ls` out at a time, a
@@ -1361,7 +1363,10 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.onScheduleShowMsg(msg)
 		return a, nil
 	case IssueListMsg:
-		return a, a.onIssueListMsg(msg)
+		return a, tea.Batch(a.onIssueListMsg(msg), a.issueStatsRefresh(msg))
+	case IssueStatsMsg:
+		a.issueStats.SetAnswer(msg)
+		return a, nil
 	case IssueShowMsg:
 		a.onIssueShowMsg(msg)
 		return a, nil
@@ -2550,7 +2555,11 @@ func (a *App) overlayView() (string, bool) {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.authorityPicker.View()), true
 	}
 	if a.issues.IsOpen() {
-		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.issues.ModalView(a.issueRmID)), true
+		box := a.issues.ModalView(a.issueRmID)
+		if s := a.issueStats.View(lipgloss.Width(box)); s != "" {
+			box = lipgloss.JoinVertical(lipgloss.Left, box, s)
+		}
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, box), true
 	}
 	if a.capsRequests.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.capsRequests.ModalView()), true

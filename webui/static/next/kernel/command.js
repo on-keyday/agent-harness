@@ -23,7 +23,7 @@ const commandHarness = bridgeFor("command", [
   "capsRequestForget", "capsRequestList", "capsWhatIfText",
   "credentialList", "credentialNew", "credentialRekey", "credentialRevoke", "execRunKill",
   "execRunList", "forwardKill", "help", "issueClose", "issueDecide", "issueEdit", "issueList",
-  "issueNew", "issuePropose", "issueReopen", "issueRm", "issueShow", "list", "parseAuthority",
+  "issueNew", "issuePropose", "issueReopen", "issueRm", "issueShow", "issueStats", "list", "parseAuthority",
   "parseCommand", "parseDurationMs", "parseGit", "prune", "restore", "runnerDialAdd",
   "runnerDialList", "runnerDialRemove", "runnerEnroll", "runnerKeys", "runnerKick", "runnerLog",
   "runnerUnenroll", "scheduleCreate", "scheduleDelete", "scheduleEdit", "scheduleList",

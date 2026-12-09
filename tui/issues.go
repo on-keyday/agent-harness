@@ -124,7 +124,7 @@ func modalTableHeight(h int) int {
 // delete awaits its answer, the question: the screen is the modal's, so the
 // question has no other place to be seen).
 func (m *IssuesModel) ModalView(rmID string) string {
-	foot := "N new · enter decide (starts a task) · E edit · p propose · c close · r reopen · x delete · d detail · esc close"
+	foot := "N new · enter decide (starts a task) · E edit · p propose · c close · r reopen · x delete · d detail · S stats · esc close"
 	if rmID != "" {
 		foot = issueRmPrompt(rmID)
 	}
@@ -538,6 +538,8 @@ func (a *App) inIssuesModal(msg tea.KeyMsg) tea.Cmd {
 		a.issues.NextRepo()
 	case "g":
 		a.issues.ToggleGroup()
+	case "S":
+		cmd = a.onIssueStatsKey()
 	case "c":
 		cmd, _ = a.onIssueClose(msg)
 	case "r":

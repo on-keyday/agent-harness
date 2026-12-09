@@ -66,7 +66,7 @@ func (o *IssueOps) changed(id string) {
 
 func (o *IssueOps) ready() bool { return o.Ready == nil || o.Ready() }
 
-// handleIssue dispatches the nine kinds. The kinds that carry a body read it
+// handleIssue dispatches the ten kinds. The kinds that carry a body read it
 // from its payload stream off the receive loop, as a schedule's prompt is read.
 func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.TaskControlRequest) {
 	kind := req.Header.Kind
@@ -94,6 +94,8 @@ func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.Tas
 			resp.SetIssueList(r)
 		case protocol.TaskControlKind_IssueShow:
 			resp.SetIssueShow(r)
+		case protocol.TaskControlKind_IssueStats:
+			resp.SetIssueStats(r)
 		}
 		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 	}
@@ -198,6 +200,11 @@ func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.Tas
 		id := r.Id
 		respondWithBody(conn, "issue detail", detail, func(streamID uint64) {
 			send(protocol.IssueResponse{Status: protocol.IssueStatus_Ok, StreamId: streamID, Id: id, IssueState: detail.Row.IssueState})
+		})
+	case protocol.TaskControlKind_IssueStats:
+		body := h.issueStatsBody(who)
+		respondWithBody(conn, "issue stats", &body, func(streamID uint64) {
+			send(protocol.IssueResponse{Status: protocol.IssueStatus_Ok, StreamId: streamID})
 		})
 	}
 }

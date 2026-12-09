@@ -733,6 +733,19 @@ type IssueShowAction struct {
 	ID   string
 }
 
+// IssueStatsAction is built by: issue stats.
+type IssueStatsAction struct {
+	ActionMarker
+	// bucket size: 1h, 3h or 1d
+	Bucket IssueStatsBucket
+	// how far back the first bucket reaches: a duration such as 12h, 7d or 1d12h (default: 24 buckets; at …
+	Since time.Duration
+	// count only issues filed for this repo, matched EXACTLY against the registered repo string (no prefix…
+	Repo string
+	// one JSON document: the window, the totals and every bucket, zeros included
+	JSON bool
+}
+
 // LifecycleAction is built by: lifecycle.
 type LifecycleAction struct {
 	ActionMarker
@@ -6329,6 +6342,66 @@ func init() {
 			}
 			return a, nil
 		},
+		"issue stats\x00cli": func(b Bound) (Action, error) {
+			a := IssueStatsAction{}
+			if b.Set["bucket"] {
+				v, err := parseIssueStatsBucketFlag(b.Str("bucket"))
+				if err != nil {
+					return nil, fmt.Errorf("issue stats: --bucket: %w", err)
+				}
+				a.Bucket = v
+			}
+			if b.Set["since"] {
+				v, err := parseIssueStatsSinceFlag(b.Str("since"))
+				if err != nil {
+					return nil, fmt.Errorf("issue stats: --since: %w", err)
+				}
+				a.Since = v
+			}
+			a.Repo = b.Str("repo")
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"issue stats\x00tui": func(b Bound) (Action, error) {
+			a := IssueStatsAction{}
+			if b.Set["bucket"] {
+				v, err := parseIssueStatsBucketFlag(b.Str("bucket"))
+				if err != nil {
+					return nil, fmt.Errorf("issue stats: --bucket: %w", err)
+				}
+				a.Bucket = v
+			}
+			if b.Set["since"] {
+				v, err := parseIssueStatsSinceFlag(b.Str("since"))
+				if err != nil {
+					return nil, fmt.Errorf("issue stats: --since: %w", err)
+				}
+				a.Since = v
+			}
+			a.Repo = b.Str("repo")
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"issue stats\x00webui": func(b Bound) (Action, error) {
+			a := IssueStatsAction{}
+			if b.Set["bucket"] {
+				v, err := parseIssueStatsBucketFlag(b.Str("bucket"))
+				if err != nil {
+					return nil, fmt.Errorf("issue stats: --bucket: %w", err)
+				}
+				a.Bucket = v
+			}
+			if b.Set["since"] {
+				v, err := parseIssueStatsSinceFlag(b.Str("since"))
+				if err != nil {
+					return nil, fmt.Errorf("issue stats: --since: %w", err)
+				}
+				a.Since = v
+			}
+			a.Repo = b.Str("repo")
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
 		"credential keygen\x00cli": func(b Bound) (Action, error) {
 			a := CredentialKeygenAction{}
 			a.Out = b.Str("out")
@@ -7286,6 +7359,7 @@ const (
 	CmdIssueRm                = "issue rm"
 	CmdIssueLs                = "issue ls"
 	CmdIssueShow              = "issue show"
+	CmdIssueStats             = "issue stats"
 	CmdCredentialKeygen       = "credential keygen"
 	CmdCredentialBind         = "credential bind"
 	CmdCredentialNew          = "credential new"
@@ -10547,6 +10621,27 @@ func ParseCmdIssueShow(sf Surface, args []string, ctx map[string]string) (IssueS
 	return a, nil
 }
 
+func ParseCmdIssueStats(sf Surface, args []string, ctx map[string]string) (IssueStatsAction, error) {
+	var zero IssueStatsAction
+	sp, ok := Lookup("issue", "stats")
+	if !ok {
+		return zero, fmt.Errorf("issue stats: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueStatsAction)
+	return a, nil
+}
+
 func ParseCmdCredentialKeygen(sf Surface, args []string, ctx map[string]string) (CredentialKeygenAction, error) {
 	var zero CredentialKeygenAction
 	sp, ok := Lookup("credential", "keygen")
@@ -11378,6 +11473,8 @@ type CLIDispatch[R any] interface {
 	IssueLs(IssueLsAction) R
 	// issue show
 	IssueShow(IssueShowAction) R
+	// issue stats
+	IssueStats(IssueStatsAction) R
 	// credential keygen
 	CredentialKeygen(CredentialKeygenAction) R
 	// credential bind
@@ -12213,6 +12310,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.IssueShow(a), true, nil
+	case CmdIssueStats:
+		a, perr := ParseCmdIssueStats(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueStats(a), true, nil
 	case CmdCredentialKeygen:
 		a, perr := ParseCmdCredentialKeygen(CLI, args, ctx)
 		if perr != nil {
@@ -12706,6 +12809,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.IssueLs(a), true
 	case IssueShowAction:
 		return h.IssueShow(a), true
+	case IssueStatsAction:
+		return h.IssueStats(a), true
 	case CredentialKeygenAction:
 		return h.CredentialKeygen(a), true
 	case CredentialBindAction:
@@ -13546,6 +13651,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdIssueStats:
+			a, perr := ParseCmdIssueStats(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdCredentialKeygen:
 			a, perr := ParseCmdCredentialKeygen(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -13924,6 +14035,8 @@ type TUIDispatch[R any] interface {
 	IssueLs(IssueLsAction) R
 	// issue show
 	IssueShow(IssueShowAction) R
+	// issue stats
+	IssueStats(IssueStatsAction) R
 	// credential new
 	CredentialNew(CredentialIssueAction) R
 	// credential rekey
@@ -14613,6 +14726,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.IssueShow(a), true, nil
+	case CmdIssueStats:
+		a, perr := ParseCmdIssueStats(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueStats(a), true, nil
 	case CmdCredentialNew:
 		a, perr := ParseCmdCredentialNew(TUI, args, ctx)
 		if perr != nil {
@@ -14964,6 +15083,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.IssueLs(a), true
 	case IssueShowAction:
 		return h.IssueShow(a), true
+	case IssueStatsAction:
+		return h.IssueStats(a), true
 	case CredentialIssueAction:
 		switch a.Sub {
 		case "new":
@@ -15653,6 +15774,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdIssueShow:
 			a, perr := ParseCmdIssueShow(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueStats:
+			a, perr := ParseCmdIssueStats(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

@@ -54,6 +54,13 @@
   --diff-hunk: #569cd6;        /* .gd-hunk */
   --diff-meta: #808080;        /* .gd-meta: index / mode / --- / +++ lines */
   --diff-note: #d7ba7d;        /* .git-note: truncated, whole file */
+  /* kit/chart.js's categorical slots, in fixed order (a series keeps its slot
+     whatever else is shown): the dataviz reference palette's dark slots 1–3,
+     checked against --bg (#1e1e1e) with its validator — lightness, chroma,
+     adjacent CVD ΔE ≥ 12.8, normal-vision ΔE ≥ 27.4, contrast ≥ 3:1. */
+  --chart-1: #338ced;          /* blue */
+  --chart-2: #e76624;          /* orange */
+  --chart-3: #00a888;          /* aqua */
 }
 
 /* ::backdrop inherited no custom property before Chrome 122 / Firefox 120 /

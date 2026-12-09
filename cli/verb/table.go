@@ -3950,6 +3950,35 @@ var Verbs = []VerbSpec{
 		},
 		Examples: []string{"issue show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	},
+	{
+		Path: []string{"issue", "stats"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueStats},
+		WebUIDispatch: WebUIDispatch{Fn: "issueStats"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/issue_stats.go:IssueStatsModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/issue_stats.js:IssueStatsView"},
+		},
+		Notes: []string{
+			"how fast issues are filed and closed: one row per time bucket with how many issues were filed in it, how many closed in it, and how many were open at its end. Counts every issue you can reach, as `issue ls` does (one request; the server answers each issue's filing and closing time). Needs issue_edit or issue_decide",
+			"closed = the latest time each issue that is closed NOW moved to closed: the `closed` history entry (issue close, decide --drop) or the `ended` entry of the run that closed it; an `ended` entry that only replaces a provisional task_cancelled reason does not move it again. An issue reopened and closed again counts once, at its latest close; one reopened and still open counts as never closed, so reopening an issue removes its earlier close from the past buckets",
+			"open = filed and not closed by the end of the bucket (open and running both count): filed up to then minus closed up to then, over every issue you can reach, not only those filed inside the window. A removed issue (`issue rm`) is in no count",
+			"buckets start on local clock boundaries (1h: each hour; 3h: 00:00, 03:00, …; 1d: midnight) and the last one holds now. --since (default: 24 buckets) is how far back the first bucket reaches; --repo counts only the issues filed for that repo, matched exactly (- for no repo)",
+		},
+		Action: "IssueStatsAction",
+		Flags: []Flag{
+			{Name: "bucket", Type: FlagString, Default: "3h", Field: "Bucket", FieldType: "IssueStatsBucket",
+				Convert: "parseIssueStatsBucketFlag", OneOf: IssueStatsBucketNames,
+				Help: "bucket size: 1h, 3h or 1d"},
+			{Name: "since", Type: FlagString, Default: "", Field: "Since", FieldType: "time.Duration",
+				Convert: "parseIssueStatsSinceFlag",
+				Help:    fmt.Sprintf("how far back the first bucket reaches: a duration such as 12h, 7d or 1d12h (default: %d buckets; at most %d buckets)", IssueStatsDefaultBuckets, IssueStatsMaxBuckets)},
+			{Name: "repo", Type: FlagString, Default: "", Field: "Repo",
+				Help: "count only issues filed for this repo, matched EXACTLY against the registered repo string (no prefix or path cleaning); - counts the issues filed with no repo. Default: every repo"},
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document: the window, the totals and every bucket, zeros included"},
+		},
+		Validate: issueStatsValidate,
+		Examples: []string{"issue stats", "issue stats --bucket 1h --since 12h", "issue stats --bucket 1d --since 14d --repo /src/app", "issue stats --json"},
+	},
 	// --- credentials (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
 	//
 	// keygen and bind write a secret file on the host that will use the

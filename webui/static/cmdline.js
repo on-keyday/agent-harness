@@ -355,7 +355,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
       break;
     }
     case "issue": {
-      // The nine issue verbs. Parsed (and -h answered) by the shared
+      // The ten issue verbs. Parsed (and -h answered) by the shared
       // declaration first, then the bridge parses the tail again into the typed
       // action: one grammar, and the result text is cli's own. `issue decide`
       // starts a task; the line it prints names it.
@@ -371,6 +371,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "rm": out = await ctx.harness.issueRm(b.args[0]); break;
         case "ls": out = (await ctx.harness.issueList({ json: !!b.flags.json, state: b.flags.state || "" })).text; break;
         case "show": out = (await ctx.harness.issueShow(b.args[0], { json: !!b.flags.json })).text; break;
+        case "stats": out = (await ctx.harness.issueStats(rest)).text; break;
         default: throw new Error(`issue: unknown sub-verb ${tokens[1]}`);
       }
       if (ctx.issuesChanged) ctx.issuesChanged();

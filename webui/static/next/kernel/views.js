@@ -27,6 +27,9 @@ export const VIEWS = {
   hub:         { title: "その他",      icon: "⋯",  owner: "kernel" },
   schedules:   { title: "Schedules",   icon: "⏱",  owner: "manage" },
   issues:      { title: "Issues",      icon: "⚑",  owner: "manage" },
+  // Reached from the Issues screen's 📈 統計 (issue-tracker spec, Amendment 9);
+  // in no nav of its own, so the nav keeps Issues lit (back).
+  issuestats:  { title: "Issue 統計",  icon: "📈", owner: "manage", back: "issues" },
   credentials: { title: "Credentials", icon: "🔑", owner: "manage" },
   actions:     { title: "Actions",     icon: "⚙",  owner: "manage" },
   runners:     { title: "Runners",     icon: "🖥",  owner: "manage" },

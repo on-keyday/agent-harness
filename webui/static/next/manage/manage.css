@@ -131,3 +131,15 @@
   padding-bottom: 0.2rem;
 }
 .manage-group-count { color: var(--muted); font-weight: 400; }
+
+/* Issue 統計 (manage/issue_stats.js): the three selects on one wrapping row,
+   the chart full width, the table view inside <details>. */
+.manage-stats { min-width: 0; }
+.manage-stats-controls { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; margin: 0.4rem 0; min-width: 0; }
+.manage-stats-controls .kit-field { flex: 1 1 7rem; min-width: 0; }
+.manage-stats-summary { margin: 0.3rem 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.manage-stats-empty { padding: 1rem 0; }
+.manage-stats-table { margin: 0.5rem 0; }
+.manage-stats-grid { border-collapse: collapse; font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.manage-stats-grid th, .manage-stats-grid td { padding: 0.1rem 0.6rem; text-align: right; border-bottom: 1px solid var(--border-soft); }
+.manage-stats-grid th:first-child, .manage-stats-grid td:first-child { text-align: left; }

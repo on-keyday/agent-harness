@@ -1536,6 +1536,10 @@ func (h cliVerbs) IssueShow(a verb.IssueShowAction) error {
 	return cli.IssueShowOut(h.ctx, h.cid(), a.ID, a.JSON, h.stdout())
 }
 
+func (h cliVerbs) IssueStats(a verb.IssueStatsAction) error {
+	return cli.IssueStatsOut(h.ctx, h.cid(), a, h.stdout())
+}
+
 func (h cliVerbs) ScheduleShow(a verb.ScheduleShowAction) error {
 	return cli.ScheduleShowOut(h.ctx, h.cid(), a.ID, a.JSON, h.stdout())
 }

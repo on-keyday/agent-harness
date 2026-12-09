@@ -3866,6 +3866,40 @@
   },
   {
     "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "how fast issues are filed and closed: one row per time bucket with how many issues were filed in it, how many closed in it, and how many were open at its end. Counts every issue you can reach, as `issue ls` does (one request; the server answers each issue's filing and closing time). Needs issue_edit or issue_decide",
+    "inputSchema": {
+      "properties": {
+        "bucket": {
+          "default": "3h",
+          "enum": [
+            "1h",
+            "3h",
+            "1d"
+          ],
+          "type": "string"
+        },
+        "json": {
+          "default": false,
+          "type": "boolean"
+        },
+        "repo": {
+          "default": "",
+          "type": "string"
+        },
+        "since": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "issue_stats"
+  },
+  {
+    "annotations": {
       "destructiveHint": true,
       "readOnlyHint": false
     },

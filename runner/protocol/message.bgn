@@ -982,6 +982,10 @@ enum TaskControlKind:
     caps_request            # appended: the caller asks for bits for itself; no bit
     caps_request_list       # appended: the entries the caller may see, on a stream; no bit
     caps_request_decide     # appended: approve or reject a task's entries; as set_caps
+    # Issue statistics (docs/superpowers/specs/2026-12-09-issue-tracker-design.md,
+    # Amendment 9): every issue the caller sees, with the time each was filed
+    # and the time each closed issue last closed, on a stream; as issue_list.
+    issue_stats             # appended: per-issue filed / closed times on a stream
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -3573,6 +3577,7 @@ format TaskControlRequest:
         TaskControlKind.caps_request             => caps_request             :CapsRequestRequest
         TaskControlKind.caps_request_list        => caps_request_list        :CapsRequestListRequest
         TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestDecideRequest
+        TaskControlKind.issue_stats              => issue_stats              :IssueStatsRequest
         .. => error("Unexpected task")
 
 # --- credential tasks (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
@@ -3807,6 +3812,7 @@ format TaskControlResponse:
         TaskControlKind.caps_request             => caps_request             :CapsRequestResponse
         TaskControlKind.caps_request_list        => caps_request_list        :CapsRequestResponse
         TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestResponse
+        TaskControlKind.issue_stats              => issue_stats              :IssueResponse
 
 # --- runner enrollment (2026-10-27-runner-enrollment-design.md) --------------
 # The server lets a runner register under AuthRole.runner only when it signs
@@ -7456,6 +7462,31 @@ format IssueDetail:
     # Appended: the issue's own agent args (IssueNewRequest.agent_args), empty
     # when it has none.
     agent_args :AgentArgs
+
+# `issue stats` (Amendment 9): the request names nothing; the server answers
+# IssueResponse with stream_id set, and the stream carries an IssueStatsBody.
+# Bucketing, --since and --repo are the client's, as ls's --state is.
+format IssueStatsRequest:
+    reserved :u8
+
+# One issue the caller sees (the reach `issue ls` applies). created_at is when
+# it was filed. closed_at is set only for an issue that is closed now: the time
+# of the history entry that last moved it to closed (a `closed` entry, or the
+# `ended` entry of the run that closed it; a later `ended` that only replaces a
+# provisional task_cancelled reason does not count), so a reopened and closed
+# again issue counts at its latest close, and one reopened and still open has
+# none. 0 = not closed. Times are unix nanos.
+format IssueStatsRow:
+    id :IssueID
+    issue_state :IssueState
+    created_at :u64
+    closed_at :u64
+    repo_len :u16
+    repo :[repo_len]u8
+
+format IssueStatsBody:
+    rows_len :u16
+    rows :[rows_len]IssueStatsRow
 
 # Published on issues.status whenever an issue is filed, changed, started,
 # closed or removed (kind is always issue_changed). A removed issue is told as

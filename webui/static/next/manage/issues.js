@@ -94,6 +94,8 @@ function IssueList({ current }) {
   return html`<div>
     <${ListHead} title="Issues" count=${st.data ? rows.length : undefined}
       onNew=${() => invoke("navigate", "compose", "issue")} onReload=${st.reload} />
+    <div class="manage-row-inline"><${Button} size="sm" title="起票・解決・残数の推移 (issue stats)"
+      onClick=${() => invoke("navigate", "issuestats", "")}>📈 統計<//></div>
     <div class="manage-list-filter">
       <input class="manage-search" type="search" placeholder="検索 / id(空白区切りで AND)" value=${text}
         aria-label="issue を検索" onInput=${(e) => setText(e.currentTarget.value)} />

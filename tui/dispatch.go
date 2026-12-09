@@ -1458,6 +1458,12 @@ func (h tuiVerbs) IssueShow(v verb.IssueShowAction) tea.Cmd {
 	})
 }
 
+func (h tuiVerbs) IssueStats(v verb.IssueStatsAction) tea.Cmd {
+	return h.recordCmd("issue stats", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.IssueStatsWith(ctx, c, v, out)
+	})
+}
+
 // --- Caps requests (docs/superpowers/specs/2026-12-10-caps-request-design.md) ---
 //
 // Through the long-lived client, as the issue verbs. `caps request` is CLI

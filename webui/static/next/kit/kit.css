@@ -255,6 +255,34 @@ label.kit-pick-row { cursor: pointer; }
   cursor: pointer;
 }
 
+/* ColumnLineChart (kit/chart.js): recessive grid and ticks, thin marks in the
+   fixed categorical slots, a 2px line, the hovered band shaded behind the marks. */
+.kit-chart { min-width: 0; width: 100%; }
+.kit-chart-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; font-size: 0.85em; margin: 0.2rem 0 0.3rem; }
+.kit-chart-key { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--fg); }
+.kit-chart-swatch { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 2px; }
+.kit-chart-swatch-line { height: 2px; border-radius: 1px; }
+.kit-chart-swatch.kit-chart-s1 { background: var(--chart-1); }
+.kit-chart-swatch.kit-chart-s2 { background: var(--chart-2); }
+.kit-chart-swatch.kit-chart-s3 { background: var(--chart-3); }
+.kit-chart-svg { display: block; overflow: visible; touch-action: manipulation; }
+.kit-chart-grid { stroke: var(--border-soft); stroke-width: 1; }
+.kit-chart-tick { fill: var(--muted); font-size: 10px; }
+.kit-chart-hover { fill: var(--surface-2); }
+.kit-chart-bar.kit-chart-s1 { fill: var(--chart-1); }
+.kit-chart-bar.kit-chart-s2 { fill: var(--chart-2); }
+.kit-chart-bar.kit-chart-s3 { fill: var(--chart-3); }
+.kit-chart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.kit-chart-line.kit-chart-s1 { stroke: var(--chart-1); }
+.kit-chart-line.kit-chart-s2 { stroke: var(--chart-2); }
+.kit-chart-line.kit-chart-s3 { stroke: var(--chart-3); }
+.kit-chart-dot { stroke: var(--bg); stroke-width: 2; }
+.kit-chart-dot.kit-chart-s1 { fill: var(--chart-1); }
+.kit-chart-dot.kit-chart-s2 { fill: var(--chart-2); }
+.kit-chart-dot.kit-chart-s3 { fill: var(--chart-3); }
+.kit-chart-hit { fill: transparent; cursor: crosshair; }
+.kit-chart-caption { margin: 0.2rem 0 0; font-size: 0.85em; color: var(--fg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
 @media (max-width: 600px) {
   /* 44px touch targets on a phone. */
   .kit-btn, .kit-btn-sm { min-height: 2.75rem; }

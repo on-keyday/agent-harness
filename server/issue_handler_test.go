@@ -173,6 +173,8 @@ func issueResp(t *testing.T, resp protocol.TaskControlResponse) protocol.IssueRe
 		r = resp.IssueList()
 	case protocol.TaskControlKind_IssueShow:
 		r = resp.IssueShow()
+	case protocol.TaskControlKind_IssueStats:
+		r = resp.IssueStats()
 	}
 	if r == nil {
 		t.Fatalf("no issue response in %+v (kind %v)", resp, resp.Kind)
@@ -554,6 +556,7 @@ func TestIssueCentralCapDenials(t *testing.T) {
 		protocol.TaskControlKind_IssueRm:      protocol.Capability_IssueEdit,
 		protocol.TaskControlKind_IssueList:    protocol.Capability_IssueEdit,
 		protocol.TaskControlKind_IssueShow:    protocol.Capability_IssueEdit,
+		protocol.TaskControlKind_IssueStats:   protocol.Capability_IssueEdit,
 	} {
 		resp := e.send(t, agent, kind, func(r *protocol.TaskControlRequest) {
 			switch kind {
@@ -575,6 +578,8 @@ func TestIssueCentralCapDenials(t *testing.T) {
 				r.SetIssueList(protocol.IssueListRequest{})
 			case protocol.TaskControlKind_IssueShow:
 				r.SetIssueShow(protocol.IssueIDRequest{Id: id})
+			case protocol.TaskControlKind_IssueStats:
+				r.SetIssueStats(protocol.IssueStatsRequest{})
 			}
 		}, nil)
 		pd := resp.PermissionDenied()

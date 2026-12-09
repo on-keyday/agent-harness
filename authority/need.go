@@ -53,7 +53,7 @@ const (
 	ClauseScheduleSpawn                     // SchedulePower / ScheduleRunPower: spawn
 	ClauseScheduleResume                    // SchedulePower: resume
 	ClauseScheduleRunResume                 // ScheduleRunPower: resume or resume_exact
-	ClauseIssueRead                         // IssueList / IssueShow: issue_edit or issue_decide
+	ClauseIssueRead                         // IssueList / IssueShow / IssueStats: issue_edit or issue_decide
 	ClauseIssueSpawn                        // IssueDecide: spawn (a decision creates a task)
 	ClauseIssueResume                       // IssueDecide with task: resume (a decision resumes an ended task)
 )
@@ -420,7 +420,7 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 			AnyOf:  protocol.Capability_ActionAdmin | protocol.Capability_ExecRun,
 			Report: protocol.Capability_ExecRun,
 		})
-	case protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow:
+	case protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow, protocol.TaskControlKind_IssueStats:
 		// Either bit reads the tracker; a refusal names issue_edit, the
 		// filer's bit. What the caller may see of it is the handler's reach.
 		n.Clauses = append(n.Clauses, Clause{
