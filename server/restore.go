@@ -2,7 +2,6 @@ package server
 
 import (
 	"log/slog"
-	"os"
 	"sort"
 	"time"
 
@@ -63,47 +62,68 @@ type Restorable struct {
 // question is about records the store no longer holds: which task_pruned has
 // no task_restored after it, and what the task_created before it said.
 func RestorableFromWAL(events []WALEvent, live func(id string) bool) []Restorable {
-	type meta struct {
-		created          time.Time
-		repo, prompt     string
-		prunedAt         time.Time
-		pruned, restored bool
-	}
-	byID := map[string]*meta{}
-	order := []string{}
-	get := func(id string) *meta {
-		m, ok := byID[id]
-		if !ok {
-			m = &meta{}
-			byID[id] = m
-			order = append(order, id)
-		}
-		return m
-	}
+	st := newRestoreState()
 	for _, ev := range events {
-		if ev.TaskID == "" {
-			continue
-		}
-		switch ev.Type {
-		case "task_created":
-			m := get(ev.TaskID)
-			m.created = time.Unix(0, ev.Ts)
-			m.repo, m.prompt = ev.RepoPath, ev.Prompt
-			// A resume writes another task_created for the same id, and it
-			// also un-prunes nothing -- the flags are per-id state, so a
-			// later create leaves an earlier prune standing until a restore
-			// or another prune moves it.
-		case "task_pruned":
-			m := get(ev.TaskID)
-			m.pruned, m.restored = true, false
-			m.prunedAt = time.Unix(0, ev.Ts)
-		case "task_restored":
-			get(ev.TaskID).restored = true
-		}
+		st.apply(ev)
 	}
+	return st.list(live)
+}
+
+// restoreMeta is what the WAL says about one task id, as far as a restore needs.
+type restoreMeta struct {
+	created          time.Time
+	repo, prompt     string
+	prunedAt         time.Time
+	pruned, restored bool
+}
+
+// restoreState folds WAL events into the per-id flags RestorableFromWAL reads.
+// It is incremental on purpose: events can be applied as they are read, so a
+// reader that remembers where it stopped (restoreIndex) does not parse the
+// whole file again for each question.
+type restoreState struct {
+	byID  map[string]*restoreMeta
+	order []string
+}
+
+func newRestoreState() *restoreState { return &restoreState{byID: map[string]*restoreMeta{}} }
+
+func (st *restoreState) get(id string) *restoreMeta {
+	m, ok := st.byID[id]
+	if !ok {
+		m = &restoreMeta{}
+		st.byID[id] = m
+		st.order = append(st.order, id)
+	}
+	return m
+}
+
+func (st *restoreState) apply(ev WALEvent) {
+	if ev.TaskID == "" {
+		return
+	}
+	switch ev.Type {
+	case "task_created":
+		m := st.get(ev.TaskID)
+		m.created = time.Unix(0, ev.Ts)
+		m.repo, m.prompt = ev.RepoPath, ev.Prompt
+		// A resume writes another task_created for the same id, and it
+		// also un-prunes nothing -- the flags are per-id state, so a
+		// later create leaves an earlier prune standing until a restore
+		// or another prune moves it.
+	case "task_pruned":
+		m := st.get(ev.TaskID)
+		m.pruned, m.restored = true, false
+		m.prunedAt = time.Unix(0, ev.Ts)
+	case "task_restored":
+		st.get(ev.TaskID).restored = true
+	}
+}
+
+func (st *restoreState) list(live func(id string) bool) []Restorable {
 	var out []Restorable
-	for _, id := range order {
-		m := byID[id]
+	for _, id := range st.order {
+		m := st.byID[id]
 		if !m.pruned || m.restored {
 			continue
 		}
@@ -189,35 +209,13 @@ func (s *TaskStore) RestoreFromWAL(events []WALEvent, ids []string) (restored, a
 }
 
 // restorableFromPath answers `restore --list` from the WAL on disk, and says
-// WHY the answer is empty when it is.
+// WHY the answer is empty when it is. One call reads the whole file; the server
+// keeps a restoreIndex instead, which reads only what was appended.
 //
 // A free function rather than the closure it was, because the four states are
 // the whole point of the return and a closure inside New() can only be reached
 // by standing up a server: the case that mattered most -- an events.log that
 // is not there -- is a filesystem state, not a protocol one.
 func restorableFromPath(walPath string, live func(string) bool, log *slog.Logger) ([]Restorable, protocol.RestoreWALStatus) {
-	if walPath == "" {
-		return nil, protocol.RestoreWALStatus_NoDataDir
-	}
-	// Asked BEFORE the read, because ReadWAL reports a missing file as an
-	// empty list rather than an error -- which is how "the server never wrote
-	// one" and "no prune is standing" became the same answer.
-	if _, err := os.Stat(walPath); err != nil {
-		return nil, protocol.RestoreWALStatus_Missing
-	}
-	events, report, err := ReadWAL(walPath)
-	if err != nil && log != nil {
-		log.Error("restorable: WAL read did not complete", "path", walPath, "err", err)
-	}
-	report.LogTo(log, "restorable", walPath)
-	// Unreadable answers "why is the list empty", so it is reserved for a read
-	// that produced nothing at all. Skipped or truncated records are damage to
-	// the ANSWER rather than to the file, and a list built from the records that
-	// did read is a real list -- reporting it Unreadable would tell the operator
-	// to go fix a file that is largely fine, and hide the rows it does have.
-	// The shortfall goes to the log instead.
-	if len(events) == 0 && err != nil {
-		return nil, protocol.RestoreWALStatus_Unreadable
-	}
-	return RestorableFromWAL(events, live), protocol.RestoreWALStatus_Ok
+	return (&restoreIndex{}).list(walPath, live, log)
 }

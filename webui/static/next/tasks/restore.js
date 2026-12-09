@@ -12,16 +12,24 @@ import { knownRepoPaths } from "../kernel/repo_label.js";
 import { harness } from "./bridge.js";
 import { restoreRows, emptyTone } from "./restore_model.js";
 
+// The last list read, shown at once on the next open while a fresh one is
+// fetched: the server reads its WAL to answer, which on a slow line or a small
+// host is the wait. A restore or prune elsewhere is picked up by the refresh.
+let lastList = null;
+
 export function RestoreDialog({ open, onClose }) {
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(lastList);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const load = async () => {
     setErr("");
-    try { setData(await harness.restorable()); } catch (e) { setErr(String((e && e.message) || e)); }
+    setLoading(true);
+    try { lastList = await harness.restorable(); setData(lastList); } catch (e) { setErr(String((e && e.message) || e)); }
+    finally { setLoading(false); }
   };
-  useEffect(() => { if (open) { setData(null); load(); } }, [open]);
+  useEffect(() => { if (open) { setData(lastList); load(); } }, [open]);
 
   const restore = async (id, label) => {
     setBusy(id);
@@ -40,7 +48,7 @@ export function RestoreDialog({ open, onClose }) {
       actions=${[html`<${RefreshButton} key="r" onRefresh=${load} />`]}>
     <p class="tasks-note">復元は task の記録を戻します。worktree は prune で消えていません。</p>
     ${err ? html`<p class="tasks-err">${err}</p>` : null}
-    ${!data && !err ? html`<p class="tasks-note">読み込み中…</p>` : null}
+    ${loading ? html`<p class="tasks-note">${data ? "更新中…(下は前回の一覧)" : "読み込み中…"}</p>` : null}
     ${data && !rows.length ? html`<p class=${`tasks-note tasks-restore-empty-${emptyTone(data.status)}`}>${data.emptyText}</p>` : null}
     <div class="tasks-restore-list">
       ${rows.map((r) => html`<div key=${r.id} class="tasks-restore-row">

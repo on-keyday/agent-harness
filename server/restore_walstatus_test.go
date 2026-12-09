@@ -193,3 +193,47 @@ func TestReadWALDefectNamesItsLineAndKeepsTheRest(t *testing.T) {
 		t.Error("a read with a skipped line reported itself as clean")
 	}
 }
+
+// The index reads only what was appended, and a replaced (smaller) file starts it over.
+func TestRestoreIndexReadsAppendedEventsOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.log")
+	line := func(typ, id string, ts int64) string {
+		b, _ := json.Marshal(WALEvent{Type: typ, TaskID: id, Ts: ts, Prompt: "p-" + id})
+		return string(b) + "\n"
+	}
+	write := func(flags int, s string) {
+		f, err := os.OpenFile(path, flags, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(s)
+		f.Close()
+	}
+	write(os.O_CREATE|os.O_WRONLY, line("task_created", "a", 1)+line("task_pruned", "a", 2))
+	x := &restoreIndex{}
+	rows, status := x.list(path, nil, nil)
+	if status != protocol.RestoreWALStatus_Ok || len(rows) != 1 || rows[0].TaskID != "a" {
+		t.Fatalf("first read: %v %+v", status, rows)
+	}
+	off := x.offset
+	write(os.O_APPEND|os.O_WRONLY, line("task_created", "b", 3)+line("task_pruned", "b", 4)+line("task_restored", "a", 5))
+	rows, _ = x.list(path, nil, nil)
+	if len(rows) != 1 || rows[0].TaskID != "b" {
+		t.Fatalf("after append: %+v", rows)
+	}
+	if x.offset <= off {
+		t.Fatalf("offset did not advance: %d -> %d", off, x.offset)
+	}
+	// A write in progress (no newline, not yet valid JSON) is left for the next call.
+	write(os.O_APPEND|os.O_WRONLY, `{"type":"task_pru`)
+	before := x.offset
+	if rows, _ = x.list(path, nil, nil); len(rows) != 1 || x.offset != before {
+		t.Fatalf("partial line was consumed: offset %d -> %d, %+v", before, x.offset, rows)
+	}
+	// The file replaced by a shorter one: start over.
+	write(os.O_TRUNC|os.O_WRONLY, line("task_created", "z", 1)+line("task_pruned", "z", 2))
+	rows, _ = x.list(path, nil, nil)
+	if len(rows) != 1 || rows[0].TaskID != "z" {
+		t.Fatalf("after replace: %+v", rows)
+	}
+}

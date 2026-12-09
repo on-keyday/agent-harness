@@ -321,6 +321,7 @@ func New(cfg Config) *Server {
 	s.chainedRelay = NewChainedRelayHandler(cfg.Logger, s.registry, s.sendEstablishRelayRequest)
 	s.runnerHandler.ChainedRelay = s.chainedRelay
 	restoreWALPath := ""
+	restoreIdx := &restoreIndex{}
 	var records *RecordStore
 	if s.cfg.DataDir != "" {
 		var err error
@@ -435,7 +436,7 @@ func New(cfg Config) *Server {
 			return events
 		},
 		RestorableFn: func() ([]Restorable, protocol.RestoreWALStatus) {
-			return restorableFromPath(restoreWALPath, s.liveTasks, s.cfg.Logger)
+			return restoreIdx.list(restoreWALPath, s.liveTasks, s.cfg.Logger)
 		},
 		// Via-relay hooks for dial-runner --via path. Endpoint + OnDialed are
 		// wired later in Run (they need the constructed Endpoint), but these
