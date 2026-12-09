@@ -56,7 +56,7 @@ function capsRequestCountsLabel(res, all) {
   if (!res) return "";
   const n = (v) => String(v === undefined || v === null ? 0 : v);
   return `${n(res.pending)} pending · ${n(res.approved)} approved · ${n(res.rejected)} rejected` +
-    (all ? "" : " (決定済みは非表示)") + ` · ${n(res.dropped)} dropped (list full)`;
+    (all ? "" : " (決定済みは非表示)") + ` · ${n(res.dropped)} dropped by a full list`;
 }
 
 // capsRequestEventLine says whether a watch line is a caps-request event.

@@ -491,7 +491,7 @@ func CapsRequestCountsLine(rows []protocol.CapsRequestRow, dropped uint32, all b
 	if all {
 		shown = "listed"
 	}
-	return fmt.Sprintf("%d pending, %d approved, %d rejected (%s), %d dropped (list full)", c.Pending, c.Approved, c.Rejected, shown, dropped)
+	return fmt.Sprintf("%d pending, %d approved, %d rejected (%s), %d dropped by a full list", c.Pending, c.Approved, c.Rejected, shown, dropped)
 }
 
 // CapsRequestReasonLine is a row's reason, marked as the task's words; "" when

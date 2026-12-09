@@ -54,6 +54,6 @@ test("forget's argument line, and the counts with zero printed and the hidden st
   assert.deepEqual(plain(capsRequestForgetTokens(ID, "")), ["--forget", ID]);
   assert.deepEqual(plain(capsRequestForgetTokens(ID, "notify")), ["--forget", ID, "--need", "notify"]);
   const res = { pending: 0, approved: 2, rejected: 1, dropped: 0 };
-  assert.equal(capsRequestCountsLabel(res, false), "0 pending · 2 approved · 1 rejected (決定済みは非表示) · 0 dropped (list full)");
-  assert.equal(capsRequestCountsLabel(res, true), "0 pending · 2 approved · 1 rejected · 0 dropped (list full)");
+  assert.equal(capsRequestCountsLabel(res, false), "0 pending · 2 approved · 1 rejected (決定済みは非表示) · 0 dropped by a full list");
+  assert.equal(capsRequestCountsLabel(res, true), "0 pending · 2 approved · 1 rejected · 0 dropped by a full list");
 });
