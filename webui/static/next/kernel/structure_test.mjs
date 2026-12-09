@@ -384,7 +384,8 @@ test("index.html: import map first, the eight stylesheets, the classic scripts c
 
 test("views: the narrow nav, the terminal chip and the hub follow IA N1 / U3 = B and N4 (DECIDED)", async () => {
   const { TERMINAL_CHIP } = await import("./views.js");
-  assert.deepEqual(NAV_NARROW, ["tasks", "notify", "command", "board", "hub"]);
+  assert.deepEqual(NAV_NARROW, ["tasks", "notify", "issues", "board", "hub"]);
+  assert.ok(!NAV_NARROW.includes("command"), "the command line is the header's ›_ (N8), not a nav slot (operator, 2026-12-10)");
   assert.ok(!NAV_NARROW.includes("terminal"), "the terminal is not in the narrow nav: it is the header chip while attached");
   assert.equal(TERMINAL_CHIP.view, "terminal");
   assert.ok(HUB.some((g) => g.items.includes("terminal")), "the hub's 「端末」 is the way in while nothing is attached");

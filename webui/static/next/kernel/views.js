@@ -43,8 +43,10 @@ const DATA = ["files", "git", "conns"];
 
 // Narrow screens: a bottom nav of five (IA N1, U3 = B, DECIDED). The terminal
 // is not in it: while attached it is the header chip (TERMINAL_CHIP), and the
-// hub's 「端末」 otherwise.
-export const NAV_NARROW = ["tasks", "notify", "command", "board", "hub"];
+// hub's 「端末」 otherwise. The command line is not in it either: it is the
+// header's ›_ on every screen (N8), so a nav slot for it said the same twice;
+// Issues took the slot (operator, 2026-12-10).
+export const NAV_NARROW = ["tasks", "notify", "issues", "board", "hub"];
 
 // Wide screens: a left nav (IA N5 / §9 W1, PROPOSED — the order is the one
 // phase 0 took and is not changed until W1 is decided).
