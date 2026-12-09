@@ -38,7 +38,7 @@ export function Dialog({ open, onClose, title, size = "md", actions, form = fals
     if (token.current) { dialogStack().closed(token.current); token.current = 0; }
     const t = returnTo.current;
     returnTo.current = null;
-    if (t && t.isConnected && typeof t.focus === "function") t.focus();
+    if (t) restoreFocus(t);
   };
 
   useEffect(() => {
@@ -72,6 +72,14 @@ export function Dialog({ open, onClose, title, size = "md", actions, form = fals
       ${actions && actions.length ? html`<footer class="kit-dialog-foot">${actions}</footer>` : null}
     </div>` : null}
   </dialog>`;
+}
+
+// restoreFocus gives focus back to t after a dialog closes. One task later:
+// when the dialog is removed while open (a settled askConfirm), Preact runs
+// this cleanup before it takes the node out, while that dialog is still the
+// top modal and everything under it is inert.
+function restoreFocus(t) {
+  setTimeout(() => { if (t.isConnected && typeof t.focus === "function") t.focus(); }, 0);
 }
 
 // The queue askConfirm / askText feed and DialogHost draws, one at a time.

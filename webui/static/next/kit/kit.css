@@ -54,6 +54,8 @@ textarea { width: 100%; }
   text-align: center;
 }
 .kit-btn:disabled { opacity: 0.55; cursor: default; }
+/* Busy (an onClick Promise pending): looks disabled, keeps focus (button.js). */
+.kit-btn[aria-busy="true"] { opacity: 0.55; cursor: progress; }
 .kit-btn-primary { background: var(--accent); border-color: var(--accent); }
 .kit-btn-danger { color: var(--danger); border-color: var(--danger-border); }
 .kit-btn-ghost { background: none; border-color: transparent; }
