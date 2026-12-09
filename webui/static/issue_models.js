@@ -47,6 +47,8 @@ function issueDetailModel(d) {
     id: d.id,
     row: issueRowModel(d.row),
     agent: d.agent || "",
+    // The issue's own agent args, raw (an edit form fills from them).
+    agentArgs: d.agentArgs || [],
     bodyLabel: "written by the filer",
     body: d.body || "",
     proposals: (d.proposals || []).map((p) => ({ n: p.n, text: p.text, by: p.by })),
@@ -170,6 +172,7 @@ function issueNewTokens(form) {
   if (form.key) t.push("--key", form.key);
   if (form.repo) t.push("--repo", form.repo);
   if (form.agent) t.push("--agent", form.agent);
+  for (const a of form.agentArgs || []) t.push("--agent-arg", String(a));
   for (const p of form.proposals || []) {
     const s = String(p || "").trim();
     if (s) t.push("--proposal", s);
@@ -179,13 +182,20 @@ function issueNewTokens(form) {
 
 // issueEditTokens is `issue edit`'s argument line for the fields that differ
 // between was (as opened) and now: an edit keeps whatever is not named. A body
-// emptied on purpose is said explicitly (--body "").
+// emptied on purpose is said explicitly (--body ""). agentArgs (arrays) that
+// differ are sent whole, since --agent-arg replaces the list; emptied, as the
+// lone --agent-arg "" that clears it.
 function issueEditTokens(id, was, now) {
   const t = [id];
   for (const k of ["title", "repo", "agent"]) {
     if ((was[k] || "") !== (now[k] || "")) t.push(`--${k}`, now[k] || "");
   }
   if ((was.body || "") !== (now.body || "")) t.push("--body", now.body || "");
+  const wa = was.agentArgs || [], na = now.agentArgs || [];
+  if (JSON.stringify(wa) !== JSON.stringify(na)) {
+    if (na.length === 0) t.push("--agent-arg", "");
+    for (const a of na) t.push("--agent-arg", String(a));
+  }
   return t;
 }
 

@@ -21,7 +21,7 @@ import { askConfirm } from "../kit/dialog.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { invoke } from "../kernel/intents.js";
 import { useSlice, useStore } from "../kernel/use_store.js";
-import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueDeliverChoices, issueEventRefresher, scheduleFailureLine, tokenize } from "../kernel/classic.js";
+import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueDeliverChoices, issueEventRefresher, scheduleFailureLine, tokenize, argsLine } from "../kernel/classic.js";
 import { Check } from "./authority.js";
 import { harness } from "./bridge.js";
 import { issueListView, issueAgentOptions } from "./issues_model.js";
@@ -174,8 +174,9 @@ function DecideForm({ id, d, onDone }) {
       <select value=${agent} onChange=${(e) => setAgent(e.currentTarget.value)}>
         ${issueAgentOptions(runners, d.agent, agent).map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
       </select></label>
-    <label class="manage-inline-field" title="--agent-arg: extra args for this run's agent, shell-quoted">agent args
-      <input type="text" size="24" value=${args} placeholder="--model o3" onInput=${(e) => setArgs(e.currentTarget.value)} /></label>
+    <label class="manage-inline-field" title=${`--agent-arg: this run's agent args, shell-quoted, instead of the issue's own; empty = the issue's when the run uses the issue's agent, none otherwise; "" = none`}>agent args
+      <input type="text" size="24" value=${args} placeholder=${d.agentArgs.length ? `the issue's: ${argsLine(d.agentArgs)}` : "--model o3"}
+        onInput=${(e) => setArgs(e.currentTarget.value)} /></label>
     <p class="manage-note">権限: ${authoritySummary(capDefs(), panel, scopeSpec)}
       <${Button} size="sm" title="spawn 既定の権限を変える(権限の画面)" onClick=${() => invoke("navigate", "perms", "")}>変更<//></p>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
@@ -208,7 +209,7 @@ function IssueDetail({ id }) {
     <${Loading} st=${st} />
     ${d ? html`
       <div class="manage-row-inline"><${Badge} tone=${stateTone(d.row.stateKind)}>${d.row.state}<//> <strong>${d.row.title}</strong></div>
-      <p class="manage-note">repo: ${d.row.repo}  agent: ${d.agent || "-"}${d.row.key ? `  key: ${d.row.key}` : ""}  filed ${d.row.filed}</p>
+      <p class="manage-note">repo: ${d.row.repo}  agent: ${d.agent || "-"}  agent args: ${d.agentArgs.length ? argsLine(d.agentArgs) : "none"}${d.row.key ? `  key: ${d.row.key}` : ""}  filed ${d.row.filed}</p>
       <h3 class="manage-h3">${d.bodyLabel}</h3>
       <pre class="manage-pre">${d.body}</pre>
       ${d.decision ? html`<p class="manage-note">${d.decision}</p>` : null}

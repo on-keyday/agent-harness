@@ -76,6 +76,24 @@ test("issueNewTokens and issueEditTokens", () => {
     [ID, "--repo", "/q", "--body", ""]);
 });
 
+// The issue's own agent args (issue new / edit --agent-arg).
+test("issueNewTokens and issueEditTokens carry the issue's agent args", () => {
+  const t = page.issueNewTokens({ title: "flaky", repo: "/r", agent: "claude", agentArgs: ["--model", "o 3"] });
+  eq(t, ["--title", "flaky", "--repo", "/r", "--agent", "claude", "--agent-arg", "--model", "--agent-arg", "o 3"]);
+  assert.ok(!parse(["issue", "new", ...t]).error, "the tokens parse");
+  const was = { title: "a", agentArgs: ["-a"] };
+  // Unchanged: not named (the stored list is kept); a caller passing none (the old page) is unchanged too.
+  eq(page.issueEditTokens(ID, was, { title: "a", agentArgs: ["-a"] }), [ID]);
+  eq(page.issueEditTokens(ID, { title: "a" }, { title: "a" }), [ID]);
+  // Changed: the whole list; emptied: the lone "" that clears it.
+  const repl = page.issueEditTokens(ID, was, { title: "a", agentArgs: ["-b", "-c"] });
+  eq(repl, [ID, "--agent-arg", "-b", "--agent-arg", "-c"]);
+  assert.ok(!parse(["issue", "edit", ...repl]).error, "the replacing line parses");
+  const clear = page.issueEditTokens(ID, was, { title: "a", agentArgs: [] });
+  eq(clear, [ID, "--agent-arg", ""]);
+  assert.ok(!parse(["issue", "edit", ...clear]).error, "the clearing line parses");
+});
+
 test("the two issue capability bits survive the BigInt path", () => {
   const issueEdit = 34359738368, issueDecide = 68719476736; // 2^35, 2^36: past 32 bits
   assert.equal(page.capHas(issueEdit, issueEdit), true);

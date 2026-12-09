@@ -17,7 +17,7 @@ import { invoke } from "../kernel/intents.js";
 import { prefFor } from "../kernel/prefs.js";
 import {
   composeScheduleTokens, composeTargetOptions, composeTargetPick, resolveTaskIdInput, scheduleZoneOptions,
-  issueNewTokens, issueEditTokens, issueDetailModel, scheduleFailureLine,
+  issueNewTokens, issueEditTokens, issueDetailModel, scheduleFailureLine, tokenize, argsLine,
 } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { compose, spawnDefaults, capDefs, scopeSpec, report, errorText } from "./state.js";
@@ -119,10 +119,10 @@ export function ComposeView({ param }) {
           setEditing({ kind: "schedule", id: p.id, was, promptHidden: !!s.promptHidden, task: s.task || "", authority, storedWorktree: s.worktree || "", storedInject: s.inject || "" });
         } else {
           const d = issueDetailModel(await harness.issueShow(p.id, {}));
-          const was = { title: d.row.title, body: d.body, repo: d.row.repo === "-" ? "" : d.row.repo, agent: d.agent };
+          const was = { title: d.row.title, body: d.body, repo: d.row.repo === "-" ? "" : d.row.repo, agent: d.agent, agentArgs: d.agentArgs };
           if (!live) return;
           set({ title: was.title, body: was.body });
-          compose.set({ ...compose.get(), repo: was.repo, agent: was.agent });
+          compose.set({ ...compose.get(), repo: was.repo, agent: was.agent, args: argsLine(was.agentArgs) });
           setEditing({ kind: "issue", id: p.id, was });
         }
       } catch (e) {
@@ -138,7 +138,11 @@ export function ComposeView({ param }) {
     else spawnDefaults.set(a);
   };
   const fields = fieldsOf(tab, form);
-  const show = (k) => fields.has(k);
+  // The issue tab also takes the issue's own agent args here. The shared tab
+  // model (composeTabModel) does not list them for "issue": the old page reads
+  // that model and its issue create sends no args.
+  const show = (k) => fields.has(k) || (k === "agentArgs" && tab === "issue");
+  const argsOf = (line) => (line && line.trim() ? tokenize(line.trim()) : []);
   const locked = !!editing;
   const scheduleBound = tab === "schedule" && form.target !== "";
 
@@ -167,7 +171,7 @@ export function ComposeView({ param }) {
       }
       if (editing && editing.kind === "issue") {
         const s = compose.get();
-        const tokens = issueEditTokens(editing.id, editing.was, { title: form.title, body: form.body, repo: s.repo, agent: s.agent });
+        const tokens = issueEditTokens(editing.id, editing.was, { title: form.title, body: form.body, repo: s.repo, agent: s.agent, agentArgs: argsOf(s.args) });
         if (tokens.length === 1) report(`issue edit ${editing.id.slice(0, 8)}: nothing changed; nothing sent`);
         else report(await harness.issueEdit(tokens));
         await invoke("navigate", "issues", editing.id);
@@ -177,7 +181,7 @@ export function ComposeView({ param }) {
       if (tab === "issue") {
         const f = formFor("issue", raw);
         const out = await harness.issueNew(issueNewTokens({ title: form.title, body: form.body, key: form.key.trim(),
-          repo: f.repo, agent: f.agent, proposals: form.proposals.split("\n") }));
+          repo: f.repo, agent: f.agent, agentArgs: argsOf(compose.get().args), proposals: form.proposals.split("\n") }));
         report(out);
         set({ title: "", body: "", key: "", proposals: "" });
         const id = createdId(out);

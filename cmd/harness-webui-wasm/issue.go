@@ -218,6 +218,10 @@ func harnessIssueShow(this js.Value, args []js.Value) any {
 		for _, t := range d.TaskIds {
 			tasks = append(tasks, hex.EncodeToString(t.Id[:]))
 		}
+		agentArgs := make([]any, 0, len(d.AgentArgs.Args))
+		for _, a := range d.AgentArgs.AsStrings() {
+			agentArgs = append(agentArgs, a)
+		}
 		hist := make([]any, 0, len(d.History))
 		for _, l := range cli.IssueHistoryLines(d, now) {
 			hist = append(hist, l)
@@ -234,6 +238,7 @@ func harnessIssueShow(this js.Value, args []js.Value) any {
 			"id":        hex.EncodeToString(d.Row.Id.Id[:]),
 			"row":       issueRowJS(d.Row, now),
 			"agent":     string(d.Agent),
+			"agentArgs": agentArgs, // the issue's own, raw: an edit form fills from them
 			"body":      string(d.Body),
 			"proposals": props,
 			"decision":  cli.IssueDecisionLine(d, now),
