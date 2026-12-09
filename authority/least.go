@@ -51,6 +51,28 @@ func leastOf(anyOf protocol.Capability) protocol.Capability {
 	return 0
 }
 
+// Bits is each defined capability bit of m, lowest first: a request for bits
+// is recorded one entry per bit, and a bit past Capability_All is none.
+func Bits(m protocol.Capability) []protocol.Capability {
+	var out []protocol.Capability
+	for bit := protocol.Capability(1); bit != 0 && bit <= protocol.Capability_All; bit <<= 1 {
+		if m&bit != 0 {
+			out = append(out, bit)
+		}
+	}
+	return out
+}
+
+// BitByName is the one defined bit CapsLabel spells name.
+func BitByName(name string) (protocol.Capability, bool) {
+	for bit := protocol.Capability(1); bit != 0 && bit <= protocol.Capability_All; bit <<= 1 {
+		if bit.String() == name {
+			return bit, true
+		}
+	}
+	return 0, false
+}
+
 // weakerFirst are the families of bits that appear together in one clause's
 // AnyOf, each ordered from the weakest. Only bits inside one family are
 // compared; nothing here ranks two bits of different families.

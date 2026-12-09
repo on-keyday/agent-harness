@@ -336,7 +336,16 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 
 	// The operator, or a task holding resume over a strict descendant of
 	// itself (gate.Principal.RequireRegrant); SetParent is operator-only.
+	// Caps requests (caps-request spec D8): a task files only its own entries,
+	// as progress_set writes only its own row; the list is filtered to the
+	// caller's own entries and those of the tasks it could caps-set.
+	protocol.TaskControlKind_CapsRequest:     NeedNone,
+	protocol.TaskControlKind_CapsRequestList: NeedNone,
+
 	protocol.TaskControlKind_SetCaps:    NeedIdentity,
+	// Deciding is a caps set (D9): the operator, or a task that could caps-set
+	// the asker (gate.Principal.RequireRegrant).
+	protocol.TaskControlKind_CapsRequestDecide: NeedIdentity,
 	protocol.TaskControlKind_SetParent:  NeedIdentity,
 	protocol.TaskControlKind_TaskRename: NeedIdentity,
 }

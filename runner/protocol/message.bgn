@@ -974,6 +974,14 @@ enum TaskControlKind:
     issue_rm                # appended: delete a closed issue
     issue_list              # appended: rows on a stream
     issue_show              # appended: one issue's detail on a stream
+    # Caps requests (docs/superpowers/specs/2026-12-10-caps-request-design.md).
+    # A task asks for bits it lacks; every permission_denied a task receives is
+    # recorded in the same list; the operator, or a task that could caps-set
+    # the asker, approves (a caps set) or rejects. Nothing is granted without
+    # that act.
+    caps_request            # appended: the caller asks for bits for itself; no bit
+    caps_request_list       # appended: the entries the caller may see, on a stream; no bit
+    caps_request_decide     # appended: approve or reject a task's entries; as set_caps
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -3562,6 +3570,9 @@ format TaskControlRequest:
         TaskControlKind.issue_rm                 => issue_rm                 :IssueIDRequest
         TaskControlKind.issue_list               => issue_list               :IssueListRequest
         TaskControlKind.issue_show               => issue_show               :IssueIDRequest
+        TaskControlKind.caps_request             => caps_request             :CapsRequestRequest
+        TaskControlKind.caps_request_list        => caps_request_list        :CapsRequestListRequest
+        TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestDecideRequest
         .. => error("Unexpected task")
 
 # --- credential tasks (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
@@ -3680,6 +3691,11 @@ format CancelStatus:
 format PermissionDeniedResponse:
     requested_kind :TaskControlKind
     required_cap   :Capability
+    # Appended (caps-request spec D14): the one bit this refusal put on the
+    # caller's caps-request list as pending, 0 when it put none (an operator
+    # caller, a bit the caller holds, an entry the operator rejected, a full
+    # list). Not required_cap: that may be a mask of alternatives.
+    recorded_cap   :Capability
 
 format TaskControlResponse:
     kind :TaskControlKind
@@ -3788,6 +3804,9 @@ format TaskControlResponse:
         TaskControlKind.issue_rm                 => issue_rm                 :IssueResponse
         TaskControlKind.issue_list               => issue_list               :IssueResponse
         TaskControlKind.issue_show               => issue_show               :IssueResponse
+        TaskControlKind.caps_request             => caps_request             :CapsRequestResponse
+        TaskControlKind.caps_request_list        => caps_request_list        :CapsRequestResponse
+        TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestResponse
 
 # --- runner enrollment (2026-10-27-runner-enrollment-design.md) --------------
 # The server lets a runner register under AuthRole.runner only when it signs
@@ -4268,6 +4287,8 @@ enum StatusEventKind:
                         # max_tasks or roots-file error changed (roots-reload R9)
     issue_changed       # appended: an issue was filed, changed, started, closed or
                         # removed. Carried by IssueStatusEvent on issues.status.
+    caps_request_changed  # appended: a task's caps-request entries changed.
+                          # Carried by CapsRequestStatusEvent on caps_requests.status.
 
 format TaskStatusEvent:
     kind :StatusEventKind
@@ -7408,6 +7429,106 @@ format IssueStatusEvent:
     ts :u64
     issue_state :IssueState
     close_reason :IssueCloseReason
+
+# ---------------------------------------------------------------------------
+# Caps requests (docs/superpowers/specs/2026-12-10-caps-request-design.md).
+# The list is keyed by (task, bit): one row per pair, fed by the task's own
+# caps_request and by every permission_denied it receives. A reason is the
+# task's words and travels on a payload stream (CapsRequestReason), as an
+# issue's body does; the list answers on a stream (CapsRequestListBody).
+
+enum CapsRequestState:
+    :u8
+    pending
+    approved
+    rejected
+
+enum CapsRequestStatus:
+    :u8
+    ok
+    rejected            # caps_request: every bit named is rejected; nothing is pending
+    too_many            # caps_request: the task's bound of pending entries (8) is reached
+    full                # caps_request: the server-wide list (256) holds only pending entries
+    bad_reason          # the reason is over its limit, not UTF-8, or its stream is undecodable
+    operator            # caps_request from the operator, who has nothing to ask for
+    held                # caps_request: the caller holds every bit named
+    no_bits             # caps_request: caps is zero
+    no_such_task        # caps_request_decide: no such task, or not one the caller could caps-set
+    nothing_pending     # caps_request_decide: no entry of the task matches caps
+    set_caps_refused    # caps_request_decide approve: the caps set was refused; set_caps_status says why
+    internal_error
+
+# The payload stream of caps_request: the task's reason, at most
+# protocol.CapsRequestReasonMax code points (caps_request_limits.go).
+format CapsRequestReason:
+    reason_len :u16
+    reason :[reason_len]u8
+
+# caps: the bits asked for. Bits the caller holds are dropped; the rest are
+# recorded one entry each. reason_stream_id is a CapsRequestReason; 0 = none.
+format CapsRequestRequest:
+    caps :Capability
+    reason_stream_id :u64
+
+format CapsRequestListRequest:
+    reserved :u8
+
+# approve is a caps set adding the decided bits to the task's caps, nothing
+# else changed, under the caller's own caps-set authority; reject only marks
+# the entries. caps 0 = every pending entry of the task.
+format CapsRequestDecideRequest:
+    task_id :TaskID
+    caps :Capability
+    approve :u1
+    reserved :u7
+
+# bits: caps_request -- the bits now pending; caps_request_decide -- the bits
+# decided. caps_after: the task's caps after an approval. set_caps_status:
+# why an approval's caps set was refused (ok otherwise). stream_id is non-zero
+# for caps_request_list.
+format CapsRequestResponse:
+    status :CapsRequestStatus
+    set_caps_status :SetCapsStatus
+    message_len :u16
+    message :[message_len]u8
+    bits :Capability
+    caps_after :Capability
+    stream_id :u64
+
+# One (task, bit). from_request: the task asked; from_denial: the server
+# refused it. last_kind is the latest refused request's kind (meaningless
+# while from_denial is 0). task_dropped counts the pairs of this task the
+# per-task bound refused. Times are unix nanos.
+format CapsRequestRow:
+    task_id :TaskID
+    bit :Capability
+    entry_state :CapsRequestState    # not `state`: a keyword of the schema language
+    from_request :u1
+    from_denial :u1
+    reserved :u6
+    count :u32
+    first_at :u64
+    last_at :u64
+    last_kind :TaskControlKind
+    task_dropped :u32
+    reason_len :u16
+    reason :[reason_len]u8
+
+# dropped counts the pairs the full server-wide list could not store.
+format CapsRequestListBody:
+    dropped :u32
+    rows_len :u16
+    rows :[rows_len]CapsRequestRow
+
+# Published on caps_requests.status whenever a task's entries change (kind is
+# always caps_request_changed), to the subscribers whose caps_request_list
+# shows that task. pending is the task's pending count after the change; a
+# subscriber re-reads the list for the rest. It carries no text.
+format CapsRequestStatusEvent:
+    kind :StatusEventKind
+    task_id :TaskID
+    ts :u64
+    pending :u8
 
 # --- host logs (pillar C, docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md) ---
 

@@ -13,6 +13,11 @@ func ConnsStatus() string             { return "conns.status" }
 // would show the issue.
 func IssuesStatus() string { return "issues.status" }
 
+// CapsRequestsStatus carries CapsRequestStatusEvent: a task's caps-request
+// entries changed. Filtered per publish to the subscribers whose
+// caps_request_list would show that task's entries.
+func CapsRequestsStatus() string { return "caps_requests.status" }
+
 // ForwardsStatus carries ForwardStatusEvent: a forward joined the registry,
 // left it, or its counters moved. The third is why this topic exists at all —
 // a listing without it goes stale in place while bytes cross.
