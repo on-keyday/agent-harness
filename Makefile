@@ -5,7 +5,7 @@ CMDS := agent-runner harness-cli harness-server harness-tui harness-stream-adapt
 GOEXE := $(shell go env GOEXE)
 BIN_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(CMDS)))
 
-.PHONY: all build release check webui-build wasm-check test scripts-test sandbox-upstream js-test webui-layout-check vet clean protoregen help $(BIN_TARGETS)
+.PHONY: all build release check webui-build wasm-check test test-remote scripts-test sandbox-upstream js-test webui-layout-check vet clean protoregen help $(BIN_TARGETS)
 
 # Per-target flags appended to `go build` in the BIN_TARGETS recipe. Empty by
 # default so `make build` matches dev expectations (debug info preserved);
@@ -119,6 +119,13 @@ test: js-test scripts-test
 	$(GO_TEST_ENV) go test ./...
 	# sandbox-vm's every-thread Landlock needs a cgo-free binary, as built.
 	$(GO_TEST_ENV) CGO_ENABLED=0 go test -count=1 -run 'TestRestrictWrites|TestLandlock|TestJail|TestRescueBounded|TestExtract' ./cmd/sandbox-vm/
+
+# The Go tests on another machine over ssh (scripts/remote-test.sh), for a
+# workstation that `make test` makes unresponsive: `make test-remote
+# HARNESS_REMOTE_TEST_HOST=<ssh destination>`. js-test and
+# scripts-test stay local.
+test-remote:
+	scripts/remote-test.sh $(GOTEST_ARGS)
 
 # Offline wrapper/preset regressions belong to the ordinary development path.
 scripts-test:
