@@ -2,8 +2,19 @@
 //
 // register() runs once the wasm bridge is ready (app.js). It fills this unit's
 // views (shell.registerView), provides its intents (intents.provide) and
-// contributes its command-line ctx keys (command.contribute) — architecture
-// spec §3, §4.6, §4.8, §4.10. Empty in phase 0: every view of this unit draws
-// as 「準備中」.
+// contributes its command-line ctx keys (command.contribute).
+import { provide } from "../kernel/intents.js";
+import { pushNotice } from "../kit/notice.js";
 
-export function register() {}
+function pending(name) {
+  pushNotice({ level: "info", text: `準備中: ${name}(data)` });
+}
+
+export function register() {
+  provide("data", "openFiles", () => pending("openFiles"));
+  provide("data", "openGit", () => pending("openGit"));
+  provide("data", "openFilePreview", () => pending("openFilePreview"));
+  provide("data", "connsView", () => pending("connsView"));
+  provide("data", "forwardLsView", () => pending("forwardLsView"));
+  provide("data", "execToOutput", () => pending("execToOutput"));
+}
