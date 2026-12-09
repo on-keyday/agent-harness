@@ -91,7 +91,8 @@
 }
 .shell-nav-narrow .shell-nav-icon { font-size: 1.3em; width: auto; }
 .shell-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.shell-nav-active { background: var(--accent); }
+/* Same specificity as the per-nav item rules above, and after them. */
+.shell-nav-wide .shell-nav-active { background: var(--accent); }
 .shell-nav-narrow .shell-nav-active { background: none; color: var(--info); }
 
 .shell-hub-group { margin-bottom: 1rem; }
