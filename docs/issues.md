@@ -46,7 +46,7 @@ resuming) the task; the issue is `open` again and can be decided again.
 
 ```bash
 harness-cli issue new --key K --repo R --title T [--body B] [--proposal P]... [--agent A]
-harness-cli issue ls [--json]                 # id, state, reason, title, repo, proposals, tasks, age
+harness-cli issue ls [--state S] [--json]     # id, state, reason, title, repo, proposals, tasks, age
 harness-cli issue show <issue-id>             # body, proposals, decision, tasks, history
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] <issue-id>
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
@@ -99,6 +99,12 @@ harness-cli issue rm <issue-id>               # a closed issue only
   grants none, and what is granted is bounded by the decider's own authority.
   In the WebUI the authority comes from the 新規作成 form's 権限 panel; in the
   TUI from the authority picker.
+- **`ls --state` lists only some states**: `all` (the default), `open`,
+  `running`, `closed`, or `closed:REASON` — the word the state column prints,
+  e.g. `closed:dropped` — several joined by commas (`open,running`). It applies
+  to `--json` too; an unknown word is refused with the list. The filter is the
+  client's: the server sends every row, and the CLI, the TUI's `s` key and the
+  WebUI's chips filter through one function, so their counts agree.
 - **The issue's title and body reach the task fenced as "written by the
   filer"**, as data, never as an instruction. An injected body cannot start
   anything: the only start is `decide`.
@@ -182,7 +188,9 @@ presses **Decide and start**.
   prefix to resume it — the line under it shows what it resolves to — and
   `conv` adds `--resume-conversation`; `Enter` on `[ submit ]` sends; the
   authority picker sets what the task holds), `d`
-  detail, `c` close, `r` reopen, `x` delete (after `y`), `esc` closes.
+  detail, `c` close, `r` reopen, `x` delete (after `y`), `s` the next state
+  filter (all → open → running → closed; the heading shows it and how many of
+  the list it shows), `esc` closes.
 - **WebUI**: the **Issues** button opens the dialog — the list, then a detail
   view with the body under "written by the filer", the proposals as buttons,
   a free-text box, a deadline, **Decide and start**, **Drop** and **Propose**;
@@ -192,6 +200,9 @@ presses **Decide and start**.
   the command line. In the new WebUI (`/static/next/`), the decision form's
   **実行する task** section lists the ended tasks with a search box ("新しい
   task を起動" by default) and a `--resume-conversation` checkbox; picking one
-  turns the button into **Decide and resume <id8>**. The old page's dialog takes
+  turns the button into **Decide and resume <id8>**. Its list has the state
+  chips (`all` / `open` / `running` / `closed`, each with its count) and a
+  search box (title, id prefix, repo; space-separated words must all match).
+  The old page's dialog takes
   bug fixes only while both pages run, so there `--task` is on its command
   line.
