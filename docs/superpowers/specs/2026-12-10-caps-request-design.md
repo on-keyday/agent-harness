@@ -113,10 +113,18 @@ All appended; no existing byte changes meaning.
 
 - `server/caps_request_store.go`: the (task, bit) map, D5–D7, D11; its own
   mutex, taken after no other store's.
-- Both encoders (F1) take the bit to record. `gate.Router.Serve` passes
-  `cl.Least()`; `RequireClause` and the schedule powers return it in the
-  `Verdict` beside `Report`; the `Later` sites pass their `Report`. The record
-  call sits inside the encoder, so a new refusal site cannot skip it.
+- Both encoders (F1) record. `gate.Router.Serve` passes the failing clause's
+  `Least()` through `Router.OnDenied`. `TaskHandler.denyTaskControl` holds only
+  the reported bit, so it records `authority.LeastOfReport(report)`;
+  `TestLeastOfReportIsLeast` fails if any clause's `Report` is a bit other
+  than its whole `AnyOf` or its weakest bit, which is when the two would
+  differ. **Reversal (2026-12-10, same task):** the first draft of this
+  section carried `Least` in `gate.Verdict` beside `Report`. Dropped because
+  the schedule powers return the reported bit up three layers as a bare
+  `Capability` (`server/schedule_handler.go:753-790`), and the test above
+  makes the cheaper route exact for every clause that exists.
+- A bit the refused task already holds is not recorded: it was refused on
+  scope or reach, and approving it would change nothing.
 - Pruning a task removes its entries; `caps set` that adds a bit marks that
   bit's pending entry `approved` (the bit is now held, however it got there).
 
@@ -132,6 +140,21 @@ All appended; no existing byte changes meaning.
 
 The surface-parity checklist is walked in the implementing change.
 
+## Implementation status
+
+On branch `harness/3bf247ed66198f98886dafd57f7204ed`, not landed (a spec
+lands with its code):
+
+| Part | State |
+|---|---|
+| `authority.Clause.Least`, `LeastOfReport` + tests | done |
+| store D5–D7 (`server/caps_request_store.go`), memory only | done |
+| recording from both encoders, held-bit skip, operator skip | done (`server/caps_request_record.go`, `TestPermissionDeniedIsRecorded`) |
+| `caps set` answers a pending entry | done (`finishSetCaps`) |
+| D11 file, removal on prune | not started |
+| Wire (three kinds, `recorded_cap`), handlers, D8/D9 | not started |
+| CLI / TUI / WebUI / wasm / MCP / skill text, D14 remedy | not started |
+
 ## Open questions (for the operator)
 
 1. **Proposal 0.** The decision says "in addition to proposal 0", and the
@@ -146,7 +169,8 @@ The surface-parity checklist is walked in the implementing change.
 ## Testing
 
 - `authority`: every clause has a one-bit `Least` inside `AnyOf`
-  (`TestEveryClauseHasALeastBit`, landed with this spec's first commit).
+  (`TestEveryClauseHasALeastBit`), and `LeastOfReport(Report) == Least()`
+  (`TestLeastOfReportIsLeast`).
 - store: merge per pair, sticky reject, reopen after removal, both bounds and
   the `dropped` counters, prune removal, file round-trip.
 - server: a refusal through each encoder records `Least`, not `Report`
