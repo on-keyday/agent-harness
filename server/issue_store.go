@@ -55,6 +55,10 @@ type Issue struct {
 	// Filer is the filing task's hex id, "" = the operator. Clients cannot set it.
 	Filer       string
 	Repo, Agent string
+	// AgentArgs are the issue's own agent args: a decision that names none
+	// runs the issue's agent with them (a decision naming another agent does
+	// not). nil = none, which is also what a file written before the field reads as.
+	AgentArgs   []string
 	State       protocol.IssueState
 	CloseReason protocol.IssueCloseReason
 	Proposals   []IssueProposal
@@ -493,6 +497,7 @@ func (st *IssueStore) saveLocked() error {
 // clone copies what a caller could otherwise share with the store.
 func (i Issue) clone() Issue {
 	i.Proposals = append([]IssueProposal(nil), i.Proposals...)
+	i.AgentArgs = append([]string(nil), i.AgentArgs...)
 	i.TaskIDs = append([]string(nil), i.TaskIDs...)
 	i.TaskRuns = append([]uint32(nil), i.TaskRuns...)
 	i.History = append([]IssueHistoryEntry(nil), i.History...)
@@ -556,6 +561,8 @@ type issueJSON struct {
 	Filer       string              `json:"filer"`
 	Repo        string              `json:"repo"`
 	Agent       string              `json:"agent"`
+	// AgentArgs: absent in a file written before issues had their own; none.
+	AgentArgs   []string            `json:"agent_args,omitempty"`
 	State       string              `json:"state"`
 	CloseReason string              `json:"close_reason"`
 	Proposals   []issueProposalJSON `json:"proposals"`
@@ -613,7 +620,7 @@ func byName[K comparable](names map[K]string, name string) (k K, ok bool) {
 func (i Issue) toJSON() issueJSON {
 	utc := func(t time.Time) time.Time { return t.UTC() }
 	j := issueJSON{
-		ID: i.ID, Key: i.Key, Title: i.Title, Body: i.Body, Filer: i.Filer, Repo: i.Repo, Agent: i.Agent,
+		ID: i.ID, Key: i.Key, Title: i.Title, Body: i.Body, Filer: i.Filer, Repo: i.Repo, Agent: i.Agent, AgentArgs: i.AgentArgs,
 		State: issueStateNames[i.State], CloseReason: issueCloseReasonNames[i.CloseReason],
 		TaskIDs: i.TaskIDs, TaskRuns: i.TaskRuns, CreatedAt: utc(i.CreatedAt), EditedAt: utc(i.EditedAt),
 	}
@@ -644,7 +651,7 @@ func (j issueJSON) issue() (Issue, error) {
 		return Issue{}, fmt.Errorf("unknown close reason %q", j.CloseReason)
 	}
 	i := Issue{
-		ID: j.ID, Key: j.Key, Title: j.Title, Body: j.Body, Filer: j.Filer, Repo: j.Repo, Agent: j.Agent,
+		ID: j.ID, Key: j.Key, Title: j.Title, Body: j.Body, Filer: j.Filer, Repo: j.Repo, Agent: j.Agent, AgentArgs: j.AgentArgs,
 		State: state, CloseReason: reason, TaskIDs: j.TaskIDs, TaskRuns: j.TaskRuns, CreatedAt: j.CreatedAt, EditedAt: j.EditedAt,
 	}
 	if len(i.TaskRuns) > len(i.TaskIDs) {

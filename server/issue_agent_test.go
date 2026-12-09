@@ -32,7 +32,7 @@ func TestDecideAgentReplacesTheIssuesForThisDecision(t *testing.T) {
 	s := newIssueServer(t, t.TempDir())
 	id := putIssue(t, s, Issue{}) // agent claude
 	in := decideInput(t, s, -1, "look into it")
-	in.Agent, in.AgentArgs = "codex", []string{"--model", "o3"}
+	in.Agent, in.AgentArgs, in.AgentArgsPresent = "codex", []string{"--model", "o3"}, true
 	taskHex, st, msg := s.decideIssue(id, in)
 	if st != protocol.IssueStatus_Ok {
 		t.Fatalf("decide = %v %q", st, msg)
@@ -66,7 +66,7 @@ func TestDecideTaskAgentReplacesTheRecordedOne(t *testing.T) {
 	task := terminalTask(t, s) // recorded agent claude
 	id := putIssue(t, s, Issue{})
 	in := resumeDecideInput(t, s, task, "again")
-	in.Agent, in.AgentArgs = "bash", []string{"-x"}
+	in.Agent, in.AgentArgs, in.AgentArgsPresent = "bash", []string{"-x"}, true
 	if _, st, msg := s.decideIssue(id, in); st != protocol.IssueStatus_Ok {
 		t.Fatalf("decide --task = %v %q", st, msg)
 	}
@@ -126,7 +126,7 @@ func TestIssueDecisionAgentPersists(t *testing.T) {
 	s := newIssueServer(t, dir)
 	id := putIssue(t, s, Issue{})
 	in := decideInput(t, s, -1, "x")
-	in.Agent, in.AgentArgs = "codex", []string{"--model", "o3"}
+	in.Agent, in.AgentArgs, in.AgentArgsPresent = "codex", []string{"--model", "o3"}, true
 	if _, st, msg := s.decideIssue(id, in); st != protocol.IssueStatus_Ok {
 		t.Fatalf("decide = %v %q", st, msg)
 	}

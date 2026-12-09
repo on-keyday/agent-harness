@@ -89,9 +89,12 @@ type IssueDecideInput struct {
 	// Agent is the agent profile the run uses instead of the issue's, for this
 	// decision only; "" = the issue's (and for a resume, the task's when the
 	// issue names none). AgentArgs are the run's per-task agent args, as
-	// `session new --agent-arg` carries them; nil = none. A drop takes neither.
+	// `session new --agent-arg` carries them, when AgentArgsPresent (an empty
+	// list then means "no args"); not present, the run takes the issue's
+	// AgentArgs if it runs the issue's agent (issueRunArgs). A drop takes neither.
 	Agent              string
 	AgentArgs          []string
+	AgentArgsPresent   bool
 	Decider            protocol.TaskID // zero = the operator
 	DeciderKind        protocol.ClientKind
 }
@@ -209,8 +212,9 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		// a resume the task's repo (it is the task's worktree that is reused)
 		// and the issue's agent, or the task's when the issue names none. The
 		// decision's own agent, when it names one, replaces the issue's (and so
-		// the task's) on either path.
+		// the task's) on either path. args are issueRunArgs'.
 		repo, agent string
+		args        []string
 	)
 	// The intent: the decision, the task id (pre-chosen, or the named task's
 	// with its next run) and running, in one write.
@@ -230,6 +234,7 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 				}
 			}
 		}
+		args = issueRunArgs(in, *i, agent)
 		switch {
 		case !issueAllows(i.State, issueVerbDecide):
 			refuse, msg = protocol.IssueStatus_NotOpen, "the issue is not open"
@@ -257,12 +262,12 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		}
 		i.State, i.CloseReason = protocol.IssueState_Running, protocol.IssueCloseReason_None
 		i.Decision = &IssueDecision{Proposal: in.Proposal, Text: in.Text, Deliver: in.Deliver, ByKind: in.DeciderKind,
-			By: deciderHex(in.Decider), At: now, Agent: agent, AgentArgs: in.AgentArgs}
+			By: deciderHex(in.Decider), At: now, Agent: agent, AgentArgs: args}
 		i.pushTask(taskID, run)
 		i.EditedAt = now
 		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
 			By: deciderHex(in.Decider), TaskID: taskID, Message: "deliver: " + issueDeliverNames[in.Deliver],
-			Agent: agent, AgentArgs: in.AgentArgs}
+			Agent: agent, AgentArgs: args}
 		if resuming {
 			entry.Message = fmt.Sprintf("resume task %s as run %d; %s", short(taskID), run, entry.Message)
 		}
@@ -304,14 +309,14 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		u := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true,
 			SpawnDepth: true, MaxDescendants: true, To: in.Permit.Grant()}
 		var e TaskEntry
-		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, in.AgentArgs, in.Selector, "", protocol.ClientKind_Issue,
+		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, args, in.Selector, "", protocol.ClientKind_Issue,
 			u, protocol.TaskKind_Interactive, agent, in.Decider, in.ResumeConversation, spec)
 		if actErr == nil {
 			run = e.Run // another resume may have slipped in since the intent read it
 		}
 	} else {
 		actErr = s.tasks.CreateWithinLimitsID(in.Permit, taskID, repo, prompt,
-			protocol.TaskKind_Interactive, protocol.ClientKind_Issue, in.Decider, in.Selector, in.AgentArgs, agent, spec)
+			protocol.TaskKind_Interactive, protocol.ClientKind_Issue, in.Decider, in.Selector, args, agent, spec)
 	}
 
 	// The outcome. Events may have closed the issue already (a task that ends
@@ -400,6 +405,21 @@ func (s *Server) dropIssue(id string, in IssueDecideInput, now time.Time) (strin
 	}
 	s.issueChanged(id)
 	return "", protocol.IssueStatus_Ok, ""
+}
+
+// issueRunArgs are the agent args a decision's run gets: the decision's own when
+// it names a list (an empty one = none), else the issue's — but only when the
+// run uses the issue's agent. The issue's args belong to its agent, so a
+// decision whose --agent names another profile, or a resume that falls back to
+// the task's recorded agent because the issue names none, runs without them.
+func issueRunArgs(in IssueDecideInput, i Issue, agent string) []string {
+	if in.AgentArgsPresent {
+		return in.AgentArgs
+	}
+	if i.Agent != "" && protocol.EqualAgentProfileName(agent, i.Agent) {
+		return append([]string(nil), i.AgentArgs...)
+	}
+	return nil
 }
 
 // issueProfileError is a decision whose agent profile no candidate runner for

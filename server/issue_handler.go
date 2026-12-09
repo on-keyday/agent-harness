@@ -114,8 +114,9 @@ func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.Tas
 			return
 		}
 		repo, agent := optString(r.RepoPresent(), r.RepoPath()), optString(r.AgentPresent(), r.AgentProfile())
+		args := optArgs(r.AgentArgsPresent(), r.AgentArgs())
 		h.withIssueBody(conn, r.BodyStreamId, send, func(body *protocol.IssueBody) {
-			send(h.issueNew(who, repo, agent, body))
+			send(h.issueNew(who, repo, agent, args, body))
 		})
 	case protocol.TaskControlKind_IssueEdit:
 		r := req.IssueEdit()
@@ -125,8 +126,9 @@ func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.Tas
 		}
 		id := r.Id
 		repo, agent := optString(r.RepoPresent(), r.RepoPath()), optString(r.AgentPresent(), r.AgentProfile())
+		args := optArgs(r.AgentArgsPresent(), r.AgentArgs())
 		h.withIssueBody(conn, r.BodyStreamId, send, func(body *protocol.IssueBody) {
-			send(h.issueEdit(who, id, repo, agent, body))
+			send(h.issueEdit(who, id, repo, agent, args, body))
 		})
 	case protocol.TaskControlKind_IssuePropose:
 		r := req.IssuePropose()
@@ -206,6 +208,16 @@ func optString(present bool, v *[]uint8) *string {
 		return nil
 	}
 	s := string(*v)
+	return &s
+}
+
+// optArgs is a present agent-args list (possibly empty: an edit that clears
+// it), nil when the request does not name one.
+func optArgs(present bool, v *protocol.AgentArgs) *[]string {
+	if !present || v == nil {
+		return nil
+	}
+	s := v.AsStrings()
 	return &s
 }
 
@@ -349,7 +361,7 @@ func (h *TaskHandler) issueEventVisibleTo(cid objproto.ConnectionID, i Issue, ex
 
 // --- the verbs ---
 
-func (h *TaskHandler) issueNew(who caller, repo, agent *string, body *protocol.IssueBody) protocol.IssueResponse {
+func (h *TaskHandler) issueNew(who caller, repo, agent *string, args *[]string, body *protocol.IssueBody) protocol.IssueResponse {
 	ops := h.Issues
 	if body == nil || body.Title() == nil || len(*body.Title()) == 0 {
 		return issueRefusal(protocol.IssueStatus_BadBody, "an issue needs a title")
@@ -368,6 +380,9 @@ func (h *TaskHandler) issueNew(who caller, repo, agent *string, body *protocol.I
 	}
 	if agent != nil {
 		i.Agent = *agent
+	}
+	if args != nil && len(*args) != 0 {
+		i.AgentArgs = *args
 	}
 	for _, p := range body.Proposals {
 		if len(p.Text) == 0 {
@@ -437,7 +452,7 @@ func (h *TaskHandler) issueUpdate(who caller, id protocol.IssueID, verb IssueVer
 	return issueOK(after)
 }
 
-func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *string, body *protocol.IssueBody) protocol.IssueResponse {
+func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *string, args *[]string, body *protocol.IssueBody) protocol.IssueResponse {
 	if body != nil {
 		if body.Key() != nil {
 			return issueRefusal(protocol.IssueStatus_BadBody, "an issue's key cannot be changed")
@@ -469,6 +484,13 @@ func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *st
 		}
 		if agent != nil {
 			i.Agent = *agent
+		}
+		if args != nil {
+			// The whole list is replaced; an empty one clears it.
+			i.AgentArgs = nil
+			if len(*args) != 0 {
+				i.AgentArgs = *args
+			}
 		}
 		i.EditedAt = now
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Edited, At: now, ByKind: kind, By: by})
@@ -707,7 +729,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		in.Agent = string(*req.AgentProfile())
 	}
 	if req.AgentArgsPresent() && req.AgentArgs() != nil {
-		in.AgentArgs = req.AgentArgs().AsStrings()
+		in.AgentArgs, in.AgentArgsPresent = req.AgentArgs().AsStrings(), true
 	}
 
 	taskHex, st, msg := ops.Decide(cur.ID, in)
@@ -758,6 +780,7 @@ func (h *TaskHandler) issueDetail(who caller, id protocol.IssueID) (*protocol.Is
 	}
 	d := &protocol.IssueDetail{Row: issueRow(i)}
 	d.SetAgent([]byte(i.Agent))
+	d.AgentArgs = protocol.AgentArgsFromStrings(i.AgentArgs)
 	d.SetBody([]byte(i.Body))
 	var props []protocol.IssueProposal
 	for _, p := range i.Proposals {
