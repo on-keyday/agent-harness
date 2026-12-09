@@ -3915,7 +3915,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueList"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
-			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. Needs issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider issue_edit / issue_decide scope",
+			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider issue_edit / issue_decide scope",
 		},
 		Action: "IssueLsAction",
 		Flags: []Flag{
@@ -3923,8 +3923,16 @@ var Verbs = []VerbSpec{
 			{Name: "state", Type: FlagString, Default: IssueStateAll, Field: "State",
 				FieldType: "IssueStateFilter", Convert: "parseIssueStateFlag",
 				Help: "list only issues in these states: all, open, running, closed, or closed:REASON (the word the state column prints, e.g. closed:dropped); several joined by commas. Applies to --json too"},
+			{Name: "repo", Type: FlagString, Custom: argListValue, Field: "Repos",
+				Help: "list only issues filed for this repo (repeatable: any of them). Matched EXACTLY against the registered repo string (the repo= column), no prefix, substring or path cleaning; - selects issues filed with no repo. Applies to --json too"},
+			{Name: "key-prefix", Type: FlagString, Default: "", Field: "KeyPrefix",
+				Help: "list only issues whose key (issue new --key) starts with this; an issue with no key never matches a non-empty prefix. Applies to --json too"},
+			{Name: "group", Type: FlagString, Default: "none", Field: "Group",
+				FieldType: "IssueGroupBy", Convert: "parseIssueGroupFlag",
+				Help: "none, or repo: a heading per repo (in byte order, issues with no repo last under -) with its rows beneath. With --json the document is {\"groups\":[{\"repo\":...,\"issues\":[...]}]}, repo \"\" for no repo"},
 		},
-		Examples: []string{"issue ls", "issue ls --json", "issue ls --state running", "issue ls --state open,running", "issue ls --state closed:task_failed"},
+		Examples: []string{"issue ls", "issue ls --json", "issue ls --state running", "issue ls --state open,running", "issue ls --state closed:task_failed",
+			"issue ls --repo /src/app --repo /src/lib", "issue ls --group repo", "issue ls --key-prefix flaky:"},
 	},
 	{
 		Path: []string{"issue", "show"}, CmdlineSurfaces: CLI | TUI | WebUI,

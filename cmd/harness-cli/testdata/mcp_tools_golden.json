@@ -3810,12 +3810,26 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. Needs issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider issue_edit / issue_decide scope",
+    "description": "one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider issue_edit / issue_decide scope",
     "inputSchema": {
       "properties": {
+        "group": {
+          "default": "none",
+          "type": "string"
+        },
         "json": {
           "default": false,
           "type": "boolean"
+        },
+        "key-prefix": {
+          "default": "",
+          "type": "string"
+        },
+        "repo": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "state": {
           "default": "all",

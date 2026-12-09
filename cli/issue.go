@@ -789,8 +789,8 @@ func IssueIDWith(ctx context.Context, c *Client, a verb.IssueIDAction, out io.Wr
 	return nil
 }
 
-// IssueLsWith runs issue ls: the rows a.State admits (every row when it
-// names nothing), as text or --json.
+// IssueLsWith runs issue ls: the rows a admits (every row when it names no
+// filter), as text or --json, grouped as a.Group says.
 func IssueLsWith(ctx context.Context, c *Client, a verb.IssueLsAction, out io.Writer) error {
 	rows, err := c.IssueList(ctx)
 	if err != nil {
@@ -800,16 +800,24 @@ func IssueLsWith(ctx context.Context, c *Client, a verb.IssueLsAction, out io.Wr
 }
 
 // IssueLsRender writes what `issue ls` prints for the list answer rows: the
-// rows a.State admits, as text or --json. A surface that fetched the rows
-// itself (the wasm bridge) renders through it.
+// rows a admits (verb.IssueLsAction.Admits), as text or --json, under one
+// heading per repo with --group repo. A surface that fetched the rows itself
+// (the wasm bridge) renders through it.
 func IssueLsRender(out io.Writer, rows []protocol.IssueRow, a verb.IssueLsAction, now time.Time) error {
-	shown := verb.FilterIssueRows(rows, a.State)
+	shown := a.Filter(rows)
 	if a.JSON {
+		if a.Group == verb.IssueGroupRepo {
+			return IssueListGroupedJSON(out, verb.GroupIssueRowsByRepo(shown))
+		}
 		return IssueListJSON(out, shown, now)
 	}
-	if len(shown) == 0 && !a.State.IsAll() {
-		_, err := fmt.Fprintf(out, "no issues in state %s (%d in all)\n", a.State, len(rows))
+	if len(shown) == 0 && !a.AdmitsAll() {
+		_, err := fmt.Fprintf(out, "no issues match %s (%d in all)\n", a.FilterFlags(), len(rows))
 		return err
+	}
+	if a.Group == verb.IssueGroupRepo && len(shown) > 0 {
+		IssueListGroupedText(out, verb.GroupIssueRowsByRepo(shown), now)
+		return nil
 	}
 	IssueListText(out, shown, now)
 	return nil
@@ -947,6 +955,26 @@ func IssueListText(out io.Writer, rows []protocol.IssueRow, now time.Time) {
 	}
 }
 
+// IssueRepoHeading is a group's heading line in `issue ls --group repo` and the
+// TUI's grouped list: the repo word and how many rows are beneath it.
+func IssueRepoHeading(g verb.IssueRepoGroup) string {
+	return fmt.Sprintf("== %s (%d) ==", oneLine(g.Word()), len(g.Rows))
+}
+
+// IssueListGroupedText prints `issue ls --group repo`: each group's heading,
+// then its rows as `issue ls` prints them, a blank line between groups.
+func IssueListGroupedText(out io.Writer, groups []verb.IssueRepoGroup, now time.Time) {
+	for i, g := range groups {
+		if i > 0 {
+			fmt.Fprintln(out)
+		}
+		fmt.Fprintln(out, IssueRepoHeading(g))
+		for _, r := range g.Rows {
+			fmt.Fprintln(out, IssueRowLine(r, now))
+		}
+	}
+}
+
 type issueRowJSON struct {
 	ID            string `json:"id"`
 	State         string `json:"state"`
@@ -997,6 +1025,27 @@ func IssueListJSON(out io.Writer, rows []protocol.IssueRow, _ time.Time) error {
 	}{Issues: []issueRowJSON{}}
 	for _, r := range rows {
 		doc.Issues = append(doc.Issues, newIssueRowJSON(r))
+	}
+	return json.NewEncoder(out).Encode(doc)
+}
+
+// IssueListGroupedJSON writes `issue ls --group repo --json`: one entry per
+// group, its repo as registered ("" for no repo) and its rows as --json
+// writes them.
+func IssueListGroupedJSON(out io.Writer, groups []verb.IssueRepoGroup) error {
+	type group struct {
+		Repo   string         `json:"repo"`
+		Issues []issueRowJSON `json:"issues"`
+	}
+	doc := struct {
+		Groups []group `json:"groups"`
+	}{Groups: []group{}}
+	for _, g := range groups {
+		j := group{Repo: g.Repo, Issues: make([]issueRowJSON, 0, len(g.Rows))}
+		for _, r := range g.Rows {
+			j.Issues = append(j.Issues, newIssueRowJSON(r))
+		}
+		doc.Groups = append(doc.Groups, j)
 	}
 	return json.NewEncoder(out).Encode(doc)
 }
@@ -1126,12 +1175,12 @@ type issueDecisionJSON struct {
 }
 
 type issueHistoryJSON struct {
-	Kind      string   `json:"kind"`
-	At        string   `json:"at"`
-	ByKind    string   `json:"by_kind"`
-	By        string   `json:"by,omitempty"`
-	TaskID    string   `json:"task_id,omitempty"`
-	Message   string   `json:"message,omitempty"`
+	Kind    string `json:"kind"`
+	At      string `json:"at"`
+	ByKind  string `json:"by_kind"`
+	By      string `json:"by,omitempty"`
+	TaskID  string `json:"task_id,omitempty"`
+	Message string `json:"message,omitempty"`
 	// Agent / AgentArgs: a run's `decided` entry's; "" and [] on every other.
 	Agent     string   `json:"agent"`
 	AgentArgs []string `json:"agent_args"`

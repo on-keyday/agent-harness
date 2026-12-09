@@ -108,7 +108,7 @@ func TestIssueNewShowLs(t *testing.T) {
 	if got := lsState("closed:dropped", false); !strings.Contains(got, id) || !strings.Contains(got, "closed:dropped") {
 		t.Errorf("ls --state closed:dropped = %q, want the issue", got)
 	}
-	if got := lsState("open,running", false); got != "no issues in state open,running (1 in all)\n" {
+	if got := lsState("open,running", false); got != "no issues match --state open,running (1 in all)\n" {
 		t.Errorf("ls --state open,running = %q", got)
 	}
 	if got := lsState("open", true); got != "{\"issues\":[]}\n" {
@@ -460,5 +460,68 @@ func TestIssueDecideDeliver(t *testing.T) {
 	}
 	if _, err := verb.ParseCmdIssueDecide(verb.CLI, []string{id, "--drop", "--text", "no", "--deliver", "none"}, nil); err == nil {
 		t.Error("--drop --deliver parsed")
+	}
+}
+
+// issue ls --repo / --group repo render the list answer without a server: the
+// filter and the grouping are the client's (verb.IssueLsAction).
+func TestIssueLsRenderRepoAndGroup(t *testing.T) {
+	row := func(id byte, repo, title string) protocol.IssueRow {
+		var r protocol.IssueRow
+		r.Id.Id[0] = id
+		r.SetRepo([]byte(repo))
+		r.SetTitle([]byte(title))
+		return r
+	}
+	rows := []protocol.IssueRow{row(1, "/r/b", "one"), row(2, "", "two"), row(3, "/r/a", "three"), row(4, "/r/b", "four")}
+	now := time.Unix(0, 0)
+	render := func(a verb.IssueLsAction) string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := cli.IssueLsRender(&out, rows, a, now); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	titles := func(s string) []string {
+		var out []string
+		for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+			if strings.HasPrefix(l, "==") || l == "" {
+				out = append(out, l)
+				continue
+			}
+			out = append(out, strings.Split(l, `"`)[1])
+		}
+		return out
+	}
+	got := titles(render(verb.IssueLsAction{Group: verb.IssueGroupRepo}))
+	want := []string{"== /r/a (1) ==", "three", "", "== /r/b (2) ==", "one", "four", "", "== - (1) ==", "two"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("--group repo = %q, want %q", got, want)
+	}
+	if got := titles(render(verb.IssueLsAction{Repos: []string{"/r/b", "-"}})); strings.Join(got, "|") != "one|two|four" {
+		t.Errorf("--repo /r/b --repo - = %q", got)
+	}
+	if got := render(verb.IssueLsAction{Repos: []string{"/r"}, Group: verb.IssueGroupRepo}); got != "no issues match --repo /r (4 in all)\n" {
+		t.Errorf("--repo /r (no exact match) = %q", got)
+	}
+	var doc struct {
+		Groups []struct {
+			Repo   string `json:"repo"`
+			Issues []struct {
+				Title string `json:"title"`
+				Repo  string `json:"repo"`
+			} `json:"issues"`
+		} `json:"groups"`
+	}
+	js := render(verb.IssueLsAction{JSON: true, Group: verb.IssueGroupRepo, Repos: []string{"/r/b", "-"}})
+	if err := json.Unmarshal([]byte(js), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Groups) != 2 || doc.Groups[0].Repo != "/r/b" || len(doc.Groups[0].Issues) != 2 || doc.Groups[1].Repo != "" || doc.Groups[1].Issues[0].Title != "two" {
+		t.Errorf("--group repo --json = %s", js)
+	}
+	if got := render(verb.IssueLsAction{JSON: true, Group: verb.IssueGroupRepo, Repos: []string{"/nowhere"}}); got != "{\"groups\":[]}\n" {
+		t.Errorf("empty grouped json = %q", got)
 	}
 }

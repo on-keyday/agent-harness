@@ -688,6 +688,12 @@ type IssueLsAction struct {
 	JSON bool
 	// list only issues in these states: all, open, running, closed, or closed:REASON (the word the state c…
 	State IssueStateFilter
+	// list only issues filed for this repo (repeatable: any of them). Matched EXACTLY against the register…
+	Repos []string
+	// list only issues whose key (issue new --key) starts with this; an issue with no key never matches a …
+	KeyPrefix string
+	// none, or repo: a heading per repo (in byte order, issues with no repo last under -) with its rows be…
+	Group IssueGroupBy
 }
 
 // IssueNewAction is built by: issue new.
@@ -6246,6 +6252,15 @@ func init() {
 				}
 				a.State = v
 			}
+			a.Repos = stringsOf(b.Custom["repo"])
+			a.KeyPrefix = b.Str("key-prefix")
+			if b.Set["group"] {
+				v, err := parseIssueGroupFlag(b.Str("group"))
+				if err != nil {
+					return nil, fmt.Errorf("issue ls: --group: %w", err)
+				}
+				a.Group = v
+			}
 			return a, nil
 		},
 		"issue ls\x00tui": func(b Bound) (Action, error) {
@@ -6258,6 +6273,15 @@ func init() {
 				}
 				a.State = v
 			}
+			a.Repos = stringsOf(b.Custom["repo"])
+			a.KeyPrefix = b.Str("key-prefix")
+			if b.Set["group"] {
+				v, err := parseIssueGroupFlag(b.Str("group"))
+				if err != nil {
+					return nil, fmt.Errorf("issue ls: --group: %w", err)
+				}
+				a.Group = v
+			}
 			return a, nil
 		},
 		"issue ls\x00webui": func(b Bound) (Action, error) {
@@ -6269,6 +6293,15 @@ func init() {
 					return nil, fmt.Errorf("issue ls: --state: %w", err)
 				}
 				a.State = v
+			}
+			a.Repos = stringsOf(b.Custom["repo"])
+			a.KeyPrefix = b.Str("key-prefix")
+			if b.Set["group"] {
+				v, err := parseIssueGroupFlag(b.Str("group"))
+				if err != nil {
+					return nil, fmt.Errorf("issue ls: --group: %w", err)
+				}
+				a.Group = v
 			}
 			return a, nil
 		},
