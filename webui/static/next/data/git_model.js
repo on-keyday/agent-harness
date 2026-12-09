@@ -11,6 +11,21 @@ export function gitTaskOptions(tasks) {
   }));
 }
 
+// gitSummary: what the Git view's row list is built from. The bridge has no
+// "summary" kind (gitKindFromJS: log, diff, show, status, subrepos, file), so
+// the view asks for "log" and "status" and this joins their answers. Each is
+// the bridge's own shape: log = {ok, stderr, commits: [{sha, short, author,
+// when (unix seconds), subject}], truncated}, status = {ok, stderr, entries:
+// [{xy, path}]}. A failed query is an error here, not an empty list.
+export function gitSummary(log, status, baseRev = "") {
+  for (const [name, r] of [["log", log], ["status", status]]) {
+    if (!r || r.ok === false) throw new Error(`git ${name}: ${(r && (r.stderr || r.status)) || "no answer"}`);
+  }
+  return { commits: log.commits || [], dirty: (status.entries || []).length > 0, baseRev };
+}
+
+const whenLabel = (when) => (typeof when === "number" && when > 0 ? new Date(when * 1000).toISOString().slice(0, 10) : "");
+
 export function buildGitRows(res) {
   const rows = [];
   if (!res) return rows;
@@ -31,8 +46,8 @@ export function buildGitRows(res) {
   for (const c of res.commits || []) {
     rows.push({
       kind: "show",
-      label: String(c.hash || c.sha || "").slice(0, 8),
-      meta: c.when || c.author || "",
+      label: String(c.short || c.hash || c.sha || "").slice(0, 8),
+      meta: [c.author, whenLabel(c.when)].filter(Boolean).join(" ") || (typeof c.when === "string" ? c.when : ""),
       subject: c.subject || "",
       rev: c.hash || c.sha || "",
     });

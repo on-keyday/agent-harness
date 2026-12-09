@@ -9,7 +9,7 @@ import { Field } from "../kit/field.js";
 import { useStore, useSlice } from "../kernel/use_store.js";
 import { harness } from "./bridge.js";
 import { gitTarget } from "./slices.js";
-import { gitTaskOptions, buildGitRows, parseGitTextLines } from "./git_model.js";
+import { gitTaskOptions, buildGitRows, gitSummary, parseGitTextLines } from "./git_model.js";
 
 export function GitView() {
   const tasks = useStore((s) => (s.snap && s.snap.tasks) || []);
@@ -43,8 +43,8 @@ export function GitView() {
     setErr("");
     setFileView("");
     try {
-      const sum = await query(tid, "summary", overrides);
-      const list = buildGitRows(sum);
+      const [log, status] = await Promise.all([query(tid, "log", overrides), query(tid, "status", overrides)]);
+      const list = buildGitRows(gitSummary(log, status, overrides.baseRev !== undefined ? overrides.baseRev : baseRev));
       setRows(list);
       const wantSub = overrides.sub || "status";
       const idx = Math.max(0, list.findIndex((r) => r.kind === wantSub));
