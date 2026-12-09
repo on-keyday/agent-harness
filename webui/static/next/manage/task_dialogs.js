@@ -41,7 +41,7 @@ function Regrant({ task, whatIf, initial, onClose }) {
     onClose();
     // Looking before applying costs no re-entry: ↩ reopens this dialog as left.
     const reopen = () => openManageDialog("regrant", { task, whatIf, initial: { edited, cascade, keepConns, mode } });
-    invoke("showWhatIf", { ...result, what: spawn ? "spawn" : "caps set", reopen }).catch((e) => report(errorText(e), "error"));
+    invoke("showWhatIf", result, { what: spawn ? "spawn" : "caps set", reopen }).catch((e) => report(errorText(e), "error"));
   };
   const apply = async () => {
     setErr("");

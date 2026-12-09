@@ -70,13 +70,13 @@ function Audit() {
         </button>
         <div class="manage-actions">
           ${r.holders.length ? r.holders.map((h) => html`<${Button} key=${h.task_id} size="sm" title="ツリーで位置を示す"
-              onClick=${() => invoke("showInTree", h.task_id, { cap: r.cap })}>${h.label} <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.live ? "" : " (ended)"}<//>`)
+              onClick=${() => invoke("showInTree", h.task_id, { capName: r.cap })}>${h.label} <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.live ? "" : " (ended)"}<//>`)
             : html`<span class="manage-note">—</span>`}
         </div>
         ${openCaps.has(r.cap) && r.holders.length ? html`<div class="manage-audit-detail">
           ${r.holders.map((h) => html`<div key=${h.task_id} class="manage-row-inline">
             <span>${h.label} — 親 ${h.parent} / scope <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.override ? ` (task 全体は ${h.task_scope})` : ""} / ${h.live ? "live" : "ended"}${h.delegates ? " deleg" : ""}${h.authority ? ` granter=${h.authority}` : ""}</span>
-            <${Button} size="sm" onClick=${() => invoke("showInTree", h.task_id, { cap: r.cap })}>🌳 ツリー<//>
+            <${Button} size="sm" onClick=${() => invoke("showInTree", h.task_id, { capName: r.cap })}>🌳 ツリー<//>
             <${Button} size="sm" onClick=${() => invoke("enterReach", h.task_id)}>🎯 到達範囲<//>
           </div>`)}
         </div>` : null}
