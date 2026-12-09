@@ -27,7 +27,10 @@ scripts/restart.sh agent-runner
 # not acted on (a runner restart ends its agents). Nothing pulled: nothing.
 # --restart restarts anyway; --no-build after a landing that built bin/;
 # --no-pull skips the pull and builds and restarts unconditionally.
-python3 scripts/server.py update [--as TAG] [--no-pull] [--no-build] [--restart]
+# --force pulls, then builds and restarts whatever the pull brought: use it
+# after a hand-run `git pull`, which leaves the pull's diff empty while the
+# running server is still the old build.
+python3 scripts/server.py update [--as TAG] [--no-pull] [--no-build] [--restart] [--force]
 
 # Run several instances of one daemon side by side with --as <tag>
 # (each gets its own bin/.run/<binary>-<tag>.{pid,log} slot):

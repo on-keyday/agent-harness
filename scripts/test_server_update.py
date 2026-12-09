@@ -102,6 +102,20 @@ class UpdateRuns(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(ran[-1].endswith("restart.py harness-server"), ran)
 
+    def test_force_builds_and_restarts_when_nothing_was_pulled(self):
+        # The operator pulled by hand first: the pull is a no-op, yet the
+        # running server is older than HEAD.
+        rc, ran = self.run_update(["update", "--force"], [])
+        self.assertEqual(rc, 0)
+        self.assertEqual([r.split()[0] + " " + r.split()[1] for r in ran][:2], ["git pull", "make build"])
+        self.assertTrue(ran[-1].endswith("restart.py harness-server"), ran)
+
+    def test_force_with_no_build_only_restarts(self):
+        rc, ran = self.run_update(["update", "--force", "--no-build"], [])
+        self.assertEqual(rc, 0)
+        self.assertFalse(any(r.startswith("make build") for r in ran), ran)
+        self.assertTrue(ran[-1].endswith("restart.py harness-server"), ran)
+
     def test_a_failed_build_does_not_restart(self):
         rc, ran = self.run_update(["update"], ["server/x.go"], build_fails=True)
         self.assertEqual(rc, 1)

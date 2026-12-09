@@ -8,7 +8,7 @@ Usage::
 
     python scripts/server.py up [--as TAG] [harness-server flags...]
     python scripts/server.py down [--as TAG] [--no-hold]
-    python scripts/server.py update [--as TAG] [--no-pull] [--no-build] [--restart]
+    python scripts/server.py update [--as TAG] [--no-pull] [--no-build] [--restart] [--force]
 
 ``--as`` is supported for symmetry with ``runner.py``, in case you want
 to run multiple servers on the same host (e.g. listening on different
@@ -40,7 +40,9 @@ WebUI's wasm means ``make build`` and a browser reload, the server untouched
 acted on, since a runner restart ends its agents; nothing pulled does nothing.
 ``--restart`` restarts anyway; ``--no-build`` skips the build (``scripts/land.py``
 already built); ``--no-pull`` skips the pull and so builds and restarts
-unconditionally. The restart runs detached; its progress is in
+unconditionally. ``--force`` pulls and then builds and restarts whatever the pull
+brought: for a checkout that was pulled by hand first, so the diff the pull
+reports is empty although the running server is older than HEAD. The restart runs detached; its progress is in
 ``bin/.run/<slot>.restart.log``.
 
 State: ``bin/.run/<slot>.{pid,log}``. Build with ``make build`` before
@@ -114,7 +116,7 @@ def _module() -> str:
 
 
 def _update(slot: str, rest: list[str]) -> int:
-    flags = {"--no-pull", "--no-build", "--restart"}
+    flags = {"--no-pull", "--no-build", "--restart", "--force"}
     given = {a for a in rest if a in flags}
     unknown = [a for a in rest if a not in flags]
     if unknown:
@@ -143,8 +145,9 @@ def _update(slot: str, rest: list[str]) -> int:
         except RuntimeError as e:
             sys.stderr.write(f"server.py update: {e}\n")
             return 1
-        if not paths and "--restart" not in given:
-            print(f"[{slot}] already up to date ({new[:12]}); nothing to build or restart")
+        if not paths and not given & {"--restart", "--force"}:
+            print(f"[{slot}] already up to date ({new[:12]}); nothing to build or restart "
+                  "(pulled by hand earlier? --force builds and restarts anyway)")
             return 0
         plan = update_plan(paths, _module(), land.go_deps(_ROOT, "harness-server"),
                            land.go_deps(_ROOT, "agent-runner"),
@@ -154,6 +157,10 @@ def _update(slot: str, rest: list[str]) -> int:
               ("build" if build else "no build") + ", " + ("restart the server" if restart or "--restart" in given else "no server restart"))
     if "--restart" in given:
         restart = True
+    if "--force" in given:
+        # The pull's diff is not what the running server lacks when HEAD moved
+        # before this run: build (unless --no-build) and restart regardless.
+        build, restart = "--no-build" not in given, True
     if build and not step(["make", "build"]):
         return 1
     if restart:
@@ -167,7 +174,7 @@ def _update(slot: str, rest: list[str]) -> int:
 
 def _usage_and_exit() -> None:
     sys.stderr.write(
-        "usage: server.py {up [--as TAG] [flags...]|down [--as TAG] [--no-hold]|update [--as TAG] [--no-pull] [--no-build] [--restart]}\n"
+        "usage: server.py {up [--as TAG] [flags...]|down [--as TAG] [--no-hold]|update [--as TAG] [--no-pull] [--no-build] [--restart] [--force]}\n"
     )
     sys.exit(2)
 
