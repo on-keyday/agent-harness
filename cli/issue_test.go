@@ -273,3 +273,64 @@ func TestIssueDecideRequestKeepsASubMillisecondDeadline(t *testing.T) {
 		t.Fatalf("deadline on the wire = %+v, want at least 1 ms", d)
 	}
 }
+
+// An edit sends only what was named: HARNESS_REPO_PATH, the workspace's repo
+// and the surface's context fill `issue new`'s --repo, and none of them may
+// fill an edit's, or editing the body moves the issue to the editor's repo and
+// its decision starts the task there. --agent has no default on either verb.
+func TestIssueEditSendsOnlyNamedRepoAndAgent(t *testing.T) {
+	env, ws := verb.EnvLookup, verb.WorkspaceLookup
+	t.Cleanup(func() { verb.EnvLookup, verb.WorkspaceLookup = env, ws })
+	verb.EnvLookup = func(k string) string {
+		if k == "HARNESS_REPO_PATH" {
+			return "/from/env"
+		}
+		return ""
+	}
+	verb.WorkspaceLookup = func(k string) string {
+		if k == "repo" {
+			return "/from/workspace"
+		}
+		return ""
+	}
+	surface := map[string]string{"repo": "/from/surface", "agent": "from-surface"}
+	id := strings.Repeat("ab", 16)
+
+	str := func(b *[]uint8) string {
+		if b == nil {
+			return ""
+		}
+		return string(*b)
+	}
+	edit := func(args ...string) *protocol.IssueEditRequest {
+		t.Helper()
+		a, err := verb.ParseCmdIssueEdit(verb.CLI, append(args, id), surface)
+		if err != nil {
+			t.Fatalf("parse %v: %v", args, err)
+		}
+		e := cli.IssueEditRequestForTest(protocol.IssueID{}, cli.IssueOptsFromEdit(a)).IssueEdit()
+		if e == nil {
+			t.Fatalf("%v: not an edit request", args)
+		}
+		return e
+	}
+
+	if e := edit("--body", "typo fixed"); e.RepoPresent() || e.AgentPresent() {
+		t.Errorf("--body alone: RepoPresent %v (%q) AgentPresent %v (%q), want neither", e.RepoPresent(), str(e.RepoPath()), e.AgentPresent(), str(e.AgentProfile()))
+	}
+	if e := edit("--repo", "/named"); !e.RepoPresent() || str(e.RepoPath()) != "/named" || e.AgentPresent() {
+		t.Errorf("--repo /named: RepoPresent %v %q AgentPresent %v", e.RepoPresent(), str(e.RepoPath()), e.AgentPresent())
+	}
+	if e := edit("--agent", "codex"); !e.AgentPresent() || str(e.AgentProfile()) != "codex" || e.RepoPresent() {
+		t.Errorf("--agent codex: AgentPresent %v %q RepoPresent %v", e.AgentPresent(), str(e.AgentProfile()), e.RepoPresent())
+	}
+
+	// `issue new` keeps its default: filing lands in the filer's own repo.
+	n, err := verb.ParseCmdIssueNew(verb.CLI, []string{"--title", "t"}, surface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Repo != "/from/env" || n.Agent != "" {
+		t.Errorf("issue new: Repo %q Agent %q, want /from/env and no agent", n.Repo, n.Agent)
+	}
+}

@@ -54,8 +54,21 @@ func issueNewFlags() []Flag {
 	return append(out, spawnFlagsNamed("repo", "agent")...)
 }
 
+// issueEditFlags: an edit changes only what it names, so its --repo row has no
+// default (the change scheduleFlags makes for the same reason).
+// HARNESS_REPO_PATH is set in every runner-spawned task. While the default
+// was in place, an agent that edited only the body also moved the issue to
+// its own repo, and the decision then started the task there.
 func issueEditFlags() []Flag {
-	return append(issueTextFlags(false), spawnFlagsNamed("repo", "agent")...)
+	out := issueTextFlags(false)
+	for _, f := range spawnFlagsNamed("repo", "agent") {
+		if f.Name == "repo" {
+			f.Resolve = nil
+			f.Help = "the repo the decision starts the task in; must match a runner-registered RepoPath verbatim; omitted keeps the current one (no HARNESS_REPO_PATH or workspace fallback)"
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // issueDecideAuthority are the spawn rows that bound the started task, and

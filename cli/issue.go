@@ -342,23 +342,29 @@ func (c *Client) IssueEdit(ctx context.Context, id string, o IssueOpts) error {
 		return err
 	}
 	r, err := c.issueWithPayloads(ctx, "edit", [][]byte{enc}, func(ids []uint64) *protocol.TaskControlRequest {
-		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueEdit}}
-		body := protocol.IssueEditRequest{Id: iid, BodyStreamId: ids[0]}
-		if o.Repo != "" {
-			body.SetRepoPresent(true)
-			body.SetRepoPath([]byte(o.Repo))
-		}
-		if o.Agent != "" {
-			body.SetAgentPresent(true)
-			body.SetAgentProfile([]byte(o.Agent))
-		}
-		req.SetIssueEdit(body)
-		return req
+		return issueEditRequest(iid, o, ids[0])
 	})
 	if err != nil {
 		return err
 	}
 	return issueStatusError("edit", r.Status, r.Message)
+}
+
+// issueEditRequest is the request an edit sends: the repo and the agent are
+// present only when o names them.
+func issueEditRequest(id protocol.IssueID, o IssueOpts, bodyStream uint64) *protocol.TaskControlRequest {
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueEdit}}
+	body := protocol.IssueEditRequest{Id: id, BodyStreamId: bodyStream}
+	if o.Repo != "" {
+		body.SetRepoPresent(true)
+		body.SetRepoPath([]byte(o.Repo))
+	}
+	if o.Agent != "" {
+		body.SetAgentPresent(true)
+		body.SetAgentProfile([]byte(o.Agent))
+	}
+	req.SetIssueEdit(body)
+	return req
 }
 
 // IssuePropose adds an approach to an open issue.

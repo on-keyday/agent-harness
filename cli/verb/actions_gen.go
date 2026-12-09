@@ -622,7 +622,7 @@ type IssueEditAction struct {
 	BodyPresent bool
 	// what is wrong and what is known (at most 4000 characters); it is shown to the decider as written by …
 	Body string
-	// repo identifier; must match a runner-registered RepoPath verbatim
+	// the repo the decision starts the task in; must match a runner-registered RepoPath verbatim; omitted …
 	Repo string
 	// agent profile name (empty = runner default; not to be confused with --agent-arg)
 	Agent string
@@ -9955,9 +9955,6 @@ func ParseCmdIssueEdit(sf Surface, args []string, ctx map[string]string) (IssueE
 		return zero, err
 	}
 	a := act.(IssueEditAction)
-	if r := sp.Resolve(b, "repo", EnvLookup, WorkspaceLookup, ctx); r != "" {
-		a.Repo = r
-	}
 	return a, nil
 }
 
