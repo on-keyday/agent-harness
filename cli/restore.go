@@ -90,8 +90,10 @@ func WriteRestorable(rows []RestorableTask, status protocol.RestoreWALStatus, ou
 	fmt.Fprintln(tw, "TASK ID\tPRUNED\tCREATED\tREPO\tPROMPT")
 	for _, r := range rows {
 		prompt := strings.ReplaceAll(r.Prompt, "\n", " ")
-		if len(prompt) > 48 {
-			prompt = prompt[:48] + "…"
+		// 48 characters, not bytes: a cut inside a multibyte character left
+		// invalid UTF-8 on the terminal.
+		if rs := []rune(prompt); len(rs) > 48 {
+			prompt = string(rs[:48]) + "…"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.TaskID,
 			r.PrunedAt.Format("2006-01-02 15:04:05"), r.CreatedAt.Format("2006-01-02 15:04"),
