@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -308,22 +309,25 @@ func (r *sessionRelay) Completed() bool {
 	return closed
 }
 
+// AppendData is ONE Write, never one per slice: agentexec frames each chunk as
+// AppendData(header, payload) from its stdout and stderr goroutines at once,
+// and a trsf stream keeps each call whole. Split, the other writer's frame
+// lands between a header and its payload, and the server's readOneFrame then
+// takes payload bytes for a header (TestRelayKeepsEachAppendDataCallWhole).
 func (r *sessionRelay) AppendData(eof bool, data ...[]byte) error {
-	for _, d := range data {
-		if _, err := r.Write(d); err != nil {
-			return err
-		}
+	if len(data) == 0 {
+		return nil
 	}
-	return nil
+	_, err := r.Write(bytes.Join(data, nil))
+	return err
 }
 
 func (r *sessionRelay) AppendDataContext(ctx context.Context, eof bool, data ...[]byte) error {
-	for _, d := range data {
-		if _, err := r.WriteContext(ctx, d); err != nil {
-			return err
-		}
+	if len(data) == 0 {
+		return nil
 	}
-	return nil
+	_, err := r.WriteContext(ctx, bytes.Join(data, nil))
+	return err
 }
 
 func (r *sessionRelay) ReadContext(ctx context.Context, p []byte) (int, error) {
