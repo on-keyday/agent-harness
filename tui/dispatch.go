@@ -1465,7 +1465,7 @@ func (h tuiVerbs) IssueShow(v verb.IssueShowAction) tea.Cmd {
 
 func (h tuiVerbs) CapsRequests(v verb.CapsRequestsAction) tea.Cmd {
 	return h.recordCmd("caps requests", func(ctx context.Context, c *cli.Client, out io.Writer) error {
-		return cli.CapsRequestsWith(ctx, c, v.JSON, out)
+		return cli.CapsRequestsWith(ctx, c, v, out)
 	})
 }
 

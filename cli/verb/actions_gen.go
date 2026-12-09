@@ -236,6 +236,8 @@ type CapsRequestAction struct {
 	Caps *protocol.Capability
 	// why, for the operator (at most 500 characters); shown as written by the task
 	Reason string
+	// take back this task's own pending request for --caps instead of asking; never a decided one
+	Withdraw bool
 }
 
 // CapsRequestsAction is built by: caps requests.
@@ -243,6 +245,12 @@ type CapsRequestsAction struct {
 	ActionMarker
 	// one JSON document with every field, none elided
 	JSON bool
+	// also the approved and rejected entries
+	All bool
+	// delete this task's entries instead of listing (any state; the next refusal asks again)
+	Forget string
+	// with --forget: only these bits
+	Need *protocol.Capability
 }
 
 // CapsWhatIfAction is built by: caps what-if.
@@ -4002,21 +4010,49 @@ func init() {
 				a.Caps = v
 			}
 			a.Reason = b.Str("reason")
+			a.Withdraw = b.Bool("withdraw")
 			return a, nil
 		},
 		"caps requests\x00cli": func(b Bound) (Action, error) {
 			a := CapsRequestsAction{}
 			a.JSON = b.Bool("json")
+			a.All = b.Bool("all")
+			a.Forget = b.Str("forget")
+			if b.Set["need"] {
+				v, err := parseCapsFlag(b.Str("need"))
+				if err != nil {
+					return nil, fmt.Errorf("caps requests: --need: %w", err)
+				}
+				a.Need = v
+			}
 			return a, nil
 		},
 		"caps requests\x00tui": func(b Bound) (Action, error) {
 			a := CapsRequestsAction{}
 			a.JSON = b.Bool("json")
+			a.All = b.Bool("all")
+			a.Forget = b.Str("forget")
+			if b.Set["need"] {
+				v, err := parseCapsFlag(b.Str("need"))
+				if err != nil {
+					return nil, fmt.Errorf("caps requests: --need: %w", err)
+				}
+				a.Need = v
+			}
 			return a, nil
 		},
 		"caps requests\x00webui": func(b Bound) (Action, error) {
 			a := CapsRequestsAction{}
 			a.JSON = b.Bool("json")
+			a.All = b.Bool("all")
+			a.Forget = b.Str("forget")
+			if b.Set["need"] {
+				v, err := parseCapsFlag(b.Str("need"))
+				if err != nil {
+					return nil, fmt.Errorf("caps requests: --need: %w", err)
+				}
+				a.Need = v
+			}
 			return a, nil
 		},
 		"caps approve\x00cli": func(b Bound) (Action, error) {

@@ -2352,6 +2352,10 @@
         "reason": {
           "default": "",
           "type": "string"
+        },
+        "withdraw": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -2360,15 +2364,27 @@
   },
   {
     "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": true
+      "destructiveHint": true,
+      "readOnlyHint": false
     },
-    "description": "the caps-request list: per task, each bit it asked for or was refused, pending / approved / rejected, how often, the refused request's kind and the task's reason. The operator sees every task; a task sees its own and those of the tasks it could `caps set`",
+    "description": "the caps-request list: per task, each bit it asked for or was refused, how often, the refused request's kind and the task's reason. The operator sees every task; a task sees its own and those of the tasks it could `caps set`",
     "inputSchema": {
       "properties": {
+        "all": {
+          "default": false,
+          "type": "boolean"
+        },
+        "forget": {
+          "default": "",
+          "type": "string"
+        },
         "json": {
           "default": false,
           "type": "boolean"
+        },
+        "need": {
+          "default": "",
+          "type": "string"
         }
       },
       "type": "object"

@@ -1487,7 +1487,7 @@ func (h cliVerbs) CapsRequest(a verb.CapsRequestAction) error {
 }
 
 func (h cliVerbs) CapsRequests(a verb.CapsRequestsAction) error {
-	return cli.CapsRequestsOut(h.ctx, h.cid(), a.JSON, h.stdout())
+	return cli.CapsRequestsOut(h.ctx, h.cid(), a, h.stdout())
 }
 
 func (h cliVerbs) CapsApprove(a verb.CapsDecideAction) error {

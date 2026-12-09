@@ -25,17 +25,18 @@ import (
 // capsRequestStatusGloss is what a status means when the server sent no
 // message of its own.
 var capsRequestStatusGloss = map[protocol.CapsRequestStatus]string{
-	protocol.CapsRequestStatus_Rejected:       "every bit named was rejected earlier; ask the operator directly if it is still needed",
-	protocol.CapsRequestStatus_TooMany:        fmt.Sprintf("this task already has %d pending requests", protocol.CapsRequestPendingPerTask),
-	protocol.CapsRequestStatus_Full:           fmt.Sprintf("the server's list holds %d entries, all pending", protocol.CapsRequestMaxEntries),
-	protocol.CapsRequestStatus_BadReason:      fmt.Sprintf("the reason is not valid UTF-8 or over %d characters", protocol.CapsRequestReasonMax),
-	protocol.CapsRequestStatus_Operator:       "only a task asks for a capability; the operator holds every bit",
-	protocol.CapsRequestStatus_Held:           "this task already holds every bit named",
-	protocol.CapsRequestStatus_NoBits:         "name at least one capability",
-	protocol.CapsRequestStatus_NoSuchTask:     "no such task, or not one you could caps-set",
-	protocol.CapsRequestStatus_NothingPending: "the task has no matching request to decide",
-	protocol.CapsRequestStatus_SetCapsRefused: "the caps set the approval runs was refused",
-	protocol.CapsRequestStatus_InternalError:  "the server failed; see its log",
+	protocol.CapsRequestStatus_Rejected:        "every bit named was rejected earlier; ask the operator directly if it is still needed",
+	protocol.CapsRequestStatus_TooMany:         fmt.Sprintf("this task already has %d pending requests", protocol.CapsRequestPendingPerTask),
+	protocol.CapsRequestStatus_Full:            fmt.Sprintf("the server's list holds %d entries, all pending", protocol.CapsRequestMaxEntries),
+	protocol.CapsRequestStatus_BadReason:       fmt.Sprintf("the reason is not valid UTF-8 or over %d characters", protocol.CapsRequestReasonMax),
+	protocol.CapsRequestStatus_Operator:        "only a task asks for a capability; the operator holds every bit",
+	protocol.CapsRequestStatus_Held:            "this task already holds every bit named",
+	protocol.CapsRequestStatus_NoBits:          "name at least one capability",
+	protocol.CapsRequestStatus_NoSuchTask:      "no such task, or not one you could caps-set",
+	protocol.CapsRequestStatus_NothingPending:  "the task has no matching request to decide",
+	protocol.CapsRequestStatus_SetCapsRefused:  "the caps set the approval runs was refused",
+	protocol.CapsRequestStatus_InternalError:   "the server failed; see its log",
+	protocol.CapsRequestStatus_NothingToForget: "no matching entry (a task withdraws only its own pending request)",
 }
 
 // CapsRequestStatusError is the error for an answer: nil for ok, otherwise
@@ -188,22 +189,56 @@ func (c *Client) CapsRequestDecide(ctx context.Context, taskHex string, caps pro
 	if err != nil {
 		return 0, 0, fmt.Errorf("caps %s: %w", verbName, err)
 	}
+	r, err := c.capsRequestAct(ctx, verbName, tid, caps, approve, protocol.CapsRequestAction_Decide)
+	if err != nil {
+		return 0, 0, err
+	}
+	return r.Bits, r.CapsAfter, nil
+}
+
+// capsRequestAct sends one caps_request_decide and returns its answer, an
+// error for any status but ok.
+func (c *Client) capsRequestAct(ctx context.Context, verbName string, task protocol.TaskID, caps protocol.Capability, approve bool, action protocol.CapsRequestAction) (*protocol.CapsRequestResponse, error) {
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CapsRequestDecide}}
-	body := protocol.CapsRequestDecideRequest{TaskId: tid, Caps: caps}
+	body := protocol.CapsRequestDecideRequest{TaskId: task, Caps: caps, Action: action}
 	body.SetApprove(approve)
 	req.SetCapsRequestDecide(body)
 	resp, err := c.RoundTripTaskControl(ctx, req)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	r, err := capsRequestAnswer(verbName, req, resp)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	if err := CapsRequestStatusError(verbName, r.Status, r.Message); err != nil {
-		return 0, 0, err
+		return nil, err
 	}
-	return r.Bits, r.CapsAfter, nil
+	return r, nil
+}
+
+// CapsRequestWithdraw takes back the caller's own pending entries for caps
+// (all pending ones for Capability_All) and returns the bits removed.
+func (c *Client) CapsRequestWithdraw(ctx context.Context, caps protocol.Capability) (protocol.Capability, error) {
+	r, err := c.capsRequestAct(ctx, "request --withdraw", protocol.TaskID{}, caps, false, protocol.CapsRequestAction_Withdraw)
+	if err != nil {
+		return 0, err
+	}
+	return r.Bits, nil
+}
+
+// CapsRequestForget deletes a task's entries in any state (caps 0 = all of
+// them) and returns the bits removed.
+func (c *Client) CapsRequestForget(ctx context.Context, taskHex string, caps protocol.Capability) (protocol.Capability, error) {
+	tid, err := parseTaskIDHex(taskHex)
+	if err != nil {
+		return 0, fmt.Errorf("caps requests --forget: %w", err)
+	}
+	r, err := c.capsRequestAct(ctx, "requests --forget", tid, caps, false, protocol.CapsRequestAction_Forget)
+	if err != nil {
+		return 0, err
+	}
+	return r.Bits, nil
 }
 
 // --- the verbs, for a surface holding a *Client ---
@@ -212,6 +247,14 @@ func (c *Client) CapsRequestDecide(ctx context.Context, taskHex string, caps pro
 func CapsRequestWith(ctx context.Context, c *Client, a verb.CapsRequestAction, out io.Writer) error {
 	if a.Caps == nil || *a.Caps == 0 {
 		return fmt.Errorf("caps request: --caps names nothing")
+	}
+	if a.Withdraw {
+		removed, err := c.CapsRequestWithdraw(ctx, *a.Caps)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "caps request --withdraw: took back %s; nothing is pending for it now\n", CapsLabel(removed))
+		return nil
 	}
 	ans, err := c.CapsRequest(ctx, *a.Caps, a.Reason)
 	if err != nil {
@@ -227,17 +270,30 @@ func CapsRequestWith(ctx context.Context, c *Client, a verb.CapsRequestAction, o
 	return nil
 }
 
-// CapsRequestsWith runs caps requests.
-func CapsRequestsWith(ctx context.Context, c *Client, asJSON bool, out io.Writer) error {
+// CapsRequestsWith runs caps requests: the list (pending only unless --all),
+// or with --forget the deletion of a task's entries.
+func CapsRequestsWith(ctx context.Context, c *Client, a verb.CapsRequestsAction, out io.Writer) error {
+	if a.Forget != "" {
+		var caps protocol.Capability
+		if a.Need != nil {
+			caps = *a.Need
+		}
+		removed, err := c.CapsRequestForget(ctx, a.Forget, caps)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "caps requests --forget %s: deleted %s; the next refusal of these bits asks again\n", a.Forget, CapsLabel(removed))
+		return nil
+	}
 	rows, dropped, err := c.CapsRequestList(ctx)
 	if err != nil {
 		return err
 	}
 	now := time.Now()
-	if asJSON {
-		return CapsRequestListJSON(out, rows, dropped)
+	if a.JSON {
+		return CapsRequestListJSON(out, rows, dropped, a.All, now)
 	}
-	_, err = io.WriteString(out, CapsRequestListText(rows, dropped, now))
+	_, err = io.WriteString(out, CapsRequestListText(rows, dropped, now, a.All))
 	return err
 }
 
@@ -255,7 +311,8 @@ func CapsDecideWith(ctx context.Context, c *Client, a verb.CapsDecideAction, out
 	if approve {
 		fmt.Fprintf(out, "caps approve %s: granted %s; caps now %s\n", a.TaskID, CapsLabel(decided), CapsLabel(after))
 	} else {
-		fmt.Fprintf(out, "caps reject %s: rejected %s; later refusals of these bits are counted, not asked again\n", a.TaskID, CapsLabel(decided))
+		fmt.Fprintf(out, "caps reject %s: rejected %s; later refusals of these bits are counted, not asked again, for %s (or until forgotten)\n",
+			a.TaskID, CapsLabel(decided), shortDays(protocol.CapsRequestRejectedKeep))
 	}
 	return nil
 }
@@ -264,8 +321,8 @@ func CapsRequestOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.C
 	return recordDial(ctx, peerCID, func(c *Client) error { return CapsRequestWith(ctx, c, a, out) })
 }
 
-func CapsRequestsOut(ctx context.Context, peerCID objproto.ConnectionID, asJSON bool, out io.Writer) error {
-	return recordDial(ctx, peerCID, func(c *Client) error { return CapsRequestsWith(ctx, c, asJSON, out) })
+func CapsRequestsOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.CapsRequestsAction, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return CapsRequestsWith(ctx, c, a, out) })
 }
 
 func CapsDecideOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.CapsDecideAction, out io.Writer) error {
@@ -348,8 +405,90 @@ func CapsRequestRowLine(r protocol.CapsRequestRow, now time.Time) string {
 	if r.FromDenial() {
 		kind = EnumWireName(r.LastKind.String())
 	}
-	return fmt.Sprintf("%-16s %-8s %-16s count=%d refused=%s last=%s",
+	line := fmt.Sprintf("%-16s %-8s %-16s count=%d refused=%s last=%s",
 		CapsLabel(r.Bit), EnumWireName(r.EntryState.String()), CapsRequestSource(r), r.Count, kind, issueAgo(r.LastAt, now))
+	if e := CapsRequestExpiry(r, now); e != "" {
+		line += " " + e
+	}
+	return line
+}
+
+// capsRequestExpiresAt is when a decided row is removed; zero while pending.
+func capsRequestExpiresAt(r protocol.CapsRequestRow) time.Time {
+	if r.DecidedAt == 0 {
+		return time.Time{}
+	}
+	keep := protocol.CapsRequestApprovedKeep
+	if r.EntryState == protocol.CapsRequestState_Rejected {
+		keep = protocol.CapsRequestRejectedKeep
+	}
+	return time.Unix(0, int64(r.DecidedAt)).Add(keep)
+}
+
+// CapsRequestExpiry is a decided row's `decided=<age> expires=in <left>`
+// ("" while pending): after it, the next refusal of the bit asks again.
+func CapsRequestExpiry(r protocol.CapsRequestRow, now time.Time) string {
+	at := capsRequestExpiresAt(r)
+	if at.IsZero() {
+		return ""
+	}
+	left := at.Sub(now)
+	if left < 0 {
+		left = 0
+	}
+	return fmt.Sprintf("decided=%s expires=in %s", issueAgo(r.DecidedAt, now), shortDays(left))
+}
+
+// shortDays is a duration the way an expiry reads: days past one, else hours.
+func shortDays(d time.Duration) string {
+	if d >= 48*time.Hour {
+		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+	}
+	return fmt.Sprintf("%dh", int(d/time.Hour))
+}
+
+// CapsRequestCounts are a list's entries by state.
+type CapsRequestCounts struct{ Pending, Approved, Rejected int }
+
+func CapsRequestCountsOf(rows []protocol.CapsRequestRow) CapsRequestCounts {
+	var c CapsRequestCounts
+	for _, r := range rows {
+		switch r.EntryState {
+		case protocol.CapsRequestState_Pending:
+			c.Pending++
+		case protocol.CapsRequestState_Approved:
+			c.Approved++
+		case protocol.CapsRequestState_Rejected:
+			c.Rejected++
+		}
+	}
+	return c
+}
+
+// CapsRequestShown is the rows a list shows: the pending ones, and with all
+// the decided ones too. Every surface filters through it.
+func CapsRequestShown(rows []protocol.CapsRequestRow, all bool) []protocol.CapsRequestRow {
+	if all {
+		return rows
+	}
+	out := make([]protocol.CapsRequestRow, 0, len(rows))
+	for _, r := range rows {
+		if r.EntryState == protocol.CapsRequestState_Pending {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// CapsRequestCountsLine is the head of every list: each state's count, zero
+// included, and whether the decided ones are listed.
+func CapsRequestCountsLine(rows []protocol.CapsRequestRow, dropped uint32, all bool) string {
+	c := CapsRequestCountsOf(rows)
+	shown := "--all lists them"
+	if all {
+		shown = "listed"
+	}
+	return fmt.Sprintf("%d pending, %d approved, %d rejected (%s), %d dropped (list full)", c.Pending, c.Approved, c.Rejected, shown, dropped)
 }
 
 // CapsRequestReasonLine is a row's reason, marked as the task's words; "" when
@@ -361,12 +500,12 @@ func CapsRequestReasonLine(r protocol.CapsRequestRow) string {
 	return "reason (written by the task): " + IssueOneLine(string(r.Reason))
 }
 
-// CapsRequestListText is `caps requests`: one block per task, pending first,
-// and every count printed (zero included).
-func CapsRequestListText(rows []protocol.CapsRequestRow, dropped uint32, now time.Time) string {
+// CapsRequestListText is `caps requests`: the counts of every state, then one
+// block per task, pending first -- the pending entries only unless all.
+func CapsRequestListText(rows []protocol.CapsRequestRow, dropped uint32, now time.Time, all bool) string {
 	var b strings.Builder
-	groups := CapsRequestsByTask(rows)
-	fmt.Fprintf(&b, "caps requests: %d pending, %d tasks, %d dropped (list full)\n", CapsRequestPendingCount(rows), len(groups), dropped)
+	groups := CapsRequestsByTask(CapsRequestShown(rows, all))
+	fmt.Fprintf(&b, "caps requests: %s, %d tasks shown\n", CapsRequestCountsLine(rows, dropped, all), len(groups))
 	for _, g := range groups {
 		fmt.Fprintf(&b, "%s  pending=%s  dropped=%d\n", g.Task, CapsLabel(g.Pending), g.Dropped)
 		for _, r := range g.Rows {
@@ -391,21 +530,33 @@ type capsRequestRowJSON struct {
 	LastKind    string `json:"last_kind"`
 	TaskDropped uint32 `json:"task_dropped"`
 	Reason      string `json:"reason"`
+	DecidedAt   string `json:"decided_at"`
+	ExpiresAt   string `json:"expires_at"`
 }
 
-// CapsRequestListJSON is `caps requests --json`: every field, none elided.
-func CapsRequestListJSON(out io.Writer, rows []protocol.CapsRequestRow, dropped uint32) error {
+// CapsRequestListJSON is `caps requests --json`: the counts of every state,
+// then the rows the text would list (pending only unless all), every field.
+func CapsRequestListJSON(out io.Writer, rows []protocol.CapsRequestRow, dropped uint32, all bool, now time.Time) error {
+	c := CapsRequestCountsOf(rows)
 	doc := struct {
-		Dropped uint32               `json:"dropped"`
-		Rows    []capsRequestRowJSON `json:"rows"`
-	}{Dropped: dropped, Rows: []capsRequestRowJSON{}}
-	for _, r := range rows {
+		Dropped  uint32               `json:"dropped"`
+		Pending  int                  `json:"pending"`
+		Approved int                  `json:"approved"`
+		Rejected int                  `json:"rejected"`
+		All      bool                 `json:"all"`
+		Rows     []capsRequestRowJSON `json:"rows"`
+	}{Dropped: dropped, Pending: c.Pending, Approved: c.Approved, Rejected: c.Rejected, All: all, Rows: []capsRequestRowJSON{}}
+	for _, r := range CapsRequestShown(rows, all) {
 		j := capsRequestRowJSON{Task: hex.EncodeToString(r.TaskId.Id[:]), Bit: CapsLabel(r.Bit),
 			State: EnumWireName(r.EntryState.String()), FromRequest: r.FromRequest(), FromDenial: r.FromDenial(),
 			Count: r.Count, FirstAt: rfc3339(r.FirstAt), LastAt: rfc3339(r.LastAt), TaskDropped: r.TaskDropped,
 			Reason: string(r.Reason)}
 		if r.FromDenial() {
 			j.LastKind = EnumWireName(r.LastKind.String())
+		}
+		if r.DecidedAt != 0 {
+			j.DecidedAt = rfc3339(r.DecidedAt)
+			j.ExpiresAt = capsRequestExpiresAt(r).UTC().Format(time.RFC3339)
 		}
 		doc.Rows = append(doc.Rows, j)
 	}
