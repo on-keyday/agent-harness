@@ -26,7 +26,7 @@ const commandHarness = bridgeFor("command", [
   "parseCommand", "parseDurationMs", "parseGit", "prune", "restore", "runnerDialAdd",
   "runnerDialList", "runnerDialRemove", "runnerEnroll", "runnerKeys", "runnerKick", "runnerLog",
   "runnerUnenroll", "scheduleCreate", "scheduleDelete", "scheduleEdit", "scheduleList",
-  "scheduleRun", "scheduleShow", "serverDialRunner", "serverLog", "setParent", "streamAnswer",
+  "scheduleRun", "scheduleShow", "serverDialRunner", "serverLog", "setCaps", "setParent", "streamAnswer",
   "streamApprove", "streamFinish", "streamInterrupt", "streamTurn", "taskRename",
 ]);
 

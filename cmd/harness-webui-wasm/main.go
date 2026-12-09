@@ -757,18 +757,30 @@ func overridesFromOpts(opts js.Value) ([]protocol.ScopeOverride, error) {
 // Default-deny, matching ParseCaps(""): a caller that omits caps spawns a task
 // with no control plane.
 func capsFromOpts(opts js.Value) (protocol.Capability, error) {
-	cv := opts.Get("caps")
+	c, err := optionalCapsFromOpts(opts, "caps")
+	if err != nil || c == nil {
+		return protocol.Capability_None, err
+	}
+	return *c, nil
+}
+
+// optionalCapsFromOpts is capsFromOpts for a re-grant, where an omitted key
+// keeps the task's value rather than granting nothing: nil when the key is
+// absent, the mask (a number from the chips, or a spelling from the command
+// line) when it is given.
+func optionalCapsFromOpts(opts js.Value, key string) (*protocol.Capability, error) {
+	cv := opts.Get(key)
 	switch cv.Type() {
 	case js.TypeNumber:
-		return protocol.Capability(uint64(cv.Int())), nil
+		return cli.CapsPtr(protocol.Capability(uint64(cv.Int()))), nil
 	case js.TypeString:
 		c, err := cli.ParseCaps(cv.String())
 		if err != nil {
-			return protocol.Capability_None, fmt.Errorf("caps: %w", err)
+			return nil, fmt.Errorf("%s: %w", key, err)
 		}
-		return c, nil
+		return cli.CapsPtr(c), nil
 	}
-	return protocol.Capability_None, nil
+	return nil, nil
 }
 
 // selectorFromOpts reads the runner/host/ip trio. ip had no reader at all, so
@@ -907,12 +919,23 @@ func harnessScopeForms(this js.Value, args []js.Value) any {
 	return js.ValueOf(out)
 }
 
-// harnessSetCaps re-grants a live task's caps and/or scope. Operator-only,
-// enforced server-side; a WebUI connection is an operator connection by
-// construction, so there is no client-side gate here.
+// harnessSetCaps re-grants a live task's authority: the bridge for the
+// re-grant dialog and for `caps set` typed on the command line, so it takes
+// every half the verb's flags name. Operator-only, enforced server-side; a
+// WebUI connection is an operator connection by construction, so there is no
+// client-side gate here.
 //
-//	harness.setCaps({taskId, caps?, scope?, cascade?, keepConns?})
-//	  -> Promise<{affected: string[], connsClosed: number}>
+// caps and delegateCaps take either the bitmask the dialog's chips hold or the
+// spelling the command line carries (`spawn,file_read`, `all,-spawn`), parsed
+// by cli.ParseCaps. A key that is absent keeps that half; a key that is given
+// is written even when empty, as the CLI writes `--scope ""` (subtree) -- the
+// dialogs never send an empty spelling, the command line forwards what was
+// typed. message is cli.SetCapsMessage, the line the TUI prints.
+//
+//	harness.setCaps({taskId, caps?, scope?, scopeFor?, grantConditions?,
+//	                 delegateCaps?, delegateScope?, spawnDepth?, maxDescendants?,
+//	                 cascade?, keepConns?})
+//	  -> Promise<{affected: string[], connsClosed: number, message: string}>
 func harnessSetCaps(this js.Value, args []js.Value) any {
 	opts := js.Undefined()
 	if len(args) >= 1 && args[0].Type() == js.TypeObject {
@@ -935,10 +958,18 @@ func harnessSetCaps(this js.Value, args []js.Value) any {
 			if tv := opts.Get("taskId"); tv.Type() == js.TypeString {
 				sc.TaskID = tv.String()
 			}
-			if cv := opts.Get("caps"); cv.Type() == js.TypeNumber {
-				sc.Caps = cli.CapsPtr(protocol.Capability(uint64(cv.Int())))
+			for _, k := range []struct {
+				key string
+				dst **protocol.Capability
+			}{{"caps", &sc.Caps}, {"delegateCaps", &sc.DelegateCaps}} {
+				c, cerr := optionalCapsFromOpts(opts, k.key)
+				if cerr != nil {
+					rejectErr(reject, fmt.Errorf("setCaps: %w", cerr))
+					return
+				}
+				*k.dst = c
 			}
-			if sv := opts.Get("scope"); sv.Type() == js.TypeString && sv.String() != "" {
+			if sv := opts.Get("scope"); sv.Type() == js.TypeString {
 				parsed, perr := cli.ParseScope(sv.String())
 				if perr != nil {
 					rejectErr(reject, fmt.Errorf("setCaps: scope: %w", perr))
@@ -960,12 +991,9 @@ func harnessSetCaps(this js.Value, args []js.Value) any {
 				return
 			}
 			sc.GrantConditions = gc
-			// The bound's halves, each written only when the key is given, as
-			// caps and scope are.
-			if cv := opts.Get("delegateCaps"); cv.Type() == js.TypeNumber {
-				sc.DelegateCaps = cli.CapsPtr(protocol.Capability(uint64(cv.Int())))
-			}
-			if sv := opts.Get("delegateScope"); sv.Type() == js.TypeString && sv.String() != "" {
+			// The bound's scope half, written only when the key is given, as
+			// caps and scope are (its caps half is read above, with caps).
+			if sv := opts.Get("delegateScope"); sv.Type() == js.TypeString {
 				parsed, perr := cli.ParseScope(sv.String())
 				if perr != nil {
 					rejectErr(reject, fmt.Errorf("setCaps: delegate-scope: %w", perr))
@@ -979,7 +1007,7 @@ func harnessSetCaps(this js.Value, args []js.Value) any {
 				key string
 				dst **protocol.SpawnLimit
 			}{{"spawnDepth", &sc.SpawnDepth}, {"maxDescendants", &sc.MaxDescendants}} {
-				if v := opts.Get(k.key); v.Type() == js.TypeString && v.String() != "" {
+				if v := opts.Get(k.key); v.Type() == js.TypeString {
 					l, lerr := verb.ParseSpawnLimit(v.String())
 					if lerr != nil {
 						rejectErr(reject, fmt.Errorf("setCaps: %s: %w", k.key, lerr))
@@ -1006,6 +1034,7 @@ func harnessSetCaps(this js.Value, args []js.Value) any {
 			resolve.Invoke(js.ValueOf(map[string]any{
 				"affected":    affected,
 				"connsClosed": float64(res.ConnsClosed),
+				"message":     cli.SetCapsMessage(sc, res),
 			}))
 		}()
 		return nil

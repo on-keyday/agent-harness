@@ -2740,9 +2740,13 @@ var Verbs = []VerbSpec{
 
 	// --- caps set / set-parent ---
 	{
-		Path: []string{"caps", "set"}, CmdlineSurfaces: CLI | TUI,
+		Path: []string{"caps", "set"}, CmdlineSurfaces: CLI | TUI | WebUI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_SetCaps},
-		SurfaceNotes: map[Surface][]string{TUI: {"OPERATOR: re-grant a LIVE task's authority; effective on its next request, no restart. --cascade also clamps its descendants"}},
+		WebUIDispatch: WebUIDispatch{Fn: "setCaps"},
+		SurfaceNotes: map[Surface][]string{
+			TUI:   {"OPERATOR: re-grant a LIVE task's authority; effective on its next request, no restart. --cascade also clamps its descendants"},
+			WebUI: {"re-grant a LIVE task's authority (only the halves named change); effective on its next request, no restart. --cascade also clamps its descendants. The task menu's 🔑 caps/scope 再付与 is the same re-grant as a form"},
+		},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/authoritypicker.go:AuthorityPickerModel"},
 			{Surface: WebUI, At: "webui/index.html#regrant-apply"},

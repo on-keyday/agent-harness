@@ -3894,6 +3894,71 @@ func init() {
 			}
 			return a, nil
 		},
+		"caps set\x00webui": func(b Bound) (Action, error) {
+			a := SetCapsAction{}
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps set: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("caps set: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps set: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps set: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps set: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("caps set: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("caps set: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("caps set: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			a.Cascade = b.Bool("cascade")
+			a.KeepConns = b.Bool("keep-conns")
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			return a, nil
+		},
 		"caps audit\x00cli": func(b Bound) (Action, error) {
 			a := CapsAuditAction{}
 			a.All = b.Bool("all")

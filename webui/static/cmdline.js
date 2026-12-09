@@ -482,6 +482,26 @@ async function runVerbCommandDispatch(tokens, ctx) {
         });
         break;
       }
+      if (sub === "set") {
+        // A re-grant of a live task: the bridge the 🔑 dialog applies with.
+        // Only the halves typed cross, so an omitted one keeps the task's
+        // value as on the CLI; the spellings go as typed and the bridge parses
+        // them with the CLI's grammar. The line printed is cli.SetCapsMessage,
+        // the TUI's.
+        const b = parseOrHelp(ctx, tokens, {});
+        const set = b.set || {};
+        const req = { taskId: b.args[0], cascade: !!b.flags.cascade, keepConns: !!b.flags["keep-conns"] };
+        for (const [flag, key] of [["caps", "caps"], ["scope", "scope"],
+          ["delegate-caps", "delegateCaps"], ["delegate-scope", "delegateScope"],
+          ["spawn-depth", "spawnDepth"], ["max-descendants", "maxDescendants"]]) {
+          if (set[flag]) req[key] = b.flags[flag];
+        }
+        for (const [flag, key] of [["scope-for", "scopeFor"], ["grant-condition", "grantConditions"]]) {
+          if (set[flag]) req[key] = (b.custom && b.custom[flag]) || [];
+        }
+        out = (await ctx.harness.setCaps(req)).message;
+        break;
+      }
       if (sub !== "set-parent") {
         // Everything else on `caps` is the catalog: every grantable
         // capability with the sentence saying what it gates, from the same
