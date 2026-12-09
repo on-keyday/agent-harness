@@ -59,14 +59,14 @@ test("reopen: a row the server sends with no close time is never counted closed;
   assert.equal(s.buckets[2].open, 2);
 });
 
-test("--repo is exact, - is no repo; repos lists every row's word, sorted", () => {
+test("--repo is exact, - is no repo; repos lists every row's word in issue ls --group order, - last", () => {
   const t = ns(NOW - 60000);
   const rows = [row(t, "0", "/src/app"), row(t, "0", "/src/app/sub"), row(t, "0", "")];
   assert.equal(compute(rows, ["--repo", "/src/app"]).issues, 1);
   assert.equal(compute(rows, ["--repo", "-"]).issues, 1);
   const all = compute(rows, []);
   assert.deepEqual([all.issues, all.total], [3, 3]);
-  assert.deepEqual(all.repos, ["-", "/src/app", "/src/app/sub"]);
+  assert.deepEqual(all.repos, ["/src/app", "/src/app/sub", "-"]);
 });
 
 test("1d buckets start at local midnight and are labelled MM-DD; a bad token is the grammar's refusal", () => {

@@ -53,6 +53,16 @@ type IssueStatsBucketCount struct {
 	Filed, Closed, Open int
 }
 
+// IssueStatsRepoChoices are the repo words of rows, in `issue ls --group
+// repo`'s order (verb.IssueRepoChoices: byte order, - for no repo last).
+func IssueStatsRepoChoices(rows []protocol.IssueStatsRow) []string {
+	list := make([]protocol.IssueRow, len(rows))
+	for i, r := range rows {
+		list[i].Repo = r.Repo
+	}
+	return verb.IssueRepoChoices(list)
+}
+
 // IssueStats is ComputeIssueStats's answer.
 type IssueStats struct {
 	Bucket verb.IssueStatsBucket
@@ -65,15 +75,6 @@ type IssueStats struct {
 	// last bucket's).
 	Filed, Closed, Open int
 	Buckets             []IssueStatsBucketCount
-}
-
-// IssueStatsRepoWord is a row's repo as --repo matches it: the repo string, or
-// "-" for an issue filed with no repo.
-func IssueStatsRepoWord(repo string) string {
-	if repo == "" {
-		return "-"
-	}
-	return repo
 }
 
 // issueStatsFloor is the start of the bucket holding t: the local clock hour
@@ -126,7 +127,7 @@ func ComputeIssueStats(rows []protocol.IssueStatsRow, a verb.IssueStatsAction, n
 	}
 	before := func(ns uint64, end time.Time) bool { return time.Unix(0, int64(ns)).Before(end) }
 	for _, r := range rows {
-		if a.Repo != "" && IssueStatsRepoWord(string(r.Repo)) != a.Repo {
+		if a.Repo != "" && verb.IssueRepoWord(string(r.Repo)) != a.Repo { // as `issue ls --repo` matches
 			continue
 		}
 		st.Issues++

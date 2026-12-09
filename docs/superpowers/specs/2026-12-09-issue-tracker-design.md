@@ -1018,7 +1018,7 @@ history.
   `closed` or `ended` entry after the last `reopened` (an issue leaves closed
   only by reopen, so every later entry in that stretch is not a move). That
   excludes the second `ended` that replaces a provisional `task_cancelled`
-  reason (Amendment 1's D18 note). A history trimmed past that entry (50 kept)
+  reason (the first Amendment's D18 note). A history trimmed past that entry (50 kept)
   falls back to `edited_at`, which every close writes.
 - *Open* is filed-before-the-bucket's-end minus closed-before-it, over every
   issue (not only those filed inside the window), so `open` and `running` both
@@ -1032,9 +1032,10 @@ history.
   holds now. Default window 24 buckets; at most 1000 (refused past that by the
   grammar). `--since` takes Go durations plus a `d` unit (`verb`'s
   `parseDaysDuration`, as `credential --ttl`). `--repo` is matched exactly and
-  `-` means no repo — the same reading `0efa6051` gives `issue ls --repo`, but
-  written independently here (`cli.IssueStatsRepoWord`), to be merged into its
-  helper once both have landed.
+  `-` means no repo — `issue ls --repo`'s reading (Amendment 9), through its
+  helper `verb.IssueRepoWord`; the 統計 view's repo select lists the repos in
+  `verb.IssueRepoChoices`' order (byte order, `-` last), as the Issues screen's
+  repo chips do.
 - *The node tests and the "pure model".* The operator asked for a pure model
   with node tests of bucket edges, reopen and empty. Writing the bucketing again
   in JS would be a second implementation of `ComputeIssueStats`, so the counting

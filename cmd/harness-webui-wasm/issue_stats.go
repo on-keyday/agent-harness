@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
-	"sort"
 	"strconv"
 	"syscall/js"
 	"time"
@@ -31,7 +30,8 @@ import (
 // browser's Date reports. A stats object is {text, heading, bucket,
 // bucketChoices, buckets, issues, total, filed, closed, open, repo, repos};
 // each bucket {start, end (unix ms), label (01-02 15:04; 01-02 for 1d), filed,
-// closed, open}; repos the repo words of every row (- for none), sorted.
+// closed, open}; repos the repo words of every row in `issue ls --group repo`'s
+// order (- for none, last).
 
 // issueStatsRowJS is one row for JS: the times as decimal nanosecond strings
 // (a unix-ns value does not fit a JS number), "0" = not closed.
@@ -87,15 +87,7 @@ func issueStatsJS(rows []protocol.IssueStatsRow, a verb.IssueStatsAction, now ti
 			"filed": float64(b.Filed), "closed": float64(b.Closed), "open": float64(b.Open),
 		})
 	}
-	seen := map[string]bool{}
-	var words []string
-	for _, r := range rows {
-		if w := cli.IssueStatsRepoWord(string(r.Repo)); !seen[w] {
-			seen[w] = true
-			words = append(words, w)
-		}
-	}
-	sort.Strings(words)
+	words := cli.IssueStatsRepoChoices(rows)
 	repos := make([]any, 0, len(words))
 	for _, w := range words {
 		repos = append(repos, w)
