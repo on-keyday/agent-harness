@@ -16,6 +16,7 @@ import { invoke } from "../kernel/intents.js";
 import { useSlice } from "../kernel/use_store.js";
 import { issueRowModel, issueDetailModel, issueDecideRequest, issueEventRefresher, scheduleFailureLine } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
+import { visibleIssueRows } from "./issues_model.js";
 import { report, spawnDefaults, spawnFlags, capDefs, scopeSpec } from "./state.js";
 import { authoritySummary } from "./caps_model.js";
 import { MasterDetail, ListHead, Loading, useLoad, useTaskLines } from "./screen.js";
@@ -41,12 +42,14 @@ const stateTone = (kind) => (kind === "open" ? "warn" : kind === "closed" ? "mut
 function IssueList({ current }) {
   const st = useLoad(() => harness.issueList({}), []);
   useReloadOn(st.reload);
-  const rows = (st.data && st.data.rows) || [];
+  const [showClosed, setShowClosed] = useState(false);
+  const { shown: rows, closed } = visibleIssueRows(st.data && st.data.rows, showClosed, current);
   return html`<div>
     <${ListHead} title="Issues" count=${st.data ? rows.length : undefined}
       onNew=${() => invoke("navigate", "compose", "issue")} onReload=${st.reload} />
     <${Loading} st=${st} />
-    ${st.data && !rows.length ? html`<p class="manage-note">no issues</p>` : null}
+    ${st.data && !rows.length ? html`<p class="manage-note">${closed ? "open な issue はありません" : "no issues"}</p>` : null}
+    ${closed ? html`<div class="manage-list-filter"><${Button} size="sm" variant="ghost" onClick=${() => setShowClosed((v) => !v)}>${showClosed ? "閉じた issue を隠す" : `閉じた ${closed} 件を表示`}<//></div>` : null}
     <div class="manage-list">
       ${rows.map((r) => {
         const m = issueRowModel(r);
