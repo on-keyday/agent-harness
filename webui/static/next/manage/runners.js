@@ -24,7 +24,6 @@ import { report, errorText } from "./state.js";
 import { runnersInOrder } from "./runners_model.js";
 import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
-import { ManageLayer } from "./layer.js";
 
 const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" ? "warn" : s === "Offline" ? "muted" : "info");
 const snapRunners = (s) => (s.snap && s.snap.runners) || [];
@@ -214,7 +213,6 @@ export function RunnersView() {
   const keyViews = (keys.data && keys.data.views) || [];
   const dialViews = (dials.data && dials.data.views) || [];
   return html`<div class="manage-screen">
-    <${ManageLayer} />
     <div class="manage-listhead">
       <span class="manage-label">接続中 (${runners.length})</span>
       <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>

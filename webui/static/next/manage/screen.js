@@ -9,7 +9,6 @@ import { Button } from "../kit/button.js";
 import { NARROW_QUERY } from "../kernel/views.js";
 import { onHook } from "../kernel/hooks.js";
 import { invoke } from "../kernel/intents.js";
-import { ManageLayer } from "./layer.js";
 
 export function useNarrow() {
   const mq = globalThis.matchMedia ? matchMedia(NARROW_QUERY) : null;
@@ -53,7 +52,6 @@ export function useLoad(load, deps) {
 export function MasterDetail({ view, detailId, list, detail }) {
   const narrow = useNarrow();
   return html`<div class=${`manage-screen manage-md${detailId && !narrow ? " manage-md-two" : ""}`}>
-    <${ManageLayer} />
     ${!detailId || !narrow ? html`<div class="manage-md-list">${list}</div>` : null}
     ${detailId ? html`<div class="manage-md-detail">
       <div class="manage-row-inline">

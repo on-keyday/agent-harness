@@ -5,6 +5,7 @@
 // contributes its command-line ctx keys (command.contribute) — architecture
 // spec §3, §4.6, §4.8, §4.10.
 import { registerView } from "../kernel/shell.js";
+import { registerLayer } from "../kernel/layers.js";
 import { provide } from "../kernel/intents.js";
 import { contribute } from "../kernel/command.js";
 import { tokenize } from "../kernel/classic.js";
@@ -22,6 +23,7 @@ import { RunnersView } from "./runners.js";
 import { PermsView } from "./perms.js";
 import { openRegrant, openParent, renameTask } from "./task_dialogs.js";
 import { openResumeDialog } from "./resume.js";
+import { ManageLayer } from "./layer.js";
 
 // A request sessionReq already built carries its presence flags; a bare spec
 // from another unit (a one-click resume) is built here with the spawn
@@ -53,6 +55,7 @@ export function register() {
   registerView("manage", "actions", ActionsView);
   registerView("manage", "runners", RunnersView);
   registerView("manage", "perms", PermsView);
+  registerLayer("manage", ManageLayer);
 
   provide("manage", "openSession", openSessionIntent);
   provide("manage", "openResumeDialog", openResumeDialog);

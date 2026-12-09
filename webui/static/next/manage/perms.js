@@ -16,7 +16,6 @@ import { harness } from "./bridge.js";
 import { spawnDefaults, capDefs, scopeSpec } from "./state.js";
 import { authoritySummary } from "./caps_model.js";
 import { AuthorityBlock, Check } from "./authority.js";
-import { ManageLayer } from "./layer.js";
 
 const TIER_TONE = { "強": "danger", "中": "warn", "弱": "neutral" };
 const scopeTone = (h) => (h.scope_kind === "none" || h.breadth === "global" ? "danger" : h.breadth === "subtree" ? "warn" : "ok");
@@ -88,7 +87,6 @@ function Audit() {
 
 export function PermsView() {
   return html`<div class="manage-screen">
-    <${ManageLayer} />
     <${SpawnDefaults} />
     <${Audit} />
   </div>`;

@@ -29,7 +29,6 @@ import {
 } from "./compose_model.js";
 import { sessionReq, openAndReport } from "./session_open.js";
 import { AuthorityBlock, Check } from "./authority.js";
-import { ManageLayer } from "./layer.js";
 
 const prefs = prefFor("manage");
 const snapRunners = (s) => (s.snap && s.snap.runners) || [];
@@ -208,7 +207,6 @@ export function ComposeView({ param }) {
 
   const kindName = "manage-kind";
   return html`<div class="manage-screen manage-compose">
-    <${ManageLayer} />
     ${editing ? html`<div class="manage-banner">
       <span>${editing.kind} ${editing.id.slice(0, 8)} を編集中</span>
       <${Button} size="sm" onClick=${() => invoke("navigate", editing.kind === "schedule" ? "schedules" : "issues", editing.id)}>編集をやめる<//>

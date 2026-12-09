@@ -19,7 +19,6 @@ import { newAuthority, capsLabelOf, scopeText } from "./caps_model.js";
 import { issueCredential, receive } from "./credentials.js";
 import { AuthorityBlock } from "./authority.js";
 import { ListHead, Loading, useLoad } from "./screen.js";
-import { ManageLayer } from "./layer.js";
 
 const reloaders = new Set();
 // credentialsChanged: a typed credential verb changed the list. Only the list
@@ -164,7 +163,6 @@ export function CredentialsView({ param }) {
   useEffect(() => { if (param) setView({ kind: "form", mode: "rekey", id: param }); }, [param]);
   const toList = () => { setView({ kind: "list" }); if (param) invoke("navigate", "credentials", ""); };
   return html`<div class="manage-screen">
-    <${ManageLayer} />
     ${view.kind === "list" ? html`<${CredentialList} onNew=${() => setView({ kind: "form", mode: "new", id: "" })}
         onRekey=${(id) => setView({ kind: "form", mode: "rekey", id })} />` : null}
     ${view.kind === "form" ? html`<${CredentialForm} key=${view.mode + view.id} mode=${view.mode} id=${view.id}
