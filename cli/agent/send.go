@@ -122,11 +122,18 @@ func reachLabel(topic string, inReplyTo uint64, replyTo string) string {
 // bare line would read as "every send needs board_peer"; this names the topic
 // and what IS reachable, because the agent reading it has to choose between a
 // reachable route and asking for the bit. Any other error passes through.
+//
+// The denial's own Remedy (ask the operator for `caps set … --caps
+// <current>,<bit>`) is dropped for board_peer, whose text below already gives
+// the caps set line — with the --scope it needs and the generic one lacks. For
+// board_observe it follows the reach text.
 func reachHint(err error, topic string) error {
 	var denied *cli.CapabilityDeniedError
 	if !errors.As(err, &denied) {
 		return err
 	}
+	bare := *denied
+	bare.Remedy = ""
 	switch denied.RequiredCap {
 	case protocol.Capability_BoardPeer:
 		return fmt.Errorf("%w: %s is outside this task's reach. Without board_peer a task publishes to "+
@@ -135,10 +142,14 @@ func reachHint(err error, topic string) error {
 			"Anything else needs board_peer with a scope that covers it: another task's chat.<id> needs that task "+
 			"in the bit's scope (caps set <task> --caps …,board_peer --scope <its scope> --scope-for board_peer=ids:<target>), "+
 			"a free-form topic a global one (--scope-for board_peer=global). Holding board_peer is not enough "+
-			"when the target is outside its scope", err, topic)
+			"when the target is outside its scope", &bare, topic)
 	case protocol.Capability_BoardObserve:
-		return fmt.Errorf("%w: %s carries another task's messages (its chat.<id>, chat.operator, or a tree.<id> "+
-			"this task is not in)", err, topic)
+		hint := fmt.Errorf("%w: %s carries another task's messages (its chat.<id>, chat.operator, or a tree.<id> "+
+			"this task is not in)", &bare, topic)
+		if denied.Remedy == "" {
+			return hint
+		}
+		return fmt.Errorf("%w. %s", hint, denied.Remedy)
 	}
 	return err
 }

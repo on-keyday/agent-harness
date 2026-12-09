@@ -40,6 +40,10 @@ type Client struct {
 	// it report `Tui` for a connection the server lists as `agent`.
 	kind protocol.ClientKind
 
+	// self is the task an Agent or Credential connection acts as, zero for
+	// the operator. A capability denial names it in the caps set it suggests.
+	self protocol.TaskID
+
 	// expect is the running verb's declared kinds, from the context this
 	// client was dialed with (WithExpectedKinds); nil checks nothing.
 	expect *expectedKinds
@@ -163,10 +167,11 @@ func dialOn(ctx context.Context, pc *peer.Conn, kind protocol.ClientKind, server
 		pc.Close()
 		return nil, &connauth.PSKAuthError{Err: cerr}
 	}
-	announced, _ := connauth.EffectiveClientKind(kind)
+	announced, self := connauth.EffectiveClientKind(kind)
 	c := &Client{
 		conn:    pc,
 		kind:    announced,
+		self:    self,
 		expect:  expectedKindsFrom(ctx),
 		pending: map[uint32]chan taskControlResult{},
 	}
@@ -352,10 +357,7 @@ func (c *Client) RoundTripTaskControl(ctx context.Context, req *protocol.TaskCon
 			req.Header.Kind != protocol.TaskControlKind_PermissionDenied {
 			pd := resp.PermissionDenied()
 			if pd != nil {
-				return nil, &CapabilityDeniedError{
-					RequestedKind: pd.RequestedKind,
-					RequiredCap:   pd.RequiredCap,
-				}
+				return nil, newCapabilityDeniedError(pd, c.kind, c.self)
 			}
 		}
 		return resp, nil
@@ -434,10 +436,7 @@ func (c *Client) BeginTaskControl(req *protocol.TaskControlRequest) (<-chan Task
 			r.resp.Kind == protocol.TaskControlKind_PermissionDenied &&
 			req.Header.Kind != protocol.TaskControlKind_PermissionDenied {
 			if pd := r.resp.PermissionDenied(); pd != nil {
-				out <- TaskControlResult{Err: &CapabilityDeniedError{
-					RequestedKind: pd.RequestedKind,
-					RequiredCap:   pd.RequiredCap,
-				}}
+				out <- TaskControlResult{Err: newCapabilityDeniedError(pd, c.kind, c.self)}
 				return
 			}
 		}
