@@ -90,10 +90,18 @@ function WhatIfPanel({ wi }) {
 // The wide tree: graph.js draws into a div Preact gives no children to
 // (architecture spec §16: the renderer and Preact must not share a node).
 // graph.js finds its host by id (graph.js:244).
+const TREE_MAX_ZOOM = 1.75;
 function SvgTree({ snap, opts }) {
   const host = useRef(null);
   useEffect(() => {
     renderTaskTreeGraph(snap.taskTree || [], snap.grantEdges || [], snap.tasks || [], statusColor, openTask, opts);
+    // graph.js draws at 1:1 with 9-11px text. Grow it to the pane, up to
+    // TREE_MAX_ZOOM, so a desktop does not show a postage stamp.
+    const svg = host.current && host.current.querySelector("svg");
+    if (svg) {
+      const w = Number(svg.getAttribute("width")) || 0;
+      if (w) { svg.style.width = `min(100%, ${Math.round(w * TREE_MAX_ZOOM)}px)`; svg.style.height = "auto"; }
+    }
     if (opts.focusId && host.current) {
       const node = host.current.querySelector(`.tt-node[data-task-id="${opts.focusId}"]`);
       if (node) node.scrollIntoView({ block: "center", inline: "center" });

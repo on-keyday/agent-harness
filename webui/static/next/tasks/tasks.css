@@ -16,6 +16,8 @@
   max-height: calc(100dvh - 5rem);
   overflow: auto;
 }
+.tasks-screen-tree { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); }
+.tasks-screen-tree-alone { grid-template-columns: minmax(0, 1fr); }
 .tasks-pick { color: var(--muted); margin: 0.5rem 0; }
 
 /* ---- toolbar ---- */

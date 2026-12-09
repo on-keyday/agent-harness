@@ -174,11 +174,16 @@ export function ListPane({ selectedId, narrow }) {
 // TasksScreen: the list alone, the detail alone (narrow), or both (wide).
 export function TasksScreen({ taskId }) {
   const narrow = useNarrow();
+  const ui = useSlice(uiSlice);
   if (narrow) {
     return taskId ? html`<${TaskDetail} taskId=${taskId} />` : html`<${ListPane} narrow />`;
   }
-  return html`<div class="tasks-screen tasks-screen-wide">
+  // The tree wants the width, not a 420px list column: with the tree on it
+  // takes the left (all of it until a task is picked) and the detail is 420px.
+  const tree = !!ui.tree;
+  const cls = `tasks-screen tasks-screen-wide${tree ? (taskId ? " tasks-screen-tree" : " tasks-screen-tree-alone") : ""}`;
+  return html`<div class=${cls}>
     <${ListPane} selectedId=${taskId} narrow=${false} />
-    ${taskId ? html`<${TaskDetail} taskId=${taskId} />` : html`<p class="tasks-pick">タスクを選ぶと、ここに詳細と操作が出る</p>`}
+    ${taskId ? html`<${TaskDetail} taskId=${taskId} />` : tree ? null : html`<p class="tasks-pick">タスクを選ぶと、ここに詳細と操作が出る</p>`}
   </div>`;
 }
