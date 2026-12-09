@@ -18,7 +18,7 @@ func boundTask() protocol.TaskInfo {
 
 // Zero is a measurement: the default bound is printed, never elided.
 func TestLsRowShowsDefaultBound(t *testing.T) {
-	row := taskLine(boundTask(), nil)
+	row := taskLine(boundTask(), nil, 0)
 	if !strings.Contains(row, "  delegate=none delegate-scope=subtree") {
 		t.Errorf("row = %q, want the default bound printed", row)
 	}

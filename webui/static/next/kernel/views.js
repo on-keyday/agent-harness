@@ -70,6 +70,11 @@ export const HUB = [
 // the chip shows once phase 1 defines it. Pressing the chip opens `view`.
 export const TERMINAL_CHIP = { view: "terminal", slice: "session.attached" };
 
+// The view that lists the caps requests (caps-request spec D13, amended
+// 2026-12-10): its nav item carries the pending count, and so does the hub's
+// item on the narrow nav, which has no slot for it (kernel/caps_requests.js).
+export const CAPS_REQUEST_BADGE = { view: "perms" };
+
 export const DEFAULT_VIEW = "tasks";
 
 // The task list's default order, a cli.OrderTasks mode name (IA §4.2 / U1).

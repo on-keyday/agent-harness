@@ -660,7 +660,7 @@ func oneLineClip(s string, n int) string {
 func (a *App) inIssueForm(msg tea.KeyMsg) tea.Cmd {
 	if msg.Type == tea.KeyEnter && a.issueForm.AuthorityFocused() {
 		a.issueForm.Hide()
-		a.authorityPicker.SetSize(a.width, a.height)
+		a.authorityPicker.SetSize(a.width, a.overlayHeight())
 		a.authorityPicker.OpenIssue(a.issueForm.Authority(), a.tasks.Rows())
 		if a.client != nil {
 			return DoActionViews(a.client, "picker")

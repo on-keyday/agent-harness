@@ -20,7 +20,7 @@ func orderFixture() *protocol.ListResultBody {
 // that group's rows under it.
 func TestRenderListOrderedPrintsGroupHeaders(t *testing.T) {
 	var out bytes.Buffer
-	renderListOrdered(orderFixture(), &out, OrderState, orderNow)
+	renderListOrdered(orderFixture(), listWanted{}, &out, OrderState, orderNow)
 	s := out.String()
 	needs, fin := strings.Index(s, "== needs you (1) =="), strings.Index(s, "== finished (1) ==")
 	if needs < 0 || fin < 0 || needs > fin {
@@ -36,7 +36,7 @@ func TestRenderListOrderedPrintsGroupHeaders(t *testing.T) {
 
 func TestRenderListOrderedCreatedHasNoHeaders(t *testing.T) {
 	var out bytes.Buffer
-	renderListOrdered(orderFixture(), &out, OrderCreated, orderNow)
+	renderListOrdered(orderFixture(), listWanted{}, &out, OrderCreated, orderNow)
 	if strings.Contains(out.String(), "==") {
 		t.Errorf("created mode printed a header:\n%s", out.String())
 	}
@@ -46,7 +46,7 @@ func TestRenderListOrderedCreatedHasNoHeaders(t *testing.T) {
 // the JSON carries no group key at all.
 func TestListJSONOrderedCarriesGroup(t *testing.T) {
 	var out bytes.Buffer
-	renderListJSONOrdered(orderFixture(), &out, OrderRepo, orderNow)
+	renderListJSONOrdered(orderFixture(), listWanted{}, &out, OrderRepo, orderNow)
 	var doc struct {
 		Tasks []map[string]any `json:"tasks"`
 	}
@@ -57,7 +57,7 @@ func TestListJSONOrderedCarriesGroup(t *testing.T) {
 		t.Errorf("rows = %v, want group a then b", doc.Tasks)
 	}
 	out.Reset()
-	renderListJSON(orderFixture(), &out)
+	renderListJSON(orderFixture(), listWanted{}, &out)
 	if strings.Contains(out.String(), `"group"`) {
 		t.Errorf("plain --json carries a group key: %s", out.String())
 	}

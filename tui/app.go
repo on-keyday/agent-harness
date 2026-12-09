@@ -981,7 +981,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.gitModal.SetNoDifferenceIn(msg.Path)
 				q := a.gitModal.Query()
 				q.Path = msg.Path
-				a.gitModal.SetSize(a.width, a.height)
+				a.gitModal.SetSize(a.width, a.overlayHeight())
 				return a, DoGitStatus(a.client, msg.TaskID, q)
 			}
 			a.gitModal.SetContent(msg.Result)
@@ -989,7 +989,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.gitModal.SetContent(msg.Result)
 		}
 		// Row count changes with the log, and the split depends on it.
-		a.gitModal.SetSize(a.width, a.height)
+		a.gitModal.SetSize(a.width, a.overlayHeight())
 		return a, nil
 
 	case OverviewFetchMsg:
@@ -1707,7 +1707,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.openGitNarrowed(msg.TaskID, msg.Path)
 
 	case FileEditNewRequestMsg:
-		a.fileEditor.SetSize(a.width, a.height)
+		a.fileEditor.SetSize(a.width, a.overlayHeight())
 		a.fileEditor.OpenNew(msg.TaskID, msg.Dir)
 		return a, nil
 
@@ -1730,7 +1730,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return a, nil
 		}
-		a.fileEditor.SetSize(a.width, a.height)
+		a.fileEditor.SetSize(a.width, a.overlayHeight())
 		a.fileEditor.OpenEdit(msg.TaskID, msg.Doc)
 		return a, nil
 
@@ -2057,23 +2057,23 @@ func (a *App) updateWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	a.width = msg.Width
 	a.height = msg.Height
 	a.layout()
-	a.filepicker.SetSize(a.width, a.height)
-	a.fileEditor.SetSize(a.width, a.height)
-	a.connsModal.SetSize(a.width, a.height)
-	a.overview.SetSize(a.width, a.height)
-	a.forwardsModal.SetSize(a.width, a.height)
-	a.tap.SetSize(a.width, a.height)
-	a.execsModal.SetSize(a.width, a.height)
-	a.hostLogModal.SetSize(a.width, a.height)
-	a.idleWatchersModal.SetSize(a.width, a.height)
-	a.capsAuditModal.SetSize(a.width, a.height)
-	a.boardModal.SetSize(a.width, a.height)
-	a.gitModal.SetSize(a.width, a.height)
-	a.grid.SetSize(a.width, a.height)
-	a.chat.SetSize(a.width, a.height)
-	a.rawModal.SetSize(a.width, a.height)
-	a.authorityPicker.SetSize(a.width, a.height)
-	a.workspacePicker.SetSize(a.width, a.height)
+	a.filepicker.SetSize(a.width, a.overlayHeight())
+	a.fileEditor.SetSize(a.width, a.overlayHeight())
+	a.connsModal.SetSize(a.width, a.overlayHeight())
+	a.overview.SetSize(a.width, a.overlayHeight())
+	a.forwardsModal.SetSize(a.width, a.overlayHeight())
+	a.tap.SetSize(a.width, a.overlayHeight())
+	a.execsModal.SetSize(a.width, a.overlayHeight())
+	a.hostLogModal.SetSize(a.width, a.overlayHeight())
+	a.idleWatchersModal.SetSize(a.width, a.overlayHeight())
+	a.capsAuditModal.SetSize(a.width, a.overlayHeight())
+	a.boardModal.SetSize(a.width, a.overlayHeight())
+	a.gitModal.SetSize(a.width, a.overlayHeight())
+	a.grid.SetSize(a.width, a.overlayHeight())
+	a.chat.SetSize(a.width, a.overlayHeight())
+	a.rawModal.SetSize(a.width, a.overlayHeight())
+	a.authorityPicker.SetSize(a.width, a.overlayHeight())
+	a.workspacePicker.SetSize(a.width, a.overlayHeight())
 	return a, nil
 }
 
@@ -2418,7 +2418,8 @@ func (a *App) View() string {
 	if a.lowBandwidthNow() {
 		head += " · low-bw"
 	}
-	header := HeaderStyle.Render(head)
+	// One row at every width: an overlay below it is sized to overlayHeight.
+	header := HeaderStyle.MaxWidth(a.width).Render(head)
 
 	// One table at a time: the one the focus last rested on. The tab bar
 	// above it names every table and carries the fleet summary, so the hidden
@@ -2481,121 +2482,141 @@ func (a *App) View() string {
 		cmdlineView,
 		footer,
 	}, "\n")
+	if o, ok := a.overlayView(); ok {
+		// Every screen keeps the header row: the caps-request count is there,
+		// and an operator inside a modal or the grid would otherwise not see
+		// a request arrive (2026-12-10-caps-request-design.md D13). The
+		// overlays are sized to overlayHeight, so the clamp only guards one
+		// that draws taller than it was told.
+		return header + "\n" + lipgloss.NewStyle().MaxHeight(a.overlayHeight()).Render(o)
+	}
+	return view
+}
+
+// overlayHeight is the rows an overlay (a modal, the overview, the grid, the
+// chat view) is sized to and drawn in: the terminal less the header row,
+// which every screen keeps.
+func (a *App) overlayHeight() int { return a.height - 1 }
+
+// overlayView is the open overlay placed in width x overlayHeight, topmost
+// first; false when none is open and the main view shows.
+func (a *App) overlayView() (string, bool) {
+	h := a.overlayHeight()
 	// The git modal before the picker: the picker's G opens it on top, and it
 	// already takes keys ahead of the picker (appOverlays).
 	if a.gitModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.gitModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.gitModal.View()), true
 	}
 	// Editor before picker: it opens from the picker and draws on top of it,
 	// matching the key precedence in Update.
 	if a.fileEditor.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.fileEditor.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.fileEditor.View()), true
 	}
 	if a.filepicker.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.filepicker.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.filepicker.View()), true
 	}
 	if a.bgform.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.bgform.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.bgform.View()), true
 	}
 	if a.issueForm.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.issueForm.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.issueForm.View()), true
 	}
 	if a.popup.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.popup.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.popup.View()), true
 	}
 	if a.recordKeep.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.recordKeep.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.recordKeep.View()), true
 	}
 	if a.detail.IsOpen() {
-		a.detail.SetSize(a.width, a.height)
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.detail.View())
+		a.detail.SetSize(a.width, h)
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.detail.View()), true
 	}
 	if a.portForwardModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.portForwardModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.portForwardModal.View()), true
 	}
 	if a.rawModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.rawModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.rawModal.View()), true
 	}
 	if a.forwardPicker.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.forwardPicker.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.forwardPicker.View()), true
 	}
 	if a.watchPicker.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.watchPicker.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.watchPicker.View()), true
 	}
 	if a.workspacePicker.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.workspacePicker.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.workspacePicker.View()), true
 	}
 	if a.authorityPicker.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.authorityPicker.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.authorityPicker.View()), true
 	}
 	if a.issues.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.issues.ModalView(a.issueRmID))
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.issues.ModalView(a.issueRmID)), true
 	}
 	if a.capsRequests.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.capsRequests.ModalView())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.capsRequests.ModalView()), true
 	}
 	if a.runnerPicker.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.runnerPicker.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.runnerPicker.View()), true
 	}
 	if a.connsModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.connsModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.connsModal.View()), true
 	}
 	if a.overview.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Left, lipgloss.Top, a.overview.View())
+		return lipgloss.Place(a.width, h, lipgloss.Left, lipgloss.Top, a.overview.View()), true
 	}
 	// The tap is opened from the execs modal and the forwards pane and is
 	// drawn over both.
 	if a.tap.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.tap.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.tap.View()), true
 	}
 	if a.execsModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.execsModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.execsModal.View()), true
 	}
 	if a.actionRunForm.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.actionRunForm.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.actionRunForm.View()), true
 	}
 	if a.actionsModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.actionsModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.actionsModal.View()), true
 	}
 	if a.runnerKeysModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.runnerKeysModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.runnerKeysModal.View()), true
 	}
 	if a.hostLogModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.hostLogModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.hostLogModal.View()), true
 	}
 	if a.idleWatchersModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.idleWatchersModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.idleWatchersModal.View()), true
 	}
 	if a.capsAuditModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.capsAuditModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.capsAuditModal.View()), true
 	}
 	if a.forwardsModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.forwardsModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.forwardsModal.View()), true
 	}
 	if a.boardModal.IsOpen() {
-		return lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Center, a.boardModal.View())
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.boardModal.View()), true
 	}
 	if a.grid.IsOpen() {
 		// Top-align vertically (not Center): if the grid is ever fractionally
 		// taller than the terminal, the overflow must clip the BOTTOM, never the
 		// top — the top row carries the pane headers. MaxHeight clamps it too.
-		return lipgloss.NewStyle().MaxHeight(a.height).Render(
-			lipgloss.Place(a.width, a.height, lipgloss.Center, lipgloss.Top, a.grid.View()))
+		return lipgloss.NewStyle().MaxHeight(h).Render(
+			lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Top, a.grid.View())), true
 	}
 	if a.chat.IsOpen() {
 		// Top-aligned and height-clamped for the grid's reason, plus one of its
 		// own: this view pins the input line to the BOTTOM of its own body, so
 		// letting the overflow clip the bottom would take the prompt with it.
-		// ChatModel.View sizes its transcript from a.height, so the clamp here
+		// ChatModel.View sizes its transcript from its SetSize height (h), so the clamp here
 		// is a backstop rather than the mechanism.
 		// LEFT, unlike the grid's Center: the grid places fixed-width panes and
 		// centring the block reads as deliberate, while this view is full-width
 		// prose. Centred, every transcript line floated to its own indent —
 		// caught by driving it, not by reading it.
-		return lipgloss.NewStyle().MaxHeight(a.height).Render(
-			lipgloss.Place(a.width, a.height, lipgloss.Left, lipgloss.Top, a.chat.View()))
+		return lipgloss.NewStyle().MaxHeight(h).Render(
+			lipgloss.Place(a.width, h, lipgloss.Left, lipgloss.Top, a.chat.View())), true
 	}
-	return view
+	return "", false
 }
 
 // applyEventAct copies the act fields (last_output_at / output_idle_ms) from
@@ -2852,7 +2873,7 @@ func (a *App) openGrid(mode cli.GridScopeMode, anchor string, ids []string) tea.
 	}
 	a.gridSelMode, a.gridSelAnchor, a.gridSelIDs, a.gridSelSet = mode, anchor, ids, true
 	a.grid.Open(a.appCtx, a.client, set, label, a.lowBandwidthNow())
-	a.grid.SetSize(a.width, a.height)
+	a.grid.SetSize(a.width, a.overlayHeight())
 	return gridTick()
 }
 
@@ -3074,7 +3095,7 @@ func (a *App) openGitNarrowed(taskID, path string) tea.Cmd {
 		return nil
 	}
 	a.gitModal.Open(taskID)
-	a.gitModal.SetSize(a.width, a.height)
+	a.gitModal.SetSize(a.width, a.overlayHeight())
 	a.gitStatusToContent = false
 	q := a.gitDefaultDiff(nil)
 	q.Path = path

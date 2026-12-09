@@ -216,7 +216,7 @@ func (h tuiVerbs) ServerLog(v verb.ServerLogAction) tea.Cmd {
 		return nil
 	}
 	opts := cli.HostLogOpts{HasOffset: v.HasOffset, Offset: v.Offset, MaxBytes: v.MaxBytes}
-	a.hostLogModal.SetSize(a.width, a.height)
+	a.hostLogModal.SetSize(a.width, a.overlayHeight())
 	a.hostLogModal.OpenLoading("server", "", opts)
 	return DoHostLogServer(a.client, opts)
 }
@@ -228,7 +228,7 @@ func (h tuiVerbs) RunnerLog(v verb.RunnerLogAction) tea.Cmd {
 		return nil
 	}
 	opts := cli.HostLogOpts{HasOffset: v.HasOffset, Offset: v.Offset, MaxBytes: v.MaxBytes}
-	a.hostLogModal.SetSize(a.width, a.height)
+	a.hostLogModal.SetSize(a.width, a.overlayHeight())
 	a.hostLogModal.OpenLoading("runner "+v.RunnerID, v.RunnerID, opts)
 	return DoHostLogRunner(a.client, v.RunnerID, opts)
 }
@@ -251,7 +251,7 @@ func (h tuiVerbs) Conns(v verb.ConnsAction) tea.Cmd {
 		return nil
 	}
 	a.connsModal.Open()
-	a.connsModal.SetSize(a.width, a.height)
+	a.connsModal.SetSize(a.width, a.overlayHeight())
 	if !v.Trsf {
 		// --runner / --watch cannot reach here: the declaration's Requires
 		// refuses them without --trsf, on every surface at once.
@@ -381,7 +381,7 @@ func (h tuiVerbs) FileNew(v verb.FileNewAction) tea.Cmd {
 		return nil
 	}
 	// OpenNew seeds a directory; this caller knows the whole path.
-	a.fileEditor.SetSize(a.width, a.height)
+	a.fileEditor.SetSize(a.width, a.overlayHeight())
 	a.fileEditor.OpenNew(full, "")
 	a.fileEditor.SetName(v.RelPath)
 	return nil
@@ -412,7 +412,7 @@ func (h tuiVerbs) gitOpen(v verb.GitAction) (full string, limits func(cli.GitQue
 	// The cmdline route lands in the same modal the G key opens, rather than
 	// dumping a diff into the result pane where it cannot be scrolled.
 	a.gitModal.Open(full)
-	a.gitModal.SetSize(a.width, a.height)
+	a.gitModal.SetSize(a.width, a.overlayHeight())
 	a.gitStatusToContent = v.Sub == "status"
 	// Root and submodule come from the command line here, and everything
 	// below reads them back off the modal — so the keyboard route and the
@@ -1091,7 +1091,7 @@ func (h tuiVerbs) CapsSetDefaults(v verb.SetDefaultsAction) tea.Cmd {
 	a := h.a
 	if v.Caps == nil && v.Scope == nil && v.Overrides == nil && v.DelegateCaps == nil && v.DelegateScope == nil &&
 		v.SpawnDepth == nil && v.MaxDescendants == nil {
-		a.authorityPicker.SetSize(a.width, a.height)
+		a.authorityPicker.SetSize(a.width, a.overlayHeight())
 		a.authorityPicker.OpenSession(a.authority(), a.tasks.Rows())
 		if a.client != nil {
 			return DoActionViews(a.client, "picker")

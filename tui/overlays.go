@@ -757,7 +757,7 @@ func (a *App) inGitModal(msg tea.KeyMsg) tea.Cmd {
 			// reload everything, because none of it belonged to the
 			// repository we are leaving.
 			a.gitModal.EnterSubrepo(row.Subrepo)
-			a.gitModal.SetSize(a.width, a.height)
+			a.gitModal.SetSize(a.width, a.overlayHeight())
 			return a.gitReload(taskID, nil)
 		}
 		kind, target, rev := a.gitModal.GitQueryForRow(row)
@@ -798,7 +798,7 @@ func (a *App) inGitModal(msg tea.KeyMsg) tea.Cmd {
 		if !a.gitModal.LeaveSubrepo() {
 			return nil
 		}
-		a.gitModal.SetSize(a.width, a.height)
+		a.gitModal.SetSize(a.width, a.overlayHeight())
 		return a.gitReload(taskID, nil)
 	case modalKeys.GitSubmodule:
 		a.gitModal.ToggleSubmodule()
@@ -1422,7 +1422,7 @@ func (a *App) inBgForm(msg tea.KeyMsg) tea.Cmd {
 	if msg.Type == tea.KeyEnter && a.bgform.AuthorityFocused() && !a.bgform.Pending() {
 		// The authority row: the picker edits it and hands it back.
 		a.bgform.Hide()
-		a.authorityPicker.SetSize(a.width, a.height)
+		a.authorityPicker.SetSize(a.width, a.overlayHeight())
 		a.authorityPicker.OpenSchedule(a.bgform.Authority(), a.tasks.Rows())
 		if a.client != nil {
 			return DoActionViews(a.client, "picker")

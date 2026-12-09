@@ -11,8 +11,15 @@
 //   - ONE allFinished bound for every snapshot: orderTasks reads the wasm's
 //     lastListing, so a list and an order taken with different bounds lose
 //     tasks between them (main.js:2530-2535).
+// New here: each snapshot is followed by a read of `caps requests`, written
+// to capsReq (kernel/caps_requests.js), so a pending request is counted on
+// the task list and the navs without the 権限 screen open. A caps-request
+// event is a watch line like any other and so refreshes too. The list read
+// is best effort: its failure leaves the snapshot written and capsReq
+// unread.
 import { getState, kernelWrite } from "./store.js";
 import { singleFlight, taskEventRefreshes } from "./classic.js";
+import { capsRequestSummary, capsRequestUnread } from "./caps_requests.js";
 
 export const POLL_MS = 5000;
 export const POLL_MOBILE_MS = 60000;
@@ -28,6 +35,11 @@ export function createSnapshotPoll({ bridge, connection, onTaskEvent, write = ke
     const s = await bridge.snapshot({ allFinished: read().allFinished });
     seq += 1;
     write("snap", { ...s, seq, at: Date.now() });
+    try {
+      write("capsReq", capsRequestSummary(await bridge.capsRequestList({})));
+    } catch (e) {
+      write("capsReq", capsRequestUnread((e && e.message) || e));
+    }
   });
 
   // run: a refresh whose failure is logged, not thrown (a poll tick has no

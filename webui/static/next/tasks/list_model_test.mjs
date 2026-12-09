@@ -17,7 +17,7 @@ test("A1: the chips split live from finished; needs takes Go's group", () => {
   assert.deepEqual(filterTasks(ts, { chip: "finished" }).map((t) => t.status), ["Failed", "Succeeded"]);
   assert.equal(filterTasks(ts, { chip: "all" }).length, 4);
   assert.deepEqual(filterTasks(ts, { chip: "needs", needsIds: needs }).map((t) => t.id), [ts[0].id]);
-  assert.deepEqual(chipCounts(ts, needs), { needs: 1, active: 2, finished: 2, all: 4 });
+  assert.deepEqual(chipCounts(ts, needs), { needs: 1, active: 2, finished: 2, all: 4, needsUnknown: false });
 });
 
 test("A2: terms AND across keys, and a task is found by its name, progress and title", () => {
@@ -71,4 +71,21 @@ test("A5: the history note says the bound, none left out included", () => {
   assert.match(historyNote(false, 0).text, /省いたものなし/);
   assert.match(historyNote(false, 7).text, /7 件/);
   assert.deepEqual(historyNote(true, 0).button, "新しい 100 件だけにする");
+});
+
+test("A1: needs you counts the pending caps requests too, and says when they are unread", async () => {
+  const { chipLabelCount, capsRequestRows } = await import("./list_model.js");
+  const ts = [T("a"), T("b")];
+  const needs = new Set([ts[0].id]);
+  const caps = { known: true, pending: 2, tasks: [{ task: ts[1].id, short: "b0000000", bits: ["file_read", "notify"] }, { task: "c".padEnd(32, "0"), short: "c0000000", bits: ["spawn"] }], error: "" };
+  const c = chipCounts(ts, needs, caps);
+  assert.equal(c.needs, 3);
+  assert.equal(chipLabelCount("needs", c), "3");
+  const unread = chipCounts(ts, needs, { known: false, pending: 0, tasks: [], error: "boom" });
+  assert.equal(chipLabelCount("needs", unread), "1+?");
+  assert.equal(chipLabelCount("active", unread), "2");
+  assert.equal(chipCounts(ts, needs).needs, 1, "nothing read yet adds nothing");
+  const rows = capsRequestRows(caps, new Map(ts.map((t) => [t.id, t])), (t) => `title-${t.id[0]}`);
+  assert.deepEqual(rows.map((r) => [r.short, r.bits, r.title]), [["b0000000", "file_read,notify", "title-b"], ["c0000000", "spawn", ""]]);
+  assert.deepEqual(capsRequestRows({ known: false, tasks: [] }, new Map(), () => ""), []);
 });

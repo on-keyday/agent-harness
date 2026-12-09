@@ -495,7 +495,7 @@ func (a *App) finishWorkspaceSave(forwards []protocol.PortForwardInfo) {
 		a.workspacePicker.Open(name, gridLiveTasks(a.visibleTasks()),
 			a.resumableTasks(), existing, byTaskFwd, a.gridArgsString(), a.gridSelSet,
 			gwAddr, gwHave)
-		a.workspacePicker.SetSize(a.width, a.height)
+		a.workspacePicker.SetSize(a.width, a.overlayHeight())
 		if skippedFwd > 0 {
 			a.cmdresult.Append(fmt.Sprintf(
 				"workspace %s: %d in-process forward(s) cannot be written down and are not listed", name, skippedFwd))

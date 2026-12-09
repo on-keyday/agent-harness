@@ -31,6 +31,10 @@ type OverviewInput struct {
 	// Newest is each topic's newest message, for the topics whose head was
 	// fetched (OverviewHeadTopics); a topic absent here has no head.
 	Newest map[string]*BoardMessage
+	// CapsRequests is the caps-request list (every state; only the pending
+	// entries count), CapsRequestsErr the failure of the call that reads it.
+	CapsRequests    []protocol.CapsRequestRow
+	CapsRequestsErr error
 }
 
 type OverviewTask struct {
@@ -40,6 +44,14 @@ type OverviewTask struct {
 	Now        string `json:"now"`
 	Group      string `json:"group"`
 	ActivityAt int64  `json:"activity_at_ms"`
+}
+
+// OverviewCapsRequest is one task with pending caps requests: the bits it
+// waits on, as `ls` prints them in wanted=.
+type OverviewCapsRequest struct {
+	TaskID string `json:"task_id"`
+	Repo   string `json:"repo"`
+	Wanted string `json:"wanted"`
 }
 
 type OverviewHost struct {
@@ -83,6 +95,15 @@ type Overview struct {
 	// GroupCounts holds every state group except "needs you", zeros included.
 	GroupCounts map[string]int `json:"group_counts"`
 
+	// The pending caps requests (2026-12-10-caps-request-design.md D13): the
+	// entries pending, the tasks they are on, and those tasks (tasks with the
+	// newest activity first, at most OverviewRowCap). Beside "needs you"
+	// rather than inside its count: an entry is a bit, not a task.
+	CapsRequestsPending int                   `json:"caps_requests_pending"`
+	CapsRequestTasks    int                   `json:"caps_request_tasks"`
+	CapsRequests        []OverviewCapsRequest `json:"caps_requests"`
+	CapsRequestsErr     string                `json:"caps_requests_err,omitempty"`
+
 	Hosts           []OverviewHost `json:"hosts"`
 	HostCount       int            `json:"host_count"`
 	SlotCount       int            `json:"slot_count"`
@@ -97,6 +118,17 @@ type Overview struct {
 	TopicCount int             `json:"topic_count"`
 	MsgTotal   int             `json:"msg_total"`
 	BoardErr   string          `json:"board_err,omitempty"`
+}
+
+// capsRequestRepo is the repo label of the task taskHex names, "" when the
+// listing does not hold it.
+func capsRequestRepo(tasks []protocol.TaskInfo, repos map[string]string, taskHex string) string {
+	for i := range tasks {
+		if hex.EncodeToString(tasks[i].Id.Id[:]) == taskHex {
+			return repos[string(tasks[i].RepoPath)]
+		}
+	}
+	return ""
 }
 
 // TaskStateGroup is the state group the task list's `state` order puts t in:
@@ -169,12 +201,13 @@ func sortedTopics(topics []BoardTopicRow) []BoardTopicRow {
 // it on the inputs it holds, so none restates a rule.
 func BuildOverview(in OverviewInput, now time.Time) Overview {
 	o := Overview{
-		GroupCounts: map[string]int{},
-		NeedsYou:    []OverviewTask{},
-		Live:        []OverviewTask{},
-		Hosts:       []OverviewHost{},
-		Forwards:    []OverviewForward{},
-		Topics:      []OverviewTopic{},
+		GroupCounts:  map[string]int{},
+		NeedsYou:     []OverviewTask{},
+		Live:         []OverviewTask{},
+		CapsRequests: []OverviewCapsRequest{},
+		Hosts:        []OverviewHost{},
+		Forwards:     []OverviewForward{},
+		Topics:       []OverviewTopic{},
 	}
 	for _, g := range stateGroupOrder {
 		if g != groupNeedsYou {
@@ -211,6 +244,17 @@ func BuildOverview(in OverviewInput, now time.Time) Overview {
 		} else if len(o.Live) < OverviewRowCap {
 			o.Live = append(o.Live, row)
 		}
+	}
+
+	o.CapsRequestsPending = CapsRequestPendingCount(in.CapsRequests)
+	for _, g := range CapsRequestsByTask(CapsRequestShown(in.CapsRequests, false)) {
+		o.CapsRequestTasks++
+		if len(o.CapsRequests) < OverviewRowCap {
+			o.CapsRequests = append(o.CapsRequests, OverviewCapsRequest{TaskID: g.Task, Repo: capsRequestRepo(in.Tasks, repos, g.Task), Wanted: CapsLabel(g.Pending)})
+		}
+	}
+	if in.CapsRequestsErr != nil {
+		o.CapsRequestsErr = in.CapsRequestsErr.Error()
 	}
 
 	o.SlotCount = len(in.Runners)

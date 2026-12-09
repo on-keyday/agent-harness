@@ -27,8 +27,8 @@ func (c *Client) OverviewBoardWith(ctx context.Context) ([]BoardTopicRow, map[st
 }
 
 // OverviewWith fetches every input of the overview over c and builds it. Only
-// the snapshot's failure is returned: conns, forwards and the board each
-// carry their own error into the section they feed.
+// the snapshot's failure is returned: conns, forwards, the board and the
+// caps-request list each carry their own error into the section they feed.
 func (c *Client) OverviewWith(ctx context.Context, now time.Time) (Overview, error) {
 	lr, err := c.Snapshot(ctx)
 	if err != nil {
@@ -38,5 +38,6 @@ func (c *Client) OverviewWith(ctx context.Context, now time.Time) (Overview, err
 	in.Conns, in.ConnsErr = c.ConnListWith(ctx)
 	in.Forwards, in.ForwardsErr = c.PortForwardListWith(ctx, ForwardListQuery{})
 	in.Topics, in.Newest, in.TopicsErr = c.OverviewBoardWith(ctx)
+	in.CapsRequests, _, in.CapsRequestsErr = c.CapsRequestList(ctx)
 	return BuildOverview(in, now), nil
 }

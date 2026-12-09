@@ -14,7 +14,8 @@ import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { NoticeHost } from "../kit/notice_host.js";
 import { pushNotice } from "../kit/notice.js";
-import { VIEWS, NAV_NARROW, NAV_WIDE, HUB, NARROW_QUERY, TERMINAL_CHIP } from "./views.js";
+import { VIEWS, NAV_NARROW, NAV_WIDE, HUB, NARROW_QUERY, TERMINAL_CHIP, CAPS_REQUEST_BADGE } from "./views.js";
+import { navBadge, hubCountText } from "./caps_requests.js";
 import { defineSlice } from "./store.js";
 import { useStore, useSlice } from "./use_store.js";
 import { VIDEO_STYLE, VIDEO_SOURCES } from "./keepawake.js";
@@ -158,6 +159,7 @@ function HubCount({ id }) {
       const a = attachedId(s);
       return a ? `⌨ ${a.slice(0, 8)}` : "attach なし";
     }
+    if (id === CAPS_REQUEST_BADGE.view) return hubCountText(s.capsReq);
     const snap = s.snap;
     if (!snap) return "";
     if (id === "runners") return `${(snap.runners || []).length} 接続`;
@@ -192,19 +194,24 @@ function ViewHost() {
 
 // ---- navs --------------------------------------------------------------------
 
-function NavItem({ id, current }) {
+// NavItem: the pending caps-request count rides on the view that lists them
+// (and on the narrow nav's hub, which leads there): kernel/caps_requests.js.
+function NavItem({ id, current, narrow }) {
   const v = VIEWS[id];
   const active = current === id || VIEWS[current]?.back === id;
+  const badge = useStore((s) => navBadge(id, s.capsReq, narrow));
+  const label = badge ? `${v.title}(承認待ちの caps request ${badge})` : undefined;
   return html`<button type="button" class=${`shell-nav-item${active ? " shell-nav-active" : ""}`}
-    aria-current=${active ? "page" : undefined} onClick=${() => navigate(id)}>
+    aria-current=${active ? "page" : undefined} aria-label=${label} title=${label} onClick=${() => navigate(id)}>
     <span class="shell-nav-icon" aria-hidden="true">${v.icon}</span>
     <span class="shell-nav-label">${v.title}</span>
+    ${badge ? html`<span class="shell-nav-badge" aria-hidden="true">${badge}</span>` : null}
   </button>`;
 }
 
 function NarrowNav({ current }) {
   return html`<nav class="shell-nav-narrow" aria-label="画面">
-    ${NAV_NARROW.map((id) => html`<${NavItem} key=${id} id=${id} current=${current} />`)}
+    ${NAV_NARROW.map((id) => html`<${NavItem} key=${id} id=${id} current=${current} narrow />`)}
   </nav>`;
 }
 

@@ -22,7 +22,7 @@ import { resolveTaskIdInput } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { uiSlice, setUi, listMemory, ORDERS } from "./state.js";
 import {
-  CHIPS, NEEDS_GROUP, searchTerms, filterTasks, chipCounts, groupsFrom, pinGroups, historyNote,
+  CHIPS, NEEDS_GROUP, searchTerms, filterTasks, chipCounts, chipLabelCount, capsRequestRows, groupsFrom, pinGroups, historyNote,
 } from "./list_model.js";
 import { TreePanel } from "./tree.js";
 import { TaskDetail } from "./detail.js";
@@ -83,7 +83,8 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
         <${Button} size="sm" onClick=${() => poll.setAllFinished(true)}>終了 task をすべて読んで探す<//></div>` : null}
     <div class="tasks-toolbar-line" role="group" aria-label="状態で絞り込み">
       ${CHIPS.map((c) => html`<${Button} key=${c} size="sm" pressed=${ui.chip === c}
-          onClick=${() => setUi({ chip: c })}>${CHIP_LABEL[c]} ${counts[c]}<//>`)}
+          title=${c === "needs" ? "介入待ちの task と、承認待ちの caps request(権限)の数" : undefined}
+          onClick=${() => setUi({ chip: c })}>${CHIP_LABEL[c]} ${chipLabelCount(c, counts)}<//>`)}
     </div>
     <div class="tasks-toolbar-line">
       <${Button} size="sm" pressed=${!ui.tree} onClick=${() => setUi({ tree: false, reach: null, whatIf: null })}>一覧<//>
@@ -99,6 +100,20 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
     <${PruneDialog} open=${pruneOpen} onClose=${() => setPruneOpen(false)} />
     <${RestoreDialog} open=${restoreOpen} onClose=${() => setRestoreOpen(false)} />
   </div>`;
+}
+
+// CapsRequestGroup heads the "needs you" list: the tasks waiting on a caps
+// request, each opening 権限, where the request is approved or rejected.
+function CapsRequestGroup({ rows, unread }) {
+  if (unread) return html`<p class="tasks-note" role="status">caps request: 読めなかった(${unread}) — 権限 で確認</p>`;
+  if (!rows.length) return null;
+  return html`<section class="tasks-group tasks-capsreq">
+    <div class="tasks-group-head">caps request (${rows.length} task)</div>
+    ${rows.map((r) => html`<button key=${r.task} type="button" class="tasks-row tasks-capsreq-row" title=${`${r.task}: 権限 で承認 / 却下`}
+        onClick=${() => invoke("navigate", "perms")}>
+      🛡 <strong>${r.short}</strong> ${r.title} — 承認待ち <code>${r.bits}</code> → 権限
+    </button>`)}
+  </section>`;
 }
 
 function Groups({ groups, byId, admitted, selectedId, ui, nowMs }) {
@@ -119,6 +134,7 @@ function Groups({ groups, byId, admitted, selectedId, ui, nowMs }) {
 // ListPane: everything above the rows, and the rows.
 export function ListPane({ selectedId, narrow }) {
   const snap = useStore((s) => s.snap);
+  const asks = useStore((s) => s.capsReq);
   const allFinished = useStore((s) => s.allFinished);
   const ui = useSlice(uiSlice);
   const [, force] = useState(0);
@@ -151,16 +167,19 @@ export function ListPane({ selectedId, narrow }) {
   listMemory.shown = pinned.groups.flatMap((g) => g.ids).map((id) => rowModel(byId.get(id), nowMs, knownRepoPaths()));
   const resort = () => { listMemory.pin = { key, groups: fresh }; force((n) => n + 1); };
   const note = historyNote(allFinished, snap.finishedOmitted || 0);
+  const capsRows = ui.chip === "needs" ? capsRequestRows(asks, byId, (t) => rowModel(t, nowMs, knownRepoPaths()).title) : [];
+  const capsUnread = ui.chip === "needs" && asks?.known === false ? asks.error : "";
 
   return html`<div class="tasks-list-pane" ref=${pane}>
-    <${Toolbar} ui=${ui} counts=${chipCounts(tasks, needsIds)} snap=${snap} tasks=${tasks} allFinished=${allFinished} />
+    <${Toolbar} ui=${ui} counts=${chipCounts(tasks, needsIds, asks)} snap=${snap} tasks=${tasks} allFinished=${allFinished} />
     ${ui.tree
       ? html`<${TreePanel} narrow=${narrow} />`
       : html`
         ${pinned.moved || pinned.added ? html`<${Button} class="tasks-resort" onClick=${resort}>
           ▲ 並べ直す — 移動 ${pinned.moved} 件・新しい task ${pinned.added} 件<//>` : null}
+        <${CapsRequestGroup} rows=${capsRows} unread=${capsUnread} />
         ${!tasks.length ? html`<p class="tasks-empty">(none)</p>`
-          : !listMemory.shown.length ? html`<p class="tasks-empty">(no matching tasks)</p>`
+          : !listMemory.shown.length ? (capsRows.length ? null : html`<p class="tasks-empty">(no matching tasks)</p>`)
           : html`<${Groups} groups=${pinned.groups} byId=${byId} admitted=${admitted} selectedId=${selectedId} ui=${ui} nowMs=${nowMs} />`}
         <div class="tasks-note"><span>${note.text}</span>
           <${Button} size="sm" onClick=${() => poll.setAllFinished(!allFinished)}>${note.button}<//></div>`}

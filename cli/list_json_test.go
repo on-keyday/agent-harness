@@ -46,7 +46,7 @@ func TestRenderListJSON(t *testing.T) {
 	lr.Tasks = []protocol.TaskInfo{task}
 
 	var buf bytes.Buffer
-	renderListJSON(lr, &buf)
+	renderListJSON(lr, listWanted{}, &buf)
 
 	var got struct {
 		Runners []map[string]any `json:"runners"`
@@ -141,7 +141,7 @@ func TestRenderSessionsJSON(t *testing.T) {
 // non-null arrays (jq-friendly: `.runners | length` never errors).
 func TestRenderListJSONEmpty(t *testing.T) {
 	var buf bytes.Buffer
-	renderListJSON(&protocol.ListResultBody{}, &buf)
+	renderListJSON(&protocol.ListResultBody{}, listWanted{}, &buf)
 	var got struct {
 		Runners []any `json:"runners"`
 		Tasks   []any `json:"tasks"`
@@ -162,7 +162,7 @@ func TestRenderListJSONRunConditions(t *testing.T) {
 	task.RunMode = protocol.RunMode_Background
 	task.Conditions = protocol.BackgroundConditions{DeadlineMs: 3600000, TurnEnd: protocol.TurnEndSignal_Quiet, QuietMs: 60000}
 	var buf bytes.Buffer
-	renderListJSON(&protocol.ListResultBody{Tasks: []protocol.TaskInfo{task}}, &buf)
+	renderListJSON(&protocol.ListResultBody{Tasks: []protocol.TaskInfo{task}}, listWanted{}, &buf)
 	var got struct {
 		Tasks []struct {
 			RunMode    string         `json:"run_mode"`
@@ -186,7 +186,7 @@ func TestRenderListJSONOneshot(t *testing.T) {
 	one := protocol.TaskInfo{Kind: protocol.TaskKind_Oneshot}
 	plain := protocol.TaskInfo{Kind: protocol.TaskKind_Interactive}
 	var buf bytes.Buffer
-	renderListJSON(&protocol.ListResultBody{Tasks: []protocol.TaskInfo{one, plain}}, &buf)
+	renderListJSON(&protocol.ListResultBody{Tasks: []protocol.TaskInfo{one, plain}}, listWanted{}, &buf)
 	var got struct {
 		Tasks []map[string]any `json:"tasks"`
 	}
@@ -220,7 +220,7 @@ func TestRenderListJSONPty(t *testing.T) {
 	pipe.SetNoPty(true)
 	stream := protocol.TaskInfo{Kind: protocol.TaskKind_Stream}
 	var buf bytes.Buffer
-	renderListJSON(&protocol.ListResultBody{Tasks: []protocol.TaskInfo{plain, pipe, stream}}, &buf)
+	renderListJSON(&protocol.ListResultBody{Tasks: []protocol.TaskInfo{plain, pipe, stream}}, listWanted{}, &buf)
 	var got struct {
 		Tasks []map[string]any `json:"tasks"`
 	}
@@ -240,7 +240,7 @@ func TestListCarriesFinishedOmitted(t *testing.T) {
 	for _, n := range []uint32{0, 7} {
 		lr := &protocol.ListResultBody{FinishedOmitted: n}
 		var buf bytes.Buffer
-		renderListJSON(lr, &buf)
+		renderListJSON(lr, listWanted{}, &buf)
 		var got map[string]any
 		if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
 			t.Fatal(err)
@@ -249,7 +249,7 @@ func TestListCarriesFinishedOmitted(t *testing.T) {
 			t.Fatalf("finished_omitted = %v (present %v), want %d", v, ok, n)
 		}
 		buf.Reset()
-		renderList(lr, &buf)
+		renderList(lr, listWanted{}, &buf)
 		want := "none older left out"
 		if n > 0 {
 			want = "7 older left out (ls --finished all)"

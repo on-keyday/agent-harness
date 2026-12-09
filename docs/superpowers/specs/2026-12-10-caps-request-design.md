@@ -4,7 +4,10 @@ Date: 2026-12-10. Line references are to `925d7af4`.
 
 Status: **LANDED** (`e50a5ecc`); **amended 2026-12-10** by issue 81076d10
 (D6, D11, D15–D17: the list shows pending entries by default, decided entries
-expire, a task withdraws, a decider forgets). D1–D4 and D15–D17 are the
+expire, a task withdraws, a decider forgets); **amended again 2026-12-10** by
+issue 155514e5 (D13: a pending entry is counted where the operator already
+looks — `ls`, `overview`, every TUI screen, the new WebUI's `needs you` chip
+and nav — still without a notification). D1–D4, D13 and D15–D17 are the
 operator's. The rows marked Claude have not been shown to the operator. The
 second run was told to take this spec, not the issue's proposal 0, as its
 source; where the two differ is Open question 1.
@@ -88,7 +91,7 @@ A design that meets the goals but does this has failed:
 | D10 | `reason`: at most 500 code points, refused and never cut; on the request's payload stream (F5). Every surface shows it fenced as written by the task. | Claude |
 | D11 | Persistence: `<data-dir>/caps_requests.json`, as issues (F6); a file it cannot read stops the server. Written on every change a reader sees (a new entry, a state, a source, a reason); a repeat that only counts rides the next such write, so a crash can lose counts, never a state. An entry whose task is pruned is removed on the next read (`List`, and before a full list evicts) rather than by a prune hook: `PruneFn` reports counts, not ids, and the sweep also covers the age sweep. **Amended:** the same sweep removes the decided entries past their keep period (D6); `decided_at` is in the file, and a file written before it reads `last_at` in its place. | Claude; the expiry: operator, 2026-12-10 (issue 81076d10) |
 | D12 | What records: every PermissionDenied sent to a **task identity** (agent or credential) from either encoder (F1). Not recorded: the operator's refusals; answers that are not PermissionDenied (`not_found` / out-of-reach, `RecordNotPermitted`, exec kill's `not_found`), because those answers exist so a refusal says nothing about the target, and a record visible to a regranter would undo that. Known imprecision carried over: a board-reach refusal on a `tree.<X>` topic reports `board_peer` although no bit opens that topic (`authority/need.go:351-353`), so the entry asks for a bit that would not help. Recorded, not fixed here. | Claude |
-| D13 | Visibility: the list verb, plus a pending count on the TUI header (`caps-req N (J)`) and the new WebUI's 権限 card title, both from the list, refreshed by `caps_requests.status` (TUI) and with each snapshot (new WebUI). No `ls` field. The old WebUI page gets the verbs on its command line only: it is frozen to bug fixes while both pages run (operator, 2026-12-09, recorded in `webui/static/next/kernel/ratchet_test.mjs`, whose raw-DOM baselines a new dialog would break). | Claude, within the operator's freeze |
+| D13 | Visibility, never a notification. **Amended (issue 155514e5):** the first version showed the count only on the list, the TUI header and the 権限 card title, so an operator who did not open 権限 had nothing telling them a request was waiting. Now every count comes from the existing `caps_request_list` (no wire change), counting pending ENTRIES (bits) as the header always has: (1) the new WebUI's task-list `needs you` chip counts the pending entries on top of the tasks in that group, and with the chip selected the list starts with one line per waiting task (its bits), each opening 権限 — the chip itself still filters, so tasks that need you and requests are both one tap away; (2) the new WebUI badges 権限 in the wide left nav, and その他 in the narrow bottom nav (権限 has no slot there; the hub's 権限 row reads `承認待ち N`) — no badge at zero (a badge says "something waits"; the zero is on the card title and the hub row), `?` when the list could not be read; the page re-reads the list after every snapshot (`kernel/snapshot.js` → the store's `capsReq`), and a caps-request event refreshes the snapshot like any watch line; (3) the TUI header `caps-req N (J)` is on every screen: modals, the overview, the grid and the chat view are sized one row shorter and drawn under it (`App.overlayHeight`); (4) `ls` prints `wanted=<bits>` on a task with pending entries (`--json`: `wanted` on every row, `[]` for none, absent with `caps_requests_err` when the list was not read; the human forms then end with a `wanted: unknown` line); (5) `overview` has `caps requests: N pending on M tasks` after `needs you`, with up to three waiting tasks and their bits (JSON `caps_requests_pending` / `caps_request_tasks` / `caps_requests`), in the CLI, the TUI overlay (enter opens `J`) and the wasm overview JSON. The old WebUI page gets the verbs on its command line only: it is frozen to bug fixes while both pages run (operator, 2026-12-09, recorded in `webui/static/next/kernel/ratchet_test.mjs`, whose raw-DOM baselines a new dialog would break). | Claude, within the operator's freeze; the five places: operator, 2026-12-10 (issue 155514e5); the WebUI chip's list head, the badge rule and the TUI's overlay height: Claude |
 | D14 | PermissionDeniedResponse gains `recorded_cap :Capability` (appended): the bit that was recorded, 0 when nothing was (operator caller, entry rejected, bound reached). The agent's remedy text (`cli/capability_error.go`) says the refusal was recorded for the operator and names `caps request --caps <bit> --reason …` to add a reason, in place of the `chat.operator` instruction; when `recorded_cap` is 0 it keeps today's text. | Claude |
 | D15 | The default list is the **pending** entries — `caps requests`, the TUI `J` modal, the new WebUI 権限 card — headed by the count of every state, zero included. `--all` (TUI `v`, WebUI 決定済みも) adds the approved and rejected ones, each with `decided=… expires=in …`. The filter is client-side, one function (`cli.CapsRequestShown`); the list request is unchanged. | operator, 2026-12-10 (issue 81076d10); client-side filtering: Claude |
 | D16 | **Withdraw**: `caps request --withdraw --caps BITS` removes the calling task's OWN pending entries, never a decided one (that would reset a rejection). | operator, 2026-12-10 |
@@ -152,9 +155,9 @@ As landed in `runner/protocol/message.bgn` (the schema is authoritative):
 
 | Surface | Entry points |
 |---|---|
-| CLI | `caps request --caps BITS [--reason TEXT \| --withdraw]` (a task's verb; CLI and MCP only — the TUI and WebUI speak as the operator, answered `operator`), `caps requests [--all] [--json] [--forget TASK [--need BITS]]`, `caps approve <task> [--caps BITS]`, `caps reject <task> [--caps BITS]` |
-| TUI | `J` modal (`tui/capsrequests.go`): pending only, `v` all; `a` approve bit, `A` approve the task's pending bits, `x` reject bit, `f` forget bit, `d` detail with the reason and the expiry; header `caps-req N (J)`; the three operator verbs on the command line |
-| WebUI (new) | the 権限 screen's caps-request card (`webui/static/next/manage/perms.js:CapsRequests`): pending only, 決定済みも for all; per-bit 承認 / 却下 / 忘れる, 全部承認 per task, the count in the title; the three verbs on the command input |
+| CLI | `caps request --caps BITS [--reason TEXT \| --withdraw]` (a task's verb; CLI and MCP only — the TUI and WebUI speak as the operator, answered `operator`), `caps requests [--all] [--json] [--forget TASK [--need BITS]]`, `caps approve <task> [--caps BITS]`, `caps reject <task> [--caps BITS]`; `ls` `wanted=` and `overview`'s `caps requests:` line (D13; also on the WebUI command line's `ls` / `overview` and MCP, whose declared Sends now include `caps_request_list`) |
+| TUI | `J` modal (`tui/capsrequests.go`): pending only, `v` all; `a` approve bit, `A` approve the task's pending bits, `x` reject bit, `f` forget bit, `d` detail with the reason and the expiry; header `caps-req N (J)` on every screen (D13); the overview's `caps requests:` line and rows (enter opens `J`); the three operator verbs on the command line |
+| WebUI (new) | the 権限 screen's caps-request card (`webui/static/next/manage/perms.js:CapsRequests`): pending only, 決定済みも for all; per-bit 承認 / 却下 / 忘れる, 全部承認 per task, the count in the title; the three verbs on the command input; the task list's `needs you` chip count and its caps-request lines, the 権限 / その他 nav badge and the hub row (D13) |
 | WebUI (old) | the three verbs on the command input only (D13) |
 | wasm bridge | `capsRequestList({json, all})`, `capsRequestDecide`, `capsRequestForget` (decision and forget parsed by the verb table's grammar) |
 | MCP | `caps_request`, `caps_requests`, `caps_approve`, `caps_reject` (`cmd/harness-cli/testdata/mcp_tools_golden.json`) |
@@ -194,6 +197,26 @@ WebUI card's 却下, 決定済みも and 忘れる. That walk found `caps reques
 missing `caps_request_decide` from its declared Sends (fixed). Not live: the
 expiry itself (30 / 90 days), covered by the store tests with a moved clock.
 
+Amendment (issue 155514e5, D13), verified: remote Go tests over `./...`,
+`make js-test` (old page 284, new page 230), no `.bgn` change. Live on
+`scripts/dummy-harness.sh up --agent fake --known-psk`, with `bash` tasks
+filing requests: `ls`, `ls --order state`, `ls --tree` and `ls --json`
+carried `wanted=file_read,host_log` / `"wanted":["file_read","host_log"]`;
+`overview` (text and `--json`) the `caps requests: 2 pending on 1 tasks` line
+and row; a task's own `ls` / `overview` ran through the declared-Sends guard.
+`harness-tui` in a 100x30 tmux PTY, by keys: the header's `caps-req N (J)`
+stayed on the main screen, `V`, `J`, `Y` and `g` (grid bottom border intact,
+30 rows); a request filed while `V` was open updated the header and the
+overlay; enter on the overview's caps line opened `J`; `a` there took the
+header 4 → 3. The new WebUI in Playwright at 1280x800 and 390x844: the 権限
+badge (wide) and その他 badge (narrow) read 4, the `needs you 4` chip listed
+three waiting tasks, a line opened 権限, a CLI approve while the page was
+open took the badge and the hub row to 3 without a reload, and rejecting the
+rest removed the badge with the hub row reading `承認待ち 0`. Found while
+driving and fixed: the wide nav's badge first sat on the 権限 label. Seen and
+not changed (also on `HEAD`'s build): the `J` modal's right border is cut at
+100 columns.
+
 ## Open questions (for the operator)
 
 1. **Proposal 0 differs from this spec.** The second run's prompt carried
@@ -208,8 +231,11 @@ expiry itself (30 / 90 days), covered by the store tests with a moved clock.
      approved);
    - reject deletes the record (here: sticky, D6 — deleting lets the next
      refusal re-ask, the loop D4 exists to stop);
-   - `wanted=<bits>` on `ls` and a count in the overview's "needs you" (here:
-     D13's list, header and card only);
+   - ~~`wanted=<bits>` on `ls` and a count in the overview's "needs you"~~ —
+     answered by issue 155514e5 (D13): `ls` carries `wanted=`; the overview
+     has its own `caps requests:` line beside `needs you` (an entry is a bit,
+     not a task, so it is not added to that task count), while the new
+     WebUI's `needs you` chip does add the entries, as the operator asked;
    - Approve opens the re-grant dialog pre-checked for review (here: approve
      applies directly; the dialog is still the way to grant with a narrower
      scope);

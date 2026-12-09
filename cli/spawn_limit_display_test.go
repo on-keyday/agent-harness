@@ -14,13 +14,13 @@ import (
 // The unbounded case is printed too: "no limit" is what an operator scans a
 // supervisor's row for.
 func TestLsRowShowsUnboundedLimits(t *testing.T) {
-	row := taskLine(boundTask(), nil)
+	row := taskLine(boundTask(), nil, 0)
 	if !strings.Contains(row, "  spawn-depth=unbounded max-descendants=unbounded descendants=0") {
 		t.Errorf("row = %q, want the limits printed", row)
 	}
 	task := boundTask()
 	task.SpawnDepth, task.MaxDescendants, task.Descendants = limitOf(2), limitOf(5), 3
-	if row := taskLine(task, nil); !strings.Contains(row, "  spawn-depth=2 max-descendants=5 descendants=3") {
+	if row := taskLine(task, nil, 0); !strings.Contains(row, "  spawn-depth=2 max-descendants=5 descendants=3") {
 		t.Errorf("row = %q, want 2 / 5 / 3", row)
 	}
 }

@@ -2214,7 +2214,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 }
 
 // harnessOverview builds cli.BuildOverview over the last snapshot poll plus a
-// fresh read of the board, and hands the page its JSON -- the same object
+// fresh read of the board and the caps-request list, and hands the page its JSON -- the same object
 // `overview --json` prints, so the page renders fields it does not compute.
 //
 //	harness.overview() -> Promise<Overview>
@@ -2234,6 +2234,7 @@ func harnessOverview(this js.Value, args []js.Value) any {
 				Forwards: lastForwards, ForwardsErr: lastForwardsErr,
 			}
 			in.Topics, in.Newest, in.TopicsErr = c.OverviewBoardWith(rootCtx)
+			in.CapsRequests, _, in.CapsRequestsErr = c.CapsRequestList(rootCtx)
 			blob, err := json.Marshal(cli.BuildOverview(in, time.Now()))
 			if err != nil {
 				rejectErr(reject, err)

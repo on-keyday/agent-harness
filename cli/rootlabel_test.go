@@ -51,7 +51,7 @@ func runnerWithModes(t *testing.T, roots []string, modes []protocol.TaskWorkMode
 func TestLsTextMarksRoots(t *testing.T) {
 	r := runnerWithModes(t, []string{"/a", "/b"}, []protocol.TaskWorkMode{*workMode(false, true), *workMode(true, false)})
 	var out strings.Builder
-	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}, &out)
+	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}, listWanted{}, &out)
 	if !strings.Contains(out.String(), "roots=/a,/b [no-worktree]") {
 		t.Fatalf("roots not marked:\n%s", out.String())
 	}
@@ -60,7 +60,7 @@ func TestLsTextMarksRoots(t *testing.T) {
 func TestLsJSONRootModes(t *testing.T) {
 	decode := func(r protocol.RunnerInfo) map[string]any {
 		var buf bytes.Buffer
-		renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}, &buf)
+		renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}, listWanted{}, &buf)
 		var doc struct {
 			Runners []map[string]any `json:"runners"`
 		}
@@ -95,7 +95,7 @@ func TestLsRootsFileError(t *testing.T) {
 	r.SetRootsFileErrorPresent(true)
 	r.SetRootsFileError([]byte("roots file: unexpected EOF"))
 	lr := &protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}
-	for _, render := range []func(*protocol.ListResultBody, io.Writer){func(l *protocol.ListResultBody, w io.Writer) { renderList(l, w) }, renderListTree} {
+	for _, render := range []func(*protocol.ListResultBody, io.Writer){func(l *protocol.ListResultBody, w io.Writer) { renderList(l, listWanted{}, w) }, func(l *protocol.ListResultBody, w io.Writer) { renderListTree(l, listWanted{}, w) }} {
 		var out strings.Builder
 		render(lr, &out)
 		if !strings.Contains(out.String(), `roots_file_error="roots file: unexpected EOF"`) {
@@ -103,15 +103,15 @@ func TestLsRootsFileError(t *testing.T) {
 		}
 	}
 	var buf bytes.Buffer
-	renderListJSON(lr, &buf)
+	renderListJSON(lr, listWanted{}, &buf)
 	if !strings.Contains(buf.String(), `"roots_file_error":"roots file: unexpected EOF"`) {
 		t.Fatalf("json lacks the error: %s", buf.String())
 	}
 	clean := runnerWithModes(t, []string{"/a"}, nil)
 	var out strings.Builder
-	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{clean}, RunnersLen: 1}, &out)
+	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{clean}, RunnersLen: 1}, listWanted{}, &out)
 	buf.Reset()
-	renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{clean}, RunnersLen: 1}, &buf)
+	renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{clean}, RunnersLen: 1}, listWanted{}, &buf)
 	if strings.Contains(out.String()+buf.String(), "roots_file_error") {
 		t.Fatal("an error shown for a runner without one")
 	}

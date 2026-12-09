@@ -20,7 +20,7 @@ func treeTask(id, parent byte, createdAt uint64, prompt string) protocol.TaskInf
 
 func renderTreeString(tasks []protocol.TaskInfo) string {
 	var b bytes.Buffer
-	renderListTree(&protocol.ListResultBody{Tasks: tasks}, &b)
+	renderListTree(&protocol.ListResultBody{Tasks: tasks}, listWanted{}, &b)
 	return b.String()
 }
 
@@ -74,7 +74,7 @@ func TestRenderListTree_ShowsEveryTaskTheFlatViewDoes(t *testing.T) {
 		treeTask('d', 0, 40, "p-second-root"),
 	}
 	var flat bytes.Buffer
-	renderList(&protocol.ListResultBody{Tasks: tasks}, &flat)
+	renderList(&protocol.ListResultBody{Tasks: tasks}, listWanted{}, &flat)
 	tree := renderTreeString(tasks)
 	for _, p := range []string{"p-root", "p-child", "p-orphan", "p-second-root"} {
 		if !strings.Contains(flat.String(), p) {

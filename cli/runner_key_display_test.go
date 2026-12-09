@@ -39,12 +39,12 @@ func TestRunnerKeyStr(t *testing.T) {
 
 func TestRunnerRowShowsKeyLabelOrPrefix(t *testing.T) {
 	var out bytes.Buffer
-	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{runnerInfoWith("gmk", 0x11), runnerInfoWith("", 0x22)}}, &out)
+	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{runnerInfoWith("gmk", 0x11), runnerInfoWith("", 0x22)}}, listWanted{}, &out)
 	if !strings.Contains(out.String(), "key=gmk") || !strings.Contains(out.String(), "key=2222222222222222") {
 		t.Fatalf("runner rows lack key=:\n%s", out.String())
 	}
 	out.Reset()
-	renderListTree(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{runnerInfoWith("gmk", 0x11)}}, &out)
+	renderListTree(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{runnerInfoWith("gmk", 0x11)}}, listWanted{}, &out)
 	if !strings.Contains(out.String(), "key=gmk") {
 		t.Fatalf("tree runner rows lack key=:\n%s", out.String())
 	}
@@ -52,7 +52,7 @@ func TestRunnerRowShowsKeyLabelOrPrefix(t *testing.T) {
 
 func TestRunnerJSONCarriesKeyFields(t *testing.T) {
 	var out bytes.Buffer
-	renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{runnerInfoWith("gmk", 0x11), runnerInfoWith("", 0x22)}}, &out)
+	renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{runnerInfoWith("gmk", 0x11), runnerInfoWith("", 0x22)}}, listWanted{}, &out)
 	s := out.String()
 	for _, want := range []string{
 		`"key":"` + hex.EncodeToString(bytes.Repeat([]byte{0x11}, 32)) + `"`,

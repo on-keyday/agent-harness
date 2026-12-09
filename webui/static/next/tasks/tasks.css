@@ -60,6 +60,10 @@
   cursor: pointer;
 }
 .tasks-row-selected { background: var(--accent); }
+/* The caps requests at the head of "needs you": a line per waiting task,
+   each opening 権限; the head is not a toggle like a state group's. */
+.tasks-capsreq .tasks-group-head { cursor: default; color: var(--status-detached); }
+.tasks-capsreq-row { overflow-wrap: anywhere; }
 .tasks-row-out { opacity: 0.6; }
 .tasks-dim { color: var(--muted); font-style: italic; }
 .tasks-agent { color: var(--info); font-size: 0.85em; }

@@ -15,7 +15,7 @@ func TestWriteOverviewEmptyPrintsEveryHeader(t *testing.T) {
 	var b bytes.Buffer
 	WriteOverview(&b, BuildOverview(OverviewInput{}, ovNow), ovNow)
 	out := b.String()
-	want := []string{"needs you: 0", "tasks: 0 ready, 0 working, 0 no report, 0 queued, 0 finished", "hosts: 0 (0 slots, 0 operator clients)", "forwards: 0", "board: 0 topics, 0 messages"}
+	want := []string{"needs you: 0", "caps requests: 0 pending on 0 tasks", "tasks: 0 ready, 0 working, 0 no report, 0 queued, 0 finished", "hosts: 0 (0 slots, 0 operator clients)", "forwards: 0", "board: 0 topics, 0 messages"}
 	last := -1
 	for _, w := range want {
 		i := strings.Index(out, w)

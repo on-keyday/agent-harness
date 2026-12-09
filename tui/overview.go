@@ -58,7 +58,7 @@ func DoOverviewFetch(c *cli.Client, gen int) tea.Cmd {
 // overviewRow is one line of the overlay. A header row carries its section in
 // kind ("header:<section>"); a data row carries what Enter opens.
 type overviewRow struct {
-	kind string // task | host | forward | topic | header:<section> | err
+	kind string // task | caps-request | host | forward | topic | header:<section> | err
 	key  string // task id / hostname / forward id / topic name
 	text string
 }
@@ -92,12 +92,15 @@ func (m *OverviewModel) SetSize(w, h int) { m.width, m.height = w, h }
 
 // Apply replaces the rows with o's, keeping the cursor on the same row when
 // that row still exists.
-func (m *OverviewModel) Apply(o cli.Overview, pending bool) {
+//
+// capsUnread says the caps-request list has not answered yet: its count is
+// then unknown and prints as "…", like pending's.
+func (m *OverviewModel) Apply(o cli.Overview, pending, capsUnread bool) {
 	var prev overviewRow
 	if m.cursor < len(m.rows) {
 		prev = m.rows[m.cursor]
 	}
-	m.rows = overviewRows(o, pending)
+	m.rows = overviewRows(o, pending, capsUnread)
 	m.cursor = 0
 	for i, r := range m.rows {
 		if r.kind == prev.kind && r.key == prev.key && r.kind != "err" {
@@ -141,8 +144,9 @@ func (m OverviewModel) Update(msg tea.KeyMsg) OverviewModel {
 
 // overviewRows lays o out one line per row, every line through
 // cli.OverviewText. pending says conns, forwards and the board have not been
-// read yet: their counts are then unknown, not zero, and print as "…".
-func overviewRows(o cli.Overview, pending bool) []overviewRow {
+// read yet: their counts are then unknown, not zero, and print as "…";
+// capsUnread is the same for the caps-request list, which the App holds.
+func overviewRows(o cli.Overview, pending, capsUnread bool) []overviewRow {
 	var rows []overviewRow
 	add := func(r overviewRow) {
 		r.text = cli.OverviewText(r.text)
@@ -164,6 +168,16 @@ func overviewRows(o cli.Overview, pending bool) []overviewRow {
 	head("needs-you", fmt.Sprintf("needs you: %d", o.NeedsYouCount))
 	for _, t := range o.NeedsYou {
 		task(t)
+	}
+	if capsUnread {
+		head("caps-requests", "caps requests: … (J)")
+	} else {
+		head("caps-requests", "caps requests: "+cli.OverviewCapsRequestsCount(o)+" (J)")
+	}
+	errRow(o.CapsRequestsErr)
+	for _, c := range o.CapsRequests {
+		add(overviewRow{kind: "caps-request", key: c.TaskID,
+			text: fmt.Sprintf("  %-14s %s  wanted=%s", truncateLeft(c.Repo, 14), c.TaskID[:min(8, len(c.TaskID))], c.Wanted)})
 	}
 	g := o.GroupCounts
 	head("tasks", fmt.Sprintf("tasks: %d ready, %d working, %d no report, %d queued, %d finished",
@@ -209,9 +223,18 @@ func (m OverviewModel) View() string {
 	if w <= 0 {
 		w = 80
 	}
+	// The rows below the title scroll with the cursor when they outgrow the
+	// height: every section full is more lines than the 24-row minimum less
+	// the App's header row.
+	from, to := 0, len(m.rows)
+	if n := m.height - 1; m.height > 0 && len(m.rows) > n {
+		from = min(max(m.cursor-n/2, 0), len(m.rows)-n)
+		to = from + n
+	}
 	var b strings.Builder
 	b.WriteString(HeaderStyle.Render(fitCells("overview · ↑↓ select · enter open · esc close", w)))
-	for i, r := range m.rows {
+	for i := from; i < to; i++ {
+		r := m.rows[i]
 		line := fitCells(r.text, w)
 		switch {
 		case i == m.cursor:
@@ -248,7 +271,8 @@ func (a *App) rebuildOverview() {
 		Conns: f.Conns, ConnsErr: f.ConnsErr,
 		Forwards: f.Forwards, ForwardsErr: f.ForwardsErr,
 		Topics: f.Topics, TopicsErr: f.TopicsErr, Newest: f.Newest,
-	}, time.Now()), !a.overviewHave)
+		CapsRequests: a.capsRequests.all,
+	}, time.Now()), !a.overviewHave, !a.capsReqKnown)
 }
 
 // openOverview is the V key and the `overview` verb.
@@ -258,7 +282,7 @@ func (a *App) openOverview() tea.Cmd {
 		return nil
 	}
 	gen := a.overview.Open()
-	a.overview.SetSize(a.width, a.height)
+	a.overview.SetSize(a.width, a.overlayHeight())
 	// The last opening's read is kept: stale until this opening's first
 	// fetch lands, but measured. Before any read the counts print as "…".
 	a.rebuildOverview()
@@ -300,6 +324,9 @@ func (a *App) openOverviewTarget(kind, key string) tea.Cmd {
 		return tea.Batch(cmd, DoBoardRead(a.client, key))
 	case "header:board":
 		cmd, _ := a.onBoard(tea.KeyMsg{})
+		return cmd
+	case "caps-request", "header:caps-requests":
+		cmd, _ := a.onCapsRequests(tea.KeyMsg{})
 		return cmd
 	}
 	return nil

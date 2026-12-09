@@ -50,10 +50,33 @@ export function filterTasks(tasks, { chip = "active", terms = [], needsIds = new
 
 // chipCounts: the counts on the chips, always from the whole fresh snapshot
 // (never pinned), so "needs you" tells the truth while the rows hold still.
-export function chipCounts(tasks, needsIds) {
+// "needs you" also counts the pending caps requests (asks: the store's capsReq,
+// kernel/caps_requests.js; caps-request spec D13): an entry waits on the
+// operator as a task in that group does. Unread, they add nothing and
+// needsUnknown says so.
+export function chipCounts(tasks, needsIds, asks = null) {
   const all = (tasks || []).length;
   const finished = (tasks || []).filter(isTerminal).length;
-  return { needs: needsIds.size, active: all - finished, finished, all };
+  const waiting = asks?.known ? asks.pending : 0;
+  return { needs: needsIds.size + waiting, active: all - finished, finished, all, needsUnknown: asks?.known === false };
+}
+
+// chipLabelCount is the count a chip shows: "+?" after needs while the
+// caps-request list could not be read, so the number is not taken as whole.
+export function chipLabelCount(chip, counts) {
+  return chip === "needs" && counts.needsUnknown ? `${counts.needs}+?` : String(counts[chip]);
+}
+
+// capsRequestRows are the lines the "needs you" list starts with: one per
+// task with pending caps requests, each leading to the 権限 screen where they
+// are approved. title is the task's row title when the snapshot holds the
+// task ("" otherwise: a task the listing's bound left out still waits).
+export function capsRequestRows(capsReq, byId, titleOf) {
+  if (!capsReq || !capsReq.known) return [];
+  return capsReq.tasks.map((t) => {
+    const task = byId.get(t.task);
+    return { task: t.task, short: t.short, bits: t.bits.join(","), title: task ? titleOf(task) : "" };
+  });
 }
 
 // groupsFrom: harness.orderTasks' answer ([{group, ids}] | null) → [{label,

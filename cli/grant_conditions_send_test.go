@@ -200,7 +200,7 @@ func TestListShowsGrantConditions(t *testing.T) {
 	ti := protocol.TaskInfo{Capabilities: protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote}
 	ti.SetOverrides(marked)
 	ti.SetGrantConditions([]protocol.GrantCondition{cond})
-	line := taskLine(ti, nil)
+	line := taskLine(ti, nil, 0)
 	if !strings.Contains(line, "conditions=forward_local:ports:8000-8100") {
 		t.Fatalf("ls line: %s", line)
 	}
@@ -210,7 +210,7 @@ func TestListShowsGrantConditions(t *testing.T) {
 	}
 	// The marker without its body: shown as unknown, never dropped.
 	ti.SetGrantConditions(nil)
-	if line := taskLine(ti, nil); !strings.Contains(line, "conditions=forward_local:(condition unknown)") {
+	if line := taskLine(ti, nil, 0); !strings.Contains(line, "conditions=forward_local:(condition unknown)") {
 		t.Fatalf("ls line without body: %s", line)
 	}
 }

@@ -27,14 +27,14 @@ func taskWithProfile(profile string, injected bool) protocol.TaskInfo {
 // dropped from every task row while surviving on the runner-lookup arm that
 // nothing reaches any more.
 func TestTaskLineCarriesSkillsMarkerWithAgentProfile(t *testing.T) {
-	line := taskLine(taskWithProfile("claude", true), nil)
+	line := taskLine(taskWithProfile("claude", true), nil, 0)
 	if !strings.Contains(line, "agent=claude+skills") {
 		t.Errorf("task row lost the +skills marker: %s", line)
 	}
 }
 
 func TestTaskLineOmitsSkillsMarkerWhenNotInjected(t *testing.T) {
-	line := taskLine(taskWithProfile("claude", false), nil)
+	line := taskLine(taskWithProfile("claude", false), nil, 0)
 	if !strings.Contains(line, "agent=claude") {
 		t.Fatalf("task row lost the agent column: %s", line)
 	}
@@ -47,7 +47,7 @@ func TestTaskLineOmitsSkillsMarkerWhenNotInjected(t *testing.T) {
 // visibility rank), so runnerByID is empty for exactly the readers the marker is
 // for. Passing nil here is that caller, not an artificial case.
 func TestTaskLineMarkerSurvivesWithoutRunners(t *testing.T) {
-	line := taskLine(taskWithProfile("codex", true), map[string]protocol.RunnerInfo{})
+	line := taskLine(taskWithProfile("codex", true), map[string]protocol.RunnerInfo{}, 0)
 	if !strings.Contains(line, "agent=codex+skills") {
 		t.Errorf("marker needs the runners array, which a confined caller never gets: %s", line)
 	}
@@ -60,7 +60,7 @@ func TestListJSONCarriesSkillsInjectedPerTask(t *testing.T) {
 	body := &protocol.ListResultBody{}
 	body.SetTasks([]protocol.TaskInfo{taskWithProfile("claude", true)})
 	var buf bytes.Buffer
-	renderListJSON(body, &buf)
+	renderListJSON(body, listWanted{}, &buf)
 
 	var doc struct {
 		Tasks []struct {
@@ -88,7 +88,7 @@ func TestListJSONAlwaysEmitsSkillsInjectedKey(t *testing.T) {
 	body := &protocol.ListResultBody{}
 	body.SetTasks([]protocol.TaskInfo{taskWithProfile("bash", false)})
 	var buf bytes.Buffer
-	renderListJSON(body, &buf)
+	renderListJSON(body, listWanted{}, &buf)
 	if !strings.Contains(buf.String(), `"skills_injected":false`) {
 		t.Errorf("false must still appear as a key: %s", buf.String())
 	}
@@ -119,7 +119,7 @@ func taskWithObservers(status protocol.TaskStatus, viewers, cowriters uint16) pr
 // The motivating case: a Detached task being watched through the WebUI preview.
 // The status says "no control attached"; only these counts say anyone is there.
 func TestTaskLineShowsObserversOnDetached(t *testing.T) {
-	line := taskLine(taskWithObservers(protocol.TaskStatus_Detached, 2, 1), nil)
+	line := taskLine(taskWithObservers(protocol.TaskStatus_Detached, 2, 1), nil, 0)
 	if !strings.Contains(line, "cowrite=1 viewer=2") {
 		t.Errorf("Detached row hides its observers, which is what makes it read as abandoned: %s", line)
 	}
@@ -129,7 +129,7 @@ func TestTaskLineShowsObserversOnDetached(t *testing.T) {
 // makes "nobody is watching" and "this row does not report watchers" look the
 // same, which is the ambiguity every other field on this line exists to avoid.
 func TestTaskLinePrintsZeroObservers(t *testing.T) {
-	line := taskLine(taskWithObservers(protocol.TaskStatus_Running, 0, 0), nil)
+	line := taskLine(taskWithObservers(protocol.TaskStatus_Running, 0, 0), nil, 0)
 	if !strings.Contains(line, "cowrite=0 viewer=0") {
 		t.Errorf("a live session with nobody on it must say so explicitly: %s", line)
 	}
@@ -145,13 +145,13 @@ func TestTaskLineOmitsObserversWithoutASession(t *testing.T) {
 		protocol.TaskStatus_Failed,
 		protocol.TaskStatus_Cancelled,
 	} {
-		line := taskLine(taskWithObservers(st, 0, 0), nil)
+		line := taskLine(taskWithObservers(st, 0, 0), nil, 0)
 		if strings.Contains(line, "cowrite=") {
 			t.Errorf("status %v has no session but the row reports observers: %s", st, line)
 		}
 	}
 	// Detached DOES have one — that is the whole point.
-	line := taskLine(taskWithObservers(protocol.TaskStatus_Detached, 0, 0), nil)
+	line := taskLine(taskWithObservers(protocol.TaskStatus_Detached, 0, 0), nil, 0)
 	if !strings.Contains(line, "cowrite=0 viewer=0") {
 		t.Errorf("Detached is a live session and must report its (empty) observer set: %s", line)
 	}
@@ -163,7 +163,7 @@ func TestListJSONAlwaysCarriesObserverCounts(t *testing.T) {
 	body := &protocol.ListResultBody{}
 	body.SetTasks([]protocol.TaskInfo{taskWithObservers(protocol.TaskStatus_Running, 0, 0)})
 	var buf bytes.Buffer
-	renderListJSON(body, &buf)
+	renderListJSON(body, listWanted{}, &buf)
 	out := buf.String()
 	if !strings.Contains(out, `"viewers":0`) || !strings.Contains(out, `"cowriters":0`) {
 		t.Errorf("zero counts must still appear as keys: %s", out)

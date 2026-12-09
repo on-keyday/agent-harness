@@ -2268,7 +2268,7 @@ var Verbs = []VerbSpec{
 	},
 	{
 		Path: []string{"ls"}, CmdlineSurfaces: CLI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List},
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_CapsRequestList},
 		WebUIDispatch: WebUIDispatch{Fn: "list"},
 		SurfaceNotes:  map[Surface][]string{WebUI: {"refresh the snapshot and echo task rows"}},
 		ModalSurfaces: []ModalSurface{
@@ -2277,6 +2277,7 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"list runners and tasks: every task that has not ended, plus the 100 newest finished ones (--finished widens that), plus the creators of whatever is listed; --json emits one {runners,tasks,finished_omitted} object",
+			"a task with pending caps requests carries wanted=<bits> (--json: wanted on every row, [] for none); when the caps-request list cannot be read the last line says so and --json sets caps_requests_err",
 		},
 		Action: "ListAction",
 		// --json already carries created_by on every row, so a consumer
@@ -2380,7 +2381,7 @@ var Verbs = []VerbSpec{
 		// doing (2026-11-17-overview-design.md). Computed once in
 		// cli.BuildOverview; every surface prints it as given.
 		Path: []string{"overview"}, CmdlineSurfaces: CLI | TUI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_ListConns, protocol.TaskControlKind_ListPortForwards, protocol.TaskControlKind_BoardTopics, protocol.TaskControlKind_BoardRead},
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_ListConns, protocol.TaskControlKind_ListPortForwards, protocol.TaskControlKind_BoardTopics, protocol.TaskControlKind_BoardRead, protocol.TaskControlKind_CapsRequestList},
 		WebUIDispatch: WebUIDispatch{Fn: "overviewView", Local: true},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/overview.go:OverviewModel"},
@@ -2391,7 +2392,7 @@ var Verbs = []VerbSpec{
 			WebUI: {"`overview` shows the 概要 tab; it is refetched with the snapshot poll while it is the active tab, and a tap opens the row where the page shows it"},
 		},
 		Notes: []string{
-			"sections: needs you, tasks, hosts, forwards, board -- each its count and at most three rows",
+			"sections: needs you, caps requests (the pending entries and the tasks waiting on them), tasks, hosts, forwards, board -- each its count and at most three rows",
 			"a section whose source the caller may not read (conns, forwards, the board) prints its error; the others still print",
 			"the board rows carry the newest message's first line, escaped",
 		},

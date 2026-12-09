@@ -93,12 +93,12 @@ func TestRunnerRowShowsBinding(t *testing.T) {
 	lr.SetRunners([]protocol.RunnerInfo{free, bound})
 
 	var human bytes.Buffer
-	renderList(&lr, &human)
+	renderList(&lr, listWanted{}, &human)
 	if !strings.Contains(human.String(), "binding=unbound") || !strings.Contains(human.String(), "binding=a1a1a1a1") {
 		t.Fatalf("ls runner rows lack the binding:\n%s", human.String())
 	}
 	var js bytes.Buffer
-	renderListJSON(&lr, &js)
+	renderListJSON(&lr, listWanted{}, &js)
 	if !strings.Contains(js.String(), `"bound_tasks":[]`) || !strings.Contains(js.String(), `"bound_tasks":["`+bindHexOf(bindID(0xa1))+`"]`) {
 		t.Fatalf("ls --json runner rows lack bound_tasks:\n%s", js.String())
 	}

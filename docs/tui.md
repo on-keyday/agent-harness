@@ -98,7 +98,9 @@ state (`caps requests --forget`: the next refusal asks again), `v` adds the
 approved and rejected entries (`--all`), `d` shows the row with the task's
 reason under a label saying whose words they are and, for a decided one, when
 it expires, `Esc` / `q` close. The header carries `caps-req N (J)`, the pending
-count, `0` included.
+count, `0` included, on every screen: a modal, the overview (`V`, which also
+lists the waiting tasks under `caps requests:`; enter there opens `J`), the
+grid and the chat view are drawn one row shorter, below it.
 
 The **Credentials** table (the fourth, reached with `←` / `→`; `credential ls`'s
 rows, taken from the same snapshot as the tasks table) lists `ID`, `Status`,

@@ -44,11 +44,11 @@ func TestAuthorityLabel(t *testing.T) {
 // A task written before provenance existed says so: zero is shown, not elided.
 func TestListRowCarriesAuthority(t *testing.T) {
 	legacy := authorityRow(protocol.AuthoritySource_Unknown, 0, 0, false)
-	if line := taskLine(legacy, nil); !strings.Contains(line, "  granter=unknown") {
+	if line := taskLine(legacy, nil, 0); !strings.Contains(line, "  granter=unknown") {
 		t.Errorf("legacy row lacks granter=unknown: %s", line)
 	}
 	spawned := authorityRow(protocol.AuthoritySource_Spawn, 0x3f, 1000, false)
-	if line := taskLine(spawned, nil); !strings.Contains(line, "  granter=spawn@3f3f3f3f (1s ago)") {
+	if line := taskLine(spawned, nil, 0); !strings.Contains(line, "  granter=spawn@3f3f3f3f (1s ago)") {
 		t.Errorf("spawned row lacks its auth token: %s", line)
 	}
 	for _, row := range []protocol.TaskInfo{legacy, spawned} {

@@ -47,7 +47,7 @@ func TestLsRunnerColumnsHostTasksRoots(t *testing.T) {
 	lr.RunnersLen = 1
 
 	var out strings.Builder
-	renderList(lr, &out)
+	renderList(lr, listWanted{}, &out)
 	s := out.String()
 
 	if !strings.Contains(s, "host=host1") {
@@ -92,7 +92,7 @@ func TestLsMultipleRoots(t *testing.T) {
 	}
 
 	var out strings.Builder
-	renderList(lr, &out)
+	renderList(lr, listWanted{}, &out)
 	s := out.String()
 
 	if !strings.Contains(s, "/repo/a,/repo/b") && !strings.Contains(s, "/repo/a") {
@@ -105,7 +105,7 @@ func TestLsNoRunners(t *testing.T) {
 	lr := &protocol.ListResultBody{}
 
 	var out strings.Builder
-	renderList(lr, &out)
+	renderList(lr, listWanted{}, &out)
 	s := out.String()
 
 	if !strings.Contains(s, "(none)") {
@@ -132,7 +132,7 @@ func TestLsTaskRow(t *testing.T) {
 	}
 
 	var out strings.Builder
-	renderList(lr, &out)
+	renderList(lr, listWanted{}, &out)
 	s := out.String()
 
 	if !strings.Contains(s, "Running") {
@@ -168,7 +168,7 @@ func TestLsTaskKindInteractive(t *testing.T) {
 	}
 
 	var out strings.Builder
-	renderList(lr, &out)
+	renderList(lr, listWanted{}, &out)
 	s := out.String()
 
 	if !strings.Contains(s, "interactive") {
@@ -197,7 +197,7 @@ func TestLsTaskErrorAndExitSuffix(t *testing.T) {
 	}
 
 	var out strings.Builder
-	renderList(lr, &out)
+	renderList(lr, listWanted{}, &out)
 	s := out.String()
 
 	if !strings.Contains(s, `err="runner_disconnected"`) {
@@ -228,7 +228,7 @@ func TestLsTaskCapsSegment(t *testing.T) {
 	}
 
 	var out strings.Builder
-	renderList(lr, &out)
+	renderList(lr, listWanted{}, &out)
 	s := out.String()
 
 	if !strings.Contains(s, "caps=spawn,file_read") {
@@ -253,7 +253,7 @@ func TestLsTaskCapsNone(t *testing.T) {
 	}
 
 	var out strings.Builder
-	renderList(lr, &out)
+	renderList(lr, listWanted{}, &out)
 	s := out.String()
 
 	if !strings.Contains(s, "caps=none") {
@@ -291,10 +291,10 @@ func TestLsTaskKindOneshotSession(t *testing.T) {
 	one.SetNoPty(true) // a one-shot's default (A-D33)
 	plain := protocol.TaskInfo{Status: protocol.TaskStatus_Running, Kind: protocol.TaskKind_Interactive}
 	plain.Id.Id[0] = 0x02
-	if got := taskLine(one, nil); !strings.Contains(got, "  oneshot      repo=") {
+	if got := taskLine(one, nil, 0); !strings.Contains(got, "  oneshot      repo=") {
 		t.Errorf("one-shot row lacks the kind:\n%s", got)
 	}
-	if got := taskLine(plain, nil); strings.Contains(got, "oneshot") || !strings.Contains(got, "  interactive  repo=") {
+	if got := taskLine(plain, nil, 0); strings.Contains(got, "oneshot") || !strings.Contains(got, "  interactive  repo=") {
 		t.Errorf("plain session row:\n%s", got)
 	}
 	if got := KindLabel(&one); got != "oneshot" {
@@ -335,7 +335,7 @@ func TestKindLabelMarksTheNonDefaultPTY(t *testing.T) {
 	}
 	row := mk(protocol.TaskKind_Interactive, true)
 	row.Status = protocol.TaskStatus_Running
-	if got := taskLine(*row, nil); !strings.Contains(got, "  interactive+pipe  repo=") {
+	if got := taskLine(*row, nil, 0); !strings.Contains(got, "  interactive+pipe  repo=") {
 		t.Errorf("no-PTY row lacks the kind mark:\n%s", got)
 	}
 }

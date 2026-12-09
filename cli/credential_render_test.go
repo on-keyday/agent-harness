@@ -29,7 +29,7 @@ func credentialTaskInfo(name string, lastUsed uint64) protocol.TaskInfo {
 // A credential's row in `ls`: kind, status, expiry, name, last use. A zero
 // last use is `unknown`, never elided (it is a reading: the server restarted).
 func TestLsRowRendersACredential(t *testing.T) {
-	line := taskLine(credentialTaskInfo("nightly", 0), nil)
+	line := taskLine(credentialTaskInfo("nightly", 0), nil, 0)
 	for _, want := range []string{"credential ", "Active", "expires=", "name=nightly", "last_used=unknown"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("row lacks %q:\n%s", want, line)
@@ -39,7 +39,7 @@ func TestLsRowRendersACredential(t *testing.T) {
 		t.Errorf("columns out of order (expires, name, last_used):\n%s", line)
 	}
 	used := uint64(time.Date(2026, 11, 30, 1, 2, 3, 0, time.UTC).UnixNano())
-	line = taskLine(credentialTaskInfo("", used), nil)
+	line = taskLine(credentialTaskInfo("", used), nil, 0)
 	if strings.Contains(line, "name=") {
 		t.Errorf("an unnamed credential prints name=:\n%s", line)
 	}
@@ -50,11 +50,11 @@ func TestLsRowRendersACredential(t *testing.T) {
 	// credential columns.
 	var o protocol.TaskInfo
 	o.Kind = protocol.TaskKind_Interactive
-	if l := taskLine(o, nil); strings.Contains(l, "expires=") || strings.Contains(l, "last_used=") || strings.Contains(l, "name=") {
+	if l := taskLine(o, nil, 0); strings.Contains(l, "expires=") || strings.Contains(l, "last_used=") || strings.Contains(l, "name=") {
 		t.Errorf("an ordinary row carries credential columns:\n%s", l)
 	}
 	o.SetName([]byte("labelled"))
-	if l := taskLine(o, nil); !strings.Contains(l, "name=labelled") || strings.Contains(l, "expires=") {
+	if l := taskLine(o, nil, 0); !strings.Contains(l, "name=labelled") || strings.Contains(l, "expires=") {
 		t.Errorf("a named ordinary task:\n%s", l)
 	}
 }
@@ -64,7 +64,7 @@ func TestLsJSONRendersACredential(t *testing.T) {
 	ord := protocol.TaskInfo{Kind: protocol.TaskKind_Interactive}
 	lr := &protocol.ListResultBody{Tasks: []protocol.TaskInfo{cred, ord}}
 	var out bytes.Buffer
-	renderListJSON(lr, &out)
+	renderListJSON(lr, listWanted{}, &out)
 	var doc struct {
 		Tasks []map[string]any `json:"tasks"`
 	}
@@ -141,7 +141,7 @@ func TestTaskNameIsSanitizedAtEveryCLIRenderSite(t *testing.T) {
 	const hostile = "ci\x1b]0;pwned\x07\u009b2J"
 	ti := credentialTaskInfo(hostile, 0)
 	for site, out := range map[string]string{
-		"ls row":            taskLine(ti, nil),
+		"ls row":            taskLine(ti, nil, 0),
 		"credential ls row": CredentialRowLine(ti),
 		"board sender":      SenderLabel("credential", "c7000000000000000000000000000000", hostile),
 	} {

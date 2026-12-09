@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
@@ -41,5 +42,37 @@ func TestTaskTableTakesFreedRows(t *testing.T) {
 	a.layout()
 	if got := a.tasks.table.Height(); got <= 10 {
 		t.Fatalf("task table shows %d rows at a 40-row terminal, want more than 10", got)
+	}
+}
+
+// Every screen keeps the header row, so the caps-request count is in sight
+// inside a modal or an overlay too (caps-request spec D13), and the screen
+// still fits the terminal: the overlay is sized one row shorter for it.
+func TestOverlaysKeepTheHeaderRow(t *testing.T) {
+	opens := map[string]func(a *App){
+		"overview":      func(a *App) { a.overview.Open(); a.overview.SetSize(a.width, a.overlayHeight()); a.rebuildOverview() },
+		"caps requests": func(a *App) { a.onCapsRequests(keyMsg("J")) },
+		"conns":         func(a *App) { a.connsModal.SetSize(a.width, a.overlayHeight()); a.connsModal.Open() },
+		"board":         func(a *App) { a.boardModal.SetSize(a.width, a.overlayHeight()); a.boardModal.Open() },
+		"execs":         func(a *App) { a.execsModal.SetSize(a.width, a.overlayHeight()); a.execsModal.Open() },
+		"idle watchers": func(a *App) { a.idleWatchersModal.SetSize(a.width, a.overlayHeight()); a.idleWatchersModal.Open() },
+	}
+	for _, size := range [][2]int{{80, 24}, {160, 50}} {
+		for name, open := range opens {
+			t.Run(fmt.Sprintf("%s/%dx%d", name, size[0], size[1]), func(t *testing.T) {
+				a := New(Config{Server: "ws://test:8080"})
+				a.width, a.height = size[0], size[1]
+				a.layout()
+				open(a)
+				view := a.View()
+				first, _, _ := strings.Cut(view, "\n")
+				if !strings.Contains(first, "caps-req") {
+					t.Errorf("first row has no caps-req count: %q", first)
+				}
+				if got := lipgloss.Height(view); got > a.height {
+					t.Errorf("screen is %d rows on a %d-row terminal", got, a.height)
+				}
+			})
+		}
 	}
 }

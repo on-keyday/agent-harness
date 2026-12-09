@@ -16,8 +16,12 @@ func linkedRunner(link protocol.RunnerLink, record uint32) protocol.RunnerInfo {
 
 func TestListRunnerRowShowsLink(t *testing.T) {
 	for _, render := range []func(*protocol.ListResultBody, interface{ Write([]byte) (int, error) }){
-		func(lr *protocol.ListResultBody, w interface{ Write([]byte) (int, error) }) { renderList(lr, w) },
-		func(lr *protocol.ListResultBody, w interface{ Write([]byte) (int, error) }) { renderListTree(lr, w) },
+		func(lr *protocol.ListResultBody, w interface{ Write([]byte) (int, error) }) {
+			renderList(lr, listWanted{}, w)
+		},
+		func(lr *protocol.ListResultBody, w interface{ Write([]byte) (int, error) }) {
+			renderListTree(lr, listWanted{}, w)
+		},
 	} {
 		lr := &protocol.ListResultBody{Runners: []protocol.RunnerInfo{
 			linkedRunner(protocol.RunnerLink_DialRecord, 0x3fa9c012),
@@ -37,7 +41,7 @@ func TestListRunnerJSONHasLinkFields(t *testing.T) {
 	via.LinkVia.Id[0] = 0xab
 	lr := &protocol.ListResultBody{Runners: []protocol.RunnerInfo{linkedRunner(protocol.RunnerLink_DialRecord, 0x3fa9c012), via}}
 	var out strings.Builder
-	renderListJSON(lr, &out)
+	renderListJSON(lr, listWanted{}, &out)
 	var doc struct {
 		Runners []map[string]any `json:"runners"`
 	}
@@ -57,8 +61,12 @@ func TestListRunnerRowShowsLinkTarget(t *testing.T) {
 	named.SetLinkTarget([]byte("wss://agent-1.example.com/ws"))
 	plain := linkedRunner(protocol.RunnerLink_DialedIn, 0)
 	for _, render := range []func(*protocol.ListResultBody, interface{ Write([]byte) (int, error) }){
-		func(lr *protocol.ListResultBody, w interface{ Write([]byte) (int, error) }) { renderList(lr, w) },
-		func(lr *protocol.ListResultBody, w interface{ Write([]byte) (int, error) }) { renderListTree(lr, w) },
+		func(lr *protocol.ListResultBody, w interface{ Write([]byte) (int, error) }) {
+			renderList(lr, listWanted{}, w)
+		},
+		func(lr *protocol.ListResultBody, w interface{ Write([]byte) (int, error) }) {
+			renderListTree(lr, listWanted{}, w)
+		},
 	} {
 		var out strings.Builder
 		render(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{named, plain}}, &out)
@@ -80,7 +88,7 @@ func TestListRunnerRowShowsLinkTarget(t *testing.T) {
 		}
 	}
 	var out strings.Builder
-	renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{named, plain}}, &out)
+	renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{named, plain}}, listWanted{}, &out)
 	var doc struct {
 		Runners []map[string]any `json:"runners"`
 	}

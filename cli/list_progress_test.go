@@ -21,20 +21,20 @@ func progressRow(progress string, at, ageMs uint64, live bool, title string) pro
 }
 
 func TestTaskLine_ProgressAndTitle(t *testing.T) {
-	line := taskLine(progressRow("stage 2", 1, 720000, true, ""), nil)
+	line := taskLine(progressRow("stage 2", 1, 720000, true, ""), nil, 0)
 	if !strings.Contains(line, `progress="stage 2" (12m ago)`) {
 		t.Errorf("line lacks the progress column: %s", line)
 	}
 	if !strings.Contains(line, `title=""`) {
 		t.Errorf("a live terminal with no title must print title=\"\" (a measurement, not a gap): %s", line)
 	}
-	bare := taskLine(progressRow("", 0, 0, false, ""), nil)
+	bare := taskLine(progressRow("", 0, 0, false, ""), nil, 0)
 	if strings.Contains(bare, "progress=") || strings.Contains(bare, "title=") {
 		t.Errorf("never-written progress / no terminal must print neither column: %s", bare)
 	}
 	// A cleared line still shows, with its age: the quotes are what tell it
 	// apart from a task that literally wrote "(cleared)".
-	cleared := taskLine(progressRow("", 5, 3000, false, ""), nil)
+	cleared := taskLine(progressRow("", 5, 3000, false, ""), nil, 0)
 	if !strings.Contains(cleared, `progress="" (3s ago)`) {
 		t.Errorf("a cleared line prints as progress=\"\" with its age: %s", cleared)
 	}

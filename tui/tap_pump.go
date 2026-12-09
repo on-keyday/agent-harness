@@ -30,7 +30,7 @@ type TapEndedMsg struct {
 func (a *App) openTap(subject tapSubject, stream func(ctx context.Context, onLines func([]string)) error) tea.Cmd {
 	a.stopTap()
 	a.tap = NewTapView(subject)
-	a.tap.SetSize(a.width, a.height)
+	a.tap.SetSize(a.width, a.overlayHeight())
 	a.tap.Open()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.tapStop = cancel

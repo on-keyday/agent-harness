@@ -21,11 +21,11 @@ func TestTaskRowNamesItsIssue(t *testing.T) {
 	if TaskIssueHex(&none) != "" {
 		t.Error("a task no issue started names one")
 	}
-	row := taskLine(ti, nil)
+	row := taskLine(ti, nil, 0)
 	if !strings.Contains(row, "  issue=abcdef01") || !strings.Contains(row, "from=issue") {
 		t.Errorf("row %q lacks issue=abcdef01 and from=issue", row)
 	}
-	if strings.Contains(taskLine(none, nil), "issue=") {
+	if strings.Contains(taskLine(none, nil, 0), "issue=") {
 		t.Error("a row with no issue prints issue=")
 	}
 	// watch names it too.

@@ -69,7 +69,7 @@ func (a *App) onConns(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	a.connsModal.Open()
-	a.connsModal.SetSize(a.width, a.height)
+	a.connsModal.SetSize(a.width, a.overlayHeight())
 	return DoConnSnapshot(a.client), true
 }
 
@@ -86,8 +86,8 @@ func (a *App) onForwards(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("forwards: not connected"))
 		return nil, true
 	}
-	a.forwardsModal.SetSize(a.width, a.height)
-	a.tap.SetSize(a.width, a.height)
+	a.forwardsModal.SetSize(a.width, a.overlayHeight())
+	a.tap.SetSize(a.width, a.overlayHeight())
 	a.forwardsModal.Open()
 	return DoListForwards(a.client, false, cli.ForwardListQuery{}), true
 }
@@ -103,7 +103,7 @@ func (a *App) onExecs(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("execs: not connected"))
 		return nil, true
 	}
-	a.execsModal.SetSize(a.width, a.height)
+	a.execsModal.SetSize(a.width, a.overlayHeight())
 	a.execsModal.Open()
 	return DoExecRunList(a.client, "", false), true
 }
@@ -115,7 +115,7 @@ func (a *App) onActions(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("actions: not connected"))
 		return nil, true
 	}
-	a.actionsModal.SetSize(a.width, a.height)
+	a.actionsModal.SetSize(a.width, a.overlayHeight())
 	a.actionsModal.Open()
 	return DoActionViews(a.client, "modal"), true
 }
@@ -126,7 +126,7 @@ func (a *App) onRunnerKeys(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("runner keys: not connected"))
 		return nil, true
 	}
-	a.runnerKeysModal.SetSize(a.width, a.height)
+	a.runnerKeysModal.SetSize(a.width, a.overlayHeight())
 	a.runnerKeysModal.Open(a.tasks.Rows(), a.runners.rowRunners)
 	return DoRunnerKeyViews(a.client), true
 }
@@ -155,7 +155,7 @@ func (a *App) onRunnerLog(msg tea.KeyMsg) (tea.Cmd, bool) {
 	}
 	idHex := fmt.Sprintf("%x", r.Id.Id[:])
 	opts := cli.HostLogOpts{}
-	a.hostLogModal.SetSize(a.width, a.height)
+	a.hostLogModal.SetSize(a.width, a.overlayHeight())
 	a.hostLogModal.OpenLoading("runner "+idHex[:8], idHex, opts)
 	return DoHostLogRunner(a.client, idHex, opts), true
 }
@@ -171,7 +171,7 @@ func (a *App) onRunAction(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("action: not connected"))
 		return nil, true
 	}
-	a.actionRunForm.SetSize(a.width, a.height)
+	a.actionRunForm.SetSize(a.width, a.overlayHeight())
 	a.actionRunForm.OpenFor(id)
 	return DoActionViews(a.client, "run"), true
 }
@@ -182,7 +182,7 @@ func (a *App) onIdleWatchers(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("watchers: not connected"))
 		return nil, true
 	}
-	a.idleWatchersModal.SetSize(a.width, a.height)
+	a.idleWatchersModal.SetSize(a.width, a.overlayHeight())
 	a.idleWatchersModal.Open()
 	return DoIdleWatcherList(a.client, "", false, nil), true
 }
@@ -235,7 +235,7 @@ func (a *App) onFinishedAll(msg tea.KeyMsg) (tea.Cmd, bool) {
 }
 
 func (a *App) openCapsAudit(includeEnded, includeEmpty bool, focus protocol.Capability) {
-	a.capsAuditModal.SetSize(a.width, a.height)
+	a.capsAuditModal.SetSize(a.width, a.overlayHeight())
 	a.capsAuditModal.Open(a.auditTasks(), includeEnded, includeEmpty, focus)
 }
 
@@ -363,7 +363,7 @@ func (a *App) onBoard(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	a.boardModal.Open()
-	a.boardModal.SetSize(a.width, a.height)
+	a.boardModal.SetSize(a.width, a.overlayHeight())
 	return DoBoardTopics(a.client), true
 }
 
@@ -433,7 +433,7 @@ func (a *App) onGit(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	a.gitModal.Open(taskID)
-	a.gitModal.SetSize(a.width, a.height)
+	a.gitModal.SetSize(a.width, a.overlayHeight())
 	a.gitStatusToContent = false
 	return a.gitReload(taskID, nil), true
 }
@@ -457,7 +457,7 @@ func (a *App) onFilePicker(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	cmd := a.filepicker.OpenFor(a.client, taskID)
-	a.filepicker.SetSize(a.width, a.height)
+	a.filepicker.SetSize(a.width, a.overlayHeight())
 	return cmd, true
 }
 
@@ -591,7 +591,7 @@ func (a *App) onReGrant(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("no task selected"))
 		return nil, true
 	}
-	a.authorityPicker.SetSize(a.width, a.height)
+	a.authorityPicker.SetSize(a.width, a.overlayHeight())
 	a.authorityPicker.OpenRegrant(*t, a.tasks.Rows())
 	if a.client != nil {
 		return DoActionViews(a.client, "picker"), true
@@ -609,7 +609,7 @@ func (a *App) onSetParent(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("no task selected"))
 		return nil, true
 	}
-	a.authorityPicker.SetSize(a.width, a.height)
+	a.authorityPicker.SetSize(a.width, a.overlayHeight())
 	a.authorityPicker.OpenParent(*t, a.tasks.Rows())
 	return nil, true
 }
@@ -619,7 +619,7 @@ func (a *App) onSetParent(msg tea.KeyMsg) (tea.Cmd, bool) {
 // `session stream attach` on the command line.
 func (a *App) openChat(taskID string, r cli.Replay) tea.Cmd {
 	a.chat.Open(a.appCtx, a.client, a.program, taskID, r)
-	a.chat.SetSize(a.width, a.height)
+	a.chat.SetSize(a.width, a.overlayHeight())
 	return chatTickCmd()
 }
 
@@ -827,7 +827,7 @@ func (a *App) onRawConnect(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	a.rawModal.Show(taskID)
-	a.rawModal.SetSize(a.width, a.height)
+	a.rawModal.SetSize(a.width, a.overlayHeight())
 	return nil, true
 }
 

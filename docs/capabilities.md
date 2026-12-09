@@ -205,9 +205,18 @@ The list shows the pending entries and the count of every state; `--all` adds
 the approved and rejected ones, each with when it was decided and when it
 expires. The list survives a restart in `<data-dir>/caps_requests.json`. The
 operator sees every entry; a task sees its own and those of the tasks it could
-re-grant. The TUI shows the pending count in its header and lists the entries
-under `J` (`v` for all, `f` to forget); the new WebUI lists them on its 権限
-screen (決定済みも, 忘れる); both command lines take the verbs.
+re-grant. The TUI lists the entries under `J` (`v` for all, `f` to forget);
+the new WebUI lists them on its 権限 screen (決定済みも, 忘れる); both command
+lines take the verbs.
+
+A new entry sends no notification, but it is counted where the operator
+already looks: `ls` prints `wanted=<bits>` on a task with pending entries
+(`--json`: `wanted` on every row, `[]` for none); `overview` has a
+`caps requests: N pending on M tasks` line naming those tasks; the TUI header
+carries `caps-req N (J)` on every screen, modals and the grid included; the
+new WebUI counts them in the task list's `needs you` chip (that list starts
+with one line per waiting task, which opens 権限) and badges 権限 in the left
+nav, or その他 in the narrow bottom nav.
 
 ## Delegation bound
 

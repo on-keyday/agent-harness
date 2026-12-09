@@ -4864,3 +4864,25 @@ missed:  none by the walk. Item 15 nearly: `issue_decide`'s catalog line was
          squeezed to dots by long labels in the narrow detail pane (34a's
          "same kind of control" passed; nothing asks about the control's SIZE).
 
+### 2026-12-10 — caps requests counted where the operator looks (issue 155514e5: `ls wanted=`, `overview`, TUI header on every screen, WebUI chip / nav)
+
+1–39 walked at the end, for a display-only change (no wire, no option). Verdicts
+in the caps-request spec's D13 amendment and Surfaces table. S1–S6 did not fire.
+done:    11 (`ls` rows `wanted=`, and a `wanted: unknown` line when the list fails),
+         12 (`ls --json` `wanted` on every row, `caps_requests_err`), 7 / 1
+         (`ls` and `overview` declared Sends gained `caps_request_list` — the
+         client guard refuses an undeclared kind), 23 (the wasm overview JSON
+         reads the list), 31 (zeros printed on `overview`, the TUI header, the
+         chip and the hub row; the nav badge alone is absent at zero, recorded as
+         a decision in D13), 35 n/a → docs/capabilities.md + docs/tui.md instead
+         (README has no caps-request section), 37, 39.
+omitted: 14 (`session ls` reads no caps-request list: its rows carry no
+         `wanted`, absent rather than `[]`), 16 / 17 / 20 / 21 (the TUI task
+         table and detail, the WebUI row and detail carry no `wanted`: the
+         operator named five places, and each of them leads to the list),
+         36 (agent skills: a task's own `ls` shows its `wanted=`; no new action
+         for an agent to take).
+missed:  none by the walk. Found by DRIVING: the wide nav badge, absolutely
+         positioned on the icon, covered the label; and C2's bitwise regex reads
+         `&& capsReq` as a mask operation (renamed the variable, not the rule).
+

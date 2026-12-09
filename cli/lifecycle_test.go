@@ -44,15 +44,15 @@ func TestLifecycleBadge(t *testing.T) {
 
 func TestTaskLine_Lifecycle(t *testing.T) {
 	ti := lifecycleTask(protocol.LifecycleState_Waiting, 180000, protocol.TaskStatus_Running)
-	if line := taskLine(ti, nil); !strings.Contains(line, "lifecycle=waiting (3m ago)") {
+	if line := taskLine(ti, nil, 0); !strings.Contains(line, "lifecycle=waiting (3m ago)") {
 		t.Fatalf("taskLine = %q, want lifecycle=waiting (3m ago)", line)
 	}
 	ti.LifecycleAt = 0
-	if line := taskLine(ti, nil); !strings.Contains(line, "lifecycle=-") {
+	if line := taskLine(ti, nil, 0); !strings.Contains(line, "lifecycle=-") {
 		t.Fatalf("taskLine = %q, want lifecycle=- for a live task that never reported", line)
 	}
 	ti.Status = protocol.TaskStatus_Succeeded
-	if line := taskLine(ti, nil); strings.Contains(line, "lifecycle=") {
+	if line := taskLine(ti, nil, 0); strings.Contains(line, "lifecycle=") {
 		t.Fatalf("taskLine = %q, want no lifecycle= for a finished task", line)
 	}
 }
@@ -301,18 +301,18 @@ func TestTaskLine_Program(t *testing.T) {
 		ti.SetProgramMsg([]byte("not printed"))
 		return ti
 	}
-	if line := taskLine(live(protocol.ProgramState_Blocked, protocol.ProgramKind_Question), nil); !strings.Contains(line, "program=blocked:question") || strings.Contains(line, "not printed") {
+	if line := taskLine(live(protocol.ProgramState_Blocked, protocol.ProgramKind_Question), nil, 0); !strings.Contains(line, "program=blocked:question") || strings.Contains(line, "not printed") {
 		t.Errorf("blocked = %q, want program=blocked:question and no msg", line)
 	}
-	if line := taskLine(live(protocol.ProgramState_Working, protocol.ProgramKind_None), nil); !strings.Contains(line, "program=working") || strings.Contains(line, "program=working:") {
+	if line := taskLine(live(protocol.ProgramState_Working, protocol.ProgramKind_None), nil, 0); !strings.Contains(line, "program=working") || strings.Contains(line, "program=working:") {
 		t.Errorf("working = %q, want program=working", line)
 	}
-	if line := taskLine(live(protocol.ProgramState_None, protocol.ProgramKind_None), nil); strings.Contains(line, "program=") {
+	if line := taskLine(live(protocol.ProgramState_None, protocol.ProgramKind_None), nil, 0); strings.Contains(line, "program=") {
 		t.Errorf("none = %q, want no program=", line)
 	}
 	dead := live(protocol.ProgramState_Working, protocol.ProgramKind_None)
 	dead.SetLiveTerminal(false)
-	if line := taskLine(dead, nil); strings.Contains(line, "program=") {
+	if line := taskLine(dead, nil, 0); strings.Contains(line, "program=") {
 		t.Errorf("no live terminal = %q, want no program=", line)
 	}
 }

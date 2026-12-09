@@ -22,12 +22,24 @@ func overviewLine(w io.Writer, format string, args ...any) {
 	fmt.Fprintln(w, OverviewText(fmt.Sprintf(format, args...)))
 }
 
+// OverviewCapsRequestsCount is the caps-request line's count: the pending
+// entries and the tasks they are on, zeros included.
+func OverviewCapsRequestsCount(o Overview) string {
+	return fmt.Sprintf("%d pending on %d tasks", o.CapsRequestsPending, o.CapsRequestTasks)
+}
+
 // WriteOverview prints o as `harness-cli overview` shows it: the five sections
 // in the spec's order, each header carrying its count (zeros included) and,
 // when that section's source failed, the error on the next line.
 func WriteOverview(w io.Writer, o Overview, now time.Time) {
 	overviewLine(w, "needs you: %d", o.NeedsYouCount)
 	writeOverviewTasks(w, o.NeedsYou)
+
+	overviewLine(w, "caps requests: %s", OverviewCapsRequestsCount(o))
+	writeOverviewErr(w, o.CapsRequestsErr)
+	for _, c := range o.CapsRequests {
+		overviewLine(w, "  %-16s %s  wanted=%s", c.Repo, shortHex(c.TaskID), c.Wanted)
+	}
 
 	g := o.GroupCounts
 	overviewLine(w, "tasks: %d ready, %d working, %d no report, %d queued, %d finished",

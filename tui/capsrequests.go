@@ -225,6 +225,9 @@ func (a *App) onCapsRequestListMsg(msg CapsRequestListMsg) tea.Cmd {
 		a.capsReqWarned = false
 		a.capsReqKnown = true
 		a.capsRequests.SetEntries(msg.Rows, msg.Dropped)
+		if a.overview.IsOpen() {
+			a.rebuildOverview()
+		}
 	}
 	if a.capsReqPending {
 		a.capsReqPending = false
@@ -246,7 +249,7 @@ func (a *App) capsRequestHeader() string {
 
 // onCapsRequests (J) opens the modal and asks for a fresh list.
 func (a *App) onCapsRequests(msg tea.KeyMsg) (tea.Cmd, bool) {
-	a.capsRequests.Open(a.width, a.height)
+	a.capsRequests.Open(a.width, a.overlayHeight())
 	return a.requestCapsRequestList(), true
 }
 

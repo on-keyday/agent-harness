@@ -192,10 +192,10 @@ func TestExecRunRefusesActionWithArgvOrShell(t *testing.T) {
 func TestListRowShowsActionOverlap(t *testing.T) {
 	var info protocol.TaskInfo
 	info.ActionOverlap = protocol.Capability_FileWrite | protocol.Capability_ExecCowrite
-	if got := taskLine(info, nil); !strings.Contains(got, "  warn=action_overlap:") || !strings.Contains(got, "file_write") {
+	if got := taskLine(info, nil, 0); !strings.Contains(got, "  warn=action_overlap:") || !strings.Contains(got, "file_write") {
 		t.Fatalf("row lacks the warning:\n%s", got)
 	}
-	if got := taskLine(protocol.TaskInfo{}, nil); strings.Contains(got, "action_overlap") {
+	if got := taskLine(protocol.TaskInfo{}, nil, 0); strings.Contains(got, "action_overlap") {
 		t.Fatalf("a grant with no overlap warns:\n%s", got)
 	}
 	j := newTaskJSON(&info, nil)

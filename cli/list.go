@@ -158,7 +158,7 @@ func (c *Client) List(ctx context.Context, out io.Writer, finished uint32) error
 	if err != nil {
 		return err
 	}
-	renderList(lr, out)
+	renderList(lr, c.listWanted(ctx), out)
 	return nil
 }
 
@@ -170,7 +170,7 @@ func (c *Client) ListTree(ctx context.Context, out io.Writer, finished uint32) e
 	if err != nil {
 		return err
 	}
-	renderListTree(lr, out)
+	renderListTree(lr, c.listWanted(ctx), out)
 	return nil
 }
 
@@ -184,7 +184,7 @@ func (c *Client) ListJSON(ctx context.Context, out io.Writer, finished uint32) e
 	if err != nil {
 		return err
 	}
-	renderListJSON(lr, out)
+	renderListJSON(lr, c.listWanted(ctx), out)
 	return nil
 }
 
@@ -195,10 +195,11 @@ func (c *Client) ListOrdered(ctx context.Context, out io.Writer, o TaskOrder, as
 	if err != nil {
 		return err
 	}
+	w := c.listWanted(ctx)
 	if asJSON {
-		renderListJSONOrdered(lr, out, o, time.Now())
+		renderListJSONOrdered(lr, w, out, o, time.Now())
 	} else {
-		renderListOrdered(lr, out, o, time.Now())
+		renderListOrdered(lr, w, out, o, time.Now())
 	}
 	return nil
 }
@@ -215,19 +216,61 @@ func (c *Client) SessionListJSON(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
+// listWanted is what `ls` knows of pending caps requests
+// (2026-12-10-caps-request-design.md D13): each task's pending bits, or the
+// error that kept the list from being read. The zero value is a list read
+// with nothing pending.
+type listWanted struct {
+	bits map[string]protocol.Capability
+	err  error
+}
+
+// listWanted reads the caps-request list for `ls`. The list answers every
+// caller (a task sees its own entries and those it could decide), so an error
+// here is a transport failure or a server that predates the list; `ls` still
+// prints and says the column is unknown (listWanted.line).
+func (c *Client) listWanted(ctx context.Context) listWanted {
+	rows, _, err := c.CapsRequestList(ctx)
+	if err != nil {
+		return listWanted{err: err}
+	}
+	return listWanted{bits: CapsRequestWanted(rows)}
+}
+
+func (w listWanted) of(t *protocol.TaskInfo) protocol.Capability {
+	return w.bits[hex.EncodeToString(t.Id.Id[:])]
+}
+
+// line is the human forms' last line when the list could not be read: a row
+// without wanted= then means "not known", not "nothing pending". "" otherwise.
+func (w listWanted) line() string {
+	if w.err == nil {
+		return ""
+	}
+	return fmt.Sprintf("wanted: unknown, the caps-request list was not read (%v)", w.err)
+}
+
+// renderListTail is the last lines of every human `ls` form.
+func renderListTail(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
+	fmt.Fprintf(out, "  %s\n", FinishedLine(lr))
+	if l := w.line(); l != "" {
+		fmt.Fprintf(out, "  %s\n", l)
+	}
+}
+
 // renderList writes a human-readable summary of a ListResult to out.
 // Extracted for testability: tests can construct a ListResult directly without
 // a live server and call renderList to verify the rendered columns.
-func renderList(lr *protocol.ListResultBody, out io.Writer) {
+func renderList(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	runnerByID := renderListRunners(lr, out)
 	fmt.Fprintln(out, "TASKS")
 	if len(lr.Tasks) == 0 {
 		fmt.Fprintln(out, "  (none)")
 	}
 	for _, t := range lr.Tasks {
-		fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID))
+		fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t)))
 	}
-	fmt.Fprintf(out, "  %s\n", FinishedLine(lr))
+	renderListTail(lr, w, out)
 }
 
 // FinishedLine is the last line of every human `ls` form: how many finished
@@ -284,7 +327,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 // renderListOrdered is `ls --order MODE`: renderList with the task rows
 // ordered by OrderTasks and a `== label (n) ==` header before each labelled
 // group.
-func renderListOrdered(lr *protocol.ListResultBody, out io.Writer, o TaskOrder, now time.Time) {
+func renderListOrdered(lr *protocol.ListResultBody, w listWanted, out io.Writer, o TaskOrder, now time.Time) {
 	runnerByID := renderListRunners(lr, out)
 	fmt.Fprintln(out, "TASKS")
 	if len(lr.Tasks) == 0 {
@@ -295,15 +338,15 @@ func renderListOrdered(lr *protocol.ListResultBody, out io.Writer, o TaskOrder, 
 			fmt.Fprintf(out, "  == %s (%d) ==\n", g.Label, len(g.Tasks))
 		}
 		for _, t := range g.Tasks {
-			fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID))
+			fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t)))
 		}
 	}
-	fmt.Fprintf(out, "  %s\n", FinishedLine(lr))
+	renderListTail(lr, w, out)
 }
 
 // renderListJSONOrdered is `ls --json --order MODE`: the tasks in OrderTasks'
 // order, each with its group label (empty for the unlabelled modes).
-func renderListJSONOrdered(lr *protocol.ListResultBody, out io.Writer, o TaskOrder, now time.Time) {
+func renderListJSONOrdered(lr *protocol.ListResultBody, w listWanted, out io.Writer, o TaskOrder, now time.Time) {
 	var tasks []protocol.TaskInfo
 	var groups []string
 	for _, g := range OrderTasks(lr.Tasks, o, now) {
@@ -314,7 +357,7 @@ func renderListJSONOrdered(lr *protocol.ListResultBody, out io.Writer, o TaskOrd
 	}
 	ordered := *lr
 	ordered.Tasks = tasks
-	renderListJSONGroups(&ordered, out, groups)
+	renderListJSONGroups(&ordered, w, out, groups)
 }
 
 // CredentialColumns are the row's credential fields: a credential's expiry
@@ -339,7 +382,11 @@ func CredentialColumns(t *protocol.TaskInfo) string {
 // taskLine renders one task row without its leading indent. Extracted from
 // renderList so the flat listing and the --tree listing cannot drift into two
 // different column sets: the tree only prepends a gutter to this.
-func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo) string {
+//
+// wanted is the task's pending caps-request bits (listWanted.of), printed as
+// wanted= only when there are some: the column answers "is this task waiting
+// on me for a bit", and a row with none pending has no request to name.
+func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wanted protocol.Capability) string {
 	// Prefer the task's own resolved agent profile (which can differ from
 	// its runner's default AgentBin on a multi-profile runner or after a
 	// cross-agent resume); fall back to the runner descriptor for tasks
@@ -450,6 +497,9 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo) st
 	if ov := OverridesLabel(t.Overrides); ov != "" {
 		caps += " +" + ov
 	}
+	if wanted != 0 {
+		caps += "  wanted=" + CapsLabel(wanted)
+	}
 	// The grant conditions on those overrides (grant conditions C4), in the
 	// spelling --grant-condition takes; a marker whose body this listing does
 	// not carry reads "(condition unknown)", never as unconditioned (C7).
@@ -506,7 +556,7 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo) st
 // It is deliberately NOT a filter: BuildTaskTree returns every task the caller
 // can see, orphans included, so a row can never go missing by being in the
 // tree view instead of the flat one.
-func renderListTree(lr *protocol.ListResultBody, out io.Writer) {
+func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	fmt.Fprintln(out, "RUNNERS")
 	if len(lr.Runners) == 0 {
 		fmt.Fprintln(out, "  (none)")
@@ -542,7 +592,7 @@ func renderListTree(lr *protocol.ListResultBody, out io.Writer) {
 		// by= is dropped in this view: the gutter already says who the creator
 		// is, and repeating it on every row is the noise the tree replaces.
 		// The orphan marker stays, because there the gutter says nothing.
-		line := taskLine(row.Task, runnerByID)
+		line := taskLine(row.Task, runnerByID, w.of(&row.Task))
 		if i := strings.Index(line, "  by="); i >= 0 {
 			if j := strings.Index(line[i+2:], "  "); j >= 0 {
 				line = line[:i] + line[i+2+j:]
@@ -554,7 +604,7 @@ func renderListTree(lr *protocol.ListResultBody, out io.Writer) {
 		}
 		fmt.Fprintf(out, "  %s%s%s\n", TreePrefix(row.IsLast), line, marker)
 	}
-	fmt.Fprintf(out, "  %s\n", FinishedLine(lr))
+	renderListTail(lr, w, out)
 }
 
 // orphanMarker flags a task whose creator is not in the listing — pruned, or
@@ -780,6 +830,10 @@ type taskJSON struct {
 	// Whether the current run's child has a PTY (A-D33), on every row:
 	// TaskHasPTY.
 	Pty bool `json:"pty"`
+	// The task's pending caps-request bits: [] when none is pending; absent
+	// when the list was not read (listJSON.CapsRequestsErr says why) and on
+	// `session ls`, which does not read it.
+	Wanted *[]string `json:"wanted,omitempty"`
 	// The current (or last) run's background conditions, as stored on the
 	// task (A-D7): what a front-end prefills a resume from (A-D15).
 	Conditions conditionsJSON `json:"conditions"`
@@ -801,21 +855,27 @@ type listJSON struct {
 	// FinishedOmitted is ListResultBody.finished_omitted: finished tasks the
 	// caller may see that the bound left out. Always present, 0 included.
 	FinishedOmitted uint32 `json:"finished_omitted"`
+	// CapsRequestsErr is why every row's wanted is null; absent when the
+	// caps-request list was read.
+	CapsRequestsErr string `json:"caps_requests_err,omitempty"`
 }
 
 // renderListJSON writes a ListResult as a single JSON object to out. Shares the
 // same field derivations (agent profiles, caps label, activity, creator id) as
 // renderList so the two views can never disagree. Extracted (like renderList)
 // so tests can drive it without a live server.
-func renderListJSON(lr *protocol.ListResultBody, out io.Writer) {
-	renderListJSONGroups(lr, out, nil)
+func renderListJSON(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
+	renderListJSONGroups(lr, w, out, nil)
 }
 
 // renderListJSONGroups is renderListJSON with groups[i] set as task i's group
 // (nil: no group key on any row).
-func renderListJSONGroups(lr *protocol.ListResultBody, out io.Writer, groups []string) {
+func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writer, groups []string) {
 	// Non-nil zero-length slices so empty sections encode as [] not null.
 	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted}
+	if w.err != nil {
+		doc.CapsRequestsErr = w.err.Error()
+	}
 
 	runnerByID := make(map[string]protocol.RunnerInfo, len(lr.Runners))
 	for _, r := range lr.Runners {
@@ -851,6 +911,10 @@ func renderListJSONGroups(lr *protocol.ListResultBody, out io.Writer, groups []s
 		tj := newTaskJSON(&lr.Tasks[i], runnerByID)
 		if groups != nil {
 			tj.Group = &groups[i]
+		}
+		if w.err == nil {
+			names := CapsBitNames(w.of(&lr.Tasks[i]))
+			tj.Wanted = &names
 		}
 		doc.Tasks = append(doc.Tasks, tj)
 	}

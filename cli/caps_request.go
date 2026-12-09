@@ -386,6 +386,33 @@ func CapsRequestPendingCount(rows []protocol.CapsRequestRow) int {
 	return n
 }
 
+// CapsRequestWanted is each task's pending bits, by task id hex: what `ls`
+// prints as wanted= and the overview lists. Decided entries are not in it.
+func CapsRequestWanted(rows []protocol.CapsRequestRow) map[string]protocol.Capability {
+	out := map[string]protocol.Capability{}
+	for _, r := range rows {
+		if r.EntryState == protocol.CapsRequestState_Pending {
+			out[hex.EncodeToString(r.TaskId.Id[:])] |= r.Bit
+		}
+	}
+	return out
+}
+
+// CapsBitNames is a mask as its bit names, in CapsLabel's order; [] (never
+// nil) for none, so a JSON field always carries a list.
+func CapsBitNames(c protocol.Capability) []string {
+	out := []string{}
+	for _, g := range GrantableCaps() {
+		if g == protocol.Capability_None || g == protocol.Capability_All {
+			continue
+		}
+		if c&g == g {
+			out = append(out, g.String())
+		}
+	}
+	return out
+}
+
 // CapsRequestSource names what fed a row: requested, denied, or both.
 func CapsRequestSource(r protocol.CapsRequestRow) string {
 	switch {

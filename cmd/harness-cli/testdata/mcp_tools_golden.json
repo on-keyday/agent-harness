@@ -2107,7 +2107,7 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "sections: needs you, tasks, hosts, forwards, board -- each its count and at most three rows",
+    "description": "sections: needs you, caps requests (the pending entries and the tasks waiting on them), tasks, hosts, forwards, board -- each its count and at most three rows",
     "inputSchema": {
       "properties": {
         "json": {

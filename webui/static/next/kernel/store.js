@@ -11,6 +11,9 @@ let state = {
   conn: { bridge: "loading", phase: "connecting", attempt: 0, nextRetryMs: 0, error: "" },
   snap: null,
   allFinished: false,
+  // The pending caps requests, re-read with each snapshot
+  // (kernel/caps_requests.js); null until the first read answers.
+  capsReq: null,
   slices: {},
 };
 const subs = new Set();
@@ -31,7 +34,7 @@ function publish(next) {
 
 // kernelWrite sets one of the kernel-owned keys. Only kernel/ calls it — the
 // structure test fails on a use anywhere else.
-const KERNEL_KEYS = new Set(["conn", "snap", "allFinished"]);
+const KERNEL_KEYS = new Set(["conn", "snap", "allFinished", "capsReq"]);
 export function kernelWrite(key, value) {
   if (!KERNEL_KEYS.has(key)) throw new Error(`kernelWrite: ${key} is not a kernel key`);
   publish({ ...state, [key]: value });

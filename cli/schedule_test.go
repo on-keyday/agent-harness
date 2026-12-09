@@ -546,7 +546,7 @@ func TestLsShowsSchedule(t *testing.T) {
 	lr.Tasks = []protocol.TaskInfo{bound, plain}
 
 	var text bytes.Buffer
-	renderList(lr, &text)
+	renderList(lr, listWanted{}, &text)
 	var boundLine, plainLine string
 	for _, l := range strings.Split(text.String(), "\n") {
 		switch {
@@ -564,7 +564,7 @@ func TestLsShowsSchedule(t *testing.T) {
 	}
 
 	var js bytes.Buffer
-	renderListJSON(lr, &js)
+	renderListJSON(lr, listWanted{}, &js)
 	var doc struct {
 		Tasks []map[string]any `json:"tasks"`
 	}
