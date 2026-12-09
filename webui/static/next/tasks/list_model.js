@@ -1,12 +1,14 @@
-// The task list's model (IA §4): filtering, the 3-line row, the pinned order
-// and the text `ls --filtered` prints. No DOM, no Preact: node --test drives it.
+// The task list's model (IA §4): filtering, the pinned order and the text
+// `ls --filtered` prints. No DOM, no Preact: node --test drives it.
+//
+// A row's three lines are kit/task_row_model.js rowModel: every place that
+// lists or picks a task draws the same row. TERMINAL and searchKeys are
+// restated here because a unit's model may not import kit's (§9.2); they
+// must stay equal to kit/task_row_model.js's.
 //
 // The ORDER itself is not here. It is Go's cli.OrderTasks through
 // harness.orderTasks (the view calls it and passes the groups in), so no
 // surface restates the rules (cli/task_order.go:13-15).
-import {
-  agentLabel, repoLabelIn, taskLifecycleModel, taskProgramModel, taskNowModel,
-} from "../kernel/classic.js";
 
 export const TERMINAL = ["Succeeded", "Failed", "Cancelled"];
 export const isTerminal = (t) => TERMINAL.includes(t && t.status);
@@ -101,68 +103,9 @@ export function pinGroups(shown, fresh, presentIds) {
   return { groups: kept, moved, added };
 }
 
-// activityBadge: busy under 3s of output silence, else idle with the age
-// (main.js:8452-8456; 3s mirrors cli.ActivityBusyThreshold). null when the
-// task has no live output (-1).
-export function activityBadge(idleMs) {
-  if (typeof idleMs !== "number" || idleMs < 0) return null;
-  if (idleMs < 3000) return "busy";
-  if (idleMs >= 60000) return `idle:${Math.floor(idleMs / 60000)}m`;
-  return `idle:${Math.floor(idleMs / 1000)}s`;
-}
-
-// heldFor: a held task's remaining window, "" when there is no hold
-// (main.js:8638-8641: present only when there IS a hold). nowMs is Date.now().
-export function heldFor(t, nowMs) {
-  if (!t.holdDeadline) return "";
-  const left = t.holdDeadline / 1e6 - nowMs;
-  return left > 0 ? `${Math.ceil(left / 1000)}s` : "expired";
-}
-
-// badgeOf turns a lifecycle / program badge (task_models.js:48-86) into a
-// kit tone: attention → danger, quiet (working) → muted, else info — the
-// three tiers stateBadgeColor draws.
-export function badgeOf(b) {
-  if (!b) return null;
-  return { text: b.text, tone: b.attention ? "danger" : b.quiet ? "muted" : "info", title: b.tooltip || "" };
-}
-
-// rowModel: the 3 fixed lines of one row (IA §4.1). Every line is one line
-// (the view clips it), so a row is the same height whatever it holds.
-// repoPaths: every task's repo path, so a name two repos share reads with its
-// parent (C:/workspace, user/workspace) — omitted, the last segment alone.
-export function rowModel(t, nowMs, repoPaths) {
-  const now = taskNowModel(t);
-  let line2 = "";
-  let line2Kind = "";
-  if (now.progress !== null && now.progress !== "") { line2 = `${now.progress}`; line2Kind = "progress"; }
-  else if (now.progress !== null) { line2 = "(cleared)"; line2Kind = "cleared"; }
-  else if (now.title) { line2 = now.title; line2Kind = "title"; }
-  else if (t.prompt) { line2 = t.prompt.split("\n")[0]; line2Kind = "prompt"; }
-  const name = String(t.name || "").trim();
-  return {
-    id: t.id,
-    status: t.status,
-    lifecycle: badgeOf(taskLifecycleModel(t)),
-    program: badgeOf(taskProgramModel(t)),
-    title: name || (t.kind === "Credential" ? "(credential)" : repoLabelIn(t.repoPath, repoPaths)),
-    activity: activityBadge(t.outputIdleMs),
-    agent: agentLabel(t.agentProfile, t.skillsInjected),
-    line2,
-    line2Kind,
-    age: line2Kind === "progress" || line2Kind === "cleared" ? now.age : "",
-    id8: String(t.id || "").slice(0, 8),
-    kind: t.kindLabel || t.kind || "",
-    origin: t.origin || "-",
-    heldFor: heldFor(t, nowMs),
-    err: t.errorMsg || "",
-    tooltip: `${t.id}\n${t.repoPath || ""}`,
-  };
-}
-
-// rowText: one row as plain text, the way `ls --filtered` prints the rows the
-// list shows (tasks:H3; the old page read the rows' textContent,
-// main.js:4851-4852).
+// rowText: one row (kit/task_row_model.js rowModel) as plain text, the way
+// `ls --filtered` prints the rows the list shows (tasks:H3; the old page read
+// the rows' textContent, main.js:4851-4852).
 export function rowText(r) {
   const parts = [r.status];
   if (r.lifecycle) parts.push(r.lifecycle.text);

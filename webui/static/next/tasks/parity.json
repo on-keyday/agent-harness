@@ -98,7 +98,7 @@
    "what": "B1: 状態の dot と label",
    "verdict": "keep",
    "status": "done",
-   "at": "webui/static/next/tasks/list.js:TaskRow",
+   "at": "webui/static/next/kit/task_row.js:TaskRowBody",
    "decided": null,
    "dup_groups": [],
    "evidence": "kit Badge status tones; dummy-harness 390px/1280px, 2026-12-09"
@@ -109,10 +109,10 @@
    "what": "B2: lifecycle badge と program badge",
    "verdict": "keep",
    "status": "done",
-   "at": "webui/static/next/tasks/list.js:TaskRow",
+   "at": "webui/static/next/kit/task_row.js:TaskRowBody",
    "decided": null,
    "dup_groups": [],
-   "evidence": "list_model_test: B1-B8 (badgeOf tiers)"
+   "evidence": "kit/task_row_model_test: B1-B8 (badgeOf tiers)"
   },
   {
    "src": "T-012",
@@ -120,10 +120,10 @@
    "what": "B3: repo 名の末尾",
    "verdict": "keep",
    "status": "done",
-   "at": "webui/static/next/tasks/list_model.js:rowModel",
+   "at": "webui/static/next/kit/task_row_model.js:rowModel",
    "decided": null,
    "dup_groups": [],
-   "evidence": "list_model_test: B1-B8 (name before repo tail)"
+   "evidence": "kit/task_row_model_test: B1-B8 (name before repo tail)"
   },
   {
    "src": "T-013",
@@ -131,10 +131,10 @@
    "what": "B4: busy / idle badge",
    "verdict": "keep",
    "status": "done",
-   "at": "webui/static/next/tasks/list_model.js:activityBadge",
+   "at": "webui/static/next/kit/task_row_model.js:activityBadge",
    "decided": null,
    "dup_groups": [],
-   "evidence": "list_model_test: B4"
+   "evidence": "kit/task_row_model_test: B4"
   },
   {
    "src": "T-014",
@@ -142,10 +142,10 @@
    "what": "B5: agent の表示",
    "verdict": "keep",
    "status": "done",
-   "at": "webui/static/next/tasks/list_model.js:rowModel",
+   "at": "webui/static/next/kit/task_row_model.js:rowModel",
    "decided": null,
    "dup_groups": [],
-   "evidence": "list_model_test: B1-B8 (claude+skills)"
+   "evidence": "kit/task_row_model_test: B1-B8 (claude+skills)"
   },
   {
    "src": "T-015",
@@ -164,10 +164,10 @@
    "what": "B7: now 行(progress / age / cleared / title)",
    "verdict": "keep",
    "status": "done",
-   "at": "webui/static/next/tasks/list_model.js:rowModel",
+   "at": "webui/static/next/kit/task_row_model.js:rowModel",
    "decided": null,
    "dup_groups": [],
-   "evidence": "list_model_test: B1-B8 (progress / age / cleared)"
+   "evidence": "kit/task_row_model_test: B1-B8 (progress / age / cleared)"
   },
   {
    "src": "T-017",
@@ -175,7 +175,7 @@
    "what": "B8: prompt(2 行で切る)",
    "verdict": "keep",
    "status": "done",
-   "at": "webui/static/next/tasks/list_model.js:rowModel",
+   "at": "webui/static/next/kit/task_row_model.js:rowModel",
    "decided": null,
    "dup_groups": [],
    "evidence": "line 2 falls back to the prompt's first line; full prompt in 情報; dummy-harness 390px/1280px, 2026-12-09: 'sleep 600'"

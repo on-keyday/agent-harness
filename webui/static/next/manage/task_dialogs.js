@@ -6,14 +6,13 @@
 // what it shows (regrant_model.js; architecture spec §8 item 9). Its task
 // lists are the listing as it was when the dialog opened: a poll does not
 // reorder rows under the operator's cursor (main.js:8503-8506).
-import { repoLabel } from "../kernel/repo_label.js";
 import { useMemo, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Dialog, askText } from "../kit/dialog.js";
+import { TaskPick } from "../kit/task_pick.js";
 import { getState } from "../kernel/store.js";
 import { invoke } from "../kernel/intents.js";
-import { agentLabel } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { report, errorText, capDefs, scopeSpec } from "./state.js";
 import { regrantSeed, regrantRequest, regrantResultLine, whatIfRequest, setParentLine } from "./regrant_model.js";
@@ -79,10 +78,12 @@ function Regrant({ task, whatIf, initial, onClose }) {
 }
 registerDialogKind("regrant", Regrant);
 
+// Parent: root, swap, or a task picked from kit's task picker (radio), the
+// listing frozen at open.
 function Parent({ task, onClose }) {
   const current = task.createdById || "";
   const [pick, setPick] = useState(current || "root");
-  const rows = useMemo(() => listedTasks().filter((r) => r.id !== task.id), []);
+  const rows = useMemo(listedTasks, []);
   const apply = async () => {
     onClose();
     const req = { taskId: task.id };
@@ -99,11 +100,13 @@ function Parent({ task, onClose }) {
     <input type="radio" name="manage-parent" checked=${pick === value} onChange=${() => setPick(value)} /><span>${text}</span></label>`;
   return html`<${Dialog} open form size="md" title=${`親タスク変更 ${task.id.slice(0, 8)}`} onClose=${onClose}
       actions=${[html`<${Button} key="c" onClick=${onClose}>キャンセル<//>`, html`<${Button} key="a" variant="primary" onClick=${apply}>適用<//>`]}>
-    <div class="manage-checklist">
+    <div class="manage-radios" role="radiogroup" aria-label="親を持たない">
       ${radio("root", "(root — 親から切り離す)")}
       ${current ? radio("swap", `(swap with ${current.slice(0, 8)} — 入れ替えて自分が親になる)`) : null}
-      ${rows.map((r) => radio(r.id, `${r.id.slice(0, 8)} ${r.status} ${agentLabel(r.agentProfile, r.skillsInjected)} ${repoLabel(r.repoPath || "")} ${(r.prompt || "").slice(0, 30)}${r.id === current ? " ← 現在の親" : ""}`))}
     </div>
+    <${TaskPick} tasks=${rows} mode="radio" exclude=${task.id} label="親にするタスクを検索"
+      value=${pick === "root" || pick === "swap" ? [] : [pick]} onChange=${(ids) => setPick(ids[0] || "root")}
+      marks=${current ? { [current]: "現在の親" } : {}} />
   <//>`;
 }
 registerDialogKind("parent", Parent);

@@ -3,6 +3,7 @@
 // one come from Go (harness.restorable: cli.Restorable / WriteRestorable); this
 // only arranges a row.
 import { repoLabelIn } from "../kernel/classic.js";
+import { searchTerms } from "./list_model.js";
 
 // ageLabel: "3 分前" for a past instant; the list is read, not sorted, by it.
 export function ageLabel(thenMs, nowMs) {
@@ -19,11 +20,20 @@ export function firstLine(text, max = 90) {
   return line.length > max ? `${line.slice(0, max)}…` : line;
 }
 
-// restoreRows: one display row per restorable task, in the order Go gave
-// (newest prune first). repoPaths are the paths the page knows, so two repos
-// with the same last segment are told apart (repoLabelIn).
-export function restoreRows(rows, nowMs, repoPaths) {
-  return (rows || []).map((r) => ({
+// restoreHit: every search term hits the task's id, repo path or prompt (the
+// keys a pruned task still has; the task list's rule, list_model.js).
+export function restoreHit(r, terms) {
+  if (!terms.length) return true;
+  const keys = [r.taskId, r.repo, r.prompt].map((v) => String(v || "").toLowerCase());
+  return terms.every((term) => keys.some((k) => k.includes(term)));
+}
+
+// restoreRows: one display row per restorable task matching the search text,
+// in the order Go gave (newest prune first). repoPaths are the paths the page
+// knows, so two repos with the same last segment are told apart (repoLabelIn).
+export function restoreRows(rows, nowMs, repoPaths, text = "") {
+  const terms = searchTerms(text);
+  return (rows || []).filter((r) => restoreHit(r, terms)).map((r) => ({
     id: r.taskId,
     id8: String(r.taskId).slice(0, 8),
     repo: repoLabelIn(r.repo, repoPaths),

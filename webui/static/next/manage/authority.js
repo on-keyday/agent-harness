@@ -11,17 +11,17 @@
 //
 // Shape (IA §17.2): the purpose presets, the resulting caps right under them,
 // and the per-capability chips folded away.
-import { repoLabel } from "../kernel/repo_label.js";
 import { useEffect, useId, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
+import { TaskPick } from "../kit/task_pick.js";
 import { useStore } from "../kernel/use_store.js";
-import { capHas, agentLabel, conditionChecklistModel, conditionFromChecklist } from "../kernel/classic.js";
+import { capHas, conditionChecklistModel, conditionFromChecklist } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
   PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, allMaskOf, withoutNames,
-  scopeText, newOverride, filterChecklistTasks, conditionKindOf, claimedByOthers, overrideSpecs,
+  scopeText, newOverride, conditionKindOf, claimedByOthers, overrideSpecs,
 } from "./caps_model.js";
 
 const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
@@ -77,37 +77,16 @@ export function Check({ checked, onChange, children, title, disabled }) {
   </label>`;
 }
 
-// TaskChecklist: a checkbox per listed task (finished ones included), bound
-// to ids. A checked id no longer listed keeps its row, marked unknown —
-// dropping it silently would narrow the scope on apply (main.js:6294-6328).
-// taskList, when given, is the listing to draw instead of the live one (a
-// dialog freezes it at open).
-export function TaskChecklist({ ids, onChange, excludeId = "", taskList }) {
+// TaskChecklist: kit's task picker (the task tab's rows, a search box, the
+// state chips) over the listed tasks, finished ones included, bound to ids.
+// A checked id no longer listed keeps its row, marked unknown — dropping it
+// silently would narrow the scope on apply (main.js:6294-6328). taskList,
+// when given, is the listing to draw instead of the live one (a dialog
+// freezes it at open). compact: the rows without their middle line.
+export function TaskChecklist({ ids, onChange, excludeId = "", taskList, compact = false }) {
   const live = useStore(snapTasks);
-  const tasks = taskList || live;
-  const set = new Set(ids || []);
-  const [text, setText] = useState("");
-  const toggle = (id, on) => {
-    const next = new Set(set);
-    if (on) next.add(id); else next.delete(id);
-    onChange([...next]);
-  };
-  const all = tasks.filter((t) => t.id !== excludeId);
-  const listed = filterChecklistTasks(all, text, set);
-  const known = new Set(all.map((t) => t.id));
-  const unknown = [...set].filter((id) => !known.has(id) && id !== excludeId).sort();
-  if (!all.length && !unknown.length) return html`<p class="manage-note">(タスクなし)</p>`;
-  return html`<input class="manage-checklist-search" type="search" placeholder="検索 / id(空白区切りで AND)" value=${text}
-      aria-label="対象タスクを検索" onInput=${(e) => setText(e.currentTarget.value)} />
-    ${text.trim() ? html`<p class="manage-note">${listed.length} 件 / 全 ${all.length} 件(選択済みは常に表示)</p>` : null}
-    <div class="manage-checklist">
-    ${listed.map((t) => html`<${Check} key=${t.id} checked=${set.has(t.id)} onChange=${(on) => toggle(t.id, on)}>
-      <code>${t.id.slice(0, 8)}</code> ${t.status} ${agentLabel(t.agentProfile, t.skillsInjected)} ${repoLabel(t.repoPath || "")} ${(t.name || t.prompt || "").slice(0, 30)}
-    <//>`)}
-    ${unknown.map((id) => html`<${Check} key=${id} checked onChange=${(on) => toggle(id, on)}>
-      <code>${id.slice(0, 8)}</code> <span class="manage-warn">(不明なタスク)</span>
-    <//>`)}
-  </div>`;
+  return html`<${TaskPick} tasks=${taskList || live} value=${ids} onChange=${onChange} exclude=${excludeId}
+    boxed compact=${compact} label="対象タスクを検索" />`;
 }
 
 // ScopeControls: base + 自分自身を除く, the visibility rank, and the two task
@@ -211,7 +190,7 @@ export function OverrideRows({ rows, onChange, taskList }) {
         ${kind === "actions" ? html`<${ActionCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${r.base === "global" ? null : html`<details class="manage-fold">
           <summary>対象タスクを追加 (${r.ids.length})</summary>
-          <${TaskChecklist} ids=${r.ids} taskList=${taskList} onChange=${(ids) => setRow(i, { ids })} />
+          <${TaskChecklist} ids=${r.ids} taskList=${taskList} compact onChange=${(ids) => setRow(i, { ids })} />
         </details>`}
         <p class="manage-note"><code>${overrideSpecs(defs, [r])[0] || "(capability を選ぶ)"}</code></p>
       </div>`;

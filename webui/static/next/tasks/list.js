@@ -10,7 +10,8 @@ import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
-import { Badge } from "../kit/badge.js";
+import { TaskRowBody } from "../kit/task_row.js";
+import { rowModel } from "../kit/task_row_model.js";
 import { useStore, useSlice } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
 import { poll } from "../kernel/runtime.js";
@@ -21,7 +22,7 @@ import { resolveTaskIdInput } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { uiSlice, setUi, listMemory, ORDERS } from "./state.js";
 import {
-  CHIPS, NEEDS_GROUP, searchTerms, filterTasks, chipCounts, groupsFrom, pinGroups, rowModel, historyNote,
+  CHIPS, NEEDS_GROUP, searchTerms, filterTasks, chipCounts, groupsFrom, pinGroups, historyNote,
 } from "./list_model.js";
 import { TreePanel } from "./tree.js";
 import { TaskDetail } from "./detail.js";
@@ -48,27 +49,13 @@ function order(mode, tasks) {
   return groupsFrom(answer, tasks);
 }
 
+// TaskRow: the row (kit/task_row.js, the same one every task picker draws) as
+// a button that opens the task.
 function TaskRow({ r, selected, out }) {
   const cls = `tasks-row${selected ? " tasks-row-selected" : ""}${out ? " tasks-row-out" : ""}`;
   return html`<button type="button" class=${cls} title=${r.tooltip} data-task-id=${r.id}
       aria-current=${selected ? "true" : undefined} onClick=${() => invoke("navigate", "task", r.id)}>
-    <div class="tasks-line">
-      <${Badge} tone=${r.status}>${r.status}<//>
-      ${r.lifecycle ? html`<${Badge} tone=${r.lifecycle.tone} title=${r.lifecycle.title}>${r.lifecycle.text}<//>` : null}
-      ${r.program ? html`<${Badge} tone=${r.program.tone} title=${r.program.title}>${r.program.text}<//>` : null}
-      <span class="tasks-title tasks-grow">${r.title}</span>
-      ${r.activity ? html`<${Badge} tone="neutral">${r.activity}<//>` : null}
-      ${r.agent ? html`<span class="tasks-agent">${r.agent}</span>` : null}
-    </div>
-    <div class="tasks-line tasks-line2">
-      <span class=${`tasks-grow${r.line2Kind === "cleared" || r.line2Kind === "title" ? " tasks-dim" : ""}`}>${r.line2}</span>
-      ${r.age ? html`<span class="tasks-dim">${r.age}</span>` : null}
-    </div>
-    <div class="tasks-line tasks-line3">
-      <span>${r.id8}</span><span>${r.kind}</span><span>from=${r.origin}</span>
-      ${r.heldFor ? html`<span class="tasks-warn">held_for=${r.heldFor}</span>` : null}
-      ${r.err ? html`<span class="tasks-err tasks-grow">err=${r.err}</span>` : null}
-    </div>
+    <${TaskRowBody} r=${r} />
   </button>`;
 }
 

@@ -10,7 +10,7 @@ import {
   watchChoices, canClearProgress, taskScheduleModel, taskIssueModel, extraArgsLabel,
   taskNowModel, agentLabel,
 } from "../kernel/classic.js";
-import { isTerminal, isLive, isPTYKind, isStreamKind, heldFor } from "./list_model.js";
+import { isTerminal, isLive, isPTYKind, isStreamKind } from "./list_model.js";
 
 // Every action of the detail, with its inventory row (tasks:C<n>). label is
 // what the button says. The two resume buttons of a finished task are not
@@ -157,7 +157,10 @@ export function resumeTarget(t, runners) {
 // old row (main.js:8596-8668), zeros included where the old row printed them
 // (cowrite / viewer / execs), the full id and path (B9), extra args (D1), the
 // one-shot note (D2), the credential meta (D3), and the now line in full.
-export function infoRows(t, nowMs) {
+// held is the hold's remaining window as the row shows it (kit/task_row_model.js
+// heldFor; the view passes it in, since a unit's model may not import kit's),
+// "" when there is no hold.
+export function infoRows(t, held) {
   const rows = [];
   const add = (label, value, tone) => rows.push({ label, value: String(value), tone: tone || "" });
   add("id", t.id);
@@ -186,7 +189,6 @@ export function infoRows(t, nowMs) {
     add("descendants", t.descendants);
   }
   if (t.authority) add("granter", t.authority);
-  const held = heldFor(t, nowMs);
   if (held) add("held_for", held, "warn");
   if (isLive(t)) {
     add("cowrite", t.cowriters || 0);

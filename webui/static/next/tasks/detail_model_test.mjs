@@ -76,7 +76,7 @@ test("D3: the resume target is assigned when usable, else any runner with the re
 });
 
 test("B6 / IA §5.4: 情報 prints the zeros the old row printed", () => {
-  const rows = infoRows(T({ cowriters: 0, viewers: 0, execCount: 0, liveTerminal: true, recording: false, extraArgs: [] }), 0);
+  const rows = infoRows(T({ cowriters: 0, viewers: 0, execCount: 0, liveTerminal: true, recording: false, extraArgs: [] }), "");
   const v = Object.fromEntries(rows.map((r) => [r.label, r.value]));
   assert.equal(v.cowrite, "0");
   assert.equal(v.viewer, "0");
@@ -84,7 +84,9 @@ test("B6 / IA §5.4: 情報 prints the zeros the old row printed", () => {
   assert.equal(v.rec, "off");
   assert.equal(v["extra args"], "none");
   assert.equal(v.id, "a".repeat(32));
-  const ended = Object.fromEntries(infoRows(T({ status: "Failed" }), 0).map((r) => [r.label, r.value]));
+  assert.ok(!("held_for" in v), "no hold, no held_for");
+  assert.equal(Object.fromEntries(infoRows(T(), "30s").map((r) => [r.label, r.value])).held_for, "30s");
+  const ended = Object.fromEntries(infoRows(T({ status: "Failed" }), "").map((r) => [r.label, r.value]));
   assert.equal(ended.execs, "0", "execs is printed for an ended task too");
   assert.ok(!("cowrite" in ended), "cowrite / viewer belong to a live session");
 });

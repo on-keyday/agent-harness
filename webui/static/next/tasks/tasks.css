@@ -30,7 +30,8 @@
 /* ---- the re-sort bar (IA §4.3) ---- */
 .tasks-resort { width: 100%; justify-content: flex-start; margin-bottom: 0.4rem; }
 
-/* ---- groups and rows (IA §4.1): three fixed lines, each clipped ---- */
+/* ---- groups and rows (IA §4.1). A row's three lines are kit's
+   (.kit-taskrow, kit/task_row.js); this is the button around them. ---- */
 .tasks-group-head {
   display: flex;
   align-items: center;
@@ -60,20 +61,6 @@
 }
 .tasks-row-selected { background: var(--accent); }
 .tasks-row-out { opacity: 0.6; }
-.tasks-line {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  height: 1.45rem;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.tasks-line > * { flex: 0 0 auto; }
-.tasks-line .tasks-grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tasks-title { font-weight: 600; }
-.tasks-line2 { color: var(--fg); font-size: 0.9em; }
-.tasks-line3 { color: var(--muted); font-size: 0.8em; font-family: ui-monospace, monospace; }
 .tasks-dim { color: var(--muted); font-style: italic; }
 .tasks-agent { color: var(--info); font-size: 0.85em; }
 .tasks-err { color: var(--danger); }
@@ -201,22 +188,7 @@
 .tt-node.tt-phantom { cursor: default; }
 .tt-creator.tt-phantom .tt-edge { stroke: var(--info); stroke-dasharray: 4 3; }
 
-/* Narrow: the badges (state, lifecycle, program, activity, agent) took the
-   row's width and left the title, which is the repo's name for an untitled
-   task, an ellipsis. The title gets the first line to itself; the badges wrap
-   below it. */
-@media (max-width: 600px) {
-  .tasks-row > .tasks-line:first-child { height: auto; flex-wrap: wrap; row-gap: 0.2rem; overflow: visible; white-space: normal; }
-  .tasks-row > .tasks-line:first-child .tasks-title { order: -1; flex: 1 0 100%; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-}
-
-/* ---- 削除済み (restore.js) ---- */
-.tasks-restore-list { display: flex; flex-direction: column; }
-.tasks-restore-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border-soft); }
-.tasks-restore-main { flex: 1 1 auto; min-width: 0; }
-.tasks-restore-title { font-weight: 600; overflow-wrap: anywhere; }
-.tasks-restore-prompt { color: var(--fg); font-size: 0.9em; overflow-wrap: anywhere; }
-.tasks-restore-meta { display: flex; flex-wrap: wrap; gap: 0.6rem; color: var(--muted); font-size: 0.8em; }
+/* ---- 削除済み (restore.js): a pruned task is not in the snapshot, so its row
+   is not kit's TaskRowBody, but it is laid out in kit's lines and boxes
+   (.kit-pick / .kit-taskrow) so it reads like every other task list. ---- */
 .tasks-restore-empty-warn { color: var(--status-detached); }
-.tasks-prune-bar { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
-label.tasks-restore-row { cursor: pointer; }

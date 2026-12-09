@@ -29,6 +29,19 @@ test("restoreRows keeps Go's order and labels repos apart by the paths known", (
   assert.equal(rows[0].pruned, "1 分前");
 });
 
+test("restoreRows narrows by the search text: every term hits the id, repo or prompt", () => {
+  const raw = [
+    { taskId: "a".repeat(32), prunedAtMs: 0, createdAtMs: 0, repo: "/w/harness", prompt: "fix LOGIN" },
+    { taskId: "b".repeat(32), prunedAtMs: 0, createdAtMs: 0, repo: "/w/docs", prompt: "login page" },
+  ];
+  const ids = (text) => restoreRows(raw, 0, [], text).map((r) => r.id8);
+  assert.deepEqual(ids(""), ["aaaaaaaa", "bbbbbbbb"]);
+  assert.deepEqual(ids("login"), ["aaaaaaaa", "bbbbbbbb"]);
+  assert.deepEqual(ids("login harness"), ["aaaaaaaa"]);
+  assert.deepEqual(ids("bbbb"), ["bbbbbbbb"]);
+  assert.deepEqual(ids("nothing"), []);
+});
+
 test("restoreRows of nothing", () => {
   assert.deepEqual(restoreRows(undefined, 0, []), []);
 });

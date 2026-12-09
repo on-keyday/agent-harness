@@ -14,7 +14,7 @@ import { renderTaskTreeGraph } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { uiSlice, setUi } from "./state.js";
 import { outlineRows, reachBanner, reachSelection, whatIfLines, PHANTOM } from "./tree_model.js";
-import { rowModel } from "./list_model.js";
+import { rowModel } from "../kit/task_row_model.js";
 
 const STATUS_ROLE = {
   Running: "--status-running",
@@ -129,18 +129,18 @@ function OutlineTree({ snap, opts }) {
       const cls = `tasks-row tasks-outline-row${n.mark ? ` tasks-mark-${n.mark}` : ""}${n.focus ? " tasks-focus" : ""}`;
       return html`<button type="button" key=${n.id} class=${cls} data-tree-id=${n.id} style=${`--tasks-depth:${n.depth}`}
           onClick=${() => openTask(n.id)} disabled=${n.phantom}>
-        <div class="tasks-line">
+        <div class="kit-taskrow-line kit-taskrow-line1">
           ${n.depth ? html`<span aria-hidden="true">└</span>` : null}
           ${r ? html`<${Badge} tone=${r.status}>${r.status}<//>` : html`<${Badge} tone="info">${n.phantom ? "spawn される子" : "(gone)"}<//>`}
           ${r && r.lifecycle ? html`<${Badge} tone=${r.lifecycle.tone}>${r.lifecycle.text}<//>` : null}
-          <span class="tasks-title tasks-grow">${n.orphan ? "† " : ""}${r ? r.title : ""}</span>
+          <span class="kit-taskrow-title kit-taskrow-grow">${n.orphan ? "† " : ""}${r ? r.title : ""}</span>
           ${n.mark ? html`<${Badge} tone=${n.mark === "dim" ? "muted" : "info"}>${n.mark}<//>` : null}
         </div>
-        <div class="tasks-line tasks-line3">
+        <div class="kit-taskrow-line kit-taskrow-line3">
           <span>${n.id.slice(0, 8)}</span>
-          ${r && r.agent ? html`<span class="tasks-agent">${r.agent}</span>` : null}
-          ${n.global ? html`<span class="tasks-warn">global ${n.global}</span>` : null}
-          ${n.offscreen ? html`<span class="tasks-warn">+${n.offscreen} 一覧外</span>` : null}
+          ${r && r.agent ? html`<span class="kit-taskrow-agent">${r.agent}</span>` : null}
+          ${n.global ? html`<span class="kit-taskrow-warn">global ${n.global}</span>` : null}
+          ${n.offscreen ? html`<span class="kit-taskrow-warn">+${n.offscreen} 一覧外</span>` : null}
         </div>
       </button>`;
     })}

@@ -11,7 +11,7 @@ import { useStore } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
 import { poll } from "../kernel/runtime.js";
 import { ACTIONS, detailModel, resumeTarget, infoRows, oneshotNote, stateKey } from "./detail_model.js";
-import { rowModel } from "./list_model.js";
+import { rowModel, heldFor } from "../kit/task_row_model.js";
 import { run, resume } from "./actions.js";
 
 // Pointer tracking for the tap guard (IA §5.1 D2): a primary set that is
@@ -77,7 +77,7 @@ function ActionButton({ id, t, guard, extra }) {
 
 function Info({ t }) {
   const [open, setOpen] = useState(false);
-  const rows = open ? infoRows(t, Date.now()) : [];
+  const rows = open ? infoRows(t, heldFor(t, Date.now())) : [];
   return html`<section class="tasks-section">
     <${Button} variant="ghost" class="tasks-info-toggle" pressed=${open} onClick=${() => setOpen(!open)}>${open ? "▼" : "▶"} 情報<//>
     ${open ? html`<dl class="tasks-info">

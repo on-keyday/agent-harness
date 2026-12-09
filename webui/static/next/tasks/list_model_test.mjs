@@ -3,9 +3,10 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  filterTasks, searchTerms, chipCounts, groupsFrom, pinGroups, rowModel, rowText, filteredText,
-  activityBadge, heldFor, historyNote,
+  filterTasks, searchTerms, chipCounts, groupsFrom, pinGroups, rowText, filteredText, historyNote,
 } from "./list_model.js";
+// The row itself is kit's (kit/task_row_model_test.mjs); ls --filtered prints it.
+import { rowModel } from "../kit/task_row_model.js";
 
 const T = (id, o = {}) => ({ id: id.padEnd(32, "0"), status: "Running", kind: "Interactive", repoPath: "/w/repo", outputIdleMs: -1, ...o });
 
@@ -53,30 +54,6 @@ test("E2 / IA §4.3: pinned rows hold still; the bar counts what a re-sort would
   const left = pinGroups([{ label: "", ids: ["a", "b"] }], [{ label: "", ids: ["a"] }], new Set(["a", "b"]));
   assert.deepEqual(left.groups, [{ label: "", ids: ["a", "b"] }]);
   assert.equal(left.moved, 1);
-});
-
-test("B4: busy under 3s, idle with the age, nothing without live output", () => {
-  assert.equal(activityBadge(-1), null);
-  assert.equal(activityBadge(2999), "busy");
-  assert.equal(activityBadge(12000), "idle:12s");
-  assert.equal(activityBadge(180000), "idle:3m");
-});
-
-test("B1-B8: the row's three lines, name before repo, held_for and err only when present", () => {
-  const now = 1_000_000;
-  const r = rowModel(T("abcdef12", { name: "fix", agentProfile: "claude", skillsInjected: true, origin: "cli", kindLabel: "interactive", outputIdleMs: 500, progressAt: "5", progress: "テスト中", progressAgeMs: 120000 }), now);
-  assert.equal(r.title, "fix");
-  assert.equal(r.agent, "claude+skills");
-  assert.equal(r.activity, "busy");
-  assert.deepEqual([r.line2, r.line2Kind, r.age], ["テスト中", "progress", "2m ago"]);
-  assert.deepEqual([r.id8, r.kind, r.origin, r.heldFor, r.err], ["abcdef12", "interactive", "cli", "", ""]);
-  const held = rowModel(T("x", { holdDeadline: (now + 30000) * 1e6, errorMsg: "boom" }), now);
-  assert.equal(held.heldFor, "30s");
-  assert.equal(held.err, "boom");
-  assert.equal(held.title, "repo", "no name: the repo's last element");
-  assert.equal(heldFor({}, now), "");
-  const cleared = rowModel(T("y", { progressAt: "9", progress: "" }), now);
-  assert.deepEqual([cleared.line2, cleared.line2Kind], ["(cleared)", "cleared"]);
 });
 
 test("H3: ls --filtered prints the shown rows in order, (none) for none", () => {
