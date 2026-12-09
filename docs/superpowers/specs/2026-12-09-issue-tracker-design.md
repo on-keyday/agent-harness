@@ -555,6 +555,74 @@ had `conv` on, and only its claude command line carried `--continue`. A
 comparison disabled, `TestDecideTaskResumesTheEndedTask` fails on the earlier
 run's end closing the issue.
 
+## Amendment — 2026-12-10 (6): `decide --deliver`, and `unfinished`
+
+**Added to:** D5 (close reasons), D14 (the prompt), D18 (closing from the task).
+
+**The problem:** the prompt's only instruction was "Carry out that decision in
+the repository above": nothing said whether to commit, keep a branch or land.
+A started task ends at its first turn end and the issue closed as
+`task_succeeded` whatever it left: issue `95194bc2`'s task wrote 36 files and
+committed none, issue `420c7cb1`'s stopped about 40% in, and both read
+`task_succeeded` (issue `8707500c`).
+
+**Decided by:** operator, 2026-12-10, as listed here; the points marked
+*Claude* are the builder's, each cheap to reverse.
+
+- `issue decide --deliver none|commit|land`, default `commit`.
+  `IssueDecideRequest` gains `deliver_present :u1` (from `reserved`) and, last,
+  `deliver :IssueDeliver`; absent means commit. A drop takes none (`bad_body`,
+  as for its other ignored fields).
+- The prompt gets one Delivery section after "Carry out…"
+  (`issueDeliverySection`): commit = commit on the task's branch, leave nothing
+  uncommitted, do not land; land = the repository's own landing rules, and a
+  child whose rules say "report ready to the parent" does that; none = an
+  investigation that leaves nothing. The flag is the only source; a proposal
+  has no field for it, so the two cannot disagree. A `--task` resume gets the
+  same section: its prompt is the same template.
+- The decision records it: `IssueDecision.Deliver`, stored by name in
+  `issues.json` (`"deliver"`; absent in an older file reads as `none`, which is
+  what that decision's prompt said, so it is not checked), and the `decided`
+  history entry's message `deliver: <word>`. *Claude:* the wire `IssueDecision`
+  in `issue show` does not carry it; the history line shows it.
+- `IssueCloseReason.unfinished` (appended). When the run a decision started
+  (a creation's run 1, or Amendment 5's resumed run) ends `Succeeded` and the
+  decision says commit or land, the server sends its runner a
+  git_query of kind status (`Server.taskDirtyPaths`); paths left after removing
+  `protocol.HarnessInjectedPaths` (moved from package runner so the runner's
+  cleanup and this check read one list) close the issue as `unfinished`, and
+  the `ended` entry says `uncommitted changes remain (N): …` (first five
+  paths). Failed and cancelled ends are not checked. The final status after a
+  provisional `Cancelled` is checked like any other succeeded end.
+- *Claude:* the issue stays `running` while the check runs, on its own
+  goroutine (the hook runs off the TaskStore lock, but a runner round trip
+  must not block it). The runner sends `TaskFinished` before `RemoveIfClean`,
+  so the query sees the worktree or, once a clean one is removed, the kept
+  branch, which has nothing uncommitted. A query that fails is retried every
+  5 s, 12 times (covers a runner reconnecting after a server restart); still
+  failing, the issue closes `task_succeeded` with `uncommitted changes not
+  checked: <why>`. A task recorded as `--no-worktree` is not checked (the
+  repository's own changes are not the task's alone) and says so. A task found
+  succeeded at server start (D18's reconcile) is checked the same way after the
+  pass.
+- *Claude:* only uncommitted changes are checked, for land too; whether the
+  branch reached the main branch is not.
+- Surfaces: the CLI flag (one row, so the TUI and WebUI command lines, the wasm
+  bridge and MCP parse it); the TUI decision form's `deliver` row (←/→); the new
+  WebUI page's decision form's selector (`issueDeliverChoices`). The old page's
+  dialog has no selector: it takes bug fixes only while both pages run
+  (`next/kernel/ratchet_test.mjs`), so its **Decide and start** sends none and
+  gets commit.
+
+**Tests:** `server/issue_deliver_test.go` (commit / land dirty → `unfinished`
+with the paths; clean → `task_succeeded`; none → not asked; no answer →
+`task_succeeded` with the note; after a provisional cancel; at server start;
+the handler's default and refusals; the file round trip and an older file),
+`TestIssueDropRefusesTheFieldsItWouldIgnore` (a deliver),
+`TestIssuePromptTemplate`, `runner/protocol/issue_wire_test.go`,
+`cli/issue_test.go` `TestIssueDecideDeliver`, `tui/issues_test.go`
+`TestIssueDecideFormDeliverRow`, `webui/static/issue_test.mjs`.
+
 ## Surface audit
 
 The numbered `surface-parity-checklist` 1–39, walked once at the end of the

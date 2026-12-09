@@ -7133,6 +7133,19 @@ enum IssueCloseReason:
     task_failed
     task_cancelled
     dropped
+    # appended: the task's run ended as succeeded, but its decision asked for a
+    # commit or a land and the task's worktree still held uncommitted changes
+    # when the server checked it at the end.
+    unfinished
+
+# What a decision asks the started task to deliver. The server writes it into
+# the prompt and, for commit and land, checks the task's worktree for
+# uncommitted changes when the run ends as succeeded (close reason unfinished).
+enum IssueDeliver:
+    :u8
+    none        # an investigation: leave nothing in the repository; not checked
+    commit      # commit on the task's branch, leave no uncommitted changes, do not land
+    land        # commit and land as the repository's own rules say
 
 enum IssueHistoryKind:
     :u8
@@ -7262,7 +7275,10 @@ format IssueDecideRequest:
     drop :u1
     task_present :u1
     resume_conversation :u1
-    reserved :u3
+    # deliver_present: the decider names what the task delivers; absent = commit.
+    # A drop takes none.
+    deliver_present :u1
+    reserved :u2
     if proposal_present == 1:
         proposal :u8
     if selector_present == 1:
@@ -7293,6 +7309,9 @@ format IssueDecideRequest:
     # After seen_edited_at for the same reason.
     if task_present == 1:
         task_id :TaskID
+    # After task_id for the same reason.
+    if deliver_present == 1:
+        deliver :IssueDeliver
 
 # close, reopen, rm and show.
 format IssueIDRequest:

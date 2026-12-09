@@ -93,6 +93,11 @@ func issueDecideFlags() []Flag {
 			Help: "resume this ended task (32 hex) instead of starting a new one: it keeps its id, chat topic and worktree, and runs the decision as a background run like a new one. Needs resume instead of spawn, and the task in your resume scope; a queued, running or detached task is refused (task_running)"},
 		{Name: "resume-conversation", Type: FlagBool, Default: false, Field: "ResumeConversation",
 			Help: "with --task, also resume the agent's own conversation; without it the agent starts fresh in the task's worktree"},
+		{Name: "deliver", Type: FlagString, Default: "", Field: "Deliver", FieldType: "*protocol.IssueDeliver",
+			Convert: "parseIssueDeliverFlag", OneOf: IssueDeliverNames,
+			Help: "what the task leaves behind (default commit): commit = commit on its own branch, no uncommitted changes, not landed; " +
+				"land = commit and land as the repository's rules say; none = an investigation that leaves nothing. " +
+				"The task's prompt says so, and for commit and land a task that ends succeeded with uncommitted changes closes the issue as `unfinished`"},
 	}
 	return append(own, spawnFlagsNamed(issueDecideAuthority...)...)
 }
@@ -103,7 +108,7 @@ func issueDecideExclusive() []Rule {
 	rules := []Rule{{Flags: []string{"runner", "host", "ip"}, Reason: "they each name one runner, and two of them name two"}}
 	// A drop starts no task: everything that shapes the task is refused beside it
 	// (the server refuses it too: a field a drop would ignore is not silently dropped).
-	for _, f := range append([]string{"proposal", "deadline", "task", "resume-conversation"}, issueDecideAuthority...) {
+	for _, f := range append([]string{"proposal", "deadline", "task", "resume-conversation", "deliver"}, issueDecideAuthority...) {
 		rules = append(rules, Rule{Flags: []string{"drop", f}, Reason: "a drop starts no task"})
 	}
 	return rules
@@ -115,6 +120,35 @@ func issueDecideRequires() []Requirement {
 		{Flags: []string{"drop"}, Needs: "text", Reason: "the text is the reason the issue was dropped"},
 		{Flags: []string{"resume-conversation"}, Needs: "task", Reason: "only a resumed task has a conversation to resume"},
 	}
+}
+
+// IssueDeliverNames are --deliver's words, in the order of protocol.IssueDeliver.
+var IssueDeliverNames = []string{"none", "commit", "land"}
+
+// ParseIssueDeliver is --deliver's grammar: one of IssueDeliverNames.
+func ParseIssueDeliver(s string) (protocol.IssueDeliver, error) {
+	for i, n := range IssueDeliverNames {
+		if s == n {
+			return protocol.IssueDeliver(i), nil
+		}
+	}
+	return 0, fmt.Errorf("--deliver %q: one of none, commit, land", s)
+}
+
+// IssueDeliverName is d's word, as --deliver spells it.
+func IssueDeliverName(d protocol.IssueDeliver) string {
+	if int(d) < len(IssueDeliverNames) {
+		return IssueDeliverNames[d]
+	}
+	return d.String()
+}
+
+func parseIssueDeliverFlag(s string) (*protocol.IssueDeliver, error) {
+	d, err := ParseIssueDeliver(s)
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 // issueRuneCheck refuses text over its limit in code points, as the server

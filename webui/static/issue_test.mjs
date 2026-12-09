@@ -201,3 +201,19 @@ test("issueResumableTasks: ended, not credential, newest ended first, narrowed b
   assert.equal(page.issueResumeRowLabel({ ...tasks[0], issueId: "1234567890".repeat(3) + "ab" }), "aaaaaaaa Succeeded /repo issue=12345678");
   assert.equal(page.issueResumeRowLabel({ ...tasks[0], name: "nightly" }), "aaaaaaaa Succeeded /repo nightly");
 });
+
+test("issueDeliverChoices: commit first (the default), and every choice parses as --deliver", () => {
+  const choices = page.issueDeliverChoices();
+  assert.equal(choices[0].value, "commit");
+  eq(choices.map((c) => c.value).sort(), ["commit", "land", "none"]);
+  for (const c of choices) {
+    const r = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "", deliver: c.value, authority }, parse);
+    const i = r.tokens.indexOf("--deliver");
+    assert.ok(i >= 0 && r.tokens[i + 1] === c.value, `--deliver ${c.value} in ${r.tokens}`);
+  }
+  const none = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "", authority }, parse);
+  assert.ok(!none.tokens.includes("--deliver"), "no deliver named, none sent");
+  const drop = page.issueDecideRequest({ id: ID, drop: true, text: "no", deliver: "land", authority }, parse);
+  assert.ok(!drop.tokens.includes("--deliver"), "a drop carries no deliver");
+  assert.ok(parse(["issue", "decide", ID, "--text", "x", "--deliver", "ship"]).error, "an unknown word is refused");
+});

@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/on-keyday/agent-harness/runner/hostcmd"
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 // WorktreeManager creates and removes git worktrees for tasks under <Repo>/.harness-worktrees/<taskID>.
@@ -289,25 +290,10 @@ func filterDirtyPaths(porcelainZ []byte, ignoredPaths []string) []string {
 		if status[0] == 'R' || status[0] == 'C' {
 			i++
 		}
-		if pathIgnored(path, ignoredPaths) {
+		if protocol.PathInList(path, ignoredPaths) {
 			continue
 		}
 		dirty = append(dirty, path)
 	}
 	return dirty
-}
-
-func pathIgnored(path string, ignoredPaths []string) bool {
-	for _, ig := range ignoredPaths {
-		if strings.HasSuffix(ig, "/") {
-			if strings.HasPrefix(path, ig) {
-				return true
-			}
-			continue
-		}
-		if path == ig {
-			return true
-		}
-	}
-	return false
 }

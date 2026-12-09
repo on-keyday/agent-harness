@@ -128,10 +128,13 @@ type IssueProposal struct {
 }
 
 // IssueDecision is the operator's answer. Proposal is an index into
-// Issue.Proposals, -1 = none (free text only).
+// Issue.Proposals, -1 = none (free text only). Deliver is what the started task
+// delivers (issue_deliver.go); a drop's, and a decision stored before the field
+// existed, is none.
 type IssueDecision struct {
 	Proposal int
 	Text     string
+	Deliver  protocol.IssueDeliver
 	ByKind   protocol.ClientKind
 	By       string
 	At       time.Time
@@ -509,11 +512,14 @@ type issueProposalJSON struct {
 }
 
 type issueDecisionJSON struct {
-	Proposal int                 `json:"proposal"`
-	Text     string              `json:"text"`
-	ByKind   protocol.ClientKind `json:"by_kind"`
-	By       string              `json:"by"`
-	At       time.Time           `json:"at"`
+	Proposal int    `json:"proposal"`
+	Text     string `json:"text"`
+	// Deliver is stored by name; absent (a file written before it existed) reads
+	// as none, which is what such a decision asked of its task.
+	Deliver string              `json:"deliver"`
+	ByKind  protocol.ClientKind `json:"by_kind"`
+	By      string              `json:"by"`
+	At      time.Time           `json:"at"`
 }
 
 type issueHistoryJSON struct {
@@ -555,6 +561,13 @@ var issueCloseReasonNames = map[protocol.IssueCloseReason]string{
 	protocol.IssueCloseReason_TaskFailed:    "task_failed",
 	protocol.IssueCloseReason_TaskCancelled: "task_cancelled",
 	protocol.IssueCloseReason_Dropped:       "dropped",
+	protocol.IssueCloseReason_Unfinished:    "unfinished",
+}
+
+var issueDeliverNames = map[protocol.IssueDeliver]string{
+	protocol.IssueDeliver_None:   "none",
+	protocol.IssueDeliver_Commit: "commit",
+	protocol.IssueDeliver_Land:   "land",
 }
 
 var issueHistoryKindNames = map[protocol.IssueHistoryKind]string{
@@ -591,7 +604,8 @@ func (i Issue) toJSON() issueJSON {
 		j.Proposals = append(j.Proposals, issueProposalJSON{Text: p.Text, ByKind: p.ByKind, By: p.By})
 	}
 	if d := i.Decision; d != nil {
-		j.Decision = &issueDecisionJSON{Proposal: d.Proposal, Text: d.Text, ByKind: d.ByKind, By: d.By, At: utc(d.At)}
+		j.Decision = &issueDecisionJSON{Proposal: d.Proposal, Text: d.Text, Deliver: issueDeliverNames[d.Deliver],
+			ByKind: d.ByKind, By: d.By, At: utc(d.At)}
 	}
 	for _, e := range i.History {
 		j.History = append(j.History, issueHistoryJSON{Kind: issueHistoryKindNames[e.Kind], At: utc(e.At),
@@ -623,7 +637,13 @@ func (j issueJSON) issue() (Issue, error) {
 		i.Proposals = append(i.Proposals, IssueProposal{Text: p.Text, ByKind: p.ByKind, By: p.By})
 	}
 	if d := j.Decision; d != nil {
-		i.Decision = &IssueDecision{Proposal: d.Proposal, Text: d.Text, ByKind: d.ByKind, By: d.By, At: d.At}
+		deliver := protocol.IssueDeliver_None
+		if d.Deliver != "" {
+			if deliver, ok = byName(issueDeliverNames, d.Deliver); !ok {
+				return Issue{}, fmt.Errorf("unknown deliver %q", d.Deliver)
+			}
+		}
+		i.Decision = &IssueDecision{Proposal: d.Proposal, Text: d.Text, Deliver: deliver, ByKind: d.ByKind, By: d.By, At: d.At}
 	}
 	for _, e := range j.History {
 		kind, ok := byName(issueHistoryKindNames, e.Kind)

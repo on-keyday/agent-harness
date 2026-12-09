@@ -580,6 +580,8 @@ type IssueDecideAction struct {
 	Task string
 	// with --task, also resume the agent's own conversation; without it the agent starts fresh in the task…
 	ResumeConversation bool
+	// what the task leaves behind (default commit): commit = commit on its own branch, no uncommitted chan…
+	Deliver *protocol.IssueDeliver
 	// whether --caps was typed, which its zero value cannot say
 	CapsPresent bool
 	// comma-separated capability names to grant (e.g. spawn,file_read / all / none)
@@ -5648,6 +5650,13 @@ func init() {
 			a.Deadline = durationOf(b.Flags["deadline"])
 			a.Task = b.Str("task")
 			a.ResumeConversation = b.Bool("resume-conversation")
+			if b.Set["deliver"] {
+				v, err := parseIssueDeliverFlag(b.Str("deliver"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --deliver: %w", err)
+				}
+				a.Deliver = v
+			}
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -5728,6 +5737,13 @@ func init() {
 			a.Deadline = durationOf(b.Flags["deadline"])
 			a.Task = b.Str("task")
 			a.ResumeConversation = b.Bool("resume-conversation")
+			if b.Set["deliver"] {
+				v, err := parseIssueDeliverFlag(b.Str("deliver"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --deliver: %w", err)
+				}
+				a.Deliver = v
+			}
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -5808,6 +5824,13 @@ func init() {
 			a.Deadline = durationOf(b.Flags["deadline"])
 			a.Task = b.Str("task")
 			a.ResumeConversation = b.Bool("resume-conversation")
+			if b.Set["deliver"] {
+				v, err := parseIssueDeliverFlag(b.Str("deliver"))
+				if err != nil {
+					return nil, fmt.Errorf("issue decide: --deliver: %w", err)
+				}
+				a.Deliver = v
+			}
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))

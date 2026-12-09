@@ -68,7 +68,10 @@ type IssueDecideInput struct {
 	// Drop answers "do not do this": no task is started, the issue closes as
 	// dropped and Text (required) is the reason. Permit, Deadline and Selector
 	// are not used.
-	Drop     bool
+	Drop bool
+	// Deliver is what the task is told to deliver and what its end is checked
+	// for (issue_deliver.go). The handler fills commit when the request names none.
+	Deliver  protocol.IssueDeliver
 	Deadline time.Duration // 0 = defaultIssueDeadline
 	// SeenEditedAt is the issue's edited_at (unix ns) as the decider read it; 0 =
 	// not stated, nothing is checked. A different value refuses the decision.
@@ -83,8 +86,8 @@ type IssueDecideInput struct {
 	// agent's own conversation too; it needs Task.
 	Task               string
 	ResumeConversation bool
-	Decider     protocol.TaskID // zero = the operator
-	DeciderKind protocol.ClientKind
+	Decider            protocol.TaskID // zero = the operator
+	DeciderKind        protocol.ClientKind
 }
 
 // issueRuntime is the issue machinery's state inside Server. The zero value is
@@ -92,6 +95,11 @@ type IssueDecideInput struct {
 type issueRuntime struct {
 	clock     func() time.Time // nil = the real clock
 	onChanged func(id string)  // nil = none; set by tests, the server wires issueChanged
+	// deliveryDirty answers the delivery check for a task; nil = taskDirtyPaths,
+	// the git_query to the task's runner. deliveryRetry is the wait between
+	// attempts; 0 = issueDeliveryRetry. Both are set by tests.
+	deliveryDirty func(taskID string) ([]string, error)
+	deliveryRetry time.Duration
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -237,14 +245,14 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 			return errIssueRefused
 		}
 		i.State, i.CloseReason = protocol.IssueState_Running, protocol.IssueCloseReason_None
-		i.Decision = &IssueDecision{Proposal: in.Proposal, Text: in.Text, ByKind: in.DeciderKind,
+		i.Decision = &IssueDecision{Proposal: in.Proposal, Text: in.Text, Deliver: in.Deliver, ByKind: in.DeciderKind,
 			By: deciderHex(in.Decider), At: now}
 		i.pushTask(taskID, run)
 		i.EditedAt = now
 		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
-			By: deciderHex(in.Decider), TaskID: taskID}
+			By: deciderHex(in.Decider), TaskID: taskID, Message: "deliver: " + issueDeliverNames[in.Deliver]}
 		if resuming {
-			entry.Message = fmt.Sprintf("resume task %s as run %d", short(taskID), run)
+			entry.Message = fmt.Sprintf("resume task %s as run %d; %s", short(taskID), run, entry.Message)
 		}
 		i.appendHistory(entry)
 		snap = i.clone()
@@ -409,6 +417,14 @@ func deciderHex(t protocol.TaskID) string {
 func (s *Server) startIssues() {
 	defer s.iss.started.Store(true)
 	st := s.cfg.Issues
+	// Ended as succeeded with a delivery to check: left running here, and closed
+	// by the check, which waits for the runner to reconnect.
+	var check []issueTaskEnd
+	defer func() {
+		for _, end := range check {
+			go func() { s.applyIssueTaskEnd(s.checkIssueDelivery(end)) }()
+		}
+	}()
 	for _, i := range st.List() {
 		if i.State != protocol.IssueState_Running {
 			continue
@@ -444,6 +460,11 @@ func (s *Server) startIssues() {
 				if !ended {
 					return nil
 				}
+				if reason == protocol.IssueCloseReason_TaskSucceeded && cur.Decision != nil && issueDeliveryChecked(cur.Decision.Deliver) {
+					check = append(check, issueTaskEnd{taskID: tid, at: now, reason: reason, status: t.Status, run: want,
+						message: "found ended at server start"})
+					return nil
+				}
 				cur.State, cur.CloseReason = protocol.IssueState_Closed, reason
 				cur.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: now, TaskID: tid,
 					Message: "found ended at server start"})
@@ -460,10 +481,33 @@ func (s *Server) startIssues() {
 	}
 }
 
+// issueTaskEnd is one end of an issue's task, as issueTaskEvent applies it.
+// message is the ended entry's text; note, when set, is added to it (the
+// delivery check's finding).
+type issueTaskEnd struct {
+	taskID  string
+	at      time.Time
+	reason  protocol.IssueCloseReason
+	status  protocol.TaskStatus
+	run     uint32
+	message string
+	note    string
+}
+
+func (e issueTaskEnd) text(msg string) string {
+	if e.note == "" {
+		return msg
+	}
+	return msg + "; " + e.note
+}
+
 // issueTaskEvent closes the issue whose task has ended. It runs outside the
 // TaskStore's lock and takes only the issue store's. An issue already closed
 // matches nothing, and the end of a run the issue did not start matches
-// nothing, so a later resume of the task neither reopens nor re-closes it.
+// nothing, so a later resume of the task neither reopens nor re-closes it. A
+// succeeded end whose decision asks for a commit or a land is checked first
+// (issue_deliver.go), on its own goroutine: the issue stays running until the
+// runner has answered.
 func (s *Server) issueTaskEvent(ev protocol.TaskStatusEvent) {
 	if ev.Kind != protocol.StatusEventKind_TaskEnded {
 		return
@@ -472,32 +516,42 @@ func (s *Server) issueTaskEvent(ev protocol.TaskStatusEvent) {
 	if !ended {
 		return
 	}
-	tid := hex.EncodeToString(ev.TaskId.Id[:])
-	at := s.iss.now()
+	end := issueTaskEnd{taskID: hex.EncodeToString(ev.TaskId.Id[:]), at: s.iss.now(), reason: reason,
+		status: ev.TaskStatus, run: ev.Run, message: ev.EndReason.String()}
 	if ev.Ts != 0 {
-		at = time.Unix(0, int64(ev.Ts)).UTC()
+		end.at = time.Unix(0, int64(ev.Ts)).UTC()
 	}
+	if reason == protocol.IssueCloseReason_TaskSucceeded && s.issueNeedsDeliveryCheck(end.taskID, end.run) {
+		go func() { s.applyIssueTaskEnd(s.checkIssueDelivery(end)) }()
+		return
+	}
+	s.applyIssueTaskEnd(end)
+}
+
+// applyIssueTaskEnd writes an end to the issue running its task.
+func (s *Server) applyIssueTaskEnd(end issueTaskEnd) {
+	tid, at, reason := end.taskID, end.at, end.reason
 	// Cancelled is provisional for a task that started: TaskStore.Finish later
 	// overwrites it with the runner's outcome and publishes the end again. The
 	// issue closed at the Cancelled (a runner that never reports must not leave it
 	// running); the final status of the run the issue started replaces the
 	// reason. Another run (a human's resume) never does: both matchers compare
-	// the event's run with the one the issue recorded.
-	if ev.TaskStatus != protocol.TaskStatus_Cancelled {
-		if id, _ := s.cfg.Issues.UpdateCancelledFor(tid, ev.Run, func(i *Issue) bool {
+	// the end's run with the one the issue recorded.
+	if end.status != protocol.TaskStatus_Cancelled {
+		if id, _ := s.cfg.Issues.UpdateCancelledFor(tid, end.run, func(i *Issue) bool {
 			i.CloseReason, i.EditedAt = reason, at
 			i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: at, TaskID: tid,
-				Message: "final status after the cancel: " + ev.EndReason.String()})
+				Message: end.text("final status after the cancel: " + end.message)})
 			return true
 		}); id != "" {
 			s.issueChanged(id)
 			return
 		}
 	}
-	id, err := s.cfg.Issues.UpdateRunningFor(tid, ev.Run, func(i *Issue) bool {
+	id, err := s.cfg.Issues.UpdateRunningFor(tid, end.run, func(i *Issue) bool {
 		i.State, i.CloseReason, i.EditedAt = protocol.IssueState_Closed, reason, at
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: at, TaskID: tid,
-			Message: ev.EndReason.String()})
+			Message: end.text(end.message)})
 		return true
 	})
 	if err != nil {
@@ -531,7 +585,23 @@ func issuePrompt(i Issue, d IssueDecision) string {
 		b.WriteString(d.Text + "\n")
 	}
 	b.WriteString("\nCarry out that decision in the repository above.\n")
+	b.WriteString("\n" + issueDeliverySection(d.Deliver) + "\n")
 	return b.String()
+}
+
+// issueDeliverySection tells the task what to leave behind (issue_deliver.go).
+// The decide flag is its only source: a proposal or the decision text may say
+// otherwise, and the check at the end follows the flag.
+func issueDeliverySection(d protocol.IssueDeliver) string {
+	const checked = " When you end, the server checks your working tree: uncommitted changes close the issue as unfinished, not succeeded."
+	switch d {
+	case protocol.IssueDeliver_None:
+		return "Delivery: none. This is an investigation: leave nothing in the repository, no commits and no changed files. What you found goes in your final answer."
+	case protocol.IssueDeliver_Land:
+		return "Delivery: land. Commit your work, leave no uncommitted changes, and land it on the repository's main branch the way the repository's own rules say (its landing script or procedure). If those rules say that a task started by a parent session reports ready to the parent instead of landing, do that instead." + checked
+	default:
+		return "Delivery: commit. Commit your work on the branch your working tree is on and leave no uncommitted changes. Do not land it on the main branch." + checked
+	}
 }
 
 // issueMarkerRE matches the text of a fence marker for any issue id, in any case.

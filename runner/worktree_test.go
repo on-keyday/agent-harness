@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 // initRepo creates a fresh git repo with one commit in a tempdir, returning its absolute path.
@@ -287,7 +289,7 @@ func TestRemoveIfCleanRemovesWhenNothingDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := wm.RemoveIfClean("clean", HarnessInjectedPaths)
+	r := wm.RemoveIfClean("clean", protocol.HarnessInjectedPaths)
 	if !r.Removed {
 		t.Fatalf("expected Removed=true, got %+v", r)
 	}
@@ -314,7 +316,7 @@ func TestRemoveIfCleanRemovesWhenOnlyInjectedDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := wm.RemoveIfClean("inj-only", HarnessInjectedPaths)
+	r := wm.RemoveIfClean("inj-only", protocol.HarnessInjectedPaths)
 	if !r.Removed {
 		t.Fatalf("expected Removed=true with only injected files dirty, got %+v", r)
 	}
@@ -341,7 +343,7 @@ func TestRemoveIfCleanRetainsWhenRealWorkPresent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := wm.RemoveIfClean("real-work", HarnessInjectedPaths)
+	r := wm.RemoveIfClean("real-work", protocol.HarnessInjectedPaths)
 	if r.Removed {
 		t.Fatal("worktree was removed despite uncommitted in-flight.txt")
 	}
@@ -373,7 +375,7 @@ func TestRemoveIfCleanReturnsStatusErrWhenDirGone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := wm.RemoveIfClean("gone", HarnessInjectedPaths)
+	r := wm.RemoveIfClean("gone", protocol.HarnessInjectedPaths)
 	if r.StatusErr == nil {
 		t.Errorf("expected StatusErr when worktree dir vanished, got %+v", r)
 	}

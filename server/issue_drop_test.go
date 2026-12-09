@@ -134,6 +134,10 @@ func TestIssueDropRefusesTheFieldsItWouldIgnore(t *testing.T) {
 			r.SetRequestedCaps(protocol.Capability_FileRead)
 		},
 		"a scope": func(r *protocol.IssueDecideRequest) { r.SetScopePresent(true); r.SetScope(protocol.TaskScope{}) },
+		"a deliver": func(r *protocol.IssueDecideRequest) {
+			r.SetDeliverPresent(true)
+			r.SetDeliver(protocol.IssueDeliver_None)
+		},
 		"spawn depth": func(r *protocol.IssueDecideRequest) {
 			r.SetSpawnDepthPresent(true)
 			r.SetSpawnDepth(protocol.SpawnLimit{})

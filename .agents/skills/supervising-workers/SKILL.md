@@ -824,6 +824,11 @@ harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoe
   creating one and needs `resume`). The started task holds only what you grant with
   `session new`'s authority flags, bounded by your own, and the decision
   records you as its decider.
+- **`issue decide --deliver commit|land|none`** (default `commit`) tells the
+  started task what to leave behind, in its prompt. For `commit` and `land`, a
+  task that ends succeeded with uncommitted changes in its worktree closes the
+  issue as `unfinished`, not `task_succeeded`; `issue show` names the paths.
+  Use `none` for an investigation that should leave nothing.
 - **Always pass `--key`** when a schedule or a loop files: a key the list already
   holds answers `exists` and files nothing, so a finding is not filed twice. An
   `exists` with no id means the earlier issue is outside your reach; it is not

@@ -426,3 +426,39 @@ func TestIssueEditSendsOnlyNamedRepoAndAgent(t *testing.T) {
 		t.Errorf("issue new: Repo %q Agent %q, want /from/env and no agent", n.Repo, n.Agent)
 	}
 }
+
+// --deliver is one of three words, carried typed to the wire; unnamed sends
+// nothing (the server decides commit); a drop refuses it.
+func TestIssueDecideDeliver(t *testing.T) {
+	id := strings.Repeat("ab", 16)
+	for word, want := range map[string]protocol.IssueDeliver{
+		"none": protocol.IssueDeliver_None, "commit": protocol.IssueDeliver_Commit, "land": protocol.IssueDeliver_Land,
+	} {
+		a, err := verb.ParseCmdIssueDecide(verb.CLI, []string{id, "--text", "go", "--deliver", word}, nil)
+		if err != nil || a.Deliver == nil || *a.Deliver != want {
+			t.Fatalf("--deliver %s: %+v, %v", word, a.Deliver, err)
+		}
+		o, err := cli.IssueOptsFromDecide(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := cli.IssueDecideRequestForTest(protocol.IssueID{}, o).IssueDecide()
+		if !d.DeliverPresent() || d.Deliver() == nil || *d.Deliver() != want {
+			t.Errorf("--deliver %s on the wire: %+v", word, d)
+		}
+	}
+	a, err := verb.ParseCmdIssueDecide(verb.CLI, []string{id, "--text", "go"}, nil)
+	if err != nil || a.Deliver != nil {
+		t.Fatalf("no --deliver: %+v, %v", a.Deliver, err)
+	}
+	o, _ := cli.IssueOptsFromDecide(a)
+	if d := cli.IssueDecideRequestForTest(protocol.IssueID{}, o).IssueDecide(); d.DeliverPresent() {
+		t.Error("an unnamed deliver was sent")
+	}
+	if _, err := verb.ParseCmdIssueDecide(verb.CLI, []string{id, "--text", "go", "--deliver", "ship"}, nil); err == nil {
+		t.Error("--deliver ship parsed")
+	}
+	if _, err := verb.ParseCmdIssueDecide(verb.CLI, []string{id, "--drop", "--text", "no", "--deliver", "none"}, nil); err == nil {
+		t.Error("--drop --deliver parsed")
+	}
+}

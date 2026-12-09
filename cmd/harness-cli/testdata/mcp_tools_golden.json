@@ -3538,6 +3538,15 @@
           "default": "",
           "type": "string"
         },
+        "deliver": {
+          "default": "",
+          "enum": [
+            "none",
+            "commit",
+            "land"
+          ],
+          "type": "string"
+        },
         "drop": {
           "default": false,
           "type": "boolean"

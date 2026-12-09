@@ -464,7 +464,7 @@ func TestIssuePromptTemplate(t *testing.T) {
 	id := strings.Repeat("ab", 16)
 	i := Issue{ID: id, Title: "flaky test", Repo: "/repo", Body: "TestX fails\none run in ten",
 		Proposals: []IssueProposal{{Text: "retry the step"}, {Text: "pin the seed"}}}
-	got := issuePrompt(i, IssueDecision{Proposal: 1, Text: "and say why"})
+	got := issuePrompt(i, IssueDecision{Proposal: 1, Text: "and say why", Deliver: protocol.IssueDeliver_Commit})
 	want := "Issue " + id + "\n" +
 		"Repo: /repo\n" +
 		"\n" +
@@ -478,7 +478,11 @@ func TestIssuePromptTemplate(t *testing.T) {
 		"pin the seed\n" +
 		"and say why\n" +
 		"\n" +
-		"Carry out that decision in the repository above.\n"
+		"Carry out that decision in the repository above.\n" +
+		"\n" +
+		"Delivery: commit. Commit your work on the branch your working tree is on and leave no uncommitted changes. " +
+		"Do not land it on the main branch. When you end, the server checks your working tree: uncommitted changes " +
+		"close the issue as unfinished, not succeeded.\n"
 	if got != want {
 		t.Errorf("prompt =\n%s\nwant\n%s", got, want)
 	}

@@ -1096,7 +1096,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		}
 
 		if !mode.noWorktree {
-			switch r := wm.RemoveIfClean(taskIDHex, HarnessInjectedPaths); {
+			switch r := wm.RemoveIfClean(taskIDHex, protocol.HarnessInjectedPaths); {
 			case r.StatusErr != nil:
 				log.Warn("worktree cleanup skipped", "task_id", taskIDHex, "err", r.StatusErr)
 			case !r.Removed:
@@ -1241,7 +1241,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// resume; the long tail is `harness-cli prune-local`'s. Errors are logged
 	// and never bubble up: TaskFinished is already sent.
 	if !mode.noWorktree {
-		switch r := wm.RemoveIfClean(taskIDHex, HarnessInjectedPaths); {
+		switch r := wm.RemoveIfClean(taskIDHex, protocol.HarnessInjectedPaths); {
 		case r.StatusErr != nil:
 			log.Warn("worktree cleanup skipped", "task_id", taskIDHex, "err", r.StatusErr)
 		case !r.Removed:

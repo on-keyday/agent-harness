@@ -122,7 +122,7 @@ var kiroHookEntries = []harnessHookEntry{
 
 // kiroHooksFile is the worktree-relative file the runner writes Kiro's hooks
 // to. Kiro loads every `.kiro/hooks/*.json` at session start, each file one
-// hook set, so this one is the harness's alone (HarnessInjectedPaths).
+// hook set, so this one is the harness's alone (protocol.HarnessInjectedPaths).
 var kiroHooksFile = filepath.Join(".kiro", "hooks", "harness.json")
 
 // kiroAgentName is the Kiro custom agent every kiro preset template selects
@@ -143,7 +143,7 @@ var kiroHooksFile = filepath.Join(".kiro", "hooks", "harness.json")
 // skill:// resource. So the skill directories kiro_default reads are listed.
 // MCP servers come from mcp.json only with includeMcpJson, as they do for
 // kiro_default (docs; not measured). The file is written whole: it is the
-// harness's (HarnessInjectedPaths), and a repo's own agent of that name loses
+// harness's (protocol.HarnessInjectedPaths), and a repo's own agent of that name loses
 // to it, which is the point.
 const kiroAgentName = "harness"
 

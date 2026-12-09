@@ -570,6 +570,8 @@ func issueDropShape(req *protocol.IssueDecideRequest) string {
 		return "a drop starts no task, so it takes no authority"
 	case req.TaskPresent(), req.ResumeConversation():
 		return "a drop starts no task, so it resumes none"
+	case req.DeliverPresent():
+		return "a drop starts no task, so it takes no deliver"
 	}
 	return ""
 }
@@ -685,6 +687,16 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	}
 	if req.SeenPresent() && req.SeenEditedAt() != nil {
 		in.SeenEditedAt = int64(*req.SeenEditedAt())
+	}
+	if !req.Drop() {
+		in.Deliver = protocol.IssueDeliver_Commit
+		if req.DeliverPresent() && req.Deliver() != nil {
+			d := *req.Deliver()
+			if _, known := issueDeliverNames[d]; !known {
+				return issueRefusal(protocol.IssueStatus_BadBody, "unknown deliver %d", d), 0
+			}
+			in.Deliver = d
+		}
 	}
 	if req.SelectorPresent() && req.Selector() != nil {
 		in.Selector = cloneSelector(*req.Selector())

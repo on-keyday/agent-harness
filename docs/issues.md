@@ -31,6 +31,9 @@ is first `Cancelled` and then takes the runner's reported outcome, usually
 `Succeeded`; the issue waits for that outcome, so `task_cancelled` is the reason
 only for a task cancelled before it started (or one whose runner never
 reported, closed at the next server start) and `dropped` (`issue close` or `issue decide --drop`; nothing was started).
+`unfinished`: the task ended `Succeeded`, but its decision asked for a commit or
+a land (`--deliver`) and the task's worktree still held uncommitted changes; the
+`ended` entry names them.
 Each change is a history entry (`filed`, `edited`, `proposed`, `decided`,
 `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`); the
 last 50 are kept. `start_refused` means the decision's task could not be
@@ -50,7 +53,7 @@ harness-cli issue ls [--state S] [--json]     # id, state, reason, title, repo, 
 harness-cli issue show <issue-id>             # body, proposals, decision, tasks, history
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] <issue-id>
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
-harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--caps ...] <issue-id>
+harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--deliver commit|land|none] [--caps ...] <issue-id>
 harness-cli issue decide [--proposal N] [--text T] --task <ended-task-id> [--resume-conversation] <issue-id>
 harness-cli issue decide --drop --text REASON <issue-id>   # no task: → closed, dropped, reason kept
 harness-cli issue close <issue-id>            # → closed, dropped, no reason
@@ -82,6 +85,20 @@ harness-cli issue rm <issue-id>               # a closed issue only
   be the task's. The issue closes when **that run** ends — an earlier or later
   run of the same task does not touch it — and the task id stays in the issue's
   record.
+- **`--deliver` says what the task leaves behind** (default `commit`), and the
+  task's prompt says it in a Delivery section: `commit` — commit on the task's
+  own branch, no uncommitted changes, not landed; `land` — commit and land the
+  way the repository's own rules say (a task whose rules say "a child reports
+  ready to its parent" does that instead); `none` — an investigation that leaves
+  nothing in the repository. The flag is the only source: a proposal or the
+  decision text saying otherwise does not change it. For `commit` and `land`, a
+  task that ends `Succeeded` is checked: the server asks its runner for `git
+  status` of the task's worktree (less the files the runner injects), and
+  uncommitted changes close the issue as `unfinished` with the paths in the
+  `ended` entry. When the runner cannot answer (offline for about a minute, or
+  a task run without a worktree of its own), the issue closes as
+  `task_succeeded` and the entry says the check did not run. The decision and
+  its `decided` entry record the choice (`deliver: commit`).
 - **`--drop` answers "do not do this".** No task is started: the issue closes
   as `dropped` and `--text`, which a drop requires, is kept as the decision (it
   shows under `issue show`). It needs `issue_decide` but not `spawn`, and the
@@ -186,7 +203,8 @@ presses **Decide and start**.
   tab bar). In it: `N` new, `E` edit, `p` propose, `Enter` decide (opens the
   form: ←/→ chooses a proposal; the `task` row takes an ended task's id or
   prefix to resume it — the line under it shows what it resolves to — and
-  `conv` adds `--resume-conversation`; `Enter` on `[ submit ]` sends; the
+  `conv` adds `--resume-conversation`; ←/→ on the `deliver` row cycles commit /
+  land / none; `Enter` on `[ submit ]` sends; the
   authority picker sets what the task holds), `d`
   detail, `c` close, `r` reopen, `x` delete (after `y`), `s` the next state
   filter (all → open → running → closed; the heading shows it and how many of
@@ -205,4 +223,7 @@ presses **Decide and start**.
   search box (title, id prefix, repo; space-separated words must all match).
   The old page's dialog takes
   bug fixes only while both pages run, so there `--task` is on its command
-  line.
+  line. The new page's decision form also has a **deliver**
+  selector; the old page's **Decide and start** sends none, so the server's
+  default, `commit`, applies (`issue decide --deliver` works on its command
+  line).

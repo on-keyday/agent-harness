@@ -148,6 +148,7 @@ func TestIssueDecideFormSubmitsProposalAndText(t *testing.T) {
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // deadline (default 1h)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // task (empty: a new task)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // conv
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // deliver (default commit)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // authority
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // action (start a task)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // submit
@@ -155,6 +156,9 @@ func TestIssueDecideFormSubmitsProposalAndText(t *testing.T) {
 		t.Fatalf("enter on [ submit ] did not submit; err=%q", f.err)
 	}
 	o := f.DecideOpts()
+	if o.Deliver == nil || *o.Deliver != protocol.IssueDeliver_Commit {
+		t.Errorf("deliver = %v, want commit (the default the form shows)", o.Deliver)
+	}
 	if !o.ProposalPresent || o.Proposal != 1 {
 		t.Errorf("proposal = %d present=%v, want 1 present", o.Proposal, o.ProposalPresent)
 	}
@@ -217,9 +221,10 @@ func TestIssueDecideSubmitGoesThroughTheVerb(t *testing.T) {
 	a := issuesApp(t, issueFixRow(1, "x", protocol.IssueState_Open, protocol.IssueCloseReason_None))
 	m, _ := a.Update(IssueShowMsg{ID: "01010101", Purpose: issueFormDecide, Detail: issueFixDetail(1, "retry it")})
 	a = m.(*App)
+	// proposal → text → deadline → task → conv → deliver → authority → action → submit
 	a = press(t, a, tea.KeyMsg{Type: tea.KeyRight}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
 		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
-		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
+		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
 	if a.issueForm.IsOpen() {
 		t.Fatalf("the form stayed open after submit: %s", a.issueForm.err)
 	}
@@ -310,5 +315,31 @@ func TestIssueDecideFormShowsTheChosenProposalWhole(t *testing.T) {
 	f.Update(tea.KeyMsg{Type: tea.KeyRight})
 	if v := f.View(); !strings.Contains(v, "ENDMARK") {
 		t.Errorf("the form clipped the chosen proposal:\n%s", v)
+	}
+}
+
+// The deliver row cycles commit → land → none with ←/→, shows the word, and a
+// drop sends none of it.
+func TestIssueDecideFormDeliverRow(t *testing.T) {
+	f := decideForm(Authority{})
+	for f.rows[f.cur].label != issueLblDeliver {
+		f.Update(tea.KeyMsg{Type: tea.KeyTab})
+	}
+	if !strings.Contains(f.View(), "◂ commit ▸") {
+		t.Errorf("the row does not show commit:\n%s", f.View())
+	}
+	f.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if o := f.DecideOpts(); o.Deliver == nil || *o.Deliver != protocol.IssueDeliver_Land {
+		t.Errorf("→ once: %v, want land", o.Deliver)
+	}
+	f.Update(tea.KeyMsg{Type: tea.KeyRight})
+	f.Update(tea.KeyMsg{Type: tea.KeyRight})
+	f.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	if o := f.DecideOpts(); o.Deliver == nil || *o.Deliver != protocol.IssueDeliver_None {
+		t.Errorf("→→ ← after land: %v, want none", o.Deliver)
+	}
+	f.drop = true
+	if o := f.DecideOpts(); o.Deliver != nil {
+		t.Errorf("a drop sent deliver %v", *o.Deliver)
 	}
 }

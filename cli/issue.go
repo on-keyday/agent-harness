@@ -41,7 +41,9 @@ type IssueOpts struct {
 	Drop         bool
 	Deadline     time.Duration // 0 = the server's default (1h)
 	SeenEditedAt uint64        // 0 = not stated (no staleness check)
-	Selector     *protocol.RunnerSelector
+	// Deliver is what the task leaves behind; nil = the server's default (commit).
+	Deliver  *protocol.IssueDeliver
+	Selector *protocol.RunnerSelector
 	// Task is the ended task (32 hex) a decision resumes instead of creating
 	// one, "" = create. ResumeConversation also resumes the agent's own
 	// conversation; it needs Task.
@@ -80,7 +82,7 @@ func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
 		Text: a.Text, Deadline: a.Deadline, Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
 		SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants, GrantConditions: a.GrantConditions,
 		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent, SeenEditedAt: a.SeenEditedAt, Drop: a.Drop,
-		Task: a.Task, ResumeConversation: a.ResumeConversation,
+		Task: a.Task, ResumeConversation: a.ResumeConversation, Deliver: a.Deliver,
 	}
 	if a.Deadline < 0 {
 		return IssueOpts{}, fmt.Errorf("--deadline %s: a duration cannot be negative", a.Deadline)
@@ -426,6 +428,10 @@ func issueDecideRequest(id protocol.IssueID, o IssueOpts, task *protocol.TaskID,
 		d.SetSeenPresent(true)
 		d.SetSeenEditedAt(o.SeenEditedAt)
 	}
+	if o.Deliver != nil {
+		d.SetDeliverPresent(true)
+		d.SetDeliver(*o.Deliver)
+	}
 	if o.Deadline > 0 {
 		d.SetDeadlinePresent(true)
 		ms := uint64(o.Deadline / time.Millisecond)
@@ -482,8 +488,8 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 			return "", fmt.Errorf("issue decide: --drop needs --text: the reason the issue was dropped")
 		case o.ProposalPresent, o.Deadline != 0, o.Selector != nil, o.Caps != nil, o.ScopePresent, o.DelegateCaps != nil,
 			o.DelegateScope != nil, o.SpawnDepth != nil, o.MaxDescendants != nil, len(o.GrantConditions) != 0,
-			o.Task != "", o.ResumeConversation:
-			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, deadline, runner, authority or --task")
+			o.Task != "", o.ResumeConversation, o.Deliver != nil:
+			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, deadline, deliver, runner, authority or --task")
 		}
 	}
 	if o.ResumeConversation && o.Task == "" {

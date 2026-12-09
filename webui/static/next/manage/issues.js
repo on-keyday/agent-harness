@@ -18,7 +18,7 @@ import { askConfirm } from "../kit/dialog.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { invoke } from "../kernel/intents.js";
 import { useSlice, useStore } from "../kernel/use_store.js";
-import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueEventRefresher, scheduleFailureLine } from "../kernel/classic.js";
+import { issueRowModel, issueDetailModel, issueDecideRequest, issueResumableTasks, issueDeliverChoices, issueEventRefresher, scheduleFailureLine } from "../kernel/classic.js";
 import { Check } from "./authority.js";
 import { harness } from "./bridge.js";
 import { issueListView } from "./issues_model.js";
@@ -121,6 +121,7 @@ function DecideForm({ id, d, onDone }) {
   const [deadline, setDeadline] = useState("1h");
   const [task, setTask] = useState("");
   const [conv, setConv] = useState(false);
+  const [deliver, setDeliver] = useState(issueDeliverChoices()[0].value);
   const [err, setErr] = useState("");
   const panel = useSlice(spawnDefaults);
   const send = async (form, verb) => {
@@ -157,12 +158,16 @@ function DecideForm({ id, d, onDone }) {
     <label class="manage-inline-field" title="the started task is cancelled this long after it starts">deadline
       <input type="text" size="8" value=${deadline} onInput=${(e) => setDeadline(e.currentTarget.value)} /></label>
     <${ResumePick} task=${task} setTask=${setTask} conv=${conv} setConv=${setConv} />
+    <label class="manage-inline-field" title="what the task leaves behind (--deliver)">deliver
+      <select value=${deliver} onChange=${(e) => setDeliver(e.currentTarget.value)}>
+        ${issueDeliverChoices().map((c) => html`<option key=${c.value} value=${c.value} title=${c.title}>${c.label}</option>`)}
+      </select></label>
     <p class="manage-note">権限: ${authoritySummary(capDefs(), panel, scopeSpec)}
       <${Button} size="sm" title="spawn 既定の権限を変える(権限の画面)" onClick=${() => invoke("navigate", "perms", "")}>変更<//></p>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     <div class="manage-actions">
       <${Button} variant="primary" title=${task ? "resumes the chosen ended task now, with the authority above (needs resume)" : "starts a task now, with the authority above"}
-        onClick=${() => send({ proposal: pick, text, deadline, seenEditedAt: d.row.editedAtNs, task, resumeConversation: conv }, "issue decide")}>${task ? `Decide and resume ${task.slice(0, 8)}` : "Decide and start"}<//>
+        onClick=${() => send({ proposal: pick, text, deadline, deliver, seenEditedAt: d.row.editedAtNs, task, resumeConversation: conv }, "issue decide")}>${task ? `Decide and resume ${task.slice(0, 8)}` : "Decide and start"}<//>
       <${Button} title="close it as dropped, starting nothing; the text is kept as the reason (required)"
         onClick=${() => send({ drop: true, text, seenEditedAt: d.row.editedAtNs }, "issue decide")}>Drop<//>
       <${Button} title="add the text as a proposal instead of deciding" onClick=${propose}>Propose<//>

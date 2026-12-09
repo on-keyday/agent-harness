@@ -42,6 +42,27 @@ func TestIssueRequestsRoundTrip(t *testing.T) {
 		}
 	})
 
+	t.Run("decide carries a deliver last; a request without it is a byte shorter", func(t *testing.T) {
+		var in IssueDecideRequest
+		in.Id = id
+		in.SetSeenPresent(true)
+		in.SetSeenEditedAt(42)
+		short := len(in.MustAppend(nil))
+		in.SetDeliverPresent(true)
+		in.SetDeliver(IssueDeliver_Land)
+		raw := in.MustAppend(nil)
+		if len(raw) != short+1 {
+			t.Errorf("deliver costs %d bytes, want 1", len(raw)-short)
+		}
+		var out IssueDecideRequest
+		if err := out.DecodeExact(raw); err != nil {
+			t.Fatal(err)
+		}
+		if !out.DeliverPresent() || *out.Deliver() != IssueDeliver_Land || *out.SeenEditedAt() != 42 {
+			t.Errorf("round-trip = %+v", out)
+		}
+	})
+
 	t.Run("propose and id-only", func(t *testing.T) {
 		in := IssueProposeRequest{Id: id, BodyStreamId: 3}
 		var out IssueProposeRequest

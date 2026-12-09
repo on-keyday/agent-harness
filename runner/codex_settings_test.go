@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 func TestWriteAgentSettings_CodexMerge(t *testing.T) {
@@ -140,7 +142,7 @@ func TestWriteAgentSettings_CodexIndependentOfMalformedClaudeSettings(t *testing
 }
 
 func TestCodexInjectedPathsDoNotHideUserConfig(t *testing.T) {
-	dirty := filterDirtyPaths([]byte("?? .codex/hooks.json\x00?? .codex/config.toml\x00"), HarnessInjectedPaths)
+	dirty := filterDirtyPaths([]byte("?? .codex/hooks.json\x00?? .codex/config.toml\x00"), protocol.HarnessInjectedPaths)
 	if len(dirty) != 1 || dirty[0] != ".codex/config.toml" {
 		t.Fatalf("user Codex configuration must prevent worktree cleanup: %v", dirty)
 	}

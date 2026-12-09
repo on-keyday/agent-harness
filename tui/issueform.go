@@ -33,6 +33,7 @@ const (
 	issueRowAuthority                 // enter opens the authority picker
 	issueRowMode                      // ←/→ / space: start a task, or drop the issue with no task
 	issueRowConversation              // ←/→ / space: with a task named, resume the agent's conversation too
+	issueRowDeliver                   // ←/→ picks what the task leaves behind: commit, land or none
 	issueRowSubmit
 )
 
@@ -51,6 +52,7 @@ const (
 	issueLblMode      = "action"
 	issueLblTask      = "task"
 	issueLblConv      = "conv"
+	issueLblDeliver   = "deliver"
 	issueNewProposals = 3 // proposal rows of the new-issue form; more through `issue propose`
 )
 
@@ -79,7 +81,10 @@ type IssueFormModel struct {
 	// drop answers "do not do this": no task, the issue closes as dropped and the
 	// text is the reason. Then the proposal, deadline and authority are not sent.
 	drop bool
-	auth Authority
+	// deliver is what the started task leaves behind (--deliver); commit unless
+	// the decider moves it.
+	deliver protocol.IssueDeliver
+	auth    Authority
 	// seen is the decide form's issue as it was read (edited_at, unix ns); the
 	// decision names it so an edit made since refuses it.
 	seen uint64
@@ -121,7 +126,7 @@ func newIssueInput(placeholder string, limit int) textinput.Model {
 }
 
 func (m *IssueFormModel) reset(p issueFormPurpose, id string) {
-	*m = IssueFormModel{open: true, purpose: p, id: id, pick: -1, w: m.w, h: m.h}
+	*m = IssueFormModel{open: true, purpose: p, id: id, pick: -1, deliver: protocol.IssueDeliver_Commit, w: m.w, h: m.h}
 }
 
 func (m *IssueFormModel) text(label, placeholder string, limit int, value string) {
@@ -204,6 +209,7 @@ func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority, t
 	m.text(issueLblDeadline, "1h", 32, "1h")
 	m.text(issueLblTask, "empty: a new task; an ended task's id (or prefix): resume it", 32, "")
 	m.rows = append(m.rows, issueFormRow{kind: issueRowConversation, label: issueLblConv})
+	m.rows = append(m.rows, issueFormRow{kind: issueRowDeliver, label: issueLblDeliver})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowAuthority, label: issueLblAuth})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowMode, label: issueLblMode})
 	m.finish()
@@ -311,6 +317,14 @@ func (m *IssueFormModel) Update(msg tea.KeyMsg) bool {
 		switch msg.String() {
 		case "left", "right", " ":
 			m.conv = !m.conv
+		}
+	case issueRowDeliver:
+		n := protocol.IssueDeliver(len(verb.IssueDeliverNames))
+		switch msg.String() {
+		case "right", " ":
+			m.deliver = (m.deliver + 1) % n
+		case "left":
+			m.deliver = (m.deliver + n - 1) % n
 		}
 	case issueRowAuthority:
 		// enter is handled by inIssueForm.
@@ -452,6 +466,8 @@ func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
 		SpawnDepth:      &au.SpawnDepth,
 		MaxDescendants:  &au.MaxDescendants,
 	}
+	deliver := m.deliver
+	o.Deliver = &deliver
 	if m.pick >= 0 {
 		o.Proposal, o.ProposalPresent = m.pick, true
 	}
@@ -522,6 +538,13 @@ func (m *IssueFormModel) View() string {
 				v = "on: resume the agent's own conversation too"
 			}
 			b.WriteString(fmt.Sprintf("%s%-9s ◂ %s ▸\n", mark(i), r.label, v))
+		case issueRowDeliver:
+			if m.drop {
+				b.WriteString(MutedStyle.Render(fmt.Sprintf("%s%-9s (a drop starts no task)", mark(i), r.label)) + "\n")
+				continue
+			}
+			b.WriteString(fmt.Sprintf("%s%-9s ◂ %s ▸  %s\n", mark(i), r.label, verb.IssueDeliverName(m.deliver),
+				MutedStyle.Render(issueDeliverHint[m.deliver])))
 		case issueRowSubmit:
 			b.WriteString(mark(i) + "[ submit ]\n")
 		}
@@ -529,7 +552,7 @@ func (m *IssueFormModel) View() string {
 	if m.err != "" {
 		b.WriteString(ErrorStyle.Render(m.err) + "\n")
 	}
-	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal, conv or the action · enter on [ submit ] sends · esc close"))
+	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal, conv, the delivery or the action · enter on [ submit ] sends · esc close"))
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Width(m.boxWidth()).Render(b.String())
 }
 
@@ -560,6 +583,14 @@ func (m *IssueFormModel) boxWidth() int {
 
 // innerWidth is the width of the text inside the border and padding.
 func (m *IssueFormModel) innerWidth() int { return m.boxWidth() - 2 }
+
+// issueDeliverHint is the delivery row's gloss: what the task is told, and that
+// commit and land are checked when it ends.
+var issueDeliverHint = map[protocol.IssueDeliver]string{
+	protocol.IssueDeliver_None:   "investigation: leaves nothing",
+	protocol.IssueDeliver_Commit: "commit on its branch, not landed (checked)",
+	protocol.IssueDeliver_Land:   "commit and land per the repo's rules (checked)",
+}
 
 func oneLineClip(s string, n int) string {
 	s = cli.IssueOneLine(s)

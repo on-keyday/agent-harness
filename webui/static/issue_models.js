@@ -57,9 +57,19 @@ function issueDetailModel(d) {
   };
 }
 
+// issueDeliverChoices is the decision form's delivery selector, first = the
+// default (`issue decide --deliver`, whose grammar refuses any other word).
+function issueDeliverChoices() {
+  return [
+    { value: "commit", label: "commit", title: "commit on its own branch, leave nothing uncommitted, do not land; uncommitted changes at the end close the issue as unfinished" },
+    { value: "land", label: "land", title: "commit and land as the repository's rules say; uncommitted changes at the end close the issue as unfinished" },
+    { value: "none", label: "none", title: "an investigation: leave nothing in the repository; not checked" },
+  ];
+}
+
 // issueDecideRequest turns the decision form into the request: the issue id and
 // the argument line `issue decide` parses. form: {id, proposal (number or null
-// for none), text, deadline, authority, drop}, where authority is the new-session
+// for none), text, deadline, deliver, authority, drop}, where authority is the new-session
 // default the 新規作成 権限 panel holds ({caps, scope, scopeFor,
 // grantConditions, delegateCaps, delegateScope, spawnDepth, maxDescendants}).
 //
@@ -94,6 +104,7 @@ function issueDecideRequest(form, parse) {
   if (text.trim() !== "") t.push("--text", text);
   const dl = String(form.deadline || "").trim();
   if (dl) t.push("--deadline", dl);
+  if (form.deliver) t.push("--deliver", String(form.deliver));
   if (form.seenEditedAt) t.push("--seen-edited-at", String(form.seenEditedAt));
   if (form.task) t.push("--task", String(form.task));
   if (form.resumeConversation) t.push("--resume-conversation");
