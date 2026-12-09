@@ -181,19 +181,30 @@ func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string,
 	case condBadTurnEnd:
 		return protocol.OpenInteractiveStatus_TurnEndUnsupported, msg
 	}
-	if cands := h.Registry.Candidates(repo, sel, taskID); len(cands) > 0 {
-		offered := false
-		for _, c := range cands {
-			if c.HasProfile(profile) {
-				offered = true
-				break
-			}
-		}
-		if !offered {
-			return protocol.OpenInteractiveStatus_ProfileUnavailable, ""
-		}
+	if !h.profileOffered(repo, sel, taskID, profile) {
+		return protocol.OpenInteractiveStatus_ProfileUnavailable, ""
 	}
 	return protocol.OpenInteractiveStatus_Ok, ""
+}
+
+// profileOffered is false when runners serving repo under sel are connected
+// and none advertises profile. With none connected it is true: the run queues
+// and waits for one (no_candidate), as any background run does. A background
+// open, a schedule and an issue decision check the same way.
+func (h *TaskHandler) profileOffered(repo string, sel protocol.RunnerSelector, taskID, profile string) bool {
+	if h.Registry == nil {
+		return true
+	}
+	cands := h.Registry.Candidates(repo, sel, taskID)
+	if len(cands) == 0 {
+		return true
+	}
+	for _, c := range cands {
+		if c.HasProfile(profile) {
+			return true
+		}
+	}
+	return false
 }
 
 // readOpenPrompt reads an open's prompt from the client's payload stream

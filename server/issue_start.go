@@ -86,6 +86,12 @@ type IssueDecideInput struct {
 	// agent's own conversation too; it needs Task.
 	Task               string
 	ResumeConversation bool
+	// Agent is the agent profile the run uses instead of the issue's, for this
+	// decision only; "" = the issue's (and for a resume, the task's when the
+	// issue names none). AgentArgs are the run's per-task agent args, as
+	// `session new --agent-arg` carries them; nil = none. A drop takes neither.
+	Agent              string
+	AgentArgs          []string
 	Decider            protocol.TaskID // zero = the operator
 	DeciderKind        protocol.ClientKind
 }
@@ -201,13 +207,18 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		snap   Issue
 		// What the run is given: the issue's repo and agent for a creation; for
 		// a resume the task's repo (it is the task's worktree that is reused)
-		// and the issue's agent, or the task's when the issue names none.
+		// and the issue's agent, or the task's when the issue names none. The
+		// decision's own agent, when it names one, replaces the issue's (and so
+		// the task's) on either path.
 		repo, agent string
 	)
 	// The intent: the decision, the task id (pre-chosen, or the named task's
 	// with its next run) and running, in one write.
 	err := st.Update(id, func(i *Issue) error {
 		repo, agent = i.Repo, i.Agent
+		if in.Agent != "" {
+			agent = in.Agent
+		}
 		var t TaskEntry
 		var found bool
 		if resuming {
@@ -246,11 +257,12 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		}
 		i.State, i.CloseReason = protocol.IssueState_Running, protocol.IssueCloseReason_None
 		i.Decision = &IssueDecision{Proposal: in.Proposal, Text: in.Text, Deliver: in.Deliver, ByKind: in.DeciderKind,
-			By: deciderHex(in.Decider), At: now}
+			By: deciderHex(in.Decider), At: now, Agent: agent, AgentArgs: in.AgentArgs}
 		i.pushTask(taskID, run)
 		i.EditedAt = now
 		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
-			By: deciderHex(in.Decider), TaskID: taskID, Message: "deliver: " + issueDeliverNames[in.Deliver]}
+			By: deciderHex(in.Decider), TaskID: taskID, Message: "deliver: " + issueDeliverNames[in.Deliver],
+			Agent: agent, AgentArgs: in.AgentArgs}
 		if resuming {
 			entry.Message = fmt.Sprintf("resume task %s as run %d; %s", short(taskID), run, entry.Message)
 		}
@@ -281,20 +293,25 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 	shown.Repo = repo // the prompt names where the task runs
 	prompt := issuePrompt(shown, *snap.Decision)
 	var actErr error
-	if resuming {
+	if s.taskHandler != nil && !s.taskHandler.profileOffered(repo, in.Selector, taskID, agent) {
+		// As `session new --agent` in the background: a name no candidate runner
+		// advertises is refused now rather than left queued until the queue
+		// timeout. No candidate at all still queues, as it does there.
+		actErr = &issueProfileError{profile: agent, repo: repo}
+	} else if resuming {
 		// The grant replaces the task's whole authority, as a schedule's resume
 		// does: what the decider grants, nothing kept from the previous run.
 		u := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true,
 			SpawnDepth: true, MaxDescendants: true, To: in.Permit.Grant()}
 		var e TaskEntry
-		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, nil, in.Selector, "", protocol.ClientKind_Issue,
+		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, in.AgentArgs, in.Selector, "", protocol.ClientKind_Issue,
 			u, protocol.TaskKind_Interactive, agent, in.Decider, in.ResumeConversation, spec)
 		if actErr == nil {
 			run = e.Run // another resume may have slipped in since the intent read it
 		}
 	} else {
 		actErr = s.tasks.CreateWithinLimitsID(in.Permit, taskID, repo, prompt,
-			protocol.TaskKind_Interactive, protocol.ClientKind_Issue, in.Decider, in.Selector, nil, agent, spec)
+			protocol.TaskKind_Interactive, protocol.ClientKind_Issue, in.Decider, in.Selector, in.AgentArgs, agent, spec)
 	}
 
 	// The outcome. Events may have closed the issue already (a task that ends
@@ -385,11 +402,22 @@ func (s *Server) dropIssue(id string, in IssueDecideInput, now time.Time) (strin
 	return "", protocol.IssueStatus_Ok, ""
 }
 
+// issueProfileError is a decision whose agent profile no candidate runner for
+// its repo and selector advertises.
+type issueProfileError struct{ profile, repo string }
+
+func (e *issueProfileError) Error() string {
+	return fmt.Sprintf("agent profile %q is advertised by no runner serving repo %q", e.profile, e.repo)
+}
+
 // issueStartRefusal is the status a failed creation or resume answers with.
 func issueStartRefusal(err error) protocol.IssueStatus {
 	var lim *SpawnLimitError
 	var re ResumeError
+	var prof *issueProfileError
 	switch {
+	case errors.As(err, &prof):
+		return protocol.IssueStatus_ProfileUnavailable
 	case errors.As(err, &lim):
 		return protocol.IssueStatus_SpawnLimit
 	case errors.As(err, &re) && re == ResumeErrNotTerminal:

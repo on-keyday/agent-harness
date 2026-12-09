@@ -572,6 +572,8 @@ func issueDropShape(req *protocol.IssueDecideRequest) string {
 		return "a drop starts no task, so it resumes none"
 	case req.DeliverPresent():
 		return "a drop starts no task, so it takes no deliver"
+	case req.AgentPresent(), req.AgentArgsPresent():
+		return "a drop starts no task, so it takes no agent or agent args"
 	}
 	return ""
 }
@@ -701,6 +703,12 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	if req.SelectorPresent() && req.Selector() != nil {
 		in.Selector = cloneSelector(*req.Selector())
 	}
+	if req.AgentPresent() && req.AgentProfile() != nil {
+		in.Agent = string(*req.AgentProfile())
+	}
+	if req.AgentArgsPresent() && req.AgentArgs() != nil {
+		in.AgentArgs = req.AgentArgs().AsStrings()
+	}
 
 	taskHex, st, msg := ops.Decide(cur.ID, in)
 	r := protocol.IssueResponse{Status: st, Id: id}
@@ -764,6 +772,8 @@ func (h *TaskHandler) issueDetail(who caller, id protocol.IssueID) (*protocol.Is
 			w.Proposal = uint8(dec.Proposal)
 		}
 		w.SetText([]byte(dec.Text))
+		w.SetAgent([]byte(dec.Agent))
+		w.AgentArgs = protocol.AgentArgsFromStrings(dec.AgentArgs)
 		d.SetDecisionPresent(true)
 		d.SetDecision(w)
 	}
@@ -776,6 +786,8 @@ func (h *TaskHandler) issueDetail(who caller, id protocol.IssueID) (*protocol.Is
 	for _, e := range i.History {
 		w := protocol.IssueHistoryEntry{Kind: e.Kind, At: unixNano(e.At), ByKind: e.ByKind, By: taskIDFromHex(e.By), TaskId: taskIDFromHex(e.TaskID)}
 		w.SetMessage([]byte(e.Message))
+		w.SetAgent([]byte(e.Agent))
+		w.AgentArgs = protocol.AgentArgsFromStrings(e.AgentArgs)
 		hist = append(hist, w)
 	}
 	d.SetHistory(hist)

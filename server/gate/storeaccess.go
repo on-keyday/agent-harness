@@ -19,8 +19,9 @@ package gate
 // are these:
 //
 //   - Registry.Candidates / displaced from the open picker
-//     (handleOpenInteractiveWith), the background checks (checkBackgroundRun,
-//     applySpec) and the wait reason (waitReasonFor), and Registry.Selected
+//     (handleOpenInteractiveWith), the background checks (profileOffered,
+//     which checkBackgroundRun and an issue decision's start call; applySpec)
+//     and the wait reason (waitReasonFor), and Registry.Selected
 //     from runnersLackingRoot, which the open picker, applySpec and
 //     waitReasonFor reach once Candidates found none (lacksRootRefusal adds
 //     roots only for a caller that sees every runner): the runner pool is read
@@ -120,7 +121,7 @@ var RawStoreAccess = map[string][]string{
 	"RecordStore.runsOf":                 {"recordstore.go:NewRecordStore"},
 	"RecordStore.saveMetaLocked":         {"recordstore.go:Close", "recordstore.go:closeSegmentLocked"},
 	"RecordStore.segPath":                {"recordstore.go:openSegmentLocked"},
-	"Registry.Candidates":                {"background_open.go:checkBackgroundRun", "background_open.go:waitReasonFor", "schedule_handler.go:applySpec", "scheduler.go:Tick", "task_handler.go:handleOpenInteractiveWith"},
+	"Registry.Candidates":                {"background_open.go:profileOffered", "background_open.go:waitReasonFor", "schedule_handler.go:applySpec", "scheduler.go:Tick", "task_handler.go:handleOpenInteractiveWith"},
 	"Registry.Get":                       {"boardkey.go:identityOfConn", "chained_relay_handler.go:Handle", "gate_facts.go:RunnerConnCurrent", "read_access.go:runnerConnected", "runner_dialer.go:adoptOrYield", "runner_dialer.go:attempt", "server.go:runnerByConn", "session_start.go:StartQueuedSession"},
 	"Registry.GetByConnectionID":         {"server.go:connInfoFor"},
 	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "exec_run.go:stopExecOnRunner", "forward_datagram.go:relayForwardDatagram", "issue_deliver.go:taskDirtyPaths", "port_forward_list.go:teardownPortForward", "read_access.go:ownRunner", "read_access.go:runnerForHostLog", "read_access.go:runnerOf", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "telemetry.go:fillEndpointDrops"},

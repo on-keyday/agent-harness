@@ -138,6 +138,14 @@ func TestIssueDropRefusesTheFieldsItWouldIgnore(t *testing.T) {
 			r.SetDeliverPresent(true)
 			r.SetDeliver(protocol.IssueDeliver_None)
 		},
+		"an agent": func(r *protocol.IssueDecideRequest) {
+			r.SetAgentPresent(true)
+			r.SetAgentProfile([]byte("codex"))
+		},
+		"agent args": func(r *protocol.IssueDecideRequest) {
+			r.SetAgentArgsPresent(true)
+			r.SetAgentArgs(protocol.AgentArgsFromStrings([]string{"--model", "o3"}))
+		},
 		"spawn depth": func(r *protocol.IssueDecideRequest) {
 			r.SetSpawnDepthPresent(true)
 			r.SetSpawnDepth(protocol.SpawnLimit{})
