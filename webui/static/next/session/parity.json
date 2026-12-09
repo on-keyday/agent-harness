@@ -7,510 +7,556 @@
    "area": "tasks",
    "what": "C7: 💬 チャット",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:openChatFor",
    "decided": null,
    "dup_groups": [
     "チャット / Reattach / プレビュー"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09 (--agent claude): intent openChatFor → chat attached, turn sent, reply PONG"
   },
   {
    "src": "T-026",
    "area": "tasks",
    "what": "C8: ↪ Reattach",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:reattach",
    "decided": null,
    "dup_groups": [
     "チャット / Reattach / プレビュー"
-   ]
+   ],
+   "evidence": "terminal_model_test (runAttach funnel); dummy-harness 2026-12-09 390px: intent reattach → attached, typed echo HELLO_$((6*7)) → HELLO_42"
   },
   {
    "src": "T-027",
    "area": "tasks",
    "what": "C9: 🔍 プレビュー",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:openSessionPreview",
    "decided": null,
    "dup_groups": [
     "チャット / Reattach / プレビュー"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09 390px: intent from the tasks view → preview overlay over it, typed → PV_5 in the session"
   },
   {
    "src": "T-029",
    "area": "tasks",
    "what": "C11: 🔔 通知…",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/watch.js:openWatch",
    "decided": null,
    "dup_groups": [
     "監視メニュー（🔔 通知…）"
-   ]
+   ],
+   "evidence": "notify_model_test (watch menu); dummy-harness 2026-12-09: intent openWatchMenu → quiet armed (watcher 1) and fired; program armed (watcher 2)"
   },
   {
    "src": "T-031",
    "area": "tasks",
    "what": "C13: ⇄ foreground に切替",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:switchRunMode",
    "decided": null,
    "dup_groups": [
     "foreground / background 切替"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: intent switchRunMode / ⇄ foreground → runMode foreground"
   },
   {
    "src": "T-032",
    "area": "tasks",
    "what": "C14: ⇄ background に切替…",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:switchRunMode",
    "decided": null,
    "dup_groups": [
     "foreground / background 切替"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: ⇄ background → kit askText (bad value disables OK), 1h → runMode background"
   },
   {
    "src": "T-033",
    "area": "tasks",
    "what": "C15: ▤ PTY 記録",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/records.js:RecordsView",
    "decided": null,
    "dup_groups": [
     "PTY 記録 / 会話記録"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: intent openRecords → records screen of the task"
   },
   {
    "src": "T-034",
    "area": "tasks",
    "what": "C16: ✎ 会話記録",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/records.js:TranscriptsSection",
    "decided": null,
    "dup_groups": [
     "PTY 記録 / 会話記録"
-   ]
+   ],
+   "evidence": "classic transcriptSheetModel (transcript_test); dummy-harness 2026-12-09: the screen shows the bridge error (the dummy runner has no transcript store) — a list / download not seen live"
   },
   {
    "src": "T-035",
    "area": "tasks",
    "what": "C17: ▦ この配下をグリッド",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:openGridSet",
    "decided": null,
    "dup_groups": [
     "グリッド選択（含める/除外・全/全解除）・配下グリッド"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: openGridSet(all) live; subtree / descendants use the same harness.gridSet call (mode is Go's ParseGridScopeMode) — not run live"
   },
   {
    "src": "T-036",
    "area": "tasks",
    "what": "C18: ▦ 配下のみ (自分を除く)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:openGridSet",
    "decided": null,
    "dup_groups": [
     "グリッド選択（含める/除外・全/全解除）・配下グリッド"
-   ]
+   ],
+   "evidence": "same as T-035"
   },
   {
    "src": "M-056",
    "area": "manage",
    "what": "#56: `notify_models.js`(`notifySeenTracker` / `notifyIdLabel`)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/notify_model.js:createFeed",
    "decided": null,
    "dup_groups": [
     "`notify_models.js`"
-   ]
+   ],
+   "evidence": "notify_model_test (replay dedupe, cap, grace window); dummy-harness 2026-12-09: feed shows #1..#4 without duplicates"
   },
   {
    "src": "S-001",
    "area": "session",
    "what": "T1: 共有 xterm の描画と入力",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:TerminalView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09 390px: typed echo HELLO_$((6*7)) → HELLO_42 in the shared xterm; buffer kept across a route change"
   },
   {
    "src": "S-002",
    "area": "session",
    "what": "T2: 端末サイズの追従",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:XtermHost",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "terminal_model_test (resize gate); dummy-harness 2026-12-09 390px: column ends above the nav (last key bottom 776 < nav 787)"
   },
   {
    "src": "S-003",
    "area": "session",
    "what": "T3: セッションを開いて端末に載せる",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:showTerminal",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "terminal_model_test (every attach in runAttach); the open itself is manage's openSession — showTerminal not driven live by manage yet"
   },
   {
    "src": "S-004",
    "area": "session",
    "what": "T4: Reattach(制御席を取る)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:reattach",
    "decided": null,
    "dup_groups": [
     "チャット / Reattach / プレビュー"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: Empty-screen ↪, preview ↪, grid ↪, quick reattach all attach"
   },
   {
    "src": "S-005",
    "area": "session",
    "what": "T5: Detach",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:detach",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: 切断 → 「attach していません」, chip gone"
   },
   {
    "src": "S-006",
    "area": "session",
    "what": "T6: 遠端からの close の通知と quick reattach",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:installTerminal",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: a 2nd page reattached → 1st page 「他のクライアントが takeover しました」 + quick reattach, which takes it back"
   },
   {
    "src": "S-007",
    "area": "session",
    "what": "T7: 「attached: …」表示",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:attached",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: slice session.attached drives the header line and the shell chip (⌨ ea49b8b2)"
   },
   {
    "src": "S-008",
    "area": "session",
    "what": "T8: Resume して端末に載せる",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:resumeOneClick",
    "decided": null,
    "dup_groups": [
     "Resume 群（one-click / dialog）"
-   ]
+   ],
+   "evidence": "resume_model_test (D3 rule); dummy-harness 2026-12-09: feed ▶ 会話を継いで再開 → attached (assigned, Idle); runner Busy 4/4 → label any runner(gmkhost は満杯), pinned open → runner busy dialog 「any runner で再開」"
   },
   {
    "src": "S-009",
    "area": "session",
    "what": "T9: runner 選択 dialog(ambiguous)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/picker.js:pickRunner",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: intent pickRunner with 2 candidates → host-a / bash → {pin:PIN-A, agent:bash}; a real ambiguous_runner needs 2 runners — not run live"
   },
   {
    "src": "S-010",
    "area": "session",
    "what": "T10: touch keys",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:TouchKeys",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "terminal_model_test (sequences); dummy-harness 2026-12-09: Ctrl then c → ^C (Ctrl disarmed), ↑ recalls history"
   },
   {
    "src": "S-011",
    "area": "session",
    "what": "T11: foreground / background の切替",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:switchRunMode",
    "decided": null,
    "dup_groups": [
     "foreground / background 切替"
-   ]
+   ],
+   "evidence": "same as T-031 / T-032"
   },
   {
    "src": "S-013",
    "area": "session",
    "what": "C1: chat を開く / 閉じる",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/terminal.js:openChatFor",
    "decided": null,
    "dup_groups": [
     "チャット / Reattach / プレビュー"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09 (claude): chat replaces xterm and touch keys; status attached"
   },
   {
    "src": "S-014",
    "area": "session",
    "what": "C2: 承認・質問への応答",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/stream.js:StreamPanel",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "stream_model_test; dummy-harness 2026-12-09 (claude): Write approval shows its input whole; ✔ 許可 → file created; ✘ 拒否 + reason → 「← not now [error]」. The question form (QuestionForm) not seen live"
   },
   {
    "src": "S-015",
    "area": "session",
    "what": "C3: turn 送信・中断・finish",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/stream.js:StreamPanel",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09 (claude): Enter sends a turn (PONG); ⏹ 中断 → interrupt acknowledged"
   },
   {
    "src": "S-016",
    "area": "session",
    "what": "P1: 単体 preview",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:PreviewOverlay",
    "decided": null,
    "dup_groups": [
     "チャット / Reattach / プレビュー"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09 390px/1280px: layout violations 0, buttons ≥44px at 390"
   },
   {
    "src": "S-017",
    "area": "session",
    "what": "P2: 一時停止 / 再開",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:togglePaneLive",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: ⏸ → ▶, typing while paused → 「一時停止中…」, ▶ → live"
   },
   {
    "src": "S-018",
    "area": "session",
    "what": "P3: 表示モード(縮小 / 等倍)と追従 ⤓",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:PaneView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "pane_model_test (fit font, crop default); dummy-harness 2026-12-09: crop by default at 390, fit at 1280; the ⤓ after a manual pan not exercised live"
   },
   {
    "src": "S-019",
    "area": "session",
    "what": "P4: preview から Reattach",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:PreviewOverlay",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: preview ↪ Reattach → terminal attached, route v=terminal"
   },
   {
    "src": "S-020",
    "area": "session",
    "what": "P5: grid(全体)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:GridOverlay",
    "decided": null,
    "dup_groups": [
     "グリッド選択（含める/除外・全/全解除）・配下グリッド"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: grid all: 3 pane(s); 1280 / 390 layout violations 0"
   },
   {
    "src": "S-021",
    "area": "session",
    "what": "P6: grid の対象から除外",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:GridOverlay",
    "decided": null,
    "dup_groups": [
     "グリッド選択（含める/除外・全/全解除）・配下グリッド"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: 含める session unchecks 8cb99454 → cell gone, slice session.gridExcluded = [it]; ☑ 全 → back"
   },
   {
    "src": "S-022",
    "area": "session",
    "what": "P7: 作業集合 grid",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:openGridSet",
    "decided": null,
    "dup_groups": [
     "グリッド選択（含める/除外・全/全解除）・配下グリッド"
-   ]
+   ],
+   "evidence": "same as T-035"
   },
   {
    "src": "S-023",
    "area": "session",
    "what": "P8: grid セルの操作",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:GridOverlay",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: each cell ⏸ ↪ 🔔 ✕ (44px wide)"
   },
   {
    "src": "S-024",
    "area": "session",
    "what": "P9: stream セル",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:GridOverlay",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09 (claude): stream cell sent a turn → GRIDPONG; Esc in its box did not close the grid"
   },
   {
    "src": "S-025",
    "area": "session",
    "what": "P10: pane の状態 badge と about",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:PreviewOverlay",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: header shows paneAboutText ((title) …) and the lifecycle badge"
   },
   {
    "src": "S-026",
    "area": "session",
    "what": "P11: 再接続後の pane 再開",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/pane.js:installPanes",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "reconnect_test (classic); dummy-harness 2026-12-09: connected after reconnecting → live preview restarted (previewStart 1→2), paused one not (2→2)"
   },
   {
    "src": "S-038",
    "area": "session",
    "what": "W1: 通知 feed",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/notify.js:installNotify",
    "decided": null,
    "dup_groups": [
     "`notify_models.js`"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: CLI notify and task notify land in the feed, newest first, line breaks kept (pre-wrap)"
   },
   {
    "src": "S-039",
    "area": "session",
    "what": "W2: toast と通知音",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/notify.js:installNotify",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: toast appears; tap → 通知 screen; sound behind a gesture (not heard: headless)"
   },
   {
    "src": "S-040",
    "area": "session",
    "what": "W3: feed 項目からの操作",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/notify.js:NotifyView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "notify_model_test (feedActions); dummy-harness 2026-12-09: a task notification → ▸ 操作 → 再開 / 詳細, 再開 attached"
   },
   {
    "src": "S-041",
    "area": "session",
    "what": "W4: 通知の送信",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/notify.js:NotifyView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 2026-12-09: send warn + multi-line text → sent, shown in feed"
   },
   {
    "src": "S-042",
    "area": "session",
    "what": "W5: 監視メニュー(🔔 通知…)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/watch.js:WatchDialog",
    "decided": null,
    "dup_groups": [
     "監視メニュー（🔔 通知…）"
-   ]
+   ],
+   "evidence": "same as T-029"
   },
   {
    "src": "S-043",
    "area": "session",
    "what": "W6: 仕掛け済み watcher の一覧",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/notify.js:NotifyView",
    "decided": null,
    "dup_groups": [
     "Watcher 一覧・Kill"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: 見張り中 lists watcher 2, kill → killed watcher 2"
   },
   {
    "src": "S-045",
    "area": "session",
    "what": "R1: PTY 記録の一覧・取得・期限変更・削除",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/records.js:RecordsView",
    "decided": null,
    "dup_groups": [
     "PTY 記録 / 会話記録"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: ⤓ raw → ea49b8b2-run1.raw downloaded; ⏲ 168h → expires at run end + 168h; 🗑 → confirm → removed"
   },
   {
    "src": "S-046",
    "area": "session",
    "what": "R2: 記録の on/off",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/records.js:RecordsView",
    "decided": null,
    "dup_groups": [
     "PTY 記録 / 会話記録"
-   ]
+   ],
+   "evidence": "dummy-harness 2026-12-09: ● 開始 → recording row; ■ 停止 → stopped"
   },
   {
    "src": "S-047",
    "area": "session",
    "what": "R3: 会話記録(agent transcript)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/session/records.js:TranscriptsSection",
    "decided": null,
    "dup_groups": [
     "PTY 記録 / 会話記録"
-   ]
+   ],
+   "evidence": "same as T-034"
   },
   {
    "src": "S-048",
    "area": "session",
    "what": "O1: 概要 tab",
    "verdict": "redo",
-   "status": "todo",
+   "status": "drop",
    "at": null,
-   "decided": null,
-   "dup_groups": []
+   "decided": "operator 2026-12-09",
+   "dup_groups": [],
+   "note": "IA U6 D-7 (DECIDED operator 2026-12-09): no overview screen; its content is the task list state groups (kernel overviewView opens tasks)"
   }
  ]
 }
