@@ -7,6 +7,13 @@
 <!-- An empty icon, so the browser does not request /favicon.ico, which the
      server does not serve (a 404 in the console on every load). -->
 <link rel="icon" href="data:,">
+<!-- Start the wasm download now, from the parser, rather than when kernel/boot.js
+     runs: that module comes after the importmap, the stylesheets and every
+     deferred classic script, and it only then calls fetch(). `crossorigin` is
+     required: fetch() is a CORS-mode request, and a preload without it is a
+     different cache entry that fetch() would not reuse (the file would be
+     downloaded twice). -->
+<link rel="preload" href="/static/main.wasm" as="fetch" type="application/wasm" crossorigin>
 <!-- Fixed in phase 0 (architecture spec §4.11); phase 1 does not edit this file.
      Every path is absolute, so the file moves to webui/index.html unchanged at
      the swap. hooks.mjs imports the bare specifier "preact": the import map
