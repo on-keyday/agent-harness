@@ -76,7 +76,9 @@ authority the `a` picker holds — unless its `action` row, toggled with `←` /
 says `drop`: then no task is started and the free text, required, is the reason
 the issue closes as dropped; its `task` row takes an ended task's id or prefix
 to resume that task instead of starting one, and `conv` adds
-`--resume-conversation`), `d` detail (body marked as written by the
+`--resume-conversation`; the `agent` row names an agent profile for this
+decision instead of the issue's (`--agent`, empty keeps it) and the `args` row
+its agent args as one shell-quoted line (`--agent-arg`)), `d` detail (body marked as written by the
 filer, proposals, decision, tasks, history), `N` file one, `E` edit, `p` add a
 proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete after a `y`, `Esc` / `q` close. A
 refusal keeps the form open with the reason. The task detail popup and the

@@ -39,9 +39,11 @@ Each change is a history entry (`filed`, `edited`, `proposed`, `decided`,
 last 50 are kept. `start_refused` means the decision's task could not be
 created or resumed (a spawn limit, a missing grant on the decider, or a named
 task that was resumed by someone else first) — the issue stays `open` and the
-reason is in the history and in the refusal. A repo or agent no
-runner offers is not refused: the task queues, and the queue timeout (1h) ends it,
-closing the issue as `task_cancelled` `start_lost`
+reason is in the history and in the refusal. An agent that no connected runner
+serving the repo (and the runner pin) advertises is refused the same way, as
+`profile_unavailable`, as `session new --agent` refuses it. When no such runner
+is connected at all, nothing is refused: the task queues, and the queue timeout
+(1h) ends it, closing the issue as `task_cancelled`. `start_lost`
 means the server stopped between recording the decision and creating (or
 resuming) the task; the issue is `open` again and can be decided again.
 
@@ -53,7 +55,7 @@ harness-cli issue ls [--state S] [--json]     # id, state, reason, title, repo, 
 harness-cli issue show <issue-id>             # body, proposals, decision, tasks, history
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] <issue-id>
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
-harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--deliver commit|land|none] [--caps ...] <issue-id>
+harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--deliver commit|land|none] [--agent A] [--agent-arg X]... [--caps ...] <issue-id>
 harness-cli issue decide [--proposal N] [--text T] --task <ended-task-id> [--resume-conversation] <issue-id>
 harness-cli issue decide --drop --text REASON <issue-id>   # no task: → closed, dropped, reason kept
 harness-cli issue close <issue-id>            # → closed, dropped, no reason
@@ -99,11 +101,23 @@ harness-cli issue rm <issue-id>               # a closed issue only
   a task run without a worktree of its own), the issue closes as
   `task_succeeded` and the entry says the check did not run. The decision and
   its `decided` entry record the choice (`deliver: commit`).
+- **`--agent` and `--agent-arg` choose the run's agent for this decision
+  only.** `--agent` names the profile instead of the issue's agent; the issue's
+  own `agent` is unchanged (edit it with `issue edit --agent` to change what
+  later decisions default to). With `--task` it also replaces the task's
+  recorded agent, as `session new --resume --agent` does on a resume that
+  carries a prompt. `--agent-arg` (repeatable) adds per-task args after the
+  runner's `--agent-args`, as on `session new`; e.g. `--agent-arg --model
+  --agent-arg o3`. Both are `session new`'s rows, parsed the same way. The
+  decision and its `decided` history entry record the agent the run was given
+  (the override, else the issue's, else a resumed task's) and its args:
+  `issue show` prints `agent=… extra-args=…` on both, `--json` has `agent` and
+  `agent_args`.
 - **`--drop` answers "do not do this".** No task is started: the issue closes
   as `dropped` and `--text`, which a drop requires, is kept as the decision (it
   shows under `issue show`). It needs `issue_decide` but not `spawn`, and the
-  issue needs no repo or agent. It takes no `--proposal`, `--deadline`, runner or
-  authority flag — what a drop would ignore it refuses. `issue close` also
+  issue needs no repo or agent. It takes no `--proposal`, `--deadline`, runner,
+  agent or authority flag — what a drop would ignore it refuses. `issue close` also
   closes an issue as `dropped`, with no reason and under `issue_edit`.
 - **A decision can name the issue as you read it.** The TUI and WebUI forms
   send the issue's `edited_at` they showed; if the issue was edited since
@@ -204,7 +218,9 @@ presses **Decide and start**.
   form: ←/→ chooses a proposal; the `task` row takes an ended task's id or
   prefix to resume it — the line under it shows what it resolves to — and
   `conv` adds `--resume-conversation`; ←/→ on the `deliver` row cycles commit /
-  land / none; `Enter` on `[ submit ]` sends; the
+  land / none; the `agent` row names a profile instead of the issue's (empty
+  keeps it) and the `args` row takes the run's agent args as one shell-quoted
+  line; `Enter` on `[ submit ]` sends; the
   authority picker sets what the task holds), `d`
   detail, `c` close, `r` reopen, `x` delete (after `y`), `s` the next state
   filter (all → open → running → closed; the heading shows it and how many of
@@ -226,4 +242,7 @@ presses **Decide and start**.
   line. The new page's decision form also has a **deliver**
   selector; the old page's **Decide and start** sends none, so the server's
   default, `commit`, applies (`issue decide --deliver` works on its command
-  line).
+  line). The new page's form also has an **agent** selector — "(issue: X)"
+  keeps the issue's, then every profile the runners report — and an **agent
+  args** box (shell-quoted); on the old page, `--agent` / `--agent-arg` are on
+  its command line.

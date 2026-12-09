@@ -623,6 +623,141 @@ the handler's default and refusals; the file round trip and an older file),
 `cli/issue_test.go` `TestIssueDecideDeliver`, `tui/issues_test.go`
 `TestIssueDecideFormDeliverRow`, `webui/static/issue_test.mjs`.
 
+## Amendment — 2026-12-10 (7): `decide --agent` / `--agent-arg`, the run's agent per decision
+
+**Replaces:** D13's "agent taken from the issue … Further run flags are not
+offered", D19's "the issue stores no selector and no extra args (extra args are
+not offered, D13)", and Amendment 5's "The agent is the issue's, or the task's
+recorded one when the issue names none" as the whole rule.
+
+**The use that was missing:** issue `8c231f52`, filed by the operator. A
+decision ran with the issue's agent only; to run one piece of work with another
+agent (a light investigation on one, the implementation on claude) the operator
+had to edit the issue, and the decision's record did not say which agent ran.
+Models are passed as agent args for now (operator, 2026-12-10); named model
+profiles and rule-based selection are out of scope.
+
+**Decided by the operator (2026-12-10, the decision on that issue):** the
+issue's design section as written:
+
+- `issue decide` gains `--agent PROFILE` (replaces the issue's agent for this
+  decision only; empty = the issue's) and `--agent-arg ARG` (repeatable). Both
+  are `session new`'s rows (`spawnFlagsNamed("agent", "agent-arg")` in
+  `cli/verb/issue.go`), so they are parsed and checked as there; only the
+  agent row's help is rewritten for the decision. A drop refuses both (the
+  grammar's `Exclusive`, the client and `issueDropShape`).
+- An agent no runner offers is refused as `session new --agent` refuses it.
+- With `--task`, the rule is `session new --resume`'s: a resume that carries a
+  prompt takes the request's `--agent` over the recorded profile
+  (`background_open.go`, `profile := string(req.AgentProfile)`; only
+  `resume_exact` refuses `--agent`, and a decision is never exact). So
+  `--agent` **replaces**: the order is the decision's agent, else the issue's,
+  else the task's recorded one. The run's args are the decision's, as a plain
+  resume reuses none (A-D7).
+- The decision and its `decided` history entry record the agent the run was
+  given (resolved, not only the override) and its args; `issue show` prints
+  them.
+- Wire: `IssueDecideRequest` takes `agent_present :u1` and
+  `agent_args_present :u1` from `reserved` (which is gone: deliver, agent and
+  args used its three bits) and appends, after `deliver`,
+  `agent_profile :[u8]` and `agent_args :AgentArgs`. `scripts/wire-skew-check.sh`
+  passes in both directions.
+- All entry points: CLI, the TUI form, the new WebUI form (agent chosen from the
+  profiles the runners report), the wasm bridge and MCP (both parse the verb's
+  rows).
+
+**Claude's details, each cheap to reverse:**
+
+- *Where the refusal sits.* `TaskHandler.profileOffered` (moved out of
+  `checkBackgroundRun`, which now calls it) is false when runners serving the
+  repo under the selector are connected and none advertises the profile.
+  `decideIssue` asks it after the intent write, so a refusal is D19's shape:
+  `IssueStatus.profile_unavailable` (appended), the issue `open` again, a
+  `start_refused` entry with the message. With no such runner connected it is
+  not refused and the task queues, as a background `session new` does — so D19's
+  "no candidate is a refusal" still does not hold for an empty pool, which
+  `docs/issues.md` already said. The check applies to the resolved agent, so an
+  issue whose own agent no runner offers is refused the same way, where it
+  used to queue until the queue timeout.
+- *The record is structured, not a message.* `IssueDecision` and
+  `IssueHistoryEntry` gain `agent` and `agent_args` on the wire (both
+  appended; `issue show` is a stream) and in `issues.json` (`agent`,
+  `agent_args`, omitted when empty; an older file reads as not recorded).
+  Only a `decided` entry that started or resumed a run carries them. The text
+  form is `agent=… extra-args=…` (`extra-args=none` for a run with no args),
+  printed when the agent is set, i.e. on a run's decision, never on a drop's.
+  `issue show --json` always carries both keys.
+- *The issue's own agent is unchanged* by a decision's `--agent`; `issue edit
+  --agent` remains how later decisions' default changes.
+- *Result line.* `issue decide <id>: started task <id> with agent A
+  extra-args=…` when the decision named them.
+- *TUI.* Two text rows after `conv`: `agent` (placeholder names the issue's
+  agent) and `args` (one shell-quoted line, `shlex` as the session forms split
+  it; an unparsable line is refused by the form's `Check`).
+- *WebUI.* New page only (`DecideForm` in `next/manage/issues.js`): an agent
+  select whose first option `(issue: X)` keeps the issue's, then every profile
+  the runners report (`issueAgentOptions` over `runners_model.js`
+  `agentOptions`), and an args box split by `tokenize`, as the 新規作成 form
+  splits it. The old page's dialog is frozen (`next/kernel/ratchet_test.mjs`),
+  so there `--agent` / `--agent-arg` go through its command line;
+  `issueDecideRequest` (shared, `issue_models.js`) builds the tokens for both.
+
+**Surface walk** (`surface-parity-checklist` 1–39, for `--agent` and
+`--agent-arg` on `issue decide`; S1–S6 do not fire: no preset, argv template or
+launch environment changes):
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1, 2 | done | Two spawn rows in `issueDecideFlags`; `--drop` excludes both (`issueDecideExclusive`). The TUI and WebUI command lines, the wasm bridge and MCP parse from them. |
+| 3, 5 | done | TUI decision form: `agent` and `args` rows (`tui/issueform.go`). |
+| 4 | n/a | No new key. |
+| 6, 34a | done / omitted | New page: a select from the runners' profiles and a text box, as the 新規作成 form's Agent select and args box. Old page: omitted, frozen while both pages run. |
+| 7, 8 | done | No new path; `IssueOptsFromDecide` reads `Agent` / `ExtraArgs`. MCP's schema gains `agent` and `agent-arg` (`cmd/harness-cli/testdata/mcp_tools_golden.json`). |
+| 9, 26 | n/a | Not authority; nothing defaults from a session default. On a resume the decision's agent replaces the task's only when named. |
+| 10, 29, 30 | done | The result line names the agent and args (`IssueDecideOptsWith`). |
+| 11–23, 18a | n/a | No task or runner field: the started task's `agent` and `extra-args` already show on `ls`, `ls --json`, the TUI detail and the WebUI row. |
+| 24, 25, 33 | done | Presence bits on the wire; per path: create (replaces the issue's), `--task` (replaces the issue's and the task's recorded one), `--drop` (refused). An unknown name is refused, not queued, when a runner for the repo is connected. |
+| 27, 28a | done | One request build, `cli.issueDecideRequest`; CLI, TUI (`DecideOpts`) and wasm reach it; the browser builds tokens only. |
+| 28 | done | `issues.json` `agent` / `agent_args` on the decision and history, absent = not recorded. The task's own args ride the existing `extra_args` WAL field. |
+| 31 | done | `extra-args=none` is printed for a run with no args; the label is gated on the run existing (an agent is set), not on the args' value. |
+| 32 | done | One serializer (the verb's rows); the browser's `tokenize` only splits the box into tokens. |
+| 34, 38 | n/a | No column set or screen rendering changes. |
+| 35, 36, 37 | done | `docs/issues.md`, `docs/tui.md`; the three `supervising-workers` copies; this amendment. README names no decide flag. |
+| 39 | done | The issue's design section, row by row: CLI, TUI, WebUI (new page), wasm, MCP, the record, the resume rule and the refusal are built; the old page's form is the recorded omission. |
+
+Driven on `scripts/dummy-harness.sh --agent claude` (2026-12-10). Each run's
+spawned argv was read from `/proc/<pid>/cmdline`, so a quoted value is checked
+as one argument:
+
+- CLI: an issue with agent `bash`, `issue decide <id> --text … --deliver none
+  --agent claude --agent-arg --append-system-prompt --agent-arg MARKER…`: the
+  process was `claude --model … --append-system-prompt MARKER… -- <prompt>`;
+  `issue show` and `--json` named `agent=claude` and the args on the decision
+  and the `decided` entry; the issue's agent still read `bash`.
+- TUI (`harness-tui` in a tmux PTY, real keystrokes): `agent` = `claude`,
+  `args` = `--append-system-prompt "MARKER TUI 4410"` → `MARKER TUI 4410` arrived
+  as one argv element.
+- WebUI new page (Playwright): agent select → `claude`, args box
+  `--append-system-prompt "MARKER WEB 5520"` → one argv element; the detail
+  showed the decision and history lines with the agent.
+- `--task`: a later issue naming the first run's ended task with `--agent claude
+  --agent-arg …` resumed it as run 2 with those args.
+- A `fake`-agent dummy (issue agent `python`): `--agent no-such-agent` →
+  `profile_unavailable`, the issue `open` with `start_refused`; `--drop
+  --agent bash` refused by the grammar. On that dummy neither `python` (the fake)
+  nor `bash` has `{prompt}` in its interactive template, so the runner refuses
+  any issue decision there (`prompt_unsupported`) whatever this change does: a
+  check that a decision's process ran needs `--agent claude`.
+
+**Tests:** `server/issue_agent_test.go` (the override on a creation and on a
+resume, the record, the file round trip, the handler, `issue show`'s wire
+fields, `profile_unavailable` with a connected runner — fails with
+`profileOffered` stubbed true), `TestIssueDropRefusesTheFieldsItWouldIgnore`
+(an agent, agent args), `runner/protocol/issue_wire_test.go`,
+`cli/issue_agent_test.go` (grammar, argv → server → `show` text and JSON),
+`tui/issue_agent_test.go`, `webui/static/issue_test.mjs`,
+`next/manage/issues_model_test.mjs`.
+
 ## Surface audit
 
 The numbered `surface-parity-checklist` 1–39, walked once at the end of the

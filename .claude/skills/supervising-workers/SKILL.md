@@ -838,6 +838,10 @@ harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoe
   task that ends succeeded with uncommitted changes in its worktree closes the
   issue as `unfinished`, not `task_succeeded`; `issue show` names the paths.
   Use `none` for an investigation that should leave nothing.
+- **`issue decide --agent A [--agent-arg X]...`** runs this decision's task with
+  agent profile A (and its args) instead of the issue's agent, without editing
+  the issue; `issue show` records what the run was given. A name no runner
+  serving the repo advertises is refused (`profile_unavailable`).
 - **Always pass `--key`** when a schedule or a loop files: a key the list already
   holds answers `exists` and files nothing, so a finding is not filed twice. An
   `exists` with no id means the earlier issue is outside your reach; it is not
