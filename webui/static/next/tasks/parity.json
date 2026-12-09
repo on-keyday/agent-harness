@@ -7,172 +7,189 @@
    "area": "tasks",
    "what": "A1: 状態 chip(Active / Finished / All、件数付き)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:Toolbar",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: A1; dummy-harness 390px/1280px, 2026-12-09: chips Active 3 / Finished 3 / All 6"
   },
   {
    "src": "T-002",
    "area": "tasks",
    "what": "A2: 文字列 filter",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list_model.js:filterTasks",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: A2 (name / progress / title added, IA §4.4); dummy-harness 390px/1280px, 2026-12-09: typed 'sleep 9'"
   },
   {
    "src": "T-003",
    "area": "tasks",
    "what": "A3: 並び順 select(5 mode)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:ListPane",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: A3/A4; default state (IA U1 DECIDED) via harness.orderTasks; dummy-harness 390px/1280px, 2026-12-09"
   },
   {
    "src": "T-004",
    "area": "tasks",
    "what": "A4: group 見出し",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:Groups",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: A3/A4; dummy-harness 390px/1280px, 2026-12-09: 'no report (3)', 'finished (4)', finished collapsed by default"
   },
   {
    "src": "T-005",
    "area": "tasks",
    "what": "A5: 終了 task の bound の表示と切替",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:ListPane",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: A5; dummy-harness 390px/1280px, 2026-12-09: note + すべて表示"
   },
   {
    "src": "T-006",
    "area": "tasks",
    "what": "A6: id で開く(固定位置の dialog)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:Toolbar",
    "decided": null,
    "dup_groups": [
     "id で開く（固定位置 dialog）"
-   ]
+   ],
+   "evidence": "the fixed-place dialog is dropped (IA D-3, DECIDED operator 2026-12-09); opening by id is the search box: dummy-harness 390px/1280px, 2026-12-09: typed '470b' + Enter opened the detail; allFinished widening kept (main.js:7523-7528)"
   },
   {
    "src": "T-007",
    "area": "tasks",
    "what": "A7: 空表示",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:ListPane",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "(none) / (no matching tasks) kept; code"
   },
   {
    "src": "T-009",
    "area": "tasks",
    "what": "A9: 一覧で見せる(reveal)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/index.js:register",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "intent revealTask → the task's detail (IA §4.5: a tree / runner row opens the detail); dummy-harness 390px/1280px, 2026-12-09: tree node click opened task/c19930d2"
   },
   {
    "src": "T-010",
    "area": "tasks",
    "what": "B1: 状態の dot と label",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:TaskRow",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "kit Badge status tones; dummy-harness 390px/1280px, 2026-12-09"
   },
   {
    "src": "T-011",
    "area": "tasks",
    "what": "B2: lifecycle badge と program badge",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:TaskRow",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: B1-B8 (badgeOf tiers)"
   },
   {
    "src": "T-012",
    "area": "tasks",
    "what": "B3: repo 名の末尾",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list_model.js:rowModel",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: B1-B8 (name before repo tail)"
   },
   {
    "src": "T-013",
    "area": "tasks",
    "what": "B4: busy / idle badge",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list_model.js:activityBadge",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: B4"
   },
   {
    "src": "T-014",
    "area": "tasks",
    "what": "B5: agent の表示",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list_model.js:rowModel",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: B1-B8 (claude+skills)"
   },
   {
    "src": "T-015",
    "area": "tasks",
    "what": "B6: meta の 1 行",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail_model.js:infoRows",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "detail_model_test: B6 zeros; dummy-harness 390px/1280px, 2026-12-09: 情報 matched `harness-cli ls` field for field (cowrite=0 viewer=0 rec=off execs=0)"
   },
   {
    "src": "T-016",
    "area": "tasks",
    "what": "B7: now 行(progress / age / cleared / title)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list_model.js:rowModel",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "list_model_test: B1-B8 (progress / age / cleared)"
   },
   {
    "src": "T-017",
    "area": "tasks",
    "what": "B8: prompt(2 行で切る)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list_model.js:rowModel",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "line 2 falls back to the prompt's first line; full prompt in 情報; dummy-harness 390px/1280px, 2026-12-09: 'sleep 600'"
   },
   {
    "src": "T-018",
    "area": "tasks",
    "what": "B9: hover の tooltip",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:TaskRow",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "row title= full id + path, and 情報 shows both (tap reaches them); detail_model_test: B6"
   },
   {
    "src": "T-028",
@@ -184,255 +201,286 @@
    "decided": null,
    "dup_groups": [
     "グリッド選択（含める/除外・全/全解除）・配下グリッド"
-   ]
+   ],
+   "note": "IA D-8 (b) DECIDED (operator 2026-12-09): the include toggle lives in the grid overlay's 含める session panel, which session draws (slice session.gridExcluded). Not in the tasks detail; this row belongs to session."
   },
   {
    "src": "T-030",
    "area": "tasks",
    "what": "C12: 🧹 進捗を消す",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/actions.js:run",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "detail_model_test: old sheet gates (clearProgress offered only with a progress line); harness.progressClear"
   },
   {
    "src": "T-037",
    "area": "tasks",
    "what": "C19: ▶ Resume assigned",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail.js:ResumePair",
    "decided": null,
    "dup_groups": [
     "Resume 群（one-click / dialog）"
-   ]
+   ],
+   "evidence": "detail_model_test: D3 (assigned when Idle, any runner when Busy/offline, server/task_handler.go:2176-2179, 2100-2101); explicit C19 in 再開 (actions.js run); dummy-harness 390px/1280px, 2026-12-09: label '→ <host>'",
+   "depends": "session: resumeOneClick (args now also carry {agent})"
   },
   {
    "src": "T-038",
    "area": "tasks",
    "what": "C20: ▶ Resume conversation assigned",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail.js:ResumePair",
    "decided": null,
    "dup_groups": [
     "Resume 群（one-click / dialog）"
-   ]
+   ],
+   "evidence": "as T-037 (conversation)",
+   "depends": "session: resumeOneClick"
   },
   {
    "src": "T-039",
    "area": "tasks",
    "what": "C21: ▶ Resume any runner",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail.js:ResumePair",
    "decided": null,
    "dup_groups": [
     "Resume 群（one-click / dialog）"
-   ]
+   ],
+   "evidence": "as T-037 (any runner)",
+   "depends": "session: resumeOneClick"
   },
   {
    "src": "T-040",
    "area": "tasks",
    "what": "C22: ▶ Resume conversation any runner",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail.js:ResumePair",
    "decided": null,
    "dup_groups": [
     "Resume 群（one-click / dialog）"
-   ]
+   ],
+   "evidence": "as T-037 (conversation, any runner)",
+   "depends": "session: resumeOneClick"
   },
   {
    "src": "T-041",
    "area": "tasks",
    "what": "C23: ▶ Resume…",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/actions.js:run",
    "decided": null,
    "dup_groups": [
     "Resume 群（one-click / dialog）"
-   ]
+   ],
+   "evidence": "detail_model_test: finished primary / 再開 heading (background → Resume… only)",
+   "depends": "manage: openResumeDialog"
   },
   {
    "src": "T-042",
    "area": "tasks",
    "what": "C24: Agent select(終了 task)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail.js:TaskDetail",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "agent select in 再開, its value goes with the explicit resumes (state survives polls: component state)"
   },
   {
    "src": "T-043",
    "area": "tasks",
    "what": "C25: 🌳 ツリーで見る",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/actions.js:showInTree",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "intent showInTree (capName → 権限で強調); tree_model_test F2"
   },
   {
    "src": "T-044",
    "area": "tasks",
    "what": "C26: 🎯 到達範囲を見る",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/actions.js:enterReach",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "dummy-harness 390px/1280px, 2026-12-09: 🎯 from the detail → outline marked act/see/dim, banner 'caps reach 470beac8 view: see 1' = `harness-cli caps reach`; Esc left the mode"
   },
   {
    "src": "T-045",
    "area": "tasks",
    "what": "C27: 🔮 caps set / spawn をプレビュー",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/actions.js:run",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "opens manage's regrant in what-if mode; the answer comes back through showWhatIf (tree.js WhatIfPanel)",
+   "depends": "manage: openRegrant({whatIf:true}) → invoke showWhatIf(result, {reopen, what})"
   },
   {
    "src": "T-050",
    "area": "tasks",
    "what": "C32: ⌨ コマンド実行",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/actions.js:run",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "askText (kit) replaces native prompt; shell:true as main.js:9009-9014",
+   "depends": "data: execToOutput"
   },
   {
    "src": "T-053",
    "area": "tasks",
    "what": "C35: ✕ Cancel",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/actions.js:run",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 390px/1280px, 2026-12-09: ✕ Cancel → kit confirm → cancelled; never primary (detail_model_test IA §5.2)"
   },
   {
    "src": "T-054",
    "area": "tasks",
    "what": "D1: `extra args:` 行",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail_model.js:infoRows",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "detail_model_test: B6 ('extra args' = none)"
   },
   {
    "src": "T-055",
    "area": "tasks",
    "what": "D2: one-shot の注記",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail_model.js:oneshotNote",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "detail_model_test: D2"
   },
   {
    "src": "T-056",
    "area": "tasks",
    "what": "D3: `credential:` meta",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail_model.js:infoRows",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "credential meta row; code"
   },
   {
    "src": "T-057",
    "area": "tasks",
    "what": "E1: 全 task の sheet を常に開いておく",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail.js:TaskDetail",
    "decided": null,
    "dup_groups": [
     "task sheet 全体（常時展開 21 ボタン問題）"
-   ]
+   ],
+   "evidence": "detail_model_test: S1 (34 kinds placed), IA §5.2 (21 = 19 + Copy id + grid include); dummy-harness 390px/1280px, 2026-12-09: no sheet on the list, rows 82px each"
   },
   {
    "src": "T-058",
    "area": "tasks",
    "what": "E2: 一覧を毎回作り直す(`taskList.innerHTML=\"\"`)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:ListPane",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "dummy-harness 390px/1280px, 2026-12-09: rows kept their DOM nodes and top across 3 polls while their text updated (idle:26s→41s); new task held behind the re-sort bar until pressed"
   },
   {
    "src": "T-059",
    "area": "tasks",
    "what": "F1: 🌳 ツリー(SVG。作成者の辺と grant の辺)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/tree.js:SvgTree",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "dummy-harness 390px/1280px, 2026-12-09 (1280): graph.js SVG, 7 nodes, fill from role var (rgb 229,192,123 Detached)"
   },
   {
    "src": "T-060",
    "area": "tasks",
    "what": "F2: 権限で強調",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/tree.js:MarkSelect",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "tree_model_test: F2 (bit 35 through capHas)"
   },
   {
    "src": "T-061",
    "area": "tasks",
    "what": "F3: reach mode(banner と selector)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/tree.js:ReachBar",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "tree_model_test: F3; dummy-harness 390px/1280px, 2026-12-09"
   },
   {
    "src": "T-062",
    "area": "tasks",
    "what": "F4: what-if のパネル",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/tree.js:WhatIfPanel",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "tree_model_test: F4"
   },
   {
    "src": "T-063",
    "area": "tasks",
    "what": "G1: 🔲 グリッド表示",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:Toolbar",
    "decided": null,
    "dup_groups": [
     "グリッド選択（含める/除外・全/全解除）・配下グリッド"
-   ]
+   ],
+   "evidence": "▦ グリッド → openGridSet({mode:'all'})",
+   "depends": "session: openGridSet"
   },
   {
    "src": "T-064",
@@ -444,255 +492,288 @@
    "decided": null,
    "dup_groups": [
     "グリッド選択（含める/除外・全/全解除）・配下グリッド"
-   ]
+   ],
+   "note": "IA §7 #13 / D-8 (b) DECIDED: ☑全 / ☐全解除 move into the grid overlay (session). Not drawn by tasks."
   },
   {
    "src": "T-065",
    "area": "tasks",
    "what": "G3: `taskActivityMs` の JS の写し",
    "verdict": "drop",
-   "status": "todo",
+   "status": "drop",
    "at": null,
-   "decided": null,
-   "dup_groups": []
+   "decided": "operator 2026-12-09",
+   "dup_groups": [],
+   "note": "IA U6 D-1 (DECIDED operator 2026-12-09) and Q5's recommendation: grid order is orderTasks('activity') in session's grid"
   },
   {
    "src": "T-066",
    "area": "tasks",
    "what": "H1: 入力欄 / Run / 出力 pane",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "command_model_test: K1-K7; dummy-harness 390px/1280px, 2026-12-09: pasted 'harness-cli ls | head' refused, 2 lines with '\\' continuation ran as 2 blocks"
   },
   {
    "src": "T-067",
    "area": "tasks",
    "what": "H2: `help`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran"
   },
   {
    "src": "T-068",
    "area": "tasks",
    "what": "H3: `ls [--filtered\\|--json\\|--tree]`",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran"
   },
   {
    "src": "T-069",
    "area": "tasks",
    "what": "H4: `refresh` / `sync`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran"
   },
   {
    "src": "T-070",
    "area": "tasks",
    "what": "H5: `cancel <id>`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran"
   },
   {
    "src": "T-071",
    "area": "tasks",
    "what": "H6: `preview <id>`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "session: openSessionPreview"
   },
   {
    "src": "T-072",
    "area": "tasks",
    "what": "H7: `grid [ids…] [--under id [--descendants]]`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "session: openGridSet"
   },
   {
    "src": "T-073",
    "area": "tasks",
    "what": "H8: `restore` / `prune`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran"
   },
   {
    "src": "T-074",
    "area": "tasks",
    "what": "H9: `session new …`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "manage: ctx composeRepo/composeHost/composeAgent/agentArgs/sessionReq/routeAmbiguous, intent openSession"
   },
   {
    "src": "T-075",
    "area": "tasks",
    "what": "H10: `session rename`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran"
   },
   {
    "src": "T-076",
    "area": "tasks",
    "what": "H11: `session await-idle [ls\\|kill]` / `await-progress`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran"
   },
   {
    "src": "T-077",
    "area": "tasks",
    "what": "H12: `session stream {turn,approve,answer,interrupt,finish,attach}`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "session: ctx chatTaskID, intent openChatFor"
   },
   {
    "src": "T-078",
    "area": "tasks",
    "what": "H13: `session` のその他(ls / kill / mode)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran"
   },
   {
    "src": "T-079",
    "area": "tasks",
    "what": "H14: `caps` / `scope`(set-defaults / reach / what-if / audit / catalog / set-parent)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "manage: ctx spawnDefaults/setSpawnDefaults/setParentMessage"
   },
   {
    "src": "T-080",
    "area": "tasks",
    "what": "H15: `exec` / `forward`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "data: ctx findForwardEntry/toggleForwardTap/tapOpen/findExecEntry/toggleExecTap/execTapOpen, intents execToOutput/forwardLsView"
   },
   {
    "src": "T-081",
    "area": "tasks",
    "what": "H16: `file` / `git`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "data: classic runGitAction calls window.__openGitTabFor (not in next/)"
   },
   {
    "src": "T-082",
    "area": "tasks",
    "what": "H17: `schedule` / `issue` / `credential` / `action`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "manage: ctx schedulesChanged/issuesChanged/credentialsChanged, intent showCredentialSecret"
   },
   {
    "src": "T-083",
    "area": "tasks",
    "what": "H18: `runner` / `server` / `conns` / `overview`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/command_view.js:CommandView",
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
+   "depends": "data: intent connsView"
   },
   {
    "src": "D-010",
    "area": "data",
    "what": "#10: Graph: タスクツリー SVG 描画",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/tree.js:OutlineTree",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "IA U4 DECIDED: narrow = outline (the 1064px SVG scroll at 390px is gone), wide = SvgTree; dummy-harness 390px/1280px, 2026-12-09"
   },
   {
    "src": "D-011",
    "area": "data",
    "what": "#11: Graph: 到達範囲 (Reach) & What-If プレビュー",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/tree.js:TreePanel",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "tree_model_test F3/F4; dummy-harness 390px/1280px, 2026-12-09"
   },
   {
    "src": "S-012",
    "area": "session",
    "what": "T12: id で開く",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/list.js:Toolbar",
    "decided": null,
    "dup_groups": [
     "id で開く（固定位置 dialog）"
-   ]
+   ],
+   "evidence": "as T-006"
   },
   {
    "src": "S-049",
    "area": "session",
    "what": "S1: task sheet 上の session 系ボタン",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/tasks/detail.js:TaskDetail",
    "decided": null,
    "dup_groups": [
     "task sheet 全体（常時展開 21 ボタン問題）"
-   ]
+   ],
+   "evidence": "as T-057"
   }
  ]
 }
