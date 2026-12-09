@@ -1480,6 +1480,24 @@ func (h cliVerbs) ScheduleLs(a verb.ScheduleLsAction) error {
 	return cli.ScheduleLsOut(h.ctx, h.cid(), a.JSON, h.stdout())
 }
 
+// --- Caps requests (docs/superpowers/specs/2026-12-10-caps-request-design.md) ---
+
+func (h cliVerbs) CapsRequest(a verb.CapsRequestAction) error {
+	return cli.CapsRequestOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) CapsRequests(a verb.CapsRequestsAction) error {
+	return cli.CapsRequestsOut(h.ctx, h.cid(), a.JSON, h.stdout())
+}
+
+func (h cliVerbs) CapsApprove(a verb.CapsDecideAction) error {
+	return cli.CapsDecideOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) CapsReject(a verb.CapsDecideAction) error {
+	return cli.CapsDecideOut(h.ctx, h.cid(), a, h.stdout())
+}
+
 // --- Issues (docs/superpowers/specs/2026-12-09-issue-tracker-design.md) ---
 
 func (h cliVerbs) IssueNew(a verb.IssueNewAction) error {

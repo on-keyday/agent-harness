@@ -23,6 +23,9 @@ type CapabilityDeniedError struct {
 	// view attach arrives here as exec_view|exec_cowrite|exec_control — "any of
 	// these", not "all of these".
 	RequiredCap protocol.Capability
+	// RecordedCap is the one bit the server put on this caller's caps-request
+	// list as pending because of this refusal; 0 when it put none.
+	RecordedCap protocol.Capability
 	// Remedy says who can grant RequiredCap and with which command. Empty
 	// when there is nothing to say (the operator itself was refused), and
 	// when a caller replaces it with a hint specific to its request, as the
@@ -39,7 +42,8 @@ func newCapabilityDeniedError(pd *protocol.PermissionDeniedResponse, caller prot
 	return &CapabilityDeniedError{
 		RequestedKind: pd.RequestedKind,
 		RequiredCap:   pd.RequiredCap,
-		Remedy:        capabilityRemedy(pd.RequiredCap, caller, self),
+		RecordedCap:   pd.RecordedCap,
+		Remedy:        capabilityRemedy(pd.RequiredCap, pd.RecordedCap, caller, self),
 	}
 }
 
@@ -52,8 +56,18 @@ func newCapabilityDeniedError(pd *protocol.PermissionDeniedResponse, caller prot
 //
 // An operator connection gets nothing: it is not refused for want of a cap it
 // could grant itself, and naming `caps set` there would send it the wrong way.
-func capabilityRemedy(required protocol.Capability, caller protocol.ClientKind, self protocol.TaskID) string {
+//
+// When the server recorded the refusal as a caps request (recorded non-zero,
+// caps-request spec D14), the operator already sees it: the remedy says so and
+// names `caps request` to add a reason, instead of the chat.operator message.
+func capabilityRemedy(required, recorded protocol.Capability, caller protocol.ClientKind, self protocol.TaskID) string {
 	id := hex.EncodeToString(self.Id[:])
+	if recorded != 0 && (caller == protocol.ClientKind_Agent || caller == protocol.ClientKind_Credential) {
+		bit := CapsLabel(recorded)
+		return "Recorded for the operator as a pending caps request for " + bit + " (nothing is granted until it is approved). " +
+			`To say why: harness-cli caps request --caps ` + bit + ` --reason "<what you need it for>"; ` +
+			"the operator approves with harness-cli caps approve " + id
+	}
 	grant := fmt.Sprintf("harness-cli caps set %s --caps <current caps>,%s (harness-cli whoami prints the current caps)",
 		id, wantedCaps(required))
 	switch caller {

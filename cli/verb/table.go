@@ -2802,6 +2802,91 @@ var Verbs = []VerbSpec{
 		},
 		Examples: []string{"caps set aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --caps spawn,file_read"},
 	},
+	// --- caps requests (docs/superpowers/specs/2026-12-10-caps-request-design.md) ---
+	//
+	// A task asks for the bits it lacks; every permission_denied a task
+	// receives lands on the same list without the task acting. The operator,
+	// or a task that could `caps set` the asker, approves (a caps set adding
+	// the bits, nothing else) or rejects. Nothing is granted without that act.
+	{
+		Path: []string{"caps", "request"}, CmdlineSurfaces: CLI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CapsRequest},
+		NoModalSurface: "a task asks for itself: the TUI and the WebUI speak as the operator, who holds every bit and is answered `operator`",
+		Notes: []string{
+			"from inside a task: ask the operator for capability bits this task lacks, with a reason. Recorded as pending, one entry per bit; nothing is granted until the operator (or a task that could `caps set` you) approves. Bits you hold are dropped",
+			"every permission_denied this task receives is already on the same list, as the weakest bit that would have let it through; use this to add a reason, or to ask before trying",
+			"bounds: at most 8 pending bits per task; a bit the operator rejected stays rejected (asking again is counted, not shown again)",
+		},
+		Action: "CapsRequestAction",
+		Flags: []Flag{
+			{Name: "caps", Type: FlagString, Default: "", Field: "Caps", Required: true,
+				FieldType: "*protocol.Capability", Convert: "parseCapsFlag",
+				Help: "the bits to ask for, comma-separated (same names as --caps on caps set); ask for the least that does the job: `caps what-if` says which bits a verb needs"},
+			{Name: "reason", Type: FlagString, Default: "", Field: "Reason",
+				Help: fmt.Sprintf("why, for the operator (at most %d characters); shown as written by the task", protocol.CapsRequestReasonMax)},
+		},
+		Examples: []string{"caps request --caps file_read --reason read-the-build-log-of-my-worker"},
+	},
+	{
+		Path: []string{"caps", "requests"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CapsRequestList},
+		WebUIDispatch: WebUIDispatch{Fn: "capsRequestList"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/capsrequests.go:CapsRequestsModel"},
+			{Surface: WebUI, At: "webui/index.html#caps-requests-modal"},
+		},
+		Notes: []string{
+			"the caps-request list: per task, each bit it asked for or was refused, pending / approved / rejected, how often, the refused request's kind and the task's reason. The operator sees every task; a task sees its own and those of the tasks it could `caps set`",
+		},
+		Action: "CapsRequestsAction",
+		Flags: []Flag{
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document with every field, none elided"},
+		},
+		Examples: []string{"caps requests", "caps requests --json"},
+	},
+	{
+		Path: []string{"caps", "approve"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CapsRequestDecide},
+		WebUIDispatch: WebUIDispatch{Fn: "capsRequestDecide"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/capsrequests.go:CapsRequestsModel"},
+			{Surface: WebUI, At: "webui/index.html#caps-requests-modal"},
+		},
+		Notes: []string{
+			"grant a task the bits it asked for (or was refused): a `caps set` adding them to its current caps, nothing else changed. Without --caps, every pending bit of that task; --caps may also name a bit rejected earlier",
+			"who may: the operator, or a task that could `caps set` the asker (its strict descendant inside your resume scope), bounded by what you may grant",
+		},
+		Action: "CapsDecideAction",
+		Const:  map[string]string{"Sub": "approve"},
+		Args:   []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
+		Flags: []Flag{
+			{Name: "caps", Type: FlagString, Default: "", Field: "Caps",
+				FieldType: "*protocol.Capability", Convert: "parseCapsFlag",
+				Help: "only these bits; omitted = every pending bit of the task"},
+		},
+		Examples: []string{"caps approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "caps approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --caps file_read"},
+	},
+	{
+		Path: []string{"caps", "reject"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CapsRequestDecide},
+		WebUIDispatch: WebUIDispatch{Fn: "capsRequestDecide"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/capsrequests.go:CapsRequestsModel"},
+			{Surface: WebUI, At: "webui/index.html#caps-requests-modal"},
+		},
+		Notes: []string{
+			"refuse a task's pending request: nothing changes on the task, and the bit stays rejected -- later refusals of it are counted, never asked again (`caps approve --caps` still grants it). Without --caps, every pending bit of that task",
+		},
+		Action: "CapsDecideAction",
+		Const:  map[string]string{"Sub": "reject"},
+		Args:   []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
+		Flags: []Flag{
+			{Name: "caps", Type: FlagString, Default: "", Field: "Caps",
+				FieldType: "*protocol.Capability", Convert: "parseCapsFlag",
+				Help: "only these bits; omitted = every pending bit of the task"},
+		},
+		Examples: []string{"caps reject aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	},
 	{
 		// Who holds which capability, one row per bit, strongest first. The
 		// rows come from cli.CapsAudit; every surface renders the same rows.

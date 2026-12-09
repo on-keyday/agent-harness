@@ -46,6 +46,14 @@ func (c *Client) Watch(ctx context.Context, out io.Writer) error {
 		slog.Debug("watch: not following issues.status", "err", issuesErr)
 	}
 
+	// caps_requests.status, likewise best effort: `caps-request ...` lines
+	// are what an open caps-request list, and its pending count, re-read on.
+	capsTopic := topics.CapsRequestsStatus()
+	capsStream, capsErr := c.Peer().JoinAndGetStream(ctx, "watch", capsTopic)
+	if capsErr != nil {
+		slog.Debug("watch: not following caps_requests.status", "err", capsErr)
+	}
+
 	var mu sync.Mutex
 
 	// consumeTasks reads a stream carrying TaskStatusEvent messages.
@@ -97,7 +105,28 @@ func (c *Client) Watch(ctx context.Context, out io.Writer) error {
 			return nil
 		})
 	}
+	if capsErr == nil {
+		readers = append(readers, func() error {
+			_ = readFrames(capsStream, capsTopic, func(p []byte) {
+				ev := &protocol.CapsRequestStatusEvent{}
+				if _, err := ev.Decode(p); err != nil {
+					slog.Warn("decode caps request event", "err", err)
+					return
+				}
+				mu.Lock()
+				fmt.Fprintln(out, capsRequestEventLine(ev))
+				mu.Unlock()
+			})
+			return nil
+		})
+	}
 	return watchFrames(ctx, readers...)
+}
+
+// capsRequestEventLine is one `watch` line for a caps-request event: the
+// task's id8 and its pending count after the change, 0 included.
+func capsRequestEventLine(ev *protocol.CapsRequestStatusEvent) string {
+	return fmt.Sprintf("caps-request %x kind=%s pending=%d ts=%d", ev.TaskId.Id[:4], ev.Kind, ev.Pending, ev.Ts)
 }
 
 // issueEventLine is one `watch` line for an issue event.

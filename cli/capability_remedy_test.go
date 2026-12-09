@@ -78,3 +78,26 @@ func TestCapabilityDeniedRemedyForAMaskOffersAChoice(t *testing.T) {
 		t.Errorf("Error() = %q, want the alternatives offered as one choice", msg)
 	}
 }
+
+// A refusal the server recorded as a caps request (recorded_cap, caps-request
+// spec D14) is already in front of the operator: the remedy says so, names
+// the recorded bit -- not the reported mask -- and how to add a reason, in
+// place of the chat.operator message.
+func TestCapabilityDeniedSaysTheRefusalWasRecorded(t *testing.T) {
+	pd := &protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_AttachSession,
+		RequiredCap: protocol.Capability_ExecView | protocol.Capability_ExecCowrite | protocol.Capability_ExecControl,
+		RecordedCap: protocol.Capability_ExecView}
+	msg := newCapabilityDeniedError(pd, protocol.ClientKind_Agent, remedyFixtureTask()).Error()
+	for _, want := range []string{
+		"pending caps request for exec_view",
+		"harness-cli caps request --caps exec_view --reason",
+		"harness-cli caps approve " + remedyFixtureHex,
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("Error() = %q\nmissing %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "chat.operator") || strings.Contains(msg, "\n") {
+		t.Errorf("Error() = %q: a recorded refusal needs no board message, and stays one line", msg)
+	}
+}

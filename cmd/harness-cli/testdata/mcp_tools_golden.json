@@ -2339,6 +2339,92 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "from inside a task: ask the operator for capability bits this task lacks, with a reason. Recorded as pending, one entry per bit; nothing is granted until the operator (or a task that could `caps set` you) approves. Bits you hold are dropped",
+    "inputSchema": {
+      "properties": {
+        "caps": {
+          "default": "",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "caps_request"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "the caps-request list: per task, each bit it asked for or was refused, pending / approved / rejected, how often, the refused request's kind and the task's reason. The operator sees every task; a task sees its own and those of the tasks it could `caps set`",
+    "inputSchema": {
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "caps_requests"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "grant a task the bits it asked for (or was refused): a `caps set` adding them to its current caps, nothing else changed. Without --caps, every pending bit of that task; --caps may also name a bit rejected earlier",
+    "inputSchema": {
+      "properties": {
+        "caps": {
+          "default": "",
+          "type": "string"
+        },
+        "task-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task-id"
+      ],
+      "type": "object"
+    },
+    "name": "caps_approve"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "refuse a task's pending request: nothing changes on the task, and the bit stays rejected -- later refusals of it are counted, never asked again (`caps approve --caps` still grants it). Without --caps, every pending bit of that task",
+    "inputSchema": {
+      "properties": {
+        "caps": {
+          "default": "",
+          "type": "string"
+        },
+        "task-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task-id"
+      ],
+      "type": "object"
+    },
+    "name": "caps_reject"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "readOnlyHint": true
     },

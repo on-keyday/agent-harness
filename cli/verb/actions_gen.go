@@ -208,6 +208,15 @@ type CapsAuditAction struct {
 	JSON bool
 }
 
+// CapsDecideAction is built by: caps approve, caps reject.
+type CapsDecideAction struct {
+	ActionMarker
+	// only these bits; omitted = every pending bit of the task
+	Caps   *protocol.Capability
+	TaskID string
+	Sub    string
+}
+
 // CapsReachAction is built by: caps reach.
 type CapsReachAction struct {
 	ActionMarker
@@ -218,6 +227,22 @@ type CapsReachAction struct {
 	// also draw the reached tasks in the creator tree, each named and marked with what reaches it
 	Tree   bool
 	TaskID string
+}
+
+// CapsRequestAction is built by: caps request.
+type CapsRequestAction struct {
+	ActionMarker
+	// the bits to ask for, comma-separated (same names as --caps on caps set); ask for the least that does…
+	Caps *protocol.Capability
+	// why, for the operator (at most 500 characters); shown as written by the task
+	Reason string
+}
+
+// CapsRequestsAction is built by: caps requests.
+type CapsRequestsAction struct {
+	ActionMarker
+	// one JSON document with every field, none elided
+	JSON bool
 }
 
 // CapsWhatIfAction is built by: caps what-if.
@@ -3959,6 +3984,123 @@ func init() {
 			}
 			return a, nil
 		},
+		"caps request\x00cli": func(b Bound) (Action, error) {
+			a := CapsRequestAction{}
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps request: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.Reason = b.Str("reason")
+			return a, nil
+		},
+		"caps requests\x00cli": func(b Bound) (Action, error) {
+			a := CapsRequestsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"caps requests\x00tui": func(b Bound) (Action, error) {
+			a := CapsRequestsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"caps requests\x00webui": func(b Bound) (Action, error) {
+			a := CapsRequestsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"caps approve\x00cli": func(b Bound) (Action, error) {
+			a := CapsDecideAction{}
+			a.Sub = "approve"
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			return a, nil
+		},
+		"caps approve\x00tui": func(b Bound) (Action, error) {
+			a := CapsDecideAction{}
+			a.Sub = "approve"
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			return a, nil
+		},
+		"caps approve\x00webui": func(b Bound) (Action, error) {
+			a := CapsDecideAction{}
+			a.Sub = "approve"
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			return a, nil
+		},
+		"caps reject\x00cli": func(b Bound) (Action, error) {
+			a := CapsDecideAction{}
+			a.Sub = "reject"
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps reject: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			return a, nil
+		},
+		"caps reject\x00tui": func(b Bound) (Action, error) {
+			a := CapsDecideAction{}
+			a.Sub = "reject"
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps reject: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			return a, nil
+		},
+		"caps reject\x00webui": func(b Bound) (Action, error) {
+			a := CapsDecideAction{}
+			a.Sub = "reject"
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("caps reject: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			return a, nil
+		},
 		"caps audit\x00cli": func(b Bound) (Action, error) {
 			a := CapsAuditAction{}
 			a.All = b.Bool("all")
@@ -7010,6 +7152,10 @@ const (
 	CmdRepo                   = "repo"
 	CmdDisplay                = "display"
 	CmdCapsSet                = "caps set"
+	CmdCapsRequest            = "caps request"
+	CmdCapsRequests           = "caps requests"
+	CmdCapsApprove            = "caps approve"
+	CmdCapsReject             = "caps reject"
 	CmdCapsAudit              = "caps audit"
 	CmdCapsReach              = "caps reach"
 	CmdCapsWhatIf             = "caps what-if"
@@ -7086,6 +7232,7 @@ const (
 	KindSend           = "send"
 	KindSessionNew     = "session-new"
 	SubApply           = "apply"
+	SubApprove         = "approve"
 	SubArchive         = "archive"
 	SubArchives        = "archives"
 	SubArm             = "arm"
@@ -7125,6 +7272,7 @@ const (
 	SubRead            = "read"
 	SubReconnect       = "reconnect"
 	SubRefresh         = "refresh"
+	SubReject          = "reject"
 	SubRekey           = "rekey"
 	SubReopen          = "reopen"
 	SubRepo            = "repo"
@@ -9362,6 +9510,90 @@ func ParseCmdCapsSet(sf Surface, args []string, ctx map[string]string) (SetCapsA
 	return a, nil
 }
 
+func ParseCmdCapsRequest(sf Surface, args []string, ctx map[string]string) (CapsRequestAction, error) {
+	var zero CapsRequestAction
+	sp, ok := Lookup("caps", "request")
+	if !ok {
+		return zero, fmt.Errorf("caps request: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(CapsRequestAction)
+	return a, nil
+}
+
+func ParseCmdCapsRequests(sf Surface, args []string, ctx map[string]string) (CapsRequestsAction, error) {
+	var zero CapsRequestsAction
+	sp, ok := Lookup("caps", "requests")
+	if !ok {
+		return zero, fmt.Errorf("caps requests: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(CapsRequestsAction)
+	return a, nil
+}
+
+func ParseCmdCapsApprove(sf Surface, args []string, ctx map[string]string) (CapsDecideAction, error) {
+	var zero CapsDecideAction
+	sp, ok := Lookup("caps", "approve")
+	if !ok {
+		return zero, fmt.Errorf("caps approve: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(CapsDecideAction)
+	return a, nil
+}
+
+func ParseCmdCapsReject(sf Surface, args []string, ctx map[string]string) (CapsDecideAction, error) {
+	var zero CapsDecideAction
+	sp, ok := Lookup("caps", "reject")
+	if !ok {
+		return zero, fmt.Errorf("caps reject: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(CapsDecideAction)
+	return a, nil
+}
+
 func ParseCmdCapsAudit(sf Surface, args []string, ctx map[string]string) (CapsAuditAction, error) {
 	var zero CapsAuditAction
 	sp, ok := Lookup("caps", "audit")
@@ -10971,6 +11203,14 @@ type CLIDispatch[R any] interface {
 	Restore(RestoreAction) R
 	// caps set
 	CapsSet(SetCapsAction) R
+	// caps request
+	CapsRequest(CapsRequestAction) R
+	// caps requests
+	CapsRequests(CapsRequestsAction) R
+	// caps approve
+	CapsApprove(CapsDecideAction) R
+	// caps reject
+	CapsReject(CapsDecideAction) R
 	// caps audit
 	CapsAudit(CapsAuditAction) R
 	// caps reach
@@ -11626,6 +11866,30 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.CapsSet(a), true, nil
+	case CmdCapsRequest:
+		a, perr := ParseCmdCapsRequest(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.CapsRequest(a), true, nil
+	case CmdCapsRequests:
+		a, perr := ParseCmdCapsRequests(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.CapsRequests(a), true, nil
+	case CmdCapsApprove:
+		a, perr := ParseCmdCapsApprove(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.CapsApprove(a), true, nil
+	case CmdCapsReject:
+		a, perr := ParseCmdCapsReject(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.CapsReject(a), true, nil
 	case CmdCapsAudit:
 		a, perr := ParseCmdCapsAudit(CLI, args, ctx)
 		if perr != nil {
@@ -12265,6 +12529,17 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.Restore(a), true
 	case SetCapsAction:
 		return h.CapsSet(a), true
+	case CapsRequestAction:
+		return h.CapsRequest(a), true
+	case CapsRequestsAction:
+		return h.CapsRequests(a), true
+	case CapsDecideAction:
+		switch a.Sub {
+		case "approve":
+			return h.CapsApprove(a), true
+		case "reject":
+			return h.CapsReject(a), true
+		}
 	case CapsAuditAction:
 		return h.CapsAudit(a), true
 	case CapsReachAction:
@@ -12924,6 +13199,30 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdCapsRequest:
+			a, perr := ParseCmdCapsRequest(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdCapsRequests:
+			a, perr := ParseCmdCapsRequests(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdCapsApprove:
+			a, perr := ParseCmdCapsApprove(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdCapsReject:
+			a, perr := ParseCmdCapsReject(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdCapsAudit:
 			a, perr := ParseCmdCapsAudit(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -13452,6 +13751,12 @@ type TUIDispatch[R any] interface {
 	Display(ScreenAction) R
 	// caps set
 	CapsSet(SetCapsAction) R
+	// caps requests
+	CapsRequests(CapsRequestsAction) R
+	// caps approve
+	CapsApprove(CapsDecideAction) R
+	// caps reject
+	CapsReject(CapsDecideAction) R
 	// caps audit
 	CapsAudit(CapsAuditAction) R
 	// caps reach
@@ -13961,6 +14266,24 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.CapsSet(a), true, nil
+	case CmdCapsRequests:
+		a, perr := ParseCmdCapsRequests(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.CapsRequests(a), true, nil
+	case CmdCapsApprove:
+		a, perr := ParseCmdCapsApprove(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.CapsApprove(a), true, nil
+	case CmdCapsReject:
+		a, perr := ParseCmdCapsReject(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.CapsReject(a), true, nil
 	case CmdCapsAudit:
 		a, perr := ParseCmdCapsAudit(TUI, args, ctx)
 		if perr != nil {
@@ -14464,6 +14787,15 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		}
 	case SetCapsAction:
 		return h.CapsSet(a), true
+	case CapsRequestsAction:
+		return h.CapsRequests(a), true
+	case CapsDecideAction:
+		switch a.Sub {
+		case "approve":
+			return h.CapsApprove(a), true
+		case "reject":
+			return h.CapsReject(a), true
+		}
 	case CapsAuditAction:
 		return h.CapsAudit(a), true
 	case CapsReachAction:
@@ -14974,6 +15306,24 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdCapsSet:
 			a, perr := ParseCmdCapsSet(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdCapsRequests:
+			a, perr := ParseCmdCapsRequests(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdCapsApprove:
+			a, perr := ParseCmdCapsApprove(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdCapsReject:
+			a, perr := ParseCmdCapsReject(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

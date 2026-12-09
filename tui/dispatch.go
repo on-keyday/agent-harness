@@ -1458,6 +1458,26 @@ func (h tuiVerbs) IssueShow(v verb.IssueShowAction) tea.Cmd {
 	})
 }
 
+// --- Caps requests (docs/superpowers/specs/2026-12-10-caps-request-design.md) ---
+//
+// Through the long-lived client, as the issue verbs. `caps request` is CLI
+// only: this program speaks as the operator, who has nothing to ask for.
+
+func (h tuiVerbs) CapsRequests(v verb.CapsRequestsAction) tea.Cmd {
+	return h.recordCmd("caps requests", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.CapsRequestsWith(ctx, c, v.JSON, out)
+	})
+}
+
+func (h tuiVerbs) capsDecide(verbName string, v verb.CapsDecideAction) tea.Cmd {
+	return h.recordCmd(verbName, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.CapsDecideWith(ctx, c, v, out)
+	})
+}
+
+func (h tuiVerbs) CapsApprove(v verb.CapsDecideAction) tea.Cmd { return h.capsDecide("caps approve", v) }
+func (h tuiVerbs) CapsReject(v verb.CapsDecideAction) tea.Cmd  { return h.capsDecide("caps reject", v) }
+
 // --- Credentials (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
 //
 // The command line reaches cli's credential functions through the long-lived
