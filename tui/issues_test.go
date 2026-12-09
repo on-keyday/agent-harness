@@ -148,6 +148,8 @@ func TestIssueDecideFormSubmitsProposalAndText(t *testing.T) {
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // deadline (default 1h)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // task (empty: a new task)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // conv
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // agent (empty: the issue's)
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // args (empty: none)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // deliver (default commit)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // authority
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // action (start a task)
@@ -221,8 +223,9 @@ func TestIssueDecideSubmitGoesThroughTheVerb(t *testing.T) {
 	a := issuesApp(t, issueFixRow(1, "x", protocol.IssueState_Open, protocol.IssueCloseReason_None))
 	m, _ := a.Update(IssueShowMsg{ID: "01010101", Purpose: issueFormDecide, Detail: issueFixDetail(1, "retry it")})
 	a = m.(*App)
-	// proposal → text → deadline → task → conv → deliver → authority → action → submit
+	// proposal → text → deadline → task → conv → agent → args → deliver → authority → action → submit
 	a = press(t, a, tea.KeyMsg{Type: tea.KeyRight}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
+		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
 		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
 		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
 	if a.issueForm.IsOpen() {

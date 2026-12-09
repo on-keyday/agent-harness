@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/google/shlex"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -53,6 +54,7 @@ const (
 	issueLblTask      = "task"
 	issueLblConv      = "conv"
 	issueLblDeliver   = "deliver"
+	issueLblArgs      = "args"
 	issueNewProposals = 3 // proposal rows of the new-issue form; more through `issue propose`
 )
 
@@ -209,6 +211,15 @@ func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority, t
 	m.text(issueLblDeadline, "1h", 32, "1h")
 	m.text(issueLblTask, "empty: a new task; an ended task's id (or prefix): resume it", 32, "")
 	m.rows = append(m.rows, issueFormRow{kind: issueRowConversation, label: issueLblConv})
+	// The run's agent and its args, for this decision only: `--agent` and
+	// `--agent-arg`. Empty agent keeps the issue's (with a task named and no
+	// issue agent, the task's recorded one).
+	issueAgent := string(d.Agent)
+	if issueAgent == "" {
+		issueAgent = "none: a resumed task's own"
+	}
+	m.text(issueLblAgent, "empty: the issue's agent ("+issueAgent+")", 64, "")
+	m.text(issueLblArgs, "agent args for this run, shell-quoted (e.g. --model o3)", 0, "")
 	m.rows = append(m.rows, issueFormRow{kind: issueRowDeliver, label: issueLblDeliver})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowAuthority, label: issueLblAuth})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowMode, label: issueLblMode})
@@ -365,7 +376,13 @@ func (m *IssueFormModel) Check() error {
 			if strings.TrimSpace(m.value(issueLblTask)) != "" || m.conv {
 				return errors.New("a drop starts no task: empty the task row and turn conv off")
 			}
+			if strings.TrimSpace(m.value(issueLblAgent)) != "" || strings.TrimSpace(m.value(issueLblArgs)) != "" {
+				return errors.New("a drop starts no task: empty the agent and args rows")
+			}
 			return nil
+		}
+		if _, err := m.agentArgs(); err != nil {
+			return err
 		}
 		if m.pick < 0 && strings.TrimSpace(m.value(issueLblText)) == "" {
 			return errors.New("pick a proposal or type text: a decision that names nothing starts nothing")
@@ -409,6 +426,20 @@ func (m *IssueFormModel) deadline() (time.Duration, error) {
 		return 0, fmt.Errorf("deadline %s: a duration cannot be negative", s)
 	}
 	return d, nil
+}
+
+// agentArgs reads the decision form's args row, split as the TUI's command line
+// and its session forms split (shlex); nil when empty.
+func (m *IssueFormModel) agentArgs() ([]string, error) {
+	raw := strings.TrimSpace(m.value(issueLblArgs))
+	if raw == "" {
+		return nil, nil
+	}
+	args, err := shlex.Split(raw)
+	if err != nil {
+		return nil, fmt.Errorf("args: %v", err)
+	}
+	return args, nil
 }
 
 // NewAction is the new-issue form as the verb `issue new` parses it.
@@ -468,6 +499,8 @@ func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
 	}
 	deliver := m.deliver
 	o.Deliver = &deliver
+	o.Agent = strings.TrimSpace(m.value(issueLblAgent))
+	o.AgentArgs, _ = m.agentArgs()
 	if m.pick >= 0 {
 		o.Proposal, o.ProposalPresent = m.pick, true
 	}
