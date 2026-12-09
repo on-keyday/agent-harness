@@ -70,7 +70,9 @@ export async function launch(bin) {
   const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
     "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-dev-shm-usage", "about:blank"];
   if (process.env.CHROME_NO_SANDBOX === "1") args.unshift("--no-sandbox");
-  const proc = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+  // detached = its own process group, so close() can kill the helper
+  // processes (renderer, network service) with the browser.
+  const proc = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
   const ws = await new Promise((ok, fail) => {
     let buf = "";
     const timer = setTimeout(() => fail(new Error(`no DevTools URL in 15s; stderr:\n${buf}`)), 15000);
@@ -82,7 +84,15 @@ export async function launch(bin) {
     proc.on("exit", (code) => { clearTimeout(timer); fail(new Error(`browser exited ${code}; stderr:\n${buf}`)); });
   });
   proc.stderr.resume();
-  const close = () => { proc.kill("SIGKILL"); rmSync(profile, { recursive: true, force: true }); };
+  // The profile is removed only after the whole group is dead: a helper that
+  // outlives the browser writes its cache index into it and the directory
+  // leaks (measured: 1 of 2 profiles left with only proc.kill on the browser).
+  const exited = new Promise((ok) => proc.once("exit", ok));
+  const close = async () => {
+    try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); }
+    await exited;
+    rmSync(profile, { recursive: true, force: true });
+  };
   return { ws, close };
 }
 
@@ -159,7 +169,7 @@ export async function check(pageUrl, bin) {
       violationCount: results.reduce((n, r) => n + r.violations.length, 0), results };
   } finally {
     c?.close();
-    browser.close();
+    await browser.close();
   }
 }
 
