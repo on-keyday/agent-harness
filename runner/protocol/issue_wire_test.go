@@ -13,11 +13,32 @@ func TestIssueRequestsRoundTrip(t *testing.T) {
 		in.SetAgentPresent(true)
 		in.SetAgentProfile([]byte("claude"))
 		in.BodyStreamId = 7
+		short := len(in.MustAppend(nil))
+		in.SetAgentArgsPresent(true)
+		in.SetAgentArgs(AgentArgsFromStrings([]string{"-x"}))
+		raw := in.MustAppend(nil)
+		if len(raw) != short+2+2+2 { // count, one arg's length, "-x"
+			t.Errorf("agent args cost %d bytes, want 6", len(raw)-short)
+		}
 		var out IssueNewRequest
+		if err := out.DecodeExact(raw); err != nil {
+			t.Fatal(err)
+		}
+		if !out.RepoPresent() || string(*out.RepoPath()) != "/r" || string(*out.AgentProfile()) != "claude" || out.BodyStreamId != 7 ||
+			!out.AgentArgsPresent() || out.AgentArgs().AsStrings()[0] != "-x" {
+			t.Errorf("round-trip = %+v", out)
+		}
+	})
+
+	t.Run("edit carries an agent-args list last; present and empty is a clear", func(t *testing.T) {
+		in := IssueEditRequest{Id: id, BodyStreamId: 3}
+		in.SetAgentArgsPresent(true)
+		in.SetAgentArgs(AgentArgs{})
+		var out IssueEditRequest
 		if err := out.DecodeExact(in.MustAppend(nil)); err != nil {
 			t.Fatal(err)
 		}
-		if !out.RepoPresent() || string(*out.RepoPath()) != "/r" || string(*out.AgentProfile()) != "claude" || out.BodyStreamId != 7 {
+		if !out.AgentArgsPresent() || len(out.AgentArgs().AsStrings()) != 0 || out.BodyStreamId != 3 {
 			t.Errorf("round-trip = %+v", out)
 		}
 	})
@@ -136,6 +157,7 @@ func TestIssueDetailRoundTrip(t *testing.T) {
 	var d IssueDetail
 	d.Row.IssueState = IssueState_Running
 	d.SetAgent([]byte("claude"))
+	d.AgentArgs = AgentArgsFromStrings([]string{"--model", "o3"})
 	d.SetBody([]byte("the body"))
 	var p IssueProposal
 	p.SetText([]byte("retry with backoff"))
@@ -162,7 +184,8 @@ func TestIssueDetailRoundTrip(t *testing.T) {
 	if got.Row.IssueState != IssueState_Running || string(got.Body) != "the body" || len(got.Proposals) != 1 ||
 		!got.DecisionPresent() || got.Decision().At != 11 || len(got.History) != 1 || got.History[0].Kind != IssueHistoryKind_Decided ||
 		string(got.Decision().Agent) != "codex" || got.Decision().AgentArgs.AsStrings()[0] != "-x" ||
-		string(got.History[0].Agent) != "codex" || got.History[0].AgentArgs.AsStrings()[0] != "-x" {
+		string(got.History[0].Agent) != "codex" || got.History[0].AgentArgs.AsStrings()[0] != "-x" ||
+		got.AgentArgs.AsStrings()[1] != "o3" {
 		t.Errorf("detail round-trip = %+v", got)
 	}
 }

@@ -7236,10 +7236,14 @@ format IssueBody:
     proposals_len :u8
     proposals :[proposals_len]IssueText
 
+# agent_args_present = 1: the issue's agent args (as `session new --agent-arg`),
+# what its decisions run the issue's agent with unless a decision names its own.
+# Last, so a reader of the older layout stops before it.
 format IssueNewRequest:
     repo_present :u1
     agent_present :u1
-    reserved :u6
+    agent_args_present :u1
+    reserved :u5
     if repo_present == 1:
         repo_path_len :u16
         repo_path :[repo_path_len]u8
@@ -7247,12 +7251,17 @@ format IssueNewRequest:
         agent_profile_len :u8
         agent_profile :[agent_profile_len]u8
     body_stream_id :u64     # an IssueBody; title is required on a new issue
+    if agent_args_present == 1:
+        agent_args :AgentArgs
 
+# agent_args_present = 1 replaces the issue's whole agent-args list (an empty
+# list clears it); 0 keeps it. Last, as in IssueNewRequest.
 format IssueEditRequest:
     id :IssueID
     repo_present :u1
     agent_present :u1
-    reserved :u6
+    agent_args_present :u1
+    reserved :u5
     if repo_present == 1:
         repo_path_len :u16
         repo_path :[repo_path_len]u8
@@ -7260,6 +7269,8 @@ format IssueEditRequest:
         agent_profile_len :u8
         agent_profile :[agent_profile_len]u8
     body_stream_id :u64     # an IssueBody (title / body only); 0 = none
+    if agent_args_present == 1:
+        agent_args :AgentArgs
 
 format IssueProposeRequest:
     id :IssueID
@@ -7442,6 +7453,9 @@ format IssueDetail:
     task_ids :[task_ids_len]TaskID
     history_len :u8
     history :[history_len]IssueHistoryEntry
+    # Appended: the issue's own agent args (IssueNewRequest.agent_args), empty
+    # when it has none.
+    agent_args :AgentArgs
 
 # Published on issues.status whenever an issue is filed, changed, started,
 # closed or removed (kind is always issue_changed). A removed issue is told as
