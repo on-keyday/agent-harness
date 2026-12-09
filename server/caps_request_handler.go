@@ -352,7 +352,6 @@ func capsRequestPendingCount(pending protocol.Capability) uint8 {
 	return uint8(n)
 }
 
-
 // capsRequestChanged publishes a task's entries changing on
 // caps_requests.status, to the subscribers whose list shows that task.
 func (s *Server) capsRequestChanged(taskHex string) {

@@ -342,12 +342,12 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	protocol.TaskControlKind_CapsRequest:     NeedNone,
 	protocol.TaskControlKind_CapsRequestList: NeedNone,
 
-	protocol.TaskControlKind_SetCaps:    NeedIdentity,
+	protocol.TaskControlKind_SetCaps: NeedIdentity,
 	// Deciding is a caps set (D9): the operator, or a task that could caps-set
 	// the asker (gate.Principal.RequireRegrant).
 	protocol.TaskControlKind_CapsRequestDecide: NeedIdentity,
-	protocol.TaskControlKind_SetParent:  NeedIdentity,
-	protocol.TaskControlKind_TaskRename: NeedIdentity,
+	protocol.TaskControlKind_SetParent:         NeedIdentity,
+	protocol.TaskControlKind_TaskRename:        NeedIdentity,
 }
 
 func same(id ClauseID, c protocol.Capability) Clause { return Clause{ID: id, AnyOf: c, Report: c} }

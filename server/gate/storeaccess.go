@@ -223,8 +223,8 @@ var ReadHelperCallers = map[string][]string{
 	// The Facts implementation: the gate calls it through the gate.Facts
 	// interface, which the call graph does not attribute, so an entry with
 	// no callers forbids every direct call from the server.
-	"gate_facts.go:LiveRecord":           {},
-	"gate_facts.go:Children":             {},
+	"gate_facts.go:LiveRecord": {},
+	"gate_facts.go:Children":   {},
 	// caps_request_handler.go:capsRequestDecide and capsRequestForget answer
 	// no_such_task for an id the store does not hold before they ask
 	// RequireRegrant, as caps set does;
