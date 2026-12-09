@@ -1469,14 +1469,24 @@ func (h tuiVerbs) CapsRequests(v verb.CapsRequestsAction) tea.Cmd {
 	})
 }
 
+// capsForget is `caps requests --forget` for the modal's f key, through the
+// verb's own function: the list re-reads on the result, as after a decision.
+func (h tuiVerbs) capsForget(v verb.CapsRequestsAction) tea.Cmd {
+	return h.recordCmd("caps forget", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.CapsRequestsWith(ctx, c, v, out)
+	})
+}
+
 func (h tuiVerbs) capsDecide(verbName string, v verb.CapsDecideAction) tea.Cmd {
 	return h.recordCmd(verbName, func(ctx context.Context, c *cli.Client, out io.Writer) error {
 		return cli.CapsDecideWith(ctx, c, v, out)
 	})
 }
 
-func (h tuiVerbs) CapsApprove(v verb.CapsDecideAction) tea.Cmd { return h.capsDecide("caps approve", v) }
-func (h tuiVerbs) CapsReject(v verb.CapsDecideAction) tea.Cmd  { return h.capsDecide("caps reject", v) }
+func (h tuiVerbs) CapsApprove(v verb.CapsDecideAction) tea.Cmd {
+	return h.capsDecide("caps approve", v)
+}
+func (h tuiVerbs) CapsReject(v verb.CapsDecideAction) tea.Cmd { return h.capsDecide("caps reject", v) }
 
 // --- Credentials (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
 //

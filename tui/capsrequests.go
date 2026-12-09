@@ -17,15 +17,20 @@ import (
 
 // CapsRequestsModel is the caps-request modal (J): one row per (task, bit) of
 // `caps requests`, pending first (docs/superpowers/specs/2026-12-10-caps-request-design.md).
-// a approves the selected bit, A every pending bit of the selected task, x
-// rejects the selected bit, d shows the row with the task's reason. The
-// approval is the server's caps set: it adds the bit and changes nothing else.
+// Pending entries only unless v shows the decided ones too (`caps requests
+// --all`). a approves the selected bit, A every pending bit of the selected
+// task, x rejects the selected bit, f forgets it (any state: the next refusal
+// asks again), d shows the row with the task's reason. The approval is the
+// server's caps set: it adds the bit and changes nothing else.
 type CapsRequestsModel struct {
 	table table.Model
 	open  bool
 	w, h  int
-	// rows[i] is the full row for table row i, mirrored for the keys.
+	// all is every entry of the last list; rows[i] the full row for table
+	// row i (the shown ones), mirrored for the keys.
+	all     []protocol.CapsRequestRow
 	rows    []protocol.CapsRequestRow
+	showAll bool
 	dropped uint32
 	now     func() time.Time
 }
@@ -71,16 +76,27 @@ func (m *CapsRequestsModel) SetSize(w, h int) {
 // SetEntries takes a list answer, ordered as `caps requests` prints it: tasks
 // with pending bits first.
 func (m *CapsRequestsModel) SetEntries(rs []protocol.CapsRequestRow, dropped uint32) {
+	m.all = rs
+	m.dropped = dropped
+	m.reshow()
+}
+
+// ToggleAll switches between the pending entries and every entry.
+func (m *CapsRequestsModel) ToggleAll() {
+	m.showAll = !m.showAll
+	m.reshow()
+}
+
+func (m *CapsRequestsModel) reshow() {
 	m.rows = m.rows[:0]
-	for _, g := range cli.CapsRequestsByTask(rs) {
+	for _, g := range cli.CapsRequestsByTask(cli.CapsRequestShown(m.all, m.showAll)) {
 		m.rows = append(m.rows, g.Rows...)
 	}
-	m.dropped = dropped
 	m.rebuild()
 }
 
 // Pending is how many entries are pending: the header's count.
-func (m *CapsRequestsModel) Pending() int { return cli.CapsRequestPendingCount(m.rows) }
+func (m *CapsRequestsModel) Pending() int { return cli.CapsRequestPendingCount(m.all) }
 
 func (m *CapsRequestsModel) rebuild() {
 	rows := make([]table.Row, 0, len(m.rows))
@@ -119,11 +135,20 @@ func (m CapsRequestsModel) Update(msg tea.Msg) (CapsRequestsModel, tea.Cmd) {
 
 // ModalView is the box: the counts, the table, the keys.
 func (m *CapsRequestsModel) ModalView() string {
-	foot := "a approve bit · A approve task's pending · x reject bit · d detail · esc close"
-	head := FocusedStyle.Render("Caps requests") + MutedStyle.Render(fmt.Sprintf("  %d pending · %d dropped (list full)", m.Pending(), m.dropped))
+	view := "v all"
+	if m.showAll {
+		view = "v pending only"
+	}
+	foot := "a approve bit · A approve task's pending · x reject bit · f forget bit · " + view + " · d detail · esc close"
+	counts := strings.Replace(cli.CapsRequestCountsLine(m.all, m.dropped, m.showAll), "--all lists them", "v lists them", 1)
+	head := FocusedStyle.Render("Caps requests") + MutedStyle.Render("  "+counts)
 	body := head + "\n" + m.table.View() + "\n" + MutedStyle.Render(foot)
 	if len(m.rows) == 0 {
-		body = head + "\n" + MutedStyle.Render("no caps requests: a task's refusals and `caps request` land here") + "\n" + MutedStyle.Render(foot)
+		empty := "no pending caps requests: a task's refusals and `caps request` land here"
+		if m.showAll {
+			empty = "no caps requests: a task's refusals and `caps request` land here"
+		}
+		body = head + "\n" + MutedStyle.Render(empty) + "\n" + MutedStyle.Render(foot)
 	}
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(body)
 }
@@ -143,6 +168,9 @@ func capsRequestDetail(r protocol.CapsRequestRow, now time.Time) string {
 	fmt.Fprintf(&b, "first:    %s\n", cli.IssueAgo(r.FirstAt, now))
 	fmt.Fprintf(&b, "last:     %s\n", cli.IssueAgo(r.LastAt, now))
 	fmt.Fprintf(&b, "dropped:  %d (this task's, past its pending bound)\n", r.TaskDropped)
+	if e := cli.CapsRequestExpiry(r, now); e != "" {
+		fmt.Fprintf(&b, "kept:     %s\n", e)
+	}
 	if len(r.Reason) == 0 {
 		b.WriteString("reason:   (none given)\n")
 	} else {
@@ -247,6 +275,17 @@ func (a *App) inCapsRequestsModal(msg tea.KeyMsg) tea.Cmd {
 			return tuiVerbs{a}.CapsApprove(v)
 		}
 		return tuiVerbs{a}.CapsReject(v)
+	case "v":
+		a.capsRequests.ToggleAll()
+		return nil
+	case "f":
+		r := a.capsRequests.Selected()
+		if r == nil {
+			a.cmdresult.Append(WarnStyle.Render("caps requests: no row selected"))
+			return nil
+		}
+		bit := r.Bit
+		return tuiVerbs{a}.capsForget(verb.CapsRequestsAction{Forget: hex.EncodeToString(r.TaskId.Id[:]), Need: &bit})
 	case "d":
 		if r := a.capsRequests.Selected(); r != nil {
 			a.detail.OpenWrapped("Caps request", strings.TrimRight(capsRequestDetail(*r, time.Now()), "\n"))

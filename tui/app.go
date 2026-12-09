@@ -64,12 +64,12 @@ type App struct {
 	// capsRequests is the caps-request modal (J); the capsReq* flags are its
 	// list's one-in-flight state (requestCapsRequestList), and capsReqKnown
 	// says a list has answered, so the header prints a count, 0 included.
-	capsRequests                                                   CapsRequestsModel
+	capsRequests                                                 CapsRequestsModel
 	capsReqInFlight, capsReqPending, capsReqWarned, capsReqKnown bool
-	notify                                               NotifyModel
-	cmdresult                                            CmdResultModel
-	cmdline                                              textinput.Model
-	cmdHistory                                           []string
+	notify                                                       NotifyModel
+	cmdresult                                                    CmdResultModel
+	cmdline                                                      textinput.Model
+	cmdHistory                                                   []string
 	// cmdHistoryIndex is -1 while editing a fresh command; otherwise it points
 	// at cmdHistory while Up/Down is browsing prior entries.
 	cmdHistoryIndex int
@@ -1343,7 +1343,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, tea.Batch(a.requestIssueList(), a.refreshSnapshot())
 		}
 		// An approval changed a task's caps (the snapshot) and the list.
-		if (msg.Verb == "caps approve" || msg.Verb == "caps reject") && a.client != nil {
+		if (msg.Verb == "caps approve" || msg.Verb == "caps reject" || msg.Verb == "caps forget" || msg.Verb == "caps requests") && a.client != nil {
 			return a, tea.Batch(a.requestCapsRequestList(), a.refreshSnapshot())
 		}
 		return a, nil

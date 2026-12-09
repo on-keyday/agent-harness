@@ -471,7 +471,7 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.IdleWatchers}, Scope: scopeGlobal, Do: (*App).onIdleWatchers, Short: "I watchers", Long: "armed await-idle watchers (x kills the selected row)"},
 	{Keys: []string{mainKeys.CapsAudit}, Scope: scopeGlobal, Do: (*App).onCapsAudit, Short: "i caps audit", Long: "who holds which capability (enter expands / opens re-grant, a ended, e empty bits)"},
 	{Keys: []string{mainKeys.CapsRequests}, Scope: scopeGlobal, Do: (*App).onCapsRequests, Short: "J caps requests",
-		Long: "the caps-request list (modal): bits tasks asked for or were refused. a approves the selected bit (a caps set adding it, nothing else), A every pending bit of that task, x rejects it, d detail with the task's reason"},
+		Long: "the caps-request list (modal): pending bits tasks asked for or were refused (v adds the approved and rejected ones). a approves the selected bit (a caps set adding it, nothing else), A every pending bit of that task, x rejects it, f forgets it in any state (the next refusal asks again), d detail with the task's reason"},
 	{Keys: []string{mainKeys.Issues}, Scope: scopeGlobal, Do: (*App).onIssues, Short: "Y issues",
 		Long: "the issue list (modal): file one (N), decide one (enter: pick a proposal and/or type text — this STARTS a task), edit (E), propose (p), close (c), reopen (r), delete (x), detail (d)"},
 	{Keys: []string{mainKeys.Help}, Scope: scopeGlobal, Long: "this key list"},
