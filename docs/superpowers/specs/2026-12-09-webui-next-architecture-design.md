@@ -908,3 +908,38 @@ IA 設計書は、この repo に `docs/superpowers/specs/2026-12-09-webui-next-
 | A20 | `cmdline.js` の `overview` の出力の文字列 | 入れ替えの commit で直す | 入れ替えの commit を作る人(§11.4) |
 | — | IA §8.2: 390px で soft keyboard が開いている間は、下部 nav を隠す | 未着手。IA の該当行には決定の状態が書かれておらず、端末の画面と組み合わせないと確かめられない | kernel の担当。phase 1 で session が端末を置くときに、shell 側を合わせて入れる |
 | — | IA N8(PROPOSED): 1280px のコマンドの常駐バー | 未着手。PROPOSED なので変えない | operator が決めた後、kernel(枠)と tasks(中身) |
+
+### 17.5 単位の層: 他の画面の上に出す dialog の置き場(A24、2026-12-09 追記)
+
+| # | 本書の記述 | 実際の制約(根拠) | 実装でしたこと |
+|---|---|---|---|
+| A24 | §4.6 の intent は「別の単位の dialog を開く」呼び出しを含む。しかし、その dialog を描く場所を決めていない | 単位の component が描かれるのは、その view が route のときだけである(`kernel/shell.js` の `ViewHost`)。`DialogHost` が描くのは `askConfirm` / `askText` の待ち行列だけである。`next/` は DOM を手で作らず(§9.1)、mount の場所は `#root` しか無い。そのため、tasks の詳細や command line から呼ばれる manage の dialog(再付与・親タスク変更・名前・action 実行・Resume…、runner picker。台帳の T-046〜T-049、M-035、M-049〜M-052)と、session の preview / grid / watch を、単位の側では描けなかった(manage からの要望) | 下の「API」のとおり |
+
+**API(1 つ)**: `registerLayer(unit, Component)`(`kernel/layers.js`)。
+
+- 呼び出し: 単位の `register()` から。`registerView` / `provide` / `contribute` と同じ時と場所である。
+  - 「`index.js` が layers の配列を export し、shell が mount する」形は採らなかった。§3 は `index.js` の export を `register()` だけと定めている。全ての登録を同じ場所に置くためである。
+- 数: 単位ごとに 1 つ。`LAYER_UNITS` は tasks / session / manage / data で、2 度目の登録は throw する。単位は自分の dialog を全部、その 1 つの component の中に組む。開閉の state は単位が持ち、単位の intent が開く。
+- mount: shell が、route に関わらず常に mount する。順序は `LAYER_UNITS` の順で、`DialogHost` の前に置く。
+- 検査: structure_test の L1。第 1 引数は文字列 literal で、呼ぶファイルの単位と一致しなければならない。別の単位の層を登録する probe で落ちることを確かめた。`layers_test` は単位の制限・1 回だけ・順序を検査する。
+
+**重なり、閉じ方、フォーカス**(`kit/dialog.js` と `kit/dialog_stack.js`):
+
+- 重なり: 層が画面の上に描くものは kit の `Dialog`(`showModal`)にする。browser の top layer に、開いた順で積まれ、新しいものが上になる。単位の dialog から出した `askConfirm` は、その上に出る。
+- Esc: browser は cancel を一番上の modal にだけ送る。そのため、閉じるのは新しいものから 1 つずつである。
+- 戻る: dialog を開くと、同じ URL の history entry(`{kitDialog: n}`。fragment は変えないので `psk=` は残る)を 1 つ積む。browser の戻るは一番新しい dialog を閉じ、`onClose("back")` を呼ぶ。route の変更(fragment の変更。token の無い entry)は、開いている dialog を全部閉じる。Chromium は fragment の変更で `popstate` を出すことを実測で確かめた。✕・Esc・操作で閉じたときは、自分の entry を `history.back()` で取り除く。
+- フォーカス: 開いたときに focus を持っていた要素へ、閉じたときに戻す。開いたまま取り除かれた dialog(解決した `askConfirm`)でも戻す。
+  - 戻すのは 1 task 後にした。Preact は node を外す前に cleanup を走らせるので、その時点では外す dialog がまだ一番上で、下の要素は inert である。
+  - kit `Button` は、`onClick` の Promise が解決するまで `disabled` にしていた。これを `aria-disabled` + `aria-busy` に変えた(2 度目の click は従来どおり無視する)。`disabled` の button は focus を `<body>` に落とす。そのため、その button が開いた `askConfirm` が `<body>` を戻り先として覚え、閉じると focus がどこにも無かった。390px での実測で見つけた。
+
+**検証**(dummy-harness、390px、試験用の層を manage として登録し、page から `provide("manage", "openRegrant", …)`):
+
+| 操作 | 結果(2 回とも同じ) |
+|---|---|
+| `›_` に focus して `openRegrant` | view は `tasks` のまま、fragment は `#psk=…` のまま。dialog は 390×200 で下端に付く。`layoutReport` の違反 0、44px 未満 0 |
+| Esc / 戻る / ✕ | 閉じる。focus は `›_`、`history.state` は `null`、view は `tasks` |
+| dialog から `askConfirm` | 2 枚に重なる。Esc 1 回目で確認だけが閉じ、focus は「確認を出す」に戻る。2 回目で dialog が閉じ、focus は `›_` |
+| 確認が出ている間に、もう一度押す | 確認は 1 つだけ(`askConfirm` の呼び出しは増えない) |
+| 開いたまま route を `board` へ | dialog は `back` として閉じ、view は `board` |
+
+既知の制約: modal が開いている間、それより下の要素は inert になる。そのため kit の notice(`#root` の中にある)は見えるが押せない。dialog の中から出た notice が押せないのは、この制約による。
