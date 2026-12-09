@@ -55,6 +55,11 @@ partial/failed run do not mean that the whole suite passed.
   subscriptions/membership/contacts, agent base reach and peer scope.
 - Idle/progress watcher sink requirements, visibility, ownership and progress
   writes/clears.
+- Issue decide (`issue`): the filer of an issue, and a child it started holding
+  `issue_decide` through its delegation bound, are both refused (D21). Without
+  a delegation bound the child is started but cannot decide at all. The
+  baseline has no issues, so its run leaves this group out and the comparison
+  ignores it (`CURRENT_ONLY` in `run_all.py`).
 - Credential identity, scoped access, re-key, old-key rejection and revocation.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.

@@ -26,6 +26,7 @@ def main():
         ap.add_argument("--" + name, required=True)
     ap.add_argument("--suite", choices=("core", "extended", "all"), default="all")
     ap.add_argument("--sections", default="all", help="extended case groups, comma-separated; default all")
+    ap.add_argument("--skip-sections", default="", help="extended case groups to leave out, comma-separated (a revision without the feature)")
     ap.add_argument("--connection-probe", default="", help="built connection_probe.go executable")
     ap.add_argument("--transcript-root", default="", help="isolated PI_CODING_AGENT_SESSION_DIR used by dummy runner")
     ap.add_argument("--record-default", action="store_true", help="dummy server was started with --record")

@@ -16,8 +16,9 @@ def verify(c):
     target, actor = c.target, c.actor
     original_target = target
     sections = set(c.args.sections.split(","))
+    skipped = set(filter(None, c.args.skip_sections.split(",")))
     def selected(name):
-        return "all" in sections or name in sections
+        return name not in skipped and ("all" in sections or name in sections)
     root = Path(c.args.repo)
     fixture = root / ("authz-" + actor[:8])
     fixture.mkdir()
@@ -1034,3 +1035,42 @@ finally:
         finally:
             gateway.terminate()
             gateway.wait(timeout=5)
+
+    if selected("issue"):
+        # D21: the task that filed an issue, and the tasks it started, cannot
+        # decide it. Without the second half a filer holding a delegation bound
+        # for issue_decide could approve its own issue: it starts a child with
+        # issue_decide and itself in the child's scope, and the child decides.
+        # The grant is allowed (the bound covers the filer); only the refusal on
+        # the decider stops it. Each child is a real task whose request runs
+        # under its own ticket, as the actor's does.
+        spawn_child = ["session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
+                       "--caps", "issue_decide,spawn", "--scope", "ids:" + actor]
+
+        def child_decides(label, issue):
+            made = check(label + "/child-started", spawn_child, True, unchanged=False)
+            child = re.search(r"[0-9a-f]{32}", made["out"]).group(0)
+            c.ids[label] = child
+            return json.loads(op("exec", child, "python3", "-c", c.inner, c.cli[0], "issue", "decide",
+                                 "--proposal", "0", issue))
+
+        def started_by(issue):
+            return [t["id"] for t in json.loads(op("ls", "--json"))["tasks"] if t.get("issue") == issue]
+
+        grant("issue_edit,issue_decide,spawn", "global")
+        filed = check("issue-decide/filer-files", ["issue", "new", "--title", "authz self-decide", "--repo",
+                                                    c.args.repo, "--agent", "bash", "--proposal", "noop"],
+                      True, unchanged=False)
+        issue = re.search(r"[0-9a-f]{32}", filed["out"] + filed["err"]).group(0)
+        c.ids["issue"] = issue
+        check("issue-decide/filer-refused", ["issue", "decide", "--proposal", "0", issue],
+              contains="cannot decide")
+        # No delegation bound: the child is started but holds no issue_decide.
+        r = child_decides("issue-decide/no-delegation", issue)
+        assert r["code"] != 0 and "requires capability issue_decide" in r["out"] + r["err"], r
+        grant("issue_edit,issue_decide,spawn", "global",
+              "--delegate-caps", "issue_decide,spawn", "--delegate-scope", "subtree")
+        r = child_decides("issue-decide/delegated", issue)
+        assert r["code"] != 0 and "cannot decide" in r["out"] + r["err"], ("a child of the filer decided", r)
+        assert not started_by(issue), "a refused decision started a task"
+        print("PASS issue-decide/child-of-filer-refused", flush=True)

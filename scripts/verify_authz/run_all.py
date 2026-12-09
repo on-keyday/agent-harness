@@ -26,6 +26,11 @@ DECIDED = {
 }
 
 
+# Case groups of features the baseline does not have: the baseline run leaves
+# them out (--skip-sections) and the comparison ignores them on the current one.
+CURRENT_ONLY = {"issue": "issue-decide/"}
+
+
 def main():
     root = Path(__file__).resolve().parents[2]
     work = Path(tempfile.mkdtemp(prefix="authz-verification-"))
@@ -109,6 +114,8 @@ raise SystemExit(ns['main'](sys.argv[2:]))
                         "--server-cid", config["CID"], "--repo", config["REPO"],
                         "--output", out, "--connection-probe", probe,
                         "--transcript-root", env["PI_CODING_AGENT_SESSION_DIR"]]
+                if label == "before":
+                    argv += ["--skip-sections", ",".join(CURRENT_ONLY)]
                 if recording:
                     argv += ["--suite", "extended", "--sections", "default-record", "--record-default"]
                 command(argv)
@@ -121,6 +128,7 @@ raise SystemExit(ns['main'](sys.argv[2:]))
         decided = []
         for suffix in ("", "-default-record"):
             a, b = outputs["before" + suffix], outputs["current" + suffix]
+            b = [y for y in b if not y["case"].startswith(tuple(CURRENT_ONLY.values()))]
             if len(a) != len(b):
                 differences.append({"suite": suffix or "ordinary", "lengths": [len(a), len(b)]})
             for x, y in zip(a, b):
