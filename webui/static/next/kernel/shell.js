@@ -114,6 +114,16 @@ function Menu({ open, onClose }) {
   };
   const reload = async () => {
     if (await askConfirm({ title: "再読み込み", message: "ページを再読み込みしますか?(端末セッションの表示はリセットされます)", confirmLabel: "再読み込み" })) {
+      // Settling the confirm closes its dialog, and kit/dialog_stack.js closed()
+      // then steps history back — an asynchronous traversal. A location.reload()
+      // issued in the same task is superseded by it: the page navigated (a
+      // popstate) and never reloaded. Reload once the traversal has landed; the
+      // timer covers a dialog whose entry was already gone (no popstate comes).
+      await new Promise((resolve) => {
+        const done = () => { removeEventListener("popstate", done); resolve(); };
+        addEventListener("popstate", done);
+        setTimeout(done, 500);
+      });
       location.reload();
     }
   };
