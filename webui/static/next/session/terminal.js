@@ -129,6 +129,9 @@ function fitAndResize(force) {
   if (force) forcePending = true;
   if (!term || !term.element || !term.element.isConnected) return;
   try { fit.fit(); } catch (_) { /* not laid out */ }
+  // No PTY attached: nothing to tell (the bridge would log "no active
+  // interactive session"); the next attach forces its own send.
+  if (attached.get().mode !== "pty") return;
   if (forcePending) { resizeGate.forget(); forcePending = false; }
   if (resizeGate.send(term.cols, term.rows)) harness.resizeInteractive({ cols: term.cols, rows: term.rows });
 }
@@ -365,7 +368,14 @@ function XtermHost({ column, narrow }) {
       if (!col) return;
       if (!vv || !narrow) { if (col.style.height) { col.style.height = ""; lastH = ""; } return; }
       const top = col.getBoundingClientRect().top - vv.offsetTop;
-      const h = Math.max(200, Math.round(vv.height - top)) + "px";
+      // The frame reserves room at the bottom (the narrow nav sits there) as
+      // its own bottom padding; whatever it reserves, the column ends above it.
+      let reserve = 0;
+      for (let el = col.parentElement; el; el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        reserve += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+      }
+      const h = Math.max(200, Math.round(vv.height - top - reserve)) + "px";
       // Re-applying the same height re-fires the viewport events: a loop.
       if (h === lastH) return;
       lastH = h;
