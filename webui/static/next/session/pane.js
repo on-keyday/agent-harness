@@ -17,6 +17,7 @@
 //     still wants to be live (classic resumePanes), a paused one stays paused;
 //   - a start that timed out probes the link and retries (classic
 //     retryTimedOutStart).
+import { keepImeTextareaEmpty } from "./ime.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -179,6 +180,7 @@ function buildTerm(p, rows, cols) {
   p.note.set("");
   p.term = new Terminal({ cols, rows, disableStdin: false, convertEol: true, fontSize: PANE_FONT_BASE, fontFamily: FONT });
   p.term.open(p.box);
+  keepImeTextareaEmpty(p.term);
   // Every pane takes keystrokes when focused (xterm fires onData only for the
   // focused one). A paused pane says so instead of swallowing them.
   p.term.onData((d) => paneInput(p, p.live && p.typed ? p.typed(d) : d));

@@ -13,6 +13,7 @@
 // the Terminal is made once and its element moves into whichever host the
 // terminal screen renders. Output that arrives while the screen is closed
 // still lands in the terminal's buffer.
+import { keepImeTextareaEmpty } from "./ime.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -353,7 +354,7 @@ function XtermHost({ column, narrow }) {
   useEffect(() => {
     const el = ref.current;
     const t = shared();
-    if (!t.element) t.open(el);
+    if (!t.element) { t.open(el); keepImeTextareaEmpty(t); }
     else el.appendChild(t.element);
     fitAndResize(false);
     try { t.refresh(0, t.rows - 1); } catch (_) { /* nothing drawn yet */ }
