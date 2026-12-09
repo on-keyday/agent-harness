@@ -71,6 +71,58 @@ func TestIssuesTableRendersStates(t *testing.T) {
 	}
 }
 
+// s steps the state filter all → open → running → closed → all; the heading
+// names the filter and how many of the list it shows, and the keys act on the
+// shown rows.
+func TestIssuesStateFilterCycles(t *testing.T) {
+	a := issuesApp(t,
+		issueFixRow(1, "open one", protocol.IssueState_Open, protocol.IssueCloseReason_None),
+		issueFixRow(2, "running one", protocol.IssueState_Running, protocol.IssueCloseReason_None),
+		issueFixRow(3, "done one", protocol.IssueState_Closed, protocol.IssueCloseReason_TaskSucceeded),
+		issueFixRow(4, "dropped one", protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped),
+	)
+	steps := []struct {
+		head   string
+		shown  []string
+		hidden []string
+		first  byte
+	}{
+		{"state: open · 1 of 4", []string{"open one"}, []string{"running one", "done one"}, 1},
+		{"state: running · 1 of 4", []string{"running one"}, []string{"open one", "dropped one"}, 2},
+		{"state: closed · 2 of 4", []string{"done one", "dropped one"}, []string{"open one", "running one"}, 3},
+		{"state: all · 4 of 4", []string{"open one", "running one", "done one", "dropped one"}, nil, 1},
+	}
+	for _, st := range steps {
+		a = press(t, a, runes("s"))
+		v := a.issues.ModalView("")
+		if !strings.Contains(v, st.head) {
+			t.Errorf("heading lacks %q:\n%s", st.head, v)
+		}
+		for _, w := range st.shown {
+			if !strings.Contains(v, w) {
+				t.Errorf("%s: %q not shown", st.head, w)
+			}
+		}
+		for _, w := range st.hidden {
+			if strings.Contains(v, w) {
+				t.Errorf("%s: %q shown", st.head, w)
+			}
+		}
+		if r := a.issues.SelectedRow(); r == nil || r.Id.Id[0] != st.first {
+			t.Errorf("%s: the cursor is on %v, want the first shown row", st.head, r)
+		}
+	}
+	// A fresh list keeps the filter; a filter that admits nothing says so.
+	a = press(t, a, runes("s")) // open
+	a.Update(IssueListMsg{Rows: []protocol.IssueRow{issueFixRow(5, "only closed", protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped)}})
+	if v := a.issues.ModalView(""); !strings.Contains(v, "state: open · 0 of 1") || !strings.Contains(v, "none in state open") {
+		t.Errorf("an empty filter result:\n%s", v)
+	}
+	if a.issues.SelectedID() != "" {
+		t.Error("a key would act on a row the filter hides")
+	}
+}
+
 func decideForm(au Authority, proposals ...string) IssueFormModel {
 	f := NewIssueForm()
 	f.OpenIssueDecide(issueFixDetail(9, proposals...), au, nil)

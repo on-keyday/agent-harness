@@ -27,10 +27,13 @@ type IssuesModel struct {
 	focused  bool
 	width    int
 	w, h     int // the screen, for the modal box
+	// all is the list answer; filter (the s key) picks the rows shown, and
 	// rows[i] is the full IssueRow for table row i, mirrored for the keys
 	// (which act on the full 32-hex id).
-	rows []protocol.IssueRow
-	now  func() time.Time
+	all    []protocol.IssueRow
+	filter verb.IssueStateFilter
+	rows   []protocol.IssueRow
+	now    func() time.Time
 }
 
 // issueWideMinWidth is the panel width from which Repo and Filed join the
@@ -115,9 +118,13 @@ func (m *IssuesModel) ModalView(rmID string) string {
 	if rmID != "" {
 		foot = issueRmPrompt(rmID)
 	}
-	body := FocusedStyle.Render("Issues") + "\n" + m.table.View() + "\n" + MutedStyle.Render(foot)
-	if len(m.rows) == 0 {
-		body = FocusedStyle.Render("Issues") + "\n" + MutedStyle.Render("no issues — N files one") + "\n" + MutedStyle.Render(foot)
+	head := FocusedStyle.Render("Issues") + "  " + MutedStyle.Render(m.filterLine())
+	body := head + "\n" + m.table.View() + "\n" + MutedStyle.Render(foot)
+	switch {
+	case len(m.all) == 0:
+		body = head + "\n" + MutedStyle.Render("no issues — N files one") + "\n" + MutedStyle.Render(foot)
+	case len(m.rows) == 0:
+		body = head + "\n" + MutedStyle.Render("none in state "+m.filter.String()+" — s shows the next state") + "\n" + MutedStyle.Render(foot)
 	}
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(body)
 }
@@ -148,8 +155,32 @@ func (m *IssuesModel) SetSize(w, h int) {
 
 // SetRows takes the issues of a list answer. The order is the server's.
 func (m *IssuesModel) SetRows(rs []protocol.IssueRow) {
-	m.rows = rs
+	m.all = rs
+	m.applyFilter()
+}
+
+// filterLine is the modal's heading beside "Issues": the state filter and
+// how many of the issues it shows. Every count is printed, 0 included.
+func (m *IssuesModel) filterLine() string {
+	return fmt.Sprintf("state: %s · %d of %d · s next state", m.filter, len(m.rows), len(m.all))
+}
+
+// NextFilter is the s key: the next of verb.IssueStateChoices (all → open →
+// running → closed → all), the cursor back on the first row.
+func (m *IssuesModel) NextFilter() {
+	m.filter = m.filter.Next()
+	m.applyFilter()
+	m.table.SetCursor(0)
+}
+
+// applyFilter derives the shown rows from the list answer and the filter,
+// keeping the cursor inside the shorter list.
+func (m *IssuesModel) applyFilter() {
+	m.rows = verb.FilterIssueRows(m.all, m.filter)
 	m.rebuild()
+	if c := m.table.Cursor(); c >= len(m.rows) && len(m.rows) > 0 {
+		m.table.SetCursor(len(m.rows) - 1)
+	}
 }
 
 // rebuild is the only place issue cells are produced.
@@ -342,6 +373,8 @@ func (a *App) inIssuesModal(msg tea.KeyMsg) tea.Cmd {
 		cmd, _ = a.onIssueDecide(msg)
 	case "d":
 		cmd, _ = a.onIssueDetail()
+	case "s":
+		a.issues.NextFilter()
 	case "c":
 		cmd, _ = a.onIssueClose(msg)
 	case "r":
