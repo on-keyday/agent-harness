@@ -19,7 +19,9 @@ shown one carries, in place of its brackets, the keys that go back onto it
 (`Tasks:Tab*2`, `S-Tab` for Shift-Tab). It
 always carries the fleet summary
 (`runners N: X idle Y busy …`; idle and busy keep a zero, other statuses
-appear when present). The tasks table's `Run` column (a background task's
+appear when present), or `runners: not shown: needs runner_view` when the
+TUI's connection lacks that bit and the runners table is empty for that
+reason ([Seeing runners](capabilities.md#seeing-runners)). The tasks table's `Run` column (a background task's
 deadline or end reason) appears only while some listed task has a Run cell.
 
 `o` cycles the tasks table's order: `created` (newest first, the order it
