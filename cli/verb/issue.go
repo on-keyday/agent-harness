@@ -99,8 +99,20 @@ func issueDecideFlags() []Flag {
 				"land = commit and land as the repository's rules say; none = an investigation that leaves nothing. " +
 				"The task's prompt says so, and for commit and land a task that ends succeeded with uncommitted changes closes the issue as `unfinished`"},
 	}
+	// The run's agent and its args: `session new`'s rows, so a name and an arg
+	// are parsed and checked as there. Only the agent's help changes: here it
+	// replaces the issue's agent for this decision, and empty keeps it.
+	for _, f := range spawnFlagsNamed(issueDecideAgentRows...) {
+		if f.Name == "agent" {
+			f.Help = "the agent profile the run uses instead of the issue's, for this decision only (empty = the issue's agent; with --task, the issue's or else the task's recorded one). A name no runner serving the repo advertises is refused (profile_unavailable)"
+		}
+		own = append(own, f)
+	}
 	return append(own, spawnFlagsNamed(issueDecideAuthority...)...)
 }
+
+// issueDecideAgentRows are the spawn rows naming the run's agent and its args.
+var issueDecideAgentRows = []string{"agent", "agent-arg"}
 
 // issueDecideRules: the runner pin is one runner, a condition belongs to a
 // --scope-for override, and a decision needs something to tell the task.
@@ -108,7 +120,7 @@ func issueDecideExclusive() []Rule {
 	rules := []Rule{{Flags: []string{"runner", "host", "ip"}, Reason: "they each name one runner, and two of them name two"}}
 	// A drop starts no task: everything that shapes the task is refused beside it
 	// (the server refuses it too: a field a drop would ignore is not silently dropped).
-	for _, f := range append([]string{"proposal", "deadline", "task", "resume-conversation", "deliver"}, issueDecideAuthority...) {
+	for _, f := range append(append([]string{"proposal", "deadline", "task", "resume-conversation", "deliver"}, issueDecideAgentRows...), issueDecideAuthority...) {
 		rules = append(rules, Rule{Flags: []string{"drop", f}, Reason: "a drop starts no task"})
 	}
 	return rules

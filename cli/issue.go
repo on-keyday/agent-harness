@@ -28,6 +28,8 @@ import (
 // on an edit leaves the stored value alone; the *Present fields exist where
 // the zero value is itself an answer (--body "", --proposal 0).
 type IssueOpts struct {
+	// Agent: on new / edit the issue's agent; on decide the agent the run uses
+	// instead of the issue's, for that decision only ("" = the issue's).
 	Title, Body, Key, Repo, Agent string
 	BodyPresent                   bool // --body was typed, "" included: an edit empties the body
 	Proposals                     []string
@@ -49,6 +51,9 @@ type IssueOpts struct {
 	// conversation; it needs Task.
 	Task               string
 	ResumeConversation bool
+	// AgentArgs are the decision's run's per-task agent args (--agent-arg), as
+	// `session new` sends them; nil = none.
+	AgentArgs []string
 
 	// The started task's authority block, as ScheduleSpecOpts': absent halves
 	// are the least authority, bounded by the decider on the server.
@@ -82,7 +87,7 @@ func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
 		Text: a.Text, Deadline: a.Deadline, Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
 		SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants, GrantConditions: a.GrantConditions,
 		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent, SeenEditedAt: a.SeenEditedAt, Drop: a.Drop,
-		Task: a.Task, ResumeConversation: a.ResumeConversation, Deliver: a.Deliver,
+		Task: a.Task, ResumeConversation: a.ResumeConversation, Deliver: a.Deliver, Agent: a.Agent, AgentArgs: a.ExtraArgs,
 	}
 	if a.Deadline < 0 {
 		return IssueOpts{}, fmt.Errorf("--deadline %s: a duration cannot be negative", a.Deadline)
@@ -191,6 +196,7 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_Changed:            "the issue was edited after you read it: read it again, then decide",
 	protocol.IssueStatus_TaskRunning:        "the --task named is queued, running or detached: only an ended task is resumed",
 	protocol.IssueStatus_NoSuchTask:         "no such task, or it is outside your resume scope",
+	protocol.IssueStatus_ProfileUnavailable: "no runner serving the repo advertises that agent profile (`ls` lists each runner's agents)",
 }
 
 // issueStatusError is the error for an issue answer: nil for ok, otherwise
@@ -416,6 +422,14 @@ func issueDecideRequest(id protocol.IssueID, o IssueOpts, task *protocol.TaskID,
 		d.SetTaskId(*task)
 	}
 	d.SetResumeConversation(o.ResumeConversation)
+	if o.Agent != "" {
+		d.SetAgentPresent(true)
+		d.SetAgentProfile([]byte(o.Agent))
+	}
+	if len(o.AgentArgs) != 0 {
+		d.SetAgentArgsPresent(true)
+		d.SetAgentArgs(protocol.AgentArgsFromStrings(o.AgentArgs))
+	}
 	if o.ProposalPresent {
 		d.SetProposalPresent(true)
 		d.SetProposal(uint8(o.Proposal))
@@ -488,8 +502,8 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 			return "", fmt.Errorf("issue decide: --drop needs --text: the reason the issue was dropped")
 		case o.ProposalPresent, o.Deadline != 0, o.Selector != nil, o.Caps != nil, o.ScopePresent, o.DelegateCaps != nil,
 			o.DelegateScope != nil, o.SpawnDepth != nil, o.MaxDescendants != nil, len(o.GrantConditions) != 0,
-			o.Task != "", o.ResumeConversation, o.Deliver != nil:
-			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, deadline, deliver, runner, authority or --task")
+			o.Task != "", o.ResumeConversation, o.Deliver != nil, o.Agent != "", len(o.AgentArgs) != 0:
+			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, deadline, deliver, runner, authority, agent or --task")
 		}
 	}
 	if o.ResumeConversation && o.Task == "" {
@@ -706,11 +720,20 @@ func IssueDecideOptsWith(ctx context.Context, c *Client, id string, o IssueOpts,
 		fmt.Fprintf(out, "issue decide %s: dropped; no task was started (the reason is kept; reopen it to decide it later)\n", id)
 		return nil
 	}
+	// The agent the decision named, when it named one; otherwise the issue's
+	// (or a resumed task's) runs, which `issue show` names.
+	with := ""
+	if o.Agent != "" {
+		with = " with agent " + o.Agent
+	}
+	if len(o.AgentArgs) != 0 {
+		with += " extra-args=" + ExtraArgsLabel(o.AgentArgs)
+	}
 	if o.Task != "" {
-		fmt.Fprintf(out, "issue decide %s: resumed task %s (the issue is running until this run ends)\n", id, task)
+		fmt.Fprintf(out, "issue decide %s: resumed task %s%s (the issue is running until this run ends)\n", id, task, with)
 		return nil
 	}
-	fmt.Fprintf(out, "issue decide %s: started task %s (the issue is running until it ends)\n", id, task)
+	fmt.Fprintf(out, "issue decide %s: started task %s%s (the issue is running until it ends)\n", id, task, with)
 	return nil
 }
 
@@ -1010,10 +1033,22 @@ func IssueDecisionLine(d protocol.IssueDetail, now time.Time) string {
 		pick = fmt.Sprintf("proposal [%d]", dec.Proposal)
 	}
 	line := fmt.Sprintf("decision: %s by %s %s", pick, issueWho(dec.ByKind, dec.By), issueAgo(dec.At, now))
+	line += issueRunLabel(dec.Agent, dec.AgentArgs)
 	if len(dec.Text) > 0 {
 		line += fmt.Sprintf(": %s", oneLine(string(dec.Text)))
 	}
 	return line
+}
+
+// issueRunLabel is what a decision's run was started with: `  agent=… extra-args=…`,
+// extra-args printed when none (ExtraArgsLabel's "none"). Gated on the agent,
+// which every started run has: it is empty only for a drop or a decision
+// recorded before decide --agent existed, which record no run.
+func issueRunLabel(agent []byte, args protocol.AgentArgs) string {
+	if len(agent) == 0 {
+		return ""
+	}
+	return "  agent=" + oneLine(string(agent)) + " extra-args=" + ExtraArgsLabel(args.AsStrings())
 }
 
 // IssueHistoryLines are the history entries of `issue show`, one line each.
@@ -1024,6 +1059,7 @@ func IssueHistoryLines(d protocol.IssueDetail, now time.Time) []string {
 		if h.TaskId != (protocol.TaskID{}) {
 			line += "  task=" + hex.EncodeToString(h.TaskId.Id[:4])
 		}
+		line += issueRunLabel(h.Agent, h.AgentArgs)
 		if len(h.Message) > 0 {
 			line += "  " + oneLine(string(h.Message))
 		}
@@ -1048,21 +1084,28 @@ type issueProposalJSON struct {
 	By     string `json:"by,omitempty"`
 }
 
+// Agent / AgentArgs: what the decision's run was started with; agent is ""
+// for a drop (no run), agent_args [] when none.
 type issueDecisionJSON struct {
-	Proposal *int   `json:"proposal"`
-	Text     string `json:"text,omitempty"`
-	ByKind   string `json:"by_kind"`
-	By       string `json:"by,omitempty"`
-	At       string `json:"at"`
+	Proposal  *int     `json:"proposal"`
+	Text      string   `json:"text,omitempty"`
+	ByKind    string   `json:"by_kind"`
+	By        string   `json:"by,omitempty"`
+	At        string   `json:"at"`
+	Agent     string   `json:"agent"`
+	AgentArgs []string `json:"agent_args"`
 }
 
 type issueHistoryJSON struct {
-	Kind    string `json:"kind"`
-	At      string `json:"at"`
-	ByKind  string `json:"by_kind"`
-	By      string `json:"by,omitempty"`
-	TaskID  string `json:"task_id,omitempty"`
-	Message string `json:"message,omitempty"`
+	Kind      string   `json:"kind"`
+	At        string   `json:"at"`
+	ByKind    string   `json:"by_kind"`
+	By        string   `json:"by,omitempty"`
+	TaskID    string   `json:"task_id,omitempty"`
+	Message   string   `json:"message,omitempty"`
+	// Agent / AgentArgs: a run's `decided` entry's; "" and [] on every other.
+	Agent     string   `json:"agent"`
+	AgentArgs []string `json:"agent_args"`
 }
 
 type issueDetailJSON struct {
@@ -1083,7 +1126,8 @@ func IssueDetailJSON(out io.Writer, d protocol.IssueDetail, _ time.Time) error {
 		j.Proposals = append(j.Proposals, issueProposalJSON{Text: string(p.Text), ByKind: originStr(p.ByKind), By: taskHexOrEmpty(p.By)})
 	}
 	if dec := d.Decision(); dec != nil {
-		dj := &issueDecisionJSON{Text: string(dec.Text), ByKind: originStr(dec.ByKind), By: taskHexOrEmpty(dec.By), At: rfc3339(dec.At)}
+		dj := &issueDecisionJSON{Text: string(dec.Text), ByKind: originStr(dec.ByKind), By: taskHexOrEmpty(dec.By), At: rfc3339(dec.At),
+			Agent: string(dec.Agent), AgentArgs: nonNilArgs(dec.AgentArgs.AsStrings())}
 		if dec.Proposal != 255 {
 			n := int(dec.Proposal)
 			dj.Proposal = &n
@@ -1095,7 +1139,8 @@ func IssueDetailJSON(out io.Writer, d protocol.IssueDetail, _ time.Time) error {
 	}
 	for _, h := range d.History {
 		j.History = append(j.History, issueHistoryJSON{Kind: EnumWireName(h.Kind.String()), At: rfc3339(h.At), ByKind: originStr(h.ByKind),
-			By: taskHexOrEmpty(h.By), TaskID: taskHexOrEmpty(h.TaskId), Message: string(h.Message)})
+			By: taskHexOrEmpty(h.By), TaskID: taskHexOrEmpty(h.TaskId), Message: string(h.Message),
+			Agent: string(h.Agent), AgentArgs: nonNilArgs(h.AgentArgs.AsStrings())})
 	}
 	return json.NewEncoder(out).Encode(j)
 }

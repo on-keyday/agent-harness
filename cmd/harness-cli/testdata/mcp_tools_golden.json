@@ -3608,6 +3608,16 @@
     "description": "answer an open issue by choosing a proposal (--proposal N) and/or writing free text (--text): this starts a task now, in the issue's repo with its agent, as a background run (--deadline, default 1h) and returns the task's id. The issue is running until the task ends, then closes as task_succeeded, task_failed or task_cancelled",
     "inputSchema": {
       "properties": {
+        "agent": {
+          "default": "",
+          "type": "string"
+        },
+        "agent-arg": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "caps": {
           "default": "",
           "type": "string"

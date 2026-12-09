@@ -607,6 +607,10 @@ type IssueDecideAction struct {
 	ResumeConversation bool
 	// what the task leaves behind (default commit): commit = commit on its own branch, no uncommitted chan…
 	Deliver *protocol.IssueDeliver
+	// the agent profile the run uses instead of the issue's, for this decision only (empty = the issue's a…
+	Agent string
+	// extra CLI arg to forward to the agent (repeatable; appended after the runner-global --agent-args)
+	ExtraArgs []string
 	// whether --caps was typed, which its zero value cannot say
 	CapsPresent bool
 	// comma-separated capability names to grant (e.g. spawn,file_read / all / none)
@@ -5864,6 +5868,8 @@ func init() {
 				}
 				a.Deliver = v
 			}
+			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -5951,6 +5957,8 @@ func init() {
 				}
 				a.Deliver = v
 			}
+			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -6038,6 +6046,8 @@ func init() {
 				}
 				a.Deliver = v
 			}
+			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
