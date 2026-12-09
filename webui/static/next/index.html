@@ -12,8 +12,10 @@
      deferred classic script, and it only then calls fetch(). `crossorigin` is
      required: fetch() is a CORS-mode request, and a preload without it is a
      different cache entry that fetch() would not reuse (the file would be
-     downloaded twice). -->
-<link rel="preload" href="/static/main.wasm" as="fetch" type="application/wasm" crossorigin>
+     downloaded twice). fetchpriority="low": the shell's own scripts and modules
+     (~350 KB gzipped) must not queue behind the wasm (~4.6 MB gzipped) on a slow
+     line, or nothing is drawn until the wasm is in. -->
+<link rel="preload" href="/static/main.wasm" as="fetch" type="application/wasm" crossorigin fetchpriority="low">
 <!-- Fixed in phase 0 (architecture spec §4.11); phase 1 does not edit this file.
      Every path is absolute, so the file moves to webui/index.html unchanged at
      the swap. hooks.mjs imports the bare specifier "preact": the import map
@@ -56,6 +58,20 @@
 <script type="module" src="/static/next/app.js"></script>
 </head>
 <body>
-<div id="root"></div>
+<div id="root"><!-- Drawn by the parser, replaced when app.js mounts the shell: on a slow line
+     the scripts and modules come first, and an empty page looks like a dead one. -->
+<div class="shell-boot" role="status"><p>読み込み中… <span id="shell-boot-sec">0</span> 秒</p>
+<p class="shell-boot-slow" hidden>回線が遅いと、画面が出るまで時間がかかります(wasm は約 5MB)。</p></div></div>
+<script>
+(function () {
+  var t0 = Date.now(), sec = document.getElementById("shell-boot-sec");
+  var iv = setInterval(function () {
+    if (!sec.isConnected) { clearInterval(iv); return; }
+    var s = Math.floor((Date.now() - t0) / 1000);
+    sec.textContent = s;
+    if (s >= 6) document.querySelector(".shell-boot-slow").hidden = false;
+  }, 500);
+})();
+</script>
 </body>
 </html>

@@ -112,3 +112,8 @@
 .shell-hub-group { margin-bottom: 1rem; }
 .shell-hub-title { margin: 0 0 0.25rem; font-size: 0.85em; color: var(--muted); }
 .shell-hub-count { color: var(--muted); }
+
+/* The page the parser draws before app.js mounts (index.html #root). */
+.shell-boot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; min-height: 60vh; color: var(--muted); text-align: center; padding: 1rem; }
+.shell-boot p { margin: 0; }
+.shell-boot-slow { font-size: 0.85em; }
