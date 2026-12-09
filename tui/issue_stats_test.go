@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -61,6 +64,31 @@ func TestIssueStatsPanelSteps(t *testing.T) {
 	}
 	if !strings.Contains(a.issues.ModalView(""), "S stats") {
 		t.Error("the modal's key line does not name S")
+	}
+}
+
+// At 80x24, the smallest size harness-tui runs at, the modal and the panel
+// fit the overlay together (16 + 7 of 23 rows when measured): a taller panel
+// or modal would push the modal's heading off the screen.
+func TestIssueStatsPanelFitsAnEightyByTwentyFour(t *testing.T) {
+	rows := make([]protocol.IssueRow, 40)
+	for i := range rows {
+		rows[i] = issueFixRow(byte(i+1), "an issue", protocol.IssueState_Open, protocol.IssueCloseReason_None)
+	}
+	a := issuesApp(t, rows...)
+	a.client = &cli.Client{}
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	a = press(t, a, tea.KeyMsg{Type: tea.KeyEsc})
+	a = press(t, a, runes("Y"))
+	if !a.issues.IsOpen() || a.height != 24 {
+		t.Fatalf("modal open %v at height %d", a.issues.IsOpen(), a.height)
+	}
+	a = press(t, a, runes("S"))
+	a.Update(IssueStatsMsg{Seq: a.issueStats.seq, Stats: cli.ComputeIssueStats(nil, verb.IssueStatsAction{}, time.Now()), At: time.Now()})
+	box := a.issues.ModalView("")
+	panel := a.issueStats.View(lipgloss.Width(box))
+	if got := lipgloss.Height(box) + lipgloss.Height(panel); got > a.overlayHeight() {
+		t.Errorf("modal %d + panel %d rows = %d, the overlay has %d", lipgloss.Height(box), lipgloss.Height(panel), got, a.overlayHeight())
 	}
 }
 
