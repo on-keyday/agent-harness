@@ -92,16 +92,19 @@ function WhatIfPanel({ wi }) {
 // (architecture spec §16: the renderer and Preact must not share a node).
 // graph.js finds its host by id (graph.js:244).
 const TREE_MAX_ZOOM = 1.75;
+// A wide tree (many tasks) is NOT shrunk to the pane: that put its 9px labels at
+// 3-4px. It keeps TREE_MIN_ZOOM and the host scrolls sideways (overflow-x).
+const TREE_MIN_ZOOM = 1.25;
 function SvgTree({ snap, opts }) {
   const host = useRef(null);
   useEffect(() => {
     renderTaskTreeGraph(snap.taskTree || [], snap.grantEdges || [], snap.tasks || [], statusColor, openTask, opts);
-    // graph.js draws at 1:1 with 9-11px text. Grow it to the pane, up to
-    // TREE_MAX_ZOOM, so a desktop does not show a postage stamp.
+    // graph.js draws at 1:1 with 9-11px text. Grow it to the pane, between
+    // TREE_MIN_ZOOM and TREE_MAX_ZOOM, so a desktop does not show a postage stamp.
     const svg = host.current && host.current.querySelector("svg");
     if (svg) {
       const w = Number(svg.getAttribute("width")) || 0;
-      if (w) { svg.style.width = `min(100%, ${Math.round(w * TREE_MAX_ZOOM)}px)`; svg.style.height = "auto"; }
+      if (w) { svg.style.width = `max(${Math.round(w * TREE_MIN_ZOOM)}px, min(100%, ${Math.round(w * TREE_MAX_ZOOM)}px))`; svg.style.height = "auto"; }
     }
     if (opts.focusId && host.current) {
       const node = host.current.querySelector(`.tt-node[data-task-id="${opts.focusId}"]`);
