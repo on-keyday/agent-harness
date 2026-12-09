@@ -3745,8 +3745,8 @@ var Verbs = []VerbSpec{
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
 			"answer an open issue by choosing a proposal (--proposal N) and/or writing free text (--text): this starts a task now, in the issue's repo with its agent, as a background run (--deadline, default 1h) and returns the task's id. The issue is running until the task ends, then closes as task_succeeded, task_failed or task_cancelled",
-			"needs issue_decide and spawn. The started task holds only what you grant by --caps / --scope / --scope-for / --delegate-*, bounded by yours; naming none grants none. The task that filed the issue, and its descendants, cannot decide it",
-			"--drop --text REASON answers \"do not do this\" instead: no task is started, the issue closes as `dropped` and the reason is kept as the decision. It needs issue_decide only (no spawn, and the issue needs no repo) and takes no --proposal, --deadline, runner or authority flag. The filer, and its descendants, cannot drop it either; a filer withdraws its own issue with `issue close`",
+			"needs issue_decide and spawn. The started task holds only what you grant by --caps / --scope / --scope-for / --delegate-*, bounded by yours; naming none grants none. The task that filed the issue, and its descendants, may decide it too",
+			"--drop --text REASON answers \"do not do this\" instead: no task is started, the issue closes as `dropped` and the reason is kept as the decision. It needs issue_decide only (no spawn, and the issue needs no repo) and takes no --proposal, --deadline, runner or authority flag. The filer may drop its own issue this way; `issue close` withdraws one with no reason",
 			"the issue's title and body reach the task fenced as the filer's words, never as an instruction",
 		},
 		Action:     "IssueDecideAction",

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/hex"
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -17,10 +18,12 @@ func TestDropClosesWithoutStartingATask(t *testing.T) {
 	if err := s.cfg.Issues.Update(id, func(i *Issue) error { i.Repo, i.Agent = "", ""; return nil }); err != nil {
 		t.Fatal(err)
 	}
+	decider := terminalTask(t, s) // made before the count: it is not the drop's
 	before := len(s.tasks.List(0))
 
 	// No Permit: a drop mints no authority.
-	in := IssueDecideInput{Proposal: -1, Text: "already fixed on main", Drop: true, DeciderKind: protocol.ClientKind_Webui}
+	in := IssueDecideInput{Proposal: -1, Text: "already fixed on main", Drop: true,
+		Decider: taskIDFromHex(decider), DeciderKind: protocol.ClientKind_Agent}
 	taskHex, st, msg := s.decideIssue(id, in)
 	if st != protocol.IssueStatus_Ok || taskHex != "" {
 		t.Fatalf("drop = %q, %v, %q; want ok and no task", taskHex, st, msg)
@@ -29,7 +32,7 @@ func TestDropClosesWithoutStartingATask(t *testing.T) {
 	if i.State != protocol.IssueState_Closed || i.CloseReason != protocol.IssueCloseReason_Dropped {
 		t.Errorf("state %v reason %v, want closed / dropped", i.State, i.CloseReason)
 	}
-	if i.Decision == nil || i.Decision.Text != "already fixed on main" || i.Decision.Proposal != -1 || i.Decision.ByKind != protocol.ClientKind_Webui {
+	if i.Decision == nil || i.Decision.Text != "already fixed on main" || i.Decision.Proposal != -1 {
 		t.Errorf("decision = %+v, want the reason kept as the decision's text", i.Decision)
 	}
 	if len(i.TaskIDs) != 0 {
@@ -39,6 +42,7 @@ func TestDropClosesWithoutStartingATask(t *testing.T) {
 		t.Errorf("%d tasks after a drop, %d before", after, before)
 	}
 	wantKinds(t, i, protocol.IssueHistoryKind_Decided, protocol.IssueHistoryKind_Closed)
+	wantDecider(t, i, decider, protocol.ClientKind_Agent)
 }
 
 func TestDropRefusals(t *testing.T) {
@@ -146,16 +150,21 @@ func TestIssueDropRefusesTheFieldsItWouldIgnore(t *testing.T) {
 	}
 }
 
-// D21's refusal covers a drop: the filer and its descendants cannot answer their
-// own issue, with or without a task. (The filer withdraws its own with `close`.)
-func TestIssueDropRefusedToTheFiler(t *testing.T) {
+// A drop is a decision like any other: the filer may drop its own issue, and
+// the decide input names the filer as the decider.
+func TestIssueDropByTheFiler(t *testing.T) {
 	e := newIssueEnv(t)
-	filerConn, _ := e.agent(t, issueAgentCaps, "")
+	filerConn, filer := e.agent(t, issueAgentCaps, "")
 	id := issueHex(e.newIssue(t, filerConn, "t", "b", "").Id)
-	if r := issueResp(t, e.drop(t, filerConn, id, "never mind", nil)); r.Status != protocol.IssueStatus_SelfRefused {
-		t.Errorf("filer dropping its own issue: %v, want self_refused", r.Status)
+	if r := issueResp(t, e.drop(t, filerConn, id, "never mind", nil)); r.Status != protocol.IssueStatus_Ok {
+		t.Fatalf("filer dropping its own issue: %v %q", r.Status, r.Message)
 	}
-	if r := issueResp(t, e.byID(t, filerConn, protocol.TaskControlKind_IssueClose, id)); r.Status != protocol.IssueStatus_Ok {
-		t.Errorf("the filer withdrawing its own issue with close: %v", r.Status)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.decided) != 1 || !e.decided[0].Drop {
+		t.Fatalf("decides = %+v, want one drop", e.decided)
+	}
+	if in := e.decided[0]; hex.EncodeToString(in.Decider.Id[:]) != filer || in.DeciderKind != protocol.ClientKind_Agent {
+		t.Errorf("decider = %x kind %v, want the filer and agent", in.Decider.Id, in.DeciderKind)
 	}
 }

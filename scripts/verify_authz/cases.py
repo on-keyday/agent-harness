@@ -1037,13 +1037,13 @@ finally:
             gateway.wait(timeout=5)
 
     if selected("issue"):
-        # D21: the task that filed an issue, and the tasks it started, cannot
-        # decide it. Without the second half a filer holding a delegation bound
-        # for issue_decide could approve its own issue: it starts a child with
-        # issue_decide and itself in the child's scope, and the child decides.
-        # The grant is allowed (the bound covers the filer); only the refusal on
-        # the decider stops it. Each child is a real task whose request runs
-        # under its own ticket, as the actor's does.
+        # The task that filed an issue, and a child it started holding
+        # issue_decide through its delegation bound, may both decide it (issue
+        # tracker spec, Amendment 4). The record names who decided: `issue show`
+        # gives the deciding task, and the task the decision started has that
+        # task as its creator. Without a delegation bound the child holds no
+        # issue_decide and the bit refuses it. Each child is a real task whose
+        # request runs under its own ticket, as the actor's does.
         spawn_child = ["session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
                        "--caps", "issue_decide,spawn", "--scope", "ids:" + actor]
 
@@ -1051,26 +1051,39 @@ finally:
             made = check(label + "/child-started", spawn_child, True, unchanged=False)
             child = re.search(r"[0-9a-f]{32}", made["out"]).group(0)
             c.ids[label] = child
-            return json.loads(op("exec", child, "python3", "-c", c.inner, c.cli[0], "issue", "decide",
-                                 "--proposal", "0", issue))
+            r = json.loads(op("exec", child, "python3", "-c", c.inner, c.cli[0], "issue", "decide",
+                              "--proposal", "0", issue))
+            return child, r
 
         def started_by(issue):
-            return [t["id"] for t in json.loads(op("ls", "--json"))["tasks"] if t.get("issue") == issue]
+            return [t for t in json.loads(op("ls", "--json"))["tasks"] if t.get("issue_id") == issue]
+
+        def file(label, title):
+            filed = check(label, ["issue", "new", "--title", title, "--repo", c.args.repo,
+                                  "--agent", "bash", "--proposal", "noop"], True, unchanged=False)
+            issue = re.search(r"[0-9a-f]{32}", filed["out"] + filed["err"]).group(0)
+            c.ids[label] = issue
+            return issue
+
+        def decided_by(label, issue, decider):
+            decision = json.loads(op("issue", "show", "--json", issue))["decision"]
+            assert decision and decision["by"] == decider and decision["by_kind"] == "agent", (label, decision)
+            started = started_by(issue)
+            assert [t["created_by"] for t in started] == [decider], (label, started)
+            print("PASS", label + "/recorded", flush=True)
 
         grant("issue_edit,issue_decide,spawn", "global")
-        filed = check("issue-decide/filer-files", ["issue", "new", "--title", "authz self-decide", "--repo",
-                                                    c.args.repo, "--agent", "bash", "--proposal", "noop"],
-                      True, unchanged=False)
-        issue = re.search(r"[0-9a-f]{32}", filed["out"] + filed["err"]).group(0)
-        c.ids["issue"] = issue
-        check("issue-decide/filer-refused", ["issue", "decide", "--proposal", "0", issue],
-              contains="cannot decide")
+        own = file("issue-decide/filer-files", "authz filer decides")
+        check("issue-decide/filer-decides", ["issue", "decide", "--proposal", "0", own], True, unchanged=False)
+        decided_by("issue-decide/filer-decides", own, actor)
+
+        for_child = file("issue-decide/filer-files-for-child", "authz child decides")
         # No delegation bound: the child is started but holds no issue_decide.
-        r = child_decides("issue-decide/no-delegation", issue)
+        _, r = child_decides("issue-decide/no-delegation", for_child)
         assert r["code"] != 0 and "requires capability issue_decide" in r["out"] + r["err"], r
+        assert not started_by(for_child), "a refused decision started a task"
         grant("issue_edit,issue_decide,spawn", "global",
               "--delegate-caps", "issue_decide,spawn", "--delegate-scope", "subtree")
-        r = child_decides("issue-decide/delegated", issue)
-        assert r["code"] != 0 and "cannot decide" in r["out"] + r["err"], ("a child of the filer decided", r)
-        assert not started_by(issue), "a refused decision started a task"
-        print("PASS issue-decide/child-of-filer-refused", flush=True)
+        child, r = child_decides("issue-decide/delegated", for_child)
+        assert r["code"] == 0, ("a child of the filer could not decide", r)
+        decided_by("issue-decide/child-of-filer-decides", for_child, child)

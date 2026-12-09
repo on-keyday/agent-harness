@@ -83,9 +83,9 @@ func TestIssueEditScopeGlobalActsOnAnyIssueButNotDecide(t *testing.T) {
 	}
 }
 
-// issue_decide's own scope reaches an issue outside the subtree, but a decider
-// still may not answer an issue its own family filed.
-func TestIssueDecideScopeGlobalDecidesOthersNotItsOwn(t *testing.T) {
+// issue_decide's own scope reaches an issue outside the subtree, and a wider
+// scope takes nothing away: the decider still answers the issue it filed.
+func TestIssueDecideScopeGlobalDecidesOthersAndItsOwn(t *testing.T) {
 	e := newIssueEnv(t)
 	other, _ := e.agent(t, issueEditBit, "")
 	idOther := issueHex(e.newIssue(t, other, "other's", "b", "").Id)
@@ -98,8 +98,8 @@ func TestIssueDecideScopeGlobalDecidesOthersNotItsOwn(t *testing.T) {
 		t.Errorf("decide of another subtree's issue with issue_decide global: %v %q", r.Status, r.Message)
 	}
 	mine := issueHex(e.newIssue(t, decider, "mine", "b", "").Id)
-	if r := issueResp(t, e.decide(t, decider, mine, -1, "go")); r.Status != protocol.IssueStatus_SelfRefused {
-		t.Errorf("decide of its own issue: %v, want self_refused (a wider scope never lifts D21's refusal)", r.Status)
+	if r := issueResp(t, e.decide(t, decider, mine, -1, "go")); r.Status != protocol.IssueStatus_Ok {
+		t.Errorf("decide of its own issue: %v %q", r.Status, r.Message)
 	}
 }
 

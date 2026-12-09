@@ -7158,7 +7158,7 @@ enum IssueStatus:
     repo_required           # decide on an issue with no repo
     not_open                # edit / propose / decide / close on an issue that is not open
     not_closed              # reopen / rm on an issue that is not closed
-    self_refused            # decide by the filing task or one of its descendants
+    self_refused            # retired 2026-12-10: no server sends it (the filer may decide its own issue); kept so the values after it keep their numbers, never reused
     spawn_limit             # as ScheduleStatus.spawn_limit, for the started task
     no_candidate            # no runner can take the task now
     scope_not_permitted     # a grantFor refusal on the decide authority block

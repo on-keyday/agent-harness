@@ -163,8 +163,8 @@ func encodeIssueBody(b protocol.IssueBody) ([]byte, error) {
 // --- statuses ---
 
 // issueStatusGloss is what each status means to the person who typed the verb,
-// used when the server sent no message of its own. Every IssueStatus has one
-// (TestEveryIssueStatusHasAMessage walks the enum).
+// used when the server sent no message of its own. Every status a server sends
+// has one; self_refused is retired (no server sends it) and has none.
 var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_NoSuchIssue:        "no such issue, or it is outside your reach",
 	protocol.IssueStatus_Exists:             "an issue with that key exists",
@@ -174,7 +174,6 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_RepoRequired:       "the issue has no repo: `issue edit <id> --repo <path>` first",
 	protocol.IssueStatus_NotOpen:            "the issue is not open",
 	protocol.IssueStatus_NotClosed:          "only a closed issue can be reopened or removed (`issue close` it first)",
-	protocol.IssueStatus_SelfRefused:        "the task that filed an issue, and the tasks it started, cannot decide it",
 	protocol.IssueStatus_SpawnLimit:         "your spawn limits do not allow another task",
 	protocol.IssueStatus_NoCandidate:        "no connected runner serves that repo and runner selector right now",
 	protocol.IssueStatus_ScopeNotPermitted:  "the scope or delegation asked for is outside your reach or your delegation bound",

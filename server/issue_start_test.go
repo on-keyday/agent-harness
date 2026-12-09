@@ -125,6 +125,7 @@ func TestDecideStartsBackgroundTask(t *testing.T) {
 		t.Errorf("issue after decide = %+v", i)
 	}
 	wantKinds(t, i, protocol.IssueHistoryKind_Decided, protocol.IssueHistoryKind_Started)
+	wantDecider(t, i, decider, protocol.ClientKind_Agent)
 
 	// With no deadline asked for, the default applies.
 	id2 := putIssue(t, s, Issue{})
@@ -135,6 +136,24 @@ func TestDecideStartsBackgroundTask(t *testing.T) {
 	if task2, _ := s.tasks.Get(taskHex2); task2.Cond.Deadline != defaultIssueDeadline {
 		t.Errorf("default deadline = %v, want %v", task2.Cond.Deadline, defaultIssueDeadline)
 	}
+}
+
+// wantDecider checks that the decision and its `decided` history entry both
+// name the deciding task (hex, "" = the operator) and its client kind.
+func wantDecider(t *testing.T, i Issue, by string, kind protocol.ClientKind) {
+	t.Helper()
+	if d := i.Decision; d == nil || d.By != by || d.ByKind != kind {
+		t.Errorf("decision = %+v, want by %q kind %v", i.Decision, by, kind)
+	}
+	for _, h := range i.History {
+		if h.Kind == protocol.IssueHistoryKind_Decided {
+			if h.By != by || h.ByKind != kind {
+				t.Errorf("decided entry by %q kind %v, want %q kind %v", h.By, h.ByKind, by, kind)
+			}
+			return
+		}
+	}
+	t.Error("no decided entry in the history")
 }
 
 func TestDecideRefusals(t *testing.T) {

@@ -317,19 +317,6 @@ func (h *TaskHandler) issueReadReacher(who caller) func(Issue) bool {
 // issueReadReach reports whether who may know that issue i exists.
 func (h *TaskHandler) issueReadReach(who caller, i Issue) bool { return h.issueReadReacher(who)(i) }
 
-// issueDecideRefused: the task that filed an issue, and every descendant of it,
-// may not decide it (D21). A schedule's firings are the same task, so they are
-// covered. The operator is never refused.
-func (h *TaskHandler) issueDecideRefused(who caller, i Issue) bool {
-	self := actorHex(who.Principal)
-	if self == "" || i.Filer == "" {
-		return false
-	}
-	family := map[string]bool{}
-	authority.DescendantsOf(h.childIndex(), i.Filer, family)
-	return family[self]
-}
-
 // issueFor is the issue a verb names, once the caller reaches it through reach
 // (issueActReacher for a verb that acts, issueReadReacher for one that reads):
 // an unknown id and one out of reach answer alike.
@@ -597,9 +584,6 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	cur, refusal := h.issueFor(id, h.issueActReacher(who, authority.IssueDecideCap))
 	if refusal != nil {
 		return *refusal, 0
-	}
-	if h.issueDecideRefused(who, cur) {
-		return issueRefusal(protocol.IssueStatus_SelfRefused, "the task that filed an issue, and the tasks it started, cannot decide it"), 0
 	}
 	// The cheap refusals first, so a decider hears the real reason; decideIssue
 	// checks them again atomically with the write.

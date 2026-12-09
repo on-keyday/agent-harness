@@ -396,36 +396,40 @@ func TestIssueDecideGrantBoundedByDecider(t *testing.T) {
 	}
 }
 
-func TestIssueDecideRefusedToFilerAndDescendant(t *testing.T) {
+// The task that filed an issue, and its descendants, may decide it: the
+// started task's authority is bounded by the decider's (D15), so the filer
+// gains nothing it could not get from session new. What pins who answered is
+// the record: the decide input carries the deciding task and its client kind.
+func TestIssueDecideByFilerAndDescendantRecordsTheDecider(t *testing.T) {
 	e := newIssueEnv(t)
 	filerConn, filer := e.agent(t, issueAgentCaps, "")
-	id := issueHex(e.newIssue(t, filerConn, "t", "b", "").Id)
+	own := issueHex(e.newIssue(t, filerConn, "t", "b", "").Id)
+	forChild := issueHex(e.newIssue(t, filerConn, "for the child", "b", "").Id)
 
-	// The filing task cannot decide its own issue.
-	if r := issueResp(t, e.decide(t, filerConn, id, -1, "go")); r.Status != protocol.IssueStatus_SelfRefused {
-		t.Errorf("filer: %v, want self_refused", r.Status)
+	if r := issueResp(t, e.decide(t, filerConn, own, -1, "go")); r.Status != protocol.IssueStatus_Ok {
+		t.Fatalf("filer deciding its own issue: %v %q", r.Status, r.Message)
 	}
-	// Nor can its descendant: the issue is outside the descendant's reach (it
-	// shows only its own subtree's issues), so it answers no_such_issue — and
-	// the refusal rule itself covers a descendant too.
-	childConn, child := e.agent(t, issueAgentCaps, filer)
-	if r := issueResp(t, e.decide(t, childConn, id, -1, "go")); r.Status == protocol.IssueStatus_Ok {
-		t.Errorf("a descendant of the filer decided: %v", r.Status)
+	// A child reaches its parent's issue only through a scope that covers the
+	// parent; the default subtree scope does not.
+	scope := authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{
+		{Caps: authority.IssueDecideCap, Base: protocol.ScopeBase_Global},
+	}}
+	childConn, child := e.agentScoped(t, issueAgentCaps, scope, filer)
+	if r := issueResp(t, e.decide(t, childConn, forChild, -1, "go")); r.Status != protocol.IssueStatus_Ok {
+		t.Fatalf("a descendant of the filer deciding: %v %q", r.Status, r.Message)
 	}
-	i := e.stored(t, id)
-	if !e.h.issueDecideRefused(callerFor(e.h, childConn.ConnectionID()), i) || !e.h.issueDecideRefused(callerFor(e.h, filerConn.ConnectionID()), i) {
-		t.Error("issueDecideRefused must hold for the filer and for its descendant")
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.decided) != 2 {
+		t.Fatalf("%d decides reached the server, want 2", len(e.decided))
 	}
-	if e.h.issueDecideRefused(callerFor(e.h, e.operator().ConnectionID()), i) {
-		t.Error("the operator is never refused")
+	for n, want := range []string{filer, child} {
+		in := e.decided[n]
+		if hex.EncodeToString(in.Decider.Id[:]) != want || in.DeciderKind != protocol.ClientKind_Agent {
+			t.Errorf("decide %d: decider = %x kind %v, want %s and agent", n, in.Decider.Id, in.DeciderKind, want)
+		}
 	}
-	// An ancestor of the filer may decide: it sees the issue (its subtree filed it).
-	parentConn, parent := e.agent(t, issueAgentCaps, "")
-	subFiler := e.seedIssue(t, "by a child", func() string { _, id := e.agent(t, issueEditBit, parent); return id }())
-	if r := issueResp(t, e.decide(t, parentConn, subFiler, -1, "go")); r.Status != protocol.IssueStatus_Ok {
-		t.Errorf("ancestor of the filer: %v %q, want ok", r.Status, r.Message)
-	}
-	_ = child
 }
 
 func TestIssueAgentSeesOnlyOwnSubtree(t *testing.T) {

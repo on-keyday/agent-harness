@@ -801,7 +801,10 @@ harness-cli schedule rm <schedule-id>            # the task stays; a run is not 
 
 An issue is a server-kept record of a problem you found, for the operator to
 answer once: they pick one of your proposals (or write their own), and **that
-answer starts a task**. You file; you do not answer your own issue.
+answer starts a task**. Holding `issue_decide`, you may answer an issue
+yourself, your own included: file the work as an issue, then `issue decide` it,
+and the task it starts is your child, with the issue as its instruction and
+record.
 
 ```bash
 harness-cli issue new --key "flaky:TestX" --repo /path/to/repo --title "TestX is flaky" \
@@ -816,8 +819,9 @@ harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoe
 
 - **Needs `issue_edit`** (`whoami` first). `issue decide` needs `issue_decide`
   and `spawn` (`decide --drop --text REASON` closes without a task and needs
-  `issue_decide` only), and the task that filed an issue, with its descendants,
-  cannot decide it — leave it to the operator.
+  `issue_decide` only). The started task holds only what you grant with
+  `session new`'s authority flags, bounded by your own, and the decision
+  records you as its decider.
 - **Always pass `--key`** when a schedule or a loop files: a key the list already
   holds answers `exists` and files nothing, so a finding is not filed twice. An
   `exists` with no id means the earlier issue is outside your reach; it is not

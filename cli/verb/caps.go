@@ -227,7 +227,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_IssueEdit:
 		return "file, edit, propose approaches for, drop, reopen and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm), and list and show issues. Starts nothing. Scoped by the issue's filer: by default you act on, and see, only issues filed by you and your descendants; a wider scope for this bit (or a global visibility rank, for ls / show) reaches more"
 	case protocol.Capability_IssueDecide:
-		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn, and the started task is bounded by your own grant. Refused to the task that filed the issue and its descendants. Scoped by the issue's filer: by default you decide only issues filed by you and your descendants; a wider scope for this bit reaches more"
+		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn, and the started task is bounded by your own grant. Scoped by the issue's filer: by default you decide only issues filed by you and your descendants; a wider scope for this bit reaches more"
 	case protocol.Capability_All:
 		return "full capability set (operator-equivalent)"
 	default:

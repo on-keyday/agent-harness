@@ -69,9 +69,8 @@ harness-cli issue rm <issue-id>               # a closed issue only
   as `dropped` and `--text`, which a drop requires, is kept as the decision (it
   shows under `issue show`). It needs `issue_decide` but not `spawn`, and the
   issue needs no repo or agent. It takes no `--proposal`, `--deadline`, runner or
-  authority flag — what a drop would ignore it refuses. It is a decision, so the
-  filer and its descendants cannot drop their own issue either; `issue close`
-  stays the way to withdraw one's own, and takes no reason.
+  authority flag — what a drop would ignore it refuses. `issue close` also
+  closes an issue as `dropped`, with no reason and under `issue_edit`.
 - **A decision can name the issue as you read it.** The TUI and WebUI forms
   send the issue's `edited_at` they showed; if the issue was edited since
   (anyone whose `issue_edit` scope reaches the filer can change its repo, agent
@@ -115,10 +114,12 @@ An operator-filed issue has no filer task, so it is in nobody's subtree: only a
 global rank reaches it. A scope written for a bit the task does not hold
 reaches nothing. An issue out of reach answers `no_such_issue`, never a denial.
 
-**The task that filed an issue, and its descendants, cannot decide it**,
-whatever their scope, so a filer cannot answer its own issue — the decider is a
-different, higher actor. The task a decision starts is created by the decider,
-so the decider's spawn-depth limit applies.
+**The task that filed an issue, and its descendants, may decide it** like any
+other task whose `issue_decide` reaches it: a supervisor can file an issue as the
+record of a piece of work and have its child carry it out. This grants nothing
+`session new` does not: the started task holds at most what the decider holds.
+The decision records who decided (`issue show`: `by`, `by_kind`), and the task
+it starts is created by the decider, so the decider's spawn-depth limit applies.
 
 Do not put `issue_decide` in a schedule's authority unless a watcher answering
 issues is what you want. A watcher normally needs only `issue_edit`.

@@ -56,8 +56,10 @@ partial/failed run do not mean that the whole suite passed.
 - Idle/progress watcher sink requirements, visibility, ownership and progress
   writes/clears.
 - Issue decide (`issue`): the filer of an issue, and a child it started holding
-  `issue_decide` through its delegation bound, are both refused (D21). Without
-  a delegation bound the child is started but cannot decide at all. The
+  `issue_decide` through its delegation bound, can both decide it; `issue show`
+  names the deciding task as `by`, and the task the decision started has it as
+  `created_by`. Without a delegation bound the child is started but cannot
+  decide at all (the bit refuses it) and nothing starts. The
   baseline has no issues, so its run leaves this group out and the comparison
   ignores it (`CURRENT_ONLY` in `run_all.py`).
 - Credential identity, scoped access, re-key, old-key rejection and revocation.
