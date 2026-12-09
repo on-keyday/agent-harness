@@ -3,6 +3,7 @@ package transcript
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,12 +55,15 @@ type agyRow struct {
 	ID        string `json:"conversation_id"`
 	Workspace string `json:"workspace_uris"`
 	Modified  string `json:"last_modified_time"`
-	updated   time.Time
+	// Parent is the conversation that started this one as a subagent; empty
+	// for a top-level conversation.
+	Parent  string `json:"parent_conversation_id"`
+	updated time.Time
 }
 
-// rows reads the conversations whose workspace is dir. The index is read
-// whole and matched here, so no caller's path reaches the SQL.
-func (s *agyStore) rows(dir string) ([]agyRow, error) {
+// index reads agy's whole conversation index. It is read whole and matched
+// in Go, so no caller's path reaches the SQL.
+func (s *agyStore) index() ([]agyRow, error) {
 	if _, err := os.Stat(s.root); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil // agy never ran on this host
 	}
@@ -70,7 +74,7 @@ func (s *agyStore) rows(dir string) ([]agyRow, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), agyIndexTimeout)
 	defer cancel()
 	cmd := hostcmd.CommandContext(ctx, sqlite3Bin, "-readonly", "-json", index,
-		"SELECT conversation_id, workspace_uris, last_modified_time FROM conversation_summaries")
+		"SELECT conversation_id, workspace_uris, last_modified_time, parent_conversation_id FROM conversation_summaries")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -84,15 +88,321 @@ func (s *agyStore) rows(dir string) ([]agyRow, error) {
 	if err := json.Unmarshal(out, &all); err != nil {
 		return nil, fmt.Errorf("sqlite3 %s: %v", index, err)
 	}
+	return all, nil
+}
+
+// rows reads the conversations whose workspace is dir.
+func (s *agyStore) rows(dir string) ([]agyRow, error) {
+	all, err := s.index()
+	if err != nil {
+		return nil, err
+	}
+	m := newAgyMatch(s, all, dir)
 	var mine []agyRow
 	for _, r := range all {
-		if !localID(r.ID) || !agyWorkspaceIs(r.Workspace, dir) {
+		ok, err := m.match(r.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
 			continue
 		}
 		r.updated, _ = time.Parse("2006-01-02 15:04:05.999999999-07:00", r.Modified)
 		mine = append(mine, r)
 	}
 	return mine, nil
+}
+
+// agyMatch decides which conversations belong to dir. agy leaves
+// workspace_uris empty for some conversations. Reproduced 2026-12-10 on agy
+// 1.5.27 with the preset's --prompt-interactive: in a directory agy has not
+// yet been told to trust, it creates the conversation while its trust dialog
+// is still up, and workspace_uris stays empty after the dialog is answered;
+// the next conversation there, started trusted, has it. Every harness worktree
+// is new, so a task's first agy conversation is one of these. The subagent
+// rows seen (all of one such conversation) were empty too. For those it falls
+// back, in order, to
+//
+//   - the parent conversation (parent_conversation_id): a subagent belongs to
+//     the directory its parent belongs to;
+//   - the conversation's own steps, which name the directory it worked in
+//     (agyBodyNames).
+//
+// A workspace_uris that names a directory decides alone, whatever the steps
+// say.
+type agyMatch struct {
+	s    *agyStore
+	dir  string
+	byID map[string]agyRow
+	memo map[string]bool
+	busy map[string]bool // the parent chain being resolved, against a cycle
+}
+
+func newAgyMatch(s *agyStore, all []agyRow, dir string) *agyMatch {
+	m := &agyMatch{s: s, dir: dir, byID: make(map[string]agyRow, len(all)),
+		memo: map[string]bool{}, busy: map[string]bool{}}
+	for _, r := range all {
+		m.byID[r.ID] = r
+	}
+	return m
+}
+
+func (m *agyMatch) match(id string) (bool, error) {
+	if v, ok := m.memo[id]; ok {
+		return v, nil
+	}
+	r, ok := m.byID[id]
+	if !ok || !localID(id) || m.busy[id] {
+		return false, nil
+	}
+	m.busy[id] = true
+	defer delete(m.busy, id)
+	var v bool
+	switch {
+	case !agyNoWorkspace(r.Workspace):
+		v = agyWorkspaceIs(r.Workspace, m.dir)
+	case r.Parent != "" && m.byID[r.Parent].ID != "":
+		var err error
+		if v, err = m.match(r.Parent); err != nil {
+			return false, err
+		}
+	default:
+		body, err := m.s.body(id)
+		if err != nil {
+			return false, err
+		}
+		v = agyBodyNames(body, m.dir, m.s.root, runtime.GOOS == "windows")
+	}
+	m.memo[id] = v
+	return v, nil
+}
+
+// agyNoWorkspace reports whether a workspace_uris value names no directory at
+// all: empty, or an empty array.
+func agyNoWorkspace(uris string) bool {
+	var list []string
+	return strings.TrimSpace(uris) == "" || (json.Unmarshal([]byte(uris), &list) == nil && len(list) == 0)
+}
+
+// agyBodyLimit bounds how much of one conversation's steps is read to find
+// its directory. It counts hex text, so half of it is payload: 8 MiB, where
+// the largest conversation measured with no workspace (2026-12-10) was
+// 2.8 MiB in all.
+const agyBodyLimit = 16 << 20
+
+// body reads a conversation's step payloads, each followed by a NUL so a path
+// cannot run from one step into the next. A conversation whose .db is not
+// there has no steps to read; one whose .db does not read as agy's layout is
+// an error, as the index is.
+func (s *agyStore) body(id string) ([]byte, error) {
+	rel := "conversations/" + id + ".db"
+	if _, ok := lstatRegular(s.root, rel); !ok {
+		return nil, nil
+	}
+	db := filepath.Join(s.root, filepath.FromSlash(rel))
+	ctx, cancel := context.WithTimeout(context.Background(), agyIndexTimeout)
+	defer cancel()
+	cmd := hostcmd.CommandContext(ctx, sqlite3Bin, "-readonly", "-noheader", "-list", db,
+		"SELECT hex(step_payload) FROM steps ORDER BY idx")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("sqlite3 %s: %v", db, err)
+	}
+	text, rerr := io.ReadAll(io.LimitReader(pipe, agyBodyLimit))
+	cut := len(text) == agyBodyLimit
+	if cut {
+		cancel() // what is left is past the bound: stop sqlite3 instead of reading it
+	}
+	werr := cmd.Wait()
+	if !cut && (werr != nil || rerr != nil) {
+		return nil, fmt.Errorf("sqlite3 %s: %v: %s", db, errors.Join(werr, rerr), strings.TrimSpace(stderr.String()))
+	}
+	lines := bytes.Split(text, []byte("\n"))
+	if cut {
+		lines = lines[:len(lines)-1] // cut short mid-step
+	}
+	var out []byte
+	for _, l := range lines {
+		l = bytes.TrimSpace(l)
+		if len(l) == 0 {
+			continue
+		}
+		b := make([]byte, hex.DecodedLen(len(l)))
+		if _, err := hex.Decode(b, l); err != nil {
+			return nil, fmt.Errorf("sqlite3 %s: step_payload: %v", db, err)
+		}
+		out = append(append(out, b...), 0)
+	}
+	return out, nil
+}
+
+// agyBodyNames reports whether body — a conversation's steps — worked in dir.
+// The steps carry no field naming the working directory (agy 1.5.27); the
+// directory shows up in command output (pwd, PWD=) and in the paths of every
+// file read or written under it. But other directories show up too: a
+// `git worktree list` names every sibling worktree. So dir must be named more
+// often than any other directory beside it (same parent), counting whole path
+// components only: dir /w/abc is not named by /w/abcd, which counts for abcd.
+// Paths inside agy's own store (root) are not counted: a conversation names
+// its own brain/ files there, and the store may sit beside dir (both under
+// $HOME). Every one of the runner's worktrees named anywhere in the steps —
+// a .harness-worktrees/<w> (worktree.go) under any repo — is a rival too, and
+// a path from dir on into one counts for that worktree, not for dir: a
+// --no-worktree task runs in a repo (or a directory holding repos), and its
+// worktree tasks' conversations name the repo too (the harness prompt's
+// "Repo:" line) but name their worktree far more often; and a conversation in
+// one repo's worktree that names another repo's worktree once is not that
+// worktree's.
+func agyBodyNames(body []byte, dir, root string, windows bool) bool {
+	parents, name := agyPathForms(dir, windows)
+	if name == "" {
+		return false
+	}
+	var skip [][]byte
+	if rootParents, rootName := agyPathForms(root, windows); rootName != "" {
+		for _, p := range rootParents {
+			skip = append(skip, []byte(p+rootName))
+		}
+	}
+	if windows {
+		body = bytes.ToLower(body)
+	}
+	own, rivals := 0, map[string]int{}
+	for _, p := range parents {
+		for rest := body; ; {
+			i := bytes.Index(rest, []byte(p))
+			if i < 0 {
+				break
+			}
+			at := rest[i:]
+			rest = rest[i+len(p):]
+			if agyNamesPath(at, skip) {
+				continue
+			}
+			if agyNamesPath(rest, [][]byte{[]byte(name)}) {
+				path := rest[len(name):]
+				if !bytes.Contains(path[:agyPathLen(path)], agyWorktrees(p)) {
+					own++ // a path on into a worktree is counted for that worktree, below
+				}
+			} else if n := agyComponentLen(rest); n > 0 {
+				rivals[string(rest[:n])]++
+			}
+		}
+		// Every worktree named anywhere, by its name: a task id, which no
+		// other worktree in any repo shares.
+		for rest := body; ; {
+			i := bytes.Index(rest, agyWorktrees(p))
+			if i < 0 {
+				break
+			}
+			rest = rest[i+len(agyWorktrees(p)):]
+			if n := agyComponentLen(rest); n > 0 && string(rest[:n]) != name {
+				rivals[".harness-worktrees/"+string(rest[:n])]++
+			}
+		}
+	}
+	if own == 0 {
+		return false
+	}
+	for _, c := range rivals {
+		if c >= own {
+			return false
+		}
+	}
+	return true
+}
+
+// agyPathForms splits dir into the spellings of its parent a body may use —
+// each ending in its separator — and its last component. On Windows a path
+// may be written with \, with /, or JSON-escaped with \\, and in any case
+// (lowercased here; the caller lowercases the body to match).
+func agyPathForms(dir string, windows bool) (parents []string, name string) {
+	if !windows {
+		dir = filepath.Clean(dir)
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return nil, "" // the root names no directory of its own
+		}
+		return []string{strings.TrimSuffix(parent, "/") + "/"}, filepath.Base(dir)
+	}
+	dir = strings.ToLower(strings.TrimSuffix(cleanSlash(strings.ReplaceAll(dir, `\`, "/")), "/"))
+	i := strings.LastIndex(dir, "/")
+	if i < 0 || i == len(dir)-1 {
+		return nil, ""
+	}
+	parent := dir[:i]
+	return []string{
+		parent + "/",
+		strings.ReplaceAll(parent, "/", `\`) + `\`,
+		strings.ReplaceAll(parent, "/", `\\`) + `\\`,
+	}, dir[i+1:]
+}
+
+// agyWorktrees is the runner's worktree directory (worktree.go) between two
+// separators, as the parent form p spells them.
+func agyWorktrees(p string) []byte {
+	return []byte(agySep(p) + ".harness-worktrees" + agySep(p))
+}
+
+// agySep is the separator a parent form from agyPathForms ends in.
+func agySep(parent string) string {
+	if strings.HasSuffix(parent, `\\`) {
+		return `\\`
+	}
+	return parent[len(parent)-1:]
+}
+
+// agyNamesPath reports whether b starts with one of the paths followed by the
+// end of that path component.
+func agyNamesPath(b []byte, paths [][]byte) bool {
+	for _, p := range paths {
+		if bytes.HasPrefix(b, p) && agyComponentEnds(b[len(p):]) {
+			return true
+		}
+	}
+	return false
+}
+
+// agyNameByte reports whether c can continue a path component as text writes
+// one. A space cannot, nor can a byte past ASCII, though a name may hold
+// either: a space ends a path in text far more often (`git worktree list`,
+// prose), and so does a byte past ASCII — the steps are protobuf, whose next
+// field tag follows a string directly, and Japanese prose runs on from a path
+// with no space. A name holding one still counts for itself, being matched
+// whole; only its rivals are cut short at it.
+func agyNameByte(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
+		strings.IndexByte("-_.~+@", c) >= 0
+}
+
+// agyComponentEnds reports whether a path component ends where b starts. A
+// '.' with no name byte after it ends a sentence, not the name.
+func agyComponentEnds(b []byte) bool {
+	return len(b) == 0 || !agyNameByte(b[0]) || b[0] == '.' && (len(b) == 1 || !agyNameByte(b[1]))
+}
+
+// agyPathLen is the length of the path b starts with: path components and the
+// separators between them.
+func agyPathLen(b []byte) int {
+	n := 0
+	for n < len(b) && (b[n] == '/' || b[n] == '\\' || !agyComponentEnds(b[n:])) {
+		n++
+	}
+	return n
+}
+
+// agyComponentLen is the length of the path component b starts with.
+func agyComponentLen(b []byte) int {
+	n := 0
+	for n < len(b) && !agyComponentEnds(b[n:]) {
+		n++
+	}
+	return n
 }
 
 // agyWorkspaceIs reports whether a workspace_uris value — a JSON array of
@@ -115,17 +425,21 @@ func agyWorkspaceIs(uris, dir string) bool {
 	return SamePath(filepath.FromSlash(p), dir)
 }
 
-func (s *agyStore) find(dir, id string) (agyRow, error) {
-	rows, err := s.rows(dir)
+// find decides id alone (and its parents), so opening one conversation reads
+// no other conversation's steps.
+func (s *agyStore) find(dir, id string) error {
+	all, err := s.index()
 	if err != nil {
-		return agyRow{}, err
+		return err
 	}
-	for _, r := range rows {
-		if r.ID == id {
-			return r, nil
-		}
+	ok, err := newAgyMatch(s, all, dir).match(id)
+	if err != nil {
+		return err
 	}
-	return agyRow{}, ErrNoSession
+	if !ok {
+		return ErrNoSession
+	}
+	return nil
 }
 
 // files lists a conversation's files relative to the store's root: its .db
@@ -175,14 +489,14 @@ func (s *agyStore) Sessions(dir string) ([]Session, error) {
 }
 
 func (s *agyStore) Files(dir, id string) ([]File, error) {
-	if _, err := s.find(dir, id); err != nil {
+	if err := s.find(dir, id); err != nil {
 		return nil, err
 	}
 	return s.files(id), nil
 }
 
 func (s *agyStore) Open(dir, id, name string) (io.ReadCloser, error) {
-	if _, err := s.find(dir, id); err != nil {
+	if err := s.find(dir, id); err != nil {
 		return nil, err
 	}
 	for _, f := range s.files(id) {
