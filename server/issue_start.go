@@ -65,11 +65,15 @@ type IssueOps struct {
 type IssueDecideInput struct {
 	Proposal int // an index into the issue's proposals, -1 = none
 	Text     string
+	// Drop answers "do not do this": no task is started, the issue closes as
+	// dropped and Text (required) is the reason. Permit, Deadline and Selector
+	// are not used.
+	Drop     bool
 	Deadline time.Duration // 0 = defaultIssueDeadline
 	// SeenEditedAt is the issue's edited_at (unix ns) as the decider read it; 0 =
 	// not stated, nothing is checked. A different value refuses the decision.
 	SeenEditedAt int64
-	Selector protocol.RunnerSelector
+	Selector     protocol.RunnerSelector
 	// Permit is the authority the task is created with, minted from the
 	// decider's principal (gate.FromDecision).
 	Permit      gate.IssueStart
@@ -163,6 +167,9 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 	defer m.Unlock()
 	st := s.cfg.Issues
 	now := s.iss.now()
+	if in.Drop {
+		return s.dropIssue(id, in, now)
+	}
 	if !in.Permit.Valid() {
 		return "", protocol.IssueStatus_InternalError, "no authority to start a task"
 	}
@@ -261,6 +268,52 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 	}
 	s.issueChanged(id)
 	return taskID, protocol.IssueStatus_Ok, ""
+}
+
+// dropIssue answers an issue with "do not do this", under the issue's mutex
+// decideIssue holds. Nothing is started, so there is no intent/act/outcome
+// sequence: one write closes the issue as dropped and keeps the reason as the
+// decision, and no repo, agent or authority is needed. The refusals are
+// decideIssue's: not_open, changed, bad_body (a proposal, or no reason).
+func (s *Server) dropIssue(id string, in IssueDecideInput, now time.Time) (string, protocol.IssueStatus, string) {
+	var (
+		refuse protocol.IssueStatus
+		msg    string
+	)
+	err := s.cfg.Issues.Update(id, func(i *Issue) error {
+		switch {
+		case !issueAllows(i.State, issueVerbDecide):
+			refuse, msg = protocol.IssueStatus_NotOpen, "the issue is not open"
+		case in.SeenEditedAt != 0 && in.SeenEditedAt != i.EditedAt.UnixNano():
+			refuse, msg = protocol.IssueStatus_Changed, "the issue was edited after you read it: read it again"
+		case in.Proposal != -1:
+			refuse, msg = protocol.IssueStatus_BadBody, "a drop takes no proposal: the text is the reason"
+		case in.Text == "":
+			refuse, msg = protocol.IssueStatus_BadBody, "a drop needs a reason (text)"
+		}
+		if refuse != protocol.IssueStatus_Ok {
+			return errIssueRefused
+		}
+		i.State, i.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped
+		i.Decision = &IssueDecision{Proposal: -1, Text: in.Text, ByKind: in.DeciderKind, By: deciderHex(in.Decider), At: now}
+		i.EditedAt = now
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
+			By: deciderHex(in.Decider), Message: "dropped: no task started"})
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Closed, At: now, ByKind: in.DeciderKind,
+			By: deciderHex(in.Decider)})
+		return nil
+	})
+	switch {
+	case errors.Is(err, ErrIssueNotFound):
+		return "", protocol.IssueStatus_NoSuchIssue, "no such issue"
+	case errors.Is(err, errIssueRefused):
+		return "", refuse, msg
+	case err != nil:
+		slog.Error("issue drop: write failed; nothing was done", "issue", id, "err", err)
+		return "", protocol.IssueStatus_InternalError, "the decision could not be saved"
+	}
+	s.issueChanged(id)
+	return "", protocol.IssueStatus_Ok, ""
 }
 
 func deciderHex(t protocol.TaskID) string {

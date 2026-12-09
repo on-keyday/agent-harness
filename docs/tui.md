@@ -72,9 +72,11 @@ server-kept issues ([Issues](issues.md)): a fifth table does not fit the
 80-cell tab bar. `issue ls`'s rows, with the cursor on one: `Enter` opens the
 decision form (choose a proposal with `←` / `→`, add free text and a deadline,
 `Enter` on `[ submit ]` sends; **this starts a task** with the session-default
-authority the `a` picker holds), `d` detail (body marked as written by the
+authority the `a` picker holds — unless its `action` row, toggled with `←` / `→`,
+says `drop`: then no task is started and the free text, required, is the reason
+the issue closes as dropped), `d` detail (body marked as written by the
 filer, proposals, decision, tasks, history), `N` file one, `E` edit, `p` add a
-proposal, `c` drop it, `r` reopen, `x` delete after a `y`, `Esc` / `q` close. A
+proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete after a `y`, `Esc` / `q` close. A
 refusal keeps the form open with the reason. The task detail popup and the
 tasks table's `ls` row name the issue a task was started for.
 

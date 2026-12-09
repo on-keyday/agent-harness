@@ -160,6 +160,25 @@ func TestIssueNeeds(t *testing.T) {
 	if decide.Class != NeedBits || !reflect.DeepEqual(decide.Clauses, want) || len(decide.Later) != 0 {
 		t.Errorf("decide: %+v, want issue_decide then spawn, nothing deferred", decide)
 	}
+	// A drop starts no task, so it is issue_decide alone: no spawn clause.
+	var dropBody protocol.IssueDecideRequest
+	dropBody.SetDrop(true)
+	dropReq := reqOf(protocol.TaskControlKind_IssueDecide)
+	dropReq.SetIssueDecide(dropBody)
+	if got := RequestNeed(dropReq); got.Class != NeedBits || !reflect.DeepEqual(got.Clauses, want[:1]) || len(got.Later) != 0 {
+		t.Errorf("drop: %+v, want exactly issue_decide (no spawn: nothing is started)", got)
+	}
+	// Variants covers both branches, so the tool list reads a holder of
+	// issue_decide alone as able to drop, though not to start a task.
+	if !MaySatisfy(protocol.TaskControlKind_IssueDecide, protocol.Capability_IssueDecide) {
+		t.Error("issue_decide alone cannot satisfy any decide request: a drop needs only that bit")
+	}
+	if MaySatisfy(protocol.TaskControlKind_IssueDecide, protocol.Capability_Spawn) {
+		t.Error("spawn alone satisfied a decide request: every decide needs issue_decide")
+	}
+	if got := Possible(protocol.TaskControlKind_IssueDecide); got != protocol.Capability_IssueDecide|protocol.Capability_Spawn {
+		t.Errorf("Possible(decide) = %v, want issue_decide|spawn", got)
+	}
 	read := []Clause{{ID: ClauseIssueRead, AnyOf: protocol.Capability_IssueEdit | protocol.Capability_IssueDecide, Report: protocol.Capability_IssueEdit}}
 	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow} {
 		if got := RequestNeed(reqOf(k)); got.Class != NeedBits || !reflect.DeepEqual(got.Clauses, read) {

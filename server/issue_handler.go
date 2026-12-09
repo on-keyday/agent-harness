@@ -568,7 +568,25 @@ func issueDecideGrantRequest(req *protocol.IssueDecideRequest, conds protocol.Gr
 	return r, nil
 }
 
-// issueDecide answers an issue by starting a task. It is the only caller of
+// issueDropShape is why a drop request is malformed, "" when it is not: a drop
+// starts no task, so a proposal, a run deadline, a runner, any authority or
+// grant conditions would be ignored, and an ignored field is a refusal here
+// rather than a silent no-op.
+func issueDropShape(req *protocol.IssueDecideRequest) string {
+	switch {
+	case req.ProposalPresent():
+		return "a drop takes no proposal: the text is the reason"
+	case req.DeadlinePresent(), req.SelectorPresent():
+		return "a drop starts no task, so it takes no deadline or runner"
+	case req.RequestedCapsPresent(), req.ScopePresent(), req.DelegateCapsPresent(), req.DelegateScopePresent(),
+		req.SpawnDepthPresent(), req.MaxDescendantsPresent(), req.GrantConditionsStreamId != 0:
+		return "a drop starts no task, so it takes no authority"
+	}
+	return ""
+}
+
+// issueDecide answers an issue by starting a task, or, for a drop, by closing
+// it without one. It is the only caller of
 // gate.FromDecision: the permit carries the grant computed here with the
 // decider as granter. A missing bit comes back as the capability to deny with.
 func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol.IssueDecideRequest, text string, conds protocol.GrantConditions) (protocol.IssueResponse, protocol.Capability) {
@@ -588,29 +606,38 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	switch {
 	case !issueAllows(cur.State, issueVerbDecide):
 		return issueRefusal(protocol.IssueStatus_NotOpen, "the issue is %s", issueStateNames[cur.State]), 0
-	case cur.Repo == "":
+	case !req.Drop() && cur.Repo == "":
 		return issueRefusal(protocol.IssueStatus_RepoRequired, "the issue has no repo: edit it with --repo first"), 0
 	}
-	if actorHex(who.Principal) != "" {
-		if err := h.spawnRoomOf(who.Principal); err != nil {
-			return issueRefusal(protocol.IssueStatus_SpawnLimit, "%s", err.Error()), 0
+
+	// A drop starts nothing, so it holds no authority, needs no spawn room and
+	// carries none of the run's fields; the rest of the request builds the task.
+	var permit gate.IssueStart
+	if req.Drop() {
+		if why := issueDropShape(req); why != "" {
+			return issueRefusal(protocol.IssueStatus_BadBody, "%s", why), 0
+		}
+	} else {
+		if actorHex(who.Principal) != "" {
+			if err := h.spawnRoomOf(who.Principal); err != nil {
+				return issueRefusal(protocol.IssueStatus_SpawnLimit, "%s", err.Error()), 0
+			}
+		}
+		gr, err := issueDecideGrantRequest(req, conds)
+		if err != nil {
+			return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
+		}
+		grant, err := h.storedGrant(who.Granter(who.Held()), gr, grantBase{})
+		if err != nil {
+			return issueRefusal(protocol.IssueStatus_ScopeNotPermitted, "%s", err.Error()), 0
+		}
+		var ok bool
+		if permit, ok = gate.FromDecision(who.Principal, grant, false); !ok {
+			return protocol.IssueResponse{}, authority.IssueSpawnCap
 		}
 	}
 
-	gr, err := issueDecideGrantRequest(req, conds)
-	if err != nil {
-		return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
-	}
-	grant, err := h.storedGrant(who.Granter(who.Held()), gr, grantBase{})
-	if err != nil {
-		return issueRefusal(protocol.IssueStatus_ScopeNotPermitted, "%s", err.Error()), 0
-	}
-	permit, ok := gate.FromDecision(who.Principal, grant, false)
-	if !ok {
-		return protocol.IssueResponse{}, authority.IssueSpawnCap
-	}
-
-	in := IssueDecideInput{Proposal: -1, Text: text, Permit: permit, Decider: who.Actor(), DeciderKind: h.lookupClientKind(who.cid)}
+	in := IssueDecideInput{Proposal: -1, Text: text, Drop: req.Drop(), Permit: permit, Decider: who.Actor(), DeciderKind: h.lookupClientKind(who.cid)}
 	if req.ProposalPresent() && req.Proposal() != nil {
 		in.Proposal = int(*req.Proposal())
 	}

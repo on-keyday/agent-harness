@@ -36,9 +36,12 @@ type IssueOpts struct {
 	Text            string
 	Proposal        int
 	ProposalPresent bool
-	Deadline        time.Duration // 0 = the server's default (1h)
-	SeenEditedAt    uint64        // 0 = not stated (no staleness check)
-	Selector        *protocol.RunnerSelector
+	// Drop is "do not do this": no task, the issue closes as dropped, Text is the
+	// reason. It carries no proposal, deadline, runner or authority.
+	Drop         bool
+	Deadline     time.Duration // 0 = the server's default (1h)
+	SeenEditedAt uint64        // 0 = not stated (no staleness check)
+	Selector     *protocol.RunnerSelector
 
 	// The started task's authority block, as ScheduleSpecOpts': absent halves
 	// are the least authority, bounded by the decider on the server.
@@ -71,7 +74,7 @@ func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
 	o := IssueOpts{
 		Text: a.Text, Deadline: a.Deadline, Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
 		SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants, GrantConditions: a.GrantConditions,
-		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent, SeenEditedAt: a.SeenEditedAt,
+		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent, SeenEditedAt: a.SeenEditedAt, Drop: a.Drop,
 	}
 	if a.Deadline < 0 {
 		return IssueOpts{}, fmt.Errorf("--deadline %s: a duration cannot be negative", a.Deadline)
@@ -391,6 +394,7 @@ func (c *Client) IssuePropose(ctx context.Context, id, text string) error {
 func issueDecideRequest(id protocol.IssueID, o IssueOpts, textStream uint64) *protocol.TaskControlRequest {
 	var d protocol.IssueDecideRequest
 	d.Id = id
+	d.SetDrop(o.Drop)
 	if o.ProposalPresent {
 		d.SetProposalPresent(true)
 		d.SetProposal(uint8(o.Proposal))
@@ -445,11 +449,21 @@ func issueDecideRequest(id protocol.IssueID, o IssueOpts, textStream uint64) *pr
 
 // IssueDecide answers an open issue and returns the id (32 hex) of the task
 // it started. Choosing a proposal and writing text are each optional but one
-// is required; the started task is bounded by the caller's own grant.
+// is required; the started task is bounded by the caller's own grant. A drop
+// (o.Drop) starts nothing and returns "": its text, required, is the reason.
 func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskHex string, err error) {
 	iid, err := parseIssueID(id)
 	if err != nil {
 		return "", err
+	}
+	if o.Drop {
+		switch {
+		case o.Text == "":
+			return "", fmt.Errorf("issue decide: --drop needs --text: the reason the issue was dropped")
+		case o.ProposalPresent, o.Deadline != 0, o.Selector != nil, o.Caps != nil, o.ScopePresent, o.DelegateCaps != nil,
+			o.DelegateScope != nil, o.SpawnDepth != nil, o.MaxDescendants != nil, len(o.GrantConditions) != 0:
+			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, deadline, runner or authority")
+		}
 	}
 	if !o.ProposalPresent && o.Text == "" {
 		return "", fmt.Errorf("issue decide: name --proposal or --text: a decision tells the task something")
@@ -496,6 +510,9 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 	}
 	if err := issueStatusError("decide", r.Status, r.Message); err != nil {
 		return "", err
+	}
+	if o.Drop {
+		return "", nil
 	}
 	return hex.EncodeToString(r.TaskId.Id[:]), nil
 }
@@ -631,7 +648,7 @@ func IssueProposeWith(ctx context.Context, c *Client, a verb.IssueProposeAction,
 	return nil
 }
 
-// IssueDecideWith runs issue decide and prints the task it started.
+// IssueDecideWith runs issue decide and prints the task it started (or that it dropped).
 func IssueDecideWith(ctx context.Context, c *Client, a verb.IssueDecideAction, out io.Writer) error {
 	o, err := IssueOptsFromDecide(a)
 	if err != nil {
@@ -646,6 +663,10 @@ func IssueDecideOptsWith(ctx context.Context, c *Client, id string, o IssueOpts,
 	task, err := c.IssueDecide(ctx, id, o)
 	if err != nil {
 		return err
+	}
+	if o.Drop {
+		fmt.Fprintf(out, "issue decide %s: dropped; no task was started (the reason is kept; reopen it to decide it later)\n", id)
+		return nil
 	}
 	fmt.Fprintf(out, "issue decide %s: started task %s (the issue is running until it ends)\n", id, task)
 	return nil

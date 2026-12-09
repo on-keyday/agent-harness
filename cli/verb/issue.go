@@ -69,6 +69,8 @@ func issueDecideFlags() []Flag {
 			Help: "choose the proposal with this number (from 0, as `issue show` numbers them); the task is started with its text"},
 		{Name: "text", Type: FlagString, Default: "", Field: "Text",
 			Help: fmt.Sprintf("free text for the task (at most %d characters): with --proposal it is added after the proposal; alone it replaces it", protocol.IssueTextMax)},
+		{Name: "drop", Type: FlagBool, Default: false, Field: "Drop",
+			Help: "do not do this: start no task and close the issue as `dropped`, keeping --text (required) as the reason. It takes no --proposal, --deadline, runner or authority flag, and needs issue_decide but not spawn"},
 		{Name: "seen-edited-at", Type: FlagUint64, Default: uint64(0), Field: "SeenEditedAt",
 			Help: "the issue's edited_at (unix ns: `edited_at_ns` of `issue ls --json` / `issue show --json`) as you read it: the server refuses the decision if the issue was edited since. The TUI and WebUI forms send it"},
 		{Name: "deadline", Type: FlagDuration, Default: time.Duration(0), Field: "Deadline",
@@ -80,11 +82,20 @@ func issueDecideFlags() []Flag {
 // issueDecideRules: the runner pin is one runner, a condition belongs to a
 // --scope-for override, and a decision needs something to tell the task.
 func issueDecideExclusive() []Rule {
-	return []Rule{{Flags: []string{"runner", "host", "ip"}, Reason: "they each name one runner, and two of them name two"}}
+	rules := []Rule{{Flags: []string{"runner", "host", "ip"}, Reason: "they each name one runner, and two of them name two"}}
+	// A drop starts no task: everything that shapes the task is refused beside it
+	// (the server refuses it too: a field a drop would ignore is not silently dropped).
+	for _, f := range append([]string{"proposal", "deadline"}, issueDecideAuthority...) {
+		rules = append(rules, Rule{Flags: []string{"drop", f}, Reason: "a drop starts no task"})
+	}
+	return rules
 }
 
 func issueDecideRequires() []Requirement {
-	return []Requirement{{Flags: []string{"grant-condition"}, Needs: "scope-for", Reason: "a condition attaches to one --scope-for override"}}
+	return []Requirement{
+		{Flags: []string{"grant-condition"}, Needs: "scope-for", Reason: "a condition attaches to one --scope-for override"},
+		{Flags: []string{"drop"}, Needs: "text", Reason: "the text is the reason the issue was dropped"},
+	}
 }
 
 // issueRuneCheck refuses text over its limit in code points, as the server

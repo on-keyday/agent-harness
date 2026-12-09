@@ -30,6 +30,7 @@ const (
 	issueRowText      issueRowKind = iota
 	issueRowProposal               // ←/→ picks one of the issue's proposals, or none
 	issueRowAuthority              // enter opens the authority picker
+	issueRowMode                   // ←/→ / space: start a task, or drop the issue with no task
 	issueRowSubmit
 )
 
@@ -45,6 +46,7 @@ const (
 	issueLblDeadline  = "deadline"
 	issueLblProposal  = "proposal"
 	issueLblAuth      = "authority"
+	issueLblMode      = "action"
 	issueNewProposals = 3 // proposal rows of the new-issue form; more through `issue propose`
 )
 
@@ -70,7 +72,10 @@ type IssueFormModel struct {
 	// proposals are the decision form's choices; pick is the chosen one, -1 none.
 	proposals []string
 	pick      int
-	auth      Authority
+	// drop answers "do not do this": no task, the issue closes as dropped and the
+	// text is the reason. Then the proposal, deadline and authority are not sent.
+	drop bool
+	auth Authority
 	// seen is the decide form's issue as it was read (edited_at, unix ns); the
 	// decision names it so an edit made since refuses it.
 	seen uint64
@@ -184,9 +189,10 @@ func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority) {
 	if len(m.proposals) > 0 {
 		m.rows = append(m.rows, issueFormRow{kind: issueRowProposal, label: issueLblProposal})
 	}
-	m.text(issueLblText, "free text for the task (with a proposal it is added after it)", 0, "")
+	m.text(issueLblText, "free text for the task, or the reason when dropping", 0, "")
 	m.text(issueLblDeadline, "1h", 32, "1h")
 	m.rows = append(m.rows, issueFormRow{kind: issueRowAuthority, label: issueLblAuth})
+	m.rows = append(m.rows, issueFormRow{kind: issueRowMode, label: issueLblMode})
 	m.finish()
 }
 
@@ -244,6 +250,11 @@ func (m *IssueFormModel) Update(msg tea.KeyMsg) bool {
 				m.pick = n - 1
 			}
 		}
+	case issueRowMode:
+		switch msg.String() {
+		case "left", "right", " ":
+			m.drop = !m.drop
+		}
 	case issueRowAuthority:
 		// enter is handled by inIssueForm.
 	default:
@@ -276,6 +287,12 @@ func (m *IssueFormModel) Check() error {
 			return errors.New("the proposal text is empty")
 		}
 	case issueFormDecide:
+		if m.drop {
+			if strings.TrimSpace(m.value(issueLblText)) == "" {
+				return errors.New("type the reason: a dropped issue keeps it as the decision")
+			}
+			return nil
+		}
 		if m.pick < 0 && strings.TrimSpace(m.value(issueLblText)) == "" {
 			return errors.New("pick a proposal or type text: a decision that names nothing starts nothing")
 		}
@@ -349,6 +366,11 @@ func (m *IssueFormModel) ProposeAction() verb.IssueProposeAction {
 // DecideOpts is the decision form as cli.IssueDecide takes it. The authority
 // is always sent, whole: the form shows it, so what it shows is what is granted.
 func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
+	if m.drop {
+		// A drop starts no task: the reason and the staleness check, nothing the
+		// task would hold.
+		return cli.IssueOpts{Drop: true, Text: strings.TrimSpace(m.value(issueLblText)), SeenEditedAt: m.seen}
+	}
 	au := m.auth
 	o := cli.IssueOpts{
 		Text:            strings.TrimSpace(m.value(issueLblText)),
@@ -382,7 +404,11 @@ func (m *IssueFormModel) View() string {
 	}
 	b.WriteString(FocusedStyle.Render(title) + "\n\n")
 	if m.purpose == issueFormDecide {
-		b.WriteString(MutedStyle.Render("starts a task now: needs issue_decide and spawn") + "\n")
+		if m.drop {
+			b.WriteString(MutedStyle.Render("closes the issue as dropped, no task: needs issue_decide") + "\n")
+		} else {
+			b.WriteString(MutedStyle.Render("starts a task now: needs issue_decide and spawn") + "\n")
+		}
 	}
 	mark := func(i int) string {
 		if i == m.cur {
@@ -407,6 +433,12 @@ func (m *IssueFormModel) View() string {
 		case issueRowAuthority:
 			b.WriteString(fmt.Sprintf("%s%-9s %s %s  %s\n", mark(i), r.label, cli.CapsLabel(m.auth.Caps), cli.ScopeLabel(m.auth.Scope),
 				MutedStyle.Render("(enter: edit)")))
+		case issueRowMode:
+			v := "start a task"
+			if m.drop {
+				v = "drop: no task, the text is the reason"
+			}
+			b.WriteString(fmt.Sprintf("%s%-9s ◂ %s ▸\n", mark(i), r.label, v))
 		case issueRowSubmit:
 			b.WriteString(mark(i) + "[ submit ]\n")
 		}
@@ -414,7 +446,7 @@ func (m *IssueFormModel) View() string {
 	if m.err != "" {
 		b.WriteString(ErrorStyle.Render(m.err) + "\n")
 	}
-	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal · enter on [ submit ] sends · esc close"))
+	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal or the action · enter on [ submit ] sends · esc close"))
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Width(m.boxWidth()).Render(b.String())
 }
 

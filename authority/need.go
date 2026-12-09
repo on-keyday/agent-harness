@@ -416,8 +416,11 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 		})
 	case protocol.TaskControlKind_IssueDecide:
 		// A decision creates a task, as `session new` does: spawn on top of
-		// issue_decide. Not deferred: unlike a schedule's, it is unconditional.
-		n.Clauses = append(n.Clauses, same(ClauseIssueSpawn, IssueSpawnCap))
+		// issue_decide. Not deferred: unlike a schedule's, it is decided by the
+		// request alone. A drop starts nothing, so it needs issue_decide only.
+		if !bodyOf(req.IssueDecide()).Drop() {
+			n.Clauses = append(n.Clauses, same(ClauseIssueSpawn, IssueSpawnCap))
+		}
 	case protocol.TaskControlKind_RegisterPortForward:
 		n.Clauses = append(n.Clauses, same(ClauseForwardRegister, ForwardCap(bodyOf(req.RegisterPortForward()).Direction)))
 	case protocol.TaskControlKind_RecordSwitch:
@@ -733,6 +736,14 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 					}
 				}
 			}
+		}
+	case protocol.TaskControlKind_IssueDecide:
+		for _, drop := range []bool{false, true} {
+			out = append(out, mk(func(r *protocol.TaskControlRequest) {
+				var d protocol.IssueDecideRequest
+				d.SetDrop(drop)
+				r.SetIssueDecide(d)
+			}))
 		}
 	case protocol.TaskControlKind_ScheduleCreate, protocol.TaskControlKind_ScheduleEdit:
 		for _, binds := range []bool{false, true} {

@@ -1308,7 +1308,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         form.className = "issue-decide";
         const text = document.createElement("textarea");
         text.rows = 3;
-        text.placeholder = "free text for the task (with a proposal it is added after it)";
+        text.placeholder = "free text for the task (with a proposal it is added after it), or the reason when dropping";
         const deadline = document.createElement("input");
         deadline.type = "text";
         deadline.size = 8;
@@ -1326,16 +1326,11 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         const drop = document.createElement("button");
         drop.type = "button";
         drop.textContent = "Drop";
-        drop.title = "close it as dropped; nothing is started";
+        drop.title = "close it as dropped, starting nothing; the text above is kept as the reason (required)";
         drop.addEventListener("click", async (e) => {
           e.preventDefault();
-          try {
-            appendCmdOutput(await window.harness.issueClose(id), true);
-          } catch (err) {
-            appendCmdOutput(issueFailureLine("issue close", id, err), true);
-            return;
-          }
-          refreshIssuesDialog();
+          drop.disabled = true;
+          try { await issueDecide(id, { drop: true, text: text.value, seenEditedAt: d.row.editedAtNs }); } finally { drop.disabled = false; }
         });
         const propose = document.createElement("button");
         propose.type = "button";

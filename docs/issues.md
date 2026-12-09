@@ -19,7 +19,7 @@ restart — with `--data-dir`. Spec:
 
 | State | Meaning | Leaves by |
 |---|---|---|
-| `open` | filed, undecided; title, body, repo, agent and proposals can change | `decide` → `running`; `close` → `closed` |
+| `open` | filed, undecided; title, body, repo, agent and proposals can change | `decide` → `running`; `decide --drop` or `close` → `closed` |
 | `running` | decided; the task it started has not ended | the task ending → `closed` |
 | `closed` | ended, with a reason | `reopen` → `open`; `rm` deletes it |
 
@@ -29,7 +29,7 @@ task when it comes back). A run the harness ends (deadline, turn end, a cancel)
 is first `Cancelled` and then takes the runner's reported outcome, usually
 `Succeeded`; the issue waits for that outcome, so `task_cancelled` is the reason
 only for a task cancelled before it started (or one whose runner never
-reported, closed at the next server start) and `dropped` (`issue close`; nothing was started).
+reported, closed at the next server start) and `dropped` (`issue close` or `issue decide --drop`; nothing was started).
 Each change is a history entry (`filed`, `edited`, `proposed`, `decided`,
 `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`); the
 last 50 are kept. `start_refused` means the decision's task could not be
@@ -49,7 +49,8 @@ harness-cli issue show <issue-id>             # body, proposals, decision, tasks
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] <issue-id>
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
 harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--caps ...] <issue-id>
-harness-cli issue close <issue-id>            # → closed, dropped
+harness-cli issue decide --drop --text REASON <issue-id>   # no task: → closed, dropped, reason kept
+harness-cli issue close <issue-id>            # → closed, dropped, no reason
 harness-cli issue reopen <issue-id>
 harness-cli issue rm <issue-id>               # a closed issue only
 ```
@@ -64,6 +65,13 @@ harness-cli issue rm <issue-id>               # a closed issue only
 - **`decide` needs at least one of `--proposal` and `--text`.** With both, the
   proposal's text comes first and the free text follows it. `--deadline`
   (default `1h`) is how long the started task may run.
+- **`--drop` answers "do not do this".** No task is started: the issue closes
+  as `dropped` and `--text`, which a drop requires, is kept as the decision (it
+  shows under `issue show`). It needs `issue_decide` but not `spawn`, and the
+  issue needs no repo or agent. It takes no `--proposal`, `--deadline`, runner or
+  authority flag — what a drop would ignore it refuses. It is a decision, so the
+  filer and its descendants cannot drop their own issue either; `issue close`
+  stays the way to withdraw one's own, and takes no reason.
 - **A decision can name the issue as you read it.** The TUI and WebUI forms
   send the issue's `edited_at` they showed; if the issue was edited since
   (anyone whose `issue_edit` scope reaches the filer can change its repo, agent
@@ -85,8 +93,9 @@ Two bits ([Capabilities](capabilities.md)), independent:
 
 - **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`, and
   `ls` / `show`.
-- **`issue_decide`** — `decide`, and `ls` / `show`. It also needs **`spawn`**,
-  because deciding creates a task.
+- **`issue_decide`** — `decide`, and `ls` / `show`. Starting a task also needs
+  **`spawn`**, because deciding creates one; a `--drop` creates none and needs
+  `issue_decide` alone.
 
 The operator holds both. An issue is reached **through the task that filed it**,
 in a task scope, as a [schedule](schedules.md) is reached through its target;

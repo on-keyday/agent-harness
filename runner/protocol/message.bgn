@@ -7216,7 +7216,9 @@ format IssueProposeRequest:
 # the decider as granter. The authority block is ScheduleSpec's, field for
 # field (scope_present gates scope and overrides together). body_stream_id is an
 # IssueBody whose text is the operator's own words; 0 = none. At least one of
-# proposal and a text is required.
+# proposal and a text is required. drop = 1 answers "do not do this": no task is
+# started, the issue closes as `dropped`, and the text (required, the reason) is
+# kept as the decision's; it takes no proposal, deadline, runner or authority.
 format IssueDecideRequest:
     id :IssueID
     proposal_present :u1
@@ -7231,7 +7233,8 @@ format IssueDecideRequest:
     # seen_present: the decider names the edited_at (unix ns) of the issue as they
     # read it; the server refuses with `changed` when the issue was edited since.
     seen_present :u1
-    reserved :u6
+    drop :u1
+    reserved :u5
     if proposal_present == 1:
         proposal :u8
     if selector_present == 1:

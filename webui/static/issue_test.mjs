@@ -138,3 +138,30 @@ test("issueDecideRequest sends the edited_at the dialog read, and the row model 
   assert.ok(!none.tokens.includes("--seen-edited-at"));
   assert.equal(page.issueRowModel({ id: ID, editedAtNs: "42" }).editedAtNs, "42");
 });
+
+test("issueDecideRequest: a drop is the reason and the staleness check, and parses with the verb's own grammar", () => {
+  const r = page.issueDecideRequest({ id: ID, drop: true, text: "fixed on main already", seenEditedAt: "1765274400123456789",
+    proposal: 1, deadline: "30m", authority }, parse);
+  eq(r.tokens, [ID, "--drop", "--text", "fixed on main already", "--seen-edited-at", "1765274400123456789"]);
+  assert.ok(!parse(["issue", "decide", ...r.tokens]).error, "the tokens parse");
+  // What belongs to a task is not sent with a drop, whatever the form held.
+  for (const flag of ["--proposal", "--deadline", "--caps", "--scope", "--delegate-caps"]) {
+    assert.ok(!r.tokens.includes(flag), `a drop carried ${flag}`);
+  }
+});
+
+test("issueDecideRequest: a drop with no reason is refused with the verb's own words", () => {
+  const want = parse(["issue", "decide", ID, "--drop"]);
+  assert.ok(want.error && want.error.includes("--text"), `the grammar refuses a drop with no text, naming --text: ${want.error}`);
+  assert.throws(() => page.issueDecideRequest({ id: ID, drop: true, text: "  ", authority }, parse), (e) => e.message === want.error);
+});
+
+test("issue decide --drop: the grammar refuses what a drop would ignore", async () => {
+  for (const extra of [["--proposal", "0"], ["--deadline", "1h"], ["--caps", "file_read"], ["--scope", "global"]]) {
+    const b = parse(["issue", "decide", ID, "--drop", "--text", "no", ...extra]);
+    assert.ok(b.error, `--drop ${extra[0]} was accepted`);
+  }
+  const ok = await run(`issue decide ${ID} --drop --text nope`);
+  assert.equal(ok.err, undefined, `a drop through the command line: ${ok.err}`);
+  eq(named(ok.calls, "issueDecide")[0][1], [ID, "--drop", "--text", "nope"]); // the call carries one token list
+});

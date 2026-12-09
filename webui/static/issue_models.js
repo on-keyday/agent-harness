@@ -59,15 +59,32 @@ function issueDetailModel(d) {
 
 // issueDecideRequest turns the decision form into the request: the issue id and
 // the argument line `issue decide` parses. form: {id, proposal (number or null
-// for none), text, deadline, authority}, where authority is the new-session
+// for none), text, deadline, authority, drop}, where authority is the new-session
 // default the 新規作成 権限 panel holds ({caps, scope, scopeFor,
 // grantConditions, delegateCaps, delegateScope, spawnDepth, maxDescendants}).
 //
 // `parse` is the bridge's parseCommand: the line is checked with the verb's own
 // grammar BEFORE anything is sent, so a decision that names nothing is refused
 // with the words the CLI uses (and the server would), not a second copy of them.
+//
+// drop: "do not do this". No task is started, so the argument line is the
+// reason and the staleness check only: the proposal, deadline and authority are
+// the task's and a drop refuses them (the grammar says so). A drop with no text
+// is refused by the same grammar (--drop needs --text).
 function issueDecideRequest(form, parse) {
   const t = [];
+  if (form.drop) {
+    t.push("--drop");
+    const reason = String(form.text || "");
+    if (reason.trim() !== "") t.push("--text", reason);
+    if (form.seenEditedAt) t.push("--seen-edited-at", String(form.seenEditedAt));
+    const dropTokens = [form.id, ...t];
+    if (typeof parse === "function") {
+      const b = parse(["issue", "decide", ...dropTokens]);
+      if (b && b.error) throw new Error(b.error);
+    }
+    return { id: form.id, tokens: dropTokens };
+  }
   if (form.proposal !== null && form.proposal !== undefined && form.proposal !== "") t.push("--proposal", String(form.proposal));
   const text = String(form.text || "");
   if (text.trim() !== "") t.push("--text", text);

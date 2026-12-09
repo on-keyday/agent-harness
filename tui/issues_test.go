@@ -95,6 +95,7 @@ func TestIssueDecideFormSubmitsProposalAndText(t *testing.T) {
 	typeIntoIssueForm(&f, "and add a test")
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // deadline (default 1h)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // authority
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // action (start a task)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // submit
 	if !f.Update(tea.KeyMsg{Type: tea.KeyEnter}) {
 		t.Fatalf("enter on [ submit ] did not submit; err=%q", f.err)
@@ -163,7 +164,7 @@ func TestIssueDecideSubmitGoesThroughTheVerb(t *testing.T) {
 	m, _ := a.Update(IssueShowMsg{ID: "01010101", Purpose: issueFormDecide, Detail: issueFixDetail(1, "retry it")})
 	a = m.(*App)
 	a = press(t, a, tea.KeyMsg{Type: tea.KeyRight}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
-		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
+		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
 	if a.issueForm.IsOpen() {
 		t.Fatalf("the form stayed open after submit: %s", a.issueForm.err)
 	}

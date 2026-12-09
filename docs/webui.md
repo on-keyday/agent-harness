@@ -39,7 +39,8 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
     ([Issues](issues.md)): the list, then one issue's detail — the body under
     "written by the filer", the proposals as buttons, a free-text box, a
     deadline, and **Decide and start** (**this starts a task**, with the
-    authority 新規作成's 権限 panel holds), **Drop** and **Propose**; **✎ Edit**,
+    authority 新規作成's 権限 panel holds), **Drop** (starts nothing; the
+    free-text box is its required reason) and **Propose**; **✎ Edit**,
     **Reopen** and **Delete** where the state allows. A task started by an
     issue names it on its row and sheet (**⚑ Issue** opens it).
   - 新規作成 has one tab per action — **interactive**, **one-shot**,

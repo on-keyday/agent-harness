@@ -172,7 +172,7 @@ a crash neither repeats nor loses a start:
 
 `issue new` · `ls` · `show` · `edit` (title, body, repo, agent) · `propose` (add
 a proposal) · `decide` · `close` · `reopen` · `rm` (D24). Gating:
-`new/edit/propose/close/reopen/rm` need `issue_edit`; `decide` needs `issue_decide` + `spawn`; own-task refusal as D7.
+`new/edit/propose/close/reopen/rm` need `issue_edit`; `decide` needs `issue_decide` + `spawn` (a `decide --drop` needs `issue_decide` only, Amendment 3); own-task refusal as D7.
 Flag parsing uses `cli.ParsePermuted` (the repo's rule for verbs with flags and
 positionals; `cli/flagorder_test.go` enforces it).
 
@@ -344,6 +344,44 @@ reaches nothing). Run against the first build they fail with the operator's
 symptom (the list holds only the task's own issue). The completeness test now
 requires `.IssueActReach(` in the source for both bits instead of accepting an
 exemption.
+
+## Amendment — 2026-12-09 (3): `decide --drop`, a decision that starts nothing
+
+**Added to:** D3 / D5 / D6 / D7 (a decision starts a task; `closed(dropped)` is
+reached only by `issue close`, which needs `issue_edit` and takes no reason).
+
+**The use that was missing:** operator, 2026-12-09, from a task holding
+`issue_decide` and not `issue_edit`: it could read an issue and answer it by
+starting a task, but could not say "do not do this", and `close` (the only way to
+drop) records no reason, so a later reader cannot tell why it was dropped.
+Operator chose C′ over a looser `close` gate: `decide` should be able to say no.
+
+**Decided by:** operator for the direction (C′); the details are Claude's, each
+cheap to reverse.
+
+- `IssueDecideRequest` gains `drop :u1`. The server closes the issue as `dropped`
+  in one write, starts no task, keeps `text` as the decision (`Decision.Proposal`
+  none); history gets `decided` then `closed` (`Server.dropIssue`).
+- `text` is **required**. A proposal, deadline, runner or authority beside `drop`
+  is refused (`bad_body`), not ignored: in the CLI grammar (`Exclusive` /
+  `Requires`), in the client and in the handler.
+- **Needs `issue_decide` only.** `authority.RequestNeed` reads the request body,
+  so a drop has no `spawn` clause; `Variants` lists both values. The issue needs
+  no repo or agent.
+- **D21's refusal covers a drop** (Claude's reading: a drop is a decision). The
+  filing task and its descendants cannot drop their own issue by decision;
+  `issue close` is unchanged, so a filer can still withdraw its own, with no
+  reason. If a filer should drop with a reason, `issueDecide` needs a `Drop`
+  exception.
+- `issue close` keeps its `issue_edit` gate and takes no reason (making it take
+  one is option B, a second way to do the same).
+- Surfaces: `issue decide --drop --text R` (one row in `cli/verb/table.go`, so
+  the TUI and WebUI command lines parse it); the TUI decision form's `action` row
+  (`←`/`→`); the WebUI dialog's **Drop**, which now sends `decide --drop` with
+  the free-text box as the reason (it sent `issue close`).
+
+**Tests:** `server/issue_drop_test.go`, `authority/need_test.go`,
+`tui/issue_drop_test.go`, `webui/static/issue_test.mjs`.
 
 ## Surface audit
 

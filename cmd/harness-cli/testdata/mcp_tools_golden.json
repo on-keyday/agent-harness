@@ -3538,6 +3538,10 @@
           "default": "",
           "type": "string"
         },
+        "drop": {
+          "default": false,
+          "type": "boolean"
+        },
         "grant-condition": {
           "items": {
             "type": "string"
