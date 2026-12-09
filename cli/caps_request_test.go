@@ -37,7 +37,7 @@ func TestCapsRequestListShowsPendingUnlessAll(t *testing.T) {
 	}
 	all := CapsRequestListText(rows, 0, now, true)
 	if !strings.Contains(all, "(listed)") || !strings.Contains(all, "host_log") || !strings.Contains(all, "expires=in 29d") ||
-		!strings.Contains(all, "expires=in 89d") {
+		!strings.Contains(all, "expires=in 90d") {
 		t.Fatalf("--all:\n%s", all)
 	}
 
@@ -69,5 +69,19 @@ func TestCapsRequestExpiryIsEmptyWhilePending(t *testing.T) {
 	r := capsRow(1, protocol.Capability_Notify, protocol.CapsRequestState_Rejected, now.Add(-protocol.CapsRequestRejectedKeep+5*time.Hour))
 	if e := CapsRequestExpiry(r, now); !strings.HasSuffix(e, "expires=in 5h") {
 		t.Fatalf("expiry %q", e)
+	}
+}
+
+func TestShortDaysRoundsUp(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		30*24*time.Hour - time.Second: "30d",
+		30 * 24 * time.Hour:           "30d",
+		5 * time.Hour:                 "5h",
+		5*time.Hour - time.Minute:     "5h",
+		0:                             "0h",
+	} {
+		if got := shortDays(d); got != want {
+			t.Errorf("shortDays(%v) = %q, want %q", d, got, want)
+		}
 	}
 }

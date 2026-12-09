@@ -439,12 +439,15 @@ func CapsRequestExpiry(r protocol.CapsRequestRow, now time.Time) string {
 	return fmt.Sprintf("decided=%s expires=in %s", issueAgo(r.DecidedAt, now), shortDays(left))
 }
 
-// shortDays is a duration the way an expiry reads: days past one, else hours.
+// shortDays is a duration the way an expiry reads: whole days from two days
+// up, else hours, rounded up -- an entry rejected a second ago reads "30d",
+// not "29d".
 func shortDays(d time.Duration) string {
-	if d >= 48*time.Hour {
-		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+	const day = 24 * time.Hour
+	if d > 47*time.Hour {
+		return fmt.Sprintf("%dd", int((d+day-1)/day))
 	}
-	return fmt.Sprintf("%dh", int(d/time.Hour))
+	return fmt.Sprintf("%dh", int((d+time.Hour-1)/time.Hour))
 }
 
 // CapsRequestCounts are a list's entries by state.
