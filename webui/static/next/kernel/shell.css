@@ -15,6 +15,13 @@
 }
 .shell-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-markers { font-size: 0.85em; white-space: nowrap; }
+/* Every header button is at least 44px wide as well as tall: ›_ and ⋯ were
+   30px and 32px wide at 390px (phase 0.5). */
+.shell-header .kit-btn { min-width: 2.75rem; }
+/* The terminal chip's slot keeps its width whether or not a chip is in it
+   (IA N1, §12-15): wide enough for "⌨ " and 8 hex digits. */
+.shell-chip-slot { flex: 0 0 6.5rem; display: flex; justify-content: flex-end; min-width: 0; }
+.shell-chip { font-family: ui-monospace, monospace; font-size: 0.8em; padding: 0.2rem 0.4rem; max-width: 100%; }
 .shell-pill {
   padding: 0.1rem 0.55rem;
   border: 1px solid currentColor;

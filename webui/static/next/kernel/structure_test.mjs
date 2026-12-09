@@ -358,5 +358,18 @@ test("index.html: import map first, the eight stylesheets, the classic scripts c
   assert.deepEqual(scripts.slice(0, 3), ["wasm_exec.js", "xterm.js", "addon-fit.js"]);
   assert.deepEqual(scripts.slice(3), CLASSIC_ORDER);
   assert.deepEqual([...html.matchAll(/<script type="module" src="([^"]+)">/g)].map((m) => m[1]), ["/static/next/app.js"]);
-  assert.ok(!/(src|href)="(?!\/)/.test(html), "every path is absolute, so the file moves to webui/index.html unchanged");
+  assert.ok(!/(src|href)="(?!\/|data:)/.test(html), "every path is absolute (or a data: URI), so the file moves to webui/index.html unchanged");
+  assert.ok(/<link rel="icon" href="data:[^"]*">/.test(html), "an inline icon, so no /favicon.ico request (the server serves none)");
+});
+
+// ---- the IA spec's DECIDED rows that kernel/views.js carries -------------------
+
+test("views: the narrow nav, the terminal chip and the hub follow IA N1 / U3 = B and N4 (DECIDED)", async () => {
+  const { TERMINAL_CHIP } = await import("./views.js");
+  assert.deepEqual(NAV_NARROW, ["tasks", "notify", "command", "board", "hub"]);
+  assert.ok(!NAV_NARROW.includes("terminal"), "the terminal is not in the narrow nav: it is the header chip while attached");
+  assert.equal(TERMINAL_CHIP.view, "terminal");
+  assert.ok(HUB.some((g) => g.items.includes("terminal")), "the hub's 「端末」 is the way in while nothing is attached");
+  assert.ok(!Object.keys(VIEWS).includes("overview"), "no overview screen (N4)");
+  assert.equal(INTENTS.overviewView.unit, "kernel", "the command line's `overview` opens the task list (N4)");
 });

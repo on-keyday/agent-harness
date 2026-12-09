@@ -14,7 +14,7 @@ import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { NoticeHost } from "../kit/notice_host.js";
 import { pushNotice } from "../kit/notice.js";
-import { VIEWS, NAV_NARROW, NAV_WIDE, HUB, NARROW_QUERY } from "./views.js";
+import { VIEWS, NAV_NARROW, NAV_WIDE, HUB, NARROW_QUERY, TERMINAL_CHIP } from "./views.js";
 import { defineSlice } from "./store.js";
 import { useStore, useSlice } from "./use_store.js";
 import { VIDEO_STYLE, VIDEO_SOURCES } from "./keepawake.js";
@@ -135,8 +135,18 @@ function Pending({ id }) {
   <//>`;
 }
 
+// The attached task's id, from the session unit's slice (TERMINAL_CHIP), or "".
+function attachedId(s) {
+  const a = s.slices[TERMINAL_CHIP.slice];
+  return a && a.taskId ? String(a.taskId) : "";
+}
+
 function HubCount({ id }) {
   const text = useStore((s) => {
+    if (id === TERMINAL_CHIP.view) {
+      const a = attachedId(s);
+      return a ? `⌨ ${a.slice(0, 8)}` : "attach なし";
+    }
     const snap = s.snap;
     if (!snap) return "";
     if (id === "runners") return `${(snap.runners || []).length} 接続`;
@@ -198,6 +208,16 @@ function WideNav({ current }) {
 
 // ---- the frame ---------------------------------------------------------------
 
+// The terminal chip (IA N1): its slot is always in the header at a fixed
+// width, so the chip appearing or going away moves nothing else (IA §12-15).
+function TerminalChip() {
+  const id = useStore(attachedId);
+  return html`<span class="shell-chip-slot">
+    ${id ? html`<${Button} variant="ghost" size="sm" class="shell-chip" title=${`端末: ${id}`}
+        onClick=${() => navigate(TERMINAL_CHIP.view)}>⌨ ${id.slice(0, 8)}<//>` : null}
+  </span>`;
+}
+
 function KeepAwakeVideo() {
   // preload="none": nothing is fetched until the toggle plays it.
   return html`<video class="shell-keepawake" ref=${(el) => keepAwake.attachVideo(el)} playsinline loop
@@ -216,6 +236,7 @@ function Shell() {
       ${v.back ? html`<${Button} variant="ghost" size="sm" title="戻る" onClick=${() => navigate(v.back, v.back === "task" ? r.param : "")}>←<//>` : null}
       <h1 class="shell-title">${v.title}</h1>
       <${Markers} />
+      <${TerminalChip} />
       <${ConnPill} />
       <${Button} variant="ghost" size="sm" title="コマンド" onClick=${() => navigate("command")}>›_<//>
       <${Button} variant="ghost" size="sm" title="設定" onClick=${() => setMenu(true)}>⋯<//>

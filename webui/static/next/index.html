@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>harness-webui next</title>
+<!-- An empty icon, so the browser does not request /favicon.ico, which the
+     server does not serve (a 404 in the console on every load). -->
+<link rel="icon" href="data:,">
 <!-- Fixed in phase 0 (architecture spec §4.11); phase 1 does not edit this file.
      Every path is absolute, so the file moves to webui/index.html unchanged at
      the swap. hooks.mjs imports the bare specifier "preact": the import map

@@ -3,10 +3,15 @@
 // order. A change to the information architecture is a change to this file
 // alone — shell.js, the router and the hub read everything from here.
 //
-// Source: the IA spec (docs/superpowers/specs/2026-12-09-webui-next-ia-design.md
-// §3, §4.2, §6.1, §9), which is PROPOSED — not confirmed by the operator. Its
-// open USER decisions that land here: U1 (default order: state), U3 (the five
-// narrow-nav items).
+// Source: the IA spec (docs/superpowers/specs/2026-12-09-webui-next-ia-design.md,
+// version 89f25105). What follows its DECIDED rows (operator, 2026-12-09):
+//   N1 / U3 = B   the narrow nav and the terminal chip;
+//   N4 / D-7      no overview screen (its content goes to the other screens);
+//   N6            connection state in the header pill only (shell.js);
+//   U1 = A        the default order "state".
+// What follows its PROPOSED rows, kept as they were until the operator
+// decides: N2 (the hub's contents), N5 / §9 W1 (the wide nav), N7 (the ⋯
+// menu), N8 (command also from the header ›_).
 //
 // Overlays (preview, grid, file preview) and dialogs are not views: they are
 // opened through intents (kernel/intents.js) and draw over the current view.
@@ -36,10 +41,13 @@ export const VIEWS = {
 const MANAGE = ["schedules", "issues", "credentials", "actions", "runners", "perms"];
 const DATA = ["files", "git", "conns"];
 
-// Narrow screens: a bottom nav of five (IA N1 / U3).
-export const NAV_NARROW = ["tasks", "terminal", "notify", "board", "hub"];
+// Narrow screens: a bottom nav of five (IA N1, U3 = B, DECIDED). The terminal
+// is not in it: while attached it is the header chip (TERMINAL_CHIP), and the
+// hub's 「端末」 otherwise.
+export const NAV_NARROW = ["tasks", "notify", "command", "board", "hub"];
 
-// Wide screens: a left nav with every destination (IA N5 / §9).
+// Wide screens: a left nav (IA N5 / §9 W1, PROPOSED — the order is the one
+// phase 0 took and is not changed until W1 is decided).
 export const NAV_WIDE = [
   { title: "", items: ["tasks", "terminal", "notify", "board"] },
   { title: "管理", items: MANAGE },
@@ -47,10 +55,18 @@ export const NAV_WIDE = [
 ];
 
 // The hub (narrow only): a table of contents, no content of its own (IA §6.1).
+// 「端末」 is the terminal's way in while nothing is attached (N1, DECIDED).
 export const HUB = [
   { title: "管理", items: MANAGE },
   { title: "データ", items: DATA },
+  { title: "セッション", items: ["terminal"] },
 ];
+
+// The header chip for the terminal (IA N1, DECIDED; acceptance §12-15): a slot
+// of fixed width that is always in the header, empty unless the slice names an
+// attached task. The session unit owns the slice; the shell only reads it, so
+// the chip shows once phase 1 defines it. Pressing the chip opens `view`.
+export const TERMINAL_CHIP = { view: "terminal", slice: "session.attached" };
 
 export const DEFAULT_VIEW = "tasks";
 

@@ -55,6 +55,7 @@ export function toggleLowBandwidth() {
 
 provide("kernel", "refreshSnapshot", () => poll.refresh());
 provide("kernel", "navigate", (view, param) => navigate(view, param));
+provide("kernel", "overviewView", () => navigate("tasks"));
 
 export async function startKernel({ onBridgeReady }) {
   window.addEventListener("hashchange", () => route.set(parseRoute(location.hash)));

@@ -17,6 +17,10 @@ export const INTENTS = {
   // kernel
   refreshSnapshot: { unit: "kernel", args: "()" },
   navigate: { unit: "kernel", args: "(viewId, param?)" },
+  // The command line's `overview` (a WebUIDispatch Local fn). There is no
+  // overview screen (IA N4, DECIDED): what it showed is in the task list's
+  // state groups, so the kernel opens the task list.
+  overviewView: { unit: "kernel", args: "()" },
   // tasks
   revealTask: { unit: "tasks", args: "(taskId)" },
   openTaskActions: { unit: "tasks", args: "(taskId)" },
@@ -33,7 +37,6 @@ export const INTENTS = {
   openRecords: { unit: "session", args: "(taskId)" },
   openTranscripts: { unit: "session", args: "(taskId)" },
   resumeOneClick: { unit: "session", args: "(task, {conversation, anyRunner})" },
-  overviewView: { unit: "session", args: "()" },
   // manage
   openSession: { unit: "manage", args: "(spec)" },
   openResumeDialog: { unit: "manage", args: "(task)" },
