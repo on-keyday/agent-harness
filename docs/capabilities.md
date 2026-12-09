@@ -112,8 +112,8 @@ so a wide action rank buys no discovery on its own —
 `authority/scope.go`'s `Validate` carries the full reasoning, and it
 compares the two ranks nowhere.
 
-Both halves are editable from every surface: `--scope` on the CLI and the
-TUI cmdline take the whole grammar, and the **WebUI spawn form / re-grant
+Both halves are editable from every surface: `--scope` on the CLI and on the
+TUI and WebUI command lines takes the whole grammar, and the **WebUI spawn form / re-grant
 dialog** and the **TUI `a` picker** each carry a visibility rank row
 (`base に従う` / `subtree` / `none` / `global`, the first meaning "not
 stated — follows the action rank") beside the action one, plus a second

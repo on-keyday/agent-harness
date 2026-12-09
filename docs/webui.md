@@ -69,6 +69,9 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
     it attaches the terminal (`--stream` opens the chat), `-d` starts it
     detached at 40x120 unless `--rows` / `--cols` say otherwise,
     `--background` queues it, and an ambiguous runner opens the runner picker.
+  - `caps set <task-id> --caps …` on the command line re-grants a live task
+    with the CLI's flags, as a task's 🔑 caps/scope 再付与 does; only the
+    halves typed change.
 - **Files** — a per-task worktree browser: navigate directories, push
   (upload a local file), pull (download), delete, and **Preview** a
   selected file in a modal. `.html` files render in a **sandboxed
