@@ -11,11 +11,12 @@
 //
 // Shape (IA §17.2): the purpose presets, the resulting caps right under them,
 // and the per-capability chips folded away.
+import { repoLabel } from "../kernel/repo_label.js";
 import { useEffect, useId, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { useStore } from "../kernel/use_store.js";
-import { capHas, agentLabel, repoTail, conditionChecklistModel, conditionFromChecklist } from "../kernel/classic.js";
+import { capHas, agentLabel, conditionChecklistModel, conditionFromChecklist } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
@@ -96,7 +97,7 @@ export function TaskChecklist({ ids, onChange, excludeId = "", taskList }) {
   if (!listed.length && !unknown.length) return html`<p class="manage-note">(タスクなし)</p>`;
   return html`<div class="manage-checklist">
     ${listed.map((t) => html`<${Check} key=${t.id} checked=${set.has(t.id)} onChange=${(on) => toggle(t.id, on)}>
-      <code>${t.id.slice(0, 8)}</code> ${t.status} ${agentLabel(t.agentProfile, t.skillsInjected)} ${repoTail(t.repoPath || "")} ${(t.name || t.prompt || "").slice(0, 30)}
+      <code>${t.id.slice(0, 8)}</code> ${t.status} ${agentLabel(t.agentProfile, t.skillsInjected)} ${repoLabel(t.repoPath || "")} ${(t.name || t.prompt || "").slice(0, 30)}
     <//>`)}
     ${unknown.map((id) => html`<${Check} key=${id} checked onChange=${(on) => toggle(id, on)}>
       <code>${id.slice(0, 8)}</code> <span class="manage-warn">(不明なタスク)</span>

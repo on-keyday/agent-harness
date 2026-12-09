@@ -4,13 +4,14 @@
 // request is resumeDialogRequest's. The override is re-granted only while its
 // section is OPEN: closed, the task keeps its own authority, and its own
 // per-capability overrides travel with it (task_models.js resumeDialogRequest).
+import { repoLabel } from "../kernel/repo_label.js";
 import { useMemo, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Dialog } from "../kit/dialog.js";
 import { Field } from "../kit/field.js";
 import { getState } from "../kernel/store.js";
-import { resumeDialogDefaults, resumeDialogRequest, argsLine, tokenize, repoTail } from "../kernel/classic.js";
+import { resumeDialogDefaults, resumeDialogRequest, argsLine, tokenize } from "../kernel/classic.js";
 import { capDefs, scopeSpec, report, errorText } from "./state.js";
 import { capsLabelOf, scopeOf, scopeText, newAuthority } from "./caps_model.js";
 import { runnersInOrder, agentOptions } from "./runners_model.js";
@@ -66,7 +67,7 @@ function Resume({ task: t, onClose }) {
   };
   const radio = (name, value, cur, label, disabled) => html`<label key=${value} class="manage-choice">
     <input type="radio" name=${`manage-resume-${name}`} checked=${cur === value} disabled=${disabled} onChange=${() => set({ [name]: value })} /><span>${label}</span></label>`;
-  return html`<${Dialog} open form size="lg" title=${`▶ Resume ${t.id.slice(0, 8)} ${repoTail(t.repoPath || "")}`} onClose=${onClose}
+  return html`<${Dialog} open form size="lg" title=${`▶ Resume ${t.id.slice(0, 8)} ${repoLabel(t.repoPath || "")}`} onClose=${onClose}
       actions=${[html`<${Button} key="c" onClick=${onClose}>閉じる<//>`, html`<${Button} key="g" variant="primary" onClick=${go}>再開する<//>`]}>
     <div class="manage-radios" role="radiogroup" aria-label="種類"><span class="manage-label">種類</span>
       ${radio("kind", "interactive", f.kind, "interactive")}${radio("kind", "oneshot", f.kind, "one-shot")}${radio("kind", "stream", f.kind, "event-stream")}</div>

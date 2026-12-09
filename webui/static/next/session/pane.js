@@ -17,6 +17,7 @@
 //     still wants to be live (classic resumePanes), a paused one stays paused;
 //   - a start that timed out probes the link and retries (classic
 //     retryTimedOutStart).
+import { knownRepoPaths } from "../kernel/repo_label.js";
 import { keepImeTextareaEmpty } from "./ime.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
@@ -344,7 +345,7 @@ function PreviewBody({ taskId }) {
   const [crop, setCropState] = useState(() => initialCrop(narrow, previewCropChoice));
   const st = useObservable(p.state);
   const task = useStore((s) => ((s.snap && s.snap.tasks) || []).find((t) => t.id === taskId) || null);
-  const label = gridCellLabel(taskId, task || undefined);
+  const label = gridCellLabel(taskId, task || undefined, knownRepoPaths());
   const close = () => { mods.reset(); preview.set(null); };
   const pl = pauseLabel(st.live);
   const cl = cropLabel(crop);
@@ -436,7 +437,7 @@ function GridBody({ label, candidates }) {
       </div>
       ${candidates.map((id) => html`<label key=${id} class="session-grid-choice">
         <input type="checkbox" checked=${!excluded.includes(id)} onChange=${() => toggle(id)} />
-        <span class="session-mono">${gridCellLabel(id, byId.get(id)).text}</span>
+        <span class="session-mono">${gridCellLabel(id, byId.get(id), knownRepoPaths()).text}</span>
       </label>`)}
     </div>` : null}
     ${ids.length === 0 ? html`<p class="session-muted">表示する session がありません(含める session で選び直せます)。</p>` : null}
@@ -451,7 +452,7 @@ function GridBody({ label, candidates }) {
 // PaneView's mount / unmount); a stream cell owns its stream attach.
 function GridCell({ id, task, crop, onClose, onDismiss }) {
   const stream = isStreamKind(task);
-  const label = gridCellLabel(id, task);
+  const label = gridCellLabel(id, task, knownRepoPaths());
   const [pending, setPending] = useState(false);
   const [p] = useState(() => (stream ? null : openPane(gridKey(id), id, { capReplay: true }))); // 128 KiB of replay: a small crop
   const attach = () => { onClose(); if (stream) openChatFor(id); else reattach(id); };

@@ -6,6 +6,7 @@
 // command line's verb calls; its line goes to the command output. Unenroll and
 // Kick never force on the first request: an in_use refusal (cli.ForceOffer) is
 // offered again, with force, naming what is in the way (forceStep).
+import { repoLabel } from "../kernel/repo_label.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -17,8 +18,7 @@ import { writeText } from "../kit/clipboard.js";
 import { invoke } from "../kernel/intents.js";
 import { useStore } from "../kernel/use_store.js";
 import {
-  runnerRowModel, runnerTasks, runnerKeyRowModel, runnerDialRowModel, forceStep, enrollFormErrors, dialFormErrors, repoTail,
-} from "../kernel/classic.js";
+  runnerRowModel, runnerTasks, runnerKeyRowModel, runnerDialRowModel, forceStep, enrollFormErrors, dialFormErrors, } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { report, errorText } from "./state.js";
 import { runnersInOrder } from "./runners_model.js";
@@ -85,7 +85,7 @@ function RunnerCard({ r, tasks, onLog }) {
       <dt>cid</dt><dd><code>${m.cid}</code></dd>
     </dl>
     ${runnerTasks(tasks, r.id).map((t) => html`<button key=${t.id} type="button" class="manage-link" onClick=${() => invoke("navigate", "task", t.id)}>
-      <${Badge} tone=${t.status}>${t.status}<//> <code>${t.id.slice(0, 8)}…</code> ${t.agent} ${repoTail(t.repoPath)} →
+      <${Badge} tone=${t.status}>${t.status}<//> <code>${t.id.slice(0, 8)}…</code> ${t.agent} ${repoLabel(t.repoPath)} →
     </button>`)}
   <//>`;
 }

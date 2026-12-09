@@ -6,13 +6,14 @@
 // what it shows (regrant_model.js; architecture spec §8 item 9). Its task
 // lists are the listing as it was when the dialog opened: a poll does not
 // reorder rows under the operator's cursor (main.js:8503-8506).
+import { repoLabel } from "../kernel/repo_label.js";
 import { useMemo, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Dialog, askText } from "../kit/dialog.js";
 import { getState } from "../kernel/store.js";
 import { invoke } from "../kernel/intents.js";
-import { agentLabel, repoTail } from "../kernel/classic.js";
+import { agentLabel } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { report, errorText, capDefs, scopeSpec } from "./state.js";
 import { regrantSeed, regrantRequest, regrantResultLine, whatIfRequest, setParentLine } from "./regrant_model.js";
@@ -101,7 +102,7 @@ function Parent({ task, onClose }) {
     <div class="manage-checklist">
       ${radio("root", "(root — 親から切り離す)")}
       ${current ? radio("swap", `(swap with ${current.slice(0, 8)} — 入れ替えて自分が親になる)`) : null}
-      ${rows.map((r) => radio(r.id, `${r.id.slice(0, 8)} ${r.status} ${agentLabel(r.agentProfile, r.skillsInjected)} ${repoTail(r.repoPath || "")} ${(r.prompt || "").slice(0, 30)}${r.id === current ? " ← 現在の親" : ""}`))}
+      ${rows.map((r) => radio(r.id, `${r.id.slice(0, 8)} ${r.status} ${agentLabel(r.agentProfile, r.skillsInjected)} ${repoLabel(r.repoPath || "")} ${(r.prompt || "").slice(0, 30)}${r.id === current ? " ← 現在の親" : ""}`))}
     </div>
   <//>`;
 }

@@ -1,6 +1,6 @@
 // Pure model helpers for the Files view (data unit).
 // Imports only kernel/classic.js so node --test can run it directly.
-import { repoTail } from "../kernel/classic.js";
+import { repoLabelIn } from "../kernel/classic.js";
 
 // IA §5.2 & U9 (DECIDED): finished tasks are hidden until server worktree
 // support lands; Held/Queued are rejected by server/file_transfer.go:31-33.
@@ -13,10 +13,10 @@ export function eligibleFileTasks(tasks) {
   return (tasks || []).filter(isFileTaskEligible);
 }
 
-export function taskSelectLabel(t) {
+export function taskSelectLabel(t, repoPaths) {
   const id8 = String(t.id || "").slice(0, 8);
   const name = t.name ? `${t.name} ` : "";
-  const repo = t.repoPath ? repoTail(t.repoPath) : "";
+  const repo = t.repoPath ? repoLabelIn(t.repoPath, repoPaths) : "";
   return `${id8} ${name}[${t.status}]${repo ? ` ${repo}` : ""}`;
 }
 

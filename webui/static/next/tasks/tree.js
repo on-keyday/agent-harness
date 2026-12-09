@@ -1,6 +1,7 @@
 // The creator tree (tasks:F1-F4, IA §4.5, DECIDED U4 = A): on a wide screen
 // the classic SVG (graph.js renderTaskTreeGraph), on a narrow one an indented
 // outline of the same nodes. Reach mode, a what-if and 権限で強調 mark both.
+import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useRef } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -121,7 +122,7 @@ function OutlineTree({ snap, opts }) {
   if (!rows.length) return html`<p class="tasks-empty">(no tasks)</p>`;
   return html`<div class="tasks-outline">
     ${rows.map((n) => {
-      const r = n.task ? rowModel(n.task, nowMs) : null;
+      const r = n.task ? rowModel(n.task, nowMs, knownRepoPaths()) : null;
       const cls = `tasks-row tasks-outline-row${n.mark ? ` tasks-mark-${n.mark}` : ""}${n.focus ? " tasks-focus" : ""}`;
       return html`<button type="button" key=${n.id} class=${cls} data-tree-id=${n.id} style=${`--tasks-depth:${n.depth}`}
           onClick=${() => openTask(n.id)} disabled=${n.phantom}>

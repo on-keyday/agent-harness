@@ -5,7 +5,7 @@
 // harness.orderTasks (the view calls it and passes the groups in), so no
 // surface restates the rules (cli/task_order.go:13-15).
 import {
-  agentLabel, repoTail, taskLifecycleModel, taskProgramModel, taskNowModel,
+  agentLabel, repoLabelIn, taskLifecycleModel, taskProgramModel, taskNowModel,
 } from "../kernel/classic.js";
 
 export const TERMINAL = ["Succeeded", "Failed", "Cancelled"];
@@ -129,7 +129,9 @@ export function badgeOf(b) {
 
 // rowModel: the 3 fixed lines of one row (IA §4.1). Every line is one line
 // (the view clips it), so a row is the same height whatever it holds.
-export function rowModel(t, nowMs) {
+// repoPaths: every task's repo path, so a name two repos share reads with its
+// parent (C:/workspace, user/workspace) — omitted, the last segment alone.
+export function rowModel(t, nowMs, repoPaths) {
   const now = taskNowModel(t);
   let line2 = "";
   let line2Kind = "";
@@ -143,7 +145,7 @@ export function rowModel(t, nowMs) {
     status: t.status,
     lifecycle: badgeOf(taskLifecycleModel(t)),
     program: badgeOf(taskProgramModel(t)),
-    title: name || (t.kind === "Credential" ? "(credential)" : repoTail(t.repoPath)),
+    title: name || (t.kind === "Credential" ? "(credential)" : repoLabelIn(t.repoPath, repoPaths)),
     activity: activityBadge(t.outputIdleMs),
     agent: agentLabel(t.agentProfile, t.skillsInjected),
     line2,

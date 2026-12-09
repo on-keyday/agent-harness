@@ -3,7 +3,7 @@
 // A pane is a throwaway xterm over a cowrite attach (harness.previewStart),
 // independent of the shared terminal: it never takes the control seat and has
 // no size authority, so peeking is always safe (old main.js:7601-7623).
-import { repoTail, cropDefault } from "../kernel/classic.js";
+import { cropDefault, repoLabelIn } from "../kernel/classic.js";
 import { isLive, isPtyKind, isStreamKind } from "./terminal_model.js";
 
 export const PREVIEW_KEY = "preview";
@@ -29,10 +29,10 @@ export function fitFontSize(baseCellW, cols, avail) {
 // gridCellLabel: the id's first 8 hex and the repo's last path element, as
 // tui/grid.go renderPane shows them; the full id and path go to the tooltip.
 // (files.js:448 holds the old page's copy; kernel/classic.js does not list it.)
-export function gridCellLabel(id, task) {
+export function gridCellLabel(id, task, repoPaths) {
   const repo = (task && task.repoPath) || "";
   if (!repo) return { text: String(id).slice(0, 8), title: String(id) };
-  return { text: `${String(id).slice(0, 8)} ${repoTail(repo)}`, title: `${id} ${repo}` };
+  return { text: `${String(id).slice(0, 8)} ${repoLabelIn(repo, repoPaths)}`, title: `${id} ${repo}` };
 }
 
 // initialCrop: a pane's display mode for one opening — the operator's last

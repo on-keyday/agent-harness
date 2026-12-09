@@ -2,6 +2,7 @@
 // most 3), the rest under headings, and 「情報」. It replaces the always-open
 // sheet of 21 buttons per task (tasks:E1; the sheet's [hidden] lost to
 // .task-sheet{display:flex}, style.css:354, so it never folded).
+import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -104,7 +105,7 @@ export function TaskDetail({ taskId }) {
     </div>`;
   }
   const m = detailModel(t);
-  const r = rowModel(t, Date.now());
+  const r = rowModel(t, Date.now(), knownRepoPaths());
   const note = oneshotNote(t);
   const extra = { agent };
   return html`<article class="tasks-detail" aria-label=${`タスク ${t.id}`}>

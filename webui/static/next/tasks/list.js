@@ -6,6 +6,7 @@
 // Rows are drawn by key from the snapshot, so a poll changes a row's text in
 // place and never rebuilds the list (the old page emptied it with innerHTML
 // on every poll, main.js:8526).
+import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -114,7 +115,7 @@ function Groups({ groups, byId, admitted, selectedId, ui, nowMs }) {
         <span aria-hidden="true">${closed ? "▶" : "▼"}</span>${g.label} (${g.ids.length})</button>` : null}
       ${closed ? null : g.ids.map((id) => {
         const t = byId.get(id);
-        return t ? html`<${TaskRow} key=${id} r=${rowModel(t, nowMs)} selected=${id === selectedId} out=${!admitted.has(id)} />` : null;
+        return t ? html`<${TaskRow} key=${id} r=${rowModel(t, nowMs, knownRepoPaths())} selected=${id === selectedId} out=${!admitted.has(id)} />` : null;
       })}
     </section>`;
   });
@@ -152,7 +153,7 @@ export function ListPane({ selectedId, narrow }) {
   const key = `${ui.order}|${ui.chip}|${ui.search}|${allFinished}`;
   if (!listMemory.pin || listMemory.pin.key !== key) listMemory.pin = { key, groups: fresh };
   const pinned = pinGroups(listMemory.pin.groups, fresh, new Set(tasks.map((t) => t.id)));
-  listMemory.shown = pinned.groups.flatMap((g) => g.ids).map((id) => rowModel(byId.get(id), nowMs));
+  listMemory.shown = pinned.groups.flatMap((g) => g.ids).map((id) => rowModel(byId.get(id), nowMs, knownRepoPaths()));
   const resort = () => { listMemory.pin = { key, groups: fresh }; force((n) => n + 1); };
   const note = historyNote(allFinished, snap.finishedOmitted || 0);
 

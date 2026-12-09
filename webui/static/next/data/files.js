@@ -1,5 +1,6 @@
 // Files view (data unit: T-051, D-001..D-005).
 // Finished tasks are excluded until server worktree support lands (IA §5.2 & U9).
+import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button, RefreshButton } from "../kit/button.js";
@@ -203,7 +204,7 @@ export function FilesView() {
         <${Field} label="対象 task (live のみ)">
           <select class="kit-select" value=${taskId} onChange=${(e) => { setTaskId(e.currentTarget.value); setDir(""); setSelected(null); }}>
             <option value="">(task を選択)</option>
-            ${liveTasks.map((t) => html`<option key=${t.id} value=${t.id}>${taskSelectLabel(t)}</option>`)}
+            ${liveTasks.map((t) => html`<option key=${t.id} value=${t.id}>${taskSelectLabel(t, knownRepoPaths())}</option>`)}
           </select>
         <//>
       </div>

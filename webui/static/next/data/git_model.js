@@ -1,12 +1,13 @@
 // Pure model for the Git view (data unit).
-import { repoTail } from "../kernel/classic.js";
+import { repoLabelIn } from "../kernel/classic.js";
 
 // All tasks (including finished) are eligible for Git: retained branches stay
 // readable after completion (IA §5.2).
 export function gitTaskOptions(tasks) {
+  const paths = (tasks || []).map((t) => t.repoPath).filter(Boolean);
   return (tasks || []).map((t) => ({
     id: t.id,
-    label: `${String(t.id || "").slice(0, 8)} ${t.name ? `${t.name} ` : ""}[${t.status}]${t.repoPath ? ` ${repoTail(t.repoPath)}` : ""}`,
+    label: `${String(t.id || "").slice(0, 8)} ${t.name ? `${t.name} ` : ""}[${t.status}]${t.repoPath ? ` ${repoLabelIn(t.repoPath, paths)}` : ""}`,
   }));
 }
 

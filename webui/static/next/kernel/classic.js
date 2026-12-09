@@ -20,7 +20,7 @@ export const CLASSIC_FILES = {
   "issue_models.js": ["issueStateLabel", "issueActions", "issueRowModel", "issueDetailModel", "issueDecideRequest", "issueNewTokens", "issueEditTokens", "taskIssueModel", "issueEventRefresher"],
   "admin_models.js": ["actionFormModel", "actionFormToObject", "actionFormRenameParam", "actionFormRemoveParam", "actionFormErrors", "actionFormSetElementIx", "actionFormSetElement", "actionRunModel", "actionRunValueSpecs", "conditionChecklistModel", "conditionFromChecklist", "forceStep", "enrollFormErrors", "dialFormErrors", "formatUtcMinute", "runnerKeyRowModel", "runnerDialRowModel"],
   "cmdline.js": ["runVerbCommand", "tokenize", "argsLine", "agentLabel", "interactiveClosedNotice", "cmdResultToastText"],
-  "files.js": ["previewShimSource", "previewFetchTargetAllowed", "isLikelyBinary", "hexDump", "cropBottomRow", "cropScrollTop", "cropDefault", "repoTail", "triggerDownload", "pushBytesWithPrompts"],
+  "files.js": ["previewShimSource", "previewFetchTargetAllowed", "isLikelyBinary", "hexDump", "cropBottomRow", "cropScrollTop", "cropDefault", "repoTail", "repoLabelIn", "triggerDownload", "pushBytesWithPrompts"],
   "graph.js": ["renderTaskTreeGraph", "renderConnTopology", "renderConnList", "renderTrsfTable", "renderTrsfTargets", "groupConnsByIP"],
 };
 
@@ -166,6 +166,7 @@ export const cropBottomRow = need("cropBottomRow");
 export const cropScrollTop = need("cropScrollTop");
 export const cropDefault = need("cropDefault");
 export const repoTail = need("repoTail");
+export const repoLabelIn = need("repoLabelIn");
 export const triggerDownload = need("triggerDownload");
 export const pushBytesWithPrompts = need("pushBytesWithPrompts");
 // graph.js

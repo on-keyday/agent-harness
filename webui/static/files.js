@@ -442,6 +442,29 @@ function repoTail(p) {
   return parts.length ? parts[parts.length - 1] : (p || "-");
 }
 
+// repoLabelIn is repoTail, except that when another path in allPaths ends in
+// the same name the label grows by parent segments until it differs:
+// "C:/workspace" and "/home/user/workspace" read "C:/workspace" and
+// "user/workspace", not "workspace" twice.
+function repoLabelIn(p, allPaths) {
+  const segs = (x) => (x || "").split(/[\\/]/).filter(Boolean);
+  const mine = segs(p);
+  if (!mine.length) return p || "-";
+  const tail = mine[mine.length - 1];
+  const rivals = [];
+  for (const o of new Set(allPaths || [])) {
+    if (!o || o === p) continue;
+    const r = segs(o);
+    if (r.length && r[r.length - 1] === tail) rivals.push(r);
+  }
+  if (!rivals.length) return tail;
+  for (let n = 2; n <= mine.length; n++) {
+    const suffix = mine.slice(-n).join("/");
+    if (!rivals.some((r) => r.slice(-n).join("/") === suffix)) return suffix;
+  }
+  return mine.join("/");
+}
+
 // gridCellLabel is a grid cell's header: the id's first 8 hex and the repo's
 // last path element, as tui/grid.go renderPane shows them; the full id and
 // path go in the tooltip. task is the snapshot row, or undefined.

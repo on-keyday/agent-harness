@@ -212,10 +212,11 @@ function repoBasename(p) {
 // treeNodeRepoLabel is the line below the status on a task-tree node: the repo
 // basename for a regular task, or the credential's name for a Credential task
 // (which has no repo). Returns "" when neither is present.
-function treeNodeRepoLabel(t) {
+function treeNodeRepoLabel(t, allRepoPaths) {
   if (!t) return "";
   if (t.kind === "Credential") return (t.name || "").trim();
-  return t.repoPath ? repoBasename(t.repoPath) : "";
+  if (!t.repoPath) return "";
+  return typeof repoLabelIn === "function" ? repoLabelIn(t.repoPath, allRepoPaths) : repoBasename(t.repoPath);
 }
 
 // renderTaskTreeGraph draws the creator hierarchy as a node-link diagram into
@@ -243,6 +244,7 @@ const WHATIF_PHANTOM = "new";
 function renderTaskTreeGraph(nodes, grantEdges, tasks, statusColor, onSelect, opts = {}) {
   const host = document.getElementById("task-tree-graph");
   if (!host) return;
+  const allRepoPaths = (tasks || []).map((x) => x && x.repoPath).filter(Boolean);
   // nodes null/empty is how the caller says "the toggle is off": the state
   // lives with the chip, and this stays a renderer that is handed its data —
   // the same shape renderConnTopology uses.
@@ -463,7 +465,7 @@ function renderTaskTreeGraph(nodes, grantEdges, tasks, statusColor, onSelect, op
     // Which repo the task belongs to — or, for a Credential task (which has no
     // repo), the credential's name. Basename only for repos — a full path is
     // far wider than a node's slot, and the tooltip already carries it.
-    const repoLabel = treeNodeRepoLabel(t);
+    const repoLabel = treeNodeRepoLabel(t, allRepoPaths);
     if (repoLabel) {
         const repo = svgEl("text", { class: "tt-repo", y: R + 26 });
         repo.textContent = repoLabel;
