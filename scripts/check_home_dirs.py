@@ -37,6 +37,7 @@ FOREIGN = {
     "systemd": "systemd's user unit directory (runner-autostart.py writes a unit there)",
     "go-build": "Go's own build cache, which the sandbox's is kept apart from",
     "brgen-kit": "the brgen server kit, shared with other projects that use brgen (protoregen.sh)",
+    "ms-playwright": "Playwright's browser downloads, read as a fallback by scripts/webui_layout_check.mjs when no Chrome is on PATH",
 }
 
 # Files that may resolve a user directory root, and why each needs to.
