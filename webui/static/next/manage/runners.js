@@ -1,0 +1,252 @@
+// Runners (manage:#36-45; IA §6.2, §15.8): one screen for what the old page
+// split between the Runners panel, its h2's two buttons and the Runner keys
+// dialog — the connected runners (with ⏏ Kick and 📜 Log), 📜 Server log, the
+// enrolled keys (＋ Enroll / ✕ Unenroll / ⧉) and the dial records (＋ Dial
+// record / ✕ Remove / ⇄ Dial once). Every write is the bridge function the
+// command line's verb calls; its line goes to the command output. Unenroll and
+// Kick never force on the first request: an in_use refusal (cli.ForceOffer) is
+// offered again, with force, naming what is in the way (forceStep).
+import { useEffect, useRef, useState } from "preact/hooks";
+import { html } from "../kit/html.js";
+import { Button } from "../kit/button.js";
+import { Card } from "../kit/card.js";
+import { Badge } from "../kit/badge.js";
+import { Dialog, askConfirm } from "../kit/dialog.js";
+import { Field } from "../kit/field.js";
+import { writeText } from "../kit/clipboard.js";
+import { invoke } from "../kernel/intents.js";
+import { useStore } from "../kernel/use_store.js";
+import {
+  runnerRowModel, runnerTasks, runnerKeyRowModel, runnerDialRowModel, forceStep, enrollFormErrors, dialFormErrors, repoTail,
+} from "../kernel/classic.js";
+import { harness } from "./bridge.js";
+import { report, errorText } from "./state.js";
+import { runnersInOrder } from "./runners_model.js";
+import { useLoad, Loading } from "./screen.js";
+import { TaskChecklist } from "./authority.js";
+import { ManageLayer } from "./layer.js";
+
+const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" ? "warn" : s === "Offline" ? "muted" : "info");
+const snapRunners = (s) => (s.snap && s.snap.runners) || [];
+const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
+
+// runForceFlow: a destructive request, then — only on an in_use refusal and
+// the operator's yes — once more with force.
+async function runForceFlow(call) {
+  try {
+    let o = await call(false);
+    report(o.text.trimEnd());
+    const s = forceStep(o);
+    if (!s.done && await askConfirm({ title: "force?", message: s.confirmForce, danger: true, confirmLabel: "force" })) {
+      o = await call(true);
+      report(o.text.trimEnd());
+    }
+  } catch (e) {
+    report(errorText(e), "error");
+  }
+}
+
+function LogDialog({ target, onClose }) {
+  const st = useLoad(() => (target.runner ? harness.runnerLog(target.runner.id) : harness.serverLog()), [target]);
+  const pre = useRef(null);
+  useEffect(() => { if (pre.current) pre.current.scrollTop = pre.current.scrollHeight; }, [st.data]);
+  const title = target.runner ? `Runner log (${String(target.runner.id || "").slice(0, 8)} ${target.runner.hostname || ""})` : "Server log";
+  return html`<${Dialog} open size="lg" title=${title} onClose=${onClose}
+      actions=${[html`<${Button} key="r" onClick=${st.reload}>↻ 更新<//>`, html`<${Button} key="c" onClick=${onClose}>閉じる<//>`]}>
+    <${Loading} st=${st} />
+    ${st.data ? html`<p class="manage-note">${st.data.header || ""}</p>
+      <pre ref=${pre} class="manage-pre manage-log">${st.data.text || "(empty)"}</pre>` : null}
+  <//>`;
+}
+
+function RunnerCard({ r, tasks, onLog }) {
+  const m = runnerRowModel(r);
+  const kick = async () => {
+    if (!await askConfirm({ title: "runner を退出させる", danger: true, confirmLabel: "⏏ Kick",
+      message: `Kick runner ${String(r.id).slice(0, 8)} (${m.host})?\nIt ends its tasks and exits; it comes back after its host restarts unless its key is unenrolled.` })) return;
+    await runForceFlow((force) => harness.runnerKickOffer(r.id, force));
+    invoke("refreshSnapshot").catch(() => {});
+  };
+  return html`<${Card} title=${m.host} badges=${[
+      html`<${Badge} key="s" tone=${statusTone(m.status)}>${m.status}<//>`,
+      html`<${Badge} key="l" tone=${m.full ? "warn" : "neutral"}>${m.load}<//>`,
+      html`<${Badge} key="o">${m.os}<//>`,
+    ]} actions=${[
+      html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
+      html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
+    ]}>
+    <div class="manage-chips-static">${m.agents.map((a) => html`<${Badge} key=${a} tone="info">${a}<//>`)}${m.skills ? html`<${Badge} tone="ok">+skills<//>` : null}</div>
+    <div class="manage-mono">${m.roots.map((x) => html`<div key=${x}>${x}</div>`)}</div>
+    ${m.rootsFileError ? html`<p class="manage-warn">roots file: not reread — ${m.rootsFileError}</p>` : null}
+    <dl class="manage-kv">
+      <dt>id</dt><dd><code>${m.id}…</code></dd>
+      <dt>key</dt><dd>${m.key}</dd>
+      <dt>binding</dt><dd>${m.binding}</dd>
+      <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}</dd>
+      <dt>cid</dt><dd><code>${m.cid}</code></dd>
+    </dl>
+    ${runnerTasks(tasks, r.id).map((t) => html`<button key=${t.id} type="button" class="manage-link" onClick=${() => invoke("navigate", "task", t.id)}>
+      <${Badge} tone=${t.status}>${t.status}<//> <code>${t.id.slice(0, 8)}…</code> ${t.agent} ${repoTail(t.repoPath)} →
+    </button>`)}
+  <//>`;
+}
+
+function KeyCard({ k, onChanged }) {
+  const m = runnerKeyRowModel(k);
+  const [said, setSaid] = useState("");
+  const unenroll = async () => {
+    if (!await askConfirm({ title: "鍵の登録を外す", danger: true, confirmLabel: "✕ Unenroll",
+      message: `Unenroll key ${m.prefix}${m.hasLabel ? ` (${m.label})` : ""}?\nA runner holding it can no longer register; the dial records on it are removed.` })) return;
+    await runForceFlow((force) => harness.runnerUnenrollOffer(m.key, force));
+    invoke("refreshSnapshot").catch(() => {});
+    onChanged();
+  };
+  const copy = async () => { setSaid((await writeText(m.key)) ? "✓ copied" : "copy failed"); setTimeout(() => setSaid(""), 1200); };
+  return html`<${Card} title=${m.hasLabel ? m.label : m.prefix} badges=${[
+      ...(m.hasLabel ? [html`<code key="p" title=${m.key}>${m.prefix}</code>`] : [html`<span key="u" class="manage-note">(unlabeled)</span>`]),
+      html`<${Badge} key="b" tone=${m.unbound ? "muted" : "info"}>${m.unbound ? "unbound" : `bound (${m.bound.length})`}<//>`,
+      html`<${Badge} key="r" tone=${m.active ? "ok" : "muted"}>${m.active ? `● ${m.runners.length} ${m.runners.length === 1 ? "runner" : "runners"}` : "0 runners"}<//>`,
+    ]} actions=${[
+      ...(m.key ? [html`<${Button} key="c" size="sm" onClick=${copy}>${said || "⧉ Copy key"}<//>`] : []),
+      html`<${Button} key="u" size="sm" variant="danger" onClick=${unenroll}>✕ Unenroll<//>`,
+    ]}>
+    ${m.runners.length ? html`<p class="manage-note">Runners: ${m.runners.join(", ")}</p>` : null}
+    ${m.bound.length ? html`<p class="manage-note">Bound tasks: ${m.bound.map((b) => html`<code key=${b.id} title=${b.id}>${b.short} </code>`)}</p>` : null}
+    <p class="manage-note">Enrolled by ${m.enrolledBy}${m.enrolledAt ? ` · ${m.enrolledAt}` : ""}</p>
+  <//>`;
+}
+
+function DialCard({ d, keys, onChanged }) {
+  const m = runnerDialRowModel(d, keys);
+  const remove = async () => {
+    if (!await askConfirm({ title: "dial record を削除", danger: true, confirmLabel: "✕ Remove",
+      message: `Remove dial record ${m.id}?\nThe server stops dialing ${m.candidates.join(", ")}.` })) return;
+    try { report((await harness.runnerDialRemove(m.id)).text.trimEnd()); } catch (e) { report(errorText(e), "error"); }
+    onChanged();
+  };
+  const tone = m.stateKind === "ok" ? "ok" : m.stateKind === "warn" ? "warn" : "muted";
+  return html`<${Card} title=${m.label || m.id} badges=${[html`<${Badge} key="s" tone=${tone}>● ${m.state}<//>`, ...(m.label ? [html`<code key="i">${m.id}</code>`] : [])]}
+      actions=${[html`<${Button} key="r" size="sm" variant="danger" onClick=${remove}>✕ Remove<//>`]}>
+    <p class="manage-note">Key: <code title=${m.keyPrefix}>${m.keyDisplay}</code></p>
+    ${m.candidates.length ? html`<p class="manage-note">Candidates: ${m.candidates.map((c) => html`<code key=${c}>${c} </code>`)}</p>` : null}
+    ${m.lastError ? html`<p class="manage-warn">${m.lastError}</p>` : null}
+  <//>`;
+}
+
+// FormDialog: one runner-keys form; errsOf before sending, send() answers
+// {ok, text}. A refusal keeps the form and what was typed.
+function FormDialog({ title, onClose, errsOf, send, onDone, children }) {
+  const [err, setErr] = useState("");
+  const go = async () => {
+    const errs = errsOf();
+    if (errs.length) { setErr(errs.join(" / ")); return; }
+    try {
+      const r = await send();
+      report(r.text.trimEnd(), r.ok ? "info" : "error");
+      if (r.ok) { onDone(); onClose(); return; }
+      setErr(r.text);
+    } catch (e) { setErr(errorText(e)); }
+  };
+  return html`<${Dialog} open form size="md" title=${title} onClose=${onClose}
+      actions=${[html`<${Button} key="c" onClick=${onClose}>キャンセル<//>`, html`<${Button} key="g" variant="primary" onClick=${go}>実行<//>`]}>
+    ${children}
+    ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
+  <//>`;
+}
+
+function EnrollForm({ onClose, onDone }) {
+  const [pub, setPub] = useState("");
+  const [label, setLabel] = useState("");
+  const [ids, setIds] = useState([]);
+  return html`<${FormDialog} title="runner enroll" onClose=${onClose} onDone=${onDone}
+      errsOf=${() => enrollFormErrors({ pubkey: pub })}
+      send=${() => harness.runnerEnroll(pub.trim(), label, ids.length ? ids.join(",") : null)}>
+    <${Field} label="public key" hint="64 hex: agent-runner --print-pubkey on the runner host">
+      <input type="text" value=${pub} autocomplete="off" spellcheck="false" onInput=${(e) => setPub(e.currentTarget.value)} /><//>
+    <${Field} label="label (optional)"><input type="text" value=${label} onInput=${(e) => setLabel(e.currentTarget.value)} /><//>
+    <p class="manage-note">${ids.length ? `bound to ${ids.length} task(s): the runner takes only them` : "none checked = unbound: the runner takes any task"}</p>
+    <details class="manage-fold"><summary>bind (${ids.length})</summary><${TaskChecklist} ids=${ids} onChange=${setIds} /></details>
+  <//>`;
+}
+
+function DialForm({ keys, onClose, onDone }) {
+  const [cands, setCands] = useState("");
+  const [key, setKey] = useState(keys.length ? keys[0].key : "");
+  const [label, setLabel] = useState("");
+  return html`<${FormDialog} title="runner dial add" onClose=${onClose} onDone=${onDone}
+      errsOf=${() => dialFormErrors({ candidates: cands, keyPrefix: keys.length ? key : "" })}
+      send=${() => harness.runnerDialAdd(cands, key, label)}>
+    <${Field} label="candidates" hint="ws:host:port-*[,…] (transport:host:port-id), tried in order; ws:// and wss:// URLs too">
+      <input type="text" value=${cands} autocomplete="off" spellcheck="false" onInput=${(e) => setCands(e.currentTarget.value)} /><//>
+    <${Field} label="key">
+      ${keys.length ? html`<select value=${key} onChange=${(e) => setKey(e.currentTarget.value)}>
+        ${keys.map((k) => html`<option key=${k.key} value=${k.key}>${k.prefix}${k.label ? ` (${k.label})` : ""}</option>`)}</select>`
+        : html`<p class="manage-warn">no enrolled key — ＋ Enroll one first</p>`}
+    <//>
+    <${Field} label="label (optional)"><input type="text" value=${label} onInput=${(e) => setLabel(e.currentTarget.value)} /><//>
+  <//>`;
+}
+
+function DialOnceForm({ runners, onClose, onDone }) {
+  const [cid, setCid] = useState("");
+  const [via, setVia] = useState("");
+  return html`<${FormDialog} title="server dial-runner" onClose=${onClose} onDone=${onDone}
+      errsOf=${() => (cid.trim() ? [] : ["the runner's address"])}
+      send=${() => harness.serverDialRunner(cid.trim(), via || undefined)}>
+    <${Field} label="runner" hint="the listening runner's address, e.g. udp:host:7001 (not registered yet, so typed)">
+      <input type="text" value=${cid} autocomplete="off" spellcheck="false" onInput=${(e) => setCid(e.currentTarget.value)} /><//>
+    <${Field} label="route">
+      <select value=${via} onChange=${(e) => setVia(e.currentTarget.value)}>
+        <option value="">direct (the server dials it)</option>
+        ${runners.map((r) => html`<option key=${r.id} value=${r.id}>via ${runnerRowModel(r).host} (${String(r.id).slice(0, 8)})</option>`)}
+      </select><//>
+  <//>`;
+}
+
+export function RunnersView() {
+  const runners = runnersInOrder(useStore(snapRunners));
+  const tasks = useStore(snapTasks);
+  const keys = useLoad(() => harness.runnerKeyViews(), []);
+  const dials = useLoad(() => harness.runnerDialViews(), []);
+  const [log, setLog] = useState(null);
+  const [form, setForm] = useState("");
+  const reload = () => { keys.reload(); dials.reload(); };
+  const keyViews = (keys.data && keys.data.views) || [];
+  const dialViews = (dials.data && dials.data.views) || [];
+  return html`<div class="manage-screen">
+    <${ManageLayer} />
+    <div class="manage-listhead">
+      <span class="manage-label">接続中 (${runners.length})</span>
+      <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
+    </div>
+    ${runners.length ? null : html`<p class="manage-note">(none)</p>`}
+    <div class="manage-cards">${runners.map((r) => html`<${RunnerCard} key=${r.id || r.cid} r=${r} tasks=${tasks} onLog=${setLog} />`)}</div>
+
+    <div class="manage-listhead">
+      <span class="manage-label">登録鍵 (${keyViews.length})</span>
+      <span class="manage-actions">
+        <${Button} variant="primary" onClick=${() => setForm("enroll")}>＋ Enroll<//>
+        <${Button} onClick=${reload}>↻ 更新<//>
+      </span>
+    </div>
+    <${Loading} st=${keys} />
+    ${keys.data && !keyViews.length ? html`<p class="manage-note">No enrolled keys — ＋ Enroll adds a runner's public key.</p>` : null}
+    <div class="manage-cards">${keyViews.map((k) => html`<${KeyCard} key=${k.key || k.prefix} k=${k} onChanged=${reload} />`)}</div>
+
+    <div class="manage-listhead">
+      <span class="manage-label">dial (${dialViews.length})</span>
+      <span class="manage-actions">
+        <${Button} variant="primary" onClick=${() => setForm("dial")}>＋ Dial record<//>
+        <${Button} onClick=${() => setForm("once")}>⇄ Dial once<//>
+      </span>
+    </div>
+    <${Loading} st=${dials} />
+    ${dials.data && !dialViews.length ? html`<p class="manage-note">No dial records — ＋ Dial record makes the server dial a listening runner.</p>` : null}
+    <div class="manage-cards">${dialViews.map((d) => html`<${DialCard} key=${d.id} d=${d} keys=${keyViews} onChanged=${reload} />`)}</div>
+
+    ${log ? html`<${LogDialog} target=${log} onClose=${() => setLog(null)} />` : null}
+    ${form === "enroll" ? html`<${EnrollForm} onClose=${() => setForm("")} onDone=${() => { reload(); invoke("refreshSnapshot").catch(() => {}); }} />` : null}
+    ${form === "dial" ? html`<${DialForm} keys=${keyViews} onClose=${() => setForm("")} onDone=${reload} />` : null}
+    ${form === "once" ? html`<${DialOnceForm} runners=${runners} onClose=${() => setForm("")} onDone=${reload} />` : null}
+  </div>`;
+}

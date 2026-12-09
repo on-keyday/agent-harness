@@ -1,0 +1,164 @@
+// Issues (manage:#19-26): the rows of `issue ls`, and an issue's detail
+// (`issue show`): the body under "written by the filer", the proposals to pick
+// from, a free-text box, a deadline, and Decide and start / Drop / Propose;
+// ✎ Edit (in 新規作成, IA §7-2), Reopen and Delete by state. DECIDING STARTS A
+// TASK, with the spawn defaults' authority — shown on the form itself (IA M2;
+// the old dialog did not say where it came from, manage:#21). The request is
+// the verb's own argument line, checked by the command grammar before it is
+// sent (issueDecideRequest + parseCommand).
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { html } from "../kit/html.js";
+import { Button } from "../kit/button.js";
+import { Row } from "../kit/row.js";
+import { Badge } from "../kit/badge.js";
+import { askConfirm } from "../kit/dialog.js";
+import { invoke } from "../kernel/intents.js";
+import { useSlice } from "../kernel/use_store.js";
+import { issueRowModel, issueDetailModel, issueDecideRequest, issueEventRefresher, scheduleFailureLine } from "../kernel/classic.js";
+import { harness } from "./bridge.js";
+import { report, spawnDefaults, spawnFlags, capDefs, scopeSpec } from "./state.js";
+import { authoritySummary } from "./caps_model.js";
+import { MasterDetail, ListHead, Loading, useLoad, useTaskLines } from "./screen.js";
+
+const reloaders = new Set();
+export function issuesChanged() { for (const fn of [...reloaders]) fn(); }
+
+function useReloadOn(reload) {
+  const ref = useRef(reload);
+  ref.current = reload;
+  const refresher = useMemo(() => issueEventRefresher({ isOpen: () => true, load: async () => ref.current() }), []);
+  useTaskLines((line) => refresher(line));
+  useEffect(() => {
+    const fn = () => ref.current();
+    reloaders.add(fn);
+    return () => reloaders.delete(fn);
+  }, []);
+}
+
+const fail = (verb, id, e) => scheduleFailureLine(verb, id, e);
+const stateTone = (kind) => (kind === "open" ? "warn" : kind === "closed" ? "muted" : "info");
+
+function IssueList({ current }) {
+  const st = useLoad(() => harness.issueList({}), []);
+  useReloadOn(st.reload);
+  const rows = (st.data && st.data.rows) || [];
+  return html`<div>
+    <${ListHead} title="Issues" count=${st.data ? rows.length : undefined}
+      onNew=${() => invoke("navigate", "compose", "issue")} onReload=${st.reload} />
+    <${Loading} st=${st} />
+    ${st.data && !rows.length ? html`<p class="manage-note">no issues</p>` : null}
+    <div class="manage-list">
+      ${rows.map((r) => {
+        const m = issueRowModel(r);
+        return html`<${Row} key=${m.id} class=${m.id === current ? "manage-row-current" : ""}
+          title=${m.title}
+          badges=${[html`<${Badge} key="s" tone=${stateTone(m.stateKind)}>${m.state}<//>`]}
+          meta=${[html`<code key="i">${m.idShort}</code>`, html`<span key="r">${m.repo}</span>`,
+            html`<span key="p">proposals ${m.proposals}</span>`, html`<span key="t">tasks ${m.tasks}</span>`, html`<span key="f">${m.filed}</span>`]}
+          onOpen=${() => invoke("navigate", "issues", m.id)} />`;
+      })}
+    </div>
+  </div>`;
+}
+
+function DecideForm({ id, d, onDone }) {
+  const [pick, setPick] = useState(null);
+  const [text, setText] = useState("");
+  const [deadline, setDeadline] = useState("1h");
+  const [err, setErr] = useState("");
+  const panel = useSlice(spawnDefaults);
+  const send = async (form, verb) => {
+    setErr("");
+    try {
+      const req = issueDecideRequest({ id, ...form, authority: spawnFlags() }, harness.parseCommand);
+      report(await harness.issueDecide(req.tokens));
+    } catch (e) {
+      const line = fail(verb, id, e);
+      setErr(line);
+      report(line, "error");
+      return;
+    }
+    invoke("refreshSnapshot").catch(() => {});
+    onDone();
+  };
+  const propose = async () => {
+    setErr("");
+    try { report(await harness.issuePropose([id, "--text", text])); } catch (e) {
+      const line = fail("issue propose", id, e);
+      setErr(line);
+      report(line, "error");
+      return;
+    }
+    onDone();
+  };
+  return html`<div class="manage-decide">
+    ${d.proposals.length ? html`<div class="manage-actions" role="group" aria-label="proposals">
+      ${d.proposals.map((p) => html`<${Button} key=${p.n} pressed=${pick === p.n} title=${`by ${p.by}`}
+          onClick=${() => setPick(pick === p.n ? null : p.n)}>[${p.n}] ${p.text}<//>`)}
+    </div>` : html`<p class="manage-note">proposals: (none)</p>`}
+    <label class="kit-field"><span class="kit-field-label">text(proposal を選んだときは後ろに足す。Drop では理由、必須)</span>
+      <textarea rows="3" value=${text} onInput=${(e) => setText(e.currentTarget.value)}></textarea></label>
+    <label class="manage-inline-field" title="the started task is cancelled this long after it starts">deadline
+      <input type="text" size="8" value=${deadline} onInput=${(e) => setDeadline(e.currentTarget.value)} /></label>
+    <p class="manage-note">権限: ${authoritySummary(capDefs(), panel, scopeSpec)}
+      <${Button} size="sm" title="spawn 既定の権限を変える(権限の画面)" onClick=${() => invoke("navigate", "perms", "")}>変更<//></p>
+    ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
+    <div class="manage-actions">
+      <${Button} variant="primary" title="starts a task now, with the authority above"
+        onClick=${() => send({ proposal: pick, text, deadline, seenEditedAt: d.row.editedAtNs }, "issue decide")}>Decide and start<//>
+      <${Button} title="close it as dropped, starting nothing; the text is kept as the reason (required)"
+        onClick=${() => send({ drop: true, text, seenEditedAt: d.row.editedAtNs }, "issue decide")}>Drop<//>
+      <${Button} title="add the text as a proposal instead of deciding" onClick=${propose}>Propose<//>
+    </div>
+  </div>`;
+}
+
+function IssueDetail({ id }) {
+  const st = useLoad(() => harness.issueShow(id, {}), [id]);
+  useReloadOn(st.reload);
+  const d = st.data ? issueDetailModel(st.data) : null;
+  const reopen = async () => {
+    try { report(await harness.issueReopen(id)); } catch (e) { report(fail("issue reopen", id, e), "error"); return; }
+    issuesChanged();
+  };
+  const rm = async () => {
+    if (!await askConfirm({ title: "issue を削除", message: `Delete issue ${id}?`, danger: true, confirmLabel: "🗑 Delete" })) return;
+    try { report(await harness.issueRm(id)); } catch (e) { report(fail("issue rm", id, e), "error"); return; }
+    issuesChanged();
+    await invoke("navigate", "issues", "");
+  };
+  return html`<div class="manage-detail">
+    <h2 class="manage-h">issue <code>${id.slice(0, 8)}</code></h2>
+    <${Loading} st=${st} />
+    ${d ? html`
+      <div class="manage-row-inline"><${Badge} tone=${stateTone(d.row.stateKind)}>${d.row.state}<//> <strong>${d.row.title}</strong></div>
+      <p class="manage-note">repo: ${d.row.repo}  agent: ${d.agent || "-"}${d.row.key ? `  key: ${d.row.key}` : ""}  filed ${d.row.filed}</p>
+      <h3 class="manage-h3">${d.bodyLabel}</h3>
+      <pre class="manage-pre">${d.body}</pre>
+      ${d.decision ? html`<p class="manage-note">${d.decision}</p>` : null}
+      ${d.tasks.length ? html`<div class="manage-actions">tasks:
+        ${d.tasks.map((t) => html`<${Button} key=${t} size="sm" onClick=${() => invoke("navigate", "task", t)}>${String(t).slice(0, 8)}<//>`)}</div>` : null}
+      ${d.actions.includes("decide") ? html`<${DecideForm} id=${id} d=${d} onDone=${() => { st.reload(); issuesChanged(); }} />`
+        : html`<h3 class="manage-h3">proposals</h3>${d.proposals.length ? d.proposals.map((p) => html`<div key=${p.n} class="manage-mono">[${p.n}] ${p.text} (by ${p.by})</div>`) : html`<p class="manage-note">(none)</p>`}`}
+      <div class="manage-actions">
+        ${d.actions.includes("edit") ? html`<${Button} onClick=${() => invoke("navigate", "compose", `edit-issue:${id}`)}>✎ Edit<//>` : null}
+        ${d.actions.includes("reopen") ? html`<${Button} onClick=${reopen}>↺ Reopen<//>` : null}
+        <${Button} onClick=${st.reload}>↻ 更新<//>
+        ${d.actions.includes("rm") ? html`<${Button} variant="danger" onClick=${rm}>🗑 Delete<//>` : null}
+      </div>
+      <h3 class="manage-h3">history</h3>
+      <div class="manage-history">${d.history.map((h) => html`<div key=${h.n} class="manage-mono">${h.text}</div>`)}</div>
+    ` : null}
+  </div>`;
+}
+
+export function IssuesView({ param }) {
+  return html`<${MasterDetail} view="issues" detailId=${param}
+    list=${html`<${IssueList} current=${param} />`}
+    detail=${param ? html`<${IssueDetail} key=${param} id=${param} />` : null} />`;
+}
+
+export function openIssues(opts) {
+  const id = typeof opts === "string" ? opts : (opts && opts.id) || "";
+  return invoke("navigate", "issues", id);
+}

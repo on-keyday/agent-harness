@@ -1,0 +1,66 @@
+// Runners as the 新規作成 selects and the Runners screen need them (ported from
+// selects.js, which next/ does not load: architecture spec §4.7).
+
+// runnersInOrder: sorted by (hostname, connectedAt, joined roots), so a Go map's
+// random iteration order does not shuffle the rows on every poll
+// (selects.js sortRunners).
+export function runnersInOrder(runners) {
+  const key = (r) => [r.hostname || "", Number(r.connectedAt || 0), Array.isArray(r.roots) ? r.roots.join(",") : ""];
+  return [...(runners || [])].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    for (let i = 0; i < ka.length; i++) {
+      if (ka[i] < kb[i]) return -1;
+      if (ka[i] > kb[i]) return 1;
+    }
+    return 0;
+  });
+}
+
+// repoOptions: the Repo select. One option per distinct root path, marked with
+// the first runner's status; only an Idle one is pickable. With no roots at
+// all, one option per runner by hostname. (selects.js renderRunnerSelect)
+export function repoOptions(runners) {
+  const rs = runnersInOrder(runners);
+  if (!rs.length) return [{ value: "", label: "(no runners)", disabled: false }];
+  const seen = new Map();
+  for (const r of rs) for (const root of r.roots || []) if (root && !seen.has(root)) seen.set(root, r.status);
+  if (!seen.size) {
+    return rs.map((r) => ({ value: r.hostname || "", label: `${r.hostname || "(unknown)"}  [${r.status}]`, disabled: r.status !== "Idle" }));
+  }
+  return [...seen].map(([root, status]) => ({ value: root, label: `${root}  [${status}]`, disabled: status !== "Idle" }));
+}
+
+// repoPick: the select's value after a rebuild — the previous one while still
+// offered, else the first pickable one (selects.js keeps exactly this).
+export function repoPick(prev, options) {
+  if (prev && options.some((o) => o.value === prev)) return prev;
+  const first = options.find((o) => !o.disabled && o.value);
+  return first ? first.value : "";
+}
+
+// hostOptions: the Host pin select: "(any host)" then each hostname once, with
+// its status and OS — the fleet is mixed, and the platform decides a task's
+// paths and shell (selects.js renderHostSelect).
+export function hostOptions(runners) {
+  const out = [{ value: "", label: "(any host)" }];
+  const seen = new Set();
+  for (const r of runnersInOrder(runners)) {
+    const h = r.hostname || "";
+    if (h && !seen.has(h)) {
+      seen.add(h);
+      out.push({ value: h, label: `${h}  [${r.status}]  ${r.goos || "unknown"}` });
+    }
+  }
+  return out;
+}
+
+// agentOptions: "(default)" then every profile any runner advertises, first
+// seen first; extra (a task's own profile) is kept even when no runner
+// advertises it now (selects.js collectAgentProfiles / populateAgentSelect).
+export function agentOptions(runners, extra) {
+  const names = [];
+  for (const r of runnersInOrder(runners)) for (const p of r.agentProfiles || []) if (p && !names.includes(p)) names.push(p);
+  if (extra && !names.includes(extra)) names.push(extra);
+  return [{ value: "", label: "(default)" }, ...names.map((n) => ({ value: n, label: n }))];
+}

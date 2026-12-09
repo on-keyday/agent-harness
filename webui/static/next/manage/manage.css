@@ -1,2 +1,116 @@
 /* The manage unit's CSS (architecture spec §6.2). Every class selector starts
    with "manage-"; colours are var(--role) from kit/tokens.css only. */
+
+.manage-screen { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+/* Touch targets: 44px wide as well as tall (kit makes them 44px tall on a
+   phone; a one-glyph button like ↻ or ✕ would otherwise be narrower). */
+.manage-screen .kit-btn, .manage-dlg .kit-btn { min-width: 2.75rem; }
+
+.manage-note { margin: 0.25rem 0; color: var(--muted); font-size: 0.85em; overflow-wrap: anywhere; }
+.manage-warn { margin: 0.25rem 0; color: var(--danger); overflow-wrap: anywhere; }
+.manage-label { color: var(--muted); font-size: 0.85em; }
+.manage-mono { font-family: ui-monospace, monospace; font-size: 0.85em; overflow-wrap: anywhere; }
+.manage-pre {
+  margin: 0.4rem 0;
+  padding: 0.5rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85em;
+  max-width: 100%;
+}
+.manage-log { max-height: 60dvh; overflow: auto; }
+.manage-once { border-color: var(--status-detached); }
+.manage-h { margin: 0.25rem 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.manage-h3 { margin: 0.75rem 0 0.25rem; font-size: 0.9rem; color: var(--muted); }
+.manage-echo { margin: 0.4rem 0; overflow-wrap: anywhere; font-size: 0.85em; }
+
+/* No @media here: kernel/structure_test.mjs X1 reads "@media (…) {" as a
+   selector. Choice labels and fold summaries are 44px tall at every width. */
+
+/* Buttons and controls in a row wrap; nothing runs past either edge. */
+.manage-actions, .manage-row-inline, .manage-radios, .manage-presets, .manage-chips, .manage-chips-static, .manage-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.manage-actions { margin: 0.4rem 0; }
+.manage-chips { margin: 0.4rem 0; }
+
+.manage-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  min-width: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.manage-choice input { margin: 0; }
+
+.manage-checklist { display: flex; flex-direction: column; gap: 0.1rem; max-height: 16rem; overflow: auto; padding: 0.25rem 0; }
+.manage-fold { margin: 0.4rem 0; min-width: 0; }
+.manage-fold > summary { cursor: pointer; min-height: 2.75rem; display: list-item; padding: 0.4rem 0; color: var(--fg); overflow-wrap: anywhere; }
+.manage-result { margin: 0.4rem 0; overflow-wrap: anywhere; }
+.manage-caps, .manage-scope, .manage-authority { min-width: 0; }
+.manage-override {
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 0.5rem;
+  margin: 0.4rem 0;
+  min-width: 0;
+}
+.manage-inline-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.25rem 0.5rem 0.25rem 0; min-width: 0; }
+
+/* 新規作成 */
+.manage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0 0.75rem; min-width: 0; }
+.manage-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem;
+  background: var(--warn-bg);
+  border-radius: 4px;
+}
+.manage-submit { display: flex; }
+.manage-submit .kit-btn { flex: 1 1 auto; }
+
+/* list + detail (IA §6.2 M1, §9) */
+.manage-md { display: flex; flex-direction: column; gap: 0.75rem; }
+.manage-md-two { display: grid; grid-template-columns: minmax(0, 26rem) minmax(0, 1fr); align-items: start; }
+.manage-md-list, .manage-md-detail { min-width: 0; }
+.manage-listhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem; margin-top: 0.5rem; }
+.manage-list { display: flex; flex-direction: column; min-width: 0; }
+.manage-row-current { background: var(--surface); }
+.manage-card-row { border-bottom: 1px solid var(--border-soft); padding-bottom: 0.25rem; min-width: 0; }
+.manage-detail { min-width: 0; }
+.manage-cards { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.manage-picker-row { border-bottom: 1px solid var(--border-soft); padding: 0.5rem 0; }
+
+.manage-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.1rem 0.6rem; margin: 0.4rem 0; font-size: 0.85em; }
+.manage-kv dt { color: var(--muted); }
+.manage-kv dd { margin: 0; overflow-wrap: anywhere; }
+
+.manage-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.25rem;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.manage-audit-cap { border-bottom: 1px solid var(--border-soft); padding: 0.25rem 0; min-width: 0; }
+.manage-audit-detail { padding: 0.25rem 0 0.5rem 0.75rem; font-size: 0.85em; }
