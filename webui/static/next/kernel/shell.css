@@ -21,6 +21,13 @@
 /* The terminal chip's slot keeps its width whether or not a chip is in it
    (IA N1, §12-15): wide enough for "⌨ " and 8 hex digits. */
 .shell-chip-slot { flex: 0 0 6.5rem; display: flex; justify-content: flex-end; min-width: 0; }
+/* On a phone the reserved slot cost the title 104px of 390: with the header's
+   pill and two 44px buttons that left 78px, and a title of 2+ characters
+   (タスク, ファイル) showed as "タ…" in a phone's real font. There the slot takes
+   width only while a chip is in it; the title then shrinks, as before. */
+@media (max-width: 600px) {
+  .shell-chip-slot { flex: 0 1 auto; }
+}
 .shell-chip { font-family: ui-monospace, monospace; font-size: 0.8em; padding: 0.2rem 0.4rem; max-width: 100%; }
 .shell-pill {
   padding: 0.1rem 0.55rem;

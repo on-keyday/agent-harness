@@ -13,6 +13,8 @@
 //                   44px tall, the terminal's touch keys excepted — IA §12-5
 //                   makes that a failure at 390px
 //   hidden-shown    an element with the hidden attribute is still displayed
+//   title-clipped   the header's title is cut off (…): a phone's header gave it
+//                   78px and タスク read "タ…"
 //
 // small (a report, not a failure): every visible button under 44px tall OR
 // under 44px wide, at any width, with both sizes. IA §12-5 sets a height and
@@ -47,6 +49,11 @@ export function layoutReport(doc, win) {
     }
     if (r.height < MIN_TOUCH_PX - 0.5 || r.width < MIN_TOUCH_PX - 0.5) {
       small.push({ what: describe(b), width: Math.round(r.width), height: Math.round(r.height), touchKey });
+    }
+  }
+  for (const t of doc.querySelectorAll(".shell-title")) {
+    if (t.scrollWidth > t.clientWidth + 0.5) {
+      violations.push({ kind: "title-clipped", what: describe(t), scrollWidth: t.scrollWidth, clientWidth: t.clientWidth });
     }
   }
   for (const el of doc.querySelectorAll("[hidden]")) {
