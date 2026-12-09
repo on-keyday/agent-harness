@@ -1,0 +1,35 @@
+import "../kernel/testing/classic_env.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  seqString, boardMinSeq, boardOlderCursor,
+  mergeTopicsAndSubscribers, formatChainExport,
+} from "./board_model.js";
+
+test("64-bit seq decimal string round-trips without precision loss (architecture spec §8 item 5)", () => {
+  const maxU64 = "18446744073709551615";
+  const nearMax = "18446744073709551614";
+  assert.equal(seqString(maxU64), maxU64);
+  assert.equal(boardMinSeq([maxU64, nearMax]), nearMax);
+  assert.equal(boardOlderCursor([maxU64, nearMax]), nearMax);
+});
+
+test("mergeTopicsAndSubscribers includes unpublished subscriber topics", () => {
+  const merged = mergeTopicsAndSubscribers(
+    [{ name: "chat.a", lastSeq: "18446744073709551615", lastPublishedAtMs: 200, msgCount: 3 }],
+    [{ taskId: "t1", patterns: ["chat.a", "chat.b", "chat.*"] }],
+  );
+  assert.deepEqual(merged.map((t) => [t.name, t.published, t.subCount]), [
+    ["chat.a", true, 1],
+    ["chat.b", false, 1],
+  ]);
+  assert.equal(merged[0].lastSeq, "18446744073709551615");
+});
+
+test("formatChainExport prefers server text and falls back to rows", () => {
+  assert.equal(formatChainExport({ text: "exported" }), "exported");
+  assert.equal(
+    formatChainExport({ rows: [{ topic: "t", seq: "18446744073709551615", fromTask: "a", body: "hi" }] }),
+    "[t#18446744073709551615] a: hi",
+  );
+});

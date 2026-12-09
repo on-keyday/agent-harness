@@ -1,0 +1,510 @@
+// Board view (data unit: D-013..D-019; architecture spec §8 item 5, IA §8.6).
+// STRICT RULE (structure_test.mjs C3): NO Number(), parseInt(), or parseFloat()
+// anywhere in data/board*.js — board seq values are 64-bit decimal strings.
+import { useEffect, useState } from "preact/hooks";
+import { html } from "../kit/html.js";
+import { Button } from "../kit/button.js";
+import { Row } from "../kit/row.js";
+import { Card } from "../kit/card.js";
+import { Badge } from "../kit/badge.js";
+import { Dialog, askConfirm, askText } from "../kit/dialog.js";
+import { writeText } from "../kit/clipboard.js";
+import { pushNotice } from "../kit/notice.js";
+import { useStore } from "../kernel/use_store.js";
+import {
+  triggerDownload,
+  boardOlderCursor,
+  boardSendRequest,
+  boardSendResultLine,
+  boardOpenTopicName,
+  boardFlushResultLine,
+  boardArchiveResultLine,
+  boardTimeLabel,
+  boardRetainButtonLabel,
+  boardRetainResultLine,
+  boardPatternLabel,
+} from "../kernel/classic.js";
+import { harness } from "./bridge.js";
+import {
+  seqString,
+  mergeTopicsAndSubscribers,
+  formatChainExport,
+} from "./board_model.js";
+
+export function BoardView() {
+  const connPhase = useStore((s) => s.conn.phase);
+  const allTasks = useStore((s) => (s.snap && s.snap.tasks) || []);
+  const [mode, setMode] = useState("topics"); // "topics" | "chains" | "archives"
+  const [topics, setTopics] = useState([]);
+  const [activeTopic, setActiveTopic] = useState("");
+  const [topicMeta, setTopicMeta] = useState(null);
+  const [msgs, setMsgs] = useState([]);
+  const [subs, setSubs] = useState([]);
+  const [subsOpen, setSubsOpen] = useState(false);
+  const [opsOpen, setOpsOpen] = useState(false);
+  const [memberOpen, setMemberOpen] = useState(false);
+  const [memberOp, setMemberOp] = useState("join"); // "join" | "leave"
+  const [memberTaskId, setMemberTaskId] = useState("");
+  const [openTopicInput, setOpenTopicInput] = useState("");
+  const [composeBody, setComposeBody] = useState("");
+  const [replySeq, setReplySeq] = useState("");
+  const [wakeChecked, setWakeChecked] = useState(true);
+  const [keepChecked, setKeepChecked] = useState(false);
+
+  const [chains, setChains] = useState(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [archives, setArchives] = useState([]);
+  const [archiveFilter, setArchiveFilter] = useState("");
+  const [activeArchive, setActiveArchive] = useState(null);
+  const [archiveMsgs, setArchiveMsgs] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+
+  const loadTopics = async () => {
+    setLoading(true);
+    setErr("");
+    try {
+      const [ts, ss] = await Promise.all([
+        harness.boardTopics(),
+        harness.boardSubscribers("").catch(() => []),
+      ]);
+      setTopics(mergeTopicsAndSubscribers(ts, ss));
+    } catch (e) {
+      setErr(e.message || String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadTopic = async (name) => {
+    if (!name) return;
+    setActiveTopic(name);
+    setLoading(true);
+    setErr("");
+    try {
+      const [r, ss, ts] = await Promise.all([
+        harness.boardRead(name),
+        harness.boardSubscribers(name).catch(() => []),
+        harness.boardTopics().catch(() => []),
+      ]);
+      setMsgs((r && r.msgs) || []);
+      setSubs(ss || []);
+      const found = (ts || []).find((t) => t.name === name) || null;
+      setTopicMeta(found);
+    } catch (e) {
+      setErr(e.message || String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadOlderMsgs = async () => {
+    if (!activeTopic || !msgs.length) return;
+    const cursor = boardOlderCursor(msgs.map((m) => seqString(m.seq)));
+    if (!cursor) return;
+    try {
+      const r = await harness.boardRead(activeTopic, cursor);
+      const older = (r && r.msgs) || [];
+      if (!older.length) { pushNotice({ level: "info", text: "これ以上古いメッセージはありません" }); return; }
+      setMsgs((prev) => [...older, ...prev]);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const loadChains = async () => {
+    setLoading(true);
+    setErr("");
+    try {
+      const r = await harness.boardThread();
+      setChains(r);
+    } catch (e) {
+      setErr(e.message || String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadArchives = async (topicFilter = archiveFilter) => {
+    setLoading(true);
+    setErr("");
+    setActiveArchive(null);
+    try {
+      const list = await harness.boardArchives(topicFilter || undefined);
+      setArchives(list || []);
+    } catch (e) {
+      setErr(e.message || String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openArchive = async (row) => {
+    setActiveArchive(row);
+    setLoading(true);
+    setErr("");
+    try {
+      const r = await harness.boardArchiveRead(row.id, "", 50);
+      setArchiveMsgs((r && r.msgs) || []);
+    } catch (e) {
+      setErr(e.message || String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (connPhase !== "connected") return;
+    if (mode === "chains") loadChains();
+    else if (mode === "archives") loadArchives();
+    else if (activeTopic) loadTopic(activeTopic);
+    else loadTopics();
+  }, [connPhase, mode]);
+
+  const sendMsg = async () => {
+    const body = composeBody.trim();
+    if (!activeTopic || !body) return;
+    const req = boardSendRequest({
+      topic: activeTopic,
+      inReplyTo: replySeq,
+      replyTo: "",
+      wake: wakeChecked,
+      keep: keepChecked,
+      body,
+    });
+    try {
+      const res = await harness.boardSend(req);
+      pushNotice({ level: "info", text: boardSendResultLine(res, req) });
+      setComposeBody("");
+      setReplySeq("");
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: `送信失敗: ${e.message || e}` });
+    }
+  };
+
+  const retractMsg = async (seq) => {
+    const s = seqString(seq);
+    const ok = await askConfirm({ title: "取り下げ", message: `メッセージ #${s} を取り下げますか?`, confirmLabel: "取り下げ" });
+    if (!ok) return;
+    try {
+      await harness.boardRetract(activeTopic, s);
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const purgeMsg = async (seq) => {
+    const s = seqString(seq);
+    const ok = await askConfirm({ title: "完全削除 (Purge)", message: `メッセージ #${s} を "${activeTopic}" から完全削除しますか?`, danger: true, confirmLabel: "Purge" });
+    if (!ok) return;
+    try {
+      await harness.boardPurge(activeTopic, s);
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const doRetain = async () => {
+    setOpsOpen(false);
+    const val = await askText({
+      title: "Retain 設定",
+      message: `"${activeTopic}" の保持期限 (例: forever / 168h / 24h)`,
+      defaultValue: "forever",
+      validate: (v) => (v.trim() ? "" : "期限を入力してください"),
+    });
+    if (!val) return;
+    try {
+      const r = await harness.boardRetain(activeTopic, val.trim());
+      pushNotice({ level: "info", text: boardRetainResultLine(activeTopic, r && r.label) });
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const doUnretain = async () => {
+    setOpsOpen(false);
+    try {
+      const r = await harness.boardUnretain(activeTopic);
+      pushNotice({ level: "info", text: boardRetainResultLine(activeTopic, r && r.label) });
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const doFlush = async () => {
+    setOpsOpen(false);
+    const ok = await askConfirm({ title: "Flush", message: `"${activeTopic}" の既読・取り下げ済みを掃除しますか?`, confirmLabel: "Flush" });
+    if (!ok) return;
+    try {
+      const r = await harness.boardFlush(activeTopic);
+      pushNotice({ level: "info", text: boardFlushResultLine(activeTopic, r) });
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const doArchive = async () => {
+    setOpsOpen(false);
+    try {
+      const r = await harness.boardArchive(activeTopic);
+      pushNotice({ level: "info", text: boardArchiveResultLine(activeTopic, r) });
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const doWake = async () => {
+    setOpsOpen(false);
+    try {
+      const r = await harness.boardWake(activeTopic);
+      pushNotice({ level: "info", text: `Wake: ${(r && r.woken) || 0} 件` });
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const doPurgeTopic = async () => {
+    setOpsOpen(false);
+    const ok = await askConfirm({ title: "Topic Purge", message: `"${activeTopic}" の全メッセージを完全削除しますか?`, danger: true, confirmLabel: "Purge topic" });
+    if (!ok) return;
+    try {
+      await harness.boardPurge(activeTopic, "");
+      pushNotice({ level: "info", text: `Purge 完了: ${activeTopic}` });
+      setActiveTopic("");
+      await loadTopics();
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const submitMember = async () => {
+    if (!activeTopic || !memberTaskId) return;
+    try {
+      await harness.boardMembership(memberTaskId, activeTopic, memberOp);
+      pushNotice({ level: "info", text: `${memberOp}: ${memberTaskId.slice(0, 8)} → ${activeTopic}` });
+      setMemberOpen(false);
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const clearContacts = async (taskId, topic = "") => {
+    const ok = await askConfirm({ title: "Contact 削除", message: `${taskId.slice(0, 8)} の contact を削除しますか?`, danger: true, confirmLabel: "削除" });
+    if (!ok) return;
+    try {
+      await harness.boardContactsClear(taskId, topic);
+      await loadTopic(activeTopic);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const threadOp = async (key, kind) => {
+    const ok = await askConfirm({
+      title: kind === "purge" ? "スレッド Purge" : "スレッド取り下げ",
+      message: `スレッド ${key} を ${kind} しますか?`,
+      danger: kind === "purge",
+      confirmLabel: kind === "purge" ? "Purge" : "取り下げ",
+    });
+    if (!ok) return;
+    try {
+      const r = kind === "purge"
+        ? await harness.boardPurgeThread(key)
+        : await harness.boardRetractThread(key);
+      pushNotice({ level: "info", text: (r && r.summary) || `${kind} 完了` });
+      await loadChains();
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
+  };
+
+  const retainable = activeTopic ? !!harness.boardRetainable(activeTopic) : false;
+  const joinable = activeTopic ? !!harness.boardJoinable(activeTopic) : false;
+  const exportText = formatChainExport(chains);
+
+  return html`<div class="data-view">
+    <${Card} title="Board">
+      <div class="data-bar">
+        <${Button} size="sm" pressed=${mode === "topics"} onClick=${() => { setMode("topics"); setActiveTopic(""); loadTopics(); }}>Topics<//>
+        <${Button} size="sm" pressed=${mode === "chains"} onClick=${() => { setMode("chains"); setActiveTopic(""); loadChains(); }}>Chains<//>
+        <${Button} size="sm" pressed=${mode === "archives"} onClick=${() => { setMode("archives"); setArchiveFilter(""); loadArchives(""); }}>🗄 Archives<//>
+        <${Button} size="sm" onClick=${() => {
+          if (mode === "chains") loadChains();
+          else if (mode === "archives") loadArchives();
+          else if (activeTopic) loadTopic(activeTopic);
+          else loadTopics();
+        }}>↻ 更新<//>
+        ${mode === "chains" && chains ? html`<${Button} size="sm" onClick=${() => setExportOpen(true)}>⭳ Export<//>` : null}
+      </div>
+      ${err ? html`<p class="data-error">${err}</p>` : null}
+      ${loading ? html`<p class="data-muted">読み込み中…</p>` : null}
+
+      ${mode === "topics" && !activeTopic ? html`<div>
+        <div class="data-bar">
+          <input class="kit-input data-grow" value=${openTopicInput} placeholder="topic 名を直接開く (例: chat.12345678)"
+            onInput=${(e) => setOpenTopicInput(e.currentTarget.value)}
+            onKeyDown=${(e) => { if (e.key === "Enter") { const n = boardOpenTopicName(openTopicInput); if (n) loadTopic(n); } }} />
+          <${Button} size="sm" onClick=${() => { const n = boardOpenTopicName(openTopicInput); if (n) loadTopic(n); }}>開く<//>
+        </div>
+        <div class="data-list">
+          ${!loading && topics.length === 0 ? html`<p class="data-muted">(topics はありません)</p>` : null}
+          ${topics.map((t) => html`<${Row} key=${t.name}
+            title=${t.name}
+            badges=${[
+              t.published ? html`<${Badge} key="c" tone="info">${t.msgCount} msgs<//>` : html`<${Badge} key="u" tone="neutral">未発行<//>`,
+              t.retain ? html`<${Badge} key="r" tone="warn">${t.retain}<//>` : null,
+            ].filter(Boolean)}
+            meta=${[
+              t.lastPublishedAtMs ? html`<span key="t">${boardTimeLabel(t.lastPublishedAtMs)}</span>` : null,
+              t.subCount ? html`<span key="s">subs: ${t.subCount}</span>` : null,
+            ].filter(Boolean)}
+            onOpen=${() => loadTopic(t.name)} />`)}
+        </div>
+      </div>` : null}
+
+      ${mode === "topics" && activeTopic ? html`<div class="data-topic">
+        <div class="data-bar">
+          <${Button} size="sm" onClick=${() => { setActiveTopic(""); loadTopics(); }}>← Topics<//>
+          <strong class="data-topic-name">${activeTopic}</strong>
+          <${Button} size="sm" onClick=${() => setSubsOpen((v) => !v)}>購読者 (${subs.length})<//>
+          <${Button} size="sm" onClick=${() => setOpsOpen(true)}>⋯ 運用<//>
+        </div>
+        ${subsOpen ? html`<${Card} title="購読者" actions=${joinable ? [
+          html`<${Button} key="j" size="sm" onClick=${() => { setMemberOp("join"); setMemberOpen(true); }}>＋ 参加<//>`,
+        ] : []}>
+          ${subs.length === 0 ? html`<p class="data-muted">購読者なし</p>` : subs.map((s) => html`<${Row} key=${s.taskId}
+            title=${`${String(s.taskId || "").slice(0, 8)} ${s.hostname || ""} ${s.agentProfile || ""}`}
+            meta=${(s.patterns || []).map((p, idx) => html`<${Badge} key=${idx} tone="neutral">${boardPatternLabel(p)}<//>`)}
+            actions=${[
+              joinable ? html`<${Button} key="lv" size="sm" variant="ghost" onClick=${async () => {
+                await harness.boardMembership(s.taskId, activeTopic, "leave");
+                await loadTopic(activeTopic);
+              }}>離脱<//>` : null,
+              (s.contacts && s.contacts.length) ? html`<${Button} key="cl" size="sm" variant="danger" onClick=${() => clearContacts(s.taskId, "")}>Contacts 削除<//>` : null,
+            ].filter(Boolean)} />`)}
+        <//>` : null}
+        <div class="data-bar">
+          <${Button} size="sm" disabled=${msgs.length === 0} onClick=${loadOlderMsgs}>古いメッセージを読む<//>
+        </div>
+        <div class="data-list">
+          ${!loading && msgs.length === 0 ? html`<p class="data-muted">(メッセージはありません)</p>` : null}
+          ${msgs.map((m) => {
+            const s = seqString(m.seq);
+            return html`<${Card} key=${s}
+              title=${`#${s} ${String(m.fromTask || "operator").slice(0, 8)}`}
+              badges=${[
+                m.agentProfile ? html`<${Badge} key="a" tone="info">${m.agentProfile}<//>` : null,
+                m.retracted ? html`<${Badge} key="r" tone="warn">retracted<//>` : null,
+              ].filter(Boolean)}
+              actions=${[
+                html`<${Button} key="rep" size="sm" variant="ghost" onClick=${() => setReplySeq(s)}>↩ 返信<//>`,
+                !m.retracted ? html`<${Button} key="ret" size="sm" variant="ghost" onClick=${() => retractMsg(s)}>取り下げ<//>` : null,
+                html`<${Button} key="prg" size="sm" variant="danger" onClick=${() => purgeMsg(s)}>Purge<//>`,
+              ].filter(Boolean)}>
+              <pre class="data-pre">${m.body || ""}</pre>
+            <//>`;
+          })}
+        </div>
+        <div class="data-compose">
+          ${replySeq ? html`<div class="data-bar">
+            <${Badge} tone="info">返信先: #${replySeq}<//>
+            <${Button} size="sm" variant="ghost" onClick=${() => setReplySeq("")}>× 解除<//>
+          </div>` : null}
+          <textarea class="kit-textarea" rows="3" value=${composeBody}
+            placeholder="operator として送信（Enter 送信 / Shift+Enter 改行）"
+            onInput=${(e) => setComposeBody(e.currentTarget.value)}
+            onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); } }} />
+          <div class="data-bar">
+            <label class="data-check"><input type="checkbox" checked=${wakeChecked} onChange=${(e) => setWakeChecked(e.currentTarget.checked)} /> wake</label>
+            <label class="data-check"><input type="checkbox" checked=${keepChecked} onChange=${(e) => setKeepChecked(e.currentTarget.checked)} /> 返信後も残す</label>
+            <${Button} size="sm" variant="primary" disabled=${!composeBody.trim()} onClick=${sendMsg}>送信<//>
+          </div>
+        </div>
+      </div>` : null}
+
+      ${mode === "chains" ? html`<div class="data-list">
+        ${!loading && (!chains || !(chains.conversations && chains.conversations.length)) ? html`<p class="data-muted">(チェーンはありません)</p>` : null}
+        ${chains && (chains.conversations || []).map((c) => html`<${Card} key=${c.key}
+          title=${c.title || c.key}
+          badges=${[html`<${Badge} key="n" tone="info">${c.count || 0} msgs<//>`]}
+          actions=${[
+            html`<${Button} key="rt" size="sm" onClick=${() => threadOp(c.key, "retract")}>スレッド取り下げ<//>`,
+            html`<${Button} key="pg" size="sm" variant="danger" onClick=${() => threadOp(c.key, "purge")}>スレッド Purge<//>`,
+          ]}>
+          <pre class="data-pre">${c.summary || ""}</pre>
+        <//>`)}
+      </div>` : null}
+
+      ${mode === "archives" && !activeArchive ? html`<div class="data-list">
+        ${!loading && archives.length === 0 ? html`<p class="data-muted">(アーカイブはありません)</p>` : null}
+        ${archives.map((a) => html`<${Row} key=${a.id}
+          title=${`${a.topic || ""} (${a.id})`}
+          badges=${[html`<${Badge} key="c" tone="neutral">${a.count || 0} msgs<//>`]}
+          meta=${[a.atMs ? html`<span key="t">${boardTimeLabel(a.atMs)}</span>` : null].filter(Boolean)}
+          onOpen=${() => openArchive(a)}
+          actions=${[
+            html`<${Button} key="p" size="sm" variant="danger" onClick=${async () => {
+              const ok = await askConfirm({ title: "Archive Purge", message: `アーカイブ ${a.id} を削除しますか?`, danger: true, confirmLabel: "削除" });
+              if (!ok) return;
+              await harness.boardArchivePurge(a.id, "");
+              await loadArchives();
+            }}>Purge<//>`,
+          ]} />`)}
+      </div>` : null}
+
+      ${mode === "archives" && activeArchive ? html`<div>
+        <div class="data-bar">
+          <${Button} size="sm" onClick=${() => setActiveArchive(null)}>← Archives<//>
+          <strong>${activeArchive.topic} (${activeArchive.id})</strong>
+        </div>
+        <div class="data-list">
+          ${archiveMsgs.map((m) => html`<${Card} key=${seqString(m.seq)} title=${`#${seqString(m.seq)} ${String(m.fromTask || "").slice(0, 8)}`}>
+            <pre class="data-pre">${m.body || ""}</pre>
+          <//>`)}
+        </div>
+      </div>` : null}
+    <//>
+
+    <${Dialog} open=${opsOpen} size="sm" title=${`Topic 運用: ${activeTopic}`} onClose=${() => setOpsOpen(false)}>
+      <div class="data-menu">
+        ${retainable ? html`<${Button} onClick=${doRetain}>⏳ ${boardRetainButtonLabel(!!(topicMeta && topicMeta.retain))}<//>` : null}
+        ${retainable && topicMeta && topicMeta.retain ? html`<${Button} onClick=${doUnretain}>Retain 解除<//>` : null}
+        <${Button} onClick=${doFlush}>Flush (既読掃除)<//>
+        <${Button} onClick=${doArchive}>🗄 Archive 作成<//>
+        <${Button} onClick=${() => { setOpsOpen(false); setMode("archives"); setArchiveFilter(activeTopic); loadArchives(activeTopic); }}>アーカイブ一覧<//>
+        <${Button} onClick=${doWake}>⏰ Wake<//>
+        <${Button} variant="danger" onClick=${doPurgeTopic}>Purge topic<//>
+      </div>
+    <//>
+
+    <${Dialog} open=${memberOpen} form size="sm" title="購読者の追加" onClose=${() => setMemberOpen(false)}
+        actions=${[
+          html`<${Button} key="no" onClick=${() => setMemberOpen(false)}>キャンセル<//>`,
+          html`<${Button} key="ok" variant="primary" disabled=${!memberTaskId} onClick=${submitMember}>適用<//>`,
+        ]}>
+      <select class="kit-select" value=${memberTaskId} onChange=${(e) => setMemberTaskId(e.currentTarget.value)}>
+        <option value="">(task を選択)</option>
+        ${allTasks.map((t) => html`<option key=${t.id} value=${t.id}>${String(t.id).slice(0, 8)} ${t.name || ""} [${t.status}]</option>`)}
+      </select>
+    <//>
+
+    <${Dialog} open=${exportOpen} size="lg" title="Board Chains Export" onClose=${() => setExportOpen(false)}
+        actions=${[
+          html`<${Button} key="cp" size="sm" onClick=${async () => {
+            const ok = await writeText(exportText);
+            pushNotice({ level: ok ? "info" : "warn", text: ok ? "コピーしました" : "コピーできませんでした" });
+          }}>⧉ コピー<//>`,
+          html`<${Button} key="dl" size="sm" onClick=${() => triggerDownload(new TextEncoder().encode(exportText), "board-chains.txt")}>⤓ Download<//>`,
+        ]}>
+      <pre class="data-pre">${exportText || "(empty)"}</pre>
+    <//>
+  </div>`;
+}

@@ -1,2 +1,268 @@
-/* The data unit's CSS (architecture spec §6.2). Every class selector starts
-   with "data-"; colours are var(--role) from kit/tokens.css only. */
+/* data unit styles (files, git, board, conns, preview).
+   Every selector starts with .data- or a graph.js class (.ct-/.conn-/.trsf-/.topo-).
+   Zero colour literals: every colour references kit/tokens.css via var(--*). */
+
+.data-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+  margin-bottom: 0.5rem;
+  min-width: 0;
+}
+
+.data-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  min-width: 0;
+}
+
+.data-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-soft);
+}
+
+.data-grow {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.data-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.data-topic-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.data-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.data-row-selected {
+  background: var(--accent);
+}
+
+.data-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+  min-width: 0;
+}
+
+.data-pane {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-pre {
+  margin: 0;
+  padding: 0.6rem;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 60vh;
+  overflow: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.data-git-link {
+  color: var(--info);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.data-muted {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0.25rem 0;
+}
+
+.data-error {
+  color: var(--danger);
+  background: var(--error-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: 4px;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.data-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--fg);
+  min-height: 2.75rem;
+}
+
+.data-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.data-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border-soft);
+}
+
+.data-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.data-editor-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  min-height: 50vh;
+}
+
+.data-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.data-pin-input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.data-preview-img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.data-preview-frame {
+  width: 100%;
+  height: 70vh;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.data-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--fg);
+  margin-bottom: 0.5rem;
+}
+
+.data-progress-bar {
+  width: 100%;
+  max-width: 100%;
+}
+
+.data-file-hidden {
+  display: none;
+}
+
+.data-section {
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 0.5rem 0.7rem;
+  min-width: 0;
+}
+
+.data-summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--fg);
+  padding: 0.35rem 0;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+}
+
+.data-graph-host {
+  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.25rem 0;
+}
+
+/* Classic graph.js classes (tokens only, zero colour literals). */
+.ct-empty { color: var(--muted); font-size: 0.85rem; }
+.ct-zoom-reset {
+  background: var(--surface-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.3rem 0.6rem;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  cursor: pointer;
+}
+.conn-ip-card {
+  background: var(--bg);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.conn-row {
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--border-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.conn-task-row {
+  padding-left: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.trsf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
