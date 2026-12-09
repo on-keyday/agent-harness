@@ -222,7 +222,8 @@ func CascadeFrom(f Facts, p Permit[Regrant], childHex string) (Permit[Regrant], 
 }
 
 // ResumeAuth may resume the tasks it covers: a request's resume target permit
-// (ResumeBy) or a schedule firing (ScheduleFire).
+// (ResumeBy), a schedule firing (ScheduleFire) or a decision that names an
+// ended task (IssueStart from FromResumeDecision).
 type ResumeAuth interface {
 	CoversResume(taskHex string) bool
 	sealed()
@@ -326,15 +327,23 @@ func FromSchedule(f Facts, id string) (ScheduleFire, bool) {
 // computed for the decider as granter and the record flag, both fixed when it
 // is minted (docs/superpowers/specs/2026-12-09-issue-tracker-design.md, D20).
 // Unlike a schedule's, it is not read from a store: nothing about it persists.
-// It resumes nothing, so it has no CoversResume.
+// Minted by FromDecision it creates and resumes nothing; minted by
+// FromResumeDecision it resumes the one task its resume target permit named
+// (Amendment 4).
 type IssueStart struct {
 	grant  authority.Grant
 	record bool
+	resume string // the task it may resume, "" = none
 	ok     bool
 }
 
+var _ ResumeAuth = IssueStart{}
+
 func (s IssueStart) CoversRecord(string) bool { return s.ok && s.record }
-func (IssueStart) sealed()                    {}
+func (s IssueStart) CoversResume(taskHex string) bool {
+	return s.ok && s.resume != "" && taskHex == s.resume
+}
+func (IssueStart) sealed() {}
 
 // Grant is the grant the started task is created with.
 func (s IssueStart) Grant() authority.Grant { return s.grant }
@@ -351,4 +360,17 @@ func FromDecision(p Principal, g authority.Grant, record bool) (IssueStart, bool
 		return IssueStart{}, false
 	}
 	return IssueStart{grant: g, record: record, ok: true}, true
+}
+
+// FromResumeDecision mints the start for a decision by p that resumes an ended
+// task instead of creating one: target is p's resume target check on that
+// task (RequireResumeTarget), so the bit and its scope were checked there. g
+// was computed with p as granter onto the target, and record is whether p may
+// record the run.
+func FromResumeDecision(target Permit[ResumeTarget], g authority.Grant, record bool) (IssueStart, bool) {
+	id, ok := ReadTarget(target)
+	if !ok {
+		return IssueStart{}, false
+	}
+	return IssueStart{grant: g, record: record, resume: id, ok: true}, true
 }

@@ -165,3 +165,35 @@ test("issue decide --drop: the grammar refuses what a drop would ignore", async 
   assert.equal(ok.err, undefined, `a drop through the command line: ${ok.err}`);
   eq(named(ok.calls, "issueDecide")[0][1], [ID, "--drop", "--text", "nope"]); // the call carries one token list
 });
+
+// decide --task (issue-tracker spec Amendment 4): the dialogs' resume picker.
+test("issueDecideRequest: a named ended task and its conversation become --task / --resume-conversation", async () => {
+  const TASK = "fedcba9876543210".repeat(2);
+  const r = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "1h", task: TASK, resumeConversation: true, authority }, parse);
+  const i = r.tokens.indexOf("--task");
+  assert.ok(i >= 0 && r.tokens[i + 1] === TASK, `no --task: ${r.tokens.join(" ")}`);
+  assert.ok(r.tokens.includes("--resume-conversation"));
+  const none = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "1h", task: "", resumeConversation: false, authority }, parse);
+  assert.ok(!none.tokens.includes("--task") && !none.tokens.includes("--resume-conversation"), "no task named: a new one");
+  // The grammar, not the page, refuses a conversation with no task, and a drop with one.
+  assert.throws(() => page.issueDecideRequest({ id: ID, proposal: 0, text: "", resumeConversation: true, authority }, parse), /--task/);
+  assert.ok(parse(["issue", "decide", ID, "--drop", "--text", "no", "--task", TASK]).error, "--drop --task was accepted");
+  const ok = await run(`issue decide ${ID} --proposal 0 --task ${TASK}`);
+  assert.equal(ok.err, undefined, `decide --task through the command line: ${ok.err}`);
+  eq(named(ok.calls, "issueDecide")[0][1], [ID, "--proposal", "0", "--task", TASK]);
+});
+
+test("issueResumableTasks: ended, not credential, newest ended first, narrowed by every search term", () => {
+  const t = (id, status, endedAt, extra = {}) => ({ id: id.repeat(32), status, endedAt, repoPath: "/repo", prompt: "p", ...extra });
+  const tasks = [
+    t("a", "Succeeded", 1), t("b", "Running", 0), t("c", "Failed", 3, { repoPath: "/other" }),
+    t("d", "Cancelled", 2), t("e", "Detached", 0), t("f", "Succeeded", 9, { kind: "Credential" }),
+  ];
+  eq(page.issueResumableTasks(tasks, "").map((x) => x.id[0]), ["c", "d", "a"]);
+  eq(page.issueResumableTasks(tasks, "other").map((x) => x.id[0]), ["c"]);
+  eq(page.issueResumableTasks(tasks, "repo cancel").map((x) => x.id[0]), ["d"]);
+  eq(page.issueResumableTasks(tasks, "aaaa").map((x) => x.id[0]), ["a"]);
+  assert.equal(page.issueResumeRowLabel(tasks[0]), "aaaaaaaa Succeeded /repo p");
+  assert.equal(page.issueResumeRowLabel({ ...tasks[0], issueId: "1234567890".repeat(3) + "ab" }), "aaaaaaaa Succeeded /repo issue=12345678");
+  assert.equal(page.issueResumeRowLabel({ ...tasks[0], name: "nightly" }), "aaaaaaaa Succeeded /repo nightly");
+});

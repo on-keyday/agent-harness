@@ -4848,3 +4848,19 @@ missed:  none by the walk. Found by DRIVING it, not by a number: an issue closed
          for a started task). Items 1–39 ask about surfaces, not about a status
          the feature derives from another subsystem; the closest is 39's "check
          against what shipped", which needs a live run to see this.
+
+### 2026-12-10 — `issue decide --task` / `--resume-conversation` (resume an ended task for an issue)
+
+A new option on an existing verb, walked at the end; verdicts in the issue-tracker
+spec's Amendment 4. S1–S6 did not fire.
+done:    1, 2, 3, 5, 6, 9, 11, 12, 14, 15, 20, 21, 24, 25, 26, 27, 28, 28a, 29, 30,
+         32, 33, 34a, 35, 36, 37, 39.
+omitted: 6 for the OLD page's dialog (bug fixes only while both pages run,
+         operator 2026-12-09; `next/kernel/ratchet_test.mjs` fails on new
+         createElement there) — the option reaches it through its command line.
+missed:  none by the walk. Item 15 nearly: `issue_decide`'s catalog line was
+         updated first and `resume`'s, which ALSO enumerates its verbs, only on
+         re-reading the item. Found by driving: the picker's radio/checkbox were
+         squeezed to dots by long labels in the narrow detail pane (34a's
+         "same kind of control" passed; nothing asks about the control's SIZE).
+

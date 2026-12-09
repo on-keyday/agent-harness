@@ -136,6 +136,75 @@ func TestIssueDecideReturnsTaskID(t *testing.T) {
 	}
 }
 
+// decide --task resumes the ended task the operator names: the same id comes
+// back, the issue runs it, and a live task is refused as task_running.
+func TestIssueDecideTaskResumesTheNamedTask(t *testing.T) {
+	s, cid := startCredentialServer(t, "op-secret")
+	c, ctx := issueClient(t, cid)
+	newIssue := func() string {
+		id, _, err := c.IssueNew(ctx, cli.IssueOpts{Title: "t", Body: "b", Repo: "/r", Agent: "claude", Proposals: []string{"a"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first, err := c.IssueDecide(ctx, newIssue(), cli.IssueOpts{Proposal: 0, ProposalPresent: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := newIssue()
+	if _, err := c.IssueDecide(ctx, id, cli.IssueOpts{Text: "go", Task: first}); err == nil || !strings.Contains(err.Error(), "task_running") {
+		t.Fatalf("decide --task on a queued task: %v, want task_running", err)
+	}
+	s.Tasks().Finish(first, 0, nil)
+	got, err := c.IssueDecide(ctx, id, cli.IssueOpts{Text: "go", Task: first, ResumeConversation: true})
+	if err != nil || got != first {
+		t.Fatalf("decide --task: task %q err %v, want %s", got, err, first)
+	}
+	e, _ := s.Tasks().Get(first)
+	if e.Run != 2 || e.Status != protocol.TaskStatus_Queued || !e.ResumeConversation {
+		t.Errorf("task = run %d status %v conversation %v, want run 2, queued, conversation", e.Run, e.Status, e.ResumeConversation)
+	}
+	d, err := c.IssueShow(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Row.IssueState != protocol.IssueState_Running || len(d.TaskIds) != 1 || hex.EncodeToString(d.TaskIds[0].Id[:]) != first {
+		t.Errorf("after decide --task: state %v tasks %v", d.Row.IssueState, d.TaskIds)
+	}
+	// Caught before anything is sent.
+	if _, err := c.IssueDecide(ctx, newIssue(), cli.IssueOpts{Text: "go", ResumeConversation: true}); err == nil || !strings.Contains(err.Error(), "--task") {
+		t.Errorf("--resume-conversation alone: %v", err)
+	}
+}
+
+// The grammar: --task takes 32 hex, --resume-conversation needs it, a drop
+// takes neither, and both reach the request.
+func TestIssueDecideTaskGrammar(t *testing.T) {
+	id, task := strings.Repeat("ab", 16), strings.Repeat("cd", 16)
+	a, err := verb.ParseCmdIssueDecide(verb.CLI, []string{id, "--proposal", "0", "--task", task, "--resume-conversation"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := cli.IssueOptsFromDecide(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := cli.IssueDecideRequestForTest(protocol.IssueID{}, o).IssueDecide()
+	if d == nil || !d.TaskPresent() || d.TaskId() == nil || hex.EncodeToString(d.TaskId().Id[:]) != task || !d.ResumeConversation() {
+		t.Fatalf("request = %+v, want the task and resume_conversation", d)
+	}
+	for name, args := range map[string][]string{
+		"short task":                  {id, "--text", "go", "--task", "abcd"},
+		"conversation without a task": {id, "--text", "go", "--resume-conversation"},
+		"drop with a task":            {id, "--drop", "--text", "no", "--task", task},
+	} {
+		if _, err := verb.ParseCmdIssueDecide(verb.CLI, args, nil); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+}
+
 func TestIssueNewKeyExistsPrintsID(t *testing.T) {
 	_, cid := startCredentialServer(t, "op-secret")
 	c, ctx := issueClient(t, cid)

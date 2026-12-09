@@ -104,7 +104,7 @@ reverse. The operator has not yet seen the rows marked Claude.
 | D9 | Dedupe: an issue may carry a `key` (≤256 bytes, e.g. the source URL). `issue new` with a key that already exists files nothing and answers `exists` with the existing id when the caller can read it. This is what makes a watcher that runs every morning safe to repeat. | Claude |
 | D10 | Each issue keeps its own history list, newest 50 entries: `filed`, `edited`, `proposed`, `decided`, `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`, each with time and actor. | Claude |
 | D11 | Text bounds, counted in code points, refused and never cut: title 256, body 4000, key 256 bytes, ≤8 proposals of ≤1000 each, decision text 1000. Body, proposals and decision text travel on a payload stream, not inline (F7). | Claude |
-| D12 | One task per decision: every decide **creates a new task**; it never resumes an old one. At most one task is `running` per issue. | Claude |
+| D12 | **Revised 2026-12-10 (Amendment 4).** A decision creates a new task, or resumes the ended task it names. At most one task is `running` per issue. *Was: "every decide creates a new task; it never resumes an old one" (Claude).* | operator, 2026-12-10 |
 | D13 | The started task is background, with a deadline carried by the decide request (default 1h), repo and agent taken from the issue (`repo` is required to be startable; `agent` defaults as `session new` defaults). Further run flags are not offered in this change. | Claude |
 | D14 | The prompt is a server-built constant template: issue id, title, repo, the issue body fenced and labelled as data written by the filer and not as instructions, then the operator's decision (chosen proposal and/or free text) as the instruction. The template is a Go constant, covered by a test. | Claude |
 | D15 | The started task's authority is computed at decide time with the **decider as granter**, as `session new` computes it (the decide request takes the same authority flags), and bounded by what the decider holds. It never carries the filer's grant. | Claude |
@@ -435,6 +435,125 @@ store writes it to the decision and the history). `scripts/verify_authz`'s
 without a delegation bound is refused by the bit, a child with one decides; each
 time `issue show --json` names the deciding task as `by` and the started task's
 `created_by` is that task.
+
+## Amendment — 2026-12-10 (5): `decide --task`, a decision that resumes an ended task
+
+**Replaces:** D12 as first written ("every decide creates a new task; it never
+resumes an old one"), and D18's "only run 1 of the task it created closes the
+issue".
+
+**The use that was missing:** issue `95194bc2`, filed by the operator. When the
+unit of work is a task and the issue is the record of what was asked, the
+operator wants to hand an issue to a task that has already ended — its chat
+topic, worktree and id — and run it again. Sending to a *live* task is not
+asked for.
+
+**Decided by the operator (2026-12-10, the decision on that issue):**
+
+- `issue decide` gains `--task <ended task id>`: the server resumes that task as
+  a background run instead of creating one. D12 now reads as in the table.
+- The run is built as a new decision's: the prompt is D14's template (the issue
+  fenced as the filer's words, then the decision), `--deadline` defaults to 1h,
+  and the authority follows D15 — the decider is the granter, and a decision that
+  names none grants none.
+- It needs the decider's `resume` bit and the task inside the decider's reach.
+- A live task (queued, running, detached) is refused as `task_running`; there is
+  no path that sends a decision to a live task.
+- The issue closes when the resumed run ends (D18), and the task id stays in
+  `task_ids`.
+- Entry points on all three surfaces: CLI `decide --task`; the TUI's decision
+  form; the WebUI's decision form, which gets a searchable list of ended tasks.
+- Wire: an optional task id appended to `IssueDecideRequest` (a `.bgn` append
+  only), with `scripts/wire-skew-check.sh` run before landing.
+
+**A conflict, and how it was read (Claude, 2026-12-10).** The decision text says
+the resume is "the same as `session new --resume <id> --resume-conversation`",
+which includes the agent's conversation. The issue body, which the operator
+wrote, says the conversation is not a requirement: by default only the task id,
+chat topic and worktree carry over and the agent starts fresh; a
+`--resume-conversation` flag on `decide` adds the conversation. The body names
+that part of the proposal and says it replaces it. Built as the body says:
+**conversation off by default, `--resume-conversation` opts in.** Both behaviours
+can be reached either way; reversing the default is one line in each surface.
+
+**Claude's details, each cheap to reverse:**
+
+- *Refusals.* Two `IssueStatus` values are appended: `task_running`, and
+  `no_such_task` for a task that does not exist or is outside the decider's
+  resume scope (the two answer alike, as `session new --resume` answers
+  `resume_not_found`). A task whose previous run the runner has not finished
+  reporting is refused as `task_running` with the message
+  `previousRunStopping` gives a resume. A credential task is `bad_body`.
+- *Repo and agent.* The task's repo is used (it is the task's worktree that is
+  reused), so the issue needs no repo of its own; if the issue names a
+  different repo the decision is refused (`bad_body`) rather than run somewhere
+  the issue does not say. The agent is the issue's, or the task's recorded one
+  when the issue names none.
+- *Authority.* Every half of the grant is written onto the task (the request is
+  read as if every `*_present` bit were set), so the previous run's authority is
+  replaced, never kept. It is computed onto the task (`grantOnto`), so for a
+  task decider the spawn depth and descendant limit only tighten, as on a
+  re-granting resume. The run is not recorded (as a new decision).
+- *Which run closes the issue.* `Issue.TaskRuns` (`task_runs` in `issues.json`,
+  index for index with `task_ids`; absent = every run 1) records the run each
+  decision started: 1 for a creation, the task's next run for a resume. The task
+  event hook, the cancel-then-final-status replacement and the start-up pass
+  compare the event's run with it, so the end of the run before ours (or a
+  later human resume) leaves the issue alone. A start-up pass that finds the
+  task at an earlier run than recorded reads it as a resume that never happened:
+  `start_lost`, the issue open again.
+- *Permit.* `gate.FromResumeDecision` mints an `IssueStart` from the decider's
+  `RequireResumeTarget` permit; it resumes that one task only
+  (`CoversResume`). Registered in `InternalPermitCallers`.
+- *Task rows.* A task can now be in several issues' `task_ids`; the task
+  listing's `issue=` names the issue whose newest entry it is, else the one
+  created last.
+- *TUI.* Two rows in the decision form: `task` (an id or prefix of an ended task
+  in the task list; the line under it shows what it resolves to, or why not) and
+  `conv`. A typed id outside the list is not resolved: the form offers what the
+  TUI shows.
+- *WebUI.* The searchable list is in the new WebUI only (`ResumePick` in
+  `next/manage/issues.js`). The old page takes bug fixes only while both pages
+  run (operator, 2026-12-09; `next/kernel/ratchet_test.mjs` freezes it), so its
+  dialog is unchanged and `--task` reaches it through its command line.
+
+**Surface walk** (`surface-parity-checklist` 1–39, for `--task` and
+`--resume-conversation`; S1–S6 do not fire):
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1, 2 | done | Two rows in `cli/verb/issue.go` (`issueDecideFlags`); `--drop` excludes both, `--resume-conversation` requires `--task`, `--task` must be 32 hex (`issueDecideValidate`). The TUI and WebUI command lines parse from the same rows. |
+| 3, 5 | done | TUI decision form: `task` and `conv` rows (`tui/issueform.go`). |
+| 4 | n/a | No new key: the form opens on the existing `Enter`. |
+| 6 | done / omitted | `/static/next/`: `ResumePick` in `next/manage/issues.js`. Old page: omitted, bug fixes only while both pages run (operator, 2026-12-09). |
+| 7, 8, 10 | n/a | No new path; `Bound` crosses generically and `IssueOptsFromDecide` reads both fields. |
+| 9, 26 | done | The authority is the surface's session default, shown on the form before sending; on a resume it replaces the task's (the operator's rule for this feature: the decider grants, unnamed = none), never inherited silently. |
+| 11, 12, 14, 20, 21 | done | A task in several issues names the issue whose newest entry it is (`taskIssueIDsLocked`). |
+| 15 | done | `cli/verb/caps.go`: `issue_decide` and `resume` name `issue decide --task`. |
+| 13, 16–19, 18a, 22, 23 | n/a | No new task or runner field; the picker reads the snapshot's existing `status`, `kind`, `endedAt`, `issueId`. |
+| 24, 25, 33 | done | `task_present` / `resume_conversation` bits; each path written in the help and docs: a drop refuses both, a conversation without a task is refused, an issue repo that is not the task's is refused. |
+| 27, 28a | done | One request build, `cli.issueDecideRequest`, behind `IssueOpts`; CLI, TUI (`DecideOpts`) and wasm reach it. |
+| 28 | done | `issues.json` `task_runs`, absent = run 1; the resume itself is the existing `task_resumed` WAL event. |
+| 29, 30 | done | `issue decide <id>: resumed task <id>`. |
+| 32 | done | The browser builds tokens; Go parses them. |
+| 34a | done | Radios and a checkbox, as the parent picker; a search box with the task checklist's rule. |
+| 35, 36, 37 | done | `docs/issues.md`, `docs/tui.md`, `docs/capabilities.md`; the three `supervising-workers` copies; this amendment. README names no decide flag. |
+| 31, 34, 38 | n/a | No row value, column set or screen rendering changes. |
+| 39 | done | This amendment's three entry points are built; the old page's dialog is the recorded omission. |
+
+Driven on `scripts/dummy-harness.sh --agent claude` (2026-12-10): an issue
+decided normally created task T; three later issues named T from the CLI, the
+TUI form and the new WebUI form; each ran T as runs 2, 3 and 4 under the same
+id and closed `task_succeeded`, the earlier issues unchanged. Only the TUI run
+had `conv` on, and only its claude command line carried `--continue`. A
+`--task` naming T while it ran was refused `task_running`.
+
+**Tests:** `server/issue_resume_test.go`, `authority/need_test.go`
+(`TestIssueNeeds`), `cli/issue_test.go`
+(`TestIssueDecideTaskResumesTheNamedTask`, `TestIssueDecideTaskGrammar`),
+`tui/issue_resume_test.go`, `webui/static/issue_test.mjs`. With the run
+comparison disabled, `TestDecideTaskResumesTheEndedTask` fails on the earlier
+run's end closing the issue.
 
 ## Surface audit
 

@@ -74,7 +74,9 @@ decision form (choose a proposal with `←` / `→`, add free text and a deadlin
 `Enter` on `[ submit ]` sends; **this starts a task** with the session-default
 authority the `a` picker holds — unless its `action` row, toggled with `←` / `→`,
 says `drop`: then no task is started and the free text, required, is the reason
-the issue closes as dropped), `d` detail (body marked as written by the
+the issue closes as dropped; its `task` row takes an ended task's id or prefix
+to resume that task instead of starting one, and `conv` adds
+`--resume-conversation`), `d` detail (body marked as written by the
 filer, proposals, decision, tasks, history), `N` file one, `E` edit, `p` add a
 proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete after a `y`, `Esc` / `q` close. A
 refusal keeps the form open with the reason. The task detail popup and the

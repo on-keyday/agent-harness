@@ -73,7 +73,9 @@ var InternalPermitCallers = map[string][]string{
 	"FromSchedule": {"schedule_fire.go:fireScheduleChecked"},
 	// An issue's decision starts a task with the decider's grant.
 	"FromDecision": {"issue_handler.go:issueDecide"},
-	"TestPermit":   {},
+	// The same decision naming an ended task to resume (Amendment 4).
+	"FromResumeDecision": {"issue_handler.go:issueDecide"},
+	"TestPermit":         {},
 	// Their board counterparts: test-only, like TestPermit.
 	"TestTopicPermit":           {},
 	"TestObserving":             {},

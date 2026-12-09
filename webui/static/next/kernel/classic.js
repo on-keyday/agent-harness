@@ -17,7 +17,7 @@ export const CLASSIC_FILES = {
   "notify_models.js": ["notifySeenTracker", "notifyIdLabel"],
   "board.js": ["boardSendDefaults", "boardMinSeq", "boardComposeReplyDefault", "boardRowRemoval", "boardPatternLabel", "boardComposeTarget", "boardSendRequest", "boardSendResultLine", "boardOpenTopicName", "boardRetainMeta", "boardOlderCursor", "boardFlushResultLine", "boardArchiveResultLine", "boardTimeLabel", "boardRetainButtonLabel", "boardRetainResultLine"],
   "task_models.js": ["taskNowModel", "programStatusLine", "taskLifecycleModel", "taskProgramModel", "stateBadgeColor", "paneAboutText", "paneStateBadge", "resumeRegrantFlags", "sessionScopeFields", "conditionKindForCaps", "conditionForOverride", "orderedRowsModel", "treeNodeProgress", "watcherWaitsFor", "taskEventBanner", "canArmProgress", "watchChoices", "watchArm", "canClearProgress", "runnerRowModel", "runnerTasks", "runnerStatusColor", "composeRecordOption", "composePtyOption", "composeLayoutOption", "composeBoxesFromTask", "recordDownloadName", "transcriptDownloadName", "transcriptSheetModel", "recordSheetModel", "scheduleRowModel", "scheduleDetailModel", "taskScheduleModel", "taskEventRefreshes", "scheduleZoneOptions", "composeScheduleTokens", "scheduleEventRefresher", "scheduleFailureLine", "composeTabModel", "composeFormFor", "composeTargetOptions", "composeTargetPick", "resolveTaskIdInput", "taskResumeActionsModel", "resumeArgsModel", "extraArgsLabel", "parseDurationMs", "msDurationStr", "resumeDialogDefaults", "capBig", "capHas", "capOr", "capXor", "composeAuthoritySummary", "findTaskFresh", "resumeDialogRequest", "taskIdDialogModel", "latestLoad", "credentialRowModel", "credentialIssueTokens", "credentialSecretModel", "scheduleFormFromCompose"],
-  "issue_models.js": ["issueStateLabel", "issueActions", "issueRowModel", "issueDetailModel", "issueDecideRequest", "issueNewTokens", "issueEditTokens", "taskIssueModel", "issueEventRefresher"],
+  "issue_models.js": ["issueStateLabel", "issueActions", "issueRowModel", "issueDetailModel", "issueDecideRequest", "issueResumableTasks", "issueResumeRowLabel", "issueNewTokens", "issueEditTokens", "taskIssueModel", "issueEventRefresher"],
   "admin_models.js": ["actionFormModel", "actionFormToObject", "actionFormRenameParam", "actionFormRemoveParam", "actionFormErrors", "actionFormSetElementIx", "actionFormSetElement", "actionRunModel", "actionRunValueSpecs", "conditionChecklistModel", "conditionFromChecklist", "forceStep", "enrollFormErrors", "dialFormErrors", "formatUtcMinute", "runnerKeyRowModel", "runnerDialRowModel"],
   "cmdline.js": ["runVerbCommand", "tokenize", "argsLine", "agentLabel", "interactiveClosedNotice", "cmdResultToastText"],
   "files.js": ["previewShimSource", "previewFetchTargetAllowed", "isLikelyBinary", "hexDump", "cropBottomRow", "cropScrollTop", "cropDefault", "repoTail", "repoLabelIn", "triggerDownload", "pushBytesWithPrompts"],
@@ -128,6 +128,8 @@ export const issueActions = need("issueActions");
 export const issueRowModel = need("issueRowModel");
 export const issueDetailModel = need("issueDetailModel");
 export const issueDecideRequest = need("issueDecideRequest");
+export const issueResumableTasks = need("issueResumableTasks");
+export const issueResumeRowLabel = need("issueResumeRowLabel");
 export const issueNewTokens = need("issueNewTokens");
 export const issueEditTokens = need("issueEditTokens");
 export const taskIssueModel = need("taskIssueModel");

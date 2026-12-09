@@ -7166,6 +7166,8 @@ enum IssueStatus:
     not_ready               # decide before the server finished starting its issues
     internal_error
     changed                 # decide on an issue edited after the edited_at the decider named
+    task_running            # decide --task naming a task that is queued, running or detached
+    no_such_task            # decide --task naming a task that does not exist or is out of the decider's resume reach
 
 # One short text: a proposal on a new issue's body.
 format IssueText:
@@ -7236,6 +7238,13 @@ format IssueProposeRequest:
 # proposal and a text is required. drop = 1 answers "do not do this": no task is
 # started, the issue closes as `dropped`, and the text (required, the reason) is
 # kept as the decision's; it takes no proposal, deadline, runner or authority.
+# task_present = 1 names an ended task to resume instead of creating one
+# (docs/superpowers/specs/2026-12-09-issue-tracker-design.md, Amendment 4): the
+# same id, chat topic and worktree, a background run with the same prompt,
+# deadline and authority rules as a creation. resume_conversation = 1 also asks
+# the runner to resume the agent's own conversation; it needs task_present. A
+# live task (queued, running, detached) is refused as task_running. A drop takes
+# neither.
 format IssueDecideRequest:
     id :IssueID
     proposal_present :u1
@@ -7251,7 +7260,9 @@ format IssueDecideRequest:
     # read it; the server refuses with `changed` when the issue was edited since.
     seen_present :u1
     drop :u1
-    reserved :u5
+    task_present :u1
+    resume_conversation :u1
+    reserved :u3
     if proposal_present == 1:
         proposal :u8
     if selector_present == 1:
@@ -7279,6 +7290,9 @@ format IssueDecideRequest:
     # Last, so a reader of the older layout stops before it (the bit above was reserved).
     if seen_present == 1:
         seen_edited_at :u64
+    # After seen_edited_at for the same reason.
+    if task_present == 1:
+        task_id :TaskID
 
 # close, reopen, rm and show.
 format IssueIDRequest:

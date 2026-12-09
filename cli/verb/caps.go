@@ -118,7 +118,8 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_Resume:
 		return "resume a finished task under its own id, free to change prompt, args, agent, kind, caps and scope; " +
 			"creates no new task; keeps the task's recorded caps unless --caps re-grants them; implies resume_exact. " +
-			"A schedule verb that resumes a task also needs it, with the task in this bit's scope: schedule new --task T, an edit binding T, schedule edit / run of a schedule bound to T"
+			"A schedule verb that resumes a task also needs it, with the task in this bit's scope: schedule new --task T, an edit binding T, schedule edit / run of a schedule bound to T. " +
+			"issue decide --task T (with issue_decide) resumes T, also with T in this bit's scope"
 	case protocol.Capability_ResumeExact:
 		return "resume a finished task exactly as recorded (--resume <id> --exact): " +
 			"only the runner, --resume-conversation, x11, -d and the initial size may be chosen"
@@ -227,7 +228,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_IssueEdit:
 		return "file, edit, propose approaches for, drop, reopen and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm), and list and show issues. Starts nothing. Scoped by the issue's filer: by default you act on, and see, only issues filed by you and your descendants; a wider scope for this bit (or a global visibility rank, for ls / show) reaches more"
 	case protocol.Capability_IssueDecide:
-		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn, and the started task is bounded by your own grant. Scoped by the issue's filer: by default you decide only issues filed by you and your descendants; a wider scope for this bit reaches more"
+		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn (or resume, for decide --task, which resumes an ended task in your resume scope instead), and the started task is bounded by your own grant. Scoped by the issue's filer: by default you decide only issues filed by you and your descendants; a wider scope for this bit reaches more"
 	case protocol.Capability_All:
 		return "full capability set (operator-equivalent)"
 	default:

@@ -71,6 +71,10 @@ function issueDetailModel(d) {
 // reason and the staleness check only: the proposal, deadline and authority are
 // the task's and a drop refuses them (the grammar says so). A drop with no text
 // is refused by the same grammar (--drop needs --text).
+//
+// task (32 hex, "" = start a new one) names an ended task to resume instead
+// (`--task`, issue-tracker spec Amendment 4); resumeConversation adds
+// `--resume-conversation`. The grammar refuses the second without the first.
 function issueDecideRequest(form, parse) {
   const t = [];
   if (form.drop) {
@@ -91,6 +95,8 @@ function issueDecideRequest(form, parse) {
   const dl = String(form.deadline || "").trim();
   if (dl) t.push("--deadline", dl);
   if (form.seenEditedAt) t.push("--seen-edited-at", String(form.seenEditedAt));
+  if (form.task) t.push("--task", String(form.task));
+  if (form.resumeConversation) t.push("--resume-conversation");
   const a = form.authority || {};
   if (a.caps) t.push("--caps", a.caps);
   if (a.scope) t.push("--scope", a.scope);
@@ -106,6 +112,34 @@ function issueDecideRequest(form, parse) {
     if (b && b.error) throw new Error(b.error);
   }
   return { id: form.id, tokens };
+}
+
+// issueResumableTasks is what a decision may name with --task: the snapshot's
+// ended tasks (Succeeded / Failed / Cancelled, not a credential task), newest
+// ended first, narrowed by a search text with the task list's rule
+// (whitespace-separated terms, every one must hit the id, repo, status, agent,
+// prompt or name). The server checks again (task_running / no_such_task).
+function issueResumableTasks(tasks, text) {
+  const ended = new Set(["Succeeded", "Failed", "Cancelled"]);
+  const terms = String(text || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return (tasks || [])
+    .filter((t) => t && ended.has(t.status) && t.kind !== "Credential")
+    .filter((t) => {
+      if (!terms.length) return true;
+      const keys = [t.id, t.repoPath, t.status, t.agentProfile, t.prompt, t.name]
+        .map((v) => String(v || "").toLowerCase());
+      return terms.every((term) => keys.some((k) => k.includes(term)));
+    })
+    .sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0));
+}
+
+// issueResumeRowLabel is one row of that list: id8, status, repo, and what the
+// task is: its name, else the issue that last ran it (an issue's prompt opens
+// with the same boilerplate for every task, so its start says nothing), else
+// the start of its prompt.
+function issueResumeRowLabel(t) {
+  const what = t.name || (t.issueId ? `issue=${String(t.issueId).slice(0, 8)}` : String(t.prompt || "").replace(/\s+/g, " ").slice(0, 40));
+  return `${String(t.id).slice(0, 8)} ${t.status} ${t.repoPath || "-"} ${what}`;
 }
 
 // issueNewTokens is the 新規作成 issue tab as `issue new`'s argument line.

@@ -141,7 +141,8 @@ func TestNoBitKinds(t *testing.T) {
 }
 
 // The issue tracker's needs (design D6, D7): the filer's verbs are one bit,
-// deciding is its own bit plus spawn, and reading takes either bit.
+// deciding is its own bit plus spawn (plus resume instead, for --task), and
+// reading takes either bit.
 func TestIssueNeeds(t *testing.T) {
 	edit := []Clause{{ID: ClauseCentral, AnyOf: protocol.Capability_IssueEdit, Report: protocol.Capability_IssueEdit}}
 	for _, k := range []protocol.TaskControlKind{
@@ -176,8 +177,21 @@ func TestIssueNeeds(t *testing.T) {
 	if MaySatisfy(protocol.TaskControlKind_IssueDecide, protocol.Capability_Spawn) {
 		t.Error("spawn alone satisfied a decide request: every decide needs issue_decide")
 	}
-	if got := Possible(protocol.TaskControlKind_IssueDecide); got != protocol.Capability_IssueDecide|protocol.Capability_Spawn {
-		t.Errorf("Possible(decide) = %v, want issue_decide|spawn", got)
+	// A decision naming an ended task resumes it: resume, not spawn (Amendment 4).
+	var resumeBody protocol.IssueDecideRequest
+	resumeBody.SetTaskPresent(true)
+	resumeBody.SetTaskId(protocol.TaskID{Id: [16]byte{7}})
+	resumeReq := reqOf(protocol.TaskControlKind_IssueDecide)
+	resumeReq.SetIssueDecide(resumeBody)
+	wantResume := []Clause{want[0], {ID: ClauseIssueResume, AnyOf: protocol.Capability_Resume, Report: protocol.Capability_Resume}}
+	if got := RequestNeed(resumeReq); got.Class != NeedBits || !reflect.DeepEqual(got.Clauses, wantResume) || len(got.Later) != 0 {
+		t.Errorf("decide --task: %+v, want issue_decide then resume, nothing deferred", got)
+	}
+	if !MaySatisfy(protocol.TaskControlKind_IssueDecide, protocol.Capability_IssueDecide|protocol.Capability_Resume) {
+		t.Error("issue_decide and resume cannot satisfy any decide request: a decide --task needs only those")
+	}
+	if got := Possible(protocol.TaskControlKind_IssueDecide); got != protocol.Capability_IssueDecide|protocol.Capability_Spawn|protocol.Capability_Resume {
+		t.Errorf("Possible(decide) = %v, want issue_decide|spawn|resume", got)
 	}
 	read := []Clause{{ID: ClauseIssueRead, AnyOf: protocol.Capability_IssueEdit | protocol.Capability_IssueDecide, Report: protocol.Capability_IssueEdit}}
 	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow} {

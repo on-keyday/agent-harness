@@ -309,7 +309,7 @@ func (a *App) onIssueShowMsg(msg IssueShowMsg) {
 	case issueFormEdit:
 		a.issueForm.OpenIssueEdit(msg.Detail)
 	case issueFormDecide:
-		a.issueForm.OpenIssueDecide(msg.Detail, a.authority())
+		a.issueForm.OpenIssueDecide(msg.Detail, a.authority(), a.tasks.Rows())
 	}
 }
 

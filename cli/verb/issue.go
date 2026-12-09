@@ -1,6 +1,7 @@
 package verb
 
 import (
+	"encoding/hex"
 	"fmt"
 	"time"
 	"unicode/utf8"
@@ -88,6 +89,10 @@ func issueDecideFlags() []Flag {
 			Help: "the issue's edited_at (unix ns: `edited_at_ns` of `issue ls --json` / `issue show --json`) as you read it: the server refuses the decision if the issue was edited since. The TUI and WebUI forms send it"},
 		{Name: "deadline", Type: FlagDuration, Default: time.Duration(0), Field: "Deadline",
 			Help: "the started task is cancelled this long after it starts (default 1h)"},
+		{Name: "task", Type: FlagString, Default: "", Field: "Task",
+			Help: "resume this ended task (32 hex) instead of starting a new one: it keeps its id, chat topic and worktree, and runs the decision as a background run like a new one. Needs resume instead of spawn, and the task in your resume scope; a queued, running or detached task is refused (task_running)"},
+		{Name: "resume-conversation", Type: FlagBool, Default: false, Field: "ResumeConversation",
+			Help: "with --task, also resume the agent's own conversation; without it the agent starts fresh in the task's worktree"},
 	}
 	return append(own, spawnFlagsNamed(issueDecideAuthority...)...)
 }
@@ -98,7 +103,7 @@ func issueDecideExclusive() []Rule {
 	rules := []Rule{{Flags: []string{"runner", "host", "ip"}, Reason: "they each name one runner, and two of them name two"}}
 	// A drop starts no task: everything that shapes the task is refused beside it
 	// (the server refuses it too: a field a drop would ignore is not silently dropped).
-	for _, f := range append([]string{"proposal", "deadline"}, issueDecideAuthority...) {
+	for _, f := range append([]string{"proposal", "deadline", "task", "resume-conversation"}, issueDecideAuthority...) {
 		rules = append(rules, Rule{Flags: []string{"drop", f}, Reason: "a drop starts no task"})
 	}
 	return rules
@@ -108,6 +113,7 @@ func issueDecideRequires() []Requirement {
 	return []Requirement{
 		{Flags: []string{"grant-condition"}, Needs: "scope-for", Reason: "a condition attaches to one --scope-for override"},
 		{Flags: []string{"drop"}, Needs: "text", Reason: "the text is the reason the issue was dropped"},
+		{Flags: []string{"resume-conversation"}, Needs: "task", Reason: "only a resumed task has a conversation to resume"},
 	}
 }
 
@@ -160,6 +166,11 @@ func issueNewValidate(b Bound) error {
 func issueDecideValidate(b Bound) error {
 	if err := issueTextValidate("issue decide")(b); err != nil {
 		return err
+	}
+	if t := b.Str("task"); t != "" {
+		if raw, err := hex.DecodeString(t); err != nil || len(raw) != 16 {
+			return fmt.Errorf("issue decide: --task %q: a task id is 32 hex", t)
+		}
 	}
 	if b.Set["proposal"] {
 		if n, _ := b.Flags["proposal"].(uint); n >= protocol.IssueProposalsMax {

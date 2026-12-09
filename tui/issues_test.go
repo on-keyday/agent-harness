@@ -73,7 +73,7 @@ func TestIssuesTableRendersStates(t *testing.T) {
 
 func decideForm(au Authority, proposals ...string) IssueFormModel {
 	f := NewIssueForm()
-	f.OpenIssueDecide(issueFixDetail(9, proposals...), au)
+	f.OpenIssueDecide(issueFixDetail(9, proposals...), au, nil)
 	return f
 }
 
@@ -94,6 +94,8 @@ func TestIssueDecideFormSubmitsProposalAndText(t *testing.T) {
 	f.Update(tea.KeyMsg{Type: tea.KeyTab})   // text
 	typeIntoIssueForm(&f, "and add a test")
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // deadline (default 1h)
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // task (empty: a new task)
+	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // conv
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // authority
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // action (start a task)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // submit
@@ -164,7 +166,8 @@ func TestIssueDecideSubmitGoesThroughTheVerb(t *testing.T) {
 	m, _ := a.Update(IssueShowMsg{ID: "01010101", Purpose: issueFormDecide, Detail: issueFixDetail(1, "retry it")})
 	a = m.(*App)
 	a = press(t, a, tea.KeyMsg{Type: tea.KeyRight}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
-		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
+		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
+		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
 	if a.issueForm.IsOpen() {
 		t.Fatalf("the form stayed open after submit: %s", a.issueForm.err)
 	}
@@ -240,7 +243,7 @@ func TestIssueDecideFormSendsTheEditedAtItRead(t *testing.T) {
 	d := issueFixDetail(9, "a", "b")
 	d.Row.EditedAt = 1765274400123456789
 	f := NewIssueForm()
-	f.OpenIssueDecide(d, Authority{})
+	f.OpenIssueDecide(d, Authority{}, nil)
 	if got := f.DecideOpts().SeenEditedAt; got != 1765274400123456789 {
 		t.Errorf("SeenEditedAt = %d, want the detail's edited_at", got)
 	}

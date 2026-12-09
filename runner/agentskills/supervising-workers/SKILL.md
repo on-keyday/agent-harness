@@ -686,7 +686,8 @@ prints the authoritative list with a line each; this one can fall behind it.
 unbinds a task from one. `schedule_run` independently authorizes explicit
 firing with `schedule run` (next section). `issue_edit` files, edits, closes and
 deletes server-kept issues; `issue_decide` answers one, which starts a task (it
-also needs `spawn`, except `decide --drop`, which starts none; "Filing issues" below).
+also needs `spawn`, except `decide --drop`, which starts none, and `decide --task`,
+which resumes an ended task and needs `resume` instead; "Filing issues" below).
 `record_persist` keeps a session's PTY record (switches recording on, opens a
 session with `--record`, keeps a record longer) and `record_delete` removes one
 (`record rm`, `record off`, a shorter retention); reading a record is
@@ -819,7 +820,8 @@ harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoe
 
 - **Needs `issue_edit`** (`whoami` first). `issue decide` needs `issue_decide`
   and `spawn` (`decide --drop --text REASON` closes without a task and needs
-  `issue_decide` only). The started task holds only what you grant with
+  `issue_decide` only; `decide --task <ended task>` resumes that task instead of
+  creating one and needs `resume`). The started task holds only what you grant with
   `session new`'s authority flags, bounded by your own, and the decision
   records you as its decider.
 - **Always pass `--key`** when a schedule or a loop files: a key the list already

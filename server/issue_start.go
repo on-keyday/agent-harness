@@ -75,8 +75,14 @@ type IssueDecideInput struct {
 	SeenEditedAt int64
 	Selector     protocol.RunnerSelector
 	// Permit is the authority the task is created with, minted from the
-	// decider's principal (gate.FromDecision).
-	Permit      gate.IssueStart
+	// decider's principal (gate.FromDecision), or the one an ended task is
+	// resumed with (gate.FromResumeDecision, which also names that task).
+	Permit gate.IssueStart
+	// Task is the ended task to resume instead of creating one (32 hex), ""
+	// = create (Amendment 4). ResumeConversation asks the runner to resume the
+	// agent's own conversation too; it needs Task.
+	Task               string
+	ResumeConversation bool
 	Decider     protocol.TaskID // zero = the operator
 	DeciderKind protocol.ClientKind
 }
@@ -157,10 +163,12 @@ func issueCloseReason(st protocol.TaskStatus) (protocol.IssueCloseReason, bool) 
 	return protocol.IssueCloseReason_None, false
 }
 
-// decideIssue answers an issue by starting its task. It returns the new task's
-// id, or the refusal: not_open, repo_required, bad_body (nothing decided, or a
-// proposal that does not exist), spawn_limit (the creation was refused; the
-// issue is open again), internal_error.
+// decideIssue answers an issue by starting its task: a new one, or the ended
+// task in.Task names, resumed (Amendment 4). It returns the task's id, or the
+// refusal: not_open, repo_required, bad_body (nothing decided, a proposal that
+// does not exist, or a task the issue cannot run in), no_such_task,
+// task_running, spawn_limit (the creation was refused; the issue is open
+// again), internal_error.
 func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.IssueStatus, string) {
 	m := s.iss.lock(id)
 	m.Lock()
@@ -170,26 +178,55 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 	if in.Drop {
 		return s.dropIssue(id, in, now)
 	}
-	if !in.Permit.Valid() {
+	if !in.Permit.Valid() || (in.Task != "" && !in.Permit.CoversResume(in.Task)) {
 		return "", protocol.IssueStatus_InternalError, "no authority to start a task"
 	}
 
-	taskID := newTaskID()
+	resuming := in.Task != ""
+	taskID, run := newTaskID(), uint32(1)
+	if resuming {
+		taskID = in.Task
+	}
 	var (
 		refuse protocol.IssueStatus
 		msg    string
 		snap   Issue
+		// What the run is given: the issue's repo and agent for a creation; for
+		// a resume the task's repo (it is the task's worktree that is reused)
+		// and the issue's agent, or the task's when the issue names none.
+		repo, agent string
 	)
-	// The intent: the decision, the pre-chosen id and running, in one write.
+	// The intent: the decision, the task id (pre-chosen, or the named task's
+	// with its next run) and running, in one write.
 	err := st.Update(id, func(i *Issue) error {
+		repo, agent = i.Repo, i.Agent
+		var t TaskEntry
+		var found bool
+		if resuming {
+			t, found = s.tasks.Get(in.Task)
+			if found {
+				repo, run = t.RepoPath, t.Run+1
+				if agent == "" {
+					agent = t.AgentProfile
+				}
+			}
+		}
 		switch {
 		case !issueAllows(i.State, issueVerbDecide):
 			refuse, msg = protocol.IssueStatus_NotOpen, "the issue is not open"
 		case in.SeenEditedAt != 0 && in.SeenEditedAt != i.EditedAt.UnixNano():
 			refuse, msg = protocol.IssueStatus_Changed, "the issue was edited after you read it: read it again"
-		case i.Repo == "":
+		case resuming && !found:
+			refuse, msg = protocol.IssueStatus_NoSuchTask, "no task "+short(in.Task)+" within your resume reach"
+		case resuming && !scheduleTerminal(t.Status):
+			refuse, msg = protocol.IssueStatus_TaskRunning, fmt.Sprintf("task %s is %v: only an ended task is resumed", short(in.Task), t.Status)
+		case resuming && t.Kind == protocol.TaskKind_Credential:
+			refuse, msg = protocol.IssueStatus_BadBody, "task "+short(in.Task)+" is a credential task: it is re-keyed, not resumed"
+		case resuming && i.Repo != "" && i.Repo != t.RepoPath:
+			refuse, msg = protocol.IssueStatus_BadBody, fmt.Sprintf("task %s runs in %s, the issue names %s: edit the issue's repo or name another task", short(in.Task), t.RepoPath, i.Repo)
+		case repo == "":
 			refuse, msg = protocol.IssueStatus_RepoRequired, "the issue has no repo"
-		case i.Agent == "":
+		case agent == "":
 			refuse, msg = protocol.IssueStatus_BadBody, "the issue has no agent: edit it to name one"
 		case in.Proposal < -1 || in.Proposal >= len(i.Proposals):
 			refuse, msg = protocol.IssueStatus_BadBody, fmt.Sprintf("the issue has no proposal %d", in.Proposal)
@@ -202,10 +239,14 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		i.State, i.CloseReason = protocol.IssueState_Running, protocol.IssueCloseReason_None
 		i.Decision = &IssueDecision{Proposal: in.Proposal, Text: in.Text, ByKind: in.DeciderKind,
 			By: deciderHex(in.Decider), At: now}
-		i.TaskIDs = append(i.TaskIDs, taskID)
+		i.pushTask(taskID, run)
 		i.EditedAt = now
-		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
-			By: deciderHex(in.Decider), TaskID: taskID})
+		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
+			By: deciderHex(in.Decider), TaskID: taskID}
+		if resuming {
+			entry.Message = fmt.Sprintf("resume task %s as run %d", short(taskID), run)
+		}
+		i.appendHistory(entry)
 		snap = i.clone()
 		return nil
 	})
@@ -227,22 +268,35 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 	// Every other background opener fills the turn-end, quiet and blocked
 	// defaults; without them the run never ends at a turn end (evaluateRun reads
 	// an unset TurnEnd as no leg) and holds its runner slot until the deadline.
-	run := RunSpec{Mode: protocol.RunMode_Background, Cond: cond.WithDefaults(protocol.TaskKind_Interactive)}
-	actErr := s.tasks.CreateWithinLimitsID(in.Permit, taskID, snap.Repo, issuePrompt(snap, *snap.Decision),
-		protocol.TaskKind_Interactive, protocol.ClientKind_Issue, in.Decider, in.Selector, nil, snap.Agent, run)
+	spec := RunSpec{Mode: protocol.RunMode_Background, Cond: cond.WithDefaults(protocol.TaskKind_Interactive)}
+	shown := snap
+	shown.Repo = repo // the prompt names where the task runs
+	prompt := issuePrompt(shown, *snap.Decision)
+	var actErr error
+	if resuming {
+		// The grant replaces the task's whole authority, as a schedule's resume
+		// does: what the decider grants, nothing kept from the previous run.
+		u := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true,
+			SpawnDepth: true, MaxDescendants: true, To: in.Permit.Grant()}
+		var e TaskEntry
+		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, nil, in.Selector, "", protocol.ClientKind_Issue,
+			u, protocol.TaskKind_Interactive, agent, in.Decider, in.ResumeConversation, spec)
+		if actErr == nil {
+			run = e.Run // another resume may have slipped in since the intent read it
+		}
+	} else {
+		actErr = s.tasks.CreateWithinLimitsID(in.Permit, taskID, repo, prompt,
+			protocol.TaskKind_Interactive, protocol.ClientKind_Issue, in.Decider, in.Selector, nil, agent, spec)
+	}
 
 	// The outcome. Events may have closed the issue already (a task that ends
 	// at once): only history is appended in that case.
 	if actErr != nil {
-		status := protocol.IssueStatus_InternalError
-		var lim *SpawnLimitError
-		if errors.As(actErr, &lim) {
-			status = protocol.IssueStatus_SpawnLimit
-		}
+		status := issueStartRefusal(actErr)
 		err = st.Update(id, func(i *Issue) error {
-			if i.State == protocol.IssueState_Running && len(i.TaskIDs) > 0 && i.TaskIDs[len(i.TaskIDs)-1] == taskID {
+			if i.runningFor(taskID, run) {
 				i.State, i.Decision = protocol.IssueState_Open, nil
-				i.TaskIDs = i.TaskIDs[:len(i.TaskIDs)-1]
+				i.popTask()
 			}
 			i.EditedAt = now
 			i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_StartRefused, At: now, ByKind: in.DeciderKind,
@@ -256,7 +310,14 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		return "", status, actErr.Error()
 	}
 	err = st.Update(id, func(i *Issue) error {
-		i.recordStarted(taskID, s.iss.now())
+		var msg string
+		if resuming {
+			if n := len(i.TaskIDs) - 1; n >= 0 && i.TaskIDs[n] == taskID && n < len(i.TaskRuns) {
+				i.TaskRuns[n] = run
+			}
+			msg = fmt.Sprintf("resumed, run %d", run)
+		}
+		i.recordStarted(taskID, s.iss.now(), msg)
 		return nil
 	})
 	if err != nil {
@@ -316,6 +377,23 @@ func (s *Server) dropIssue(id string, in IssueDecideInput, now time.Time) (strin
 	return "", protocol.IssueStatus_Ok, ""
 }
 
+// issueStartRefusal is the status a failed creation or resume answers with.
+func issueStartRefusal(err error) protocol.IssueStatus {
+	var lim *SpawnLimitError
+	var re ResumeError
+	switch {
+	case errors.As(err, &lim):
+		return protocol.IssueStatus_SpawnLimit
+	case errors.As(err, &re) && re == ResumeErrNotTerminal:
+		return protocol.IssueStatus_TaskRunning
+	case errors.As(err, &re) && re == ResumeErrNotFound:
+		return protocol.IssueStatus_NoSuchTask
+	case errors.As(err, &re) && (re == ResumeErrCredential || re == ResumeErrModeChangeWithConversation):
+		return protocol.IssueStatus_BadBody
+	}
+	return protocol.IssueStatus_InternalError
+}
+
 func deciderHex(t protocol.TaskID) string {
 	if t.Id == ([16]byte{}) {
 		return ""
@@ -343,6 +421,7 @@ func (s *Server) startIssues() {
 				return nil
 			}
 			tid := cur.TaskIDs[len(cur.TaskIDs)-1]
+			want := cur.newestRun()
 			t, ok := s.tasks.Get(tid)
 			switch {
 			case !ok && cur.startedLogged(tid):
@@ -350,11 +429,16 @@ func (s *Server) startIssues() {
 				cur.State, cur.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_TaskCancelled
 				cur.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: now, TaskID: tid,
 					Message: "the task is no longer in the store (pruned); its outcome was not seen"})
-			case !ok:
+			case !ok || t.Run < want:
+				// Absent: the creation never happened. Present at an earlier run:
+				// the resume never happened (the task is the one it was before).
 				cur.State, cur.Decision = protocol.IssueState_Open, nil
-				cur.TaskIDs = cur.TaskIDs[:len(cur.TaskIDs)-1]
-				cur.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_StartLost, At: now,
-					Message: "the task was not created before the server stopped"})
+				cur.popTask()
+				msg := "the task was not created before the server stopped"
+				if want > 1 {
+					msg = "the task was not resumed before the server stopped"
+				}
+				cur.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_StartLost, At: now, Message: msg})
 			default:
 				reason, ended := issueCloseReason(t.Status)
 				if !ended {
@@ -378,8 +462,8 @@ func (s *Server) startIssues() {
 
 // issueTaskEvent closes the issue whose task has ended. It runs outside the
 // TaskStore's lock and takes only the issue store's. An issue already closed
-// matches nothing, so a later resume of the task neither reopens nor re-closes
-// it.
+// matches nothing, and the end of a run the issue did not start matches
+// nothing, so a later resume of the task neither reopens nor re-closes it.
 func (s *Server) issueTaskEvent(ev protocol.TaskStatusEvent) {
 	if ev.Kind != protocol.StatusEventKind_TaskEnded {
 		return
@@ -396,10 +480,11 @@ func (s *Server) issueTaskEvent(ev protocol.TaskStatusEvent) {
 	// Cancelled is provisional for a task that started: TaskStore.Finish later
 	// overwrites it with the runner's outcome and publishes the end again. The
 	// issue closed at the Cancelled (a runner that never reports must not leave it
-	// running); the first run's final status replaces the reason. A later run
-	// (a human's resume) never does.
-	if ev.TaskStatus != protocol.TaskStatus_Cancelled && ev.Run <= 1 {
-		if id, _ := s.cfg.Issues.UpdateCancelledFor(tid, func(i *Issue) bool {
+	// running); the final status of the run the issue started replaces the
+	// reason. Another run (a human's resume) never does: both matchers compare
+	// the event's run with the one the issue recorded.
+	if ev.TaskStatus != protocol.TaskStatus_Cancelled {
+		if id, _ := s.cfg.Issues.UpdateCancelledFor(tid, ev.Run, func(i *Issue) bool {
 			i.CloseReason, i.EditedAt = reason, at
 			i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: at, TaskID: tid,
 				Message: "final status after the cancel: " + ev.EndReason.String()})
@@ -409,7 +494,7 @@ func (s *Server) issueTaskEvent(ev protocol.TaskStatusEvent) {
 			return
 		}
 	}
-	id, err := s.cfg.Issues.UpdateRunningFor(tid, func(i *Issue) bool {
+	id, err := s.cfg.Issues.UpdateRunningFor(tid, ev.Run, func(i *Issue) bool {
 		i.State, i.CloseReason, i.EditedAt = protocol.IssueState_Closed, reason, at
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: at, TaskID: tid,
 			Message: ev.EndReason.String()})

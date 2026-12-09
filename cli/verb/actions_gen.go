@@ -576,6 +576,10 @@ type IssueDecideAction struct {
 	SeenEditedAt uint64
 	// the started task is cancelled this long after it starts (default 1h)
 	Deadline time.Duration
+	// resume this ended task (32 hex) instead of starting a new one: it keeps its id, chat topic and workt…
+	Task string
+	// with --task, also resume the agent's own conversation; without it the agent starts fresh in the task…
+	ResumeConversation bool
 	// whether --caps was typed, which its zero value cannot say
 	CapsPresent bool
 	// comma-separated capability names to grant (e.g. spawn,file_read / all / none)
@@ -5640,6 +5644,8 @@ func init() {
 			a.Drop = b.Bool("drop")
 			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
 			a.Deadline = durationOf(b.Flags["deadline"])
+			a.Task = b.Str("task")
+			a.ResumeConversation = b.Bool("resume-conversation")
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -5718,6 +5724,8 @@ func init() {
 			a.Drop = b.Bool("drop")
 			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
 			a.Deadline = durationOf(b.Flags["deadline"])
+			a.Task = b.Str("task")
+			a.ResumeConversation = b.Bool("resume-conversation")
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -5796,6 +5804,8 @@ func init() {
 			a.Drop = b.Bool("drop")
 			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
 			a.Deadline = durationOf(b.Flags["deadline"])
+			a.Task = b.Str("task")
+			a.ResumeConversation = b.Bool("resume-conversation")
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))

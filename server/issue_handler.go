@@ -568,14 +568,26 @@ func issueDropShape(req *protocol.IssueDecideRequest) string {
 	case req.RequestedCapsPresent(), req.ScopePresent(), req.DelegateCapsPresent(), req.DelegateScopePresent(),
 		req.SpawnDepthPresent(), req.MaxDescendantsPresent(), req.GrantConditionsStreamId != 0:
 		return "a drop starts no task, so it takes no authority"
+	case req.TaskPresent(), req.ResumeConversation():
+		return "a drop starts no task, so it resumes none"
 	}
 	return ""
 }
 
-// issueDecide answers an issue by starting a task, or, for a drop, by closing
-// it without one. It is the only caller of
-// gate.FromDecision: the permit carries the grant computed here with the
-// decider as granter. A missing bit comes back as the capability to deny with.
+// issueDecideTask is the ended task a decide names to resume (32 hex), "" when
+// it names none (a creation).
+func issueDecideTask(req *protocol.IssueDecideRequest) string {
+	if !req.TaskPresent() || req.TaskId() == nil {
+		return ""
+	}
+	return hex.EncodeToString(req.TaskId().Id[:])
+}
+
+// issueDecide answers an issue by starting a task (a new one, or the ended task
+// the request names, resumed), or, for a drop, by closing it without one. It is
+// the only caller of gate.FromDecision and gate.FromResumeDecision: the permit
+// carries the grant computed here with the decider as granter. A missing bit
+// comes back as the capability to deny with.
 func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol.IssueDecideRequest, text string, conds protocol.GrantConditions) (protocol.IssueResponse, protocol.Capability) {
 	ops := h.Issues
 	if !ops.ready() || ops.Decide == nil {
@@ -590,16 +602,54 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	switch {
 	case !issueAllows(cur.State, issueVerbDecide):
 		return issueRefusal(protocol.IssueStatus_NotOpen, "the issue is %s", issueStateNames[cur.State]), 0
-	case !req.Drop() && cur.Repo == "":
+	case !req.Drop() && !req.TaskPresent() && cur.Repo == "":
 		return issueRefusal(protocol.IssueStatus_RepoRequired, "the issue has no repo: edit it with --repo first"), 0
+	case req.ResumeConversation() && !req.TaskPresent():
+		return issueRefusal(protocol.IssueStatus_BadBody, "resume_conversation needs a task to resume"), 0
+	case req.TaskPresent() && issueDecideTask(req) == "":
+		return issueRefusal(protocol.IssueStatus_BadBody, "task_present without a task id"), 0
 	}
 
 	// A drop starts nothing, so it holds no authority, needs no spawn room and
 	// carries none of the run's fields; the rest of the request builds the task.
+	// A decision naming an ended task resumes it: the decider's resume reach
+	// over it replaces the spawn room, and the grant is written onto it.
 	var permit gate.IssueStart
+	task := issueDecideTask(req)
 	if req.Drop() {
 		if why := issueDropShape(req); why != "" {
 			return issueRefusal(protocol.IssueStatus_BadBody, "%s", why), 0
+		}
+	} else if task != "" {
+		// Out of the resume bit's scope reads as absent, as `session new
+		// --resume` answers resume_not_found: checked before anything reads the
+		// task's record.
+		target, ok := who.RequireResumeTarget(false, task)
+		if !ok {
+			return issueRefusal(protocol.IssueStatus_NoSuchTask, "no task %s within your resume reach", short(task)), 0
+		}
+		// Live first: a running task is also bound to its runner, and the
+		// stopping check's words are for an ended one.
+		if t, ok := taskFor(h, target); ok && !scheduleTerminal(t.Status) {
+			return issueRefusal(protocol.IssueStatus_TaskRunning, "task %s is %v: only an ended task is resumed", short(task), t.Status), 0
+		}
+		if msg, stopping := h.previousRunStopping(target); stopping {
+			return issueRefusal(protocol.IssueStatus_TaskRunning, "%s", msg), 0
+		}
+		gr, err := issueDecideGrantRequest(req, conds)
+		if err != nil {
+			return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
+		}
+		// Every half is written, as for a creation: a half the decide does not
+		// name is the least authority, never the task's previous one.
+		gr.CapsPresent, gr.ScopePresent, gr.DelegateCapsPresent, gr.DelegateScopePresent = true, true, true, true
+		gr.SpawnDepthPresent, gr.MaxDescendantsPresent = true, true
+		grant, err := h.storedGrant(who.Granter(who.Held()), gr, grantOnto(h, target, task))
+		if err != nil {
+			return issueRefusal(protocol.IssueStatus_ScopeNotPermitted, "%s", err.Error()), 0
+		}
+		if permit, ok = gate.FromResumeDecision(target, grant, false); !ok {
+			return protocol.IssueResponse{}, authority.IssueResumeCap
 		}
 	} else {
 		if actorHex(who.Principal) != "" {
@@ -621,7 +671,8 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		}
 	}
 
-	in := IssueDecideInput{Proposal: -1, Text: text, Drop: req.Drop(), Permit: permit, Decider: who.Actor(), DeciderKind: h.lookupClientKind(who.cid)}
+	in := IssueDecideInput{Proposal: -1, Text: text, Drop: req.Drop(), Permit: permit, Decider: who.Actor(), DeciderKind: h.lookupClientKind(who.cid),
+		Task: task, ResumeConversation: req.ResumeConversation()}
 	if req.ProposalPresent() && req.Proposal() != nil {
 		in.Proposal = int(*req.Proposal())
 	}

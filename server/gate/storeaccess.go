@@ -9,7 +9,8 @@ package gate
 // there is no reason column: changing a list is a change to this directory.
 //
 // The entries are the internal operations (WAL replay, readoption, hold,
-// schedule firing, runner messages, the handshake), the Facts and board reach
+// schedule firing, an issue's start — decideIssue reads only the task its
+// IssueStart covers for resume —, runner messages, the handshake), the Facts and board reach
 // implementations, and the accessors in server/read_access.go, which take a
 // gate value (a permit, a VisibleSet, a ParentRead, a RunnerReach, the
 // caller's Principal or the admitted call). A request path otherwise reads
@@ -145,7 +146,7 @@ var RawStoreAccess = map[string][]string{
 	"TaskStore.CountByStatus":            {"server.go:serve"},
 	"TaskStore.CredentialLive":           {"gate_facts.go:LiveRecord", "gate_facts.go:RecordCredentialIdentity", "server.go:credentialRevived", "server.go:handleConnection", "taskstore_reach.go:Lapsed"},
 	"TaskStore.DescendantCounts":         {"read_access.go:descendantsFor"},
-	"TaskStore.Get":                      {"agent_handler.go:establishAgentIdentity", "agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "gate_facts.go:LiveRecord", "gate_facts.go:RunEnded", "gate_facts.go:TaskExists", "hold.go:RunHoldSequence", "hold.go:captureHeldScreen", "hold.go:sweepHeldScreens", "issue_start.go:startIssues", "read_access.go:boundTaskStatus", "read_access.go:grantOnto", "read_access.go:ownTask", "read_access.go:parentEntry", "read_access.go:recordsIn", "read_access.go:taskFor", "read_access.go:visibleTask", "readopt.go:readoptHeldTasks", "readopt.go:rebindHeldSessions", "record_wiring.go:finishRecording", "record_wiring.go:startRecording", "run_watch.go:runInputsOf", "schedule_fire.go:fireScheduleChecked", "schedule_fire.go:scheduleTaskEvent", "schedule_fire.go:startSchedules", "scheduler.go:Tick", "server.go:SetBoard", "server.go:eventTask", "server.go:serve", "session_start.go:StartQueuedSession", "session_start.go:startSession", "task_handler.go:afterMuxStopped", "taskstore_reach.go:PeerCovers", "taskstore_reach.go:PeerGlobal"},
+	"TaskStore.Get":                      {"agent_handler.go:establishAgentIdentity", "agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "gate_facts.go:LiveRecord", "gate_facts.go:RunEnded", "gate_facts.go:TaskExists", "hold.go:RunHoldSequence", "hold.go:captureHeldScreen", "hold.go:sweepHeldScreens", "issue_start.go:decideIssue", "issue_start.go:startIssues", "read_access.go:boundTaskStatus", "read_access.go:grantOnto", "read_access.go:ownTask", "read_access.go:parentEntry", "read_access.go:recordsIn", "read_access.go:taskFor", "read_access.go:visibleTask", "readopt.go:readoptHeldTasks", "readopt.go:rebindHeldSessions", "record_wiring.go:finishRecording", "record_wiring.go:startRecording", "run_watch.go:runInputsOf", "schedule_fire.go:fireScheduleChecked", "schedule_fire.go:scheduleTaskEvent", "schedule_fire.go:startSchedules", "scheduler.go:Tick", "server.go:SetBoard", "server.go:eventTask", "server.go:serve", "session_start.go:StartQueuedSession", "session_start.go:startSession", "task_handler.go:afterMuxStopped", "taskstore_reach.go:PeerCovers", "taskstore_reach.go:PeerGlobal"},
 	"TaskStore.List":                     {"capabilities.go:childIndexOf", "hold.go:expireHeldTasks", "read_access.go:actionHolders", "read_access.go:visibleTasks", "readopt.go:readoptHeldTasks", "server.go:serve"},
 	"TaskStore.Live":                     {"server.go:liveTasks"},
 	"TaskStore.PeekRepo":                 {"read_access.go:peekResume"},

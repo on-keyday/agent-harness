@@ -3569,6 +3569,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "resume-conversation": {
+          "default": false,
+          "type": "boolean"
+        },
         "runner": {
           "default": "",
           "type": "string"
@@ -3589,6 +3593,10 @@
           "type": "integer"
         },
         "spawn-depth": {
+          "default": "",
+          "type": "string"
+        },
+        "task": {
           "default": "",
           "type": "string"
         },

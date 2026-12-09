@@ -55,6 +55,7 @@ const (
 	ClauseScheduleRunResume                 // ScheduleRunPower: resume or resume_exact
 	ClauseIssueRead                         // IssueList / IssueShow: issue_edit or issue_decide
 	ClauseIssueSpawn                        // IssueDecide: spawn (a decision creates a task)
+	ClauseIssueResume                       // IssueDecide with task: resume (a decision resumes an ended task)
 )
 
 // Later is a requirement the request alone cannot decide; the handler decides
@@ -372,6 +373,10 @@ const IssueReadCaps = IssueEditCap | IssueDecideCap
 // IssueSpawnCap is the second bit a decision needs: it creates a task.
 const IssueSpawnCap = protocol.Capability_Spawn
 
+// IssueResumeCap is the second bit a decision naming an ended task needs: it
+// resumes that task (ResumeCap of a non-exact resume).
+const IssueResumeCap = protocol.Capability_Resume
+
 // RequestNeed is the single answer to "what does this request need". The
 // clauses come in the order the server checks them, the central clause first.
 // A request whose body is absent is read as the zero body.
@@ -418,7 +423,14 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 		// A decision creates a task, as `session new` does: spawn on top of
 		// issue_decide. Not deferred: unlike a schedule's, it is decided by the
 		// request alone. A drop starts nothing, so it needs issue_decide only.
-		if !bodyOf(req.IssueDecide()).Drop() {
+		// A decision naming an ended task resumes it instead, as `session new
+		// --resume` does: resume, not spawn; the task's place in resume's scope
+		// is the handler's check (RequireResumeTarget).
+		switch d := bodyOf(req.IssueDecide()); {
+		case d.Drop():
+		case d.TaskPresent():
+			n.Clauses = append(n.Clauses, same(ClauseIssueResume, IssueResumeCap))
+		default:
 			n.Clauses = append(n.Clauses, same(ClauseIssueSpawn, IssueSpawnCap))
 		}
 	case protocol.TaskControlKind_RegisterPortForward:
@@ -745,6 +757,12 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 				r.SetIssueDecide(d)
 			}))
 		}
+		out = append(out, mk(func(r *protocol.TaskControlRequest) {
+			var d protocol.IssueDecideRequest
+			d.SetTaskPresent(true)
+			d.SetTaskId(protocol.TaskID{Id: [16]byte{1}})
+			r.SetIssueDecide(d)
+		}))
 	case protocol.TaskControlKind_ScheduleCreate, protocol.TaskControlKind_ScheduleEdit:
 		for _, binds := range []bool{false, true} {
 			for _, record := range []bool{false, true} {

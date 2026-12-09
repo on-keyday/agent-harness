@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -27,10 +28,11 @@ const (
 type issueRowKind int
 
 const (
-	issueRowText      issueRowKind = iota
-	issueRowProposal               // ←/→ picks one of the issue's proposals, or none
-	issueRowAuthority              // enter opens the authority picker
-	issueRowMode                   // ←/→ / space: start a task, or drop the issue with no task
+	issueRowText         issueRowKind = iota
+	issueRowProposal                  // ←/→ picks one of the issue's proposals, or none
+	issueRowAuthority                 // enter opens the authority picker
+	issueRowMode                      // ←/→ / space: start a task, or drop the issue with no task
+	issueRowConversation              // ←/→ / space: with a task named, resume the agent's conversation too
 	issueRowSubmit
 )
 
@@ -47,6 +49,8 @@ const (
 	issueLblProposal  = "proposal"
 	issueLblAuth      = "authority"
 	issueLblMode      = "action"
+	issueLblTask      = "task"
+	issueLblConv      = "conv"
 	issueNewProposals = 3 // proposal rows of the new-issue form; more through `issue propose`
 )
 
@@ -79,8 +83,13 @@ type IssueFormModel struct {
 	// seen is the decide form's issue as it was read (edited_at, unix ns); the
 	// decision names it so an edit made since refuses it.
 	seen uint64
-	err  string
-	w, h int
+	// ended are the tasks the decision form's task row may name (an id or a
+	// prefix of one): the ended tasks the task list held when it opened, newest
+	// first. conv resumes the agent's conversation with the named task.
+	ended []protocol.TaskInfo
+	conv  bool
+	err   string
+	w, h  int
 }
 
 func NewIssueForm() IssueFormModel { return IssueFormModel{pick: -1} }
@@ -177,23 +186,66 @@ func (m *IssueFormModel) OpenIssuePropose(id string) {
 }
 
 // OpenIssueDecide opens the decision form on d: its proposals to pick from,
-// free text, the deadline, and the started task's authority, starting from au
-// (the caller passes the new-session default).
-func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority) {
+// free text, the deadline, the started task's authority, starting from au
+// (the caller passes the new-session default), and the task row: empty starts
+// a new task, an id or prefix of one of tasks' ended tasks resumes it.
+func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority, tasks []protocol.TaskInfo) {
 	m.reset(issueFormDecide, issueHexOf(d.Row.Id))
 	for _, p := range d.Proposals {
 		m.proposals = append(m.proposals, string(p.Text))
 	}
 	m.auth = au
 	m.seen = d.Row.EditedAt
+	m.ended = endedTasks(tasks)
 	if len(m.proposals) > 0 {
 		m.rows = append(m.rows, issueFormRow{kind: issueRowProposal, label: issueLblProposal})
 	}
 	m.text(issueLblText, "free text for the task, or the reason when dropping", 0, "")
 	m.text(issueLblDeadline, "1h", 32, "1h")
+	m.text(issueLblTask, "empty: a new task; an ended task's id (or prefix): resume it", 32, "")
+	m.rows = append(m.rows, issueFormRow{kind: issueRowConversation, label: issueLblConv})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowAuthority, label: issueLblAuth})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowMode, label: issueLblMode})
 	m.finish()
+}
+
+// endedTasks are the tasks a decision may resume: ended (succeeded, failed,
+// cancelled) and not a credential task, newest ended first. The server checks
+// again; this is what the form offers.
+func endedTasks(rows []protocol.TaskInfo) []protocol.TaskInfo {
+	var out []protocol.TaskInfo
+	for _, r := range rows {
+		switch r.Status {
+		case protocol.TaskStatus_Succeeded, protocol.TaskStatus_Failed, protocol.TaskStatus_Cancelled:
+			if r.Kind != protocol.TaskKind_Credential {
+				out = append(out, r)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].EndedAt > out[j].EndedAt })
+	return out
+}
+
+// taskMatch resolves the task row: ok false with no error for an empty row (a
+// new task), the one ended task whose id starts with what was typed, or why not.
+func (m *IssueFormModel) taskMatch() (protocol.TaskInfo, bool, error) {
+	typed := strings.ToLower(strings.TrimSpace(m.value(issueLblTask)))
+	if typed == "" {
+		return protocol.TaskInfo{}, false, nil
+	}
+	var hits []protocol.TaskInfo
+	for _, t := range m.ended {
+		if strings.HasPrefix(fmt.Sprintf("%x", t.Id.Id[:]), typed) {
+			hits = append(hits, t)
+		}
+	}
+	switch len(hits) {
+	case 0:
+		return protocol.TaskInfo{}, false, fmt.Errorf("task %q: no ended task in the list starts with it", typed)
+	case 1:
+		return hits[0], true, nil
+	}
+	return protocol.TaskInfo{}, false, fmt.Errorf("task %q: %d ended tasks start with it: type more", typed, len(hits))
 }
 
 func issueHexOf(id protocol.IssueID) string { return fmt.Sprintf("%x", id.Id[:]) }
@@ -255,6 +307,11 @@ func (m *IssueFormModel) Update(msg tea.KeyMsg) bool {
 		case "left", "right", " ":
 			m.drop = !m.drop
 		}
+	case issueRowConversation:
+		switch msg.String() {
+		case "left", "right", " ":
+			m.conv = !m.conv
+		}
 	case issueRowAuthority:
 		// enter is handled by inIssueForm.
 	default:
@@ -291,6 +348,9 @@ func (m *IssueFormModel) Check() error {
 			if strings.TrimSpace(m.value(issueLblText)) == "" {
 				return errors.New("type the reason: a dropped issue keeps it as the decision")
 			}
+			if strings.TrimSpace(m.value(issueLblTask)) != "" || m.conv {
+				return errors.New("a drop starts no task: empty the task row and turn conv off")
+			}
 			return nil
 		}
 		if m.pick < 0 && strings.TrimSpace(m.value(issueLblText)) == "" {
@@ -298,6 +358,13 @@ func (m *IssueFormModel) Check() error {
 		}
 		if _, err := m.deadline(); err != nil {
 			return err
+		}
+		_, named, err := m.taskMatch()
+		if err != nil {
+			return err
+		}
+		if m.conv && !named {
+			return errors.New("conv resumes a task's conversation: name the task to resume")
 		}
 	}
 	return nil
@@ -389,6 +456,9 @@ func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
 		o.Proposal, o.ProposalPresent = m.pick, true
 	}
 	o.Deadline, _ = m.deadline()
+	if t, ok, _ := m.taskMatch(); ok {
+		o.Task, o.ResumeConversation = fmt.Sprintf("%x", t.Id.Id[:]), m.conv
+	}
 	return o
 }
 
@@ -404,9 +474,13 @@ func (m *IssueFormModel) View() string {
 	}
 	b.WriteString(FocusedStyle.Render(title) + "\n\n")
 	if m.purpose == issueFormDecide {
-		if m.drop {
+		_, named, _ := m.taskMatch()
+		switch {
+		case m.drop:
 			b.WriteString(MutedStyle.Render("closes the issue as dropped, no task: needs issue_decide") + "\n")
-		} else {
+		case named:
+			b.WriteString(MutedStyle.Render("resumes the named ended task now: needs issue_decide and resume") + "\n")
+		default:
 			b.WriteString(MutedStyle.Render("starts a task now: needs issue_decide and spawn") + "\n")
 		}
 	}
@@ -420,6 +494,9 @@ func (m *IssueFormModel) View() string {
 		switch r.kind {
 		case issueRowText:
 			b.WriteString(fmt.Sprintf("%s%-9s %s\n", mark(i), r.label, r.input.View()))
+			if r.label == issueLblTask && m.purpose == issueFormDecide {
+				b.WriteString(MutedStyle.Render(m.taskLine()) + "\n")
+			}
 		case issueRowProposal:
 			v := "(none)"
 			if m.pick >= 0 {
@@ -439,6 +516,12 @@ func (m *IssueFormModel) View() string {
 				v = "drop: no task, the text is the reason"
 			}
 			b.WriteString(fmt.Sprintf("%s%-9s ◂ %s ▸\n", mark(i), r.label, v))
+		case issueRowConversation:
+			v := "off: the agent starts fresh in the task's worktree"
+			if m.conv {
+				v = "on: resume the agent's own conversation too"
+			}
+			b.WriteString(fmt.Sprintf("%s%-9s ◂ %s ▸\n", mark(i), r.label, v))
 		case issueRowSubmit:
 			b.WriteString(mark(i) + "[ submit ]\n")
 		}
@@ -446,8 +529,21 @@ func (m *IssueFormModel) View() string {
 	if m.err != "" {
 		b.WriteString(ErrorStyle.Render(m.err) + "\n")
 	}
-	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal or the action · enter on [ submit ] sends · esc close"))
+	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal, conv or the action · enter on [ submit ] sends · esc close"))
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Width(m.boxWidth()).Render(b.String())
+}
+
+// taskLine is what the task row resolves to, shown under it.
+func (m *IssueFormModel) taskLine() string {
+	t, ok, err := m.taskMatch()
+	switch {
+	case err != nil:
+		return "  " + err.Error()
+	case !ok:
+		return fmt.Sprintf("  a new task (%d ended tasks can be named)", len(m.ended))
+	}
+	return fmt.Sprintf("  resume %s  %v  %s  %s", schedShort(fmt.Sprintf("%x", t.Id.Id[:])), t.Status,
+		oneLineClip(string(t.RepoPath), 30), oneLineClip(string(t.Prompt), 30))
 }
 
 // boxWidth is the form's width: the terminal less its margin, between 40 and 100.

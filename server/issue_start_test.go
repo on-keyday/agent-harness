@@ -611,7 +611,7 @@ func TestStartedIsRecordedBeforeAnEndThatBeatIt(t *testing.T) {
 		{Kind: protocol.IssueHistoryKind_Decided, TaskID: task},
 		{Kind: protocol.IssueHistoryKind_Ended, TaskID: task},
 	}}
-	i.recordStarted(task, issueNow)
+	i.recordStarted(task, issueNow, "")
 	var kinds []protocol.IssueHistoryKind
 	for _, h := range i.History {
 		kinds = append(kinds, h.Kind)
@@ -622,7 +622,7 @@ func TestStartedIsRecordedBeforeAnEndThatBeatIt(t *testing.T) {
 	}
 	// With no end yet, started is simply appended.
 	j := Issue{History: []IssueHistoryEntry{{Kind: protocol.IssueHistoryKind_Decided, TaskID: task}}}
-	j.recordStarted(task, issueNow)
+	j.recordStarted(task, issueNow, "")
 	if n := len(j.History); n != 2 || j.History[1].Kind != protocol.IssueHistoryKind_Started {
 		t.Errorf("history = %+v", j.History)
 	}

@@ -42,6 +42,11 @@ type IssueOpts struct {
 	Deadline     time.Duration // 0 = the server's default (1h)
 	SeenEditedAt uint64        // 0 = not stated (no staleness check)
 	Selector     *protocol.RunnerSelector
+	// Task is the ended task (32 hex) a decision resumes instead of creating
+	// one, "" = create. ResumeConversation also resumes the agent's own
+	// conversation; it needs Task.
+	Task               string
+	ResumeConversation bool
 
 	// The started task's authority block, as ScheduleSpecOpts': absent halves
 	// are the least authority, bounded by the decider on the server.
@@ -75,6 +80,7 @@ func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
 		Text: a.Text, Deadline: a.Deadline, Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
 		SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants, GrantConditions: a.GrantConditions,
 		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent, SeenEditedAt: a.SeenEditedAt, Drop: a.Drop,
+		Task: a.Task, ResumeConversation: a.ResumeConversation,
 	}
 	if a.Deadline < 0 {
 		return IssueOpts{}, fmt.Errorf("--deadline %s: a duration cannot be negative", a.Deadline)
@@ -181,6 +187,8 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_NotReady:           "the server is still starting its issues; try again in a moment",
 	protocol.IssueStatus_InternalError:      "the server failed; see its log",
 	protocol.IssueStatus_Changed:            "the issue was edited after you read it: read it again, then decide",
+	protocol.IssueStatus_TaskRunning:        "the --task named is queued, running or detached: only an ended task is resumed",
+	protocol.IssueStatus_NoSuchTask:         "no such task, or it is outside your resume scope",
 }
 
 // issueStatusError is the error for an issue answer: nil for ok, otherwise
@@ -395,11 +403,17 @@ func (c *Client) IssuePropose(ctx context.Context, id, text string) error {
 }
 
 // issueDecideRequest is the request a decision sends: the authority block as a
-// schedule's spec carries it, each half present only when named.
-func issueDecideRequest(id protocol.IssueID, o IssueOpts, textStream uint64) *protocol.TaskControlRequest {
+// schedule's spec carries it, each half present only when named. task is the
+// ended task to resume (o.Task, parsed), nil = create.
+func issueDecideRequest(id protocol.IssueID, o IssueOpts, task *protocol.TaskID, textStream uint64) *protocol.TaskControlRequest {
 	var d protocol.IssueDecideRequest
 	d.Id = id
 	d.SetDrop(o.Drop)
+	if task != nil {
+		d.SetTaskPresent(true)
+		d.SetTaskId(*task)
+	}
+	d.SetResumeConversation(o.ResumeConversation)
 	if o.ProposalPresent {
 		d.SetProposalPresent(true)
 		d.SetProposal(uint8(o.Proposal))
@@ -453,9 +467,10 @@ func issueDecideRequest(id protocol.IssueID, o IssueOpts, textStream uint64) *pr
 }
 
 // IssueDecide answers an open issue and returns the id (32 hex) of the task
-// it started. Choosing a proposal and writing text are each optional but one
-// is required; the started task is bounded by the caller's own grant. A drop
-// (o.Drop) starts nothing and returns "": its text, required, is the reason.
+// it started: a new one, or o.Task resumed. Choosing a proposal and writing
+// text are each optional but one is required; the started task is bounded by
+// the caller's own grant. A drop (o.Drop) starts nothing and returns "": its
+// text, required, is the reason.
 func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskHex string, err error) {
 	iid, err := parseIssueID(id)
 	if err != nil {
@@ -466,9 +481,21 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 		case o.Text == "":
 			return "", fmt.Errorf("issue decide: --drop needs --text: the reason the issue was dropped")
 		case o.ProposalPresent, o.Deadline != 0, o.Selector != nil, o.Caps != nil, o.ScopePresent, o.DelegateCaps != nil,
-			o.DelegateScope != nil, o.SpawnDepth != nil, o.MaxDescendants != nil, len(o.GrantConditions) != 0:
-			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, deadline, runner or authority")
+			o.DelegateScope != nil, o.SpawnDepth != nil, o.MaxDescendants != nil, len(o.GrantConditions) != 0,
+			o.Task != "", o.ResumeConversation:
+			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, deadline, runner, authority or --task")
 		}
+	}
+	if o.ResumeConversation && o.Task == "" {
+		return "", fmt.Errorf("issue decide: --resume-conversation needs --task: only a resumed task has a conversation")
+	}
+	var task *protocol.TaskID
+	if o.Task != "" {
+		t, err := parseTaskIDHex(o.Task)
+		if err != nil {
+			return "", fmt.Errorf("issue decide: --task %q: %w", o.Task, err)
+		}
+		task = &t
 	}
 	if !o.ProposalPresent && o.Text == "" {
 		return "", fmt.Errorf("issue decide: name --proposal or --text: a decision tells the task something")
@@ -508,7 +535,7 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 		if condBody != nil {
 			o.grantConditionsStream = ids[next]
 		}
-		return issueDecideRequest(iid, o, text)
+		return issueDecideRequest(iid, o, task, text)
 	})
 	if err != nil {
 		return "", err
@@ -671,6 +698,10 @@ func IssueDecideOptsWith(ctx context.Context, c *Client, id string, o IssueOpts,
 	}
 	if o.Drop {
 		fmt.Fprintf(out, "issue decide %s: dropped; no task was started (the reason is kept; reopen it to decide it later)\n", id)
+		return nil
+	}
+	if o.Task != "" {
+		fmt.Fprintf(out, "issue decide %s: resumed task %s (the issue is running until this run ends)\n", id, task)
 		return nil
 	}
 	fmt.Fprintf(out, "issue decide %s: started task %s (the issue is running until it ends)\n", id, task)

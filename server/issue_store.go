@@ -59,10 +59,64 @@ type Issue struct {
 	CloseReason protocol.IssueCloseReason
 	Proposals   []IssueProposal
 	Decision    *IssueDecision
-	TaskIDs     []string // every task a decision started, oldest first
-	CreatedAt   time.Time
-	EditedAt    time.Time
-	History     []IssueHistoryEntry // oldest first, len <= issueHistoryMax
+	TaskIDs     []string // every task a decision started or resumed, oldest first
+	// TaskRuns is the run each TaskIDs entry started, index for index: 1 for a
+	// task a decision created, the task's next run for one it resumed
+	// (Amendment 4). Shorter than TaskIDs only in a file written before it
+	// existed; a missing entry is 1. Read through runOf, written through
+	// pushTask / popTask.
+	TaskRuns  []uint32
+	CreatedAt time.Time
+	EditedAt  time.Time
+	History   []IssueHistoryEntry // oldest first, len <= issueHistoryMax
+}
+
+// newestRun is the run the issue's newest task entry started, 0 when it has none.
+func (i *Issue) newestRun() uint32 {
+	if len(i.TaskIDs) == 0 {
+		return 0
+	}
+	return i.runOf(len(i.TaskIDs) - 1)
+}
+
+func (i *Issue) runOf(n int) uint32 {
+	if n < len(i.TaskRuns) && i.TaskRuns[n] != 0 {
+		return i.TaskRuns[n]
+	}
+	return 1
+}
+
+// pushTask appends a task entry and the run it starts.
+func (i *Issue) pushTask(taskID string, run uint32) {
+	for len(i.TaskRuns) < len(i.TaskIDs) {
+		i.TaskRuns = append(i.TaskRuns, 1)
+	}
+	i.TaskIDs = append(i.TaskIDs, taskID)
+	i.TaskRuns = append(i.TaskRuns[:len(i.TaskIDs)-1], run)
+}
+
+// popTask removes the newest task entry: a start that did not happen.
+func (i *Issue) popTask() {
+	n := len(i.TaskIDs) - 1
+	if n < 0 {
+		return
+	}
+	i.TaskIDs = i.TaskIDs[:n]
+	if len(i.TaskRuns) > n {
+		i.TaskRuns = i.TaskRuns[:n]
+	}
+}
+
+// runningFor reports whether i is running run `run` of taskID: state running,
+// taskID its newest entry, and that entry's run the one asked about. Run 0 is
+// unknown (an event built when the task was already gone from the store, which
+// nothing can have resumed since) and matches whichever run the issue started.
+func (i *Issue) runningFor(taskID string, run uint32) bool {
+	return i.State == protocol.IssueState_Running && i.newestFor(taskID, run)
+}
+
+func (i *Issue) newestFor(taskID string, run uint32) bool {
+	return len(i.TaskIDs) > 0 && i.TaskIDs[len(i.TaskIDs)-1] == taskID && (run == 0 || i.newestRun() == run)
 }
 
 // IssueProposal is one approach on an issue; By is the proposing task's hex id,
@@ -280,16 +334,16 @@ func (st *IssueStore) Update(id string, f func(*Issue) error) error {
 	return nil
 }
 
-// UpdateRunningFor runs f on the issue that is running task taskID (state
-// running, taskID its newest task), then saves when f reports a change; a
-// failed save restores the issue. It returns the issue's id, "" when none
-// matches. Like Update, f runs under the store lock and must not call a store
-// method.
-func (st *IssueStore) UpdateRunningFor(taskID string, f func(*Issue) bool) (id string, err error) {
+// UpdateRunningFor runs f on the issue that is running run `run` of task
+// taskID (state running, taskID its newest task, started at that run), then
+// saves when f reports a change; a failed save restores the issue. It returns
+// the issue's id, "" when none matches. Like Update, f runs under the store
+// lock and must not call a store method.
+func (st *IssueStore) UpdateRunningFor(taskID string, run uint32, f func(*Issue) bool) (id string, err error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for k, i := range st.m {
-		if i.State == protocol.IssueState_Running && len(i.TaskIDs) > 0 && i.TaskIDs[len(i.TaskIDs)-1] == taskID {
+		if i.runningFor(taskID, run) {
 			id = k
 			break
 		}
@@ -311,14 +365,14 @@ func (st *IssueStore) UpdateRunningFor(taskID string, f func(*Issue) bool) (id s
 }
 
 // UpdateCancelledFor is UpdateRunningFor for an issue already closed as
-// task_cancelled whose newest task is taskID: the one place a closed issue's
-// reason may change, when the task's first run reports its real outcome.
-func (st *IssueStore) UpdateCancelledFor(taskID string, f func(*Issue) bool) (id string, err error) {
+// task_cancelled whose newest task is taskID at run `run`: the one place a
+// closed issue's reason may change, when the run the issue started reports its
+// real outcome.
+func (st *IssueStore) UpdateCancelledFor(taskID string, run uint32, f func(*Issue) bool) (id string, err error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for k, i := range st.m {
-		if i.State == protocol.IssueState_Closed && i.CloseReason == protocol.IssueCloseReason_TaskCancelled &&
-			len(i.TaskIDs) > 0 && i.TaskIDs[len(i.TaskIDs)-1] == taskID {
+		if i.State == protocol.IssueState_Closed && i.CloseReason == protocol.IssueCloseReason_TaskCancelled && i.newestFor(taskID, run) {
 			id = k
 			break
 		}
@@ -359,29 +413,36 @@ func (st *IssueStore) RemoveIf(id string, ok func(Issue) bool) (removed bool, er
 	return true, nil
 }
 
-// IssueOfTask is the issue that started task id.
+// IssueOfTask is the issue that started or resumed task id. Since a decision
+// can resume an ended task (Amendment 4), one task may be in several issues'
+// TaskIDs: see TaskIssueIDs for which one names it.
 func (st *IssueStore) IssueOfTask(taskID string) (string, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	for id, i := range st.m {
-		for _, t := range i.TaskIDs {
-			if t == taskID {
-				return id, true
-			}
-		}
-	}
-	return "", false
+	id, ok := st.taskIssueIDsLocked()[taskID]
+	return id, ok
 }
 
-// TaskIssueIDs maps every task an issue started to that issue's id, for the
-// task listing's issue column.
+// TaskIssueIDs maps every task an issue started or resumed to that issue's id,
+// for the task listing's issue column. A task in several issues maps to the
+// one whose newest entry it is, and among those (or among none) to the issue
+// created last: the latest decision that put it to work.
 func (st *IssueStore) TaskIssueIDs() map[string]string {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	return st.taskIssueIDsLocked()
+}
+
+func (st *IssueStore) taskIssueIDsLocked() map[string]string {
 	out := map[string]string{}
-	for id, i := range st.m {
-		for _, t := range i.TaskIDs {
-			out[t] = id
+	newest := map[string]bool{}
+	for _, i := range st.listLocked() { // oldest created first: a later issue overwrites
+		for n, t := range i.TaskIDs {
+			isNewest := n == len(i.TaskIDs)-1
+			if newest[t] && !isNewest {
+				continue
+			}
+			out[t], newest[t] = i.ID, isNewest
 		}
 	}
 	return out
@@ -422,6 +483,7 @@ func (st *IssueStore) saveLocked() error {
 func (i Issue) clone() Issue {
 	i.Proposals = append([]IssueProposal(nil), i.Proposals...)
 	i.TaskIDs = append([]string(nil), i.TaskIDs...)
+	i.TaskRuns = append([]uint32(nil), i.TaskRuns...)
 	i.History = append([]IssueHistoryEntry(nil), i.History...)
 	if i.Decision != nil {
 		d := *i.Decision
@@ -476,9 +538,11 @@ type issueJSON struct {
 	Proposals   []issueProposalJSON `json:"proposals"`
 	Decision    *issueDecisionJSON  `json:"decision,omitempty"`
 	TaskIDs     []string            `json:"task_ids"`
-	CreatedAt   time.Time           `json:"created_at"`
-	EditedAt    time.Time           `json:"edited_at"`
-	History     []issueHistoryJSON  `json:"history"`
+	// TaskRuns: absent in a file written before decide --task; every run is 1.
+	TaskRuns  []uint32           `json:"task_runs,omitempty"`
+	CreatedAt time.Time          `json:"created_at"`
+	EditedAt  time.Time          `json:"edited_at"`
+	History   []issueHistoryJSON `json:"history"`
 }
 
 var issueStateNames = map[protocol.IssueState]string{
@@ -521,7 +585,7 @@ func (i Issue) toJSON() issueJSON {
 	j := issueJSON{
 		ID: i.ID, Key: i.Key, Title: i.Title, Body: i.Body, Filer: i.Filer, Repo: i.Repo, Agent: i.Agent,
 		State: issueStateNames[i.State], CloseReason: issueCloseReasonNames[i.CloseReason],
-		TaskIDs: i.TaskIDs, CreatedAt: utc(i.CreatedAt), EditedAt: utc(i.EditedAt),
+		TaskIDs: i.TaskIDs, TaskRuns: i.TaskRuns, CreatedAt: utc(i.CreatedAt), EditedAt: utc(i.EditedAt),
 	}
 	for _, p := range i.Proposals {
 		j.Proposals = append(j.Proposals, issueProposalJSON{Text: p.Text, ByKind: p.ByKind, By: p.By})
@@ -550,7 +614,10 @@ func (j issueJSON) issue() (Issue, error) {
 	}
 	i := Issue{
 		ID: j.ID, Key: j.Key, Title: j.Title, Body: j.Body, Filer: j.Filer, Repo: j.Repo, Agent: j.Agent,
-		State: state, CloseReason: reason, TaskIDs: j.TaskIDs, CreatedAt: j.CreatedAt, EditedAt: j.EditedAt,
+		State: state, CloseReason: reason, TaskIDs: j.TaskIDs, TaskRuns: j.TaskRuns, CreatedAt: j.CreatedAt, EditedAt: j.EditedAt,
+	}
+	if len(i.TaskRuns) > len(i.TaskIDs) {
+		return Issue{}, fmt.Errorf("task_runs has %d entries, task_ids %d", len(i.TaskRuns), len(i.TaskIDs))
 	}
 	for _, p := range j.Proposals {
 		i.Proposals = append(i.Proposals, IssueProposal{Text: p.Text, ByKind: p.ByKind, By: p.By})
@@ -568,13 +635,15 @@ func (j issueJSON) issue() (Issue, error) {
 	return i, nil
 }
 
-// recordStarted logs that taskID was created. A task that ended at once closed
-// the issue before this write: `started` then goes in front of that end, so the
-// history reads in the order things happened.
-func (i *Issue) recordStarted(taskID string, at time.Time) {
-	e := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Started, At: at, TaskID: taskID}
-	for n, h := range i.History {
-		if h.Kind == protocol.IssueHistoryKind_Ended && h.TaskID == taskID {
+// recordStarted logs that taskID was created or resumed (msg says which run of
+// a resumed one; "" for a creation). A task that ended at once closed the issue
+// before this write: `started` then goes in front of that end, so the history
+// reads in the order things happened. Only entries since the newest decision
+// are looked at: a resumed task may have ended for an earlier decision too.
+func (i *Issue) recordStarted(taskID string, at time.Time, msg string) {
+	e := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Started, At: at, TaskID: taskID, Message: msg}
+	for n := i.sinceDecided(); n < len(i.History); n++ {
+		if h := i.History[n]; h.Kind == protocol.IssueHistoryKind_Ended && h.TaskID == taskID {
 			i.History = append(i.History[:n:n], append([]IssueHistoryEntry{e}, i.History[n:]...)...)
 			return
 		}
@@ -582,12 +651,25 @@ func (i *Issue) recordStarted(taskID string, at time.Time) {
 	i.appendHistory(e)
 }
 
-// startedLogged reports whether the history says taskID was created.
+// startedLogged reports whether the history says taskID was started by the
+// newest decision.
 func (i *Issue) startedLogged(taskID string) bool {
-	for _, h := range i.History {
+	for _, h := range i.History[i.sinceDecided():] {
 		if h.Kind == protocol.IssueHistoryKind_Started && h.TaskID == taskID {
 			return true
 		}
 	}
 	return false
+}
+
+// sinceDecided is the index of the newest `decided` entry, 0 when there is none
+// (or it has been evicted: then the whole kept history is searched, as before
+// decide --task existed).
+func (i *Issue) sinceDecided() int {
+	for n := len(i.History) - 1; n >= 0; n-- {
+		if i.History[n].Kind == protocol.IssueHistoryKind_Decided {
+			return n
+		}
+	}
+	return 0
 }

@@ -5,7 +5,8 @@ operator, that the operator answers once — by choosing one of the filer's
 proposals, writing free text, or both. **Answering an issue starts a task**
 (`issue decide`): the server creates a background run in the issue's repo with
 the issue's agent, at that moment, and the issue follows that task until it
-ends. Filing starts nothing.
+ends. A decision can instead name an **ended task to resume** (`--task`): the
+same task id, chat topic and worktree run the decision. Filing starts nothing.
 
 It exists so that a scheduled watcher (see [Schedules](schedules.md)) can file
 what it finds, and the operator can see the list in one place (the WebUI
@@ -20,7 +21,7 @@ restart — with `--data-dir`. Spec:
 | State | Meaning | Leaves by |
 |---|---|---|
 | `open` | filed, undecided; title, body, repo, agent and proposals can change | `decide` → `running`; `decide --drop` or `close` → `closed` |
-| `running` | decided; the task it started has not ended | the task ending → `closed` |
+| `running` | decided; the run it started has not ended | that run ending → `closed` |
 | `closed` | ended, with a reason | `reopen` → `open`; `rm` deletes it |
 
 Close reasons: `task_succeeded`, `task_failed`, `task_cancelled` (mapped from
@@ -33,12 +34,13 @@ reported, closed at the next server start) and `dropped` (`issue close` or `issu
 Each change is a history entry (`filed`, `edited`, `proposed`, `decided`,
 `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`); the
 last 50 are kept. `start_refused` means the decision's task could not be
-created (a spawn limit or a missing grant on the decider) — the issue stays
-`open` and the reason is in the history and in the refusal. A repo or agent no
+created or resumed (a spawn limit, a missing grant on the decider, or a named
+task that was resumed by someone else first) — the issue stays `open` and the
+reason is in the history and in the refusal. A repo or agent no
 runner offers is not refused: the task queues, and the queue timeout (1h) ends it,
 closing the issue as `task_cancelled` `start_lost`
-means the server stopped between recording the decision and creating the task;
-the issue is `open` again and can be decided again.
+means the server stopped between recording the decision and creating (or
+resuming) the task; the issue is `open` again and can be decided again.
 
 ## Verbs
 
@@ -49,6 +51,7 @@ harness-cli issue show <issue-id>             # body, proposals, decision, tasks
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] <issue-id>
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
 harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--caps ...] <issue-id>
+harness-cli issue decide [--proposal N] [--text T] --task <ended-task-id> [--resume-conversation] <issue-id>
 harness-cli issue decide --drop --text REASON <issue-id>   # no task: → closed, dropped, reason kept
 harness-cli issue close <issue-id>            # → closed, dropped, no reason
 harness-cli issue reopen <issue-id>
@@ -65,6 +68,20 @@ harness-cli issue rm <issue-id>               # a closed issue only
 - **`decide` needs at least one of `--proposal` and `--text`.** With both, the
   proposal's text comes first and the free text follows it. `--deadline`
   (default `1h`) is how long the started task may run.
+- **`--task` resumes an ended task instead of starting a new one.** The task
+  keeps its id, chat topic and worktree; the run is what a new decision's would
+  be — background, `--deadline` (default `1h`), the same prompt (the issue
+  fenced as the filer's words, then the decision), the runner pin, and the
+  authority the decision grants, which **replaces** the task's previous
+  authority (naming none grants none). The agent starts fresh in the worktree;
+  `--resume-conversation` also resumes its own conversation. It needs
+  **`resume`** instead of `spawn`, and the task in your resume scope (one out of
+  it answers `no_such_task`). A task that is queued, running or detached is
+  refused as `task_running`: a decision does not send work to a live task. The
+  issue needs no repo of its own (the task's is used); if it names one, it must
+  be the task's. The issue closes when **that run** ends — an earlier or later
+  run of the same task does not touch it — and the task id stays in the issue's
+  record.
 - **`--drop` answers "do not do this".** No task is started: the issue closes
   as `dropped` and `--text`, which a drop requires, is kept as the decision (it
   shows under `issue show`). It needs `issue_decide` but not `spawn`, and the
@@ -93,8 +110,9 @@ Two bits ([Capabilities](capabilities.md)), independent:
 - **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`, and
   `ls` / `show`.
 - **`issue_decide`** — `decide`, and `ls` / `show`. Starting a task also needs
-  **`spawn`**, because deciding creates one; a `--drop` creates none and needs
-  `issue_decide` alone.
+  **`spawn`**, because deciding creates one; a `--task` decision resumes one
+  instead and needs **`resume`** (with the task in its scope); a `--drop`
+  creates none and needs `issue_decide` alone.
 
 The operator holds both. An issue is reached **through the task that filed it**,
 in a task scope, as a [schedule](schedules.md) is reached through its target;
@@ -119,7 +137,8 @@ other task whose `issue_decide` reaches it: a supervisor can file an issue as th
 record of a piece of work and have its child carry it out. This grants nothing
 `session new` does not: the started task holds at most what the decider holds.
 The decision records who decided (`issue show`: `by`, `by_kind`), and the task
-it starts is created by the decider, so the decider's spawn-depth limit applies.
+it starts is created by the decider, so the decider's spawn-depth limit applies. A task a decision resumes (`decide --task`)
+keeps its parent.
 
 Do not put `issue_decide` in a schedule's authority unless a watcher answering
 issues is what you want. A watcher normally needs only `issue_edit`.
@@ -159,8 +178,10 @@ presses **Decide and start**.
   issue started carry `issue=<id8>` (and `from=issue`).
 - **TUI**: `Y` opens the issues modal (a fifth table does not fit the 80-cell
   tab bar). In it: `N` new, `E` edit, `p` propose, `Enter` decide (opens the
-  form: ←/→ chooses a proposal, `Enter` on `[ submit ]` sends; the authority
-  picker sets what the task holds), `d`
+  form: ←/→ chooses a proposal; the `task` row takes an ended task's id or
+  prefix to resume it — the line under it shows what it resolves to — and
+  `conv` adds `--resume-conversation`; `Enter` on `[ submit ]` sends; the
+  authority picker sets what the task holds), `d`
   detail, `c` close, `r` reopen, `x` delete (after `y`), `esc` closes.
 - **WebUI**: the **Issues** button opens the dialog — the list, then a detail
   view with the body under "written by the filer", the proposals as buttons,
@@ -168,4 +189,9 @@ presses **Decide and start**.
   **✎ Edit**, **Reopen** and **Delete** for the states that allow them. The
   新規作成 form's **issue** tab files one by hand. A task row and sheet name
   the issue that started the task (**⚑ Issue** opens it). `issue …` works on
-  the command line.
+  the command line. In the new WebUI (`/static/next/`), the decision form's
+  **実行する task** section lists the ended tasks with a search box ("新しい
+  task を起動" by default) and a `--resume-conversation` checkbox; picking one
+  turns the button into **Decide and resume <id8>**. The old page's dialog takes
+  bug fixes only while both pages run, so there `--task` is on its command
+  line.
