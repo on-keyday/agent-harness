@@ -29,6 +29,31 @@ export function nextFiles(ext) {
 }
 
 export const read = (rel) => fs.readFileSync(path.join(NEXT, rel), "utf8");
+export const goSource = (rel) => fs.readFileSync(path.join(REPO, rel), "utf8");
+
+// goFiles(dir): every non-test .go file under REPO/dir, absolute paths.
+export function goFiles(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".go") && !e.name.endsWith("_test.go")) out.push(p);
+    }
+  };
+  walk(path.join(REPO, dir));
+  return out;
+}
+
+// bridgeExports: the names cmd/harness-webui-wasm/main.go registers on
+// window.harness, read from its registration map.
+export function bridgeExports() {
+  const src = goSource("cmd/harness-webui-wasm/main.go");
+  const start = src.indexOf('js.Global().Set("harness", js.ValueOf(map[string]any{');
+  if (start < 0) throw new Error("main.go: the harness registration map moved");
+  const end = src.indexOf("}))", start);
+  return new Set([...src.slice(start, end).matchAll(/^\s*"([a-zA-Z0-9_]+)":\s*js\.FuncOf\(/gm)].map((m) => m[1]));
+}
 export const unitOf = (rel) => rel.split("/")[0];
 
 // stripJs removes // and /* */ comments, keeping strings and template

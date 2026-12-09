@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { NEXT, REPO, STATIC, UNITS, FEATURES, nextFiles, read, unitOf, stripJs, stripCss, count } from "./testing/source.mjs";
+import { NEXT, STATIC, UNITS, FEATURES, nextFiles, read, unitOf, stripJs, stripCss, bridgeExports, goFiles } from "./testing/source.mjs";
 import { CLASSIC_ORDER } from "./testing/classic_env.mjs";
 import { INTENTS } from "./intents.js";
 import { CTX } from "./command.js";
@@ -61,15 +61,6 @@ test("§9.2 imports follow the unit matrix", () => {
 
 // ---- B1 / B2 / K2 bridge declarations ----------------------------------------
 
-function goSource(rel) { return fs.readFileSync(path.join(REPO, rel), "utf8"); }
-
-function bridgeExports() {
-  const src = goSource("cmd/harness-webui-wasm/main.go");
-  const start = src.indexOf('js.Global().Set("harness", js.ValueOf(map[string]any{');
-  assert.ok(start >= 0, "main.go: the harness registration map moved");
-  const end = src.indexOf("}))", start);
-  return new Set([...src.slice(start, end).matchAll(/^\s*"([a-zA-Z0-9_]+)":\s*js\.FuncOf\(/gm)].map((m) => m[1]));
-}
 const EXPORTS = bridgeExports();
 
 function declarations() {
@@ -125,19 +116,6 @@ test("B3 (report only): wasm exports no unit declares", () => {
 });
 
 // ---- H1 hooks ----------------------------------------------------------------
-
-function goFiles(dir) {
-  const out = [];
-  const walk = (d) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith(".go") && !e.name.endsWith("_test.go")) out.push(p);
-    }
-  };
-  walk(path.join(REPO, dir));
-  return out;
-}
 
 test("H1: kernel/hooks.js defines exactly the harness_* hooks Go calls", () => {
   const names = new Set();
