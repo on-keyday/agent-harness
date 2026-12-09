@@ -142,13 +142,19 @@ func issueRowJS(r protocol.IssueRow, now time.Time) map[string]any {
 	}
 }
 
-// harnessIssueList({json, state, query}) → Promise<{rows, text, chips, total}>.
+// harnessIssueList({json, state, repo, group, query}) →
+// Promise<{rows, text, chips, repoChips, groups, total}>.
 // state is `issue ls --state`'s word (verb.ParseIssueStateFilter; "" = all),
-// query the search box's words (cli.IssueRowMatches; "" = every row). text is
-// what `issue ls --state` (or --json) prints; rows are the rows both admit;
-// chips is one {state, count} per verb.IssueStateChoices, counted over the rows
-// the query admits, so a chip's count is the rows that chip would show; total
-// is the whole list answer.
+// repo one `--repo` word (verb.IssueRepoWord: the registered string, "-" for
+// none; "" = every repo), group true for `--group repo`, query the search
+// box's words (cli.IssueRowMatches; "" = every row). text is what `issue ls`
+// prints with those flags (or --json); rows are the rows all of them admit.
+// chips is one {state, count} per verb.IssueStateChoices, counted over the
+// rows the query and the repo admit; repoChips one {repo, label, count}, all
+// first (repo "") then one per repo the list holds (verb.IssueRepoChoices),
+// counted over the rows the query and the state admit: a chip's count is the
+// rows that chip would show. groups, with group, is one {repo, heading, rows}
+// per verb.GroupIssueRowsByRepo of rows. total is the whole list answer.
 func harnessIssueList(this js.Value, args []js.Value) any {
 	var opts js.Value
 	if len(args) > 0 && args[0].Type() == js.TypeObject {
@@ -160,7 +166,14 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 		}
 		return opts.Get(k).String()
 	}
-	a := verb.IssueLsAction{JSON: !opts.IsUndefined() && opts.Get("json").Truthy()}
+	truthy := func(k string) bool { return !opts.IsUndefined() && opts.Get(k).Truthy() }
+	a := verb.IssueLsAction{JSON: truthy("json")}
+	if truthy("group") {
+		a.Group = verb.IssueGroupRepo
+	}
+	if r := str("repo"); r != "" {
+		a.Repos = []string{r}
+	}
 	query := str("query")
 	return issuePromise(func(c *cli.Client) (any, error) {
 		if w := str("state"); w != "" {
@@ -185,16 +198,35 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 				matched = append(matched, r)
 			}
 		}
+		byRepo := verb.IssueLsAction{Repos: a.Repos}.Filter(matched)
 		chips := make([]any, 0, 4)
 		for _, ch := range verb.IssueStateChoices() {
-			chips = append(chips, map[string]any{"state": ch.String(), "count": float64(len(verb.FilterIssueRows(matched, ch)))})
+			chips = append(chips, map[string]any{"state": ch.String(), "count": float64(len(verb.FilterIssueRows(byRepo, ch)))})
 		}
-		shown := verb.FilterIssueRows(matched, a.State)
+		byState := verb.FilterIssueRows(matched, a.State)
+		repoChips := []any{map[string]any{"repo": "", "label": verb.IssueStateAll, "count": float64(len(byState))}}
+		for _, w := range verb.IssueRepoChoices(rows) {
+			n := len(verb.IssueLsAction{Repos: []string{w}}.Filter(byState))
+			repoChips = append(repoChips, map[string]any{"repo": w, "label": cli.IssueOneLine(w), "count": float64(n)})
+		}
+		shown := a.Filter(matched)
 		out := make([]any, 0, len(shown))
 		for _, r := range shown {
 			out = append(out, issueRowJS(r, now))
 		}
-		return map[string]any{"rows": out, "text": text.String(), "chips": chips, "total": float64(len(rows))}, nil
+		res := map[string]any{"rows": out, "text": text.String(), "chips": chips, "repoChips": repoChips, "total": float64(len(rows))}
+		if a.Group == verb.IssueGroupRepo {
+			groups := make([]any, 0)
+			for _, g := range verb.GroupIssueRowsByRepo(shown) {
+				gr := make([]any, 0, len(g.Rows))
+				for _, r := range g.Rows {
+					gr = append(gr, issueRowJS(r, now))
+				}
+				groups = append(groups, map[string]any{"repo": g.Word(), "heading": cli.IssueOneLine(g.Word()), "rows": gr})
+			}
+			res["groups"] = groups
+		}
+		return res, nil
 	})
 }
 

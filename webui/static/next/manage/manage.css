@@ -116,3 +116,18 @@
 .manage-audit-detail { padding: 0.25rem 0 0.5rem 0.75rem; font-size: 0.85em; }
 .manage-list-filter { margin: 0.4rem 0; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
 .manage-search { width: 100%; min-height: 2.75rem; box-sizing: border-box; }
+
+/* The issue list's repo chips: a repo is a path, so a chip may break inside
+   it rather than push the page sideways. The grouped list's heading is text,
+   not a row: it opens nothing and takes no focus. */
+.manage-repo-chips .kit-btn { overflow-wrap: anywhere; text-align: start; max-width: 100%; }
+.manage-issue-group { margin-top: 0.6rem; min-width: 0; }
+.manage-group-head {
+  margin: 0 0 0.3rem;
+  font-size: 0.9rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border-soft);
+  padding-bottom: 0.2rem;
+}
+.manage-group-count { color: var(--muted); font-weight: 400; }
