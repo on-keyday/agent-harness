@@ -119,7 +119,7 @@ function CredentialForm({ mode, id, onDone, onCancel }) {
     ${key === "pubkey" ? html`<${Field} label="public key" hint="64 hex。使う host で harness-cli credential keygen --out FILE">
       <input type="text" value=${pubkey} autocomplete="off" spellcheck="false" onInput=${(e) => setPubkey(e.currentTarget.value)} />
     <//>` : null}
-    ${rekey ? html`<p class="manage-note">re-key は記録済みの caps と scope を保ち、古い鍵はすぐ止まる。狭めるときはコマンド欄で credential rekey <id> --ttl … --caps … --scope …</p>`
+    ${rekey ? html`<p class="manage-note">re-key は記録済みの caps と scope を保ち、古い鍵はすぐ止まる。狭めるときはコマンド欄で ${"credential rekey <id> --ttl … --caps … --scope …"}</p>`
       : html`<p class="manage-note">caps と scope: 自分の権限まで。credential_issue と schedule_edit は credential には付かない</p>
         <${AuthorityBlock} value=${authority} onChange=${setAuthority} excludeCaps=${EXCLUDED}
           scopeLabels=${{ ids: "scope に入れるタスク", visIds: "見えるだけのタスク" }} />`}
