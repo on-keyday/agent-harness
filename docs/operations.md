@@ -60,6 +60,43 @@ the runner starts: an address that does not resolve yet is simply the
 candidate that fails this attempt, and the reconnect backoff tries the list
 again.
 
+## A runner on a host that cannot reach the server
+
+Two cases look alike. If the **server can reach the runner** (a cloud host on a
+public port), the runner listens and a dial record keeps the server dialing it
+(next section). If **neither can reach the other but you can reach both** — a
+lab machine behind a jump host, with the server on a home LAN — borrow your own
+connection: `scripts/ssh_reach.py` opens a reverse forward from your machine,
+so the runner dials a loopback port on its own host.
+
+```bash
+scripts/ssh_reach.py up BOX          # BOX: any ssh alias / ProxyJump / user@host; uses $HARNESS_SERVER_CID
+#   on BOX: ws:127.0.0.1:<port>      # that is the server, for processes on BOX
+scripts/ssh_reach.py ls              # forwards and whether they are alive
+scripts/ssh_reach.py check BOX       # asks BOX itself whether the forward accepts a connection
+scripts/ssh_reach.py down BOX
+```
+
+Then start the runner on BOX with `--server-cid ws:127.0.0.1:<port>` and the
+server's pubkey as usual.
+
+- The forward binds BOX's loopback only, so it is reachable by users of BOX,
+  not by its network; reaching the server still takes the PSK / enrollment.
+- `up` leaves a small supervisor that re-opens the forward when ssh exits (1 s,
+  doubling to 30 s). A dropped link ends the runner's connection, like any
+  unplanned drop; the runner's reconnect loop dials through the re-opened
+  forward.
+- Only `ws:` addresses forward (it carries TCP). From a candidate list the first
+  `ws:` entry is used; pass `--server-cid` to choose another. `--remote-port`
+  picks BOX's port (default: the server's own).
+- BOX needs `bash` for `check`, nothing else. State and the supervisor's log are
+  in `$HARNESS_SSH_REACH_DIR` (default `harness-ssh-reach-<user>` under the
+  temp directory, like the dummy harness's: a restart of your machine ends the
+  forward and its record together).
+- Your machine has to stay up: the forward is a process on it. A runner that
+  must outlive your machine wants a route of its own (a VPN, or the dial-record
+  direction above).
+
 ## Runner roots
 
 A runner serves the repos it is given, each with its own setting for how a
