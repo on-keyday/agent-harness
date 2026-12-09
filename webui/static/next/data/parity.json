@@ -1,0 +1,299 @@
+{
+ "source": "docs/superpowers/specs/2026-12-09-webui-next-parity-ledger.md (6b3f339f) §1",
+ "unit": "data",
+ "rows": [
+  {
+   "src": "T-051",
+   "area": "tasks",
+   "what": "C33: 📁 ファイル",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "ファイル / Git タブへの sheet 遷移"
+   ]
+  },
+  {
+   "src": "T-052",
+   "area": "tasks",
+   "what": "C34: ⎇ Git",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "ファイル / Git タブへの sheet 遷移"
+   ]
+  },
+  {
+   "src": "D-001",
+   "area": "data",
+   "what": "#1: Files: 一覧・ディレクトリ移動",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群",
+    "ファイル / Git タブへの sheet 遷移"
+   ]
+  },
+  {
+   "src": "D-002",
+   "area": "data",
+   "what": "#2: Files: フォルダ作成・新規テキスト・削除",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-003",
+   "area": "data",
+   "what": "#3: Files: Push / Pull / Pull dir (.tar)＋進捗表示",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-004",
+   "area": "data",
+   "what": "#4: Files: プレビュー（Text / Image / Binary Hex / Rendered HTML＋Pinned API）",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-005",
+   "area": "data",
+   "what": "#5: Files: リモートテキスト編集",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-006",
+   "area": "data",
+   "what": "#6: Git: status / diff / log / show・ファイルクリック展開",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-007",
+   "area": "data",
+   "what": "#7: Git: ベースリビジョン変更",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-008",
+   "area": "data",
+   "what": "#8: Git: サブモジュール／サブリポジトリ移動",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-009",
+   "area": "data",
+   "what": "#9: Git: 他画面・cmdline からの直接遷移",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群",
+    "ファイル / Git タブへの sheet 遷移"
+   ]
+  },
+  {
+   "src": "D-013",
+   "area": "data",
+   "what": "#13: Board: Topics 一覧・任意 topic 直接オープン",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-014",
+   "area": "data",
+   "what": "#14: Board: Topic メッセージ閲覧・送信・返信・Retract/Purge",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-015",
+   "area": "data",
+   "what": "#15: Board: Topic 運用（Retain / Unretain / Flush / Wake / Archive）",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-016",
+   "area": "data",
+   "what": "#16: Board: 購読者一覧・参加/離脱・Contact 削除",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-017",
+   "area": "data",
+   "what": "#17: Board: Archives 一覧・閲覧・Purge",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-018",
+   "area": "data",
+   "what": "#18: Board: Chains（スレッド横断）・スレッド単位 Retract/Purge",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-019",
+   "area": "data",
+   "what": "#19: Board: Chains エクスポート",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-020",
+   "area": "data",
+   "what": "#20: Conns: 接続トポロジ SVG＋ズーム/パン",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-021",
+   "area": "data",
+   "what": "#21: Conns: 接続一覧（IP グループ別カード）",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-022",
+   "area": "data",
+   "what": "#22: Conns: 輻輳モニタ (`trsf`)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-023",
+   "area": "data",
+   "what": "#23: Conns: Port Forward 一覧・Tap・Kill",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-024",
+   "area": "data",
+   "what": "#24: Conns: Exec 一覧・Tap・Kill",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-025",
+   "area": "data",
+   "what": "#25: Conns: Watcher (await-idle / await-progress) 一覧・Kill",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Watcher 一覧・Kill",
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-026",
+   "area": "data",
+   "what": "#26: Conns: Raw TCP / HTTP クライアント",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-027",
+   "area": "data",
+   "what": "#27: `task_models.js` (63 関数)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  }
+ ]
+}

@@ -1,0 +1,698 @@
+{
+ "source": "docs/superpowers/specs/2026-12-09-webui-next-parity-ledger.md (6b3f339f) §1",
+ "unit": "tasks",
+ "rows": [
+  {
+   "src": "T-001",
+   "area": "tasks",
+   "what": "A1: 状態 chip(Active / Finished / All、件数付き)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-002",
+   "area": "tasks",
+   "what": "A2: 文字列 filter",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-003",
+   "area": "tasks",
+   "what": "A3: 並び順 select(5 mode)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-004",
+   "area": "tasks",
+   "what": "A4: group 見出し",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-005",
+   "area": "tasks",
+   "what": "A5: 終了 task の bound の表示と切替",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-006",
+   "area": "tasks",
+   "what": "A6: id で開く(固定位置の dialog)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "id で開く（固定位置 dialog）"
+   ]
+  },
+  {
+   "src": "T-007",
+   "area": "tasks",
+   "what": "A7: 空表示",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-009",
+   "area": "tasks",
+   "what": "A9: 一覧で見せる(reveal)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-010",
+   "area": "tasks",
+   "what": "B1: 状態の dot と label",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-011",
+   "area": "tasks",
+   "what": "B2: lifecycle badge と program badge",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-012",
+   "area": "tasks",
+   "what": "B3: repo 名の末尾",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-013",
+   "area": "tasks",
+   "what": "B4: busy / idle badge",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-014",
+   "area": "tasks",
+   "what": "B5: agent の表示",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-015",
+   "area": "tasks",
+   "what": "B6: meta の 1 行",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-016",
+   "area": "tasks",
+   "what": "B7: now 行(progress / age / cleared / title)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-017",
+   "area": "tasks",
+   "what": "B8: prompt(2 行で切る)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-018",
+   "area": "tasks",
+   "what": "B9: hover の tooltip",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-028",
+   "area": "tasks",
+   "what": "C10: ☑ グリッドに含める / ☐ 除外中",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "グリッド選択（含める/除外・全/全解除）・配下グリッド"
+   ]
+  },
+  {
+   "src": "T-030",
+   "area": "tasks",
+   "what": "C12: 🧹 進捗を消す",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-037",
+   "area": "tasks",
+   "what": "C19: ▶ Resume assigned",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Resume 群（one-click / dialog）"
+   ]
+  },
+  {
+   "src": "T-038",
+   "area": "tasks",
+   "what": "C20: ▶ Resume conversation assigned",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Resume 群（one-click / dialog）"
+   ]
+  },
+  {
+   "src": "T-039",
+   "area": "tasks",
+   "what": "C21: ▶ Resume any runner",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Resume 群（one-click / dialog）"
+   ]
+  },
+  {
+   "src": "T-040",
+   "area": "tasks",
+   "what": "C22: ▶ Resume conversation any runner",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Resume 群（one-click / dialog）"
+   ]
+  },
+  {
+   "src": "T-041",
+   "area": "tasks",
+   "what": "C23: ▶ Resume…",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Resume 群（one-click / dialog）"
+   ]
+  },
+  {
+   "src": "T-042",
+   "area": "tasks",
+   "what": "C24: Agent select(終了 task)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-043",
+   "area": "tasks",
+   "what": "C25: 🌳 ツリーで見る",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "T-044",
+   "area": "tasks",
+   "what": "C26: 🎯 到達範囲を見る",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "T-045",
+   "area": "tasks",
+   "what": "C27: 🔮 caps set / spawn をプレビュー",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "T-050",
+   "area": "tasks",
+   "what": "C32: ⌨ コマンド実行",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-053",
+   "area": "tasks",
+   "what": "C35: ✕ Cancel",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-054",
+   "area": "tasks",
+   "what": "D1: `extra args:` 行",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-055",
+   "area": "tasks",
+   "what": "D2: one-shot の注記",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-056",
+   "area": "tasks",
+   "what": "D3: `credential:` meta",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-057",
+   "area": "tasks",
+   "what": "E1: 全 task の sheet を常に開いておく",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "task sheet 全体（常時展開 21 ボタン問題）"
+   ]
+  },
+  {
+   "src": "T-058",
+   "area": "tasks",
+   "what": "E2: 一覧を毎回作り直す(`taskList.innerHTML=\"\"`)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-059",
+   "area": "tasks",
+   "what": "F1: 🌳 ツリー(SVG。作成者の辺と grant の辺)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "T-060",
+   "area": "tasks",
+   "what": "F2: 権限で強調",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "T-061",
+   "area": "tasks",
+   "what": "F3: reach mode(banner と selector)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "T-062",
+   "area": "tasks",
+   "what": "F4: what-if のパネル",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "T-063",
+   "area": "tasks",
+   "what": "G1: 🔲 グリッド表示",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "グリッド選択（含める/除外・全/全解除）・配下グリッド"
+   ]
+  },
+  {
+   "src": "T-064",
+   "area": "tasks",
+   "what": "G2: ☑ 全 / ☐ 全解除",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "グリッド選択（含める/除外・全/全解除）・配下グリッド"
+   ]
+  },
+  {
+   "src": "T-065",
+   "area": "tasks",
+   "what": "G3: `taskActivityMs` の JS の写し",
+   "verdict": "drop",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-066",
+   "area": "tasks",
+   "what": "H1: 入力欄 / Run / 出力 pane",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-067",
+   "area": "tasks",
+   "what": "H2: `help`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-068",
+   "area": "tasks",
+   "what": "H3: `ls [--filtered\\|--json\\|--tree]`",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-069",
+   "area": "tasks",
+   "what": "H4: `refresh` / `sync`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-070",
+   "area": "tasks",
+   "what": "H5: `cancel <id>`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-071",
+   "area": "tasks",
+   "what": "H6: `preview <id>`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-072",
+   "area": "tasks",
+   "what": "H7: `grid [ids…] [--under id [--descendants]]`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-073",
+   "area": "tasks",
+   "what": "H8: `restore` / `prune`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-074",
+   "area": "tasks",
+   "what": "H9: `session new …`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-075",
+   "area": "tasks",
+   "what": "H10: `session rename`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-076",
+   "area": "tasks",
+   "what": "H11: `session await-idle [ls\\|kill]` / `await-progress`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-077",
+   "area": "tasks",
+   "what": "H12: `session stream {turn,approve,answer,interrupt,finish,attach}`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-078",
+   "area": "tasks",
+   "what": "H13: `session` のその他(ls / kill / mode)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "T-079",
+   "area": "tasks",
+   "what": "H14: `caps` / `scope`(set-defaults / reach / what-if / audit / catalog / set-parent)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "T-080",
+   "area": "tasks",
+   "what": "H15: `exec` / `forward`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "T-081",
+   "area": "tasks",
+   "what": "H16: `file` / `git`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "T-082",
+   "area": "tasks",
+   "what": "H17: `schedule` / `issue` / `credential` / `action`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "T-083",
+   "area": "tasks",
+   "what": "H18: `runner` / `server` / `conns` / `overview`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-010",
+   "area": "data",
+   "what": "#10: Graph: タスクツリー SVG 描画",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "D-011",
+   "area": "data",
+   "what": "#11: Graph: 到達範囲 (Reach) & What-If プレビュー",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "S-012",
+   "area": "session",
+   "what": "T12: id で開く",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "id で開く（固定位置 dialog）"
+   ]
+  },
+  {
+   "src": "S-049",
+   "area": "session",
+   "what": "S1: task sheet 上の session 系ボタン",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "task sheet 全体（常時展開 21 ボタン問題）"
+   ]
+  }
+ ]
+}

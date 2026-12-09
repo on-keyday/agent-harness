@@ -1,0 +1,188 @@
+{
+ "source": "docs/superpowers/specs/2026-12-09-webui-next-parity-ledger.md (6b3f339f) §1",
+ "unit": "kernel",
+ "rows": [
+  {
+   "src": "T-008",
+   "area": "tasks",
+   "what": "A8: 自動更新",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "snapshot 自動更新（poll / singleFlight）"
+   ]
+  },
+  {
+   "src": "T-019",
+   "area": "tasks",
+   "what": "C1: ⧉ Copy id",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Copy id / clipboard fallback"
+   ]
+  },
+  {
+   "src": "T-084",
+   "area": "tasks",
+   "what": "H19: task event の banner",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "task event 受信と即時更新"
+   ]
+  },
+  {
+   "src": "T-085",
+   "area": "tasks",
+   "what": "H20: 結果の toast",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "D-029",
+   "area": "data",
+   "what": "#29: WASM Bridge (`cmd/harness-webui-wasm`)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-027",
+   "area": "session",
+   "what": "N1: 永続接続と状態 pill",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-028",
+   "area": "session",
+   "what": "N2: 再接続帯(reconnecting / closed)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-029",
+   "area": "session",
+   "what": "N3: 「connected」を 1.5 秒出す",
+   "verdict": "drop",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-030",
+   "area": "session",
+   "what": "N4: 端末復帰時の再接続",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-031",
+   "area": "session",
+   "what": "N5: snapshot poll",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "snapshot 自動更新（poll / singleFlight）"
+   ]
+  },
+  {
+   "src": "S-032",
+   "area": "session",
+   "what": "N6: モバイルモード",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-033",
+   "area": "session",
+   "what": "N7: 低帯域モード",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-034",
+   "area": "session",
+   "what": "N8: #psk 変更時の再読み込み",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-035",
+   "area": "session",
+   "what": "N9: 再読み込みボタン",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-036",
+   "area": "session",
+   "what": "N10: keep-awake",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-037",
+   "area": "session",
+   "what": "N11: clipboard",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Copy id / clipboard fallback"
+   ]
+  },
+  {
+   "src": "S-044",
+   "area": "session",
+   "what": "W7: task event の表示",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "task event 受信と即時更新"
+   ]
+  }
+ ]
+}

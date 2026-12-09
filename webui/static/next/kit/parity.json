@@ -1,0 +1,30 @@
+{
+ "source": "docs/superpowers/specs/2026-12-09-webui-next-parity-ledger.md (6b3f339f) §1",
+ "unit": "kit",
+ "rows": [
+  {
+   "src": "M-003",
+   "area": "manage",
+   "what": "#3: Repo / Host pin / Agent / Extra agent args",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "`selects.js` (Runner/Host/Agent dropdown)"
+   ]
+  },
+  {
+   "src": "D-028",
+   "area": "data",
+   "what": "#28: `selects.js` (6 関数)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "`selects.js` (Runner/Host/Agent dropdown)"
+   ]
+  }
+ ]
+}

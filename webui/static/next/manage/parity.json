@@ -1,0 +1,698 @@
+{
+ "source": "docs/superpowers/specs/2026-12-09-webui-next-parity-ledger.md (6b3f339f) §1",
+ "unit": "manage",
+ "rows": [
+  {
+   "src": "T-020",
+   "area": "tasks",
+   "what": "C2: ⏱ Schedule",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "T-021",
+   "area": "tasks",
+   "what": "C3: ⚑ Issue",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "T-022",
+   "area": "tasks",
+   "what": "C4: 🔑 Credentials",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "T-023",
+   "area": "tasks",
+   "what": "C5: ⟳ Re-key…",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "T-024",
+   "area": "tasks",
+   "what": "C6: ✕ Revoke",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "T-046",
+   "area": "tasks",
+   "what": "C28: 🔑 caps/scope 再付与",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "caps/scope 再付与・親タスク変更・名前変更・action 実行"
+   ]
+  },
+  {
+   "src": "T-047",
+   "area": "tasks",
+   "what": "C29: ⇄ 親タスク変更",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "caps/scope 再付与・親タスク変更・名前変更・action 実行"
+   ]
+  },
+  {
+   "src": "T-048",
+   "area": "tasks",
+   "what": "C30: ✎ 名前を変える",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "caps/scope 再付与・親タスク変更・名前変更・action 実行"
+   ]
+  },
+  {
+   "src": "T-049",
+   "area": "tasks",
+   "what": "C31: ▶ action を実行",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "caps/scope 再付与・親タスク変更・名前変更・action 実行"
+   ]
+  },
+  {
+   "src": "M-001",
+   "area": "manage",
+   "what": "#1: tab 切替(session / schedule / issue)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-002",
+   "area": "manage",
+   "what": "#2: session を開く(interactive / one-shot / event-stream × foreground / background)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-004",
+   "area": "manage",
+   "what": "#4: background の終了条件(deadline / turn end / quiet / blocked / queue timeout)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-005",
+   "area": "manage",
+   "what": "#5: PTY / worktree / inject / PTY 記録",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-006",
+   "area": "manage",
+   "what": "#6: caps chips",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-007",
+   "area": "manage",
+   "what": "#7: scope(base / 自分自身を除く / 見える範囲 / 対象 task / 見えるだけ task)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-008",
+   "area": "manage",
+   "what": "#8: 個別 capability の絞り込み(`--scope-for`)と grant condition",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-009",
+   "area": "manage",
+   "what": "#9: 委譲の上限(`--delegate-caps` / `--delegate-scope`)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-010",
+   "area": "manage",
+   "what": "#10: spawn の上限(depth / max descendants)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-011",
+   "area": "manage",
+   "what": "#11: schedule を作る(cron / zone / 対象 / 会話も再開)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-012",
+   "area": "manage",
+   "what": "#12: schedule を編集(Compose で)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-013",
+   "area": "manage",
+   "what": "#13: issue を起票",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-014",
+   "area": "manage",
+   "what": "#14: 一覧",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-015",
+   "area": "manage",
+   "what": "#15: 詳細(定義、待ち時間の統計、履歴)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "M-016",
+   "area": "manage",
+   "what": "#16: Run now",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-017",
+   "area": "manage",
+   "what": "#17: Delete",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-018",
+   "area": "manage",
+   "what": "#18: task →",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-019",
+   "area": "manage",
+   "what": "#19: 一覧",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-020",
+   "area": "manage",
+   "what": "#20: 詳細",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "M-021",
+   "area": "manage",
+   "what": "#21: Decide and start",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-022",
+   "area": "manage",
+   "what": "#22: Drop",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-023",
+   "area": "manage",
+   "what": "#23: Propose",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-024",
+   "area": "manage",
+   "what": "#24: Edit",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-025",
+   "area": "manage",
+   "what": "#25: Reopen",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-026",
+   "area": "manage",
+   "what": "#26: Delete",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-027",
+   "area": "manage",
+   "what": "#27: 一覧 + ⧉ Copy id",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "M-028",
+   "area": "manage",
+   "what": "#28: ＋ Issue(新規発行)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-029",
+   "area": "manage",
+   "what": "#29: Re-key",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "M-030",
+   "area": "manage",
+   "what": "#30: Revoke",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Schedule / Issue / Credential の sheet 入口"
+   ]
+  },
+  {
+   "src": "M-031",
+   "area": "manage",
+   "what": "#31: secret を 1 回だけ表示(Copy / Download)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-032",
+   "area": "manage",
+   "what": "#32: 一覧",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-033",
+   "area": "manage",
+   "what": "#33: ＋ New / ✎ Edit",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-034",
+   "area": "manage",
+   "what": "#34: Delete",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-035",
+   "area": "manage",
+   "what": "#35: action を実行",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "caps/scope 再付与・親タスク変更・名前変更・action 実行"
+   ]
+  },
+  {
+   "src": "M-036",
+   "area": "manage",
+   "what": "#36: 一覧(enrolled keys + dial records)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-037",
+   "area": "manage",
+   "what": "#37: ＋ Enroll",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-038",
+   "area": "manage",
+   "what": "#38: ✕ Unenroll",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-039",
+   "area": "manage",
+   "what": "#39: ＋ Dial record",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-040",
+   "area": "manage",
+   "what": "#40: ✕ Remove(dial)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-041",
+   "area": "manage",
+   "what": "#41: ⇄ Dial once",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-042",
+   "area": "manage",
+   "what": "#42: Runners 行",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-043",
+   "area": "manage",
+   "what": "#43: ⏏ Kick",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-044",
+   "area": "manage",
+   "what": "#44: 📜 Runner log",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-045",
+   "area": "manage",
+   "what": "#45: 📜 Server log",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "M-046",
+   "area": "manage",
+   "what": "#46: 権限の棚卸し",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "権限の棚卸し (`caps-audit`)"
+   ]
+  },
+  {
+   "src": "M-047",
+   "area": "manage",
+   "what": "#47: 権限で強調 / 🌳 ツリーで見る",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "M-048",
+   "area": "manage",
+   "what": "#48: 🎯 到達範囲(reach mode)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "M-049",
+   "area": "manage",
+   "what": "#49: 🔮 プレビュー(what-if)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "タスクツリー / 権限強調 / Reach / What-If"
+   ]
+  },
+  {
+   "src": "M-050",
+   "area": "manage",
+   "what": "#50: 🔑 caps / scope 再付与",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "caps/scope 再付与・親タスク変更・名前変更・action 実行"
+   ]
+  },
+  {
+   "src": "M-051",
+   "area": "manage",
+   "what": "#51: ⇄ 親タスク変更",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "caps/scope 再付与・親タスク変更・名前変更・action 実行"
+   ]
+  },
+  {
+   "src": "M-052",
+   "area": "manage",
+   "what": "#52: ✎ 名前を変える",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "caps/scope 再付与・親タスク変更・名前変更・action 実行"
+   ]
+  },
+  {
+   "src": "M-053",
+   "area": "manage",
+   "what": "#53: `caps set-defaults` / `scope`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "M-054",
+   "area": "manage",
+   "what": "#54: `caps` / `caps reach` / `caps what-if` / `caps audit`(text)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "M-055",
+   "area": "manage",
+   "what": "#55: `issue close`",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "cmdline の他領域 verb 群"
+   ]
+  },
+  {
+   "src": "D-012",
+   "area": "data",
+   "what": "#12: Graph: 権限の棚卸し (`caps-audit`)",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "権限の棚卸し (`caps-audit`)"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,516 @@
+{
+ "source": "docs/superpowers/specs/2026-12-09-webui-next-parity-ledger.md (6b3f339f) §1",
+ "unit": "session",
+ "rows": [
+  {
+   "src": "T-025",
+   "area": "tasks",
+   "what": "C7: 💬 チャット",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "チャット / Reattach / プレビュー"
+   ]
+  },
+  {
+   "src": "T-026",
+   "area": "tasks",
+   "what": "C8: ↪ Reattach",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "チャット / Reattach / プレビュー"
+   ]
+  },
+  {
+   "src": "T-027",
+   "area": "tasks",
+   "what": "C9: 🔍 プレビュー",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "チャット / Reattach / プレビュー"
+   ]
+  },
+  {
+   "src": "T-029",
+   "area": "tasks",
+   "what": "C11: 🔔 通知…",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "監視メニュー（🔔 通知…）"
+   ]
+  },
+  {
+   "src": "T-031",
+   "area": "tasks",
+   "what": "C13: ⇄ foreground に切替",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "foreground / background 切替"
+   ]
+  },
+  {
+   "src": "T-032",
+   "area": "tasks",
+   "what": "C14: ⇄ background に切替…",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "foreground / background 切替"
+   ]
+  },
+  {
+   "src": "T-033",
+   "area": "tasks",
+   "what": "C15: ▤ PTY 記録",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "PTY 記録 / 会話記録"
+   ]
+  },
+  {
+   "src": "T-034",
+   "area": "tasks",
+   "what": "C16: ✎ 会話記録",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "PTY 記録 / 会話記録"
+   ]
+  },
+  {
+   "src": "T-035",
+   "area": "tasks",
+   "what": "C17: ▦ この配下をグリッド",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "グリッド選択（含める/除外・全/全解除）・配下グリッド"
+   ]
+  },
+  {
+   "src": "T-036",
+   "area": "tasks",
+   "what": "C18: ▦ 配下のみ (自分を除く)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "グリッド選択（含める/除外・全/全解除）・配下グリッド"
+   ]
+  },
+  {
+   "src": "M-056",
+   "area": "manage",
+   "what": "#56: `notify_models.js`(`notifySeenTracker` / `notifyIdLabel`)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "`notify_models.js`"
+   ]
+  },
+  {
+   "src": "S-001",
+   "area": "session",
+   "what": "T1: 共有 xterm の描画と入力",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-002",
+   "area": "session",
+   "what": "T2: 端末サイズの追従",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-003",
+   "area": "session",
+   "what": "T3: セッションを開いて端末に載せる",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-004",
+   "area": "session",
+   "what": "T4: Reattach(制御席を取る)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "チャット / Reattach / プレビュー"
+   ]
+  },
+  {
+   "src": "S-005",
+   "area": "session",
+   "what": "T5: Detach",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-006",
+   "area": "session",
+   "what": "T6: 遠端からの close の通知と quick reattach",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-007",
+   "area": "session",
+   "what": "T7: 「attached: …」表示",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-008",
+   "area": "session",
+   "what": "T8: Resume して端末に載せる",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Resume 群（one-click / dialog）"
+   ]
+  },
+  {
+   "src": "S-009",
+   "area": "session",
+   "what": "T9: runner 選択 dialog(ambiguous)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-010",
+   "area": "session",
+   "what": "T10: touch keys",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-011",
+   "area": "session",
+   "what": "T11: foreground / background の切替",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "foreground / background 切替"
+   ]
+  },
+  {
+   "src": "S-013",
+   "area": "session",
+   "what": "C1: chat を開く / 閉じる",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "チャット / Reattach / プレビュー"
+   ]
+  },
+  {
+   "src": "S-014",
+   "area": "session",
+   "what": "C2: 承認・質問への応答",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-015",
+   "area": "session",
+   "what": "C3: turn 送信・中断・finish",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-016",
+   "area": "session",
+   "what": "P1: 単体 preview",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "チャット / Reattach / プレビュー"
+   ]
+  },
+  {
+   "src": "S-017",
+   "area": "session",
+   "what": "P2: 一時停止 / 再開",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-018",
+   "area": "session",
+   "what": "P3: 表示モード(縮小 / 等倍)と追従 ⤓",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-019",
+   "area": "session",
+   "what": "P4: preview から Reattach",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-020",
+   "area": "session",
+   "what": "P5: grid(全体)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "グリッド選択（含める/除外・全/全解除）・配下グリッド"
+   ]
+  },
+  {
+   "src": "S-021",
+   "area": "session",
+   "what": "P6: grid の対象から除外",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "グリッド選択（含める/除外・全/全解除）・配下グリッド"
+   ]
+  },
+  {
+   "src": "S-022",
+   "area": "session",
+   "what": "P7: 作業集合 grid",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "グリッド選択（含める/除外・全/全解除）・配下グリッド"
+   ]
+  },
+  {
+   "src": "S-023",
+   "area": "session",
+   "what": "P8: grid セルの操作",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-024",
+   "area": "session",
+   "what": "P9: stream セル",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-025",
+   "area": "session",
+   "what": "P10: pane の状態 badge と about",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-026",
+   "area": "session",
+   "what": "P11: 再接続後の pane 再開",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-038",
+   "area": "session",
+   "what": "W1: 通知 feed",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "`notify_models.js`"
+   ]
+  },
+  {
+   "src": "S-039",
+   "area": "session",
+   "what": "W2: toast と通知音",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-040",
+   "area": "session",
+   "what": "W3: feed 項目からの操作",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-041",
+   "area": "session",
+   "what": "W4: 通知の送信",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  },
+  {
+   "src": "S-042",
+   "area": "session",
+   "what": "W5: 監視メニュー(🔔 通知…)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "監視メニュー（🔔 通知…）"
+   ]
+  },
+  {
+   "src": "S-043",
+   "area": "session",
+   "what": "W6: 仕掛け済み watcher の一覧",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "Watcher 一覧・Kill"
+   ]
+  },
+  {
+   "src": "S-045",
+   "area": "session",
+   "what": "R1: PTY 記録の一覧・取得・期限変更・削除",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "PTY 記録 / 会話記録"
+   ]
+  },
+  {
+   "src": "S-046",
+   "area": "session",
+   "what": "R2: 記録の on/off",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "PTY 記録 / 会話記録"
+   ]
+  },
+  {
+   "src": "S-047",
+   "area": "session",
+   "what": "R3: 会話記録(agent transcript)",
+   "verdict": "keep",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": [
+    "PTY 記録 / 会話記録"
+   ]
+  },
+  {
+   "src": "S-048",
+   "area": "session",
+   "what": "O1: 概要 tab",
+   "verdict": "redo",
+   "status": "todo",
+   "at": null,
+   "decided": null,
+   "dup_groups": []
+  }
+ ]
+}
