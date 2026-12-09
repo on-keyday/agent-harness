@@ -200,3 +200,12 @@
 .tt-phantom .tt-label, .tt-phantom .tt-sub { fill: var(--info); }
 .tt-node.tt-phantom { cursor: default; }
 .tt-creator.tt-phantom .tt-edge { stroke: var(--info); stroke-dasharray: 4 3; }
+
+/* Narrow: the badges (state, lifecycle, program, activity, agent) took the
+   row's width and left the title, which is the repo's name for an untitled
+   task, an ellipsis. The title gets the first line to itself; the badges wrap
+   below it. */
+@media (max-width: 600px) {
+  .tasks-row > .tasks-line:first-child { height: auto; flex-wrap: wrap; row-gap: 0.2rem; overflow: visible; white-space: normal; }
+  .tasks-row > .tasks-line:first-child .tasks-title { order: -1; flex: 1 0 100%; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+}
