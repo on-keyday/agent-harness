@@ -9,7 +9,8 @@ import { registerLayer } from "../kernel/layers.js";
 import { provide, invoke } from "../kernel/intents.js";
 import { contribute } from "../kernel/command.js";
 import { defineSlice, subscribe, getState } from "../kernel/store.js";
-import { TerminalView, installTerminal, showTerminal, reattach, openChatFor, resumeOneClick } from "./terminal.js";
+import { TerminalView, installTerminal, showTerminal, reattach, openChatFor, resumeOneClick, switchRunMode } from "./terminal.js";
+import { pickRunner } from "./picker.js";
 import { installChatHooks, chatTask } from "./stream.js";
 import { installPanes, openSessionPreview, openGridSet } from "./pane.js";
 import { openWatch } from "./watch.js";
@@ -63,6 +64,10 @@ export function register() {
   provide("session", "openRecords", (taskId) => invoke("navigate", "records", taskId));
   provide("session", "openTranscripts", (taskId) => invoke("navigate", "records", taskId));
   provide("session", "resumeOneClick", (task, opts) => resumeOneClick(task, opts));
+  // The detail's ⇄ foreground / background (tasks C13 / C14).
+  provide("session", "switchRunMode", (task) => switchRunMode(task));
+  // One runner picker for every open that can be ambiguous (manage's opens too).
+  provide("session", "pickRunner", (candidates) => pickRunner(candidates));
 
   contribute("session", { chatTaskID: () => chatTask.get() });
 }

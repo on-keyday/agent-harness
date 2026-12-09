@@ -98,9 +98,8 @@
 .session-watchers { display: flex; flex-direction: column; }
 .session-watcher { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; border-bottom: 1px solid var(--border-soft); padding: 0.35rem 0; min-width: 0; }
 
-/* Narrow: the component adds session-term-narrow (an @media block here is
-   not read by kernel/structure_test.mjs X1, which takes "media (...)" for a
-   selector). The column's height then follows the visual viewport (set from
-   terminal.js), and the grid is one column by its own minmax. */
+/* Narrow: terminal.js adds session-term-narrow from the same NARROW_QUERY it
+   uses to pin the column to the visual viewport, so the CSS and the height
+   code switch on one test. The grid is one column by its own minmax. */
 .session-term-narrow { height: auto; }
 .session-term-narrow .session-touch-key { min-height: 3rem; }

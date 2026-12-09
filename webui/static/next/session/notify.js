@@ -65,7 +65,14 @@ export function installNotify() {
     entries.set(feed.entries());
     if (!r.toast) return;
     const e = r.entry;
-    pushNotice({ level: e.level === "error" ? "error" : e.level === "warn" ? "warn" : "info", title: `${e.level.toUpperCase()} ${e.time}`, text: e.src ? `${e.body}\n${e.src}` : e.body });
+    // A tap opens the 通知 screen, where the entry can be acted on (old
+    // main.js:4339-4345); ✕ only dismisses.
+    pushNotice({
+      level: e.level === "error" ? "error" : e.level === "warn" ? "warn" : "info",
+      title: `${e.level.toUpperCase()} ${e.time}`,
+      text: e.src ? `${e.body}\n${e.src}` : e.body,
+      onClick: () => invoke("navigate", "notify").catch(() => {}),
+    });
     if (soundOn()) beep();
   });
   // The re-subscribe after every reconnect replays the server's ring; the
