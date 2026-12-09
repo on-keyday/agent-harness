@@ -7,692 +7,756 @@
    "area": "tasks",
    "what": "C2: ⏱ Schedule",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/schedules.js:openSchedules",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) schedule-detail; intent from tasks' detail"
   },
   {
    "src": "T-021",
    "area": "tasks",
    "what": "C3: ⚑ Issue",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/issues.js:openIssues",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) issue-detail; intent from tasks' detail"
   },
   {
    "src": "T-022",
    "area": "tasks",
    "what": "C4: 🔑 Credentials",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/credentials_view.js:openCredentials",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) credentials"
   },
   {
    "src": "T-023",
    "area": "tasks",
    "what": "C5: ⟳ Re-key…",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/credentials_view.js:openCredentials",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "{rekey:id} opens the re-key form; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "T-024",
    "area": "tasks",
    "what": "C6: ✕ Revoke",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/credentials_view.js:revokeCredential",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) credentials (✕ Revoke)"
   },
   {
    "src": "T-046",
    "area": "tasks",
    "what": "C28: 🔑 caps/scope 再付与",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/task_dialogs.js:openRegrant",
    "decided": null,
    "dup_groups": [
     "caps/scope 再付与・親タスク変更・名前変更・action 実行"
-   ]
+   ],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 5 (opened over the task list, 適用, caps read back)"
   },
   {
    "src": "T-047",
    "area": "tasks",
    "what": "C29: ⇄ 親タスク変更",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/task_dialogs.js:openParent",
    "decided": null,
    "dup_groups": [
     "caps/scope 再付与・親タスク変更・名前変更・action 実行"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) dlg-parent"
   },
   {
    "src": "T-048",
    "area": "tasks",
    "what": "C30: ✎ 名前を変える",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/task_dialogs.js:renameTask",
    "decided": null,
    "dup_groups": [
     "caps/scope 再付与・親タスク変更・名前変更・action 実行"
-   ]
+   ],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 6 (typed + Enter, name read back)"
   },
   {
    "src": "T-049",
    "area": "tasks",
    "what": "C31: ▶ action を実行",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/actions.js:openActionRun",
    "decided": null,
    "dup_groups": [
     "caps/scope 再付与・親タスク変更・名前変更・action 実行"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) dlg-action-run; the run goes through data's execToOutput"
   },
   {
    "src": "M-001",
    "area": "manage",
    "what": "#1: tab 切替(session / schedule / issue)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/compose.js:ComposeView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) compose-session/schedule/issue (unread fields are not rendered)"
   },
   {
    "src": "M-002",
    "area": "manage",
    "what": "#2: session を開く(interactive / one-shot / event-stream × foreground / background)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/session_open.js:openAndReport",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 7 (background one-shot → task detail); session_req_model_test.mjs"
   },
   {
    "src": "M-004",
    "area": "manage",
    "what": "#4: background の終了条件(deadline / turn end / quiet / blocked / queue timeout)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/compose_model.js:sessionOpts",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 7 (deadline 5m, runMode background read back)"
   },
   {
    "src": "M-005",
    "area": "manage",
    "what": "#5: PTY / worktree / inject / PTY 記録",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/compose.js:ComposeView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) compose-session"
   },
   {
    "src": "M-006",
    "area": "manage",
    "what": "#6: caps chips",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/authority.js:CapsPicker",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "caps_model_test.mjs (presets, bit 35); browser input: .webui-audit/next-manage/input.js step 7"
   },
   {
    "src": "M-007",
    "area": "manage",
    "what": "#7: scope(base / 自分自身を除く / 見える範囲 / 対象 task / 見えるだけ task)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/authority.js:ScopeControls",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "caps_model_test.mjs scopeArgs; one implementation for every surface (spawn-vis drift gone)"
   },
   {
    "src": "M-008",
    "area": "manage",
    "what": "#8: 個別 capability の絞り込み(`--scope-for`)と grant condition",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/authority.js:OverrideRows",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "caps_model_test.mjs overrides / parseOverride; no poll rebuild (Preact keyed)"
   },
   {
    "src": "M-009",
    "area": "manage",
    "what": "#9: 委譲の上限(`--delegate-caps` / `--delegate-scope`)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/authority.js:AuthorityBlock",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "regrant_model_test.mjs bound; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-010",
    "area": "manage",
    "what": "#10: spawn の上限(depth / max descendants)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/authority.js:AuthorityBlock",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "regrant_model_test.mjs limits; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-011",
    "area": "manage",
    "what": "#11: schedule を作る(cron / zone / 対象 / 会話も再開)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/compose.js:ComposeView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) compose-schedule"
   },
   {
    "src": "M-012",
    "area": "manage",
    "what": "#12: schedule を編集(Compose で)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/compose.js:ComposeView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 3 (cron edited and saved, detail shows it)"
   },
   {
    "src": "M-013",
    "area": "manage",
    "what": "#13: issue を起票",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/compose.js:ComposeView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 1 (filed, opens its detail)"
   },
   {
    "src": "M-014",
    "area": "manage",
    "what": "#14: 一覧",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/schedules.js:ScheduleList",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) schedules"
   },
   {
    "src": "M-015",
    "area": "manage",
    "what": "#15: 詳細(定義、待ち時間の統計、履歴)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/schedules.js:ScheduleDetail",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) schedule-detail (actions wrap, no footer)"
   },
   {
    "src": "M-016",
    "area": "manage",
    "what": "#16: Run now",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/schedules.js:ScheduleDetail",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 3 (Run now: fired)"
   },
   {
    "src": "M-017",
    "area": "manage",
    "what": "#17: Delete",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/schedules.js:ScheduleDetail",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "askConfirm then scheduleDelete; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-018",
    "area": "manage",
    "what": "#18: task →",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/schedules.js:ScheduleDetail",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "task → opens the bound task's detail; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-019",
    "area": "manage",
    "what": "#19: 一覧",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/issues.js:IssueList",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) issues"
   },
   {
    "src": "M-020",
    "area": "manage",
    "what": "#20: 詳細",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/issues.js:IssueDetail",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) issue-detail (← 一覧 on screen at 390)"
   },
   {
    "src": "M-021",
    "area": "manage",
    "what": "#21: Decide and start",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/issues.js:DecideForm",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "authority shown on the form (IA M2); not a <form>, so Enter submits nothing; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-022",
    "area": "manage",
    "what": "#22: Drop",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/issues.js:DecideForm",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 2 (closed:dropped)"
   },
   {
    "src": "M-023",
    "area": "manage",
    "what": "#23: Propose",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/issues.js:DecideForm",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 2 (proposal added)"
   },
   {
    "src": "M-024",
    "area": "manage",
    "what": "#24: Edit",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/compose.js:ComposeView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) issue-edit (edit-issue:<id>)"
   },
   {
    "src": "M-025",
    "area": "manage",
    "what": "#25: Reopen",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/issues.js:IssueDetail",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-026",
    "area": "manage",
    "what": "#26: Delete",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/issues.js:IssueDetail",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-027",
    "area": "manage",
    "what": "#27: 一覧 + ⧉ Copy id",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/credentials_view.js:CredentialList",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) credentials"
   },
   {
    "src": "M-028",
    "area": "manage",
    "what": "#28: ＋ Issue(新規発行)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/credentials_view.js:CredentialForm",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 4"
   },
   {
    "src": "M-029",
    "area": "manage",
    "what": "#29: Re-key",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/credentials_view.js:CredentialForm",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "credentials_test.mjs re-key; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-030",
    "area": "manage",
    "what": "#30: Revoke",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/credentials_view.js:revokeCredential",
    "decided": null,
    "dup_groups": [
     "Schedule / Issue / Credential の sheet 入口"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-031",
    "area": "manage",
    "what": "#31: secret を 1 回だけ表示(Copy / Download)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/credentials.js:issueCredential",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "credentials_test.mjs; browser input: .webui-audit/next-manage/input.js step 4 (not in DOM/store/output/storage after leaving)"
   },
   {
    "src": "M-032",
    "area": "manage",
    "what": "#32: 一覧",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/actions.js:ActionList",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) actions"
   },
   {
    "src": "M-033",
    "area": "manage",
    "what": "#33: ＋ New / ✎ Edit",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/actions.js:ActionForm",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) action-new"
   },
   {
    "src": "M-034",
    "area": "manage",
    "what": "#34: Delete",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/actions.js:ActionList",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-035",
    "area": "manage",
    "what": "#35: action を実行",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/actions.js:ActionRun",
    "decided": null,
    "dup_groups": [
     "caps/scope 再付与・親タスク変更・名前変更・action 実行"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) dlg-action-run; the run itself is data's execToOutput"
   },
   {
    "src": "M-036",
    "area": "manage",
    "what": "#36: 一覧(enrolled keys + dial records)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:RunnersView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) runners (no footer; sections)"
   },
   {
    "src": "M-037",
    "area": "manage",
    "what": "#37: ＋ Enroll",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:EnrollForm",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) runners (＋ Enroll on screen at 390)"
   },
   {
    "src": "M-038",
    "area": "manage",
    "what": "#38: ✕ Unenroll",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:KeyCard",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "forceStep flow; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-039",
    "area": "manage",
    "what": "#39: ＋ Dial record",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:DialForm",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-040",
    "area": "manage",
    "what": "#40: ✕ Remove(dial)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:DialCard",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-041",
    "area": "manage",
    "what": "#41: ⇄ Dial once",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:DialOnceForm",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-042",
    "area": "manage",
    "what": "#42: Runners 行",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:RunnerCard",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) runners (meta as a key/value list)"
   },
   {
    "src": "M-043",
    "area": "manage",
    "what": "#43: ⏏ Kick",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:RunnerCard",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-044",
    "area": "manage",
    "what": "#44: 📜 Runner log",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:LogDialog",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-045",
    "area": "manage",
    "what": "#45: 📜 Server log",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/runners.js:LogDialog",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 8 (opens, Esc closes)"
   },
   {
    "src": "M-046",
    "area": "manage",
    "what": "#46: 権限の棚卸し",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/perms.js:Audit",
    "decided": null,
    "dup_groups": [
     "権限の棚卸し (`caps-audit`)"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) perms"
   },
   {
    "src": "M-047",
    "area": "manage",
    "what": "#47: 権限で強調 / 🌳 ツリーで見る",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/perms.js:Audit",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "holder → intent showInTree (tasks draws the tree); browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-048",
    "area": "manage",
    "what": "#48: 🎯 到達範囲(reach mode)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/perms.js:Audit",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "holder → intent enterReach (tasks); browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations)"
   },
   {
    "src": "M-049",
    "area": "manage",
    "what": "#49: 🔮 プレビュー(what-if)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/task_dialogs.js:Regrant",
    "decided": null,
    "dup_groups": [
     "タスクツリー / 権限強調 / Reach / What-If"
-   ]
+   ],
+   "evidence": "regrant_model_test.mjs what-if; browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) dlg-whatif; the answer is drawn by tasks' showWhatIf"
   },
   {
    "src": "M-050",
    "area": "manage",
    "what": "#50: 🔑 caps / scope 再付与",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/task_dialogs.js:Regrant",
    "decided": null,
    "dup_groups": [
     "caps/scope 再付与・親タスク変更・名前変更・action 実行"
-   ]
+   ],
+   "evidence": "regrant_model_test.mjs (§8 item 9); browser input: .webui-audit/next-manage/input.js step 5"
   },
   {
    "src": "M-051",
    "area": "manage",
    "what": "#51: ⇄ 親タスク変更",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/task_dialogs.js:Parent",
    "decided": null,
    "dup_groups": [
     "caps/scope 再付与・親タスク変更・名前変更・action 実行"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) dlg-parent"
   },
   {
    "src": "M-052",
    "area": "manage",
    "what": "#52: ✎ 名前を変える",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/task_dialogs.js:renameTask",
    "decided": null,
    "dup_groups": [
     "caps/scope 再付与・親タスク変更・名前変更・action 実行"
-   ]
+   ],
+   "evidence": "browser input: .webui-audit/next-manage/input.js step 6 (kit text dialog, no native prompt)"
   },
   {
    "src": "M-053",
    "area": "manage",
    "what": "#53: `caps set-defaults` / `scope`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/state.js:applyCapsSetDefaults",
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "caps_model_test.mjs set-defaults; ctx spawnDefaults / setSpawnDefaults contributed in index.js"
   },
   {
    "src": "M-054",
    "area": "manage",
    "what": "#54: `caps` / `caps reach` / `caps what-if` / `caps audit`(text)",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/index.js:register",
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "no manage code beyond the ctx keys: the verbs run in classic cmdline.js through kernel/command.js (cmd_test.mjs in make js-test)"
   },
   {
    "src": "M-055",
    "area": "manage",
    "what": "#55: `issue close`",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/index.js:register",
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "as M-054 (issue close is cmdline.js's)"
   },
   {
    "src": "D-012",
    "area": "data",
    "what": "#12: Graph: 権限の棚卸し (`caps-audit`)",
    "verdict": "redo",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/manage/perms.js:Audit",
    "decided": null,
    "dup_groups": [
     "権限の棚卸し (`caps-audit`)"
-   ]
+   ],
+   "evidence": "browser: .webui-audit/next-manage/check-390.js / check-1280.js (dummy-harness, 0 layout violations) perms"
   }
  ]
 }
