@@ -42,6 +42,9 @@ func startPipeSession(t *testing.T, srv *mcpServer) *pipeSession {
 	}()
 	go func() {
 		sc := bufio.NewScanner(outR)
+		// tools/list answers every verb in one line, which is near and now past
+		// bufio's 64 KiB default; the server reads with the same 4 MiB bound.
+		sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 		for sc.Scan() {
 			var m map[string]any
 			if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
