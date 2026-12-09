@@ -1182,6 +1182,7 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 			return fmt.Errorf("webui: fs.Sub(static): %w", err)
 		}
 		staticServer := http.StripPrefix("/static/", http.FileServer(http.FS(staticFS)))
+		gzipStaticCache := &gzipStaticFiles{}
 		mux.Handle("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			noCache(w)
 			// gzip compressible static assets. main.wasm is ~7.5 MiB uncompressed and
@@ -1190,6 +1191,12 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 			// advertising gzip; Range is dropped since byte ranges and gzip don't mix
 			// (the browser fetches the whole entity anyway).
 			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+				// A file is compressed once per (modtime, size) and the result
+				// served from memory: compressing 20 MiB of wasm on every page
+				// load cost seconds of CPU on a small server host.
+				if serveGzipStatic(w, r, staticFS, gzipStaticCache) {
+					return
+				}
 				r.Header.Del("Range")
 				gw := &gzipResponseWriter{rw: w}
 				defer gw.Close()
