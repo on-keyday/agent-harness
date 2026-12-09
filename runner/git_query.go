@@ -631,6 +631,12 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 		return res
 	}
 
+	if r, errText := snapshotTargetForCheckpointBase(ctx, req, cwd, hasWorktree); errText != "" {
+		return fail(protocol.GitRunStatus_GitFailed, errText)
+	} else if r != nil {
+		req = r
+	}
+
 	argv, st := gitArgv(req, tip, hasWorktree)
 	if st != protocol.GitRunStatus_Ok {
 		return fail(st, "a revision or pathspec began with '-'")
@@ -663,6 +669,36 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 		setGitTextBody(&res, req.Kind, body)
 	}
 	return res
+}
+
+// snapshotTargetForCheckpointBase rewrites a worktree diff whose base is a
+// checkpoint ref (checkpoint.go) into a diff between two trees: the checkpoint
+// and a snapshot of the working tree taken now, made the same way.
+//
+// Plain `git diff <checkpoint>` is wrong here, measured: git compares the
+// working tree only at paths in the REAL index, so a file that was untracked
+// when the checkpoint was taken shows as deleted, and a file created since is
+// missing. A checkpoint holds untracked files by design, so the other side has
+// to as well.
+//
+// Returns nil (and "") when the request is not that case, a rewritten copy
+// when it is, and an error text when the snapshot failed. A nested repository
+// (subrepo) is left alone: checkpoints live in the task's own repository.
+func snapshotTargetForCheckpointBase(ctx context.Context, req *protocol.RunnerGitQueryRequest, cwd string, hasWorktree bool) (*protocol.RunnerGitQueryRequest, string) {
+	if req.Kind != protocol.GitQueryKind_Diff || req.Target != protocol.GitDiffTarget_Worktree ||
+		!hasWorktree || len(req.Subrepo) != 0 || !isCheckpointRev(string(req.BaseRev)) {
+		return nil, ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, gitQueryTimeout)
+	defer cancel()
+	tree, _, err := snapshotTree(ctx, cwd)
+	if err != nil {
+		return nil, "snapshot of the working tree for a checkpoint diff: " + err.Error()
+	}
+	r := *req
+	r.Target = protocol.GitDiffTarget_Rev
+	r.SetTargetRev([]byte(tree))
+	return &r, ""
 }
 
 // handleGitQuery answers one git_query on the stream the server allocated.

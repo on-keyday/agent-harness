@@ -964,6 +964,21 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		}
 	}
 
+	// Checkpoint the working tree before the agent touches it (checkpoint.go).
+	// After the injection above, so the files the harness itself writes are
+	// not part of "what this run changed". Best effort: a failure is logged
+	// and the task starts anyway.
+	if isGitRepo(dir) {
+		ckCtx, ckCancel := context.WithTimeout(taskCtx, checkpointTimeout)
+		ref, err := takeCheckpoint(ckCtx, dir, taskIDHex)
+		ckCancel()
+		if err != nil {
+			log.Warn("checkpoint failed", "task_id", taskIDHex, "dir", dir, "err", err)
+		} else {
+			log.Info("checkpoint taken", "task_id", taskIDHex, "ref", ref)
+		}
+	}
+
 	// Build HARNESS_* env vars for the subprocess.
 	var x11Display int
 	var x11AuthFile string

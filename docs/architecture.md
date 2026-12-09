@@ -273,6 +273,16 @@ scripts/runner.sh up --server-cid 'ws:HOSTNAME:8539-*' --roots /abs/repo \
   and their PTY records (files under `<data-dir>/logs/` from before the
   task log was retired are left alone). The server can auto-prune via
   `harness-server --task-retain=DUR` (e.g. `--task-retain=720h`).
+- **A checkpoint before every run.** Just before the agent starts — a
+  first run and every resume alike — the runner records the task's
+  working tree, untracked files included (not ignored ones, and not an
+  untracked file over 16 MiB), as a commit at
+  `refs/harness/checkpoints/<task-id>/<n>`, `n` counting up from 1. No
+  branch, index or file changes; the newest 20 per task are kept. Read
+  one through the git view: `harness-cli git diff <task-id>
+  refs/harness/checkpoints/<task-id>/<n>` is what run `n` has changed so
+  far, untracked files included, and two checkpoints as base and target
+  are what one run changed. There is no restore.
 - **A DELIBERATE server restart keeps its tasks; a crash does not.** Before
   going down on a signal or its `--shutdown-file` sentinel, the server asks
   every runner to keep its children alive, records what each one agreed to,
