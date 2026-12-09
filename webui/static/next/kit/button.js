@@ -10,6 +10,7 @@
 // the button is at least 44px tall (kit.css).
 import { useState } from "preact/hooks";
 import { html } from "./html.js";
+import { refreshLabel, REFRESH_MIN_BUSY_MS, REFRESH_DONE_SHOW_MS } from "./refresh_label.js";
 
 export const VARIANTS = ["default", "primary", "danger", "ghost"];
 export const SIZES = ["md", "sm"];
@@ -29,4 +30,27 @@ export function Button({ variant = "default", size = "md", onClick, disabled = f
     aria-pressed=${pressed === undefined ? undefined : String(!!pressed)}
     aria-disabled=${busy ? "true" : undefined}
     aria-busy=${busy ? "true" : undefined} onClick=${click}>${busy && busyLabel ? busyLabel : children}</button>`;
+}
+
+// RefreshButton: a reload that says it ran. Its data arrives over the page's
+// one WebSocket, so the browser's Network panel shows nothing, and a reply that
+// matches the list on screen changes nothing either. The button therefore
+// shows 更新中… while the request is out (at least REFRESH_MIN_BUSY_MS, so a
+// fast reply is still seen) and then ✓ with the time it finished.
+export function RefreshButton({ onRefresh, disabled = false, size = "sm", title = "最新の内容を読み直す" }) {
+  const [st, setSt] = useState({ phase: "idle", at: 0 });
+  const run = async () => {
+    if (st.phase === "busy") return;
+    setSt({ phase: "busy", at: 0 });
+    const t0 = Date.now();
+    try { await onRefresh(); } catch (e) { console.error("refresh", e); }
+    const wait = REFRESH_MIN_BUSY_MS - (Date.now() - t0);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    const at = Date.now();
+    setSt({ phase: "done", at });
+    setTimeout(() => setSt((s) => (s.at === at ? { phase: "idle", at: 0 } : s)), REFRESH_DONE_SHOW_MS);
+  };
+  return html`<button type="button" class=${`kit-btn kit-btn-default kit-btn-${size}`} disabled=${disabled} title=${title}
+    aria-disabled=${st.phase === "busy" ? "true" : undefined} aria-busy=${st.phase === "busy" ? "true" : undefined}
+    aria-live="polite" onClick=${run}>${refreshLabel(st.phase, st.at)}</button>`;
 }

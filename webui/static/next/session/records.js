@@ -9,7 +9,7 @@
 // is byte-for-byte what `record get` / `transcript get` writes.
 import { useEffect, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
-import { Button } from "../kit/button.js";
+import { Button, RefreshButton } from "../kit/button.js";
 import { Card } from "../kit/card.js";
 import { askConfirm, askText } from "../kit/dialog.js";
 import { useStore } from "../kernel/use_store.js";
@@ -71,7 +71,7 @@ function RecordsSection({ task }) {
   const label = { raw: "⤓ raw", asciicast: "⤓ .cast", keep: "⏲ 期限", delete: "🗑 削除" };
   return html`<${Card} title="▤ PTY 記録" actions=${[
       m.switchTo ? html`<${Button} key="sw" onClick=${swap}>${m.switchTo === "on" ? "● PTY 記録を開始" : "■ PTY 記録を停止"}<//>` : null,
-      html`<${Button} key="re" onClick=${load}>↻ 更新<//>`,
+      html`<${RefreshButton} key="re" onRefresh=${load} />`,
     ].filter(Boolean)}>
     ${error ? html`<p class="session-muted">${error}</p>` : recs === null ? html`<p class="session-muted">読み込み中…</p>`
       : m.rows.length === 0 ? html`<p class="session-muted">PTY 記録なし</p>` : null}
@@ -118,7 +118,7 @@ function TranscriptsSection({ task }) {
       report(`transcript get ${what}: ${name}`);
     } catch (e) { report(e.message, "error"); }
   };
-  return html`<${Card} title="✎ 会話記録" actions=${[html`<${Button} key="re" onClick=${load}>↻ 更新<//>`]}>
+  return html`<${Card} title="✎ 会話記録" actions=${[html`<${RefreshButton} key="re" onRefresh=${load} />`]}>
     ${error ? html`<p class="session-muted">${error}</p>` : list === null ? html`<p class="session-muted">読み込み中…</p>`
       : m.rows.length === 0 ? html`<p class="session-muted">会話記録なし</p>` : null}
     ${m.note ? html`<p class="session-muted">note: ${m.note}</p>` : null}

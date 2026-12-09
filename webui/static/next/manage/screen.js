@@ -5,7 +5,7 @@
 // back returns to the list.
 import { useEffect, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
-import { Button } from "../kit/button.js";
+import { Button, RefreshButton } from "../kit/button.js";
 import { NARROW_QUERY } from "../kernel/views.js";
 import { onHook } from "../kernel/hooks.js";
 import { invoke } from "../kernel/intents.js";
@@ -73,7 +73,7 @@ export function ListHead({ title, count, onNew, newLabel = "＋ 新規", onReloa
     <span class="manage-label">${title}${count === undefined ? "" : ` (${count})`}</span>
     <span class="manage-actions">
       ${onNew ? html`<${Button} variant="primary" onClick=${onNew}>${newLabel}<//>` : null}
-      ${onReload ? html`<${Button} title="更新" onClick=${onReload}>↻ 更新<//>` : null}
+      ${onReload ? html`<${RefreshButton} size="md" onRefresh=${onReload} />` : null}
     </span>
   </div>`;
 }

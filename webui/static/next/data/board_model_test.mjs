@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   seqString, boardMinSeq, boardOlderCursor,
-  mergeTopicsAndSubscribers, formatChainExport,
+  mergeTopicsAndSubscribers, formatChainExport, topicMessageText,
 } from "./board_model.js";
 
 test("64-bit seq decimal string round-trips without precision loss (architecture spec §8 item 5)", () => {
@@ -32,4 +32,11 @@ test("formatChainExport prefers server text and falls back to rows", () => {
     formatChainExport({ rows: [{ topic: "t", seq: "18446744073709551615", fromTask: "a", body: "hi" }] }),
     "[t#18446744073709551615] a: hi",
   );
+});
+
+test("topicMessageText reads boardRead's payload, indenting JSON", () => {
+  assert.equal(topicMessageText({ payload: "plain text" }), "plain text");
+  assert.equal(topicMessageText({ payload: '{"a":1}' }), '{\n  "a": 1\n}');
+  assert.equal(topicMessageText({ body: "chain field, not this one" }), "");
+  assert.equal(topicMessageText(null), "");
 });

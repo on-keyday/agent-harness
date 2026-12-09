@@ -2,7 +2,7 @@
 // Finished tasks are excluded until server worktree support lands (IA §5.2 & U9).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
-import { Button } from "../kit/button.js";
+import { Button, RefreshButton } from "../kit/button.js";
 import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { Badge } from "../kit/badge.js";
@@ -211,7 +211,7 @@ export function FilesView() {
       <div class="data-bar">
         <span class="data-path">/${dir}</span>
         <${Button} size="sm" disabled=${!taskId || !dir} onClick=${() => setDir(parentDir(dir))}>↑ 上へ<//>
-        <${Button} size="sm" disabled=${!taskId} onClick=${() => loadDir()}>↻ 更新<//>
+        <${RefreshButton} disabled=${!taskId} onRefresh=${() => loadDir()} />
         <${Button} size="sm" disabled=${!taskId} onClick=${() => setMoreOpen(true)}>⋯ 操作<//>
       </div>
       ${progress ? html`<div class="data-progress">

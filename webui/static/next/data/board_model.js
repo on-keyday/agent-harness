@@ -102,3 +102,15 @@ export function formatChainExport(thread) {
   }
   return lines.join("\n");
 }
+
+// topicMessageText: the body of a message read with harness.boardRead. That
+// call names the field `payload` (a chain row, harness.boardChains, names it
+// `body`); a JSON body is shown indented, anything else as it came.
+export function topicMessageText(m) {
+  const raw = m && m.payload != null ? String(m.payload) : "";
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch (_) {
+    return raw;
+  }
+}

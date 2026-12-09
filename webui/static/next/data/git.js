@@ -1,7 +1,7 @@
 // Git view (data unit: T-052, D-006..D-009).
 import { useEffect, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
-import { Button } from "../kit/button.js";
+import { Button, RefreshButton } from "../kit/button.js";
 import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { Badge } from "../kit/badge.js";
@@ -124,7 +124,7 @@ export function GitView() {
         <//>
       </div>
       <div class="data-bar">
-        <${Button} size="sm" disabled=${!taskId} onClick=${() => loadSummary()}>↻ 更新<//>
+        <${RefreshButton} disabled=${!taskId} onRefresh=${() => loadSummary()} />
         <${Button} size="sm" disabled=${!taskId || !baseRev} onClick=${() => { setBaseRev(""); loadSummary(taskId, { baseRev: "" }); }}>Base を HEAD に戻す<//>
         ${subrepo ? html`<${Button} size="sm" onClick=${leaveSubrepo}>↰ 親 repo へ (${subrepo})<//>` : null}
         ${fileView ? html`<${Button} size="sm" onClick=${() => openRow(activeIdx)}>← 一覧の差分に戻る<//>` : null}

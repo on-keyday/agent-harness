@@ -3,7 +3,7 @@
 // anywhere in data/board*.js — board seq values are 64-bit decimal strings.
 import { useEffect, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
-import { Button } from "../kit/button.js";
+import { Button, RefreshButton } from "../kit/button.js";
 import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { Badge } from "../kit/badge.js";
@@ -29,6 +29,7 @@ import {
   seqString,
   mergeTopicsAndSubscribers,
   formatChainExport,
+  topicMessageText,
 } from "./board_model.js";
 
 export function BoardView() {
@@ -336,12 +337,12 @@ export function BoardView() {
         <${Button} size="sm" pressed=${mode === "topics"} onClick=${() => { setMode("topics"); setActiveTopic(""); loadTopics(); }}>Topics<//>
         <${Button} size="sm" pressed=${mode === "chains"} onClick=${() => { setMode("chains"); setActiveTopic(""); loadChains(); }}>Chains<//>
         <${Button} size="sm" pressed=${mode === "archives"} onClick=${() => { setMode("archives"); setArchiveFilter(""); loadArchives(""); }}>🗄 Archives<//>
-        <${Button} size="sm" onClick=${() => {
-          if (mode === "chains") loadChains();
-          else if (mode === "archives") loadArchives();
-          else if (activeTopic) loadTopic(activeTopic);
-          else loadTopics();
-        }}>↻ 更新<//>
+        <${RefreshButton} onRefresh=${() => {
+          if (mode === "chains") return loadChains();
+          if (mode === "archives") return loadArchives();
+          if (activeTopic) return loadTopic(activeTopic);
+          return loadTopics();
+        }} />
         ${mode === "chains" && chains ? html`<${Button} size="sm" onClick=${() => setExportOpen(true)}>⭳ Export<//>` : null}
       </div>
       ${err ? html`<p class="data-error">${err}</p>` : null}
@@ -409,7 +410,7 @@ export function BoardView() {
                 !m.retracted ? html`<${Button} key="ret" size="sm" variant="ghost" onClick=${() => retractMsg(s)}>取り下げ<//>` : null,
                 html`<${Button} key="prg" size="sm" variant="danger" onClick=${() => purgeMsg(s)}>Purge<//>`,
               ].filter(Boolean)}>
-              <pre class="data-pre">${m.body || ""}</pre>
+              <pre class="data-pre">${topicMessageText(m)}</pre>
             <//>`;
           })}
         </div>

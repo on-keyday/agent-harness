@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeText } from "./clipboard.js";
 import { badgeTone } from "./tone.js";
+import { refreshLabel } from "./refresh_label.js";
 import { pushNotice, getNotices, activateNotice, dismissNotice } from "./notice.js";
 
 test("a notice with onClick: a tap runs it and dismisses; without onClick it is not tappable", () => {
@@ -63,4 +64,11 @@ test("badgeTone: status names map to the old page's status colours", () => {
   assert.equal(badgeTone("Succeeded"), "muted");
   assert.equal(badgeTone("Queued"), "other");
   assert.equal(badgeTone("warn"), "warn");
+});
+
+test("refreshLabel: idle, busy, and done with the time the request finished", () => {
+  const at = new Date(2026, 11, 9, 7, 5, 3).getTime();
+  assert.equal(refreshLabel("idle", 0), "↻ 更新");
+  assert.equal(refreshLabel("busy", 0), "更新中…");
+  assert.equal(refreshLabel("done", at), "✓ 07:05:03");
 });
