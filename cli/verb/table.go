@@ -2810,7 +2810,7 @@ var Verbs = []VerbSpec{
 	// the bits, nothing else) or rejects. Nothing is granted without that act.
 	{
 		Path: []string{"caps", "request"}, CmdlineSurfaces: CLI,
-		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CapsRequest},
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CapsRequest, protocol.TaskControlKind_CapsRequestDecide},
 		NoModalSurface: "a task asks for itself: the TUI and the WebUI speak as the operator, who holds every bit and is answered `operator`",
 		Notes: []string{
 			"from inside a task: ask the operator for capability bits this task lacks, with a reason. Recorded as pending, one entry per bit; nothing is granted until the operator (or a task that could `caps set` you) approves. Bits you hold are dropped",
