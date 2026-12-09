@@ -17,13 +17,19 @@ test("64-bit seq decimal string round-trips without precision loss (architecture
 test("mergeTopicsAndSubscribers includes unpublished subscriber topics", () => {
   const merged = mergeTopicsAndSubscribers(
     [{ name: "chat.a", lastSeq: "18446744073709551615", lastPublishedAtMs: 200, msgCount: 3 }],
-    [{ taskId: "t1", patterns: ["chat.a", "chat.b", "chat.*"] }],
+    // The bridge's own shape: patterns are objects with a name.
+    [{ taskId: "t1", patterns: [{ name: "chat.a", shown: "0", pending: 0, joined: false }, { name: "chat.b", shown: "0", pending: 0, joined: false }, { name: "chat.*", shown: "0", pending: 0, joined: false }] }],
   );
   assert.deepEqual(merged.map((t) => [t.name, t.published, t.subCount]), [
     ["chat.a", true, 1],
     ["chat.b", false, 1],
   ]);
   assert.equal(merged[0].lastSeq, "18446744073709551615");
+});
+
+test("mergeTopicsAndSubscribers still takes a bare pattern string", () => {
+  const merged = mergeTopicsAndSubscribers([], [{ taskId: "t1", patterns: ["chat.z"] }]);
+  assert.deepEqual(merged.map((t) => [t.name, t.published, t.subCount]), [["chat.z", false, 1]]);
 });
 
 test("formatChainExport prefers server text and falls back to rows", () => {

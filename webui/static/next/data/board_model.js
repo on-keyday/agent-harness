@@ -64,7 +64,9 @@ export function mergeTopicsAndSubscribers(topics, subscribers) {
   }
   for (const sub of subscribers || []) {
     for (const p of sub.patterns || []) {
-      const label = typeof p === "string" ? p : String((p && p.pattern) || "");
+      // The bridge answers each pattern as {name, shown, pending, joined}
+      // (harnessBoardSubscribers); a bare string is tolerated.
+      const label = typeof p === "string" ? p : String((p && (p.name || p.pattern)) || "");
       if (!label) continue;
       if (byName.has(label)) {
         byName.get(label).subCount += 1;
