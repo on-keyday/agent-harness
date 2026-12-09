@@ -31,6 +31,22 @@
   --reach: #4fc1ff;            /* --blue-4fc1ff: reach ring (act solid, see dashed) */
   --reach-fill: rgba(79, 193, 255, 0.35); /* --rgba-4fc1ff-a35: inside an act reach ring */
   --reach-wider: #d7ba7d;      /* --orange-d7ba7d: what-if's wider reach */
+  /* The connection topology and list (data/conns over graph.js): one hue per
+     connection role, a fill and a line colour each, as the old style.css
+     :1492-1636 and :1762-1768 drew them. */
+  --conn-cli: #5aabf7;         --conn-cli-bg: #1a3d5c;
+  --conn-tui: #f7d05a;         --conn-tui-bg: #3d3a1a;
+  --conn-webui: #22dd55;       --conn-webui-bg: #1a3d2a;
+  --conn-agent: #c080f0;       --conn-agent-bg: #3d1a3d;
+  --conn-runner: #f0a060;      --conn-runner-bg: #3d2a1a;
+  --conn-unspecified: #777777; --conn-unspecified-bg: #2a2a2a;
+  --conn-server: #3fc1c9;      /* the hub, a hue no role uses */
+  --conn-host: #7d8fa3;        --conn-host-bg: #252526; /* a per-IP cluster */
+  --conn-task: #d9a441;        --conn-task-bg: #2a2412; --conn-task-line: #6b5836; /* a task hung off a runner */
+  --conn-canvas: #111111;      /* behind the radial svg */
+  --conn-panel: #1a1a1a;
+  --conn-dim: #555555;         --conn-dim-text: #9a9a9a;
+  --conn-unident: #f88888;     --conn-unident-line: #aa4444;
 }
 
 /* ::backdrop inherited no custom property before Chrome 122 / Firefox 120 /

@@ -5,7 +5,7 @@
 // (kernel/ratchet_test.mjs).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
-import { Button } from "../kit/button.js";
+import { Button, RefreshButton } from "../kit/button.js";
 import { Dialog, askConfirm } from "../kit/dialog.js";
 import { Badge } from "../kit/badge.js";
 import { writeText } from "../kit/clipboard.js";
@@ -50,6 +50,17 @@ export function FilePreviewHost() {
   const [imgUrl, setImgUrl] = useState("");
   const iframeRef = useRef(null);
   const pinKeyRef = useRef("");
+  // ↻ Reload: pull the file (or fetch the page) again. An agent rewrites the
+  // file while the preview is open (old index.html:619). reloadDone settles the
+  // RefreshButton when that load ends; keepMode keeps 描画/ソース as it was.
+  const [reloadTick, setReloadTick] = useState(0);
+  const reloadDone = useRef(null);
+  const keepMode = useRef(false);
+  const reload = () => new Promise((resolve) => {
+    reloadDone.current = resolve;
+    keepMode.current = true;
+    setReloadTick((t) => t + 1);
+  });
 
   const releasePin = () => {
     const k = pinKeyRef.current;
@@ -93,7 +104,7 @@ export function FilePreviewHost() {
           const cls = classifyPreview(pagePath.endsWith("/") ? "index.html" : pagePath, bytes);
           if (cls.kind === "image") setImgUrl(URL.createObjectURL(new Blob([bytes], { type: cls.mime })));
           setView({ ...cls, size: bytes.length, rel: `${pin ? pin.origin : `${host}:${port}`}${pagePath}` });
-          setHtmlMode("render");
+          if (!keepMode.current) setHtmlMode("render");
         } else if (req.bytes) {
           const cls = classifyPreview(req.rel || "file.txt", req.bytes);
           if (cls.kind === "image") setImgUrl(URL.createObjectURL(new Blob([cls.bytes], { type: cls.mime })));
@@ -105,17 +116,19 @@ export function FilePreviewHost() {
           const cls = classifyPreview(req.rel, bytes);
           if (cls.kind === "image") setImgUrl(URL.createObjectURL(new Blob([bytes], { type: cls.mime })));
           setView({ ...cls, size: r.total || bytes.length, rel: req.rel });
-          setHtmlMode("render");
+          if (!keepMode.current) setHtmlMode("render");
         }
       } catch (e) {
         if (!cancelled) setErr(e.message || String(e));
       } finally {
         if (!cancelled) setLoading(false);
+        keepMode.current = false;
+        if (reloadDone.current) { const done = reloadDone.current; reloadDone.current = null; done(); }
       }
     };
     load();
     return () => { cancelled = true; };
-  }, [req]);
+  }, [req, reloadTick]);
 
   // Pin target API when user enters host:port for rendered HTML.
   const openPin = async () => {
@@ -200,6 +213,10 @@ export function FilePreviewHost() {
     : "";
 
   const actions = [];
+  // A file or page that can be fetched again (not bytes handed to the preview).
+  if (req && !req.bytes) {
+    actions.push(html`<${RefreshButton} key="reload" onRefresh=${reload} title="もう一度取得する(開いている間に agent が書き換えたかもしれない)" />`);
+  }
   if (view && view.kind === "html") {
     actions.push(html`<${Button} key="mode" size="sm" onClick=${() => setHtmlMode((m) => (m === "render" ? "source" : "render"))}>
       ${htmlMode === "render" ? "ソース表示" : "HTML 描画"}

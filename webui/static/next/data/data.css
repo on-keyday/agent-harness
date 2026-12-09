@@ -271,3 +271,104 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.8rem;
 }
+
+/* ---- the connection topology (graph.js renderConnTopology), old
+   style.css:1437-1650, with the colours as tokens ---- */
+.conn-topology {
+  position: relative;
+  width: 100%;
+  min-height: 460px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--conn-canvas);
+  border-radius: 6px;
+  border: 1px solid var(--border-soft);
+  padding: 0.5rem;
+  box-sizing: border-box;
+  cursor: grab;
+}
+.conn-topology.ct-grabbing { cursor: grabbing; }
+.conn-topology svg { width: 100%; height: 450px; max-width: 600px; overflow: hidden; }
+.ct-zoom-reset { position: absolute; top: 6px; right: 6px; z-index: 2; }
+.ct-zoom-hint {
+  position: absolute; bottom: 6px; right: 6px; z-index: 2; pointer-events: none;
+  font-family: monospace; font-size: 0.72rem; color: var(--muted);
+}
+.ct-server-node circle { fill: var(--surface-2); stroke: var(--conn-server); stroke-width: 2; }
+.ct-server-label { fill: var(--fg); font-size: 11px; font-family: monospace; text-anchor: middle; dominant-baseline: hanging; }
+.ct-server-addr { fill: var(--muted); font-size: 9px; font-family: monospace; text-anchor: middle; dominant-baseline: hanging; }
+.ct-cluster-node circle { fill: var(--conn-host-bg); stroke: var(--conn-host); stroke-width: 1.5; }
+.ct-cluster-label { fill: var(--conn-dim-text); font-size: 10px; font-family: monospace; text-anchor: middle; dominant-baseline: hanging; }
+.ct-conn-node { transform-box: fill-box; transform-origin: center; }
+.ct-conn-node circle { stroke-width: 1.5; transition: opacity 0.35s ease, transform 0.35s ease; }
+.ct-conn-node.role-cli circle { fill: var(--conn-cli-bg); stroke: var(--conn-cli); }
+.ct-conn-node.role-tui circle { fill: var(--conn-tui-bg); stroke: var(--conn-tui); }
+.ct-conn-node.role-webui circle { fill: var(--conn-webui-bg); stroke: var(--conn-webui); }
+.ct-conn-node.role-agent circle { fill: var(--conn-agent-bg); stroke: var(--conn-agent); }
+.ct-conn-node.role-runner circle { fill: var(--conn-runner-bg); stroke: var(--conn-runner); }
+.ct-conn-node.role-unspecified circle { fill: var(--conn-unspecified-bg); stroke: var(--conn-unspecified); }
+.ct-conn-node.unident circle { stroke-dasharray: 3 2; opacity: 0.55; }
+.ct-conn-node.entering { opacity: 0; transform: scale(0.4); }
+.ct-conn-node.visible { opacity: 1; transform: scale(1); transition: opacity 0.35s ease, transform 0.35s ease; }
+.ct-conn-node.leaving { opacity: 0; transform: scale(0.4); transition: opacity 0.35s ease, transform 0.35s ease; }
+.ct-spoke { stroke: var(--border); stroke-width: 1; }
+.ct-leaf-spoke { stroke: var(--border-soft); stroke-width: 1; }
+.ct-conn-label { fill: var(--muted); font-size: 9px; font-family: monospace; text-anchor: middle; pointer-events: none; }
+.ct-task-spoke { stroke: var(--conn-task-line); stroke-width: 1; stroke-dasharray: 2 2; }
+.ct-task-node rect { fill: var(--conn-task-bg); stroke: var(--conn-task); stroke-width: 1.5; }
+.ct-task-label { fill: var(--conn-task); font-size: 8px; font-family: monospace; text-anchor: middle; pointer-events: none; }
+.ct-legend { margin-top: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 0.78rem; font-family: monospace; color: var(--conn-dim-text); }
+.ct-legend-item { display: inline-flex; align-items: center; gap: 0.25rem; }
+.ct-legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; flex-shrink: 0; }
+.ct-legend-dot.role-cli { background: var(--conn-cli-bg); color: var(--conn-cli); }
+.ct-legend-dot.role-tui { background: var(--conn-tui-bg); color: var(--conn-tui); }
+.ct-legend-dot.role-webui { background: var(--conn-webui-bg); color: var(--conn-webui); }
+.ct-legend-dot.role-agent { background: var(--conn-agent-bg); color: var(--conn-agent); }
+.ct-legend-dot.role-runner { background: var(--conn-runner-bg); color: var(--conn-runner); }
+.ct-legend-dot.role-unspecified { background: var(--conn-unspecified-bg); color: var(--conn-unspecified); border-style: dashed; }
+.ct-legend-dot.kind-server { background: var(--surface-2); color: var(--conn-server); }
+.ct-legend-dot.kind-host { background: var(--conn-host-bg); color: var(--conn-host); }
+.ct-legend-dot.kind-task { background: var(--conn-task-bg); color: var(--conn-task); border-radius: 2px; }
+/* ---- the connection list and the trsf table (renderConnList, renderTrsfTable) ---- */
+.conn-list-mobile { display: block; }
+.conn-ip-header {
+  background: var(--surface); padding: 0.45rem 0.7rem; font-family: monospace; font-size: 0.85rem;
+  color: var(--info); border-bottom: 1px solid var(--border-soft); display: flex; align-items: center; gap: 0.5rem;
+}
+.conn-ip-connector { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--conn-webui); background: var(--conn-webui-bg); flex-shrink: 0; }
+.conn-role-badge { border-radius: 3px; padding: 0.1rem 0.4rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.03em; color: var(--bg); }
+.conn-role-badge.role-cli { background: var(--conn-cli); }
+.conn-role-badge.role-tui { background: var(--conn-tui); }
+.conn-role-badge.role-webui { background: var(--conn-webui); }
+.conn-role-badge.role-agent { background: var(--conn-agent); }
+.conn-role-badge.role-runner { background: var(--conn-runner); }
+.conn-role-badge.role-unspecified { background: var(--conn-unspecified); color: var(--fg); }
+.conn-unident-badge { background: var(--border); color: var(--conn-unident); border: 1px solid var(--conn-unident-line); border-radius: 3px; padding: 0.1rem 0.35rem; font-size: 0.72rem; font-family: monospace; }
+.conn-age { color: var(--muted); font-size: 0.75rem; margin-left: auto; }
+.conn-principal { color: var(--conn-dim-text); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 10rem; }
+.conn-runner-id { color: var(--grant-view); font-family: monospace; }
+.conn-list-empty { color: var(--muted); font-family: monospace; font-size: 0.85rem; padding: 0.5rem; }
+.trsf-target { font-family: monospace; }
+.trsf-num { text-align: right; }
+.trsf-absent { color: var(--conn-dim); }
+/* ---- port-forward edges: the hue is the accepting side's role; weight and
+   dash, not hue, set them apart from the hierarchy edges (old style.css:2170-2230) ---- */
+.ct-forward-casing { fill: none; stroke: var(--bg); stroke-width: 5; stroke-linecap: round; opacity: 0.85; }
+.ct-forward { fill: none; stroke: var(--fg); stroke-width: 2.5; stroke-dasharray: 6 3; stroke-linecap: round; opacity: 0.9; }
+.ct-forward.from-cli { stroke: var(--conn-cli); }
+.ct-forward.from-tui { stroke: var(--conn-tui); }
+.ct-forward.from-webui { stroke: var(--conn-webui); }
+.ct-forward.from-agent { stroke: var(--conn-agent); }
+.ct-forward.from-runner { stroke: var(--conn-runner); }
+.ct-forward-head { stroke: var(--bg); stroke-width: 1.5; opacity: 0.95; fill: var(--fg); }
+.ct-forward-head.from-cli { fill: var(--conn-cli); }
+.ct-forward-head.from-tui { fill: var(--conn-tui); }
+.ct-forward-head.from-webui { fill: var(--conn-webui); }
+.ct-forward-head.from-agent { fill: var(--conn-agent); }
+.ct-forward-head.from-runner { fill: var(--conn-runner); }
+.ct-forward-label { fill: var(--conn-dim-text); font-size: 8px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3; }
+/* A 600x450 radial diagram cannot be read at 390px: the list below it is. */
+@media (max-width: 600px) {
+  .conn-topology { display: none; }
+}
