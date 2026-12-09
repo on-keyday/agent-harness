@@ -52,26 +52,9 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, who 
 			return
 		}
 		var body protocol.RestoreTasksResponse
-		var rows []protocol.RestorableTask
 		cands, walStatus := h.RestorableFn()
 		body.WalStatus = walStatus
-		for _, c := range cands {
-			if allowed != nil && !allowed[c.TaskID] {
-				continue // out of the caller's scope: not listed, not an oracle
-			}
-			raw, err := hex.DecodeString(c.TaskID)
-			if err != nil || len(raw) != authority.TaskIDHexLen/2 {
-				continue
-			}
-			var row protocol.RestorableTask
-			copy(row.TaskId.Id[:], raw)
-			row.PrunedAt = uint64(c.PrunedAt.UnixNano())
-			row.CreatedAt = uint64(c.CreatedAt.UnixNano())
-			row.SetRepoPath([]byte(c.RepoPath))
-			row.SetPrompt([]byte(c.Prompt))
-			rows = append(rows, row)
-		}
-		body.SetCandidates(rows)
+		body.SetCandidates(restorableRows(cands, allowed))
 		respond(body)
 		return
 	}
@@ -131,4 +114,36 @@ func (h *TaskHandler) restoreScope(who caller) (all bool, allowed map[string]boo
 	}
 	return who.ActionSetWith(requiredRestoreScope,
 		walChildIndex(h.childIndex(), h.RestoreEventsFn()))
+}
+
+// restorableRows is the listing's rows: the caller's scope applied first, then
+// the newest protocol.RestoreListMax (cands is newest first), each prompt cut to
+// protocol.RestoreListPromptRunes characters. The bound is on what is SENT, so a
+// scoped caller still gets its own newest rows however many others were pruned.
+func restorableRows(cands []Restorable, allowed map[string]bool) []protocol.RestorableTask {
+	var rows []protocol.RestorableTask
+	for _, c := range cands {
+		if len(rows) >= protocol.RestoreListMax {
+			break
+		}
+		if allowed != nil && !allowed[c.TaskID] {
+			continue // out of the caller's scope: not listed, not an oracle
+		}
+		raw, err := hex.DecodeString(c.TaskID)
+		if err != nil || len(raw) != authority.TaskIDHexLen/2 {
+			continue
+		}
+		prompt := c.Prompt
+		if rs := []rune(prompt); len(rs) > protocol.RestoreListPromptRunes {
+			prompt = string(rs[:protocol.RestoreListPromptRunes])
+		}
+		var row protocol.RestorableTask
+		copy(row.TaskId.Id[:], raw)
+		row.PrunedAt = uint64(c.PrunedAt.UnixNano())
+		row.CreatedAt = uint64(c.CreatedAt.UnixNano())
+		row.SetRepoPath([]byte(c.RepoPath))
+		row.SetPrompt([]byte(prompt))
+		rows = append(rows, row)
+	}
+	return rows
 }

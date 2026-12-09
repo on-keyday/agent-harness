@@ -4,13 +4,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"syscall/js"
+	"time"
 
 	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
-// harnessRestorable() → Promise<{rows, status, emptyText}>: what a restore
+// harnessRestorable() → Promise<{rows, limit, status, emptyText}>: what a restore
 // could put back, for the 削除済み list. rows are the same tasks `restore
 // --list` prints (newest prune first): taskId, prunedAtMs, createdAtMs, repo,
 // prompt. status is the WAL read's outcome (ok / no_data_dir / missing /
@@ -20,7 +23,11 @@ import (
 // harness.restore([...]).
 func harnessRestorable(this js.Value, args []js.Value) any {
 	return schedulePromise(func(c *cli.Client) (any, error) {
-		rows, status, err := c.Restorable(rootCtx)
+		// A bound on the wait: a lost answer is an error on screen, not a
+		// dialog that says 読み込み中 for good.
+		ctx, cancel := context.WithTimeout(rootCtx, 30*time.Second)
+		defer cancel()
+		rows, status, err := c.Restorable(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -40,6 +47,7 @@ func harnessRestorable(this js.Value, args []js.Value) any {
 		}
 		return map[string]any{
 			"rows":      out,
+			"limit":     float64(protocol.RestoreListMax),
 			"status":    status.String(),
 			"emptyText": strings.TrimSpace(empty.String()),
 		}, nil

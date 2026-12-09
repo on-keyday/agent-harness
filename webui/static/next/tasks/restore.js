@@ -50,6 +50,7 @@ export function RestoreDialog({ open, onClose }) {
     ${err ? html`<p class="tasks-err">${err}</p>` : null}
     ${loading ? html`<p class="tasks-note">${data ? "更新中…(下は前回の一覧)" : "読み込み中…"}</p>` : null}
     ${data && !rows.length ? html`<p class=${`tasks-note tasks-restore-empty-${emptyTone(data.status)}`}>${data.emptyText}</p>` : null}
+    ${data && data.limit && rows.length >= data.limit ? html`<p class="tasks-note">新しい ${data.limit} 件まで表示しています。それより古いものは、ids を指定して復元できます(\`restore <id>\`)。</p>` : null}
     <div class="tasks-restore-list">
       ${rows.map((r) => html`<div key=${r.id} class="tasks-restore-row">
         <div class="tasks-restore-main">
