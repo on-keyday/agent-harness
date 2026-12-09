@@ -96,12 +96,13 @@ export async function launch(bin) {
   return { ws, close };
 }
 
-// cdp: one WebSocket, request/response by id, events by method.
+// cdp: one WebSocket, request/response by id, events by method: once() waits
+// for the next one, on() hears every one.
 export async function cdp(url) {
   const sock = new WebSocket(url);
   await new Promise((ok, fail) => { sock.onopen = ok; sock.onerror = () => fail(new Error("CDP connect failed")); });
   let next = 0;
-  const pending = new Map(), waiters = [];
+  const pending = new Map(), waiters = [], listeners = [];
   sock.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.id !== undefined) {
@@ -111,8 +112,10 @@ export async function cdp(url) {
       for (const w of waiters.filter((w) => w.method === m.method && w.sessionId === m.sessionId)) {
         waiters.splice(waiters.indexOf(w), 1); w.ok(m.params);
       }
+      for (const l of listeners) if (l.method === m.method && l.sessionId === m.sessionId) l.fn(m.params);
     }
   };
+  const on = (method, sessionId, fn) => listeners.push({ method, sessionId, fn });
   const send = (method, params = {}, sessionId) => new Promise((ok, fail) => {
     const id = ++next; pending.set(id, { ok, fail, method });
     sock.send(JSON.stringify({ id, method, params, sessionId }));
@@ -122,7 +125,7 @@ export async function cdp(url) {
     waiters.push(w);
     setTimeout(() => { if (waiters.includes(w)) { waiters.splice(waiters.indexOf(w), 1); fail(new Error(`timeout: ${method}`)); } }, ms);
   });
-  return { send, once, close: () => sock.close() };
+  return { send, once, on, close: () => sock.close() };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

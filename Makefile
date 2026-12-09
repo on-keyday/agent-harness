@@ -5,7 +5,7 @@ CMDS := agent-runner harness-cli harness-server harness-tui harness-stream-adapt
 GOEXE := $(shell go env GOEXE)
 BIN_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(CMDS)))
 
-.PHONY: all build release check webui-build wasm-check test test-remote scripts-test sandbox-upstream js-test webui-layout-check vet clean protoregen help $(BIN_TARGETS)
+.PHONY: all build release check webui-build wasm-check test test-remote scripts-test sandbox-upstream js-test webui-layout-check webui-smoke vet clean protoregen help $(BIN_TARGETS)
 
 # Per-target flags appended to `go build` in the BIN_TARGETS recipe. Empty by
 # default so `make build` matches dev expectations (debug info preserved);
@@ -210,6 +210,15 @@ webui-layout-check: webui-build
 	node scripts/webui_layout_check.mjs --serve webui
 	node --test scripts/webui_layout_check_test.mjs
 
+# Every view of the new UI opened once against a throwaway harness (a dummy
+# server + runner with the fake agent and one finished task), failing on any
+# console error or window.harness call that throws or rejects: the run-time half
+# of next/kernel/bridge_calls_test.mjs. Local only, NOT in CI: it runs `make
+# build` (through dummy-harness up), starts daemons, and needs the same browser
+# webui-layout-check does (missing = exit 2, never a skip).
+webui-smoke:
+	scripts/webui-smoke.sh
+
 # The integration suite lives behind the `integration` build tag and is NOT
 # part of `make test` / `go test ./...`. Run it explicitly (CI mirrors this in
 # its own job). Requires bash for the fake-claude testdata scripts.
@@ -251,6 +260,7 @@ help:
 	@echo "  webui-build   build wasm module + refresh wasm_exec.js"
 	@echo "  js-test       node --test over every JS assertion: WebUI command line, preview logic, memviewer map (skipped without node)"
 	@echo "  webui-layout-check  390px layout check of the new UI in headless Chromium over CDP (needs a browser: fails without one)"
+	@echo "  webui-smoke   every new-UI view against a dummy harness: no console error, no rejected bridge call (local; needs a browser)"
 	@echo "  build         webui-build + emit bin/<cmd> for each cmd/*"
 	@echo "  release       build with -trimpath -ldflags=\"-s -w\" (used by CI matrix)"
 	@echo "  check         webui-build + go build ./... (compile-check, no artifacts)"
