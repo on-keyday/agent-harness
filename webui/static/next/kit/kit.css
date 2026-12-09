@@ -83,6 +83,9 @@ textarea { width: 100%; }
   border-bottom: 1px solid var(--border-soft);
 }
 .kit-dialog-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+/* The one-glyph ✕ of a dialog and of a notice is 44px wide as well as tall
+   (it measured 29px wide at 390px, phase 0.5). */
+.kit-dialog-head .kit-btn, .kit-notice .kit-btn { min-width: 2.75rem; }
 .kit-dialog-body { padding: 0.9rem; overflow: auto; min-width: 0; overflow-wrap: anywhere; }
 .kit-dialog-message { margin: 0 0 0.75rem; white-space: pre-wrap; }
 /* Wraps, so a footer with many buttons goes to a second line instead of out
