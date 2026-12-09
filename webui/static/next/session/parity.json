@@ -235,7 +235,7 @@
    "dup_groups": [
     "Resume 群（one-click / dialog）"
    ],
-   "evidence": "resume_model_test (D3 rule); dummy-harness 2026-12-09: feed ▶ 会話を継いで再開 → attached (assigned, Idle); runner Busy 4/4 → label any runner(gmkhost は満杯), pinned open → runner busy dialog 「any runner で再開」"
+   "evidence": "resume_model_test (D3 rule); dummy-harness 2026-12-09: feed ▶ 会話を継いで再開 → attached (assigned, Idle); runner Busy 4/4 → label any runner(その runner は満杯), pinned open → runner busy dialog 「any runner で再開」"
   },
   {
    "src": "S-009",
