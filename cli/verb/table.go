@@ -3814,8 +3814,11 @@ var Verbs = []VerbSpec{
 		Action: "IssueLsAction",
 		Flags: []Flag{
 			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document with every field, none elided"},
+			{Name: "state", Type: FlagString, Default: IssueStateAll, Field: "State",
+				FieldType: "IssueStateFilter", Convert: "parseIssueStateFlag",
+				Help: "list only issues in these states: all, open, running, closed, or closed:REASON (the word the state column prints, e.g. closed:dropped); several joined by commas. Applies to --json too"},
 		},
-		Examples: []string{"issue ls", "issue ls --json"},
+		Examples: []string{"issue ls", "issue ls --json", "issue ls --state running", "issue ls --state open,running", "issue ls --state closed:task_failed"},
 	},
 	{
 		Path: []string{"issue", "show"}, CmdlineSurfaces: CLI | TUI | WebUI,

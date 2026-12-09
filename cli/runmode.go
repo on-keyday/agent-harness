@@ -268,21 +268,9 @@ func waitRunner(t *protocol.TaskInfo) string {
 	return ""
 }
 
-// EnumWireName turns a generated enum's Go name (TurnDoneQuiet) into the
-// schema's name (turn_done_quiet), the form operators read and type.
-func EnumWireName(goName string) string {
-	var b strings.Builder
-	for i, r := range goName {
-		if r >= 'A' && r <= 'Z' {
-			if i > 0 {
-				b.WriteByte('_')
-			}
-			r += 'a' - 'A'
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
+// EnumWireName is verb.EnumWireName: a generated enum's Go name as the
+// schema spells it (turn_done_quiet).
+func EnumWireName(goName string) string { return verb.EnumWireName(goName) }
 
 // RunModeFlags are a session open's run-mode inputs as a front-end collects
 // them (pillar A spec A-D15). Apply writes them onto SessionOpts.

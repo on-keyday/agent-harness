@@ -732,17 +732,29 @@ func IssueIDWith(ctx context.Context, c *Client, a verb.IssueIDAction, out io.Wr
 	return nil
 }
 
-// IssueLsWith runs issue ls.
-func IssueLsWith(ctx context.Context, c *Client, asJSON bool, out io.Writer) error {
+// IssueLsWith runs issue ls: the rows a.State admits (every row when it
+// names nothing), as text or --json.
+func IssueLsWith(ctx context.Context, c *Client, a verb.IssueLsAction, out io.Writer) error {
 	rows, err := c.IssueList(ctx)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
-	if asJSON {
-		return IssueListJSON(out, rows, now)
+	return IssueLsRender(out, rows, a, time.Now())
+}
+
+// IssueLsRender writes what `issue ls` prints for the list answer rows: the
+// rows a.State admits, as text or --json. A surface that fetched the rows
+// itself (the wasm bridge) renders through it.
+func IssueLsRender(out io.Writer, rows []protocol.IssueRow, a verb.IssueLsAction, now time.Time) error {
+	shown := verb.FilterIssueRows(rows, a.State)
+	if a.JSON {
+		return IssueListJSON(out, shown, now)
 	}
-	IssueListText(out, rows, now)
+	if len(shown) == 0 && !a.State.IsAll() {
+		_, err := fmt.Fprintf(out, "no issues in state %s (%d in all)\n", a.State, len(rows))
+		return err
+	}
+	IssueListText(out, shown, now)
 	return nil
 }
 
@@ -782,8 +794,8 @@ func IssueIDOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.Issue
 	return recordDial(ctx, peerCID, func(c *Client) error { return IssueIDWith(ctx, c, a, out) })
 }
 
-func IssueLsOut(ctx context.Context, peerCID objproto.ConnectionID, asJSON bool, out io.Writer) error {
-	return recordDial(ctx, peerCID, func(c *Client) error { return IssueLsWith(ctx, c, asJSON, out) })
+func IssueLsOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueLsAction, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueLsWith(ctx, c, a, out) })
 }
 
 func IssueShowOut(ctx context.Context, peerCID objproto.ConnectionID, id string, asJSON bool, out io.Writer) error {
@@ -806,14 +818,25 @@ func issueAgo(ns uint64, now time.Time) string {
 // IssueAgo is the age cell `issue ls` prints, for the TUI's table.
 func IssueAgo(ns uint64, now time.Time) string { return issueAgo(ns, now) }
 
-// IssueStateWord is an issue's state as `issue ls` prints it: open, running,
-// or closed with its reason (closed:task_succeeded, closed:dropped, …).
+// IssueStateWord is verb.IssueStateWord: open, running, or closed with its
+// reason (closed:dropped), the words `issue ls --state` takes.
 func IssueStateWord(s protocol.IssueState, r protocol.IssueCloseReason) string {
-	w := EnumWireName(s.String())
-	if s == protocol.IssueState_Closed {
-		w += ":" + EnumWireName(r.String())
+	return verb.IssueStateWord(s, r)
+}
+
+// IssueRowMatches reports whether every whitespace-separated word of query
+// matches r: a prefix of its id (hex), or a substring of its title or repo,
+// case ignored. An empty query matches every row. The WebUI's issue search box.
+func IssueRowMatches(r protocol.IssueRow, query string) bool {
+	id := hex.EncodeToString(r.Id.Id[:])
+	title := strings.ToLower(string(r.Title))
+	repo := strings.ToLower(string(r.Repo))
+	for _, w := range strings.Fields(strings.ToLower(query)) {
+		if !strings.HasPrefix(id, w) && !strings.Contains(title, w) && !strings.Contains(repo, w) {
+			return false
+		}
 	}
-	return w
+	return true
 }
 
 // IssueRowLine is one `issue ls` row. Every field is printed whatever its

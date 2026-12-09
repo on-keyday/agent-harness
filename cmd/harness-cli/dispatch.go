@@ -1511,7 +1511,7 @@ func (h cliVerbs) IssueRm(a verb.IssueIDAction) error {
 }
 
 func (h cliVerbs) IssueLs(a verb.IssueLsAction) error {
-	return cli.IssueLsOut(h.ctx, h.cid(), a.JSON, h.stdout())
+	return cli.IssueLsOut(h.ctx, h.cid(), a, h.stdout())
 }
 
 func (h cliVerbs) IssueShow(a verb.IssueShowAction) error {

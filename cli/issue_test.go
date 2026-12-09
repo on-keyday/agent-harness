@@ -58,7 +58,7 @@ func TestIssueNewShowLs(t *testing.T) {
 
 	// The text renderers print the id in full (it is the argument of every other verb) and name the state.
 	var out bytes.Buffer
-	if err := cli.IssueLsWith(ctx, c, false, &out); err != nil {
+	if err := cli.IssueLsWith(ctx, c, verb.IssueLsAction{}, &out); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{id, "open", "flaky TestX", "repo=/r", "proposals=2"} {
@@ -90,6 +90,29 @@ func TestIssueNewShowLs(t *testing.T) {
 	}
 	if err := c.IssueClose(ctx, id); err != nil {
 		t.Fatal(err)
+	}
+	// --state: the closed issue is listed under its close reason, and a filter
+	// that admits nothing says so with the count it hid; --json is filtered too.
+	lsState := func(state string, asJSON bool) string {
+		t.Helper()
+		f, err := verb.ParseIssueStateFilter(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := cli.IssueLsWith(ctx, c, verb.IssueLsAction{State: f, JSON: asJSON}, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if got := lsState("closed:dropped", false); !strings.Contains(got, id) || !strings.Contains(got, "closed:dropped") {
+		t.Errorf("ls --state closed:dropped = %q, want the issue", got)
+	}
+	if got := lsState("open,running", false); got != "no issues in state open,running (1 in all)\n" {
+		t.Errorf("ls --state open,running = %q", got)
+	}
+	if got := lsState("open", true); got != "{\"issues\":[]}\n" {
+		t.Errorf("ls --state open --json = %q", got)
 	}
 	if err := c.IssueReopen(ctx, id); err != nil {
 		t.Fatal(err)

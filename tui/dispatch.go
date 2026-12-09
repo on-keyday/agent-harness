@@ -1448,7 +1448,7 @@ func (h tuiVerbs) IssueRm(v verb.IssueIDAction) tea.Cmd     { return h.issueID("
 
 func (h tuiVerbs) IssueLs(v verb.IssueLsAction) tea.Cmd {
 	return h.recordCmd("issue ls", func(ctx context.Context, c *cli.Client, out io.Writer) error {
-		return cli.IssueLsWith(ctx, c, v.JSON, out)
+		return cli.IssueLsWith(ctx, c, v, out)
 	})
 }
 

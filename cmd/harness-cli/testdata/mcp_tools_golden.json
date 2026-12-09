@@ -3683,6 +3683,10 @@
         "json": {
           "default": false,
           "type": "boolean"
+        },
+        "state": {
+          "default": "all",
+          "type": "string"
         }
       },
       "type": "object"

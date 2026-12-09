@@ -645,6 +645,8 @@ type IssueLsAction struct {
 	ActionMarker
 	// one JSON document with every field, none elided
 	JSON bool
+	// list only issues in these states: all, open, running, closed, or closed:REASON (the word the state c…
+	State IssueStateFilter
 }
 
 // IssueNewAction is built by: issue new.
@@ -5951,16 +5953,37 @@ func init() {
 		"issue ls\x00cli": func(b Bound) (Action, error) {
 			a := IssueLsAction{}
 			a.JSON = b.Bool("json")
+			if b.Set["state"] {
+				v, err := parseIssueStateFlag(b.Str("state"))
+				if err != nil {
+					return nil, fmt.Errorf("issue ls: --state: %w", err)
+				}
+				a.State = v
+			}
 			return a, nil
 		},
 		"issue ls\x00tui": func(b Bound) (Action, error) {
 			a := IssueLsAction{}
 			a.JSON = b.Bool("json")
+			if b.Set["state"] {
+				v, err := parseIssueStateFlag(b.Str("state"))
+				if err != nil {
+					return nil, fmt.Errorf("issue ls: --state: %w", err)
+				}
+				a.State = v
+			}
 			return a, nil
 		},
 		"issue ls\x00webui": func(b Bound) (Action, error) {
 			a := IssueLsAction{}
 			a.JSON = b.Bool("json")
+			if b.Set["state"] {
+				v, err := parseIssueStateFlag(b.Str("state"))
+				if err != nil {
+					return nil, fmt.Errorf("issue ls: --state: %w", err)
+				}
+				a.State = v
+			}
 			return a, nil
 		},
 		"issue show\x00cli": func(b Bound) (Action, error) {
