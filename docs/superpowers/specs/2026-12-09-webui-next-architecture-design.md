@@ -849,3 +849,37 @@ feature の中は次の 3 層に分ける。この規則は §9 で一部を検�
 | graph.js(classic)が DOM を直接組むので、Preact の再描画と競合する | tree の図が poll のたびに消える、または二重に描かれる | graph.js に渡す container は Preact が子を持たない `div` にする(component は `ref` だけを持つ) |
 | 旧 UI の修正が新に写らない(U5 が B のとき) | 台帳に無い差が入れ替えの後に見つかる | U5 の A を推奨する |
 | IA 設計書の view の並びが phase 0 の後に変わる | `shell.js` の宣言の変更が、phase 1 の作業中の view の登録と衝突する | view の id は並びと独立に宣言する。並びの変更は `shell.js` の配列 1 つの変更に閉じる |
+
+## 17. phase 0 の実装で見つかった食い違い(2026-12-09 追記)
+
+phase 0 を実装したときに、本書と実際の制約が食い違った箇所の記録である。上の本文は書き換えていない。
+
+### 17.1 決定状態の更新
+
+| 項目 | 状態 |
+|---|---|
+| U1(段階的な納品)= A: `/static/next/` で並走し、条件を満たしたら 1 commit で入れ替える。D4 はこれで決まった | DECIDED(operator, 2026-12-09) |
+| U5(並走中の旧 UI)= A: 旧 UI はバグ修正だけにする | DECIDED(operator, 2026-12-09) |
+| U2、U3、U4、U6 | 未決のまま |
+
+### 17.2 食い違いと、実装でしたこと
+
+| # | 本書の記述 | 実際の制約(根拠) | 実装でしたこと |
+|---|---|---|---|
+| A1 | 本書は router を決めていない。IA 設計書 N9 は `#/task/<id>` の形を例に挙げている | wasm は dial のたびに、つまり persist loop の再接続のたびにも、`location.hash` を query として読み、`psk=` を取る(`cli/client.go:176` の `resolveBinderPSK()` → `cli/psk_js.go:14-26`)。route で fragment を置き換えると `psk=` が消え、次の再接続で認証に失敗する | route は fragment の中で `psk=` の隣に `v=<view>[/<param>]` として持つ(`kernel/router.js`)。`v=` 以外の部分は byte 単位で残す。`URLSearchParams` で組み直すと再 encode するためである。`#psk` の reload の判定は psk だけを比べるので、route を変えても reload は起きない(`kernel/connection.js`、`kernel/router_test.mjs`) |
+| A2 | §4.10: view の宣言は `shell.js` に置く | operator の指示(2026-12-09): IA が変わっても 1 ファイルの変更で済むようにする | view の id・名前・持ち主、2 つの nav、管理ハブ、既定の view、既定の並び mode(`"state"`、IA U1 は未決)を `kernel/views.js` の 1 ファイルに置く。shell・router・hub はここを読むだけである。§12.3 の「`kernel/shell.js`(view の宣言)」の行は `kernel/views.js` と読み替える |
+| A3 | §4.3: `defineSlice` は `{get, use, set}` を返し、`useStore` は `store.js` にある | `store.js` が `preact/hooks` を import すると、import map の無い Node の test から読めない | `store.js` は Preact に依存しない(`getState` / `subscribe` / `kernelWrite` / `defineSlice` → `{id, get, set}`)。Preact の hook は `kernel/use_store.js`(`useStore`、`useSlice(slice)`)に分けた |
+| A4 | §9.1: `next/` の `createElement(` は 0 | clipboard の fallback は copy の瞬間に、選択した新しい `<textarea>` が要る(`execCommand("copy")` は現在の選択を copy する) | `kit/clipboard.js` にだけ `createElement` を 1 件許す。keep-awake の `<video>` は shell が Preact で描き(`KeepAwakeVideo`)、`kernel/keepawake.js` は ref で受け取る。`preload="none"` にしたので、toggle を押すまで video は取得されない |
+| A5 | §9.1: `new Terminal(` の基準値は 2 | `session/terminal.js` と `session/pane.js` はまだ存在しない | 件数ではなく「この 2 ファイルの中だけ、各 1 件まで」の規則にした |
+| A6 | §9.1 の表に無い | 動的な global の参照と、store の kernel key への書き込みも、1 か所に閉じないと他の検査をすり抜ける | `(window\|globalThis\|self)[` は `kernel/hooks.js` と `kernel/classic.js` だけ、`kernelWrite` は kernel の 4 ファイルだけ、と検査を足した |
+| A7 | §9.3 C4: `secret` を含む識別子は `manage/credentials.js` と `kernel/command.js` だけ | `kernel/intents.js` は intent `showCredentialSecret` を宣言し、`kernel/classic.js` は task_models.js の `credentialSecretModel` を名前で re-export する | 許す file にこの 2 つを足した |
+| A8 | §9.3 I1: `invoke(` の第 1 引数は文字列 literal | `kernel/command.js` は、CTX 表の `"intent:<name>"` から読んだ名前で invoke する | command.js だけを I1 から外した。CTX 表の各 intent 名は K1 が INTENTS と照合する |
+| A9 | §9.3 に無い | cmdline.js が `ctx.harness.X` で呼ぶ 59 個の名前は、command の宣言と一致していなければならない | K2 を足した: `bridgeFor("command", …)` の名前の集合 = `ctx.harness.<name>` の集合(59) |
+| A10 | §9.3 B2 | `"harness.next."`(prefs の key)や `"./harness.js"`(import path)のような文字列が、呼び出しとして数えられた | 文字列の中身を消してから数える。kernel 自身の宣言は `kernel/harness.js` に置いた。B3 の report では、どの単位も宣言していない export が 3 個ある: `dispatch`、`pathsForSurface`(test 専用)、`scopeForms`(未使用) |
+| A11 | §4.11 と §12.3: `<link>` は 9 本 | 列挙した path を数えると 8 本である(xterm.css と `next/` の 7 本) | `next/index.html` は 8 本にした。structure_test が並びを固定する |
+| A12 | §10.1 の Makefile の 2 行は `;` でつなぐ | `js-test` の recipe は `-e` 無しの 1 行の shell である(`.SHELLFLAGS` も `.ONESHELL` も無い)。`;` でつなぐと if の終了状態が最後の node のものだけになり、旧 test の失敗が隠れる | 既存の最後の行(`maplayout_test.mjs`)の `;` を `&&` に変え、新しい 2 行も `&&` でつないだ。`next/` の test が 1 件失敗すると `make js-test` は exit 2 になる(負の対照として実行した) |
+| A13 | §11.2 と §12.1: `parity.json` は 4 feature だけ。割り当ては §3 の表による。重複は `dup_of` で 1 つを指す | 台帳(`6b3f339f` の §1)には独自の担当単位の列があり、17 行を kernel に、2 行を kit に割り当てている。例: T-008 自動更新と T-019 Copy id は kernel。台帳 §2 の重複は「A が B の重複」ではなく、領域をまたいだ行の組で、20 組ある | 台帳の列に従って 6 単位に分けた(tasks 64、session 46、manage 64、data 26、kernel 17、kit 2)。重複は、行が属する §2 の組の名前の配列 `dup_groups` で持つ。§3 の表と台帳の割り当てが違う行は、台帳を正とする |
+| A14 | §4.6 の表に無い | shell とその他の単位が view を切り替える手段が要る | intent `navigate(viewId, param?)`(提供は kernel)を足した |
+| A15 | §6.1 / §6.2: 色は `:root` の役割トークンだけ | `::backdrop` は Chrome 122 / Firefox 120 / Safari 17.4 より前は custom property を継承しない(`19cacb8b` の注記) | `.kit-dialog::backdrop { background: rgba(0,0,0,0.45) }` を `kit/tokens.css` に置いた(色を書いてよい唯一のファイル)。X1 は tokens.css に `:root` とこの 1 selector だけを許す |
+| A16 | §12.1 の完了条件 (2): shell が全 view を「準備中」として描く | 管理ハブ(`hub`)は kernel の持ち物で(IA §3.2)、phase 0 の範囲の中で実装した | 18 view のうち 17 が「準備中」を描き、hub は目次と、poll が既に持つ件数(runner 数、forward / exec 数)を描く |
+| A17 | §5 の kit の一覧 | intent の「未実装」表示(§4.6)と通知の置き場が要る | `kit/notice.js`(状態。Preact 非依存)と `kit/notice_host.js`(描画)を足した。badge の tone の対応は `kit/tone.js` に分け、Node で検査する |
