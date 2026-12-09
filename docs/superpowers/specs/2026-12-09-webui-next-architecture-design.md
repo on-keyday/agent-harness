@@ -884,3 +884,27 @@ phase 0 を実装したときに、本書と実際の制約が食い違った箇
 | A16 | §12.1 の完了条件 (2): shell が全 view を「準備中」として描く | 管理ハブ(`hub`)は kernel の持ち物で(IA §3.2)、phase 0 の範囲の中で実装した | 18 view のうち 17 が「準備中」を描き、hub は目次と、poll が既に持つ件数(runner 数、forward / exec 数)を描く |
 | A17 | §5 の kit の一覧 | intent の「未実装」表示(§4.6)と通知の置き場が要る | `kit/notice.js`(状態。Preact 非依存)と `kit/notice_host.js`(描画)を足した。badge の tone の対応は `kit/tone.js` に分け、Node で検査する |
 | A18 | D11 と §10.1: `node --test 'webui/static/next/**/*_test.mjs'`。glob は Node が展開する | test runner が引数の glob を展開するのは Node 21 からである。それより古い node は引数を文字どおりの path として扱い、`Cannot find module` で落ちる。CI は `ubuntu-latest` が持つ node で `make js-test` を回す(main `a2ce16d7`)が、その版はこの branch では固定していない。glob はこのセッションの v24.22.2 でしか確かめていない | 一覧を shell で作る: `node --test $$(find webui/static/next -name '*_test.mjs' \| sort)`。どの版の node でも通る。走る test は同じ 68 件で、`next/` の test が 1 件失敗すると exit 2 になる(負の対照として実行した)。D11 の「単位が test を足しても Makefile は変わらない」は、この形でも成り立つ |
+
+### 17.3 phase 0.5: shell を IA 設計書の決定に合わせた(2026-12-09 追記)
+
+IA 設計書は、この repo に `docs/superpowers/specs/2026-12-09-webui-next-ia-design.md`(その branch の `89f25105` の版)として置いた。以降、view と nav は、その DECIDED の行に従う。PROPOSED の行は変えていない(N2・N5/§9 W1・N7・N8)。
+
+| # | 本書の記述 | 実際の制約(根拠) | 実装でしたこと |
+|---|---|---|---|
+| A19 | phase 0 の下部 nav は タスク / 端末 / 通知 / Board / その他(IA 第 1 版の案)。端末の chip は無い | IA §3.1 N1 は DECIDED(operator, 2026-12-09、U3 の B)。下部 nav は タスク / 通知 / コマンド / Board / その他。端末は attach 中だけ header の chip にし、それ以外は管理ハブの「端末」から開く。chip の枠は header に固定で確保する(§12-15) | `kernel/views.js` の `NAV_NARROW` をこの 5 つにした。`HUB` に「セッション: 端末」を足した。`TERMINAL_CHIP` を宣言し、shell は幅 6.5rem の枠を常に header に置く。chip は slice `session.attached`(session が phase 1 で定義し、`{taskId}` を入れる)を読む。390px で、chip が出る前と後に header の他の項目の `left` を測り、一致した。`structure_test` が nav の 5 つを固定する |
+| A20 | §4.6: intent `overviewView` は session が提供する | IA §3.1 N4 は DECIDED(U6 の D-7)。概要の画面は無い。概要の中身(介入待ちと task 数)は一覧の state group に移る | `overviewView` を kernel の intent にし、一覧(`tasks`)を開く。session は提供しない(§12.2 の session の行から外れる)。classic の `cmdline.js` は `overview` の結果に「overview: showing the 概要 tab」と出すが、この文字列は入れ替えの commit で直す(並走中は旧 UI が同じ文字列を正しく使っている。U5 = A により旧 UI は直さない) |
+| A21 | §11.3 の 5: 390px の検査は、はみ出しと `[hidden]` を違反とし、44px 未満の高さは報告だけ | IA §12-5 は、390px で高さ 44px 未満のボタンを失敗とする(touch keys を除く)。幅には条件が無く、左右の端だけを定めている | `layout_check.js`: 狭い幅(`NARROW_QUERY`)で高さ 44px 未満を違反 `button-short` にした(`.session-touch-keys` の中は除く)。幅 44px 未満は、高さとともに `small` に報告するが違反にはしない。根拠は §12-5 に幅の条件が無いこと。負の対照: 30×20 のボタンを注入すると `button-short` が出て、touch keys の中に移すと違反ではなくなり、`small` に残る |
+| A22 | 本書に記述が無い | 390px で、header の `›_` と `⋯` の幅が 30px / 32px、dialog と notice の ✕ の幅が 29px だった(A21 の `small` で測った) | header の全ボタンと、dialog / notice の ✕ を、幅も 44px 以上にした。390px の実測は、`›_` 44×44、`⋯` 44×44、dialog の ✕ 44×44 |
+| A23 | §4.11 の `next/index.html` に icon は無い | browser は `/favicon.ico` を取りに行き、server は返さない(console に毎回 404 が出る) | `<link rel="icon" href="data:,">` を足した。実測で `favicon` への request は 0 件。structure_test の「全 path が絶対」の検査は `data:` を許し、icon の行を必須にした |
+
+### 17.4 A1〜A23 のうち、kernel / kit の作業として残るもの
+
+| # | 残る作業 | 状態 | 誰が・いつ |
+|---|---|---|---|
+| A1〜A4、A6〜A9、A11、A12、A14〜A19、A21〜A23 | なし | phase 0 / 0.5 で済んだ | — |
+| A5 | `new Terminal(` を `session/terminal.js` と `session/pane.js` に置く | kernel の作業ではない。検査は phase 0 で置いた | session の担当、phase 1 |
+| A10 | B3 の報告に残る 3 個のうち `dispatch`: 旧 `main.js:4686-4697` は、起動時に `harness.dispatch()` の各名前が bridge に在ることを確かめていた。新にはこれが無い(K2 は `cmdline.js` が実際に呼ぶ 59 個を照合しているので、名前の食い違いは test で見える) | 未着手。phase 1 の前には直さない。理由: K2 が同じ食い違いを test で捕まえ、新の command line は `RUNCMD_DISPATCH` を読まない | kernel の担当。入れ替えの準備(§11.3 の 2)のときに、宣言するか drop するかを決める |
+| A13 | 本書 §3 の割り当て表は台帳と違う行がある(台帳を正とする) | 記録済み。直すものは無い | — |
+| A20 | `cmdline.js` の `overview` の出力の文字列 | 入れ替えの commit で直す | 入れ替えの commit を作る人(§11.4) |
+| — | IA §8.2: 390px で soft keyboard が開いている間は、下部 nav を隠す | 未着手。IA の該当行には決定の状態が書かれておらず、端末の画面と組み合わせないと確かめられない | kernel の担当。phase 1 で session が端末を置くときに、shell 側を合わせて入れる |
+| — | IA N8(PROPOSED): 1280px のコマンドの常駐バー | 未着手。PROPOSED なので変えない | operator が決めた後、kernel(枠)と tasks(中身) |
