@@ -235,6 +235,19 @@ test("V1: the view declaration is whole, and registerView fills declared views o
   assert.deepEqual(bad, []);
 });
 
+test("L1: registerLayer is called with a string literal naming the calling file's own unit", () => {
+  const bad = [];
+  for (const [f, src] of code) {
+    if (f === "kernel/layers.js") continue; // the definition itself
+    for (const m of src.matchAll(/\bregisterLayer\(\s*([^,)]*)/g)) {
+      const unit = /^"(\w+)"$/.exec(m[1].trim());
+      if (!unit) bad.push(`${f}: registerLayer(${m[1]}) — the unit must be a string literal`);
+      else if (unit[1] !== unitOf(f)) bad.push(`${f}: registerLayer("${unit[1]}") from the ${unitOf(f)} unit`);
+    }
+  }
+  assert.deepEqual(bad, [], bad.join("\n"));
+});
+
 // ---- X1 CSS prefixes ---------------------------------------------------------
 
 // graph.js (a classic script data and tasks draw through) makes its own

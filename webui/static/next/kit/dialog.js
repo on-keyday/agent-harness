@@ -7,24 +7,58 @@
 // no flex-wrap and pushed buttons out past the LEFT edge on a phone, where no
 // scroll reaches. On a narrow screen every size is a full-width sheet.
 // The close control is always the ✕ at the top right.
+//
+// Several open dialogs stack in the order they opened (the browser's top
+// layer): Esc and the browser's back close the newest first, and closing one
+// gives focus back to whatever had it when that dialog opened
+// (kit/dialog_stack.js; architecture spec §17, A24).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "./html.js";
 import { Button } from "./button.js";
+import { dialogStack } from "./dialog_stack.js";
 
 export const DIALOG_SIZES = ["sm", "md", "lg", "full"];
 
-// onClose(reason): reason is "close" (✕), "cancel" (Esc) or "backdrop".
+// onClose(reason): reason is "close" (✕), "cancel" (Esc), "backdrop", or
+// "back" (the browser's back, or a route change, went past this dialog).
 // dismissible: whether a backdrop tap closes it; off by default for a dialog
 // with a form, where a stray tap would throw away what was typed.
 export function Dialog({ open, onClose, title, size = "md", actions, form = false, dismissible, children }) {
   const ref = useRef(null);
+  const token = useRef(0);
+  const returnTo = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const backdrop = dismissible === undefined ? !form : dismissible;
+
+  // Leaving the open state, by closing or by being removed while open (the
+  // askConfirm / askText dialogs are removed when settled): release the
+  // history entry and put focus back.
+  const release = () => {
+    if (token.current) { dialogStack().closed(token.current); token.current = 0; }
+    const t = returnTo.current;
+    returnTo.current = null;
+    if (t && t.isConnected && typeof t.focus === "function") t.focus();
+  };
+
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
+    if (open && !d.open) {
+      returnTo.current = globalThis.document ? document.activeElement : null;
+      d.showModal();
+      token.current = dialogStack().opened(() => {
+        token.current = 0; // history already went past it
+        if (onCloseRef.current) onCloseRef.current("back");
+      });
+    }
+    if (!open && d.open) {
+      d.close();
+      release();
+    }
   }, [open]);
+  useEffect(() => () => { if (token.current) release(); }, []);
+
   const close = (reason) => { if (onClose) onClose(reason); };
   return html`<dialog ref=${ref} class=${`kit-dialog kit-dialog-${size}`}
       onCancel=${(e) => { e.preventDefault(); close("cancel"); }}

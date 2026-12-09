@@ -18,6 +18,7 @@ import { VIEWS, NAV_NARROW, NAV_WIDE, HUB, NARROW_QUERY, TERMINAL_CHIP } from ".
 import { defineSlice } from "./store.js";
 import { useStore, useSlice } from "./use_store.js";
 import { VIDEO_STYLE, VIDEO_SOURCES } from "./keepawake.js";
+import { getLayers, subscribeLayers } from "./layers.js";
 import {
   route, navigate, mobileMode, lowBandwidthOn, keepAwakeState, keepAwake,
   toggleMobile, toggleLowBandwidth,
@@ -208,6 +209,15 @@ function WideNav({ current }) {
 
 // ---- the frame ---------------------------------------------------------------
 
+// The units' layers (kernel/layers.js, A24): always mounted, whatever the
+// route, in LAYER_UNITS order, before the DialogHost — so an askConfirm a
+// unit's dialog raises opens over it (the top layer stacks by open order).
+function Layers() {
+  const [list, setList] = useState(getLayers());
+  useEffect(() => subscribeLayers(() => setList(getLayers())), []);
+  return list.map(({ unit, Component }) => html`<div key=${unit} class="shell-layer" data-unit=${unit}><${Component} /></div>`);
+}
+
 // The terminal chip (IA N1): its slot is always in the header at a fixed
 // width, so the chip appearing or going away moves nothing else (IA §12-15).
 function TerminalChip() {
@@ -248,6 +258,7 @@ function Shell() {
     </div>
     ${narrow ? html`<${NarrowNav} current=${r.view} />` : null}
     <${Menu} open=${menu} onClose=${() => setMenu(false)} />
+    <${Layers} />
     <${DialogHost} />
     <${NoticeHost} />
     <${KeepAwakeVideo} />
