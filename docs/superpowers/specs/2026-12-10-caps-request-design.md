@@ -2,9 +2,10 @@
 
 Date: 2026-12-10. Line references are to `925d7af4`.
 
-Status: **DRAFT.** D1–D4 are the operator's (issue 420c7cb1's decision). The
-rows marked Claude have not been shown to the operator. The text of the
-issue's "proposal 0" did not reach the task that wrote this (Open question 1).
+Status: **IMPLEMENTED on the task branch, not landed.** D1–D4 are the
+operator's (issue 420c7cb1's decision). The rows marked Claude have not been
+shown to the operator. The second run was told to take this spec, not the
+issue's proposal 0, as its source; where the two differ is Open question 1.
 
 ## Why
 
@@ -81,29 +82,36 @@ A design that meets the goals but does this has failed:
 | D6 | States: `pending` → `approved` \| `rejected`. **A rejected entry stays rejected**: a later refusal of the same bit increments its count and does not reopen it; a request for it answers `rejected`. `approve` also applies to a rejected entry. An approved entry reopens to `pending` only when the task no longer holds the bit (someone removed it) and is refused for it again. | Claude |
 | D7 | Bounds: at most **8 pending entries per task** and **256 entries server-wide**. When the server-wide list is full the oldest decided entry is evicted; when only pending entries remain, the new pair is not stored and a server-wide `dropped` counter increments (shown on the list header). Past the per-task bound, a request answers `too_many` and a refusal is counted in that task's `dropped`. | Claude |
 | D8 | Who: **filing** is any task, for itself only (no bit: it writes the caller's own entries, as `progress_set`). The operator cannot file. **Deciding** is `RequireRegrant` on the entry's task — the operator, or a task that could `caps set` it (F4) — answered `not_found` otherwise, as `caps set` is. **Listing**: the operator sees every entry; a task sees its own and those of tasks it could decide. | Claude |
-| D9 | Approving is `caps set` with `caps = current \| approved bits` and nothing else present, run through `handleSetCaps`'s own path: the operator's update unattenuated, a task's through `grantFor`, credential-masked bits refused, the caps-set authority source of that caller. A regranter whose own bound does not cover the bit gets `handleSetCaps`'s refusal and the entry stays pending. | Claude |
+| D9 | Approving is `caps set` with `caps = current \| approved bits` and nothing else present, run through `handleSetCaps`'s own path (now `applySetCaps`, the answer left to the caller): the operator's update unattenuated, a task's through `grantFor`, credential-masked bits refused, the caps-set authority source of that caller. `grantFor` CLAMPS a task's caps to what it may delegate rather than refusing, so an approval by a regranter whose bound does not cover a bit — of the request or of the task's existing caps — would write a narrower set; the approval therefore checks `u.To.Caps ⊇ current \| bits` before writing and answers `set_caps_refused` naming the missing bits, and the entry stays pending. | Claude |
 | D10 | `reason`: at most 500 code points, refused and never cut; on the request's payload stream (F5). Every surface shows it fenced as written by the task. | Claude |
-| D11 | Persistence: `<data-dir>/caps_requests.json`, as issues (F6). An entry whose task is pruned is removed with it. | Claude |
+| D11 | Persistence: `<data-dir>/caps_requests.json`, as issues (F6); a file it cannot read stops the server. Written on every change a reader sees (a new entry, a state, a source, a reason); a repeat that only counts rides the next such write, so a crash can lose counts, never a state. An entry whose task is pruned is removed on the next read (`List`, and before a full list evicts) rather than by a prune hook: `PruneFn` reports counts, not ids, and the sweep also covers the age sweep. | Claude |
 | D12 | What records: every PermissionDenied sent to a **task identity** (agent or credential) from either encoder (F1). Not recorded: the operator's refusals; answers that are not PermissionDenied (`not_found` / out-of-reach, `RecordNotPermitted`, exec kill's `not_found`), because those answers exist so a refusal says nothing about the target, and a record visible to a regranter would undo that. Known imprecision carried over: a board-reach refusal on a `tree.<X>` topic reports `board_peer` although no bit opens that topic (`authority/need.go:351-353`), so the entry asks for a bit that would not help. Recorded, not fixed here. | Claude |
-| D13 | Visibility: the list verb, plus a pending count on the TUI header and the WebUI 権限 area, both from the list. No `ls` field. | Claude |
+| D13 | Visibility: the list verb, plus a pending count on the TUI header (`caps-req N (J)`) and the new WebUI's 権限 card title, both from the list, refreshed by `caps_requests.status` (TUI) and with each snapshot (new WebUI). No `ls` field. The old WebUI page gets the verbs on its command line only: it is frozen to bug fixes while both pages run (operator, 2026-12-09, recorded in `webui/static/next/kernel/ratchet_test.mjs`, whose raw-DOM baselines a new dialog would break). | Claude, within the operator's freeze |
 | D14 | PermissionDeniedResponse gains `recorded_cap :Capability` (appended): the bit that was recorded, 0 when nothing was (operator caller, entry rejected, bound reached). The agent's remedy text (`cli/capability_error.go`) says the refusal was recorded for the operator and names `caps request --caps <bit> --reason …` to add a reason, in place of the `chat.operator` instruction; when `recorded_cap` is 0 it keeps today's text. | Claude |
 
 ## Wire
 
 All appended; no existing byte changes meaning.
 
-- `TaskControlKind`: `caps_request`, `caps_request_list`, `caps_request_decide`.
-- `CapsRequestRequest { caps :Capability }`, reason on the payload stream.
-  Response: `CapsRequestResponse { status :CapsRequestStatus, recorded :Capability }`;
-  status `ok | rejected | too_many | bad_reason | operator`.
-- `caps_request_list` answers on a stream: a header `{ dropped :u32 }`, then
-  entries `{ task_id, bit :Capability, state, sources :u8, count :u32,
-  first_at, last_at :u64, last_kind :TaskControlKind, dropped :u32, reason }`.
-- `CapsRequestDecideRequest { task_id, caps :Capability (0 = every pending
-  entry of the task), approve :u1 }`. Response: status (`ok | not_found |
-  nothing_pending` or the `SetCapsStatus` of a failed approval) and the task's
-  caps after.
+As landed in `runner/protocol/message.bgn` (the schema is authoritative):
+
+- `TaskControlKind`: `caps_request`, `caps_request_list`, `caps_request_decide`
+  (102–104).
+- `CapsRequestRequest { caps, reason_stream_id }`; the reason is a
+  `CapsRequestReason` on that stream (0 = none).
+- One response for all three, `CapsRequestResponse { status, set_caps_status,
+  message, bits, caps_after, stream_id }`. `CapsRequestStatus`: `ok | rejected
+  | too_many | full | bad_reason | operator | held | no_bits | no_such_task |
+  nothing_pending | set_caps_refused | internal_error`.
+- `caps_request_list` answers on a stream: `CapsRequestListBody { dropped,
+  rows[] }`, a row `{ task_id, bit, entry_state, from_request :u1, from_denial
+  :u1, count, first_at, last_at, last_kind, task_dropped, reason }`.
+- `CapsRequestDecideRequest { task_id, caps (0 = every pending entry), approve
+  :u1 }`.
+- `CapsRequestStatusEvent { kind = caps_request_changed, task_id, ts, pending
+  }` on `caps_requests.status`, to the subscribers whose list shows the task.
 - `PermissionDeniedResponse.recorded_cap` (D14).
+- Limits shared by client and server: `runner/protocol/caps_request_limits.go`.
 
 `authority.RequestNeed` classifies the three kinds: `caps_request` NeedNone
 (own entries), `caps_request_list` NeedNone (filtered by D8),
@@ -125,43 +133,68 @@ All appended; no existing byte changes meaning.
   makes the cheaper route exact for every clause that exists.
 - A bit the refused task already holds is not recorded: it was refused on
   scope or reach, and approving it would change nothing.
-- Pruning a task removes its entries; `caps set` that adds a bit marks that
-  bit's pending entry `approved` (the bit is now held, however it got there).
+- A pruned task's entries go on the next read (D11); `caps set` that adds a
+  bit marks that bit's pending entry `approved` (the bit is now held, however
+  it got there).
+- The approval path, the store's `exists` hook and the event filter are listed
+  in `server/gate/storeaccess.go` (`TaskExists` callers) and
+  `server/gate/callers.go` (`Resolve` callers), each with its reason.
 
 ## Surfaces
 
-| Surface | Verbs |
+| Surface | Entry points |
 |---|---|
-| CLI | `caps request --caps BITS [--reason TEXT]`, `caps requests [--json]`, `caps approve <task> [--caps BITS]`, `caps reject <task> [--caps BITS]` |
-| TUI | a requests modal (list, approve / reject keys), the header count, the same four verbs on the command line |
-| WebUI (next) | a requests panel in the 権限 area with approve / reject buttons, the count, the verbs on the command input |
-| wasm bridge | the four verbs |
-| harness-cli MCP surface, agent skill text | `caps request` in place of "ask chat.operator" |
-
-The surface-parity checklist is walked in the implementing change.
+| CLI | `caps request --caps BITS [--reason TEXT]` (a task's verb; CLI and MCP only — the TUI and WebUI speak as the operator, answered `operator`), `caps requests [--json]`, `caps approve <task> [--caps BITS]`, `caps reject <task> [--caps BITS]` |
+| TUI | `J` modal (`tui/capsrequests.go`): `a` approve bit, `A` approve the task's pending bits, `x` reject bit, `d` detail with the reason; header `caps-req N (J)`; the three operator verbs on the command line |
+| WebUI (new) | the 権限 screen's caps-request card (`webui/static/next/manage/perms.js:CapsRequests`): per-bit 承認 / 却下, 全部承認 per task, the count in the title; the three verbs on the command input |
+| WebUI (old) | the three verbs on the command input only (D13) |
+| wasm bridge | `capsRequestList`, `capsRequestDecide` (the decision parsed by the verb table's grammar) |
+| MCP | `caps_request`, `caps_requests`, `caps_approve`, `caps_reject` (`cmd/harness-cli/testdata/mcp_tools_golden.json`) |
+| refusal text, skills, docs | D14 remedy; `harness-cli` skill "Asking for a capability you lack"; `supervising-workers` "Your workers' caps requests are yours to answer too"; `docs/capabilities.md#caps-requests`; `docs/tui.md` |
 
 ## Implementation status
 
-On branch `harness/3bf247ed66198f98886dafd57f7204ed`, not landed (a spec
-lands with its code):
+On branch `harness/3bf247ed66198f98886dafd57f7204ed`, not landed — a child of
+parent session 60542da9 reports ready instead.
 
-| Part | State |
-|---|---|
-| `authority.Clause.Least`, `LeastOfReport` + tests | done |
-| store D5–D7 (`server/caps_request_store.go`), memory only | done |
-| recording from both encoders, held-bit skip, operator skip | done (`server/caps_request_record.go`, `TestPermissionDeniedIsRecorded`) |
-| `caps set` answers a pending entry | done (`finishSetCaps`) |
-| D11 file, removal on prune | not started |
-| Wire (three kinds, `recorded_cap`), handlers, D8/D9 | not started |
-| CLI / TUI / WebUI / wasm / MCP / skill text, D14 remedy | not started |
+Every row of Decisions is implemented. Verified:
+
+- Go tests on another host (`HARNESS_REMOTE_TEST_HOST=labkf_s3
+  scripts/remote-test.sh ./runner/protocol/ ./authority/ ./server/...
+  ./cli/... ./tui/... ./cmd/... ./topics/...`), JS tests locally (`make
+  js-test`: old page 278, new page 207, 0 failures), `scripts/wire-skew-check.sh`
+  (PASS in both skew directions).
+- Live, against `scripts/dummy-harness.sh up --agent fake --known-psk`: a
+  `bash` task with no caps runs `notify` (refused; the refusal says it was
+  recorded), `caps request --caps file_read,notify --reason …`, and `session
+  snapshot` of itself (recorded as `exec_view`, not the reported mask); the
+  operator approves `notify` with the CLI, `file_read` with the TUI's `J` / `a`
+  (header 2 → 1), `exec_view` with the new WebUI's 承認 (title → 0 pending),
+  and rejects `host_log` from the new WebUI's command input. After each
+  approval the task's `ls` caps carry the bit and the refused verb succeeds;
+  after the rejection a repeat refusal and a repeat request leave it rejected
+  (count 3, nothing pending).
 
 ## Open questions (for the operator)
 
-1. **Proposal 0.** The decision says "in addition to proposal 0", and the
-   proposal's text was not in the task's prompt (the decision chose no
-   proposal by number, and the task cannot `issue show` without `issue_edit`).
-   This spec reads proposal 0 as D1 + D8 + D9. If it said something else, that
-   replaces those rows.
+1. **Proposal 0 differs from this spec.** The second run's prompt carried
+   proposal 0 and the instruction to take this spec as the source. What
+   proposal 0 asks and this spec does not do, each reversible:
+   - `--need` accepting verb names as well as bits (here: bits only; `caps
+     what-if` names a verb's bits);
+   - `--scope` on a request, defaulting to the asker's subtree (Non-goals:
+     an approved bit takes the task's existing scope);
+   - memory only, cleared when the task ends or a caps set lands (here: a file,
+     D11; ending keeps the entries, pruning drops them; a caps set marks them
+     approved);
+   - reject deletes the record (here: sticky, D6 — deleting lets the next
+     refusal re-ask, the loop D4 exists to stop);
+   - `wanted=<bits>` on `ls` and a count in the overview's "needs you" (here:
+     D13's list, header and card only);
+   - Approve opens the re-grant dialog pre-checked for review (here: approve
+     applies directly; the dialog is still the way to grant with a narrower
+     scope);
+   - a frequency cap (here: the per-pair merge and the two size bounds).
 2. **Rejected is sticky (D6).** The alternative is to reopen a rejected entry
    after N more refusals; D6 chooses never, because a reopen on repetition is
    the loop D4 exists to stop.
