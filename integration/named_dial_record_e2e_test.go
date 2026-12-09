@@ -28,14 +28,38 @@ import (
 // what the dial sends, as behind a CDN edge or a virtual host
 // (docs/superpowers/specs/2026-11-21-named-websocket-dial-targets-design.md).
 type pathFront struct {
-	ts   *httptest.Server
-	mu   sync.Mutex
-	seen []string // "<Host> <SNI> <path>" per request
+	ts      *httptest.Server
+	proxies map[string]*httputil.ReverseProxy // set by serve, before it starts serving
+	mu      sync.Mutex
+	seen    []string // "<Host> <SNI> <path>" per request
 }
 
-func newPathFront(t *testing.T, routes map[string]string) *pathFront {
+// newPathFront binds the front's port without serving yet. Bind it BEFORE
+// freePort picks the runners' ports: freePort releases its port, and the
+// front's own :0 bind can be handed that same port — then /a proxies to the
+// front itself and runner a never binds (CI, a4344e23).
+func newPathFront(t *testing.T) *pathFront {
 	t.Helper()
 	f := &pathFront{}
+	f.ts = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.seen = append(f.seen, r.Host+" "+r.TLS.ServerName+" "+r.URL.Path)
+		f.mu.Unlock()
+		for prefix, p := range f.proxies {
+			if strings.HasPrefix(r.URL.Path, prefix+"/") {
+				p.ServeHTTP(w, r)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(f.ts.Close)
+	return f
+}
+
+// serve routes each path prefix to its upstream and starts serving TLS.
+func (f *pathFront) serve(t *testing.T, routes map[string]string) {
+	t.Helper()
 	proxies := map[string]*httputil.ReverseProxy{}
 	for prefix, upstream := range routes {
 		u, err := url.Parse("http://" + upstream)
@@ -51,20 +75,8 @@ func newPathFront(t *testing.T, routes map[string]string) *pathFront {
 		}
 		proxies[prefix] = p
 	}
-	f.ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		f.seen = append(f.seen, r.Host+" "+r.TLS.ServerName+" "+r.URL.Path)
-		f.mu.Unlock()
-		for prefix, p := range proxies {
-			if strings.HasPrefix(r.URL.Path, prefix+"/") {
-				p.ServeHTTP(w, r)
-				return
-			}
-		}
-		http.NotFound(w, r)
-	}))
-	t.Cleanup(f.ts.Close)
-	return f
+	f.proxies = proxies
+	f.ts.StartTLS()
 }
 
 func (f *pathFront) port() string {
@@ -82,6 +94,7 @@ func TestNamedDialRecordsBehindOneAddress(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake-claude scripts require bash")
 	}
+	front := newPathFront(t)
 	serverAddr, addrA, addrB := freePort(t), freePort(t), freePort(t)
 	dataDir := t.TempDir()
 	dialsPath := filepath.Join(dataDir, "runner-dials.json")
@@ -106,7 +119,7 @@ func TestNamedDialRecordsBehindOneAddress(t *testing.T) {
 	cancelB := startListen(addrB, "named-b")
 	defer cancelB()
 
-	front := newPathFront(t, map[string]string{"/a": addrA, "/b": addrB})
+	front.serve(t, map[string]string{"/a": addrA, "/b": addrB})
 	urlA := "wss://localhost:" + front.port() + "/a/ws"
 	urlB := "wss://localhost:" + front.port() + "/b/ws"
 
