@@ -1,10 +1,16 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -13,15 +19,18 @@ import (
 // PermissionDenied the task receives. Nothing here grants a bit; approving
 // is a caps set the decider runs (D9).
 //
-// Memory only so far: D11's caps_requests.json is not written yet.
+// Persisted as <data-dir>/caps_requests.json, rewritten whole and atomically
+// as issues.json is (D11), on every change a reader would see: a new entry,
+// a state, a reason. A repeat that only counts is written with the next such
+// change, so a crash can lose counts and never an entry's state.
 
-// CapsRequestState is an entry's state (D6).
-type CapsRequestState uint8
+// CapsRequestState is an entry's state (D6); the wire enum.
+type CapsRequestState = protocol.CapsRequestState
 
 const (
-	CapsRequestPending CapsRequestState = iota
-	CapsRequestApproved
-	CapsRequestRejected
+	CapsRequestPending  = protocol.CapsRequestState_Pending
+	CapsRequestApproved = protocol.CapsRequestState_Approved
+	CapsRequestRejected = protocol.CapsRequestState_Rejected
 )
 
 // CapsRequestSource says what fed an entry; an entry fed by both has both.
@@ -30,12 +39,6 @@ type CapsRequestSource uint8
 const (
 	CapsRequestFromRequest CapsRequestSource = 1 << iota // the task asked
 	CapsRequestFromDenial                                // the server refused it
-)
-
-// The bounds of D7.
-const (
-	capsRequestPendingPerTask = 8
-	capsRequestMaxEntries     = 256
 )
 
 // CapsRequestEntry is one (task, bit).
@@ -75,17 +78,193 @@ type capsRequestKey struct {
 	bit  protocol.Capability
 }
 
-// CapsRequestStore is the record. Its mutex is taken after no other lock.
+// CapsRequestStore is the record. Its mutex is taken after no other lock;
+// exists and onChanged run outside it.
 type CapsRequestStore struct {
 	mu          sync.Mutex
+	path        string // "" = memory only
 	m           map[capsRequestKey]*CapsRequestEntry
 	dropped     uint32
 	taskDropped map[string]uint32
 	now         func() time.Time
+	writeFn     func(path string, data []byte) error
+
+	// exists reports whether a task is still in the task store; an entry
+	// whose task is gone (pruned) is dropped on the next read. nil = all are.
+	exists func(task string) bool
+	// onChanged is told the task whose entries a reader would see changed.
+	onChanged func(task string)
 }
 
+// NewCapsRequestStore is a memory-only store.
 func NewCapsRequestStore() *CapsRequestStore {
-	return &CapsRequestStore{m: map[capsRequestKey]*CapsRequestEntry{}, taskDropped: map[string]uint32{}, now: time.Now}
+	return &CapsRequestStore{m: map[capsRequestKey]*CapsRequestEntry{}, taskDropped: map[string]uint32{},
+		now: time.Now, writeFn: writeFileAtomic}
+}
+
+const capsRequestFileVersion = 1
+
+type capsRequestFileJSON struct {
+	Version int                    `json:"version"`
+	Dropped uint32                 `json:"dropped"`
+	Entries []capsRequestEntryJSON `json:"entries"`
+}
+
+type capsRequestEntryJSON struct {
+	Task        string `json:"task"`
+	Bit         string `json:"bit"`
+	State       string `json:"state"`
+	Requested   bool   `json:"requested,omitempty"`
+	Denied      bool   `json:"denied,omitempty"`
+	Count       uint32 `json:"count"`
+	FirstAt     int64  `json:"first_at"`
+	LastAt      int64  `json:"last_at"`
+	LastKind    string `json:"last_kind,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	TaskDropped uint32 `json:"task_dropped,omitempty"`
+}
+
+// LoadCapsRequestStore reads path (absent = empty, "" = memory only). A file
+// that does not parse, has another version, or names a bit, state or kind it
+// does not know is an error: starting empty would drop every entry silently.
+func LoadCapsRequestStore(path string) (*CapsRequestStore, error) {
+	st := NewCapsRequestStore()
+	st.path = path
+	if path == "" {
+		return st, nil
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("caps requests %s: %w", path, err)
+	}
+	var f capsRequestFileJSON
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("caps requests %s: %w", path, err)
+	}
+	if f.Version != capsRequestFileVersion {
+		return nil, fmt.Errorf("caps requests %s: version %d is not supported (this server reads version %d)", path, f.Version, capsRequestFileVersion)
+	}
+	st.dropped = f.Dropped
+	for _, j := range f.Entries {
+		e, err := j.entry()
+		if err != nil {
+			return nil, fmt.Errorf("caps requests %s: task %s: %w", path, j.Task, err)
+		}
+		st.m[capsRequestKey{e.Task, e.Bit}] = &e
+		if j.TaskDropped != 0 {
+			st.taskDropped[e.Task] = j.TaskDropped
+		}
+	}
+	return st, nil
+}
+
+func (j capsRequestEntryJSON) entry() (CapsRequestEntry, error) {
+	bit, ok := authority.BitByName(j.Bit)
+	if !ok {
+		return CapsRequestEntry{}, fmt.Errorf("bit %q is not one capability", j.Bit)
+	}
+	var state CapsRequestState
+	switch j.State {
+	case "pending":
+		state = CapsRequestPending
+	case "approved":
+		state = CapsRequestApproved
+	case "rejected":
+		state = CapsRequestRejected
+	default:
+		return CapsRequestEntry{}, fmt.Errorf("state %q", j.State)
+	}
+	var kind protocol.TaskControlKind
+	if j.LastKind != "" {
+		k, ok := taskControlKindByName(j.LastKind)
+		if !ok {
+			return CapsRequestEntry{}, fmt.Errorf("last_kind %q", j.LastKind)
+		}
+		kind = k
+	}
+	e := CapsRequestEntry{Task: j.Task, Bit: bit, State: state, Count: j.Count,
+		FirstAt: time.Unix(0, j.FirstAt), LastAt: time.Unix(0, j.LastAt), LastKind: kind, Reason: j.Reason}
+	if j.Requested {
+		e.Sources |= CapsRequestFromRequest
+	}
+	if j.Denied {
+		e.Sources |= CapsRequestFromDenial
+	}
+	return e, nil
+}
+
+// capsRequestStateName is the file's spelling of a state, the inverse of
+// the switch in entry.
+func capsRequestStateName(st CapsRequestState) string {
+	switch st {
+	case CapsRequestApproved:
+		return "approved"
+	case CapsRequestRejected:
+		return "rejected"
+	}
+	return "pending"
+}
+
+// taskControlKindByName is the inverse of TaskControlKind.String over every
+// u8 value, the file's spelling of a kind.
+func taskControlKindByName(name string) (protocol.TaskControlKind, bool) {
+	for k := 0; k < 256; k++ {
+		if protocol.TaskControlKind(k).String() == name {
+			return protocol.TaskControlKind(k), true
+		}
+	}
+	return 0, false
+}
+
+func (st *CapsRequestStore) saveLocked() {
+	if st.path == "" {
+		return
+	}
+	f := capsRequestFileJSON{Version: capsRequestFileVersion, Dropped: st.dropped, Entries: []capsRequestEntryJSON{}}
+	for _, e := range st.listLocked() {
+		j := capsRequestEntryJSON{Task: e.Task, Bit: authority.CapsLabel(e.Bit), State: capsRequestStateName(e.State),
+			Requested: e.Sources&CapsRequestFromRequest != 0, Denied: e.Sources&CapsRequestFromDenial != 0,
+			Count: e.Count, FirstAt: e.FirstAt.UnixNano(), LastAt: e.LastAt.UnixNano(), Reason: e.Reason,
+			TaskDropped: st.taskDropped[e.Task]}
+		if e.LastKind != 0 {
+			j.LastKind = e.LastKind.String()
+		}
+		f.Entries = append(f.Entries, j)
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err == nil {
+		err = st.writeFn(st.path, append(data, '\n'))
+	}
+	if err != nil {
+		// A refusal is answered whether or not its record reached the disk:
+		// the record is the operator's view, not the gate.
+		slog.Error("caps requests: save failed; the list in memory is ahead of the file", "path", st.path, "err", err)
+	}
+}
+
+// SetHooks sets exists and onChanged (see the fields).
+func (st *CapsRequestStore) SetHooks(exists func(string) bool, onChanged func(string)) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.exists, st.onChanged = exists, onChanged
+}
+
+// finish saves when a reader would see the change and tells onChanged, after
+// the lock is released.
+func (st *CapsRequestStore) finish(changed bool, task string) {
+	if !changed {
+		st.mu.Unlock()
+		return
+	}
+	st.saveLocked()
+	cb := st.onChanged
+	st.mu.Unlock()
+	if cb != nil {
+		cb(task)
+	}
 }
 
 // Note records one occurrence of task wanting bit (a single bit). held says
@@ -94,40 +273,54 @@ func NewCapsRequestStore() *CapsRequestStore {
 // task's own request; reason is kept only when non-empty.
 func (st *CapsRequestStore) Note(task string, bit protocol.Capability, src CapsRequestSource, kind protocol.TaskControlKind, reason string, held bool) CapsNoteOutcome {
 	st.mu.Lock()
-	defer st.mu.Unlock()
+	_, known := st.m[capsRequestKey{task, bit}]
+	full := !known && len(st.m) >= protocol.CapsRequestMaxEntries
+	st.mu.Unlock()
+	if full {
+		st.sweep()
+	}
+	st.mu.Lock()
+	out, changed := st.noteLocked(task, bit, src, kind, reason, held)
+	st.finish(changed, task)
+	return out
+}
+
+func (st *CapsRequestStore) noteLocked(task string, bit protocol.Capability, src CapsRequestSource, kind protocol.TaskControlKind, reason string, held bool) (CapsNoteOutcome, bool) {
 	now := st.now()
 	k := capsRequestKey{task, bit}
 	e, ok := st.m[k]
 	if ok {
+		visible := (e.Sources|src) != e.Sources || (reason != "" && reason != e.Reason)
 		switch {
 		case e.State == CapsRequestRejected:
 			st.touch(e, src, kind, reason, now)
-			return CapsNoteRejected
+			return CapsNoteRejected, visible
 		case e.State == CapsRequestApproved && held:
 			st.touch(e, src, kind, reason, now)
-			return CapsNoteApproved
+			return CapsNoteApproved, visible
 		case e.State == CapsRequestApproved:
-			if st.pendingOf(task) >= capsRequestPendingPerTask {
+			if st.pendingOf(task) >= protocol.CapsRequestPendingPerTask {
 				st.taskDropped[task]++
-				return CapsNoteTooMany
+				return CapsNoteTooMany, false
 			}
 			e.State = CapsRequestPending
+			visible = true
 		}
 		st.touch(e, src, kind, reason, now)
-		return CapsNoteRecorded
+		return CapsNoteRecorded, visible
 	}
-	if st.pendingOf(task) >= capsRequestPendingPerTask {
+	if st.pendingOf(task) >= protocol.CapsRequestPendingPerTask {
 		st.taskDropped[task]++
-		return CapsNoteTooMany
+		return CapsNoteTooMany, false
 	}
-	if len(st.m) >= capsRequestMaxEntries && !st.evictOldestDecided() {
+	if len(st.m) >= protocol.CapsRequestMaxEntries && !st.evictOldestDecided() {
 		st.dropped++
-		return CapsNoteFull
+		return CapsNoteFull, false
 	}
 	e = &CapsRequestEntry{Task: task, Bit: bit, State: CapsRequestPending, FirstAt: now}
 	st.m[k] = e
 	st.touch(e, src, kind, reason, now)
-	return CapsNoteRecorded
+	return CapsNoteRecorded, true
 }
 
 func (st *CapsRequestStore) touch(e *CapsRequestEntry, src CapsRequestSource, kind protocol.TaskControlKind, reason string, now time.Time) {
@@ -152,6 +345,41 @@ func (st *CapsRequestStore) pendingOf(task string) int {
 		}
 	}
 	return n
+}
+
+// sweep drops the entries whose task is gone. exists is asked with the
+// store's mutex released, so the task store's lock is never taken under it.
+func (st *CapsRequestStore) sweep() {
+	st.mu.Lock()
+	exists := st.exists
+	tasks := map[string]bool{}
+	for k := range st.m {
+		tasks[k.task] = true
+	}
+	st.mu.Unlock()
+	if exists == nil {
+		return
+	}
+	gone := map[string]bool{}
+	for t := range tasks {
+		if !exists(t) {
+			gone[t] = true
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+	st.mu.Lock()
+	for k := range st.m {
+		if gone[k.task] {
+			delete(st.m, k)
+		}
+	}
+	for t := range gone {
+		delete(st.taskDropped, t)
+	}
+	st.saveLocked()
+	st.mu.Unlock()
 }
 
 // evictOldestDecided removes the decided entry with the oldest LastAt; false
@@ -180,7 +408,6 @@ func (st *CapsRequestStore) evictOldestDecided() bool {
 // that approve also takes a rejected one (D6).
 func (st *CapsRequestStore) Decide(task string, bits protocol.Capability, state CapsRequestState) protocol.Capability {
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	var changed protocol.Capability
 	for k, e := range st.m {
 		if k.task != task || k.bit&bits == 0 {
@@ -191,7 +418,29 @@ func (st *CapsRequestStore) Decide(task string, bits protocol.Capability, state 
 			changed |= k.bit
 		}
 	}
+	st.finish(changed != 0, task)
 	return changed
+}
+
+// Decidable is the bits of task's entries a decision naming bits would
+// change: its pending entries, and for an approval its rejected ones too.
+// bits 0 = every pending entry (never a rejected one: those are named).
+func (st *CapsRequestStore) Decidable(task string, bits protocol.Capability, approve bool) protocol.Capability {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var out protocol.Capability
+	for k, e := range st.m {
+		if k.task != task {
+			continue
+		}
+		switch {
+		case e.State == CapsRequestPending && (bits == 0 || bits&k.bit != 0):
+			out |= k.bit
+		case approve && e.State == CapsRequestRejected && bits&k.bit != 0:
+			out |= k.bit
+		}
+	}
+	return out
 }
 
 // Pending is the bits of task's pending entries.
@@ -211,30 +460,25 @@ func (st *CapsRequestStore) Pending(task string) protocol.Capability {
 // however the bit got there.
 func (st *CapsRequestStore) Held(task string, caps protocol.Capability) {
 	st.mu.Lock()
-	defer st.mu.Unlock()
+	changed := false
 	for k, e := range st.m {
 		if k.task == task && e.State == CapsRequestPending && caps&k.bit != 0 {
 			e.State = CapsRequestApproved
+			changed = true
 		}
 	}
+	st.finish(changed, task)
 }
 
-// RemoveTask forgets task's entries and its dropped count (the task was pruned).
-func (st *CapsRequestStore) RemoveTask(task string) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	for k := range st.m {
-		if k.task == task {
-			delete(st.m, k)
-		}
-	}
-	delete(st.taskDropped, task)
-}
-
-// List is every entry, by task and then bit.
+// List is every entry whose task still exists, by task and then bit.
 func (st *CapsRequestStore) List() []CapsRequestEntry {
+	st.sweep()
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	return st.listLocked()
+}
+
+func (st *CapsRequestStore) listLocked() []CapsRequestEntry {
 	out := make([]CapsRequestEntry, 0, len(st.m))
 	for _, e := range st.m {
 		out = append(out, *e)

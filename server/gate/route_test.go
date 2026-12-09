@@ -384,9 +384,10 @@ func TestNewRouterRefusesIncompleteRoutes(t *testing.T) {
 
 func TestEncodeDeniedMatchesTodaysBytes(t *testing.T) {
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_PermissionDenied, RequestId: 42}
-	resp.SetPermissionDenied(protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_HostLog, RequiredCap: protocol.Capability_HostLog})
+	resp.SetPermissionDenied(protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_HostLog, RequiredCap: protocol.Capability_HostLog,
+		RecordedCap: protocol.Capability_HostLog})
 	want := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-	if got := EncodeDenied(protocol.TaskControlKind_HostLog, 42, protocol.Capability_HostLog); !bytes.Equal(got, want) {
+	if got := EncodeDenied(protocol.TaskControlKind_HostLog, 42, protocol.Capability_HostLog, protocol.Capability_HostLog); !bytes.Equal(got, want) {
 		t.Fatalf("got %x\nwant %x", got, want)
 	}
 }

@@ -397,9 +397,9 @@ func (h *TaskHandler) lookupPrincipal(connID objproto.ConnectionID) protocol.Tas
 // authority.LeastOfReport's.
 func (h *TaskHandler) denyTaskControl(conn ConnHandle, reqKind protocol.TaskControlKind, requestID uint32, required protocol.Capability) {
 	slog.Warn("capability denied", "kind", reqKind, "required_cap", required)
-	h.recordDenial(h.identityOf(conn.ConnectionID()), reqKind, authority.LeastOfReport(required))
+	recorded := h.recordDenial(h.identityOf(conn.ConnectionID()), reqKind, authority.LeastOfReport(required))
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_PermissionDenied, RequestId: requestID}
-	resp.SetPermissionDenied(protocol.PermissionDeniedResponse{RequestedKind: reqKind, RequiredCap: required})
+	resp.SetPermissionDenied(protocol.PermissionDeniedResponse{RequestedKind: reqKind, RequiredCap: required, RecordedCap: recorded})
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 	conn.SendMessage(out) //nolint:errcheck
 }

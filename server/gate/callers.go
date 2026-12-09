@@ -33,6 +33,9 @@ var ResolveCallers = []string{
 	// which has the connection alone, already holds the bit it was refused.
 	// Read only; it decides whether a refusal is recorded, never an answer.
 	"caps_request_record.go:recordDenial",
+	// caps_requests.status: told only to the subscribers whose
+	// caps_request_list shows the task's entries.
+	"caps_request_handler.go:capsRequestEventVisibleTo",
 	"task_event_audience.go:taskEventAudience",
 	// Closing a credential's connections that hold nothing any more.
 	"server.go:dropStaleCredentialConns",

@@ -89,6 +89,10 @@ type Config struct {
 	// nil → New starts an empty in-memory set.
 	Issues *IssueStore
 
+	// CapsRequests is the caps-request list (harness-server loads
+	// <data-dir>/caps_requests.json). nil → New starts an empty in-memory one.
+	CapsRequests *CapsRequestStore
+
 	// RunnerDials is the set of runners this server keeps dialing
 	// (harness-server loads <data-dir>/runner-dials.json). nil → New starts an
 	// empty in-memory set.
@@ -287,6 +291,9 @@ func New(cfg Config) *Server {
 	if cfg.Issues == nil {
 		cfg.Issues, _ = LoadIssueStore("")
 	}
+	if cfg.CapsRequests == nil {
+		cfg.CapsRequests = NewCapsRequestStore()
+	}
 	if cfg.RunnerDials == nil {
 		cfg.RunnerDials, _ = LoadRunnerDialStore("")
 	}
@@ -368,7 +375,7 @@ func New(cfg Config) *Server {
 			Store: cfg.Schedules, Fire: s.fireScheduleChecked, Poke: s.pokeSchedules,
 			Lock: s.sched.firingMutex, Ready: s.sched.started.Load, Now: s.sched.now,
 		},
-		CapsRequests: NewCapsRequestStore(),
+		CapsRequests: cfg.CapsRequests,
 		Issues: &IssueOps{
 			Store: cfg.Issues, Lock: s.iss.lock, Now: s.iss.now, Ready: s.iss.started.Load,
 			OnChanged: s.issueChanged, Decide: s.decideIssue,
@@ -445,6 +452,10 @@ func New(cfg Config) *Server {
 		ResolveVia:            s.resolveVia,
 		ViaSendEstablishRelay: s.sendEstablishRelayRequest,
 	}
+	// The caps-request list forgets a pruned task's entries and tells
+	// caps_requests.status of every change.
+	cfg.CapsRequests.SetHooks(func(id string) bool { return (gateFacts{s.taskHandler}).TaskExists(id) },
+		s.capsRequestChanged)
 	// Wire the conn-drop hook so a set_caps narrowing reaches in-flight work.
 	s.taskHandler.DropConnsForPrincipal = s.dropConnsForPrincipal
 	s.taskHandler.DropStaleCredentialConns = s.dropStaleCredentialConns

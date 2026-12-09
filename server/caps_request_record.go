@@ -15,17 +15,22 @@ import (
 //
 // Only a task identity is recorded: an agent or a credential. A bit the task
 // already holds is not: it was refused on scope or reach, and approving the
-// bit would change nothing.
-func (h *TaskHandler) recordDenial(id gate.Identity, kind protocol.TaskControlKind, bit protocol.Capability) {
+// bit would change nothing. The answer is bit when its entry is pending after
+// this, 0 otherwise (rejected, a bound reached, nothing recorded): the
+// refusal's recorded_cap (D14).
+func (h *TaskHandler) recordDenial(id gate.Identity, kind protocol.TaskControlKind, bit protocol.Capability) protocol.Capability {
 	if h.CapsRequests == nil || bit == 0 || id.IsOperator() {
-		return
+		return 0
 	}
 	task := id.Task()
 	if task.Id == ([16]byte{}) {
-		return
+		return 0
 	}
 	if gate.Resolve(gateFacts{h}, id).Held().Caps()&bit != 0 {
-		return
+		return 0
 	}
-	h.CapsRequests.Note(hex.EncodeToString(task.Id[:]), bit, CapsRequestFromDenial, kind, "", false)
+	if h.CapsRequests.Note(hex.EncodeToString(task.Id[:]), bit, CapsRequestFromDenial, kind, "", false) != CapsNoteRecorded {
+		return 0
+	}
+	return bit
 }

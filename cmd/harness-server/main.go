@@ -135,6 +135,17 @@ const runnerKeysFileName = "runner-keys.json"
 
 const schedulesFileName = "schedules.json"
 const issuesFileName = "issues.json"
+const capsRequestsFileName = "caps_requests.json"
+
+// loadCapsRequests reads <data-dir>/caps_requests.json (caps-request spec
+// D11). A file that does not parse is a startup error. With no data dir the
+// list lives in memory only.
+func loadCapsRequests(dataDir string) (*server.CapsRequestStore, error) {
+	if dataDir == "" {
+		return server.LoadCapsRequestStore("")
+	}
+	return server.LoadCapsRequestStore(filepath.Join(dataDir, capsRequestsFileName))
+}
 
 // loadIssues reads <data-dir>/issues.json. A file that does not parse is a
 // startup error. With no data dir the set lives in memory only.
@@ -362,6 +373,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
 		os.Exit(1)
 	}
+	capsRequests, err := loadCapsRequests(*dataDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
+		os.Exit(1)
+	}
 	runnerDials, err := loadRunnerDials(*dataDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
@@ -421,6 +437,7 @@ func main() {
 		Actions:              actions,
 		Schedules:            schedules,
 		Issues:               issues,
+		CapsRequests:         capsRequests,
 		RunnerDials:          runnerDials,
 		WebUIFS:              webUIFS,
 		WebUINoCache:         webUINoCache,

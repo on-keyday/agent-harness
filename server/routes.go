@@ -228,6 +228,11 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 		protocol.TaskControlKind_IssueRm:         {Target: gate.Lookup(), Handle: h.serveIssue},
 		protocol.TaskControlKind_IssueList:       {Target: gate.Listing(), Handle: h.serveIssue},
 		protocol.TaskControlKind_IssueShow:       {Target: gate.Listing(), Handle: h.serveIssue},
+		// Caps requests: a task's own entries, a listing filtered by D8, and a
+		// decision whose reach is the caps set's (RequireRegrant, in the handler).
+		protocol.TaskControlKind_CapsRequest:       {Target: gate.Own(), Handle: h.serveCapsRequest},
+		protocol.TaskControlKind_CapsRequestList:   {Target: gate.Listing(), Handle: h.serveCapsRequest},
+		protocol.TaskControlKind_CapsRequestDecide: {Target: gate.Lookup(), Handle: h.serveCapsRequest},
 		protocol.TaskControlKind_CredentialIssue: {Target: gate.Infra(), Handle: h.serveCredentialIssue},
 		protocol.TaskControlKind_CredentialRekey: {Target: gate.Lookup(),
 			Handle: h.serveCredentialRekey},

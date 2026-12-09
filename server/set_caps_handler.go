@@ -45,6 +45,22 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 		conn.SendMessage(out) //nolint:errcheck
 	}
+	h.applySetCaps(conn, cid, p, req, conds, 0, respondMsg)
+}
+
+// setCapsSink receives a caps set's answer: the wire response for set_caps,
+// the caps-request decision's own for an approval.
+type setCapsSink = func(status protocol.SetCapsStatus, affected []string, connsClosed uint32, msg string)
+
+// applySetCaps is handleSetCaps's body with the answer left to respondMsg.
+// add, when non-zero, makes it the approval of a caps request (caps-request
+// spec D9): the caps written are the target's current caps with add, read
+// under the same permit, and nothing else is written. An approval that would
+// leave the target without any of those bits -- a regranter whose own bound
+// does not cover them, whose grant would clamp them away -- is refused before
+// anything is written. It returns the target's caps after a write, 0 when
+// it answered a refusal.
+func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p gate.Principal, req *protocol.SetCapsRequest, conds protocol.GrantConditions, add protocol.Capability, respondMsg setCapsSink) (after protocol.Capability) {
 	respond := func(status protocol.SetCapsStatus, affected []string, connsClosed uint32) {
 		respondMsg(status, affected, connsClosed, "")
 	}
@@ -54,17 +70,21 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 	targetHex := hex.EncodeToString(req.TaskId.Id[:])
 	if !(gateFacts{h}).TaskExists(targetHex) {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
-		return
+		return 0
 	}
 	permit, ok := p.RequireRegrant(targetHex)
 	if !ok {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
-		return
+		return 0
 	}
 	before, ok := taskFor(h, permit)
 	if !ok {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
-		return
+		return 0
+	}
+	if add != 0 {
+		req.SetCapsPresent(true)
+		req.Caps = before.Capabilities | add
 	}
 	// A credential can never hold credential_issue or schedule_edit (D14).
 	// Naming one is refused rather than left to the store's mask, which would
@@ -81,7 +101,7 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 			slog.Warn("set_caps denied: a masked bit on a credential", "cid", cid, "task", targetHex,
 				"masked", authority.CapsLabel(named&CredentialMaskedCaps))
 			respond(protocol.SetCapsStatus_MaskedCap, nil, 0)
-			return
+			return 0
 		}
 	}
 
@@ -90,31 +110,40 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 	if operator {
 		var refused bool
 		if u, refused = h.operatorCapsUpdate(cid, req, conds, respondMsg); refused {
-			return
+			return 0
 		}
 	} else {
 		greq, err := setCapsGrantRequest(req, conds)
 		if err != nil {
 			slog.Warn("set_caps denied: grant conditions", "cid", cid, "task", targetHex, "err", err)
 			respondMsg(protocol.SetCapsStatus_BadGrantConditions, nil, 0, err.Error())
-			return
+			return 0
 		}
 		u, err = h.grantFor(p.Granter(p.Held()), greq, grantOnto(h, permit, targetHex))
 		if err != nil {
 			slog.Warn("set_caps denied: re-grant outside the caller's bound", "cid", cid, "task", targetHex, "err", err)
 			respondMsg(protocol.SetCapsStatus_InvalidScope, nil, 0, err.Error())
-			return
+			return 0
 		}
 		by = AuthorityWrite{Source: protocol.AuthoritySource_TaskCapsSet, Actor: caller}
 	}
+	if want := before.Capabilities | add; add != 0 && u.To.Caps&want != want {
+		missing := want &^ u.To.Caps
+		slog.Warn("caps request approval refused: outside the approver's bound", "cid", cid, "task", targetHex,
+			"missing", authority.CapsLabel(missing))
+		respondMsg(protocol.SetCapsStatus_InvalidScope, nil, 0,
+			"approving would leave the task without "+authority.CapsLabel(missing)+": outside what you may grant")
+		return 0
+	}
 
-	after, ok := h.Tasks.SetCaps(permit, targetHex, u, by)
+	written, ok := h.Tasks.SetCaps(permit, targetHex, u, by)
 
 	if !ok {
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
-		return
+		return 0
 	}
-	h.finishSetCaps(permit, conn, req, before, after, u, respond)
+	h.finishSetCaps(permit, conn, req, before, written, u, respond)
+	return written.Capabilities
 }
 
 // operatorCapsUpdate builds the operator's update: every present half written

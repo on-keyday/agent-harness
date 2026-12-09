@@ -1,6 +1,7 @@
 package server
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -93,12 +94,12 @@ func TestCapsRequestApprovedReopensWhenRemoved(t *testing.T) {
 // first and counting what it could not store.
 func TestCapsRequestBounds(t *testing.T) {
 	st, _ := capsReqStore()
-	for i := 0; i < capsRequestPendingPerTask; i++ {
+	for i := 0; i < protocol.CapsRequestPendingPerTask; i++ {
 		if got := st.Note("a", protocol.Capability(1)<<i, CapsRequestFromDenial, protocol.TaskControlKind_Cancel, "", false); got != CapsNoteRecorded {
 			t.Fatalf("bit %d: outcome %d", i, got)
 		}
 	}
-	if got := st.Note("a", protocol.Capability(1)<<capsRequestPendingPerTask, CapsRequestFromDenial, protocol.TaskControlKind_Cancel, "", false); got != CapsNoteTooMany {
+	if got := st.Note("a", protocol.Capability(1)<<protocol.CapsRequestPendingPerTask, CapsRequestFromDenial, protocol.TaskControlKind_Cancel, "", false); got != CapsNoteTooMany {
 		t.Fatalf("past the per-task bound: outcome %d, want too_many", got)
 	}
 	if _, per := st.Dropped("a"); per != 1 {
@@ -111,7 +112,7 @@ func TestCapsRequestBounds(t *testing.T) {
 
 	st, _ = capsReqStore()
 	task := func(i int) string { return string(rune('A'+i/26)) + string(rune('a'+i%26)) }
-	for i := 0; i < capsRequestMaxEntries; i++ {
+	for i := 0; i < protocol.CapsRequestMaxEntries; i++ {
 		st.Note(task(i), protocol.Capability_Spawn, CapsRequestFromDenial, protocol.TaskControlKind_OpenInteractive, "", false)
 	}
 	if got := st.Note("z", protocol.Capability_Spawn, CapsRequestFromDenial, protocol.TaskControlKind_OpenInteractive, "", false); got != CapsNoteFull {
@@ -125,8 +126,8 @@ func TestCapsRequestBounds(t *testing.T) {
 	if got := st.Note("z", protocol.Capability_Spawn, CapsRequestFromDenial, protocol.TaskControlKind_OpenInteractive, "", false); got != CapsNoteRecorded {
 		t.Fatalf("with a decided entry to evict: outcome %d", got)
 	}
-	if n := len(st.List()); n != capsRequestMaxEntries {
-		t.Fatalf("%d entries, want %d", n, capsRequestMaxEntries)
+	if n := len(st.List()); n != protocol.CapsRequestMaxEntries {
+		t.Fatalf("%d entries, want %d", n, protocol.CapsRequestMaxEntries)
 	}
 }
 
@@ -168,5 +169,62 @@ func TestPermissionDeniedIsRecorded(t *testing.T) {
 	h.denyTaskControl(op, protocol.TaskControlKind_Notify, 4, protocol.Capability_Notify)
 	if n := len(h.CapsRequests.List()); n != 2 {
 		t.Fatalf("%d entries, want 2 (exec_view, resume_exact): %+v", n, h.CapsRequests.List())
+	}
+}
+
+// D11: the file round-trips every field a reader sees, and an entry whose
+// task is gone is dropped on the next read.
+func TestCapsRequestFileRoundTripAndSweep(t *testing.T) {
+	path := t.TempDir() + "/caps_requests.json"
+	st, err := LoadCapsRequestStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Note("a", protocol.Capability_ExecView, CapsRequestFromDenial, protocol.TaskControlKind_AttachSession, "", false)
+	st.Note("a", protocol.Capability_ExecView, CapsRequestFromRequest, 0, "watch it", false)
+	st.Note("b", protocol.Capability_Notify, CapsRequestFromRequest, 0, "", false)
+	st.Decide("b", protocol.Capability_Notify, CapsRequestRejected)
+
+	again, err := LoadCapsRequestStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := capsEntry(t, again, "a", protocol.Capability_ExecView)
+	if e.State != CapsRequestPending || e.Count != 2 || e.Sources != CapsRequestFromDenial|CapsRequestFromRequest ||
+		e.LastKind != protocol.TaskControlKind_AttachSession || e.Reason != "watch it" {
+		t.Fatalf("reloaded %+v", e)
+	}
+	if capsEntry(t, again, "b", protocol.Capability_Notify).State != CapsRequestRejected {
+		t.Fatal("the rejection did not survive the reload")
+	}
+
+	again.SetHooks(func(task string) bool { return task == "a" }, nil)
+	if rows := again.List(); len(rows) != 1 || rows[0].Task != "a" {
+		t.Fatalf("after b was pruned: %+v", rows)
+	}
+	third, err := LoadCapsRequestStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(third.List()); n != 1 {
+		t.Fatalf("the sweep was not written: %d entries", n)
+	}
+}
+
+// A file this server cannot read refuses to start rather than starting empty.
+func TestCapsRequestFileRefusesWhatItCannotRead(t *testing.T) {
+	for name, body := range map[string]string{
+		"version": `{"version":2,"entries":[]}`,
+		"bit":     `{"version":1,"entries":[{"task":"a","bit":"no_such_bit","state":"pending"}]}`,
+		"state":   `{"version":1,"entries":[{"task":"a","bit":"notify","state":"maybe"}]}`,
+		"kind":    `{"version":1,"entries":[{"task":"a","bit":"notify","state":"pending","last_kind":"Nope"}]}`,
+	} {
+		path := t.TempDir() + "/caps_requests.json"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadCapsRequestStore(path); err == nil {
+			t.Errorf("%s: loaded %s", name, body)
+		}
 	}
 }

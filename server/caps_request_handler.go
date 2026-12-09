@@ -1,0 +1,315 @@
+package server
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math/bits"
+	"time"
+
+	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
+	"github.com/on-keyday/agent-harness/topics"
+	"github.com/on-keyday/objtrsf/objproto"
+)
+
+// The three caps-request verbs (docs/superpowers/specs/2026-12-10-caps-request-design.md):
+// a task asks for bits for itself (D8: no bit, its own entries only), a caller
+// lists what it may see, and a decider approves -- a caps set adding the bits
+// (D9) -- or rejects. The refusals that feed the same list are
+// caps_request_record.go.
+
+// capsRequestReasonReadMax bounds the reason stream: the limit at four UTF-8
+// bytes a code point, and the stream's own framing.
+const capsRequestReasonReadMax = protocol.CapsRequestReasonMax*4 + 16
+
+func capsRequestRefusal(st protocol.CapsRequestStatus, format string, args ...any) protocol.CapsRequestResponse {
+	r := protocol.CapsRequestResponse{Status: st}
+	if format != "" {
+		r.SetMessage([]byte(fmt.Sprintf(format, args...)))
+	}
+	return r
+}
+
+func (h *TaskHandler) serveCapsRequest(c *call) {
+	h.handleCapsRequest(callerOf(c), c.Conn(), c.Req())
+}
+
+func (h *TaskHandler) handleCapsRequest(who caller, conn ConnHandle, req *protocol.TaskControlRequest) {
+	kind := req.Header.Kind
+	send := func(r protocol.CapsRequestResponse) {
+		resp := protocol.TaskControlResponse{Kind: kind, RequestId: req.Header.RequestId}
+		switch kind {
+		case protocol.TaskControlKind_CapsRequest:
+			resp.SetCapsRequest(r)
+		case protocol.TaskControlKind_CapsRequestList:
+			resp.SetCapsRequestList(r)
+		case protocol.TaskControlKind_CapsRequestDecide:
+			resp.SetCapsRequestDecide(r)
+		}
+		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+	}
+	if h.CapsRequests == nil {
+		discardPayloadStreams(conn, req)
+		send(capsRequestRefusal(protocol.CapsRequestStatus_InternalError, "this server keeps no caps requests"))
+		return
+	}
+	switch kind {
+	case protocol.TaskControlKind_CapsRequest:
+		r := req.CapsRequest()
+		if r == nil {
+			discardPayloadStreams(conn, req)
+			send(capsRequestRefusal(protocol.CapsRequestStatus_InternalError, "empty request"))
+			return
+		}
+		want, streamID := r.Caps, r.ReasonStreamId
+		if who.IsOperator() || who.Actor().Id == ([16]byte{}) {
+			discardPayloadStreams(conn, req)
+			send(capsRequestRefusal(protocol.CapsRequestStatus_Operator, "the operator holds every bit; only a task asks for one"))
+			return
+		}
+		if streamID == 0 {
+			send(h.capsRequestFile(who, want, ""))
+			return
+		}
+		// Off the receive loop: the stream's frames arrive on the loop this
+		// runs on.
+		go func() {
+			reason, st, msg := readCapsRequestReason(conn, streamID)
+			if st != protocol.CapsRequestStatus_Ok {
+				send(capsRequestRefusal(st, "%s", msg))
+				return
+			}
+			send(h.capsRequestFile(who, want, reason))
+		}()
+	case protocol.TaskControlKind_CapsRequestList:
+		body := h.capsRequestListBody(who)
+		respondWithBody(conn, "caps request list", &body, func(streamID uint64) {
+			send(protocol.CapsRequestResponse{Status: protocol.CapsRequestStatus_Ok, StreamId: streamID})
+		})
+	case protocol.TaskControlKind_CapsRequestDecide:
+		r := req.CapsRequestDecide()
+		if r == nil {
+			send(capsRequestRefusal(protocol.CapsRequestStatus_InternalError, "empty request"))
+			return
+		}
+		h.capsRequestDecide(who, conn, r.TaskId, r.Caps, r.Approve(), send)
+	}
+}
+
+// readCapsRequestReason reads the reason a request named on streamID, bounded,
+// and checks its limit: refused, never cut.
+func readCapsRequestReason(conn ConnHandle, streamID uint64) (string, protocol.CapsRequestStatus, string) {
+	raw, err := readAgentPayloadStream(conn, streamID, capsRequestReasonReadMax)
+	if errors.Is(err, errPayloadTooLarge) {
+		return "", protocol.CapsRequestStatus_BadReason, fmt.Sprintf("the reason stream exceeds %d bytes", capsRequestReasonReadMax)
+	}
+	if err != nil {
+		return "", protocol.CapsRequestStatus_BadReason, "reason stream: " + err.Error()
+	}
+	var b protocol.CapsRequestReason
+	if err := b.DecodeExactCopy(raw); err != nil {
+		return "", protocol.CapsRequestStatus_BadReason, "reason: " + err.Error()
+	}
+	switch st, n := protocol.CheckCapsRequestReason(b.Reason); {
+	case st == protocol.CapsRequestStatus_Ok:
+	case n == 0:
+		return "", st, "the reason is not valid UTF-8"
+	default:
+		return "", st, fmt.Sprintf("the reason is %d code points (at most %d)", n, protocol.CapsRequestReasonMax)
+	}
+	return string(b.Reason), protocol.CapsRequestStatus_Ok, ""
+}
+
+// capsRequestFile is caps_request: one entry per bit the caller lacks.
+func (h *TaskHandler) capsRequestFile(who caller, want protocol.Capability, reason string) protocol.CapsRequestResponse {
+	if want == 0 {
+		return capsRequestRefusal(protocol.CapsRequestStatus_NoBits, "name at least one capability")
+	}
+	var known protocol.Capability
+	for _, b := range authority.Bits(want) {
+		known |= b
+	}
+	if known == 0 {
+		return capsRequestRefusal(protocol.CapsRequestStatus_NoBits, "%#x names no capability this server defines", uint64(want))
+	}
+	want = known
+	missing := want &^ who.Held().Caps()
+	if missing == 0 {
+		return capsRequestRefusal(protocol.CapsRequestStatus_Held, "this task already holds %s", authority.CapsLabel(want))
+	}
+	task := who.Actor()
+	taskHex := hex.EncodeToString(task.Id[:])
+	var recorded, rejected, tooMany, full protocol.Capability
+	for _, b := range authority.Bits(missing) {
+		switch h.CapsRequests.Note(taskHex, b, CapsRequestFromRequest, 0, reason, false) {
+		case CapsNoteRecorded:
+			recorded |= b
+		case CapsNoteRejected:
+			rejected |= b
+		case CapsNoteTooMany:
+			tooMany |= b
+		case CapsNoteFull:
+			full |= b
+		}
+	}
+	resp := protocol.CapsRequestResponse{Status: protocol.CapsRequestStatus_Ok, Bits: recorded}
+	var notes []string
+	if rejected != 0 {
+		notes = append(notes, "rejected by the operator earlier: "+authority.CapsLabel(rejected))
+	}
+	if tooMany != 0 {
+		notes = append(notes, fmt.Sprintf("not recorded, this task already has %d pending: %s", protocol.CapsRequestPendingPerTask, authority.CapsLabel(tooMany)))
+	}
+	if full != 0 {
+		notes = append(notes, "not recorded, the server's list is full: "+authority.CapsLabel(full))
+	}
+	if held := want &^ missing; held != 0 {
+		notes = append(notes, "already held: "+authority.CapsLabel(held))
+	}
+	switch {
+	case tooMany != 0:
+		resp.Status = protocol.CapsRequestStatus_TooMany
+	case full != 0:
+		resp.Status = protocol.CapsRequestStatus_Full
+	case recorded == 0:
+		resp.Status = protocol.CapsRequestStatus_Rejected
+	}
+	if len(notes) > 0 {
+		msg := notes[0]
+		for _, n := range notes[1:] {
+			msg += "; " + n
+		}
+		resp.SetMessage([]byte(msg))
+	}
+	return resp
+}
+
+// capsRequestSees is D8's listing rule: the operator sees every entry; a task
+// its own, and those of the tasks it could caps-set.
+func (h *TaskHandler) capsRequestSees(who caller) func(taskHex string) bool {
+	if who.IsOperator() {
+		return func(string) bool { return true }
+	}
+	actor := who.Actor()
+	self := hex.EncodeToString(actor.Id[:])
+	return func(taskHex string) bool {
+		if taskHex == self {
+			return true
+		}
+		_, ok := who.RequireRegrant(taskHex)
+		return ok
+	}
+}
+
+func (h *TaskHandler) capsRequestListBody(who caller) protocol.CapsRequestListBody {
+	sees := h.capsRequestSees(who)
+	dropped, _ := h.CapsRequests.Dropped("")
+	body := protocol.CapsRequestListBody{Dropped: dropped}
+	seen := map[string]bool{}
+	for _, e := range h.CapsRequests.List() {
+		ok, known := seen[e.Task]
+		if !known {
+			ok = sees(e.Task)
+			seen[e.Task] = ok
+		}
+		if !ok {
+			continue
+		}
+		body.Rows = append(body.Rows, capsRequestRow(e, h.CapsRequests))
+	}
+	body.RowsLen = uint16(len(body.Rows))
+	return body
+}
+
+func capsRequestRow(e CapsRequestEntry, st *CapsRequestStore) protocol.CapsRequestRow {
+	_, perTask := st.Dropped(e.Task)
+	row := protocol.CapsRequestRow{TaskId: taskIDFromHex(e.Task), Bit: e.Bit, EntryState: e.State,
+		Count: e.Count, FirstAt: unixNano(e.FirstAt), LastAt: unixNano(e.LastAt), LastKind: e.LastKind, TaskDropped: perTask}
+	row.SetFromRequest(e.Sources&CapsRequestFromRequest != 0)
+	row.SetFromDenial(e.Sources&CapsRequestFromDenial != 0)
+	row.SetReason([]byte(e.Reason))
+	return row
+}
+
+// capsRequestDecide is caps_request_decide. Out of the caller's caps-set reach
+// answers no_such_task, as caps set answers not_found (R4: no existence oracle).
+func (h *TaskHandler) capsRequestDecide(who caller, conn ConnHandle, task protocol.TaskID, named protocol.Capability, approve bool, send func(protocol.CapsRequestResponse)) {
+	taskHex := hex.EncodeToString(task.Id[:])
+	if !(gateFacts{h}).TaskExists(taskHex) {
+		send(capsRequestRefusal(protocol.CapsRequestStatus_NoSuchTask, "no task %s within your reach", short(taskHex)))
+		return
+	}
+	if _, ok := who.RequireRegrant(taskHex); !ok {
+		send(capsRequestRefusal(protocol.CapsRequestStatus_NoSuchTask, "no task %s within your reach", short(taskHex)))
+		return
+	}
+	decide := h.CapsRequests.Decidable(taskHex, named, approve)
+	if decide == 0 {
+		what := "pending"
+		if named != 0 {
+			what = authority.CapsLabel(named)
+		}
+		send(capsRequestRefusal(protocol.CapsRequestStatus_NothingPending, "task %s has no %s caps request to decide", short(taskHex), what))
+		return
+	}
+	if !approve {
+		changed := h.CapsRequests.Decide(taskHex, decide, CapsRequestRejected)
+		send(protocol.CapsRequestResponse{Status: protocol.CapsRequestStatus_Ok, Bits: changed})
+		return
+	}
+	// The approval is a caps set (D9): the caller's own caps-set path, with
+	// only the caps half written, current caps with the decided bits.
+	sc := &protocol.SetCapsRequest{TaskId: task}
+	var status protocol.SetCapsStatus
+	var msg string
+	after := h.applySetCaps(conn, who.cid, who.Principal, sc, protocol.GrantConditions{}, decide,
+		func(st protocol.SetCapsStatus, _ []string, _ uint32, m string) { status, msg = st, m })
+	if status != protocol.SetCapsStatus_Ok {
+		r := capsRequestRefusal(protocol.CapsRequestStatus_SetCapsRefused, "%s", msg)
+		r.SetCapsStatus = status
+		if msg == "" {
+			r.SetMessage([]byte("caps set refused: " + status.String()))
+		}
+		send(r)
+		return
+	}
+	// finishSetCaps marked the pending entries approved; a rejected one named
+	// explicitly is approved here.
+	h.CapsRequests.Decide(taskHex, decide, CapsRequestApproved)
+	send(protocol.CapsRequestResponse{Status: protocol.CapsRequestStatus_Ok, Bits: decide, CapsAfter: after})
+}
+
+// capsRequestEventVisibleTo is whether the subscriber on cid is told of a
+// change to task's entries: its caps_request_list would show them.
+func (h *TaskHandler) capsRequestEventVisibleTo(cid objproto.ConnectionID, taskHex string) bool {
+	who := caller{gate.Resolve(gateFacts{h}, h.identityOf(cid)), cid}
+	return h.capsRequestSees(who)(taskHex)
+}
+
+// capsRequestPendingCount is a task's pending count for the status event,
+// saturated at the field's width.
+func capsRequestPendingCount(pending protocol.Capability) uint8 {
+	n := bits.OnesCount64(uint64(pending))
+	if n > 255 {
+		n = 255
+	}
+	return uint8(n)
+}
+
+
+// capsRequestChanged publishes a task's entries changing on
+// caps_requests.status, to the subscribers whose list shows that task.
+func (s *Server) capsRequestChanged(taskHex string) {
+	if s.pubsub == nil || s.taskHandler == nil || s.cfg.CapsRequests == nil {
+		return
+	}
+	ev := protocol.CapsRequestStatusEvent{Kind: protocol.StatusEventKind_CapsRequestChanged,
+		TaskId: taskIDFromHex(taskHex), Ts: unixNano(time.Now()),
+		Pending: capsRequestPendingCount(s.cfg.CapsRequests.Pending(taskHex))}
+	s.pubsub.PublishFiltered("server", topics.CapsRequestsStatus(), ev.MustAppend(nil), func(cid objproto.ConnectionID) bool {
+		return s.taskHandler.capsRequestEventVisibleTo(cid, taskHex)
+	})
+}
