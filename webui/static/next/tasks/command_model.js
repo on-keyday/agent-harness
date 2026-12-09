@@ -1,0 +1,87 @@
+// The command screen's model (tasks:H1, IA §8.5 K1-K7): what a pasted text
+// becomes before it runs, the history, and the output split into one block
+// per run. No DOM, no Preact.
+//
+// The verbs themselves are not here: a line runs through the classic
+// runVerbCommand with the kernel's ctx (kernel/command.js), the same dispatch
+// the old page and cmd_test.mjs use.
+
+// K4: the shell constructs this box does not run. A line is a verb and its
+// arguments, not a shell pipeline: `ls | jq` reached ls with "|" and "jq" as
+// arguments (tokenize, cmdline.js:61-84, knows only quotes and backslash).
+const SHELL_OPS = ["|", ">", "<", "&", ";", "$(", "`"];
+
+// shellToken: the first shell construct outside quotes, or "".
+export function shellToken(line) {
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "\\" && quote !== "'") { i++; continue; }
+    if (quote) { if (ch === quote) quote = ""; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    for (const op of SHELL_OPS) if (line.startsWith(op, i)) return op;
+  }
+  return "";
+}
+
+// K1: a leading `harness-cli` is what agents print; the box runs the verb
+// after it.
+export function stripCli(line) {
+  const m = /^\s*harness-cli(\s+|$)/.exec(line);
+  return m ? { line: line.slice(m[0].length).trim(), stripped: true } : { line: line.trim(), stripped: false };
+}
+
+// parsePaste (K3): a pasted text → the commands it holds. A trailing "\" joins
+// a line to the next (a shell continuation); every other line break starts a
+// new command. Blank lines and `#` comment lines are dropped.
+export function parsePaste(text) {
+  const physical = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  const logical = [];
+  let cur = "";
+  for (const raw of physical) {
+    const m = /\\\s*$/.exec(raw);
+    if (m) { cur += raw.slice(0, m.index) + " "; continue; }
+    cur += raw;
+    logical.push(cur);
+    cur = "";
+  }
+  if (cur.trim()) logical.push(cur);
+  const commands = [];
+  for (const l of logical) {
+    if (!l.trim() || /^\s*#/.test(l)) continue;
+    const { line, stripped } = stripCli(l.replace(/\s+/g, " "));
+    if (!line) continue;
+    commands.push({ line, stripped, shell: shellToken(line) });
+  }
+  return commands;
+}
+
+// pushHistory (K5): newest first, no adjacent duplicate, at most max. Kept in
+// memory only: a pasted line may carry a secret, so it is not stored.
+export function pushHistory(history, line, max = 50) {
+  const next = [line, ...history.filter((h) => h !== line)];
+  return next.slice(0, max);
+}
+
+// blocksOf (K7): the command output (kernel/command.js: every run echoes
+// "> <line>" first, an error "error: …") as one block per run. Lines before
+// the first "> " (button results, task events) form a block without a line.
+export function blocksOf(lines) {
+  const blocks = [];
+  let cur = null;
+  for (const l of lines || []) {
+    if (l.startsWith("> ")) {
+      cur = { line: l.slice(2), out: [], error: false };
+      blocks.push(cur);
+      continue;
+    }
+    if (!cur) { cur = { line: "", out: [], error: false }; blocks.push(cur); }
+    if (l.startsWith("error: ")) cur.error = true;
+    cur.out.push(l);
+  }
+  return blocks;
+}
+
+// FOLD_LINES (K7): longer output is folded to its first lines. 20 lines of a
+// 13px monospace (about 16px a line) is about 320px, half a 390x844 screen.
+export const FOLD_LINES = 20;

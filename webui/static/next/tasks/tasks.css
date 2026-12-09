@@ -1,2 +1,200 @@
 /* The tasks unit's CSS (architecture spec §6.2). Every class selector starts
-   with "tasks-"; colours are var(--role) from kit/tokens.css only. */
+   with "tasks-" (or tt- for the classes graph.js makes); colours are
+   var(--role) from kit/tokens.css only. */
+
+/* ---- two panes (IA §9 W1, PROPOSED): list | detail on a wide screen ---- */
+.tasks-screen { min-width: 0; }
+.tasks-screen-wide {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+.tasks-screen-wide .tasks-list-pane {
+  position: sticky;
+  top: 3.6rem;
+  max-height: calc(100dvh - 5rem);
+  overflow: auto;
+}
+.tasks-pick { color: var(--muted); margin: 0.5rem 0; }
+
+/* ---- toolbar ---- */
+.tasks-toolbar { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; min-width: 0; }
+.tasks-toolbar-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
+.tasks-search { flex: 1 1 10rem; min-width: 0; min-height: 2.75rem; }
+.tasks-order { flex: 0 1 auto; min-width: 0; min-height: 2.75rem; }
+.tasks-open-id { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.9em; }
+
+/* ---- the re-sort bar (IA §4.3) ---- */
+.tasks-resort { width: 100%; justify-content: flex-start; margin-bottom: 0.4rem; }
+
+/* ---- groups and rows (IA §4.1): three fixed lines, each clipped ---- */
+.tasks-group-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.4rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.tasks-row {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tasks-row-selected { background: var(--accent); }
+.tasks-row-out { opacity: 0.6; }
+.tasks-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 1.45rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tasks-line > * { flex: 0 0 auto; }
+.tasks-line .tasks-grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tasks-title { font-weight: 600; }
+.tasks-line2 { color: var(--fg); font-size: 0.9em; }
+.tasks-line3 { color: var(--muted); font-size: 0.8em; font-family: ui-monospace, monospace; }
+.tasks-dim { color: var(--muted); font-style: italic; }
+.tasks-agent { color: var(--info); font-size: 0.85em; }
+.tasks-err { color: var(--danger); }
+.tasks-warn { color: var(--status-detached); }
+.tasks-empty { color: var(--muted); padding: 0.5rem; }
+.tasks-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; color: var(--muted); font-size: 0.9em; }
+
+/* ---- detail (IA §5) ---- */
+.tasks-detail { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+.tasks-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; min-width: 0; }
+.tasks-detail-title { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.tasks-id { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
+.tasks-id-text { font-family: ui-monospace, monospace; font-size: 0.85em; color: var(--info); overflow-wrap: anywhere; user-select: all; }
+.tasks-now { color: var(--fg); overflow-wrap: anywhere; }
+.tasks-changed { padding: 0.3rem 0.6rem; border: 1px solid var(--status-detached); border-radius: 4px; background: var(--warn-bg); }
+.tasks-primary { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.4rem; }
+.tasks-primary > * { width: 100%; }
+.tasks-section { border-top: 1px solid var(--border-soft); padding-top: 0.4rem; min-width: 0; }
+.tasks-section-title { margin: 0 0 0.35rem; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.tasks-actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.4rem; }
+.tasks-actions > * { width: 100%; }
+.tasks-agent-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; }
+.tasks-agent-row select { min-height: 2.75rem; }
+.tasks-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.15rem 0.75rem; margin: 0; font-size: 0.85em; }
+.tasks-info-key { color: var(--muted); font-family: ui-monospace, monospace; }
+.tasks-info-val { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tasks-info-toggle { justify-content: flex-start; }
+
+/* ---- tree (IA §4.5) ---- */
+.tasks-tree-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; color: var(--info); font-family: ui-monospace, monospace; font-size: 0.9em; }
+.tasks-tree-bar select { min-height: 2.75rem; max-width: 100%; }
+.tasks-whatif { margin-bottom: 0.5rem; padding: 0.4rem 0.6rem; border: 1px solid var(--info); border-radius: 4px; min-width: 0; }
+.tasks-whatif-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; color: var(--info); }
+.tasks-whatif-diff { margin: 0.3rem 0; font-size: 0.85em; overflow-x: auto; white-space: pre; }
+.tasks-whatif-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.85em; }
+.tasks-whatif-cmd code { overflow-wrap: anywhere; min-width: 0; }
+.tasks-tree-svg-host {
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  padding: 0.4rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.tasks-outline-row { padding-left: calc(0.5rem + var(--tasks-depth, 0) * 1rem); }
+.tasks-mark-act { box-shadow: inset 4px 0 0 var(--info); }
+.tasks-mark-see { box-shadow: inset 4px 0 0 var(--border); }
+.tasks-mark-dim { opacity: 0.4; }
+.tasks-mark-changed { box-shadow: inset 4px 0 0 var(--status-detached); }
+.tasks-mark-holds { box-shadow: inset 4px 0 0 var(--status-detached); }
+.tasks-focus { outline: 2px solid var(--status-detached); outline-offset: -2px; }
+
+/* ---- command (IA §8.5) ---- */
+.tasks-cmd { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.tasks-cmd-blocks { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.tasks-cmd-block { border: 1px solid var(--border-soft); border-radius: 4px; background: var(--surface); min-width: 0; }
+.tasks-cmd-block-error { border-color: var(--danger-border); }
+.tasks-cmd-block-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.2rem 0.2rem 0.2rem 0.5rem; border-bottom: 1px solid var(--border-soft); }
+.tasks-cmd-line { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, monospace; font-size: 0.85em; overflow-wrap: anywhere; }
+.tasks-cmd-out { margin: 0; padding: 0.4rem 0.5rem; font-size: 0.8em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tasks-cmd-input { font-family: ui-monospace, monospace; min-height: 5.5rem; resize: vertical; }
+.tasks-cmd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.tasks-cmd-plan { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 0.85em; overflow-wrap: anywhere; }
+.tasks-cmd-history { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+
+/* ---- graph.js's tree (renderTaskTreeGraph), its rules from the old
+   style.css:2370-2458, 2687-2710. The old hues the roles do not carry are
+   mapped to the nearest role (grant action → info, override → detached,
+   view → running); a role per grant kind is asked of kit. ---- */
+.tasks-tree-svg-host svg { display: block; }
+.tt-edge { fill: none; stroke: var(--border); stroke-width: 1.5; }
+.tt-reach { fill: var(--muted); font-size: 9px; text-anchor: start; }
+.tt-creator-noreach .tt-edge { stroke-dasharray: 3 3; opacity: 0.6; }
+.tt-creator-noreach .tt-reach { opacity: 0.7; }
+.tt-creator:hover .tt-edge { stroke: var(--muted); }
+.tt-creator:hover .tt-reach { fill: var(--fg); }
+.tt-node { cursor: pointer; }
+.tt-dot { stroke: var(--bg); stroke-width: 2; }
+.tt-node:hover .tt-label { fill: var(--fg); font-weight: 700; }
+.tt-label { fill: var(--fg); font-family: ui-monospace, monospace; font-size: 11px; text-anchor: middle; }
+.tt-sub { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+.tt-orphan .tt-dot { stroke-dasharray: 2 2; stroke: var(--status-detached); }
+.tt-orphan .tt-label { fill: var(--status-detached); }
+.tt-repo { fill: var(--info); font-size: 10px; text-anchor: middle; }
+.tt-progress { fill: var(--fg); font-size: 10px; text-anchor: middle; }
+.tt-progress-cleared { fill: var(--muted); font-style: italic; }
+.tt-grant-hit, .tt-edge-hit { fill: none; stroke: transparent; stroke-width: 10; }
+.tt-grant-line { fill: none; stroke-width: 1.5; }
+.tt-grant-action .tt-grant-line { stroke: var(--info); }
+.tt-grant-override .tt-grant-line { stroke: var(--status-detached); stroke-dasharray: 6 3; }
+.tt-grant-view .tt-grant-line { stroke: var(--status-running); stroke-dasharray: 1.5 3; opacity: 0.8; }
+.tt-grant:hover .tt-grant-line { stroke-width: 2.5; }
+.tt-arrow-action { fill: var(--info); }
+.tt-arrow-override { fill: var(--status-detached); }
+.tt-arrow-view { fill: var(--status-running); }
+.tt-grant-label { fill: var(--status-detached); font-size: 9px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3; }
+.tt-global { fill: none; stroke-width: 2; }
+.tt-global-action { stroke: var(--info); }
+.tt-global-override { stroke: var(--status-detached); stroke-dasharray: 4 2; }
+.tt-global-view { stroke: var(--status-running); stroke-dasharray: 1.5 2.5; }
+.tt-offscreen { fill: var(--status-detached); font-size: 9px; text-anchor: start; }
+.tt-legend { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 11px; color: var(--muted); margin-bottom: 0.3rem; }
+.tt-lg { display: inline-flex; align-items: center; gap: 0.3rem; }
+.tt-lg i { display: inline-block; width: 18px; border-top: 2px solid; }
+.tt-lg-action i { border-color: var(--info); }
+.tt-lg-override i { border-top-style: dashed; border-color: var(--status-detached); }
+.tt-lg-view i { border-top-style: dotted; border-color: var(--status-running); }
+.tt-lg b { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--info); }
+.tt-tier { font-size: 10px; font-weight: bold; }
+.tt-tier-strong { fill: var(--danger); }
+.tt-tier-mid { fill: var(--status-detached); }
+.tt-tier-weak { fill: var(--status-running); }
+.tt-node.tt-dim { opacity: 0.35; }
+.tt-holds-ring { fill: none; stroke: var(--status-detached); stroke-width: 2; }
+/* The old page pulsed the node with @keyframes; kernel/structure_test.mjs X1
+   reads an @keyframes block as a selector without a class, so the focus is a
+   wide ring held for the 2s the focus lasts (state.js focusNode). */
+.tt-node.tt-focus .tt-holds-ring, .tt-node.tt-focus .tt-dot { stroke-width: 6; }
+.tt-reach-act { fill: var(--accent); stroke: var(--info); stroke-width: 1.5; }
+.tt-reach-see { fill: none; stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.tt-wider { fill: none; stroke: var(--status-detached); stroke-width: 2; stroke-dasharray: 2 3; }
+.tt-whatif { fill: none; stroke: var(--info); stroke-width: 2.5; }
+.tt-phantom .tt-dot { fill: transparent; stroke: var(--info); stroke-dasharray: 3 2; }
+.tt-phantom .tt-label, .tt-phantom .tt-sub { fill: var(--info); }
+.tt-node.tt-phantom { cursor: default; }
+.tt-creator.tt-phantom .tt-edge { stroke: var(--info); stroke-dasharray: 4 3; }

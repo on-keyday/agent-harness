@@ -1,0 +1,78 @@
+// The creator tree's model (tasks:F1-F4, IA §4.5): the narrow outline, the
+// marks reach / what-if / 権限で強調 put on it, and the reach banner's text.
+// The wide SVG is the classic renderTaskTreeGraph (graph.js); both read the
+// same nodes and the same answers, so the two cannot disagree on what is
+// marked.
+import { capHas } from "../kernel/classic.js";
+
+// The id a spawn what-if's phantom child carries (graph.js WHATIF_PHANTOM,
+// authority.PhantomID).
+export const PHANTOM = "new";
+
+// markOf: the one mark a node carries, in the order graph.js draws them.
+//   reach (harness.reachOf): act / see / dim; a global answer marks nothing
+//     (the banner says global);
+//   what-if: changed;
+//   権限で強調: holds / dim.
+export function markOf(id, task, { reach, reachSel, whatIf, markBit } = {}) {
+  if (reach) {
+    const all = reachSel === "view" ? reach.seeAll : reach.actAll;
+    if (all) return "";
+    if ((reach.act || []).includes(id)) return "act";
+    if (reach.seeAll || (reach.see || []).includes(id)) return "see";
+    return "dim";
+  }
+  if (whatIf) return whatIf.has(id) ? "changed" : "";
+  if (markBit) return task && capHas(task.capsBits, markBit) ? "holds" : "dim";
+  return "";
+}
+
+// outlineRows: the tree as indented rows (IA §4.5, DECIDED U4 = A). Nodes
+// come from the wasm in pre-order (cli.TaskTreeLayout walks BuildTaskTree's
+// rows), so depth alone indents them.
+export function outlineRows(nodes, tasks, opts = {}) {
+  const byId = new Map((tasks || []).map((t) => [t.id, t]));
+  return (nodes || []).map((n) => {
+    const t = byId.get(n.id) || null;
+    return {
+      id: n.id,
+      depth: n.depth || 0,
+      orphan: !!n.orphan,
+      phantom: n.id === PHANTOM,
+      task: t,
+      mark: markOf(n.id, t, opts),
+      focus: n.id === opts.focusId,
+      global: n.global || "",
+      offscreen: n.offscreen || 0,
+    };
+  });
+}
+
+// reachBanner: the line reach mode shows (main.js:691-696), the same words
+// `caps reach` prints.
+export function reachBanner(taskId, sel, reach) {
+  const all = sel === "view" ? reach.seeAll : reach.actAll;
+  const head = `caps reach ${String(taskId).slice(0, 8)} ${sel}: `;
+  if (all) return head + "global (+ tasks you cannot list)";
+  const act = sel === "view" ? "" : `act ${(reach.act || []).length}  `;
+  const see = reach.seeAll ? "see global (+ tasks you cannot list)" : `see ${sel === "view" ? "" : "+"}${(reach.see || []).length}`;
+  return head + act + see;
+}
+
+// reachSelection: the selector's entries (the task's exercised bits, then
+// view and delegate) and the one in force — the first when the chosen one was
+// taken away by a caps set while the mode was on (main.js:685-689).
+export function reachSelection(reach, sel) {
+  const names = ((reach && reach.bits) || []).map((b) => b.name);
+  return { names, sel: names.includes(sel) ? sel : (names[0] || "view") };
+}
+
+// whatIfLines: the diff block of a what-if (main.js:622-630).
+export function whatIfLines(result) {
+  const lines = [];
+  for (const d of (result && result.diffs) || []) {
+    lines.push(`  ${d.head}`);
+    for (const b of d.bits || []) lines.push(`      ${b.line}`);
+  }
+  return lines.length ? lines : ["  nothing changes"];
+}

@@ -1,0 +1,169 @@
+// The creator tree (tasks:F1-F4, IA §4.5, DECIDED U4 = A): on a wide screen
+// the classic SVG (graph.js renderTaskTreeGraph), on a narrow one an indented
+// outline of the same nodes. Reach mode, a what-if and 権限で強調 mark both.
+import { useEffect, useRef } from "preact/hooks";
+import { html } from "../kit/html.js";
+import { Button } from "../kit/button.js";
+import { Badge } from "../kit/badge.js";
+import { writeText } from "../kit/clipboard.js";
+import { pushNotice } from "../kit/notice.js";
+import { useStore, useSlice } from "../kernel/use_store.js";
+import { invoke } from "../kernel/intents.js";
+import { renderTaskTreeGraph } from "../kernel/classic.js";
+import { harness } from "./bridge.js";
+import { uiSlice, setUi } from "./state.js";
+import { outlineRows, reachBanner, reachSelection, whatIfLines, PHANTOM } from "./tree_model.js";
+import { rowModel } from "./list_model.js";
+
+const STATUS_ROLE = {
+  Running: "--status-running",
+  Detached: "--status-detached",
+  Failed: "--status-failed",
+  Succeeded: "--muted",
+  Cancelled: "--muted",
+};
+// statusColor: graph.js asks the caller for a node's fill (its palette is the
+// list's, graph.js:446-449); here it is the role, not a value.
+const statusColor = (status) => `var(${STATUS_ROLE[status] || "--status-other"})`;
+
+const openTask = (id) => { if (id !== PHANTOM) invoke("navigate", "task", id); };
+
+// Esc leaves reach mode / a what-if — unless a dialog is open or the key
+// belongs to a field or a terminal (main.js:725-733).
+function useEscape(active) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const onKey = (e) => {
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      const el = e.target;
+      if (el && el.closest && el.closest("input, textarea, select, [contenteditable], .xterm")) return;
+      setUi({ reach: null, whatIf: null });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [active]);
+}
+
+function MarkSelect({ value }) {
+  const order = harness.capsAuditOrder();
+  return html`<select class="tasks-order" title="ツリー上でこの権限を持つタスクを強調" value=${String(value || 0)}
+      onChange=${(e) => setUi({ markBit: Number(e.currentTarget.value) || 0 })}>
+    <option value="0">権限で強調: なし</option>
+    ${order.map((c) => html`<option key=${c.name} value=${String(c.bit)}>${c.name} (${c.tier})</option>`)}
+  </select>`;
+}
+
+function ReachBar({ reachMode, reach }) {
+  const { names, sel } = reachSelection(reach, reachMode.sel);
+  return html`<div class="tasks-tree-bar" role="status">
+    <select value=${sel} title="caps reach" onChange=${(e) => setUi({ reach: { ...reachMode, sel: e.currentTarget.value } })}>
+      ${names.map((n) => html`<option key=${n} value=${n}>${n}</option>`)}
+    </select>
+    <span>${reachBanner(reachMode.taskId, sel, reach)}</span>
+    <${Button} variant="ghost" size="sm" title="Esc" onClick=${() => setUi({ reach: null })}>✕<//>
+  </div>`;
+}
+
+function WhatIfPanel({ wi }) {
+  const r = wi.result || {};
+  const copy = async () => {
+    const ok = await writeText(r.command || "");
+    pushNotice({ level: ok ? "info" : "warn", text: ok ? "コピーした(送信はしない)" : "copy failed" });
+  };
+  return html`<div class="tasks-whatif" role="status">
+    <div class="tasks-whatif-head">
+      <span>プレビュー: ${wi.what || "caps what-if"}(未送信)</span>
+      ${wi.reopen ? html`<${Button} size="sm" title="入力したままのダイアログを開き直す" onClick=${() => wi.reopen()}>↩ ダイアログに戻る<//>` : null}
+      <${Button} variant="ghost" size="sm" title="Esc" onClick=${() => setUi({ whatIf: null })}>✕<//>
+    </div>
+    ${r.error
+      ? html`<div class="tasks-err">${r.error}</div>`
+      : html`<pre class="tasks-whatif-diff">${whatIfLines(r).join("\n")}</pre>
+        ${(r.diffs || []).length ? html`<div class="tasks-whatif-cmd">
+          <span>${r.runBy ? `command (run by ${r.runBy.slice(0, 8)}):` : "command:"}</span>
+          <code>${r.command}</code>
+          <${Button} size="sm" title="コピー(送信はしない)" onClick=${copy}>📋 コピー<//>
+        </div>` : null}`}
+  </div>`;
+}
+
+// The wide tree: graph.js draws into a div Preact gives no children to
+// (architecture spec §16: the renderer and Preact must not share a node).
+// graph.js finds its host by id (graph.js:244).
+function SvgTree({ snap, opts }) {
+  const host = useRef(null);
+  useEffect(() => {
+    renderTaskTreeGraph(snap.taskTree || [], snap.grantEdges || [], snap.tasks || [], statusColor, openTask, opts);
+    if (opts.focusId && host.current) {
+      const node = host.current.querySelector(`.tt-node[data-task-id="${opts.focusId}"]`);
+      if (node) node.scrollIntoView({ block: "center", inline: "center" });
+    }
+  });
+  return html`<div id="task-tree-graph" class="tasks-tree-svg-host" ref=${host} aria-label="Task creator tree"></div>`;
+}
+
+function OutlineTree({ snap, opts }) {
+  const nowMs = Date.now();
+  const rows = outlineRows(snap.taskTree, snap.tasks, opts);
+  useEffect(() => {
+    if (!opts.focusId) return;
+    const el = document.querySelector(`[data-tree-id="${opts.focusId}"]`);
+    if (el) el.scrollIntoView({ block: "center" });
+  });
+  if (!rows.length) return html`<p class="tasks-empty">(no tasks)</p>`;
+  return html`<div class="tasks-outline">
+    ${rows.map((n) => {
+      const r = n.task ? rowModel(n.task, nowMs) : null;
+      const cls = `tasks-row tasks-outline-row${n.mark ? ` tasks-mark-${n.mark}` : ""}${n.focus ? " tasks-focus" : ""}`;
+      return html`<button type="button" key=${n.id} class=${cls} data-tree-id=${n.id} style=${`--tasks-depth:${n.depth}`}
+          onClick=${() => openTask(n.id)} disabled=${n.phantom}>
+        <div class="tasks-line">
+          ${n.depth ? html`<span aria-hidden="true">└</span>` : null}
+          ${r ? html`<${Badge} tone=${r.status}>${r.status}<//>` : html`<${Badge} tone="info">${n.phantom ? "spawn される子" : "(gone)"}<//>`}
+          ${r && r.lifecycle ? html`<${Badge} tone=${r.lifecycle.tone}>${r.lifecycle.text}<//>` : null}
+          <span class="tasks-title tasks-grow">${n.orphan ? "† " : ""}${r ? r.title : ""}</span>
+          ${n.mark ? html`<${Badge} tone=${n.mark === "dim" ? "muted" : "info"}>${n.mark}<//>` : null}
+        </div>
+        <div class="tasks-line tasks-line3">
+          <span>${n.id.slice(0, 8)}</span>
+          ${r && r.agent ? html`<span class="tasks-agent">${r.agent}</span>` : null}
+          ${n.global ? html`<span class="tasks-warn">global ${n.global}</span>` : null}
+          ${n.offscreen ? html`<span class="tasks-warn">+${n.offscreen} 一覧外</span>` : null}
+        </div>
+      </button>`;
+    })}
+  </div>`;
+}
+
+// TreePanel: the controls and the tree. narrow picks the outline.
+export function TreePanel({ narrow }) {
+  const snap = useStore((s) => s.snap);
+  const ui = useSlice(uiSlice);
+  useEscape(!!(ui.reach || ui.whatIf));
+  if (!snap) return html`<p class="tasks-empty">読み込み中…</p>`;
+  let reach = null;
+  if (ui.reach) {
+    if (!(snap.tasks || []).some((t) => t.id === ui.reach.taskId)) {
+      // A task that left the listing has no reach to draw (main.js:559-564).
+      queueMicrotask(() => setUi({ reach: null }));
+    } else {
+      reach = harness.reachOf(ui.reach);
+    }
+  }
+  const wi = ui.whatIf && ui.whatIf.result;
+  const opts = {
+    markBit: reach || wi ? 0 : ui.markBit,
+    focusId: ui.focusId,
+    reach,
+    reachSel: ui.reach && reachSelection(reach, ui.reach.sel).sel,
+    whatIf: wi && !wi.error ? new Set((wi.diffs || []).map((d) => d.id)) : null,
+  };
+  const nodes = wi && wi.tree ? wi.tree : snap.taskTree;
+  const view = { ...snap, taskTree: nodes, grantEdges: (wi && wi.grantEdges) || snap.grantEdges };
+  return html`<div class="tasks-tree">
+    ${!reach && !wi ? html`<div class="tasks-tree-bar"><${MarkSelect} value=${ui.markBit} /></div>` : null}
+    ${reach ? html`<${ReachBar} reachMode=${ui.reach} reach=${reach} />` : null}
+    ${ui.whatIf ? html`<${WhatIfPanel} wi=${ui.whatIf} />` : null}
+    ${narrow ? html`<${OutlineTree} snap=${view} opts=${opts} />` : html`<${SvgTree} snap=${view} opts=${opts} />`}
+  </div>`;
+}

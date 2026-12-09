@@ -1,10 +1,16 @@
 // The tasks unit's wasm bridge declaration (architecture spec §4.4): every
 // bridge function this unit calls, by name. A call to harness.<name> not
 // listed here fails kernel/structure_test.mjs (B2); a name the bridge does
-// not export fails it too (B1). Seeded from the inventories; the unit's
-// owner edits it to match the code.
+// not export fails it too (B1).
+//
+//   orderTasks      the list's order and groups (cli.OrderTasks)
+//   reachOf         reach mode (tasks:F3, C26)
+//   capsAuditOrder  権限で強調's selector (tasks:F2)
+//   cancel          ✕ Cancel (tasks:C35)
+//   progressClear   🧹 進捗を消す (tasks:C12)
+//   sessionMode     ⇄ foreground / background (tasks:C13, C14)
 import { bridgeFor } from "../kernel/bridge.js";
 
 export const harness = bridgeFor("tasks", [
-  "orderTasks", "reachOf", "whatIf", "capsAuditOrder", "cancel", "progressClear",
+  "orderTasks", "reachOf", "capsAuditOrder", "cancel", "progressClear", "sessionMode",
 ]);
