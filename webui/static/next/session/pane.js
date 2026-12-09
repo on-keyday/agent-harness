@@ -37,7 +37,7 @@ import {
 } from "./pane_model.js";
 import { isStreamKind } from "./terminal_model.js";
 import { observable, useObservable } from "./state.js";
-import { reattach, openChatFor, report, createMods, TouchKeys } from "./terminal.js";
+import { reattach, openChatFor, createMods, TouchKeys } from "./terminal.js";
 import { openStreamCell, StreamPanel } from "./stream.js";
 import { openWatch } from "./watch.js";
 
@@ -354,8 +354,10 @@ function PreviewBody({ taskId }) {
       ${crop && !st.follow ? html`<${Button} class="session-icon-btn" title="左下に戻して追従" onClick=${() => refollow(p)}>⤓<//>` : null}
       <${Button} onClick=${() => { close(); reattach(taskId); }}>↪ Reattach<//>
     </div>
-    <${PaneView} p=${p} crop=${crop} />
-    <${TouchKeys} mods=${mods} send=${(seq) => paneInput(p, seq)} getTerm=${() => p.term} />
+    <div class="session-preview">
+      <${PaneView} p=${p} crop=${crop} />
+      <${TouchKeys} mods=${mods} send=${(seq) => paneInput(p, seq)} getTerm=${() => p.term} />
+    </div>
   <//>`;
 }
 

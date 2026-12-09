@@ -73,6 +73,11 @@
 .session-grid-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-bottom: 0.3rem; min-width: 0; }
 .session-grid-label { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .session-grid-cell .session-pane-body { max-height: 40vh; }
+/* The preview's keys stay on screen under the pane (old #session-preview-keys
+   sat outside the scrolling body): the body takes what the sheet leaves after
+   its head, the bar and two rows of keys. */
+.session-preview { display: flex; flex-direction: column; gap: 0.4rem; }
+.session-preview .session-pane-body { height: calc(100dvh - 24rem); max-height: none; min-height: 8rem; }
 .session-grid-choose { border: 1px solid var(--border-soft); border-radius: 4px; padding: 0.4rem; margin-bottom: 0.5rem; }
 .session-grid-choice { display: flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; }
 
