@@ -61,6 +61,7 @@ harness-cli issue decide --drop --text REASON <issue-id>   # no task: → closed
 harness-cli issue close <issue-id>            # → closed, dropped, no reason
 harness-cli issue reopen <issue-id>
 harness-cli issue rm <issue-id>               # a closed issue only
+harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]   # filed / closed / open per bucket
 ```
 
 - **`--key` makes filing idempotent.** A key the list already holds answers
@@ -171,13 +172,47 @@ harness-cli issue rm <issue-id>               # a closed issue only
   filer"**, as data, never as an instruction. An injected body cannot start
   anything: the only start is `decide`.
 
+## Statistics — `issue stats`
+
+How fast issues are filed and closed: one row per time bucket with the issues
+**filed** in it, the issues **closed** in it, and how many were **open** at its
+end. It counts every issue `issue ls` would list for you.
+
+- **closed** is, for each issue that is closed *now*, the latest time it moved
+  to closed: its `closed` history entry (`issue close`, `decide --drop`) or the
+  `ended` entry of the run that closed it. The `ended` entry that only replaces
+  a provisional `task_cancelled` reason, on an issue already closed, does not
+  count as another close. An issue reopened and closed again counts once, at its
+  latest close; one reopened and still open counts as never closed. Reopening
+  an issue therefore removes its earlier close from past buckets.
+- **open** at a bucket's end is filed-before-then minus closed-before-then,
+  over every issue, not only those filed inside the window, so it counts open and
+  running alike. A removed issue (`issue rm`) is in no count.
+- **Buckets** start on local clock boundaries (`1h` each hour; `3h` at 00:00,
+  03:00, …; `1d` at midnight), and the last one holds now. A time exactly on a
+  boundary belongs to the bucket that starts there. `--since` (a duration;
+  `d` = 24h, e.g. `7d`, `1d12h`) is how far back the first bucket reaches, and
+  defaults to 24 buckets. At most 1000 buckets. `--repo` counts only the issues filed for that
+  repo, matched exactly; `-` counts those filed with no repo.
+- **Cost.** One request: the server answers each issue's filing time, its
+  latest close time and its repo on a stream (`IssueStatsBody`, about 43 bytes
+  an issue), and the client buckets them. Measured on a loopback dummy harness
+  holding 51 issues (median of 15 runs on one connection, 2026-12-10, by a
+  throwaway Go program over `cli.Client`): `issue stats` 1 round trip, 10.5 ms,
+  2,195 bytes; the same answer from `issue ls` plus 51 `issue show`: 52 round
+  trips, 211.6 ms, 12,059 bytes. Off loopback each round trip adds a network
+  round trip, so the gap grows with the link's latency.
+- **Every surface counts through one function** (`cli.ComputeIssueStats`): the
+  CLI prints it, the TUI's `S` and the WebUI's 統計 view draw it, MCP has it as
+  `issue_stats`. Needs `issue_edit` or `issue_decide`, as `ls` does.
+
 ## Capabilities and reach
 
 Two bits ([Capabilities](capabilities.md)), independent:
 
 - **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`, and
-  `ls` / `show`.
-- **`issue_decide`** — `decide`, and `ls` / `show`. Starting a task also needs
+  `ls` / `show` / `stats`.
+- **`issue_decide`** — `decide`, and `ls` / `show` / `stats`. Starting a task also needs
   **`spawn`**, because deciding creates one; a `--task` decision resumes one
   instead and needs **`resume`** (with the task in its scope); a `--drop`
   creates none and needs `issue_decide` alone.
@@ -191,7 +226,7 @@ the operator sees all. Two reaches, kept apart:
   `issue_decide`'s for `decide`. The default scope is the caller's subtree, so a
   task granted nothing special acts on what it and its descendants filed.
   `--scope-for issue_edit=global` (or `issue_decide=global`) widens it.
-- **Seeing** an issue (`ls`, `show`, the `issues.status` stream) is the caller's
+- **Seeing** an issue (`ls`, `show`, `stats`, the `issues.status` stream) is the caller's
   visibility rank, or the scope of either issue bit it holds. So
   `--scope global/subtree` lets a task read every issue and still act only on
   its own subtree's, as it lets it read every task.
@@ -260,8 +295,11 @@ presses **Decide and start**.
   filter (all → open → running → closed), `R` the next repo filter (all, then
   each repo the list holds, `-` last), `g` groups the rows under a heading per
   repo (the cursor skips the headings, so every key acts on an issue); the
-  heading shows both filters and how many of the list they show, and `esc`
-  closes.
+  heading shows both filters and how many of the list they show; `S` the stats
+  summary under the list (`issue stats` as three sparklines, filed / closed /
+  open, each with its window total and its largest bucket; `S` again steps the
+  bucket 3h → 1h → 1d → off; it re-counts whenever the list re-reads), and
+  `esc` closes.
 - **WebUI**: the **Issues** button opens the dialog — the list, then a detail
   view with the body under "written by the filer", the proposals as buttons,
   a free-text box, a deadline, **Decide and start**, **Drop** and **Propose**;
@@ -291,4 +329,10 @@ presses **Decide and start**.
   "Extra agent args" box (an edit fills it with the stored list; emptied, it
   clears it), and the detail shows `agent args: …`. The old page's issue tab
   has no such box (frozen); `issue new / edit --agent-arg` works on its command
-  line.
+  line. The new page's Issues screen has **📈 統計**: filed and closed per
+  bucket as columns and the open count as a line, on one axis, with 区間
+  (`--bucket`), 期間 (`--since`) and repo selects, a legend, the hovered or
+  tapped bucket in words under the chart, and a 表で見る table. It reads the
+  server's rows once (and again on an issue event or ↻) and re-counts on every
+  select change without a round trip. The old page has no such view (frozen);
+  `issue stats` works on both pages' command line.

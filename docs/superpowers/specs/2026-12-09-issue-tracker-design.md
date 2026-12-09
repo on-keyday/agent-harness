@@ -51,8 +51,9 @@ Each line names the use case it forbids, so the operator can reverse it cheaply.
 - **No labels, priority, assignee, comment thread.** One operator, one decision.
 - **No server-side import from GitHub or Jira.** A watcher schedule does it
   (it files with `issue new --key <url>`, D9). The server holds no connector.
-- **No aggregate charts** (ledger's cumulative flow). Each issue keeps its own
-  history list (D10); a chart over many issues is a later change.
+- ~~**No aggregate charts** (ledger's cumulative flow). Each issue keeps its own
+  history list (D10); a chart over many issues is a later change.~~ Replaced by
+  Amendment 10 (operator, 2026-12-10): `issue stats` and the WebUI's 統計 view.
 - **Does not replace `docs/backlog.md`.** That file records follow-ups of the
   codebase for people reading the repo; issues are operational work items.
 
@@ -972,6 +973,153 @@ prefix, group order with no-repo last), `cli/issue_test.go`
 `TestIssueLsRenderRepoAndGroup` (text, `--repo`, the empty note, grouped JSON),
 `tui/issues_test.go` `TestIssuesRepoFilterAndGrouping`,
 `next/manage/issues_model_test.mjs`.
+
+## Amendment — 2026-12-10 (10): `issue stats`, filed / closed / open over time
+
+**Replaces:** the Non-goal "No aggregate charts (ledger's cumulative flow) …
+a chart over many issues is a later change". This is that change.
+
+**The use that was missing:** issue `1e7845d4`, filed by the operator. The
+operator wants the rate at which issues are filed and closed, on the CLI and in
+the new WebUI. Counting it by hand took `issue ls --json` plus one `issue show
+--json` per issue (51 on the day it was filed), because the list carries no
+history.
+
+**Decided by the operator (2026-12-10, the decision on that issue):**
+
+- `issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]`: per
+  bucket, filed, closed, and the open count at its end, from every issue's
+  history.
+- **closed = the latest closed / ended-that-closed time of each currently
+  closed issue**, stated in `--help`.
+- Computed server side if the list can carry histories cheaply, else by looping
+  `issue show`; the 51-issue case measured and its cost stated.
+- New WebUI: a 統計 view reached from the Issues screen — filed and closed as
+  columns, the open count as a line, hand-drawn SVG from `kit/` (no chart
+  library), bucket and since selects, an empty state, usable at 390px.
+- TUI: a text sparkline summary under the issues modal, on a key beside `s`.
+- A pure model with node tests (bucket edges, reopen, empty); `docs/issues.md`,
+  the TUI help, MCP `issue_stats`, this amendment. The issue-list functions issue
+  `0efa6051` changes are not edited.
+
+**Claude's details, each cheap to reverse:**
+
+- *Server side, as a new kind.* `TaskControlKind.issue_stats` (appended) with
+  `IssueStatsRequest` (no fields) answers `IssueResponse` with a stream carrying
+  `IssueStatsBody`: per issue the caller sees (ls's reach,
+  `issueReadReacher`), its id, state, `created_at`, `closed_at` and repo.
+  `closed_at` is computed by the server from the history
+  (`server/issue_stats.go` `issueClosedAt`), so the definition lives in one
+  place. Not an extension of `IssueListRequest` / `IssueRow`: `IssueRow` is
+  embedded first in `IssueDetail`, so a field appended to it moves every later
+  `show` field, and the list path is what `0efa6051` edits. Gated as `ls`
+  (`ClauseIssueRead`: `issue_edit` or `issue_decide`), routed `gate.Listing()`.
+- *The closed definition, mechanically.* The move to closed is the first
+  `closed` or `ended` entry after the last `reopened` (an issue leaves closed
+  only by reopen, so every later entry in that stretch is not a move). That
+  excludes the second `ended` that replaces a provisional `task_cancelled`
+  reason (Amendment 1's D18 note). A history trimmed past that entry (50 kept)
+  falls back to `edited_at`, which every close writes.
+- *Open* is filed-before-the-bucket's-end minus closed-before-it, over every
+  issue (not only those filed inside the window), so `open` and `running` both
+  count. The operator's hand count separated `open` (28) from `running`; this
+  count does not, and says so in its help.
+- *Bucketing is the client's, in one Go function* (`cli.ComputeIssueStats`), as
+  `ls --state` filters on the client: the CLI prints it, the TUI and MCP call it,
+  and the WebUI calls it through the wasm (`harness.issueStatsCompute`). Buckets
+  start on the local clock (1h each hour; 3h at 00, 03, …; 1d at midnight), a
+  time on a boundary belongs to the bucket starting there, the last bucket
+  holds now. Default window 24 buckets; at most 1000 (refused past that by the
+  grammar). `--since` takes Go durations plus a `d` unit (`verb`'s
+  `parseDaysDuration`, as `credential --ttl`). `--repo` is matched exactly and
+  `-` means no repo — the same reading `0efa6051` gives `issue ls --repo`, but
+  written independently here (`cli.IssueStatsRepoWord`), to be merged into its
+  helper once both have landed.
+- *The node tests and the "pure model".* The operator asked for a pure model
+  with node tests of bucket edges, reopen and empty. Writing the bucketing again
+  in JS would be a second implementation of `ComputeIssueStats`, so the counting
+  stays in Go and the node tests drive it through the real wasm
+  (`webui/static/issue_stats_test.mjs`, loaded by `harness_env.mjs`). The JS
+  models that are pure JS — the chart's geometry (`next/kit/chart_model.js`)
+  and the view's layout (`next/manage/issue_stats_model.js`) — have their own
+  node tests. "Reopen" is tested where its meaning is decided: the server's
+  `closed_at` (`server/issue_stats_test.go`) and, through the wasm, that a row
+  with no close time is never counted closed.
+- *The WebUI view* (`next/manage/issue_stats.js`, view `issuestats`, back to
+  Issues): reads the rows once (`harness.issueStatsRows`; again on an issue
+  event or ↻) and re-counts on every select change with no round trip. Selects:
+  区間 (`--bucket`, the choices the wasm reports), 期間 (`--since` presets: the
+  default, 12h, 1d, 3d, 7d, 14d, 30d), repo (the rows' repos). One y axis for all
+  three series (they all count issues). Colours: three new tokens `--chart-1..3`
+  in `kit/tokens.css`, the dataviz reference palette's dark slots 1–3, run
+  through its validator against `--bg` (worst adjacent CVD ΔE 12.8,
+  normal-vision 27.4, contrast ≥ 3:1). The hovered or tapped band is shaded and
+  described under the chart, every band has an SVG `<title>`, and 表で見る is
+  the table view. The chart is a kit component (`ColumnLineChart`), not a
+  manage-only one, so another view can reuse it.
+- *TUI.* `S` in the issues modal (beside `s`): off → 3h → 1h → 1d → off. A box
+  under the modal with three sparklines (`cli.IssueStatsSparkline`, eight block
+  heights, each line scaled to its own largest bucket, which is printed beside
+  it with the window total). It re-counts whenever the list re-reads (on `Y`
+  and on every issue event). `issue stats` on the TUI command line prints the
+  CLI's table.
+- *Cost, measured* on a loopback dummy harness holding 51 issues (2026-12-10,
+  one connection, median of 15 runs, a throwaway Go program over `cli.Client`
+  that was not committed): `issue stats` — 1 round trip, 10.5 ms, 2,195 bytes
+  on the stream; `issue ls` + 51 × `issue show` — 52 round trips, 211.6 ms,
+  12,059 bytes. Off loopback each extra round trip costs a network round trip.
+
+**Surface walk** (`surface-parity-checklist` 1–39 for the new verb; S1–S6 do not
+fire: no agent preset, argv, credentials or launch environment changes):
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1, 2 | done | One row in `cli/verb/table.go` (`issue stats`), its grammar in `cli/verb/issue_stats.go` (`IssueStatsBucket`, `ParseIssueStatsSince`, `issueStatsValidate` for the 1000-bucket bound). CLI, TUI and WebUI command lines, wasm and MCP parse from it. |
+| 3 | done | Items 4–6. |
+| 4 | done | `S` in `inIssuesModal` (`tui/issues.go`), the modal's key line, and the `Y` row's long help in `tui/keys.go`. |
+| 5 | n/a | No picker or form: the panel has no input but `S`. |
+| 6, 34a | done / omitted | New page: the 統計 view with three `<select>`s, as the other manage screens' selects, reached by **📈 統計** on the Issues screen. Old page: omitted (frozen while both pages run); `issue stats` on its command line. |
+| 7 | done | `WebUIDispatch{Fn: "issueStats"}`; `cmdline.js` `case "stats"`. |
+| 8 | done | `cmd/harness-webui-wasm/issue_stats.go`: `issueStats(tokens)`, `issueStatsRows()`, `issueStatsCompute(rows, tokens, nowMs)`; tokens parsed by `verb.ParseCmdIssueStats(verb.WebUI, …)`. |
+| 9, 26 | n/a | Not authority. |
+| 10, 29, 30 | done | The result is the table itself (heading names bucket, window, repo, `N of M issues`); TUI cmdline to `a.cmdresult`, WebUI command line to its output. |
+| 11–14, 16–21, 18a | n/a | No task or runner field. |
+| 15 | done | `cli/verb/caps.go`: `issue_edit` and `issue_decide` name `issue ls / show / stats` (the `issue_decide` text did not name ls / show before). |
+| 22, 23 | n/a | No dialog prefill; the wasm answers raw numbers and ns strings, not labels. |
+| 24, 25, 33 | done | One path. An unknown `--bucket` or a bad `--since` is refused with the grammar's words; a window over 1000 buckets is refused, not cut (a caller that builds the action itself is clamped to the newest 1000 buckets). |
+| 27, 28a | done | One request build (`Client.IssueStatsRows`) and one count (`ComputeIssueStats`) for every surface. |
+| 28 | n/a | Nothing persisted; `closed_at` is derived from the stored history. |
+| 31 | done | Every bucket prints its zeros; the text and JSON always carry every bucket; the TUI prints `max 0`. |
+| 32 | done | The browser serializes its selects to tokens (`issueStatsTokens`); Go parses and counts. |
+| 34 | n/a | No table whose column set varies. |
+| 35, 36, 37 | done | `docs/issues.md`, `docs/tui.md`, `README.md`'s docs table; the three `supervising-workers` copies; this amendment. |
+| 38 | n/a | No live screen rendering. |
+| 39 | done | The operator's decision, line by line: the verb and its flags, the closed definition in `--help`, server side + the measured cost, the 統計 view (columns, line, kit SVG, selects, empty state, 390px), the TUI sparklines on `S`, the node tests (through the wasm, as above), docs, TUI help, MCP, this amendment; `0efa6051`'s list functions untouched. |
+
+Driven on `scripts/dummy-harness.sh --agent fake --known-psk` (2026-12-10) with
+51 issues, 21 closed, one reopened and closed again and one reopened and left
+open:
+
+- CLI: `issue stats` → 51 filed, 20 closed, 31 open (the reopened-and-open one
+  is not closed); `--bucket 1h --since 2h --repo /src/lib` → 17 of 51;
+  `--bucket 2h` refused, exit 1; `--json` carries every bucket.
+- TUI (`harness-tui` in tmux, real keys): `Y`, `S` drew the box under the modal;
+  `S` stepped 1h, 1d, off. At 80×24 the box fits vertically; the modal's own
+  key line was already wider than 80 cells before `S stats` was added to it.
+- WebUI new page (Playwright, 390×844 and 1280×800), with the issues' times
+  spread over three days in the dummy's `issues.json`: the chart, the selects
+  (1h, 3d, `/src/lib`), a tapped band's caption, the table view, the command
+  line's `issue stats`, the empty state after every issue was removed, and a
+  live re-count when an issue was filed while the view was open; no
+  horizontal overflow at 390px, no console errors.
+
+**Tests:** `server/issue_stats_test.go` (the closed definition entry by entry,
+the stream within reach), `server/issue_handler_test.go` (the denial without a
+bit), `authority/need_test.go`, `cli/issue_stats_test.go` (local-clock buckets
+in JST, edges, open over every issue, reopen, empty, repo, grammar and bound,
+argv → server → JSON), `tui/issue_stats_test.go`,
+`webui/static/issue_stats_test.mjs` (the real counting through the wasm),
+`next/kit/chart_model_test.mjs`, `next/manage/issue_stats_model_test.mjs`.
 
 ## Surface audit
 

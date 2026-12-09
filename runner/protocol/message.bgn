@@ -983,7 +983,7 @@ enum TaskControlKind:
     caps_request_list       # appended: the entries the caller may see, on a stream; no bit
     caps_request_decide     # appended: approve or reject a task's entries; as set_caps
     # Issue statistics (docs/superpowers/specs/2026-12-09-issue-tracker-design.md,
-    # Amendment 9): every issue the caller sees, with the time each was filed
+    # Amendment 10): every issue the caller sees, with the time each was filed
     # and the time each closed issue last closed, on a stream; as issue_list.
     issue_stats             # appended: per-issue filed / closed times on a stream
 
@@ -7463,7 +7463,7 @@ format IssueDetail:
     # when it has none.
     agent_args :AgentArgs
 
-# `issue stats` (Amendment 9): the request names nothing; the server answers
+# `issue stats` (Amendment 10): the request names nothing; the server answers
 # IssueResponse with stream_id set, and the stream carries an IssueStatsBody.
 # Bucketing, --since and --repo are the client's, as ls's --state is.
 format IssueStatsRequest:

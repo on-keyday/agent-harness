@@ -7,7 +7,7 @@ import (
 )
 
 // `issue stats` (docs/superpowers/specs/2026-12-09-issue-tracker-design.md,
-// Amendment 9): one row per issue the caller sees, with when it was filed and,
+// Amendment 10): one row per issue the caller sees, with when it was filed and,
 // for a closed one, when it last closed. Bucketing, --since and --repo are the
 // client's (cli/issue_stats.go), as `issue ls --state` filters on the client.
 

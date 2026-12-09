@@ -7,7 +7,7 @@ import (
 )
 
 // `issue stats` (docs/superpowers/specs/2026-12-09-issue-tracker-design.md,
-// Amendment 9): its bucket size and --since grammar. The counting is
+// Amendment 10): its bucket size and --since grammar. The counting is
 // cli.ComputeIssueStats; the CLI, the TUI's S summary, the WebUI's 統計 view
 // and MCP all reach it through this action.
 

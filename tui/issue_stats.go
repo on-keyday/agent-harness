@@ -13,7 +13,7 @@ import (
 )
 
 // IssueStatsModel is the issues modal's S summary
-// (docs/superpowers/specs/2026-12-09-issue-tracker-design.md, Amendment 9):
+// (docs/superpowers/specs/2026-12-09-issue-tracker-design.md, Amendment 10):
 // `issue stats` with its default window drawn as three sparklines — filed,
 // closed and open per bucket — under the list. S steps it off → 3h → 1h → 1d
 // → off, as s steps the state filter. The counting is cli.ComputeIssueStats,

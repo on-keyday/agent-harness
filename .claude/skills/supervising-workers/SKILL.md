@@ -828,6 +828,8 @@ harness-cli issue show <issue-id>        # state, proposals, decision, tasks, hi
 harness-cli issue edit --body "..." <issue-id>        # only while open
 harness-cli issue propose --text "..." <issue-id>     # at most 8
 harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoes
+harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
+                                         # filed / closed / open per time bucket
 ```
 
 - **Needs `issue_edit`** (`whoami` first). `issue decide` needs `issue_decide`

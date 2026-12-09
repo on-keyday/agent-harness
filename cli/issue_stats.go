@@ -14,7 +14,7 @@ import (
 )
 
 // `issue stats` (docs/superpowers/specs/2026-12-09-issue-tracker-design.md,
-// Amendment 9). The server answers one row per issue the caller sees, with
+// Amendment 10). The server answers one row per issue the caller sees, with
 // its filing time and the time it last closed (server/issue_stats.go defines
 // that); ComputeIssueStats is the ONE place the rows become buckets. The CLI,
 // the TUI's S summary, the WebUI's 統計 view (through the wasm bridge) and MCP

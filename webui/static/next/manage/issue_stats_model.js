@@ -1,4 +1,4 @@
-// The 統計 view's model (issue-tracker spec, Amendment 9): what the selects
+// The 統計 view's model (issue-tracker spec, Amendment 10): what the selects
 // send and what the chart draws. The counting is NOT here: the selects become
 // `issue stats` tokens, and harness.issueStatsCompute (cli.ComputeIssueStats
 // in Go, the function the CLI prints from) turns the server's rows into
@@ -7,7 +7,7 @@
 // The --since presets the select offers ("" = the verb's default, 24
 // buckets). Each is parsed by the verb's grammar, not here.
 export const ISSUE_STATS_SINCE = [
-  { value: "", label: "既定(24 区間)" },
+  { value: "", label: "既定" }, // 24 buckets (verb.IssueStatsDefaultBuckets)
   { value: "12h", label: "12 時間" },
   { value: "1d", label: "1 日" },
   { value: "3d", label: "3 日" },

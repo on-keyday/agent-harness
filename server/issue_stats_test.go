@@ -18,7 +18,7 @@ func hist(kinds ...any) []IssueHistoryEntry {
 }
 
 // TestIssueClosedAtIsTheLatestMoveToClosed: the definition `issue stats`
-// counts a close by (Amendment 9), entry kind by entry kind.
+// counts a close by (Amendment 10), entry kind by entry kind.
 func TestIssueClosedAtIsTheLatestMoveToClosed(t *testing.T) {
 	const (
 		filed    = protocol.IssueHistoryKind_Filed

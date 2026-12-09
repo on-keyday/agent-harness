@@ -4886,3 +4886,17 @@ missed:  none by the walk. Found by DRIVING: the wide nav badge, absolutely
          positioned on the icon, covered the label; and C2's bitwise regex reads
          `&& capsReq` as a mask operation (renamed the variable, not the rule).
 
+
+### 2026-12-10 — `issue stats` (filed / closed / open per time bucket; TUI `S`, WebUI 統計)
+
+A new verb with a new wire kind, walked at the end; verdicts in the issue-tracker
+spec's Amendment 10. S1–S6 did not fire.
+done:    1, 2, 3, 4, 6, 7, 8, 10, 15, 24, 25, 27, 28a, 29, 30, 31, 32, 33, 34a,
+         35, 36, 37, 39.
+omitted: 6 for the OLD page (frozen while both pages run): no 統計 view there,
+         `issue stats` on its command line only.
+missed:  none by the walk. Item 15 fired as the item says it would for a new
+         verb on an existing bit, and found an older gap with it: `issue_decide`'s
+         catalog line never named ls / show. Found by driving: the 期間 select's
+         label was cut at 390px (nothing in 1–39 asks about a control's text
+         fitting; 34a asks only for its kind).

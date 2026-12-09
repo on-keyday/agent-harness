@@ -1,4 +1,4 @@
-// Issue 統計 (issue-tracker spec, Amendment 9): how fast issues are filed and
+// Issue 統計 (issue-tracker spec, Amendment 10): how fast issues are filed and
 // closed. Reached from the Issues screen (📈 統計). The server's rows are read
 // once (harness.issueStatsRows, reloaded on issue events and ↻); every select
 // change re-counts them in Go (harness.issueStatsCompute — the counting

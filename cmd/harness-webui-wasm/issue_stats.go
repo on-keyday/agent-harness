@@ -16,7 +16,7 @@ import (
 )
 
 // `issue stats` on the WebUI (docs/superpowers/specs/2026-12-09-issue-tracker-
-// design.md, Amendment 9). The counting is cli.ComputeIssueStats and the
+// design.md, Amendment 10). The counting is cli.ComputeIssueStats and the
 // grammar verb.ParseCmdIssueStats on every path, so the page only draws:
 //
 //   - harness.issueStats(tokens) → Promise<stats>: the command line's
