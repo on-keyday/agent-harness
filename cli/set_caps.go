@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -136,6 +137,44 @@ func SetCaps(ctx context.Context, serverCID objproto.ConnectionID, opts SetCapsO
 	}
 	defer c.Close()
 	return SetCapsWith(ctx, c, opts)
+}
+
+// SetCapsMessage renders the operator-facing result line of a re-grant: the
+// target and each half written, in the keys ls uses -- "1 task changed" says
+// nothing on the usual single-target call. The count appears only when a
+// cascade actually reached descendants, and closed connections are said out
+// loud because a narrowing tears down an attach or transfer the task had open.
+// Shared by the TUI and the WebUI's command line. The CLI prints the affected
+// ids instead, one per line, for a script to read.
+func SetCapsMessage(opts SetCapsOpts, res SetCapsResult) string {
+	short := opts.TaskID
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	var parts []string
+	if opts.Caps != nil {
+		parts = append(parts, "caps="+CapsLabel(*opts.Caps))
+	}
+	if opts.Scope != nil {
+		parts = append(parts, "scope="+ScopeLabel(*opts.Scope))
+	}
+	if opts.DelegateCaps != nil {
+		parts = append(parts, "delegate="+CapsLabel(*opts.DelegateCaps))
+	}
+	if opts.DelegateScope != nil {
+		parts = append(parts, "delegate-scope="+ScopeLabel(*opts.DelegateScope))
+	}
+	line := "caps set " + short
+	if len(parts) > 0 {
+		line += ": " + strings.Join(parts, "  ")
+	}
+	if n := len(res.Affected) - 1; n > 0 {
+		line += fmt.Sprintf("  (+%d descendant(s) clamped)", n)
+	}
+	if res.ConnsClosed > 0 {
+		line += fmt.Sprintf(", %d connection(s) closed", res.ConnsClosed)
+	}
+	return line
 }
 
 // setCapsStatusError renders the answer. msg is the server's own refusal text

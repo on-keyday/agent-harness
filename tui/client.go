@@ -185,50 +185,24 @@ func shortTaskID(id string) string {
 
 // DoCancel issues a Cancel RPC over the existing persistent client.
 // resolved is the full hex id (callers resolve prefixes against tasksByID).
-// SetCapsResultMsg carries the outcome of a live re-grant. Summary is the
-// human echo of what was written ("caps=… scope=…", omitting kept fields) —
-// the result line names the target and the change, because "1 task changed"
-// carries no information on the usual single-target call.
+// SetCapsResultMsg carries the outcome of a live re-grant. Opts rides along so
+// the result line can name the target and the change (cli.SetCapsMessage).
 type SetCapsResultMsg struct {
-	TaskID      string
-	Summary     string
-	Affected    []string
-	ConnsClosed uint32
-	Err         error
+	Opts cli.SetCapsOpts
+	Res  cli.SetCapsResult
+	Err  error
 }
 
 // DoSetCaps re-grants a live task's caps and/or scope. It uses the long-lived
 // client the TUI already holds (cli.SetCapsWith), not the dial-and-close
 // cli.SetCaps — a fresh connection would throw away the handshake for one RPC.
 func DoSetCaps(c *cli.Client, opts cli.SetCapsOpts) tea.Cmd {
-	summary := setCapsSummary(opts)
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		res, err := cli.SetCapsWith(ctx, c, opts)
-		return SetCapsResultMsg{
-			TaskID: opts.TaskID, Summary: summary, Affected: res.Affected,
-			ConnsClosed: res.ConnsClosed, Err: err,
-		}
+		return SetCapsResultMsg{Opts: opts, Res: res, Err: err}
 	}
-}
-
-// setCapsSummary names each half a caps set writes, in the keys ls uses.
-func setCapsSummary(opts cli.SetCapsOpts) string {
-	var parts []string
-	if opts.Caps != nil {
-		parts = append(parts, "caps="+capsLabel(*opts.Caps))
-	}
-	if opts.Scope != nil {
-		parts = append(parts, "scope="+cli.ScopeLabel(*opts.Scope))
-	}
-	if opts.DelegateCaps != nil {
-		parts = append(parts, "delegate="+capsLabel(*opts.DelegateCaps))
-	}
-	if opts.DelegateScope != nil {
-		parts = append(parts, "delegate-scope="+cli.ScopeLabel(*opts.DelegateScope))
-	}
-	return strings.Join(parts, "  ")
 }
 
 // SetParentResultMsg carries the outcome of a parent-link change. Opts rides
