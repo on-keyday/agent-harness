@@ -31,6 +31,16 @@ jobs:
       - name: psutil for the script tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-psutil
 
+      # `make js-test` SKIPS when node is absent (so Windows builds without a
+      # JS runtime still check the Go half), which on CI would turn a missing
+      # runtime into a green build that ran no JS test. Fail on that here
+      # instead. ubuntu-latest ships node; no setup action is needed.
+      - name: node is present for the JS tests
+        run: node --version
+
+      - name: js-test (WebUI command line, preview, board, modal and clipboard guards)
+        run: make js-test
+
       - name: offline agent preset and sandbox regressions
         run: make scripts-test
 
