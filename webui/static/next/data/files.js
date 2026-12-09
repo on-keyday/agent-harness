@@ -13,15 +13,16 @@ import { useStore, useSlice } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
 import { triggerDownload } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
-import { fileTarget } from "./slices.js";
+import { fileTarget, fileSavedSeq } from "./slices.js";
 import {
   eligibleFileTasks, taskSelectLabel, joinPath, parentDir, sortEntries, formatFileSize,
 } from "./files_model.js";
-import { FilePreviewHost, FileEditorHost, openPreviewOverlay, openEditorOverlay } from "./preview.js";
+import { openPreviewOverlay, openEditorOverlay } from "./preview.js";
 
 export function FilesView() {
   const tasks = useStore((s) => (s.snap && s.snap.tasks) || []);
   const target = useSlice(fileTarget);
+  const savedSeq = useSlice(fileSavedSeq);
   const liveTasks = eligibleFileTasks(tasks);
   const [taskId, setTaskId] = useState(target.taskId || "");
   const [dir, setDir] = useState(target.dir || "");
@@ -70,7 +71,7 @@ export function FilesView() {
 
   useEffect(() => {
     if (taskId) loadDir(taskId, dir);
-  }, [taskId, dir]);
+  }, [taskId, dir, savedSeq]);
 
   const onMkdir = async () => {
     setMoreOpen(false);
@@ -256,7 +257,5 @@ export function FilesView() {
         <${Button} onClick=${onPullDir}>⤓ 現在ディレクトリを .tar で取得<//>
       </div>
     <//>
-    <${FilePreviewHost} />
-    <${FileEditorHost} onSaved=${() => loadDir()} />
   </div>`;
 }

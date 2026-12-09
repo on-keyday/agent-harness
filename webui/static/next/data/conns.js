@@ -23,7 +23,7 @@ import {
   formatForwardSummary, formatExecSummary, formatWatcherSummary,
   parseRawHexInput, encodeRawTextInput, formatRawChunks, parseHttpHeaders,
 } from "./conns_model.js";
-import { FilePreviewHost, openPreviewOverlay } from "./preview.js";
+import { openPreviewOverlay } from "./preview.js";
 
 let nextRawSeq = 1;
 
@@ -323,6 +323,5 @@ export function ConnsView() {
         </div>` : null}
       <//>
     </details>
-    <${FilePreviewHost} />
   </div>`;
 }

@@ -5,5 +5,6 @@ export const fileTarget = defineSlice("data", "fileTarget", { taskId: "", dir: "
 export const gitTarget = defineSlice("data", "gitTarget", { taskId: "", sub: "", opts: {}, seq: 0 });
 export const previewReq = defineSlice("data", "previewReq", null);
 export const editorReq = defineSlice("data", "editorReq", null);
+export const fileSavedSeq = defineSlice("data", "fileSavedSeq", 0);
 export const connsFocus = defineSlice("data", "connsFocus", { section: "", trsf: null, seq: 0 });
 export const tapState = defineSlice("data", "tapState", { forwards: {}, execs: {} });

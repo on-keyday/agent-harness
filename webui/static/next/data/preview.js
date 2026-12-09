@@ -14,7 +14,7 @@ import { useSlice } from "../kernel/use_store.js";
 import { claimKeyed } from "../kernel/hooks.js";
 import { previewShimSource, previewFetchTargetAllowed } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
-import { previewReq, editorReq } from "./slices.js";
+import { previewReq, editorReq, fileSavedSeq } from "./slices.js";
 import {
   PREVIEW_MAX_BYTES, sandboxAttr, classifyPreview, parsePinTarget,
 } from "./preview_model.js";
@@ -291,6 +291,7 @@ export function FileEditorHost({ onSaved }) {
         }
       }
       pushNotice({ level: "info", text: `保存しました: ${targetRel}` });
+      fileSavedSeq.set(fileSavedSeq.get() + 1);
       close();
       if (onSaved) onSaved();
     } catch (e) {
@@ -312,4 +313,13 @@ export function FileEditorHost({ onSaved }) {
         onInput=${(e) => setText(e.currentTarget.value)} />
     </div>
   <//>`;
+}
+
+// Single shell-level layer for the data unit (architecture spec §17 A24).
+// Allows openFilePreview / FileEditorHost to open over any route.
+export function DataLayer() {
+  return html`<div>
+    <${FilePreviewHost} />
+    <${FileEditorHost} />
+  </div>`;
 }

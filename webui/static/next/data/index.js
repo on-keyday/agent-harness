@@ -4,6 +4,7 @@
 // intents (intents.provide) and contributes its 6 command-line ctx keys
 // (command.contribute).
 import { registerView } from "../kernel/shell.js";
+import { registerLayer } from "../kernel/layers.js";
 import { provide, invoke } from "../kernel/intents.js";
 import { contribute } from "../kernel/command.js";
 import { getState } from "../kernel/store.js";
@@ -15,7 +16,7 @@ import { FilesView } from "./files.js";
 import { GitView } from "./git.js";
 import { BoardView } from "./board.js";
 import { ConnsView } from "./conns.js";
-import { openPreviewOverlay } from "./preview.js";
+import { DataLayer, openPreviewOverlay } from "./preview.js";
 import { execToOutput } from "./exec.js";
 import {
   findForwardEntry, toggleForwardTap, tapOpen,
@@ -30,6 +31,7 @@ export function register() {
   registerView("data", "git", GitView);
   registerView("data", "board", BoardView);
   registerView("data", "conns", ConnsView);
+  registerLayer("data", DataLayer);
 
   provide("data", "openFiles", async (taskId, opts = {}) => {
     if (taskId) {

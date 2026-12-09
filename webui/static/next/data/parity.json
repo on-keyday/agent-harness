@@ -12,7 +12,8 @@
    "decided": null,
    "dup_groups": [
     "ファイル / Git タブへの sheet 遷移"
-   ]
+   ],
+   "evidence": "data/files_model_test.mjs + kernel/structure_test.mjs (I1 openFiles, P1)"
   },
   {
    "src": "T-052",
@@ -24,7 +25,8 @@
    "decided": null,
    "dup_groups": [
     "ファイル / Git タブへの sheet 遷移"
-   ]
+   ],
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (I1 openGit, P1)"
   },
   {
    "src": "D-001",
@@ -37,7 +39,8 @@
    "dup_groups": [
     "cmdline の他領域 verb 群",
     "ファイル / Git タブへの sheet 遷移"
-   ]
+   ],
+   "evidence": "data/files_model_test.mjs + make js-test"
   },
   {
    "src": "D-002",
@@ -49,7 +52,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/files_model_test.mjs + kernel/ratchet_test.mjs (no native dialog)"
   },
   {
    "src": "D-003",
@@ -61,7 +65,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/files_model_test.mjs + kernel/ratchet_test.mjs"
   },
   {
    "src": "D-004",
@@ -73,7 +78,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/preview_model_test.mjs + kernel/ratchet_test.mjs (sandbox confined to data/preview.js) + kernel/structure_test.mjs (L1 DataLayer)"
   },
   {
    "src": "D-005",
@@ -85,7 +91,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/preview_model_test.mjs + kernel/structure_test.mjs (L1 DataLayer)"
   },
   {
    "src": "D-006",
@@ -97,7 +104,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/other_models_test.mjs (git_model) + make js-test"
   },
   {
    "src": "D-007",
@@ -109,7 +117,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/other_models_test.mjs (git_model) + make js-test"
   },
   {
    "src": "D-008",
@@ -121,7 +130,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/other_models_test.mjs (git_model) + make js-test"
   },
   {
    "src": "D-009",
@@ -134,7 +144,8 @@
    "dup_groups": [
     "cmdline の他領域 verb 群",
     "ファイル / Git タブへの sheet 遷移"
-   ]
+   ],
+   "evidence": "kernel/structure_test.mjs (I1 openGit, V1 git)"
   },
   {
    "src": "D-013",
@@ -144,7 +155,8 @@
    "status": "done",
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/board_model_test.mjs (mergeTopicsAndSubscribers) + kernel/structure_test.mjs (C3)"
   },
   {
    "src": "D-014",
@@ -154,7 +166,8 @@
    "status": "done",
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/board_model_test.mjs (64-bit seq) + kernel/structure_test.mjs (C3)"
   },
   {
    "src": "D-015",
@@ -164,7 +177,8 @@
    "status": "done",
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3)"
   },
   {
    "src": "D-016",
@@ -174,7 +188,8 @@
    "status": "done",
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3)"
   },
   {
    "src": "D-017",
@@ -184,7 +199,8 @@
    "status": "done",
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3)"
   },
   {
    "src": "D-018",
@@ -194,7 +210,8 @@
    "status": "done",
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3)"
   },
   {
    "src": "D-019",
@@ -204,7 +221,8 @@
    "status": "done",
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/board_model_test.mjs (formatChainExport) + kernel/ratchet_test.mjs (clipboard)"
   },
   {
    "src": "D-020",
@@ -214,7 +232,8 @@
    "status": "done",
    "at": "webui/static/next/data/conns.js:ConnsView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (C1 graph.js, X1)"
   },
   {
    "src": "D-021",
@@ -224,7 +243,8 @@
    "status": "done",
    "at": "webui/static/next/data/conns.js:ConnsView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (C1 graph.js, X1)"
   },
   {
    "src": "D-022",
@@ -236,7 +256,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (B2 trsfState)"
   },
   {
    "src": "D-023",
@@ -248,7 +269,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (K1 forward tap ctx)"
   },
   {
    "src": "D-024",
@@ -260,7 +282,8 @@
    "decided": null,
    "dup_groups": [
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/other_models_test.mjs (exec_model) + kernel/structure_test.mjs (I1 execToOutput, K1 exec tap ctx)"
   },
   {
    "src": "D-025",
@@ -273,7 +296,8 @@
    "dup_groups": [
     "Watcher 一覧・Kill",
     "cmdline の他領域 verb 群"
-   ]
+   ],
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (B2 awaitIdleKill)"
   },
   {
    "src": "D-026",
@@ -283,7 +307,8 @@
    "status": "done",
    "at": "webui/static/next/data/conns.js:ConnsView",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "data/other_models_test.mjs (conns_model) + kernel/structure_test.mjs (H1 rawData/rawClosed)"
   },
   {
    "src": "D-027",
@@ -293,7 +318,8 @@
    "status": "done",
    "at": "webui/static/next/data/index.js:dataUnitReady",
    "decided": null,
-   "dup_groups": []
+   "dup_groups": [],
+   "evidence": "kernel/structure_test.mjs (C1 classic.js loads all 62 task_models.js functions)"
   }
  ]
 }

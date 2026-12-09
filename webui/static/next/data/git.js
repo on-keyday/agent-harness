@@ -10,7 +10,6 @@ import { useStore, useSlice } from "../kernel/use_store.js";
 import { harness } from "./bridge.js";
 import { gitTarget } from "./slices.js";
 import { gitTaskOptions, buildGitRows, parseGitTextLines } from "./git_model.js";
-import { FilePreviewHost } from "./preview.js";
 
 export function GitView() {
   const tasks = useStore((s) => (s.snap && s.snap.tasks) || []);
@@ -156,6 +155,5 @@ export function GitView() {
         </div>
       </div>
     <//>
-    <${FilePreviewHost} />
   </div>`;
 }
