@@ -8,7 +8,7 @@ Usage::
 
     python scripts/server.py up [--as TAG] [harness-server flags...]
     python scripts/server.py down [--as TAG] [--no-hold]
-    python scripts/server.py update [--as TAG] [--no-build]
+    python scripts/server.py update [--as TAG] [--no-pull] [--no-build] [--restart]
 
 ``--as`` is supported for symmetry with ``runner.py``, in case you want
 to run multiple servers on the same host (e.g. listening on different
@@ -30,13 +30,18 @@ ordinary ``down`` asks every runner to keep its tasks' children alive for
 server those children sit out the whole window and are then killed anyway,
 so this says up front that nobody is coming.
 
-``update`` is for a server that is already up and a binary that is newer:
-``make build`` (skipped with ``--no-build``, e.g. after ``scripts/land.py``
-built it), then ``scripts/restart.py <slot>``, which restarts it with the flags
-it is running with (or its last recorded ones when it has died) and holds its
-tasks for the runners to re-adopt, as ``down`` does. Only the SERVER restarts:
-a runner restart ends its agents, and a runner reconnects by itself. The
-restart runs detached; its progress is in ``bin/.run/<slot>.restart.log``.
+``update`` pulls (``git pull --ff-only``) and then does only what the pulled
+paths need, by the same rule ``scripts/land.py`` prints its hints with: a
+change to a package the SERVER builds means ``make build`` and a restart through
+``scripts/restart.py <slot>`` (the flags it runs with, its tasks held for the
+runners to re-adopt, as ``down`` does); a change only to webui/ or to the
+WebUI's wasm means ``make build`` and a browser reload, the server untouched
+(it serves webui/ from disk); a change only a runner builds is reported and NOT
+acted on, since a runner restart ends its agents; nothing pulled does nothing.
+``--restart`` restarts anyway; ``--no-build`` skips the build (``scripts/land.py``
+already built); ``--no-pull`` skips the pull and so builds and restarts
+unconditionally. The restart runs detached; its progress is in
+``bin/.run/<slot>.restart.log``.
 
 State: ``bin/.run/<slot>.{pid,log}``. Build with ``make build`` before
 first ``up``.
@@ -46,12 +51,14 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from bootstrap import ensure_venv
 
 ensure_venv()
 
+import land
 from daemon import _ROOT, daemon_down, daemon_up
 
 _BIN = "harness-server"
@@ -70,35 +77,96 @@ def _parse_tag(args: list[str]) -> tuple[str, list[str]]:
     return slot, args
 
 
-def update_commands(slot: str, no_build: bool) -> list[list[str]]:
-    """The commands ``update`` runs, in order. Split from running them so a test
-    can read what a slot's update would do without building or restarting."""
-    here = Path(__file__).resolve().parent
-    cmds: list[list[str]] = []
-    if not no_build:
-        cmds.append(["make", "build"])
-    cmds.append([sys.executable, str(here / "restart.py"), slot])
-    return cmds
+@dataclass
+class UpdatePlan:
+    build: bool
+    restart: bool
+    notes: list[str]
+
+
+def update_plan(paths: list[str], module: str, server_deps, runner_deps, wasm_deps) -> UpdatePlan:
+    """What ``update`` does for the paths a pull brought in. The restart question
+    is land.py's: a server restart only when a package the server BUILDS
+    changed. A change to webui/ (or to a package only the WebUI's wasm builds) is
+    a build, so main.wasm is fresh, and a browser reload: the server runs
+    --webui-dir and serves it from disk. A change only a runner builds is noted
+    and left alone, because restarting a runner ends its agents."""
+    hints = land.restart_hints(paths, module, server_deps, runner_deps, wasm_deps)
+    restart = any(h.startswith("restart the server") for h in hints)
+    notes = [h for h in hints if not h.startswith("restart the server")]
+    notes = [("NOT done: " + h) if h.startswith("restart the runner") else h for h in notes]
+    return UpdatePlan(build=bool(paths), restart=restart, notes=notes)
+
+
+def _git(*args: str) -> str:
+    p = subprocess.run(["git", "-C", str(_ROOT), *args], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {(p.stderr or p.stdout).strip()}")
+    return p.stdout.strip()
+
+
+def _module() -> str:
+    gomod = _ROOT / "go.mod"
+    if not gomod.is_file():
+        return ""
+    return next((l.split()[1] for l in gomod.read_text().splitlines() if l.startswith("module ")), "")
 
 
 def _update(slot: str, rest: list[str]) -> int:
-    no_build = "--no-build" in rest
-    rest = [a for a in rest if a != "--no-build"]
-    if rest:
-        sys.stderr.write(f"server.py update: unexpected argument(s): {' '.join(rest)}\n")
+    flags = {"--no-pull", "--no-build", "--restart"}
+    given = {a for a in rest if a in flags}
+    unknown = [a for a in rest if a not in flags]
+    if unknown:
+        sys.stderr.write(f"server.py update: unexpected argument(s): {' '.join(unknown)}\n")
         _usage_and_exit()
-    for argv in update_commands(slot, no_build):
+    restart_py = [sys.executable, str(Path(__file__).resolve().parent / "restart.py"), slot]
+
+    def step(argv: list[str]) -> bool:
         print("+", " ".join(argv), flush=True)
         if subprocess.run(argv, cwd=_ROOT).returncode != 0:
             sys.stderr.write(f"server.py update: `{argv[0]}` failed; the server was not restarted by it\n")
+            return False
+        return True
+
+    notes: list[str] = []
+    if "--no-pull" in given:
+        # No pull, so no way to say what changed: build and restart, as asked.
+        build, restart = "--no-build" not in given, True
+    else:
+        try:
+            old = _git("rev-parse", "HEAD")
+            if not step(["git", "pull", "--ff-only"]):
+                return 1
+            new = _git("rev-parse", "HEAD")
+            paths = _git("diff", "--name-only", f"{old}..{new}").splitlines() if old != new else []
+        except RuntimeError as e:
+            sys.stderr.write(f"server.py update: {e}\n")
             return 1
-    print(f"[{slot}] restart requested; progress: tail bin/.run/{slot}.restart.log")
+        if not paths and "--restart" not in given:
+            print(f"[{slot}] already up to date ({new[:12]}); nothing to build or restart")
+            return 0
+        plan = update_plan(paths, _module(), land.go_deps(_ROOT, "harness-server"),
+                           land.go_deps(_ROOT, "agent-runner"),
+                           land.go_deps(_ROOT, "harness-webui-wasm", {"GOOS": "js", "GOARCH": "wasm"}))
+        build, restart, notes = plan.build and "--no-build" not in given, plan.restart, plan.notes
+        print(f"[{slot}] {len(paths)} path(s) changed: " +
+              ("build" if build else "no build") + ", " + ("restart the server" if restart or "--restart" in given else "no server restart"))
+    if "--restart" in given:
+        restart = True
+    if build and not step(["make", "build"]):
+        return 1
+    if restart:
+        if not step(restart_py):
+            return 1
+        print(f"[{slot}] restart requested; progress: tail bin/.run/{slot}.restart.log")
+    for n in notes:
+        print(f"[{slot}] {n}")
     return 0
 
 
 def _usage_and_exit() -> None:
     sys.stderr.write(
-        "usage: server.py {up [--as TAG] [flags...]|down [--as TAG] [--no-hold]|update [--as TAG] [--no-build]}\n"
+        "usage: server.py {up [--as TAG] [flags...]|down [--as TAG] [--no-hold]|update [--as TAG] [--no-pull] [--no-build] [--restart]}\n"
     )
     sys.exit(2)
 

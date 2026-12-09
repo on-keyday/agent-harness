@@ -19,11 +19,15 @@ scripts/runner.sh down
 # <slot> is the pid-file name: the binary name, or <binary>-<tag> when tagged.
 scripts/restart.sh agent-runner
 
-# Update the server to a newer binary: `make build`, then restart it with the
-# flags it runs with, holding its tasks for the runners to re-adopt. Only the
-# server restarts (a runner restart ends its agents). `--no-build` after a
-# landing that already built bin/.
-python3 scripts/server.py update [--as TAG] [--no-build]
+# Update the server: `git pull --ff-only`, then only what the pulled paths need,
+# by the rule scripts/land.py prints its hints with. A package the server builds
+# changed: `make build` and a restart (its flags kept, its tasks held for the
+# runners to re-adopt). Only webui/ or the WebUI's wasm: `make build`, then a
+# browser reload; the server is untouched. Only a runner's package: reported,
+# not acted on (a runner restart ends its agents). Nothing pulled: nothing.
+# --restart restarts anyway; --no-build after a landing that built bin/;
+# --no-pull skips the pull and builds and restarts unconditionally.
+python3 scripts/server.py update [--as TAG] [--no-pull] [--no-build] [--restart]
 
 # Run several instances of one daemon side by side with --as <tag>
 # (each gets its own bin/.run/<binary>-<tag>.{pid,log} slot):
