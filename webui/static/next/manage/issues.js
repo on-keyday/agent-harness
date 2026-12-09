@@ -58,6 +58,15 @@ function useSettled(value, ms) {
   return settled;
 }
 
+// The list's filters outlive the list: opening an issue remounts IssueList
+// (MasterDetail), and the chips, the grouping and the search words the
+// operator chose were reset to all / ungrouped / empty on every open.
+const kept = { state: "all", repo: "", grouped: false, text: "" };
+function useKept(key) {
+  const [v, setV] = useState(kept[key]);
+  return [v, (x) => { kept[key] = x; setV(x); }];
+}
+
 // IssueList: the state chips (all / open / running / closed, the words
 // `issue ls --state` takes, each with its count), the repo chips (all, then
 // each repo the list holds: `issue ls --repo`, matched exactly, - for no
@@ -65,10 +74,10 @@ function useSettled(value, ms) {
 // repo, which is not a row and opens nothing) and the search box (title, id
 // prefix, repo; words separated by spaces must all match) above the rows.
 function IssueList({ current }) {
-  const [state, setState] = useState("all");
-  const [repo, setRepo] = useState("");
-  const [grouped, setGrouped] = useState(false);
-  const [text, setText] = useState("");
+  const [state, setState] = useKept("state");
+  const [repo, setRepo] = useKept("repo");
+  const [grouped, setGrouped] = useKept("grouped");
+  const [text, setText] = useKept("text");
   const query = useSettled(text, 200);
   const st = useLoad(() => harness.issueList({ state, repo, group: grouped, query }), [state, repo, grouped, query]);
   useReloadOn(st.reload);
