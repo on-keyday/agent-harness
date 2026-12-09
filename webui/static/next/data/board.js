@@ -145,7 +145,8 @@ export function BoardView() {
     setLoading(true);
     setErr("");
     try {
-      const r = await harness.boardArchiveRead(row.id, "", 50);
+      // "0" is "from the newest": the bridge parses beforeSeq as a decimal and refuses "".
+      const r = await harness.boardArchiveRead(row.id, "0", 50);
       setArchiveMsgs((r && r.msgs) || []);
     } catch (e) {
       setErr(e.message || String(e));
