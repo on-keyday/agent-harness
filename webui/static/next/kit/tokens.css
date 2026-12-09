@@ -47,6 +47,13 @@
   --conn-panel: #1a1a1a;
   --conn-dim: #555555;         --conn-dim-text: #9a9a9a;
   --conn-unident: #f88888;     --conn-unident-line: #aa4444;
+  /* A git diff's line classes (data/git.js over cli.ClassifyGitLine), as the
+     old style.css:2329-2333 drew them. */
+  --diff-add: #6a9955;         /* .gd-add */
+  --diff-del: #f14c4c;         /* .gd-del */
+  --diff-hunk: #569cd6;        /* .gd-hunk */
+  --diff-meta: #808080;        /* .gd-meta: index / mode / --- / +++ lines */
+  --diff-note: #d7ba7d;        /* .git-note: truncated, whole file */
 }
 
 /* ::backdrop inherited no custom property before Chrome 122 / Firefox 120 /

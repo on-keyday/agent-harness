@@ -105,7 +105,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/other_models_test.mjs (git_model) + make js-test"
+   "evidence": "data/git_model_test.mjs + make js-test; browser: dummy harness side by side with the old Git tab (issue b79bcabc: rows, line classes, whole-file view, show of each commit, refresh keeping row and scroll)"
   },
   {
    "src": "D-007",
@@ -118,7 +118,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/other_models_test.mjs (git_model) + make js-test"
+   "evidence": "data/git_model_test.mjs + make js-test; browser: dummy harness side by side with the old Git tab (issue b79bcabc: rows, line classes, whole-file view, show of each commit, refresh keeping row and scroll)"
   },
   {
    "src": "D-008",
@@ -131,7 +131,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/other_models_test.mjs (git_model) + make js-test"
+   "evidence": "data/git_model_test.mjs + make js-test; browser: dummy harness side by side with the old Git tab (issue b79bcabc: rows, line classes, whole-file view, show of each commit, refresh keeping row and scroll)"
   },
   {
    "src": "D-009",

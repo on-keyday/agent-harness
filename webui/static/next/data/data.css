@@ -106,10 +106,40 @@
   max-width: 100%;
 }
 
-.data-git-link {
-  color: var(--info);
-  text-decoration: underline;
-  cursor: pointer;
+/* The Git view, held to the old page's Git tab (style.css:2318-2338): the
+   diff box takes the width beside a narrower row list, a diff line is never
+   wrapped (columns and tabs stay aligned; the box scrolls sideways, the page
+   never does), and the line classes are cli.ClassifyGitLine's. */
+.data-git-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+@media (max-width: 900px) {
+  .data-git-split { grid-template-columns: minmax(0, 1fr); }
+}
+/* The list is the narrower column: a row's button keeps its words on one line. */
+.data-git-split .kit-row-actions .kit-btn { white-space: nowrap; }
+.data-git-pre {
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 8;
+}
+.data-gd-add { color: var(--diff-add); }
+.data-gd-del { color: var(--diff-del); }
+.data-gd-hunk { color: var(--diff-hunk); }
+.data-gd-meta { color: var(--diff-meta); }
+.data-gd-file { color: var(--fg); font-weight: 700; }
+/* A file header opens that file whole: underlined on hover only, so a diff
+   still reads as text rather than as a page of links. */
+.data-git-link { cursor: pointer; }
+.data-git-link:hover,
+.data-git-link:focus-visible { text-decoration: underline; }
+.data-git-note {
+  color: var(--diff-note);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  min-height: 1.2em;
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
 }
 
 .data-muted {
