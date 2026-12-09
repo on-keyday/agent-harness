@@ -41,6 +41,17 @@ jobs:
       - name: js-test (WebUI command line, preview, board, modal and clipboard guards)
         run: make js-test
 
+      # The 390px layout check of the new UI, in a real headless Chromium
+      # (scripts/webui_layout_check.mjs: DevTools protocol over Node built-ins,
+      # no npm). It fails when it cannot find a browser, so which one the runner
+      # offers is printed first. Not run by `make test`: dev boxes and Windows
+      # runners have no browser.
+      - name: browser for the layout check
+        run: command -v google-chrome chromium chromium-browser || true; google-chrome --version
+
+      - name: webui-layout-check (390px, headless Chromium over CDP)
+        run: make webui-layout-check
+
       - name: offline agent preset and sandbox regressions
         run: make scripts-test
 

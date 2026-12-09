@@ -5,7 +5,7 @@ CMDS := agent-runner harness-cli harness-server harness-tui harness-stream-adapt
 GOEXE := $(shell go env GOEXE)
 BIN_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(CMDS)))
 
-.PHONY: all build release check webui-build wasm-check test scripts-test sandbox-upstream js-test vet clean protoregen help $(BIN_TARGETS)
+.PHONY: all build release check webui-build wasm-check test scripts-test sandbox-upstream js-test webui-layout-check vet clean protoregen help $(BIN_TARGETS)
 
 # Per-target flags appended to `go build` in the BIN_TARGETS recipe. Empty by
 # default so `make build` matches dev expectations (debug info preserved);
@@ -190,6 +190,17 @@ js-test: webui-build
 	  node --test $$(find webui/static/next -name '*_test.mjs' | sort); \
 	else echo "js-test: no node on PATH, skipping"; fi
 
+# The 390px layout check of the new UI (webui/static/next) in a real headless
+# Chromium, driven over the DevTools protocol with Node built-ins only (no
+# package.json). NOT part of js-test / make test, and the opposite of js-test in
+# one respect: a missing browser is a FAILURE here (exit 2), never a skip --
+# a skip would turn a runner without Chrome into a green build that checked
+# nothing. Dev boxes and Windows runners without a browser therefore do not run
+# it; CI does, explicitly. CHROME_BIN overrides the browser lookup.
+webui-layout-check: webui-build
+	node scripts/webui_layout_check.mjs --serve webui
+	node --test scripts/webui_layout_check_test.mjs
+
 # The integration suite lives behind the `integration` build tag and is NOT
 # part of `make test` / `go test ./...`. Run it explicitly (CI mirrors this in
 # its own job). Requires bash for the fake-claude testdata scripts.
@@ -230,6 +241,7 @@ help:
 	@echo "Targets:"
 	@echo "  webui-build   build wasm module + refresh wasm_exec.js"
 	@echo "  js-test       node --test over every JS assertion: WebUI command line, preview logic, memviewer map (skipped without node)"
+	@echo "  webui-layout-check  390px layout check of the new UI in headless Chromium over CDP (needs a browser: fails without one)"
 	@echo "  build         webui-build + emit bin/<cmd> for each cmd/*"
 	@echo "  release       build with -trimpath -ldflags=\"-s -w\" (used by CI matrix)"
 	@echo "  check         webui-build + go build ./... (compile-check, no artifacts)"
