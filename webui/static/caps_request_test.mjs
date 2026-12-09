@@ -34,9 +34,16 @@ test("the bridge exports the two calls the dispatch entries name", () => {
 test("the command line reaches the bridge: list, approve with --caps, reject of every pending bit", async () => {
   const ls = await run("caps requests --json", { capsRequestList: { rows: [], text: "{}" } });
   assert.equal(ls.out, "{}");
-  eq(named(ls.calls, "capsRequestList")[0].slice(1), [{ json: true }]);
+  eq(named(ls.calls, "capsRequestList")[0].slice(1), [{ json: true, all: false }]);
   const ok = await run(`caps approve ${ID} --caps file_read`);
   eq(named(ok.calls, "capsRequestDecide")[0].slice(1), [[ID, "--caps", "file_read"], true]);
+  const all = await run("caps requests --all", { capsRequestList: { rows: [], text: "x" } });
+  eq(named(all.calls, "capsRequestList")[0].slice(1), [{ json: false, all: true }]);
+  const forget = await run(`caps requests --forget ${ID} --need notify`);
+  eq(named(forget.calls, "capsRequestForget")[0].slice(1), [["--forget", ID, "--need", "notify"]]);
+  assert.equal(named(forget.calls, "capsRequestList").length, 0, "--forget does not list");
+  const lone = await run("caps requests --need notify");
+  assert.ok(lone.err, "--need without --forget is refused by the grammar");
   const no = await run(`caps reject ${ID}`);
   eq(named(no.calls, "capsRequestDecide")[0].slice(1), [[ID], false]);
   const bare = await run("caps approve");

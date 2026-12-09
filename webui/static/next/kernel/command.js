@@ -20,7 +20,7 @@ import { runVerbCommand, tokenize } from "./classic.js";
 const commandHarness = bridgeFor("command", [
   "actionList", "actionPut", "actionRemove", "awaitIdle", "awaitIdleKill", "awaitIdleList",
   "awaitProgress", "cancel", "capsAuditText", "capsCatalog", "capsReachText", "capsRequestDecide",
-  "capsRequestList", "capsWhatIfText",
+  "capsRequestForget", "capsRequestList", "capsWhatIfText",
   "credentialList", "credentialNew", "credentialRekey", "credentialRevoke", "execRunKill",
   "execRunList", "forwardKill", "help", "issueClose", "issueDecide", "issueEdit", "issueList",
   "issueNew", "issuePropose", "issueReopen", "issueRm", "issueShow", "list", "parseAuthority",

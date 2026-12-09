@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
 	"syscall/js"
 	"time"
 
@@ -38,14 +39,20 @@ func capsRequestRowJS(r protocol.CapsRequestRow, now time.Time) map[string]any {
 		// the task's words: the dialog shows them under a label that says so
 		"reason": string(r.Reason),
 		"line":   cli.CapsRequestRowLine(r, now),
+		// "" while pending: `decided=<age> expires=in <left>`
+		"expiry": cli.CapsRequestExpiry(r, now),
 	}
 }
 
-// harnessCapsRequestList({json}) → Promise<{rows, text, pending, dropped}>:
-// text is what `caps requests` (or --json) prints; rows the same list, in the
-// order it prints them, for the dialog.
+// harnessCapsRequestList({json, all}) → Promise<{rows, text, pending,
+// approved, rejected, dropped}>: text is what `caps requests` (--all, --json)
+// prints; rows the same list, in the order it prints them -- the pending
+// entries only unless all -- and the counts of every state either way.
 func harnessCapsRequestList(this js.Value, args []js.Value) any {
-	asJSON := len(args) > 0 && args[0].Type() == js.TypeObject && args[0].Get("json").Truthy()
+	opt := func(k string) bool {
+		return len(args) > 0 && args[0].Type() == js.TypeObject && args[0].Get(k).Truthy()
+	}
+	asJSON, all := opt("json"), opt("all")
 	return issuePromise(func(c *cli.Client) (any, error) {
 		rows, dropped, err := c.CapsRequestList(rootCtx)
 		if err != nil {
@@ -53,21 +60,22 @@ func harnessCapsRequestList(this js.Value, args []js.Value) any {
 		}
 		now := time.Now()
 		out := make([]any, 0, len(rows))
-		for _, g := range cli.CapsRequestsByTask(rows) {
+		for _, g := range cli.CapsRequestsByTask(cli.CapsRequestShown(rows, all)) {
 			for _, r := range g.Rows {
 				out = append(out, capsRequestRowJS(r, now))
 			}
 		}
 		var text bytes.Buffer
 		if asJSON {
-			if err := cli.CapsRequestListJSON(&text, rows, dropped); err != nil {
+			if err := cli.CapsRequestListJSON(&text, rows, dropped, all, now); err != nil {
 				return nil, err
 			}
 		} else {
-			text.WriteString(cli.CapsRequestListText(rows, dropped, now))
+			text.WriteString(cli.CapsRequestListText(rows, dropped, now, all))
 		}
-		return map[string]any{"rows": out, "text": text.String(),
-			"pending": float64(cli.CapsRequestPendingCount(rows)), "dropped": float64(dropped)}, nil
+		n := cli.CapsRequestCountsOf(rows)
+		return map[string]any{"rows": out, "text": text.String(), "pending": float64(n.Pending),
+			"approved": float64(n.Approved), "rejected": float64(n.Rejected), "dropped": float64(dropped)}, nil
 	})
 }
 
@@ -83,5 +91,19 @@ func harnessCapsRequestDecide(this js.Value, args []js.Value) any {
 	return issueParsedPromise(issueTokens(args), name, parse,
 		func(c *cli.Client, a verb.CapsDecideAction, out *bytes.Buffer) error {
 			return cli.CapsDecideWith(rootCtx, c, a, out)
+		})
+}
+
+// harnessCapsRequestForget(tokens) → Promise<string>: `caps requests <tokens>`
+// with --forget (the task id after it, then --need): the entries deleted in
+// any state, so the next refusal asks again. Parsed by the verb table's
+// grammar; a line without --forget is refused rather than listed.
+func harnessCapsRequestForget(this js.Value, args []js.Value) any {
+	return issueParsedPromise(issueTokens(args), "caps requests --forget", verb.ParseCmdCapsRequests,
+		func(c *cli.Client, a verb.CapsRequestsAction, out *bytes.Buffer) error {
+			if a.Forget == "" {
+				return fmt.Errorf("caps requests --forget: no task named")
+			}
+			return cli.CapsRequestsWith(rootCtx, c, a, out)
 		})
 }

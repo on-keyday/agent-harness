@@ -6,7 +6,7 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { capsRequestGroups, capsRequestActions, capsRequestDecideTokens, capsRequestButtonLabel,
-  capsRequestEventLine, capsRequestRefresher } from "../kernel/classic.js";
+  capsRequestEventLine, capsRequestRefresher, capsRequestForgetTokens, capsRequestCountsLabel } from "../kernel/classic.js";
 
 const ID = "0123456789abcdef".repeat(2);
 const plain = (v) => JSON.parse(JSON.stringify(v ?? null));
@@ -48,4 +48,12 @@ test("a caps-request watch line reloads, coalesced; another line does nothing", 
   release();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(loads, 2, "one load and one follow-up for the burst");
+});
+
+test("forget's argument line, and the counts with zero printed and the hidden state said", () => {
+  assert.deepEqual(plain(capsRequestForgetTokens(ID, "")), ["--forget", ID]);
+  assert.deepEqual(plain(capsRequestForgetTokens(ID, "notify")), ["--forget", ID, "--need", "notify"]);
+  const res = { pending: 0, approved: 2, rejected: 1, dropped: 0 };
+  assert.equal(capsRequestCountsLabel(res, false), "0 pending · 2 approved · 1 rejected (決定済みは非表示) · 0 dropped (list full)");
+  assert.equal(capsRequestCountsLabel(res, true), "0 pending · 2 approved · 1 rejected · 0 dropped (list full)");
 });

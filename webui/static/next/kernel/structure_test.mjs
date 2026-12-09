@@ -75,8 +75,8 @@ function declarations() {
 }
 const DECL = declarations();
 
-test("B1: the registration map in main.go has the 165 exports this design counted", () => {
-  assert.equal(EXPORTS.size, 165);
+test("B1: the registration map in main.go has the 166 exports this design counted", () => {
+  assert.equal(EXPORTS.size, 166);
 });
 
 test("B1: every declared bridge name is a wasm export", () => {

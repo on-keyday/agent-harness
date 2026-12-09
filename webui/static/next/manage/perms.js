@@ -16,7 +16,7 @@ import { harness } from "./bridge.js";
 import { spawnDefaults, capDefs, scopeSpec } from "./state.js";
 import { authoritySummary } from "./caps_model.js";
 import { AuthorityBlock, Check } from "./authority.js";
-import { capsRequestGroups, capsRequestActions, capsRequestDecideTokens } from "../kernel/classic.js";
+import { capsRequestGroups, capsRequestActions, capsRequestDecideTokens, capsRequestForgetTokens, capsRequestCountsLabel } from "../kernel/classic.js";
 
 const TIER_TONE = { "強": "danger", "中": "warn", "弱": "neutral" };
 const scopeTone = (h) => (h.scope_kind === "none" || h.breadth === "global" ? "danger" : h.breadth === "subtree" ? "warn" : "ok");
@@ -91,21 +91,25 @@ function Audit() {
 // ones it was refused. Approve is the server's caps set adding the bit and
 // nothing else; the decision is the verb's own argument line, parsed by the
 // CLI's grammar in the bridge. The reason is the task's words and says so.
-// Re-read with each snapshot while this screen is open, as the audit is.
+// Pending entries only unless 決定済みも (`caps requests --all`); 忘れる
+// deletes an entry in any state (`caps requests --forget`), so the next
+// refusal of the bit asks again. Re-read with each snapshot while this screen
+// is open, as the audit is.
 function CapsRequests() {
   const seq = useStore((s) => (s.snap ? s.snap.seq : 0));
+  const [all, setAll] = useState(false);
   const [res, setRes] = useState(null);
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
   const [gen, setGen] = useState(0);
   useEffect(() => {
     let live = true;
-    harness.capsRequestList({}).then(
+    harness.capsRequestList({ all }).then(
       (r) => { if (live) { setRes(r); setErr(""); } },
       (e) => { if (live) setErr(`caps requests: ${(e && e.message) || e}`); },
     );
     return () => { live = false; };
-  }, [seq, gen]);
+  }, [seq, gen, all]);
   const decide = async (task, bit, approve) => {
     try {
       setNote(await harness.capsRequestDecide(capsRequestDecideTokens(task, bit), approve));
@@ -115,16 +119,25 @@ function CapsRequests() {
     setGen((g) => g + 1);
     invoke("refreshSnapshot");
   };
+  const forget = async (task, bit) => {
+    try {
+      setNote(await harness.capsRequestForget(capsRequestForgetTokens(task, bit)));
+    } catch (e) {
+      setNote(`caps requests --forget ${task.slice(0, 8)}: ${(e && e.message) || e}`);
+    }
+    setGen((g) => g + 1);
+  };
   const groups = res ? capsRequestGroups(res.rows) : [];
   const title = `caps request (${res ? res.pending : "?"} pending)`;
   return html`<${Card} title=${title} accent=${res && res.pending ? "warn" : "info"}
-      actions=${[html`<${Button} key="r" onClick=${() => setGen((g) => g + 1)}>↻ 更新<//>`]}>
+      actions=${[html`<${Check} key="a" checked=${all} onChange=${setAll}>決定済みも<//>`,
+        html`<${Button} key="r" onClick=${() => setGen((g) => g + 1)}>↻ 更新<//>`]}>
     <p class="manage-note">task が要ると言った bit と、拒否された bit。承認はその bit を足す caps set で、ほかは変えない</p>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     ${note ? html`<p class="manage-note" role="status">${note}</p>` : null}
     ${res === null && !err ? html`<p class="manage-note">読み込み中…</p>` : null}
-    ${res ? html`<p class="manage-note">${res.pending} pending · ${groups.length} tasks · ${res.dropped} dropped (list full)</p>` : null}
-    ${res && !groups.length ? html`<p class="manage-note">caps request はない: task の拒否と caps request がここに並ぶ</p>` : null}
+    ${res ? html`<p class="manage-note">${capsRequestCountsLabel(res, all)} · ${groups.length} tasks</p>` : null}
+    ${res && !groups.length ? html`<p class="manage-note">${all ? "caps request はない" : "承認待ちの caps request はない"}: task の拒否と caps request がここに並ぶ</p>` : null}
     <div class="manage-list">
       ${groups.map((g) => html`<div key=${g.task} class="manage-audit-cap">
         <div class="manage-row-inline">
@@ -134,10 +147,11 @@ function CapsRequests() {
         </div>
         ${g.rows.map((r) => html`<div key=${r.bit} class="manage-row-inline">
           <span><strong>${r.bit}</strong> <${Badge} tone=${r.state === "pending" ? "warn" : r.state === "rejected" ? "danger" : "ok"}>${r.state}<//>
-            ${" "}${r.source} count=${r.count} refused=${r.refused || "-"} last=${r.last}</span>
+            ${" "}${r.source} count=${r.count} refused=${r.refused || "-"} last=${r.last}${r.expiry ? ` ${r.expiry}` : ""}</span>
           ${capsRequestActions(r).map((a) => a === "approve"
             ? html`<${Button} key="a" size="sm" onClick=${() => decide(r.task, r.bit, true)}>✓ 承認<//>`
             : html`<${Button} key="x" size="sm" onClick=${() => decide(r.task, r.bit, false)}>✕ 却下<//>`)}
+          <${Button} key="f" size="sm" title="この記録を消す。次に拒否されたら改めて承認待ちになる" onClick=${() => forget(r.task, r.bit)}>忘れる<//>
           ${r.reason ? html`<p class="manage-note">理由 (task が書いたもの): ${r.reason}</p>` : null}
         </div>`)}
       </div>`)}

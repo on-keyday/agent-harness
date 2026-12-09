@@ -17,7 +17,7 @@ export const CLASSIC_FILES = {
   "notify_models.js": ["notifySeenTracker", "notifyIdLabel"],
   "board.js": ["boardSendDefaults", "boardMinSeq", "boardComposeReplyDefault", "boardRowRemoval", "boardPatternLabel", "boardComposeTarget", "boardSendRequest", "boardSendResultLine", "boardOpenTopicName", "boardRetainMeta", "boardOlderCursor", "boardFlushResultLine", "boardArchiveResultLine", "boardTimeLabel", "boardRetainButtonLabel", "boardRetainResultLine"],
   "task_models.js": ["taskNowModel", "programStatusLine", "taskLifecycleModel", "taskProgramModel", "stateBadgeColor", "paneAboutText", "paneStateBadge", "resumeRegrantFlags", "sessionScopeFields", "conditionKindForCaps", "conditionForOverride", "orderedRowsModel", "treeNodeProgress", "watcherWaitsFor", "taskEventBanner", "canArmProgress", "watchChoices", "watchArm", "canClearProgress", "runnerRowModel", "runnerTasks", "runnerStatusColor", "composeRecordOption", "composePtyOption", "composeLayoutOption", "composeBoxesFromTask", "recordDownloadName", "transcriptDownloadName", "transcriptSheetModel", "recordSheetModel", "scheduleRowModel", "scheduleDetailModel", "taskScheduleModel", "taskEventRefreshes", "scheduleZoneOptions", "composeScheduleTokens", "scheduleEventRefresher", "scheduleFailureLine", "composeTabModel", "composeFormFor", "composeTargetOptions", "composeTargetPick", "resolveTaskIdInput", "taskResumeActionsModel", "resumeArgsModel", "extraArgsLabel", "parseDurationMs", "msDurationStr", "resumeDialogDefaults", "capBig", "capHas", "capOr", "capXor", "composeAuthoritySummary", "findTaskFresh", "resumeDialogRequest", "taskIdDialogModel", "latestLoad", "credentialRowModel", "credentialIssueTokens", "credentialSecretModel", "scheduleFormFromCompose"],
-  "caps_request_models.js": ["capsRequestButtonLabel", "capsRequestGroups", "capsRequestActions", "capsRequestDecideTokens", "capsRequestEventLine", "capsRequestRefresher"],
+  "caps_request_models.js": ["capsRequestButtonLabel", "capsRequestGroups", "capsRequestActions", "capsRequestDecideTokens", "capsRequestForgetTokens", "capsRequestCountsLabel", "capsRequestEventLine", "capsRequestRefresher"],
   "issue_models.js": ["issueStateLabel", "issueActions", "issueRowModel", "issueDetailModel", "issueDecideRequest", "issueResumableTasks", "issueResumeRowLabel", "issueDeliverChoices", "issueNewTokens", "issueEditTokens", "taskIssueModel", "issueEventRefresher"],
   "admin_models.js": ["actionFormModel", "actionFormToObject", "actionFormRenameParam", "actionFormRemoveParam", "actionFormErrors", "actionFormSetElementIx", "actionFormSetElement", "actionRunModel", "actionRunValueSpecs", "conditionChecklistModel", "conditionFromChecklist", "forceStep", "enrollFormErrors", "dialFormErrors", "formatUtcMinute", "runnerKeyRowModel", "runnerDialRowModel"],
   "cmdline.js": ["runVerbCommand", "tokenize", "argsLine", "agentLabel", "interactiveClosedNotice", "cmdResultToastText"],
@@ -141,6 +141,8 @@ export const capsRequestButtonLabel = need("capsRequestButtonLabel");
 export const capsRequestGroups = need("capsRequestGroups");
 export const capsRequestActions = need("capsRequestActions");
 export const capsRequestDecideTokens = need("capsRequestDecideTokens");
+export const capsRequestForgetTokens = need("capsRequestForgetTokens");
+export const capsRequestCountsLabel = need("capsRequestCountsLabel");
 export const capsRequestEventLine = need("capsRequestEventLine");
 export const capsRequestRefresher = need("capsRequestRefresher");
 // admin_models.js

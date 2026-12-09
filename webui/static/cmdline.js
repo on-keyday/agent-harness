@@ -503,10 +503,11 @@ async function runVerbCommandDispatch(tokens, ctx) {
         break;
       }
       if (sub === "requests") {
-        // The caps-request list: cli's text. The 権限 dialog draws the same
-        // rows with approve / reject on each.
+        // The caps-request list (pending only unless --all): cli's text. The
+        // 権限 card draws the same rows. --forget deletes a task's entries.
         const b = parseOrHelp(ctx, tokens, {});
-        out = (await ctx.harness.capsRequestList({ json: !!b.flags.json })).text;
+        if (b.flags.forget) out = await ctx.harness.capsRequestForget(tokens.slice(2));
+        else out = (await ctx.harness.capsRequestList({ json: !!b.flags.json, all: !!b.flags.all })).text;
         break;
       }
       if (sub === "approve" || sub === "reject") {

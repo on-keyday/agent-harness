@@ -44,6 +44,21 @@ function capsRequestDecideTokens(task, bit) {
   return bit ? [task, "--caps", bit] : [task];
 }
 
+// capsRequestForgetTokens is the argument line of `caps requests --forget`:
+// the task, then --need when one bit is named ("" = every entry of the task).
+function capsRequestForgetTokens(task, bit) {
+  return bit ? ["--forget", task, "--need", bit] : ["--forget", task];
+}
+
+// capsRequestCountsLabel is the head of the list: every state's count, zero
+// included, whether or not the decided ones are shown.
+function capsRequestCountsLabel(res, all) {
+  if (!res) return "";
+  const n = (v) => String(v === undefined || v === null ? 0 : v);
+  return `${n(res.pending)} pending · ${n(res.approved)} approved · ${n(res.rejected)} rejected` +
+    (all ? "" : " (決定済みは非表示)") + ` · ${n(res.dropped)} dropped (list full)`;
+}
+
 // capsRequestEventLine says whether a watch line is a caps-request event.
 function capsRequestEventLine(line) {
   return !!line && line.startsWith("caps-request ");
