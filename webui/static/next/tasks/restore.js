@@ -56,7 +56,7 @@ export function RestoreDialog({ open, onClose }) {
     ${err ? html`<p class="tasks-err">${err}</p>` : null}
     ${loading ? html`<p class="tasks-note">${data ? "更新中…(下は前回の一覧)" : "読み込み中…"}</p>` : null}
     ${data && !all ? html`<p class=${`tasks-note tasks-restore-empty-${emptyTone(data.status)}`}>${data.emptyText}</p>` : null}
-    ${data && data.limit && all >= data.limit ? html`<p class="tasks-note">新しい ${data.limit} 件まで表示しています。それより古いものは、ids を指定して復元できます(\`restore <id>\`)。</p>` : null}
+    ${data && data.limit && all >= data.limit ? html`<p class="tasks-note">新しい ${data.limit} 件まで表示しています。それより古いものは、ids を指定して復元できます(${"`restore <id>`"})。</p>` : null}
     <div class="kit-pick">
       <input class="kit-pick-search" type="search" placeholder="検索 / id(空白区切りで AND)" value=${text}
         aria-label="削除済みの task を検索" onInput=${(e) => setText(e.currentTarget.value)} />
