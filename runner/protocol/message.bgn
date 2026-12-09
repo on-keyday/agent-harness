@@ -7495,6 +7495,18 @@ enum CapsRequestStatus:
     nothing_pending     # caps_request_decide: no entry of the task matches caps
     set_caps_refused    # caps_request_decide approve: the caps set was refused; set_caps_status says why
     internal_error
+    nothing_to_forget   # appended: forget / withdraw matched no entry of the task
+
+# What a caps_request_decide does (appended to the request). decide approves
+# or rejects (approve says which); withdraw removes the CALLER's own pending
+# entries, never a decided one, which would reset a rejection; forget removes
+# a task's entries in any state, so the next refusal of the bit asks again,
+# under the same authority as approve.
+enum CapsRequestAction:
+    :u8
+    decide
+    withdraw
+    forget
 
 # The payload stream of caps_request: the task's reason, at most
 # protocol.CapsRequestReasonMax code points (caps_request_limits.go).
@@ -7513,12 +7525,16 @@ format CapsRequestListRequest:
 
 # approve is a caps set adding the decided bits to the task's caps, nothing
 # else changed, under the caller's own caps-set authority; reject only marks
-# the entries. caps 0 = every pending entry of the task.
+# the entries. caps 0 = every pending entry of the task (decide, withdraw) or
+# every entry of the task (forget). action is appended: an old server reads a
+# request carrying it as undecodable and answers nothing, rather than taking
+# a forget for a decide. withdraw ignores task_id: it is always the caller.
 format CapsRequestDecideRequest:
     task_id :TaskID
     caps :Capability
     approve :u1
     reserved :u7
+    action :CapsRequestAction
 
 # bits: caps_request -- the bits now pending; caps_request_decide -- the bits
 # decided. caps_after: the task's caps after an approval. set_caps_status:
@@ -7551,6 +7567,9 @@ format CapsRequestRow:
     task_dropped :u32
     reason_len :u16
     reason :[reason_len]u8
+    # Appended: when the entry was approved or rejected, 0 while pending. A
+    # decided entry is removed CapsRequestRejectedKeep / ApprovedKeep after it.
+    decided_at :u64
 
 # dropped counts the pairs the full server-wide list could not store.
 format CapsRequestListBody:

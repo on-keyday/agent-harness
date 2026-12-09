@@ -67,3 +67,24 @@ func TestCapsRequestReasonLimit(t *testing.T) {
 		t.Fatal("reason limit does not fit u16")
 	}
 }
+
+// The appended action and decided_at round-trip, and the zero action is
+// decide, so a request built without naming one keeps today's meaning.
+func TestCapsRequestActionAndDecidedAtRoundTrip(t *testing.T) {
+	var zero CapsRequestDecideRequest
+	if zero.Action != CapsRequestAction_Decide {
+		t.Fatalf("zero action = %v, want decide", zero.Action)
+	}
+	for _, a := range []CapsRequestAction{CapsRequestAction_Decide, CapsRequestAction_Withdraw, CapsRequestAction_Forget} {
+		in := CapsRequestDecideRequest{Caps: Capability_Notify, Action: a}
+		var out CapsRequestDecideRequest
+		if err := out.DecodeExact(in.MustAppend(nil)); err != nil || out.Action != a || out.Caps != Capability_Notify {
+			t.Fatalf("%v: round-trip = %+v, %v", a, out, err)
+		}
+	}
+	row := CapsRequestRow{Bit: Capability_Notify, EntryState: CapsRequestState_Rejected, DecidedAt: 42}
+	var out CapsRequestRow
+	if err := out.DecodeExact(row.MustAppend(nil)); err != nil || out.DecidedAt != 42 {
+		t.Fatalf("row round-trip = %+v, %v", out, err)
+	}
+}

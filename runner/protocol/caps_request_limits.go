@@ -1,6 +1,9 @@
 package protocol
 
-import "unicode/utf8"
+import (
+	"time"
+	"unicode/utf8"
+)
 
 // A caps request's limits (docs/superpowers/specs/2026-12-10-caps-request-design.md,
 // D7 and D10), shared by the client, which checks before sending, and the
@@ -13,6 +16,16 @@ const (
 	CapsRequestPendingPerTask = 8
 	// CapsRequestMaxEntries is how many entries the server keeps in all.
 	CapsRequestMaxEntries = 256
+)
+
+// How long a decided entry is kept (D6, D11 as amended 2026-12-10): it is
+// removed on the first read after this long since it was decided, and a later
+// refusal of the bit then asks again. A rejection is kept long enough that a
+// task refused in a loop cannot re-ask soon; an approval only records that the
+// bit was asked for, so it is kept longer for the record.
+const (
+	CapsRequestRejectedKeep = 30 * 24 * time.Hour
+	CapsRequestApprovedKeep = 90 * 24 * time.Hour
 )
 
 // CheckCapsRequestReason reports whether reason is within the limit: Ok, or
