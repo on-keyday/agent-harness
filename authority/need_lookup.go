@@ -97,6 +97,11 @@ const RecordOnCap = protocol.Capability_RecordPersist
 // a schedule naming a layout.
 const WorktreeModeCap = protocol.Capability_WorktreeMode
 
+// RunnerViewCap is the bit that shows the runners: every answer that lists or
+// describes one (runner-view spec D1, D2). No scope: held, every runner is
+// shown; not held, none, whatever the caller's visibility of tasks.
+const RunnerViewCap = protocol.Capability_RunnerView
+
 // UnbindCap is the bit that unbinding a task from its schedule needs (S-D15):
 // a foreground resume or a mode switch of a bound task.
 const UnbindCap = protocol.Capability_ScheduleEdit

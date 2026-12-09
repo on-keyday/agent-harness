@@ -37,9 +37,11 @@ func trsfCaller(t *testing.T, h *TaskHandler, port string) *fakeConn {
 // A runner's connection multiplexes every task on it, so its congestion
 // counters are the sum over all of them and cannot be attributed to one. That
 // is why the runner branch needs the global view rather than a filter -- and
-// why holding every capability does not substitute for it. The refusal must not
-// depend on a bit: runner_admin in particular was deliberately NOT reused,
-// because it also carries the power to make the server dial a new runner.
+// why holding every capability does not substitute for it. runner_admin in
+// particular was deliberately NOT reused, because it also carries the power to
+// make the server dial a new runner. runner_view is needed as well, since the
+// answer is about a runner (TestRunnerTrsfStateNeedsRunnerView), but it does
+// not substitute for the global view either: this caller holds it.
 func TestRunnerTrsfStateNeedsTheGlobalViewNotACapability(t *testing.T) {
 	h := newTestHandler(t)
 	asked := false
@@ -71,8 +73,8 @@ func TestServerTrsfStateReadsNoCapabilityAndPassesTheVisibility(t *testing.T) {
 	h := newTestHandler(t)
 	var sawGlobal bool
 	var sawAllowed map[string]bool
-	h.TrsfStateFn = func(allowed map[string]bool, globalView bool) ([]protocol.TrsfConnState, int64) {
-		sawGlobal, sawAllowed = globalView, allowed
+	h.TrsfStateFn = func(v connView) ([]protocol.TrsfConnState, int64) {
+		sawGlobal, sawAllowed = v.all, v.allowed
 		return []protocol.TrsfConnState{protocol.TrsfRowFrom(&trsf.InternalState{CongestionWindow: 4242})},
 			time.Now().UnixNano()
 	}

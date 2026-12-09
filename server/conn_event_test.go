@@ -283,22 +283,22 @@ func TestConnEvents_SubtreeGating(t *testing.T) {
 	}()
 
 	// Build the confined viewer's allowed set (subtree of P).
-	_, allowed := pOf(s.taskHandler, subscriberCID).VisibleSet()
+	view := connViewOf(pOf(s.taskHandler, subscriberCID))
 
 	// Agent conn with principal=C (child of P): should be visible.
-	agentInfo := s.connInfoFor(agentCSC, allowed, false)
+	agentInfo := s.connInfoFor(agentCSC, view)
 	if agentInfo == nil {
 		t.Errorf("agent conn with principal=C (child of P): expected visible to confined viewer P, got nil")
 	}
 
 	// CLI conn: NOT visible to confined viewer.
-	cliInfo := s.connInfoFor(cliSC, allowed, false)
+	cliInfo := s.connInfoFor(cliSC, view)
 	if cliInfo != nil {
 		t.Errorf("CLI conn: expected NOT visible to confined viewer P, got non-nil ConnInfo")
 	}
 
 	// Operator / InfoGlobal viewer sees all.
-	allInfos := s.ConnList(true, nil)
+	allInfos := s.ConnList(operatorConnView)
 	// At this point we have: subscriberCID (not in activeConns; just in clientKinds),
 	// agentCCID, cliCID. Check that global view sees both in activeConns.
 	foundAgent, foundCLI := false, false

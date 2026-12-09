@@ -179,7 +179,7 @@ type TaskHandler struct {
 	// ConnListFn is wired by Server.New to s.ConnList. It is called from the
 	// list_conns TaskControl handler. When nil, list_conns responds with
 	// StreamId=0 (error; safe for tests that don't exercise the conn-list path).
-	ConnListFn func(all bool, allowed map[string]bool) []protocol.ConnInfo
+	ConnListFn func(v connView) []protocol.ConnInfo
 
 	// TrsfStateFn reads this server's own connections; RunnerTrsfStateFn asks a
 	// named runner for its. Both nil on a server built without a listener,
@@ -188,7 +188,7 @@ type TaskHandler struct {
 	// Both report WHEN they sampled, by the clock of the host that did: every
 	// counter on a row is read as a rate, and timing the interval at the caller
 	// instead divides one host's delta by another's elapsed.
-	TrsfStateFn       func(allowed map[string]bool, globalView bool) ([]protocol.TrsfConnState, int64)
+	TrsfStateFn       func(v connView) ([]protocol.TrsfConnState, int64)
 	RunnerTrsfStateFn func(ctx context.Context, runner protocol.ConnID) ([]protocol.TrsfConnState, int64, error)
 
 	// ClientTrsfStateFn asks a named CLIENT for its own. The only place this
@@ -2181,6 +2181,14 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// never silently fall back to a runner's own default.
 		slog.Info("handleOpenInteractive: profile unavailable", "repo", repo, "profile", profile)
 		return errResp(protocol.OpenInteractiveStatus_ProfileUnavailable)
+	case len(combos) > 1 && !p.RunnerView().Sees():
+		// The candidates name runners, which this caller may not be shown
+		// (runner-view spec §5.3): it is told what it can fix and nothing more.
+		slog.Info("handleOpenInteractive: ambiguous, runners withheld", "repo", repo, "combos", len(combos))
+		status, msg := hiddenChoice(combos, profile != "")
+		resp := protocol.OpenInteractiveResponse{Status: status}
+		resp.SetErrorMsg([]byte(msg))
+		return resp, nil
 	case len(combos) > 1:
 		// Ambiguous is an expected, user-recoverable condition (the caller
 		// re-issues pinned to a candidate cid + profile) — not a server-side error.
@@ -2550,12 +2558,14 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 	} else {
 		tasks, omitted = listRows(h.visibleTasks(v), func(string) bool { return true }, q.FinishedLimit)
 	}
-	// RUNNERS visibility rides the task-visibility answer (runnersFor): a
-	// confined caller sees zero runners. A list naming one task carries none:
-	// the question is that task.
+	// RUNNERS follow runner_view, not the visibility of tasks (runnersFor;
+	// runner-view spec D1, D3), and a list withheld from a caller without it
+	// says so (D7). A list naming one task carries none for anyone: the
+	// question is that task.
+	rv := p.RunnerView()
 	var runnerInfos []protocol.RunnerInfo
 	if !one {
-		runnerInfos = h.runnersFor(v)
+		runnerInfos = h.runnersFor(rv)
 	}
 	filteredTasks := tasks
 	redactedHex := ""
@@ -2610,7 +2620,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 		if t.ID == redactedHex {
 			waitSel = protocol.RunnerSelector{}
 		}
-		setWaitReason(&taskInfos[i], h.waitReasonFor(t), waitSel)
+		setWaitReason(&taskInfos[i], h.waitReasonFor(rv, t), waitSel)
 		// Who cancelled a run, by the same rule.
 		if c := t.CancelledBy; c.Id != ([16]byte{}) {
 			if cHex := hex.EncodeToString(c.Id[:]); !v.Has(cHex) && cHex != parentHex {
@@ -2664,6 +2674,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 	body.SetRunners(runnerInfos)
 	body.SetTasks(taskInfos)
 	body.FinishedOmitted = omitted
+	body.SetRunnersWithheld(!one && !rv.Sees())
 
 	bodyBytes, err := body.EncodeCopy(nil)
 	if err != nil {
@@ -2714,15 +2725,14 @@ func (h *TaskHandler) handleListConns(conn ConnHandle, requestID uint32, p gate.
 		return
 	}
 
-	// Connection visibility is a PROJECTION of task visibility, not an axis of
-	// its own: connInfoFor shows a row only when the conn's principal task is
-	// in the caller's visible set, and a row carries its PrincipalTask, so
-	// "visible conn, invisible task" is not a state the data can hold. So this
-	// asks the visible set and reads no capability bit — the widening that used
-	// to come from info_global comes from the scope's visibility rank now. A
-	// connection with no identity, or a principal no longer live, has an empty
-	// set and sees no connection.
-	conns := h.ConnListFn(p.VisibleSet())
+	// Connection visibility is a PROJECTION of task visibility for every row
+	// but a runner's: connInfoFor shows such a row only when the conn's
+	// principal task is in the caller's visible set, and a row carries its
+	// PrincipalTask, so "visible conn, invisible task" is not a state the data
+	// can hold. A runner's row has no principal task and follows runner_view
+	// instead (runner-view spec §5.2). A connection with no identity, or a
+	// principal no longer live, holds nothing and sees no connection.
+	conns := h.ConnListFn(connViewOf(p))
 
 	var body protocol.ConnListResultBody
 	body.SetConns(conns)

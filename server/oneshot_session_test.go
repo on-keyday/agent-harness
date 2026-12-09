@@ -102,7 +102,7 @@ func TestOneshotOpenSkipsRunnersWithoutHelloBit(t *testing.T) {
 	if len(started) != 0 {
 		t.Fatalf("Tick placed a --oneshot task on a runner without the bit: %v", started)
 	}
-	if w := h.waitReasonFor(taskOf(t, h, bg)); w != protocol.WaitReason_NoCandidate {
+	if w := h.waitReasonFor(operatorRunnerView(h), taskOf(t, h, bg)); w != protocol.WaitReason_NoCandidate {
 		t.Fatalf("wait reason %v, want no_candidate", w)
 	}
 	oneshotRunner(h, "NEW", true)

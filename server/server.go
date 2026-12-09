@@ -750,8 +750,8 @@ func New(cfg Config) *Server {
 			RunnerId:     identity,
 		}
 		payload := ev.MustAppend(nil)
-		// Whom `ls` shows runner rows to.
-		s.pubsub.PublishFiltered("server", topics.RunnersStatus(), payload, s.seesEverything)
+		// Whom `ls` shows runner rows to (runner_view).
+		s.pubsub.PublishFiltered("server", topics.RunnersStatus(), payload, s.seesRunners)
 	}
 
 	// publishConnEvent constructs a ConnStatusEvent for sc and publishes it to
@@ -760,14 +760,12 @@ func New(cfg Config) *Server {
 	// All eligible subscribers see the same encoded payload (ConnInfo is not
 	// personalised per subscriber). The filter function is called per subscriber
 	// to decide whether that subscriber receives the event; it mirrors the
-	// ConnList visibility rules: operators and callers whose visibility rank is
-	// global see all events;
-	// confined subscribers see only agent conns whose principal is in their
-	// subtree.
+	// ConnList visibility rules (connInfoFor): a runner's row goes to holders
+	// of runner_view, every other row by the subscriber's visibility of tasks.
 	publishConnEvent := func(kind protocol.StatusEventKind, sc streamingConn) {
 		// Build the full-visibility ConnInfo for encoding; the filter below gates
 		// delivery without altering the payload content.
-		globalInfo := s.connInfoFor(sc, nil, true)
+		globalInfo := s.connInfoFor(sc, operatorConnView)
 		if globalInfo == nil {
 			return
 		}
@@ -1505,9 +1503,9 @@ func (s *Server) authOf(cid objproto.ConnectionID) ed25519.PublicKey {
 // relay visible — e.g. a runner conn whose recvStreams aren't draining.
 func (s *Server) DumpTrsfState() {
 	log := s.cfg.Logger
-	// The same walk the trsf_state request reads, with the operator's own view
-	// (nil allowed + globalView), so the log and the wire cannot disagree.
-	rows, _ := s.trsfConnStates(nil, true)
+	// The same walk the trsf_state request reads, with the operator's own view,
+	// so the log and the wire cannot disagree.
+	rows, _ := s.trsfConnStates(operatorConnView)
 	log.Info("trsf dump: begin", "conns", len(rows))
 	for _, r := range rows {
 		// Every counter the answerer sent, by its own name, rather than a
@@ -1755,14 +1753,13 @@ func (s *Server) RegisteredRunners() []RunnerEntry {
 // joined with the client-identity map (ClientKind → ConnRole + principal task)
 // and the runner registry (CID → ConnRole_Runner).
 //
-// all and allowed are the caller's visible set (gate.Principal.VisibleSet):
-// all=true lists every connection; otherwise only agent and credential
-// connections whose principal task is in allowed. The conns.status stream
-// filters by the same set, so the snapshot and the stream cannot disagree.
+// v is the caller's connView (connViewOf): which rows connInfoFor shows it.
+// The conns.status stream filters by the same rule, so the snapshot and the
+// stream cannot disagree.
 //
 // This is the server-side half; TaskHandler.HandleListConns is the RPC handler
 // that calls it (wired via TaskHandler.ConnListFn in Server.New).
-func (s *Server) ConnList(all bool, allowed map[string]bool) []protocol.ConnInfo {
+func (s *Server) ConnList(v connView) []protocol.ConnInfo {
 	s.activeConnsMu.Lock()
 	snapshot := make([]streamingConn, 0, len(s.activeConns))
 	for _, c := range s.activeConns {
@@ -1772,7 +1769,7 @@ func (s *Server) ConnList(all bool, allowed map[string]bool) []protocol.ConnInfo
 
 	infos := make([]protocol.ConnInfo, 0, len(snapshot))
 	for _, sc := range snapshot {
-		info := s.connInfoFor(sc, allowed, all)
+		info := s.connInfoFor(sc, v)
 		if info != nil {
 			infos = append(infos, *info)
 		}
@@ -1788,11 +1785,30 @@ func (s *Server) ConnList(all bool, allowed map[string]bool) []protocol.ConnInfo
 	return infos
 }
 
-// connInfoFor derives a protocol.ConnInfo for one active connection.
-// globalView and allowed are the caller's visible set
-// (gate.Principal.VisibleSet); allowed is read only when globalView is false.
-// Returns nil when the connection is not visible to the caller.
-func (s *Server) connInfoFor(sc streamingConn, allowed map[string]bool, globalView bool) *protocol.ConnInfo {
+// connView is what a caller may be shown of the connection list: its
+// visibility of tasks (all, allowed), for every row but a runner's, and its
+// runner view, for a runner's row (runner-view spec §5.2). The two are
+// independent: a global view of tasks shows no runner row without runner_view,
+// and runner_view shows runner rows to a confined caller.
+type connView struct {
+	all     bool
+	allowed map[string]bool
+	runners bool
+}
+
+// operatorConnView shows every row: the operator's view, and the full row an
+// event is encoded from before it is filtered per subscriber.
+var operatorConnView = connView{all: true, runners: true}
+
+// connViewOf is p's connView.
+func connViewOf(p gate.Principal) connView {
+	all, allowed := p.VisibleSet()
+	return connView{all: all, allowed: allowed, runners: p.RunnerView().Sees()}
+}
+
+// connInfoFor derives a protocol.ConnInfo for one active connection, or nil
+// when v does not show it.
+func (s *Server) connInfoFor(sc streamingConn, v connView) *protocol.ConnInfo {
 	cid := sc.ConnectionID()
 
 	// Derive role + principal from identity map and runner registry.
@@ -1827,13 +1843,18 @@ func (s *Server) connInfoFor(sc streamingConn, allowed map[string]bool, globalVi
 		}
 	}
 
-	// Visible-set filter for confined callers.
-	if !globalView {
-		// A conn is visible if it is an agent whose principal task is in the
-		// allowed set. Unidentified, runner, and non-agent client conns are
-		// not visible to confined callers (they have no principal task link).
+	if role == protocol.ConnRole_Runner {
+		// A runner's row follows runner_view alone: it names the runner.
+		if !v.runners {
+			return nil
+		}
+	} else if !v.all {
+		// Every other row follows the visibility of tasks: for a confined
+		// caller, an agent or credential conn whose principal task is in the
+		// allowed set. Unidentified and other client conns are not visible to
+		// confined callers (they have no principal task link).
 		principalHex := hex.EncodeToString(principal.Id[:])
-		if !allowed[principalHex] {
+		if !v.allowed[principalHex] {
 			return nil
 		}
 	}

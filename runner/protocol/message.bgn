@@ -1638,6 +1638,11 @@ format ListResultBody:
     # holds every finished task visible to the caller, so a client can say
     # "N older" without guessing from a full page.
     finished_omitted :u32
+    # 1 = runners_len is 0 because the caller lacks runner_view (runner-view
+    # spec D7), not because no runner is connected. 0 for a list naming one
+    # task, which carries no runners for anyone. Appended.
+    runners_withheld :u1
+    reserved :u7
 
 # RunnerSelectorKind tags which selector variant is active.
 enum RunnerSelectorKind:
@@ -2876,6 +2881,9 @@ enum OpenInteractiveStatus:
     spawn_limit           = "spawn_limit"
     # A background open is missing what it cannot run without (A-D5, A-D6,
     # A-D7): a deadline, an agent profile on a create, a prompt.
+    # profile_required also answers an open by a caller without runner_view
+    # that names no profile when the candidates offer several (runner-view
+    # spec D5): error_msg lists the profile names and nothing about runners.
     deadline_required     = "deadline_required"
     profile_required      = "profile_required"
     prompt_required       = "prompt_required"
@@ -2928,6 +2936,11 @@ enum OpenInteractiveStatus:
     # error_msg names the runner by the caller's selector, and lists those
     # runners' roots only to a caller that sees every runner. Appended.
     pinned_lacks_root = "pinned_lacks_root"
+    # More than one runner can take the open, and the caller lacks
+    # runner_view, so it may not be shown the candidates (runner-view spec
+    # D4). No body; error_msg names no runner. A holder of runner_view, or the
+    # operator, chooses with a selector. Appended.
+    runner_choice_hidden = "runner_choice_hidden"
 
 # One RUNNER offered when a spawn is ambiguous: more than one (runner, agent
 # profile) choice matched. profiles lists the agents the caller may pick on
@@ -5503,6 +5516,13 @@ enum Capability:
     # task that filed the issue and that task's descendants. Independent of
     # issue_edit. Default-off, appended.
     issue_decide = 0x1000000000, "issue_decide"
+    # runner_view shows the runners: ls's runner rows, the runners.status
+    # stream, the runners' rows of conns / conns.status and their trsf state,
+    # the candidates of an ambiguous open, a queued task's wait reason, a
+    # runner's process log (with host_log). No scope: holding it shows every
+    # runner, not holding it shows none, whatever the task's visibility
+    # (runner-view spec D1, D3). Default-off, appended.
+    runner_view = 0x2000000000, "runner_view"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -5513,14 +5533,14 @@ enum Capability:
     # 0x1fffffff, schedule_edit; nor, at 0x3fffffff, schedule_run; nor, at 0x7fffffff, credential_issue;
     # nor, at 0xffffffff, action_admin; nor, at 0x1ffffffff, host_log; nor, at
     # 0x3ffffffff, worktree_mode; nor, at 0x7ffffffff, issue_edit and
-    # issue_decide).
+    # issue_decide; nor, at 0x1fffffffff, runner_view).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x1fffffffff, "all"
+    all            = 0x3fffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,

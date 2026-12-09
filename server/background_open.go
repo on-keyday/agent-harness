@@ -234,9 +234,10 @@ func readOpenPrompt(conn ConnHandle, id uint64) (string, protocol.OpenInteractiv
 // no connected runner has the repo as a root and matches the selector and the
 // profile (no_candidate), or such runners exist and none has a free slot
 // (all_busy). None for anything else — and for a queued task a runner could
-// take now, which Tick is about to place.
-func (h *TaskHandler) waitReasonFor(t TaskEntry) protocol.WaitReason {
-	if t.Status != protocol.TaskStatus_Queued || t.RunMode != protocol.RunMode_Background || h.Registry == nil {
+// take now, which Tick is about to place — and for a caller without
+// runner_view, which is told nothing about runners (runner-view spec D6).
+func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.WaitReason {
+	if !rv.Sees() || t.Status != protocol.TaskStatus_Queued || t.RunMode != protocol.RunMode_Background || h.Registry == nil {
 		return protocol.WaitReason_None
 	}
 	cands := h.Registry.Candidates(t.RepoPath, t.Selector, t.ID)

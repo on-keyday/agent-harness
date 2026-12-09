@@ -73,11 +73,10 @@ func (h *TaskHandler) visibleTasks(v gate.VisibleSet) []TaskEntry {
 }
 
 // runnersFor is the runner rows a listing shows: every registered runner, with
-// its enrollment key's label, for a caller that sees every task, and none
-// otherwise -- a confined caller cannot enumerate the operator's runner
-// topology (hostnames, dial addresses, allowed roots; I2).
-func (h *TaskHandler) runnersFor(v gate.VisibleSet) []protocol.RunnerInfo {
-	if !v.All() {
+// its enrollment key's label, for a caller that holds runner_view, and none
+// otherwise, whatever its visibility of tasks (runner-view spec D1, D3).
+func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
+	if !rv.Sees() {
 		return nil
 	}
 	runners := h.Registry.List()
@@ -97,8 +96,8 @@ func (h *TaskHandler) runnersFor(v gate.VisibleSet) []protocol.RunnerInfo {
 // candidate when the runners the selector picks are connected and none has
 // repo as a root (runnersLackingRoot): "runner <target> is connected but does
 // not serve <repo>". The runner is named by the caller's own selector; the
-// roots those runners do serve are added only for a caller that sees every
-// runner, by runnersFor's rule (I2). ok is false when the selector is any or
+// roots those runners do serve are added only for a caller that sees the
+// runners, by runnersFor's rule (runner_view). ok is false when the selector is any or
 // picks no connected runner that would take taskID — pinned_not_found's case.
 // Asked only once Candidates found none for repo.
 func (h *TaskHandler) lacksRootRefusal(p gate.Principal, sel protocol.RunnerSelector, repo, taskID string) (string, bool) {
@@ -107,7 +106,7 @@ func (h *TaskHandler) lacksRootRefusal(p gate.Principal, sel protocol.RunnerSele
 		return "", false
 	}
 	msg := "runner " + sel.Target() + " is connected but does not serve " + repo
-	if v, _ := p.Listing(); v.All() {
+	if p.RunnerView().Sees() {
 		var roots []string
 		seen := map[string]bool{}
 		for _, r := range picked {
@@ -478,7 +477,9 @@ func (h *TaskHandler) runnerKeyForDial(p gate.Principal, prefix string) (RunnerK
 // runner on the host rid ran on, which writes the same log. host_log's
 // central bit covers every runner, so p must hold it.
 func (h *TaskHandler) runnerForHostLog(p gate.Principal, rid protocol.RunnerID) (RunnerEntry, ReadAnswer) {
-	if !p.Has(requiredCentral(protocol.TaskControlKind_HostLog)) {
+	// The log names the runner's host and roots, so it is a runner answer as
+	// well: without runner_view the id reads as unknown (runner-view spec §5.2).
+	if !p.Has(requiredCentral(protocol.TaskControlKind_HostLog)) || !p.RunnerView().Sees() {
 		return RunnerEntry{}, ReadOffline
 	}
 	// Where rid ran: as it registered since the server started, else as a

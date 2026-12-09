@@ -301,7 +301,7 @@ func waitReasonOf(t *testing.T, h *TaskHandler, id string) protocol.WaitReason {
 	if !ok {
 		t.Fatalf("task %s not found", id)
 	}
-	return h.waitReasonFor(e)
+	return h.waitReasonFor(operatorRunnerView(h), e)
 }
 
 // Review I1: a cancel makes the task terminal at once, but the runner reports

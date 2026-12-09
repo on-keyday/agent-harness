@@ -47,6 +47,11 @@ func pOf(h *TaskHandler, cid objproto.ConnectionID) gate.Principal {
 	return gate.Resolve(gateFacts{h}, h.identityOf(cid))
 }
 
+// operatorRunnerView is the operator's runner view: every runner shown.
+func operatorRunnerView(h *TaskHandler) gate.RunnerView {
+	return pOf(h, operatorConn(h, "9898").ConnectionID()).RunnerView()
+}
+
 // heldOf is what cid holds, narrowed to caps: a test that opens with fewer
 // bits than its caller holds, as an open whose grant was narrowed after its
 // dispatch does.

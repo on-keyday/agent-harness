@@ -3,6 +3,7 @@ package gate
 import (
 	"encoding/hex"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -31,6 +32,24 @@ func (p Principal) Visibility() VisibleSet {
 	all, ids := p.VisibleSet()
 	return VisibleSet{all: all, ids: ids}
 }
+
+// RunnerView is whether the caller may be told about runners, as a closed
+// value: every answer that lists or describes a runner (the runner rows of a
+// listing and of conns, the runners stream, a runner's trsf state and process
+// log, an ambiguous open's candidates, a wait reason) reads it, so they cannot
+// disagree (runner-view spec D1, D2). It is independent of the visibility of
+// tasks: a global view of tasks shows no runner without it. The zero
+// RunnerView sees nothing.
+type RunnerView struct{ sees bool }
+
+// RunnerView is the caller's RunnerView: the operator and a holder of
+// runner_view see every runner.
+func (p Principal) RunnerView() RunnerView {
+	return RunnerView{sees: p.Has(authority.RunnerViewCap)}
+}
+
+// Sees reports whether runners may be shown.
+func (r RunnerView) Sees() bool { return r.sees }
 
 // ParentRead names the caller's direct creator when that creator is outside
 // the caller's visible set: the one upward hop a listing shows as a projected

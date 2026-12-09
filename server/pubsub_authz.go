@@ -37,12 +37,23 @@ func (s *Server) authorizeJoin(id gate.Identity, topic string) pubsub.JoinGrant 
 		return pubsub.JoinGrant{}
 	}
 	// Everything else filters per publish (runners.status included: `watch`
-	// joins it, and a confined `watch` gets no runner rows, as its `ls` does).
+	// joins it, and a `watch` without runner_view gets no runner rows, as its
+	// `ls` does).
 	return pubsub.JoinGrant{Allow: true}
 }
 
-// seesEverything is `ls`'s test for showing runners: an operator, or a caller
-// whose visibility rank is global.
+// seesRunners is `ls`'s test for showing runners, asked per publish of
+// runners.status: the same gate value runnersFor takes (runner_view).
+func (s *Server) seesRunners(cid objproto.ConnectionID) bool {
+	return s.seesRunnersAs(s.taskHandler.identityOf(cid))
+}
+
+func (s *Server) seesRunnersAs(id gate.Identity) bool {
+	return gate.Resolve(gateFacts{s.taskHandler}, id).RunnerView().Sees()
+}
+
+// seesEverything is the notifications test: an operator, or a caller whose
+// visibility rank is global.
 func (s *Server) seesEverything(cid objproto.ConnectionID) bool {
 	return s.seesEverythingAs(s.taskHandler.identityOf(cid))
 }
@@ -57,14 +68,10 @@ func (s *Server) seesEverythingAs(id gate.Identity) bool {
 // predicate for the snapshot and the stream — so a subscriber cannot be told
 // about a row its own listing would deny.
 
-// connEventVisibleTo is ConnList's visible set: all for an operator and a
-// global visibility rank, else the connections whose principal it shows.
+// connEventVisibleTo is ConnList's rule for one row: connViewOf the
+// subscriber, asked of the connection the event is about.
 func (s *Server) connEventVisibleTo(subCID objproto.ConnectionID, sc streamingConn) bool {
-	all, allowed := gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)).VisibleSet()
-	if all {
-		return true
-	}
-	return s.connInfoFor(sc, allowed, false) != nil
+	return s.connInfoFor(sc, connViewOf(gate.Resolve(gateFacts{s.taskHandler}, s.taskHandler.identityOf(subCID)))) != nil
 }
 
 func (s *Server) forwardEventVisibleTo(subCID objproto.ConnectionID, pf *portForward) bool {

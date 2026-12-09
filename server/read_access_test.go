@@ -53,10 +53,13 @@ func TestVisibleTasksAndRunnersFollowTheSet(t *testing.T) {
 	if got := ids(h.visibleTasks(pOf(h, operatorConn(h, "9801").ConnectionID()).Visibility())); !got[parent] || !got[child] || !got[other] {
 		t.Errorf("the operator's set lists %v", got)
 	}
-	if got := h.runnersFor(p.Visibility()); len(got) != 0 {
-		t.Errorf("a confined caller is given %d runners", len(got))
+	if got := h.runnersFor(p.RunnerView()); len(got) != 0 {
+		t.Errorf("a caller without runner_view is given %d runners", len(got))
 	}
-	if got := h.runnersFor(pOf(h, operatorConn(h, "9801").ConnectionID()).Visibility()); len(got) != 1 {
+	if got := h.runnersFor(gate.RunnerView{}); len(got) != 0 {
+		t.Errorf("the zero runner view is given %d runners", len(got))
+	}
+	if got := h.runnersFor(pOf(h, operatorConn(h, "9801").ConnectionID()).RunnerView()); len(got) != 1 {
 		t.Errorf("the operator is given %d runners, want 1", len(got))
 	}
 

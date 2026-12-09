@@ -18,11 +18,11 @@ import (
 // Visibility is not decided here and is not restated here: it is connInfoFor's
 // decision, the same one `conns` publishes. A caller therefore sees the trsf
 // state of exactly the connections it can already see listed — and, by that
-// same rule, a confined caller sees no runner connections at all. That last
-// part is load-bearing rather than incidental: a runner's connection
-// multiplexes every task on that runner, so its congestion counters are the sum
-// over all of them and cannot be attributed to, or filtered by, one task.
-func (s *Server) trsfConnStates(allowed map[string]bool, globalView bool) ([]protocol.TrsfConnState, int64) {
+// same rule, a caller without runner_view sees no runner connection at all.
+// A runner's connection multiplexes every task on that runner, so its
+// congestion counters are the sum over all of them and cannot be attributed
+// to, or filtered by, one task: they are a fact about the runner.
+func (s *Server) trsfConnStates(v connView) ([]protocol.TrsfConnState, int64) {
 	sampled := time.Now().UnixNano()
 	s.activeConnsMu.Lock()
 	conns := make([]streamingConn, 0, len(s.activeConns))
@@ -33,7 +33,7 @@ func (s *Server) trsfConnStates(allowed map[string]bool, globalView bool) ([]pro
 
 	out := make([]protocol.TrsfConnState, 0, len(conns))
 	for _, c := range conns {
-		info := s.connInfoFor(c, allowed, globalView)
+		info := s.connInfoFor(c, v)
 		if info == nil {
 			continue // not visible to this caller
 		}
@@ -53,12 +53,13 @@ func (s *Server) trsfConnStates(allowed map[string]bool, globalView bool) ([]pro
 // handleTrsfState answers a caller's request for congestion state.
 //
 // No capability bit is read, deliberately. Which connections the answer carries
-// is a projection of task visibility, exactly as `conns` decides it, so this
-// hands back the trsf state of connections the caller can already see listed
-// and nothing more. Asking a RUNNER needs the global view, because every
-// connection a runner holds is either its shared server connection -- which has
-// no principal task to project from, and whose counters are the sum over every
-// task on that runner -- or a data-plane one.
+// is decided exactly as `conns` decides it (connInfoFor), so this hands back
+// the trsf state of connections the caller can already see listed and nothing
+// more. Asking a RUNNER needs the global view, because every connection a
+// runner holds is either its shared server connection -- which has no
+// principal task to project from, and whose counters are the sum over every
+// task on that runner -- or a data-plane one; and it needs runner_view, because
+// the answer is about a runner (runner-view spec §5.2).
 func (h *TaskHandler) handleTrsfState(conn ConnHandle, requestID uint32, p gate.Principal, req *protocol.TrsfStateRequest) {
 	// The rows go on a stream and the response carries only its id, exactly as
 	// handleListConns does. Inline they do not fit: ten rows is 1229 bytes
@@ -97,18 +98,18 @@ func (h *TaskHandler) handleTrsfState(conn ConnHandle, requestID uint32, p gate.
 		_ = stream.AppendData(true)
 	}
 
-	globalView, allowed := p.VisibleSet()
+	view := connViewOf(p)
 
 	if req.Target == protocol.TrsfTarget_Server {
 		if h.TrsfStateFn == nil {
 			respond(protocol.TrsfStateStatus_Unavailable, 0)
 			return
 		}
-		send(h.TrsfStateFn(allowed, globalView))
+		send(h.TrsfStateFn(view))
 		return
 	}
 
-	if !globalView {
+	if !view.all || (req.Target != protocol.TrsfTarget_Client && !view.runners) {
 		respond(protocol.TrsfStateStatus_NotPermitted, 0)
 		return
 	}

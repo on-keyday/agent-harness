@@ -1,6 +1,11 @@
 package server
 
-import "github.com/on-keyday/agent-harness/runner/protocol"
+import (
+	"sort"
+	"strings"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
 
 // candidatesBody turns the combos of an ambiguous spawn into one row per
 // runner connection, in the order the combos arrive (Registry.Candidates'
@@ -32,4 +37,30 @@ func candidatesBody(combos []interactiveCombo, repo string) *protocol.RunnerCand
 	var body protocol.RunnerCandidatesBody
 	body.SetCandidates(rows)
 	return &body
+}
+
+// hiddenChoice answers an ambiguous open for a caller without runner_view
+// (runner-view spec §5.3, D4, D5): profile_required with the profile names
+// when the request named none and the combos offer several, else
+// runner_choice_hidden. Neither message names a runner, a host, a root or a
+// connection; the profile names are the agent kinds the fleet runs.
+func hiddenChoice(combos []interactiveCombo, profileNamed bool) (protocol.OpenInteractiveStatus, string) {
+	if !profileNamed {
+		seen := map[string]bool{}
+		var names []string
+		for _, c := range combos {
+			if !seen[c.Profile] {
+				seen[c.Profile] = true
+				names = append(names, c.Profile)
+			}
+		}
+		if len(names) > 1 {
+			sort.Strings(names)
+			return protocol.OpenInteractiveStatus_ProfileRequired,
+				"several agent profiles can take this task (" + strings.Join(names, ", ") + "); name one with --agent"
+		}
+	}
+	return protocol.OpenInteractiveStatus_RunnerChoiceHidden,
+		"more than one runner can take this task and you may not see runners (runner_view); " +
+			"a holder of runner_view, or the operator, has to choose one with --runner or --host"
 }

@@ -5,6 +5,7 @@ package server
 // policy. When a policy is changed deliberately, update these observations
 // with it.
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -128,6 +129,9 @@ func TestAuthzFindingF3ResumeGateBeforeGrant(t *testing.T) {
 	}
 }
 
+// F4 is fixed (runner-view spec §5.3): the candidates of an ambiguous open
+// name runners, so a caller without runner_view is told it cannot choose and
+// nothing about them; a holder of the bit gets the picker as before.
 func TestAuthzFindingF4CandidateMetadata(t *testing.T) {
 	h := newTestHandler(t)
 	actor := findingTask(t, h, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_Spawn})
@@ -143,13 +147,29 @@ func TestAuthzFindingF4CandidateMetadata(t *testing.T) {
 	if len(listed.Runners) != 0 {
 		t.Fatal("fixture: runners must be hidden")
 	}
-	r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
-	r.SetRepoPath([]byte("/private/repo"))
-	r.SetDetached(true)
-	p := pOf(h, cid)
-	resp, body := h.handleOpenInteractive(p, p.Held(), c, &r, protocol.ClientKind_Agent, "")
+	open := func() (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
+		r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+		r.SetRepoPath([]byte("/private/repo"))
+		r.SetDetached(true)
+		p := pOf(h, cid)
+		return h.handleOpenInteractive(p, p.Held(), c, &r, protocol.ClientKind_Agent, "")
+	}
+	resp, body := open()
+	if resp.Status != protocol.OpenInteractiveStatus_RunnerChoiceHidden || body != nil {
+		t.Fatalf("without runner_view: %v body=%+v, want runner_choice_hidden and no body", resp.Status, body)
+	}
+	for _, leak := range []string{"private-host", "/private/repo", "candidate-a", "candidate-b", "127.0.0.1"} {
+		if strings.Contains(string(resp.ErrorMsg), leak) {
+			t.Errorf("runner_choice_hidden's message names %q: %s", leak, resp.ErrorMsg)
+		}
+	}
+
+	h.Tasks.mu.Lock()
+	h.Tasks.tasks[actor].Capabilities |= protocol.Capability_RunnerView
+	h.Tasks.mu.Unlock()
+	resp, body = open()
 	if resp.Status != protocol.OpenInteractiveStatus_AmbiguousRunner || body == nil || len(body.Candidates) != 2 {
-		t.Fatalf("picker response: %+v %+v", resp, body)
+		t.Fatalf("with runner_view: %+v %+v", resp, body)
 	}
 	rc := body.Candidates[0]
 	if string(rc.Hostname) != "private-host" || string(rc.MatchedRoot) != "/private/repo" || rc.RunnerId.Id == ([16]byte{}) {
@@ -157,6 +177,8 @@ func TestAuthzFindingF4CandidateMetadata(t *testing.T) {
 	}
 }
 
+// F5 is fixed (runner-view spec D6): a wait reason is about runners, so a
+// caller without runner_view gets none; a holder of the bit gets the reason.
 func TestAuthzFindingF5WaitReasonWithoutRunnerList(t *testing.T) {
 	f := newProgressFixture(t)
 	f.h.Tasks.mu.Lock()
@@ -164,13 +186,22 @@ func TestAuthzFindingF5WaitReasonWithoutRunnerList(t *testing.T) {
 	e.Status, e.RunMode = protocol.TaskStatus_Queued, protocol.RunMode_Background
 	f.h.Tasks.mu.Unlock()
 	row, ok := listRowAs(t, f.h, f.conn, f.tHex)
-	if !ok || row.WaitReason != protocol.WaitReason_NoCandidate {
-		t.Fatalf("queued row = %+v", row)
+	if !ok || row.WaitReason != protocol.WaitReason_None {
+		t.Fatalf("without runner_view: queued row wait reason = %v, want none", row.WaitReason)
 	}
-	// The same list response hides runners from this non-global principal.
 	b := decodeListBody(t, f.conn.sendStreams[len(f.conn.sendStreams)-1].bytes)
-	if len(b.Runners) != 0 {
-		t.Fatal("fixture: runner list should be hidden")
+	if len(b.Runners) != 0 || !b.RunnersWithheld() {
+		t.Fatalf("fixture: runner list should be withheld (%d runners, withheld=%v)", len(b.Runners), b.RunnersWithheld())
+	}
+
+	f.h.Tasks.mu.Lock()
+	f.h.Tasks.tasks[f.tHex].Capabilities |= protocol.Capability_RunnerView
+	f.h.Tasks.mu.Unlock()
+	again := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9712-1"), nextSendStreamID: 10}
+	f.h.recordIdentity(again.ConnectionID(), f.h.connGenOf(again.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, f.tHex), [32]byte{}))
+	row, ok = listRowAs(t, f.h, again, f.tHex)
+	if !ok || row.WaitReason != protocol.WaitReason_NoCandidate {
+		t.Fatalf("with runner_view: queued row wait reason = %v, want no_candidate", row.WaitReason)
 	}
 }
 

@@ -112,6 +112,10 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 		kind:   capNoTargetResolution,
 		reason: "choosing a task's layout on create names no task; on a resume the task is reached through the resume scope (roots-file spec D11)",
 	},
+	protocol.Capability_RunnerView: {
+		kind:   capNoTargetResolution,
+		reason: "it shows runners, which no task scope contains: held, every runner; not held, none (runner-view spec D1)",
+	},
 	protocol.Capability_HostLog: {
 		kind:   capNoTargetResolution,
 		reason: "a host's process log mixes every task on that host and cannot be scoped to a subset of tasks (pillar C, G19)",

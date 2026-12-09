@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"fmt"
 	"testing"
 	"time"
 
@@ -788,11 +789,11 @@ func TestListIncludesRedactedParent(t *testing.T) {
 	}
 }
 
-// TestListRunnersGatedByInfoGlobal: the RUNNERS section of List is gated by
-// InfoGlobal exactly like agentHandleListTopics — a confined caller (no
-// InfoGlobal, not operator) sees zero runners; operator and InfoGlobal-holders
-// see the full runner list. Tasks remain subtree-filtered independently.
-func TestListRunnersGatedByInfoGlobal(t *testing.T) {
+// TestListRunnersFollowRunnerView: ls's RUNNERS follow runner_view alone
+// (runner-view spec D1, D3): a caller without the bit sees none, whatever its
+// visibility of tasks, and is told they were withheld (D7); the operator and a
+// confined holder of the bit see every runner.
+func TestListRunnersFollowRunnerView(t *testing.T) {
 	h := newTestHandler(t)
 
 	// Register two runners so the global runner list is non-empty.
@@ -813,59 +814,49 @@ func TestListRunnersGatedByInfoGlobal(t *testing.T) {
 		Conn:        runnerB,
 	})
 
-	// Confined caller: task A with Spawn but no InfoGlobal.
 	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
-
 	aTID := hexToTaskID(t, aHex)
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
 	req.SetList(defaultListQuery())
-
-	// -- Case 1: confined caller (no InfoGlobal) sees zero runners ---
-	confinedConn := &fakeConn{
-		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9820-1"),
-		nextSendStreamID: 10,
+	port := 0
+	listAs := func(asOperator bool) protocol.ListResultBody {
+		t.Helper()
+		port++
+		c := &fakeConn{id: objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:%d-1", 9820+port)), nextSendStreamID: 10}
+		if asOperator {
+			recordOperator(h, c.ConnectionID())
+		} else {
+			h.recordIdentity(c.ConnectionID(), h.connGenOf(c.ConnectionID()), gate.TaskIdentity(aTID, [32]byte{}))
+		}
+		h.Handle(c, encodeTaskControlRequest(t, req))
+		if len(c.sendStreams) != 1 {
+			t.Fatalf("expected 1 send stream, got %d", len(c.sendStreams))
+		}
+		return decodeListBody(t, c.sendStreams[0].bytes)
 	}
-	h.recordIdentity(confinedConn.ConnectionID(), h.connGenOf(confinedConn.ConnectionID()), gate.TaskIdentity(aTID, [32]byte{}))
-	h.Handle(confinedConn, encodeTaskControlRequest(t, req))
-	if len(confinedConn.sendStreams) != 1 {
-		t.Fatalf("confined caller: expected 1 send stream, got %d", len(confinedConn.sendStreams))
-	}
-	cBody := decodeListBody(t, confinedConn.sendStreams[0].bytes)
-	if cBody.RunnersLen != 0 {
-		t.Errorf("confined caller (no InfoGlobal): expected 0 runners, got %d", cBody.RunnersLen)
-	}
-
-	// -- Case 2: operator (no principal entry) sees both runners ---
-	opConn := &fakeConn{
-		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9820-2"),
-		nextSendStreamID: 11,
-	}
-	recordOperator(h, opConn.ConnectionID())
-	h.Handle(opConn, encodeTaskControlRequest(t, req))
-	opBody := decodeListBody(t, opConn.sendStreams[0].bytes)
-	if opBody.RunnersLen != 2 {
-		t.Errorf("operator: expected 2 runners, got %d", opBody.RunnersLen)
+	check := func(who string, b protocol.ListResultBody, runners int, withheld bool) {
+		t.Helper()
+		if int(b.RunnersLen) != runners || b.RunnersWithheld() != withheld {
+			t.Errorf("%s: %d runners, withheld=%v; want %d, withheld=%v", who, b.RunnersLen, b.RunnersWithheld(), runners, withheld)
+		}
 	}
 
-	// -- Case 3: confined caller with GLOBAL VISIBILITY sees both runners ---
-	// The runner list rides visibleToCaller's all=true, which is task-space
-	// visibility -- so the grant is the axis, not a capability bit.
+	check("subtree task without runner_view", listAs(false), 0, true)
+	check("operator", listAs(true), 2, false)
+
+	// A global view of tasks no longer shows runners (D3).
 	h.Tasks.tasks[aHex].Scope = authority.Scope{
 		Base: protocol.ScopeBase_None, VisBasePresent: true, VisBase: protocol.ScopeBase_Global,
 	}
-	igConn := &fakeConn{
-		id:               objproto.MustParseConnectionID("ws:127.0.0.1:9820-3"),
-		nextSendStreamID: 12,
-	}
-	h.recordIdentity(igConn.ConnectionID(), h.connGenOf(igConn.ConnectionID()), gate.TaskIdentity(aTID, [32]byte{}))
-	h.Handle(igConn, encodeTaskControlRequest(t, req))
-	igBody := decodeListBody(t, igConn.sendStreams[0].bytes)
-	if igBody.RunnersLen != 2 {
-		t.Errorf("caller with vis_base=global: expected 2 runners, got %d", igBody.RunnersLen)
-	}
+	check("global-visibility task without runner_view", listAs(false), 0, true)
+
+	// runner_view shows every runner to a confined task.
+	h.Tasks.tasks[aHex].Scope = authority.Scope{}
+	h.Tasks.tasks[aHex].Capabilities = protocol.Capability_Spawn | protocol.Capability_RunnerView
+	check("subtree task with runner_view", listAs(false), 2, false)
 }
 
 // decodeListBody decodes a ListResultBody from raw bytes recorded on a send stream.
