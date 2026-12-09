@@ -1,0 +1,81 @@
+// Connection: connect with persist, the connection state, registerOnConnected,
+// the wake reconnect, low-bandwidth, and the #psk reload (architecture spec
+// §4.1; copied from the old page's main.js:3-5, 224-238, 255, 268-342,
+// 482-494, which stays as it is while both pages run).
+import { getState, kernelWrite } from "./store.js";
+import { installWakeReconnect, lowBandwidthSetting } from "./classic.js";
+
+// The server the page came from: ws: over http, wss: over https (main.js:3-5).
+export function serverCid(loc) {
+  return loc.protocol.startsWith("https")
+    ? `wss:${loc.hostname}:${loc.port || 443}-*`
+    : `ws:${loc.hostname}:${loc.port || 80}-*`;
+}
+
+export function pskOf(hash) {
+  return new URLSearchParams(String(hash || "").replace(/^#/, "")).get("psk");
+}
+
+// createConnection: bridge is a facade with connect / onConnectionChange /
+// reconnectNow / setPageVisible / probeConnection / setLowBandwidth; storage
+// is a getItem/setItem pair (prefs.storageFor). write defaults to the store.
+export function createConnection({ bridge, storage, write = kernelWrite, read = getState }) {
+  let up = false;
+  const handlers = [];
+  const lowBandwidth = lowBandwidthSetting(storage);
+
+  const setConn = (patch) => write("conn", { ...read().conn, ...patch });
+
+  // registerOnConnected: fn runs at every 'connected'. If the connection is
+  // already up it also runs NOW — the connection can come up during start(),
+  // before a late registration (main.js:268-277). Answers an unregister.
+  function registerOnConnected(fn) {
+    handlers.push(fn);
+    if (up) {
+      try { fn(); } catch (e) { console.error("connected handler (late)", e); }
+    }
+    return () => { const i = handlers.indexOf(fn); if (i >= 0) handlers.splice(i, 1); };
+  }
+
+  // onChange receives the bridge's {phase, attempt, nextRetryMs, error}.
+  function onChange(s) {
+    setConn({ phase: s.phase, attempt: s.attempt || 0, nextRetryMs: s.nextRetryMs || 0, error: s.error || "" });
+    if (s.phase === "connected") {
+      up = true;
+      for (const fn of [...handlers]) {
+        try { fn(); } catch (e) { console.error("connected handler", e); }
+      }
+    } else if (s.phase === "closed" || s.phase === "reconnecting") {
+      up = false;
+    }
+  }
+
+  // start runs once the bridge is ready. The connect is NOT awaited: a first
+  // connect slower than the bridge's 30s budget used to stop the page's init
+  // there while the persist loop connected moments later (main.js:482-488).
+  function start({ win, doc, loc }) {
+    lowBandwidth.attach(bridge);
+    bridge.onConnectionChange(onChange);
+    installWakeReconnect(win, doc, bridge, () => up);
+    installPskReload(win, loc, () => up);
+    setConn({ bridge: "ready" });
+    bridge.connect(serverCid(loc), { persist: true }).catch((e) => {
+      if (!up) setConn({ error: `connect failed: ${e.message}` });
+    });
+  }
+
+  return { start, registerOnConnected, isUp: () => up, lowBandwidth, onChange };
+}
+
+// A rejected psk is fatal to the persist loop, so after it nothing re-reads
+// the fragment until a reload. Reload when psk= changes while NOT connected,
+// never while connected (a live session would drop) and never for a route
+// change (the v= key) — main.js:326-342.
+function installPskReload(win, loc, isUp) {
+  let last = pskOf(loc.hash);
+  win.addEventListener("hashchange", () => {
+    const now = pskOf(loc.hash);
+    if (now !== last && !isUp()) { loc.reload(); return; }
+    last = now;
+  });
+}

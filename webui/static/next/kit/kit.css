@@ -1,0 +1,210 @@
+/* kit: the base and the parts (architecture spec §5, §6.2). Element and
+   attribute selectors live only in this file. Colours: var(--role) only. */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+/* Insurance (D9): a class's display must never beat [hidden]. The old page
+   lost to this 15 times (.task-sheet, .compose-issue, and 13 patched rules). */
+[hidden] { display: none !important; }
+
+/* Mobile pull-to-refresh off; in-element scrolling still works (the old
+   style.css top rule). */
+html, body { overscroll-behavior-y: contain; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+/* One look for every control. max-width: a <select>'s longest option once
+   widened the page on a phone (0b7244ab). */
+input, select, textarea {
+  max-width: 100%;
+  min-width: 0;
+  background: var(--surface-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.4rem 0.5rem;
+}
+textarea { width: 100%; }
+
+/* ---- Button ---- */
+.kit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 2.25rem;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--fg);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.kit-btn:disabled { opacity: 0.55; cursor: default; }
+.kit-btn-primary { background: var(--accent); border-color: var(--accent); }
+.kit-btn-danger { color: var(--danger); border-color: var(--danger-border); }
+.kit-btn-ghost { background: none; border-color: transparent; }
+.kit-btn-sm { min-height: 2rem; padding: 0.2rem 0.55rem; font-size: 0.9em; }
+.kit-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
+
+/* ---- Dialog ---- */
+.kit-dialog {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  max-width: calc(100vw - 1rem);
+  max-height: 90dvh;
+}
+.kit-dialog-sm { width: min(92vw, 30rem); }
+.kit-dialog-md { width: min(94vw, 40rem); }
+.kit-dialog-lg { width: min(96vw, 56rem); }
+.kit-dialog-full { width: 96vw; height: 90dvh; }
+.kit-dialog-frame { display: flex; flex-direction: column; max-height: 90dvh; min-width: 0; }
+.kit-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem 0.4rem 0.9rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+.kit-dialog-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.kit-dialog-body { padding: 0.9rem; overflow: auto; min-width: 0; overflow-wrap: anywhere; }
+.kit-dialog-message { margin: 0 0 0.75rem; white-space: pre-wrap; }
+/* Wraps, so a footer with many buttons goes to a second line instead of out
+   past the left edge (the old .picker-actions, style.css:1206). */
+.kit-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  padding: 0.6rem 0.9rem;
+  border-top: 1px solid var(--border-soft);
+}
+.kit-dialog-foot > * { max-width: 100%; }
+
+/* ---- Row ---- */
+.kit-row { border-bottom: 1px solid var(--border-soft); min-width: 0; }
+.kit-row-line { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.kit-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.5rem;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+button.kit-row-main { cursor: pointer; }
+.kit-row-title { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.kit-row-badges { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.kit-row-meta {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  color: var(--muted);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+.kit-row-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; flex: 0 1 auto; padding-right: 0.5rem; }
+.kit-row-body { padding: 0.25rem 0.5rem 0.75rem; }
+
+/* ---- Card ---- */
+.kit-card {
+  border: 1px solid var(--border-soft);
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 0.6rem 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kit-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin-bottom: 0.4rem; }
+.kit-card-title { margin: 0; font-size: 1rem; }
+.kit-card-foot { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+.kit-accent-info { border-left-color: var(--info); }
+.kit-accent-warn { border-left-color: var(--status-detached); }
+.kit-accent-error { border-left-color: var(--danger); }
+.kit-accent-ok { border-left-color: var(--status-running); }
+
+/* ---- Badge and tones ---- */
+.kit-badge {
+  display: inline-block;
+  padding: 0 0.45rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.8em;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.kit-tone-neutral, .kit-tone-muted { color: var(--muted); }
+.kit-tone-ok, .kit-tone-running { color: var(--status-running); }
+.kit-tone-warn, .kit-tone-detached { color: var(--status-detached); }
+.kit-tone-danger, .kit-tone-failed { color: var(--danger); }
+.kit-tone-info, .kit-tone-other { color: var(--info); }
+
+/* ---- Field ---- */
+.kit-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; margin-bottom: 0.6rem; }
+.kit-field-label { font-size: 0.85em; color: var(--muted); }
+.kit-field-hint { font-size: 0.8em; color: var(--muted); }
+.kit-field-error { font-size: 0.85em; color: var(--danger); margin: 0.25rem 0 0; }
+.kit-input { width: 100%; }
+
+/* ---- Notices ---- */
+.kit-notices {
+  position: fixed;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: min(24rem, calc(100vw - 1rem));
+}
+.kit-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.5rem 0.4rem 0.5rem 0.75rem;
+  border: 1px solid currentColor;
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: var(--surface);
+}
+.kit-notice-text { flex: 1 1 auto; min-width: 0; color: var(--fg); display: flex; flex-direction: column; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  /* 44px touch targets on a phone. */
+  .kit-btn, .kit-btn-sm { min-height: 2.75rem; }
+  /* Every dialog size is a full-width sheet: listed together, after the size
+     rules, so no size rule outranks it (on the old page .schedules-modal's
+     width beat the mobile sheet rule). */
+  .kit-dialog, .kit-dialog-sm, .kit-dialog-md, .kit-dialog-lg, .kit-dialog-full {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 100dvh;
+    margin: auto 0 0;
+    border-radius: 6px 6px 0 0;
+  }
+  .kit-dialog-frame { max-height: 100dvh; }
+}

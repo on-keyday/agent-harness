@@ -3,10 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>harness-webui next (spike)</title>
-<!-- hooks.mjs imports the bare specifier "preact"; the import map resolves it
-     to the vendored copy, so the vendored files stay byte-identical to the
-     registry tarball (vendor/preact/README). Must precede every module script. -->
+<title>harness-webui next</title>
+<!-- Fixed in phase 0 (architecture spec §4.11); phase 1 does not edit this file.
+     Every path is absolute, so the file moves to webui/index.html unchanged at
+     the swap. hooks.mjs imports the bare specifier "preact": the import map
+     resolves it to the vendored copy, so the vendored files stay byte-identical
+     (vendor/preact/README). It precedes every module script. -->
 <script type="importmap">
 {
   "imports": {
@@ -16,23 +18,32 @@
   }
 }
 </script>
-<style>
-  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #111; color: #ddd; }
-  header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: #1b1b1b; }
-  h1 { font-size: 16px; margin: 0; }
-  h2 { font-size: 14px; margin: 12px; }
-  .conn { margin-left: auto; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #522; }
-  .conn.up { background: #253; }
-  .count { color: #8af; }
-  .tasks { list-style: none; margin: 0; padding: 0 12px; }
-  .row { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid #2a2a2a; }
-  .id { color: #fc6; }
-  .agent { color: #9c9; }
-  .empty, .err { padding: 0 12px; }
-  .err { color: #f88; }
-</style>
-<script src="/static/wasm_exec.js"></script>
-<script type="module" src="./app.js"></script>
+<link rel="stylesheet" href="/static/xterm.css">
+<link rel="stylesheet" href="/static/next/kit/tokens.css">
+<link rel="stylesheet" href="/static/next/kit/kit.css">
+<link rel="stylesheet" href="/static/next/kernel/shell.css">
+<link rel="stylesheet" href="/static/next/tasks/tasks.css">
+<link rel="stylesheet" href="/static/next/session/session.css">
+<link rel="stylesheet" href="/static/next/manage/manage.css">
+<link rel="stylesheet" href="/static/next/data/data.css">
+<!-- Classic scripts: the wasm runtime, xterm, and the ten pure files the new
+     page shares with the old one (read through kernel/classic.js). Deferred
+     classic scripts and module scripts run in document order, so these are
+     all in place when app.js runs. -->
+<script src="/static/wasm_exec.js" defer></script>
+<script src="/static/xterm.js" defer></script>
+<script src="/static/addon-fit.js" defer></script>
+<script src="/static/board.js" defer></script>
+<script src="/static/task_models.js" defer></script>
+<script src="/static/issue_models.js" defer></script>
+<script src="/static/cmdline.js" defer></script>
+<script src="/static/files.js" defer></script>
+<script src="/static/graph.js" defer></script>
+<script src="/static/reconnect.js" defer></script>
+<script src="/static/lowbandwidth.js" defer></script>
+<script src="/static/admin_models.js" defer></script>
+<script src="/static/notify_models.js" defer></script>
+<script type="module" src="/static/next/app.js"></script>
 </head>
 <body>
 <div id="root"></div>

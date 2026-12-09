@@ -1,0 +1,238 @@
+// The frame every view is drawn in (architecture spec §4.10): header,
+// connection pill and banner, the ⋯ menu, the two navs, the view host, and the
+// one dialog host / notice host / keep-awake video.
+//
+// What views exist, in which order, under which names, is kernel/views.js —
+// nothing here names a view. A unit fills a view with registerView(); a
+// declared view nobody registered draws as 「準備中」.
+import { useEffect, useState } from "preact/hooks";
+import { render } from "preact";
+import { html } from "../kit/html.js";
+import { Button } from "../kit/button.js";
+import { Dialog, DialogHost, askConfirm } from "../kit/dialog.js";
+import { Row } from "../kit/row.js";
+import { Card } from "../kit/card.js";
+import { NoticeHost } from "../kit/notice_host.js";
+import { pushNotice } from "../kit/notice.js";
+import { VIEWS, NAV_NARROW, NAV_WIDE, HUB, NARROW_QUERY } from "./views.js";
+import { defineSlice } from "./store.js";
+import { useStore, useSlice } from "./use_store.js";
+import { VIDEO_STYLE, VIDEO_SOURCES } from "./keepawake.js";
+import {
+  route, navigate, mobileMode, lowBandwidthOn, keepAwakeState, keepAwake,
+  toggleMobile, toggleLowBandwidth,
+} from "./runtime.js";
+
+// ---- view registry --------------------------------------------------------
+
+const components = new Map();
+const registered = defineSlice("kernel", "registeredViews", {});
+
+// registerView(unit, id, Component): Component({param}) fills view id. The
+// unit must be the view's declared owner; an undeclared id or a second
+// registration throws.
+export function registerView(unit, id, Component) {
+  const v = VIEWS[id];
+  if (!v) throw new Error(`shell: view ${id} is not declared in kernel/views.js`);
+  if (v.owner !== unit) throw new Error(`shell: view ${id} belongs to ${v.owner}, not ${unit}`);
+  if (components.has(id)) throw new Error(`shell: view ${id} is already registered`);
+  components.set(id, Component);
+  registered.set({ ...registered.get(), [id]: true });
+}
+
+// ---- small hooks ----------------------------------------------------------
+
+function useMedia(query) {
+  const mq = globalThis.matchMedia ? matchMedia(query) : null;
+  const [match, setMatch] = useState(mq ? mq.matches : false);
+  useEffect(() => {
+    if (!mq) return undefined;
+    const on = () => setMatch(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return match;
+}
+
+// ---- connection ------------------------------------------------------------
+
+const PHASE_LABEL = {
+  connecting: "接続中…",
+  connected: "connected",
+  reconnecting: "再接続中",
+  closed: "切断",
+};
+
+function ConnPill() {
+  const conn = useStore((s) => s.conn);
+  const label = conn.bridge === "loading" ? "wasm 読込中"
+    : conn.bridge === "failed" ? "wasm 失敗"
+    : PHASE_LABEL[conn.phase] || conn.phase;
+  const tone = conn.bridge === "failed" || conn.phase === "closed" ? "danger"
+    : conn.phase === "connected" ? "ok" : "warn";
+  return html`<span class=${`shell-pill kit-tone-${tone}`} data-phase=${conn.phase} data-bridge=${conn.bridge}
+    role="status">${label}</span>`;
+}
+
+// The banner shows only while reconnecting or disconnected: the pill already
+// says "connected" (IA N6 — the old page showed it twice).
+function ConnBanner() {
+  const conn = useStore((s) => s.conn);
+  if (conn.bridge === "failed") {
+    return html`<div class="shell-banner kit-tone-danger" role="alert">wasm を起動できません: ${conn.error}</div>`;
+  }
+  if (conn.phase === "reconnecting") {
+    const secs = conn.nextRetryMs ? Math.round(conn.nextRetryMs / 1000) : "?";
+    return html`<div class="shell-banner kit-tone-warn" role="status">再接続中(試行 ${conn.attempt}、次は ${secs} 秒後)</div>`;
+  }
+  if (conn.phase === "closed") {
+    return html`<div class="shell-banner kit-tone-danger" role="alert">${conn.error ? `切断: ${conn.error}` : "切断"}</div>`;
+  }
+  return null;
+}
+
+// ---- the ⋯ menu (IA N7) ----------------------------------------------------
+
+function Markers() {
+  const mobile = useSlice(mobileMode);
+  const lowbw = useSlice(lowBandwidthOn);
+  const ka = useSlice(keepAwakeState);
+  const marks = [mobile && "📱", lowbw && "🐢", ka.want && "☕"].filter(Boolean);
+  if (!marks.length) return null;
+  return html`<span class="shell-markers" title="有効な設定">${marks.join(" ")}</span>`;
+}
+
+function Menu({ open, onClose }) {
+  const mobile = useSlice(mobileMode);
+  const lowbw = useSlice(lowBandwidthOn);
+  const ka = useSlice(keepAwakeState);
+  const kaLabel = !ka.want ? "画面の自動消灯を抑止" : ka.engaged ? "消灯を抑止中" : "抑止を待機中(タップで再試行)";
+  const toggleKeepAwake = async () => {
+    const ok = await keepAwake.toggle();
+    if (!ok) pushNotice({ level: "warn", title: "消灯抑止を有効化できませんでした", text: "端末の自動再生制限の可能性。もう一度タップしてください。" });
+  };
+  const reload = async () => {
+    if (await askConfirm({ title: "再読み込み", message: "ページを再読み込みしますか?(端末セッションの表示はリセットされます)", confirmLabel: "再読み込み" })) {
+      location.reload();
+    }
+  };
+  return html`<${Dialog} open=${open} size="sm" title="設定" onClose=${onClose}>
+    <div class="shell-menu">
+      <${Button} pressed=${mobile} onClick=${toggleMobile}>📱 モバイルモード(一覧の自動更新を 60 秒に)<//>
+      <${Button} pressed=${lowbw} onClick=${toggleLowBandwidth}>🐢 低帯域モード(attach で scrollback を取らない)<//>
+      <${Button} pressed=${ka.want} onClick=${toggleKeepAwake}>☕ ${kaLabel}<//>
+      <${Button} onClick=${reload}>↻ 再読み込み<//>
+    </div>
+  <//>`;
+}
+
+// ---- views -----------------------------------------------------------------
+
+function Pending({ id }) {
+  const v = VIEWS[id];
+  return html`<${Card} title=${`${v.icon} ${v.title}`} badges=${[]}>
+    <p class="shell-pending">準備中(担当: ${v.owner})</p>
+  <//>`;
+}
+
+function HubCount({ id }) {
+  const text = useStore((s) => {
+    const snap = s.snap;
+    if (!snap) return "";
+    if (id === "runners") return `${(snap.runners || []).length} 接続`;
+    if (id === "conns") return `forward ${(snap.forwards || []).length} · exec ${(snap.execs || []).length}`;
+    return "";
+  });
+  return text ? html`<span class="shell-hub-count">${text}</span>` : null;
+}
+
+// The hub: a table of contents with counts the poll already has, no RPC of its
+// own (IA §6.1).
+function Hub() {
+  return html`<div class="shell-hub">
+    ${HUB.map((g) => html`<section key=${g.title} class="shell-hub-group">
+      <h2 class="shell-hub-title">${g.title}</h2>
+      ${g.items.map((id) => html`<${Row} key=${id} title=${`${VIEWS[id].icon} ${VIEWS[id].title}`}
+          meta=${[html`<${HubCount} id=${id} />`]} onOpen=${() => navigate(id)} />`)}
+    </section>`)}
+  </div>`;
+}
+components.set("hub", Hub);
+
+function ViewHost() {
+  const r = useSlice(route);
+  useSlice(registered); // re-render when a unit registers
+  const bridge = useStore((s) => s.conn.bridge);
+  const C = components.get(r.view);
+  if (!C) return html`<${Pending} id=${r.view} />`;
+  if (bridge === "loading" && r.view !== "hub") return html`<p class="shell-pending">読み込み中…</p>`;
+  return html`<${C} key=${`${r.view}/${r.param}`} param=${r.param} />`;
+}
+
+// ---- navs --------------------------------------------------------------------
+
+function NavItem({ id, current }) {
+  const v = VIEWS[id];
+  const active = current === id || VIEWS[current]?.back === id;
+  return html`<button type="button" class=${`shell-nav-item${active ? " shell-nav-active" : ""}`}
+    aria-current=${active ? "page" : undefined} onClick=${() => navigate(id)}>
+    <span class="shell-nav-icon" aria-hidden="true">${v.icon}</span>
+    <span class="shell-nav-label">${v.title}</span>
+  </button>`;
+}
+
+function NarrowNav({ current }) {
+  return html`<nav class="shell-nav-narrow" aria-label="画面">
+    ${NAV_NARROW.map((id) => html`<${NavItem} key=${id} id=${id} current=${current} />`)}
+  </nav>`;
+}
+
+function WideNav({ current }) {
+  return html`<nav class="shell-nav-wide" aria-label="画面">
+    ${NAV_WIDE.map((g, i) => html`<div key=${i} class="shell-nav-group">
+      ${g.title ? html`<div class="shell-nav-group-title">${g.title}</div>` : null}
+      ${g.items.map((id) => html`<${NavItem} key=${id} id=${id} current=${current} />`)}
+    </div>`)}
+  </nav>`;
+}
+
+// ---- the frame ---------------------------------------------------------------
+
+function KeepAwakeVideo() {
+  // preload="none": nothing is fetched until the toggle plays it.
+  return html`<video class="shell-keepawake" ref=${(el) => keepAwake.attachVideo(el)} playsinline loop
+      preload="none" aria-hidden="true" style=${VIDEO_STYLE}>
+    ${VIDEO_SOURCES.map((s) => html`<source key=${s.type} src=${s.src} type=${s.type} />`)}
+  </video>`;
+}
+
+function Shell() {
+  const narrow = useMedia(NARROW_QUERY);
+  const r = useSlice(route);
+  const [menu, setMenu] = useState(false);
+  const v = VIEWS[r.view];
+  return html`<div class=${`shell${narrow ? " shell-narrow" : " shell-wide"}`}>
+    <header class="shell-header">
+      ${v.back ? html`<${Button} variant="ghost" size="sm" title="戻る" onClick=${() => navigate(v.back, v.back === "task" ? r.param : "")}>←<//>` : null}
+      <h1 class="shell-title">${v.title}</h1>
+      <${Markers} />
+      <${ConnPill} />
+      <${Button} variant="ghost" size="sm" title="コマンド" onClick=${() => navigate("command")}>›_<//>
+      <${Button} variant="ghost" size="sm" title="設定" onClick=${() => setMenu(true)}>⋯<//>
+    </header>
+    <${ConnBanner} />
+    <div class="shell-body">
+      ${narrow ? null : html`<${WideNav} current=${r.view} />`}
+      <main class="shell-main" data-view=${r.view}><${ViewHost} /></main>
+    </div>
+    ${narrow ? html`<${NarrowNav} current=${r.view} />` : null}
+    <${Menu} open=${menu} onClose=${() => setMenu(false)} />
+    <${DialogHost} />
+    <${NoticeHost} />
+    <${KeepAwakeVideo} />
+  </div>`;
+}
+
+export function mountShell(root) {
+  render(html`<${Shell} />`, root);
+}

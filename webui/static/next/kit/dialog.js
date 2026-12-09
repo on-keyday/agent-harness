@@ -1,0 +1,103 @@
+// Dialog, and askConfirm / askText in place of window.confirm / prompt / alert
+// (architecture spec §5).
+//
+// Dialog wraps a native <dialog> opened with showModal() — the one
+// showModal() in next/ (kernel/ratchet_test.mjs). Its content is drawn only
+// while open. The footer wraps: the old .picker-actions (style.css:1206) had
+// no flex-wrap and pushed buttons out past the LEFT edge on a phone, where no
+// scroll reaches. On a narrow screen every size is a full-width sheet.
+// The close control is always the ✕ at the top right.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { html } from "./html.js";
+import { Button } from "./button.js";
+
+export const DIALOG_SIZES = ["sm", "md", "lg", "full"];
+
+// onClose(reason): reason is "close" (✕), "cancel" (Esc) or "backdrop".
+// dismissible: whether a backdrop tap closes it; off by default for a dialog
+// with a form, where a stray tap would throw away what was typed.
+export function Dialog({ open, onClose, title, size = "md", actions, form = false, dismissible, children }) {
+  const ref = useRef(null);
+  const backdrop = dismissible === undefined ? !form : dismissible;
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  const close = (reason) => { if (onClose) onClose(reason); };
+  return html`<dialog ref=${ref} class=${`kit-dialog kit-dialog-${size}`}
+      onCancel=${(e) => { e.preventDefault(); close("cancel"); }}
+      onClick=${(e) => { if (backdrop && e.target === ref.current) close("backdrop"); }}>
+    ${open ? html`<div class="kit-dialog-frame">
+      <header class="kit-dialog-head">
+        <h2 class="kit-dialog-title">${title}</h2>
+        <${Button} variant="ghost" size="sm" title="閉じる" onClick=${() => close("close")}>✕<//>
+      </header>
+      <div class="kit-dialog-body">${children}</div>
+      ${actions && actions.length ? html`<footer class="kit-dialog-foot">${actions}</footer>` : null}
+    </div>` : null}
+  </dialog>`;
+}
+
+// The queue askConfirm / askText feed and DialogHost draws, one at a time.
+let queue = [];
+const subs = new Set();
+function publish() { for (const fn of [...subs]) fn(queue); }
+function enqueue(item) { queue = [...queue, item]; publish(); }
+function settle(item, value) {
+  queue = queue.filter((q) => q !== item);
+  publish();
+  item.resolve(value);
+}
+
+// askConfirm({title, message, danger, confirmLabel}) → Promise<boolean>.
+export function askConfirm(opts) {
+  return new Promise((resolve) => enqueue({ kind: "confirm", opts, resolve }));
+}
+
+// askText({title, message, defaultValue, placeholder, validate}) →
+// Promise<string | null>. validate(value) answers an error text or "".
+export function askText(opts) {
+  return new Promise((resolve) => enqueue({ kind: "text", opts, resolve }));
+}
+
+// DialogHost: the shell draws exactly one.
+export function DialogHost() {
+  const [q, setQ] = useState(queue);
+  useEffect(() => { subs.add(setQ); return () => subs.delete(setQ); }, []);
+  const cur = q[0];
+  if (!cur) return null;
+  return cur.kind === "confirm"
+    ? html`<${ConfirmDialog} key=${q.length} item=${cur} />`
+    : html`<${TextDialog} key=${q.length} item=${cur} />`;
+}
+
+function ConfirmDialog({ item }) {
+  const o = item.opts || {};
+  return html`<${Dialog} open size="sm" title=${o.title || "確認"} onClose=${() => settle(item, false)}
+      actions=${[
+        html`<${Button} key="no" onClick=${() => settle(item, false)}>${o.cancelLabel || "キャンセル"}<//>`,
+        html`<${Button} key="yes" variant=${o.danger ? "danger" : "primary"} onClick=${() => settle(item, true)}>${o.confirmLabel || "OK"}<//>`,
+      ]}>
+    <p class="kit-dialog-message">${o.message || ""}</p>
+  <//>`;
+}
+
+function TextDialog({ item }) {
+  const o = item.opts || {};
+  const [value, setValue] = useState(o.defaultValue || "");
+  const error = o.validate ? o.validate(value) : "";
+  const ok = () => { if (!error) settle(item, value); };
+  return html`<${Dialog} open form size="sm" title=${o.title || "入力"} onClose=${() => settle(item, null)}
+      actions=${[
+        html`<${Button} key="no" onClick=${() => settle(item, null)}>${o.cancelLabel || "キャンセル"}<//>`,
+        html`<${Button} key="yes" variant="primary" disabled=${!!error} onClick=${ok}>${o.confirmLabel || "OK"}<//>`,
+      ]}>
+    ${o.message ? html`<p class="kit-dialog-message">${o.message}</p>` : null}
+    <input class="kit-input" value=${value} placeholder=${o.placeholder || ""} autofocus
+      onInput=${(e) => setValue(e.currentTarget.value)}
+      onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); ok(); } }} />
+    ${error ? html`<p class="kit-field-error">${error}</p>` : null}
+  <//>`;
+}
