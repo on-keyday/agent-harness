@@ -14,7 +14,7 @@ import (
 // id from a confined view from a runner that simply did not answer.
 var (
 	ErrTrsfRunnerOffline = errors.New("trsf: no such runner is registered")
-	ErrTrsfNotPermitted  = errors.New("trsf: reading a runner's transport state needs the global view (a confined caller sees no runner connections)")
+	ErrTrsfNotPermitted  = errors.New("trsf: reading a runner's transport state needs the global view and runner_view (without them a caller sees no runner connections); a client's needs the global view")
 	ErrTrsfUnavailable   = errors.New("trsf: the runner did not answer")
 )
 

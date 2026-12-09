@@ -2339,8 +2339,8 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"snapshot live connections; -f streams live events; --json emits JSON lines",
-			"no capability is needed: you see the connections whose principal task you can see, which is why a confined caller sees no runner connections at all",
-			"--trsf reads each connection's congestion state instead (cwnd, srtt, in-flight, loss) AND the run loop's account of its own waiting (BLOCK%, WAIT); --runner asks a runner about its own, which needs the global view",
+			"no capability is needed for the rows of connections whose principal task you can see; a runner's connection has none and is listed only to a holder of runner_view (and the operator), whatever your visibility of tasks",
+			"--trsf reads each connection's congestion state instead (cwnd, srtt, in-flight, loss) AND the run loop's account of its own waiting (BLOCK%, WAIT); --runner asks a runner about its own, which needs the global view and runner_view",
 			"BLOCK% is the share of the interval the loop spent parked and WAIT names what ended those parks -- timer/pacer, timer/loss, peer, or send/<reason>. The send channel is many-to-one, so its label carries the dominant PUSH reason: app (the transport was waiting on its caller), ack (the window was the constraint), self (cycling, not waiting), cwnd (congestion-blocked and revived), loss (retransmission pressure, one per lost PACKET). QUEUE is srtt-min_rtt: how much of the round trip is a queue rather than the path, which is what says whether a big cwnd is bandwidth or bufferbloat",
 			"--json carries EVERY counter the answerer sent, by name, with deltas -- nothing enumerates them, so a counter added to the transport appears with no client change. A key this build does not know still appears, under a numeric fallback name, rather than being dropped. The push counts are EVENTS and do not partition the wakes",
 			"every surface derives the reading through cli.TrsfSampler, so BLOCK%/WAIT/QUEUE and the absent-vs-zero rule are decided once. A surface renders the strings it is handed and does no arithmetic on a counter",

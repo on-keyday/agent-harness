@@ -95,8 +95,8 @@ func TestWriteTrsfTableWatch(t *testing.T) {
 }
 
 // TestWriteTrsfTableEmpty: no connections is a sentence, not a bare header. A
-// confined caller sees no runner connections at all, so this is a normal
-// answer rather than a failure.
+// caller without runner_view sees no runner connections at all, so this is a
+// normal answer rather than a failure.
 func TestWriteTrsfTableEmpty(t *testing.T) {
 	var s cli.TrsfSampler
 	var buf bytes.Buffer

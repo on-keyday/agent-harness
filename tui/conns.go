@@ -116,7 +116,7 @@ type ConnsModal struct {
 	sampler  cli.TrsfSampler
 	trsfRows []cli.TrsfRow
 	// Empty means the SERVER's own connections; otherwise a runner is being
-	// asked about its own, which needs the global view.
+	// asked about its own, which needs the global view and runner_view.
 	peer     cli.TrsfPeer
 	every    time.Duration
 	trsfErr  string

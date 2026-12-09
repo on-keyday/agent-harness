@@ -189,7 +189,11 @@ func overviewRows(o cli.Overview, pending, capsUnread bool) []overviewRow {
 	if pending {
 		clients = "…"
 	}
-	head("hosts", fmt.Sprintf("hosts: %d (%d slots, %s operator clients)", o.HostCount, o.SlotCount, clients))
+	if o.HostsWithheld {
+		head("hosts", fmt.Sprintf("hosts: %s (%s operator clients)", cli.RunnersWithheldNote, clients))
+	} else {
+		head("hosts", fmt.Sprintf("hosts: %d (%d slots, %s operator clients)", o.HostCount, o.SlotCount, clients))
+	}
 	errRow(o.HostsErr)
 	for _, h := range o.Hosts {
 		add(overviewRow{kind: "host", key: h.Hostname,

@@ -198,3 +198,20 @@ func TestOverviewCapsRequestsLine(t *testing.T) {
 		t.Errorf("enter on the caps-request line: overview open %v, J modal open %v", a.overview.IsOpen(), a.capsRequests.IsOpen())
 	}
 }
+
+// A runner list withheld for want of runner_view (runner-view spec D7) heads
+// the hosts section with the reason, not with "hosts: 0 (0 slots …)".
+func TestOverviewHostsWithheldSaysWhy(t *testing.T) {
+	for _, withheld := range []bool{false, true} {
+		o := cli.BuildOverview(cli.OverviewInput{RunnersWithheld: withheld}, time.Now())
+		var head string
+		for _, r := range overviewRows(o, false, false) {
+			if strings.HasPrefix(r.text, "hosts:") {
+				head = r.text
+			}
+		}
+		if got := strings.Contains(head, cli.RunnersWithheldNote); got != withheld {
+			t.Errorf("withheld=%v: hosts head %q", withheld, head)
+		}
+	}
+}
