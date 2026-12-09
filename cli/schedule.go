@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"sort"
 	"strings"
 	"time"
@@ -990,23 +989,8 @@ func ScheduleRowLine(r protocol.ScheduleRow, now time.Time) string {
 
 func schedSelectorLabel(sel protocol.RunnerSelector) string {
 	word := EnumWireName(sel.Kind.String())
-	switch sel.Kind {
-	case protocol.RunnerSelectorKind_ByRunnerId:
-		if v := sel.RunnerId(); v != nil {
-			return word + " " + v.Hex()
-		}
-	case protocol.RunnerSelectorKind_ByHostname:
-		if v := sel.Hostname(); v != nil {
-			return word + " " + string(v.Name)
-		}
-	case protocol.RunnerSelectorKind_ByIp:
-		if v := sel.IpAddr(); v != nil {
-			return word + " " + net.IP(v.Addr).String()
-		}
-	case protocol.RunnerSelectorKind_ByConnId:
-		if v := sel.ConnId(); v != nil {
-			return word + " " + RunnerCIDStr(*v)
-		}
+	if t := sel.Target(); t != "" {
+		return word + " " + t
 	}
 	return word
 }

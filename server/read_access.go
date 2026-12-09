@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/hex"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -68,6 +69,40 @@ func (h *TaskHandler) runnersFor(v gate.VisibleSet) []protocol.RunnerInfo {
 		}
 	}
 	return out
+}
+
+// lacksRootRefusal is why an open or a schedule naming runners finds no
+// candidate when the runners the selector picks are connected and none has
+// repo as a root (runnersLackingRoot): "runner <target> is connected but does
+// not serve <repo>". The runner is named by the caller's own selector; the
+// roots those runners do serve are added only for a caller that sees every
+// runner, by runnersFor's rule (I2). ok is false when the selector is any or
+// picks no connected runner that would take taskID — pinned_not_found's case.
+// Asked only once Candidates found none for repo.
+func (h *TaskHandler) lacksRootRefusal(p gate.Principal, sel protocol.RunnerSelector, repo, taskID string) (string, bool) {
+	picked := h.runnersLackingRoot(sel, taskID)
+	if len(picked) == 0 {
+		return "", false
+	}
+	msg := "runner " + sel.Target() + " is connected but does not serve " + repo
+	if v, _ := p.Listing(); v.All() {
+		var roots []string
+		seen := map[string]bool{}
+		for _, r := range picked {
+			for _, root := range r.AllowedRoots {
+				if !seen[root] {
+					seen[root] = true
+					roots = append(roots, root)
+				}
+			}
+		}
+		if len(roots) == 0 {
+			msg += " (it serves no root)"
+		} else {
+			msg += " (its roots: " + strings.Join(roots, ", ") + ")"
+		}
+	}
+	return msg, true
 }
 
 // parentEntry is the record of the caller's parent hop, for the projected

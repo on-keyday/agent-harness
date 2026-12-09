@@ -123,9 +123,9 @@ func resumeSelectorOpts(assignedTo protocol.RunnerID) cli.SelectorOpts {
 // AssignedTo field) over the default Any selector. This keeps the r/R
 // keybinding a single keypress even when another runner ties on the same
 // repo's roots score (which would otherwise make Any ambiguous). If that
-// runner has since disconnected (e.g. restarted with a new RunnerID), the
-// pinned attempt fails with ErrPinnedNotFound and this retries once with
-// the Any selector.
+// runner has since disconnected (e.g. restarted with a new RunnerID), or is
+// connected but no longer serves the repo, the pinned attempt fails
+// (cli.PinMissed) and this retries once with the Any selector.
 func DoResumeSession(c *cli.Client, assignedTo protocol.RunnerID, extraArgs []string, resumeTaskID string, auth Authority, resumeCapsOverride bool, resumeConversation bool, exact bool, agentProfile string) tea.Cmd {
 	return func() tea.Msg {
 		stream, taskID, err := openResumeWithRetry(c, resumeSelectorOpts(assignedTo), sessionRequest{
@@ -139,7 +139,8 @@ func DoResumeSession(c *cli.Client, assignedTo protocol.RunnerID, extraArgs []st
 }
 
 // openResumeWithRetry opens a resumed session with opts, retrying once with the
-// Any selector when a PINNED attempt reports the runner is gone. Extracted from
+// Any selector when a PINNED attempt reports the runner is gone or does not
+// serve the repo (cli.PinMissed). Extracted from
 // DoResumeSession so the attaching and the detached resume paths cannot drift:
 // the retry is the part that is easy to omit and expensive to miss, because a
 // runner that restarted has a new RunnerID and the pin then always fails.
@@ -160,7 +161,7 @@ func openResumeWithRetry(c *cli.Client, opts cli.SelectorOpts, req sessionReques
 		return c.OpenInteractive(context.Background(), "", auth.opts(req))
 	}
 	stream, taskID, err := open()
-	if opts.Runner != "" && errors.Is(err, cli.ErrPinnedNotFound) {
+	if opts.Runner != "" && cli.PinMissed(err) {
 		sel, err = cli.BuildSelector(cli.SelectorOpts{})
 		if err != nil {
 			return nil, "", fmt.Errorf("selector: %w", err)
@@ -174,9 +175,10 @@ func openResumeWithRetry(c *cli.Client, opts cli.SelectorOpts, req sessionReques
 // withResumeRetry calls open with opts and, when retry is set, retries the
 // two refusals a person pressing r again would get past by hand:
 //
-//   - the pinned runner is gone (cli.ErrPinnedNotFound): once more with the
-//     Any selector, the rule openResumeWithRetry applies — a runner that
-//     restarted has a new RunnerID;
+//   - the pin could not place it (cli.PinMissed: the runner is gone, or no
+//     longer serves the repo): once more with the Any selector, the rule
+//     openResumeWithRetry applies — a runner that restarted has a new
+//     RunnerID;
 //   - the previous run is still stopping on its runner
 //     (cli.ErrResumeNotTerminal, "retry in a few seconds"): D resumes the
 //     moment its cancel shows the task finished, which is before the runner
@@ -188,7 +190,7 @@ func withResumeRetry(opts cli.SelectorOpts, retry bool, open func(cli.SelectorOp
 	err := open(opts)
 	for attempt := 1; retry && err != nil; attempt++ {
 		switch {
-		case opts.Runner != "" && errors.Is(err, cli.ErrPinnedNotFound):
+		case opts.Runner != "" && cli.PinMissed(err):
 			opts = cli.SelectorOpts{}
 		case errors.Is(err, cli.ErrResumeNotTerminal):
 			if !pause(attempt) {

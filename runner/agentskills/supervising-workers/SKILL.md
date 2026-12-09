@@ -219,8 +219,9 @@ TASK_ID=$(harness-cli session new --background --repo /path/to/repo --agent clau
   reads `Succeeded`; **read the reason in `ls`**: `run=bg end=turn_done_program`,
   `end=deadline`, `end=blocked_timeout`, … While it runs the row shows
   `run=bg deadline=<time left> until=<clock time>`, and while queued
-  `wait=all_busy` (runners that could take it are full) or `wait=no_candidate`
-  (none could).
+  `wait=all_busy` (runners that could take it are full), `wait=no_candidate`
+  (none could) or `wait=lacks_root:<runner>` (the runner you pinned is
+  connected, and none of its roots is the repo).
 - **A directory its agent has never trusted stops the run at the trust
   dialog**, with the prompt unprocessed. The harness does not answer it: the
   operator attaches and answers once, and the agent remembers the directory.
@@ -433,7 +434,10 @@ ambiguous runner: 2 runners match this repo; re-run with the flags shown:
 Re-run with one line's `--runner` and one of its `--agent` names. Pass
 `--agent` up front when you know which agent you want; it avoids the round trip.
 `--host <name>` / `--ip <addr>` also pin, but two runners on one host share a
-hostname, which is why the table gives `--runner`.
+hostname, which is why the table gives `--runner`. A pin to a runner that is
+connected but has no root that IS the repo answers `pinned_lacks_root` and
+names the runner: a clone of the repo at another path is a different repo to
+the harness.
 
 ### Pruning tasks you spawned
 

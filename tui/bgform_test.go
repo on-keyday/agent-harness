@@ -81,6 +81,10 @@ func TestRunCell(t *testing.T) {
 	local := time.Unix(0, int64(at)).Local()
 	hm, day := local.Format("15:04"), local.Format("01-02")
 	bg := func(ti protocol.TaskInfo) protocol.TaskInfo { ti.RunMode = protocol.RunMode_Background; return ti }
+	lacks := bg(protocol.TaskInfo{Status: protocol.TaskStatus_Queued, WaitReason: protocol.WaitReason_LacksRoot})
+	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_ByHostname}
+	sel.SetHostname(protocol.Hostname{NameLen: uint8(len("cloud-vm")), Name: []byte("cloud-vm")})
+	lacks.SetWaitSelector(sel)
 	for _, c := range []struct {
 		name string
 		t    protocol.TaskInfo
@@ -90,6 +94,7 @@ func TestRunCell(t *testing.T) {
 		{"queued busy", bg(protocol.TaskInfo{Status: protocol.TaskStatus_Queued, WaitReason: protocol.WaitReason_AllBusy}), "all_busy"},
 		{"queued none", bg(protocol.TaskInfo{Status: protocol.TaskStatus_Queued, WaitReason: protocol.WaitReason_NoCandidate}), "no_candidate"},
 		{"queued placing", bg(protocol.TaskInfo{Status: protocol.TaskStatus_Queued}), "placing"},
+		{"queued lacks root", lacks, "lacks_root:cloud-vm"},
 		{"running", bg(protocol.TaskInfo{Status: protocol.TaskStatus_Running, DeadlineNs: at, DeadlineRemainingMs: 65*60_000 + 30_000}), "1h05m " + hm},
 		{"under a minute", bg(protocol.TaskInfo{Status: protocol.TaskStatus_Detached, DeadlineNs: at, DeadlineRemainingMs: 20_000}), "0m " + hm},
 		{"days out", bg(protocol.TaskInfo{Status: protocol.TaskStatus_Running, DeadlineNs: at, DeadlineRemainingMs: (51*60 + 7) * 60_000}), "2d03h " + day},

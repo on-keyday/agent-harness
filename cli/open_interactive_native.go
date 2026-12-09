@@ -141,8 +141,11 @@ func (c *Client) roundTripOpen(ctx context.Context, repoPath string, opts Sessio
 func openInteractiveStatusError(repo, agentProfile string, status protocol.OpenInteractiveStatus, serverMsg []byte) error {
 	if len(serverMsg) != 0 && status != protocol.OpenInteractiveStatus_Ok {
 		msg := fmt.Sprintf("interactive %s: %s", status, serverMsg)
-		if status == protocol.OpenInteractiveStatus_ResumeNotTerminal {
+		switch status {
+		case protocol.OpenInteractiveStatus_ResumeNotTerminal:
 			return &resumeNotTerminalError{msg}
+		case protocol.OpenInteractiveStatus_PinnedLacksRoot:
+			return &pinnedLacksRootError{msg}
 		}
 		return errors.New(msg)
 	}
@@ -165,6 +168,8 @@ func openInteractiveStatusError(repo, agentProfile string, status protocol.OpenI
 		return fmt.Errorf("interactive ambiguous_runner: multiple runners match; pin one with --runner/--host/--ip")
 	case protocol.OpenInteractiveStatus_PinnedNotFound:
 		return fmt.Errorf("interactive pinned_not_found: the specified runner was not found: %w", ErrPinnedNotFound)
+	case protocol.OpenInteractiveStatus_PinnedLacksRoot:
+		return &pinnedLacksRootError{"interactive " + pinnedLacksRootText}
 	case protocol.OpenInteractiveStatus_ResumeNotFound:
 		return fmt.Errorf("interactive resume_not_found: the specified resume task id is unknown (was it pruned, or is the kind a mismatch?)")
 	case protocol.OpenInteractiveStatus_ResumeNotTerminal:

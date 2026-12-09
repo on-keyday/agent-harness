@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,26 @@ func TestSessionModeStatusTexts(t *testing.T) {
 	}
 }
 
+// A pin to a connected runner that does not serve the repo is its own
+// refusal, with the server's sentence, and a pin the resume retry gets past
+// (PinMissed) as it gets past pinned_not_found.
+func TestPinnedLacksRootError(t *testing.T) {
+	msg := []byte("runner cloud-vm is connected but does not serve /x/repo")
+	err := openInteractiveStatusError("", "", protocol.OpenInteractiveStatus_PinnedLacksRoot, msg)
+	if err == nil || err.Error() != "interactive pinned_lacks_root: "+string(msg) {
+		t.Fatalf("err %v", err)
+	}
+	if !errors.Is(err, ErrPinnedLacksRoot) || errors.Is(err, ErrPinnedNotFound) || !PinMissed(err) {
+		t.Fatalf("classification of %v", err)
+	}
+	if err := openInteractiveStatusError("", "", protocol.OpenInteractiveStatus_PinnedLacksRoot, nil); !errors.Is(err, ErrPinnedLacksRoot) {
+		t.Fatalf("fixed text: %v", err)
+	}
+	if err := openInteractiveStatusError("", "", protocol.OpenInteractiveStatus_PinnedNotFound, nil); !PinMissed(err) {
+		t.Fatalf("pinned_not_found: %v", err)
+	}
+}
+
 func TestRunStr(t *testing.T) {
 	queued := protocol.TaskInfo{Status: protocol.TaskStatus_Queued, RunMode: protocol.RunMode_Background, WaitReason: protocol.WaitReason_AllBusy}
 	if got := RunStr(&queued); got != "run=bg wait=all_busy" {
@@ -82,6 +103,23 @@ func TestRunStr(t *testing.T) {
 	placing.WaitReason = protocol.WaitReason_None
 	if got := RunStr(&placing); got != "run=bg wait=placing" {
 		t.Errorf("placing: %q", got)
+	}
+	// lacks_root names the runner by the task's selector; the parent-hop row
+	// carries the zero one and reads plain lacks_root.
+	lacks := queued
+	lacks.WaitReason = protocol.WaitReason_LacksRoot
+	lacks.SetWaitSelector(protocol.RunnerSelector{})
+	if got := RunStr(&lacks); got != "run=bg wait=lacks_root" {
+		t.Errorf("lacks_root, no selector: %q", got)
+	}
+	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_ByHostname}
+	sel.SetHostname(protocol.Hostname{NameLen: uint8(len("cloud-vm")), Name: []byte("cloud-vm")})
+	lacks.SetWaitSelector(sel)
+	if got := RunStr(&lacks); got != "run=bg wait=lacks_root:cloud-vm" {
+		t.Errorf("lacks_root: %q", got)
+	}
+	if j := newTaskJSON(&lacks, nil); j.WaitReason != "lacks_root" || j.WaitRunner != "cloud-vm" {
+		t.Errorf("json: wait_reason=%q wait_runner=%q", j.WaitReason, j.WaitRunner)
 	}
 	// until= is the deadline on the reader's clock; the date joins it once
 	// the deadline is a day or more away, where a bare time is ambiguous.

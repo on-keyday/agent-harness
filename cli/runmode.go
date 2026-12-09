@@ -210,14 +210,7 @@ func RunStr(t *protocol.TaskInfo) string {
 	}
 	switch {
 	case bg && t.Status == protocol.TaskStatus_Queued:
-		w := "placing"
-		switch t.WaitReason {
-		case protocol.WaitReason_NoCandidate:
-			w = "no_candidate"
-		case protocol.WaitReason_AllBusy:
-			w = "all_busy"
-		}
-		parts = append(parts, "wait="+w)
+		parts = append(parts, "wait="+WaitStr(t))
 	case bg && t.EndedAt == 0 && t.DeadlineNs != 0:
 		left := (time.Duration(t.DeadlineRemainingMs) * time.Millisecond).Round(time.Second)
 		layout := "15:04"
@@ -245,6 +238,34 @@ func RunStr(t *protocol.TaskInfo) string {
 		}
 	}
 	return strings.Join(parts, " ")
+}
+
+// WaitStr is why a queued background task waits, in the wait reason's schema
+// name (placing when a runner can take it and Tick is about to); lacks_root
+// adds the runner it names, by the task's own selector — lacks_root:cloud-vm
+// — which is left off on a row that carries none (the parent hop). Shared by
+// RunStr and the TUI's Run cell.
+func WaitStr(t *protocol.TaskInfo) string {
+	switch t.WaitReason {
+	case protocol.WaitReason_NoCandidate, protocol.WaitReason_AllBusy:
+		return EnumWireName(t.WaitReason.String())
+	case protocol.WaitReason_LacksRoot:
+		w := EnumWireName(t.WaitReason.String())
+		if r := waitRunner(t); r != "" {
+			w += ":" + r
+		}
+		return w
+	}
+	return "placing"
+}
+
+// waitRunner is the runner a lacks_root wait names (the task's selector's
+// target), "" for any other reason and on a row that carries none.
+func waitRunner(t *protocol.TaskInfo) string {
+	if sel := t.WaitSelector(); sel != nil {
+		return sel.Target()
+	}
+	return ""
 }
 
 // EnumWireName turns a generated enum's Go name (TurnDoneQuiet) into the

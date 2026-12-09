@@ -18,7 +18,10 @@ package gate
 //
 //   - Registry.Candidates / displaced from the open picker
 //     (handleOpenInteractiveWith), the background checks (checkBackgroundRun,
-//     applySpec) and the wait reason (waitReasonFor): the runner pool is read
+//     applySpec) and the wait reason (waitReasonFor), and Registry.Selected
+//     from runnersLackingRoot, which the open picker, applySpec and
+//     waitReasonFor reach once Candidates found none (lacksRootRefusal adds
+//     roots only for a caller that sees every runner): the runner pool is read
 //     without the runner-visibility rule a listing applies. That is F4/F5 of
 //     the spec's §6.2, undecided and kept as recorded.
 //   - The session lifecycle (startSession, startRecording, finishRecording,
@@ -121,6 +124,7 @@ var RawStoreAccess = map[string][]string{
 	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "exec_run.go:stopExecOnRunner", "forward_datagram.go:relayForwardDatagram", "port_forward_list.go:teardownPortForward", "read_access.go:ownRunner", "read_access.go:runnerForHostLog", "read_access.go:runnerOf", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "telemetry.go:fillEndpointDrops"},
 	"Registry.GetLiveByIdentity":         {"server.go:resolveVia"},
 	"Registry.List":                      {"hold.go:RunHoldSequence", "read_access.go:reachableRunners", "read_access.go:runnersFor", "runner_dialer.go:adoptOrYield", "runner_keys_handler.go:runnersOnKey", "server.go:RegisteredRunners"},
+	"Registry.Selected":                  {"background_open.go:runnersLackingRoot"},
 	"Registry.TaskBound":                 {"read_access.go:runnerBound"},
 	"Registry.displaced":                 {"background_open.go:waitReasonFor", "gate_facts.go:RunnerConnCurrent", "scheduler.go:Tick"},
 	"Registry.isCurrentRunner":           {"gate_facts.go:RunnerCurrentFor"},

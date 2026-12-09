@@ -750,8 +750,7 @@ func taskStatusStr(s protocol.TaskStatus) string {
 func aboutCell(t protocol.TaskInfo) string { return cli.TaskNowText(t) }
 
 // runCell is the Run column (A-D14), blank for a foreground task: while a
-// background task is queued, why it waits (the wait reason's schema name, or
-// placing); while it runs, the time left and the deadline on the reader's
+// background task is queued, why it waits (cli.WaitStr); while it runs, the time left and the deadline on the reader's
 // clock (the date instead from a day out); once it has ended, the end reason's
 // schema name. The same facts as cli.RunStr, compacted to fit a cell; who
 // cancelled it is in the `d` popup.
@@ -761,11 +760,7 @@ func runCell(t protocol.TaskInfo) string {
 	}
 	switch {
 	case t.Status == protocol.TaskStatus_Queued:
-		switch t.WaitReason {
-		case protocol.WaitReason_NoCandidate, protocol.WaitReason_AllBusy:
-			return cli.EnumWireName(t.WaitReason.String())
-		}
-		return "placing"
+		return cli.WaitStr(&t)
 	case t.EndedAt != 0:
 		if t.EndReason == protocol.EndReason_None {
 			return "unknown"

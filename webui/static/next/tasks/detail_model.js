@@ -140,8 +140,10 @@ export function detailModel(t) {
 // D3, DECIDED): the assigned runner when it is connected and has room, else
 // any runner, and the label says which and why. What "usable" means is what
 // the server answers today: a pinned foreground open to a full runner is
-// refused with RunnerBusy and never queued (server/task_handler.go:2176-2179);
-// to a disconnected one, PinnedNotFound (server/task_handler.go:2100-2101).
+// refused with RunnerBusy and never queued (handleOpenInteractiveWith's
+// capacity gate, server/task_handler.go); to a disconnected one,
+// PinnedNotFound, and to a connected one that does not serve the repo,
+// PinnedLacksRoot (its len(cands) == 0 case).
 export function resumeTarget(t, runners) {
   if (!t.assignedTo) return { anyRunner: false, assigned: false, label: "any runner" };
   const r = (runners || []).find((x) => x.id === t.assignedTo);

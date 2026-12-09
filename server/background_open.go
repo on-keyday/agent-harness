@@ -218,16 +218,22 @@ func readOpenPrompt(conn ConnHandle, id uint64) (string, protocol.OpenInteractiv
 }
 
 // waitReasonFor is why a queued background task waits (A-D14), computed when
-// a listing is built from the same Candidates call Tick uses: no connected
-// runner has the repo as a root and matches the selector and the profile, or
-// such runners exist and none has a free slot. None for anything else — and
-// for a queued task a runner could take now, which Tick is about to place.
+// a listing is built from the same Candidates call Tick uses: the runners the
+// selector names are connected and none has the repo as a root (lacks_root),
+// no connected runner has the repo as a root and matches the selector and the
+// profile (no_candidate), or such runners exist and none has a free slot
+// (all_busy). None for anything else — and for a queued task a runner could
+// take now, which Tick is about to place.
 func (h *TaskHandler) waitReasonFor(t TaskEntry) protocol.WaitReason {
 	if t.Status != protocol.TaskStatus_Queued || t.RunMode != protocol.RunMode_Background || h.Registry == nil {
 		return protocol.WaitReason_None
 	}
+	cands := h.Registry.Candidates(t.RepoPath, t.Selector, t.ID)
+	if len(cands) == 0 && len(h.runnersLackingRoot(t.Selector, t.ID)) > 0 {
+		return protocol.WaitReason_LacksRoot
+	}
 	matching := 0
-	for _, c := range h.Registry.Candidates(t.RepoPath, t.Selector, t.ID) {
+	for _, c := range cands {
 		if t.AgentProfile != "" && !c.HasProfile(t.AgentProfile) {
 			continue
 		}
@@ -243,6 +249,27 @@ func (h *TaskHandler) waitReasonFor(t TaskEntry) protocol.WaitReason {
 		return protocol.WaitReason_NoCandidate
 	}
 	return protocol.WaitReason_AllBusy
+}
+
+// runnersLackingRoot is, for a selector that names runners, the connected
+// runners it picks that would take taskID, regardless of their roots. Asked
+// only once Candidates found none for the repo, so a non-empty answer means
+// every runner the caller pointed at lacks it as a root (G9: a root must BE
+// the repo). Nil for the any selector: there no runner was named, and "no
+// connected runner serves the repo" already says everything.
+func (h *TaskHandler) runnersLackingRoot(sel protocol.RunnerSelector, taskID string) []RunnerEntry {
+	if sel.Kind == protocol.RunnerSelectorKind_Any {
+		return nil
+	}
+	return h.Registry.Selected(sel, taskID)
+}
+
+// setWaitReason writes a listing row's wait reason and, with lacks_root, the
+// selector that reason names, which the encoder requires beside it. sel is
+// the zero (any) selector on a row that carries no stored field (parentRow).
+func setWaitReason(info *protocol.TaskInfo, w protocol.WaitReason, sel protocol.RunnerSelector) {
+	info.WaitReason = w
+	info.SetWaitSelector(sel) // a no-op unless w is lacks_root
 }
 
 type condProblem int

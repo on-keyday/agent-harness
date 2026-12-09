@@ -717,6 +717,9 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 		return refuse(scheduleStatusFromOpen(st), "%s", msg)
 	}
 	if create && len(h.Registry.Candidates(sc.Repo, sc.Selector, d.bindTask)) == 0 {
+		if msg, ok := h.lacksRootRefusal(who.Principal, sc.Selector, sc.Repo, d.bindTask); ok {
+			return refuse(protocol.ScheduleStatus_NoCandidate, "%s", msg)
+		}
 		return refuse(protocol.ScheduleStatus_NoCandidate, "no connected runner serves %s", sc.Repo)
 	}
 	return d, nil

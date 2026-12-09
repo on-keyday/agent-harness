@@ -447,6 +447,11 @@ enum WaitReason:
     no_candidate = 1  # no connected runner has the repo as a root and matches
                       # the selector and advertises the profile
     all_busy = 2      # candidates exist and none has a free slot
+    # The selector names runners (not any), runners it picks are connected and
+    # would take the task, and none of them has the repo as a root -- a root
+    # must BE the repo (G9). TaskInfo.wait_selector says which runners.
+    # Appended.
+    lacks_root = 3
 
 # The conditions of a background run (A-D7). In every *_ms field 0 means the
 # server's default; for deadline_ms 0 means absent, which a background open
@@ -1586,6 +1591,11 @@ format TaskInfo:
     # Appended (issue tracker D16): the issue whose decision started this task.
     if issue_present == 1:
         issue_id :IssueID
+    # Appended: the task's runner selector when wait_reason is lacks_root, so
+    # a listing can say which runners lack the root. Zero (any) on the
+    # one-hop parent row, which carries no stored field.
+    if wait_reason == WaitReason.lacks_root:
+        wait_selector :RunnerSelector
 
 format ListResult:
     # Server-initiated send-stream id; client reads ListResultBody bytes
@@ -2894,6 +2904,12 @@ enum OpenInteractiveStatus:
     # worktree_mode (roots-file spec D11), as record_not_permitted refuses
     # --record without record_persist.
     worktree_mode_not_permitted = "worktree_mode_not_permitted"
+    # The selector names runners and some it picks are connected (and would
+    # take the task), but none has the repo as a root, which must BE the repo
+    # (G9). pinned_not_found is for a selector that picks no connected runner.
+    # error_msg names the runner by the caller's selector, and lists those
+    # runners' roots only to a caller that sees every runner. Appended.
+    pinned_lacks_root = "pinned_lacks_root"
 
 # One RUNNER offered when a spawn is ambiguous: more than one (runner, agent
 # profile) choice matched. profiles lists the agents the caller may pick on
@@ -2943,8 +2959,9 @@ format OpenInteractiveResponse:
                        # via RunnerRequest{open_exec, task_id, stream_id} and
                        # feeds it to exec.ExecuteCommand for an interactive
                        # PTY claude session.
-    # Why the request was refused: set on scope_not_permitted so the refused
-    # id and which bound refused it reach the client. Empty otherwise; a
+    # Why the request was refused, when the server can say more than the
+    # status: on scope_not_permitted the refused id and which bound refused
+    # it; on pinned_lacks_root the runner and the repo. Empty otherwise; a
     # client prints its fixed text then.
     error_msg_len :u16
     error_msg :[error_msg_len]u8

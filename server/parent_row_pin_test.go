@@ -35,6 +35,8 @@ func parentRowClearListReference(info *protocol.TaskInfo) {
 	info.ProgressAt = 0
 	info.ProgressAgeMs = 0
 	info.SetTitle(nil)
+	// The selector a lacks_root wait names is where the parent runs (B3).
+	info.SetWaitSelector(protocol.RunnerSelector{})
 }
 
 // populatedParentRow is a TaskInfo with every field and every bit set,
@@ -56,7 +58,10 @@ func populatedParentRow(t *testing.T) protocol.TaskInfo {
 	info.SetIssuePresent(true)
 	info.SetIssueId(protocol.IssueID{Id: [16]byte{0x15, 2}})
 	info.Descendants = 7
-	info.WaitReason = protocol.WaitReason_AllBusy
+	info.WaitReason = protocol.WaitReason_LacksRoot
+	waitSel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_ByHostname}
+	waitSel.SetHostname(protocol.Hostname{NameLen: uint8(len("parent-host")), Name: []byte("parent-host")})
+	info.SetWaitSelector(waitSel)
 	info.LastOutputAt = 1_800_000_000_000_000_000
 	info.OutputIdleMs = 1005
 	info.Viewers = 2
@@ -102,7 +107,7 @@ func encodeTaskInfo(t *testing.T, info protocol.TaskInfo) []byte {
 // parentRowPinSHA256 is the sha256 of the encoded reference parent row of
 // populatedParentRow. It changes only when the fixture or the TaskInfo
 // encoding changes, never when the redaction is reimplemented.
-const parentRowPinSHA256 = "71febf3412c0b0473c840f25e36cdfa517f9275d867e294eb162fbad9b1ed656"
+const parentRowPinSHA256 = "d2e209ec1aa4c9cfe339165bd099c8d36c69a26d55de6110018910f2f405b12a"
 
 // TestParentRowMatchesClearListReference: the parent row the list handler
 // emits is the reference's, byte for byte, on a row with everything set.

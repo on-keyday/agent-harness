@@ -56,6 +56,30 @@ func scheduleFieldSkips(t *testing.T) map[string]string {
 	return skips
 }
 
+// waitSelectorFieldSkips names the generated variant that carries
+// wait_selector, found as the bindings are: the field besides WaitReason that
+// changes when a lacks_root wait and its selector are set.
+func waitSelectorFieldSkips(t *testing.T) map[string]string {
+	t.Helper()
+	var zero, waiting protocol.TaskInfo
+	waiting.WaitReason = protocol.WaitReason_LacksRoot
+	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_ByHostname}
+	sel.SetHostname(protocol.Hostname{NameLen: 1, Name: []byte("h")})
+	waiting.SetWaitSelector(sel)
+	zv, wv := reflect.ValueOf(zero), reflect.ValueOf(waiting)
+	skips := map[string]string{}
+	for i := 0; i < zv.NumField(); i++ {
+		name := zv.Type().Field(i).Name
+		if name != "WaitReason" && fmt.Sprintf("%+v", pointee(zv.Field(i))) != fmt.Sprintf("%+v", pointee(wv.Field(i))) {
+			skips[name] = "wait_selector: filled by the list handler with the wait reason, not from TaskEntry"
+		}
+	}
+	if len(skips) != 1 {
+		t.Fatalf("setting a lacks_root wait changes %d TaskInfo fields besides WaitReason (%v), want 1 (the wait_selector variant)", len(skips), skips)
+	}
+	return skips
+}
+
 func mergeSkips(a, b map[string]string) map[string]string {
 	for k, v := range b {
 		a[k] = v
@@ -200,7 +224,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// The schedule a task is bound to (pillar S) is skipped through
 		// scheduleFieldSkips: the binding lives in the schedule store, not on
 		// the TaskEntry, so the list handler fills it (Task 4).
-	}, scheduleFieldSkips(t)))
+	}, mergeSkips(scheduleFieldSkips(t), waitSelectorFieldSkips(t))))
 	// The reflect sweep above CANNOT see bit-packed fields: is_attached and
 	// skills_injected share one unexported byte, so setting either makes the
 	// struct field non-zero and a forgotten mapping for the other passes

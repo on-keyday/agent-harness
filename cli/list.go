@@ -764,6 +764,9 @@ type taskJSON struct {
 	DeadlineRemainingMs uint64 `json:"deadline_remaining_ms"`
 	QueueDeadlineNs     uint64 `json:"queue_deadline_ns"`
 	WaitReason          string `json:"wait_reason"`
+	// wait_runner is the runner a lacks_root wait names, by the task's
+	// selector (protocol.RunnerSelector.Target); "" for every other reason.
+	WaitRunner string `json:"wait_runner"`
 	// The current run's number (A-D20) and whether its session is being
 	// recorded now (A-D22).
 	Run       uint32 `json:"run"`
@@ -951,6 +954,7 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 		DeadlineRemainingMs: t.DeadlineRemainingMs,
 		QueueDeadlineNs:     t.QueueDeadlineNs,
 		WaitReason:          EnumWireName(t.WaitReason.String()),
+		WaitRunner:          waitRunner(t),
 		Run:                 t.Run,
 		Recording:           t.Recording(),
 		Oneshot:             t.Kind == protocol.TaskKind_Oneshot,

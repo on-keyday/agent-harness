@@ -367,6 +367,19 @@ func TestWithResumeRetry(t *testing.T) {
 	if err := withResumeRetry(pinned, false, open, noPause); !errors.Is(err, cli.ErrPinnedNotFound) || len(tried) != 1 {
 		t.Fatalf("retry=false: err=%v tried=%v; want the pinned failure, no second try", err, tried)
 	}
+	// A pinned runner that is connected but no longer serves the repo is
+	// retried unpinned too.
+	tried = nil
+	lacks := func(o cli.SelectorOpts) error {
+		tried = append(tried, o)
+		if o.Runner != "" {
+			return fmt.Errorf("open: %w", cli.ErrPinnedLacksRoot)
+		}
+		return nil
+	}
+	if err := withResumeRetry(pinned, true, lacks, noPause); err != nil || len(tried) != 2 || tried[1] != (cli.SelectorOpts{}) {
+		t.Fatalf("lacks root: err=%v tried=%v; want a second, unpinned try", err, tried)
+	}
 	tried = nil
 	other := func(o cli.SelectorOpts) error { tried = append(tried, o); return errors.New("refused") }
 	if err := withResumeRetry(pinned, true, other, noPause); err == nil || len(tried) != 1 {

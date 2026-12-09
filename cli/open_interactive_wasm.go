@@ -168,7 +168,11 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 	}
 	// The server's own reason, when it gives one, as the native client does.
 	if len(oiResp.ErrorMsg) != 0 && oiResp.Status != protocol.OpenInteractiveStatus_Ok {
-		return "", fmt.Errorf("%s: %s", oiResp.Status, oiResp.ErrorMsg)
+		msg := fmt.Sprintf("%s: %s", oiResp.Status, oiResp.ErrorMsg)
+		if oiResp.Status == protocol.OpenInteractiveStatus_PinnedLacksRoot {
+			return "", &pinnedLacksRootError{msg}
+		}
+		return "", errors.New(msg)
 	}
 	if err := runModeStatusError(oiResp.Status); err != nil {
 		return "", err
@@ -192,6 +196,8 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 		return "", &AmbiguousRunnerError{Candidates: cands}
 	case protocol.OpenInteractiveStatus_PinnedNotFound:
 		return "", fmt.Errorf("pinned_not_found: the specified runner was not found: %w", ErrPinnedNotFound)
+	case protocol.OpenInteractiveStatus_PinnedLacksRoot:
+		return "", &pinnedLacksRootError{pinnedLacksRootText}
 	case protocol.OpenInteractiveStatus_ResumeNotFound:
 		return "", fmt.Errorf("resume_not_found: the specified resume task id is unknown")
 	case protocol.OpenInteractiveStatus_ResumeNotTerminal:

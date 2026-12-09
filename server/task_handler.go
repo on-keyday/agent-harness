@@ -1822,6 +1822,8 @@ func isZeroTaskID(t protocol.TaskID) bool {
 // error paths (NoRunnerForRepo, RunnerBusy, AmbiguousRunner, PinnedNotFound).
 //
 // Synchronous decision logic (four cases):
+//   - PinnedLacksRoot  — pinned selector, no candidates, and runners it picks
+//     are connected but none has the repo as a root
 //   - PinnedNotFound   — pinned selector (Kind != Any) but no candidates match
 //   - NoRunnerForRepo  — Any selector and no candidates match
 //   - AmbiguousRunner  — more than one candidate matches
@@ -2099,6 +2101,13 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	}
 	switch {
 	case len(cands) == 0 && req.Selector.Kind != protocol.RunnerSelectorKind_Any:
+		// A runner the selector names is connected but none it picks has the
+		// repo as a root: said as that, not as "not found".
+		if msg, ok := h.lacksRootRefusal(p, req.Selector, repo, existingTaskIDHex); ok {
+			resp, body := errResp(protocol.OpenInteractiveStatus_PinnedLacksRoot)
+			resp.SetErrorMsg([]byte(msg))
+			return resp, body
+		}
 		return errResp(protocol.OpenInteractiveStatus_PinnedNotFound)
 	case len(cands) == 0:
 		// Named here because only the server knows which repo it searched: a
@@ -2587,7 +2596,13 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 				taskInfos[i].SetAuthorityActorHidden(true)
 			}
 		}
-		taskInfos[i].WaitReason = h.waitReasonFor(t)
+		// The selector a lacks_root names is a stored field: the parent-hop
+		// row gets the zero one.
+		waitSel := t.Selector
+		if t.ID == redactedHex {
+			waitSel = protocol.RunnerSelector{}
+		}
+		setWaitReason(&taskInfos[i], h.waitReasonFor(t), waitSel)
 		// Who cancelled a run, by the same rule.
 		if c := t.CancelledBy; c.Id != ([16]byte{}) {
 			if cHex := hex.EncodeToString(c.Id[:]); !v.Has(cHex) && cHex != parentHex {
@@ -2987,7 +3002,7 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 	row.DeadlineNs = full.DeadlineNs
 	row.DeadlineRemainingMs = full.DeadlineRemainingMs
 	row.QueueDeadlineNs = full.QueueDeadlineNs
-	row.WaitReason = full.WaitReason
+	setWaitReason(&row, full.WaitReason, protocol.RunnerSelector{})
 	row.Conditions = full.Conditions
 	row.Run = full.Run
 	row.SetSchedulePresent(full.SchedulePresent())

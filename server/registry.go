@@ -557,6 +557,32 @@ func (r *Registry) Candidates(repo string, sel protocol.RunnerSelector, taskID s
 		}
 		out = append(out, e.snapshot())
 	}
+	sortByConnected(out)
+	return out
+}
+
+// Selected returns snapshots of the runners Candidates would list for taskID
+// if it did not test the repo: those sel picks that take taskID. When
+// Candidates is empty for a repo and Selected is not, the repo is the reason:
+// the runners are connected and would take the task, and none has the repo as
+// a root (OpenInteractiveStatus.pinned_lacks_root, WaitReason.lacks_root).
+// Ordered as Candidates.
+func (r *Registry) Selected(sel protocol.RunnerSelector, taskID string) []RunnerEntry {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var out []RunnerEntry
+	for _, e := range r.runners {
+		if r.selects(sel, e) && e.takes(taskID) {
+			out = append(out, e.snapshot())
+		}
+	}
+	sortByConnected(out)
+	return out
+}
+
+// sortByConnected orders entries by ConnectedAt asc then ID asc.
+func sortByConnected(out []RunnerEntry) {
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].ConnectedAt.Equal(out[j].ConnectedAt) {
 			// A ConnectionID has no order of its own; the canonical string is
@@ -566,7 +592,6 @@ func (r *Registry) Candidates(repo string, sel protocol.RunnerSelector, taskID s
 		}
 		return out[i].ConnectedAt.Before(out[j].ConnectedAt)
 	})
-	return out
 }
 
 // servesRepo reports whether one of roots is repo (protocol.RootMatches).
