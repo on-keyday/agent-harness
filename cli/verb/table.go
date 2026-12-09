@@ -3789,7 +3789,7 @@ var Verbs = []VerbSpec{
 		Notes: []string{
 			"file an issue into the server's list (at most 200; `issue rm` a closed one when it is full). Needs the issue_edit capability. Filing starts nothing: an operator or a task holding issue_decide and spawn answers it with `issue decide`",
 			"--key makes filing idempotent: a key the list already holds answers `exists` with that issue's id (or none, when the issue is outside your reach) and files nothing",
-			"--repo is where the decision's task will work (required before it is decided; `issue edit` can add it); --agent names the profile, empty = the runner default",
+			"--repo is where the decision's task will work (required before it is decided; `issue edit` can add it); --agent names the profile, empty = the runner default; each --agent-arg is kept with the issue and given to its agent when a decision runs it and names no args of its own",
 		},
 		Action:   "IssueNewAction",
 		Flags:    issueNewFlags(),
@@ -3804,12 +3804,12 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueEdit"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal-edit"}},
 		Notes: []string{
-			"change an open issue's title, body, repo or agent: only the flags named are changed; the key never changes. Needs issue_edit",
+			"change an open issue's title, body, repo, agent or agent args: only the flags named are changed (--agent-arg replaces the whole list; --agent-arg \"\" clears it); the key never changes. Needs issue_edit",
 		},
 		Action:     "IssueEditAction",
 		Args:       []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
 		Flags:      issueEditFlags(),
-		AtLeastOne: []Rule{{Flags: []string{"title", "body", "repo", "agent"}, Reason: "an edit that names nothing changes nothing"}},
+		AtLeastOne: []Rule{{Flags: []string{"title", "body", "repo", "agent", "agent-arg"}, Reason: "an edit that names nothing changes nothing"}},
 		Validate:   issueTextValidate("issue edit"),
 		Examples:   []string{"issue edit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --repo /r"},
 	},
@@ -3834,7 +3834,7 @@ var Verbs = []VerbSpec{
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
 			"answer an open issue by choosing a proposal (--proposal N) and/or writing free text (--text): this starts a task now, in the issue's repo with its agent, as a background run (--deadline, default 1h) and returns the task's id. The issue is running until the task ends, then closes as task_succeeded, task_failed or task_cancelled",
-			"--agent A runs this decision's task with agent profile A instead of the issue's (the issue keeps its own; with --task, A also replaces the task's recorded agent), and each --agent-arg is appended to that run's agent command line, as on `session new`. A profile no connected runner serving the repo advertises is refused (profile_unavailable; with none connected the task queues). The decision and its history entry record the agent and args the run was given",
+			"--agent A runs this decision's task with agent profile A instead of the issue's (the issue keeps its own; with --task, A also replaces the task's recorded agent), and each --agent-arg is appended to that run's agent command line, as on `session new`. Naming no --agent-arg, the run takes the issue's own agent args (issue new / edit --agent-arg) when it runs the issue's agent, and none when --agent names another; a lone --agent-arg \"\" runs with none. A profile no connected runner serving the repo advertises is refused (profile_unavailable; with none connected the task queues). The decision and its history entry record the agent and args the run was given",
 			"--deliver (default commit) says what the task leaves behind, in its prompt: commit on its own branch, land as the repository's rules say, or none for an investigation. For commit and land, a task that ends succeeded is checked: uncommitted changes in its worktree close the issue as `unfinished` instead of task_succeeded, and its history names the paths",
 			"needs issue_decide and spawn. The started task holds only what you grant by --caps / --scope / --scope-for / --delegate-*, bounded by yours; naming none grants none. The task that filed the issue, and its descendants, may decide it too",
 			"--task <ended task id> resumes that task instead of starting a new one: the same id, chat topic and worktree, with the same prompt shape, --deadline default, runner pin and authority rules as a new task (what you grant replaces the task's previous authority; naming none grants none). It needs resume instead of spawn and the task in your resume scope; a task that is queued, running or detached is refused (task_running). The agent starts fresh in the worktree unless --resume-conversation is given. The issue closes when that run ends; the task id stays in the issue's record",

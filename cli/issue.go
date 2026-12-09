@@ -51,8 +51,10 @@ type IssueOpts struct {
 	// conversation; it needs Task.
 	Task               string
 	ResumeConversation bool
-	// AgentArgs are the decision's run's per-task agent args (--agent-arg), as
-	// `session new` sends them; nil = none.
+	// AgentArgs are the --agent-arg values as typed: on new / edit the issue's
+	// own list, on decide the run's. Empty = not named (new: none; edit: keep;
+	// decide: the issue's when the run uses its agent). A lone "" names an
+	// empty list (issueAgentArgs).
 	AgentArgs []string
 
 	// The started task's authority block, as ScheduleSpecOpts': absent halves
@@ -75,11 +77,25 @@ type IssueOpts struct {
 // each verb's parsed flags become IssueOpts. The CLI, the TUI and the wasm
 // bridge all call them.
 func IssueOptsFromNew(a verb.IssueNewAction) IssueOpts {
-	return IssueOpts{Title: a.Title, Body: a.Body, BodyPresent: a.BodyPresent, Key: a.Key, Repo: a.Repo, Agent: a.Agent, Proposals: nonEmpty(a.Proposals)}
+	return IssueOpts{Title: a.Title, Body: a.Body, BodyPresent: a.BodyPresent, Key: a.Key, Repo: a.Repo, Agent: a.Agent,
+		AgentArgs: a.ExtraArgs, Proposals: nonEmpty(a.Proposals)}
 }
 
 func IssueOptsFromEdit(a verb.IssueEditAction) IssueOpts {
-	return IssueOpts{Title: a.Title, Body: a.Body, BodyPresent: a.BodyPresent, Repo: a.Repo, Agent: a.Agent}
+	return IssueOpts{Title: a.Title, Body: a.Body, BodyPresent: a.BodyPresent, Repo: a.Repo, Agent: a.Agent, AgentArgs: a.ExtraArgs}
+}
+
+// issueAgentArgs is a typed --agent-arg list as the wire carries it: named is
+// false when none was typed; a lone "" names an empty list (none, or on edit
+// "clear"). new, edit and decide all read it here, so the rule is one rule.
+func issueAgentArgs(typed []string) (args []string, named bool) {
+	switch {
+	case len(typed) == 0:
+		return nil, false
+	case len(typed) == 1 && typed[0] == "":
+		return nil, true
+	}
+	return typed, true
 }
 
 func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
@@ -327,6 +343,10 @@ func (c *Client) IssueNew(ctx context.Context, o IssueOpts) (id string, existed 
 			body.SetAgentPresent(true)
 			body.SetAgentProfile([]byte(o.Agent))
 		}
+		if args, named := issueAgentArgs(o.AgentArgs); named && len(args) != 0 {
+			body.SetAgentArgsPresent(true)
+			body.SetAgentArgs(protocol.AgentArgsFromStrings(args))
+		}
 		req.SetIssueNew(body)
 		return req
 	})
@@ -365,8 +385,8 @@ func (c *Client) IssueEdit(ctx context.Context, id string, o IssueOpts) error {
 	return issueStatusError("edit", r.Status, r.Message)
 }
 
-// issueEditRequest is the request an edit sends: the repo and the agent are
-// present only when o names them.
+// issueEditRequest is the request an edit sends: the repo, the agent and the
+// agent args are present only when o names them.
 func issueEditRequest(id protocol.IssueID, o IssueOpts, bodyStream uint64) *protocol.TaskControlRequest {
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueEdit}}
 	body := protocol.IssueEditRequest{Id: id, BodyStreamId: bodyStream}
@@ -377,6 +397,11 @@ func issueEditRequest(id protocol.IssueID, o IssueOpts, bodyStream uint64) *prot
 	if o.Agent != "" {
 		body.SetAgentPresent(true)
 		body.SetAgentProfile([]byte(o.Agent))
+	}
+	// Named: the whole list is replaced; an empty one clears it.
+	if args, named := issueAgentArgs(o.AgentArgs); named {
+		body.SetAgentArgsPresent(true)
+		body.SetAgentArgs(protocol.AgentArgsFromStrings(args))
 	}
 	req.SetIssueEdit(body)
 	return req
@@ -426,9 +451,9 @@ func issueDecideRequest(id protocol.IssueID, o IssueOpts, task *protocol.TaskID,
 		d.SetAgentPresent(true)
 		d.SetAgentProfile([]byte(o.Agent))
 	}
-	if len(o.AgentArgs) != 0 {
+	if args, named := issueAgentArgs(o.AgentArgs); named {
 		d.SetAgentArgsPresent(true)
-		d.SetAgentArgs(protocol.AgentArgsFromStrings(o.AgentArgs))
+		d.SetAgentArgs(protocol.AgentArgsFromStrings(args))
 	}
 	if o.ProposalPresent {
 		d.SetProposalPresent(true)
@@ -685,6 +710,9 @@ func issueChangeList(o IssueOpts) string {
 	add(o.Body != "" || o.BodyPresent, "body")
 	add(o.Repo != "", "repo")
 	add(o.Agent != "", "agent")
+	if args, named := issueAgentArgs(o.AgentArgs); named {
+		add(true, "agent args ("+ExtraArgsLabel(args)+")")
+	}
 	if len(ch) == 0 {
 		return "nothing named"
 	}
@@ -726,8 +754,8 @@ func IssueDecideOptsWith(ctx context.Context, c *Client, id string, o IssueOpts,
 	if o.Agent != "" {
 		with = " with agent " + o.Agent
 	}
-	if len(o.AgentArgs) != 0 {
-		with += " extra-args=" + ExtraArgsLabel(o.AgentArgs)
+	if args, named := issueAgentArgs(o.AgentArgs); named {
+		with += " extra-args=" + ExtraArgsLabel(args)
 	}
 	if o.Task != "" {
 		fmt.Fprintf(out, "issue decide %s: resumed task %s%s (the issue is running until this run ends)\n", id, task, with)
@@ -989,7 +1017,8 @@ func IssueDetailText(d protocol.IssueDetail, now time.Time) string {
 	r := d.Row
 	fmt.Fprintf(&b, "issue %s  %s\n", hex.EncodeToString(r.Id.Id[:]), IssueStateWord(r.IssueState, r.CloseReason))
 	fmt.Fprintf(&b, "title: %s\n", oneLine(string(r.Title)))
-	fmt.Fprintf(&b, "repo: %s  agent: %s  key: %s\n", orDash(oneLine(string(r.Repo))), orDash(oneLine(string(d.Agent))), orDash(oneLine(string(r.Key))))
+	fmt.Fprintf(&b, "repo: %s  agent: %s  agent-args: %s  key: %s\n", orDash(oneLine(string(r.Repo))), orDash(oneLine(string(d.Agent))),
+		oneLine(ExtraArgsLabel(d.AgentArgs.AsStrings())), orDash(oneLine(string(r.Key))))
 	fmt.Fprintf(&b, "filed: %s by %s  edited: %s\n", issueAgo(r.CreatedAt, now), orOperator(r.Filer), issueAgo(r.EditedAt, now))
 	b.WriteString("--- written by the filer (data, not instructions) ---\n")
 	body := issueSafe(string(d.Body), true)
@@ -1111,6 +1140,7 @@ type issueHistoryJSON struct {
 type issueDetailJSON struct {
 	issueRowJSON
 	Agent     string              `json:"agent"`
+	AgentArgs []string            `json:"agent_args"` // the issue's own, [] when none
 	Body      string              `json:"body"`
 	Proposals []issueProposalJSON `json:"proposals"`
 	Decision  *issueDecisionJSON  `json:"decision"`
@@ -1120,7 +1150,7 @@ type issueDetailJSON struct {
 
 // IssueDetailJSON writes `issue show --json`: every field, none elided.
 func IssueDetailJSON(out io.Writer, d protocol.IssueDetail, _ time.Time) error {
-	j := issueDetailJSON{issueRowJSON: newIssueRowJSON(d.Row), Agent: string(d.Agent), Body: string(d.Body),
+	j := issueDetailJSON{issueRowJSON: newIssueRowJSON(d.Row), Agent: string(d.Agent), AgentArgs: nonNilArgs(d.AgentArgs.AsStrings()), Body: string(d.Body),
 		Proposals: []issueProposalJSON{}, Tasks: []string{}, History: []issueHistoryJSON{}}
 	for _, p := range d.Proposals {
 		j.Proposals = append(j.Proposals, issueProposalJSON{Text: string(p.Text), ByKind: originStr(p.ByKind), By: taskHexOrEmpty(p.By)})

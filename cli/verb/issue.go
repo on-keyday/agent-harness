@@ -52,8 +52,17 @@ func issueNewFlags() []Flag {
 		Flag{Name: "proposal", Type: FlagString, Custom: repeatedValue, Field: "Proposals", FieldType: "[]string",
 			Help: fmt.Sprintf("an approach the decider may choose, repeatable (at most %d, each at most %d characters); `issue decide --proposal N` picks one by its number, from 0", protocol.IssueProposalsMax, protocol.IssueTextMax)},
 	)
-	return append(out, spawnFlagsNamed("repo", "agent")...)
+	for _, f := range spawnFlagsNamed("repo", "agent", "agent-arg") {
+		if f.Name == "agent-arg" {
+			f.Help = issueAgentArgHelp
+		}
+		out = append(out, f)
+	}
+	return out
 }
+
+// issueAgentArgHelp is the issue's own --agent-arg, on new and edit.
+const issueAgentArgHelp = "an arg the issue's agent is run with (repeatable), kept with the issue: a decision that names no --agent-arg and runs the issue's agent uses them; a decision naming another --agent runs without them. A lone --agent-arg \"\" means none"
 
 // issueEditFlags: an edit changes only what it names, so its --repo row has no
 // default (the change scheduleFlags makes for the same reason).
@@ -62,10 +71,13 @@ func issueNewFlags() []Flag {
 // its own repo, and the decision then started the task there.
 func issueEditFlags() []Flag {
 	out := issueTextFlags(false)
-	for _, f := range spawnFlagsNamed("repo", "agent") {
-		if f.Name == "repo" {
+	for _, f := range spawnFlagsNamed("repo", "agent", "agent-arg") {
+		switch f.Name {
+		case "repo":
 			f.Resolve = nil
 			f.Help = "the repo the decision starts the task in; must match a runner-registered RepoPath verbatim; omitted keeps the current one (no HARNESS_REPO_PATH or workspace fallback)"
+		case "agent-arg":
+			f.Help = issueAgentArgHelp + ". On edit the list given replaces the whole stored list (--agent-arg \"\" clears it); omitted keeps it"
 		}
 		out = append(out, f)
 	}
@@ -103,8 +115,11 @@ func issueDecideFlags() []Flag {
 	// are parsed and checked as there. Only the agent's help changes: here it
 	// replaces the issue's agent for this decision, and empty keeps it.
 	for _, f := range spawnFlagsNamed(issueDecideAgentRows...) {
-		if f.Name == "agent" {
+		switch f.Name {
+		case "agent":
 			f.Help = "the agent profile the run uses instead of the issue's, for this decision only (empty = the issue's agent; with --task, the issue's or else the task's recorded one). A name no runner serving the repo advertises is refused (profile_unavailable)"
+		case "agent-arg":
+			f.Help = "an arg this decision's run gives its agent (repeatable), instead of the issue's own --agent-arg list; a lone --agent-arg \"\" runs with none. Naming none: the issue's list when the run uses the issue's agent, none otherwise"
 		}
 		own = append(own, f)
 	}

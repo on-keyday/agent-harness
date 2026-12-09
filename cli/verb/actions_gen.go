@@ -609,7 +609,7 @@ type IssueDecideAction struct {
 	Deliver *protocol.IssueDeliver
 	// the agent profile the run uses instead of the issue's, for this decision only (empty = the issue's a…
 	Agent string
-	// extra CLI arg to forward to the agent (repeatable; appended after the runner-global --agent-args)
+	// an arg this decision's run gives its agent (repeatable), instead of the issue's own --agent-arg list…
 	ExtraArgs []string
 	// whether --caps was typed, which its zero value cannot say
 	CapsPresent bool
@@ -661,7 +661,9 @@ type IssueEditAction struct {
 	Repo string
 	// agent profile name (empty = runner default; not to be confused with --agent-arg)
 	Agent string
-	ID    string
+	// an arg the issue's agent is run with (repeatable), kept with the issue: a decision that names no --a…
+	ExtraArgs []string
+	ID        string
 }
 
 // IssueIDAction is built by: issue close, issue reopen, issue rm.
@@ -697,6 +699,8 @@ type IssueNewAction struct {
 	Repo string
 	// agent profile name (empty = runner default; not to be confused with --agent-arg)
 	Agent string
+	// an arg the issue's agent is run with (repeatable), kept with the issue: a decision that names no --a…
+	ExtraArgs []string
 }
 
 // IssueProposeAction is built by: issue propose.
@@ -5767,6 +5771,7 @@ func init() {
 			a.Proposals = stringsOf(b.Custom["proposal"])
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			return a, nil
 		},
 		"issue new\x00tui": func(b Bound) (Action, error) {
@@ -5778,6 +5783,7 @@ func init() {
 			a.Proposals = stringsOf(b.Custom["proposal"])
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			return a, nil
 		},
 		"issue new\x00webui": func(b Bound) (Action, error) {
@@ -5789,6 +5795,7 @@ func init() {
 			a.Proposals = stringsOf(b.Custom["proposal"])
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			return a, nil
 		},
 		"issue edit\x00cli": func(b Bound) (Action, error) {
@@ -5798,6 +5805,7 @@ func init() {
 			a.Body = b.Str("body")
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -5810,6 +5818,7 @@ func init() {
 			a.Body = b.Str("body")
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -5822,6 +5831,7 @@ func init() {
 			a.Body = b.Str("body")
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}

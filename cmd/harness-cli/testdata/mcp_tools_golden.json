@@ -3513,6 +3513,12 @@
           "default": "",
           "type": "string"
         },
+        "agent-arg": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "body": {
           "default": "",
           "type": "string"
@@ -3545,12 +3551,18 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "change an open issue's title, body, repo or agent: only the flags named are changed; the key never changes. Needs issue_edit",
+    "description": "change an open issue's title, body, repo, agent or agent args: only the flags named are changed (--agent-arg replaces the whole list; --agent-arg \"\" clears it); the key never changes. Needs issue_edit",
     "inputSchema": {
       "properties": {
         "agent": {
           "default": "",
           "type": "string"
+        },
+        "agent-arg": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "body": {
           "default": "",
