@@ -19,6 +19,12 @@ scripts/runner.sh down
 # <slot> is the pid-file name: the binary name, or <binary>-<tag> when tagged.
 scripts/restart.sh agent-runner
 
+# Update the server to a newer binary: `make build`, then restart it with the
+# flags it runs with, holding its tasks for the runners to re-adopt. Only the
+# server restarts (a runner restart ends its agents). `--no-build` after a
+# landing that already built bin/.
+python3 scripts/server.py update [--as TAG] [--no-build]
+
 # Run several instances of one daemon side by side with --as <tag>
 # (each gets its own bin/.run/<binary>-<tag>.{pid,log} slot):
 scripts/runner.sh up --as 2 --server-cid 'ws:HOSTNAME:8539-*' --roots /abs/repo --max-tasks 2
