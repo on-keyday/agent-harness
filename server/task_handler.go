@@ -612,7 +612,9 @@ func (h *TaskHandler) serveOpenInteractive(c *call) {
 func (h *TaskHandler) serveOpenFileTransfer(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenFileTransfer, RequestId: req.Header.RequestId}
-	resp.SetOpenFileTransfer(h.handleOpenFileTransfer(conn, c.TargetPermit(), req.OpenFileTransfer()))
+	r := h.handleOpenFileTransfer(conn, c.TargetPermit(), req.OpenFileTransfer())
+	withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
+	resp.SetOpenFileTransfer(r)
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
 
@@ -622,7 +624,9 @@ func (h *TaskHandler) serveOpenFileTransfer(c *call) {
 func (h *TaskHandler) serveListFiles(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ListFiles, RequestId: req.Header.RequestId}
-	resp.SetListFiles(h.handleListFiles(conn, c.TargetPermit(), req.ListFiles()))
+	r := h.handleListFiles(conn, c.TargetPermit(), req.ListFiles())
+	withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
+	resp.SetListFiles(r)
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
 
@@ -630,7 +634,9 @@ func (h *TaskHandler) serveListFiles(c *call) {
 func (h *TaskHandler) serveGitQuery(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_GitQuery, RequestId: req.Header.RequestId}
-	resp.SetGitQuery(h.handleGitQuery(conn, c.TargetPermit(), req.GitQuery()))
+	r := h.handleGitQuery(conn, c.TargetPermit(), req.GitQuery())
+	withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
+	resp.SetGitQuery(r)
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
 

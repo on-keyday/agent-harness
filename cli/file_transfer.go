@@ -136,7 +136,7 @@ func (c *Client) ListFiles(ctx context.Context, taskIDHex, relPath string, route
 }
 
 // listFiles is ListFiles that also sets *note (when note is not nil) to
-// OtherRunnerNote when another runner on the task's host answered. Only
+// otherRunnerNote when another runner answered in the task runner's place. Only
 // FileLs prints it: the file pickers that call ListFiles list a Running or
 // Detached task's worktree, and the server fails a runner's tasks when it
 // disconnects, so another runner answering one is possible only in the

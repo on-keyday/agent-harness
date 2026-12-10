@@ -1,9 +1,14 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"io"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +16,7 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/objtrsf/trsf"
 )
 
 // A restarted runner comes back under a new identity; a read-only query about
@@ -101,10 +107,11 @@ func TestReadRunnerPrefersTheNamedRunner(t *testing.T) {
 // readFixture: a task assigned to the stale identity "old" on host, with the
 // given runners connected now.
 type readFixture struct {
-	h       *TaskHandler
-	taskHex string
-	tid     protocol.TaskID
-	runners []*fakeConn
+	h          *TaskHandler
+	taskHex    string
+	tid        protocol.TaskID
+	runners    []*fakeConn
+	lastClient *fakeConn
 }
 
 func newReadFixture(t *testing.T, recorded RunnerHost, present ...RunnerHost) *readFixture {
@@ -122,7 +129,8 @@ func newReadFixture(t *testing.T, recorded RunnerHost, present ...RunnerHost) *r
 }
 
 func (f *readFixture) client() *fakeConn {
-	return opFake(f.h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9500-1"), nextStreamID: 200})
+	f.lastClient = opFake(f.h, &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9500-1"), nextStreamID: 200})
+	return f.lastClient
 }
 
 // requestsTo is the runner requests of kind k each fake runner received.
@@ -173,13 +181,15 @@ func TestTranscriptAfterRunnerRestart(t *testing.T) {
 			t.Fatalf("status %v other_runner=%t, want runner_offline", r.Status, r.AnsweredBy.OtherRunner())
 		}
 	})
-	t.Run("two: refused, and neither is asked", func(t *testing.T) {
+	t.Run("two: both are asked, and the answer names both", func(t *testing.T) {
 		f := newReadFixture(t, host, host, host)
-		if r := f.transcriptList(t); r.Status != protocol.TranscriptStatus_RunnerAmbiguous {
-			t.Fatalf("status %v, want runner_ambiguous", r.Status)
+		r := f.transcriptList(t)
+		if r.Status != protocol.TranscriptStatus_Ok || !r.AnsweredBy.OtherRunner() || len(r.AnsweredBy.Asked) != 2 {
+			t.Fatalf("status %v other_runner=%t asked=%d, want ok asking both", r.Status, r.AnsweredBy.OtherRunner(), len(r.AnsweredBy.Asked))
 		}
-		if got := f.requestsTo(t, protocol.RunnerRequestType_Transcript); got[0]+got[1] != 0 {
-			t.Fatalf("transcript requests per runner %v, want none", got)
+		f.waitFanout(t)
+		if got := f.requestsTo(t, protocol.RunnerRequestType_Transcript); got[0] != 1 || got[1] != 1 {
+			t.Fatalf("transcript requests per runner %v, want [1 1]", got)
 		}
 	})
 	t.Run("sandbox differs: the isolated slot is not asked", func(t *testing.T) {
@@ -345,5 +355,360 @@ func TestAssignedHostReplaysFromWAL(t *testing.T) {
 	}
 	if !got.AssignedHost.Same(host) {
 		t.Fatalf("replayed host %+v, want %+v", got.AssignedHost, host)
+	}
+}
+
+// waitFanout waits for the merged answer on the fixture's last client stream
+// to be written and closed (transcriptFanout runs on its own goroutine).
+func (f *readFixture) waitFanout(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if f.lastClient != nil && len(f.lastClient.bidiStreams) > 0 && f.lastClient.bidiStreams[0].closed.Load() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the merged answer was never closed")
+}
+
+// addRootRunner registers a connected runner on host h serving roots, each
+// with the mode modes gives it (nil = a runner from before per-root modes),
+// offering profiles (nil = none advertised).
+func addRootRunner(t *testing.T, r *Registry, label string, h RunnerHost, port string, roots []string, modes []protocol.TaskWorkMode, profiles []string) *fakeConn {
+	t.Helper()
+	c := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1"), nextStreamID: 100}
+	now := time.Now()
+	if _, err := r.Add(&RunnerEntry{
+		ID: tcid(label), Identity: testRunnerID(label), Hostname: h.Hostname, Key: h.Key, IsolatedState: h.IsolatedState,
+		AllowedRoots: roots, RootModes: modes, AgentProfiles: profiles, AgentBin: "claude", MaxTasks: 4, ActiveTasks: map[string]struct{}{},
+		ConnectedAt: now, LastTaskActivity: now, Conn: c, Transcripts: true, HostLogs: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// Where a read goes once the task's runner is gone: where an unflagged resume
+// would place the task (pillar B spec, Amendment 2).
+func TestReadCandidates(t *testing.T) {
+	host := RunnerHost{Key: testRunnerKey(t), Hostname: "box"}
+	other := RunnerHost{Key: testRunnerKey(t), Hostname: "elsewhere"}
+	isolated := RunnerHost{Key: host.Key, Hostname: "box", IsolatedState: true}
+	wt := []protocol.TaskWorkMode{workMode(false, true)}
+	type runner struct {
+		h        RunnerHost
+		roots    []string
+		profiles []string
+	}
+	cases := []struct {
+		name     string
+		present  []runner
+		profile  string     // the task's recorded profile
+		recorded RunnerHost // the task's AssignedHost
+		want     int
+	}{
+		{name: "a runner serving the repo", present: []runner{{h: host, roots: []string{"/r"}}}, want: 1},
+		{name: "runners on any host serving the repo", present: []runner{{h: host, roots: []string{"/r"}}, {h: other, roots: []string{"/r"}}}, want: 2},
+		{name: "a runner serving another repo", present: []runner{{h: host, roots: []string{"/other"}}}, want: 0},
+		{name: "a root above the repo is not the repo", present: []runner{{h: host, roots: []string{"/"}}}, want: 0},
+		{name: "the task's profile is offered", present: []runner{{h: host, roots: []string{"/r"}, profiles: []string{"claude", "codex"}}}, profile: "codex", want: 1},
+		{name: "the task's profile is not offered", present: []runner{{h: host, roots: []string{"/r"}, profiles: []string{"claude"}}}, profile: "codex", want: 0},
+		{name: "unrecorded isolation reads as host-state: an isolated slot is not asked", present: []runner{{h: isolated, roots: []string{"/r"}}}, want: 0},
+		{name: "a recorded isolated task asks the isolated slot only",
+			present: []runner{{h: host, roots: []string{"/r"}}, {h: isolated, roots: []string{"/r"}}}, recorded: isolated, want: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewRegistry()
+			for i, p := range tc.present {
+				addRootRunner(t, r, "new"+string(rune('a'+i)), p.h, "93"+string(rune('0'+i))+"0", p.roots, wt, p.profiles)
+			}
+			got := r.ReadCandidates(TaskEntry{ID: "00112233445566778899aabbccddeeff", RepoPath: "/r", AgentProfile: tc.profile, AssignedHost: tc.recorded})
+			if len(got) != tc.want {
+				t.Fatalf("%d candidates, want %d", len(got), tc.want)
+			}
+		})
+	}
+	t.Run("a runner bound to other tasks is not asked", func(t *testing.T) {
+		r := NewRegistry()
+		addRootRunner(t, r, "newa", host, "9390", []string{"/r"}, wt, nil)
+		e, _ := r.GetByIdentity(testRunnerID("newa"))
+		e.Bound = map[string]struct{}{"ff": {}}
+		if _, err := r.Add(&e); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.ReadCandidates(TaskEntry{ID: "00112233445566778899aabbccddeeff", RepoPath: "/r"}); len(got) != 0 {
+			t.Fatalf("%d candidates, want none", len(got))
+		}
+	})
+}
+
+// newUnrecordedFixture is newReadFixture for a task assigned before
+// AssignedHost existed: the stale identity "old" ran it and nothing records
+// its host.
+func newUnrecordedFixture(t *testing.T, worktreeDir func(taskHex string) string, present ...RunnerHost) *readFixture {
+	t.Helper()
+	h := newTestHandler(t)
+	f := &readFixture{h: h}
+	for i, rh := range present {
+		f.runners = append(f.runners, addRootRunner(t, h.Registry, "new"+string(rune('a'+i)), rh, "95"+string(rune('0'+i))+"0",
+			[]string{"/r"}, []protocol.TaskWorkMode{workMode(false, true)}, nil))
+	}
+	f.taskHex = h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
+	h.Tasks.Assign(f.taskHex, testRunnerID("old"), RunnerHost{}, worktreeDir(f.taskHex), nil, false)
+	f.tid = hexToTaskID(t, f.taskHex)
+	return f
+}
+
+func inWorktree(id string) string { return "/r/.harness-worktrees/" + id }
+func inRepo(string) string        { return "/r" }
+
+func TestReadsForATaskWithNoRecordedHost(t *testing.T) {
+	host := RunnerHost{Key: testRunnerKey(t), Hostname: "box"}
+	other := RunnerHost{Key: testRunnerKey(t), Hostname: "elsewhere"}
+
+	t.Run("transcripts: answered by the one candidate, which the answer names", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inWorktree, host)
+		r := f.transcriptList(t)
+		if r.Status != protocol.TranscriptStatus_Ok || !r.AnsweredBy.OtherRunner() || len(r.AnsweredBy.Asked) != 1 || r.AnsweredBy.Asked[0] != testRunnerID("newa") {
+			t.Fatalf("status %v other_runner=%t asked=%v, want ok from newa", r.Status, r.AnsweredBy.OtherRunner(), r.AnsweredBy.Asked)
+		}
+		if got := f.requestsTo(t, protocol.RunnerRequestType_Transcript); got[0] != 1 {
+			t.Fatalf("transcript requests per runner %v, want [1]", got)
+		}
+	})
+	t.Run("git on the retained branch: answered by the one candidate", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inWorktree, host)
+		f.h.Tasks.Finish(f.taskHex, 0, nil)
+		resp := f.h.handleGitQuery(f.client(), admittedPermit(f.tid), &protocol.GitQueryRequest{TaskId: f.tid, Kind: protocol.GitQueryKind_Log})
+		if resp.Status != protocol.GitQueryStatus_Ok || len(resp.AnsweredBy.Asked) != 1 {
+			t.Fatalf("status %v asked=%v, want ok from one runner", resp.Status, resp.AnsweredBy.Asked)
+		}
+	})
+	t.Run("git with two candidates: runner_ambiguous, nothing to merge", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inWorktree, host, other)
+		resp := f.h.handleGitQuery(f.client(), admittedPermit(f.tid), &protocol.GitQueryRequest{TaskId: f.tid, Kind: protocol.GitQueryKind_Log})
+		if resp.Status != protocol.GitQueryStatus_RunnerAmbiguous {
+			t.Fatalf("status %v, want runner_ambiguous", resp.Status)
+		}
+	})
+	t.Run("a worktree task with candidates on two hosts: both asked", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inWorktree, host, other)
+		r := f.transcriptList(t)
+		if r.Status != protocol.TranscriptStatus_Ok || len(r.AnsweredBy.Asked) != 2 {
+			t.Fatalf("status %v asked=%d, want ok asking both", r.Status, len(r.AnsweredBy.Asked))
+		}
+		f.waitFanout(t)
+	})
+	// Operator, 2026-12-11: the repo itself holds each host's own sessions,
+	// which a runner on another host would return as the task's.
+	t.Run("a no-worktree task with candidates on two hosts: runner_ambiguous, none asked", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inRepo, host, other)
+		if r := f.transcriptList(t); r.Status != protocol.TranscriptStatus_RunnerAmbiguous || len(r.AnsweredBy.Asked) != 0 {
+			t.Fatalf("status %v asked=%d, want runner_ambiguous naming none", r.Status, len(r.AnsweredBy.Asked))
+		}
+		if got := f.requestsTo(t, protocol.RunnerRequestType_Transcript); got[0]+got[1] != 0 {
+			t.Fatalf("transcript requests per runner %v, want none", got)
+		}
+	})
+	t.Run("a no-worktree task with two candidates on one host: both asked", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inRepo, host, host)
+		if r := f.transcriptList(t); r.Status != protocol.TranscriptStatus_Ok || len(r.AnsweredBy.Asked) != 2 {
+			t.Fatalf("status %v asked=%d, want ok asking both", r.Status, len(r.AnsweredBy.Asked))
+		}
+		f.waitFanout(t)
+	})
+	t.Run("a no-worktree task with one candidate: it answers", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inRepo, other)
+		if r := f.transcriptList(t); r.Status != protocol.TranscriptStatus_Ok {
+			t.Fatalf("status %v, want ok", r.Status)
+		}
+	})
+	t.Run("writes never go to a candidate", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inWorktree, host)
+		resp := f.h.handleOpenFileTransfer(f.client(), admittedPermit(f.tid), &protocol.OpenFileTransferRequest{TaskId: f.tid, Direction: protocol.FileTransferDirection_Push})
+		if resp.Status != protocol.OpenFileTransferStatus_RunnerOffline {
+			t.Fatalf("push: status %v, want runner_offline", resp.Status)
+		}
+		if got := f.requestsTo(t, protocol.RunnerRequestType_OpenFileTransfer); got[0] != 0 {
+			t.Fatal("push reached a candidate")
+		}
+	})
+	t.Run("nothing is written: the task still names its old runner", func(t *testing.T) {
+		f := newUnrecordedFixture(t, inWorktree, host)
+		f.transcriptList(t)
+		if cur, _ := f.h.Tasks.Get(f.taskHex); cur.AssignedTo != testRunnerID("old") || cur.AssignedHost.Known() {
+			t.Fatalf("task now assigned %s host %+v, want the old identity and no host", cur.AssignedTo.Hex(), cur.AssignedHost)
+		}
+	})
+	t.Run("a queued task names no runner and is read by none", func(t *testing.T) {
+		h := newTestHandler(t)
+		addRootRunner(t, h.Registry, "newa", host, "9560", []string{"/r"}, []protocol.TaskWorkMode{workMode(false, true)}, nil)
+		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
+		task, _ := h.Tasks.Get(id)
+		if _, a := readRunnersOf(h, admittedPermit(hexToTaskID(t, id)), task); a != ReadOffline {
+			t.Fatalf("answer %v, want offline", a)
+		}
+	})
+}
+
+// answeringStream is a runner's end of a transcript stream: one read returns
+// answer and EOF; writes are recorded.
+type answeringStream struct {
+	*recordingBidiStream
+	answer []byte
+	read   bool
+}
+
+func (s *answeringStream) ReadDirectContext(context.Context, uint64) ([]byte, bool, error) {
+	if s.read {
+		return nil, true, nil
+	}
+	s.read = true
+	return s.answer, true, nil
+}
+func (s *answeringStream) ReadDirect(n uint64) ([]byte, bool, error) {
+	return s.ReadDirectContext(context.Background(), n)
+}
+func (s *answeringStream) CloseBoth() error { return nil }
+
+func sessionsAnswer(t *testing.T, ids ...string) []byte {
+	t.Helper()
+	var rows []protocol.TranscriptSession
+	for _, id := range ids {
+		var s protocol.TranscriptSession
+		s.SetAgent([]byte("claude"))
+		s.SetId([]byte(id))
+		rows = append(rows, s)
+	}
+	res := protocol.TranscriptResult{Status: protocol.TranscriptStatus_Ok, Op: protocol.TranscriptOp_Sessions}
+	var b protocol.TranscriptSessionsBody
+	b.SetSessions(rows)
+	res.SetSessions(b)
+	out, err := res.Append(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Several candidates: the rows of all are merged in asked order, each with
+// its runner; a runner that has nothing adds nothing.
+func TestTranscriptFanoutMergesAndLabels(t *testing.T) {
+	asked := []RunnerEntry{{Identity: testRunnerID("a")}, {Identity: testRunnerID("b")}, {Identity: testRunnerID("c")}}
+	answers := []transcriptAnswer{}
+	for _, b := range [][]byte{sessionsAnswer(t, "s1"), sessionsAnswer(t), sessionsAnswer(t, "s2", "s3")} {
+		var r protocol.TranscriptResult
+		if err := r.Read(bytes.NewReader(b)); err != nil {
+			t.Fatal(err)
+		}
+		answers = append(answers, transcriptAnswer{res: r})
+	}
+	for _, sees := range []bool{true, false} {
+		got := mergeTranscriptSessions(answers, asked, sees)
+		rows := got.Sessions().Sessions
+		if got.Status != protocol.TranscriptStatus_Ok || len(rows) != 3 {
+			t.Fatalf("sees=%t: status %v rows %d, want ok and 3", sees, got.Status, len(rows))
+		}
+		wantIdx := []uint8{0, 2, 2}
+		for i, r := range rows {
+			if !r.RunnerPresent() || *r.RunnerIndex() != wantIdx[i] {
+				t.Fatalf("sees=%t row %d: runner index %v, want %d", sees, i, r.RunnerIndex(), wantIdx[i])
+			}
+			want := protocol.RunnerID{}
+			if sees {
+				want = asked[wantIdx[i]].Identity
+			}
+			if *r.Runner() != want {
+				t.Fatalf("sees=%t row %d: runner %s, want %s", sees, i, r.Runner().Hex(), want.Hex())
+			}
+		}
+		if _, err := got.Append(nil); err != nil {
+			t.Fatalf("merged answer does not encode: %v", err)
+		}
+	}
+	// No runner ok: the first failure is passed on, every reason kept.
+	bad := protocol.TranscriptResult{Status: protocol.TranscriptStatus_StoreError, Op: protocol.TranscriptOp_Sessions}
+	bad.SetMessage([]byte("no store"))
+	bad.SetSessions(protocol.TranscriptSessionsBody{})
+	got := mergeTranscriptSessions([]transcriptAnswer{{res: bad}, {err: io.EOF}}, asked[:2], true)
+	if got.Status != protocol.TranscriptStatus_StoreError || !strings.Contains(string(got.Message), "runner #1") || !strings.Contains(string(got.Message), "runner #2") {
+		t.Fatalf("status %v message %q, want store_error naming both runners", got.Status, got.Message)
+	}
+}
+
+// A get goes to the first candidate that has the session; its bytes are
+// passed on after its header.
+func TestTranscriptFanoutGetTakesTheFirstOk(t *testing.T) {
+	miss := transcriptFailResult(protocol.TranscriptOp_Get, protocol.TranscriptStatus_NoSuchSession)
+	missB, _ := miss.Append(nil)
+	hit := protocol.TranscriptResult{Status: protocol.TranscriptStatus_Ok, Op: protocol.TranscriptOp_Get}
+	hit.SetGet(protocol.TranscriptGetBody{Size: 5})
+	hitB, _ := hit.Append(nil)
+	hitB = append(hitB, "hello"...)
+
+	var conns []*fakeConn
+	var asked []RunnerEntry
+	for i, b := range [][]byte{missB, hitB} {
+		c := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:961" + string(rune('0'+i)) + "-1"),
+			nextBidi: &answeringStream{recordingBidiStream: newRecordingBidiStream(trsf.StreamID(10 + i)), answer: b}}
+		conns = append(conns, c)
+		asked = append(asked, RunnerEntry{Identity: testRunnerID("r" + string(rune('0'+i))), Conn: c})
+	}
+	client := newRecordingBidiStream(99)
+	req := func(sid uint64) *protocol.RunnerRequest {
+		rr := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_Transcript}
+		rr.SetTranscript(protocol.RunnerTranscriptRequest{StreamId: sid, Op: protocol.TranscriptOp_Get})
+		return &rr
+	}
+	transcriptFanout(client, asked, protocol.TranscriptOp_Get, req, true, "t")
+	rd := bytes.NewReader(client.Written())
+	var res protocol.TranscriptResult
+	if err := res.Read(rd); err != nil || res.Status != protocol.TranscriptStatus_Ok {
+		t.Fatalf("header %v err %v, want ok", res.Status, err)
+	}
+	if rest, _ := io.ReadAll(rd); string(rest) != "hello" {
+		t.Fatalf("body %q, want hello", rest)
+	}
+	for i, c := range conns {
+		if n := len(runnerRequests(t, c)); n != 1 {
+			t.Fatalf("runner %d got %d requests, want 1", i, n)
+		}
+	}
+}
+
+// A WAL written before AssignedHost existed (no runner_key / runner_hostname
+// / runner_isolated on task_assigned) replays to a task that a candidate
+// reads.
+func TestPreHostWALTaskIsReadByACandidate(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	path := filepath.Join(t.TempDir(), "tasks.wal")
+	old := `{"type":"task_created","task_id":"` + id + `","repo_path":"/r","prompt":"p","kind":1,"origin_kind":1,"capabilities":1,"ts":1}
+{"type":"task_assigned","task_id":"` + id + `","runner_id":"` + testRunnerID("old").Hex() + `","worktree_dir":"/r/.harness-worktrees/` + id + `","ts":2}
+{"type":"task_finished","task_id":"` + id + `","exit_code":0,"ts":3}
+`
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	events, report, err := ReadWAL(path)
+	if err != nil || !report.Empty() {
+		t.Fatalf("ReadWAL: %v %+v", err, report)
+	}
+	h := newTestHandler(t)
+	h.Tasks.ReplayEvents(events)
+	task, ok := h.Tasks.Get(id)
+	if !ok {
+		t.Fatal("task not replayed")
+	}
+	if task.AssignedHost.Known() || task.AssignedTo != testRunnerID("old") {
+		t.Fatalf("fixture: replayed host %+v assigned %s; want no host, the old identity", task.AssignedHost, task.AssignedTo.Hex())
+	}
+	addRootRunner(t, h.Registry, "newa", RunnerHost{Key: testRunnerKey(t), Hostname: "box"}, "9580", []string{"/r"}, []protocol.TaskWorkMode{workMode(false, true)}, nil)
+	rs, a := readRunnersOf(h, admittedPermit(hexToTaskID(t, id)), task)
+	if a != ReadOther || len(rs) != 1 || rs[0].Identity != testRunnerID("newa") {
+		t.Fatalf("answer %v from %d runners, want newa", a, len(rs))
 	}
 }

@@ -388,7 +388,8 @@ profile to place by.
 - several candidates are all asked, their rows merged and labelled with
   their runner;
 - the note names the runners asked;
-- no-worktree tasks are covered, under the shared-row rule (B-D2) unchanged.
+- no-worktree tasks are covered, under the shared-row rule (B-D2) unchanged,
+  from one host only (option A, under "What a wrong host returns").
 
 Points marked **(this amendment)** are the author's calls. They are open for
 objection.
@@ -402,20 +403,23 @@ is connected, unchanged. Otherwise the candidates are the runners that
 `harness-cli resume <task>` with no flags would place the task on. That is
 the exact resume with the any selector in `handleOpenInteractive`:
 
-- `Registry.Candidates(repo, selector, taskID)` (`server/registry.go:700`,
-  called at `server/task_handler.go:2093`): the connected runners with the
+- `Registry.Candidates(repo, selector, taskID)` (`server/registry.go:736`,
+  called at `server/task_handler.go:2099`): the connected runners with the
   task's repo as a root that would take the task (key binding).
-- `filterByProfile(cands, AgentProfile)` (`server/task_handler.go:1686`,
-  applied at `:2134-2140`): only runners that offer the task's recorded
+- `filterByProfile(cands, AgentProfile)` (`server/task_handler.go:1692`,
+  applied at `:2140-2146`): only runners that offer the task's recorded
   profile. Any runner qualifies when the task recorded none.
 
-`Scheduler.Tick` (`server/scheduler.go:81-87`) and `waitReasonFor`
-(`server/background_open.go:243-250`) repeat the same two steps inline. All
-of them now call one function, `TaskHandler.placementCandidates`. A read uses
-it with the any selector, as an unflagged resume does. The task's recorded
-selector would leave a task pinned to its old runner identity (TUI `r`/`R`)
-with no candidate, because that identity is dead. Two filters are added for
-a read only:
+The two steps are now one function, `Registry.PlacementCandidates`
+(`server/registry.go:461`). `Scheduler.Tick` (`server/scheduler.go:81`)
+places background tasks from it. A read calls it through
+`Registry.ReadCandidates` (`:475`), with the any selector, as an unflagged
+resume does. The task's recorded selector would leave a task pinned to its
+old runner identity (TUI `r`/`R`) with no candidate, because that identity
+is dead. `handleOpenInteractive` and `waitReasonFor` keep the two steps
+inline, because they need the list between the steps: the oneshot filter,
+and `lacks_root` against `no_candidate`. Two filters are added for a read
+only:
 
 - **Isolation (operator):** the runner's `isolated_state` equals the one the
   task recorded in `AssignedHost`, or 0 when it recorded none. The 0 is
@@ -459,21 +463,39 @@ hosts can list the same path.
   `harness/<task-id>`, and the sessions recorded in that worktree. Another
   host has none of these, so it returns no rows, not found, or an unknown
   revision.
-- **No-worktree task (residual risk):** the task's directory is the repo
-  itself. A candidate on another host that lists the same path keeps that
-  host's own sessions there. Under B-D2, those rows are listed to a caller
-  holding `exec_run` on the task. B-D2 admitted them because such a
-  principal "can already read them through a command" (B-F6). Across hosts
-  that premise fails: exec on this task goes only to its own runner, which
-  is offline, so the caller may hold no command on that other host. The row
-  label and the note say which runner a row came from. For the operator, who
-  holds every bit, nothing becomes newly reachable. For an agent granted
-  `transcript_read` and `exec_run` on a no-worktree task, another host's
-  sessions in a repo with the same path do. **Not decided:** this is the
-  operator's direction, item 4, stated here so that it can be objected to.
+- **No-worktree task: read only from one host. DECIDED (operator,
+  2026-12-11, option A).** The task's directory is the repo itself, and a
+  candidate on another host that lists the same path keeps that host's own
+  sessions and checkout there. B-D2 lists shared rows to a caller holding
+  `exec_run` on the task, because such a principal "can already read them
+  through a command" (B-F6). Across hosts that premise fails: exec on this
+  task goes only to its own runner, which is offline. So a task read in the
+  repo itself answers `runner_offline` with no candidate, and
+  `runner_ambiguous` when its candidates span more than one host (by
+  enrolled key and hostname). That answer names no runner and lists nothing.
+  Candidates that are all on one host are asked as above.
 
-Which already-run tasks this covers: any task, worktree or not, whose repo is
-a root of a connected runner that offers its profile, with matching
-isolation. It does not cover a task whose profile no connected runner offers
-(for example a runner-wide `agent_bin` task on a runner that now has only
-named profiles).
+  A task counts as read in the repo itself in either of these cases:
+  - its recorded mode (`recordedMode`) says no worktree;
+  - it has no recorded mode, and some candidate's mode for the repo is no
+    worktree, or unknown (a runner from before per-root modes)
+    **(this amendment)**.
+
+  Code: `readRunnersOf`, `readsRepoItself`, `hostCount`
+  (`server/read_access.go`). Tests: `TestReadsForATaskWithNoRecordedHost`,
+  the subtests "a no-worktree task with candidates on two hosts:
+  runner_ambiguous, none asked" (no runner receives a request) and "... on
+  one host: both asked" (`server/read_runner_test.go`).
+
+Which already-run tasks this covers: a worktree task whose repo is a root of
+a connected runner that offers its profile, with matching isolation; and a
+no-worktree task under the same conditions when every such runner is on one
+host. It does not cover a task whose profile no connected runner offers (for
+example a runner-wide `agent_bin` task on a runner that now has only named
+profiles).
+
+**Rollout.** `ReadRunnerAnswer` (it gained `asked`) and `TranscriptSession`
+(it gained an optional runner) changed shape. Only clients decode them; no
+runner does, so runners need no restart. A client built before this change
+does not know these shapes, so after restarting the server, rebuild the CLI
+and TUI. The WebUI's wasm is served by the server.

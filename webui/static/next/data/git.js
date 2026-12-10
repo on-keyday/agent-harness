@@ -39,7 +39,7 @@ export function GitView() {
   const [out, setOut] = useState(EMPTY);
   const [fileView, setFileView] = useState(""); // path whose whole content is showing
   const [note, setNote] = useState("");
-  // Which runner answered the latest query (cli.OtherRunnerNote, or ""): kept
+  // Which runner answered the latest query (cli.otherRunnerNote, or ""): kept
   // apart from note, which each view rewrites.
   const [answerNote, setAnswerNote] = useState("");
   const [loading, setLoading] = useState(false);

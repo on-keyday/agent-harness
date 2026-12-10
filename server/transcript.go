@@ -62,8 +62,9 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 		// only to a caller that may run a command in that task's worktree.
 		runBit := requiredCentral(protocol.TaskControlKind_OpenExecRun)
 		includeShared := who.Has(runBit) && who.InScope(runBit, idHex)
-		out = h.transcriptQuery(conn, target, taskID, op, session, file, includeShared)
+		out = h.transcriptQuery(conn, target, taskID, op, session, file, includeShared, who.RunnerView().Sees())
 	}
+	withholdAsked(who.RunnerView(), &out.AnsweredBy)
 	if req.Header.Kind == protocol.TaskControlKind_TranscriptList {
 		resp.SetTranscriptList(out)
 	} else {
@@ -75,7 +76,10 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 // transcriptQuery forwards one request to the task's assigned runner and
 // bridges the two streams, like handleGitQuery. Statuses here cover only what
 // the server decides alone; the runner's answer arrives on the stream.
-func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, includeShared bool) protocol.TranscriptResponse {
+//
+// sees: the caller holds runner_view, so a merged row may carry its runner's
+// identity (withholdAsked does the same for the response).
+func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, includeShared, sees bool) protocol.TranscriptResponse {
 	fail := func(s protocol.TranscriptStatus) protocol.TranscriptResponse {
 		return protocol.TranscriptResponse{Status: s}
 	}
@@ -84,11 +88,11 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	if !ok {
 		return fail(protocol.TranscriptStatus_NoSuchTask)
 	}
-	// The task's assigned runner (B-D6), or the one runner on its host once
-	// that has restarted: the stores are the host's, not the process's. A
-	// resumed task waiting in the queue has none and answers runner_offline
-	// until it is placed again.
-	runner, answer := readRunnerOf(h, target, task)
+	// The task's assigned runner (B-D6), or once that is gone the runners a
+	// resume would place it on (Amendment 2): the stores are the host's, not
+	// the process's. A resumed task waiting in the queue has none and answers
+	// runner_offline until it is placed again.
+	runners, answer := readRunnersOf(h, target, task)
 	switch answer {
 	case ReadOffline:
 		return fail(protocol.TranscriptStatus_RunnerOffline)
@@ -97,7 +101,13 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	}
 	// A runner from before pillar B would drop the connection over an
 	// unknown request type: never send it one.
-	if !runner.Transcripts {
+	var asked []RunnerEntry
+	for _, r := range runners {
+		if r.Transcripts {
+			asked = append(asked, r)
+		}
+	}
+	if len(asked) == 0 {
 		return fail(protocol.TranscriptStatus_RunnerUnsupported)
 	}
 	if conn == nil {
@@ -108,21 +118,30 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	if clientStream == nil {
 		return fail(protocol.TranscriptStatus_InternalError)
 	}
+	request := func(streamID uint64) *protocol.RunnerRequest {
+		rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_Transcript}
+		rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, task.RepoPath, includeShared, streamID, task.recordedMode()))
+		return &rreq
+	}
+	okResp := protocol.TranscriptResponse{Status: protocol.TranscriptStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer, asked...)}
+	if len(asked) > 1 {
+		go transcriptFanout(clientStream, asked, op, request, sees, idHex)
+		return okResp
+	}
+	runner := asked[0]
 	runnerStream := runner.Conn.CreateBidirectionalStream()
 	if runnerStream == nil {
 		_ = clientStream.CloseBoth()
 		return fail(protocol.TranscriptStatus_InternalError)
 	}
-	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_Transcript}
-	rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, task.RepoPath, includeShared, uint64(runnerStream.ID()), task.recordedMode()))
-	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
+	if err := sendRunnerRequest(runner.Conn, request(uint64(runnerStream.ID()))); err != nil {
 		_ = clientStream.CloseBoth()
 		_ = runnerStream.CloseBoth()
 		slog.Error("transcript: send to runner failed", "task_id", idHex, "err", err)
 		return fail(protocol.TranscriptStatus_InternalError)
 	}
 	go spliceBidiHalfClose(clientStream, runnerStream, idHex)
-	return protocol.TranscriptResponse{Status: protocol.TranscriptStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer)}
+	return okResp
 }
 
 // runnerTranscriptRequest builds the runner's request: one relay site for a

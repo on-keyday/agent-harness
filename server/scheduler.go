@@ -78,11 +78,8 @@ func (s *Scheduler) Tick() {
 		if task.RunMode != protocol.RunMode_Background || s.start == nil {
 			continue
 		}
-		for _, c := range s.reg.Candidates(task.RepoPath, task.Selector, task.ID) {
+		for _, c := range s.reg.PlacementCandidates(task.RepoPath, task.Selector, task.ID, task.AgentProfile) {
 			if c.Status() != protocol.RunnerStatus_Idle || s.reg.displaced(c.ID) {
-				continue
-			}
-			if task.AgentProfile != "" && !c.HasProfile(task.AgentProfile) {
 				continue
 			}
 			// A runner that did not say it runs --oneshot would start the

@@ -4899,19 +4899,25 @@ format OpenFileTransferRequest:
 #
 # Such a query names a runner by identity, which is minted per runner PROCESS:
 # a restarted runner comes back under a new one, and the task still names the
-# old. The answer is read from the host (the agent stores under the runner's
-# home, the repo's retained branch, the worktree, the slot's log), so a runner
-# with the same enrollment key, the same hostname and the same isolated_state
-# (RunnerHello) reads the same files. When the named runner is not connected,
-# the server asks the ONE connected runner that matches all three; none is
-# runner_offline as before, several is runner_ambiguous and no runner is named.
-# Nothing that writes or runs anything (exec, port forward, push, delete,
-# mkdir, an agent open) ever goes to any runner but the task's own.
+# old. When the named runner is not connected, a task's read goes to the
+# runners an unflagged resume of the task would be placed on (repo root, the
+# task's agent profile, its isolation: pillar B spec, Amendment 2); a host log
+# goes to the one connected runner with the named one's enrollment key,
+# hostname and isolated_state (pillar C's amendment). None is runner_offline;
+# more than the read can use is runner_ambiguous. Nothing that writes or runs
+# anything (exec, port forward, push, delete, mkdir, an agent open) ever goes
+# to any runner but the task's own.
 format ReadRunnerAnswer:
-    # 1 = the named runner is offline and the matching runner above answered.
+    # 1 = the named runner is offline and the runners in asked answered.
     # 0 = the named runner answered, or the request was refused.
     other_runner :u1
     reserved :u7
+    # The runners asked in the named one's place, in the order they were
+    # asked; empty unless other_runner. At most 8 (server readFanoutMax), so
+    # the response stays one datagram. An identity is zero for a caller
+    # without runner_view, which is told how many were asked and not which.
+    asked_count :u8
+    asked :[asked_count]RunnerID
 
 enum OpenFileTransferStatus:
     :u8
@@ -6522,7 +6528,15 @@ format TranscriptSession:
     size :u64
     shared :u1
     size_known :u1
-    reserved :u6
+    # 1 = several runners were asked for the task's sessions (its own being
+    # offline) and the server merged their rows: runner_index is this row's
+    # runner in the response's ReadRunnerAnswer.asked, runner its identity
+    # (zero for a caller without runner_view). A runner writes 0.
+    runner_present :u1
+    reserved :u5
+    if runner_present == 1:
+        runner_index :u8
+        runner :RunnerID
 
 format TranscriptSessionsBody:
     count :u32

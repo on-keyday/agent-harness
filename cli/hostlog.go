@@ -29,7 +29,7 @@ type HostLogSnapshot struct {
 	TotalSize   uint64
 	StartOffset uint64
 	Data        []byte
-	// Note is OtherRunnerNote when the runner asked for is offline and
+	// Note is otherRunnerNote when the runner asked for is offline and
 	// another runner on its host answered with its own log, else "".
 	Note string
 }

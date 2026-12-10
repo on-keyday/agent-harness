@@ -39,26 +39,115 @@ func runnerOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntry) (R
 	return h.Registry.GetByIdentity(cur.AssignedTo)
 }
 
-// readRunnerOf is the runner a READ-ONLY query about the task p names is
-// sent to (Registry.ReadRunner): its assigned runner while that is
-// connected, else the one connected runner on the host it ran on. Every read
-// relayed to a runner about a task resolves it here — transcripts, git, file
-// ls and the reading file directions — and nothing else may: runnerOf is for
-// requests that write or run.
-func readRunnerOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntry) (RunnerEntry, ReadAnswer) {
+// readRunnersOf is the runners a READ-ONLY query about the task p names is
+// sent to: its assigned runner while that is connected (ReadOwn), else every
+// runner an unflagged resume would place it on (Registry.ReadCandidates,
+// pillar B spec Amendment 2; ReadOther). None is ReadOffline. More than
+// readFanoutMax is ReadAmbiguous, and so is a task read in the repo itself
+// (no worktree) whose candidates are on more than one host: that directory
+// holds each host's own sessions and checkout, which a runner on another host
+// would return as the task's (operator, 2026-12-11). Every read relayed to a
+// runner about a task resolves here — transcripts, git, file ls and the
+// reading file directions — and nothing else may: runnerOf is for requests
+// that write or run. A task that has not run (queued, or resumed and not yet
+// placed) names no runner and has nothing to read.
+func readRunnersOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntry) ([]RunnerEntry, ReadAnswer) {
 	cur, ok := taskFor(h, p)
-	if !ok || cur.ID != t.ID {
-		return RunnerEntry{}, ReadOffline
+	if !ok || cur.ID != t.ID || cur.AssignedTo.IsZero() {
+		return nil, ReadOffline
 	}
-	return h.Registry.ReadRunner(cur.AssignedTo, cur.AssignedHost)
+	if own, ok := h.Registry.GetByIdentity(cur.AssignedTo); ok && own.Conn != nil {
+		return []RunnerEntry{own}, ReadOwn
+	}
+	cands := h.Registry.ReadCandidates(cur)
+	switch {
+	case len(cands) == 0:
+		return nil, ReadOffline
+	case len(cands) > readFanoutMax:
+		return nil, ReadAmbiguous
+	case readsRepoItself(cur, cands) && hostCount(cands) > 1:
+		return nil, ReadAmbiguous
+	}
+	return cands, ReadOther
 }
 
-// answeredBy is the ReadRunnerAnswer a read's response carries for how
-// ReadRunner found the runner that answers it.
-func answeredBy(a ReadAnswer) protocol.ReadRunnerAnswer {
+// readRunnerOf is readRunnersOf for a read that one runner answers whole (git,
+// file ls, pull): several candidates are ReadAmbiguous, since two runners'
+// answers for one task could not be merged or told apart.
+func readRunnerOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntry) (RunnerEntry, ReadAnswer) {
+	rs, a := readRunnersOf(h, p, t)
+	switch {
+	case len(rs) > 1:
+		return RunnerEntry{}, ReadAmbiguous
+	case len(rs) == 0:
+		return RunnerEntry{}, a
+	}
+	return rs[0], a
+}
+
+// readsRepoItself reports whether t is read in its repo rather than in a
+// worktree of its own: its recorded mode says no worktree, or, with none
+// recorded, any candidate's mode for the repo does (or is unknown: a runner
+// from before per-root modes), since that runner then reads the repo.
+func readsRepoItself(t TaskEntry, cands []RunnerEntry) bool {
+	if m := t.recordedMode(); m != nil {
+		return m.NoWorktree
+	}
+	for _, c := range cands {
+		if m, ok := c.rootMode(t.RepoPath); !ok || m.NoWorktree() {
+			return true
+		}
+	}
+	return false
+}
+
+// hostCount is how many hosts cands are on: one per enrolled key and
+// hostname. A runner whose host is not known (test wiring) counts as a host
+// of its own.
+func hostCount(cands []RunnerEntry) int {
+	seen := map[string]bool{}
+	n := 0
+	for _, c := range cands {
+		h := c.Host()
+		if !h.Known() {
+			n++
+			continue
+		}
+		k := string(h.Key) + "\x00" + h.Hostname
+		if !seen[k] {
+			seen[k] = true
+			n++
+		}
+	}
+	return n
+}
+
+// answeredBy is the ReadRunnerAnswer a read's response carries: other_runner
+// and the runners asked when the named runner was not the one asked.
+func answeredBy(a ReadAnswer, asked ...RunnerEntry) protocol.ReadRunnerAnswer {
 	var r protocol.ReadRunnerAnswer
-	r.SetOtherRunner(a == ReadOther)
+	if a != ReadOther {
+		return r
+	}
+	r.SetOtherRunner(true)
+	ids := make([]protocol.RunnerID, len(asked))
+	for i, e := range asked {
+		ids[i] = e.Identity
+	}
+	r.SetAsked(ids)
 	return r
+}
+
+// withholdAsked zeroes the runners an answer names for a caller without
+// runner_view, which is told how many were asked and not which (runner-view
+// spec §5.2). Every read's response passes through it before it is sent.
+func withholdAsked(rv gate.RunnerView, a *protocol.ReadRunnerAnswer) {
+	if rv.Sees() {
+		return
+	}
+	for i := range a.Asked {
+		a.Asked[i] = protocol.RunnerID{}
+	}
 }
 
 // visibleTasks is every task in v, in the store's order.

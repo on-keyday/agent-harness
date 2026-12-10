@@ -67,8 +67,8 @@ type GitResult struct {
 	Subrepos  []string // repo roots nested under the query's current root
 	Text      string
 	Truncated bool
-	// Note is OtherRunnerNote when another runner on the task's host
-	// answered (its own runner is offline), else "".
+	// Note is otherRunnerNote when another runner answered in the task's
+	// runner's place (its own runner is offline), else "".
 	Note string
 }
 

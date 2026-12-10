@@ -108,7 +108,7 @@ type streamCtxReader struct {
 func (r streamCtxReader) Read(p []byte) (int, error) { return r.st.ReadContext(r.ctx, p) }
 
 // transcriptRoundTrip sends one request and reads the answer on its stream.
-// note is OtherRunnerNote when another runner answered, else "".
+// note is otherRunnerNote when another runner answered, else "".
 func (c *Client) transcriptRoundTrip(ctx context.Context, verb string, req *protocol.TaskControlRequest, w io.Writer) (res protocol.TranscriptResult, note string, err error) {
 	resp, err := awaitTranscriptAnswer(ctx, verb, transcriptAnswerWait, func(ctx context.Context) (*protocol.TaskControlResponse, error) {
 		return c.RoundTripTaskControl(ctx, req)
@@ -145,7 +145,7 @@ func (c *Client) transcriptRoundTrip(ctx context.Context, verb string, req *prot
 
 // TranscriptSessions lists the sessions the agents stored for the task's
 // working directory. The note names any store that could not be read, and
-// says when another runner on the task's host answered (OtherRunnerNote).
+// says when another runner answered in the task runner's place (otherRunnerNote).
 func (c *Client) TranscriptSessions(ctx context.Context, taskIDHex string) ([]protocol.TranscriptSession, string, error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
@@ -165,7 +165,7 @@ func (c *Client) TranscriptSessions(ctx context.Context, taskIDHex string) ([]pr
 }
 
 // TranscriptFiles lists the files one session is made of. The note is
-// OtherRunnerNote when another runner on the task's host answered.
+// otherRunnerNote when another runner answered in the task runner's place.
 func (c *Client) TranscriptFiles(ctx context.Context, taskIDHex, session string) ([]protocol.TranscriptFile, string, error) {
 	if err := CheckTranscriptNames(session, ""); err != nil {
 		return nil, "", err
@@ -189,8 +189,8 @@ func (c *Client) TranscriptFiles(ctx context.Context, taskIDHex, session string)
 }
 
 // TranscriptGet writes one file of a session to w, as the agent stored it, or
-// the whole session as a tar when file is empty. The note is OtherRunnerNote
-// when another runner on the task's host answered: it cannot go in w, which
+// the whole session as a tar when file is empty. The note is otherRunnerNote
+// when another runner answered in the task runner's place: it cannot go in w, which
 // holds the file's bytes alone.
 func (c *Client) TranscriptGet(ctx context.Context, taskIDHex, session, file string, w io.Writer) (string, error) {
 	if err := CheckTranscriptNames(session, file); err != nil {
@@ -220,7 +220,23 @@ func TranscriptSessionRow(s protocol.TranscriptSession) string {
 	if s.Shared() {
 		row += "  shared"
 	}
+	if s.RunnerPresent() {
+		row += "  runner=" + sessionRunnerLabel(s)
+	}
 	return row
+}
+
+// sessionRunnerLabel names the runner a merged row came from (several were
+// asked, the task's own being offline): its identity's first 8 hex, or, for a
+// caller not shown runners, its place in the note's list ("#2").
+func sessionRunnerLabel(s protocol.TranscriptSession) string {
+	if id := s.Runner(); id != nil && !id.IsZero() {
+		return id.Hex()[:8]
+	}
+	if i := s.RunnerIndex(); i != nil {
+		return fmt.Sprintf("#%d", int(*i)+1)
+	}
+	return "?"
 }
 
 // TranscriptFileRow is one file of a session as `transcript ls <task> <session>` prints it.
@@ -330,7 +346,7 @@ func TranscriptLs(ctx context.Context, peerCID objproto.ConnectionID, taskIDHex,
 }
 
 // TranscriptGetOut is `transcript get` for the CLI, on a fresh connection. A
-// note (OtherRunnerNote) goes to notes, since out holds the file's bytes.
+// note (otherRunnerNote) goes to notes, since out holds the file's bytes.
 func TranscriptGetOut(ctx context.Context, peerCID objproto.ConnectionID, taskIDHex, session, file string, out, notes io.Writer) error {
 	return transcriptDial(ctx, peerCID, func(c *Client) error {
 		note, err := TranscriptGetWith(ctx, c, taskIDHex, session, file, out)

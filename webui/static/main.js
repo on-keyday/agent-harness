@@ -10608,7 +10608,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     if (!window.harness) throw new Error("not connected");
     const merged = Object.assign({ subrepo: gitSubrepo(), submodule: gitSubmodule }, opts || {});
     const res = await window.harness.gitQuery(taskID, kind, merged);
-    // Which runner answered (cli.OtherRunnerNote): its own line, which the
+    // Which runner answered (cli.otherRunnerNote): its own line, which the
     // per-view notes in git-note do not overwrite.
     if (gitAnswerEl) gitAnswerEl.textContent = res.note || "";
     if (!res.ok) throw new Error(res.stderr || res.status);

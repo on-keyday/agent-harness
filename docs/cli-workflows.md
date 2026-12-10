@@ -298,11 +298,14 @@ bin/harness-cli record on|off <task-id>
 
 # 5e. Agent transcripts: the conversation as the agent itself stored it — tool
 # results, subagents, every past run — fetched from the task's runner on demand.
-# Nothing is kept on the server, so a task whose runner is offline answers
-# runner_offline — unless one runner on the same host (same enrollment key,
-# hostname and --isolated-state) is connected, as after a runner restart: that
-# one answers, and the output says so in a note. Several such runners answer
-# runner_ambiguous. `ls` lists the sessions any agent recorded for the task's
+# Nothing is kept on the server. When the task's runner is offline, as after a
+# runner restart, the read goes to the runners a plain `resume` would place the
+# task on: same repo root, the task's agent profile, same --isolated-state. A
+# note names the runners asked. `ls` asks every one of them and marks each row
+# runner=<id>; `ls <session>` and `get` take the first that has the session.
+# None connected is runner_offline. A task without a worktree is read only when
+# all candidates are on one host, else runner_ambiguous, because the repo itself
+# holds each host's own sessions. `ls` lists the sessions any agent recorded for the task's
 # working directory. claude, codex and pi store JSONL files, and kiro a
 # session.json beside its messages.jsonl (V3 sessions only); opencode is read
 # through its own CLI (`session list` / `session export`, so its size is unknown until
@@ -355,7 +358,9 @@ bin/harness-cli git file   <task-id> [--staged | --rev REV] <path>
 # While the task lives the query runs in its worktree. After it ends the
 # worktree is gone and the query runs against the retained harness/<task-id>
 # branch: committed work only, and `status` is empty because no working tree is
-# left to be dirty. The runner that ran the task must still be online.
+# left to be dirty. The runner that ran the task must still be online, or, if
+# it restarted, exactly one runner a plain `resume` would place the task on
+# (several answer runner_ambiguous; a note names the one that answered).
 #
 # A repository INSIDE the repository is invisible to all of the above: a plain
 # nested repo (its own .git, not a submodule) collapses to one `?? nested/`

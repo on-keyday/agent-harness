@@ -115,7 +115,7 @@ func (h *TaskHandler) forwardRunnerHostLog(conn ConnHandle, p gate.Principal, ru
 		return protocol.HostLogResponse{Status: protocol.HostLogStatus_InternalError}
 	}
 	go spliceBidiHalfClose(clientStream, runnerStream, "hostlog:"+hex.EncodeToString(runnerID.Id[:4]))
-	return protocol.HostLogResponse{Status: protocol.HostLogStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer)}
+	return protocol.HostLogResponse{Status: protocol.HostLogStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer, runner)}
 }
 
 func readHostLogResult(rd *hostlog.Reader, mode protocol.HostLogMode, offset uint64, maxBytes uint32) (protocol.HostLogResult, []byte) {

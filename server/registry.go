@@ -384,7 +384,8 @@ func (r *Registry) HostOf(rid protocol.RunnerID) (RunnerHost, bool) {
 	return h, ok
 }
 
-// ReadAnswer is how ReadRunner found the runner a read-only query goes to.
+// ReadAnswer is how ReadRunner (a host log) or readRunnersOf (a task's
+// reads) found the runners a read-only query goes to.
 type ReadAnswer uint8
 
 const (
@@ -393,12 +394,12 @@ const (
 	ReadOffline ReadAnswer = iota
 	// ReadOwn: the named runner is connected and answers.
 	ReadOwn
-	// ReadOther: the named runner is not connected, and the one connected
-	// runner on its host (RunnerHost.Same) answers in its place.
+	// ReadOther: the named runner is not connected, and other runners answer
+	// in its place: for a host log the one on its host (RunnerHost.Same), for
+	// a task's read the runners a resume would place it on (ReadCandidates).
 	ReadOther
-	// ReadAmbiguous: the named runner is not connected and more than one
-	// connected runner is on its host. None is asked: which of them reads the
-	// files the named one did is not the server's to guess.
+	// ReadAmbiguous: the named runner is not connected and more runners could
+	// answer than the read can use. None is asked.
 	ReadAmbiguous
 )
 
@@ -445,6 +446,41 @@ func (r *Registry) ReadRunner(rid protocol.RunnerID, host RunnerHost) (RunnerEnt
 	default:
 		return RunnerEntry{}, ReadAmbiguous
 	}
+}
+
+// readFanoutMax bounds the runners a task's read asks in its runner's place:
+// their identities ride ReadRunnerAnswer.asked, inside one control message.
+const readFanoutMax = 8
+
+// PlacementCandidates is the runner pool a placement of the task taskID (hex)
+// in repo draws from: Candidates narrowed to the runners offering profile,
+// any runner when profile is "". Scheduler.Tick places a background task
+// from it, and a task's reads ask it once the task's runner is gone
+// (ReadCandidates). handleOpenInteractive applies the same two steps with
+// its own filters between them.
+func (r *Registry) PlacementCandidates(repo string, sel protocol.RunnerSelector, taskID, profile string) []RunnerEntry {
+	cands := r.Candidates(repo, sel, taskID)
+	if profile == "" {
+		return cands
+	}
+	return filterByProfile(cands, profile)
+}
+
+// ReadCandidates is the runners a READ-ONLY query about task t goes to when
+// t's own runner is not connected (pillar B spec, Amendment 2): where an
+// unflagged resume would place t (PlacementCandidates under the any
+// selector, which a resume request without a pin carries), with t's
+// isolation (AssignedHost's, 0 when t recorded none), connected and not
+// displaced. Nothing is written: t keeps its AssignedTo.
+func (r *Registry) ReadCandidates(t TaskEntry) []RunnerEntry {
+	var out []RunnerEntry
+	for _, c := range r.PlacementCandidates(t.RepoPath, protocol.RunnerSelector{}, t.ID, t.AgentProfile) {
+		if c.Conn == nil || c.IsolatedState != t.AssignedHost.IsolatedState || r.displaced(c.ID) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // SetLink records how a connected runner is held: a dial record that adopted

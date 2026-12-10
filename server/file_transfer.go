@@ -56,7 +56,7 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPe
 			SlotId:     out.Slot,
 			Mtu:        out.MTU,
 			RunnerCid:  out.DialAt,
-			AnsweredBy: answeredBy(answer),
+			AnsweredBy: answeredBy(answer, runner),
 		}
 	}
 
@@ -96,7 +96,7 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPe
 	return protocol.OpenFileTransferResponse{
 		Status:     protocol.OpenFileTransferStatus_Ok,
 		StreamId:   uint64(clientStream.ID()),
-		AnsweredBy: answeredBy(answer),
+		AnsweredBy: answeredBy(answer, runner),
 	}
 }
 
@@ -168,7 +168,7 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, r
 			SlotId:     out.Slot,
 			Mtu:        out.MTU,
 			RunnerCid:  out.DialAt,
-			AnsweredBy: answeredBy(answer),
+			AnsweredBy: answeredBy(answer, runner),
 		}
 	}
 
@@ -199,7 +199,7 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, r
 	return protocol.ListFilesResponse{
 		Status:     protocol.ListFilesStatus_Ok,
 		StreamId:   uint64(clientStream.ID()),
-		AnsweredBy: answeredBy(answer),
+		AnsweredBy: answeredBy(answer, runner),
 	}
 }
 

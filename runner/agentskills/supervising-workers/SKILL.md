@@ -1119,7 +1119,9 @@ untracked state is visible. After it ends the worktree is gone and the query
 runs against the retained `harness/<task-id>` branch — committed work only,
 and `status` is then empty because there is no working tree left to be dirty.
 `HEAD` still means the task's own tip in that case, not the repository's
-checkout. The runner that ran the task must still be online.
+checkout. The runner that ran the task must still be online, or, if it
+restarted, exactly one runner a plain `resume` would place the task on
+(several answer `runner_ambiguous`).
 
 
 
@@ -1176,13 +1178,16 @@ in the outer repository and says nothing about it.
 
 The diff shows what a worker changed; its agent's transcript shows how it got
 there — its tool calls and their results, its subagents, every earlier run —
-as the agent stored it on the runner host. The runner reads it on demand, so
-the task's runner must be online, or one runner on the same host (same
-enrollment key, hostname and isolation) must be, as after a runner restart:
-then that one answers and a `note:` line says so. Otherwise `runner_offline`,
-or `runner_ambiguous` when several runners on that host could answer; nothing
-is copied to the server. It needs `transcript_read` with the task in that bit's
-scope.
+as the agent stored it on the runner host. The runner reads it on demand, and
+nothing is copied to the server. When the task's runner is offline (after a
+runner restart, say), the read goes to the runners a plain `resume` would
+place the task on: same repo root, the task's agent, same isolation. A
+`note:` line names the runners asked, or counts them if you lack
+`runner_view`. `ls` asks all of them and marks each row `runner=<id>` (`#n`
+without `runner_view`); `ls <SESSION>` and `get` take the first one that has
+the session. None is `runner_offline`. A `--no-worktree` task whose
+candidates are on more than one host answers `runner_ambiguous`. It needs
+`transcript_read` with the task in that bit's scope.
 
 ```bash
 harness-cli transcript ls  "$TASK_ID"                     # agent, session, created/updated, size

@@ -71,7 +71,7 @@ func (h *TaskHandler) handleGitQuery(conn ConnHandle, target gate.TaskPermit, re
 	return protocol.GitQueryResponse{
 		Status:     protocol.GitQueryStatus_Ok,
 		StreamId:   uint64(clientStream.ID()),
-		AnsweredBy: answeredBy(answer),
+		AnsweredBy: answeredBy(answer, runner),
 	}
 }
 
