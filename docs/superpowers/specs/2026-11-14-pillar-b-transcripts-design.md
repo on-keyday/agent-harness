@@ -376,92 +376,104 @@ Replaces B-D6's "a task whose runner is not connected answers
   `runner_offline` while an isolated slot is up on the host must read that
   slot's `--agent-args` to see why.
 
-### Amendment 2 (2026-12-11): a task with no recorded host
+### Amendment 2 (2026-12-11): an offline runner's task is read where a resume would place it
 
-Replaces "A task assigned before this has none recorded and answers as
-before" above. **DECIDED (operator, 2026-12-11, issue fe67d6aa):** reads only,
-a root match, isolation matched, one answers with a note, several are
-ambiguous. The worktree confinement and the registry step below are this
-amendment's own calls. **Open for the operator to object.**
+Replaces the 2026-12-10 host match for task reads (`readRunnerOf`). The host
+log keeps it: a host log names a runner, not a task, and has no repo or
+profile to place by.
 
-Why: every task that ran before `AssignedHost` existed has none, so after the
-2026-12-11 runner restart all of them answered `runner_offline`, including
-ones that had been readable just before it.
+**DECIDED (operator, 2026-12-11, issue fe67d6aa):**
+- use the resume rule, with no new heuristic of the `AssignedHost` kind;
+- read-only;
+- several candidates are all asked, their rows merged and labelled with
+  their runner;
+- the note names the runners asked;
+- no-worktree tasks are covered, under the shared-row rule (B-D2) unchanged.
 
-For a task without `AssignedHost`, `Registry.ReadRunner` tries these in
-order. It is still read-only, and still reached only through `readRunnerOf`.
-exec, port forwards, file writes, opens and cancels keep `runnerOf`.
+Points marked **(this amendment)** are the author's calls. They are open for
+objection.
 
-1. **The assigned runner, while it is connected.** Unchanged.
-2. **The host the server saw that runner register with** (`Registry.HostOf`,
-   kept in memory since the server started). Pillar C's `runnerForHostLog`
-   already uses this source. If it is known, the 2026-12-10 rule applies to
-   it exactly, and step 3 is not tried.
-3. **A root match.** A runner answers if it meets all of these:
-   - it is connected, holds its identity, and has an enrolled key and a
-     hostname (`RunnerHost.Known`);
-   - one of its allowed roots is the task's repo (`protocol.RootMatches`, as
-     `Candidates` uses it);
-   - it would take the task (a key bound to other tasks does not answer);
-   - its `isolated_state` is 0;
-   - the task's directory is its own worktree. The task's recorded mode
-     (`recordedMode`: `Mode`, or for an older task, `WorktreeDir` ≠ repo)
-     says worktree. If no mode is recorded, the runner's own mode for that
-     root says worktree.
+Why: `AssignedHost` exists only on tasks assigned since 90e07f4d. After the
+2026-12-11 runner restart, every earlier task answered `runner_offline`,
+including ones that had been readable just before it.
 
-   If exactly one runner qualifies, it answers, and the response carries the
-   new `ReadRunnerAnswer.by_repo_root`. If none qualifies, the answer is
-   `runner_offline`. If several qualify, the answer is `runner_ambiguous`,
-   and no runner is named.
+**Who answers.** The task's assigned runner (`AssignedTo`) answers while it
+is connected, unchanged. Otherwise the candidates are the runners that
+`harness-cli resume <task>` with no flags would place the task on. That is
+the exact resume with the any selector in `handleOpenInteractive`:
 
-Why this is safe:
+- `Registry.Candidates(repo, selector, taskID)` (`server/registry.go:700`,
+  called at `server/task_handler.go:2093`): the connected runners with the
+  task's repo as a root that would take the task (key binding).
+- `filterByProfile(cands, AgentProfile)` (`server/task_handler.go:1686`,
+  applied at `:2134-2140`): only runners that offer the task's recorded
+  profile. Any runner qualifies when the task recorded none.
 
-- **A root match does not prove the host.** Two hosts can list the same path
-  as a root (the same user and home layout). The real host's runner may be
-  down while another host's runner is up, and then that other runner is the
-  only match. Instead of trying to identify the host, step 3 limits what a
-  wrong host could return. Under worktree confinement, every read names a
-  path built from the task's 128-bit id: the worktree
-  `<repo>/.harness-worktrees/<task-id>`, the retained branch
-  `harness/<task-id>`, and the sessions recorded in that worktree (on a
-  worktree root, sessions recorded in the repo itself are listed for no
-  task). Those paths exist only on the host the task ran on. On any other
-  host the read returns nothing: no rows, not found, or an unknown revision.
-  It cannot return another host's data.
-- **This is why no-worktree tasks are excluded.** A no-worktree task's
-  directory is the repo itself. On another host, that path holds that host's
-  checkout and that host's shared sessions. A principal holding `file_read`
-  or `transcript_read` on the task would receive data from a host the task
-  never ran on. Such a task stays `runner_offline` unless step 2 knows its
-  host.
-- **Isolation.** No record says how an older task ran: the hello bit and
-  `AssignedHost` arrived together in 90e07f4d. The task is taken as
-  host-state (`isolated_state` 0, the value every runner sent before the bit
-  existed), so only a host-state runner answers. The confinement holds
-  either way. An isolated run leaves no harness transcript
-  (`2026-12-04-sandbox-isolated-state-design.md` D8), so reading it from a
-  host-state runner lists only sessions recorded in the task's own worktree.
-  Its worktree and branch are files on the host, the same for either kind of
-  slot.
-- **The note says how the runner was found.** `cli.OtherRunnerNote` claims
-  the same enrollment key and isolation, which a root match does not
-  establish. A response with `by_repo_root` shows a different line: the task
-  recorded no host, and the one runner holding its repo as a root answered.
-  This goes through the same `otherRunnerNote` path, so every surface that
-  shows the 2026-12-10 note shows this line instead. A client from before
-  the bit reads only `other_runner` and shows the same-host line.
+`Scheduler.Tick` (`server/scheduler.go:81-87`) and `waitReasonFor`
+(`server/background_open.go:243-250`) repeat the same two steps inline. All
+of them now call one function, `TaskHandler.placementCandidates`. A read uses
+it with the any selector, as an unflagged resume does. The task's recorded
+selector would leave a task pinned to its old runner identity (TUI `r`/`R`)
+with no candidate, because that identity is dead. Two filters are added for
+a read only:
 
-Which already-run tasks this covers:
+- **Isolation (operator):** the runner's `isolated_state` equals the one the
+  task recorded in `AssignedHost`, or 0 when it recorded none. The 0 is
+  **(this amendment)**: before 90e07f4d no runner reported the bit.
+- A displaced connection (one whose identity a reconnect took over) is not
+  counted **(this amendment)**.
 
-- every task whose runner registered with the running server process
-  (step 2);
-- otherwise, a worktree task whose repo is a root of exactly one connected,
-  host-state runner that would take it.
+Nothing is written: `AssignedTo`, `AssignedHost` and the WAL stay as they
+were. exec, port forwards, file writes, opens and cancels keep `runnerOf`.
 
-It does not cover a no-worktree task whose runner the server has not seen
-since it started, or a repo that two connected runners list.
+**Per read:**
+- `transcript ls <task>`: every candidate is asked. The server reads each
+  runner's answer, merges the rows in candidate order, and labels each row
+  with its runner. A runner that has no session there returns no rows. A
+  runner whose answer is not ok adds nothing, and its message goes into the
+  note.
+- `transcript ls <task> <session>` and `transcript get`: candidates are asked
+  in order. The first answer that is ok goes through to the client. If none
+  is ok, the client gets `no_such_session`, or the first other error
+  **(this amendment)**.
+- Git queries, `file ls`, pull and dir_pull: exactly one candidate answers.
+  Several answer `runner_ambiguous`, as before **(this amendment)**. Their
+  answers have no rows to merge, and two hosts' output for one task could not
+  be told apart.
+- At most 8 candidates are asked. With more, the answer is
+  `runner_ambiguous` **(this amendment)**: the list of runners asked travels
+  in one control message.
 
-Not chosen: the runner naming its previous identity when it reconnects. A
-runner process that is already running does not know the identities that
-came before it, so this would not reach a single task that has already run.
-Tasks from now on record `AssignedHost` anyway.
+**The note** says that the task's runner is offline and which runners were
+asked. Every response that the 2026-12-10 amendment marked `other_runner`
+now also carries the runners asked (`ReadRunnerAnswer.asked`, at most 8).
+Each runner is named by its identity to a caller holding `runner_view`. To
+any other caller the identity is zero, and the note gives only the count
+(runner-view spec §5.2). A merged session row carries the index of its
+runner in that list, so even unnamed runners can be told apart.
+
+**What a wrong host returns.** The resume rule matches by root path, and two
+hosts can list the same path.
+- **Worktree task:** every read names a path built from the task id: the
+  worktree `<repo>/.harness-worktrees/<task-id>`, the branch
+  `harness/<task-id>`, and the sessions recorded in that worktree. Another
+  host has none of these, so it returns no rows, not found, or an unknown
+  revision.
+- **No-worktree task (residual risk):** the task's directory is the repo
+  itself. A candidate on another host that lists the same path keeps that
+  host's own sessions there. Under B-D2, those rows are listed to a caller
+  holding `exec_run` on the task. B-D2 admitted them because such a
+  principal "can already read them through a command" (B-F6). Across hosts
+  that premise fails: exec on this task goes only to its own runner, which
+  is offline, so the caller may hold no command on that other host. The row
+  label and the note say which runner a row came from. For the operator, who
+  holds every bit, nothing becomes newly reachable. For an agent granted
+  `transcript_read` and `exec_run` on a no-worktree task, another host's
+  sessions in a repo with the same path do. **Not decided:** this is the
+  operator's direction, item 4, stated here so that it can be objected to.
+
+Which already-run tasks this covers: any task, worktree or not, whose repo is
+a root of a connected runner that offers its profile, with matching
+isolation. It does not cover a task whose profile no connected runner offers
+(for example a runner-wide `agent_bin` task on a runner that now has only
+named profiles).
