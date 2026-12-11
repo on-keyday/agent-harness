@@ -170,6 +170,9 @@ button.kit-row-main { cursor: pointer; }
   gap: 0.5rem;
   min-width: 0;
   min-height: 2.75rem;
+  /* A row in a boxed (max-height) column list is not shrunk to its min-height:
+     its three lines are taller than that and would overlap. */
+  flex: 0 0 auto;
   padding: 0.35rem 0.5rem;
   border-bottom: 1px solid var(--border-soft);
 }
