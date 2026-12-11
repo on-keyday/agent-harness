@@ -1222,7 +1222,7 @@ test("resumeDialogRequest: the override decides the re-grant; kind and run mode 
   const t = { id: ID, assignedTo: "f".repeat(32) };
   let r = page.resumeDialogRequest(form(), t);
   eq([r.resumeTaskId, r.caps, r.scope, r.scopeFor, r.runner, r.resumeConversation, r.runMode, r.agentArgs],
-    [ID, null, null, null, "", true, "", ["--x"]]);
+    [ID, null, null, null, "", true, "foreground", ["--x"]]);
   r = page.resumeDialogRequest(form({ override: true, runner: "assigned" }), t);
   eq([r.caps, r.scope, r.runner], ["exec_view", "none", "f".repeat(32)]);
   r = page.resumeDialogRequest(form({ kind: "oneshot", runMode: "background", prompt: "go" }), t);
@@ -1231,7 +1231,7 @@ test("resumeDialogRequest: the override decides the re-grant; kind and run mode 
   eq([r.oneshot, r.eventStream], [false, true]);
   assert.throws(() => page.resumeDialogRequest(form({ runMode: "background" }), t), /prompt/);
   r = page.resumeDialogRequest(form({ kind: "oneshot" }), t);
-  eq([r.oneshot, r.eventStream, r.runMode], [true, false, ""]);
+  eq([r.oneshot, r.eventStream, r.runMode], [true, false, "foreground"]);
   assert.throws(() => page.resumeDialogRequest(form({ kind: "both" }), t), /kind/);
 });
 

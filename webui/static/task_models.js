@@ -879,7 +879,10 @@ function resumeDialogRequest(f, t) {
     prompt: f.prompt || "",
     oneshot: f.kind === "oneshot",
     eventStream: f.kind === "stream",
-    runMode: bg ? "background" : "",
+    // Always named: an unset run mode follows the task's recorded one, so a
+    // background task resumed with "foreground" chosen would reopen as
+    // background and be refused detach_required (a background open is detached).
+    runMode: bg ? "background" : "foreground",
     caps: f.override ? f.caps : null,
     scope: f.override ? f.scope : null,
     // The dialog does not edit per-cap overrides; an open override keeps the
