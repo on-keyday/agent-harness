@@ -115,13 +115,18 @@ test("issueEditTokens rewrites one proposal by its number", async () => {
   eq(named(ok.calls, "issueEdit")[0][1], [ID, "--proposal", "1", "--text", "pin it"]);
 });
 
-test("the two issue capability bits survive the BigInt path", () => {
+test("the three issue capability bits survive the BigInt path", () => {
   const issueEdit = 34359738368, issueDecide = 68719476736; // 2^35, 2^36: past 32 bits
+  const issueView = 274877906944; // 2^38, the 39th bit
   assert.equal(page.capHas(issueEdit, issueEdit), true);
   assert.equal(page.capHas(issueEdit, issueDecide), false);
   assert.equal(page.capHas(page.capOr(issueEdit, issueDecide), issueDecide), true);
+  const three = page.capOr(page.capOr(issueEdit, issueDecide), issueView);
+  assert.equal(page.capHas(three, issueView), true);
+  assert.equal(page.capHas(page.capXor(three, issueView), issueView), false);
+  assert.equal(page.capHas(page.capXor(three, issueView), issueEdit), true, "dropping bit 38 keeps the others");
   const caps = page.bridge.capList();
-  for (const [name, bit] of [["issue_edit", issueEdit], ["issue_decide", issueDecide]]) {
+  for (const [name, bit] of [["issue_edit", issueEdit], ["issue_decide", issueDecide], ["issue_view", issueView]]) {
     const c = caps.find((x) => x.name === name);
     assert.ok(c, `${name} is in the capability list`);
     assert.equal(c.bit, bit);

@@ -218,12 +218,15 @@ end. It counts every issue `issue ls` would list for you.
   round trip, so the gap grows with the link's latency.
 - **Every surface counts through one function** (`cli.ComputeIssueStats`): the
   CLI prints it, the TUI's `S` and the WebUI's 統計 view draw it, MCP has it as
-  `issue_stats`. Needs `issue_edit` or `issue_decide`, as `ls` does.
+  `issue_stats`. Needs `issue_view`, `issue_edit` or `issue_decide`, as `ls` does.
 
 ## Capabilities and reach
 
-Two bits ([Capabilities](capabilities.md)), independent:
+Three bits ([Capabilities](capabilities.md)), independent:
 
+- **`issue_view`** — `ls` / `show` / `stats` and the `issues.status` stream,
+  and nothing else: it files, edits, closes and decides none. For a reader
+  that must not change the list.
 - **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`, and
   `ls` / `show` / `stats`.
 - **`issue_decide`** — `decide`, and `ls` / `show` / `stats`. Starting a task also needs
@@ -231,7 +234,7 @@ Two bits ([Capabilities](capabilities.md)), independent:
   instead and needs **`resume`** (with the task in its scope); a `--drop`
   creates none and needs `issue_decide` alone.
 
-The operator holds both. An issue is reached **through the task that filed it**,
+The operator holds all three. An issue is reached **through the task that filed it**,
 in a task scope, as a [schedule](schedules.md) is reached through its target;
 the operator sees all. Two reaches, kept apart:
 
@@ -241,7 +244,8 @@ the operator sees all. Two reaches, kept apart:
   task granted nothing special acts on what it and its descendants filed.
   `--scope-for issue_edit=global` (or `issue_decide=global`) widens it.
 - **Seeing** an issue (`ls`, `show`, `stats`, the `issues.status` stream) is the caller's
-  visibility rank, or the scope of either issue bit it holds. So
+  visibility rank, or the scope of any issue bit it holds (`--scope-for
+  issue_view=global` reads every issue and acts on none). So
   `--scope global/subtree` lets a task read every issue and still act only on
   its own subtree's, as it lets it read every task.
 
@@ -253,8 +257,8 @@ reaches nothing. An issue out of reach answers `no_such_issue`, never a denial.
 its `ls` row names as `issue=` — with no bit and whatever its scope, so the
 worker can read the proposals and history its prompt does not carry (the prompt
 says so). Only `show`, and only that issue: any other issue, and `ls` / `stats`,
-still need `issue_edit` or `issue_decide`, and such a refusal is still recorded
-as a caps request.
+still need an issue bit, and such a refusal is still recorded as a caps request
+— for `issue_view`, the bit that only reads.
 
 **The task that filed an issue, and its descendants, may decide it** like any
 other task whose `issue_decide` reaches it: a supervisor can file an issue as the

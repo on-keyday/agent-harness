@@ -85,8 +85,9 @@ var weakerFirst = [][]protocol.Capability{
 	{protocol.Capability_ResumeExact, protocol.Capability_Resume},
 	// ListFiles: reading is the weaker half of either file bit.
 	{protocol.Capability_FileRead, protocol.Capability_FileWrite},
-	// The tracker is read through either bit; issue_decide starts tasks.
-	{protocol.Capability_IssueEdit, protocol.Capability_IssueDecide},
+	// The tracker is read through any issue bit: issue_view only reads,
+	// issue_edit also files and changes, issue_decide starts tasks.
+	{protocol.Capability_IssueView, protocol.Capability_IssueEdit, protocol.Capability_IssueDecide},
 	// The next two pairs are not ranked by implication: neither bit implies
 	// the other. The first is the one the refusal has always named (Report),
 	// the bit that grants less outside this request: exec_run reads actions

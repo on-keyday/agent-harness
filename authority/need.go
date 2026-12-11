@@ -53,7 +53,7 @@ const (
 	ClauseScheduleSpawn                     // SchedulePower / ScheduleRunPower: spawn
 	ClauseScheduleResume                    // SchedulePower: resume
 	ClauseScheduleRunResume                 // ScheduleRunPower: resume or resume_exact
-	ClauseIssueRead                         // IssueList / IssueShow / IssueStats: issue_edit or issue_decide
+	ClauseIssueRead                         // IssueList / IssueShow / IssueStats: issue_view, issue_edit or issue_decide
 	ClauseIssueSpawn                        // IssueDecide: spawn (a decision creates a task)
 	ClauseIssueResume                       // IssueDecide with task: resume (a decision resumes an ended task)
 )
@@ -366,18 +366,20 @@ var (
 	}
 )
 
-// IssueEditCap and IssueDecideCap are the two bits an issue is reached
-// through: the filer's verbs through the first, decide through the second, and
-// either for ls / show. The handler takes them from here and resolves the
-// reach in the bit's own scope (server/gate/issue_reach.go).
+// IssueEditCap, IssueDecideCap and IssueViewCap are the bits an issue is
+// reached through: the filer's verbs through the first, decide through the
+// second, and any of the three for ls / show / stats (issue_view does nothing
+// else). The handler takes them from here and resolves the reach in the bit's
+// own scope (server/gate/issue_reach.go).
 const (
 	IssueEditCap   = protocol.Capability_IssueEdit
 	IssueDecideCap = protocol.Capability_IssueDecide
+	IssueViewCap   = protocol.Capability_IssueView
 )
 
-// IssueReadCaps are the bits that open the issue tracker to a caller: either
-// lists and shows (what it may see is then the handler's reach).
-const IssueReadCaps = IssueEditCap | IssueDecideCap
+// IssueReadCaps are the bits that open the issue tracker to a caller: any of
+// them lists and shows (what it may see is then the handler's reach).
+const IssueReadCaps = IssueViewCap | IssueEditCap | IssueDecideCap
 
 // IssueSpawnCap is the second bit a decision needs: it creates a task.
 const IssueSpawnCap = protocol.Capability_Spawn
@@ -421,14 +423,15 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 			Report: protocol.Capability_ExecRun,
 		})
 	case protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow, protocol.TaskControlKind_IssueStats:
-		// Either bit reads the tracker; a refusal names issue_edit, the
-		// filer's bit. What the caller may see of it is the handler's reach.
+		// Any issue bit reads the tracker; a refusal names issue_view, the one
+		// that does nothing else. What the caller may see of it is the
+		// handler's reach.
 		// Show's route defers this clause: a task started or resumed by a
 		// decision shows the issue it was started for with no bit.
 		n.Clauses = append(n.Clauses, Clause{
 			ID:     ClauseIssueRead,
 			AnyOf:  IssueReadCaps,
-			Report: protocol.Capability_IssueEdit,
+			Report: IssueViewCap,
 		})
 	case protocol.TaskControlKind_IssueDecide:
 		// A decision creates a task, as `session new` does: spawn on top of

@@ -18,9 +18,10 @@ export const PRESETS = [
   { key: "view", label: "見るだけ", caps: ["exec_view", "file_read", "transcript_read", "board_observe"] },
   { key: "work", label: "作業する(ファイル + 実行)", caps: ["file_read", "file_write", "exec_run", "exec_view"] },
   { key: "children", label: "子を管理する", caps: ["spawn", "resume", "cancel"] },
-  // Reading issues needs issue_edit or issue_decide (server/issue_handler.go:313);
-  // issue_edit is the narrower (issue_decide starts tasks). The result line
-  // shows issue_edit, so "reading also edits" is visible before sending.
+  // A watcher files what it finds, which is issue_edit (it also reads). A
+  // grant that only reads issues is issue_view, a chip of its own; this preset
+  // was chosen when issue_edit was the narrowest bit that read, and it is the
+  // IA spec's to change.
   { key: "issue", label: "issue を見張る", caps: ["issue_edit"] },
 ];
 

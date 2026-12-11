@@ -20,10 +20,10 @@ import (
 //
 // The central gate (authority.RequestNeed) has already checked the bits: the
 // filer's verbs need issue_edit, decide needs issue_decide and spawn, ls and
-// stats need either issue bit. Show's bit is checked here (the route defers
-// ClauseIssueRead), because a task started or resumed by a decision shows the
-// issue it was started for with no bit (gate.Principal.OwnIssue); any other
-// issue needs either issue bit. What is left here is reach (D21, revised): an
+// stats need any issue bit (issue_view, which does nothing else, included).
+// Show's bit is checked here (the route defers ClauseIssueRead), because a task
+// started or resumed by a decision shows the issue it was started for with no
+// bit (gate.Principal.OwnIssue); any other issue needs an issue bit. What is left here is reach (D21, revised): an
 // issue is reached through its filer in the bit's task scope, and seen through
 // the visibility rank too (gate/issue_reach.go). The default scope is the
 // caller's subtree; the operator reaches every issue. An issue out of reach
@@ -203,7 +203,7 @@ func (h *TaskHandler) handleIssue(c *call) {
 		id := r.Id
 		// The clause the route defers: the issue the caller's task was started
 		// or resumed for is shown with no bit and through no scope; any other
-		// needs either issue bit (a refusal is recorded as a caps request, as
+		// needs an issue bit (a refusal is recorded as a caps request, as
 		// the gate's are), then the bit's reach.
 		var reach func(Issue) bool
 		if own, ok := who.OwnIssue(); ok && own == issueHexOf(id) {
@@ -354,9 +354,9 @@ func (h *TaskHandler) issueActReacher(who caller, bit protocol.Capability) func(
 }
 
 // issueReadReacher is who's reach for seeing an issue: its visibility rank, or
-// the action scope of the issue bit it holds. Computed once.
+// the scope of each issue bit it holds (issue_view's included). Computed once.
 func (h *TaskHandler) issueReadReacher(who caller) func(Issue) bool {
-	reach := who.IssueReadReach(authority.IssueEditCap, authority.IssueDecideCap)
+	reach := who.IssueReadReach(authority.IssueViewCap, authority.IssueEditCap, authority.IssueDecideCap)
 	return func(i Issue) bool { return reach(i.Filer) }
 }
 

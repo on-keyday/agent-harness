@@ -100,6 +100,10 @@ func GrantableCaps() []protocol.Capability {
 		// runner_view after the issue bits: it shows the runners and acts on
 		// nothing (runner-view spec D1). No scope.
 		protocol.Capability_RunnerView,
+		// issue_view last: the tracker read-only, appended after runner_view
+		// (issue tracker Amendment 12). Scoped by the issue's filer, as the
+		// other issue bits are.
+		protocol.Capability_IssueView,
 		protocol.Capability_All,
 	}
 }
@@ -232,6 +236,10 @@ func CapDescription(c protocol.Capability) string {
 		return "file, edit, propose approaches for, drop, reopen and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm), and list, show and count issues (issue ls / show / stats). Starts nothing. Scoped by the issue's filer: by default you act on, and see, only issues filed by you and your descendants; a wider scope for this bit (or a global visibility rank, for ls / show / stats) reaches more. A task started or resumed by an issue decision shows that one issue (issue show) without this bit or any other"
 	case protocol.Capability_IssueDecide:
 		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn (or resume, for decide --task, which resumes an ended task in your resume scope instead), and the started task is bounded by your own grant. Also lists, shows and counts issues (issue ls / show / stats), as issue_edit does. Scoped by the issue's filer: by default you decide only issues filed by you and your descendants; a wider scope for this bit reaches more"
+	case protocol.Capability_IssueView:
+		return "list, show and count issues (issue ls / show / stats) and follow their changes on watch, and nothing else: files, edits, closes and decides none. " +
+			"issue_edit and issue_decide read the same. Scoped by the issue's filer: by default you see the issues filed by you and your descendants; " +
+			"a wider scope for this bit, or a global visibility rank, reaches more"
 	case protocol.Capability_RunnerView:
 		return "see the runners: ls's RUNNERS, watch's runner rows, the runners' rows of conns and their trsf state, " +
 			"the candidates of an ambiguous open (without it: profile_required or runner_choice_hidden), a queued task's wait reason, " +
@@ -562,6 +570,9 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_Notify:      {tier: TierWeak, scope: ScopeNone},
 	// Weak: it looks (host names, roots, slot counts) and acts on nothing.
 	protocol.Capability_RunnerView: {tier: TierWeak, scope: ScopeNone},
+	// Weak: it reads issues (text a filer wrote) and acts on nothing; the
+	// other two issue bits read the same.
+	protocol.Capability_IssueView: {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_IssueEdit, protocol.Capability_IssueDecide}},
 }
 
 // CapTierOf is c's audit tier. A bit missing from the table reads as strong,

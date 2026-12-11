@@ -193,10 +193,10 @@ func TestIssueNeeds(t *testing.T) {
 	if got := Possible(protocol.TaskControlKind_IssueDecide); got != protocol.Capability_IssueDecide|protocol.Capability_Spawn|protocol.Capability_Resume {
 		t.Errorf("Possible(decide) = %v, want issue_decide|spawn|resume", got)
 	}
-	read := []Clause{{ID: ClauseIssueRead, AnyOf: protocol.Capability_IssueEdit | protocol.Capability_IssueDecide, Report: protocol.Capability_IssueEdit}}
+	read := []Clause{{ID: ClauseIssueRead, AnyOf: protocol.Capability_IssueView | protocol.Capability_IssueEdit | protocol.Capability_IssueDecide, Report: protocol.Capability_IssueView}}
 	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow, protocol.TaskControlKind_IssueStats} {
 		if got := RequestNeed(reqOf(k)); got.Class != NeedBits || !reflect.DeepEqual(got.Clauses, read) {
-			t.Errorf("%v: %+v, want issue_edit or issue_decide", k, got)
+			t.Errorf("%v: %+v, want issue_view, issue_edit or issue_decide, reporting issue_view", k, got)
 		}
 	}
 }

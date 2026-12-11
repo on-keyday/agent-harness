@@ -99,8 +99,8 @@ reverse. The operator has not yet seen the rows marked Claude.
 | D3 | The operator's decision starts the implementing task, and the **server** starts it at that moment (not the next watcher firing, not a second button). | operator, 2026-12-09 |
 | D4 | Persistence: `<data-dir>/issues.json`, rewritten whole and atomically, `version: 1`, outside the WAL; the server refuses to start on a file it cannot parse; without `--data-dir` issues are memory-only with a logged warning. Same as schedules (F1). | Claude |
 | D5 | States: `open` → `running` → `closed`. `closed` carries a reason: `task_succeeded`, `task_failed`, `task_cancelled`, `dropped` (operator closed it without starting anything). `closed` → `open` is a reopen. ledger's `theirs` and `mine` are not carried (Non-goals). | Claude |
-| D6 | Capabilities, two new appended bits: **`issue_edit`** = `0x800000000` (file, edit, add a proposal, close, reopen, rm) and **`issue_decide`** = `0x1000000000` (decide = start a task). `Capability_All` widens to `0x1fffffffff` (37 bits, under 53). *Amended 2026-12-09 at the sync to `341c7e2b`: the first draft named `0x400000000` and `0x800000000`, but upstream took `0x400000000` for `worktree_mode`; the bits are the next two free ones, the decision is otherwise unchanged.* Neither implies the other. Reason: a watcher reads untrusted text and needs `issue_edit` only; a bit that starts tasks must be separate (F5). | Claude |
-| D7 | `issue decide` additionally needs `spawn` (it creates a task, as `schedule new` does, F5); ~~the caller must not be the task that filed the issue~~ (withdrawn by Amendment 4); `issue ls/show` need `issue_edit` or `issue_decide`, and see the issues D21's reach admits (by default the caller's own subtree's; the operator sees all); a task a decision started or resumed shows that issue with no bit (Amendment 11, operator, 2026-12-12). Do not grant `issue_decide` in a scheduled task's authority (same warning as F5). | Claude |
+| D6 | Capabilities, two new appended bits: **`issue_edit`** = `0x800000000` (file, edit, add a proposal, close, reopen, rm) and **`issue_decide`** = `0x1000000000` (decide = start a task). `Capability_All` widens to `0x1fffffffff` (37 bits, under 53). *Amended 2026-12-09 at the sync to `341c7e2b`: the first draft named `0x400000000` and `0x800000000`, but upstream took `0x400000000` for `worktree_mode`; the bits are the next two free ones, the decision is otherwise unchanged.* Neither implies the other. Reason: a watcher reads untrusted text and needs `issue_edit` only; a bit that starts tasks must be separate (F5). A third, read-only bit `issue_view` = `0x4000000000` is Amendment 12. | Claude |
+| D7 | `issue decide` additionally needs `spawn` (it creates a task, as `schedule new` does, F5); ~~the caller must not be the task that filed the issue~~ (withdrawn by Amendment 4); `issue ls/show` need `issue_edit` or `issue_decide`, and see the issues D21's reach admits (by default the caller's own subtree's; the operator sees all); a task a decision started or resumed shows that issue with no bit (Amendment 11, operator, 2026-12-12); `issue_view` also opens ls/show/stats and nothing else (Amendment 12). Do not grant `issue_decide` in a scheduled task's authority (same warning as F5). | Claude |
 | D8 | Taken from ledger: the "whose turn" idea as the state (`open` = the operator's), the deferred-question shape (proposals + the operator's answer), the dedupe key, and a transition log. Not taken: timers, SHA pinning, review/release states, the single-user inbox of external items. | Claude |
 | D9 | Dedupe: an issue may carry a `key` (≤256 bytes, e.g. the source URL). `issue new` with a key that already exists files nothing and answers `exists` with the existing id when the caller can read it. This is what makes a watcher that runs every morning safe to repeat. | Claude |
 | D10 | Each issue keeps its own history list, newest 50 entries: `filed`, `edited`, `proposed`, `decided`, `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`, each with time and actor. | Claude |
@@ -1279,6 +1279,52 @@ recorded; another issue refused naming `issue_edit` and recorded; `ls` still
 refused; a task no decision started refused; a resumed task reads the issue its
 row names; a bit holder reads an own issue outside its reach),
 `TestIssuePromptTemplate`.
+
+## Amendment — 2026-12-12 (12): `issue_view`, a bit that only reads
+
+**Added to:** D6 (two issue bits) and D7 (`issue ls/show` need `issue_edit` or
+`issue_decide`; there is no read-only bit).
+
+**The use that was missing:** a reader of the tracker — a task told to read
+issues, or a refusal recorded as a caps request — could be given only
+`issue_edit` (file, edit, close, rm) or `issue_decide` (start tasks). Issue
+`6de720e0` named that gap; Amendment 11 covers only a decision's own task.
+
+**Decided by:** the task that decided issue `6de720e0` (task `60542da9`, the
+supervisor relaying it), 2026-12-12: `issue_view = 0x4000000000`, the 39th bit,
+`all` widened to `0x7fffffffff`; `issue ls` / `show` / the events stream accept
+`issue_edit`, `issue_decide` or `issue_view` with today's reach; named in the
+caps listing, the TUI authority picker, the WebUI permissions screen and the
+docs; a separate commit from Amendment 11.
+
+**Claude's details, each cheap to reverse:**
+
+- *`stats` too.* It is gated as `ls` (`ClauseIssueRead`, Amendment 10), so it
+  accepts the new bit with no further change.
+- *A read refusal now names and records `issue_view`.* `ClauseIssueRead`'s
+  `Report` moves from `issue_edit` to `issue_view`, and `authority.Least`'s
+  issue family is `issue_view < issue_edit < issue_decide`, so a refused read
+  lands on the caps-request list as the bit that only reads.
+- *Reach.* `issue_view`'s own scope joins the read reach exactly as the other
+  two bits' do (`IssueReadReach(IssueViewCap, IssueEditCap, IssueDecideCap)`):
+  `--scope-for issue_view=global` reads every issue and acts on none.
+- *Audit.* Tier weak; scoped; "also done by" `issue_edit` and `issue_decide`.
+- *Surfaces.* The TUI picker and the WebUI chips list `cli.GrantableCaps()`
+  (`harness.capList` in the browser), so the bit appears there without a
+  per-surface edit; the browser carries it through `capHas` / `capOr` /
+  `capXor` on BigInts (tested at 2^38). The WebUI's "issue を見張る" preset is
+  unchanged (`issue_edit`: a watcher files); its comment no longer claims
+  `issue_edit` is the narrowest read.
+- *Wire.* An appended `Capability` value and a widened `all`. A task granted
+  `all` before this holds the old number, without `issue_view` (the safe
+  direction, as for every widening). `scripts/wire-skew-check.sh` is run
+  before landing; the server restarts first.
+
+**Tests:** `server/issue_view_test.go` (ls / show / stats with `issue_view`
+only, within its subtree; new / edit / close / decide refused; its scope
+widens the read; a read refusal records `issue_view`),
+`TestIssueCentralCapDenials`, `authority/need_test.go`, `least_test.go`,
+`runner/protocol/capability_test.go`, `webui/static/issue_test.mjs`.
 
 ## Surface audit
 

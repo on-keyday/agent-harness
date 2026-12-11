@@ -27,6 +27,7 @@ func TestAuditImpliedByAgreesWithGates(t *testing.T) {
 		protocol.Capability_ExecView:    authority.AttachModeCap(protocol.AttachMode_View),
 		protocol.Capability_ExecCowrite: authority.AttachModeCap(protocol.AttachMode_Cowrite),
 		protocol.Capability_ResumeExact: authority.ResumeCap(someID, true),
+		protocol.Capability_IssueView:   authority.IssueReadCaps,
 	}
 	for bit, m := range mask {
 		impliers := verb.CapImpliedBy(bit)

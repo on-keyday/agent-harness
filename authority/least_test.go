@@ -67,7 +67,7 @@ func TestLeastIsTheWeakestNotTheLowest(t *testing.T) {
 		{"exact resume", clause(open(protocol.TaskID{Id: [16]byte{1}}, true, true, false), ClauseSpawnOrResume), cExact},
 		{"resume", clause(open(protocol.TaskID{Id: [16]byte{1}}, false, true, false), ClauseSpawnOrResume), cResume},
 		{"list files", clause(reqOf(protocol.TaskControlKind_ListFiles), ClauseFileList), cRead},
-		{"issue read", clause(reqOf(protocol.TaskControlKind_IssueShow), ClauseIssueRead), protocol.Capability_IssueEdit},
+		{"issue read", clause(reqOf(protocol.TaskControlKind_IssueShow), ClauseIssueRead), protocol.Capability_IssueView},
 		{"bound schedule run", ScheduleRunPower(protocol.ScheduleTaskState_Bound)[0], cExact},
 	} {
 		if got := tc.c.Least(); got != tc.want {

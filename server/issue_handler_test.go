@@ -554,9 +554,9 @@ func TestIssueCentralCapDenials(t *testing.T) {
 		protocol.TaskControlKind_IssueClose:   protocol.Capability_IssueEdit,
 		protocol.TaskControlKind_IssueReopen:  protocol.Capability_IssueEdit,
 		protocol.TaskControlKind_IssueRm:      protocol.Capability_IssueEdit,
-		protocol.TaskControlKind_IssueList:    protocol.Capability_IssueEdit,
-		protocol.TaskControlKind_IssueShow:    protocol.Capability_IssueEdit,
-		protocol.TaskControlKind_IssueStats:   protocol.Capability_IssueEdit,
+		protocol.TaskControlKind_IssueList:    protocol.Capability_IssueView,
+		protocol.TaskControlKind_IssueShow:    protocol.Capability_IssueView,
+		protocol.TaskControlKind_IssueStats:   protocol.Capability_IssueView,
 	} {
 		resp := e.send(t, agent, kind, func(r *protocol.TaskControlRequest) {
 			switch kind {

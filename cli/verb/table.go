@@ -3929,7 +3929,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueList"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
-			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider issue_edit / issue_decide scope",
+			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_view, issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider scope for the issue bit it holds",
 		},
 		Action: "IssueLsAction",
 		Flags: []Flag{
@@ -3954,7 +3954,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueShow"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
-			"an issue's body (written by the filer), numbered proposals, decision, the tasks it started and its history (last 50 entries). Needs issue_edit or issue_decide, and the issue within your reach",
+			"an issue's body (written by the filer), numbered proposals, decision, the tasks it started and its history (last 50 entries). Needs issue_view, issue_edit or issue_decide, and the issue within your reach; a task started or resumed by an issue decision shows that issue with no bit",
 		},
 		Action: "IssueShowAction",
 		Args:   []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
@@ -3972,7 +3972,7 @@ var Verbs = []VerbSpec{
 			{Surface: WebUI, At: "webui/static/next/manage/issue_stats.js:IssueStatsView"},
 		},
 		Notes: []string{
-			"how fast issues are filed and closed: one row per time bucket with how many issues were filed in it, how many closed in it, and how many were open at its end. Counts every issue you can reach, as `issue ls` does (one request; the server answers each issue's filing and closing time). Needs issue_edit or issue_decide",
+			"how fast issues are filed and closed: one row per time bucket with how many issues were filed in it, how many closed in it, and how many were open at its end. Counts every issue you can reach, as `issue ls` does (one request; the server answers each issue's filing and closing time). Needs issue_view, issue_edit or issue_decide",
 			"closed = the latest time each issue that is closed NOW moved to closed: the `closed` history entry (issue close, decide --drop) or the `ended` entry of the run that closed it; an `ended` entry that only replaces a provisional task_cancelled reason does not move it again. An issue reopened and closed again counts once, at its latest close; one reopened and still open counts as never closed, so reopening an issue removes its earlier close from the past buckets",
 			"open = filed and not closed by the end of the bucket (open and running both count): filed up to then minus closed up to then, over every issue you can reach, not only those filed inside the window. A removed issue (`issue rm`) is in no count",
 			"buckets start on local clock boundaries (1h: each hour; 3h: 00:00, 03:00, …; 1d: midnight) and the last one holds now. --since (default: 24 buckets) is how far back the first bucket reaches; --repo counts only the issues filed for that repo, matched exactly (- for no repo)",

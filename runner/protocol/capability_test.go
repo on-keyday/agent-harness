@@ -19,8 +19,8 @@ func TestIssueCapabilityBits(t *testing.T) {
 	if Capability_All&both != both {
 		t.Fatal("all does not include both issue bits; callerCaps would deny the operator")
 	}
-	if got := bits.Len64(uint64(Capability_All)); got != 38 {
-		t.Fatalf("Capability_All uses %d bits, want 38", got)
+	if got := bits.Len64(uint64(Capability_All)); got != 39 {
+		t.Fatalf("Capability_All uses %d bits, want 39", got)
 	}
 	if uint64(0x7ffffffff)&uint64(both) != 0 {
 		t.Fatal("the previous all already holds an issue bit")
@@ -53,8 +53,12 @@ func TestCapabilityBits(t *testing.T) {
 	// String method, and fmt applies %x to the STRING for a Stringer — so
 	// %#x of Capability_All printed 0x616c6c ("all" in ASCII) and hid the
 	// actual value behind a plausible-looking hex number.
-	if Capability_All != 0x3fffffffff {
-		t.Fatalf("All = %#x, want 0x3fffffffff", uint64(Capability_All))
+	if Capability_All != 0x7fffffffff {
+		t.Fatalf("All = %#x, want 0x7fffffffff", uint64(Capability_All))
+	}
+	// issue_view is the 39th bit (issue tracker Amendment 12).
+	if Capability_IssueView != 0x4000000000 {
+		t.Fatalf("issue_view = %#x, want 0x4000000000", uint64(Capability_IssueView))
 	}
 	// runner_view takes the lowest free bit: 0x400000000, the value its first
 	// spec chose, is worktree_mode (runner-view spec D8).
@@ -76,7 +80,8 @@ func TestCapabilityBits(t *testing.T) {
 		Capability_RunnerEnroll | Capability_BoardPersist | Capability_BoardMember |
 		Capability_RecordDelete | Capability_RecordPersist | Capability_TranscriptRead | Capability_ScheduleEdit | Capability_ScheduleRun | Capability_CredentialIssue |
 		Capability_ActionAdmin | Capability_HostLog | Capability_WorktreeMode |
-		Capability_IssueEdit | Capability_IssueDecide | Capability_RunnerView
+		Capability_IssueEdit | Capability_IssueDecide | Capability_RunnerView |
+		Capability_IssueView
 	if or != Capability_All {
 		t.Fatalf("OR of bits = %#x, want All = %#x", uint64(or), uint64(Capability_All))
 	}

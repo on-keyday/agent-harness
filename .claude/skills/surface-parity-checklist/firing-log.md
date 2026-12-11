@@ -4990,4 +4990,25 @@ done:    15 (`issue_edit`'s catalog line names the exception), 24 (show's two
          D14's template), 37 (Amendment 11 + D7), 39 (the decision line by
          line: show own w/o bit, others refused and still recorded, reach from
          the task row, the three requested tests).
+missed:  1 / 24 — `issue show`'s own help (its row in `cli/verb/table.go`, and
+         the MCP golden built from it) still said "Needs issue_edit or
+         issue_decide". The walk read 1 as "no new option" and 24 as "the docs
+         say both paths"; the verb's help is where a path's rule is stated
+         too. Found by the next walk (issue_view) grepping that sentence.
+### 2026-12-12 — `issue_view`, a read-only issue bit (0x4000000000; `all` 0x7fffffffff; ClauseIssueRead reports issue_view)
+
+1–39 walked after the code, for a new capability bit on an existing gate; S1–S6
+did not fire.
+done:    4 / 5 / 6 / 8 (the TUI picker, the WebUI chips and the wasm
+         `capList` all list `cli.GrantableCaps()`, so the bit is there with no
+         per-surface edit; bit 38 through capHas / capOr / capXor tested), 1
+         (three verbs' help: `issue ls / show / stats` name the bit; MCP golden
+         regenerated), 15 (catalog line, audit tier weak with "also done by"),
+         24 (a read refusal now names and records issue_view, not issue_edit),
+         28 (persisted grants are numbers: an old `all` lacks the bit,
+         documented), 35 (`docs/capabilities.md`, `docs/issues.md`), 36
+         (granular names + issue paragraph, embed + both mirrors), 37
+         (Amendment 12, D6, D7), 39 (the supervisor's list item by item).
+omitted: the WebUI "issue を見張る" preset stays `issue_edit` (a watcher files;
+         the preset is the IA spec's to change); its comment is corrected.
 missed:  —

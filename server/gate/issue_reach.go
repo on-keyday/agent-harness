@@ -10,8 +10,9 @@ import "github.com/on-keyday/agent-harness/runner/protocol"
 //     bit's OWN action scope: issue_edit's for the first five, issue_decide's
 //     for decide. The default scope is the caller's subtree, so a task that
 //     was granted nothing special acts on what it and its descendants filed.
-//   - Seeing an issue (ls, show, the events stream) is what the caller may
-//     see: its visibility rank, or either held issue bit's action scope. So
+//   - Seeing an issue (ls, show, stats, the events stream) is what the caller
+//     may see: its visibility rank, or the scope of any held issue bit
+//     (issue_view, issue_edit, issue_decide). So
 //     `--scope global/subtree` lets a task read every issue and still act on
 //     its own subtree's, as it lets it read every task.
 //
@@ -22,8 +23,9 @@ import "github.com/on-keyday/agent-harness/runner/protocol"
 // decision may show the issue it was started for, with no bit (OwnIssue).
 
 // IssueActReach is bit's action scope over the filer of an issue, for the
-// verbs bit gates: IssueEdit or IssueDecide. A bit the caller does not hold
-// reaches nothing, whatever scope it would have had.
+// verbs bit gates: IssueEdit or IssueDecide, and IssueView's reads (through
+// IssueReadReach). A bit the caller does not hold reaches nothing, whatever
+// scope it would have had.
 func (p Principal) IssueActReach(bit protocol.Capability) func(filer string) bool {
 	if !p.Has(bit) {
 		return func(string) bool { return false }
@@ -63,8 +65,8 @@ func (p Principal) IssueReadReach(readBits ...protocol.Capability) func(filer st
 // its scope: the prompt a decision builds carries the filer's body and the
 // decision text, not the other proposals or the history, and the worker it
 // starts is often told to read the issue. Reach is the task row, so a task in
-// several issues reads the one its row names. Holding issue_edit or
-// issue_decide adds this issue to what the bit's reach shows; it never removes
+// several issues reads the one its row names. Holding an issue bit adds this
+// issue to what the bit's reach shows; it never removes
 // it, so an operator-filed issue, which no task scope reaches, stays readable.
 func (p Principal) OwnIssue() (string, bool) {
 	if _, ok := p.record(); !ok {

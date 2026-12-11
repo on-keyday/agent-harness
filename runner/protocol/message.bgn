@@ -992,7 +992,8 @@ enum TaskControlKind:
     host_log                # appended: read server or runner process log on a stream (pillar C)
     # Server-kept issues (docs/superpowers/specs/2026-12-09-issue-tracker-design.md).
     # new / edit / propose / close / reopen / rm need issue_edit; decide needs
-    # issue_decide and spawn; list and show need either bit plus reach.
+    # issue_decide and spawn; list and show need any issue bit (issue_view
+    # included) plus reach.
     issue_new               # appended: file an issue
     issue_edit              # appended: change an open issue's title, body, repo, agent
     issue_propose           # appended: add one proposed approach to an open issue
@@ -5589,6 +5590,11 @@ enum Capability:
     # runner, not holding it shows none, whatever the task's visibility
     # (runner-view spec D1, D3). Default-off, appended.
     runner_view = 0x2000000000, "runner_view"
+    # issue_view reads the issue tracker and nothing else: issue ls, show,
+    # stats and the issues.status stream, with the same reach as either of the
+    # other two issue bits (the visibility rank, or this bit's own scope over
+    # the filer). It files, edits, decides nothing. Default-off, appended.
+    issue_view = 0x4000000000, "issue_view"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -5599,14 +5605,15 @@ enum Capability:
     # 0x1fffffff, schedule_edit; nor, at 0x3fffffff, schedule_run; nor, at 0x7fffffff, credential_issue;
     # nor, at 0xffffffff, action_admin; nor, at 0x1ffffffff, host_log; nor, at
     # 0x3ffffffff, worktree_mode; nor, at 0x7ffffffff, issue_edit and
-    # issue_decide; nor, at 0x1fffffffff, runner_view).
+    # issue_decide; nor, at 0x1fffffffff, runner_view; nor, at 0x3fffffffff,
+    # issue_view).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x3fffffffff, "all"
+    all            = 0x7fffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,

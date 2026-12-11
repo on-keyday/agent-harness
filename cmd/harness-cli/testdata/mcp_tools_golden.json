@@ -3827,7 +3827,7 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider issue_edit / issue_decide scope",
+    "description": "one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_view, issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider scope for the issue bit it holds",
     "inputSchema": {
       "properties": {
         "group": {
@@ -3862,7 +3862,7 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "an issue's body (written by the filer), numbered proposals, decision, the tasks it started and its history (last 50 entries). Needs issue_edit or issue_decide, and the issue within your reach",
+    "description": "an issue's body (written by the filer), numbered proposals, decision, the tasks it started and its history (last 50 entries). Needs issue_view, issue_edit or issue_decide, and the issue within your reach; a task started or resumed by an issue decision shows that issue with no bit",
     "inputSchema": {
       "properties": {
         "issue-id": {
@@ -3886,7 +3886,7 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "how fast issues are filed and closed: one row per time bucket with how many issues were filed in it, how many closed in it, and how many were open at its end. Counts every issue you can reach, as `issue ls` does (one request; the server answers each issue's filing and closing time). Needs issue_edit or issue_decide",
+    "description": "how fast issues are filed and closed: one row per time bucket with how many issues were filed in it, how many closed in it, and how many were open at its end. Counts every issue you can reach, as `issue ls` does (one request; the server answers each issue's filing and closing time). Needs issue_view, issue_edit or issue_decide",
     "inputSchema": {
       "properties": {
         "bucket": {

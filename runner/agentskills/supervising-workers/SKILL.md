@@ -702,15 +702,16 @@ Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_
 `exec_control`, `exec_resize`, `exec_run`, `exec_tap`, `file_read`, `file_write`,
 `forward_local`, `forward_remote`, `forward_link`, `forward_tap`, `notify`, `prune`,
 `runner_admin`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
-`record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view` — plus the aliases `none` / `all`. `harness-cli caps`
+`record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
 `runner_view` shows the runners — `ls`'s RUNNERS, their `watch` events and
 `conns` rows, an ambiguous spawn's candidates — and has no scope; a global
 visibility rank shows no runner without it.
 `schedule_edit` creates, edits and deletes a server-kept cron schedule and
 unbinds a task from one. `schedule_run` independently authorizes explicit
-firing with `schedule run` (next section). `issue_edit` files, edits, closes and
-deletes server-kept issues; `issue_decide` answers one, which starts a task (it
+firing with `schedule run` (next section). `issue_view` only reads server-kept
+issues (`issue ls` / `show` / `stats`); `issue_edit` files, edits, closes and
+deletes them; `issue_decide` answers one, which starts a task (it
 also needs `spawn`, except `decide --drop`, which starts none, and `decide --task`,
 which resumes an ended task and needs `resume` instead; "Filing issues" below).
 `record_persist` keeps a session's PTY record (switches recording on, opens a
@@ -846,7 +847,8 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
                                          # filed / closed / open per time bucket
 ```
 
-- **Needs `issue_edit`** (`whoami` first). `issue decide` needs `issue_decide`
+- **Needs `issue_edit`** (`whoami` first); `ls` / `show` / `stats` alone need
+  only `issue_view`, which grants a reader nothing else. `issue decide` needs `issue_decide`
   and `spawn` (`decide --drop --text REASON` closes without a task and needs
   `issue_decide` only; `decide --task <ended task>` resumes that task instead of
   creating one and needs `resume`). The started task holds only what you grant with

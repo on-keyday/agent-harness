@@ -8,8 +8,8 @@ import (
 )
 
 // A task started or resumed by an issue decision shows the issue its task row
-// names with no bit and through no scope; any other issue still needs
-// issue_edit or issue_decide, and that refusal is still a caps request.
+// names with no bit and through no scope; any other issue still needs an issue
+// bit, and that refusal is still a caps request.
 
 // linkTask records task as started (or resumed, when appended to existing
 // TaskIDs) by issue id's decision, which is what the task row's issue_id reads.
@@ -52,13 +52,13 @@ func TestIssueShowOwnIssueNeedsNoBit(t *testing.T) {
 		t.Errorf("the own-issue show was recorded as a caps request: %#x", uint64(p))
 	}
 
-	// Another issue: refused naming issue_edit, and recorded, as before.
+	// Another issue: refused naming issue_view, and recorded, as before.
 	pd := e.showDenied(t, conn, other)
-	if pd == nil || pd.RequiredCap != protocol.Capability_IssueEdit || pd.RecordedCap != protocol.Capability_IssueEdit {
-		t.Fatalf("show of another issue: %+v, want permission_denied issue_edit recorded", pd)
+	if pd == nil || pd.RequiredCap != protocol.Capability_IssueView || pd.RecordedCap != protocol.Capability_IssueView {
+		t.Fatalf("show of another issue: %+v, want permission_denied issue_view recorded", pd)
 	}
-	if p := e.h.CapsRequests.Pending(task); p != protocol.Capability_IssueEdit {
-		t.Errorf("pending = %#x, want issue_edit", uint64(p))
+	if p := e.h.CapsRequests.Pending(task); p != protocol.Capability_IssueView {
+		t.Errorf("pending = %#x, want issue_view", uint64(p))
 	}
 	// Nor does the own issue open ls.
 	resp := e.send(t, conn, protocol.TaskControlKind_IssueList, func(r *protocol.TaskControlRequest) {
@@ -75,11 +75,11 @@ func TestIssueShowRefusedToATaskNoDecisionStarted(t *testing.T) {
 	conn, task := e.agent(t, 0, "")
 	_, startedID := e.agent(t, 0, "")
 	e.linkTask(t, id, startedID)
-	if pd := e.showDenied(t, conn, id); pd == nil || pd.RequiredCap != protocol.Capability_IssueEdit {
-		t.Fatalf("show by a task no decision started: %+v, want permission_denied issue_edit", pd)
+	if pd := e.showDenied(t, conn, id); pd == nil || pd.RequiredCap != protocol.Capability_IssueView {
+		t.Fatalf("show by a task no decision started: %+v, want permission_denied issue_view", pd)
 	}
-	if p := e.h.CapsRequests.Pending(task); p != protocol.Capability_IssueEdit {
-		t.Errorf("pending = %#x, want issue_edit", uint64(p))
+	if p := e.h.CapsRequests.Pending(task); p != protocol.Capability_IssueView {
+		t.Errorf("pending = %#x, want issue_view", uint64(p))
 	}
 }
 
