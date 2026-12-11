@@ -13,6 +13,7 @@
 // gives focus back to whatever had it when that dialog opened
 // (kit/dialog_stack.js; architecture spec §17, A24).
 import { useEffect, useRef, useState } from "preact/hooks";
+import { isKey } from "./keys.js";
 import { html } from "./html.js";
 import { Button } from "./button.js";
 import { dialogStack } from "./dialog_stack.js";
@@ -139,7 +140,7 @@ function TextDialog({ item }) {
     ${o.message ? html`<p class="kit-dialog-message">${o.message}</p>` : null}
     <input class="kit-input" value=${value} placeholder=${o.placeholder || ""} autofocus
       onInput=${(e) => setValue(e.currentTarget.value)}
-      onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); ok(); } }} />
+      onKeyDown=${(e) => { if (isKey(e)) { e.preventDefault(); ok(); } }} />
     ${error ? html`<p class="kit-field-error">${error}</p>` : null}
   <//>`;
 }

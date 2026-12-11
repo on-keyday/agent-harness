@@ -4,6 +4,7 @@
 // the classic runVerbCommand with the kernel's ctx, as the old page and
 // cmd_test.mjs run it.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { isKey } from "../kit/keys.js";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { writeText } from "../kit/clipboard.js";
@@ -77,7 +78,7 @@ export function CommandView() {
       placeholder="例: harness-cli ls"
       onInput=${(e) => setText(e.currentTarget.value)}
       onKeyDown=${(e) => {
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runAll(); return; }
+        if (isKey(e) && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runAll(); return; }
         if (e.key === "ArrowUp" && !text && history.length) { e.preventDefault(); setText(history[0]); }
       }}></textarea>
     <div class="tasks-cmd-bar">

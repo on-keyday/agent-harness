@@ -2,6 +2,7 @@
 // STRICT RULE (structure_test.mjs C3): NO Number(), parseInt(), or parseFloat()
 // anywhere in data/board*.js — board seq values are 64-bit decimal strings.
 import { useEffect, useState } from "preact/hooks";
+import { isKey } from "../kit/keys.js";
 import { html } from "../kit/html.js";
 import { Button, RefreshButton } from "../kit/button.js";
 import { Row } from "../kit/row.js";
@@ -355,7 +356,7 @@ export function BoardView() {
         <div class="data-bar">
           <input class="kit-input data-grow" value=${openTopicInput} placeholder="topic 名を直接開く (例: chat.12345678)"
             onInput=${(e) => setOpenTopicInput(e.currentTarget.value)}
-            onKeyDown=${(e) => { if (e.key === "Enter") { const n = boardOpenTopicName(openTopicInput); if (n) loadTopic(n); } }} />
+            onKeyDown=${(e) => { if (isKey(e)) { const n = boardOpenTopicName(openTopicInput); if (n) loadTopic(n); } }} />
           <${Button} size="sm" onClick=${() => { const n = boardOpenTopicName(openTopicInput); if (n) loadTopic(n); }}>開く<//>
         </div>
         <div class="data-list">
@@ -425,7 +426,7 @@ export function BoardView() {
           <textarea class="kit-textarea" rows="3" value=${composeBody}
             placeholder="operator として送信（Enter 送信 / Shift+Enter 改行）"
             onInput=${(e) => setComposeBody(e.currentTarget.value)}
-            onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); } }} />
+            onKeyDown=${(e) => { if (isKey(e) && !e.shiftKey) { e.preventDefault(); sendMsg(); } }} />
           <div class="data-bar">
             <label class="data-check"><input type="checkbox" checked=${wakeChecked} onChange=${(e) => setWakeChecked(e.currentTarget.checked)} /> wake</label>
             <label class="data-check"><input type="checkbox" checked=${keepChecked} onChange=${(e) => setKeepChecked(e.currentTarget.checked)} /> 返信後も残す</label>

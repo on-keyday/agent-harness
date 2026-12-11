@@ -8,6 +8,7 @@
 // on every poll, main.js:8526).
 import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { isKey } from "../kit/keys.js";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { TaskRowBody } from "../kit/task_row.js";
@@ -68,7 +69,7 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [pruneOpen, setPruneOpen] = useState(false);
   const onKey = (e) => {
-    if (e.key === "Enter" && hit.kind === "one") { e.preventDefault(); invoke("navigate", "task", hit.task.id); }
+    if (isKey(e) && hit.kind === "one") { e.preventDefault(); invoke("navigate", "task", hit.task.id); }
   };
   return html`<div class="tasks-toolbar">
     <div class="tasks-toolbar-line">

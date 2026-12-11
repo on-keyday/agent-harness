@@ -2,6 +2,7 @@
 // Uses classic graph.js renderConnTopology / renderConnList / renderTrsfTable
 // inside dedicated empty Preact ref containers (architecture spec §4.7).
 import { useEffect, useRef, useState } from "preact/hooks";
+import { isKey } from "../kit/keys.js";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Row } from "../kit/row.js";
@@ -298,7 +299,7 @@ export function ConnsView() {
           ${rawMode === "bytes" ? html`<div class="data-bar">
             <input class="kit-input data-grow" value=${rawInput} placeholder="送信データ"
               onInput=${(e) => setRawInput(e.currentTarget.value)}
-              onKeyDown=${(e) => { if (e.key === "Enter") sendRawBytes(); }} />
+              onKeyDown=${(e) => { if (isKey(e)) sendRawBytes(); }} />
             <select class="kit-select" value=${rawNewline} onChange=${(e) => setRawNewline(e.currentTarget.value)}>
               <option value="lf">LF</option>
               <option value="crlf">CRLF</option>

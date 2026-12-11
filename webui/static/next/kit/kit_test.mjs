@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeText } from "./clipboard.js";
 import { badgeTone } from "./tone.js";
+import { isKey, isImeKey } from "./keys.js";
 import { refreshLabel } from "./refresh_label.js";
 import { pushNotice, getNotices, activateNotice, dismissNotice } from "./notice.js";
 
@@ -71,4 +72,30 @@ test("refreshLabel: idle, busy, and done with the time the request finished", ()
   assert.equal(refreshLabel("idle", 0), "↻ 更新");
   assert.equal(refreshLabel("busy", 0), "更新中…");
   assert.equal(refreshLabel("done", at), "✓ 07:05:03");
+});
+
+test("a key an IME is using is not a key press (Enter confirming a conversion must not send)", () => {
+  assert.equal(isKey({ key: "Enter" }), true);
+  assert.equal(isKey({ key: "Enter", isComposing: true }), false, "composing: the IME's Enter");
+  assert.equal(isKey({ key: "Enter", keyCode: 229 }), false, "keyCode 229: isComposing already false on that keydown");
+  assert.equal(isKey({ key: "Escape", isComposing: true }, "Escape"), false);
+  assert.equal(isKey({ key: "Escape" }, "Escape"), true);
+  assert.equal(isKey({ key: "a" }), false);
+  assert.equal(isImeKey({ keyCode: 229 }), true);
+});
+
+test("no input handler in the new UI reads Enter without asking whether an IME owns it", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const bad = [];
+  const walk = (d) => { for (const n of readdirSync(d)) {
+    const p = join(d, n);
+    if (statSync(p).isDirectory()) { if (n !== "vendor") walk(p); continue; }
+    if (!p.endsWith(".js") || p.endsWith("keys.js")) continue;
+    readFileSync(p, "utf8").split("\n").forEach((l, i) => { if (/\.key\s*===\s*"(Enter|Escape)"/.test(l)) bad.push(`${p}:${i + 1}`); });
+  } };
+  walk(root);
+  assert.deepEqual(bad, [], "use isKey(e) from kit/keys.js");
 });

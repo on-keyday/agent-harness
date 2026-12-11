@@ -3,6 +3,7 @@
 // inventory C1-C3, P9). The folding rules are stream_model.js; this draws them
 // and sends what the operator writes through the bridge.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { isKey } from "../kit/keys.js";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { askText } from "../kit/dialog.js";
@@ -137,8 +138,8 @@ export function StreamPanel({ taskId, stream, compact = false }) {
   // Enter sends, Shift+Enter is a newline, Esc interrupts — and never leaves:
   // in a grid cell Esc would otherwise close the whole grid.
   const onKey = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); return; }
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); interrupt(); }
+    if (isKey(e) && !e.shiftKey) { e.preventDefault(); send(); return; }
+    if (isKey(e, "Escape")) { e.preventDefault(); e.stopPropagation(); interrupt(); }
   };
 
   return html`<div class=${`session-stream${compact ? " session-stream-compact" : ""}`}>

@@ -5,6 +5,7 @@
 // one control per param, the values checked by Go's token rule before
 // anything is sent).
 import { useState } from "preact/hooks";
+import { isKey } from "../kit/keys.js";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Row } from "../kit/row.js";
@@ -163,7 +164,7 @@ function ActionRun({ task, onClose }) {
               ${p.choices.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}</select>`
           : html`<input type="text" value=${values[p.name] || ""} placeholder="token: [0-9A-Za-z._-], not starting with -"
               autocomplete="off" spellcheck="false" onInput=${(e) => { setValues({ ...values, [p.name]: e.currentTarget.value }); setErr(""); }}
-              onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); run(); } }} />`}
+              onKeyDown=${(e) => { if (isKey(e)) { e.preventDefault(); run(); } }} />`}
       </label>`)}
       ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     </div>` : null}
