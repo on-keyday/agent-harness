@@ -671,7 +671,13 @@ type IssueEditAction struct {
 	Agent string
 	// an arg the issue's agent is run with (repeatable), kept with the issue: a decision that names no --a…
 	ExtraArgs []string
-	ID        string
+	// whether --proposal was typed, which its zero value cannot say
+	ProposalPresent bool
+	// rewrite the proposal with this number (from 0, as `issue show` numbers them) in place, to --text: it…
+	Proposal uint
+	// the new text of the proposal --proposal names (at most 1000 characters, not empty)
+	Text string
+	ID   string
 }
 
 // IssueIDAction is built by: issue close, issue reopen, issue rm.
@@ -5871,6 +5877,9 @@ func init() {
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
 			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
+			a.ProposalPresent = b.Set["proposal"]
+			a.Proposal = uintOf(b.Flags["proposal"])
+			a.Text = b.Str("text")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -5884,6 +5893,9 @@ func init() {
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
 			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
+			a.ProposalPresent = b.Set["proposal"]
+			a.Proposal = uintOf(b.Flags["proposal"])
+			a.Text = b.Str("text")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -5897,6 +5909,9 @@ func init() {
 			a.Repo = b.Str("repo")
 			a.Agent = b.Str("agent")
 			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
+			a.ProposalPresent = b.Set["proposal"]
+			a.Proposal = uintOf(b.Flags["proposal"])
+			a.Text = b.Str("text")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}

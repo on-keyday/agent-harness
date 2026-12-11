@@ -77,6 +77,8 @@ type IssueFormModel struct {
 	cur     int
 	// was is the edit form as opened, by label: only a row that differs is sent.
 	was map[string]string
+	// editProposals is how many proposal rows the edit form holds.
+	editProposals int
 	// proposals are the decision form's choices; pick is the chosen one, -1 none.
 	proposals []string
 	pick      int
@@ -172,20 +174,47 @@ func (m *IssueFormModel) OpenIssueNew(repo string) {
 	m.finish()
 }
 
-// OpenIssueEdit opens the edit form filled with the issue's stored values.
+// issueEditProposalLabel is the edit form's row for proposal n, numbered from
+// 0 as `issue show` and `issue edit --proposal` number it.
+func issueEditProposalLabel(n int) string { return fmt.Sprintf("%s [%d]", issueLblProposal, n) }
+
+// OpenIssueEdit opens the edit form filled with the issue's stored values, a
+// row per proposal among them: a changed proposal row is rewritten in place
+// (`issue edit --proposal N --text T`).
 func (m *IssueFormModel) OpenIssueEdit(d protocol.IssueDetail) {
 	m.reset(issueFormEdit, issueHexOf(d.Row.Id))
-	m.was = map[string]string{
-		issueLblTitle: string(d.Row.Title), issueLblBody: string(d.Body),
-		issueLblRepo: string(d.Row.Repo), issueLblAgent: string(d.Agent),
-		issueLblArgs: cli.ShellQuoteArgs(d.AgentArgs.AsStrings()),
+	m.text(issueLblTitle, "", 4096, string(d.Row.Title))
+	m.text(issueLblBody, "", 0, string(d.Body))
+	m.text(issueLblRepo, "", 4096, string(d.Row.Repo))
+	m.text(issueLblAgent, "", 64, string(d.Agent))
+	m.text(issueLblArgs, "the agent's args, shell-quoted (empty clears them)", 0, cli.ShellQuoteArgs(d.AgentArgs.AsStrings()))
+	for n, p := range d.Proposals {
+		m.text(issueEditProposalLabel(n), "a proposal cannot be emptied", 0, string(p.Text))
 	}
-	m.text(issueLblTitle, "", 4096, m.was[issueLblTitle])
-	m.text(issueLblBody, "", 0, m.was[issueLblBody])
-	m.text(issueLblRepo, "", 4096, m.was[issueLblRepo])
-	m.text(issueLblAgent, "", 64, m.was[issueLblAgent])
-	m.text(issueLblArgs, "the agent's args, shell-quoted (empty clears them)", 0, m.was[issueLblArgs])
+	m.editProposals = len(d.Proposals)
+	// was is each row as it SHOWS the stored value, not the value itself: a
+	// row holds one line, so a body or proposal with a newline would otherwise
+	// read as changed untouched, and be sent back flattened.
+	m.was = map[string]string{}
+	for _, r := range m.rows {
+		if r.kind == issueRowText {
+			m.was[r.label] = r.input.Value()
+		}
+	}
 	m.finish()
+}
+
+// changedProposals are the numbers of the edit form's proposal rows that
+// differ from what the form opened with, in order.
+func (m *IssueFormModel) changedProposals() []int {
+	ch := m.changed()
+	var out []int
+	for n := 0; n < m.editProposals; n++ {
+		if _, ok := ch[issueEditProposalLabel(n)]; ok {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // OpenIssuePropose opens the propose form on issue id.
@@ -377,6 +406,15 @@ func (m *IssueFormModel) Check() error {
 		if _, ok := m.changed()[issueLblTitle]; ok && strings.TrimSpace(m.value(issueLblTitle)) == "" {
 			return errors.New("the title cannot be emptied")
 		}
+		// One edit rewrites one proposal (the wire names one), and never empties
+		// one: there is no removing a proposal.
+		props := m.changedProposals()
+		if len(props) > 1 {
+			return fmt.Errorf("proposals %v changed: an edit rewrites one proposal; submit one, then edit again", props)
+		}
+		if len(props) == 1 && strings.TrimSpace(m.value(issueEditProposalLabel(props[0]))) == "" {
+			return fmt.Errorf("proposal [%d] cannot be emptied: there is no removing a proposal", props[0])
+		}
 	case issueFormPropose:
 		if strings.TrimSpace(m.value(issueLblText)) == "" {
 			return errors.New("the proposal text is empty")
@@ -487,6 +525,10 @@ func (m *IssueFormModel) EditAction() verb.IssueEditAction {
 		if len(a.ExtraArgs) == 0 {
 			a.ExtraArgs = []string{""}
 		}
+	}
+	if props := m.changedProposals(); len(props) == 1 {
+		a.Proposal, a.ProposalPresent = uint(props[0]), true
+		a.Text = strings.TrimSpace(m.value(issueEditProposalLabel(props[0])))
 	}
 	return a
 }

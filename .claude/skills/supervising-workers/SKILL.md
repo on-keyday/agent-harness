@@ -840,6 +840,7 @@ harness-cli issue ls [--json]            # the issues your subtree filed
 harness-cli issue show <issue-id>        # state, proposals, decision, tasks, history
 harness-cli issue edit --body "..." <issue-id>        # only while open
 harness-cli issue propose --text "..." <issue-id>     # at most 8
+harness-cli issue edit --proposal 1 --text "..." <issue-id>  # rewrite proposal 1 in place
 harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoes
 harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
                                          # filed / closed / open per time bucket
@@ -879,6 +880,11 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
   1000, 200 issues in the list (`issue rm` a closed one when it is full).
 - **Give two or three concrete proposals**, each something a task can carry out
   as written; the operator picks by number.
+- **Correct a proposal in place, not with a new one.** `issue edit --proposal N
+  --text T` rewrites proposal N (numbered from 0, as `issue show` prints them)
+  and keeps every number, so it costs nothing against the limit of 8; a
+  proposal cannot be removed. The edit advances the issue's `edited_at`, so a
+  decision made on the older read is refused as `changed`.
 - Filing starts nothing and creates no task, so it needs no `spawn`.
 
 ## One-shot sessions & monitoring (`session new --oneshot`, `watch`)

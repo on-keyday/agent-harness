@@ -34,7 +34,8 @@ type IssueOpts struct {
 	BodyPresent                   bool // --body was typed, "" included: an edit empties the body
 	Proposals                     []string
 
-	// decide
+	// decide: the proposal chosen and the free text. edit: the proposal
+	// rewritten in place (ProposalPresent) and its new text.
 	Text            string
 	Proposal        int
 	ProposalPresent bool
@@ -82,7 +83,8 @@ func IssueOptsFromNew(a verb.IssueNewAction) IssueOpts {
 }
 
 func IssueOptsFromEdit(a verb.IssueEditAction) IssueOpts {
-	return IssueOpts{Title: a.Title, Body: a.Body, BodyPresent: a.BodyPresent, Repo: a.Repo, Agent: a.Agent, AgentArgs: a.ExtraArgs}
+	return IssueOpts{Title: a.Title, Body: a.Body, BodyPresent: a.BodyPresent, Repo: a.Repo, Agent: a.Agent, AgentArgs: a.ExtraArgs,
+		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent, Text: a.Text}
 }
 
 // issueAgentArgs is a typed --agent-arg list as the wire carries it: named is
@@ -368,11 +370,19 @@ func (c *Client) IssueEdit(ctx context.Context, id string, o IssueOpts) error {
 	if err != nil {
 		return err
 	}
-	o.Key, o.Proposals, o.Text = "", nil, ""
+	// The text is a proposal's new text, and only with the proposal it rewrites.
+	o.Key, o.Proposals = "", nil
+	if !o.ProposalPresent {
+		o.Text = ""
+	} else if o.Proposal < 0 || o.Proposal >= protocol.IssueProposalsMax {
+		return fmt.Errorf("issue edit: --proposal %d: an issue has at most %d proposals, numbered from 0", o.Proposal, protocol.IssueProposalsMax)
+	} else if o.Text == "" {
+		return fmt.Errorf("issue edit: proposal %d needs its new text (--text): a proposal cannot be emptied", o.Proposal)
+	}
 	if err := checkIssueBody(o); err != nil {
 		return fmt.Errorf("issue edit: %w", err)
 	}
-	enc, err := encodeIssueBody(issueBodyOf(o, false))
+	enc, err := encodeIssueBody(issueBodyOf(o, o.ProposalPresent))
 	if err != nil {
 		return err
 	}
@@ -385,8 +395,8 @@ func (c *Client) IssueEdit(ctx context.Context, id string, o IssueOpts) error {
 	return issueStatusError("edit", r.Status, r.Message)
 }
 
-// issueEditRequest is the request an edit sends: the repo, the agent and the
-// agent args are present only when o names them.
+// issueEditRequest is the request an edit sends: the repo, the agent, the
+// agent args and the proposal rewritten are present only when o names them.
 func issueEditRequest(id protocol.IssueID, o IssueOpts, bodyStream uint64) *protocol.TaskControlRequest {
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueEdit}}
 	body := protocol.IssueEditRequest{Id: id, BodyStreamId: bodyStream}
@@ -402,6 +412,10 @@ func issueEditRequest(id protocol.IssueID, o IssueOpts, bodyStream uint64) *prot
 	if args, named := issueAgentArgs(o.AgentArgs); named {
 		body.SetAgentArgsPresent(true)
 		body.SetAgentArgs(protocol.AgentArgsFromStrings(args))
+	}
+	if o.ProposalPresent {
+		body.SetProposalPresent(true)
+		body.SetProposal(uint8(o.Proposal))
 	}
 	req.SetIssueEdit(body)
 	return req
@@ -713,6 +727,7 @@ func issueChangeList(o IssueOpts) string {
 	if args, named := issueAgentArgs(o.AgentArgs); named {
 		add(true, "agent args ("+ExtraArgsLabel(args)+")")
 	}
+	add(o.ProposalPresent, fmt.Sprintf("proposal [%d] (rewritten in place)", o.Proposal))
 	if len(ch) == 0 {
 		return "nothing named"
 	}

@@ -129,8 +129,12 @@ func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.Tas
 		id := r.Id
 		repo, agent := optString(r.RepoPresent(), r.RepoPath()), optString(r.AgentPresent(), r.AgentProfile())
 		args := optArgs(r.AgentArgsPresent(), r.AgentArgs())
+		proposal := -1
+		if r.ProposalPresent() && r.Proposal() != nil {
+			proposal = int(*r.Proposal())
+		}
 		h.withIssueBody(conn, r.BodyStreamId, send, func(body *protocol.IssueBody) {
-			send(h.issueEdit(who, id, repo, agent, args, body))
+			send(h.issueEdit(who, id, repo, agent, args, proposal, body))
 		})
 	case protocol.TaskControlKind_IssuePropose:
 		r := req.IssuePropose()
@@ -459,17 +463,32 @@ func (h *TaskHandler) issueUpdate(who caller, id protocol.IssueID, verb IssueVer
 	return issueOK(after)
 }
 
-func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *string, args *[]string, body *protocol.IssueBody) protocol.IssueResponse {
+// issueEdit changes what the request names. proposal >= 0 rewrites that
+// proposal's text in place (the body's text): its number, and every other
+// proposal, stay as they are, so a decider's numbers still name the same
+// approaches; the edited_at it advances makes a decide made on the older read
+// answer `changed`.
+func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *string, args *[]string, proposal int, body *protocol.IssueBody) protocol.IssueResponse {
+	var proposalText string
 	if body != nil {
 		if body.Key() != nil {
 			return issueRefusal(protocol.IssueStatus_BadBody, "an issue's key cannot be changed")
 		}
-		if len(body.Proposals) != 0 || body.Text() != nil {
-			return issueRefusal(protocol.IssueStatus_BadBody, "edit changes the title and body only: use propose to add an approach")
+		if len(body.Proposals) != 0 {
+			return issueRefusal(protocol.IssueStatus_BadBody, "edit adds no proposal: use propose to add an approach")
+		}
+		if body.Text() != nil && proposal < 0 {
+			return issueRefusal(protocol.IssueStatus_BadBody, "a text on edit is a proposal's new text: name the proposal")
 		}
 		if t := body.Title(); t != nil && len(*t) == 0 {
 			return issueRefusal(protocol.IssueStatus_BadBody, "an issue needs a title")
 		}
+		if t := body.Text(); t != nil {
+			proposalText = string(*t)
+		}
+	}
+	if proposal >= 0 && proposalText == "" {
+		return issueRefusal(protocol.IssueStatus_BadBody, "a proposal needs text: there is no removing one")
 	}
 	kind := h.lookupClientKind(who.cid)
 	by := actorHex(who.Principal)
@@ -499,8 +518,18 @@ func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *st
 				i.AgentArgs = *args
 			}
 		}
+		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Edited, At: now, ByKind: kind, By: by}
+		if proposal >= 0 {
+			if proposal >= len(i.Proposals) {
+				r := issueRefusal(protocol.IssueStatus_BadBody, "the issue has no proposal %d", proposal)
+				return &r
+			}
+			// The text is now the editor's words, so the proposal names them.
+			i.Proposals[proposal] = IssueProposal{Text: proposalText, ByKind: kind, By: by}
+			entry.Message = fmt.Sprintf("proposal [%d] rewritten", proposal)
+		}
 		i.EditedAt = now
-		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Edited, At: now, ByKind: kind, By: by})
+		i.appendHistory(entry)
 		return nil
 	})
 }

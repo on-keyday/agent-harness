@@ -81,7 +81,37 @@ func issueEditFlags() []Flag {
 		}
 		out = append(out, f)
 	}
-	return out
+	return append(out,
+		Flag{Name: "proposal", Type: FlagUint, Default: uint(0), Field: "Proposal", PresenceField: "ProposalPresent",
+			Help: "rewrite the proposal with this number (from 0, as `issue show` numbers them) in place, to --text: its number and every other proposal stay as they are (no proposal is removed or reordered). The proposal then names you as its writer, and a decide --seen-edited-at made on the older read is refused"},
+		Flag{Name: "text", Type: FlagString, Default: "", Field: "Text",
+			Help: fmt.Sprintf("the new text of the proposal --proposal names (at most %d characters, not empty)", protocol.IssueTextMax)},
+	)
+}
+
+// issueEditValidate is issueTextValidate plus --proposal's range and a
+// non-empty --text: a rewrite cannot empty a proposal (there is no removing one).
+func issueEditValidate(b Bound) error {
+	if err := issueTextValidate("issue edit")(b); err != nil {
+		return err
+	}
+	if b.Set["proposal"] {
+		if n, _ := b.Flags["proposal"].(uint); n >= protocol.IssueProposalsMax {
+			return fmt.Errorf("issue edit: --proposal %d: an issue has at most %d proposals, numbered from 0", n, protocol.IssueProposalsMax)
+		}
+		if b.Str("text") == "" {
+			return fmt.Errorf("issue edit: --text is empty: a proposal cannot be emptied (there is no removing one)")
+		}
+	}
+	return nil
+}
+
+// issueEditRequires: a proposal's number and its new text come together.
+func issueEditRequires() []Requirement {
+	return []Requirement{
+		{Flags: []string{"proposal"}, Needs: "text", Reason: "--text is the proposal's new text"},
+		{Flags: []string{"text"}, Needs: "proposal", Reason: "--text on edit rewrites a proposal: name it with --proposal N"},
+	}
 }
 
 // issueDecideAuthority are the spawn rows that bound the started task, and

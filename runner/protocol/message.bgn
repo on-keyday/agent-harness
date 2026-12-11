@@ -7371,21 +7371,29 @@ format IssueNewRequest:
 
 # agent_args_present = 1 replaces the issue's whole agent-args list (an empty
 # list clears it); 0 keeps it. Last, as in IssueNewRequest.
+# proposal_present = 1 rewrites proposal number `proposal` (from 0) in place:
+# its new text is the IssueBody's text (required, non-empty). The number and
+# every other proposal are unchanged; nothing is removed or reordered
+# (docs/superpowers/specs/2026-12-09-issue-tracker-design.md, Amendment 11).
 format IssueEditRequest:
     id :IssueID
     repo_present :u1
     agent_present :u1
     agent_args_present :u1
-    reserved :u5
+    proposal_present :u1
+    reserved :u4
     if repo_present == 1:
         repo_path_len :u16
         repo_path :[repo_path_len]u8
     if agent_present == 1:
         agent_profile_len :u8
         agent_profile :[agent_profile_len]u8
-    body_stream_id :u64     # an IssueBody (title / body only); 0 = none
+    body_stream_id :u64     # an IssueBody (title / body; text with proposal_present); 0 = none
     if agent_args_present == 1:
         agent_args :AgentArgs
+    # After agent_args, so a reader of the older layout stops before it.
+    if proposal_present == 1:
+        proposal :u8
 
 format IssueProposeRequest:
     id :IssueID

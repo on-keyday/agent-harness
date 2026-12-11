@@ -69,6 +69,9 @@ export function ComposeView({ param }) {
   const [form, setForm] = useState(newComposeForm);
   const [editing, setEditing] = useState(null); // {kind, id, was, promptHidden, authority?, loading, error}
   const [error, setError] = useState("");
+  // An issue edit's proposals, by number: each box rewrites its proposal in
+  // place (`issue edit --proposal N --text T`), one per save.
+  const [propTexts, setPropTexts] = useState([]);
   const [targetNote, setTargetNote] = useState("");
   const zoneOptions = useMemo(zones, []);
 
@@ -120,9 +123,11 @@ export function ComposeView({ param }) {
           setEditing({ kind: "schedule", id: p.id, was, promptHidden: !!s.promptHidden, task: s.task || "", authority, storedWorktree: s.worktree || "", storedInject: s.inject || "" });
         } else {
           const d = issueDetailModel(await harness.issueShow(p.id, {}));
-          const was = { title: d.row.title, body: d.body, repo: d.row.repo === "-" ? "" : d.row.repo, agent: d.agent, agentArgs: d.agentArgs };
+          const was = { title: d.row.title, body: d.body, repo: d.row.repo === "-" ? "" : d.row.repo, agent: d.agent, agentArgs: d.agentArgs,
+            proposals: d.proposals.map((x) => x.text) };
           if (!live) return;
           set({ title: was.title, body: was.body });
+          setPropTexts(was.proposals);
           compose.set({ ...compose.get(), repo: was.repo, agent: was.agent, args: argsLine(was.agentArgs) });
           setEditing({ kind: "issue", id: p.id, was });
         }
@@ -172,7 +177,7 @@ export function ComposeView({ param }) {
       }
       if (editing && editing.kind === "issue") {
         const s = compose.get();
-        const tokens = issueEditTokens(editing.id, editing.was, { title: form.title, body: form.body, repo: s.repo, agent: s.agent, agentArgs: argsOf(s.args) });
+        const tokens = issueEditTokens(editing.id, editing.was, { title: form.title, body: form.body, repo: s.repo, agent: s.agent, agentArgs: argsOf(s.args), proposals: propTexts });
         if (tokens.length === 1) report(`issue edit ${editing.id.slice(0, 8)}: nothing changed; nothing sent`);
         else report(await harness.issueEdit(tokens));
         await invoke("navigate", "issues", editing.id);
@@ -242,6 +247,12 @@ export function ComposeView({ param }) {
       ${editing ? null : html`<${Field} label="Key (任意の重複防止キー)" hint="同じ key の再起票は何も起票せず、既存の issue を答える">
         <input type="text" value=${form.key} placeholder="URL / test 名など" onInput=${(e) => set({ key: e.currentTarget.value })} /><//>
       <${Field} label="Proposals (1 行に 1 つ、任意)"><textarea rows="3" value=${form.proposals} placeholder="直し方の案" onInput=${(e) => set({ proposals: e.currentTarget.value })}></textarea><//>`}
+      ${editing && propTexts.length ? html`<div class="manage-issue-proposals">
+        <p class="manage-note">proposal の書き換えは 1 回の保存で 1 つ。番号は変わらず、削除・並べ替えはない(追加は Issues の Propose)。</p>
+        ${propTexts.map((text, n) => html`<${Field} key=${n} label=${`Proposal [${n}]`}>
+          <textarea rows="2" value=${text} aria-label=${`proposal ${n}`}
+            onInput=${(e) => { const v = e.currentTarget.value; setPropTexts((ps) => ps.map((x, i) => (i === n ? v : x))); }}></textarea><//>`)}
+      </div>` : null}
       <p class="manage-note">起票では何も起動しない。決定(Issues の Decide)が task を起動する。</p>
     </div>` : null}
 

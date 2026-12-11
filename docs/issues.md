@@ -20,7 +20,7 @@ restart — with `--data-dir`. Spec:
 
 | State | Meaning | Leaves by |
 |---|---|---|
-| `open` | filed, undecided; title, body, repo, agent, agent args and proposals can change | `decide` → `running`; `decide --drop` or `close` → `closed` |
+| `open` | filed, undecided; title, body, repo, agent and agent args can change, proposals can be added and rewritten in place | `decide` → `running`; `decide --drop` or `close` → `closed` |
 | `running` | decided; the run it started has not ended | that run ending → `closed` |
 | `closed` | ended, with a reason | `reopen` → `open`; `rm` deletes it |
 
@@ -54,6 +54,7 @@ harness-cli issue new --key K --repo R --title T [--body B] [--proposal P]... [-
 harness-cli issue ls [--state S] [--repo R]... [--key-prefix P] [--group repo] [--json]  # id, state, reason, title, repo, proposals, tasks, age
 harness-cli issue show <issue-id>             # agent, agent args, body, proposals, decision, tasks, history
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] [--agent-arg X]... <issue-id>
+harness-cli issue edit --proposal N --text T <issue-id>   # rewrite proposal N in place
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
 harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--deliver commit|land|none] [--agent A] [--agent-arg X]... [--caps ...] <issue-id>
 harness-cli issue decide [--proposal N] [--text T] --task <ended-task-id> [--resume-conversation] <issue-id>
@@ -71,6 +72,16 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]
 - **`--repo` is required before a decision**, not before filing: a filer that
   does not know the runner's repo path files without it and the operator adds
   it with `issue edit`.
+- **`issue edit --proposal N --text T` rewrites proposal N in place.** Its
+  number and every other proposal stay as they are; there is no removing or
+  reordering a proposal, so the numbers a decider read keep naming the same
+  approaches. One proposal per edit (it combines with the other edit flags); the
+  text has the 1000-character bound and cannot be empty; a number the issue
+  does not hold answers `bad_body`. The proposal then names the editor as its
+  writer (`issue show`'s `by`), an `edited` history entry says `proposal [N]
+  rewritten` (the old text is not kept), and the edit advances `edited_at`, so a
+  decision made on the earlier read answers `changed`. Open issues only, under
+  `issue_edit`, as every edit.
 - **`decide` needs at least one of `--proposal` and `--text`.** With both, the
   proposal's text comes first and the free text follows it. `--deadline`
   (default `1h`) is how long the started task may run.
@@ -293,7 +304,9 @@ presses **Decide and start**.
   `[ submit ]` sends; the
   authority picker sets what the task holds). The `N` and `E` forms have an
   `args` row for the issue's own agent args (on `E`, filled with the stored list;
-  emptied, it clears it), `d`
+  emptied, it clears it); `E` also has a `proposal [N]` row per proposal, filled
+  with its text: a changed row rewrites that proposal (one per submit, never
+  emptied — the form says so before sending), `d`
   detail, `c` close, `r` reopen, `x` delete (after `y`), `s` the next state
   filter (all → open → running → closed), `R` the next repo filter (all, then
   each repo the list holds, `-` last), `g` groups the rows under a heading per
@@ -330,7 +343,11 @@ presses **Decide and start**.
   old page, `--agent` / `--agent-arg` are on its command line. The new page's
   新規作成 **issue** tab and its ✎ Edit take the issue's own args in the
   "Extra agent args" box (an edit fills it with the stored list; emptied, it
-  clears it), and the detail shows `agent args: …`. The old page's issue tab
+  clears it), and the detail shows `agent args: …`. Its ✎ Edit also shows a
+  **Proposal [N]** box per proposal: a changed box rewrites that proposal (one
+  per save; two changed, or one emptied, is refused on the form with the
+  reason). The old page's edit dialog has no proposal boxes (frozen); `issue
+  edit --proposal N --text T` works on its command line. The old page's issue tab
   has no such box (frozen); `issue new / edit --agent-arg` works on its command
   line. The new page's Issues screen has **📈 統計**: filed and closed per
   bucket as columns and the open count as a line, on one axis, with 区間

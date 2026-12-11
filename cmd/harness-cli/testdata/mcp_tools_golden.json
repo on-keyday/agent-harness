@@ -3596,7 +3596,16 @@
           "pattern": "^[0-9a-f]{32}$",
           "type": "string"
         },
+        "proposal": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
         "repo": {
+          "default": "",
+          "type": "string"
+        },
+        "text": {
           "default": "",
           "type": "string"
         },

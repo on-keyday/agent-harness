@@ -3831,13 +3831,15 @@ var Verbs = []VerbSpec{
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal-edit"}},
 		Notes: []string{
 			"change an open issue's title, body, repo, agent or agent args: only the flags named are changed (--agent-arg replaces the whole list; --agent-arg \"\" clears it); the key never changes. Needs issue_edit",
+			"--proposal N --text T rewrites proposal N in place: the same number, the other proposals untouched; a proposal is never removed or reordered, so the numbers a decider read stay theirs. One proposal per edit; `issue propose` adds one",
 		},
 		Action:     "IssueEditAction",
 		Args:       []Arg{{Name: "issue-id", Type: ArgTaskID, Field: "ID"}},
 		Flags:      issueEditFlags(),
-		AtLeastOne: []Rule{{Flags: []string{"title", "body", "repo", "agent", "agent-arg"}, Reason: "an edit that names nothing changes nothing"}},
-		Validate:   issueTextValidate("issue edit"),
-		Examples:   []string{"issue edit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --repo /r"},
+		AtLeastOne: []Rule{{Flags: []string{"title", "body", "repo", "agent", "agent-arg", "proposal", "text"}, Reason: "an edit that names nothing changes nothing"}},
+		Requires:   issueEditRequires(),
+		Validate:   issueEditValidate,
+		Examples:   []string{"issue edit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --repo /r", "issue edit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --proposal 1 --text pin-the-seed-to-42"},
 	},
 	{
 		Path: []string{"issue", "propose"}, CmdlineSurfaces: CLI | TUI | WebUI,

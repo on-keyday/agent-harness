@@ -94,6 +94,27 @@ test("issueNewTokens and issueEditTokens carry the issue's agent args", () => {
   assert.ok(!parse(["issue", "edit", ...clear]).error, "the clearing line parses");
 });
 
+// A proposal rewritten in place (issue edit --proposal N --text T, Amendment 11).
+test("issueEditTokens rewrites one proposal by its number", async () => {
+  const was = { title: "a", proposals: ["retry", "pin the seed"] };
+  eq(page.issueEditTokens(ID, was, { title: "a", proposals: ["retry", "pin the seed"] }), [ID]);
+  const one = page.issueEditTokens(ID, was, { title: "a", proposals: ["retry", "pin the seed to 42 "] });
+  eq(one, [ID, "--proposal", "1", "--text", "pin the seed to 42"]);
+  assert.ok(!parse(["issue", "edit", ...one]).error, "the rewriting line parses");
+  // Number 0 is a number, not absence.
+  eq(page.issueEditTokens(ID, was, { title: "a", proposals: ["retry twice", "pin the seed"] }),
+    [ID, "--proposal", "0", "--text", "retry twice"]);
+  assert.throws(() => page.issueEditTokens(ID, was, { title: "a", proposals: ["x", "y"] }), /one proposal/);
+  assert.throws(() => page.issueEditTokens(ID, was, { title: "a", proposals: ["  ", "pin the seed"] }), /cannot be emptied/);
+  // The grammar: the number and the text come together.
+  assert.ok(parse(["issue", "edit", ID, "--proposal", "1"]).error, "--proposal without --text is refused");
+  assert.ok(parse(["issue", "edit", ID, "--text", "x"]).error, "--text without --proposal is refused");
+  // The command line reaches it too.
+  const ok = await run(`issue edit ${ID} --proposal 1 --text "pin it"`);
+  assert.equal(ok.err, undefined, `edit --proposal through the command line: ${ok.err}`);
+  eq(named(ok.calls, "issueEdit")[0][1], [ID, "--proposal", "1", "--text", "pin it"]);
+});
+
 test("the two issue capability bits survive the BigInt path", () => {
   const issueEdit = 34359738368, issueDecide = 68719476736; // 2^35, 2^36: past 32 bits
   assert.equal(page.capHas(issueEdit, issueEdit), true);

@@ -184,7 +184,10 @@ function issueNewTokens(form) {
 // between was (as opened) and now: an edit keeps whatever is not named. A body
 // emptied on purpose is said explicitly (--body ""). agentArgs (arrays) that
 // differ are sent whole, since --agent-arg replaces the list; emptied, as the
-// lone --agent-arg "" that clears it.
+// lone --agent-arg "" that clears it. proposals (arrays of texts, by number) are
+// rewritten in place: a changed one is `--proposal N --text T`. The wire names
+// one proposal per edit and a proposal is never emptied (there is no removing
+// one), so two changed, or one emptied, throws with the reason instead.
 function issueEditTokens(id, was, now) {
   const t = [id];
   for (const k of ["title", "repo", "agent"]) {
@@ -195,6 +198,16 @@ function issueEditTokens(id, was, now) {
   if (JSON.stringify(wa) !== JSON.stringify(na)) {
     if (na.length === 0) t.push("--agent-arg", "");
     for (const a of na) t.push("--agent-arg", String(a));
+  }
+  const wp = was.proposals || [], np = now.proposals || [];
+  const changed = wp.map((_, n) => n).filter((n) => n < np.length && String(np[n]) !== String(wp[n]));
+  if (changed.length > 1) {
+    throw new Error(`issue edit: proposals ${changed.map((n) => `[${n}]`).join(", ")} changed: an edit rewrites one proposal; save one, then edit again`);
+  }
+  if (changed.length === 1) {
+    const n = changed[0], text = String(np[n]).trim();
+    if (!text) throw new Error(`issue edit: proposal [${n}] cannot be emptied: there is no removing a proposal`);
+    t.push("--proposal", String(n), "--text", text);
   }
   return t;
 }
