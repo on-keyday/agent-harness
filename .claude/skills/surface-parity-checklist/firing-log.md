@@ -4942,3 +4942,19 @@ done:    5 (TUI picker row opens on also-schedule; `Problem` no longer holds
 omitted: 6 for the OLD page (bug fixes only while both pages run): its dialog
          keeps the no-default radios; said in docs/schedules.md and the spec.
 missed:  —
+
+### 2026-12-12 — `issue edit --proposal N --text T` (issue 7be6cca3)
+
+1–39 walked after the code, for two flags on an existing verb and a wire
+field; S1–S6 did not fire.
+done:    1 / 2 (two rows, Requires both ways, AtLeastOne, validate), 5 (TUI `E`
+         form rows), 6 (new page edit form boxes), 8 (MCP schema golden),
+         10 / 29 / 30, 22 / 23 (both forms fill from raw texts), 24 / 25 / 33
+         (`proposal_present`; proposal 0 is a number), 27 / 28a, 36, 37, 39.
+omitted: 6 / 34a on the old WebUI page (frozen; command line only).
+missed:  none by the walk. Found by building the TUI rows, not by an item: a
+         bubbles textinput turns `\n` into a space, so an edit form compared
+         against the STORED text reads an untouched multi-line value as changed
+         and re-sends it flattened. The body row had shipped that way; nothing
+         in 22 ("prefill from raw values") asks whether the control can HOLD
+         the raw value it is filled with.

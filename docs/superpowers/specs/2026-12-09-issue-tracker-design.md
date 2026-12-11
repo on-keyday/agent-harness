@@ -1122,6 +1122,117 @@ argv → server → JSON), `tui/issue_stats_test.go`,
 `webui/static/issue_stats_test.mjs` (the real counting through the wasm),
 `next/kit/chart_model_test.mjs`, `next/manage/issue_stats_model_test.mjs`.
 
+## Amendment — 2026-12-12 (11): `issue edit --proposal N --text T`, a proposal rewritten in place
+
+**Added to:** the Verbs line's "`edit` (title, body, repo, agent) · `propose`
+(add a proposal)". The verb list had no way to change a proposal once added,
+and stated no reason for that.
+
+**The use that was missing:** issue `7be6cca3`. A proposal written with a wrong
+detail stayed, and the correction had to be a new proposal, so with D11's cap
+of 8 a few corrections used up the issue.
+
+**Decided by the operator (2026-12-12, the decision on that issue):** `issue
+edit --proposal N --text T` replaces proposal N's text in place: open issues
+only, the same 1000-character bound, the number unchanged; it records an
+`edited` history entry (D10) and advances `edited_at`, so `decide
+--seen-edited-at` refuses a decision made on the earlier read. No delete and no
+reorder (either would shift the numbers a decider read). Needs `issue_edit`.
+CLI, TUI form and WebUI form in step; a wire change.
+
+**Claude's details, each cheap to reverse:**
+
+- *Wire.* `IssueEditRequest` takes `proposal_present :u1` from `reserved` and
+  appends `proposal :u8` after `agent_args`, last. The new text rides the
+  existing `IssueBody.text`, which edit refused until now. The handler refuses
+  (`bad_body`): a text with no proposal named, a proposals list (that is
+  `new` / `propose`), a rewrite with no text or an empty one, and a number the
+  issue does not hold (`the issue has no proposal N`, decide's words). A
+  rewrite combines with the other edit flags in one request and one history
+  entry.
+- *Who the proposal names.* The rewritten proposal's `by` / `by_kind` become
+  the editor's: its text is now the editor's words. The original writer stays
+  in the `proposed` entry of the history.
+- *The history entry* is `edited` with the message `proposal [N] rewritten`.
+  The old text is not kept: keeping it would put up to 4000 more bytes in each
+  entry, against D24's size estimate, for something the operator did not ask
+  for.
+- *One proposal per edit.* The wire names one. The TUI and WebUI forms show
+  every proposal and refuse, before sending, a submit with two changed (`an
+  edit rewrites one proposal; submit one, then edit again`) or one emptied.
+- *Grammar.* `--proposal` needs `--text`, and `--text` needs `--proposal`
+  (`issueEditRequires`); both are in edit's `AtLeastOne`, so a lone `--text`
+  is told it needs `--proposal`. `issueEditValidate` refuses a number ≥ 8 and
+  an empty text.
+- *TUI.* The `E` form has a `proposal [N]` row per proposal, filled with its
+  text. Building it showed that `textinput.SetValue` turns a newline into a
+  space, so the form now compares each row with what the row showed when
+  opened, not with the stored text. Before this, any edit of an issue whose
+  body had a newline also re-sent the body, flattened. A rewritten proposal
+  is one line, like everything typed into that form.
+- *WebUI.* New page: the ✎ Edit form (`compose.js`, `edit-issue:<id>`) shows
+  a **Proposal [N]** box per proposal; `issueEditTokens` (shared with the old
+  page) turns one changed box into `--proposal N --text T`. Old page: its edit
+  dialog is frozen; the flag works on its command line.
+
+**Surface walk** (`surface-parity-checklist` 1–39 for `--proposal` / `--text`
+on `issue edit`; S1–S6 do not fire: no agent preset, argv, credentials or
+launch environment changed):
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1, 2 | done | Two rows in `issueEditFlags`, `Requires` both ways, `AtLeastOne` extended, `issueEditValidate` (`cli/verb/issue.go`, `cli/verb/table.go`). CLI, TUI and WebUI command lines, wasm and MCP parse from them. |
+| 3, 5 | done | TUI `E` form proposal rows (`tui/issueform.go`). |
+| 4 | n/a | No new key: `E` already opens the form. |
+| 6, 34a | done / omitted | New page: a textarea per proposal in the edit form, as the body's. Old page: omitted (frozen); command line only. |
+| 7, 8 | done | No new path; `IssueOptsFromEdit` reads the two fields. MCP's `issue_edit` schema gains `proposal` and `text` (`mcp_tools_golden.json`). `webui/static/issue_test.mjs` runs `issue edit … --proposal 1 --text …` through the page's command line. |
+| 9, 26 | n/a | Not authority. |
+| 10, 29, 30 | done | `issue edit <id>: changed proposal [N] (rewritten in place)`, to TUI `cmdresult` and WebUI `report`. |
+| 11–21, 18a | n/a | No task or runner field. `issue show` prints the new text under the same number and the editor as `by`. |
+| 15 | n/a | No new verb: `issue_edit`'s description already names `issue edit`. |
+| 22, 23 | done | Both forms fill from `issueShow`'s raw proposal texts, not labels. |
+| 24, 25, 33 | done | `proposal_present` tells "no rewrite" from "rewrite proposal 0". Per path: edit (rewrite in place), new / propose (unchanged), decide (unchanged; a rewrite since your read answers `changed`). Every refusal is an error. |
+| 27, 28a | done | One request build, `cli.issueEditRequest`; CLI, TUI (`EditAction`) and wasm reach it through `IssueOpts`. |
+| 28 | done | `issues.json` already stores proposals with text and writer; no field added, so an older file reads unchanged. |
+| 31 | n/a | Nothing new is displayed by value. |
+| 32 | done | The browser builds tokens only; Go parses them. |
+| 34, 38 | n/a | No column set or screen rendering changes. |
+| 35, 36, 37 | done | `docs/issues.md`; the three `supervising-workers` copies; this amendment. `docs/tui.md` / `docs/webui.md` name `E` / ✎ Edit and link to `docs/issues.md`. |
+| 39 | done | The decision, point by point: in place, open only, the bound, the number, the `edited` entry, `edited_at` → `changed`, no delete or reorder, `issue_edit`, the CLI, the TUI form, the WebUI form (new page; old page's form the recorded omission), the wire. |
+
+Driven on `scripts/dummy-harness.sh --agent fake --known-psk` (2026-12-12),
+one issue with three proposals:
+
+- CLI, in the help's spelling: `issue edit <id> --proposal 1 --text "pin the
+  seed to 42"` → `[1]` rewritten, `[0]` and `[2]` unchanged, `edited by cli
+  proposal [1] rewritten`; `issue decide --proposal 1 --seen-edited-at <the
+  edited_at read before the rewrite>` → `changed`, exit 1; `--proposal 3` of 3
+  → `bad_body: the issue has no proposal 3`; `--proposal 1` alone, `--text x`
+  alone and `--text ""` refused by the grammar.
+- TUI (`harness-tui` in a tmux PTY, real keys): `Y`, `E`, edit the `proposal
+  [2]` row, submit → `[2]` rewritten `(by tui)`, result line in `cmdresult`;
+  two rows changed → the form's refusal, nothing sent.
+- WebUI new page (Playwright, its default viewport, then 390 wide): ✎ Edit showed a box per
+  proposal; two changed → the refusal on the form; one changed → saved, the
+  detail showed `[0] retry it twice` and `edited by webui proposal [0]
+  rewritten`; no console errors, no sideways scroll at 390.
+
+`scripts/wire-skew-check.sh e4534200`: PASS. The old and new binaries accept
+each other's hello both ways. Only the server and the clients decode
+`IssueEditRequest` (no file under `runner/` names it). An old server's handler
+refuses an edit body that carries a text ("edit changes the title and body
+only"), so a new client's rewrite sent to an old server is refused, not
+applied without its proposal. That last point is read from the old handler,
+not measured.
+
+**Tests:** `server/issue_proposal_edit_test.go` (the refusals, the writer,
+the entry, `edited_at`), `cli/issue_proposal_edit_test.go` (grammar → request
+bits, proposal 0 present; argv → server → `issue show` text and history → a
+stale decide answers `changed` → the refusals → `not_open`),
+`tui/issue_proposal_edit_test.go` (one row → the action, two → refused,
+emptied → refused, untouched multi-line body and proposal not sent),
+`webui/static/issue_test.mjs`.
+
 ## Surface audit
 
 The numbered `surface-parity-checklist` 1–39, walked once at the end of the
