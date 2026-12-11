@@ -87,6 +87,24 @@ def restart_hints(paths: list[str], module: str, server_deps: set[str] | None,
     the restart, and the hint names that case rather than prescribing it --
     printing "restart the server" for every WebUI change got it relayed as a
     need, and a restart costs live tasks.
+
+    A _test.go file is in no binary, so it reaches nothing.
+
+    A changed file in a package a daemon builds still says restart, even when
+    the change is generated types that daemon never calls (runner/protocol's
+    message.go, regenerated whole by ebm2go). That case was checked and has no
+    cheap honest rule: ebm2go renumbers its tmpNNN identifiers at every scope,
+    and Go orders stack slots by name, so code that did not change in source
+    compiles differently. Built at 3d025c6a and e4534200 (`go build -trimpath
+    -buildvcs=false -ldflags=-buildid= ./cmd/agent-runner`, then `go tool nm
+    -size -sort name` on each), agent-runner's emptyGitBody, setGitTextBody
+    and (*Session).handleOpenExec.func1 changed size, while their source and
+    the generated setters they call are identical but for tmpNNN names. So a
+    binary comparison says "changed" for exactly that case, and saying "not
+    needed" would take a semantic-equivalence check (alpha-renaming the
+    package, then comparing everything reachable) -- which is not this
+    function. Which slots still run the old build is what `harness-cli ls`
+    shows as each runner's rev=.
     """
     if server_deps is None or runner_deps is None:
         return ["could not compute which daemons the change reaches (go list failed); check by hand"]
@@ -96,6 +114,8 @@ def restart_hints(paths: list[str], module: str, server_deps: set[str] | None,
             server = runner = True
         elif p.startswith("webui/"):
             webui = True
+        elif p.endswith("_test.go"):
+            continue
         elif p.endswith(".go"):
             pkg = module + "/" + p.rsplit("/", 1)[0] if "/" in p else module
             server |= pkg in server_deps
@@ -105,7 +125,8 @@ def restart_hints(paths: list[str], module: str, server_deps: set[str] | None,
     if server:
         out.append("restart the server (a package it builds changed)")
     if runner:
-        out.append("restart the runner slots (a package agent-runner builds changed)")
+        out.append("restart the runner slots (a package agent-runner builds changed; "
+                   "`harness-cli ls` shows each slot's build as rev=)")
     if webui:
         out.append("reload the WebUI in the browser (a --webui-dir server serves webui/ from disk; "
                    "only a server serving its embedded copy needs a restart for it)")

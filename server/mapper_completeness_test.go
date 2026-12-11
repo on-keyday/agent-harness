@@ -256,6 +256,7 @@ func TestToRunnerInfoMapsEveryField(t *testing.T) {
 		Identity:         testRunnerID("ws:127.0.0.1:8539-1"),
 		Hostname:         "host1",
 		GOOS:             "linux",
+		Build:            testRunnerBuild("0123456789abcdef0123456789abcdef01234567", true),
 		AllowedRoots:     []string{"/repo"},
 		MaxTasks:         8,
 		AgentBin:         "claude",

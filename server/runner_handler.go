@@ -683,6 +683,11 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 	for i, p := range hello.AgentProfiles {
 		profiles[i] = string(p.Name)
 	}
+	var build *protocol.RunnerBuild
+	if b := hello.Build(); b != nil {
+		cp := *b
+		build = &cp
+	}
 	var rootModes []protocol.TaskWorkMode
 	if m := hello.RootModes(); hello.RootModesPresent() && m != nil {
 		rootModes = append([]protocol.TaskWorkMode{}, *m...)
@@ -693,6 +698,7 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		Identity:         hello.RunnerId,
 		Hostname:         string(hello.Hostname),
 		GOOS:             string(hello.Goos),
+		Build:            build,
 		AllowedRoots:     roots,
 		MaxTasks:         maxTasks,
 		AgentBin:         string(hello.AgentBin),

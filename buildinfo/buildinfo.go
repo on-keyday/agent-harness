@@ -92,3 +92,22 @@ func Read() Stamp {
 	}
 	return s
 }
+
+// Line is the one-line human form `<prog> version` prints: the revision first
+// (the field compared against a repo you can see), then the commit time when
+// known, then whether the tree was dirty -- an uncommitted build has no
+// comparable revision, so that is spelled out rather than flagged.
+func (s Stamp) Line(prog string) string {
+	rev := s.Revision
+	if rev == "" {
+		rev = "unknown (built without VCS stamping)"
+	}
+	state := "clean"
+	if s.Modified {
+		state = "DIRTY (uncommitted changes; revision does not describe this binary)"
+	}
+	if s.Time == "" {
+		return prog + " " + rev + "  " + state
+	}
+	return prog + " " + rev + "  committed " + s.Time + "  " + state
+}

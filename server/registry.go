@@ -52,7 +52,12 @@ type RunnerEntry struct {
 	// GOOS is runtime.GOOS on the runner's host, from RunnerHello.goos. Empty
 	// for a runner that predates the field — reported as "unknown" rather than
 	// guessed, because guessing it is what this exists to stop.
-	GOOS         string
+	GOOS string
+	// Build is the commit the runner process was built from
+	// (RunnerHello.build); nil for a runner whose hello predates it, which a
+	// client shows as unreported. Fixed for the process's life, never mutated
+	// after Add, so snapshot shares it.
+	Build        *protocol.RunnerBuild
 	AllowedRoots []string // POSIX '/'-paths, path.Clean'd at Hello receipt (wire-format)
 	MaxTasks     int      // from RunnerHello.max_tasks (>=1)
 	AgentBin     string   // from RunnerHello.agent_bin (basename of --agent-bin)

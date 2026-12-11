@@ -281,6 +281,11 @@ function runnerRowModel(r) {
     // not it reported one, and it decides which shell an `ssh host cmd`
     // reaches on it.
     os: r.goos || "unknown",
+    // The commit the runner process runs, as `ls` prints rev= (12 hex,
+    // "unreported" / "unstamped" spelled out by the bridge), and the full
+    // commit with its meaning for a tooltip or detail line.
+    rev: r.rev || "-",
+    revDetail: r.revDetail || "-",
     load: `${r.tasks}/${r.maxTasks}`,
     full: r.maxTasks > 0 && r.tasks >= r.maxTasks,
     agents,
@@ -367,7 +372,9 @@ function renderRunnerRows(container, runners, via) {
     const st = span("task-status-label", m.status);
     st.style.color = runnerStatusColor(m.status);
     const load = span(m.full ? "runner-load is-full" : "runner-load", m.load);
-    line1.append(dot, st, span("runner-host", m.host), load, span("runner-os", m.os));
+    const rev = span("runner-os", `rev=${m.rev}`);
+    rev.title = m.revDetail;
+    line1.append(dot, st, span("runner-host", m.host), load, span("runner-os", m.os), rev);
     if (v.onLog) {
       const logBtn = document.createElement("button");
       logBtn.type = "button";

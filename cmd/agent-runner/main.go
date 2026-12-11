@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/google/shlex"
+	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/hostlog"
 	"github.com/on-keyday/agent-harness/runner"
@@ -57,6 +58,7 @@ type mainConfig struct {
 	ServerPubKeyFile           string
 	RunnerKeyFile              string
 	PrintPubkey                bool
+	Version                    bool
 	RotateKey                  bool
 	NoWorktree                 bool
 	ForceInjectHarnessSettings bool
@@ -143,6 +145,7 @@ func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&c.ServerPubKey, "server-pubkey", c.ServerPubKey, "the server's public key (hex, from <data-dir>/server-key.pub on the server host); when set, the runner refuses a server that cannot prove it holds the matching private key, and agents inherit it (env: HARNESS_SERVER_PUBKEY)")
 	fs.StringVar(&c.ServerPubKeyFile, "server-pubkey-file", c.ServerPubKeyFile, "path to a file holding --server-pubkey (env: HARNESS_SERVER_PUBKEY_FILE)")
 	fs.StringVar(&c.RunnerKeyFile, "runner-key-file", c.RunnerKeyFile, "this runner's Ed25519 key, which the server must have enrolled (`harness-cli runner enroll`); created when absent (env: HARNESS_RUNNER_KEY_FILE; default <home>/.config/harness/runner-key, shared by every slot this user runs)")
+	fs.BoolVar(&c.Version, "version", c.Version, "print the commit this binary was built from (the same line `harness-cli version` prints) and exit; needs no other flag. A RUNNING runner reports its own in `harness-cli ls` as rev=")
 	fs.BoolVar(&c.PrintPubkey, "print-pubkey", c.PrintPubkey, "print this runner's public key (creating the key if absent) for `harness-cli runner enroll`, and exit; needs no other flag")
 	fs.BoolVar(&c.RotateKey, "rotate-key", c.RotateKey, "write a new key (the old one is kept as <key file>.prev), print its public key, and exit. Running runners keep the old key until restarted; enroll the new one first")
 	fs.BoolVar(&c.NoWorktree, "no-worktree", c.NoWorktree, "skip per-task git worktree creation; run agent processes directly in the bound repo path. Disables .claude/settings.json and .claude/skills/ injection by default (see --force-inject-harness-settings).")
@@ -360,6 +363,10 @@ func main() {
 	cfg := newMainConfig()
 	cfg.bindFlags(fs)
 	flag.Parse()
+	if cfg.Version {
+		fmt.Println(buildinfo.Read().Line("agent-runner"))
+		return
+	}
 	// Resolved before the scrub, which removes HARNESS_RUNNER_KEY_FILE.
 	runnerKeyPath, err := resolveRunnerKeyPath(cfg.RunnerKeyFile)
 	if err != nil {

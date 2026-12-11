@@ -875,12 +875,16 @@ test("tree node repo label: repo basename for tasks, credential name for Credent
 // runner. The model is what the row shows; the DOM is a projection of it.
 test("a runner row: agents as a list, roots one per line, load and status", () => {
   eq(page.runnerRowModel({
-    status: "Busy", hostname: "host1", goos: "linux", tasks: 8, maxTasks: 8,
+    status: "Busy", hostname: "host1", goos: "linux", rev: "0123456789ab+dirty",
+    revDetail: "0123456789abcdef0123456789abcdef01234567 DIRTY (the revision does not describe this binary)",
+    tasks: 8, maxTasks: 8,
     agentProfiles: ["claude", "codex"], skillsInjected: true, roots: ["/a", "/b"],
     id: "0123456789abcdef0123456789abcdef", cid: "ws:h:1-2", keyLabel: "gmk", link: "dial:3fa9c012",
     linkTarget: "wss://agent-1.example.com/ws", binding: "a1a1a1a1",
   }), {
-    status: "Busy", host: "host1", os: "linux", load: "8/8", full: true,
+    status: "Busy", host: "host1", os: "linux", rev: "0123456789ab+dirty",
+    revDetail: "0123456789abcdef0123456789abcdef01234567 DIRTY (the revision does not describe this binary)",
+    load: "8/8", full: true,
     agents: ["claude", "codex"], skills: true, roots: ["/a", "/b"],
     id: "01234567", cid: "ws:h:1-2", key: "gmk", link: "dial:3fa9c012",
     target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "",
@@ -897,8 +901,8 @@ test("a runner row carries its roots-file error, empty without one", () => {
 
 test("a runner row falls back where a runner reported nothing", () => {
   const legacy = page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 4, agentBin: "claude" });
-  eq([legacy.host, legacy.os, legacy.agents, legacy.roots, legacy.id, legacy.cid, legacy.full, legacy.key, legacy.link, legacy.target, legacy.binding],
-     ["-", "unknown", ["claude"], ["(any)"], "-", "-", false, "-", "-", "", "unbound"]);
+  eq([legacy.host, legacy.os, legacy.rev, legacy.revDetail, legacy.agents, legacy.roots, legacy.id, legacy.cid, legacy.full, legacy.key, legacy.link, legacy.target, legacy.binding],
+     ["-", "unknown", "-", "-", ["claude"], ["(any)"], "-", "-", false, "-", "-", "", "unbound"]);
   eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 4 }).agents, []);
 });
 

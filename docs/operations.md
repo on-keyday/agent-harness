@@ -39,6 +39,23 @@ scripts/runner.sh down    --as 2
 scripts/restart.sh agent-runner-2
 ```
 
+**Which build a runner runs.** A runner reports the commit its process was
+built from when it registers, and only a restart changes it — which ends the
+runner's agents, so check before restarting one: `ls` prints `rev=<12 hex>`
+(`+dirty` when the built tree had modified tracked files; `unstamped` for a
+binary built without VCS stamping; `unreported` for a runner older than the
+report, which therefore runs an older build than any that has it). `ls --json`:
+`build_reported`, `build_revision`, `build_dirty`. TUI: `build:` in the runner
+detail and a `Rev` column once the runner pane is 145 cells wide; WebUI:
+`rev=` on the runner row, `build` on the Runners card. On the host:
+`bin/agent-runner --version`. `scripts/land.py` says to restart the runner
+slots whenever a package `agent-runner` builds changed, including a
+regenerated `runner/protocol` whose new types the runner never calls: it cannot
+tell those apart (`restart_hints` says why). `rev=` says which slots run a build
+older than the landed commit; whether that commit changes what they do is still
+the lander's reading of the diff. A runner of this build against an older server is refused
+`no_identity` and retries until the server is updated: update the server first.
+
 Implementation notes: the `.sh` entry points are thin shims over the
 canonical cross-platform Python (`scripts/{runner,server,restart}.py`);
 `bootstrap.py` provisions `scripts/.venv` (psutil) on first call. pid /

@@ -313,6 +313,9 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	// and it decides real things — which shell an `ssh host cmd` reaches, which
 	// paths its roots are spelled in.
 	fmt.Fprintf(&sb, "os:            %s\n", cli.RunnerGOOSStr(r.Goos))
+	// The commit this runner PROCESS runs, in full: whether it already has a
+	// landed change, which only a restart (that ends its agents) changes.
+	fmt.Fprintf(&sb, "build:         %s\n", cli.RunnerRevisionDetail(r))
 	fmt.Fprintf(&sb, "key:           %s (%s)\n", string(r.KeyLabel), cli.KeyPrefix16(r.Key[:]))
 	// The tasks the key binds this runner to, in full (bound enrollment, C2);
 	// "unbound" is printed too: it is the widest answer, not an absence.

@@ -26,6 +26,16 @@ func TestRunnerHelloRoundTrip(t *testing.T) {
 	if !orig.SetAllowedRoots(wantRoots) {
 		t.Fatal("SetAllowedRoots returned false unexpectedly")
 	}
+	// version >= 2 carries a build; one with none set does not encode.
+	if _, err := orig.Append(nil); err == nil {
+		t.Fatal("a version-2+ hello with no build encoded")
+	}
+	var wantBuild RunnerBuild
+	wantBuild.SetRevision([]byte("0123456789abcdef0123456789abcdef01234567"))
+	wantBuild.SetDirty(true)
+	if !orig.SetBuild(wantBuild) {
+		t.Fatal("SetBuild returned false unexpectedly")
+	}
 
 	buf := orig.MustAppend(nil)
 
@@ -58,6 +68,9 @@ func TestRunnerHelloRoundTrip(t *testing.T) {
 	}
 	if !bytes.Equal(decoded.AllowedRoots[0].Path, root1.Path) {
 		t.Errorf("AllowedRoots[0].Path: got %q, want %q", decoded.AllowedRoots[0].Path, root1.Path)
+	}
+	if b := decoded.Build(); b == nil || !bytes.Equal(b.Revision, wantBuild.Revision) || !b.Dirty() {
+		t.Errorf("Build: got %+v, want %+v", b, wantBuild)
 	}
 }
 

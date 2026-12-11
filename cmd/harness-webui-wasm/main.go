@@ -1904,7 +1904,12 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"hostname": string(r.Hostname),
 					// Which platform a runner is decides real things — the shell
 					// an `ssh host cmd` reaches, how its roots are spelled.
-					"goos":       cli.RunnerGOOSStr(r.Goos),
+					"goos": cli.RunnerGOOSStr(r.Goos),
+					// The commit the runner process runs: rev is what ls
+					// prints as rev=, revDetail the full commit with what an
+					// unknown or dirty value means (cli.RunnerRevisionDetail).
+					"rev":        cli.RunnerRevisionStr(r, 12),
+					"revDetail":  cli.RunnerRevisionDetail(r),
 					"status":     r.Status.String(),
 					"tasks":      float64(r.ActiveTasksLen),
 					"maxTasks":   float64(r.MaxTasks),

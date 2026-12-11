@@ -313,10 +313,11 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
+			RunnerRevisionStr(r, 12),
 			len(r.ActiveTasks),
 			r.MaxTasks,
 			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
@@ -577,10 +578,11 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
+			RunnerRevisionStr(r, 12),
 			len(r.ActiveTasks),
 			r.MaxTasks,
 			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
@@ -632,11 +634,18 @@ const orphanMarker = "\u2020 orphan"
 // agents is the profile list (not the joined "+skills" display string) and
 // skills_injected is broken out as its own bool.
 type runnerJSON struct {
-	Id             string   `json:"id"`
-	Cid            string   `json:"cid"`
-	Status         string   `json:"status"`
-	Hostname       string   `json:"hostname"`
-	GOOS           string   `json:"goos"`
+	Id       string `json:"id"`
+	Cid      string `json:"cid"`
+	Status   string `json:"status"`
+	Hostname string `json:"hostname"`
+	GOOS     string `json:"goos"`
+	// BuildReported is whether the runner's hello carried its build at all
+	// (false: a runner older than the field). BuildRevision is the full
+	// commit, "" for a runner built without VCS stamping; BuildDirty is
+	// whether that tree had modified tracked files. Always present.
+	BuildReported  bool     `json:"build_reported"`
+	BuildRevision  string   `json:"build_revision"`
+	BuildDirty     bool     `json:"build_dirty"`
 	ActiveTasks    int      `json:"active_tasks"`
 	MaxTasks       uint16   `json:"max_tasks"`
 	Agents         []string `json:"agents"`
@@ -697,6 +706,59 @@ func RunnerCIDStr(cid protocol.ConnID) string {
 // rendering: blank would read as "this row does not report the OS", which is
 // the ambiguity every other field here was fixed to avoid. Printed always —
 // there is no runner without a platform.
+// RunnerRevisionStr is a runner row's rev= value: the first hexLen hex of the
+// commit its process was built from (ls rows: 12, the width land.py prints;
+// the TUI's Rev column: 8), "+dirty" when
+// that tree had modified tracked files. Never elided: "unstamped" is a runner
+// built without VCS stamping, and "unreported" one whose hello predates the
+// field -- which is itself older than every build that reports one.
+func RunnerRevisionStr(r protocol.RunnerInfo, hexLen int) string {
+	if !r.BuildReported() {
+		return "unreported"
+	}
+	rev := runnerBuildRevision(r)
+	if rev == "" {
+		return "unstamped"
+	}
+	if len(rev) > hexLen {
+		rev = rev[:hexLen]
+	}
+	if runnerBuildDirty(r) {
+		rev += "+dirty"
+	}
+	return rev
+}
+
+// RunnerRevisionDetail is the long form for a detail view: the full commit,
+// with what an unknown or dirty value means.
+func RunnerRevisionDetail(r protocol.RunnerInfo) string {
+	if !r.BuildReported() {
+		return "unreported (the runner predates reporting its build: older than any build that does)"
+	}
+	rev := runnerBuildRevision(r)
+	if rev == "" {
+		return "unknown (runner built without VCS stamping)"
+	}
+	if runnerBuildDirty(r) {
+		return rev + " DIRTY (the revision does not describe this binary)"
+	}
+	return rev
+}
+
+func runnerBuildRevision(r protocol.RunnerInfo) string {
+	if b := r.Build(); b != nil {
+		return string(b.Revision)
+	}
+	return ""
+}
+
+func runnerBuildDirty(r protocol.RunnerInfo) bool {
+	if b := r.Build(); b != nil {
+		return b.Dirty()
+	}
+	return false
+}
+
 func RunnerGOOSStr(goos []byte) string {
 	if len(goos) == 0 {
 		return "unknown"
@@ -907,6 +969,9 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			Status:         runnerStatusJSON(r.Status),
 			Hostname:       string(r.Hostname),
 			GOOS:           RunnerGOOSStr(r.Goos),
+			BuildReported:  r.BuildReported(),
+			BuildRevision:  runnerBuildRevision(r),
+			BuildDirty:     runnerBuildDirty(r),
 			ActiveTasks:    len(r.ActiveTasks),
 			MaxTasks:       r.MaxTasks,
 			Agents:         agentProfileNames(r.AgentProfiles, string(r.AgentBin)),

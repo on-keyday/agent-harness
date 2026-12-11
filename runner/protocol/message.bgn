@@ -191,6 +191,28 @@ format RunnerHello:
         root_modes :[allowed_roots_len]TaskWorkMode
     if body_streamed == 1:
         body_stream_id :u64
+    # Appended after body_stream_id, gated on version because the flag byte
+    # above has no reserved bit left. A runner from before it sends version 1
+    # and a new server registers it with no build (roots-file spec D5, the
+    # standing rule for this path); a server from before it decodes exactly
+    # and refuses a version-2 hello no_identity, which the runner retries
+    # until the server is updated -- so the server is updated first.
+    if version >= 2:
+        build :RunnerBuild
+
+# RunnerBuild is which commit a runner PROCESS was built from, as
+# buildinfo.Read() reports it (the same reader as WhoAmIResponse's
+# server_revision). Fixed for the life of the process: a runner restart is the
+# only way it changes, which is the question it answers -- whether a slot
+# already runs a landed change. revision is the full 40-hex commit; EMPTY is a
+# real answer (built without VCS stamping, e.g. scripts/wire-skew-check.sh)
+# and a renderer prints an explicit unknown for it. dirty: the built tree had
+# modified tracked files, so the revision does not describe the binary.
+format RunnerBuild:
+    revision_len :u8
+    revision :[revision_len]u8
+    dirty :u1
+    reserved :u7
 
 # RunnerHelloBody is what a hello with body_streamed carries on its stream:
 # every list whose length the runner's configuration decides. held.hold_id is
@@ -1330,7 +1352,12 @@ format RunnerInfo:
     # 1 = roots_file_error follows root_modes: the runner's last reread of its
     # roots file failed, and why (roots-reload spec R4).
     roots_file_error_present :u1
-    reserved :u5
+    # 1 = build follows roots_file_error: the runner's hello carried a
+    # RunnerBuild (RunnerHello.version >= 2). 0 = a runner from before it,
+    # which a client shows as unreported -- not the same answer as an empty
+    # revision, which is a runner built without VCS stamping.
+    build_reported :u1
+    reserved :u4
     # named agent profiles this runner can launch a session under (mirrors
     # RunnerHello.agent_profiles). Echoed by the server.
     agent_profiles_len :u8
@@ -1360,6 +1387,8 @@ format RunnerInfo:
     if roots_file_error_present == 1:
         roots_file_error_len :u16
         roots_file_error :[roots_file_error_len]u8
+    if build_reported == 1:
+        build :RunnerBuild
 
 enum RunnerLink:
     :u8

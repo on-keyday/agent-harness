@@ -203,6 +203,15 @@ class RestartHintsTest(unittest.TestCase):
     def test_a_dependency_bump_needs_both(self) -> None:
         self.assertEqual(len(self.hints(["go.mod"])), 2)
 
+    def test_a_test_file_is_in_no_binary(self) -> None:
+        self.assertEqual(self.hints(["runner/protocol/message_test.go", "server/x_test.go"]), [])
+
+    def test_the_runner_hint_keeps_its_prefix(self) -> None:
+        # scripts/server.py matches it by prefix.
+        h = self.hints(["runner/x.go"])
+        self.assertEqual(len(h), 1, h)
+        self.assertTrue(h[0].startswith("restart the runner"), h)
+
     def test_unknown_deps_say_so(self) -> None:
         h = land.restart_hints(["server/a.go"], self.M, None, None)
         self.assertTrue(h and "could not" in h[0], h)

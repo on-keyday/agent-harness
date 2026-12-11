@@ -90,6 +90,11 @@ func TestPskAuthRequestRunnerRoleRoundTrip(t *testing.T) {
 	root.SetPath([]byte("/srv/repos/proj"))
 	rh.SetAllowedRoots([]AllowedRoot{root})
 	rh.SetAgentBin([]byte("claude"))
+	var build RunnerBuild // version >= 2 carries one
+	build.SetRevision([]byte("0123456789abcdef0123456789abcdef01234567"))
+	if !rh.SetBuild(build) {
+		t.Fatal("SetBuild returned false")
+	}
 
 	auth := RunnerAuth{Hello: rh}
 	for i := range auth.Key {

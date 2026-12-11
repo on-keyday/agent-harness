@@ -87,8 +87,14 @@ func TestRunnerTableLinkColumnAtItsThreshold(t *testing.T) {
 			if cols[at].Width < len("dial:3fa9c012") {
 				t.Errorf("w=%d: Link column %d cells, the widest value needs %d", w, cols[at].Width, len("dial:3fa9c012"))
 			}
-			if cols[at+1].Title != "Roots" {
-				t.Errorf("w=%d: Link sits before %q, want Roots", w, cols[at+1].Title)
+			// Roots stays the flex column after it; Rev joins between them
+			// from revColumnMinWidth.
+			next := cols[at+1].Title
+			if next == "Rev" {
+				next = cols[at+2].Title
+			}
+			if next != "Roots" {
+				t.Errorf("w=%d: Link sits before %q, want Roots (or Rev, then Roots)", w, cols[at+1].Title)
 			}
 		}
 	}

@@ -2828,6 +2828,10 @@ func toRunnerInfo(r RunnerEntry) protocol.RunnerInfo {
 		info.SetRootsFileErrorPresent(true)
 		info.SetRootsFileError([]byte(r.RootsFileError))
 	}
+	if r.Build != nil {
+		info.SetBuildReported(true)
+		info.SetBuild(*r.Build)
+	}
 
 	// Populate ActiveTasks.
 	activeTasks := make([]protocol.ActiveTaskRef, 0, len(r.ActiveTasks))

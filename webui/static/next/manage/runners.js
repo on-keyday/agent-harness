@@ -79,6 +79,7 @@ function RunnerCard({ r, tasks, onLog }) {
     ${m.rootsFileError ? html`<p class="manage-warn">roots file: not reread — ${m.rootsFileError}</p>` : null}
     <dl class="manage-kv">
       <dt>id</dt><dd><code>${m.id}…</code></dd>
+      <dt>build</dt><dd><code>${m.revDetail}</code></dd>
       <dt>key</dt><dd>${m.key}</dd>
       <dt>binding</dt><dd>${m.binding}</dd>
       <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}</dd>

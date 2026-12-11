@@ -4958,3 +4958,23 @@ missed:  none by the walk. Found by building the TUI rows, not by an item: a
          and re-sends it flattened. The body row had shipped that way; nothing
          in 22 ("prefill from raw values") asks whether the control can HOLD
          the raw value it is filled with.
+
+### 2026-12-12 — a runner's build revision (issue 775b6457: `RunnerHello.build` behind `version >= 2`, `RunnerInfo.build_reported` + `build`, `agent-runner --version`)
+
+1–39 walked after the code, for a new runner field; no option, no verb on the
+operator grammar. S1–S6 did not fire (no agent argv or env change).
+done:    11 (both `ls` row renderers, `rev=<12 hex>`), 12 (`build_reported` /
+         `build_revision` / `build_dirty`, never omitempty), 18 (`build:` full
+         commit), 18a (`Rev` column from 145 cells, measured; the Link test's
+         "Link sits before Roots" now admits Rev between), 23 (`rev` /
+         `revDetail`; no raw value: nothing re-parses it), 24 (a streamed hello
+         keeps the build inline; a roots reread carries none: fixed per
+         process), 25 (presence is the version gate on the hello and a bit on
+         RunnerInfo: unreported ≠ unstamped), 27 / 28a (one builder,
+         `buildRunnerHello`), 31 (`unreported` / `unstamped` spelled out), 32
+         (`cli.RunnerRevisionStr` / `RunnerRevisionDetail` render for all three
+         UIs), 34 (`runnerColsFor` + `rebuild`), 35 (docs/operations.md).
+omitted: 13 (`whoami` describes the caller; a runner's build is a runner field,
+         which `ls` shows under runner_view), 19 (the runner selects in both
+         WebUIs pick a host; a build does not choose one).
+missed:  —

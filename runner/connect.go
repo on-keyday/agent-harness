@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/hostlog"
 	"github.com/on-keyday/agent-harness/iplink"
@@ -626,11 +627,27 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	return h, nil
 }
 
+// runnerBuild is the hello's RunnerBuild for a stamp. A revision longer than
+// the u8 length (never, for a git hash) is cut rather than failing the hello.
+func runnerBuild(s buildinfo.Stamp) protocol.RunnerBuild {
+	var b protocol.RunnerBuild
+	rev := s.Revision
+	if len(rev) > 255 {
+		rev = rev[:255]
+	}
+	b.SetRevision([]byte(rev))
+	b.SetDirty(s.Modified)
+	return b
+}
+
 // buildRunnerHello constructs the RunnerHello from the given Config, identical
 // to the message previously sent in OnConnect. It is now embedded in the merged
 // PskAuthRequest so the server can register the runner in one round-trip.
 func buildRunnerHello(cfg Config) protocol.RunnerHello {
-	hh := protocol.RunnerHello{Version: 1, RunnerId: cfg.RunnerID}
+	// Version 2 carries build: which commit this process runs, so whether a
+	// slot already runs a landed change is read from `ls`, not from the host.
+	hh := protocol.RunnerHello{Version: 2, RunnerId: cfg.RunnerID}
+	hh.SetBuild(runnerBuild(buildinfo.Read()))
 	// What this process is still holding from a previous server's shutdown.
 	// Empty for every ordinary reconnect. It rides the hello so the server can
 	// register and re-adopt in one step, rather than holding a window open

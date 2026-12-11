@@ -23,9 +23,8 @@ import (
 // question through `whoami`. Two copies of "how do you read vcs.revision" is
 // one too many, and the second would have been the stale one.
 
-// writeVersion renders the stamp. The human line leads with the revision
-// because that is the field you compare against a repo you can see; "dirty"
-// is called out because an uncommitted build has no comparable revision.
+// writeVersion renders the stamp (the human line is buildinfo.Stamp.Line,
+// shared with `agent-runner --version`).
 func writeVersion(w io.Writer, asJSON bool) error {
 	s := buildinfo.Read()
 	if asJSON {
@@ -33,18 +32,6 @@ func writeVersion(w io.Writer, asJSON bool) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(s)
 	}
-	rev := s.Revision
-	if rev == "" {
-		rev = "unknown (built without VCS stamping)"
-	}
-	state := "clean"
-	if s.Modified {
-		state = "DIRTY (uncommitted changes; revision does not describe this binary)"
-	}
-	if s.Time == "" {
-		_, err := fmt.Fprintf(w, "harness-cli %s  %s\n", rev, state)
-		return err
-	}
-	_, err := fmt.Fprintf(w, "harness-cli %s  committed %s  %s\n", rev, s.Time, state)
+	_, err := fmt.Fprintln(w, s.Line("harness-cli"))
 	return err
 }

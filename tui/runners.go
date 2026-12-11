@@ -59,6 +59,15 @@ const keyColumnMinWidth = 100
 // width (one table at a time), so this is a terminal of about 131 cells.
 const linkColumnMinWidth = 129
 
+// revColumnMinWidth is where the Rev column joins: the commit the runner
+// process was built from (cli.RunnerRevisionStr, 8 hex), the question being
+// which slots still need a restart for a landed change. Before Roots, after
+// Link. Its widest value is <8 hex>+dirty (14 cells). 145 is where
+// fitColumns first hands it 14 while Link keeps its 13 — measured, pinned by
+// TestRunnerTableRevColumnAtItsThreshold. Below it the full commit is in the
+// detail popup.
+const revColumnMinWidth = 145
+
 // runnerColsFor is the column set for a panel of the given width. One function
 // so NewRunners, SetSize and the row builder cannot disagree about how many
 // cells a row has: bubbles indexes row[i] per COLUMN and panics on a mismatch,
@@ -78,6 +87,10 @@ func runnerColsFor(width int) []table.Column {
 	if width >= linkColumnMinWidth {
 		roots := cols[len(cols)-1]
 		cols = append(cols[:len(cols)-1:len(cols)-1], table.Column{Title: "Link", Width: 13}, roots)
+	}
+	if width >= revColumnMinWidth {
+		roots := cols[len(cols)-1]
+		cols = append(cols[:len(cols)-1:len(cols)-1], table.Column{Title: "Rev", Width: 14}, roots)
 	}
 	if width < idColumnMinWidth {
 		return cols
@@ -100,6 +113,9 @@ func (m *RunnersModel) showsKey() bool { return m.width >= keyColumnMinWidth }
 
 // showsLink reports whether the current column set includes Link.
 func (m *RunnersModel) showsLink() bool { return m.width >= linkColumnMinWidth }
+
+// showsRev reports whether the current column set includes Rev.
+func (m *RunnersModel) showsRev() bool { return m.width >= revColumnMinWidth }
 
 func NewRunners() RunnersModel {
 	cols := runnerColsFor(0)
@@ -191,6 +207,9 @@ func (m *RunnersModel) rebuild() {
 		}
 		if m.showsLink() {
 			row = append(row, cli.RunnerLinkStr(r))
+		}
+		if m.showsRev() {
+			row = append(row, cli.RunnerRevisionStr(r, 8))
 		}
 		row = append(row, runnerRootsCell(r))
 		rows = append(rows, row)
