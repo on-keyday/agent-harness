@@ -9,9 +9,17 @@
 // composition from an empty textarea, wherever the caret is.
 export const IME_CLEAR_AFTER_MS = 60;
 
-export function keepImeTextareaEmpty(term) {
+// Suspected, not proven: a phone's keyboard keeps the word being typed as one
+// composition and tracks the text it put in the textarea, so emptying it behind
+// its back may make it re-send or split what it had (seen on a phone: the first
+// letter of a romaji word left as latin). The pile-up above was measured on a
+// desktop; where the primary pointer is coarse the textarea is left alone.
+export const isTouchPrimary = (env = globalThis) =>
+  !!(env.matchMedia && env.matchMedia("(pointer: coarse)").matches);
+
+export function keepImeTextareaEmpty(term, env = globalThis) {
   const ta = term && term.textarea;
-  if (!ta) return;
+  if (!ta || isTouchPrimary(env)) return;
   ta.addEventListener("compositionend", () => {
     setTimeout(() => {
       // Not while a new composition has started in the meantime.

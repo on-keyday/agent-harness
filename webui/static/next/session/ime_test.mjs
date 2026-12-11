@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepImeTextareaEmpty, IME_CLEAR_AFTER_MS } from "./ime.js";
+import { keepImeTextareaEmpty, isTouchPrimary, IME_CLEAR_AFTER_MS } from "./ime.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -31,4 +31,20 @@ test("a composition that started again is left alone", async () => {
 test("a terminal that is not open yet is ignored", () => {
   keepImeTextareaEmpty({});
   keepImeTextareaEmpty(null);
+});
+
+test("on a touch-primary device the textarea is left to the phone's keyboard", async () => {
+  const coarse = { matchMedia: (q) => ({ matches: q === "(pointer: coarse)" }) };
+  const fine = { matchMedia: () => ({ matches: false }) };
+  assert.equal(isTouchPrimary(coarse), true);
+  assert.equal(isTouchPrimary(fine), false);
+  assert.equal(isTouchPrimary({}), false, "no matchMedia: not touch");
+  const ta = new EventTarget();
+  ta.value = "";
+  keepImeTextareaEmpty({ textarea: ta }, coarse);
+  ta.dispatchEvent(new Event("compositionstart"));
+  ta.value = "知";
+  ta.dispatchEvent(new Event("compositionend"));
+  await wait(IME_CLEAR_AFTER_MS + 40);
+  assert.equal(ta.value, "知", "not emptied");
 });
