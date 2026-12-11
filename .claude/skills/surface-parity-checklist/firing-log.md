@@ -4977,4 +4977,17 @@ done:    11 (both `ls` row renderers, `rev=<12 hex>`), 12 (`build_reported` /
 omitted: 13 (`whoami` describes the caller; a runner's build is a runner field,
          which `ls` shows under runner_view), 19 (the runner selects in both
          WebUIs pick a host; a build does not choose one).
+
+### 2026-12-12 — a decision's task shows its own issue with no bit (issue 6de720e0: IssueShow defers `ClauseIssueRead`, `Principal.OwnIssue`)
+
+1–39 walked after the code, for an authorization rule on an existing verb; no
+option, field, wire or display change. S1–S6 did not fire.
+done:    15 (`issue_edit`'s catalog line names the exception), 24 (show's two
+         paths written down: the own issue with no bit and no scope, any other
+         through the bit and its reach; a held bit never narrows the own issue),
+         35 (`docs/issues.md`), 36 (supervising-workers' issue paragraph, embed
+         + both mirrors; the worker itself learns it from the decision prompt,
+         D14's template), 37 (Amendment 11 + D7), 39 (the decision line by
+         line: show own w/o bit, others refused and still recorded, reach from
+         the task row, the three requested tests).
 missed:  —

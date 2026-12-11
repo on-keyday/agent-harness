@@ -1,0 +1,128 @@
+package server
+
+import (
+	"testing"
+	"time"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+// A task started or resumed by an issue decision shows the issue its task row
+// names with no bit and through no scope; any other issue still needs
+// issue_edit or issue_decide, and that refusal is still a caps request.
+
+// linkTask records task as started (or resumed, when appended to existing
+// TaskIDs) by issue id's decision, which is what the task row's issue_id reads.
+func (e *issueEnv) linkTask(t *testing.T, id string, tasks ...string) {
+	t.Helper()
+	if err := e.store.Update(id, func(i *Issue) error {
+		i.State, i.TaskIDs = protocol.IssueState_Running, append(i.TaskIDs, tasks...)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *issueEnv) showDenied(t *testing.T, conn *fakeConn, id string) *protocol.PermissionDeniedResponse {
+	t.Helper()
+	resp := e.byID(t, conn, protocol.TaskControlKind_IssueShow, id)
+	if resp.Kind != protocol.TaskControlKind_PermissionDenied {
+		return nil
+	}
+	return resp.PermissionDenied()
+}
+
+func TestIssueShowOwnIssueNeedsNoBit(t *testing.T) {
+	e := newCapsReqEnv(t)
+	own := e.seedIssue(t, "mine", "") // operator-filed: no task scope reaches it
+	other := e.seedIssue(t, "not mine", "")
+	conn, task := e.agent(t, 0, "")
+	e.linkTask(t, own, task)
+
+	r := issueResp(t, e.byID(t, conn, protocol.TaskControlKind_IssueShow, own))
+	if r.Status != protocol.IssueStatus_Ok {
+		t.Fatalf("show of the task's own issue: %v", r.Status)
+	}
+	var d protocol.IssueDetail
+	conn.streamBody(t, r.StreamId, &d)
+	if issueHex(d.Row.Id) != own || string(d.Body) != "body" {
+		t.Errorf("detail = %+v", d.Row)
+	}
+	if p := e.h.CapsRequests.Pending(task); p != 0 {
+		t.Errorf("the own-issue show was recorded as a caps request: %#x", uint64(p))
+	}
+
+	// Another issue: refused naming issue_edit, and recorded, as before.
+	pd := e.showDenied(t, conn, other)
+	if pd == nil || pd.RequiredCap != protocol.Capability_IssueEdit || pd.RecordedCap != protocol.Capability_IssueEdit {
+		t.Fatalf("show of another issue: %+v, want permission_denied issue_edit recorded", pd)
+	}
+	if p := e.h.CapsRequests.Pending(task); p != protocol.Capability_IssueEdit {
+		t.Errorf("pending = %#x, want issue_edit", uint64(p))
+	}
+	// Nor does the own issue open ls.
+	resp := e.send(t, conn, protocol.TaskControlKind_IssueList, func(r *protocol.TaskControlRequest) {
+		r.SetIssueList(protocol.IssueListRequest{})
+	}, nil)
+	if resp.Kind != protocol.TaskControlKind_PermissionDenied {
+		t.Errorf("ls without a bit: %v, want permission_denied", resp.Kind)
+	}
+}
+
+func TestIssueShowRefusedToATaskNoDecisionStarted(t *testing.T) {
+	e := newCapsReqEnv(t)
+	id := e.seedIssue(t, "t", "")
+	conn, task := e.agent(t, 0, "")
+	_, startedID := e.agent(t, 0, "")
+	e.linkTask(t, id, startedID)
+	if pd := e.showDenied(t, conn, id); pd == nil || pd.RequiredCap != protocol.Capability_IssueEdit {
+		t.Fatalf("show by a task no decision started: %+v, want permission_denied issue_edit", pd)
+	}
+	if p := e.h.CapsRequests.Pending(task); p != protocol.Capability_IssueEdit {
+		t.Errorf("pending = %#x, want issue_edit", uint64(p))
+	}
+}
+
+// A task resumed by a second decision reads the issue its row now names.
+func TestIssueShowResumedTaskReadsTheIssueItsRowNames(t *testing.T) {
+	e := newCapsReqEnv(t)
+	first := e.seedIssue(t, "first", "")
+	// The row names, among the issues whose newest entry the task is, the one
+	// created last (IssueStore.TaskIssueIDs).
+	added, err := e.store.Add(Issue{Title: "second", Body: "body", Repo: "/r", Agent: "claude", CreatedAt: issueNow.Add(time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := added.ID
+	conn, task := e.agent(t, 0, "")
+	e.linkTask(t, first, task)
+	e.linkTask(t, second, task)
+	if row, _ := e.store.IssueOfTask(task); row != second {
+		t.Fatalf("the row names %s, want the second issue", row)
+	}
+	if r := issueResp(t, e.byID(t, conn, protocol.TaskControlKind_IssueShow, second)); r.Status != protocol.IssueStatus_Ok {
+		t.Fatalf("show of the resuming issue: %v", r.Status)
+	}
+	if pd := e.showDenied(t, conn, first); pd == nil {
+		t.Fatal("the issue the row no longer names was shown without a bit")
+	}
+}
+
+// Holding an issue bit adds the own issue to the bit's reach; it never takes
+// it away. An operator-filed issue is outside every subtree scope.
+func TestIssueShowOwnIssueWithABitOutsideItsReach(t *testing.T) {
+	e := newCapsReqEnv(t)
+	own := e.seedIssue(t, "mine", "")
+	other := e.seedIssue(t, "not mine", "")
+	conn, task := e.agent(t, issueEditBit, "")
+	e.linkTask(t, own, task)
+	if r := issueResp(t, e.byID(t, conn, protocol.TaskControlKind_IssueShow, own)); r.Status != protocol.IssueStatus_Ok {
+		t.Fatalf("own issue with issue_edit: %v", r.Status)
+	}
+	if r := issueResp(t, e.byID(t, conn, protocol.TaskControlKind_IssueShow, other)); r.Status != protocol.IssueStatus_NoSuchIssue {
+		t.Fatalf("an out-of-reach issue with issue_edit: %v, want no_such_issue", r.Status)
+	}
+	if p := e.h.CapsRequests.Pending(task); p != 0 {
+		t.Errorf("pending = %#x, want none", uint64(p))
+	}
+}

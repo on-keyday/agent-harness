@@ -36,6 +36,7 @@ type fakeFacts struct {
 
 	recordDefault bool
 	schedules     map[string]StoredSchedule
+	issues        map[string]string // task hex → the issue its row names
 	board         fakeBoard
 	rf            fakeRunnerFacts
 }
@@ -55,6 +56,11 @@ func (f *fakeFacts) RecordDefault() bool { return f.recordDefault }
 func (f *fakeFacts) Schedule(id string) (StoredSchedule, bool) {
 	s, ok := f.schedules[id]
 	return s, ok
+}
+
+func (f *fakeFacts) IssueOfTask(taskHex string) (string, bool) {
+	i, ok := f.issues[taskHex]
+	return i, ok
 }
 
 func (f *fakeFacts) ForwardOf(id uint64) (ForwardFacts, bool) {

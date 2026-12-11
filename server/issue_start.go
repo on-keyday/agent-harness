@@ -638,6 +638,9 @@ func issuePrompt(i Issue, d IssueDecision) string {
 		b.WriteString(d.Text + "\n")
 	}
 	b.WriteString("\nCarry out that decision in the repository above.\n")
+	// The prompt carries one proposal at most and no history; the rest is the
+	// issue's, which this task may show with no bit (gate.Principal.OwnIssue).
+	fmt.Fprintf(&b, "The whole issue (every proposal, the history) is `harness-cli issue show %s`, which this task may run without any capability.\n", i.ID)
 	b.WriteString("\n" + issueDeliverySection(d.Deliver) + "\n")
 	return b.String()
 }

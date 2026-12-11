@@ -50,6 +50,9 @@ type Facts interface {
 	// Schedule: a stored schedule's grant, record flag and bound task ("" when
 	// it is not bound).
 	Schedule(id string) (StoredSchedule, bool)
+	// IssueOfTask: the issue whose decision started or resumed the task, as
+	// the task row's issue_id names it; false for none (or no issue store).
+	IssueOfTask(taskHex string) (issueHex string, ok bool)
 
 	// The board's reach decisions, agentboard's own: for the board state the
 	// agent connection cid holds (false when it holds none), or for a task

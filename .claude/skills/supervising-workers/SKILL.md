@@ -851,7 +851,9 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
   `issue_decide` only; `decide --task <ended task>` resumes that task instead of
   creating one and needs `resume`). The started task holds only what you grant with
   `session new`'s authority flags, bounded by your own, and the decision
-  records you as its decider.
+  records you as its decider. It needs no issue bit to read its own issue:
+  a task a decision started or resumed may `issue show` that issue (only that
+  one), and its prompt says so.
 - **`issue decide --deliver commit|land|none`** (default `commit`) tells the
   started task what to leave behind, in its prompt. For `commit` and `land`, a
   task that ends succeeded with uncommitted changes in its worktree closes the

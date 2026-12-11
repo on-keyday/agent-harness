@@ -1485,7 +1485,7 @@ func (h *TaskHandler) serveSchedule(c *call) {
 
 // serveIssue serves the nine issue verbs.
 func (h *TaskHandler) serveIssue(c *call) {
-	h.handleIssue(callerOf(c), c.Conn(), c.Req())
+	h.handleIssue(c)
 }
 
 // serveCredentialIssue serves CredentialIssue.

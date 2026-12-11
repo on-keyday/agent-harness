@@ -20,7 +20,10 @@ import (
 //
 // The central gate (authority.RequestNeed) has already checked the bits: the
 // filer's verbs need issue_edit, decide needs issue_decide and spawn, ls and
-// show need either issue bit. What is left here is reach (D21, revised): an
+// stats need either issue bit. Show's bit is checked here (the route defers
+// ClauseIssueRead), because a task started or resumed by a decision shows the
+// issue it was started for with no bit (gate.Principal.OwnIssue); any other
+// issue needs either issue bit. What is left here is reach (D21, revised): an
 // issue is reached through its filer in the bit's task scope, and seen through
 // the visibility rank too (gate/issue_reach.go). The default scope is the
 // caller's subtree; the operator reaches every issue. An issue out of reach
@@ -68,7 +71,8 @@ func (o *IssueOps) ready() bool { return o.Ready == nil || o.Ready() }
 
 // handleIssue dispatches the ten kinds. The kinds that carry a body read it
 // from its payload stream off the receive loop, as a schedule's prompt is read.
-func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.TaskControlRequest) {
+func (h *TaskHandler) handleIssue(c *call) {
+	who, conn, req := callerOf(c), c.Conn(), c.Req()
 	kind := req.Header.Kind
 	deny := func(c protocol.Capability) {
 		h.denyTaskControl(conn, kind, req.Header.RequestId, c)
@@ -196,12 +200,31 @@ func (h *TaskHandler) handleIssue(who caller, conn ConnHandle, req *protocol.Tas
 			empty()
 			return
 		}
-		detail, refusal := h.issueDetail(who, r.Id)
+		id := r.Id
+		// The clause the route defers: the issue the caller's task was started
+		// or resumed for is shown with no bit and through no scope; any other
+		// needs either issue bit (a refusal is recorded as a caps request, as
+		// the gate's are), then the bit's reach.
+		var reach func(Issue) bool
+		if own, ok := who.OwnIssue(); ok && own == issueHexOf(id) {
+			reach = func(Issue) bool { return true }
+		} else {
+			switch _, v := gate.RequireClause[gate.IssueReadClause](c, ""); v.Kind {
+			case gate.Allowed:
+			case gate.Denied:
+				deny(v.Report)
+				return
+			default:
+				send(issueRefusal(protocol.IssueStatus_NoSuchIssue, ""))
+				return
+			}
+			reach = h.issueReadReacher(who)
+		}
+		detail, refusal := h.issueDetailIn(reach, id)
 		if refusal != nil {
 			send(*refusal)
 			return
 		}
-		id := r.Id
 		respondWithBody(conn, "issue detail", detail, func(streamID uint64) {
 			send(protocol.IssueResponse{Status: protocol.IssueStatus_Ok, StreamId: streamID, Id: id, IssueState: detail.Row.IssueState})
 		})
@@ -813,7 +836,13 @@ func (h *TaskHandler) issueListBody(who caller) protocol.IssueListBody {
 }
 
 func (h *TaskHandler) issueDetail(who caller, id protocol.IssueID) (*protocol.IssueDetail, *protocol.IssueResponse) {
-	i, refusal := h.issueFor(id, h.issueReadReacher(who))
+	return h.issueDetailIn(h.issueReadReacher(who), id)
+}
+
+// issueDetailIn is issueDetail through reach: the bit's (issueReadReacher), or
+// every issue for the one a task was started for (handleIssue's show).
+func (h *TaskHandler) issueDetailIn(reach func(Issue) bool, id protocol.IssueID) (*protocol.IssueDetail, *protocol.IssueResponse) {
+	i, refusal := h.issueFor(id, reach)
 	if refusal != nil {
 		return nil, refusal
 	}

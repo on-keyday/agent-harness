@@ -131,6 +131,15 @@ func (f gateFacts) Schedule(id string) (gate.StoredSchedule, bool) {
 	return gate.StoredSchedule{Grant: sc.Grant, Record: sc.Run.Record, BoundTask: bound, Creator: sc.Creator}, true
 }
 
+// IssueOfTask is the issue a decision started or resumed the task for, as
+// the task listing's issue column names it.
+func (f gateFacts) IssueOfTask(taskHex string) (string, bool) {
+	if f.h.Issues == nil || f.h.Issues.Store == nil {
+		return "", false
+	}
+	return f.h.Issues.Store.IssueOfTask(taskHex)
+}
+
 // identityEntry is a recorded identity and the generation of the connection
 // that recorded it.
 type identityEntry struct {

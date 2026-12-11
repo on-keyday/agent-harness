@@ -479,6 +479,7 @@ func TestIssuePromptTemplate(t *testing.T) {
 		"and say why\n" +
 		"\n" +
 		"Carry out that decision in the repository above.\n" +
+		"The whole issue (every proposal, the history) is `harness-cli issue show " + id + "`, which this task may run without any capability.\n" +
 		"\n" +
 		"Delivery: commit. Commit your work on the branch your working tree is on and leave no uncommitted changes. " +
 		"Do not land it on the main branch. When you end, the server checks your working tree: uncommitted changes " +

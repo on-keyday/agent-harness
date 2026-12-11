@@ -227,8 +227,12 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 		protocol.TaskControlKind_IssueReopen:  {Target: gate.Lookup(), Handle: h.serveIssue},
 		protocol.TaskControlKind_IssueRm:      {Target: gate.Lookup(), Handle: h.serveIssue},
 		protocol.TaskControlKind_IssueList:    {Target: gate.Listing(), Handle: h.serveIssue},
-		protocol.TaskControlKind_IssueShow:    {Target: gate.Listing(), Handle: h.serveIssue},
-		protocol.TaskControlKind_IssueStats:   {Target: gate.Listing(), Handle: h.serveIssue},
+		// Show defers its bit: the issue a decision started the caller for
+		// needs none (gate.Principal.OwnIssue, checked in handleIssue).
+		protocol.TaskControlKind_IssueShow: {Target: gate.Listing(),
+			Deferred: []authority.ClauseID{authority.ClauseIssueRead},
+			Handle:   h.serveIssue},
+		protocol.TaskControlKind_IssueStats: {Target: gate.Listing(), Handle: h.serveIssue},
 		// Caps requests: a task's own entries, a listing filtered by D8, and a
 		// decision whose reach is the caps set's (RequireRegrant, in the handler).
 		protocol.TaskControlKind_CapsRequest:       {Target: gate.Own(), Handle: h.serveCapsRequest},

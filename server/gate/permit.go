@@ -87,6 +87,7 @@ type (
 	RecordSwitchClause   struct{}
 	ScheduleSpawnClause  struct{}
 	ScheduleResumeClause struct{}
+	IssueReadClause      struct{}
 )
 
 // ClauseMarker is a deferred clause's marker. Its method is unexported, so
@@ -99,12 +100,13 @@ func (RecordKeepClause) clauseID() authority.ClauseID     { return authority.Cla
 func (RecordSwitchClause) clauseID() authority.ClauseID   { return authority.ClauseRecordSwitch }
 func (ScheduleSpawnClause) clauseID() authority.ClauseID  { return authority.ClauseScheduleSpawn }
 func (ScheduleResumeClause) clauseID() authority.ClauseID { return authority.ClauseScheduleResume }
+func (IssueReadClause) clauseID() authority.ClauseID      { return authority.ClauseIssueRead }
 
 // HasClauseMarker reports whether a deferred clause has a marker, so a route
 // cannot defer a clause no permit discharges (G5).
 func HasClauseMarker(id authority.ClauseID) bool {
 	for _, m := range []ClauseMarker{ControlSeatClause{}, RecordOnClause{}, RecordKeepClause{},
-		RecordSwitchClause{}, ScheduleSpawnClause{}, ScheduleResumeClause{}} {
+		RecordSwitchClause{}, ScheduleSpawnClause{}, ScheduleResumeClause{}, IssueReadClause{}} {
 		if m.clauseID() == id {
 			return true
 		}

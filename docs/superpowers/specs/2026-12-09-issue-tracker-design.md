@@ -100,7 +100,7 @@ reverse. The operator has not yet seen the rows marked Claude.
 | D4 | Persistence: `<data-dir>/issues.json`, rewritten whole and atomically, `version: 1`, outside the WAL; the server refuses to start on a file it cannot parse; without `--data-dir` issues are memory-only with a logged warning. Same as schedules (F1). | Claude |
 | D5 | States: `open` → `running` → `closed`. `closed` carries a reason: `task_succeeded`, `task_failed`, `task_cancelled`, `dropped` (operator closed it without starting anything). `closed` → `open` is a reopen. ledger's `theirs` and `mine` are not carried (Non-goals). | Claude |
 | D6 | Capabilities, two new appended bits: **`issue_edit`** = `0x800000000` (file, edit, add a proposal, close, reopen, rm) and **`issue_decide`** = `0x1000000000` (decide = start a task). `Capability_All` widens to `0x1fffffffff` (37 bits, under 53). *Amended 2026-12-09 at the sync to `341c7e2b`: the first draft named `0x400000000` and `0x800000000`, but upstream took `0x400000000` for `worktree_mode`; the bits are the next two free ones, the decision is otherwise unchanged.* Neither implies the other. Reason: a watcher reads untrusted text and needs `issue_edit` only; a bit that starts tasks must be separate (F5). | Claude |
-| D7 | `issue decide` additionally needs `spawn` (it creates a task, as `schedule new` does, F5); ~~the caller must not be the task that filed the issue~~ (withdrawn by Amendment 4); `issue ls/show` need `issue_edit` or `issue_decide`, and see the issues D21's reach admits (by default the caller's own subtree's; the operator sees all). Do not grant `issue_decide` in a scheduled task's authority (same warning as F5). | Claude |
+| D7 | `issue decide` additionally needs `spawn` (it creates a task, as `schedule new` does, F5); ~~the caller must not be the task that filed the issue~~ (withdrawn by Amendment 4); `issue ls/show` need `issue_edit` or `issue_decide`, and see the issues D21's reach admits (by default the caller's own subtree's; the operator sees all); a task a decision started or resumed shows that issue with no bit (Amendment 11, operator, 2026-12-12). Do not grant `issue_decide` in a scheduled task's authority (same warning as F5). | Claude |
 | D8 | Taken from ledger: the "whose turn" idea as the state (`open` = the operator's), the deferred-question shape (proposals + the operator's answer), the dedupe key, and a transition log. Not taken: timers, SHA pinning, review/release states, the single-user inbox of external items. | Claude |
 | D9 | Dedupe: an issue may carry a `key` (≤256 bytes, e.g. the source URL). `issue new` with a key that already exists files nothing and answers `exists` with the existing id when the caller can read it. This is what makes a watcher that runs every morning safe to repeat. | Claude |
 | D10 | Each issue keeps its own history list, newest 50 entries: `filed`, `edited`, `proposed`, `decided`, `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`, each with time and actor. | Claude |
@@ -1232,6 +1232,53 @@ stale decide answers `changed` → the refusals → `not_open`),
 `tui/issue_proposal_edit_test.go` (one row → the action, two → refused,
 emptied → refused, untouched multi-line body and proposal not sent),
 `webui/static/issue_test.mjs`.
+
+## Amendment — 2026-12-12 (12): a decision's task reads its own issue
+
+**Added to:** D7 (`issue ls/show` need `issue_edit` or `issue_decide`) and D14
+(the prompt).
+
+**The problem:** issue `6de720e0`. The prompt a decision builds carries the
+filer's body and the decision text, not the other proposals or the history, and
+a task started with no grant (D15: a decision naming no authority grants none)
+could not `issue show` its own issue. Each attempt was refused and recorded as a
+pending caps request for `issue_edit` (seen 2026-12-12 with count 5), and
+approving it would have granted file / edit / close / rm over issues.
+
+**Decided by the operator (2026-12-12, the decision on that issue):** a task
+started or resumed by a decision may `issue show` the issue it was started for
+(the `issue_id` its task row carries), only that one, with no bit; others still
+need `issue_edit` or `issue_decide`. Reach is computed from the task row, not
+from a scope.
+
+**Claude's details, each cheap to reverse:**
+
+- *Where.* The IssueShow route defers `ClauseIssueRead` (marker
+  `gate.IssueReadClause`); `handleIssue` asks `gate.Principal.OwnIssue` first
+  (the task row's issue through a new `Facts.IssueOfTask`, which reads
+  `IssueStore.IssueOfTask`, the source of the listing's `issue=` column), and
+  for any other issue runs `RequireClause`, whose refusal goes through
+  `denyTaskControl` and is still recorded as a caps request. `ls`, `stats` and
+  the `issues.status` stream are unchanged.
+- *A held bit never narrows it.* The own issue is shown whatever the bits'
+  reach, so a task holding `issue_edit` with the default subtree scope still
+  reads an operator-filed issue it was started for.
+- *Which issue, for a task in several.* The one the row names (Amendment 5's
+  rule: the issue whose newest entry the task is, else the one created last). A
+  task resumed by a second decision reads the second issue and no longer the
+  first.
+- *A live record is required:* the operator (who reads everything anyway), a
+  pruned task and a credential whose key was replaced have no own issue.
+- *The prompt says so.* D14's template gains one line after "Carry out…":
+  ``The whole issue (every proposal, the history) is `harness-cli issue show
+  <id>`, which this task may run without any capability.``
+- No wire change: the request, the answer and the denial are the existing ones.
+
+**Tests:** `server/issue_own_show_test.go` (own issue shown with no bit and not
+recorded; another issue refused naming `issue_edit` and recorded; `ls` still
+refused; a task no decision started refused; a resumed task reads the issue its
+row names; a bit holder reads an own issue outside its reach),
+`TestIssuePromptTemplate`.
 
 ## Surface audit
 

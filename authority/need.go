@@ -423,6 +423,8 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow, protocol.TaskControlKind_IssueStats:
 		// Either bit reads the tracker; a refusal names issue_edit, the
 		// filer's bit. What the caller may see of it is the handler's reach.
+		// Show's route defers this clause: a task started or resumed by a
+		// decision shows the issue it was started for with no bit.
 		n.Clauses = append(n.Clauses, Clause{
 			ID:     ClauseIssueRead,
 			AnyOf:  IssueReadCaps,

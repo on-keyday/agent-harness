@@ -249,6 +249,13 @@ An operator-filed issue has no filer task, so it is in nobody's subtree: only a
 global rank reaches it. A scope written for a bit the task does not hold
 reaches nothing. An issue out of reach answers `no_such_issue`, never a denial.
 
+**A task a decision started or resumed may `issue show` that issue** — the one
+its `ls` row names as `issue=` — with no bit and whatever its scope, so the
+worker can read the proposals and history its prompt does not carry (the prompt
+says so). Only `show`, and only that issue: any other issue, and `ls` / `stats`,
+still need `issue_edit` or `issue_decide`, and such a refusal is still recorded
+as a caps request.
+
 **The task that filed an issue, and its descendants, may decide it** like any
 other task whose `issue_decide` reaches it: a supervisor can file an issue as the
 record of a piece of work and have its child carry it out. This grants nothing

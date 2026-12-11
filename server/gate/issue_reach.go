@@ -17,6 +17,9 @@ import "github.com/on-keyday/agent-harness/runner/protocol"
 //
 // A filer of "" (an operator-filed issue) is in no task's subtree; only a
 // global rank reaches it.
+//
+// One read is not a scope at all: a task started or resumed by an issue
+// decision may show the issue it was started for, with no bit (OwnIssue).
 
 // IssueActReach is bit's action scope over the filer of an issue, for the
 // verbs bit gates: IssueEdit or IssueDecide. A bit the caller does not hold
@@ -50,4 +53,22 @@ func (p Principal) IssueReadReach(readBits ...protocol.Capability) func(filer st
 		}
 		return false
 	}
+}
+
+// OwnIssue is the issue a decision started or resumed the caller for: the
+// issue_id its task row carries (Facts.IssueOfTask). False for the operator,
+// for a caller whose record is not live, and for a task no decision started.
+//
+// The caller may show that issue, and only that one, with no bit and whatever
+// its scope: the prompt a decision builds carries the filer's body and the
+// decision text, not the other proposals or the history, and the worker it
+// starts is often told to read the issue. Reach is the task row, so a task in
+// several issues reads the one its row names. Holding issue_edit or
+// issue_decide adds this issue to what the bit's reach shows; it never removes
+// it, so an operator-filed issue, which no task scope reaches, stays readable.
+func (p Principal) OwnIssue() (string, bool) {
+	if _, ok := p.record(); !ok {
+		return "", false
+	}
+	return p.f.IssueOfTask(p.actorHex())
 }
