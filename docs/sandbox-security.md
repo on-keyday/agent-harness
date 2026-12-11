@@ -246,6 +246,22 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   auto-update, error reporting) is disabled in-container via
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, so the allowlist needn't include
   those endpoints and fail-closed won't stall on them.
+  **`--agent-arg --nonessential-traffic`** (claude only) leaves that variable
+  out, and nothing else changes. claude's Remote Control is unavailable while
+  the variable is set, and it also refuses to start while `ANTHROPIC_BASE_URL`
+  points at the credential injector. So a Remote Control task passes both
+  `--nonessential-traffic` and `--mount-auth`, with the exposure of mount auth
+  described above. Measured 2026-12-12 (claude 2.1.345, `--mount-auth`, proxy mode): a
+  one-shot answered with and without the flag. With it, the only new host
+  refused was `http-intake.logs.us5.datadoghq.com` (telemetry), and more
+  requests went to `api.anthropic.com`. The `DENY`s of `mcp-proxy.anthropic.com`
+  and `registry.npmjs.org` appeared in both runs. Remote Control itself was not
+  tried (no interactive login). If it needs a host the agent's list lacks,
+  the proxy log names it, and `--allow-domain` adds it. Exits 2 for any other
+  agent; ignored with a warning under `--no-firewall`, which never sets the
+  variable. The runner log line reads `disable-nonessential-traffic=set` or
+  `=omitted` for claude behind a firewall, and `probe.sh`'s `config_firewall`
+  line shows the variable as the container sees it.
 - **`--firewall-proxy` (the default; stronger egress):** instead of an IP allowlist, deny ALL
   raw egress for the agent uid (iptables owner-match) and run an in-container
   allowlisting CONNECT proxy (`cmd/sandbox-connect-proxy`) as a separate uid; the agent's

@@ -87,6 +87,9 @@ Arguments: $ARGUMENTS
    or `unshare`), `--allow-domain=D[,D…]` (let the task reach more hosts, in
    either firewall mode), `--default-domains` (put the shared GitHub/npm/PyPI
    hosts back on the allowlist; `--no-default-domains` states the default),
+   `--nonessential-traffic` (claude only: leave out the
+   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` a firewall mode sets; Remote
+   Control needs it, together with `--mount-auth`),
    `--runtime=gvisor` (gVisor's sentry serves the agent's syscalls instead of
    the host kernel; memory is bounded by a systemd user scope), `--toolchain=NAME[,NAME…]`
    (mount a named host toolchain from `scripts/sandbox/toolchains.json` so the

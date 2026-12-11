@@ -154,6 +154,15 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #                       SANDBOX_PROXY_ALLOW in the runner's env. Grants nothing
 #                       --no-firewall would not, and is ignored (with a warning)
 #                       there. A value that is not a host name exits 2.
+#   --nonessential-traffic  claude only: leave CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+#                       out of the container, which a firewall mode otherwise
+#                       sets (A_FW_ENV), so claude's feature flags, telemetry
+#                       and error reporting run. Remote Control needs it, together
+#                       with --mount-auth (claude refuses Remote Control through
+#                       the injector's ANTHROPIC_BASE_URL). Hosts the agent table
+#                       does not list show up as DENY lines; add them with
+#                       --allow-domain. Exits 2 for another agent; ignored (with
+#                       a warning) under --no-firewall, which never sets it.
 #   --toolchain=NAME[,NAME...]  mount a named toolchain from
 #                       scripts/sandbox/toolchains.json (override with
 #                       HARNESS_SANDBOX_TOOLCHAINS in the runner's env): host
@@ -272,6 +281,7 @@ allow_userns=0
 runtime_flag=""
 default_domains=0
 no_default_domains_flag=0
+nonessential_traffic=0
 default_proxy_log="${TMPDIR:-/tmp}/sandbox-proxy-${HARNESS_TASK_ID:-$$}.log"
 proxy_log=""
 no_proxy_log=0
@@ -310,6 +320,7 @@ for a in "$@"; do
     --allow-userns)     allow_userns=1 ;;
     --default-domains)  default_domains=1 ;;
     --no-default-domains) no_default_domains_flag=1 ;;
+    --nonessential-traffic) nonessential_traffic=1 ;;
     --allow-domain=?*)  IFS=, read -r -a _d <<<"${a#*=}"; allow_domains+=( "${_d[@]}" ) ;;
     --allow-domain|--allow-domain=) echo "[agent-in-podman] --allow-domain needs a value: --allow-domain=example.com" >&2; exit 2 ;;
     --toolchain=?*)     toolchain_names="${toolchain_names:+$toolchain_names,}${a#*=}" ;;
@@ -745,6 +756,8 @@ fi
 #   A_TOKEN_ENV      env var the token is handed to podman as
 #   A_ALWAYS_ENV     NAME=VALUE passed on every run
 #   A_FW_ENV         NAME=VALUE passed only when a firewall mode is on
+#   A_NONESSENTIAL_ENV  the A_FW_ENV entry --nonessential-traffic leaves out;
+#                    "" = no such switch, the flag exits 2
 #   A_DOMAINS        comma-separated egress domains this agent needs
 #   A_HOME           HOME inside the container when NOT using token auth
 #   A_EPHEMERAL_HOME HOME under token auth (the image's own writable home)
@@ -800,6 +813,7 @@ declare -a A_CONFIG_MOUNTS=() A_ALWAYS_ENV=() A_FW_ENV=() A_RO_MOUNTS=() A_COPY=
 declare -a A_HISTORY_ROOTS=() A_HISTORY_ROOT_FILES=() A_CRED_FILES=() A_RO_CONFIG=() A_RO_DIRS=() A_SHARED_DIRS=()
 declare -a A_INJECT_ENV=() A_INJECT_COPY=() A_INJECT_RO=() A_INJECT_SYNC=() A_RESUME_ARGS=()
 A_EPHEMERAL_HOME=""
+A_NONESSENTIAL_ENV=""
 A_BIN_BUNDLE=0
 A_INJECT=""
 A_INJECT_VIA=""
@@ -825,7 +839,9 @@ case "$AGENT" in
     # Only under a firewall: disabling non-essential egress (telemetry ->
     # datadog, statsig feature-flags, error reporting) is what keeps a
     # fail-closed allowlist from having to include those CDNs. Verified A/B.
+    # It also turns off Remote Control, hence --nonessential-traffic.
     A_FW_ENV=( CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 )
+    A_NONESSENTIAL_ENV=CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
     A_DOMAINS="api.anthropic.com,platform.claude.com,console.anthropic.com,statsig.anthropic.com,statsig.com,sentry.io"
     A_RESUME_ARGS=( --continue -c --resume -r )
     A_HOME="$HOME_DIR"
@@ -1122,6 +1138,26 @@ case "$AGENT" in
     exit 2
     ;;
 esac
+
+# --nonessential-traffic: A_FW_ENV without the agent's A_NONESSENTIAL_ENV entry,
+# filtered here so the podman and firecracker paths, which both read A_FW_ENV,
+# agree. The summary line says which way it went wherever the switch exists.
+nonessential_shown=""
+if [ "$nonessential_traffic" = 1 ] && [ -z "$A_NONESSENTIAL_ENV" ]; then
+  echo "[agent-in-podman] --nonessential-traffic: $AGENT has no switch for its non-essential traffic (claude only)" >&2
+  exit 2
+fi
+if [ -n "$A_NONESSENTIAL_ENV" ] && [ "$fw_mode" != none ]; then
+  nonessential_shown=set
+  if [ "$nonessential_traffic" = 1 ]; then
+    nonessential_shown=omitted
+    declare -a _fw_env=()
+    for e in "${A_FW_ENV[@]}"; do [ "$e" = "$A_NONESSENTIAL_ENV" ] || _fw_env+=( "$e" ); done
+    A_FW_ENV=( "${_fw_env[@]}" )
+  fi
+elif [ "$nonessential_traffic" = 1 ]; then
+  echo "[agent-in-podman] --nonessential-traffic ignored: --no-firewall never sets ${A_NONESSENTIAL_ENV%%=*}" >&2
+fi
 
 # Bind-mount at IDENTICAL host paths so (a) claude's cwd-hash session resume and
 # (b) git's worktree gitdir link both resolve inside the container.
@@ -1819,6 +1855,7 @@ if [ "$fw_mode" != none ]; then
     # feature-flags, auto-update, error reporting). Verified A/B that this drops
     # http-intake.logs.us5.datadoghq.com etc. — so neither the allowlist nor the
     # proxy needs those telemetry CDNs, and fail-closed won't stall on them.
+    # (claude's A_FW_ENV, below; --nonessential-traffic leaves it out.)
     --entrypoint /usr/local/bin/sandbox-entrypoint.sh
   )
   # Per-agent: the telemetry-silencing env (so a fail-closed allowlist needn't
@@ -2026,7 +2063,7 @@ fi
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
 conf_summary=""
 [ "$sandbox_conf_count" -gt 0 ] && conf_summary=" conf=$sandbox_conf_count"
-summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${nonessential_shown:+ disable-nonessential-traffic=$nonessential_shown}${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 

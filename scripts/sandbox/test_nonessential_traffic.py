@@ -1,0 +1,118 @@
+"""Offline regressions for --nonessential-traffic.
+
+Under a firewall mode the wrapper sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+for claude (the agent table's A_FW_ENV); the flag leaves exactly that variable
+out, and is refused for an agent with no such switch. The wrapper runs against
+a stub podman that records its argv.
+"""
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_runtime import STUB, WRAPPER
+
+VAR = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
+
+
+class NonessentialTrafficTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.tmp = Path(self._tmp.name)
+        stubs = self.tmp / "stubs"
+        stubs.mkdir()
+        for name in ("podman", "systemd-run"):
+            p = stubs / name
+            p.write_text(STUB)
+            p.chmod(0o755)
+        self.path = f"{stubs}:/usr/bin:/bin"
+        # Stand-in agent binaries: the wrapper only checks they are executable.
+        self.bin = self.tmp / "agent-bin"
+        self.bin.write_text("#!/bin/sh\nexit 0\n")
+        self.bin.chmod(0o755)
+        local_bin = self.tmp / ".local" / "bin"
+        local_bin.mkdir(parents=True)
+        (local_bin / "claude").symlink_to(self.bin)
+        self.wt = self.tmp / "wt"
+        self.wt.mkdir()
+        self.log = self.tmp / "calls.log"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_agent(self, agent, *args):
+        entry = self.tmp / f"{agent}-in-podman.sh"
+        if not entry.exists():
+            entry.symlink_to(WRAPPER)
+        env = {
+            "PATH": self.path,
+            "TMPDIR": str(self.tmp),
+            "HOME": str(self.tmp),
+            "STUB_LOG": str(self.log),
+            "HARNESS_SANDBOX_MEMORY": "none",
+            "HARNESS_SANDBOX_OPENCODE_BIN": str(self.bin),
+        }
+        if self.log.exists():
+            self.log.unlink()
+        result = subprocess.run(
+            [str(entry), "--allow-userns", "--omit-harness-cli", "--mount-auth", *args],
+            cwd=self.wt, env=env, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=60,
+        )
+        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        argv = next((c[1:] for c in calls if c[0] == "podman" and "run" in c), None)
+        return result, argv
+
+    @staticmethod
+    def env_values(argv):
+        return [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "--env"]
+
+    @staticmethod
+    def summary(stderr):
+        return next(l for l in stderr.splitlines() if l.startswith("[agent-in-podman] agent="))
+
+    def ok(self, agent, *args):
+        result, argv = self.run_agent(agent, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNotNone(argv)
+        return result, argv
+
+    def test_set_by_default_under_a_firewall(self):
+        for mode in ((), ("--firewall",)):
+            with self.subTest(mode=mode):
+                result, argv = self.ok("claude", *mode)
+                self.assertIn(VAR, self.env_values(argv))
+                self.assertIn(" disable-nonessential-traffic=set", self.summary(result.stderr))
+
+    def test_flag_omits_it(self):
+        for mode in ((), ("--firewall",)):
+            with self.subTest(mode=mode):
+                result, argv = self.ok("claude", "--nonessential-traffic", *mode)
+                envs = self.env_values(argv)
+                self.assertFalse([e for e in envs if e.startswith("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")], envs)
+                self.assertIn(" disable-nonessential-traffic=omitted", self.summary(result.stderr))
+                # Only that variable: the rest of the launch is unchanged.
+                self.assertIn("DISABLE_AUTOUPDATER=1", envs)
+                self.assertNotIn("--nonessential-traffic", argv)
+
+    def test_no_firewall_warns_and_never_sets_it(self):
+        result, argv = self.ok("claude", "--no-firewall", "--nonessential-traffic")
+        self.assertNotIn(VAR, self.env_values(argv))
+        self.assertIn("--nonessential-traffic ignored", result.stderr)
+        self.assertNotIn("disable-nonessential-traffic=", self.summary(result.stderr))
+
+    def test_agent_without_the_switch_refused(self):
+        result, argv = self.run_agent("opencode", "--nonessential-traffic")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIsNone(argv)
+        self.assertIn("opencode has no switch", result.stderr)
+
+    def test_agent_without_the_switch_has_no_summary_field(self):
+        result, _ = self.ok("opencode")
+        self.assertNotIn("disable-nonessential-traffic=", self.summary(result.stderr))
+
+
+if __name__ == "__main__":
+    unittest.main()

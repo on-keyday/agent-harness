@@ -401,7 +401,8 @@ S3. Agent table — the `case "$AGENT" in` block in that wrapper is the ONE
     place per-agent differences live: host bin, container bin,
     `A_IMAGE_BIN` (bash only: the image's own program; no agent is in the
     image since 2026-12-04), config mounts, token file + token env,
-    always-env, firewall-only env, egress domains (replaceable from the
+    always-env, firewall-only env (and `A_NONESSENTIAL_ENV`, the one entry of
+    it `--nonessential-traffic` leaves out), egress domains (replaceable from the
     runner's env per agent, `HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>`, below
     the table), HOME (mount auth) and ephemeral HOME (token auth), and the
     agent's resume arguments (`A_RESUME_ARGS`: what its preset's resume

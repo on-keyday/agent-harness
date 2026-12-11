@@ -5012,3 +5012,26 @@ done:    4 / 5 / 6 / 8 (the TUI picker, the WebUI chips and the wasm
 omitted: the WebUI "issue を見張る" preset stays `issue_edit` (a watcher files;
          the preset is the IA spec's to change); its comment is corrected.
 missed:  —
+
+### 2026-12-12 — `--nonessential-traffic` (issue 3aee55d8: claude's `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` left out, for Remote Control with `--mount-auth`)
+
+S1–S6 for a change to what env an agent is launched with; 1–39 too, since it
+is a new option, but it reaches the operator grammar only as an opaque
+`--agent-arg` value, so no verb row changes.
+done:    24 (resume: the TUI / WebUI resumes and `--exact` resend a task's
+         args, so the flag carries over like every wrapper control; plain
+         `session new --resume` does not, as documented), 33 (another agent
+         exits 2; `--no-firewall` warns that it never sets the variable rather
+         than ignoring the flag silently), S3 (`A_NONESSENTIAL_ENV` in the
+         agent table, filtered right after it so the podman and firecracker
+         paths both read the result; S3 wording names the field), S4 (firewall
+         only: argv tested in proxy and ip modes, `--no-firewall` warns; live
+         in proxy mode, the container's env had the variable without the flag
+         and lacked it with), S6 (docs/sandbox-security.md, runner-up.md,
+         wrapper header, summary `disable-nonessential-traffic=set|omitted`,
+         probe's `config_firewall`).
+omitted: 37 (no spec: the default is unchanged and the issue's decision is the
+         record), the firecracker path untested (its `fc_env` reads the same
+         filtered `A_FW_ENV`; no KVM run here), S1 (no preset change: a
+         per-task `--agent-arg`).
+missed:  —
