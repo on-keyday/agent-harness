@@ -2,7 +2,10 @@
 import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { markOf, outlineRows, reachBanner, reachSelection, whatIfLines } from "./tree_model.js";
+import {
+  markOf, outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, saveTreeScroll, restoreTreeScroll,
+} from "./tree_model.js";
+import { treeMemory } from "./state.js";
 
 test("F1 / U4: the outline keeps the wasm's pre-order and depth", () => {
   const nodes = [{ id: "p", depth: 0 }, { id: "c", depth: 1, parent: "p" }, { id: "o", depth: 0, orphan: true }];
@@ -32,4 +35,29 @@ test("F4: what-if marks the changed nodes and prints the diff", () => {
   assert.equal(markOf("a", null, { whatIf: new Set(["a"]) }), "changed");
   assert.deepEqual(whatIfLines({ diffs: [{ head: "a: caps", bits: [{ line: "+spawn" }] }] }), ["  a: caps", "      +spawn"]);
   assert.deepEqual(whatIfLines({ diffs: [] }), ["  nothing changes"]);
+});
+
+test("the wide tree's sideways scroll survives the remount a detail opening makes", () => {
+  // ViewHost keys the view by route, so opening a node unmounts the tree's
+  // host and mounts a new one at scrollLeft 0.
+  const left = { scrollLeft: 0 };
+  restoreTreeScroll(treeMemory, left);
+  left.scrollLeft = 1500; // the operator scrolls sideways
+  saveTreeScroll(treeMemory, left); // the host unmounts
+  const fresh = { scrollLeft: 0 };
+  restoreTreeScroll(treeMemory, fresh);
+  assert.equal(fresh.scrollLeft, 1500);
+  saveTreeScroll(treeMemory, null); // a host that never mounted keeps the memory
+  assert.equal(treeMemory.left, 1500);
+});
+
+test("the SVG redraws on a change of its inputs, not on every render", () => {
+  const snap = { tasks: [] };
+  const ui = { search: "", chip: "active", whatIf: null, reach: null, markBit: 0, focusId: "" };
+  const same = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+  assert.ok(same(treeDrawDeps(snap, ui), treeDrawDeps(snap, { ...ui, search: "abc", chip: "all" })), "a search / chip change draws nothing new");
+  assert.ok(!same(treeDrawDeps(snap, ui), treeDrawDeps({ tasks: [] }, ui)), "a new snapshot redraws");
+  for (const patch of [{ markBit: 4 }, { focusId: "a" }, { reach: { taskId: "a" } }, { whatIf: { result: {} } }]) {
+    assert.ok(!same(treeDrawDeps(snap, ui), treeDrawDeps(snap, { ...ui, ...patch })), `${Object.keys(patch)[0]} redraws`);
+  }
 });

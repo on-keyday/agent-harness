@@ -67,6 +67,25 @@ export function reachSelection(reach, sel) {
   return { names, sel: names.includes(sel) ? sel : (names[0] || "view") };
 }
 
+// treeDrawDeps: what the wide SVG is drawn from — the snapshot and the ui
+// fields TreePanel turns into its nodes and marks. A render that changes none
+// of them (a keystroke in the search, the chip row) does not redraw.
+export function treeDrawDeps(snap, ui) {
+  return [snap, ui.whatIf, ui.reach, ui.markBit, ui.focusId];
+}
+
+// The wide tree's sideways scroll across a remount. Every route change mounts
+// the view afresh (kernel/shell.js ViewHost keys it by route), so opening a
+// node gives the tree a new host at scrollLeft 0. Its vertical scroll is the
+// list pane's, kept by ListPane in listMemory.scroll; the narrow outline
+// scrolls the page, kept there too.
+export function saveTreeScroll(memory, host) {
+  if (host) memory.left = host.scrollLeft;
+}
+export function restoreTreeScroll(memory, host) {
+  if (host) host.scrollLeft = memory.left;
+}
+
 // whatIfLines: the diff block of a what-if (main.js:622-630).
 export function whatIfLines(result) {
   const lines = [];

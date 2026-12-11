@@ -3,9 +3,9 @@
 // afresh on every route change (kernel/shell.js ViewHost keys it by route), so
 // what must survive going to a detail and back lives here, in one slice.
 //
-// The pinned order and the list's scroll are kept here too, as plain module
-// values: they are read during the list's render and must not re-render it
-// when written.
+// The pinned order and the list's and the tree's scroll are kept here too, as
+// plain module values: they are read during the list's render and must not
+// re-render it when written.
 import { defineSlice } from "../kernel/store.js";
 import { prefFor } from "../kernel/prefs.js";
 import { DEFAULT_TASK_ORDER } from "../kernel/views.js";
@@ -53,6 +53,10 @@ export function setUi(patch) {
 // scroll: where the list was when it was left, so a return from a detail
 // lands on the same row.
 export const listMemory = { pin: null, scroll: 0, shown: [] };
+
+// left: the wide tree's sideways scroll when it was left (tree_model.js
+// saveTreeScroll / restoreTreeScroll). Its vertical scroll is listMemory.scroll.
+export const treeMemory = { left: 0 };
 
 let focusTimer = 0;
 export function focusNode(id) {

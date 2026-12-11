@@ -2,7 +2,7 @@
 // the classic SVG (graph.js renderTaskTreeGraph), on a narrow one an indented
 // outline of the same nodes. Reach mode, a what-if and 権限で強調 mark both.
 import { knownRepoPaths } from "../kernel/repo_label.js";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Badge } from "../kit/badge.js";
@@ -12,8 +12,10 @@ import { useStore, useSlice } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
 import { renderTaskTreeGraph } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
-import { uiSlice, setUi } from "./state.js";
-import { outlineRows, reachBanner, reachSelection, whatIfLines, PHANTOM } from "./tree_model.js";
+import { uiSlice, setUi, treeMemory } from "./state.js";
+import {
+  outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, saveTreeScroll, restoreTreeScroll, PHANTOM,
+} from "./tree_model.js";
 import { rowModel } from "../kit/task_row_model.js";
 
 const STATUS_ROLE = {
@@ -95,9 +97,12 @@ const TREE_MAX_ZOOM = 1.75;
 // A wide tree (many tasks) is NOT shrunk to the pane: that put its 9px labels at
 // 3-4px. It keeps TREE_MIN_ZOOM and the host scrolls sideways (overflow-x).
 const TREE_MIN_ZOOM = 1.25;
-function SvgTree({ snap, opts }) {
+// Drawn in a layout effect, before ListPane's (a parent's runs after its
+// child's) puts the pane back at listMemory.scroll: drawn later, the pane held
+// only the toolbar when its scroll was restored, and the restore came to 0.
+function SvgTree({ snap, opts, deps }) {
   const host = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     renderTaskTreeGraph(snap.taskTree || [], snap.grantEdges || [], snap.tasks || [], statusColor, openTask, opts);
     // graph.js draws at 1:1 with 9-11px text. Grow it to the pane, between
     // TREE_MIN_ZOOM and TREE_MAX_ZOOM, so a desktop does not show a postage stamp.
@@ -106,11 +111,19 @@ function SvgTree({ snap, opts }) {
       const w = Number(svg.getAttribute("width")) || 0;
       if (w) { svg.style.width = `max(${Math.round(w * TREE_MIN_ZOOM)}px, min(100%, ${Math.round(w * TREE_MAX_ZOOM)}px))`; svg.style.height = "auto"; }
     }
-    if (opts.focusId && host.current) {
-      const node = host.current.querySelector(`.tt-node[data-task-id="${opts.focusId}"]`);
-      if (node) node.scrollIntoView({ block: "center", inline: "center" });
-    }
-  });
+  }, deps);
+  useLayoutEffect(() => {
+    const el = host.current;
+    restoreTreeScroll(treeMemory, el);
+    return () => saveTreeScroll(treeMemory, el);
+  }, []);
+  // After every layout effect, so the node the caps audit points at wins over
+  // the restored scroll.
+  useEffect(() => {
+    if (!opts.focusId || !host.current) return;
+    const node = host.current.querySelector(`.tt-node[data-task-id="${opts.focusId}"]`);
+    if (node) node.scrollIntoView({ block: "center", inline: "center" });
+  }, [opts.focusId]);
   return html`<div id="task-tree-graph" class="tasks-tree-svg-host" ref=${host} aria-label="Task creator tree"></div>`;
 }
 
@@ -121,7 +134,7 @@ function OutlineTree({ snap, opts }) {
     if (!opts.focusId) return;
     const el = document.querySelector(`[data-tree-id="${opts.focusId}"]`);
     if (el) el.scrollIntoView({ block: "center" });
-  });
+  }, [opts.focusId]);
   if (!rows.length) return html`<p class="tasks-empty">(no tasks)</p>`;
   return html`<div class="tasks-outline">
     ${rows.map((n) => {
@@ -176,6 +189,6 @@ export function TreePanel({ narrow }) {
     ${!reach && !wi ? html`<div class="tasks-tree-bar"><${MarkSelect} value=${ui.markBit} /></div>` : null}
     ${reach ? html`<${ReachBar} reachMode=${ui.reach} reach=${reach} />` : null}
     ${ui.whatIf ? html`<${WhatIfPanel} wi=${ui.whatIf} />` : null}
-    ${narrow ? html`<${OutlineTree} snap=${view} opts=${opts} />` : html`<${SvgTree} snap=${view} opts=${opts} />`}
+    ${narrow ? html`<${OutlineTree} snap=${view} opts=${opts} />` : html`<${SvgTree} snap=${view} opts=${opts} deps=${treeDrawDeps(snap, ui)} />`}
   </div>`;
 }
