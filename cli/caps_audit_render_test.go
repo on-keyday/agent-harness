@@ -15,7 +15,7 @@ func TestWriteCapsAuditLine(t *testing.T) {
 	b.Overrides = []protocol.ScopeOverride{{Caps: protocol.Capability_ExecControl, Base: protocol.ScopeBase_Global}}
 	tasks := []protocol.TaskInfo{a, b}
 	var buf bytes.Buffer
-	if err := WriteCapsAudit(&buf, CapsAudit(tasks, false, false), 0, tasks); err != nil {
+	if err := WriteCapsAudit(&buf, CapsAudit(tasks, nil, false, false), 0); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -40,7 +40,7 @@ func TestWriteCapsAuditFocus(t *testing.T) {
 	a := auditTask(0xa1, protocol.TaskStatus_Running, protocol.Capability_Spawn|protocol.Capability_FileRead, protocol.ScopeBase_Subtree)
 	tasks := []protocol.TaskInfo{a}
 	var buf bytes.Buffer
-	if err := WriteCapsAudit(&buf, CapsAudit(tasks, false, true), protocol.Capability_Spawn, tasks); err != nil {
+	if err := WriteCapsAudit(&buf, CapsAudit(tasks, nil, false, true), protocol.Capability_Spawn); err != nil {
 		t.Fatal(err)
 	}
 	want := "revoke: harness-cli caps set " + hex.EncodeToString(a.Id.Id[:]) + " --caps file_read"
@@ -55,10 +55,10 @@ func TestWriteCapsAuditFocus(t *testing.T) {
 // Review Focus 3.
 func TestWriteCapsAuditEmpty(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCapsAudit(&buf, nil, 0, nil); err != nil {
+	if err := WriteCapsAudit(&buf, nil, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "no task holds a capability (use --all to include ended tasks)") {
+	if !strings.Contains(buf.String(), "no task or schedule holds a capability (use --all to include ended tasks)") {
 		t.Fatalf("empty output = %q", buf.String())
 	}
 }
@@ -66,7 +66,7 @@ func TestWriteCapsAuditEmpty(t *testing.T) {
 func TestWriteCapsAuditImpliedNote(t *testing.T) {
 	v := auditTask(0xa1, protocol.TaskStatus_Running, protocol.Capability_ExecView, protocol.ScopeBase_Subtree)
 	var buf bytes.Buffer
-	_ = WriteCapsAudit(&buf, CapsAudit([]protocol.TaskInfo{v}, false, false), 0, []protocol.TaskInfo{v})
+	_ = WriteCapsAudit(&buf, CapsAudit([]protocol.TaskInfo{v}, nil, false, false), 0)
 	if !strings.Contains(buf.String(), "(also: exec_cowrite, exec_control)") {
 		t.Fatalf("exec_view line lacks the implication note:\n%s", buf.String())
 	}
@@ -75,7 +75,7 @@ func TestWriteCapsAuditImpliedNote(t *testing.T) {
 func TestWriteCapsAuditJSONLines(t *testing.T) {
 	a := auditTask(0xa1, protocol.TaskStatus_Running, protocol.Capability_Spawn|protocol.Capability_FileRead, protocol.ScopeBase_Subtree)
 	var buf bytes.Buffer
-	if err := WriteCapsAuditJSON(&buf, CapsAudit([]protocol.TaskInfo{a}, false, false)); err != nil {
+	if err := WriteCapsAuditJSON(&buf, CapsAudit([]protocol.TaskInfo{a}, nil, false, false)); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
@@ -90,7 +90,7 @@ func TestWriteCapsAuditJSONLines(t *testing.T) {
 func TestWriteCapsAuditReportFocusJSON(t *testing.T) {
 	a := auditTask(0xa1, protocol.TaskStatus_Running, protocol.Capability_Spawn|protocol.Capability_FileRead, protocol.ScopeBase_Subtree)
 	var buf bytes.Buffer
-	if err := WriteCapsAuditReport(&buf, []protocol.TaskInfo{a}, false, false, protocol.Capability_Notify, true); err != nil {
+	if err := WriteCapsAuditReport(&buf, []protocol.TaskInfo{a}, nil, false, false, protocol.Capability_Notify, true); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
@@ -103,7 +103,7 @@ func TestWriteCapsAuditReportFocusJSON(t *testing.T) {
 func TestWriteCapsAuditFocusHeaderHasNoTrailingSpace(t *testing.T) {
 	a := auditTask(0xa1, protocol.TaskStatus_Running, protocol.Capability_Spawn, protocol.ScopeBase_Subtree)
 	var buf bytes.Buffer
-	_ = WriteCapsAudit(&buf, CapsAudit([]protocol.TaskInfo{a}, false, false), protocol.Capability_Spawn, []protocol.TaskInfo{a})
+	_ = WriteCapsAudit(&buf, CapsAudit([]protocol.TaskInfo{a}, nil, false, false), protocol.Capability_Spawn)
 	first := strings.SplitN(buf.String(), "\n", 2)[0]
 	if first != strings.TrimRight(first, " ") {
 		t.Fatalf("header %q ends in spaces", first)

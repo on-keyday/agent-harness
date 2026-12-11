@@ -202,7 +202,7 @@ type CapsAuditAction struct {
 	All bool
 	// include capabilities nobody holds
 	Empty bool
-	// show one capability, each holder with the caps set line that would revoke it
+	// show one capability, each holder (task or schedule) with the line that would revoke it
 	Cap string
 	// JSON Lines, one row per capability
 	JSON bool

@@ -156,6 +156,10 @@ schedule is refused. The TUI `a` picker and the WebUI re-grant dialog show
 the same choice first and open on `--also-schedule`, so an applied edit holds
 past the next firing; `--task-only` is one space / one click away. (The old
 WebUI's dialog, on bug fixes only, still asks with no default.)
+`caps audit` (CLI, TUI `i`, the WebUI
+権限 screen) lists a schedule's stored grant as a holder of each bit it
+carries and marks a bound task whose caps the next firing will overwrite (see
+[Agentboard](agentboard.md)).
 The former `schedule` capability is now named `schedule_edit`, retaining its
 numeric bit in saved grants; the old name is no longer accepted in capability
 flags. Existing grants do not gain `schedule_run`: grant it explicitly to keep

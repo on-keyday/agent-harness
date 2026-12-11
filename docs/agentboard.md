@@ -216,7 +216,7 @@ reason:
 
 ```bash
 bin/harness-cli caps audit                 # one line per capability, strongest first
-bin/harness-cli caps audit --cap spawn     # its holders, each with the caps set line that revokes it
+bin/harness-cli caps audit --cap spawn     # its holders, tasks and schedules, each with the line that revokes it
 bin/harness-cli caps audit --all --empty --json   # ended tasks too, unheld bits too, JSON Lines
 ```
 
@@ -229,6 +229,21 @@ server's shared resources whatever the task's scope says, so they show
 `--scope-for`. A row lists the tasks holding that literal bit — what a
 revoke removes — and notes the stronger bits that imply it (`exec_view`
 is also granted by `exec_cowrite` and `exec_control`).
+
+**A schedule is a holder too.** Every firing writes a schedule's stored
+grant onto its bound task (see [Schedules](schedules.md)), so taking a bit
+off that task lasts only until the next firing. Each bound schedule, and each
+whose first firing has yet to create its task, is listed after the tasks
+under every bit its stored grant carries, labelled `schedule <id8> → task
+<id8>` with `every firing writes this onto task <id8>`. It is listed whether
+or not that task is live, because between firings the task has normally
+ended. A bound task whose caps differ from its schedule's stored caps is
+marked `overwritten at every firing by schedule <id8>`. `--cap` prints each
+holder's revoke line: `schedule edit <id> --caps …` for a schedule, and for a
+bound task `caps set … --also-schedule` when the two carry the same caps or
+`--task-only` when they differ. The schedules come from `schedule ls` and one
+`schedule show` per schedule. An unbound schedule fires nothing, so it holds
+nothing.
 
 **The audit leads into the creator tree.** Choosing a holder shows where
 that task sits rather than jumping to re-grant, and you re-grant from the

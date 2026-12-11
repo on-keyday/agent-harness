@@ -676,6 +676,42 @@ func (c *Client) ScheduleShow(ctx context.Context, id string) (protocol.Schedule
 	return d, nil
 }
 
+// AuditSchedules is the schedule half of the caps audit's input (CapsAudit):
+// the detail of every schedule the caller can read that is bound or has its
+// creation pending, since an unbound one fires nothing. One `schedule ls`,
+// then one `schedule show` per such schedule; one deleted between the two is
+// left out, as it no longer writes anything.
+func (c *Client) AuditSchedules(ctx context.Context) ([]protocol.ScheduleDetail, error) {
+	rows, err := c.ScheduleList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []protocol.ScheduleDetail
+	for _, row := range rows {
+		if row.TaskState == protocol.ScheduleTaskState_Unbound {
+			continue
+		}
+		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ScheduleShow}}
+		req.SetScheduleShow(protocol.ScheduleIDRequest{Id: row.Id})
+		r, err := c.scheduleRoundTrip(ctx, "show", req)
+		if err != nil {
+			return nil, err
+		}
+		if r.Status == protocol.ScheduleStatus_NoSuchSchedule {
+			continue
+		}
+		if err := scheduleStatusError("show", r.Status, r.Message); err != nil {
+			return nil, err
+		}
+		var d protocol.ScheduleDetail
+		if err := ReadResponseBody(ctx, c.Transport(), r.StreamId, &d); err != nil {
+			return nil, fmt.Errorf("schedule show: %w", err)
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
 // --- the verbs, for a surface holding a *Client ---
 
 // ScheduleSpecWith runs schedule new / edit from a parsed line and prints what

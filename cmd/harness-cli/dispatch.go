@@ -923,7 +923,11 @@ func (h cliVerbs) CapsAudit(a verb.CapsAuditAction) error {
 		if err != nil {
 			return err
 		}
-		return cli.WriteCapsAuditReport(h.stdout(), body.Tasks, a.All, a.Empty, focus, a.JSON)
+		scheds, err := c.AuditSchedules(h.ctx)
+		if err != nil {
+			return fmt.Errorf("caps audit: %w", err)
+		}
+		return cli.WriteCapsAuditReport(h.stdout(), body.Tasks, scheds, a.All, a.Empty, focus, a.JSON)
 	})
 }
 

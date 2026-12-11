@@ -1,10 +1,13 @@
 // 権限 (IA §6.2, §15.9): the spawn defaults (the same state as 新規作成's 権限
 // section, `caps set-defaults` and an issue decision) and the caps audit —
-// per capability, the tasks holding it (manage:#46 = tasks:F5 = data:#12).
-// The audit's rows are Go's (harness.capsAudit, cli.CapsAudit), re-read with
-// each snapshot while this screen is open; a holder leads to the task tree
-// (tasks' showInTree) or its reach (enterReach). Prompt text reaches the
-// labels, so everything is text nodes (Preact), never HTML.
+// per capability, the tasks and schedules holding it (manage:#46 = tasks:F5 =
+// data:#12). A schedule holds the bits of its stored grant, which every firing
+// writes onto its bound task (cli.CapsAudit). The audit's rows are Go's
+// (harness.capsAudit), re-read with each snapshot while this screen is open; a
+// task holder leads to the task tree (tasks' showInTree) or its reach
+// (enterReach), a schedule holder to the schedule (openSchedules). Each holder
+// carries its revoke line, the command that takes the bit from it. Prompt text
+// reaches the labels, so everything is text nodes (Preact), never HTML.
 import { useEffect, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -20,6 +23,11 @@ import { capsRequestGroups, capsRequestActions, capsRequestDecideTokens, capsReq
 
 const TIER_TONE = { "強": "danger", "中": "warn", "弱": "neutral" };
 const scopeTone = (h) => (h.scope_kind === "none" || h.breadth === "global" ? "danger" : h.breadth === "subtree" ? "warn" : "ok");
+// A schedule holder and its bound task share task_id.
+const holderKey = (h) => `${h.schedule}:${h.task_id}`;
+const showHolder = (h, cap) => (h.schedule
+  ? invoke("openSchedules", { id: h.schedule })
+  : invoke("showInTree", h.task_id, { capName: cap }));
 
 function SpawnDefaults() {
   const a = useSlice(spawnDefaults);
@@ -59,10 +67,11 @@ function Audit() {
       </span>
     </div>
     <p class="manage-note">scope の色: <${Badge} tone="danger">global<//> <${Badge} tone="warn">subtree / descendants<//> <${Badge} tone="ok">none / ids:<//>
-      — <code>*</code> は --scope-for で絞った bit、<code>global(固定)</code> は scope で絞れない bit。</p>
+      — <code>*</code> は --scope-for で絞った bit、<code>global(固定)</code> は scope で絞れない bit。
+      ⏱ は schedule の保存済み権限で、発火のたびに紐づく task へ書き戻される(task が終了していても数える)。</p>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     ${rows === null && !err ? html`<p class="manage-note">読み込み中…</p>` : null}
-    ${rows && !rows.length ? html`<p class="manage-note">この条件で capability を持つ task はない(終了した task も、で広げられる)</p>` : null}
+    ${rows && !rows.length ? html`<p class="manage-note">この条件で capability を持つ task も schedule もない(終了した task も、で広げられる)</p>` : null}
     <div class="manage-list">
       ${(rows || []).map((r) => html`<div key=${r.cap} class="manage-audit-cap">
         <button type="button" class="manage-link" aria-expanded=${String(openCaps.has(r.cap))} onClick=${() => toggle(r.cap)}>
@@ -70,15 +79,19 @@ function Audit() {
           ${r.implied_by.length ? html`<span class="manage-note">(also: ${r.implied_by.join(", ")})</span>` : null}
         </button>
         <div class="manage-actions">
-          ${r.holders.length ? r.holders.map((h) => html`<${Button} key=${h.task_id} size="sm" title="ツリーで位置を示す"
-              onClick=${() => invoke("showInTree", h.task_id, { capName: r.cap })}>${h.label} <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.live ? "" : " (ended)"}<//>`)
+          ${r.holders.length ? r.holders.map((h) => html`<${Button} key=${holderKey(h)} size="sm" title=${h.schedule ? "schedule を開く" : "ツリーで位置を示す"}
+              onClick=${() => showHolder(h, r.cap)}>${h.schedule ? "⏱ " : ""}${h.label} <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.live ? "" : " (ended)"}${h.marker ? " ⚠" : ""}<//>`)
             : html`<span class="manage-note">—</span>`}
         </div>
         ${openCaps.has(r.cap) && r.holders.length ? html`<div class="manage-audit-detail">
-          ${r.holders.map((h) => html`<div key=${h.task_id} class="manage-row-inline">
-            <span>${h.label} — 親 ${h.parent} / scope <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.override ? ` (task 全体は ${h.task_scope})` : ""} / ${h.live ? "live" : "ended"}${h.delegates ? " deleg" : ""}${h.authority ? ` granter=${h.authority}` : ""}</span>
-            <${Button} size="sm" onClick=${() => invoke("showInTree", h.task_id, { capName: r.cap })}>🌳 ツリー<//>
-            <${Button} size="sm" onClick=${() => invoke("enterReach", h.task_id)}>🎯 到達範囲<//>
+          ${r.holders.map((h) => html`<div key=${holderKey(h)} class="manage-row-inline">
+            <span>${h.schedule ? "⏱ " : ""}${h.label} — 親 ${h.parent} / scope <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.override ? ` (${h.schedule ? "保存済み権限" : "task"} 全体は ${h.task_scope})` : ""} / ${h.live ? "live" : "ended"}${h.delegates ? " deleg" : ""}${h.authority ? ` granter=${h.authority}` : ""}</span>
+            ${h.writes ? html`<span class="manage-warn">${h.writes}</span>` : null}
+            ${h.marker ? html`<span class="manage-warn">${h.marker}</span>` : null}
+            ${h.schedule ? html`<${Button} size="sm" onClick=${() => invoke("openSchedules", { id: h.schedule })}>⏱ Schedule<//>` : null}
+            ${h.task_id ? html`<${Button} size="sm" onClick=${() => invoke("showInTree", h.task_id, { capName: r.cap })}>🌳 ツリー<//>` : null}
+            ${h.task_id && !h.schedule ? html`<${Button} size="sm" onClick=${() => invoke("enterReach", h.task_id)}>🎯 到達範囲<//>` : null}
+            <p class="manage-note">revoke: <code>${h.revoke}</code></p>
           </div>`)}
         </div>` : null}
       </div>`)}

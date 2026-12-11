@@ -1144,21 +1144,23 @@ func harnessCapsCatalog(this js.Value, args []js.Value) any {
 	return js.ValueOf(buf.String())
 }
 
-// harnessCapsAudit returns the 権限 tab's rows: per capability, the tasks
-// holding it, from cli.CapsAudit over a listing fetched for this call (no
-// snapshot is kept on this side). The shape is `caps audit --json`'s.
+// harnessCapsAudit returns the 権限 tab's rows: per capability, the tasks and
+// schedules holding it, from cli.CapsAudit over a listing and the schedules'
+// details fetched for this call (no snapshot is kept on this side). The shape
+// is `caps audit --json`'s (cli.AuditHolderJSON).
 //
 //	harness.capsAudit({includeEnded, includeEmpty}) ->
 //	  Promise<[{cap, tier, implied_by, holders: [{task_id, label, parent, live,
-//	            scope_kind, scope, breadth, override, task_scope}]}]>
+//	            scope_kind, scope, breadth, override, task_scope, schedule,
+//	            writes, overwritten_by, marker, revoke, ...}]}]>
 func harnessCapsAudit(this js.Value, args []js.Value) any {
 	var ended, empty bool
 	if len(args) > 0 && args[0].Type() == js.TypeObject {
 		ended = args[0].Get("includeEnded").Truthy()
 		empty = args[0].Get("includeEmpty").Truthy()
 	}
-	return capsAuditPromise("caps audit", func(tasks []protocol.TaskInfo) (js.Value, error) {
-		blob, err := json.Marshal(cli.AuditRowsJSON(cli.CapsAudit(tasks, ended, empty)))
+	return auditPromise("caps audit", func(tasks []protocol.TaskInfo, scheds []protocol.ScheduleDetail) (js.Value, error) {
+		blob, err := json.Marshal(cli.AuditRowsJSON(cli.CapsAudit(tasks, scheds, ended, empty)))
 		if err != nil {
 			return js.Undefined(), err
 		}
@@ -1209,7 +1211,7 @@ func harnessCapsAuditText(this js.Value, args []js.Value) any {
 			name = v.String()
 		}
 	}
-	return capsAuditPromise("caps audit", func(tasks []protocol.TaskInfo) (js.Value, error) {
+	return auditPromise("caps audit", func(tasks []protocol.TaskInfo, scheds []protocol.ScheduleDetail) (js.Value, error) {
 		var focus protocol.Capability
 		if name != "" {
 			c, err := cli.ParseCaps(name)
@@ -1219,7 +1221,7 @@ func harnessCapsAuditText(this js.Value, args []js.Value) any {
 			focus = c
 		}
 		var buf strings.Builder
-		if err := cli.WriteCapsAuditReport(&buf, tasks, all, empty, focus, asJSON); err != nil {
+		if err := cli.WriteCapsAuditReport(&buf, tasks, scheds, all, empty, focus, asJSON); err != nil {
 			return js.Undefined(), err
 		}
 		return js.ValueOf(buf.String()), nil
@@ -1525,6 +1527,20 @@ func withPhantom(tasks []protocol.TaskInfo, creator string, g authority.Grant) [
 
 // capsAuditPromise fetches the task listing and resolves with render's value.
 func capsAuditPromise(verbName string, render func([]protocol.TaskInfo) (js.Value, error)) any {
+	return listingPromise(verbName, false, func(tasks []protocol.TaskInfo, _ []protocol.ScheduleDetail) (js.Value, error) {
+		return render(tasks)
+	})
+}
+
+// auditPromise is capsAuditPromise for the caps audit, which also counts the
+// readable schedules' stored grants (cli.Client.AuditSchedules) as holders.
+func auditPromise(verbName string, render func([]protocol.TaskInfo, []protocol.ScheduleDetail) (js.Value, error)) any {
+	return listingPromise(verbName, true, render)
+}
+
+// listingPromise fetches the task listing, and with schedules the audit's
+// schedule details, and resolves with render's value.
+func listingPromise(verbName string, schedules bool, render func([]protocol.TaskInfo, []protocol.ScheduleDetail) (js.Value, error)) any {
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
 		resolve := promiseArgs[0]
 		reject := promiseArgs[1]
@@ -1541,7 +1557,14 @@ func capsAuditPromise(verbName string, render func([]protocol.TaskInfo) (js.Valu
 				rejectErr(reject, fmt.Errorf("%s: %w", verbName, err))
 				return
 			}
-			v, err := render(lr.Tasks)
+			var scheds []protocol.ScheduleDetail
+			if schedules {
+				if scheds, err = c.AuditSchedules(rootCtx); err != nil {
+					rejectErr(reject, fmt.Errorf("%s: %w", verbName, err))
+					return
+				}
+			}
+			v, err := render(lr.Tasks, scheds)
 			if err != nil {
 				rejectErr(reject, fmt.Errorf("%s: %w", verbName, err))
 				return

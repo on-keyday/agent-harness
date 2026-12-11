@@ -10945,7 +10945,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     capsAuditRows.replaceChildren();
     if (!rows.length) {
       capsAuditRows.append(auditEl("p", "hint",
-        "この条件で capability を持つ task はない（終了した task も、で広げられる）"));
+        "この条件で capability を持つ task も schedule もない（終了した task も、で広げられる）"));
       return;
     }
     for (const r of rows) {
@@ -10960,9 +10960,15 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       }
       const chips = auditEl("span", "audit-holders");
       for (const h of r.holders) {
-        const chip = auditEl("button", "audit-holder" + (h.live ? "" : " ended"), h.label);
-        chip.type = "button";
-        chip.dataset.taskId = h.task_id;
+        // A schedule holder whose first firing has not created its task has
+        // no task to show in the tree: a plain chip, not a button.
+        const chip = h.task_id
+          ? auditEl("button", "audit-holder" + (h.live ? "" : " ended"), h.label)
+          : auditEl("span", "", h.label);
+        if (h.task_id) {
+          chip.type = "button";
+          chip.dataset.taskId = h.task_id;
+        }
         chip.append(auditScopeChip(h));
         chips.append(chip);
       }
@@ -10979,6 +10985,11 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
           // May hand this bit to tasks it creates (cli's `deleg`).
           if (h.delegates) line.append(" deleg");
           if (h.authority) line.append(" granter=" + h.authority);
+          // A schedule's stored grant: what its firings write (cli.CapsAudit);
+          // a bound task the schedule will overwrite: the marker.
+          if (h.writes) line.append(" — " + h.writes);
+          if (h.marker) line.append(" — " + h.marker);
+          line.append(" / revoke: " + h.revoke);
           detail.append(line);
         }
         box.append(detail);

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -187,12 +188,13 @@ func (a *App) onIdleWatchers(msg tea.KeyMsg) (tea.Cmd, bool) {
 	return DoIdleWatcherList(a.client, "", false, nil), true
 }
 
-// `i` opens the caps audit over every listed task.
+// `i` opens the caps audit over every listed task and the readable
+// schedules' stored grants.
 func (a *App) onCapsAudit(msg tea.KeyMsg) (tea.Cmd, bool) {
-	a.openCapsAudit(false, false, 0)
+	cmd := a.openCapsAudit(false, false, 0)
 	// The open audit widens the snapshot to the whole history
 	// (snapshotFinished); fetch it now rather than at the next event.
-	return a.refreshSnapshot(), true
+	return tea.Batch(cmd, a.refreshSnapshot()), true
 }
 
 // onFinishedAll is H: every finished task in the list, or the newest
@@ -234,9 +236,60 @@ func (a *App) onFinishedAll(msg tea.KeyMsg) (tea.Cmd, bool) {
 	return a.refreshSnapshot(), true
 }
 
-func (a *App) openCapsAudit(includeEnded, includeEmpty bool, focus protocol.Capability) {
+// openCapsAudit opens the audit over the listing and asks for the schedules'
+// details, whose stored grants are holders too; until they arrive the modal
+// says it is waiting for them.
+func (a *App) openCapsAudit(includeEnded, includeEmpty bool, focus protocol.Capability) tea.Cmd {
 	a.capsAuditModal.SetSize(a.width, a.overlayHeight())
 	a.capsAuditModal.Open(a.auditTasks(), includeEnded, includeEmpty, focus)
+	return a.requestAuditSchedules()
+}
+
+// DoAuditSchedules fetches the caps audit's schedule details as a command of
+// its own, with its own budget, as DoScheduleList does.
+func DoAuditSchedules(fetch func(context.Context) ([]protocol.ScheduleDetail, error)) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		d, err := fetch(ctx)
+		return AuditSchedulesMsg{Details: d, Err: err}
+	}
+}
+
+// requestAuditSchedules re-reads the schedules' details while the caps audit
+// is open (on opening and with each snapshot, as the WebUI's audit re-reads
+// with each snapshot), one fetch at a time: one asked for while another is
+// out runs when that one lands. nil when the audit is closed or there is no
+// client.
+func (a *App) requestAuditSchedules() tea.Cmd {
+	if !a.capsAuditModal.IsOpen() {
+		return nil
+	}
+	fetch := a.auditSched
+	if fetch == nil {
+		if a.client == nil {
+			return nil
+		}
+		fetch = a.client.AuditSchedules
+	}
+	if a.auditSchedInFlight {
+		a.auditSchedPending = true
+		return nil
+	}
+	a.auditSchedInFlight = true
+	return DoAuditSchedules(fetch)
+}
+
+func (a *App) onAuditSchedules(msg AuditSchedulesMsg) tea.Cmd {
+	a.auditSchedInFlight = false
+	if a.capsAuditModal.IsOpen() {
+		a.capsAuditModal.SetSchedules(msg.Details, msg.Err)
+	}
+	if a.auditSchedPending {
+		a.auditSchedPending = false
+		return a.requestAuditSchedules()
+	}
+	return nil
 }
 
 // setTreeMode switches the task table's order. Same geometry the layout pass

@@ -30,6 +30,13 @@ type SnapshotMsg struct {
 	Err             error
 }
 
+// AuditSchedulesMsg is the answer of DoAuditSchedules: the details of the
+// schedules whose stored grants the caps audit lists as holders.
+type AuditSchedulesMsg struct {
+	Details []protocol.ScheduleDetail
+	Err     error
+}
+
 // ScheduleListMsg is the answer of DoScheduleList: the schedules the caller
 // can reach, or why the list failed.
 type ScheduleListMsg struct {

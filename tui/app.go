@@ -135,6 +135,10 @@ type App struct {
 	schedExec                           func(ctx context.Context, act verb.ScheduleIDAction, out io.Writer) error
 	schedList                           func(ctx context.Context) ([]protocol.ScheduleRow, error)
 	schedListInFlight, schedListPending bool
+	// auditSched, when set, replaces cli.Client.AuditSchedules for the caps
+	// audit's schedule holders (a test seam); one fetch is out at a time.
+	auditSched                            func(ctx context.Context) ([]protocol.ScheduleDetail, error)
+	auditSchedInFlight, auditSchedPending bool
 	// credRevokeID is the credential (32 hex) whose revoke awaits y/n; "" =
 	// none. While set, inCredRevokeConfirm owns the keys.
 	credRevokeID string
@@ -683,7 +687,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.overview.IsOpen() {
 			a.rebuildOverview()
 		}
-		listCmd := tea.Batch(a.requestScheduleList(), a.requestIssueList(), a.requestCapsRequestList())
+		listCmd := tea.Batch(a.requestScheduleList(), a.requestIssueList(), a.requestCapsRequestList(), a.requestAuditSchedules())
 		if a.workspaceArmed {
 			a.workspaceArmed = false
 			return a, tea.Batch(listCmd, a.applyWorkspace(), a.advanceX11Restarts())
@@ -1367,6 +1371,8 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ScheduleShowMsg:
 		a.onScheduleShowMsg(msg)
 		return a, nil
+	case AuditSchedulesMsg:
+		return a, a.onAuditSchedules(msg)
 	case IssueListMsg:
 		return a, tea.Batch(a.onIssueListMsg(msg), a.issueStatsRefresh(msg))
 	case IssueStatsMsg:

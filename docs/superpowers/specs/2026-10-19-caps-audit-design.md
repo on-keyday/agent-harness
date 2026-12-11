@@ -349,3 +349,95 @@ The audit ran on the live fleet the day it landed, and it raised two problems.
       selected `spawn` and ringed the three holders, the rest dimmed;
     - the node opened its sheet with 🔑;
     - at 390px no overflow.
+
+## Amendment 3 — a schedule's stored grant is a holder (2026-12-12)
+
+### Why
+
+Issue 43bc7d8d. An operator took `spawn` off a task, and the audit then showed
+`spawn` held by nobody. The task was bound to a schedule whose stored grant
+still carried `spawn`, and every firing writes that grant over the task
+(`server/schedule_fire.go`, `GrantUpdate{Caps: true, …}`). So the bit came back
+at the next firing. `CapsAudit` took tasks only, so a stored grant was never a
+holder and the schedule's authority appeared nowhere in the view. P1 is this
+spec's own problem statement, and this is a case of it the audit hid.
+
+### Decisions
+
+| # | Decision | Decided by |
+| --- | --- | --- |
+| D23 | A schedule is a holder of every bit its stored grant carries, on all three surfaces. Its line shows the stored grant's scope, the bound task, `every firing writes this onto task <id8>`, and the line that revokes the bit | operator (proposal 1) |
+| D24 | A task bound to a schedule whose stored caps differ from the task's carries the marker `overwritten at every firing by schedule <id8>` | operator |
+| D25 | A schedule whose first firing has yet to create its task (`pending_create`) is a holder as well: `→ task not created yet`, `its first firing creates a task with this`. An unbound schedule fires nothing (`skipped_no_task`) and holds nothing | this spec |
+| D26 | A schedule holder is listed whatever its task's status, ignoring D6's live-only default. Between firings the bound task has normally ended, and the next firing writes the grant anyway. It sorts after the row's task holders, by schedule id | this spec |
+| D27 | Every holder carries its revoke line (`AuditHolder.Revoke`, JSON `revoke`), with no program name so the TUI and WebUI command lines take it as is. A schedule: `schedule edit <id> --caps <stored caps minus the bit>`. A bound task: `caps set … --also-schedule` when its caps equal the schedule's, `--task-only` when they differ (the schedule then has its own line if it holds the bit), and `--also-schedule` when the caller cannot read the schedule. Before this, the `--cap` line for a bound task lacked both flags, and the server refuses that since `e4534200` | this spec |
+| D28 | Still no wire change (D9). The schedules come from `schedule ls` plus one `schedule show` per bound or pending schedule (`cli.Client.AuditSchedules`); a schedule deleted between the two is left out. `ScheduleRow` carries no grant, and the extra round trips per audit cost less than a `.bgn` change and a server-first restart | this spec |
+
+### How each surface does it
+
+- **Builder.** `CapsAudit(tasks, schedules, includeEnded, includeEmpty)`.
+  `AuditHolder` gains `Schedule`, `Writes`, `OverwrittenBy` and `Revoke`, and
+  `cli.OverwriteMarker` renders the D24 sentence. Each new field has a JSON
+  key (`schedule`, `writes`, `overwritten_by`, `marker`, `revoke`).
+  `WriteCapsAudit` no longer takes the task list, because the revoke line now
+  comes with the holder.
+- **CLI.** `caps audit` fetches the schedules after the listing, and a failed
+  fetch fails the verb. Text lines append `(every firing writes …)` /
+  `(overwritten at every firing by schedule …)`. `--cap` prints
+  `revoke: harness-cli <Revoke>`. A bit nobody holds reads `no task or
+  schedule holds …`.
+- **TUI.** The `i` modal asks for the schedules when it opens and again with
+  each snapshot while it is open, one fetch at a time
+  (`requestAuditSchedules`). Until they arrive, a header line says the stored
+  grants are not counted yet. A failed fetch is shown in the header, never
+  folded into "nobody holds it". A schedule shows as `sched:<id8>` on the bit
+  line. The holder line carries the writes note or the marker, and the holder
+  under the cursor gets a `revoke:` line above the footer. `enter` on a
+  schedule holder jumps to its bound task, and does nothing while that task is
+  still to be created.
+- **WebUI (`next/manage/perms.js`).** A schedule holder chip reads
+  `⏱ <label>` and opens the schedule (`openSchedules`). A marked task's chip
+  ends `⚠`. The expanded line adds the writes note, the marker, ⏱ Schedule,
+  🌳 ツリー for a bound task, and `revoke: <code>`. The bridge's
+  `harness.capsAudit` / `capsAuditText` fetch the schedules with the listing
+  (`auditPromise`), and a failed fetch rejects with the error the screen
+  already shows. The old page (`static/main.js`) gets the same text on its
+  expanded line, and it renders a holder with no task as a plain chip.
+
+### Testing
+
+- **Unit, `cli`:** a bit only a schedule holds (its task ended) lists the
+  schedule with the writes note and `schedule edit` revoke, and the `--cap`
+  text prints them. The marker and `--task-only` appear when the caps differ,
+  `--also-schedule` and no marker when they agree, and `--also-schedule` when
+  the schedule is unread. A pending schedule holds its bits and an unbound one
+  holds nothing. Every revoke line parses with `ParseCLICommand` and
+  `ParseTUICommand`.
+- **Unit, TUI:** the loading line before the answer, then the schedule holder,
+  its writes note and its revoke line under the cursor. The marker on the
+  bound task, and a failed fetch said in the header.
+
+### What shipped (Amendment 3)
+
+- **`caps audit` declares the schedule kinds.** Its `VerbSpec.Sends` gains
+  `schedule_list` and `schedule_show`. The client refuses a request kind its
+  verb does not declare (`cli/expect_kinds.go`), and only the live run hit
+  that check: the unit tests call the builder, one layer below the verb.
+- **Verified live** on a dummy harness. The setup was a schedule
+  (`--caps spawn,file_read`) whose first `schedule run` created and bound a
+  task, which then ended; then `caps set <task> --caps file_read --task-only`,
+  the incident's shape.
+  - **CLI:** `--cap spawn` listed the schedule as its only holder, with
+    `revoke: harness-cli schedule edit <id> --caps file_read`. `--all --cap
+    file_read` listed the ended task, marked `overwritten at every firing by
+    schedule 5c79a742` with a `--task-only` line, and then the schedule.
+    Running each printed line (`schedule edit … --caps file_read`, then the
+    `--also-schedule` line printed once the caps agreed) emptied the row it
+    was printed under.
+  - **TUI:** `i` showed `sched:5c79a742` on both bit lines. With `a`, the
+    expanded `file_read` showed the marker and the writes note, and the
+    `revoke:` line followed the cursor. `enter` on the schedule holder put the
+    bound task in the tree.
+  - **WebUI next 権限:** ⏱ chips, `⚠` on the marked task, the expanded lines
+    with both revoke lines. ⏱ Schedule navigated to `schedules/<id>`. At
+    390px, `scrollWidth` = `clientWidth`.

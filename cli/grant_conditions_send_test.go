@@ -246,7 +246,7 @@ func TestCapsAuditShowsGrantCondition(t *testing.T) {
 	ti.SetOverrides(marked)
 	ti.SetGrantConditions([]protocol.GrantCondition{cond})
 	var local, remote string
-	for _, r := range AuditRowsJSON(CapsAudit([]protocol.TaskInfo{ti}, false, false)) {
+	for _, r := range AuditRowsJSON(CapsAudit([]protocol.TaskInfo{ti}, nil, false, false)) {
 		for _, h := range r.Holders {
 			switch r.Cap {
 			case "forward_local":

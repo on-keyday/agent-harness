@@ -83,7 +83,7 @@ func TestAuditMarksDelegators(t *testing.T) {
 	spreads.DelegateCaps = protocol.Capability_Cancel
 	holds := boundTask()
 	holds.Id.Id[0] = 0x40
-	rows := CapsAudit([]protocol.TaskInfo{spreads, holds}, false, false)
+	rows := CapsAudit([]protocol.TaskInfo{spreads, holds}, nil, false, false)
 	var cancelRow *AuditRow
 	for i := range rows {
 		if rows[i].Cap == protocol.Capability_Cancel {

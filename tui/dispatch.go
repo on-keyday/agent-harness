@@ -1020,8 +1020,7 @@ func (h tuiVerbs) CapsAudit(v verb.CapsAuditAction) tea.Cmd {
 		focus, _ = verb.ParseCaps(v.Cap) // Validate already proved it one bit
 	}
 	// A named bit is shown even with no holder, as the CLI shows it.
-	h.a.openCapsAudit(v.All, v.Empty || focus != 0, focus)
-	return nil
+	return h.a.openCapsAudit(v.All, v.Empty || focus != 0, focus)
 }
 
 // CapsReach prints `caps reach` for one task into the command output, over

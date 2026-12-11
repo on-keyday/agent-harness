@@ -12,15 +12,14 @@ import (
 
 // WriteCapsAudit renders the audit rows as text: one line per bit with its
 // tier, holder count and holders. With focus set, only that bit, one holder
-// per line, each followed by the `caps set` line that would take the bit away
-// (`--caps` alone keeps the task's scope). tasks supplies the current masks
-// for those lines.
-func WriteCapsAudit(w io.Writer, rows []AuditRow, focus protocol.Capability, tasks []protocol.TaskInfo) error {
+// per line, each followed by the line that would take the bit away from it
+// (AuditHolder.Revoke: `--caps` alone keeps the scope).
+func WriteCapsAudit(w io.Writer, rows []AuditRow, focus protocol.Capability) error {
 	if focus != 0 {
-		return writeCapsAuditFocus(w, rows, focus, tasks)
+		return writeCapsAuditFocus(w, rows, focus)
 	}
 	if len(rows) == 0 {
-		_, err := fmt.Fprintln(w, "no task holds a capability (use --all to include ended tasks)")
+		_, err := fmt.Fprintln(w, "no task or schedule holds a capability (use --all to include ended tasks)")
 		return err
 	}
 	for _, r := range rows {
@@ -39,11 +38,7 @@ func WriteCapsAudit(w io.Writer, rows []AuditRow, focus protocol.Capability, tas
 	return nil
 }
 
-func writeCapsAuditFocus(w io.Writer, rows []AuditRow, focus protocol.Capability, tasks []protocol.TaskInfo) error {
-	caps := map[string]protocol.Capability{}
-	for _, t := range tasks {
-		caps[fmt.Sprintf("%x", t.Id.Id[:])] = t.Capabilities
-	}
+func writeCapsAuditFocus(w io.Writer, rows []AuditRow, focus protocol.Capability) error {
 	for _, r := range rows {
 		if r.Cap != focus {
 			continue
@@ -55,11 +50,11 @@ func writeCapsAuditFocus(w io.Writer, rows []AuditRow, focus protocol.Capability
 		fmt.Fprintln(w, head)
 		for _, h := range r.Holders {
 			fmt.Fprintf(w, "  %s  parent=%s\n", auditHolderText(h), h.Parent)
-			fmt.Fprintf(w, "    revoke: harness-cli caps set %s --caps %s\n", h.TaskID, CapsLabel(caps[h.TaskID]&^focus))
+			fmt.Fprintf(w, "    revoke: harness-cli %s\n", h.Revoke)
 		}
 		return nil
 	}
-	_, err := fmt.Fprintf(w, "no task holds %s (use --all to include ended tasks)\n", focus.String())
+	_, err := fmt.Fprintf(w, "no task or schedule holds %s (use --all to include ended tasks)\n", focus.String())
 	return err
 }
 
@@ -71,7 +66,14 @@ func auditHolderText(h AuditHolder) string {
 	if h.Delegates {
 		s += " deleg"
 	}
-	return s + " granter=" + h.Authority
+	s += " granter=" + h.Authority
+	if h.Writes != "" {
+		s += " (" + h.Writes + ")"
+	}
+	if m := OverwriteMarker(h); m != "" {
+		s += " (" + m + ")"
+	}
+	return s
 }
 
 func auditScopeText(h AuditHolder) string {
@@ -122,6 +124,18 @@ type AuditHolderJSON struct {
 	TaskScope string `json:"task_scope"`
 	Authority string `json:"authority"`
 	Delegates bool   `json:"delegates"`
+	// schedule: a schedule's stored grant holds the bit (its id); task_id is
+	// then the bound task, "" before the first firing creates it, and writes
+	// says what the firings do with the grant. "" on a task holder.
+	Schedule string `json:"schedule"`
+	Writes   string `json:"writes"`
+	// overwritten_by: the schedule this task is bound to stores other caps,
+	// which its next firing writes over the task's; marker is that sentence.
+	OverwrittenBy string `json:"overwritten_by"`
+	Marker        string `json:"marker"`
+	// revoke: the command line (no program name) that takes this row's bit
+	// away from this holder.
+	Revoke string `json:"revoke"`
 }
 
 // AuditRowsJSON converts rows to their JSON form.
@@ -134,7 +148,8 @@ func AuditRowsJSON(rows []AuditRow) []AuditRowJSON {
 		}
 		for _, h := range r.Holders {
 			hj := AuditHolderJSON{TaskID: h.TaskID, Label: h.Label, Parent: h.Parent, Live: h.Live,
-				ScopeKind: "own", ScopeText: auditScopeText(h), Scope: h.Scope, Override: h.Override, Condition: h.Condition, TaskScope: h.TaskScope, Authority: h.Authority, Delegates: h.Delegates}
+				ScopeKind: "own", ScopeText: auditScopeText(h), Scope: h.Scope, Override: h.Override, Condition: h.Condition, TaskScope: h.TaskScope, Authority: h.Authority, Delegates: h.Delegates,
+				Schedule: h.Schedule, Writes: h.Writes, OverwrittenBy: h.OverwrittenBy, Marker: OverwriteMarker(h), Revoke: h.Revoke}
 			if h.ScopeKind == verb.ScopeNone {
 				hj.ScopeKind = "none"
 			} else {
@@ -159,13 +174,14 @@ func WriteCapsAuditJSON(w io.Writer, rows []AuditRow) error {
 	return nil
 }
 
-// WriteCapsAuditReport is `caps audit` over a task listing, as every surface
-// that prints it does: focus (when non-zero) brings in unheld bits so a bit
-// nobody holds still answers, and narrows the JSON form to that bit too.
-func WriteCapsAuditReport(w io.Writer, tasks []protocol.TaskInfo, includeEnded, includeEmpty bool, focus protocol.Capability, asJSON bool) error {
-	rows := CapsAudit(tasks, includeEnded, includeEmpty || focus != 0)
+// WriteCapsAuditReport is `caps audit` over a task listing and the readable
+// schedules' details (Client.AuditSchedules), as every surface that prints it
+// does: focus (when non-zero) brings in unheld bits so a bit nobody holds
+// still answers, and narrows the JSON form to that bit too.
+func WriteCapsAuditReport(w io.Writer, tasks []protocol.TaskInfo, schedules []protocol.ScheduleDetail, includeEnded, includeEmpty bool, focus protocol.Capability, asJSON bool) error {
+	rows := CapsAudit(tasks, schedules, includeEnded, includeEmpty || focus != 0)
 	if !asJSON {
-		return WriteCapsAudit(w, rows, focus, tasks)
+		return WriteCapsAudit(w, rows, focus)
 	}
 	if focus != 0 {
 		var only []AuditRow

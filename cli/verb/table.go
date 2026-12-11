@@ -2916,8 +2916,11 @@ var Verbs = []VerbSpec{
 	{
 		// Who holds which capability, one row per bit, strongest first. The
 		// rows come from cli.CapsAudit; every surface renders the same rows.
+		// A schedule's stored grant is a holder too, read with schedule ls and
+		// one schedule show per bound or pending schedule (AuditSchedules).
 		Path: []string{"caps", "audit"}, CmdlineSurfaces: CLI | TUI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List},
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List,
+			protocol.TaskControlKind_ScheduleList, protocol.TaskControlKind_ScheduleShow},
 		WebUIDispatch: WebUIDispatch{Fn: "capsAuditText"},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/capsauditmodal.go:CapsAuditModal"},
@@ -2925,12 +2928,13 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"list, per capability, the tasks holding it and the scope it reaches; --cap NAME adds the command that would revoke it",
+			"a schedule's stored grant holds its bits too (every firing writes it onto the bound task), listed whether or not that task is live; a bound task whose caps the next firing will overwrite is marked",
 		},
 		Action: "CapsAuditAction",
 		Flags: []Flag{
 			{Name: "all", Type: FlagBool, Default: false, Field: "All", Help: "include ended tasks"},
 			{Name: "empty", Type: FlagBool, Default: false, Field: "Empty", Help: "include capabilities nobody holds"},
-			{Name: "cap", Type: FlagString, Default: "", Field: "Cap", Help: "show one capability, each holder with the caps set line that would revoke it"},
+			{Name: "cap", Type: FlagString, Default: "", Field: "Cap", Help: "show one capability, each holder (task or schedule) with the line that would revoke it"},
 			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", CmdlineSurfaces: CLI | WebUI,
 				SurfaceReason: "the TUI answers with its modal, which has no JSON form; the WebUI prints the lines into its command output as `caps --json` does",
 				Help:          "JSON Lines, one row per capability"},

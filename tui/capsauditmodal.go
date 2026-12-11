@@ -19,11 +19,17 @@ type auditLine struct {
 
 // CapsAuditModal is the TUI face of `caps audit`: one line per capability,
 // strongest first, from cli.CapsAudit. Opened with `i` or the `caps audit`
-// command; enter expands a capability or, on a holder, hands the task to the
-// re-grant picker.
+// command; enter expands a capability or, on a holder, shows its task in the
+// tree (a schedule holder's: the bound task).
 type CapsAuditModal struct {
-	open                       bool
-	tasks                      []protocol.TaskInfo
+	open  bool
+	tasks []protocol.TaskInfo
+	// schedules are the details the App fetched (requestAuditSchedules);
+	// schedLoaded is false until the first answer since Open, schedErr the
+	// last fetch's failure, said in the view, never folded into "nobody".
+	schedules                  []protocol.ScheduleDetail
+	schedLoaded                bool
+	schedErr                   error
 	includeEnded, includeEmpty bool
 	expanded                   map[protocol.Capability]bool
 	rows                       []cli.AuditRow
@@ -47,6 +53,7 @@ func (m *CapsAuditModal) Open(tasks []protocol.TaskInfo, includeEnded, includeEm
 	m.open, m.includeEnded, m.includeEmpty = true, includeEnded, includeEmpty
 	m.expanded = map[protocol.Capability]bool{}
 	m.cursor = 0
+	m.schedules, m.schedLoaded, m.schedErr = nil, false, nil
 	if focus != 0 {
 		m.expanded[focus] = true
 	}
@@ -65,6 +72,20 @@ func (m *CapsAuditModal) SetTasks(tasks []protocol.TaskInfo) {
 	m.rebuild()
 }
 
+// SetSchedules takes the schedules' details (or the fetch's failure, which
+// keeps the last good details on screen beside the error).
+func (m *CapsAuditModal) SetSchedules(d []protocol.ScheduleDetail, err error) {
+	m.schedLoaded, m.schedErr = true, err
+	if err == nil {
+		m.schedules = d
+	}
+	m.rebuild()
+}
+
+// holderKey names a holder line across rebuilds: a schedule holder and its
+// bound task share the task id.
+func holderKey(h *cli.AuditHolder) string { return h.Schedule + ":" + h.TaskID }
+
 func (m *CapsAuditModal) rebuild() {
 	// Remember WHICH line the cursor is on, not its index: a holder ending
 	// above it shifts every line below, and enter must not then land on a
@@ -75,10 +96,10 @@ func (m *CapsAuditModal) rebuild() {
 	if had {
 		keep = m.lines[m.cursor]
 		if keep.holder != nil {
-			keepHolder = keep.holder.TaskID
+			keepHolder = holderKey(keep.holder)
 		}
 	}
-	m.rows = cli.CapsAudit(m.tasks, m.includeEnded, m.includeEmpty)
+	m.rows = cli.CapsAudit(m.tasks, m.schedules, m.includeEnded, m.includeEmpty)
 	m.lines = m.lines[:0]
 	for i := range m.rows {
 		r := &m.rows[i]
@@ -101,7 +122,7 @@ func (m *CapsAuditModal) rebuild() {
 			if l.holder == nil {
 				capLine = i
 			}
-			if keepHolder == "" && l.holder == nil || l.holder != nil && l.holder.TaskID == keepHolder {
+			if keepHolder == "" && l.holder == nil || l.holder != nil && holderKey(l.holder) == keepHolder {
 				m.cursor, found = i, true
 				break
 			}
@@ -117,7 +138,7 @@ func (m *CapsAuditModal) rebuild() {
 		m.cursor = 0
 	}
 	if had && m.cursor < len(m.lines) && m.lines[m.cursor].holder != nil &&
-		m.lines[m.cursor].holder.TaskID != keepHolder {
+		holderKey(m.lines[m.cursor].holder) != keepHolder {
 		// Its whole capability folded away: back up to a capability line,
 		// so enter never re-grants a task the cursor was not on.
 		for m.cursor > 0 && m.lines[m.cursor].holder != nil {
@@ -138,14 +159,15 @@ func (m *CapsAuditModal) Move(delta int) {
 }
 
 // Enter toggles the capability under the cursor, or returns the holder's task
-// id when the cursor is on a holder.
+// id when the cursor is on a holder (a schedule holder's bound task; nothing
+// for one whose task its first firing has yet to create).
 func (m *CapsAuditModal) Enter() (taskID string, ok bool) {
 	if m.cursor >= len(m.lines) {
 		return "", false
 	}
 	l := m.lines[m.cursor]
 	if l.holder != nil {
-		return l.holder.TaskID, true
+		return l.holder.TaskID, l.holder.TaskID != ""
 	}
 	m.expanded[l.cap] = !m.expanded[l.cap]
 	m.rebuild()
@@ -169,15 +191,29 @@ func (m CapsAuditModal) View() string {
 	if m.includeEnded {
 		which = "live and ended tasks"
 	}
+	which += ", schedules"
 	// The frame's width is the terminal's, never the content's: expanding a
 	// bit lengthens lines, and each is cut to the inner width instead.
 	inner := m.width - 4 // border + padding
 	clip := lipgloss.NewStyle().MaxWidth(inner)
 	header := clip.Render(HeaderStyle.Render("capabilities — who holds them (" + which + ")"))
 	footer := clip.Render(FooterStyle.Render("enter: expand / show in tree · t: mark bit in tree · a: ended tasks · e: unheld bits · Esc: close"))
+	// What the schedule half stands on: a schedule's stored grant counts only
+	// once its details arrived, so until then (or on a failed fetch) a bit can
+	// read as unheld while a firing will write it back.
+	var sched string
+	switch {
+	case m.schedErr != nil:
+		sched = ErrorStyle.Render("schedules: " + m.schedErr.Error() + " — their stored grants may be missing below")
+	case !m.schedLoaded:
+		sched = MutedStyle.Render("schedules: loading — their stored grants are not counted yet")
+	}
+	if sched != "" {
+		header += "\n" + clip.Render(sched)
+	}
 	box := PanelStyleFocused.Padding(0, 1).Width(m.width - 2)
 	if len(m.lines) == 0 {
-		return box.Render(header + "\n" + "no task holds a capability (a: include ended tasks)" + "\n" + footer)
+		return box.Render(header + "\n" + "no task or schedule holds a capability (a: include ended tasks)" + "\n" + footer)
 	}
 	var rows []string
 	for i, l := range m.lines {
@@ -193,14 +229,34 @@ func (m CapsAuditModal) View() string {
 			if !l.holder.Live {
 				s += " (ended)"
 			}
+			if l.holder.Writes != "" {
+				s += "  " + WarnStyle.Render(l.holder.Writes)
+			}
+			if mk := cli.OverwriteMarker(*l.holder); mk != "" {
+				s += "  " + WarnStyle.Render(mk)
+			}
 		}
 		if i == m.cursor {
 			s = CursorStyle.Render(s)
 		}
 		rows = append(rows, clip.Render(s))
 	}
-	rows = visibleWindow(rows, m.cursor, m.height-6)
-	return box.Render(header + "\n" + strings.Join(rows, "\n") + "\n" + footer)
+	room := m.height - 6
+	if sched != "" {
+		room--
+	}
+	// The holder under the cursor: the line that takes the bit away from it.
+	revoke := ""
+	if m.cursor < len(m.lines) && m.lines[m.cursor].holder != nil {
+		revoke = clip.Render(MutedStyle.Render("revoke: " + m.lines[m.cursor].holder.Revoke))
+		room--
+	}
+	rows = visibleWindow(rows, m.cursor, room)
+	body := header + "\n" + strings.Join(rows, "\n")
+	if revoke != "" {
+		body += "\n" + revoke
+	}
+	return box.Render(body + "\n" + footer)
 }
 
 func (m CapsAuditModal) capLine(c protocol.Capability) string {
@@ -214,7 +270,11 @@ func (m CapsAuditModal) capLine(c protocol.Capability) string {
 		}
 		var ids []string
 		for _, h := range r.Holders {
-			ids = append(ids, h.TaskID[:8])
+			if h.Schedule != "" {
+				ids = append(ids, "sched:"+h.Schedule[:8])
+			} else {
+				ids = append(ids, h.TaskID[:8])
+			}
 		}
 		s := fmt.Sprintf("%s %-15s %s %2d  %s", mark, c.String(), r.Tier.Label(), len(r.Holders), strings.Join(ids, " "))
 		if len(r.ImpliedBy) > 0 {
