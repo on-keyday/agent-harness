@@ -7515,6 +7515,43 @@ format IssueDecideRequest:
         agent_profile :[agent_profile_len]u8
     if agent_args_present == 1:
         agent_args :AgentArgs
+    # The rest of `session new`'s background options (issue tracker spec,
+    # Amendment 14), each present only when named, read as ScheduleSpec's are:
+    # absent quiet / blocked / turn_end are a background open's defaults (5m,
+    # 5m, any; lifecycle for a stream session), and a present 0 is the same
+    # default; absent queue_timeout is the decision's 1h, a present 0 is none;
+    # kind is oneshot, interactive (absent) or stream; size absent = no size
+    # (the clients send the 40x120 default); record_set 0 = the server's
+    # default, record 1 needs record_persist; pty_set 0 = the kind's default;
+    # layout needs worktree_mode. A drop takes none of them. These two bytes
+    # have no presence bit of their own: every decide request carries them.
+    quiet_present :u1
+    blocked_present :u1
+    queue_timeout_present :u1
+    turn_end_present :u1
+    kind_present :u1
+    size_present :u1
+    record_set :u1
+    record :u1
+    pty_set :u1
+    pty :u1
+    layout_present :u1
+    reserved :u5
+    if quiet_present == 1:
+        quiet_ms :u64
+    if blocked_present == 1:
+        blocked_ms :u64
+    if queue_timeout_present == 1:
+        queue_timeout_ms :u64
+    if turn_end_present == 1:
+        turn_end :TurnEndSignal
+    if kind_present == 1:
+        kind :TaskKind
+    if size_present == 1:
+        initial_rows :u16
+        initial_cols :u16
+    if layout_present == 1:
+        layout :OpenLayout
 
 # close, reopen, rm and show.
 format IssueIDRequest:

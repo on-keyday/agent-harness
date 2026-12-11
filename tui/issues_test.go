@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
@@ -242,6 +243,9 @@ func TestIssueDecideFormSubmitsProposalAndText(t *testing.T) {
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // conv
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // agent (empty: the issue's)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // args (empty: none)
+	for range issueRunRows {
+		f.Update(tea.KeyMsg{Type: tea.KeyTab}) // kind … inject (empty: the defaults)
+	}
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // deliver (default commit)
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // authority
 	f.Update(tea.KeyMsg{Type: tea.KeyTab}) // action (start a task)
@@ -315,11 +319,12 @@ func TestIssueDecideSubmitGoesThroughTheVerb(t *testing.T) {
 	a := issuesApp(t, issueFixRow(1, "x", protocol.IssueState_Open, protocol.IssueCloseReason_None))
 	m, _ := a.Update(IssueShowMsg{ID: "01010101", Purpose: issueFormDecide, Detail: issueFixDetail(1, "retry it")})
 	a = m.(*App)
-	// proposal → text → deadline → task → conv → agent → args → deliver → authority → action → submit
-	a = press(t, a, tea.KeyMsg{Type: tea.KeyRight}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
-		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
-		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab},
-		tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyTab}, enter)
+	// proposal → text → deadline → task → conv → agent → args → the run rows → deliver → authority → action → submit
+	keys := []tea.KeyMsg{{Type: tea.KeyRight}}
+	for range 10 + len(issueRunRows) {
+		keys = append(keys, tea.KeyMsg{Type: tea.KeyTab})
+	}
+	a = press(t, a, append(keys, enter)...)
 	if a.issueForm.IsOpen() {
 		t.Fatalf("the form stayed open after submit: %s", a.issueForm.err)
 	}
@@ -436,5 +441,84 @@ func TestIssueDecideFormDeliverRow(t *testing.T) {
 	f.drop = true
 	if o := f.DecideOpts(); o.Deliver != nil {
 		t.Errorf("a drop sent deliver %v", *o.Deliver)
+	}
+}
+
+// The rest of session new's run options (issue-tracker spec Amendment 14): the
+// decision form's run rows are read through issue decide's own grammar, so the
+// options reach the request, a word the grammar refuses is refused by Check,
+// and a drop refuses a filled row.
+func TestIssueDecideFormRunRows(t *testing.T) {
+	f := decideForm(Authority{}, "retry it")
+	f.Update(tea.KeyMsg{Type: tea.KeyRight}) // proposal 0
+	set := func(label, v string) {
+		for i := range f.rows {
+			if f.rows[i].label == label {
+				f.rows[i].input.SetValue(v)
+				return
+			}
+		}
+		t.Fatalf("no %s row", label)
+	}
+	set(issueLblKind, "stream")
+	set(issueLblTurnEnd, "off")
+	set(issueLblBlocked, "20m")
+	set(issueLblQueue, "0")
+	set(issueLblRecord, "off")
+	set(issueLblWorktree, "on")
+	if err := f.Check(); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	o := f.DecideOpts()
+	switch {
+	case o.Kind == nil || *o.Kind != protocol.TaskKind_Stream:
+		t.Errorf("kind = %v, want stream", o.Kind)
+	case o.TurnEnd == nil || *o.TurnEnd != protocol.TurnEndSignal_Off:
+		t.Errorf("turn end = %v, want off", o.TurnEnd)
+	case o.Blocked == nil || *o.Blocked != 20*time.Minute:
+		t.Errorf("blocked = %v, want 20m", o.Blocked)
+	case o.QueueTimeout == nil || *o.QueueTimeout != 0:
+		t.Errorf("queue timeout = %v, want a named 0", o.QueueTimeout)
+	case o.Quiet != nil:
+		t.Errorf("quiet = %v, want not named", o.Quiet)
+	case o.Record == nil || *o.Record:
+		t.Errorf("record = %v, want off", o.Record)
+	case o.Worktree == nil || !*o.Worktree || o.Inject != nil || o.Pty != nil:
+		t.Errorf("worktree / inject / pty = %v / %v / %v", o.Worktree, o.Inject, o.Pty)
+	case !o.SizeSet || o.Rows != 40 || o.Cols != 120:
+		t.Errorf("size = %v %dx%d, want the 40x120 default", o.SizeSet, o.Rows, o.Cols)
+	}
+	set(issueLblPty, "on") // a PTY on a stream session: session new's own rule
+	if err := f.Check(); err == nil {
+		t.Error("Check passed --pty with --stream")
+	}
+	set(issueLblPty, "")
+	set(issueLblTurnEnd, "sometimes")
+	if err := f.Check(); err == nil {
+		t.Error("Check passed an unknown turn end")
+	}
+	set(issueLblTurnEnd, "")
+	f.Update(tea.KeyMsg{Type: tea.KeyLeft}) // back to no proposal
+	f.drop = true
+	set(issueLblText, "no")
+	if err := f.Check(); err == nil || !strings.Contains(err.Error(), "drop") {
+		t.Errorf("a drop with run rows filled passed Check: %v", err)
+	}
+}
+
+// The decision form outgrew 24 lines with the run rows: it scrolls so the row
+// under the cursor shows, and fits the terminal.
+func TestIssueDecideFormFitsTheTerminal(t *testing.T) {
+	f := decideForm(Authority{}, "retry it", "pin the seed")
+	f.SetSize(80, 24)
+	for n := 0; n < len(f.rows); n++ {
+		v := f.View()
+		if h := lipgloss.Height(v); h > 23 {
+			t.Fatalf("at row %d the form is %d lines, over the 23 an 80x24 overlay has:\n%s", n, h, v)
+		}
+		if !strings.Contains(v, "▸ ") {
+			t.Fatalf("at row %d (%s) the cursor's row is not shown:\n%s", n, f.rows[f.cur].label, v)
+		}
+		f.Update(tea.KeyMsg{Type: tea.KeyTab})
 	}
 }

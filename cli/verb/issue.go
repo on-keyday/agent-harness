@@ -3,7 +3,7 @@ package verb
 import (
 	"encoding/hex"
 	"fmt"
-	"time"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -114,10 +114,56 @@ func issueEditRequires() []Requirement {
 	}
 }
 
-// issueDecideAuthority are the spawn rows that bound the started task, and
-// the runner pin: the same words as `session new`, minus what a decision
-// cannot carry (no resume, no terminal, no run mode: the task is background).
-var issueDecideAuthority = []string{"caps", "scope", "scope-for", "grant-condition", "delegate-caps", "delegate-scope", "spawn-depth", "max-descendants", "runner", "host", "ip"}
+// issueDecideOff are the `session new` options issue decide does not take,
+// with why, as scheduleOff is a schedule's: a decision starts (or with --task
+// resumes) one background run, in the issue's repo, whose prompt is the issue
+// and the decision. Every other `session new` option is taken as the same Flag
+// row (issueDecideFlags), and `issue decide --help` prints this list
+// (issueDecideOffNote), so a reader need not infer it from the spec.
+var issueDecideOff = map[string]string{
+	"repo":        "the task runs in the issue's repo (`issue edit --repo`), or with --task in that task's",
+	"resume":      "--task names the ended task a decision resumes",
+	"exact":       "an exact resume keeps the recorded prompt, and a decision's prompt is always the issue and the decision",
+	"x11":         "a background run has no client to host the X tunnel",
+	"x11-display": "a background run has no client to host the X tunnel",
+	"detach":      "every decision's run is a background run, which is detached",
+	"background":  "every decision's run is a background run",
+	"foreground":  "every decision's run is a background run",
+	"prompt":      "the prompt is the issue and the decision (--proposal, --text)",
+}
+
+// issueDecideOffNote is the help line listing issueDecideOff, in the order
+// `session new` declares the flags.
+func issueDecideOffNote() string {
+	var parts []string
+	for _, f := range spawnFlags(spawnSessionNew) {
+		if why, off := issueDecideOff[f.Name]; off {
+			parts = append(parts, "--"+f.Name+" ("+why+")")
+		}
+	}
+	return "takes every option of `session new` (the same flags, parsed and checked as there) except these, which a decision cannot carry: " + strings.Join(parts, "; ")
+}
+
+// issueDecideRun are the taken `session new` rows: every spawn row not in
+// issueDecideOff, in its declared order.
+func issueDecideRun() []Flag {
+	var out []Flag
+	for _, f := range spawnFlags(spawnSessionNew) {
+		if _, off := issueDecideOff[f.Name]; !off {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// issueDecideRunNames are issueDecideRun's names.
+func issueDecideRunNames() []string {
+	var out []string
+	for _, f := range issueDecideRun() {
+		out = append(out, f.Name)
+	}
+	return out
+}
 
 func issueDecideFlags() []Flag {
 	own := []Flag{
@@ -126,57 +172,90 @@ func issueDecideFlags() []Flag {
 		{Name: "text", Type: FlagString, Default: "", Field: "Text",
 			Help: fmt.Sprintf("free text for the task (at most %d characters): with --proposal it is added after the proposal; alone it replaces it", protocol.IssueTextMax)},
 		{Name: "drop", Type: FlagBool, Default: false, Field: "Drop",
-			Help: "do not do this: start no task and close the issue as `dropped`, keeping --text (required) as the reason. It takes no --proposal, --deadline, runner or authority flag, and needs issue_decide but not spawn"},
+			Help: "do not do this: start no task and close the issue as `dropped`, keeping --text (required) as the reason. It takes no --proposal, --task, --deliver or `session new` option, and needs issue_decide but not spawn"},
 		{Name: "seen-edited-at", Type: FlagUint64, Default: uint64(0), Field: "SeenEditedAt",
 			Help: "the issue's edited_at (unix ns: `edited_at_ns` of `issue ls --json` / `issue show --json`) as you read it: the server refuses the decision if the issue was edited since. The TUI and WebUI forms send it"},
-		{Name: "deadline", Type: FlagDuration, Default: time.Duration(0), Field: "Deadline",
-			Help: "the started task is cancelled this long after it starts (default 1h)"},
 		{Name: "task", Type: FlagString, Default: "", Field: "Task",
 			Help: "resume this ended task (32 hex) instead of starting a new one: it keeps its id, chat topic and worktree, and runs the decision as a background run like a new one. Needs resume instead of spawn, and the task in your resume scope; a queued, running or detached task is refused (task_running)"},
-		{Name: "resume-conversation", Type: FlagBool, Default: false, Field: "ResumeConversation",
-			Help: "with --task, also resume the agent's own conversation; without it the agent starts fresh in the task's worktree"},
 		{Name: "deliver", Type: FlagString, Default: "", Field: "Deliver", FieldType: "*protocol.IssueDeliver",
 			Convert: "parseIssueDeliverFlag", OneOf: IssueDeliverNames,
 			Help: "what the task leaves behind (default commit): commit = commit on its own branch, no uncommitted changes, not landed; " +
 				"land = commit and land as the repository's rules say; none = an investigation that leaves nothing. " +
 				"The task's prompt says so, and for commit and land a task that ends succeeded with uncommitted changes closes the issue as `unfinished`"},
 	}
-	// The run's agent and its args: `session new`'s rows, so a name and an arg
-	// are parsed and checked as there. Only the agent's help changes: here it
-	// replaces the issue's agent for this decision, and empty keeps it.
-	for _, f := range spawnFlagsNamed(issueDecideAgentRows...) {
+	// `session new`'s rows, minus issueDecideOff. Only the help of a few changes,
+	// where a decision's reading differs, and --queue-timeout gains a presence:
+	// a decision's run has a default queue timeout (1h), so 0 is an answer.
+	for _, f := range issueDecideRun() {
 		switch f.Name {
 		case "agent":
 			f.Help = "the agent profile the run uses instead of the issue's, for this decision only (empty = the issue's agent; with --task, the issue's or else the task's recorded one). A name no runner serving the repo advertises is refused (profile_unavailable)"
 		case "agent-arg":
 			f.Help = "an arg this decision's run gives its agent (repeatable), instead of the issue's own --agent-arg list; a lone --agent-arg \"\" runs with none. Naming none: the issue's list when the run uses the issue's agent, none otherwise"
+		case "resume-conversation":
+			f.Help = "with --task, also resume the agent's own conversation; without it the agent starts fresh in the task's worktree"
+		case "deadline":
+			f.Help = "the started task is cancelled this long after it starts (default 1h)"
+		case "queue-timeout":
+			f.PresenceField = "QueueTimeoutPresent"
+			f.Help = "cancel the task if it is still queued this long after it was queued (default 1h for a decision; 0 = none)"
+		case "oneshot":
+			f.Help = "run the agent's one-shot (print-mode) argv on the decision's prompt; the session ends when it answers (not with --stream)"
 		}
 		own = append(own, f)
 	}
-	return append(own, spawnFlagsNamed(issueDecideAuthority...)...)
+	return own
 }
 
-// issueDecideAgentRows are the spawn rows naming the run's agent and its args.
-var issueDecideAgentRows = []string{"agent", "agent-arg"}
-
-// issueDecideRules: the runner pin is one runner, a condition belongs to a
-// --scope-for override, and a decision needs something to tell the task.
+// issueDecideExclusive: `session new`'s own rules among the flags a decision
+// takes (the runner pin is one runner, the two answers to one question, a
+// one-shot or a PTY against a stream), so a rule added there reaches here; and
+// a drop, which starts no task, against everything that shapes the task (the
+// server refuses it too: a field a drop would ignore is not silently dropped).
 func issueDecideExclusive() []Rule {
-	rules := []Rule{{Flags: []string{"runner", "host", "ip"}, Reason: "they each name one runner, and two of them name two"}}
-	// A drop starts no task: everything that shapes the task is refused beside it
-	// (the server refuses it too: a field a drop would ignore is not silently dropped).
-	for _, f := range append(append([]string{"proposal", "deadline", "task", "resume-conversation", "deliver"}, issueDecideAgentRows...), issueDecideAuthority...) {
+	taken := map[string]bool{}
+	for _, n := range issueDecideRunNames() {
+		taken[n] = true
+	}
+	var rules []Rule
+	for _, r := range spawnExclusive(spawnSessionNew) {
+		if allIn(r.Flags, taken) {
+			rules = append(rules, r)
+		}
+	}
+	for _, f := range append([]string{"proposal", "task", "deliver"}, issueDecideRunNames()...) {
 		rules = append(rules, Rule{Flags: []string{"drop", f}, Reason: "a drop starts no task"})
 	}
 	return rules
 }
 
-func issueDecideRequires() []Requirement {
-	return []Requirement{
-		{Flags: []string{"grant-condition"}, Needs: "scope-for", Reason: "a condition attaches to one --scope-for override"},
-		{Flags: []string{"drop"}, Needs: "text", Reason: "the text is the reason the issue was dropped"},
-		{Flags: []string{"resume-conversation"}, Needs: "task", Reason: "only a resumed task has a conversation to resume"},
+func allIn(names []string, set map[string]bool) bool {
+	for _, n := range names {
+		if !set[n] {
+			return false
+		}
 	}
+	return true
+}
+
+// issueDecideRequires: `session new`'s requirements among the flags a decision
+// takes (a condition attaches to a --scope-for override), and the decision's
+// own.
+func issueDecideRequires() []Requirement {
+	taken := map[string]bool{}
+	for _, n := range issueDecideRunNames() {
+		taken[n] = true
+	}
+	var out []Requirement
+	for _, q := range spawnRequires(spawnSessionNew) {
+		if allIn(append([]string{q.Needs}, q.Flags...), taken) {
+			out = append(out, q)
+		}
+	}
+	return append(out,
+		Requirement{Flags: []string{"drop"}, Needs: "text", Reason: "the text is the reason the issue was dropped"},
+		Requirement{Flags: []string{"resume-conversation"}, Needs: "task", Reason: "only a resumed task has a conversation to resume"},
+	)
 }
 
 // IssueDeliverNames are --deliver's words, in the order of protocol.IssueDeliver.
@@ -266,6 +345,11 @@ func issueDecideValidate(b Bound) error {
 	if b.Set["proposal"] {
 		if n, _ := b.Flags["proposal"].(uint); n >= protocol.IssueProposalsMax {
 			return fmt.Errorf("issue decide: --proposal %d: an issue has at most %d proposals, numbered from 0", n, protocol.IssueProposalsMax)
+		}
+	}
+	if te := b.Str("turn-end"); te != "" {
+		if _, err := ParseTurnEnd(te); err != nil {
+			return fmt.Errorf("issue decide: %w", err)
 		}
 	}
 	return nil

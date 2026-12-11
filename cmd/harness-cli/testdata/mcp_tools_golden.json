@@ -3663,9 +3663,18 @@
           },
           "type": "array"
         },
+        "blocked": {
+          "default": "0s",
+          "type": "string"
+        },
         "caps": {
           "default": "",
           "type": "string"
+        },
+        "cols": {
+          "default": 120,
+          "minimum": 0,
+          "type": "integer"
         },
         "deadline": {
           "default": "0s",
@@ -3702,6 +3711,10 @@
           "default": "",
           "type": "string"
         },
+        "inject": {
+          "default": false,
+          "type": "boolean"
+        },
         "ip": {
           "default": "",
           "type": "string"
@@ -3714,14 +3727,55 @@
           "default": "",
           "type": "string"
         },
+        "no-inject": {
+          "default": false,
+          "type": "boolean"
+        },
+        "no-pty": {
+          "default": false,
+          "type": "boolean"
+        },
+        "no-record": {
+          "default": false,
+          "type": "boolean"
+        },
+        "no-worktree": {
+          "default": false,
+          "type": "boolean"
+        },
+        "oneshot": {
+          "default": false,
+          "type": "boolean"
+        },
         "proposal": {
           "default": 0,
           "minimum": 0,
           "type": "integer"
         },
+        "pty": {
+          "default": false,
+          "type": "boolean"
+        },
+        "queue-timeout": {
+          "default": "0s",
+          "type": "string"
+        },
+        "quiet": {
+          "default": "0s",
+          "type": "string"
+        },
+        "record": {
+          "default": false,
+          "type": "boolean"
+        },
         "resume-conversation": {
           "default": false,
           "type": "boolean"
+        },
+        "rows": {
+          "default": 40,
+          "minimum": 0,
+          "type": "integer"
         },
         "runner": {
           "default": "",
@@ -3746,6 +3800,10 @@
           "default": "",
           "type": "string"
         },
+        "stream": {
+          "default": false,
+          "type": "boolean"
+        },
         "task": {
           "default": "",
           "type": "string"
@@ -3753,6 +3811,14 @@
         "text": {
           "default": "",
           "type": "string"
+        },
+        "turn-end": {
+          "default": "",
+          "type": "string"
+        },
+        "worktree": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [

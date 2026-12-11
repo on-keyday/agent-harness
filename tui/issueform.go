@@ -56,7 +56,32 @@ const (
 	issueLblDeliver   = "deliver"
 	issueLblArgs      = "args"
 	issueNewProposals = 3 // proposal rows of the new-issue form; more through `issue propose`
+	// The decision form's run rows: the rest of `session new`'s run options
+	// (issue-tracker spec Amendment 14), read through the verb (runOpts).
+	issueLblKind     = "kind"
+	issueLblTurnEnd  = "turn end"
+	issueLblQuiet    = "quiet"
+	issueLblBlocked  = "blocked"
+	issueLblQueue    = "queue"
+	issueLblPty      = "pty"
+	issueLblRecord   = "record"
+	issueLblWorktree = "worktree"
+	issueLblInject   = "inject"
 )
+
+// issueRunRows are the decision form's run rows, in the order they show, with
+// their placeholders: empty is the default, and nothing is sent for it.
+var issueRunRows = []struct{ label, placeholder string }{
+	{issueLblKind, "interactive (or oneshot / stream)"},
+	{issueLblTurnEnd, "any (off|quiet|lifecycle|program|any)"},
+	{issueLblQuiet, "5m"},
+	{issueLblBlocked, "5m"},
+	{issueLblQueue, "1h (0 = none)"},
+	{issueLblPty, "default (on|off): the kind's"},
+	{issueLblRecord, "default (on|off): the server's"},
+	{issueLblWorktree, "default (on|off): the root's"},
+	{issueLblInject, "default (on|off): the root's"},
+}
 
 type issueFormRow struct {
 	kind  issueRowKind
@@ -256,6 +281,9 @@ func (m *IssueFormModel) OpenIssueDecide(d protocol.IssueDetail, au Authority, t
 		argsHint = "empty: the issue's (" + cli.ShellQuoteArgs(ia) + ") with its agent; \"\" = none"
 	}
 	m.text(issueLblArgs, argsHint, 0, "")
+	for _, r := range issueRunRows {
+		m.text(r.label, r.placeholder, 64, "")
+	}
 	m.rows = append(m.rows, issueFormRow{kind: issueRowDeliver, label: issueLblDeliver})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowAuthority, label: issueLblAuth})
 	m.rows = append(m.rows, issueFormRow{kind: issueRowMode, label: issueLblMode})
@@ -430,9 +458,17 @@ func (m *IssueFormModel) Check() error {
 			if strings.TrimSpace(m.value(issueLblAgent)) != "" || strings.TrimSpace(m.value(issueLblArgs)) != "" {
 				return errors.New("a drop starts no task: empty the agent and args rows")
 			}
+			for _, r := range issueRunRows {
+				if strings.TrimSpace(m.value(r.label)) != "" {
+					return fmt.Errorf("a drop starts no task: empty the %s row", r.label)
+				}
+			}
 			return nil
 		}
 		if _, err := m.agentArgs(); err != nil {
+			return err
+		}
+		if _, err := m.runOpts(); err != nil {
 			return err
 		}
 		if m.pick < 0 && strings.TrimSpace(m.value(issueLblText)) == "" {
@@ -491,6 +527,53 @@ func (m *IssueFormModel) agentArgs() ([]string, error) {
 		return nil, fmt.Errorf("args: %v", err)
 	}
 	return args, nil
+}
+
+// runArgs is the decision form's run rows as `issue decide`'s flags.
+func (m *IssueFormModel) runArgs() ([]string, error) {
+	val := func(l string) string { return strings.TrimSpace(m.value(l)) }
+	var args []string
+	switch v := val(issueLblKind); v {
+	case "", "interactive":
+	case "oneshot", "stream":
+		args = append(args, "--"+v)
+	default:
+		return nil, fmt.Errorf("kind: %q: want interactive, oneshot or stream", v)
+	}
+	for _, d := range []struct{ label, flag string }{{issueLblTurnEnd, "--turn-end"}, {issueLblQuiet, "--quiet"},
+		{issueLblBlocked, "--blocked"}, {issueLblQueue, "--queue-timeout"}} {
+		if v := val(d.label); v != "" {
+			args = append(args, d.flag, v)
+		}
+	}
+	for _, p := range []struct{ label, flag string }{{issueLblPty, "pty"}, {issueLblRecord, "record"},
+		{issueLblWorktree, "worktree"}, {issueLblInject, "inject"}} {
+		switch v := val(p.label); v {
+		case "", "default":
+		case "on":
+			args = append(args, "--"+p.flag)
+		case "off":
+			args = append(args, "--no-"+p.flag)
+		default:
+			return nil, fmt.Errorf("%s: %q: want default, on or off", p.label, v)
+		}
+	}
+	return args, nil
+}
+
+// runOpts reads the run rows through `issue decide`'s own grammar and builder
+// (session new's pair rules, --turn-end's words, cli.IssueOptsFromDecide), so
+// the form adds no second reader of them.
+func (m *IssueFormModel) runOpts() (cli.IssueOpts, error) {
+	args, err := m.runArgs()
+	if err != nil {
+		return cli.IssueOpts{}, err
+	}
+	a, err := verb.ParseCmdIssueDecide(verb.TUI, append(args, "--text", "x", m.id), nil)
+	if err != nil {
+		return cli.IssueOpts{}, err
+	}
+	return cli.IssueOptsFromDecide(a)
 }
 
 // NewAction is the new-issue form as the verb `issue new` parses it.
@@ -571,7 +654,8 @@ func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
 	if t, ok, _ := m.taskMatch(); ok {
 		o.Task, o.ResumeConversation = fmt.Sprintf("%x", t.Id.Id[:]), m.conv
 	}
-	return o
+	run, _ := m.runOpts() // Check refused an unreadable row
+	return o.WithRunOf(run)
 }
 
 var issueFormTitles = map[issueFormPurpose]string{
@@ -602,7 +686,11 @@ func (m *IssueFormModel) View() string {
 		}
 		return "  "
 	}
+	head := b.String()
+	b.Reset()
+	chunks := make([]string, len(m.rows))
 	for i, r := range m.rows {
+		b.Reset()
 		switch r.kind {
 		case issueRowText:
 			b.WriteString(fmt.Sprintf("%s%-9s %s\n", mark(i), r.label, r.input.View()))
@@ -637,19 +725,85 @@ func (m *IssueFormModel) View() string {
 		case issueRowDeliver:
 			if m.drop {
 				b.WriteString(MutedStyle.Render(fmt.Sprintf("%s%-9s (a drop starts no task)", mark(i), r.label)) + "\n")
-				continue
+				break
 			}
 			b.WriteString(fmt.Sprintf("%s%-9s ◂ %s ▸  %s\n", mark(i), r.label, verb.IssueDeliverName(m.deliver),
 				MutedStyle.Render(issueDeliverHint[m.deliver])))
 		case issueRowSubmit:
 			b.WriteString(mark(i) + "[ submit ]\n")
 		}
+		chunks[i] = b.String()
 	}
+	b.Reset()
 	if m.err != "" {
 		b.WriteString(ErrorStyle.Render(m.err) + "\n")
 	}
 	b.WriteString(MutedStyle.Render("↑/↓ tab move · ←/→ choose a proposal, conv, the delivery or the action · enter on [ submit ] sends · esc close"))
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Width(m.boxWidth()).Render(b.String())
+	foot := b.String()
+	body := issueFormWindow(chunks, m.cur, m.rowBudget(head, foot))
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Width(m.boxWidth()).Render(head + body + foot)
+}
+
+// rowBudget is how many lines the rows may take: the terminal's height less
+// the border, the head and the foot as they wrap at the form's width; 0 = no
+// height known, so no limit.
+func (m *IssueFormModel) rowBudget(head, foot string) int {
+	if m.h <= 0 {
+		return 0
+	}
+	lines := func(s string) int {
+		return lipgloss.Height(lipgloss.NewStyle().Width(m.innerWidth()).Render(strings.TrimSuffix(s, "\n")))
+	}
+	n := m.h - 1 - 2 - lines(head) - lines(foot) // the overlay is a line short of the terminal; the border is two
+	if n < 3 {
+		n = 3
+	}
+	return n
+}
+
+// issueFormWindow is the rows that fit budget lines, scrolled so the cursor's
+// row shows, with a line saying how many rows are above and below. budget 0,
+// or rows that fit, show whole.
+func issueFormWindow(chunks []string, cur, budget int) string {
+	height := func(c string) int { return strings.Count(c, "\n") }
+	total := 0
+	for _, c := range chunks {
+		total += height(c)
+	}
+	if budget <= 0 || total <= budget {
+		return strings.Join(chunks, "")
+	}
+	room := budget - 2 // the two "more" lines
+	start, end, used := cur, cur+1, height(chunks[cur])
+	for {
+		grew := false
+		if end < len(chunks) && used+height(chunks[end]) <= room {
+			used += height(chunks[end])
+			end++
+			grew = true
+		}
+		if start > 0 && used+height(chunks[start-1]) <= room {
+			start--
+			used += height(chunks[start])
+			grew = true
+		}
+		if !grew {
+			break
+		}
+	}
+	var b strings.Builder
+	if start > 0 {
+		b.WriteString(MutedStyle.Render(fmt.Sprintf("  ↑ %d more", start)) + "\n")
+	} else {
+		b.WriteString("\n")
+	}
+	b.WriteString(strings.Join(chunks[start:end], ""))
+	if end < len(chunks) {
+		b.WriteString(MutedStyle.Render(fmt.Sprintf("  ↓ %d more", len(chunks)-end)) + "\n")
+	} else {
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 // taskLine is what the task row resolves to, shown under it.

@@ -5035,3 +5035,15 @@ omitted: 37 (no spec: the default is unchanged and the issue's decision is the
          filtered `A_FW_ENV`; no KVM run here), S1 (no preset change: a
          per-task `--agent-arg`).
 missed:  —
+
+### 2026-12-12 — `issue decide` takes `session new`'s options minus a stated list (issue b622841c)
+
+1–39 walked after the code, for fifteen `session new` rows newly taken by one
+verb; verdicts in the issue-tracker spec's amendment for it. S1–S6 did not fire.
+done:    1, 2, 3, 5, 6, 7, 8, 15, 24, 25, 27, 28a, 32, 34a, 35, 36, 37, 39.
+omitted: 6 for the OLD page (frozen): the options are on its command line only.
+missed:  none by the walk. Item 15 fired: `record_persist` and `worktree_mode`
+         gate the new options, and their catalog lines named only spawns. Found
+         by a test, not the list: nine more rows made the TUI decision form
+         taller than 24 lines (nothing in 1–39 asks whether a form still fits;
+         34a asks only for the kind of control) — the form now scrolls.

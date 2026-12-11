@@ -276,3 +276,26 @@ test("issueDeliverChoices: commit first (the default), and every choice parses a
   assert.ok(!drop.tokens.includes("--deliver"), "a drop carries no deliver");
   assert.ok(parse(["issue", "decide", ID, "--text", "x", "--deliver", "ship"]).error, "an unknown word is refused");
 });
+
+// The rest of session new's run options (issue-tracker spec Amendment 14).
+test("issueDecideRequest carries session new's run options, only when named, and the grammar parses them", () => {
+  const r = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "3h", authority,
+    kind: "stream", turnEnd: "off", quiet: "", blocked: "20m", queueTimeout: "0",
+    record: "off", pty: "default", worktree: "on", inject: "off" }, parse);
+  const line = r.tokens.join(" ");
+  for (const want of ["--stream", "--turn-end off", "--blocked 20m", "--queue-timeout 0", "--no-record", "--worktree", "--no-inject"]) {
+    assert.ok(line.includes(want), `missing ${want} in ${line}`);
+  }
+  for (const not of ["--quiet", "--pty", "--no-pty", "--oneshot", "--record"]) {
+    assert.ok(!r.tokens.includes(not), `unexpected ${not} in ${line}`);
+  }
+  const none = page.issueDecideRequest({ id: ID, proposal: 0, text: "", deadline: "", authority,
+    kind: "", turnEnd: "", quiet: "", blocked: "", queueTimeout: "", record: "default", pty: "default", worktree: "default", inject: "default" }, parse);
+  for (const flag of ["--stream", "--oneshot", "--turn-end", "--quiet", "--blocked", "--queue-timeout", "--record", "--no-record", "--pty", "--no-pty", "--worktree", "--no-worktree", "--inject", "--no-inject"]) {
+    assert.ok(!none.tokens.includes(flag), `a default form sent ${flag}`);
+  }
+  const drop = page.issueDecideRequest({ id: ID, drop: true, text: "no", authority, kind: "stream", turnEnd: "off", record: "on" }, parse);
+  eq(drop.tokens, [ID, "--drop", "--text", "no"]);
+  assert.throws(() => page.issueDecideRequest({ id: ID, proposal: 0, text: "", authority, kind: "stream", pty: "on" }, parse),
+    "a PTY on a stream session is refused by session new's own rule");
+});

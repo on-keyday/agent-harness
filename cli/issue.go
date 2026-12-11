@@ -72,6 +72,37 @@ type IssueOpts struct {
 	// grantConditionsStream is the stream issueDecideBodies named for the
 	// conditions; the request builder writes it onto the request.
 	grantConditionsStream uint64
+
+	// The rest of `session new`'s background options (issue tracker spec,
+	// Amendment 14), each sent only when named. Quiet / Blocked / TurnEnd nil
+	// = a background open's defaults; QueueTimeout nil = the decision's 1h (a
+	// named 0 = none); Kind nil = interactive; SizeSet false = no size;
+	// Record / Pty nil = the server's / the kind's default; Worktree / Inject
+	// nil = the root's (or the resumed task's) choice.
+	Quiet, Blocked, QueueTimeout *time.Duration
+	TurnEnd                      *protocol.TurnEndSignal
+	Kind                         *protocol.TaskKind
+	SizeSet                      bool
+	Rows, Cols                   uint16
+	Record, Pty                  *bool
+	Worktree, Inject             *bool
+}
+
+// WithRunOf is o with r's `session new` run options (the fields runOptsNamed
+// reads), for a form that builds the rest of a decision itself and reads its
+// run rows through IssueOptsFromDecide.
+func (o IssueOpts) WithRunOf(r IssueOpts) IssueOpts {
+	o.Quiet, o.Blocked, o.QueueTimeout, o.TurnEnd, o.Kind = r.Quiet, r.Blocked, r.QueueTimeout, r.TurnEnd, r.Kind
+	o.SizeSet, o.Rows, o.Cols = r.SizeSet, r.Rows, r.Cols
+	o.Record, o.Pty, o.Worktree, o.Inject = r.Record, r.Pty, r.Worktree, r.Inject
+	return o
+}
+
+// runOptsNamed reports whether o names any of `session new`'s run options
+// beyond the deadline, runner and authority (what a drop refuses).
+func (o IssueOpts) runOptsNamed() bool {
+	return o.Quiet != nil || o.Blocked != nil || o.QueueTimeout != nil || o.TurnEnd != nil || o.Kind != nil ||
+		o.SizeSet || o.Record != nil || o.Pty != nil || o.Worktree != nil || o.Inject != nil
 }
 
 // IssueOptsFromNew, IssueOptsFromEdit and IssueOptsFromDecide are the one place
@@ -124,7 +155,71 @@ func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
 		}
 		o.Overrides = a.Overrides
 	}
+	for _, nd := range []struct {
+		flag string
+		d    time.Duration
+	}{{"--quiet", a.QuietFor}, {"--blocked", a.BlockedFor}, {"--queue-timeout", a.QueueTimeout}} {
+		if nd.d < 0 {
+			return IssueOpts{}, fmt.Errorf("%s %s: a duration cannot be negative", nd.flag, nd.d)
+		}
+	}
+	// --quiet / --blocked 0 is the default, as on `session new`: sent only when
+	// they say something else.
+	if a.QuietFor > 0 {
+		d := a.QuietFor
+		o.Quiet = &d
+	}
+	if a.BlockedFor > 0 {
+		d := a.BlockedFor
+		o.Blocked = &d
+	}
+	if a.QueueTimeoutPresent {
+		d := a.QueueTimeout
+		o.QueueTimeout = &d
+	}
+	if a.TurnEnd != "" {
+		te, err := verb.ParseTurnEnd(a.TurnEnd)
+		if err != nil {
+			return IssueOpts{}, err
+		}
+		o.TurnEnd = &te
+	}
+	switch {
+	case a.Stream:
+		k := protocol.TaskKind_Stream
+		o.Kind = &k
+	case a.Oneshot:
+		k := protocol.TaskKind_Oneshot
+		o.Kind = &k
+	}
+	// The size has a default (40x120, as a background open sends), so it is
+	// sent unless --rows 0 --cols 0 says "no size", and never on a drop, which
+	// carries nothing of the run.
+	if !a.Drop && (a.Rows != 0 || a.Cols != 0) {
+		if a.Rows > 0xffff || a.Cols > 0xffff {
+			return IssueOpts{}, fmt.Errorf("--rows / --cols: at most 65535")
+		}
+		o.SizeSet, o.Rows, o.Cols = true, uint16(a.Rows), uint16(a.Cols)
+	}
+	o.Record = boolPair(a.Record, a.NoRecord)
+	o.Pty = boolPair(a.Pty, a.NoPty)
+	o.Worktree = boolPair(a.Worktree, a.NoWorktree)
+	o.Inject = boolPair(a.Inject, a.NoInject)
 	return o, nil
+}
+
+// boolPair is a --x / --no-x pair as one answer: true, false, or nil when
+// neither was given (the verb refuses both).
+func boolPair(on, off bool) *bool {
+	switch {
+	case on:
+		v := true
+		return &v
+	case off:
+		v := false
+		return &v
+	}
+	return nil
 }
 
 // issueBodyOf is an IssueBody holding the text fields o names.
@@ -518,6 +613,52 @@ func issueDecideRequest(id protocol.IssueID, o IssueOpts, task *protocol.TaskID,
 		d.SetMaxDescendantsPresent(true)
 		d.SetMaxDescendants(*o.MaxDescendants)
 	}
+	if o.Quiet != nil {
+		d.SetQuietPresent(true)
+		d.SetQuietMs(uint64(*o.Quiet / time.Millisecond))
+	}
+	if o.Blocked != nil {
+		d.SetBlockedPresent(true)
+		d.SetBlockedMs(uint64(*o.Blocked / time.Millisecond))
+	}
+	if o.QueueTimeout != nil {
+		d.SetQueueTimeoutPresent(true)
+		d.SetQueueTimeoutMs(uint64(*o.QueueTimeout / time.Millisecond))
+	}
+	if o.TurnEnd != nil {
+		d.SetTurnEndPresent(true)
+		d.SetTurnEnd(*o.TurnEnd)
+	}
+	if o.Kind != nil {
+		d.SetKindPresent(true)
+		d.SetKind(*o.Kind)
+	}
+	if o.SizeSet {
+		d.SetSizePresent(true)
+		d.SetInitialRows(o.Rows)
+		d.SetInitialCols(o.Cols)
+	}
+	if o.Record != nil {
+		d.SetRecordSet(true)
+		d.SetRecord(*o.Record)
+	}
+	if o.Pty != nil {
+		d.SetPtySet(true)
+		d.SetPty(*o.Pty)
+	}
+	if o.Worktree != nil || o.Inject != nil {
+		var l protocol.OpenLayout
+		if o.Worktree != nil {
+			l.SetWorktreeSet(true)
+			l.SetWorktree(*o.Worktree)
+		}
+		if o.Inject != nil {
+			l.SetInjectSet(true)
+			l.SetInject(*o.Inject)
+		}
+		d.SetLayoutPresent(true)
+		d.SetLayout(l)
+	}
 	d.GrantConditionsStreamId = o.grantConditionsStream
 	d.BodyStreamId = textStream
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueDecide}}
@@ -541,8 +682,8 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 			return "", fmt.Errorf("issue decide: --drop needs --text: the reason the issue was dropped")
 		case o.ProposalPresent, o.Deadline != 0, o.Selector != nil, o.Caps != nil, o.ScopePresent, o.DelegateCaps != nil,
 			o.DelegateScope != nil, o.SpawnDepth != nil, o.MaxDescendants != nil, len(o.GrantConditions) != 0,
-			o.Task != "", o.ResumeConversation, o.Deliver != nil, o.Agent != "", len(o.AgentArgs) != 0:
-			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, deadline, deliver, runner, authority, agent or --task")
+			o.Task != "", o.ResumeConversation, o.Deliver != nil, o.Agent != "", len(o.AgentArgs) != 0, o.runOptsNamed():
+			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, --task, deliver or `session new` option")
 		}
 	}
 	if o.ResumeConversation && o.Task == "" {

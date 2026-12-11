@@ -99,8 +99,47 @@ type IssueDecideInput struct {
 	Agent            string
 	AgentArgs        []string
 	AgentArgsPresent bool
-	Decider          protocol.TaskID // zero = the operator
-	DeciderKind      protocol.ClientKind
+	// The rest of `session new`'s background options (Amendment 14), as the
+	// handler resolved them (issueDecideRun). Kind is the run's task kind,
+	// nil = interactive. Run is the RunSpec without its mode and deadline
+	// (Deadline above), which decideIssue fills, with Cond's other zero values
+	// read as a background open's defaults (WithDefaults). QueueTimeoutNamed:
+	// Run.Cond.QueueTimeout is the decider's (0 = none); otherwise the
+	// decision's own default, defaultIssueQueueTimeout.
+	Kind              *protocol.TaskKind
+	Run               RunSpec
+	QueueTimeoutNamed bool
+	Decider           protocol.TaskID // zero = the operator
+	DeciderKind       protocol.ClientKind
+}
+
+// kind is the run's task kind: in.Kind, else interactive.
+func (in IssueDecideInput) kind() protocol.TaskKind {
+	if in.Kind != nil {
+		return *in.Kind
+	}
+	return protocol.TaskKind_Interactive
+}
+
+// runSpec is the RunSpec the decision's run starts with: in.Run, background,
+// its deadline and queue timeout defaulted as a decision's (D13), its other
+// conditions as a background open's.
+func (in IssueDecideInput) runSpec() RunSpec {
+	spec := in.Run
+	spec.Mode = protocol.RunMode_Background
+	cond := spec.Cond
+	cond.Deadline = in.Deadline
+	if cond.Deadline == 0 {
+		cond.Deadline = defaultIssueDeadline
+	}
+	if !in.QueueTimeoutNamed {
+		cond.QueueTimeout = defaultIssueQueueTimeout
+	}
+	// Every other background opener fills the turn-end, quiet and blocked
+	// defaults; without them the run never ends at a turn end (evaluateRun reads
+	// an unset TurnEnd as no leg) and holds its runner slot until the deadline.
+	spec.Cond = cond.WithDefaults(in.kind())
+	return spec
 }
 
 // issueRuntime is the issue machinery's state inside Server. The zero value is
@@ -290,17 +329,10 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 	}
 
 	// The act, with no issue-store lock held.
-	cond := RunConditions{Deadline: in.Deadline, QueueTimeout: defaultIssueQueueTimeout}
-	if cond.Deadline == 0 {
-		cond.Deadline = defaultIssueDeadline
-	}
-	// Every other background opener fills the turn-end, quiet and blocked
-	// defaults; without them the run never ends at a turn end (evaluateRun reads
-	// an unset TurnEnd as no leg) and holds its runner slot until the deadline.
-	spec := RunSpec{Mode: protocol.RunMode_Background, Cond: cond.WithDefaults(protocol.TaskKind_Interactive)}
+	spec, kind := in.runSpec(), in.kind()
 	shown := snap
 	shown.Repo = repo // the prompt names where the task runs
-	prompt := issuePrompt(shown, *snap.Decision)
+	prompt := issuePrompt(shown, *snap.Decision, spec.Cond)
 	var actErr error
 	if s.taskHandler != nil && !s.taskHandler.profileOffered(repo, in.Selector, taskID, agent) {
 		// As `session new --agent` in the background: a name no candidate runner
@@ -315,13 +347,13 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 			SpawnDepth: in.SpawnDepthNamed, MaxDescendants: in.MaxDescendantsNamed, To: in.Permit.Grant()}
 		var e TaskEntry
 		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, args, in.Selector, "", protocol.ClientKind_Issue,
-			u, protocol.TaskKind_Interactive, agent, in.Decider, in.ResumeConversation, spec)
+			u, kind, agent, in.Decider, in.ResumeConversation, spec)
 		if actErr == nil {
 			run = e.Run // another resume may have slipped in since the intent read it
 		}
 	} else {
 		actErr = s.tasks.CreateWithinLimitsID(in.Permit, taskID, repo, prompt,
-			protocol.TaskKind_Interactive, protocol.ClientKind_Issue, in.Decider, in.Selector, args, agent, spec)
+			kind, protocol.ClientKind_Issue, in.Decider, in.Selector, args, agent, spec)
 	}
 
 	// The outcome. Events may have closed the issue already (a task that ends
@@ -619,7 +651,7 @@ func (s *Server) applyIssueTaskEnd(end issueTaskEnd) {
 // anything: it sits between two markers that carry the issue's id, and any
 // copy of that id-bearing marker text inside the body or the title is
 // neutralised, because the filer learns the id once the issue exists.
-func issuePrompt(i Issue, d IssueDecision) string {
+func issuePrompt(i Issue, d IssueDecision, cond RunConditions) string {
 	fence := "ISSUE " + i.ID
 	// Any marker-shaped text, of this issue's id in any case or another's, is
 	// neutralised: the filer learns the id once the issue exists.
@@ -642,7 +674,63 @@ func issuePrompt(i Issue, d IssueDecision) string {
 	// issue's, which this task may show with no bit (gate.Principal.OwnIssue).
 	fmt.Fprintf(&b, "The whole issue (every proposal, the history) is `harness-cli issue show %s`, which this task may run without any capability.\n", i.ID)
 	b.WriteString("\n" + issueDeliverySection(d.Deliver) + "\n")
+	b.WriteString("\n" + issueRunEndSection(cond) + "\n")
 	return b.String()
+}
+
+// issueRunEndSection tells the task what ends its run (Amendment 14): the
+// turn-end signals its conditions name, each of which alone ends it, then the
+// deadline and the wait on a human. It names no tool: the agent may be any
+// agent, and the rule is the same whatever it waits with. cond is the run's,
+// defaults filled; an unset turn end reads as any.
+func issueRunEndSection(cond RunConditions) string {
+	var legs []string
+	quiet := "your screen shows no new output for " + shortDuration(cond.Quiet)
+	lifecycle := "your agent's lifecycle reports it idle"
+	program := "your program status reads idle or done"
+	switch cond.TurnEnd {
+	case protocol.TurnEndSignal_Off:
+	case protocol.TurnEndSignal_Quiet:
+		legs = []string{quiet}
+	case protocol.TurnEndSignal_Lifecycle:
+		legs = []string{lifecycle}
+	case protocol.TurnEndSignal_Program:
+		legs = []string{program}
+	default:
+		legs = []string{quiet, lifecycle, program}
+	}
+	var b strings.Builder
+	b.WriteString("Run ending: this is a background run. ")
+	if len(legs) == 0 {
+		b.WriteString("The end of a turn does not end it.")
+	} else {
+		b.WriteString("The server ends it when your turn ends, which it reads as: " + strings.Join(legs, "; or ") + ".")
+		if len(legs) > 1 {
+			b.WriteString(" Each of these alone ends the run.")
+		}
+		b.WriteString(" So do the work inside the turn: run builds and tests in the foreground and wait for them there, and never end a turn to wait for something that would report back later; the run is over before it reports.")
+	}
+	if cond.Deadline > 0 {
+		b.WriteString(" It is also cancelled " + shortDuration(cond.Deadline) + " after it starts")
+		if cond.Blocked > 0 {
+			b.WriteString(", and ended once it has waited " + shortDuration(cond.Blocked) + " on a human's answer")
+		}
+		b.WriteString(".")
+	}
+	return b.String()
+}
+
+// shortDuration is d as time.Duration prints it, without the zero minutes and
+// seconds a whole hour or minute carries ("1h", "5m", "1h30m").
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 // issueDeliverySection tells the task what to leave behind (issue_deliver.go).

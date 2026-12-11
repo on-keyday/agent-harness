@@ -92,6 +92,13 @@ function issueDeliverChoices() {
 // are the run's agent profile and per-task agent args for this decision only
 // (`--agent` / `--agent-arg`, issue-tracker spec Amendment 7). A drop sends
 // neither.
+//
+// The rest of `session new`'s run options (Amendment 14), each sent only when
+// the form names it: kind ("oneshot" | "stream"; "" or "interactive" = the
+// default), turnEnd ("" = any), quiet / blocked / queueTimeout (durations, ""
+// = the default; queueTimeout "0" = none), and record / pty / worktree /
+// inject ("on" | "off"; "" or "default" = the server's, the kind's or the
+// root's). A drop sends none of them.
 function issueDecideRequest(form, parse) {
   const t = [];
   if (form.drop) {
@@ -117,6 +124,18 @@ function issueDecideRequest(form, parse) {
   if (form.resumeConversation) t.push("--resume-conversation");
   if (form.agent) t.push("--agent", String(form.agent));
   for (const arg of form.agentArgs || []) t.push("--agent-arg", String(arg));
+  if (form.kind === "oneshot") t.push("--oneshot");
+  if (form.kind === "stream") t.push("--stream");
+  if (form.turnEnd) t.push("--turn-end", String(form.turnEnd));
+  for (const [key, flag] of [["quiet", "--quiet"], ["blocked", "--blocked"], ["queueTimeout", "--queue-timeout"]]) {
+    const v = String(form[key] || "").trim();
+    if (v) t.push(flag, v);
+  }
+  for (const [key, on, off] of [["record", "--record", "--no-record"], ["pty", "--pty", "--no-pty"],
+    ["worktree", "--worktree", "--no-worktree"], ["inject", "--inject", "--no-inject"]]) {
+    if (form[key] === "on") t.push(on);
+    else if (form[key] === "off") t.push(off);
+  }
   const a = form.authority || {};
   if (a.caps) t.push("--caps", a.caps);
   if (a.scope) t.push("--scope", a.scope);

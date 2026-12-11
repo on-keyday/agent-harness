@@ -80,7 +80,12 @@ the issue closes as dropped; its `task` row takes an ended task's id or prefix
 to resume that task instead of starting one, and `conv` adds
 `--resume-conversation`; the `agent` row names an agent profile for this
 decision instead of the issue's (`--agent`, empty keeps it) and the `args` row
-its agent args as one shell-quoted line (`--agent-arg`)), `d` detail (body marked as written by the
+its agent args as one shell-quoted line (`--agent-arg`); the rows `kind` …
+`inject` take `session new`'s run options — `kind` (interactive, oneshot,
+stream), `turn end`, `quiet`, `blocked`, `queue` (the queue timeout), and `on` /
+`off` for `pty`, `record`, `worktree`, `inject`; empty is the default — read
+through `issue decide`'s own grammar; the form scrolls, with `↑ n more` / `↓ n
+more`, when it is taller than the terminal), `d` detail (body marked as written by the
 filer, proposals, decision, tasks, history), `N` file one, `E` edit, `p` add a
 proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete after a `y`, `Esc` / `q` close.
 `s` steps the state filter (all → open → running → closed), `R` the repo filter

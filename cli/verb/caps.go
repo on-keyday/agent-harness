@@ -101,7 +101,7 @@ func GrantableCaps() []protocol.Capability {
 		// nothing (runner-view spec D1). No scope.
 		protocol.Capability_RunnerView,
 		// issue_view last: the tracker read-only, appended after runner_view
-		// (issue tracker Amendment 12). Scoped by the issue's filer, as the
+		// (issue tracker Amendment 13). Scoped by the issue's filer, as the
 		// other issue bits are.
 		protocol.Capability_IssueView,
 		protocol.Capability_All,
@@ -202,7 +202,7 @@ func CapDescription(c protocol.Capability) string {
 			"for tasks in the bit's scope; subscribe only where the target can already read, join only where the holder " +
 			"can itself publish; never chat.*, never a tree.<id> outside its lineage"
 	case protocol.Capability_RecordPersist:
-		return "switch a session's PTY recording on, open a session recorded (session new --record), or keep a record " +
+		return "switch a session's PTY recording on, open a session recorded (session new --record, issue decide --record), or keep a record " +
 			"longer (record on / record keep --forever|--for a later expiry), for tasks in the bit's scope. Keeping takes " +
 			"the server's disk, and under its record cap pushes the oldest records out"
 	case protocol.Capability_RecordDelete:
@@ -231,7 +231,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_HostLog:
 		return "read the server's and connected runners' process logs as a tail or byte range (server log, runner log). No scope: a process log mixes every task on that host"
 	case protocol.Capability_WorktreeMode:
-		return "choose a task's worktree mode and skill injection when opening or resuming it (--worktree / --no-worktree, --inject / --no-inject) instead of its root's. No scope: creating names no task; a resume is bounded by your resume scope"
+		return "choose a task's worktree mode and skill injection when opening or resuming it, or when an issue decision starts or resumes it (--worktree / --no-worktree, --inject / --no-inject) instead of its root's. No scope: creating names no task; a resume is bounded by your resume scope"
 	case protocol.Capability_IssueEdit:
 		return "file, edit, propose approaches for, drop, reopen and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm), and list, show and count issues (issue ls / show / stats). Starts nothing. Scoped by the issue's filer: by default you act on, and see, only issues filed by you and your descendants; a wider scope for this bit (or a global visibility rank, for ls / show / stats) reaches more. A task started or resumed by an issue decision shows that one issue (issue show) without this bit or any other"
 	case protocol.Capability_IssueDecide:

@@ -879,6 +879,15 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
   agent profile A (and its args) instead of the issue's agent, without editing
   the issue; `issue show` records what the run was given. A name no runner
   serving the repo advertises is refused (`profile_unavailable`).
+- **`issue decide` takes `session new --background`'s run options** —
+  `--turn-end`, `--quiet`, `--blocked`, `--queue-timeout`, `--stream` /
+  `--oneshot`, `--pty`, `--record`, `--worktree`, `--inject` and the rest —
+  except the nine `issue decide --help` lists with their reasons (`--repo`,
+  `--resume`, `--prompt`, …). By default the started run ends at its first
+  turn end (screen quiet, lifecycle idle, or program status idle/done, each
+  alone); for work that waits on something in the background, decide with
+  `--turn-end off` and a `--deadline` that covers it. The task's prompt names
+  the signals its run ends on.
 - **An issue can carry its own agent args**: `issue new --agent claude
   --agent-arg --model --agent-arg X`; `issue edit --agent-arg …` replaces the
   list, `--agent-arg ""` clears it. A decision naming no `--agent-arg` runs the

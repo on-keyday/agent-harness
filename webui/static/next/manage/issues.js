@@ -11,7 +11,10 @@
 // --resume-conversation as a checkbox that applies only with a task picked.
 // The run's agent (--agent) is chosen from the profiles the runners report,
 // "(issue: X)" = the issue's own; its args (--agent-arg) are one shell-quoted
-// line, split as the 新規作成 form splits it (tokenize).
+// line, split as the 新規作成 form splits it (tokenize). The rest of
+// `session new`'s run options (kind, turn end, quiet, blocked, queue timeout,
+// PTY, record, worktree, inject; Amendment 14) sit in a fold, as the 新規作成
+// form shows them: left at their defaults they are not sent.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -28,6 +31,8 @@ import { issueListView, issueAgentOptions } from "./issues_model.js";
 import { report, spawnDefaults, spawnFlags, capDefs, scopeSpec } from "./state.js";
 import { authoritySummary } from "./caps_model.js";
 import { MasterDetail, ListHead, Loading, useLoad, useTaskLines } from "./screen.js";
+import { Field } from "../kit/field.js";
+import { Select, TRI, TURN_END } from "./compose.js";
 
 const reloaders = new Set();
 export function issuesChanged() { for (const fn of [...reloaders]) fn(); }
@@ -144,6 +149,37 @@ function ResumePick({ task, setTask, conv, setConv }) {
   </details>`;
 }
 
+// newDecideRun is the decision form's run options at their defaults: nothing
+// of them is sent until one is moved.
+function newDecideRun() {
+  return { kind: "", turnEnd: "", quiet: "", blocked: "", queueTimeout: "", pty: "default", record: "default", worktree: "default", inject: "default" };
+}
+
+const DECIDE_KIND = [["", "interactive (既定)"], ["oneshot", "oneshot"], ["stream", "stream"]].map(([value, label]) => ({ value, label }));
+
+// DecideRunFold is `session new`'s run options a decision takes, as the
+// 新規作成 form shows them (the same selects and duration fields).
+function DecideRunFold({ f, set }) {
+  const moved = Object.entries(newDecideRun()).filter(([k, v]) => f[k] !== v).length;
+  return html`<details class="manage-fold">
+    <summary>実行の条件と形(session new と同じ)${moved ? ` · ${moved} 件を指定` : " · 既定"}</summary>
+    <p class="manage-note">turn end の既定は any: 画面に quiet の時間出力がない・lifecycle が idle・program status が idle か done のどれか一つで run が終わる(stream は lifecycle のみ)。off なら turn が終わっても続き、deadline で終わる。</p>
+    <div class="manage-grid">
+      <${Field} label="kind"><${Select} label="kind" value=${f.kind} options=${DECIDE_KIND} onChange=${(v) => set({ kind: v })} /><//>
+      <${Field} label="turn end"><${Select} label="turn end" value=${f.turnEnd} options=${TURN_END} onChange=${(v) => set({ turnEnd: v })} /><//>
+      <${Field} label="quiet"><input type="text" size="6" placeholder="5m" value=${f.quiet} onInput=${(e) => set({ quiet: e.currentTarget.value })} /><//>
+      <${Field} label="blocked"><input type="text" size="6" placeholder="5m" value=${f.blocked} onInput=${(e) => set({ blocked: e.currentTarget.value })} /><//>
+      <${Field} label="queue timeout" hint="0 = なし"><input type="text" size="6" placeholder="1h" value=${f.queueTimeout} onInput=${(e) => set({ queueTimeout: e.currentTarget.value })} /><//>
+    </div>
+    <div class="manage-grid">
+      <${Field} label="PTY" hint="既定 = 対話は PTY あり、one-shot は PTY なし"><${Select} label="PTY" value=${f.pty} options=${TRI("kind の既定")} onChange=${(v) => set({ pty: v })} /><//>
+      <${Field} label="PTY 記録" hint="on には record_persist が要る"><${Select} label="PTY 記録" value=${f.record} options=${TRI("server 既定")} onChange=${(v) => set({ record: v })} /><//>
+      <${Field} label="worktree" hint="選ぶには worktree_mode が要る"><${Select} label="worktree" value=${f.worktree} options=${TRI("root の設定")} onChange=${(v) => set({ worktree: v })} /><//>
+      <${Field} label="inject" hint="選ぶには worktree_mode が要る"><${Select} label="inject" value=${f.inject} options=${TRI("root の設定")} onChange=${(v) => set({ inject: v })} /><//>
+    </div>
+  </details>`;
+}
+
 function DecideForm({ id, d, onDone }) {
   const [pick, setPick] = useState(null);
   const [text, setText] = useState("");
@@ -153,13 +189,15 @@ function DecideForm({ id, d, onDone }) {
   const [deliver, setDeliver] = useState(issueDeliverChoices()[0].value);
   const [agent, setAgent] = useState("");
   const [args, setArgs] = useState("");
+  const [runOpts, setRunOpts] = useState(newDecideRun());
+  const setRun = (patch) => setRunOpts({ ...runOpts, ...patch });
   const runners = useStore(snapRunners);
   const [err, setErr] = useState("");
   const panel = useSlice(spawnDefaults);
   const send = async (form, verb) => {
     setErr("");
     try {
-      const run = form.drop ? {} : { agent, agentArgs: args.trim() ? tokenize(args.trim()) : [] };
+      const run = form.drop ? {} : { agent, agentArgs: args.trim() ? tokenize(args.trim()) : [], ...runOpts };
       const req = issueDecideRequest({ id, ...form, ...run, authority: spawnFlags() }, harness.parseCommand);
       report(await harness.issueDecide(req.tokens));
     } catch (e) {
@@ -202,6 +240,7 @@ function DecideForm({ id, d, onDone }) {
     <label class="manage-inline-field" title=${`--agent-arg: this run's agent args, shell-quoted, instead of the issue's own; empty = the issue's when the run uses the issue's agent, none otherwise; "" = none`}>agent args
       <input type="text" size="24" value=${args} placeholder=${d.agentArgs.length ? `the issue's: ${argsLine(d.agentArgs)}` : "--model o3"}
         onInput=${(e) => setArgs(e.currentTarget.value)} /></label>
+    <${DecideRunFold} f=${runOpts} set=${setRun} />
     <p class="manage-note">権限: ${authoritySummary(capDefs(), panel, scopeSpec)}
       <${Button} size="sm" title="spawn 既定の権限を変える(権限の画面)" onClick=${() => invoke("navigate", "perms", "")}>変更<//></p>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}

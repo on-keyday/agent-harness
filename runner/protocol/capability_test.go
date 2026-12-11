@@ -56,7 +56,7 @@ func TestCapabilityBits(t *testing.T) {
 	if Capability_All != 0x7fffffffff {
 		t.Fatalf("All = %#x, want 0x7fffffffff", uint64(Capability_All))
 	}
-	// issue_view is the 39th bit (issue tracker Amendment 12).
+	// issue_view is the 39th bit (issue tracker Amendment 13).
 	if Capability_IssueView != 0x4000000000 {
 		t.Fatalf("issue_view = %#x, want 0x4000000000", uint64(Capability_IssueView))
 	}

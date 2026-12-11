@@ -150,6 +150,22 @@ func TestIssueDropRefusesTheFieldsItWouldIgnore(t *testing.T) {
 			r.SetSpawnDepthPresent(true)
 			r.SetSpawnDepth(protocol.SpawnLimit{})
 		},
+		// Amendment 14: session new's other run options.
+		"a turn end": func(r *protocol.IssueDecideRequest) {
+			r.SetTurnEndPresent(true)
+			r.SetTurnEnd(protocol.TurnEndSignal_Off)
+		},
+		"a kind": func(r *protocol.IssueDecideRequest) { r.SetKindPresent(true); r.SetKind(protocol.TaskKind_Stream) },
+		"a size": func(r *protocol.IssueDecideRequest) {
+			r.SetSizePresent(true)
+			r.SetInitialRows(40)
+			r.SetInitialCols(120)
+		},
+		"a record switch": func(r *protocol.IssueDecideRequest) { r.SetRecordSet(true) },
+		"a layout": func(r *protocol.IssueDecideRequest) {
+			r.SetLayoutPresent(true)
+			r.SetLayout(protocol.OpenLayout{})
+		},
 	} {
 		if r := issueResp(t, e.drop(t, deciderConn, id, "no", tweak)); r.Status != protocol.IssueStatus_BadBody {
 			t.Errorf("drop with %s: %v, want bad_body", name, r.Status)

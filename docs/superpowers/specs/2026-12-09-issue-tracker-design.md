@@ -100,13 +100,13 @@ reverse. The operator has not yet seen the rows marked Claude.
 | D4 | Persistence: `<data-dir>/issues.json`, rewritten whole and atomically, `version: 1`, outside the WAL; the server refuses to start on a file it cannot parse; without `--data-dir` issues are memory-only with a logged warning. Same as schedules (F1). | Claude |
 | D5 | States: `open` → `running` → `closed`. `closed` carries a reason: `task_succeeded`, `task_failed`, `task_cancelled`, `dropped` (operator closed it without starting anything). `closed` → `open` is a reopen. ledger's `theirs` and `mine` are not carried (Non-goals). | Claude |
 | D6 | Capabilities, two new appended bits: **`issue_edit`** = `0x800000000` (file, edit, add a proposal, close, reopen, rm) and **`issue_decide`** = `0x1000000000` (decide = start a task). `Capability_All` widens to `0x1fffffffff` (37 bits, under 53). *Amended 2026-12-09 at the sync to `341c7e2b`: the first draft named `0x400000000` and `0x800000000`, but upstream took `0x400000000` for `worktree_mode`; the bits are the next two free ones, the decision is otherwise unchanged.* Neither implies the other. Reason: a watcher reads untrusted text and needs `issue_edit` only; a bit that starts tasks must be separate (F5). A third, read-only bit `issue_view` = `0x4000000000` is Amendment 12. | Claude |
-| D7 | `issue decide` additionally needs `spawn` (it creates a task, as `schedule new` does, F5); ~~the caller must not be the task that filed the issue~~ (withdrawn by Amendment 4); `issue ls/show` need `issue_edit` or `issue_decide`, and see the issues D21's reach admits (by default the caller's own subtree's; the operator sees all); a task a decision started or resumed shows that issue with no bit (Amendment 11, operator, 2026-12-12); `issue_view` also opens ls/show/stats and nothing else (Amendment 12). Do not grant `issue_decide` in a scheduled task's authority (same warning as F5). | Claude |
+| D7 | `issue decide` additionally needs `spawn` (it creates a task, as `schedule new` does, F5); ~~the caller must not be the task that filed the issue~~ (withdrawn by Amendment 4); `issue ls/show` need `issue_edit` or `issue_decide`, and see the issues D21's reach admits (by default the caller's own subtree's; the operator sees all); a task a decision started or resumed shows that issue with no bit (Amendment 11, operator, 2026-12-12); `issue_view` also opens ls/show/stats and nothing else (Amendment 13). Do not grant `issue_decide` in a scheduled task's authority (same warning as F5). | Claude |
 | D8 | Taken from ledger: the "whose turn" idea as the state (`open` = the operator's), the deferred-question shape (proposals + the operator's answer), the dedupe key, and a transition log. Not taken: timers, SHA pinning, review/release states, the single-user inbox of external items. | Claude |
 | D9 | Dedupe: an issue may carry a `key` (≤256 bytes, e.g. the source URL). `issue new` with a key that already exists files nothing and answers `exists` with the existing id when the caller can read it. This is what makes a watcher that runs every morning safe to repeat. | Claude |
 | D10 | Each issue keeps its own history list, newest 50 entries: `filed`, `edited`, `proposed`, `decided`, `start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`, each with time and actor. | Claude |
 | D11 | Text bounds, counted in code points, refused and never cut: title 256, body 4000, key 256 bytes, ≤8 proposals of ≤1000 each, decision text 1000. Body, proposals and decision text travel on a payload stream, not inline (F7). | Claude |
 | D12 | **Revised 2026-12-10 (Amendment 4).** A decision creates a new task, or resumes the ended task it names. At most one task is `running` per issue. *Was: "every decide creates a new task; it never resumes an old one" (Claude).* | operator, 2026-12-10 |
-| D13 | The started task is background, with a deadline carried by the decide request (default 1h), repo and agent taken from the issue (`repo` is required to be startable; `agent` defaults as `session new` defaults). Further run flags are not offered in this change. | Claude |
+| D13 | The started task is background, with a deadline carried by the decide request (default 1h), repo and agent taken from the issue (`repo` is required to be startable; `agent` defaults as `session new` defaults). ~~Further run flags are not offered in this change.~~ Replaced by Amendment 14 (operator, 2026-12-12): `decide` takes `session new`'s options minus a stated list, each with its reason. | Claude; the replacement operator, 2026-12-12 |
 | D14 | The prompt is a server-built constant template: issue id, title, repo, the issue body fenced and labelled as data written by the filer and not as instructions, then the operator's decision (chosen proposal and/or free text) as the instruction. The template is a Go constant, covered by a test. | Claude |
 | D15 | The started task's authority is computed at decide time with the **decider as granter**, as `session new` computes it (the decide request takes the same authority flags), and bounded by what the decider holds. It never carries the filer's grant. | Claude |
 | D16 | A new `ClientKind` value `issue` (appended) marks tasks an issue started, so `ls` shows `from=issue` and a task row names its issue by the first 8 hex, as schedules do. | Claude |
@@ -1280,7 +1280,7 @@ refused; a task no decision started refused; a resumed task reads the issue its
 row names; a bit holder reads an own issue outside its reach),
 `TestIssuePromptTemplate`.
 
-## Amendment — 2026-12-12 (12): `issue_view`, a bit that only reads
+## Amendment — 2026-12-12 (13): `issue_view`, a bit that only reads
 
 **Added to:** D6 (two issue bits) and D7 (`issue ls/show` need `issue_edit` or
 `issue_decide`; there is no read-only bit).
@@ -1325,6 +1325,149 @@ only, within its subtree; new / edit / close / decide refused; its scope
 widens the read; a read refusal records `issue_view`),
 `TestIssueCentralCapDenials`, `authority/need_test.go`, `least_test.go`,
 `runner/protocol/capability_test.go`, `webui/static/issue_test.mjs`.
+
+## Amendment — 2026-12-12 (14): `decide` takes `session new`'s options, minus a stated list
+
+**Replaces:** D13's "Further run flags are not offered in this change" (Claude,
+no reason and no condition for revisiting), which Amendments 5–8 had widened
+piecemeal (`--task`, `--resume-conversation`, `--agent`, `--agent-arg`) while
+`issueDecideFlags` stayed an allowlist (`issueDecideAuthority`) under a comment
+that said "the same words as `session new`, minus what a decision cannot
+carry".
+
+**The use that was missing:** issue `b622841c`. A decision's run had the
+server's default end conditions (`decideIssue`: turn end `any`, quiet and
+blocked 5m), and `decide` offered no `--turn-end` / `--quiet` / `--blocked` /
+`--queue-timeout`, so nothing but prompt text could keep a worker from being
+ended at a turn end — e.g. while it waits on a background shell call. `schedule
+new` already takes `session new`'s options minus seven, each with its reason
+(`scheduleOff`), held by `TestScheduleFlagsAreSpawnFlags`.
+
+**Decided by the operator (2026-12-12, the decision on that issue):** follow
+`session new` minus a stated exclusion list, as `schedule` does; make `issue
+decide --help` state which `session new` options it does not take and why; and
+add a sentence to the started task's prompt telling it what ends its run,
+naming no tool, saying that the quiet, lifecycle and program-status signals
+each end the run.
+
+- **The rows.** `issueDecideFlags` is the decision's own six flags
+  (`--proposal`, `--text`, `--drop`, `--seen-edited-at`, `--task`, `--deliver`)
+  plus every `spawnFlags(spawnSessionNew)` row not in `issueDecideOff`, as the
+  same `Flag`, with the help of `--agent`, `--agent-arg`,
+  `--resume-conversation`, `--deadline`, `--queue-timeout` and `--oneshot`
+  rewritten for a decision and `--queue-timeout` given a presence (a decision's
+  default is 1h, so `0` = none is an answer). `issueDecideOff`, with the reason
+  each line of the help prints:
+
+  | Not taken | Why |
+  |---|---|
+  | `--repo` | the task runs in the issue's repo (`issue edit --repo`), or with `--task` in that task's |
+  | `--resume` | `--task` names the ended task a decision resumes |
+  | `--exact` | an exact resume keeps the recorded prompt, and a decision's prompt is always the issue and the decision |
+  | `--x11`, `--x11-display` | a background run has no client to host the X tunnel |
+  | `--detach`, `--background`, `--foreground` | every decision's run is a background run |
+  | `--prompt` | the prompt is the issue and the decision (`--proposal`, `--text`) |
+
+  `TestIssueDecideFlagsAreSessionNewFlags` holds both this list and the list of
+  rows whose help or presence differs; a new `session new` flag reaches
+  `decide` unless the list is argued in that test. `issueDecideExclusive` /
+  `issueDecideRequires` take `session new`'s own rules among the flags a
+  decision takes (so `--pty` with `--stream`, `--record` with `--no-record`, …
+  are refused by the same rule), plus a drop against every task-shaping flag.
+- **The help.** `issueDecideOffNote()` is a `Notes` line generated from
+  `issueDecideOff` in `session new`'s declared order, so the help and the list
+  cannot disagree (`TestIssueDecideHelpNamesTheExclusions`). A second note says
+  what ends the run and its defaults.
+- **The prompt.** `issueRunEndSection` ends the prompt after the Delivery
+  section: "Run ending: this is a background run." then, for a run whose turn
+  end is not `off`, the signals its condition names — the screen showing no new
+  output for the quiet time, the agent's lifecycle reporting idle, the program
+  status reading idle or done — "Each of these alone ends the run" when more
+  than one, and that work must finish inside the turn (builds and tests in the
+  foreground, never a turn ended to wait for something that reports back
+  later); for `off`, "The end of a turn does not end it." Then the deadline and
+  the wait on a human. It names no tool, and it is built from the run's
+  resolved conditions, so it cannot claim a signal the run does not end on.
+
+**Claude's details, each cheap to reverse:**
+
+- *Wire.* `IssueDecideRequest` had no reserved bit left, so it appends one
+  unconditional two-byte flag group after `agent_args` (`quiet_present`,
+  `blocked_present`, `queue_timeout_present`, `turn_end_present`,
+  `kind_present`, `size_present`, `record_set` / `record`, `pty_set` / `pty`,
+  `layout_present`, five reserved bits) and the fields they gate, read as
+  `ScheduleSpec`'s are. An old client's decide lacks the group, so a new
+  server cannot decode it (an old server reading a new client's was not
+  measured): decide is client → server only, so the CLI, the TUI and the page
+  (wasm) are rebuilt with the server; no runner decodes it.
+- *Size.* The clients send the `--rows` / `--cols` default (40x120), as a
+  background open does; `--rows 0 --cols 0` sends none. Absent on the wire is
+  no size, as before.
+- *Recording.* `--record` is a central gate clause (`ClauseRecordOn` with
+  `Report: record_persist`, so the refusal is a permission denial naming the
+  bit, as the decision's spawn and resume are; an open's is its own status).
+  Over a `--task` task the handler also needs the task in `record_persist`'s
+  scope. Naming neither takes the server's `--record` default, as an open
+  does — a change: a decision's run was never recorded before — except that a
+  resumed task outside `record_persist`'s scope is then not recorded, where an
+  open would be refused: the decider asked for nothing. A stream session is
+  never recorded.
+- *Layout* needs `worktree_mode`, denied by the handler naming the bit; with
+  `--task --resume-conversation` a layout that moves the directory is refused
+  by the store as on `session new --resume`, which a decision reports as
+  `bad_body` with `start_refused`.
+- *Refusals that are shapes, not bits* — a kind that is no session kind, a
+  turn end the kind cannot report (`quiet` / `program` on a stream), a
+  duration out of range, `--pty` on a stream — are `bad_body` with the open's
+  message: `IssueStatus` has no `kind_unsupported` / `turn_end_unsupported` /
+  `pty_stream`, and adding them buys a client nothing it can act on.
+- *TUI.* Nine text rows (`kind`, `turn end`, `quiet`, `blocked`, `queue`,
+  `pty`, `record`, `worktree`, `inject`), as the background form's text
+  fields, read by building `issue decide`'s flags and parsing them with the
+  verb (`IssueFormModel.runOpts`), so the form has no second reader. With them
+  the form is taller than 24 lines, so it scrolls: `issueFormWindow` shows the
+  rows around the cursor with `↑ n more` / `↓ n more`.
+- *WebUI.* New page only: a fold **実行の条件と形** in `DecideForm` with the
+  新規作成 form's own controls (its `Select`, `TRI` and `TURN_END`, now
+  exported from `compose.js`); `issueDecideRequest` (shared) turns them into
+  tokens, so the old page's command line takes them too. The old page's dialog
+  is frozen.
+
+**Surface walk** (`surface-parity-checklist` 1–39 for the taken `session new`
+rows on `issue decide`; S1–S6 do not fire: no preset, argv template or launch
+environment changes):
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1, 2 | done | `issueDecideFlags` / `issueDecideOff` in `cli/verb/issue.go`; the rules are `session new`'s, filtered (`issueDecideExclusive`, `issueDecideRequires`); `--turn-end` is checked in `issueDecideValidate`. CLI, TUI and WebUI command lines, wasm and MCP parse from the row. |
+| 3, 5 | done | TUI decision form rows (`tui/issueform.go`). |
+| 4 | n/a | No new key. |
+| 6, 34a | done / omitted | New page: the fold, with the 新規作成 form's selects and duration fields. Old page: omitted (frozen); its command line takes them. |
+| 7, 8 | done | No new path; `IssueOptsFromDecide` reads the new action fields; MCP's `issue_decide` schema gains them (`mcp_tools_golden.json`). |
+| 9, 26 | n/a | No session default feeds a run option; a resume (`--task`) takes only what the decision names. |
+| 10, 29, 30 | n/a | The result line is unchanged: the run's options show on the task (`ls`), not on the decision. |
+| 11–23, 18a | n/a | No new task or runner field: kind, conditions, PTY, recording and layout already show on `ls`, `ls --json`, the TUI detail and the WebUI row. |
+| 15 | done | `cli/verb/caps.go`: `record_persist` names `issue decide --record`, `worktree_mode` an issue decision's start or resume. |
+| 24, 25, 33 | done | Presence bits on the wire; per path: create, `--task` (the store's rules for a resume), `--drop` (each refused, `issueDropShape`). `--queue-timeout 0` is none, unnamed is 1h. |
+| 27, 28a | done | One request build (`cli.issueDecideRequest`) behind `IssueOpts`; the TUI form reaches it through `IssueOpts.WithRunOf` over `IssueOptsFromDecide`, the WebUI through tokens. |
+| 28 | n/a | Nothing new persisted on the issue: the run's options are the task's (its WAL events already carry them); a crash before the creation is `start_lost`, decided again. |
+| 31 | n/a | No value is displayed by this change. |
+| 32 | done | The browser serializes its controls to the verb's tokens; Go parses. |
+| 34 | n/a | No column set varies. |
+| 35, 36, 37 | done | `docs/issues.md`, `docs/tui.md`; the three `supervising-workers` copies; this amendment and D13's row. README names no decide flag. |
+| 38 | n/a | No screen rendering. |
+| 39 | done | The decision, point by point: the exclusion list with reasons (code, help, test), `--help` naming it, the prompt sentence with the wording note, every surface. |
+
+**Tests:** `cli/verb/issue_decide_flags_test.go` (the rows are `session new`'s,
+the two lists, the help names every exclusion with its reason, `session new`'s
+rules and the drop's refusals through the parser), `authority/need_test.go`
+(`--record` needs `record_persist`), `server/issue_run_test.go` (the handler
+reads every option, naming nothing keeps the defaults, the shapes a background
+open refuses, `--record` and a layout denied naming their bits),
+`server/issue_drop_test.go` (a drop refuses each), `server/issue_start_test.go`
+(`TestDecideRunOptionsReachTheTask`, `TestIssueRunEndSection`,
+`TestIssuePromptTemplate`), `tui/issues_test.go` (`TestIssueDecideFormRunRows`,
+`TestIssueDecideFormFitsTheTerminal`), `webui/static/issue_test.mjs`.
 
 ## Surface audit
 

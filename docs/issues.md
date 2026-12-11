@@ -43,7 +43,8 @@ reason is in the history and in the refusal. An agent that no connected runner
 serving the repo (and the runner pin) advertises is refused the same way, as
 `profile_unavailable`, as `session new --agent` refuses it. When no such runner
 is connected at all, nothing is refused: the task queues, and the queue timeout
-(1h) ends it, closing the issue as `task_cancelled`. `start_lost`
+(1h, or the decision's `--queue-timeout`) ends it, closing the issue as
+`task_cancelled`. `start_lost`
 means the server stopped between recording the decision and creating (or
 resuming) the task; the issue is `open` again and can be decided again.
 
@@ -58,6 +59,8 @@ harness-cli issue edit --proposal N --text T <issue-id>   # rewrite proposal N i
 harness-cli issue propose --text P <issue-id> # at most 8 per issue
 harness-cli issue decide [--proposal N] [--text T] [--deadline 1h] [--deliver commit|land|none] [--agent A] [--agent-arg X]... [--caps ...] <issue-id>
 harness-cli issue decide [--proposal N] [--text T] --task <ended-task-id> [--resume-conversation] <issue-id>
+harness-cli issue decide [--proposal N] [--text T] [--turn-end off] [--quiet D] [--blocked D] [--queue-timeout D] [--stream|--oneshot] ... <issue-id>
+                                              # and every other `session new` option but the nine below
 harness-cli issue decide --drop --text REASON <issue-id>   # no task: → closed, dropped, reason kept
 harness-cli issue close <issue-id>            # → closed, dropped, no reason
 harness-cli issue reopen <issue-id>
@@ -85,6 +88,37 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]
 - **`decide` needs at least one of `--proposal` and `--text`.** With both, the
   proposal's text comes first and the free text follows it. `--deadline`
   (default `1h`) is how long the started task may run.
+- **`decide` takes `session new`'s options**, as the same flags, parsed and
+  checked as there (`session new`'s pair rules included: `--pty` with
+  `--stream` is refused on both), except nine a decision cannot carry, which
+  `issue decide --help` lists with the reason for each: `--repo` (the issue's,
+  or with `--task` the task's), `--resume` (`--task` names the task), `--exact`
+  (an exact resume keeps the recorded prompt; a decision's prompt is always the
+  issue and the decision), `--x11` / `--x11-display` (a background run has no
+  client for the tunnel), `--detach` / `--background` / `--foreground` (every
+  decision's run is a background run) and `--prompt` (the issue and the
+  decision are the prompt). What it takes beyond the authority, the runner pin
+  and the agent:
+  - **The run's end**, as `session new --background`'s: `--turn-end`
+    (`off|quiet|lifecycle|program|any`, default `any`; a `--stream` session's
+    default is `lifecycle`) says which signal ends the run when a turn ends —
+    with `any`, the screen quiet for `--quiet` (default 5m), the agent's
+    lifecycle idle, or its program status idle or done, each alone. `--turn-end
+    off` keeps the run alive across turn ends until `--deadline`, for work that
+    waits in the background. `--blocked` (default 5m) ends a run waiting on a
+    human; `--queue-timeout` (default **1h** for a decision, unlike `session
+    new`'s none; `0` = none) cancels one still queued. The task's prompt ends
+    with a **Run ending** section naming the signals its run will end on, each
+    of which alone ends it, then the deadline and the wait on a human; it names
+    no tool.
+  - **The run's shape**: `--stream` or `--oneshot` (the kind; interactive by
+    default), `--pty` / `--no-pty`, `--rows` / `--cols` (40x120 by default, as a
+    background open sends), `--record` / `--no-record` (the server's default
+    when neither; `--record` needs `record_persist`, over a `--task` task too,
+    and is refused with a permission denial naming it), and `--worktree` /
+    `--no-worktree` / `--inject` / `--no-inject` (need `worktree_mode`; with
+    `--task --resume-conversation`, one that moves the working directory is
+    refused, as on `session new --resume`).
 - **`--task` resumes an ended task instead of starting a new one.** The task
   keeps its id, chat topic and worktree; the run is what a new decision's would
   be — background, `--deadline` (default `1h`), the same prompt (the issue
@@ -148,8 +182,8 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]
 - **`--drop` answers "do not do this".** No task is started: the issue closes
   as `dropped` and `--text`, which a drop requires, is kept as the decision (it
   shows under `issue show`). It needs `issue_decide` but not `spawn`, and the
-  issue needs no repo or agent. It takes no `--proposal`, `--deadline`, runner,
-  agent or authority flag — what a drop would ignore it refuses. `issue close` also
+  issue needs no repo or agent. It takes no `--proposal`, `--task`, `--deliver`
+  or `session new` option — what a drop would ignore it refuses. `issue close` also
   closes an issue as `dropped`, with no reason and under `issue_edit`.
 - **A decision can name the issue as you read it.** The TUI and WebUI forms
   send the issue's `edited_at` they showed; if the issue was edited since
@@ -311,8 +345,12 @@ presses **Decide and start**.
   `conv` adds `--resume-conversation`; ←/→ on the `deliver` row cycles commit /
   land / none; the `agent` row names a profile instead of the issue's (empty
   keeps it) and the `args` row takes the run's agent args as one shell-quoted
-  line (empty: the issue's, as above; its placeholder shows them); `Enter` on
-  `[ submit ]` sends; the
+  line (empty: the issue's, as above; its placeholder shows them); the rows
+  `kind`, `turn end`, `quiet`, `blocked`, `queue`, `pty`, `record`,
+  `worktree` and `inject` are `session new`'s run options above (empty = the
+  default; `on` / `off` for the last four; read through the verb's own
+  grammar, so a word it refuses is refused by the form), and the form scrolls
+  when it is taller than the terminal; `Enter` on `[ submit ]` sends; the
   authority picker sets what the task holds). The `N` and `E` forms have an
   `args` row for the issue's own agent args (on `E`, filled with the stored list;
   emptied, it clears it); `E` also has a `proposal [N]` row per proposal, filled
@@ -351,7 +389,11 @@ presses **Decide and start**.
   line). The new page's form also has an **agent** selector — "(issue: X)"
   keeps the issue's, then every profile the runners report — and an **agent
   args** box (shell-quoted; its placeholder shows the issue's own args); on the
-  old page, `--agent` / `--agent-arg` are on its command line. The new page's
+  old page, `--agent` / `--agent-arg` are on its command line. Its fold
+  **実行の条件と形** holds `session new`'s run options with the 新規作成 form's
+  controls (kind, turn end, quiet, blocked, queue timeout, PTY, PTY 記録,
+  worktree, inject); left at their defaults nothing of them is sent. The old
+  page's dialog has none of them (frozen); they work on its command line. The new page's
   新規作成 **issue** tab and its ✎ Edit take the issue's own args in the
   "Extra agent args" box (an edit fills it with the stored list; emptied, it
   clears it), and the detail shows `agent args: …`. Its ✎ Edit also shows a

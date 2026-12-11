@@ -41,7 +41,7 @@ function zones() {
   return scheduleZoneOptions(z);
 }
 
-function Select({ value, options, onChange, disabled, label }) {
+export function Select({ value, options, onChange, disabled, label }) {
   return html`<select value=${value} disabled=${disabled} aria-label=${label} onChange=${(e) => onChange(e.currentTarget.value)}>
     ${options.map((o) => html`<option key=${o.value} value=${o.value} disabled=${o.disabled}>${o.label}</option>`)}
   </select>`;
@@ -54,8 +54,8 @@ function Choice({ name, value, current, onPick, children, title, disabled }) {
   </label>`;
 }
 
-const TRI = (dflt) => [{ value: "default", label: dflt }, { value: "on", label: "on" }, { value: "off", label: "off" }];
-const TURN_END = [["", "any (既定)"], ["any", "any"], ["off", "off"], ["quiet", "quiet"], ["lifecycle", "lifecycle"], ["program", "program"]]
+export const TRI = (dflt) => [{ value: "default", label: dflt }, { value: "on", label: "on" }, { value: "off", label: "off" }];
+export const TURN_END = [["", "any (既定)"], ["any", "any"], ["off", "off"], ["quiet", "quiet"], ["lifecycle", "lifecycle"], ["program", "program"]]
   .map(([value, label]) => ({ value, label }));
 
 export function ComposeView({ param }) {

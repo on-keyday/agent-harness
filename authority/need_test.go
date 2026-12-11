@@ -190,8 +190,24 @@ func TestIssueNeeds(t *testing.T) {
 	if !MaySatisfy(protocol.TaskControlKind_IssueDecide, protocol.Capability_IssueDecide|protocol.Capability_Resume) {
 		t.Error("issue_decide and resume cannot satisfy any decide request: a decide --task needs only those")
 	}
-	if got := Possible(protocol.TaskControlKind_IssueDecide); got != protocol.Capability_IssueDecide|protocol.Capability_Spawn|protocol.Capability_Resume {
-		t.Errorf("Possible(decide) = %v, want issue_decide|spawn|resume", got)
+	if got := Possible(protocol.TaskControlKind_IssueDecide); got != protocol.Capability_IssueDecide|protocol.Capability_Spawn|protocol.Capability_Resume|protocol.Capability_RecordPersist {
+		t.Errorf("Possible(decide) = %v, want issue_decide|spawn|resume|record_persist", got)
+	}
+	// A decision saying --record needs record_persist, as an open saying it
+	// does (Amendment 14); --no-record needs nothing.
+	for _, on := range []bool{false, true} {
+		var recBody protocol.IssueDecideRequest
+		recBody.SetRecordSet(true)
+		recBody.SetRecord(on)
+		recReq := reqOf(protocol.TaskControlKind_IssueDecide)
+		recReq.SetIssueDecide(recBody)
+		wantRec := want
+		if on {
+			wantRec = append(append([]Clause(nil), want...), Clause{ID: ClauseRecordOn, AnyOf: protocol.Capability_RecordPersist, Report: protocol.Capability_RecordPersist})
+		}
+		if got := RequestNeed(recReq); !reflect.DeepEqual(got.Clauses, wantRec) {
+			t.Errorf("decide record=%v: %+v, want %+v", on, got.Clauses, wantRec)
+		}
 	}
 	read := []Clause{{ID: ClauseIssueRead, AnyOf: protocol.Capability_IssueView | protocol.Capability_IssueEdit | protocol.Capability_IssueDecide, Report: protocol.Capability_IssueView}}
 	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow, protocol.TaskControlKind_IssueStats} {

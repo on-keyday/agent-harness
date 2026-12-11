@@ -46,7 +46,7 @@ const (
 	ClauseRestore                           // RestoreCap(list_only)
 	ClauseSpawnOrResume                     // ResumeCap(resume id, exact)
 	ClauseControlSeat                       // an attached open's AttachModeCap(control)
-	ClauseRecordOn                          // RecordOnCap, asked by an open or a schedule
+	ClauseRecordOn                          // RecordOnCap, asked by an open, a schedule or an issue decision
 	ClauseNotify                            // an await's sink=notify
 	ClauseExecRunKill                       // exec_run, answered not_found
 	ClauseRecordKeep                        // record_persist or record_delete
@@ -447,6 +447,15 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 		default:
 			n.Clauses = append(n.Clauses, same(ClauseIssueSpawn, IssueSpawnCap))
 		}
+		// A decision saying "record this run" needs record_persist, as an open
+		// saying it does (Amendment 14). Unlike an open's, the gate checks it
+		// and refuses with permission_denied naming the bit, as it does the
+		// decision's spawn and resume: IssueStatus has no record status. The
+		// scope over a resumed task is the handler's check. A drop starts
+		// nothing and the server refuses the field.
+		if d := bodyOf(req.IssueDecide()); !d.Drop() && IssueDecideAsksRecord(d) {
+			n.Clauses = append(n.Clauses, same(ClauseRecordOn, RecordOnCap))
+		}
 	case protocol.TaskControlKind_RegisterPortForward:
 		n.Clauses = append(n.Clauses, same(ClauseForwardRegister, ForwardCap(bodyOf(req.RegisterPortForward()).Direction)))
 	case protocol.TaskControlKind_RecordSwitch:
@@ -573,6 +582,9 @@ func SpecLayout(s *protocol.ScheduleSpec) *protocol.OpenLayout {
 	}
 	return s.Layout()
 }
+
+// IssueDecideAsksRecord reports whether a decide says "record the run".
+func IssueDecideAsksRecord(d *protocol.IssueDecideRequest) bool { return d.RecordSet() && d.Record() }
 
 // SpecBinds reports whether a schedule spec binds a task (--task).
 func SpecBinds(s *protocol.ScheduleSpec) bool { return s.TaskPresent() && s.TaskId() != nil }
@@ -771,10 +783,20 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 				r.SetIssueDecide(d)
 			}))
 		}
+		for _, record := range []bool{false, true} {
+			out = append(out, mk(func(r *protocol.TaskControlRequest) {
+				var d protocol.IssueDecideRequest
+				d.SetTaskPresent(true)
+				d.SetTaskId(protocol.TaskID{Id: [16]byte{1}})
+				d.SetRecordSet(record)
+				d.SetRecord(record)
+				r.SetIssueDecide(d)
+			}))
+		}
 		out = append(out, mk(func(r *protocol.TaskControlRequest) {
 			var d protocol.IssueDecideRequest
-			d.SetTaskPresent(true)
-			d.SetTaskId(protocol.TaskID{Id: [16]byte{1}})
+			d.SetRecordSet(true)
+			d.SetRecord(true)
 			r.SetIssueDecide(d)
 		}))
 	case protocol.TaskControlKind_ScheduleCreate, protocol.TaskControlKind_ScheduleEdit:

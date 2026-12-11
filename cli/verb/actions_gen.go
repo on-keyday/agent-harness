@@ -607,18 +607,12 @@ type IssueDecideAction struct {
 	Drop bool
 	// the issue's edited_at (unix ns: `edited_at_ns` of `issue ls --json` / `issue show --json`) as you re…
 	SeenEditedAt uint64
-	// the started task is cancelled this long after it starts (default 1h)
-	Deadline time.Duration
 	// resume this ended task (32 hex) instead of starting a new one: it keeps its id, chat topic and workt…
 	Task string
-	// with --task, also resume the agent's own conversation; without it the agent starts fresh in the task…
-	ResumeConversation bool
 	// what the task leaves behind (default commit): commit = commit on its own branch, no uncommitted chan…
 	Deliver *protocol.IssueDeliver
-	// the agent profile the run uses instead of the issue's, for this decision only (empty = the issue's a…
-	Agent string
-	// an arg this decision's run gives its agent (repeatable), instead of the issue's own --agent-arg list…
-	ExtraArgs []string
+	// with --task, also resume the agent's own conversation; without it the agent starts fresh in the task…
+	ResumeConversation bool
 	// whether --caps was typed, which its zero value cannot say
 	CapsPresent bool
 	// comma-separated capability names to grant (e.g. spawn,file_read / all / none)
@@ -627,6 +621,8 @@ type IssueDecideAction struct {
 	ScopePresent bool
 	// which tasks those capabilities may target; default subtree (self + descendants)
 	Scope *protocol.TaskScope
+	// the agent profile the run uses instead of the issue's, for this decision only (empty = the issue's a…
+	Agent string
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
 	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
@@ -647,13 +643,51 @@ type IssueDecideAction struct {
 	MaxDescendantsPresent bool
 	// tasks the new task's subtree may hold, ended ones included until pruned: N or unbounded (default unb…
 	MaxDescendants *protocol.SpawnLimit
+	// an arg this decision's run gives its agent (repeatable), instead of the issue's own --agent-arg list…
+	ExtraArgs []string
 	// pin to a specific runner by ConnectionID (the id= value from `ls`)
 	Runner string
 	// pin to a runner by hostname
 	Host string
 	// pin to a runner by IP address
 	IP string
-	ID string
+	// open an event-stream session (structured events, no PTY)
+	Stream bool
+	// initial PTY rows of a detached/background open; --rows 0 --cols 0 sends no size (PTY 0x0)
+	Rows uint
+	// initial PTY columns of a detached/background open; --rows 0 --cols 0 sends no size (PTY 0x0)
+	Cols uint
+	// the started task is cancelled this long after it starts (default 1h)
+	Deadline time.Duration
+	// background: which signal ends the run at a turn's end: off|quiet|lifecycle|program|any (default any;…
+	TurnEnd string
+	// background: output silence that counts as a finished turn (default 5m)
+	QuietFor time.Duration
+	// background: how long the agent may wait on a human before the run ends (default 5m)
+	BlockedFor time.Duration
+	// whether --queue-timeout was typed, which its zero value cannot say
+	QueueTimeoutPresent bool
+	// cancel the task if it is still queued this long after it was queued (default 1h for a decision; 0 = …
+	QueueTimeout time.Duration
+	// record this run's PTY output on the server (`record get` reads it back; needs record_persist)
+	Record bool
+	// do not record this run's PTY output, whatever the server's default
+	NoRecord bool
+	// run the agent's one-shot (print-mode) argv on the decision's prompt; the session ends when it answer…
+	Oneshot bool
+	// run the child in a PTY (an interactive open's default; with --oneshot, where the default is pipes: a…
+	Pty bool
+	// run the child on pipes, no PTY (a --oneshot's default: stdin /dev/null, output byte for byte; intera…
+	NoPty bool
+	// run the task in its own git worktree, whatever its root's setting (needs worktree_mode). On a resume…
+	Worktree bool
+	// run the task in the repo itself, no worktree, whatever its root's setting (needs worktree_mode). On …
+	NoWorktree bool
+	// write the harness settings and skills into the task's directory, whatever its root's setting (needs …
+	Inject bool
+	// do not write the harness settings and skills into the task's directory (needs worktree_mode)
+	NoInject bool
+	ID       string
 }
 
 // IssueEditAction is built by: issue edit.
@@ -5948,9 +5982,7 @@ func init() {
 			a.Text = b.Str("text")
 			a.Drop = b.Bool("drop")
 			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
-			a.Deadline = durationOf(b.Flags["deadline"])
 			a.Task = b.Str("task")
-			a.ResumeConversation = b.Bool("resume-conversation")
 			if b.Set["deliver"] {
 				v, err := parseIssueDeliverFlag(b.Str("deliver"))
 				if err != nil {
@@ -5958,8 +5990,7 @@ func init() {
 				}
 				a.Deliver = v
 			}
-			a.Agent = b.Str("agent")
-			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
+			a.ResumeConversation = b.Bool("resume-conversation")
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -5976,6 +6007,7 @@ func init() {
 				}
 				a.Scope = v
 			}
+			a.Agent = b.Str("agent")
 			if b.Set["scope-for"] {
 				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
 				if err != nil {
@@ -6022,9 +6054,28 @@ func init() {
 				}
 				a.MaxDescendants = v
 			}
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			a.Runner = b.Str("runner")
 			a.Host = b.Str("host")
 			a.IP = b.Str("ip")
+			a.Stream = b.Bool("stream")
+			a.Rows = uintOf(b.Flags["rows"])
+			a.Cols = uintOf(b.Flags["cols"])
+			a.Deadline = durationOf(b.Flags["deadline"])
+			a.TurnEnd = b.Str("turn-end")
+			a.QuietFor = durationOf(b.Flags["quiet"])
+			a.BlockedFor = durationOf(b.Flags["blocked"])
+			a.QueueTimeoutPresent = b.Set["queue-timeout"]
+			a.QueueTimeout = durationOf(b.Flags["queue-timeout"])
+			a.Record = b.Bool("record")
+			a.NoRecord = b.Bool("no-record")
+			a.Oneshot = b.Bool("oneshot")
+			a.Pty = b.Bool("pty")
+			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -6037,9 +6088,7 @@ func init() {
 			a.Text = b.Str("text")
 			a.Drop = b.Bool("drop")
 			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
-			a.Deadline = durationOf(b.Flags["deadline"])
 			a.Task = b.Str("task")
-			a.ResumeConversation = b.Bool("resume-conversation")
 			if b.Set["deliver"] {
 				v, err := parseIssueDeliverFlag(b.Str("deliver"))
 				if err != nil {
@@ -6047,8 +6096,7 @@ func init() {
 				}
 				a.Deliver = v
 			}
-			a.Agent = b.Str("agent")
-			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
+			a.ResumeConversation = b.Bool("resume-conversation")
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -6065,6 +6113,7 @@ func init() {
 				}
 				a.Scope = v
 			}
+			a.Agent = b.Str("agent")
 			if b.Set["scope-for"] {
 				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
 				if err != nil {
@@ -6111,9 +6160,28 @@ func init() {
 				}
 				a.MaxDescendants = v
 			}
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			a.Runner = b.Str("runner")
 			a.Host = b.Str("host")
 			a.IP = b.Str("ip")
+			a.Stream = b.Bool("stream")
+			a.Rows = uintOf(b.Flags["rows"])
+			a.Cols = uintOf(b.Flags["cols"])
+			a.Deadline = durationOf(b.Flags["deadline"])
+			a.TurnEnd = b.Str("turn-end")
+			a.QuietFor = durationOf(b.Flags["quiet"])
+			a.BlockedFor = durationOf(b.Flags["blocked"])
+			a.QueueTimeoutPresent = b.Set["queue-timeout"]
+			a.QueueTimeout = durationOf(b.Flags["queue-timeout"])
+			a.Record = b.Bool("record")
+			a.NoRecord = b.Bool("no-record")
+			a.Oneshot = b.Bool("oneshot")
+			a.Pty = b.Bool("pty")
+			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -6126,9 +6194,7 @@ func init() {
 			a.Text = b.Str("text")
 			a.Drop = b.Bool("drop")
 			a.SeenEditedAt = uint64Of(b.Flags["seen-edited-at"])
-			a.Deadline = durationOf(b.Flags["deadline"])
 			a.Task = b.Str("task")
-			a.ResumeConversation = b.Bool("resume-conversation")
 			if b.Set["deliver"] {
 				v, err := parseIssueDeliverFlag(b.Str("deliver"))
 				if err != nil {
@@ -6136,8 +6202,7 @@ func init() {
 				}
 				a.Deliver = v
 			}
-			a.Agent = b.Str("agent")
-			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
+			a.ResumeConversation = b.Bool("resume-conversation")
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
 				v, err := parseCapsFlag(b.Str("caps"))
@@ -6154,6 +6219,7 @@ func init() {
 				}
 				a.Scope = v
 			}
+			a.Agent = b.Str("agent")
 			if b.Set["scope-for"] {
 				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
 				if err != nil {
@@ -6200,9 +6266,28 @@ func init() {
 				}
 				a.MaxDescendants = v
 			}
+			a.ExtraArgs = stringsOf(b.Custom["agent-arg"])
 			a.Runner = b.Str("runner")
 			a.Host = b.Str("host")
 			a.IP = b.Str("ip")
+			a.Stream = b.Bool("stream")
+			a.Rows = uintOf(b.Flags["rows"])
+			a.Cols = uintOf(b.Flags["cols"])
+			a.Deadline = durationOf(b.Flags["deadline"])
+			a.TurnEnd = b.Str("turn-end")
+			a.QuietFor = durationOf(b.Flags["quiet"])
+			a.BlockedFor = durationOf(b.Flags["blocked"])
+			a.QueueTimeoutPresent = b.Set["queue-timeout"]
+			a.QueueTimeout = durationOf(b.Flags["queue-timeout"])
+			a.Record = b.Bool("record")
+			a.NoRecord = b.Bool("no-record")
+			a.Oneshot = b.Bool("oneshot")
+			a.Pty = b.Bool("pty")
+			a.NoPty = b.Bool("no-pty")
+			a.Worktree = b.Bool("worktree")
+			a.NoWorktree = b.Bool("no-worktree")
+			a.Inject = b.Bool("inject")
+			a.NoInject = b.Bool("no-inject")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}

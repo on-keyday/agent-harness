@@ -655,8 +655,100 @@ func issueDropShape(req *protocol.IssueDecideRequest) string {
 		return "a drop starts no task, so it takes no deliver"
 	case req.AgentPresent(), req.AgentArgsPresent():
 		return "a drop starts no task, so it takes no agent or agent args"
+	case req.QuietPresent(), req.BlockedPresent(), req.QueueTimeoutPresent(), req.TurnEndPresent(), req.KindPresent(),
+		req.SizePresent(), req.RecordSet(), req.PtySet(), req.LayoutPresent():
+		return "a drop starts no task, so it takes no run option"
 	}
 	return ""
+}
+
+// issueRun is a decide's `session new` run options as the handler resolved
+// them (Amendment 14): the kind, and the RunSpec without its mode and
+// deadline, which decideIssue fills.
+type issueRun struct {
+	kind              protocol.TaskKind
+	spec              RunSpec
+	queueTimeoutNamed bool
+}
+
+// issueDecideRun reads a decide's run options as a background open reads its
+// own (openBackground, recordForOpen, resolveNoPTY): a kind a session can
+// have, conditions the server can honour for it, a PTY a stream does not
+// refuse, the record switch and the layout. task is the ended task the decide
+// resumes, "" for a creation. A refusal comes back as a response; a missing
+// bit as the capability to deny with: record_persist over the resumed task
+// (the bit itself is the gate's ClauseRecordOn), worktree_mode for a layout.
+func (h *TaskHandler) issueDecideRun(who caller, req *protocol.IssueDecideRequest, task string) (issueRun, *protocol.IssueResponse, protocol.Capability) {
+	bad := func(format string, a ...any) (issueRun, *protocol.IssueResponse, protocol.Capability) {
+		r := issueRefusal(protocol.IssueStatus_BadBody, format, a...)
+		return issueRun{}, &r, 0
+	}
+	run := issueRun{kind: protocol.TaskKind_Interactive}
+	if req.KindPresent() && req.Kind() != nil {
+		run.kind = *req.Kind()
+		if !protocol.IsSessionKind(run.kind) {
+			return bad("kind %s: a decision runs oneshot, interactive or stream", run.kind)
+		}
+	}
+	var wc protocol.BackgroundConditions
+	if req.QuietPresent() && req.QuietMs() != nil {
+		wc.QuietMs = *req.QuietMs()
+	}
+	if req.BlockedPresent() && req.BlockedMs() != nil {
+		wc.BlockedMs = *req.BlockedMs()
+	}
+	if req.QueueTimeoutPresent() && req.QueueTimeoutMs() != nil {
+		wc.QueueTimeoutMs, run.queueTimeoutNamed = *req.QueueTimeoutMs(), true
+	}
+	if req.TurnEndPresent() && req.TurnEnd() != nil {
+		wc.TurnEnd = *req.TurnEnd()
+	}
+	if p, msg := checkConditions(&wc, run.kind); p != condOK {
+		return bad("%s", msg)
+	}
+	run.spec.Cond = ConditionsFromWire(&wc)
+	if req.SizePresent() && req.InitialRows() != nil && req.InitialCols() != nil {
+		run.spec.Cond.Rows, run.spec.Cond.Cols = *req.InitialRows(), *req.InitialCols()
+	}
+	stream := run.kind == protocol.TaskKind_Stream
+	switch {
+	case req.PtySet() && req.Pty() && stream:
+		return bad("--pty: an event-stream session has no PTY")
+	case req.PtySet():
+		run.spec.NoPTY = !req.Pty()
+	default:
+		run.spec.NoPTY = run.kind == protocol.TaskKind_Oneshot // the kind's default (A-D33)
+	}
+	if stream {
+		run.spec.NoPTY = false
+	}
+	// The record switch, as recordForOpen: on needs record_persist (the gate
+	// checked the bit), over the resumed task too; off and nothing need
+	// nothing. Nothing takes the server's default, which records a resumed
+	// task only within record_persist's scope over it; outside that scope the
+	// run is not recorded rather than refused (the decider asked for nothing).
+	// A stream session is never recorded.
+	switch {
+	case req.RecordSet() && req.Record():
+		if task != "" && !who.InScope(authority.RecordOnCap, task) {
+			return issueRun{}, nil, authority.RecordOnCap
+		}
+		run.spec.Record = !stream
+	case req.RecordSet():
+	default:
+		if _, ok := who.RequireRecordDefault(task); ok {
+			run.spec.Record = !stream
+		}
+	}
+	if req.LayoutPresent() {
+		if l := layoutChoiceOf(req.Layout()); l != nil {
+			if !who.Held().Has(authority.WorktreeModeCap) {
+				return issueRun{}, nil, authority.WorktreeModeCap
+			}
+			run.spec.Layout = l
+		}
+	}
+	return run, nil, 0
 }
 
 // issueDecideTask is the ended task a decide names to resume (32 hex), "" when
@@ -700,6 +792,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	// A decision naming an ended task resumes it: the decider's resume reach
 	// over it replaces the spawn room, and the grant is written onto it.
 	var permit gate.IssueStart
+	var run issueRun
 	task := issueDecideTask(req)
 	if req.Drop() {
 		if why := issueDropShape(req); why != "" {
@@ -721,6 +814,13 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		if msg, stopping := h.previousRunStopping(target); stopping {
 			return issueRefusal(protocol.IssueStatus_TaskRunning, "%s", msg), 0
 		}
+		var refusal *protocol.IssueResponse
+		var c protocol.Capability
+		if run, refusal, c = h.issueDecideRun(who, req, task); c != 0 {
+			return protocol.IssueResponse{}, c
+		} else if refusal != nil {
+			return *refusal, 0
+		}
 		gr, err := issueDecideGrantRequest(req, conds)
 		if err != nil {
 			return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
@@ -735,7 +835,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		if err != nil {
 			return issueRefusal(protocol.IssueStatus_ScopeNotPermitted, "%s", err.Error()), 0
 		}
-		if permit, ok = gate.FromResumeDecision(target, grant, false); !ok {
+		if permit, ok = gate.FromResumeDecision(target, grant, run.spec.Record); !ok {
 			return protocol.IssueResponse{}, authority.IssueResumeCap
 		}
 	} else {
@@ -743,6 +843,13 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 			if err := h.spawnRoomOf(who.Principal); err != nil {
 				return issueRefusal(protocol.IssueStatus_SpawnLimit, "%s", err.Error()), 0
 			}
+		}
+		var refusal *protocol.IssueResponse
+		var c protocol.Capability
+		if run, refusal, c = h.issueDecideRun(who, req, ""); c != 0 {
+			return protocol.IssueResponse{}, c
+		} else if refusal != nil {
+			return *refusal, 0
 		}
 		gr, err := issueDecideGrantRequest(req, conds)
 		if err != nil {
@@ -753,14 +860,18 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 			return issueRefusal(protocol.IssueStatus_ScopeNotPermitted, "%s", err.Error()), 0
 		}
 		var ok bool
-		if permit, ok = gate.FromDecision(who.Principal, grant, false); !ok {
+		if permit, ok = gate.FromDecision(who.Principal, grant, run.spec.Record); !ok {
 			return protocol.IssueResponse{}, authority.IssueSpawnCap
 		}
 	}
 
 	in := IssueDecideInput{Proposal: -1, Text: text, Drop: req.Drop(), Permit: permit, Decider: who.Actor(), DeciderKind: h.lookupClientKind(who.cid),
 		Task: task, ResumeConversation: req.ResumeConversation(),
-		SpawnDepthNamed: req.SpawnDepthPresent(), MaxDescendantsNamed: req.MaxDescendantsPresent()}
+		SpawnDepthNamed: req.SpawnDepthPresent(), MaxDescendantsNamed: req.MaxDescendantsPresent(),
+		Kind: &run.kind, Run: run.spec, QueueTimeoutNamed: run.queueTimeoutNamed}
+	if req.Drop() {
+		in.Kind = nil
+	}
 	if req.ProposalPresent() && req.Proposal() != nil {
 		in.Proposal = int(*req.Proposal())
 	}

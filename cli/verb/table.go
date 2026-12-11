@@ -3866,11 +3866,13 @@ var Verbs = []VerbSpec{
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
 			"answer an open issue by choosing a proposal (--proposal N) and/or writing free text (--text): this starts a task now, in the issue's repo with its agent, as a background run (--deadline, default 1h) and returns the task's id. The issue is running until the task ends, then closes as task_succeeded, task_failed or task_cancelled",
+			issueDecideOffNote(),
+			"the run ends as a `session new --background` run does: at a turn's end by --turn-end's signal (default any: the screen quiet for --quiet, the agent's lifecycle idle, or its program status idle or done; a --stream session: lifecycle), after --blocked waiting on a human, at --deadline, or still queued after --queue-timeout (default 1h here; 0 = none). --turn-end off keeps a run alive across turn ends until its deadline; the task's prompt says which signals end it",
 			"--agent A runs this decision's task with agent profile A instead of the issue's (the issue keeps its own; with --task, A also replaces the task's recorded agent), and each --agent-arg is appended to that run's agent command line, as on `session new`. Naming no --agent-arg, the run takes the issue's own agent args (issue new / edit --agent-arg) when it runs the issue's agent, and none when --agent names another; a lone --agent-arg \"\" runs with none. A profile no connected runner serving the repo advertises is refused (profile_unavailable; with none connected the task queues). The decision and its history entry record the agent and args the run was given",
 			"--deliver (default commit) says what the task leaves behind, in its prompt: commit on its own branch, land as the repository's rules say, or none for an investigation. For commit and land, a task that ends succeeded is checked: uncommitted changes in its worktree close the issue as `unfinished` instead of task_succeeded, and its history names the paths",
 			"needs issue_decide and spawn. The started task holds only what you grant by --caps / --scope / --scope-for / --delegate-*, bounded by yours; naming none grants none. The task that filed the issue, and its descendants, may decide it too",
 			"--task <ended task id> resumes that task instead of starting a new one: the same id, chat topic and worktree, with the same prompt shape, --deadline default, runner pin and authority rules as a new task (what you grant replaces the task's previous authority; naming none grants none). It needs resume instead of spawn and the task in your resume scope; a task that is queued, running or detached is refused (task_running). The agent starts fresh in the worktree unless --resume-conversation is given. The issue closes when that run ends; the task id stays in the issue's record",
-			"--drop --text REASON answers \"do not do this\" instead: no task is started, the issue closes as `dropped` and the reason is kept as the decision. It needs issue_decide only (no spawn, and the issue needs no repo) and takes no --proposal, --deadline, --deliver, --agent, --agent-arg, runner or authority flag. The filer may drop its own issue this way; `issue close` withdraws one with no reason",
+			"--drop --text REASON answers \"do not do this\" instead: no task is started, the issue closes as `dropped` and the reason is kept as the decision. It needs issue_decide only (no spawn, and the issue needs no repo) and takes no --proposal, --task, --deliver or `session new` option. The filer may drop its own issue this way; `issue close` withdraws one with no reason",
 			"the issue's title and body reach the task fenced as the filer's words, never as an instruction",
 		},
 		Action:     "IssueDecideAction",
@@ -3886,6 +3888,7 @@ var Verbs = []VerbSpec{
 			"issue decide aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --drop --text already-fixed-on-main",
 			"issue decide aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --proposal 0 --task bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 			"issue decide aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --text look-into-it --deliver none --agent codex --agent-arg --model --agent-arg o3",
+			"issue decide aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --proposal 2 --turn-end off --deadline 3h",
 		},
 	},
 	{
