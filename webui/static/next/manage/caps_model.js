@@ -15,7 +15,9 @@ import { capHas, capOr, capXor, conditionKindForCaps, conditionForOverride } fro
 // bits in each are the IA spec's proposal, meant to be edited later). A preset
 // only picks caps bits: scope and scope-for stay their own controls (§17.2).
 export const PRESETS = [
-  { key: "view", label: "見るだけ", caps: ["exec_view", "file_read", "transcript_read", "board_observe"] },
+  // No board_observe: it reads other tasks' direct messages, which is not
+  // "only looking" at this task. A holder that needs it is granted it by hand.
+  { key: "view", label: "見るだけ", caps: ["exec_view", "file_read", "transcript_read"] },
   { key: "work", label: "作業する(ファイル + 実行)", caps: ["file_read", "file_write", "exec_run", "exec_view"] },
   { key: "children", label: "子を管理する", caps: ["spawn", "resume", "cancel"] },
   // A watcher files what it finds, which is issue_edit (it also reads). A

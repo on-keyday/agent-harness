@@ -45,6 +45,10 @@ test("a held preset is the whole preset; part of one is not held", () => {
   assert.ok(presetHeld(defs, maskOfNames(defs, view.caps), view));
 });
 
+test("the view-only preset does not carry board_observe", () => {
+  assert.ok(!PRESETS.find((p) => p.key === "view").caps.includes("board_observe"));
+});
+
 test("toggleBit / withoutNames work past bit 31", () => {
   assert.equal(toggleBit(2 ** 36, 2 ** 36), 0);
   assert.equal(withoutNames(defs, 2 ** 36 + 2 ** 35 + 1, ["issue_decide"]), 2 ** 35 + 1);
