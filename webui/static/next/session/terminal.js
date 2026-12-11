@@ -20,6 +20,7 @@ import { Button } from "../kit/button.js";
 import { Card } from "../kit/card.js";
 import { askConfirm, askText } from "../kit/dialog.js";
 import { pushNotice } from "../kit/notice.js";
+import { writeText } from "../kit/clipboard.js";
 import { defineSlice, getState } from "../kernel/store.js";
 import { useSlice, useStore } from "../kernel/use_store.js";
 import { claimHook } from "../kernel/hooks.js";
@@ -57,6 +58,29 @@ const resizeGate = createResizeGate();
 export function report(text, level = "info") {
   echo(text);
   pushNotice({ level, text });
+}
+
+// copyScreenText: what a terminal shows as plain text. The selection when there
+// is one, else the rows now on screen. The browser's right-click Copy was seen
+// missing from the menu over xterm, and a phone has no way to select at all.
+export function screenText(term) {
+  if (!term) return "";
+  if (term.hasSelection && term.hasSelection()) return term.getSelection();
+  const buf = term.buffer && term.buffer.active;
+  if (!buf) return "";
+  const lines = [];
+  for (let y = buf.viewportY; y < buf.viewportY + term.rows; y++) {
+    const l = buf.getLine(y);
+    if (l) lines.push(l.translateToString(true));
+  }
+  return lines.join("\n").replace(/\s+$/, "");
+}
+
+export async function copyScreen(term) {
+  const text = screenText(term);
+  if (!text) { report("コピーする文字がありません", "warn"); return; }
+  const ok = await writeText(text);
+  report(ok ? `コピーしました (${text.length} 文字)` : "コピーに失敗しました", ok ? "info" : "warn");
 }
 
 // ---- touch keys (shared with the preview, pane.js) ----------------------------------
@@ -435,6 +459,7 @@ function TerminalView() {
     <div class="session-term-head">
       <span class="session-term-title" title=${a.taskId || ""}>${head}</span>
       <div class="session-term-actions">
+        ${a.taskId && !chatMode && wasUsed ? html`<${Button} title="選択中の文字、なければ見えている画面をコピー" onClick=${() => copyScreen(term)}>⧉ コピー<//>` : null}
         ${a.taskId ? html`<${Button} onClick=${detach}>切断<//>` : null}
         ${a.taskId ? html`<${Button} onClick=${() => openWatch(a.taskId)}>🔔 知らせる…<//>` : null}
         ${task && isLive(task) ? html`<${Button} onClick=${() => switchRunMode(task)}>${task.runMode === "background" ? "⇄ foreground に切替" : "⇄ background に切替…"}<//>` : null}

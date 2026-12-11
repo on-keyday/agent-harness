@@ -39,7 +39,7 @@ import {
 } from "./pane_model.js";
 import { isStreamKind } from "./terminal_model.js";
 import { observable, useObservable } from "./state.js";
-import { reattach, openChatFor, createMods, TouchKeys } from "./terminal.js";
+import { reattach, openChatFor, createMods, TouchKeys, copyScreen } from "./terminal.js";
 import { openStreamCell, StreamPanel } from "./stream.js";
 import { openWatch } from "./watch.js";
 
@@ -355,6 +355,7 @@ function PreviewBody({ taskId }) {
       <${Button} class="session-icon-btn" title=${pl.title} onClick=${() => togglePaneLive(p)}>${pl.text}<//>
       <${Button} title=${cl.title} pressed=${crop} onClick=${() => { previewCropChoice = !crop; setCropState(!crop); }}>${cl.text}<//>
       ${crop && !st.follow ? html`<${Button} class="session-icon-btn" title="左下に戻して追従" onClick=${() => refollow(p)}>⤓<//>` : null}
+      <${Button} title="選択中の文字、なければ見えている画面をコピー" onClick=${() => copyScreen(p.term)}>⧉ コピー<//>
       <${Button} onClick=${() => { close(); reattach(taskId); }}>↪ Reattach<//>
     </div>
     <div class="session-preview">
