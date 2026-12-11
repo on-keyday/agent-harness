@@ -418,7 +418,9 @@ is free.
   `send "$ID" 1` (menu digits usually act alone; if it still sits there,
   follow with `send -e "$ID" '\r'` as its own call — see the delayed-Enter
   note above for why the CR goes separately). For the future, respawn with
-  `--agent-arg --permission-mode --agent-arg auto`.
+  `--agent-arg --permission-mode --agent-arg auto`. A worker already in auto
+  mode shows one too, reading "Auto mode needs your confirmation", after 3
+  actions in a row were blocked: read why before answering `Yes`.
 - **Menu / "resume" style prompt** → drive it with arrows + Enter via
   `send -e`.
 - **Spinner / "thinking"** → not stuck; long autonomous stretches are normal.

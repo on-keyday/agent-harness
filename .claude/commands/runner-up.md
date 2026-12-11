@@ -47,12 +47,16 @@ Arguments: $ARGUMENTS
    (worth confirming on real use; see `scripts/sandbox/README.md`). Each `sandbox-*` preset carries its agent's own
    act-without-asking flag as the profile's `agentArgs` (`_SANDBOX_AGENT_ARGS`
    in `scripts/agent_presets.py`) — safe here because the container is the
-   boundary and keep-id runs claude non-root (so claude's flag is accepted). It
+   boundary. claude's is `--permission-mode auto`, which still declines some
+   actions; a task that wants bypass adds `--agent-arg
+   --dangerously-skip-permissions`, which claude accepts because keep-id runs it
+   non-root (`docs/sandbox-agents.md` has what auto mode does when it declines). It
    is on the PROFILE, not on runner `--agent-args`, because agent-runner applies
    `--agent-args` to the default profile only: an extra `sandbox-codex` never saw
    it, and a slot whose default is the host claude would have handed the flag to
    the unsandboxed agent. A slot's own `--agent-args` is still accepted and is
-   appended to the default preset's (a token already there is not repeated). The
+   appended to the default preset's (the preset's own flags, repeated there, are
+   not doubled). The
    wrapper itself stays a pure pass-through. Because it IS a
    pass-through, each preset carries its BASE agent's argv templates and
    event-stream adapter (the adapter path stays the HOST one, since the adapter
@@ -238,7 +242,7 @@ Arguments: $ARGUMENTS
      running argv) will pick up the change. Edit the unit or re-register.
 
    Also: opencode's auto-approve-permissions flag is `--auto`, the analogue of
-   claude's `--dangerously-skip-permissions`. Like that flag it is part of the
+   claude's `--dangerously-skip-permissions`. It is part of the
    `sandbox-opencode` preset and of no host preset: on the host it stays the
    caller's choice via `--agent-args`.
 

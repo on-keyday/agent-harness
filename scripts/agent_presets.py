@@ -457,7 +457,8 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
 # every profile bin — a path is in fact the better-behaved form there — and
 # runner/connect.go reports agentBinBase(bin) for display).
 #
-# `agentArgs` is each sandboxed agent's own act-without-asking flag, and is
+# `agentArgs` is each sandboxed agent's own act-without-asking flag (claude's
+# is auto mode, which still declines some actions; see its entry), and is
 # empty on every unsandboxed preset: the container is the boundary, so the
 # prompt it removes protects nothing there, and on the host it would. It was
 # the caller's `--agent-args` until 2026-10-17 (operator, deciding that
@@ -469,7 +470,7 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
 # checked against the real CLI's --help on every subcommand its templates use
 # (claude; codex 0.162.1 top-level/exec/exec resume/resume; agy 1.3.5;
 # opencode 1.18.18 and 2.4.2 top-level/run; pi 1.0.3). What it does INSIDE the container
-# is measured for claude, which the sandbox slot has run with it all along, and
+# is measured for claude (its entry below), and
 # for pi (2026-10-17: no trust dialog, the injected skills load).
 #
 # `streamAdapter` rides the derivation unchanged, and must: the adapter is a
@@ -482,7 +483,19 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
 _SANDBOX_DIR = Path(__file__).resolve().parent / "sandbox"
 
 _SANDBOX_AGENT_ARGS = {
-    "claude": "--dangerously-skip-permissions",
+    # Auto mode, not --dangerously-skip-permissions (operator, 2026-12-12):
+    # the skip flag wins over --permission-mode auto in either order (claude
+    # 2.1.345), so a preset carrying it left a task no way to ask for auto,
+    # while a task that wants bypass can still add the skip flag with
+    # --agent-arg. Measured in the container through a dummy harness on
+    # 2.1.345: a Bash call the classifier declines shows "Blocked by auto
+    # mode", claude reports it and ends the turn without working around it
+    # (a background run ends turn_done_*); after 3 consecutive blocks claude
+    # opens a permission prompt, the task reads waiting blocked:permission, a
+    # background run ends blocked_timeout and a detached one waits for a
+    # human. A model without auto mode (Haiku 4.5) starts in `default` with no
+    # error, and every tool call then prompts.
+    "claude": "--permission-mode auto",
     "codex": "--dangerously-bypass-approvals-and-sandbox",
     "agy": "--dangerously-skip-permissions",
     "bash": "",
@@ -791,5 +804,15 @@ def apply_agents_preset(agents_csv: str, args: list[str]) -> list[str]:
         return expand_agents_preset(agents_csv, args) + args
     at = out.index("--agent-args") + 1
     preset = out[at].split()
-    out[at] = " ".join(preset + [t for t in caller.split() if t not in preset])
+    extra = caller.split()
+    # The preset's flags are dropped from the caller's only as the whole
+    # sequence: `--permission-mode auto` is a flag and its value, and folding
+    # token by token would drop a caller's `--permission-mode` and strand its
+    # value as a positional argument.
+    n = len(preset)
+    for i in range(len(extra) - n + 1):
+        if extra[i:i + n] == preset:
+            del extra[i:i + n]
+            break
+    out[at] = " ".join(preset + extra)
     return out + rest

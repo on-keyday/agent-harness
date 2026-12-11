@@ -82,6 +82,20 @@ safety boundaries (it is not the same as `bypassPermissions`). Use it
 as the default for delegated work; reserve narrower modes for cases
 where you have an explicit reason.
 
+What auto mode does when it declines an action (measured on claude 2.1.345):
+the worker sees "Blocked by auto mode", says so and ends its turn instead of
+working around it. After **3 blocked actions in a row** claude stops on a
+permission prompt: `ls` reads `waiting blocked:permission`, a detached worker
+waits there for whoever answers it, and a `--background` run ends
+`blocked_timeout` once `--blocked` passes. A model without auto mode (Haiku 4.5
+and older) starts in `default` with no warning and prompts on every tool call.
+
+On **`sandbox-claude`** auto mode is the profile's own default; you do not have
+to pass it. For bypass there, add `--agent-arg
+--dangerously-skip-permissions`: that flag wins over `--permission-mode auto`
+in either order, so a profile that carries it cannot be moved to auto by a
+task.
+
 ### The session's PTY size
 
 ```bash

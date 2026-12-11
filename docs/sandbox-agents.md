@@ -202,6 +202,18 @@ limit still applies to the wrapper controls below: runner `--agent-args
 "--firewall"` reaches the default profile only, while a per-task `--agent-arg`
 reaches whichever profile the task runs.
 
+claude's is `--permission-mode auto`, not `--dangerously-skip-permissions`
+(operator, 2026-12-12). The skip flag wins over `--permission-mode auto` in
+either order, so a preset that carried it left a task no way to run in auto
+mode; a task that wants bypass adds `--agent-arg
+--dangerously-skip-permissions`. Auto mode still declines some actions. Measured
+in the container on claude 2.1.345 through a dummy harness: a declined Bash call
+shows "Blocked by auto mode", and claude ends its turn without working around
+it. After 3 blocks in a row it stops on a permission prompt (`ls`: `waiting
+blocked:permission`), where a `--background` run ends `blocked_timeout` and a
+detached session waits for a human. A model without auto mode (Haiku 4.5 and
+older) starts in `default` with no warning, so every tool call prompts.
+
 pi's is `--approve`, and it answers a different question: pi asks nothing per
 tool call, but asks whether to trust the project folder, and the
 `.agents/skills` the runner injects into every worktree is behind that gate.

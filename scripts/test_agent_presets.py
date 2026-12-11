@@ -411,9 +411,11 @@ class ExpandAgentsPresetTest(unittest.TestCase):
 
 
 # Each sandboxed agent's own "act without asking" flag. The container is the
-# boundary, so the prompt the flag removes protects nothing there.
+# boundary, so the prompt the flag removes protects nothing there. claude's is
+# auto mode, not bypass: a task wanting bypass adds the skip flag itself, which
+# wins over --permission-mode auto in either order (claude 2.1.345).
 SANDBOX_AGENT_ARGS = {
-    "claude": ["--dangerously-skip-permissions"],
+    "claude": ["--permission-mode", "auto"],
     "codex": ["--dangerously-bypass-approvals-and-sandbox"],
     "agy": ["--dangerously-skip-permissions"],
     "opencode": ["--auto"],
@@ -455,9 +457,7 @@ class SandboxAgentArgsTest(unittest.TestCase):
 
     def test_default_sandbox_profile_emits_agent_args(self) -> None:
         out = expand_agents_preset("sandbox-claude", [])
-        self.assertEqual(
-            out[out.index("--agent-args") + 1], "--dangerously-skip-permissions"
-        )
+        self.assertEqual(out[out.index("--agent-args") + 1], "--permission-mode auto")
 
     def test_caller_agent_args_refused_when_the_default_carries_its_own(self) -> None:
         # Go's flag package keeps the LAST value, so a second --agent-args
@@ -493,16 +493,37 @@ class ApplyAgentsPresetTest(unittest.TestCase):
                 )
                 # Exactly one, so Go's last-wins cannot drop either half.
                 self.assertEqual(
-                    self._agent_args(out), ["--dangerously-skip-permissions --firewall"]
+                    self._agent_args(out), ["--permission-mode auto --firewall"]
                 )
                 self.assertEqual(out[-2:], ["--max-tasks", "8"])
 
     def test_the_flag_the_preset_now_carries_is_not_doubled(self) -> None:
-        # The live sandbox slot still passes it explicitly.
+        # A slot that still passes the preset's own flag explicitly.
         out = agent_presets.apply_agents_preset(
-            "sandbox-claude,sandbox-codex", ["--agent-args", "--dangerously-skip-permissions"]
+            "sandbox-claude,sandbox-codex", ["--agent-args", "--permission-mode auto --firewall"]
         )
-        self.assertEqual(self._agent_args(out), ["--dangerously-skip-permissions"])
+        self.assertEqual(self._agent_args(out), ["--permission-mode auto --firewall"])
+
+    def test_a_flag_value_is_not_folded_away_from_its_flag(self) -> None:
+        # The preset's flag takes a value. Folding token by token dropped the
+        # caller's `--permission-mode` (the preset has that token) and kept
+        # its value, leaving a stray `default` that claude reads as a prompt.
+        out = agent_presets.apply_agents_preset(
+            "sandbox-claude", ["--agent-args", "--permission-mode default"]
+        )
+        self.assertEqual(
+            self._agent_args(out), ["--permission-mode auto --permission-mode default"]
+        )
+
+    def test_a_slot_can_opt_its_default_into_bypass(self) -> None:
+        # claude's skip flag wins over --permission-mode auto in either order,
+        # so appending it is enough.
+        out = agent_presets.apply_agents_preset(
+            "sandbox-claude", ["--agent-args", "--dangerously-skip-permissions"]
+        )
+        self.assertEqual(
+            self._agent_args(out), ["--permission-mode auto --dangerously-skip-permissions"]
+        )
 
     def test_plain_default_passes_caller_args_through(self) -> None:
         args = ["--agent-args", "--model x", "--max-tasks", "8"]
@@ -639,7 +660,7 @@ class AllSandboxTest(unittest.TestCase):
         )
         # The default profile carries its own skip-the-prompt flag, as any
         # sandbox-* default does.
-        self.assertEqual(out[out.index("--agent-args") + 1], "--dangerously-skip-permissions")
+        self.assertEqual(out[out.index("--agent-args") + 1], "--permission-mode auto")
 
     def test_no_podman_is_an_error_not_an_unsandboxed_slot(self) -> None:
         with self.assertRaises(AgentsPresetError) as ctx:
