@@ -357,7 +357,9 @@ S, D and F together:**
   and writes the task alone: its request carries no such choice. Flags
   `--also-schedule` / `--task-only` (exclusive); the TUI `a` picker opens on a
   schedule row with no default and stays open until one is chosen; both WebUI
-  re-grant dialogs show the choice and keep 適用 disabled until one is picked.
+  re-grant dialogs show the choice and keep 適用 disabled until one is picked
+  (REVERSED for the TUI picker and the new WebUI dialog: they open on
+  `also_schedule`, see the next amendment).
   Pinned by `TestSetCapsOnABoundTask`, `TestSetCapsScheduleChoiceOnAnUnboundTask`,
   `TestSetCapsAlsoScheduleNeedsScheduleEdit`.
 
@@ -368,3 +370,27 @@ over fails as remaining bytes (measured with `DecodeExact` on both shapes).
 Nothing else is affected; `scripts/wire-skew-check.sh 3d025c6a` passes in both
 directions, since no handshake format changed. Restart the server first, as
 always, then the clients that run `caps set`.
+
+## Amendment — 2026-12-12: the UIs open on also-schedule
+
+**Replaces** S's "no default" for the TUI `a` picker and the new WebUI
+re-grant dialog (`webui/static/next/manage/`). **Decided by the operator
+(2026-12-12, issue `ad62780f`):** editing a bound task means the edit should
+hold, so a forced choice carried no information in the usual case; task-only
+(stop this one run now) is the exception. The picker's schedule row opens on
+`--also-schedule` (space cycles to `--task-only`; `Problem` no longer names
+the schedule); the dialog opens with the also-schedule radio checked and 適用
+enabled (`regrantScheduleOpening`). The fact that moved it is the operator's
+reading of intent, not a change in what the server can enforce.
+
+**Unchanged:** the server and the CLI. A `caps set` naming neither flag on a
+bound task is still refused `schedule_bound`, and the result line still says
+the schedule's grant was written. The old WebUI's dialog (`main.js`,
+bug-fix-only since the redesign) keeps its no-default radios. A caller
+without `schedule_edit` (a task re-granting a bound descendant) that applies
+the default is answered the ordinary permission denial naming `schedule_edit`
+(`TestSetCapsAlsoScheduleNeedsScheduleEdit`), nothing written; it switches to
+task-only and applies again. The operator holds every bit and never meets it.
+`scripts/verify_authz` pins the server behaviour these UIs rely on (refusal,
+task-only, also-schedule, the denial without `schedule_edit`, a firing,
+`decide --task`).

@@ -7,9 +7,10 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
-// A re-grant of a task bound to a schedule opens on the schedule choice,
-// which has no default: apply waits (Problem) until one is chosen, and space
-// cycles also-schedule / task-only. An unbound task has no such row.
+// A re-grant of a task bound to a schedule opens on the schedule row, already
+// on also-schedule: apply is not held back (Problem), and space cycles
+// task-only / also-schedule. An unbound task has no such row and sends no
+// choice.
 func TestAuthorityPickerScheduleChoice(t *testing.T) {
 	target := pickerTask(0xaa, "t")
 	target.SetSchedulePresent(true)
@@ -23,23 +24,19 @@ func TestAuthorityPickerScheduleChoice(t *testing.T) {
 	if m.rows[0].kind != rowScheduleWrite || m.cursor != 0 {
 		t.Fatalf("first row %v (cursor %d), want the schedule choice under the cursor", m.rows[0].kind, m.cursor)
 	}
-	if p := m.Problem(); !strings.Contains(p, "5c000000") {
-		t.Fatalf("Problem() = %q, want the unchosen schedule named", p)
-	}
-	if !strings.Contains(m.View(), "schedule 5c000000: (choose") {
-		t.Error("the view does not show the unchosen schedule row")
-	}
-	m.Toggle()
 	if m.ScheduleWrite() != protocol.ScheduleGrantWrite_AlsoSchedule || m.Problem() != "" {
-		t.Fatalf("after one toggle: %v %q, want also_schedule and nothing in the way", m.ScheduleWrite(), m.Problem())
+		t.Fatalf("opened: %v %q, want also_schedule and nothing in the way", m.ScheduleWrite(), m.Problem())
+	}
+	if !strings.Contains(m.View(), "schedule 5c000000: --also-schedule") {
+		t.Error("the view does not show the schedule row on also-schedule")
 	}
 	m.Toggle()
-	if m.ScheduleWrite() != protocol.ScheduleGrantWrite_TaskOnly || !strings.Contains(m.View(), "--task-only") {
-		t.Fatalf("after two toggles: %v, want task_only shown", m.ScheduleWrite())
+	if m.ScheduleWrite() != protocol.ScheduleGrantWrite_TaskOnly || m.Problem() != "" || !strings.Contains(m.View(), "--task-only") {
+		t.Fatalf("after one toggle: %v %q, want task_only shown and nothing in the way", m.ScheduleWrite(), m.Problem())
 	}
 	m.Toggle()
 	if m.ScheduleWrite() != protocol.ScheduleGrantWrite_AlsoSchedule {
-		t.Fatalf("after three toggles: %v, want also_schedule again (no way back to unchosen)", m.ScheduleWrite())
+		t.Fatalf("after two toggles: %v, want also_schedule again", m.ScheduleWrite())
 	}
 
 	// Reopened on an unbound task: no row, nothing chosen, nothing in the way.

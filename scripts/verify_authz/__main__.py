@@ -378,7 +378,7 @@ finally:
                                    check=check, grant=grant, new=new, wait_done=wait_done,
                                    state=state, ids=ids, actor=actor, target=target,
                                    terminal=terminal, attached=attached, inner=inner,
-                                   observe=observe, normalize=normalize))
+                                   observe=observe, normalize=normalize, evidence=evidence))
     finally:
         Path(args.output).write_text(json.dumps(evidence, indent=2) + "\n")
         Path(args.output).with_suffix(".diagnostics.json").write_text(json.dumps(diagnostics, indent=2) + "\n")

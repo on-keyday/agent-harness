@@ -4924,3 +4924,21 @@ omitted: 17 / 18 / 18a / 20 / 21 / 23 (`AssignedHost` and `isolated_state` are
          the WebUI transcript files list and download (reached only from under
          the session list's note).
 missed:  —
+
+### 2026-12-12 — the re-grant UIs open on --also-schedule for a schedule-bound task (issue ad62780f)
+
+A default change on two controls; server, CLI and wire unchanged. The change
+it follows (e4534200, `caps set --also-schedule / --task-only`) has no entry
+here: that walk was not recorded. S1–S6 did not fire.
+done:    5 (TUI picker row opens on also-schedule; `Problem` no longer holds
+         apply), 6 (new WebUI dialog: also-schedule radio checked, 適用 enabled;
+         both driven live, each path checked against the schedule's
+         `edited_at`), 26 (the default is per-dialog, from the target's own
+         binding, not a session default), 29 / 30 (result lines unchanged: they
+         already named the schedule write), 33 (the server still refuses a caps
+         set naming neither flag: the UIs now always send one), 37 (spawn-limits
+         spec amendment, recorded as a reversal of S's "no default"),
+         docs/schedules.md.
+omitted: 6 for the OLD page (bug fixes only while both pages run): its dialog
+         keeps the no-default radios; said in docs/schedules.md and the spec.
+missed:  —

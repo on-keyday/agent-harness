@@ -61,9 +61,9 @@ type AuthorityPickerModel struct {
 
 	// schedHex is the schedule a re-grant target is bound to ("" for none);
 	// schedWrite is the operator's choice about it (caps set --also-schedule
-	// / --task-only). A bound target has no default: the picker stays open
-	// until one is chosen (Problem), as the server refuses a bound target
-	// without one.
+	// / --task-only). A bound target opens on also-schedule, so the edit
+	// outlives the next firing; task-only is one space away. The server
+	// refuses a bound target with neither, so the picker always sends one.
 	schedHex   string
 	schedWrite protocol.ScheduleGrantWrite
 
@@ -193,6 +193,9 @@ func (m *AuthorityPickerModel) OpenRegrant(target protocol.TaskInfo, tasks []pro
 	m.setOverrides(target.Overrides, target.GrantConditions)
 	m.targetHex = FormatTaskID(target.Id)
 	m.schedHex = cli.TaskScheduleHex(&target)
+	if m.schedHex != "" {
+		m.schedWrite = protocol.ScheduleGrantWrite_AlsoSchedule
+	}
 	m.buildRows(tasks)
 }
 
@@ -200,26 +203,13 @@ func (m *AuthorityPickerModel) OpenRegrant(target protocol.TaskInfo, tasks []pro
 // bound to (unspecified when it is bound to none).
 func (m *AuthorityPickerModel) ScheduleWrite() protocol.ScheduleGrantWrite { return m.schedWrite }
 
-// scheduleProblem is why apply must wait: the target is bound and nothing is
-// chosen yet.
-func (m *AuthorityPickerModel) scheduleProblem() string {
-	if m.mode != PickerModeRegrant || m.schedHex == "" || m.schedWrite != protocol.ScheduleGrantWrite_Unspecified {
-		return ""
-	}
-	return "task " + m.targetHex[:8] + " is bound to schedule " + m.schedHex[:8] +
-		", whose every firing writes its grant over the task: choose on the first row (space) whether to write the schedule's grant too"
-}
-
 // scheduleLabel is the first row's text for the current choice.
 func (m *AuthorityPickerModel) scheduleLabel() string {
 	head := "schedule " + m.schedHex[:8] + ": "
-	switch m.schedWrite {
-	case protocol.ScheduleGrantWrite_AlsoSchedule:
-		return head + "--also-schedule (write its grant too)"
-	case protocol.ScheduleGrantWrite_TaskOnly:
-		return head + "--task-only (its next firing replaces this)"
+	if m.schedWrite == protocol.ScheduleGrantWrite_TaskOnly {
+		return head + "--task-only (its next firing replaces this; space: also write its grant)"
 	}
-	return head + "(choose with space: also write its grant, or this task only)"
+	return head + "--also-schedule (write its grant too; space: this task only)"
 }
 
 // OpenSession opens the picker prefilled with the session defaults.
@@ -391,7 +381,8 @@ func (m *AuthorityPickerModel) reset(mode AuthorityPickerMode, caps protocol.Cap
 func (m *AuthorityPickerModel) buildRows(tasks []protocol.TaskInfo) {
 	m.tasks = tasks
 	m.rows = m.rows[:0]
-	// First, where the cursor opens: the one choice with no default.
+	// First, where the cursor opens: it decides whether the edit outlives the
+	// schedule's next firing.
 	if m.mode == PickerModeRegrant && m.schedHex != "" {
 		m.rows = append(m.rows, pickerRow{kind: rowScheduleWrite, label: "schedule"})
 	}
@@ -586,10 +577,9 @@ func (m *AuthorityPickerModel) Toggle() {
 	case rowKeepConns:
 		m.keepConns = !m.keepConns
 	case rowScheduleWrite:
-		switch m.schedWrite {
-		case protocol.ScheduleGrantWrite_AlsoSchedule:
+		if m.schedWrite == protocol.ScheduleGrantWrite_AlsoSchedule {
 			m.schedWrite = protocol.ScheduleGrantWrite_TaskOnly
-		default:
+		} else {
 			m.schedWrite = protocol.ScheduleGrantWrite_AlsoSchedule
 		}
 	case rowSpawnDepth, rowMaxDescendants:

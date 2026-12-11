@@ -1087,3 +1087,102 @@ finally:
         child, r = child_decides("issue-decide/delegated", for_child)
         assert r["code"] == 0, ("a child of the filer could not decide", r)
         decided_by("issue-decide/child-of-filer-decides", for_child, child)
+
+    if selected("bound-caps"):
+        # caps set on a task bound to a schedule, and the two resumes that
+        # used to replace a task's spawn limits (spawn-limits spec, amendments
+        # of 2026-12-12). The UIs open on --also-schedule; the server and the
+        # CLI still refuse a caps set naming no choice, so that is pinned here.
+        # The restricted actor re-grants its own child (a task caller's limits
+        # only tighten); the operator binds the schedule, fires it, raises a
+        # limit and decides, and observes every write.
+        def recorded(label, detail):
+            c.evidence.append({"case": label, "allowed": True, "response": detail, "unchanged": False})
+            print("PASS", label, flush=True)
+
+        def stored():
+            return json.loads(op("schedule", "show", "--json", sid))
+
+        def limits():
+            row = c.state()[child]
+            return row["caps"], row["max_descendants"]
+
+        def after_run(start, stop=False):
+            # Wait for the run start() begins to end; stop=True cancels it
+            # (a decision's bash run has no end of its own).
+            run = c.state()[child]["run"]
+            start()
+            end = time.monotonic() + 20
+            while c.state()[child]["run"] == run:
+                assert time.monotonic() < end, "the run did not start"
+                time.sleep(.1)
+            if stop:
+                subprocess.run(c.cli + ["cancel", child], capture_output=True, text=True, timeout=15)
+            c.wait_done(child)
+
+        holder = "spawn,resume,file_read,exec_view"
+        bound = ("subtree", "--delegate-caps", "file_read,exec_view", "--delegate-scope", "global")
+        grant(holder + ",schedule_edit", *bound)
+        made = request("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
+                       "--oneshot", "--prompt", "true", "--caps", "file_read")
+        child = made["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", child), made
+        c.ids["bound-caps-child"] = child
+        c.wait_done(child)
+        out = op("schedule", "new", "--cron", "0 0 1 1 *", "--tz", "UTC", "--task", child,
+                 "--agent", "bash", "--oneshot", "--prompt", "true", "--deadline", "20s",
+                 "--caps", "file_read")
+        sid = re.search(r"schedule new ([0-9a-f]{32})", out).group(1)
+        c.ids["bound-caps-schedule"] = sid
+        assert c.state()[child]["schedule_id"] == sid
+
+        # Naming no choice is refused, naming the schedule; nothing is written.
+        before = stored()
+        check("bound-caps/no-choice-refused", ["caps", "set", child, "--caps", "exec_view",
+                                               "--max-descendants", "3"], contains=sid[:8])
+        assert stored() == before
+        # --task-only writes the task alone.
+        check("bound-caps/task-only", ["caps", "set", child, "--caps", "exec_view",
+                                       "--max-descendants", "3", "--task-only"], True, unchanged=False)
+        assert limits() == ("exec_view", 3), limits()
+        assert stored() == before
+        # A firing writes the schedule's caps over the task and keeps the
+        # task's tighter limit.
+        after_run(lambda: op("schedule", "run", sid))
+        assert limits() == ("file_read", 3), limits()
+        recorded("bound-caps/fire-keeps-tighter-limit", "caps replaced by the schedule's; max-descendants 3 kept")
+
+        # --also-schedule is the schedule edit itself: without schedule_edit
+        # it is denied as that edit is, and neither is written.
+        grant(holder, *bound)
+        before = stored()
+        check("bound-caps/also-schedule-missing-schedule-edit",
+              ["caps", "set", child, "--max-descendants", "2", "--also-schedule"], contains="schedule_edit")
+        assert stored() == before
+        grant(holder + ",schedule_edit", *bound)
+        check("bound-caps/also-schedule-allowed",
+              ["caps", "set", child, "--max-descendants", "2", "--also-schedule"], True, unchanged=False)
+        assert limits() == ("file_read", 2) and stored()["max_descendants"] == 2, (limits(), stored())
+
+        # The operator raises both (a task caller's limits only tighten); the
+        # next firing keeps the raised limit.
+        op("caps", "set", child, "--max-descendants", "5", "--also-schedule")
+        assert limits()[1] == 5 and stored()["max_descendants"] == 5, (limits(), stored())
+        after_run(lambda: op("schedule", "run", sid))
+        assert limits()[1] == 5, limits()
+        recorded("bound-caps/operator-also-schedule-then-fire", "task and schedule 5; the firing kept 5")
+
+        # issue decide --task writes a spawn limit only when it names one;
+        # named unbounded is a value like any other.
+        for label, named, want in (("decide-unnamed-keeps", [], 5),
+                                   ("decide-named-writes", ["--max-descendants", "4"], 4),
+                                   ("decide-unbounded-writes", ["--max-descendants", "unbounded"], None)):
+            filed = op("issue", "new", "--title", "bound-caps " + label, "--repo", c.args.repo,
+                       "--agent", "bash", "--proposal", "noop")
+            issue = re.search(r"[0-9a-f]{32}", filed).group(0)
+            c.ids["bound-caps-" + label] = issue
+            after_run(lambda: op("issue", "decide", "--proposal", "0", "--deliver", "none",
+                                 "--task", child, *named, issue), stop=True)
+            assert limits()[1] == want, (label, limits())
+            recorded("bound-caps/" + label, "max-descendants " + str(want if want is not None else "unbounded"))
+        op("schedule", "rm", sid)

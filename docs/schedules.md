@@ -152,8 +152,10 @@ same flags would (it needs `schedule_edit` and is bounded the same way; a
 refused edit writes nothing, the task included), then the task. `--task-only`
 writes the task alone, and the next firing replaces it (a spawn limit set this
 way survives while it is the tighter one). Either flag on a task bound to no
-schedule is refused. The TUI `a` picker and both WebUI re-grant dialogs ask
-the same question first, with no default.
+schedule is refused. The TUI `a` picker and the WebUI re-grant dialog show
+the same choice first and open on `--also-schedule`, so an applied edit holds
+past the next firing; `--task-only` is one space / one click away. (The old
+WebUI's dialog, on bug fixes only, still asks with no default.)
 The former `schedule` capability is now named `schedule_edit`, retaining its
 numeric bit in saved grants; the old name is no longer accepted in capability
 flags. Existing grants do not gain `schedule_run`: grant it explicitly to keep

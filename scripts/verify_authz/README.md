@@ -62,6 +62,16 @@ partial/failed run do not mean that the whole suite passed.
   decide at all (the bit refuses it) and nothing starts. The
   baseline has no issues, so its run leaves this group out and the comparison
   ignores it (`CURRENT_ONLY` in `run_all.py`).
+- A task bound to a schedule (`bound-caps`, current revision only like
+  `issue`): the actor's `caps set` on its own child naming no choice is
+  refused naming the schedule, `--task-only` writes the task alone, and
+  `--also-schedule` without `schedule_edit` is denied and writes neither,
+  with it writes both. A firing replaces the task's caps with the schedule's
+  and keeps a tighter task limit; after the operator raises both to 5 the
+  next firing keeps 5. `issue decide --task` keeps an unnamed
+  `--max-descendants` and writes a named one, `unbounded` included. The TUI
+  picker and the new WebUI dialog open on `--also-schedule`; this group pins
+  the server behaviour they rely on.
 - Credential identity, scoped access, re-key, old-key rejection and revocation.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
@@ -115,7 +125,9 @@ compares server authorization, not the historical client panic.
 
 ## Re-run selected groups
 
-For an already running dummy, load its environment and pass explicit options:
+For an already running dummy, load its environment and pass explicit options.
+Start the dummy with `-- --max-tasks 48`, as the no-argument runner does: the
+default 4 slots fill with the fixture's live sessions (`runner_busy`).
 
 ```bash
 eval "$(scripts/dummy-harness.sh env --name <instance>)"

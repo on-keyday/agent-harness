@@ -30,12 +30,13 @@ export function regrantSeed(defs, t) {
 
 const delegKey = (d, scopeSpec) => `${d.caps} ${scopeText(d.scope, scopeSpec, false)}`;
 
-// regrantScheduleUnchosen: the task is bound to a schedule and the dialog has
-// no choice about it yet (schedule: "also" | "task" | ""). 適用 waits: the
-// server refuses a bound task without one, and a firing would otherwise write
-// the schedule's grant back over the task.
-export function regrantScheduleUnchosen(task, schedule) {
-  return !!(task && task.scheduleId) && schedule !== "also" && schedule !== "task";
+// regrantScheduleOpening: the schedule choice the dialog opens on — "also"
+// (--also-schedule) for a task bound to a schedule, so the edit outlives its
+// next firing; "" for a task bound to none. "task" (--task-only) is the
+// operator's one click. The server refuses a bound task with neither, so the
+// dialog never opens without one.
+export function regrantScheduleOpening(task) {
+  return task && task.scheduleId ? "also" : "";
 }
 
 // regrantRequest: harness.setCaps's argument. opened is regrantSeed's answer for
