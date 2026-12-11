@@ -163,6 +163,13 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #                       does not list show up as DENY lines; add them with
 #                       --allow-domain. Exits 2 for another agent; ignored (with
 #                       a warning) under --no-firewall, which never sets it.
+#   --hostname=NAME     the container's host name. Without it podman names the
+#                       container by a fresh id every run; a service that
+#                       identifies the machine by host name (Remote Control)
+#                       then sees a new machine after each restart. A value that
+#                       is not a host name (letters, digits, '-', '.'; at most 63
+#                       characters a label) exits 2; not supported with
+#                       --runtime=firecracker (exits 2).
 #   --toolchain=NAME[,NAME...]  mount a named toolchain from
 #                       scripts/sandbox/toolchains.json (override with
 #                       HARNESS_SANDBOX_TOOLCHAINS in the runner's env): host
@@ -282,6 +289,7 @@ runtime_flag=""
 default_domains=0
 no_default_domains_flag=0
 nonessential_traffic=0
+hostname_flag=""
 default_proxy_log="${TMPDIR:-/tmp}/sandbox-proxy-${HARNESS_TASK_ID:-$$}.log"
 proxy_log=""
 no_proxy_log=0
@@ -321,6 +329,12 @@ for a in "$@"; do
     --default-domains)  default_domains=1 ;;
     --no-default-domains) no_default_domains_flag=1 ;;
     --nonessential-traffic) nonessential_traffic=1 ;;
+    --hostname=?*)
+      if [ -n "$hostname_flag" ] && [ "$hostname_flag" != "${a#*=}" ]; then
+        echo "[agent-in-podman] --hostname=$hostname_flag and $a contradict each other" >&2; exit 2
+      fi
+      hostname_flag="${a#*=}" ;;
+    --hostname|--hostname=) echo "[agent-in-podman] --hostname needs a value: --hostname=sandbox-1" >&2; exit 2 ;;
     --allow-domain=?*)  IFS=, read -r -a _d <<<"${a#*=}"; allow_domains+=( "${_d[@]}" ) ;;
     --allow-domain|--allow-domain=) echo "[agent-in-podman] --allow-domain needs a value: --allow-domain=example.com" >&2; exit 2 ;;
     --toolchain=?*)     toolchain_names="${toolchain_names:+$toolchain_names,}${a#*=}" ;;
@@ -629,6 +643,7 @@ case "$runtime" in
     # The guest's side of the tap, where the proxy and the injector listen
     # (cmd/sandbox-vm/netns.go tapHost; TestWrapperTapHostMatches pins them).
     fc_tap_host=169.254.200.1
+    [ -z "$hostname_flag" ] || fc_refuse "--hostname is not supported (the guest names itself)"
     case "$AGENT" in
       bash|claude|pi|opencode) ;;
       *) fc_refuse "only bash, claude, pi and opencode run under it yet, not $AGENT" ;;
@@ -2521,10 +2536,19 @@ fi
 # 2026-10-26, codex 0.164.0, host JST). Only when the host HAS a local zone:
 # "local" is read from /etc/localtime, and a host with none set must still be
 # able to start a container (then UTC, as before).
+declare -a HOSTNAME_ARGS=()
+if [ -n "$hostname_flag" ]; then
+  case "$hostname_flag" in
+    *[!A-Za-z0-9.-]*|-*|.*|*..*|*-|*.) echo "[agent-in-podman] --hostname=$hostname_flag is not a host name" >&2; exit 2 ;;
+  esac
+  [ "${#hostname_flag}" -le 253 ] || { echo "[agent-in-podman] --hostname is longer than 253 characters" >&2; exit 2; }
+  HOSTNAME_ARGS=( --hostname "$hostname_flag" )
+fi
 declare -a TZ_ARGS=()
 [ -e /etc/localtime ] && TZ_ARGS=( --tz=local )
 exec "${SCOPE[@]}" podman "${PODMAN_GLOBAL[@]}" run --rm -i "${TTY[@]}" \
   --init \
+  "${HOSTNAME_ARGS[@]}" \
   "${TZ_ARGS[@]}" \
   --userns=keep-id \
   --security-opt label=disable \

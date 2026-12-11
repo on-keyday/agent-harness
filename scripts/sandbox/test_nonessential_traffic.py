@@ -119,6 +119,25 @@ class NonessentialTrafficTests(unittest.TestCase):
                 tail = argv[-len(want):]
                 self.assertEqual(tail, want, argv)
 
+    def test_hostname_is_passed_to_podman(self):
+        _, argv = self.ok("claude", "--hostname=sandbox-1.lab")
+        i = argv.index("--hostname")
+        self.assertEqual(argv[i + 1], "sandbox-1.lab")
+        self.assertNotIn("--hostname=sandbox-1.lab", argv)
+        _, argv = self.ok("claude")
+        self.assertNotIn("--hostname", argv)
+
+    def test_bad_hostname_refused(self):
+        for bad in ("a b", "-x", "x-", "a..b", "x_y", "bad/name"):
+            with self.subTest(bad=bad):
+                result, argv = self.run_agent("claude", f"--hostname={bad}")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIsNone(argv)
+                self.assertIn("is not a host name", result.stderr)
+        result, _ = self.run_agent("claude", "--hostname=a", "--hostname=b")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("contradict", result.stderr)
+
     def test_agent_without_the_switch_refused(self):
         result, argv = self.run_agent("opencode", "--nonessential-traffic")
         self.assertEqual(result.returncode, 2, result.stderr)
