@@ -674,9 +674,11 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 			return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
 		}
 		// Every half is written, as for a creation: a half the decide does not
-		// name is the least authority, never the task's previous one.
+		// name is the least authority, never the task's previous one. The two
+		// spawn limits are the exception: each is written only when the decide
+		// names it (IssueDecideInput.LimitsNamed), so a limit set on the task
+		// is not lifted by a decide that says nothing about it.
 		gr.CapsPresent, gr.ScopePresent, gr.DelegateCapsPresent, gr.DelegateScopePresent = true, true, true, true
-		gr.SpawnDepthPresent, gr.MaxDescendantsPresent = true, true
 		grant, err := h.storedGrant(who.Granter(who.Held()), gr, grantOnto(h, target, task))
 		if err != nil {
 			return issueRefusal(protocol.IssueStatus_ScopeNotPermitted, "%s", err.Error()), 0
@@ -705,7 +707,8 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	}
 
 	in := IssueDecideInput{Proposal: -1, Text: text, Drop: req.Drop(), Permit: permit, Decider: who.Actor(), DeciderKind: h.lookupClientKind(who.cid),
-		Task: task, ResumeConversation: req.ResumeConversation()}
+		Task: task, ResumeConversation: req.ResumeConversation(),
+		SpawnDepthNamed: req.SpawnDepthPresent(), MaxDescendantsNamed: req.MaxDescendantsPresent()}
 	if req.ProposalPresent() && req.Proposal() != nil {
 		in.Proposal = int(*req.Proposal())
 	}

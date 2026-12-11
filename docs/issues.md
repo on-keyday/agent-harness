@@ -79,7 +79,10 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]
   be — background, `--deadline` (default `1h`), the same prompt (the issue
   fenced as the filer's words, then the decision), the runner pin, and the
   authority the decision grants, which **replaces** the task's previous
-  authority (naming none grants none). The agent starts fresh in the worktree;
+  authority (naming none grants none) — except the two spawn limits: each is
+  written only when the decision names it (`--spawn-depth` /
+  `--max-descendants`, `unbounded` included), and otherwise the task keeps
+  its own. The agent starts fresh in the worktree;
   `--resume-conversation` also resumes its own conversation. It needs
   **`resume`** instead of `spawn`, and the task in your resume scope (one out of
   it answers `no_such_task`). A task that is queued, running or detached is

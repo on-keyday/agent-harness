@@ -276,7 +276,7 @@ func (h *TaskHandler) capsRequestDecide(who caller, conn ConnHandle, task protoc
 	var status protocol.SetCapsStatus
 	var msg string
 	after := h.applySetCaps(conn, who.cid, who.Principal, sc, protocol.GrantConditions{}, decide,
-		func(st protocol.SetCapsStatus, _ []string, _ uint32, m string) { status, msg = st, m })
+		func(st protocol.SetCapsStatus, _ []string, _ uint32, m string) { status, msg = st, m }, nil)
 	if status != protocol.SetCapsStatus_Ok {
 		r := capsRequestRefusal(protocol.CapsRequestStatus_SetCapsRefused, "%s", msg)
 		r.SetCapsStatus = status

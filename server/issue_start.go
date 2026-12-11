@@ -86,17 +86,21 @@ type IssueDecideInput struct {
 	// agent's own conversation too; it needs Task.
 	Task               string
 	ResumeConversation bool
+	// SpawnDepthNamed / MaxDescendantsNamed: the decide named that spawn
+	// limit. A resume writes a limit only when named and keeps the task's
+	// recorded one otherwise; a creation writes both either way.
+	SpawnDepthNamed, MaxDescendantsNamed bool
 	// Agent is the agent profile the run uses instead of the issue's, for this
 	// decision only; "" = the issue's (and for a resume, the task's when the
 	// issue names none). AgentArgs are the run's per-task agent args, as
 	// `session new --agent-arg` carries them, when AgentArgsPresent (an empty
 	// list then means "no args"); not present, the run takes the issue's
 	// AgentArgs if it runs the issue's agent (issueRunArgs). A drop takes neither.
-	Agent              string
-	AgentArgs          []string
-	AgentArgsPresent   bool
-	Decider            protocol.TaskID // zero = the operator
-	DeciderKind        protocol.ClientKind
+	Agent            string
+	AgentArgs        []string
+	AgentArgsPresent bool
+	Decider          protocol.TaskID // zero = the operator
+	DeciderKind      protocol.ClientKind
 }
 
 // issueRuntime is the issue machinery's state inside Server. The zero value is
@@ -304,10 +308,11 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		// timeout. No candidate at all still queues, as it does there.
 		actErr = &issueProfileError{profile: agent, repo: repo}
 	} else if resuming {
-		// The grant replaces the task's whole authority, as a schedule's resume
-		// does: what the decider grants, nothing kept from the previous run.
+		// The grant replaces the task's authority: what the decider grants,
+		// nothing kept from the previous run, except a spawn limit the decide
+		// does not name, which stays as the task records it.
 		u := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true,
-			SpawnDepth: true, MaxDescendants: true, To: in.Permit.Grant()}
+			SpawnDepth: in.SpawnDepthNamed, MaxDescendants: in.MaxDescendantsNamed, To: in.Permit.Grant()}
 		var e TaskEntry
 		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, args, in.Selector, "", protocol.ClientKind_Issue,
 			u, protocol.TaskKind_Interactive, agent, in.Decider, in.ResumeConversation, spec)

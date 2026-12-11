@@ -15,7 +15,7 @@ import { getState } from "../kernel/store.js";
 import { invoke } from "../kernel/intents.js";
 import { harness } from "./bridge.js";
 import { report, errorText, capDefs, scopeSpec } from "./state.js";
-import { regrantSeed, regrantRequest, regrantResultLine, whatIfRequest, setParentLine } from "./regrant_model.js";
+import { regrantSeed, regrantRequest, regrantResultLine, regrantScheduleUnchosen, whatIfRequest, setParentLine } from "./regrant_model.js";
 import { AuthorityBlock, Check } from "./authority.js";
 import { openManageDialog, registerDialogKind } from "./layer.js";
 
@@ -29,6 +29,10 @@ function Regrant({ task, whatIf, initial, onClose }) {
   const [cascade, setCascade] = useState(initial ? initial.cascade : false);
   const [keepConns, setKeepConns] = useState(initial ? initial.keepConns : false);
   const [mode, setMode] = useState(initial ? initial.mode : "set");
+  // The schedule the task is bound to: "also" | "task" | "" (unchosen). Asked
+  // only when something would be sent; 適用 waits for it.
+  const [schedule, setSchedule] = useState(initial ? initial.schedule || "" : "");
+  const unchosen = !whatIf && regrantScheduleUnchosen(task, schedule);
   const [err, setErr] = useState("");
   const spawn = whatIf && mode === "spawn";
 
@@ -40,14 +44,14 @@ function Regrant({ task, whatIf, initial, onClose }) {
     } catch (e) { setErr(errorText(e)); return; }
     onClose();
     // Looking before applying costs no re-entry: ↩ reopens this dialog as left.
-    const reopen = () => openManageDialog("regrant", { task, whatIf, initial: { edited, cascade, keepConns, mode } });
+    const reopen = () => openManageDialog("regrant", { task, whatIf, initial: { edited, cascade, keepConns, mode, schedule } });
     invoke("showWhatIf", result, { what: spawn ? "spawn" : "caps set", reopen }).catch((e) => report(errorText(e), "error"));
   };
   const apply = async () => {
     setErr("");
     let r;
     try {
-      r = regrantRequest(defs, task, opened, edited, { cascade, keepConns }, scopeSpec);
+      r = regrantRequest(defs, task, opened, edited, { cascade, keepConns, schedule: task.scheduleId ? schedule : "" }, scopeSpec);
     } catch (e) { setErr(errorText(e)); return; }
     onClose();
     try {
@@ -62,11 +66,17 @@ function Regrant({ task, whatIf, initial, onClose }) {
       actions=${[
         html`<${Button} key="c" onClick=${onClose}>キャンセル<//>`,
         html`<${Button} key="p" title="ツリーに差分を描く。何も送らない" onClick=${preview}>プレビュー<//>`,
-        ...(whatIf ? [] : [html`<${Button} key="a" variant="primary" onClick=${apply}>適用<//>`]),
+        ...(whatIf ? [] : [html`<${Button} key="a" variant="primary" disabled=${unchosen}
+          title=${unchosen ? "スケジュールをどうするか選んでください" : undefined} onClick=${apply}>適用<//>`]),
       ]}>
     ${whatIf ? html`<div class="manage-radios" role="radiogroup" aria-label="プレビューの対象">
       <label class="manage-choice"><input type="radio" name="manage-regrant-mode" checked=${mode === "set"} onChange=${() => setMode("set")} /><span>このタスクに caps set</span></label>
       <label class="manage-choice"><input type="radio" name="manage-regrant-mode" checked=${mode === "spawn"} onChange=${() => { setMode("spawn"); setCascade(false); }} /><span>このタスクが子を spawn</span></label>
+    </div>` : null}
+    ${!whatIf && task.scheduleId ? html`<div class="manage-radios" role="radiogroup" aria-label="スケジュール">
+      <p class="manage-note">スケジュール ${task.scheduleId.slice(0, 8)} に紐づいている(発火のたびにその grant で上書きされる)。どちらか選ぶまで適用できない:</p>
+      <label class="manage-choice"><input type="radio" name="manage-regrant-sched" checked=${schedule === "also"} onChange=${() => setSchedule("also")} /><span>スケジュールの grant にも書く(--also-schedule)</span></label>
+      <label class="manage-choice"><input type="radio" name="manage-regrant-sched" checked=${schedule === "task"} onChange=${() => setSchedule("task")} /><span>このタスクだけ(--task-only・次の発火で置き換わる)</span></label>
     </div>` : null}
     <${AuthorityBlock} value=${edited} onChange=${setEdited} excludeId=${task.id} taskList=${frozen}
       parts=${{ overrides: true, deleg: true, limits: true }} />

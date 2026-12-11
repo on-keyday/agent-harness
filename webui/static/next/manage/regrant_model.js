@@ -30,8 +30,18 @@ export function regrantSeed(defs, t) {
 
 const delegKey = (d, scopeSpec) => `${d.caps} ${scopeText(d.scope, scopeSpec, false)}`;
 
+// regrantScheduleUnchosen: the task is bound to a schedule and the dialog has
+// no choice about it yet (schedule: "also" | "task" | ""). 適用 waits: the
+// server refuses a bound task without one, and a firing would otherwise write
+// the schedule's grant back over the task.
+export function regrantScheduleUnchosen(task, schedule) {
+  return !!(task && task.scheduleId) && schedule !== "also" && schedule !== "task";
+}
+
 // regrantRequest: harness.setCaps's argument. opened is regrantSeed's answer for
-// the same task; edited is the dialog's state now; flags {cascade, keepConns}.
+// the same task; edited is the dialog's state now; flags {cascade, keepConns,
+// schedule}, schedule being "also" (--also-schedule), "task" (--task-only) or
+// "" (the task is bound to none).
 // The answer also carries what changed beyond caps and scope, for the result
 // line (limitMsgs, delegChanged).
 export function regrantRequest(defs, task, opened, edited, flags, scopeSpec) {
@@ -44,6 +54,9 @@ export function regrantRequest(defs, task, opened, edited, flags, scopeSpec) {
     cascade: !!(flags && flags.cascade),
     keepConns: !!(flags && flags.keepConns),
   };
+  const schedule = (flags && flags.schedule) || "";
+  if (schedule === "also") req.alsoSchedule = true;
+  if (schedule === "task") req.taskOnly = true;
   const delegChanged = delegKey(edited.deleg, scopeSpec) !== delegKey(opened.deleg, scopeSpec);
   if (delegChanged) {
     req.delegateCaps = edited.deleg.caps;
@@ -66,6 +79,8 @@ export function regrantResultLine(defs, r, res) {
   let msg = `caps set ${req.taskId.slice(0, 8)}: caps=${capsLabelOf(defs, req.caps)}  scope=${req.scope}`;
   if (r.delegChanged) msg += `  delegate=${capsLabelOf(defs, req.delegateCaps)} delegate-scope=${req.delegateScope}`;
   if (r.limitMsgs.length) msg += "  " + r.limitMsgs.join(" ");
+  if (req.alsoSchedule) msg += "  (+ the schedule's grant)";
+  if (req.taskOnly) msg += "  (task only: the schedule's next firing replaces it)";
   const extra = ((res && res.affected) || []).length - 1;
   if (extra > 0) msg += `  (+${extra} descendant(s) clamped)`;
   if (res && res.connsClosed > 0) msg += `, ${res.connsClosed} connection(s) closed`;

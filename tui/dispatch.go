@@ -82,6 +82,7 @@ func (h tuiVerbs) CapsSet(v verb.SetCapsAction) tea.Cmd {
 		DelegateCaps: v.DelegateCaps, DelegateScope: v.DelegateScope,
 		SpawnDepth: v.SpawnDepth, MaxDescendants: v.MaxDescendants,
 		Cascade: v.Cascade, KeepConns: v.KeepConns,
+		ScheduleWrite: cli.ScheduleWriteOf(v.AlsoSchedule, v.TaskOnly),
 	})
 }
 

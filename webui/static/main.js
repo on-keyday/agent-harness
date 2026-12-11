@@ -6692,8 +6692,29 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     }
     document.getElementById("regrant-cascade").checked = false;
     document.getElementById("regrant-keep-conns").checked = false;
+    // The schedule the task is bound to (caps set --also-schedule /
+    // --task-only): asked only when it is bound and something would be sent.
+    regrantSched = whatIfOnly ? "" : (t.scheduleId || "");
+    document.getElementById("regrant-sched-row").hidden = regrantSched === "";
+    document.getElementById("regrant-sched-label").textContent =
+      `スケジュール ${regrantSched.slice(0, 8)} に紐づいている（発火のたびにその grant で上書き）:`;
+    for (const r of regrantModal.querySelectorAll('input[name="regrant-sched"]')) r.checked = false;
+    updateRegrantSched();
     updateRegrantEcho();
     regrantModal.showModal();
+  }
+
+  // regrantSched is the schedule the open dialog's task is bound to ("" for
+  // none); 適用 waits for a choice about it.
+  let regrantSched = "";
+  const regrantSchedChoice = () => {
+    const r = regrantModal.querySelector('input[name="regrant-sched"]:checked');
+    return r ? r.value : "";
+  };
+  function updateRegrantSched() {
+    const apply = document.getElementById("regrant-apply");
+    apply.disabled = regrantSched !== "" && regrantSchedChoice() === "";
+    apply.title = apply.disabled ? "スケジュールをどうするか選んでください" : "";
   }
 
   if (regrantModal) {
@@ -6715,6 +6736,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       });
     }
     document.getElementById("regrant-cancel").addEventListener("click", () => regrantModal.close());
+    for (const r of regrantModal.querySelectorAll('input[name="regrant-sched"]')) {
+      r.addEventListener("change", updateRegrantSched);
+    }
     // A spawn has no descendants to cascade into.
     const regrantSpawnMode = () => regrantModal.querySelector('input[name="regrant-mode"][value="spawn"]').checked;
     for (const r of regrantModal.querySelectorAll('input[name="regrant-mode"]')) {
@@ -6775,6 +6799,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         cascade: document.getElementById("regrant-cascade").checked,
         keepConns: document.getElementById("regrant-keep-conns").checked,
       };
+      const sched = regrantSched !== "" ? regrantSchedChoice() : "";
+      if (sched === "also") req.alsoSchedule = true;
+      if (sched === "task") req.taskOnly = true;
       const delegChanged = delegKey(regrantDeleg) !== regrantDelegOpened;
       if (delegChanged) {
         req.delegateCaps = regrantDeleg.caps;
@@ -6801,6 +6828,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
           ": caps=" + capsLabelFor(regrantBits) + "  scope=" + req.scope;
         if (delegChanged) msg += "  delegate=" + capsLabelFor(req.delegateCaps) + " delegate-scope=" + req.delegateScope;
         if (limitMsgs.length) msg += "  " + limitMsgs.join(" ");
+        if (sched === "also") msg += "  (+ the schedule's grant)";
+        if (sched === "task") msg += "  (task only: the schedule's next firing replaces it)";
         const extra = res.affected.length - 1;
         if (extra > 0) msg += `  (+${extra} descendant(s) clamped)`;
         if (res.connsClosed > 0) msg += ", " + res.connsClosed + " connection(s) closed";

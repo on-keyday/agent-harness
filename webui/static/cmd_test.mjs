@@ -937,17 +937,17 @@ test("caps set sends the halves typed, and prints the bridge's line", async () =
   const r = await run(`caps set ${ID} --caps spawn,file_read`,
     { setCaps: { affected: [ID], connsClosed: 0, message: "caps set aaaaaaaa: caps=spawn,file_read" } });
   assert.equal(r.err, undefined);
-  eq(r.calls, [["setCaps", { taskId: ID, cascade: false, keepConns: false, caps: "spawn,file_read" }]]);
+  eq(r.calls, [["setCaps", { taskId: ID, cascade: false, keepConns: false, alsoSchedule: false, taskOnly: false, caps: "spawn,file_read" }]]);
   assert.equal(r.out, "caps set aaaaaaaa: caps=spawn,file_read");
 });
 
 test("caps set carries every declared flag", async () => {
   const r = await run(`caps set ${ID} --caps none --scope subtree --scope-for forward_local=none ` +
     `--grant-condition forward_local=ports:8080 --delegate-caps file_read --delegate-scope none ` +
-    `--spawn-depth 2 --max-descendants unbounded --cascade --keep-conns`, { setCaps: { message: "ok" } });
+    `--spawn-depth 2 --max-descendants unbounded --cascade --keep-conns --also-schedule`, { setCaps: { message: "ok" } });
   assert.equal(r.err, undefined);
   eq(r.calls, [["setCaps", {
-    taskId: ID, cascade: true, keepConns: true, caps: "none", scope: "subtree",
+    taskId: ID, cascade: true, keepConns: true, alsoSchedule: true, taskOnly: false, caps: "none", scope: "subtree",
     delegateCaps: "file_read", delegateScope: "none", spawnDepth: "2", maxDescendants: "unbounded",
     scopeFor: ["forward_local=none"], grantConditions: ["forward_local=ports:8080"],
   }]]);
@@ -958,6 +958,7 @@ test("caps set refuses what the CLI refuses, before any request", async () => {
     [`caps set ${ID}`, /at least one of --caps, --scope/],
     [`caps set ${ID} --caps none --scope-for cancel=none`, /needs --scope/],
     [`caps set ${ID} --caps bogus`, /bogus/],
+    [`caps set ${ID} --caps none --also-schedule --task-only`, /also-schedule|task-only/],
   ]) {
     const { err, calls } = await run(line);
     assert.match(String(err), want, line);

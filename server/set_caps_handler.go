@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 
 	"github.com/on-keyday/agent-harness/appwire"
@@ -45,7 +46,10 @@ func (h *TaskHandler) handleSetCaps(conn ConnHandle, requestID uint32, cid objpr
 		out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 		conn.SendMessage(out) //nolint:errcheck
 	}
-	h.applySetCaps(conn, cid, p, req, conds, 0, respondMsg)
+	deny := func(c protocol.Capability) {
+		h.denyTaskControl(conn, protocol.TaskControlKind_SetCaps, requestID, c)
+	}
+	h.applySetCaps(conn, cid, p, req, conds, 0, respondMsg, deny)
 }
 
 // setCapsSink receives a caps set's answer: the wire response for set_caps,
@@ -59,8 +63,10 @@ type setCapsSink = func(status protocol.SetCapsStatus, affected []string, connsC
 // leave the target without any of those bits -- a regranter whose own bound
 // does not cover them, whose grant would clamp them away -- is refused before
 // anything is written. It returns the target's caps after a write, 0 when
-// it answered a refusal.
-func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p gate.Principal, req *protocol.SetCapsRequest, conds protocol.GrantConditions, add protocol.Capability, respondMsg setCapsSink) (after protocol.Capability) {
+// it answered a refusal. deny answers a missing capability the way every
+// task-control verb does (the schedule edit --also-schedule makes needs
+// schedule_edit); nil answers it as schedule_refused.
+func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p gate.Principal, req *protocol.SetCapsRequest, conds protocol.GrantConditions, add protocol.Capability, respondMsg setCapsSink, deny func(protocol.Capability)) (after protocol.Capability) {
 	respond := func(status protocol.SetCapsStatus, affected []string, connsClosed uint32) {
 		respondMsg(status, affected, connsClosed, "")
 	}
@@ -105,6 +111,17 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 		}
 	}
 
+	// A task bound to a schedule is written over by each of its firings, so
+	// a caps set says what to do about the schedule (ScheduleGrantWrite). An
+	// approval (add) carries no such choice and is not asked.
+	var schedHex string
+	if add == 0 {
+		var refused bool
+		if schedHex, refused = setCapsScheduleChoice(h, permit, targetHex, req.ScheduleWrite, respondMsg); refused {
+			return 0
+		}
+	}
+
 	by := AuthorityWrite{Source: protocol.AuthoritySource_OperatorCapsSet}
 	var u GrantUpdate
 	if operator {
@@ -136,6 +153,11 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 		return 0
 	}
 
+	// The schedule first: a refused edit leaves both as they were.
+	if schedHex != "" && h.setCapsScheduleEdit(scheduleEditor(p, cid), schedHex, req, conds, respondMsg, deny) {
+		return 0
+	}
+
 	written, ok := h.Tasks.SetCaps(permit, targetHex, u, by)
 
 	if !ok {
@@ -144,6 +166,109 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 	}
 	h.finishSetCaps(permit, conn, req, before, written, u, respond)
 	return written.Capabilities
+}
+
+// scheduleEditor is the caller a caps set's --also-schedule edits the schedule
+// as: the caps set's own principal and connection.
+func scheduleEditor(p gate.Principal, cid objproto.ConnectionID) caller { return caller{p, cid} }
+
+// setCapsScheduleChoice reads a caps set's schedule_write against the schedule
+// the target is bound to. It answers the schedule to write too ("" for none),
+// or refused once a refusal was sent: bound with no choice named, a choice
+// named for a task bound to none, or a value this server does not know.
+func setCapsScheduleChoice(h *TaskHandler, permit gate.Permit[gate.Regrant], targetHex string, w protocol.ScheduleGrantWrite, respondMsg setCapsSink) (schedHex string, refused bool) {
+	sched, bound, _ := scheduleBindingOf(h, permit, targetHex)
+	switch {
+	case w > protocol.ScheduleGrantWrite_TaskOnly:
+		respondMsg(protocol.SetCapsStatus_ScheduleBound, nil, 0, fmt.Sprintf("unknown schedule_write %d", w))
+		return "", true
+	case bound && w == protocol.ScheduleGrantWrite_Unspecified:
+		respondMsg(protocol.SetCapsStatus_ScheduleBound, nil, 0, fmt.Sprintf(
+			"task %s is bound to schedule %s, and each firing writes the schedule's grant over the task: "+
+				"say --also-schedule to write the schedule's grant too, or --task-only to write the task alone until the next firing",
+			short(targetHex), short(sched)))
+		return "", true
+	case !bound && w != protocol.ScheduleGrantWrite_Unspecified:
+		respondMsg(protocol.SetCapsStatus_NotScheduleBound, nil, 0, fmt.Sprintf(
+			"task %s is bound to no schedule: --also-schedule / --task-only do not apply", short(targetHex)))
+		return "", true
+	case bound && w == protocol.ScheduleGrantWrite_AlsoSchedule:
+		return sched, false
+	}
+	return "", false
+}
+
+// setCapsScheduleEdit is --also-schedule's write: `schedule edit <schedHex>`
+// naming the halves the caps set names, through the schedule edit itself, so
+// it needs what that edit needs (schedule_edit) and is bounded as it is. It
+// reports refused once a refusal (or a denial) was sent.
+func (h *TaskHandler) setCapsScheduleEdit(who caller, schedHex string, req *protocol.SetCapsRequest, conds protocol.GrantConditions,
+	respondMsg setCapsSink, deny func(protocol.Capability)) (refused bool) {
+	var spec protocol.ScheduleSpec
+	if req.CapsPresent() {
+		spec.SetRequestedCapsPresent(true)
+		spec.SetRequestedCaps(req.Caps)
+	}
+	if req.ScopePresent() {
+		spec.SetScopePresent(true)
+		spec.SetScope(req.Scope)
+		spec.SetOverrides(req.Overrides)
+	}
+	if req.DelegateCapsPresent() {
+		spec.SetDelegateCapsPresent(true)
+		spec.SetDelegateCaps(req.DelegateCaps)
+	}
+	if req.DelegateScopePresent() {
+		spec.SetDelegateScopePresent(true)
+		spec.SetDelegateScope(req.DelegateScope)
+	}
+	if req.SpawnDepthPresent() {
+		spec.SetSpawnDepthPresent(true)
+		spec.SetSpawnDepth(req.SpawnDepth)
+	}
+	if req.MaxDescendantsPresent() {
+		spec.SetMaxDescendantsPresent(true)
+		spec.SetMaxDescendants(req.MaxDescendants)
+	}
+	id := scheduleIDFromHex(schedHex)
+	// The bits the router checks before a schedule edit's handler (the
+	// central schedule_edit first): scheduleEdit itself checks only what is
+	// left after them.
+	edit := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ScheduleEdit}}
+	edit.SetScheduleEdit(protocol.ScheduleEditRequest{Id: id, Spec: spec})
+	var c protocol.Capability
+	for _, cl := range authority.RequestNeed(edit).Clauses {
+		if who.HasAny(cl.AnyOf) {
+			continue
+		}
+		if cl.Report == 0 { // the router's out-of-reach answer
+			respondMsg(protocol.SetCapsStatus_ScheduleRefused, nil, 0, "schedule "+short(schedHex)+": not within your reach")
+			return true
+		}
+		c = cl.Report
+		break
+	}
+	var resp protocol.ScheduleResponse
+	if c == 0 {
+		resp, c = h.scheduleEdit(who, id, &spec, "", conds)
+	}
+	switch {
+	case c != 0 && deny != nil:
+		deny(c)
+		return true
+	case c != 0:
+		respondMsg(protocol.SetCapsStatus_ScheduleRefused, nil, 0, "editing schedule "+short(schedHex)+" needs "+authority.CapsLabel(c))
+		return true
+	case resp.Status != protocol.ScheduleStatus_Ok:
+		msg := string(resp.Message)
+		if msg == "" {
+			msg = resp.Status.String()
+		}
+		slog.Warn("set_caps --also-schedule: the schedule edit was refused", "schedule", schedHex, "status", resp.Status, "msg", msg)
+		respondMsg(protocol.SetCapsStatus_ScheduleRefused, nil, 0, "schedule "+short(schedHex)+": "+msg)
+		return true
+	}
+	return false
 }
 
 // operatorCapsUpdate builds the operator's update: every present half written

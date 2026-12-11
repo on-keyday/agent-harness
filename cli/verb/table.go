@@ -2754,6 +2754,7 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"re-grant a LIVE task's caps and/or scope; effective on its next request, no restart. The operator may rewrite any task; from inside a task, only your own descendants within your resume scope, bounded as a resume with the same flags would be",
+			"a task bound to a schedule is refused unless the call says --also-schedule or --task-only: each firing writes the schedule's stored grant over the task (the two spawn limits only tighten)",
 		},
 		Action: "SetCapsAction",
 		Args:   []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
@@ -2800,8 +2801,18 @@ var Verbs = []VerbSpec{
 				Help: "also clamp every descendant to the new authority — without this a revoked task can still act through a child it spawned while it was wider"},
 			{Name: "keep-conns", Type: FlagBool, Default: false, Field: "KeepConns",
 				Help: "on a narrowing, leave the affected tasks' connections open"},
+			// A task bound to a schedule (ls: schedule=<id8>) is refused
+			// without one of these: each firing writes the schedule's stored
+			// grant over the task. Two flags, not one valued flag, because
+			// each is a whole decision the operator reads back in the usage.
+			{Name: "also-schedule", Type: FlagBool, Default: false, Field: "AlsoSchedule",
+				Help: "the task is bound to a schedule (ls: schedule=<id8>): also write the named halves into that schedule's stored grant, first, as `schedule edit` would (needs schedule_edit). Required, or --task-only, for a bound task"},
+			{Name: "task-only", Type: FlagBool, Default: false, Field: "TaskOnly",
+				Help: "the task is bound to a schedule: write the task alone; the schedule's next firing replaces it (a spawn limit set here survives a firing only while it is tighter than the schedule's)"},
 		},
-		Examples: []string{"caps set aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --caps spawn,file_read"},
+		Exclusive: []Rule{{Flags: []string{"also-schedule", "task-only"}}},
+		Examples: []string{"caps set aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --caps spawn,file_read",
+			"caps set aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --max-descendants 3 --also-schedule"},
 	},
 	// --- caps requests (docs/superpowers/specs/2026-12-10-caps-request-design.md) ---
 	//

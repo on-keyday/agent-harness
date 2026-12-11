@@ -59,6 +59,14 @@ type AuthorityPickerModel struct {
 	spawnDepth, maxDescendants protocol.SpawnLimit
 	limitsOpened               string
 
+	// schedHex is the schedule a re-grant target is bound to ("" for none);
+	// schedWrite is the operator's choice about it (caps set --also-schedule
+	// / --task-only). A bound target has no default: the picker stays open
+	// until one is chosen (Problem), as the server refuses a bound target
+	// without one.
+	schedHex   string
+	schedWrite protocol.ScheduleGrantWrite
+
 	w, h int
 }
 
@@ -150,6 +158,9 @@ const (
 	rowOvTask
 	rowOvAction
 	rowOvPorts
+	// rowScheduleWrite: re-grant of a task bound to a schedule only; space
+	// cycles the choice (AuthorityPickerModel.schedWrite).
+	rowScheduleWrite
 )
 
 type pickerRow struct {
@@ -181,7 +192,34 @@ func (m *AuthorityPickerModel) OpenRegrant(target protocol.TaskInfo, tasks []pro
 	m.setLimits(target.SpawnDepth, target.MaxDescendants)
 	m.setOverrides(target.Overrides, target.GrantConditions)
 	m.targetHex = FormatTaskID(target.Id)
+	m.schedHex = cli.TaskScheduleHex(&target)
 	m.buildRows(tasks)
+}
+
+// ScheduleWrite is the choice made about the schedule the re-grant target is
+// bound to (unspecified when it is bound to none).
+func (m *AuthorityPickerModel) ScheduleWrite() protocol.ScheduleGrantWrite { return m.schedWrite }
+
+// scheduleProblem is why apply must wait: the target is bound and nothing is
+// chosen yet.
+func (m *AuthorityPickerModel) scheduleProblem() string {
+	if m.mode != PickerModeRegrant || m.schedHex == "" || m.schedWrite != protocol.ScheduleGrantWrite_Unspecified {
+		return ""
+	}
+	return "task " + m.targetHex[:8] + " is bound to schedule " + m.schedHex[:8] +
+		", whose every firing writes its grant over the task: choose on the first row (space) whether to write the schedule's grant too"
+}
+
+// scheduleLabel is the first row's text for the current choice.
+func (m *AuthorityPickerModel) scheduleLabel() string {
+	head := "schedule " + m.schedHex[:8] + ": "
+	switch m.schedWrite {
+	case protocol.ScheduleGrantWrite_AlsoSchedule:
+		return head + "--also-schedule (write its grant too)"
+	case protocol.ScheduleGrantWrite_TaskOnly:
+		return head + "--task-only (its next firing replaces this)"
+	}
+	return head + "(choose with space: also write its grant, or this task only)"
 }
 
 // OpenSession opens the picker prefilled with the session defaults.
@@ -347,11 +385,16 @@ func (m *AuthorityPickerModel) reset(mode AuthorityPickerMode, caps protocol.Cap
 	m.cascade = false
 	m.keepConns = false
 	m.spawnDepth, m.maxDescendants, m.limitsOpened = authority.Unbounded(), authority.Unbounded(), ""
+	m.schedHex, m.schedWrite = "", protocol.ScheduleGrantWrite_Unspecified
 }
 
 func (m *AuthorityPickerModel) buildRows(tasks []protocol.TaskInfo) {
 	m.tasks = tasks
 	m.rows = m.rows[:0]
+	// First, where the cursor opens: the one choice with no default.
+	if m.mode == PickerModeRegrant && m.schedHex != "" {
+		m.rows = append(m.rows, pickerRow{kind: rowScheduleWrite, label: "schedule"})
+	}
 	m.appendSection(tasks, false)
 	m.appendOverrides()
 	// The bound is edited with the same controls, so it reads the same way:
@@ -542,6 +585,13 @@ func (m *AuthorityPickerModel) Toggle() {
 		m.cascade = !m.cascade
 	case rowKeepConns:
 		m.keepConns = !m.keepConns
+	case rowScheduleWrite:
+		switch m.schedWrite {
+		case protocol.ScheduleGrantWrite_AlsoSchedule:
+			m.schedWrite = protocol.ScheduleGrantWrite_TaskOnly
+		default:
+			m.schedWrite = protocol.ScheduleGrantWrite_AlsoSchedule
+		}
 	case rowSpawnDepth, rowMaxDescendants:
 		if l := m.limitAt(); l.Limited() {
 			*l = authority.Unbounded()
@@ -756,7 +806,7 @@ func (m *AuthorityPickerModel) View() string {
 			if s.caps&r.bit == r.bit {
 				line = "[x] "
 			}
-		case rowBase, rowVisBase, rowSection, rowSpawnDepth, rowMaxDescendants:
+		case rowBase, rowVisBase, rowSection, rowSpawnDepth, rowMaxDescendants, rowScheduleWrite:
 			line = "    "
 		case rowTask:
 			if m.mode == PickerModeParent {
@@ -811,6 +861,8 @@ func (m *AuthorityPickerModel) View() string {
 			label = "spawn depth: " + authority.LimitLabel(m.spawnDepth)
 		case rowMaxDescendants:
 			label = "max descendants: " + authority.LimitLabel(m.maxDescendants)
+		case rowScheduleWrite:
+			label = m.scheduleLabel()
 		}
 		line = fit(line + label)
 		switch {

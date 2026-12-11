@@ -491,7 +491,8 @@ async function runVerbCommandDispatch(tokens, ctx) {
         // the TUI's.
         const b = parseOrHelp(ctx, tokens, {});
         const set = b.set || {};
-        const req = { taskId: b.args[0], cascade: !!b.flags.cascade, keepConns: !!b.flags["keep-conns"] };
+        const req = { taskId: b.args[0], cascade: !!b.flags.cascade, keepConns: !!b.flags["keep-conns"],
+          alsoSchedule: !!b.flags["also-schedule"], taskOnly: !!b.flags["task-only"] };
         for (const [flag, key] of [["caps", "caps"], ["scope", "scope"],
           ["delegate-caps", "delegateCaps"], ["delegate-scope", "delegateScope"],
           ["spawn-depth", "spawnDepth"], ["max-descendants", "maxDescendants"]]) {

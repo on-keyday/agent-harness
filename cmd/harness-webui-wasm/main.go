@@ -940,7 +940,7 @@ func harnessScopeForms(this js.Value, args []js.Value) any {
 //
 //	harness.setCaps({taskId, caps?, scope?, scopeFor?, grantConditions?,
 //	                 delegateCaps?, delegateScope?, spawnDepth?, maxDescendants?,
-//	                 cascade?, keepConns?})
+//	                 cascade?, keepConns?, alsoSchedule?, taskOnly?})
 //	  -> Promise<{affected: string[], connsClosed: number, message: string}>
 func harnessSetCaps(this js.Value, args []js.Value) any {
 	opts := js.Undefined()
@@ -1028,6 +1028,14 @@ func harnessSetCaps(this js.Value, args []js.Value) any {
 			if v := opts.Get("keepConns"); v.Type() == js.TypeBoolean {
 				sc.KeepConns = v.Bool()
 			}
+			// The schedule the task is bound to: the two flags' booleans, as
+			// caps set takes them; both at once is refused as the CLI refuses it.
+			also, only := opts.Get("alsoSchedule").Truthy(), opts.Get("taskOnly").Truthy()
+			if also && only {
+				rejectErr(reject, fmt.Errorf("setCaps: alsoSchedule and taskOnly are exclusive"))
+				return
+			}
+			sc.ScheduleWrite = cli.ScheduleWriteOf(also, only)
 			res, err := cli.SetCapsWith(rootCtx, c, sc)
 			if err != nil {
 				rejectErr(reject, fmt.Errorf("setCaps: %w", err))

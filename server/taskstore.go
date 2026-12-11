@@ -428,7 +428,12 @@ func (s *TaskStore) createLockedID(id, repo, prompt string, kind protocol.TaskKi
 type GrantUpdate struct {
 	Caps, Scope, DelegateCaps, DelegateScope bool
 	SpawnDepth, MaxDescendants               bool
-	To                                       authority.Grant
+	// TightenLimits writes each named spawn limit as the tighter of To's and
+	// the recorded one (authority.MinLimit), read under the store's lock. A
+	// schedule's firing sets it: a limit set on the task survives the firing,
+	// and the schedule's stored limit still bounds it.
+	TightenLimits bool
+	To            authority.Grant
 }
 
 // Any reports whether the update writes anything.
@@ -436,13 +441,20 @@ func (u GrantUpdate) Any() bool {
 	return u.Caps || u.Scope || u.DelegateCaps || u.DelegateScope || u.SpawnDepth || u.MaxDescendants
 }
 
-// applyLimits writes the spawn limits u names.
+// applyLimits writes the spawn limits u names (only tightening them under
+// u.TightenLimits).
 func (e *TaskEntry) applyLimits(u GrantUpdate) {
+	write := func(dst *protocol.SpawnLimit, to protocol.SpawnLimit) {
+		if u.TightenLimits {
+			to = authority.MinLimit(*dst, to)
+		}
+		*dst = to
+	}
 	if u.SpawnDepth {
-		e.SpawnDepth = u.To.SpawnDepth
+		write(&e.SpawnDepth, u.To.SpawnDepth)
 	}
 	if u.MaxDescendants {
-		e.MaxDescendants = u.To.MaxDescendants
+		write(&e.MaxDescendants, u.To.MaxDescendants)
 	}
 }
 

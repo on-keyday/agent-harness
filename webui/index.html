@@ -685,6 +685,15 @@
       <label><input type="radio" name="regrant-mode" value="set" checked> このタスクに caps set</label>
       <label><input type="radio" name="regrant-mode" value="spawn"> このタスクが子を spawn</label>
     </div>
+    <!-- A task bound to a schedule only: each firing writes the schedule's
+         grant over the task, so caps set must say what happens to it. No
+         default: 適用 stays disabled until one is picked (the server refuses
+         a bound task without one). -->
+    <div class="scope-base-row" id="regrant-sched-row" hidden aria-label="Schedule">
+      <span class="scope-row-label" id="regrant-sched-label">スケジュール:</span>
+      <label><input type="radio" name="regrant-sched" value="also"> スケジュールの grant にも書く（--also-schedule）</label>
+      <label><input type="radio" name="regrant-sched" value="task"> このタスクだけ（--task-only・次の発火で置き換わる）</label>
+    </div>
     <div id="regrant-chips" class="caps-row" aria-label="Capability chips"></div>
     <div class="scope-base-row" id="regrant-base-row" aria-label="Scope base">
       <label><input type="radio" name="regrant-base" value="subtree"> subtree</label>

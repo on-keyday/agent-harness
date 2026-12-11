@@ -184,9 +184,13 @@ func (m *AuthorityPickerModel) RemoveOverride() {
 // Removed names the overrides the operator removed, for the result line.
 func (m *AuthorityPickerModel) Removed() []string { return m.removed }
 
-// Problem is why the picker cannot be applied yet: a port list that does not
+// Problem is why the picker cannot be applied yet: a re-grant of a task bound
+// to a schedule with no choice made about it, or a port list that does not
 // parse. "" when it can.
 func (m *AuthorityPickerModel) Problem() string {
+	if p := m.scheduleProblem(); p != "" {
+		return p
+	}
 	for i := range m.ovs {
 		if _, err := m.ovs[i].condition(); err != nil {
 			return fmt.Sprintf("override %d: %v", i+1, err)

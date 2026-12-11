@@ -3,7 +3,7 @@
 import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { regrantSeed, regrantRequest, whatIfRequest, setParentLine } from "./regrant_model.js";
+import { regrantSeed, regrantRequest, regrantResultLine, regrantScheduleUnchosen, whatIfRequest, setParentLine } from "./regrant_model.js";
 import { maskOfNames } from "./caps_model.js";
 
 const defs = ["spawn", "file_read", "exec_run", "forward_local"].map((name, i) => ({ name, bit: 2 ** i }));
@@ -69,6 +69,23 @@ test("what-if: caps set carries the bound only when changed; a spawn preview car
   const spawn = whatIfRequest(defs, task, opened, regrantSeed(defs, task), { spawn: true }, scopeSpec);
   assert.equal(spawn.spawn, true);
   assert.equal(spawn["delegate-caps"], "file_read");
+});
+
+test("a task bound to a schedule: apply waits for a choice, and the choice is sent and said", () => {
+  const bound = { ...task, scheduleId: "5c00000000000000000000000000000a" };
+  assert.equal(regrantScheduleUnchosen(bound, ""), true);
+  assert.equal(regrantScheduleUnchosen(bound, "also"), false);
+  assert.equal(regrantScheduleUnchosen(task, ""), false, "an unbound task is never held back");
+  const opened = regrantSeed(defs, bound);
+  const also = regrantRequest(defs, bound, opened, regrantSeed(defs, bound), { schedule: "also" }, scopeSpec);
+  assert.equal(also.req.alsoSchedule, true);
+  assert.ok(!("taskOnly" in also.req));
+  assert.match(regrantResultLine(defs, also, { affected: [bound.id], connsClosed: 0 }), /\(\+ the schedule's grant\)$/);
+  const only = regrantRequest(defs, bound, opened, regrantSeed(defs, bound), { schedule: "task" }, scopeSpec);
+  assert.equal(only.req.taskOnly, true);
+  assert.ok(!("alsoSchedule" in only.req));
+  const none = regrantRequest(defs, task, regrantSeed(defs, task), regrantSeed(defs, task), {}, scopeSpec);
+  assert.ok(!("alsoSchedule" in none.req) && !("taskOnly" in none.req));
 });
 
 test("set-parent result lines", () => {

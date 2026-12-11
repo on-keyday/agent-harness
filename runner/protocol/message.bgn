@@ -4040,6 +4040,35 @@ enum SetCapsStatus:
     # As OpenInteractiveStatus.bad_grant_conditions; the grant is unchanged.
     # Appended.
     bad_grant_conditions = "bad_grant_conditions"
+    # The target is bound to a schedule and the request named no
+    # schedule_write: each firing writes the schedule's stored grant over the
+    # task, so a caps set on the task alone would last until the next one. The
+    # message names the schedule. Nothing was written. Appended.
+    schedule_bound = "schedule_bound"
+    # schedule_write named also_schedule or task_only, but the target is bound
+    # to no schedule. Nothing was written. Appended.
+    not_schedule_bound = "not_schedule_bound"
+    # also_schedule: the schedule edit was refused (the message is the
+    # schedule's refusal text). Nothing was written, the schedule included.
+    # A missing schedule_edit is answered as a denial, not with this. Appended.
+    schedule_refused = "schedule_refused"
+
+# What a caps set does about the schedule its target is bound to (a task is
+# bound to at most one: `ls` shows it as schedule=<id8>). Every firing of that
+# schedule writes the schedule's stored grant onto the task (only the two
+# spawn limits are kept when the task's own is tighter), so a caps set that
+# wrote the task alone would be undone by the next firing.
+enum ScheduleGrantWrite:
+    :u8
+    # Refused with schedule_bound when the target is bound to a schedule;
+    # the only value for an unbound task.
+    unspecified   = "unspecified"
+    # Write the named halves into the schedule's stored grant as well, first,
+    # exactly as `schedule edit <id>` with the same flags would (it needs
+    # schedule_edit and is bounded the same way), then write the task.
+    also_schedule = "also_schedule"
+    # Write the task alone; the next firing replaces it.
+    task_only     = "task_only"
 
 # SetCapsRequest rewrites a live task's authority. Unlike a resume-time
 # re-grant it has no terminal-state precondition: the point is to change a task
@@ -4083,6 +4112,8 @@ format SetCapsRequest:
     # GrantConditions for the overrides marked conditioned; read only with
     # scope_present. 0 = none.
     grant_conditions_stream_id :u64
+    # Appended: what to do about the schedule the target is bound to.
+    schedule_write :ScheduleGrantWrite
 
 format SetCapsResponse:
     status       :SetCapsStatus

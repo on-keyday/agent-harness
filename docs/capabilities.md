@@ -364,7 +364,10 @@ bin/harness-cli caps set <task-id> --max-descendants 5   # raise it live, on thi
 ```
 
 `caps set` changes either limit on the target only; `--cascade` never
-changes a limit. They show as `spawn-depth=… max-descendants=…
+changes a limit. On a task bound to a schedule it also needs `--also-schedule`
+or `--task-only` (see [Schedules](schedules.md)): each firing writes the
+schedule's stored grant, and only a limit tighter than the stored one
+survives it. `issue decide --task` writes a limit only when it names one. They show as `spawn-depth=… max-descendants=…
 descendants=…` on every `ls` row (unbounded included) and in `whoami` with
 `room=…`, the places left under every limited ancestor; `spawn_depth` /
 `max_descendants` (`null` = unbounded) and `descendants` in the JSON forms;

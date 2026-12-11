@@ -312,3 +312,59 @@ follows.
 - **The wasm snapshot** carries each limit as one object `{label, limited,
   value}` (`spawnDepth`, `maxDescendants`) plus `descendants`, not the flat
   `spawnDepthLimited` / `maxDescendantsLimited` names § Surfaces listed.
+
+## Amendment — 2026-12-12: the two resumes that replaced a task's limits
+
+**The incident:** issue `8c0add52` (operator, 2026-12-12). A `max_descendants`
+set on a task with `caps set` did not hold: the task, resumed by its schedule,
+created many tasks. § Resuming a task says a resume without the presence bits
+keeps the recorded values; two resumes did not. Each firing of a schedule
+(`server/schedule_fire.go`) wrote the schedule's stored grant whole, both limits
+included (unbounded when the schedule names none), and `issue decide --task`
+(`server/issue_handler.go`, `server/issue_start.go`) forced both presence bits,
+so a decide naming no limit wrote unbounded for an operator decider. The spawn
+check itself (`checkSpawnLimitsLocked`) was not at fault.
+
+**Decided by the operator (2026-12-12, the decision on that issue), proposals
+S, D and F together:**
+
+- **F — a firing only tightens the limits.** The firing writes each limit as
+  `min(stored, recorded)` (`GrantUpdate.TightenLimits`, applied under the task
+  store's lock); every other half is still the schedule's. A limit set on the
+  task survives a firing while it is the tighter one; an unbounded stored grant
+  lifts nothing. Consequence: a bound task's limit is raised only through
+  `caps set … --also-schedule` (or by editing the schedule and the task).
+  Pinned by `TestFireOnlyTightensTheSpawnLimits`.
+- **D — `decide --task` writes a limit only when the decide names it**
+  (`IssueDecideInput.SpawnDepthNamed` / `MaxDescendantsNamed`); unnamed, the
+  task keeps its own. Named `unbounded` writes unbounded, as any named value.
+  The operator's proposal was the one line in `issue_handler.go` that forced the
+  presence bits; that line alone is not enough, because for an operator decider
+  `grantFor` answers an unnamed limit as unbounded and `issue_start.go` wrote
+  every half regardless, so the presence travels to the write. Pinned by
+  `TestDecideTaskWritesOnlyTheNamedLimits` (named, unnamed, unbounded named).
+- **S — `caps set` on a task bound to a schedule must say what happens to the
+  schedule.** `SetCapsRequest.schedule_write :ScheduleGrantWrite` (appended):
+  `unspecified` on a bound task is refused `schedule_bound`, naming the
+  schedule; `also_schedule` writes the named halves into the schedule's stored
+  grant first, as `schedule edit <id>` with the same flags (the route's bits —
+  `schedule_edit` — checked as the router checks them, then `scheduleEdit`'s
+  own bounds; a refused edit writes nothing, answered `schedule_refused`, and a
+  missing bit is the ordinary permission denial), then the task;
+  `task_only` writes the task alone. A choice named for an unbound task is
+  refused `not_schedule_bound`. Unbound tasks without a choice are unchanged.
+  A caps-request approval (`caps approve`, a caps set adding bits) is not asked
+  and writes the task alone: its request carries no such choice. Flags
+  `--also-schedule` / `--task-only` (exclusive); the TUI `a` picker opens on a
+  schedule row with no default and stays open until one is chosen; both WebUI
+  re-grant dialogs show the choice and keep 適用 disabled until one is picked.
+  Pinned by `TestSetCapsOnABoundTask`, `TestSetCapsScheduleChoiceOnAnUnboundTask`,
+  `TestSetCapsAlsoScheduleNeedsScheduleEdit`.
+
+Rollout: `SetCapsRequest` grew a byte, and the request is decoded exactly, so
+`caps set` works only between a client and a server of this build (`caps
+approve` sends its own request and is unaffected): one byte short fails at `schedule_write`, one byte
+over fails as remaining bytes (measured with `DecodeExact` on both shapes).
+Nothing else is affected; `scripts/wire-skew-check.sh 3d025c6a` passes in both
+directions, since no handshake format changed. Restart the server first, as
+always, then the clients that run `caps set`.

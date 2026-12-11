@@ -1059,6 +1059,7 @@ func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 		overrides := a.authorityPicker.Overrides()
 		grantConds := a.authorityPicker.GrantConditions()
 		depth, maxDesc, limitsChanged := a.authorityPicker.Limits()
+		schedWrite := a.authorityPicker.ScheduleWrite()
 		mode, target := a.authorityPicker.Mode(), a.authorityPicker.TargetID()
 		a.authorityPicker.Close()
 		if mode == PickerModeIssue {
@@ -1133,7 +1134,7 @@ func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 		}
 		opts := cli.SetCapsOpts{
 			TaskID: target, Caps: &caps, Scope: &sc, Overrides: overrides, GrantConditions: grantConds,
-			Cascade: cascade, KeepConns: keep,
+			Cascade: cascade, KeepConns: keep, ScheduleWrite: schedWrite,
 		}
 		// The bound is written only when the operator changed it: with
 		// --cascade, writing it clamps every descendant to it, and an

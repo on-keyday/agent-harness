@@ -1291,7 +1291,11 @@ type SetCapsAction struct {
 	Cascade bool
 	// on a narrowing, leave the affected tasks' connections open
 	KeepConns bool
-	TaskID    string
+	// the task is bound to a schedule (ls: schedule=<id8>): also write the named halves into that schedule…
+	AlsoSchedule bool
+	// the task is bound to a schedule: write the task alone; the schedule's next firing replaces it (a spa…
+	TaskOnly bool
+	TaskID   string
 }
 
 // SetDefaultsAction is built by: caps set-defaults, scope.
@@ -3884,6 +3888,8 @@ func init() {
 			}
 			a.Cascade = b.Bool("cascade")
 			a.KeepConns = b.Bool("keep-conns")
+			a.AlsoSchedule = b.Bool("also-schedule")
+			a.TaskOnly = b.Bool("task-only")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -3949,6 +3955,8 @@ func init() {
 			}
 			a.Cascade = b.Bool("cascade")
 			a.KeepConns = b.Bool("keep-conns")
+			a.AlsoSchedule = b.Bool("also-schedule")
+			a.TaskOnly = b.Bool("task-only")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -4014,6 +4022,8 @@ func init() {
 			}
 			a.Cascade = b.Bool("cascade")
 			a.KeepConns = b.Bool("keep-conns")
+			a.AlsoSchedule = b.Bool("also-schedule")
+			a.TaskOnly = b.Bool("task-only")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}

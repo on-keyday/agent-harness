@@ -313,8 +313,11 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 			s.tasks.SetResumeConversation(act.taskID, sc.ResumeConversation)
 		}
 	} else {
+		// Every half is the schedule's, except that the two spawn limits only
+		// tighten: a limit set on the task (caps set --task-only) is kept when
+		// it is tighter than the stored one.
 		u := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true,
-			SpawnDepth: true, MaxDescendants: true, To: fire.Grant()}
+			SpawnDepth: true, MaxDescendants: true, TightenLimits: true, To: fire.Grant()}
 		_, actErr = s.tasks.Resume(fire, fire, act.taskID, sc.Prompt, sc.ExtraArgs, sc.Selector, "", protocol.ClientKind_Schedule,
 			u, sc.runKind(), sc.Agent, act.creatorTID, sc.ResumeConversation, run)
 	}

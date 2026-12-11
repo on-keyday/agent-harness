@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -40,6 +41,22 @@ type SetCapsOpts struct {
 	MaxDescendants *protocol.SpawnLimit
 	Cascade        bool
 	KeepConns      bool
+	// ScheduleWrite is what to do about the schedule the task is bound to
+	// (--also-schedule / --task-only): a bound task is refused without one,
+	// an unbound one with one. ScheduleWriteOf builds it from the two flags.
+	ScheduleWrite protocol.ScheduleGrantWrite
+}
+
+// ScheduleWriteOf is the schedule_write the two caps set flags name; the
+// declaration refuses both at once.
+func ScheduleWriteOf(alsoSchedule, taskOnly bool) protocol.ScheduleGrantWrite {
+	switch {
+	case alsoSchedule:
+		return protocol.ScheduleGrantWrite_AlsoSchedule
+	case taskOnly:
+		return protocol.ScheduleGrantWrite_TaskOnly
+	}
+	return protocol.ScheduleGrantWrite_Unspecified
 }
 
 // CapsPtr wraps a Capability for SetCapsOpts.Caps, whose pointer still encodes
@@ -107,6 +124,7 @@ func SetCapsWith(ctx context.Context, c taskControlClient, opts SetCapsOpts) (Se
 	}
 	body.SetCascade(opts.Cascade)
 	body.SetKeepConns(opts.KeepConns)
+	body.ScheduleWrite = opts.ScheduleWrite
 
 	resp, err := roundTripWithBody(ctx, c, condBody, func(streamID uint64) *protocol.TaskControlRequest {
 		body.GrantConditionsStreamId = streamID
@@ -164,6 +182,18 @@ func SetCapsMessage(opts SetCapsOpts, res SetCapsResult) string {
 	if opts.DelegateScope != nil {
 		parts = append(parts, "delegate-scope="+ScopeLabel(*opts.DelegateScope))
 	}
+	if opts.SpawnDepth != nil {
+		parts = append(parts, "spawn-depth="+authority.LimitLabel(*opts.SpawnDepth))
+	}
+	if opts.MaxDescendants != nil {
+		parts = append(parts, "max-descendants="+authority.LimitLabel(*opts.MaxDescendants))
+	}
+	switch opts.ScheduleWrite {
+	case protocol.ScheduleGrantWrite_AlsoSchedule:
+		parts = append(parts, "(+ the schedule's grant)")
+	case protocol.ScheduleGrantWrite_TaskOnly:
+		parts = append(parts, "(task only: the schedule's next firing replaces it)")
+	}
 	line := "caps set " + short
 	if len(parts) > 0 {
 		line += ": " + strings.Join(parts, "  ")
@@ -191,6 +221,13 @@ func setCapsStatusError(s protocol.SetCapsStatus, msg string) error {
 			"operator connection, not from inside a task")
 	case protocol.SetCapsStatus_BadGrantConditions:
 		return fmt.Errorf("the server refused the --grant-condition body: %s", msg)
+	case protocol.SetCapsStatus_ScheduleBound:
+		// The server's text names the schedule and both flags.
+		return fmt.Errorf("%s", msg)
+	case protocol.SetCapsStatus_NotScheduleBound:
+		return fmt.Errorf("%s", msg)
+	case protocol.SetCapsStatus_ScheduleRefused:
+		return fmt.Errorf("--also-schedule: the schedule edit was refused, so nothing was written: %s", msg)
 	case protocol.SetCapsStatus_InvalidScope:
 		if msg != "" {
 			return fmt.Errorf("the re-grant is outside what you may grant: %s", msg)

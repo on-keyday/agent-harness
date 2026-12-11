@@ -883,7 +883,8 @@ func (h cliVerbs) AgentRetract(a verb.AgentAction) error {
 // --- caps set / set-parent ---------------------------------------------
 
 func (h cliVerbs) CapsSet(a verb.SetCapsAction) error {
-	opts := cli.SetCapsOpts{TaskID: a.TaskID, Cascade: a.Cascade, KeepConns: a.KeepConns}
+	opts := cli.SetCapsOpts{TaskID: a.TaskID, Cascade: a.Cascade, KeepConns: a.KeepConns,
+		ScheduleWrite: cli.ScheduleWriteOf(a.AlsoSchedule, a.TaskOnly)}
 	if a.Caps != nil {
 		opts.Caps = cli.CapsPtr(*a.Caps)
 	}

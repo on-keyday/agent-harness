@@ -2281,6 +2281,10 @@
     "description": "re-grant a LIVE task's caps and/or scope; effective on its next request, no restart. The operator may rewrite any task; from inside a task, only your own descendants within your resume scope, bounded as a resume with the same flags would be",
     "inputSchema": {
       "properties": {
+        "also-schedule": {
+          "default": false,
+          "type": "boolean"
+        },
         "caps": {
           "default": "",
           "type": "string"
@@ -2328,6 +2332,10 @@
         "task-id": {
           "pattern": "^[0-9a-f]{32}$",
           "type": "string"
+        },
+        "task-only": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [

@@ -137,7 +137,23 @@ in `ls`. The stored authority is computed as `session new` does it, bounded by
 the creator, and `schedule edit` recomputes it with the EDITOR as granter
 whether or not an authority flag is named — otherwise someone able to edit
 another principal's schedule could change its prompt and have it run with the
-original creator's grant. Each firing writes the stored grant onto the task.
+original creator's grant. Each firing writes the stored grant onto the task,
+except the two spawn limits, which only tighten: the task keeps a
+`--spawn-depth` / `--max-descendants` set on it while it is tighter than the
+stored one, so a limit set on the task is not lifted by the next firing (and
+an unbounded stored grant lifts nothing). Raising a bound task's limit
+therefore takes `caps set … --also-schedule`.
+
+**`caps set` on a bound task must say what happens to the schedule**
+(`ls` shows the binding as `schedule=<id8>`): without either flag it is
+refused, naming the schedule. `--also-schedule` writes the named halves into
+the schedule's stored grant first, exactly as `schedule edit <id>` with the
+same flags would (it needs `schedule_edit` and is bounded the same way; a
+refused edit writes nothing, the task included), then the task. `--task-only`
+writes the task alone, and the next firing replaces it (a spawn limit set this
+way survives while it is the tighter one). Either flag on a task bound to no
+schedule is refused. The TUI `a` picker and both WebUI re-grant dialogs ask
+the same question first, with no default.
 The former `schedule` capability is now named `schedule_edit`, retaining its
 numeric bit in saved grants; the old name is no longer accepted in capability
 flags. Existing grants do not gain `schedule_run`: grant it explicitly to keep
