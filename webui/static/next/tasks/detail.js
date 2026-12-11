@@ -3,7 +3,7 @@
 // sheet of 21 buttons per task (tasks:E1; the sheet's [hidden] lost to
 // .task-sheet{display:flex}, style.css:354, so it never folded).
 import { knownRepoPaths } from "../kernel/repo_label.js";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Badge } from "../kit/badge.js";
@@ -95,6 +95,14 @@ export function TaskDetail({ taskId }) {
   const allFinished = useStore((s) => s.allFinished);
   const { guard, changed } = useTapGuard(t ? stateKey(t) : "");
   const [agent, setAgent] = useState(t ? t.agentProfile || "" : "");
+  // On a narrow screen the page itself scrolls and the list leaves it scrolled
+  // (list.js keeps that position for the way back), so a detail opened from
+  // the middle of the list started below its primary buttons. A detail always
+  // opens at its top.
+  useLayoutEffect(() => {
+    const el = document.scrollingElement;
+    if (el) el.scrollTop = 0;
+  }, [taskId]);
 
   if (!hasSnap) return html`<p class="tasks-empty">読み込み中…</p>`;
   if (!t) {
