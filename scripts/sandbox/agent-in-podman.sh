@@ -339,6 +339,36 @@ done
 [ "$want_agent" = 1 ] && { echo "[agent-in-podman] --sandbox-agent needs a value" >&2; exit 2; }
 if [ "${#ARGS[@]}" -gt 0 ]; then set -- "${ARGS[@]}"; else set --; fi
 
+# claude refuses `--permission-mode` BEFORE the `remote-control` verb ("is not
+# carried over to the sessions Remote Control starts"), but the sandbox preset
+# puts it first (agent_presets.py _SANDBOX_AGENT_ARGS). Move it behind the
+# verb, where `claude remote-control --permission-mode <mode>` takes it.
+# Other flags before the verb are left where they are.
+if [ "$AGENT" = claude ]; then
+  _rc_at=-1
+  _n=0
+  for _a in "$@"; do
+    _n=$((_n + 1))
+    [ "$_a" = remote-control ] && { _rc_at=$_n; break; }
+  done
+  if [ "$_rc_at" -gt 0 ]; then
+    declare -a _before=() _moved=() _after=()
+    _n=0 _skip=0
+    for _a in "$@"; do
+      _n=$((_n + 1))
+      if [ "$_n" -gt "$_rc_at" ]; then _after+=( "$_a" ); continue; fi
+      [ "$_n" = "$_rc_at" ] && continue
+      if [ "$_skip" = 1 ]; then _moved+=( "$_a" ); _skip=0; continue; fi
+      case "$_a" in
+        --permission-mode)   _moved+=( "$_a" ); _skip=1 ;;
+        --permission-mode=*) _moved+=( "$_a" ) ;;
+        *)                   _before+=( "$_a" ) ;;
+      esac
+    done
+    set -- "${_before[@]}" remote-control "${_moved[@]}" "${_after[@]}"
+  fi
+fi
+
 # Explicit, read-only input for this task. Validate before creating per-run
 # auth/history roots; a typo must not become an empty mount or vanish silently.
 declare -a MEMORY=()

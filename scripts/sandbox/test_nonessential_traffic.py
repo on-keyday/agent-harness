@@ -103,6 +103,22 @@ class NonessentialTrafficTests(unittest.TestCase):
         self.assertIn("--nonessential-traffic ignored", result.stderr)
         self.assertNotIn("disable-nonessential-traffic=", self.summary(result.stderr))
 
+    def test_permission_mode_moves_behind_remote_control(self):
+        # claude refuses --permission-mode before the verb; the preset puts it first.
+        cases = [
+            (("--permission-mode", "auto", "remote-control", "--", "p"),
+             ["remote-control", "--permission-mode", "auto", "--", "p"]),
+            (("--permission-mode=auto", "--verbose", "remote-control", "--name", "x"),
+             ["--verbose", "remote-control", "--permission-mode=auto", "--name", "x"]),
+            (("--permission-mode", "auto", "--", "p"),
+             ["--permission-mode", "auto", "--", "p"]),
+        ]
+        for args, want in cases:
+            with self.subTest(args=args):
+                _, argv = self.ok("claude", *args)
+                tail = argv[-len(want):]
+                self.assertEqual(tail, want, argv)
+
     def test_agent_without_the_switch_refused(self):
         result, argv = self.run_agent("opencode", "--nonessential-traffic")
         self.assertEqual(result.returncode, 2, result.stderr)
