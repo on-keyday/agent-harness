@@ -100,9 +100,49 @@ export function formatChainExport(thread) {
   if (thread.text) return String(thread.text);
   const lines = [];
   for (const r of thread.rows || []) {
-    lines.push(`[${r.topic || ""}#${seqString(r.seq)}] ${r.fromTask || ""}: ${r.body || ""}`);
+    const from = (r.from && r.from.senderParty) || r.fromTask || "";
+    lines.push(`[${r.topic || ""}#${seqString(r.seq)}] ${from}: ${r.body || ""}`);
   }
   return lines.join("\n");
+}
+
+// chainSections: harness.boardThread()'s answer as sections for the Chains
+// view. The bridge sends `conversations` as [{key, header}] only — the messages
+// are in `rows`, already in draw order and each tagged with its conversation —
+// so a section is the header plus the rows that carry its key. Order is the
+// bridge's (conversations by first appearance); nothing here re-walks
+// inReplyTo.
+export function chainSections(thread) {
+  const byKey = new Map();
+  const out = [];
+  for (const c of (thread && thread.conversations) || []) {
+    const s = { key: c.key, header: c.header || c.key, rows: [] };
+    byKey.set(c.key, s);
+    out.push(s);
+  }
+  for (const r of (thread && thread.rows) || []) {
+    let s = byKey.get(r.conversation);
+    if (!s) {
+      s = { key: r.conversation, header: r.conversation, rows: [] };
+      byKey.set(r.conversation, s);
+      out.push(s);
+    }
+    s.rows.push(r);
+  }
+  return out;
+}
+
+// chainMeta: the one line under a chain row's gutter — the old page's bits
+// (main.js boardChains), in the same order.
+export function chainMeta(r) {
+  const bits = ["#" + seqString(r.seq)];
+  if (r.inReplyTo && String(r.inReplyTo) !== "0") bits.push("re=" + r.inReplyTo);
+  if (r.replyToTopic) bits.push("reply-to=" + r.replyToTopic);
+  bits.push("topic=" + (r.topic || ""));
+  bits.push("from=" + String((r.from && r.from.senderParty) || ""));
+  if (r.from && r.from.agentProfile) bits.push("agent=" + r.from.agentProfile);
+  bits.push("size=" + (r.size === undefined ? 0 : r.size));
+  return bits.join(" ");
 }
 
 // topicMessageText: the body of a message read with harness.boardRead. That

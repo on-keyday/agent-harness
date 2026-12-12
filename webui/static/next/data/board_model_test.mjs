@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   seqString, boardMinSeq, boardOlderCursor,
-  mergeTopicsAndSubscribers, formatChainExport, topicMessageText,
+  mergeTopicsAndSubscribers, formatChainExport, topicMessageText, chainSections, chainMeta,
 } from "./board_model.js";
 
 test("64-bit seq decimal string round-trips without precision loss (architecture spec §8 item 5)", () => {
@@ -45,4 +45,28 @@ test("topicMessageText reads boardRead's payload, indenting JSON", () => {
   assert.equal(topicMessageText({ payload: '{"a":1}' }), '{\n  "a": 1\n}');
   assert.equal(topicMessageText({ body: "chain field, not this one" }), "");
   assert.equal(topicMessageText(null), "");
+});
+
+test("chainSections puts each conversation's rows under its header, in the bridge's order", () => {
+  const thread = {
+    conversations: [{ key: "a", header: "A header" }, { key: "b", header: "B header" }],
+    rows: [
+      { conversation: "a", seq: "1", topic: "t" },
+      { conversation: "b", seq: "2", topic: "t" },
+      { conversation: "a", seq: "3", topic: "t" },
+    ],
+  };
+  const s = chainSections(thread);
+  assert.deepEqual(s.map((x) => [x.key, x.header, x.rows.map((r) => r.seq)]), [["a", "A header", ["1", "3"]], ["b", "B header", ["2"]]]);
+  assert.deepEqual(chainSections(null), []);
+  // A row whose conversation the header list lacks is not dropped.
+  assert.equal(chainSections({ conversations: [], rows: [{ conversation: "x", seq: "9" }] })[0].rows.length, 1);
+});
+
+test("chainMeta names reply links and keeps a 64-bit seq intact", () => {
+  assert.equal(
+    chainMeta({ seq: "18446744073709551615", inReplyTo: "0", topic: "chat.abcd1234", from: { senderParty: "task abcd1234" }, size: 5 }),
+    "#18446744073709551615 topic=chat.abcd1234 from=task abcd1234 size=5");
+  assert.match(chainMeta({ seq: "2", inReplyTo: "1", replyToTopic: "chat.x", topic: "t", from: { senderParty: "operator", agentProfile: "claude" }, size: 0 }),
+    /^#2 re=1 reply-to=chat\.x topic=t from=operator agent=claude size=0$/);
 });

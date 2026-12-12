@@ -402,3 +402,9 @@
 @media (max-width: 600px) {
   .conn-topology { display: none; }
 }
+
+.data-chain-row { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.5rem; min-width: 0; }
+.data-chain-row.is-retracted { opacity: 0.6; }
+.data-chain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
+.data-chain-gutter { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; color: var(--muted, inherit); }
+.data-chain-meta { font-size: 0.8rem; color: var(--muted, inherit); overflow-wrap: anywhere; min-width: 0; }

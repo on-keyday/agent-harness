@@ -31,6 +31,8 @@ import {
   mergeTopicsAndSubscribers,
   formatChainExport,
   topicMessageText,
+  chainSections,
+  chainMeta,
 } from "./board_model.js";
 
 // param: a topic name to open straight away (the task detail's 💬 Board).
@@ -313,6 +315,14 @@ export function BoardView({ param = "" } = {}) {
     }
   };
 
+  // ↩ on a chain row: open that row's topic with the reply target armed (the
+  // composer lives in the topic view).
+  const replyFromChain = (r) => {
+    setReplySeq(seqString(r.seq));
+    setMode("topics");
+    loadTopic(r.topic);
+  };
+
   const threadOp = async (key, kind) => {
     const ok = await askConfirm({
       title: kind === "purge" ? "スレッド Purge" : "スレッド取り下げ",
@@ -437,15 +447,25 @@ export function BoardView({ param = "" } = {}) {
       </div>` : null}
 
       ${mode === "chains" ? html`<div class="data-list">
-        ${!loading && (!chains || !(chains.conversations && chains.conversations.length)) ? html`<p class="data-muted">(チェーンはありません)</p>` : null}
-        ${chains && (chains.conversations || []).map((c) => html`<${Card} key=${c.key}
-          title=${c.title || c.key}
-          badges=${[html`<${Badge} key="n" tone="info">${c.count || 0} msgs<//>`]}
+        ${chains && chains.window ? html`<p class="data-muted">${chains.window}</p>` : null}
+        ${!loading && chainSections(chains).length === 0 ? html`<p class="data-muted">(チェーンはありません)</p>` : null}
+        ${chainSections(chains).map((c) => html`<${Card} key=${c.key}
+          title=${c.header}
+          badges=${[html`<${Badge} key="n" tone="info">${c.rows.length} msgs<//>`]}
           actions=${[
             html`<${Button} key="rt" size="sm" onClick=${() => threadOp(c.key, "retract")}>スレッド取り下げ<//>`,
             html`<${Button} key="pg" size="sm" variant="danger" onClick=${() => threadOp(c.key, "purge")}>スレッド Purge<//>`,
           ]}>
-          <pre class="data-pre">${c.summary || ""}</pre>
+          ${c.rows.map((r) => html`<div key=${r.topic + "#" + r.seq} class=${"data-chain-row" + (r.retracted ? " is-retracted" : "")}>
+            <div class="data-chain-head">
+              <span class="data-chain-gutter">${r.gutter || ""}</span>
+              <span class="data-chain-meta">${chainMeta(r)}</span>
+              ${r.orphan ? html`<${Badge} tone="warn" title="親がリテンション窓の外、またはこの画面で読めない topic にあります">ORPHAN<//>` : null}
+              ${r.retracted ? html`<${Badge} tone="warn">retracted${r.retractedBy ? " by=" + r.retractedBy : ""}<//>` : null}
+              <${Button} size="sm" variant="ghost" title=${`#${r.seq} に operator として返信`} onClick=${() => replyFromChain(r)}>↩<//>
+            </div>
+            <pre class="data-pre">${topicMessageText({ payload: r.body })}</pre>
+          </div>`)}
         <//>`)}
       </div>` : null}
 
