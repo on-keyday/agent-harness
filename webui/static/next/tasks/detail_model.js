@@ -24,6 +24,7 @@ export const ACTIONS = {
   rekey:             { src: "C5",  label: "⟳ Re-key…" },
   revoke:            { src: "C6",  label: "✕ Revoke", danger: true },
   chat:              { src: "C7",  label: "💬 チャット" },
+  board:             { src: "C36", label: "💬 Board のやり取り" },
   reattach:          { src: "C8",  label: "↪ Reattach" },
   preview:           { src: "C9",  label: "🔍 プレビュー" },
   watch:             { src: "C11", label: "🔔 知らせる…" },
@@ -58,7 +59,7 @@ export const ACTIONS = {
 // id in the header; C10 is in the grid overlay (D-8 (b)); C24 is the agent
 // select drawn with 「再開」.
 export const CATEGORIES = [
-  { title: "見る", ids: ["chat", "reattach", "preview", "gridSubtree", "gridDescendants"] },
+  { title: "見る", ids: ["chat", "reattach", "preview", "board", "gridSubtree", "gridDescendants"] },
   { title: "実行状態", ids: ["watch", "clearProgress", "toForeground", "toBackground"] },
   { title: "再開", ids: ["resumeAssigned", "resumeConvAssigned", "resumeAny", "resumeConvAny", "resumeDialog"] },
   { title: "記録", ids: ["records", "transcripts"] },
@@ -83,6 +84,7 @@ export function offered(t) {
     return on;
   }
   const live = isLive(t);
+  on.add("board"); // chat.<id8> exists for every task, ended ones keep their retained messages
   if (isStreamKind(t) && live) on.add("chat");
   if (isPTYKind(t) && live) { on.add("reattach"); on.add("preview"); }
   if (watchChoices(t).length) on.add("watch");

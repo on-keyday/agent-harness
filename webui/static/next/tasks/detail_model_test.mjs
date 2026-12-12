@@ -27,9 +27,9 @@ test("IA §5.2: a live PTY task's primary is preview, files, notify; Reattach an
   assert.ok(m.categories.find((c) => c.title === "見る").ids.includes("reattach"));
   assert.deepEqual(m.categories.find((c) => c.title === "危険").ids, ["cancel"]);
   assert.equal(new Set(all(m)).size, all(m).length, "a primary action is not repeated below");
-  // 21 on the old sheet (tasks §3): the 19 here, ⧉ Copy id by the id, and
+  // 21 on the old sheet (tasks §3) plus 💬 Board: the 20 here, ⧉ Copy id by the id, and
   // ☑ grid include, now in the grid overlay.
-  assert.equal(all(m).length + 2, 21);
+  assert.equal(all(m).length + 2, 22);
 });
 
 test("IA §5.2: stream, held, queued, finished, credential", () => {

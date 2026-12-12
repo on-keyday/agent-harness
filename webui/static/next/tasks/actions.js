@@ -71,6 +71,7 @@ export async function run(actionId, t, extra = {}) {
     case "rekey": return quiet(invoke("openCredentials", { rekey: t.id }));
     case "revoke": return quiet(invoke("revokeCredential", t.id));
     case "chat": return quiet(invoke("openChatFor", t.id));
+    case "board": return quiet(invoke("navigate", "board", `chat.${t.id.slice(0, 8)}`));
     case "reattach": return quiet(invoke("reattach", t.id));
     case "preview": return quiet(invoke("openSessionPreview", t.id));
     case "watch": return quiet(invoke("openWatchMenu", t.id));

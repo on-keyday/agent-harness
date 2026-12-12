@@ -33,12 +33,13 @@ import {
   topicMessageText,
 } from "./board_model.js";
 
-export function BoardView() {
+// param: a topic name to open straight away (the task detail's 💬 Board).
+export function BoardView({ param = "" } = {}) {
   const connPhase = useStore((s) => s.conn.phase);
   const allTasks = useStore((s) => (s.snap && s.snap.tasks) || []);
   const [mode, setMode] = useState("topics"); // "topics" | "chains" | "archives"
   const [topics, setTopics] = useState([]);
-  const [activeTopic, setActiveTopic] = useState("");
+  const [activeTopic, setActiveTopic] = useState(param);
   const [topicMeta, setTopicMeta] = useState(null);
   const [msgs, setMsgs] = useState([]);
   const [subs, setSubs] = useState([]);
