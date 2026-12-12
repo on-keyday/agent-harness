@@ -14,6 +14,13 @@
 .session-term-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
 .session-term-title { flex: 1 1 12rem; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85em; color: var(--info); overflow-wrap: anywhere; }
 .session-term-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+/* xterm's hidden input textarea. kit.css gives every textarea max-width: 100%;
+   the textarea sits in a zero-width absolute box, so that rule clamped its
+   width to 0 (xterm sets width inline, which max-width still limits). In a
+   0-wide textarea the caret stays at 0 after an IME commit: each composition is
+   inserted in front of the last (私→田→氏 read as 氏田私) — measured in Chromium,
+   and the old UI, which has no such rule, advances the caret. */
+.xterm .xterm-helper-textarea { max-width: none; }
 .session-xterm { flex: 1 1 auto; min-height: 12rem; min-width: 0; background: var(--bg); border: 1px solid var(--border-soft); border-radius: 4px; overflow: hidden; }
 .session-empty-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.3rem 0; }
 
