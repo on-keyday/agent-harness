@@ -528,10 +528,14 @@ and the scope forms (`--json` for the machine-readable form).
   `spawn-depth=… max-descendants=… descendants=… room=…`; `room` is how many
   more you may create now, under every limited ancestor. Check it before
   promising to start workers. Every task you create counts until it is
-  pruned: ending or cancelling a worker frees no place. On a `spawn_limit`
-  refusal, in this order: resume a worker you already have (`session new -d
-  --resume <id>`, which creates nothing); if none can serve, ask the operator
-  to prune or to raise the limit. Holding `prune` yourself is not a licence:
+  pruned: ending or cancelling a worker frees no place. A denial for `spawn`
+  or a `spawn_limit` refusal on any verb that creates a task (`session new`,
+  `issue decide`, `schedule new`) is not yet a reason to ask the operator for
+  `spawn` or more room. In this order: look in `ls` for an ended task of yours
+  that can do the job and resume it — `session new -d --resume <id>`, or
+  `issue decide --task <id>` — which needs `resume` (not `spawn`) over that
+  task and creates nothing, so it uses no room; only if none fits, ask the
+  operator to grant `spawn`, to prune or to raise the limit. Holding `prune` yourself is not a licence:
   ask the operator and prune only once approved — an unapproved prune can be
   undone with `restore`, but it is not the expected path. Never retry the
   same spawn as is. A child's `--spawn-depth` is at most yours minus one.
@@ -869,7 +873,12 @@ answer once: they pick one of your proposals (or write their own), and **that
 answer starts a task**. Holding `issue_decide`, you may answer an issue
 yourself, your own included: file the work as an issue, then `issue decide` it,
 and the task it starts is your child, with the issue as its instruction and
-record.
+record. A decision takes one of two paths: a NEW task (needs `issue_decide` and
+`spawn`, and room under your spawn limits), or, with `--task <ended task id of
+yours>`, it RESUMES one (needs `issue_decide` and `resume` with that task in
+your resume scope; creates nothing, so no `spawn` and no room). If a decide is
+denied for `spawn` or refused `spawn_limit`, `ls` for an ended task of yours
+that fits and decide with `--task` before asking the operator for anything.
 
 ```bash
 harness-cli issue new --key "flaky:TestX" --repo /path/to/repo --title "TestX is flaky" \

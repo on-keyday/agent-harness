@@ -263,10 +263,14 @@ Three bits ([Capabilities](capabilities.md)), independent:
   that must not change the list.
 - **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`, and
   `ls` / `show` / `stats`.
-- **`issue_decide`** — `decide`, and `ls` / `show` / `stats`. Starting a task also needs
-  **`spawn`**, because deciding creates one; a `--task` decision resumes one
-  instead and needs **`resume`** (with the task in its scope); a `--drop`
-  creates none and needs `issue_decide` alone.
+- **`issue_decide`** — `decide`, and `ls` / `show` / `stats`. Two paths, and
+  they need different bits. A decision that starts a NEW task also needs
+  **`spawn`** and room under the decider's spawn limits. A `--task` decision
+  resumes an ended task instead and needs **`resume`** (with the task in its
+  scope) — no `spawn`, and no room, because it creates nothing; the decider's
+  own ended tasks are the usual thing to resume, so a decider denied for
+  `spawn` or refused `spawn_limit` should look for one before asking for more.
+  A `--drop` creates none and needs `issue_decide` alone.
 
 The operator holds all three. An issue is reached **through the task that filed it**,
 in a task scope, as a [schedule](schedules.md) is reached through its target;

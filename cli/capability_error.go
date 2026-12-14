@@ -62,9 +62,10 @@ func newCapabilityDeniedError(pd *protocol.PermissionDeniedResponse, caller prot
 // names `caps request` to add a reason, instead of the chat.operator message.
 func capabilityRemedy(required, recorded protocol.Capability, caller protocol.ClientKind, self protocol.TaskID) string {
 	id := hex.EncodeToString(self.Id[:])
+	hint := resumeFirstHint(required, recorded, caller)
 	if recorded != 0 && (caller == protocol.ClientKind_Agent || caller == protocol.ClientKind_Credential) {
 		bit := CapsLabel(recorded)
-		return "Recorded for the operator as a pending caps request for " + bit + " (nothing is granted until it is approved). " +
+		return hint + "Recorded for the operator as a pending caps request for " + bit + " (nothing is granted until it is approved). " +
 			`To say why: harness-cli caps request --caps ` + bit + ` --reason "<what you need it for>"; ` +
 			"the operator approves with harness-cli caps approve " + id
 	}
@@ -72,13 +73,26 @@ func capabilityRemedy(required, recorded protocol.Capability, caller protocol.Cl
 		id, wantedCaps(required))
 	switch caller {
 	case protocol.ClientKind_Agent:
-		return "This task cannot grant itself a capability. Ask the operator: " +
+		return hint + "This task cannot grant itself a capability. Ask the operator: " +
 			`harness-cli agent send --topic chat.operator --data "<what you need it for>", ` +
 			"so the operator can run " + grant
 	case protocol.ClientKind_Credential:
 		return "A credential cannot grant itself a capability. The operator can grant it: " + grant
 	}
 	return ""
+}
+
+// resumeFirstHint is said before "ask the operator" when the missing bit is
+// spawn: a creating verb is refused for want of it, but a task of the caller's
+// that has ended can usually be resumed instead, which needs resume and creates
+// nothing, so it needs neither spawn nor room under the spawn limits. An agent
+// told only to ask the operator does so without looking (2026-12-14).
+func resumeFirstHint(required, recorded protocol.Capability, caller protocol.ClientKind) string {
+	if caller != protocol.ClientKind_Agent || (required|recorded)&protocol.Capability_Spawn == 0 {
+		return ""
+	}
+	return "Before asking: if an ended task of yours can do this, resume it instead (`session new -d --resume <id>`, " +
+		"`issue decide --task <id>`): that needs resume, not spawn, and creates no task. "
 }
 
 // wantedCaps is the --caps term for required: the bit itself, or — when the

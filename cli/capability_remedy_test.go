@@ -101,3 +101,30 @@ func TestCapabilityDeniedSaysTheRefusalWasRecorded(t *testing.T) {
 		t.Errorf("Error() = %q: a recorded refusal needs no board message, and stays one line", msg)
 	}
 }
+
+// A task refused spawn is first pointed at resuming an ended task of its own,
+// which needs resume and creates nothing: it asked the operator for spawn and
+// for more room instead, 2026-12-14. Other missing bits get no such line, and
+// neither does the operator.
+func TestCapabilityDeniedPointsASpawnDenialAtResumeFirst(t *testing.T) {
+	spawn := &protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_IssueDecide,
+		RequiredCap: protocol.Capability_Spawn, RecordedCap: protocol.Capability_Spawn}
+	for name, pd := range map[string]*protocol.PermissionDeniedResponse{
+		"recorded":   spawn,
+		"unrecorded": {RequestedKind: protocol.TaskControlKind_IssueDecide, RequiredCap: protocol.Capability_Spawn},
+	} {
+		msg := newCapabilityDeniedError(pd, protocol.ClientKind_Agent, remedyFixtureTask()).Error()
+		for _, want := range []string{"resume it instead", "issue decide --task <id>", "needs resume, not spawn"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("%s: Error() = %q\nmissing %q", name, msg, want)
+			}
+		}
+	}
+	notify := &protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_Notify, RequiredCap: protocol.Capability_Notify}
+	if msg := newCapabilityDeniedError(notify, protocol.ClientKind_Agent, remedyFixtureTask()).Error(); strings.Contains(msg, "resume it instead") {
+		t.Errorf("a notify denial mentions resuming: %q", msg)
+	}
+	if msg := newCapabilityDeniedError(spawn, protocol.ClientKind_Cli, protocol.TaskID{}).Error(); strings.Contains(msg, "resume it instead") {
+		t.Errorf("the operator was told to resume: %q", msg)
+	}
+}
