@@ -25,8 +25,10 @@ whoever owns landing".
   works, but **the worker is told to question the framing whatever you write**
   (§2, item 3). A proposal is the filer's view of the problem before anyone
   measured it.
-- Filing is not deciding. Never decide an issue you filed, and never one the
-  operator set aside.
+- Filing does not decide: an issue is decided after the operator approves a
+  proposal (§2), and never one the operator set aside. Whether the task that
+  filed an issue may also decide it is the server's check, not a rule written
+  here — read the refusal if it comes.
 
 ## 2. Decide — only after the operator approves
 
