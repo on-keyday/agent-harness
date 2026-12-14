@@ -6,7 +6,9 @@ description: Use with issue-driven-development when the issue loop runs in THIS 
 # The issue loop, in this repository
 
 `issue-driven-development` (embedded, shipped to every repo) is the loop. This
-file is only what differs here.
+file is only what differs here. Landing mechanics beyond `land.py` are in
+`landing-to-main` (this repository is its "local trunk, fast-forward" mode);
+the three-UI rule below is walked item by item with `surface-parity-checklist`.
 
 ## Verify and land (its §4)
 

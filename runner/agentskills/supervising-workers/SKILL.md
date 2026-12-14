@@ -886,6 +886,9 @@ yours>`, it RESUMES one (needs `issue_decide` and `resume` with that task in
 your resume scope; creates nothing, so no `spawn` and no room). If a decide is
 denied for `spawn` or refused `spawn_limit`, `ls` for an ended task of yours
 that fits and decide with `--task` before asking the operator for anything.
+The loop around these commands — who approves, what to pass every time, what the
+worker is told, what to check before its branch lands — is the
+`issue-driven-development` skill.
 
 ```bash
 harness-cli issue new --key "flaky:TestX" --repo /path/to/repo --title "TestX is flaky" \

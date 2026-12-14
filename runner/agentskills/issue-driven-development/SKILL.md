@@ -1,6 +1,6 @@
 ---
 name: issue-driven-development
-description: Use when work runs as issue → the operator's answer → a worker task → landing — filing an issue with proposals, deciding one (`issue decide`) only after the operator approves, supervising the worker it starts, verifying its branch before landing, and closing the loop. The order of the steps, the flags that must not be forgotten, and the checks that keep a "succeeded" close from being read as "done". The commands themselves are in supervising-workers.
+description: Use when work runs as issue → the operator's answer → a worker task → landing — filing an issue with proposals, deciding one (`issue decide`) under the repository's human gate, supervising the worker it starts, verifying its branch before landing, and closing the loop. The order of the steps, the flags that must not be forgotten, and the checks that keep a "succeeded" close from being read as "done". The commands themselves are in supervising-workers.
 ---
 
 # Issue-driven development
@@ -13,6 +13,12 @@ the worker must be told, and what to check before its branch lands.
 Landing itself follows the repository's own policy (`harness-cli skill
 landing-to-main`); this loop ends at "the branch is verified and landed by
 whoever owns landing".
+
+It is not `running-parallel-workers`. That skill keeps several long-lived child
+sessions, each carrying one backlog item after another, and the parent relays
+the owner's decisions between them. Here the unit is one issue: a task that is
+started or resumed to answer it, ends, and is verified from its branch. The two
+can be combined; neither needs the other.
 
 ## 1. File
 
