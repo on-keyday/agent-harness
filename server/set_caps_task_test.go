@@ -35,20 +35,41 @@ func capsReq(t *testing.T, target string, caps protocol.Capability) protocol.Set
 }
 
 // R2: a task's live re-grant of a descendant computes exactly what a
-// re-granting resume computes (grantFor with the caller as granter), including
-// the clamp of bits past the caller's delegate_caps (Review Focus 2).
+// re-granting resume computes (grantFor with the caller as granter): a request
+// inside the caller's delegate_caps is applied as asked, one past it is refused
+// by both and writes nothing (Review Focus 2).
 func TestTaskSetCapsMatchesResumeRegrant(t *testing.T) {
 	h, _, c, g, _ := scopeFixture(t)
 	conn := taskCaller(t, h, c, protocol.Capability_FileRead|protocol.Capability_Cancel)
-	requested := protocol.Capability_FileRead | protocol.Capability_Spawn
-
 	cid := conn.ConnectionID()
-	want, err := h.grantFor(pOf(h, cid).Granter(heldOf(h, cid, pOf(h, cid).Held().Caps())),
-		grantRequest{Caps: requested, CapsPresent: true}, grantOnto(h, gate.TestPermit[gate.Regrant](g, 0), g))
+	regrant := func(requested protocol.Capability) (GrantUpdate, error) {
+		return h.grantFor(pOf(h, cid).Granter(heldOf(h, cid, pOf(h, cid).Held().Caps())),
+			grantRequest{Caps: requested, CapsPresent: true}, grantOnto(h, gate.TestPermit[gate.Regrant](g, 0), g))
+	}
+
+	// Past the caller's delegate (spawn): the resume path refuses, and so does
+	// set-caps, with the same text, leaving the target's caps as they were.
+	wide := protocol.Capability_FileRead | protocol.Capability_Spawn
+	_, wantErr := regrant(wide)
+	if wantErr == nil || !strings.Contains(wantErr.Error(), "spawn outside what you may delegate") {
+		t.Fatalf("resume re-grant of %v: err = %v, want a refusal naming spawn", wide, wantErr)
+	}
+	before, _ := h.Tasks.Get(g)
+	got := sendSetCaps(t, h, conn, capsReq(t, g, wide))
+	if got.Status != protocol.SetCapsStatus_InvalidScope || !strings.Contains(string(got.Message), "spawn outside what you may delegate") {
+		t.Fatalf("set-caps of %v: %v (%s), want invalid_scope naming spawn", wide, got.Status, got.Message)
+	}
+	if after, _ := h.Tasks.Get(g); after.Capabilities != before.Capabilities {
+		t.Fatalf("a refused set-caps changed caps %v -> %v", before.Capabilities, after.Capabilities)
+	}
+
+	// Inside the delegate: both compute the request as asked.
+	requested := protocol.Capability_FileRead
+	want, err := regrant(requested)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := sendSetCaps(t, h, conn, capsReq(t, g, requested))
+	got = sendSetCaps(t, h, conn, capsReq(t, g, requested))
 	if got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v (%s), want ok", got.Status, got.Message)
 	}
@@ -56,8 +77,8 @@ func TestTaskSetCapsMatchesResumeRegrant(t *testing.T) {
 	if after.Capabilities != want.To.Caps {
 		t.Fatalf("caps = %v, want the resume re-grant's %v", after.Capabilities, want.To.Caps)
 	}
-	if after.Capabilities != protocol.Capability_FileRead {
-		t.Fatalf("caps = %v: spawn is past the caller's delegate and must be clamped", after.Capabilities)
+	if after.Capabilities != requested {
+		t.Fatalf("caps = %v, want exactly the request %v", after.Capabilities, requested)
 	}
 }
 

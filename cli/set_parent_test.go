@@ -111,7 +111,7 @@ func TestSetParentStatusErrors(t *testing.T) {
 	}{
 		{protocol.SetParentStatus_WouldCycle, "descendant"},
 		{protocol.SetParentStatus_NoParent, "no parent"},
-		{protocol.SetParentStatus_NotOperator, "operator"},
+		{protocol.SetParentStatus_NotOperator, "not permitted"},
 		{protocol.SetParentStatus_ParentNotFound, "parent"},
 		{protocol.SetParentStatus_NotFound, "no such task"},
 	} {

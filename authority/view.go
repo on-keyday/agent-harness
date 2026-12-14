@@ -122,7 +122,7 @@ func ReachOf(tasks []Task, id string, bit protocol.Capability) ReachResult {
 // DelegableOf is what the task id may hand down: Act the ids it may write into
 // a child's scope as action ids, See those it may hand down only as view-only
 // ids. It is what Granter.ChildScope accepts for a child holding everything the
-// task may delegate (ChildCaps(all)): an id inside the task's OWN reach for
+// task may delegate (Delegable): an id inside the task's OWN reach for
 // those bits AND inside its delegation bound read as a scope around it.
 // TestDelegableOfAgreesWithChildScope holds the two together.
 func DelegableOf(tasks []Task, id string) ReachResult {
@@ -132,7 +132,7 @@ func DelegableOf(tasks []Task, id string) ReachResult {
 		return ReachResult{}
 	}
 	g := NewGranter(id, Grant{Caps: t.Caps, Scope: t.Scope, DelegateCaps: t.DelegateCaps, DelegateScope: t.DelegateScope}, v.children)
-	held := ExercisedBits(g.ChildCaps(protocol.Capability_All))
+	held := ExercisedBits(g.Delegable())
 
 	ceilAct, _ := ActionSet(id, t.DelegateScope, ceilingBit, v.children)
 	ceilVis, _ := VisibleSet(id, t.DelegateScope, v.children)

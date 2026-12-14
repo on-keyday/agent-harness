@@ -182,7 +182,7 @@ func TestWhatIfTaskRegrantMatchesServerRule(t *testing.T) {
 	g := Task{ID: "90000000000000000000000000000000", Creator: c.ID, Caps: protocol.Capability_Cancel}
 	u := Task{ID: "a0000000000000000000000000000000", Caps: protocol.Capability_Cancel}
 	tasks := []Task{p, c, g, u}
-	want := protocol.Capability_FileRead | protocol.Capability_Spawn
+	want := protocol.Capability_FileRead
 
 	out, err := WhatIf(tasks, Regrant{Actor: c.ID, Target: g.ID, Caps: &want})
 	if err != nil {
@@ -195,7 +195,13 @@ func TestWhatIfTaskRegrantMatchesServerRule(t *testing.T) {
 		}
 	}
 	if got == nil || got.After.Caps != protocol.Capability_FileRead {
-		t.Fatalf("g after = %+v, want caps file_read (spawn past the actor's delegate is clamped)", got)
+		t.Fatalf("g after = %+v, want caps file_read", got)
+	}
+	// A bit past the actor's delegate is refused by name, not clamped.
+	past := protocol.Capability_FileRead | protocol.Capability_Spawn
+	if _, err := WhatIf(tasks, Regrant{Actor: c.ID, Target: g.ID, Caps: &past}); err == nil ||
+		!strings.Contains(err.Error(), "spawn not held by you") {
+		t.Fatalf("err = %v, want a refusal naming spawn", err)
 	}
 
 	for name, target := range map[string]string{"self": c.ID, "ancestor": p.ID, "unrelated": u.ID} {

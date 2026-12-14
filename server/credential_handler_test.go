@@ -175,10 +175,14 @@ func TestCredentialIssueAttenuatesToIssuer(t *testing.T) {
 		t.Fatalf("scope %v, want the issuer's target", rec.Scope)
 	}
 
+	nBefore := len(h.Tasks.List(0))
 	r, resp = issue(t, h, agent, issueRequest(pub, ttlMs(time.Hour), want|protocol.Capability_Spawn, onT))
-	wantCredStatus(t, "asking for spawn it lacks", r, resp, protocol.CredentialStatus_Ok)
-	if rec, _ := h.Tasks.Get(hex.EncodeToString(r.TaskId.Id[:])); rec.Capabilities&protocol.Capability_Spawn != 0 {
-		t.Fatalf("caps %v hold spawn the issuer lacks", rec.Capabilities)
+	wantCredStatus(t, "asking for spawn it lacks", r, resp, protocol.CredentialStatus_ScopeNotPermitted)
+	if !strings.Contains(string(r.Message), "spawn not held by you") {
+		t.Fatalf("refusal %q does not name spawn as not held by you", r.Message)
+	}
+	if got := len(h.Tasks.List(0)); got != nBefore {
+		t.Fatalf("a refused issue wrote a task (%d -> %d)", nBefore, got)
 	}
 
 	r, resp = issue(t, h, agent, issueRequest(pub, ttlMs(time.Hour), want, authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{other}}))
@@ -469,7 +473,8 @@ func TestCredentialRekeyByNonAncestorRefused(t *testing.T) {
 }
 
 // A re-key that widens through --caps is still bounded by what the caller
-// could issue: it gets the intersection, as an issue would.
+// could issue: the part it holds is accepted, a bit beyond it is refused and
+// the credential row is left as it was, as an issue would.
 func TestCredentialRekeyWideningIsAttenuated(t *testing.T) {
 	h := newTestHandler(t)
 	_, pub := newCredentialKey(t)
@@ -482,9 +487,19 @@ func TestCredentialRekeyWideningIsAttenuated(t *testing.T) {
 	rk.SetCapsPresent(true)
 	rk.RequestedCaps = protocol.Capability_ScheduleRun | protocol.Capability_Cancel | protocol.Capability_Spawn
 	r, resp := rekey(t, h, caller, rk)
-	wantCredStatus(t, "widening re-key", r, resp, protocol.CredentialStatus_Ok)
+	wantCredStatus(t, "widening re-key", r, resp, protocol.CredentialStatus_ScopeNotPermitted)
+	if !strings.Contains(string(r.Message), "spawn not held by you") {
+		t.Fatalf("refusal %q does not name spawn as not held by you", r.Message)
+	}
+	if rec, _ := h.Tasks.Get(cred); rec.Capabilities != protocol.Capability_ScheduleRun || rec.CredentialPubKey != pub {
+		t.Fatalf("a refused re-key changed the row: caps %v", rec.Capabilities)
+	}
+	// Exactly the part the caller holds is accepted and applied.
+	rk.RequestedCaps = protocol.Capability_ScheduleRun | protocol.Capability_Cancel
+	r, resp = rekey(t, h, caller, rk)
+	wantCredStatus(t, "re-key within the caller's caps", r, resp, protocol.CredentialStatus_Ok)
 	if rec, _ := h.Tasks.Get(cred); rec.Capabilities != protocol.Capability_ScheduleRun|protocol.Capability_Cancel {
-		t.Fatalf("caps %v, want the caller's share of the request", rec.Capabilities)
+		t.Fatalf("caps %v, want the requested set", rec.Capabilities)
 	}
 }
 

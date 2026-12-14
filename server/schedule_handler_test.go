@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -402,9 +403,21 @@ func TestCreateStoresGrantFromFlagsAndCreator(t *testing.T) {
 	e := newSchedEnv(t)
 	e.addCandidate("claude")
 	conn, self := e.agent(t, schedAgentGrant)
+	// A request beyond the creator's caps (schedAgentGrant has no exec_run) is
+	// refused whole: nothing is stored and the scheduler is not poked.
+	wide := createSpec()
+	wide.SetRequestedCaps(protocol.Capability_FileRead | protocol.Capability_Cancel | protocol.Capability_ExecRun)
+	r := e.create(t, e.connIDOf(conn), wide, "triage")
+	if r.Status != protocol.ScheduleStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "exec_run not held by you") {
+		t.Fatalf("wide create: %v %q, want ScopeNotPermitted naming exec_run", r.Status, r.Message)
+	}
+	if n := len(e.store.List()); n != 0 || e.pokes.Load() != 0 {
+		t.Fatalf("a refused create stored %d schedules, %d pokes", n, e.pokes.Load())
+	}
+	// Exactly the permitted subset is stored as asked.
 	sp := createSpec()
-	sp.SetRequestedCaps(protocol.Capability_FileRead | protocol.Capability_Cancel | protocol.Capability_ExecRun)
-	r := e.create(t, e.connIDOf(conn), sp, "triage")
+	sp.SetRequestedCaps(protocol.Capability_FileRead | protocol.Capability_Cancel)
+	r = e.create(t, e.connIDOf(conn), sp, "triage")
 	if r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("status %v %s", r.Status, r.Message)
 	}
@@ -450,6 +463,25 @@ func TestEditRecomputesGrantWithoutFlags(t *testing.T) {
 	}
 	sp := &protocol.ScheduleSpec{} // no authority flags
 	sp.SetPromptPresent(true)
+	// The stored grant is wider than the editor may write (exec_run not held,
+	// spawn and an all-bits bound outside its delegate): the edit is refused
+	// and the stored schedule is untouched.
+	r := e.edit(t, e.connIDOf(conn), sc.ID, sp, "a new prompt")
+	if r.Status != protocol.ScheduleStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "exec_run not held by you") ||
+		!strings.Contains(string(r.Message), "spawn outside what you may delegate") {
+		t.Fatalf("wide edit: %v %q, want ScopeNotPermitted naming exec_run and spawn", r.Status, r.Message)
+	}
+	if got := e.stored(t, sc.ID); got.Prompt == "a new prompt" || got.EditedBy != "" || !reflect.DeepEqual(got.Grant, sc.Grant) {
+		t.Fatalf("a refused edit changed the schedule: %+v", got)
+	}
+	// With a stored grant inside the editor's caps and bound the same edit is
+	// accepted; the scope is still narrowed to the editor's.
+	sc.Grant = authority.Grant{Caps: protocol.Capability_FileRead,
+		Scope: authority.Scope{Base: protocol.ScopeBase_Global}, DelegateCaps: protocol.Capability_FileRead,
+		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}, SpawnDepth: authority.LimitOf(2), MaxDescendants: authority.LimitOf(5)}
+	if err := e.store.Put(sc); err != nil {
+		t.Fatal(err)
+	}
 	if r := e.edit(t, e.connIDOf(conn), sc.ID, sp, "a new prompt"); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("edit: %v %s", r.Status, r.Message)
 	}
@@ -1180,17 +1212,37 @@ func TestCreateWithTaskGrantBoundedByCreator(t *testing.T) {
 		Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}, DelegateCaps: protocol.Capability_FileRead,
 		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Subtree},
 	})
-	task, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
-		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{Base: protocol.ScopeBase_Global},
-			DelegateCaps: protocol.Capability_All, DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}}, "claude",
-		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
-	if err != nil {
-		t.Fatal(err)
+	mkTask := func(g authority.Grant) string {
+		t.Helper()
+		task, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
+			protocol.RunnerSelector{}, nil, g, "claude",
+			RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.h.Tasks.Cancel(task, protocol.EndReason_Cancelled, protocol.TaskID{})
+		return task
 	}
-	e.h.Tasks.Cancel(task, protocol.EndReason_Cancelled, protocol.TaskID{})
-	sp := bindSpec(t, createSpec(), task)
+	global := authority.Scope{Base: protocol.ScopeBase_Global}
+	// A bound task more privileged than the creator: refused, not clamped, and
+	// nothing is stored.
+	wide := mkTask(authority.Grant{Caps: protocol.Capability_All, Scope: global, DelegateCaps: protocol.Capability_All, DelegateScope: global})
+	sp := bindSpec(t, createSpec(), wide)
 	sp.SetRequestedCapsPresent(false) // no authority flags at all
 	r := e.create(t, e.connIDOf(conn), sp, "go")
+	if r.Status != protocol.ScheduleStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "cancel") || !strings.Contains(string(r.Message), "not held by you") ||
+		!strings.Contains(string(r.Message), "spawn,resume,schedule_edit outside what you may delegate") {
+		t.Fatalf("wide bound task: %v %q, want ScopeNotPermitted naming cancel and spawn", r.Status, r.Message)
+	}
+	if n := len(e.store.List()); n != 0 {
+		t.Fatalf("a refused create stored %d schedules", n)
+	}
+	// A bound task whose caps and bound are inside the creator's is accepted
+	// (its global scope is still narrowed to the creator's).
+	task := mkTask(authority.Grant{Caps: protocol.Capability_FileRead, Scope: global, DelegateCaps: protocol.Capability_FileRead, DelegateScope: global})
+	sp = bindSpec(t, createSpec(), task)
+	sp.SetRequestedCapsPresent(false)
+	r = e.create(t, e.connIDOf(conn), sp, "go")
 	if r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
@@ -1306,7 +1358,9 @@ func TestEditChecksRecordOnlyWhenNamed(t *testing.T) {
 	e := newSchedEnv(t)
 	task := e.terminal(t, protocol.RunMode_Background, "")
 	sc := e.seed(t, 1, protocol.ScheduleTaskState_Bound, task, "")
-	conn, creator := e.agent(t, authority.Grant{Caps: protocol.Capability_ScheduleEdit | protocol.Capability_Spawn | protocol.Capability_Resume | protocol.Capability_RecordPersist,
+	conn, creator := e.agent(t, authority.Grant{ // file_read is what the seeded schedule's grant carries: an edit
+		// that re-grants it is refused unless the editor holds it.
+		Caps:         protocol.Capability_ScheduleEdit | protocol.Capability_Spawn | protocol.Capability_Resume | protocol.Capability_RecordPersist | protocol.Capability_FileRead,
 		Scope:        authority.Scope{Base: protocol.ScopeBase_Global, Overrides: []authority.ScopeOverride{{Caps: protocol.Capability_RecordPersist, Base: protocol.ScopeBase_None}}},
 		DelegateCaps: protocol.Capability_All, DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}})
 	_ = creator

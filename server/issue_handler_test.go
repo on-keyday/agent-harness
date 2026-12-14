@@ -375,13 +375,29 @@ func TestIssueDecideGrantBoundedByDecider(t *testing.T) {
 	_, filer := e.agent(t, protocol.Capability_IssueEdit, parent) // a child of the decider files the issue
 	id := e.seedIssue(t, "child's", filer)
 
-	req := protocol.IssueDecideRequest{Id: issueIDOf(t, id)}
-	req.SetRequestedCapsPresent(true)
-	req.SetRequestedCaps(protocol.Capability_FileRead | protocol.Capability_Cancel) // cancel is not the decider's
-	req.SetProposalPresent(false)
-	req.BodyStreamId = issueBodyID
-	resp := e.send(t, parentConn, protocol.TaskControlKind_IssueDecide, func(r *protocol.TaskControlRequest) { r.SetIssueDecide(req) }, issueBody("", "", "", "go"))
-	if r := issueResp(t, resp); r.Status != protocol.IssueStatus_Ok {
+	decide := func(caps protocol.Capability) protocol.IssueResponse {
+		req := protocol.IssueDecideRequest{Id: issueIDOf(t, id)}
+		req.SetRequestedCapsPresent(true)
+		req.SetRequestedCaps(caps)
+		req.SetProposalPresent(false)
+		req.BodyStreamId = issueBodyID
+		resp := e.send(t, parentConn, protocol.TaskControlKind_IssueDecide, func(r *protocol.TaskControlRequest) { r.SetIssueDecide(req) }, issueBody("", "", "", "go"))
+		return issueResp(t, resp)
+	}
+	// cancel is not the decider's: the decide is refused and nothing reaches
+	// the server.
+	if r := decide(protocol.Capability_FileRead | protocol.Capability_Cancel); r.Status != protocol.IssueStatus_ScopeNotPermitted ||
+		!strings.Contains(string(r.Message), "cancel not held by you") {
+		t.Fatalf("decide beyond the decider: %v %q, want ScopeNotPermitted naming cancel", r.Status, r.Message)
+	}
+	e.mu.Lock()
+	n := len(e.decided)
+	e.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("a refused decide reached the server (%d)", n)
+	}
+	// Exactly what the decider holds goes through as asked.
+	if r := decide(protocol.Capability_FileRead); r.Status != protocol.IssueStatus_Ok {
 		t.Fatalf("decide: %v %q", r.Status, r.Message)
 	}
 	e.mu.Lock()
@@ -391,7 +407,7 @@ func TestIssueDecideGrantBoundedByDecider(t *testing.T) {
 	}
 	in := e.decided[0]
 	if got := in.Permit.Grant().Caps; got != protocol.Capability_FileRead {
-		t.Errorf("the started task's caps = %v, want file_read only (cancel is not the decider's)", got)
+		t.Errorf("the started task's caps = %v, want file_read as asked", got)
 	}
 	if hex.EncodeToString(in.Decider.Id[:]) != parent || in.DeciderKind != protocol.ClientKind_Agent {
 		t.Errorf("decider = %x kind %v, want the parent task and agent", in.Decider.Id, in.DeciderKind)

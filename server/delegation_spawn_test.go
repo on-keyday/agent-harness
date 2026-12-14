@@ -99,11 +99,14 @@ func TestSpawnCapsThroughBound(t *testing.T) {
 		name     string
 		operator bool
 		bound    protocol.Capability
-		want     []protocol.Capability
+		// refused[i]: requests[i] holds a bit outside the bound (or not held),
+		// so the grant is refused instead of narrowed. Otherwise the child gets
+		// exactly requests[i].
+		refused []bool
 	}{
-		{"operator", true, 0, requests},
-		{"bound none", false, 0, []protocol.Capability{0, 0, 0, 0}},
-		{"bound file_read", false, fr, []protocol.Capability{0, fr, fr, fr}},
+		{"operator", true, 0, []bool{false, false, false, false}},
+		{"bound none", false, 0, []bool{false, true, true, true}},
+		{"bound file_read", false, fr, []bool{false, false, true, true}},
 	} {
 		for _, site := range spawnSites {
 			for i, req := range requests {
@@ -112,13 +115,38 @@ func TestSpawnCapsThroughBound(t *testing.T) {
 				if g.operator {
 					cid, cc = objproto.ConnectionID{}, protocol.Capability_All
 				}
+				before := len(h.Tasks.List(0))
+				recBefore, _ := h.Tasks.Get(r)
 				e, msg, ok := site.do(t, h, cid, r, cc, delegReq{caps: req, capsPresent: true})
+				if g.refused[i] {
+					if ok {
+						t.Errorf("%s / %s / requested %s: granted %s, want refused", g.name, site.name, CapsLabelT(req), CapsLabelT(e.Capabilities))
+						continue
+					}
+					// Every bit of the request beyond the bound that P holds is
+					// named as outside what it may delegate.
+					if !strings.Contains(msg, "caps refused:") || !strings.Contains(msg, "outside what you may delegate") {
+						t.Errorf("%s / %s / requested %s: message %q is not a delegate refusal", g.name, site.name, CapsLabelT(req), msg)
+					}
+					for _, bit := range strings.Split(CapsLabelT(req&^g.bound&delegHeld), ",") {
+						if !strings.Contains(msg, bit) {
+							t.Errorf("%s / %s / requested %s: message %q does not name %s", g.name, site.name, CapsLabelT(req), msg, bit)
+						}
+					}
+					if got := len(h.Tasks.List(0)); got != before {
+						t.Errorf("%s / %s / requested %s: refused grant created a task (%d -> %d)", g.name, site.name, CapsLabelT(req), before, got)
+					}
+					if rec, _ := h.Tasks.Get(r); !reflect.DeepEqual(rec, recBefore) {
+						t.Errorf("%s / %s / requested %s: refused grant changed the resumed record", g.name, site.name, CapsLabelT(req))
+					}
+					continue
+				}
 				if !ok {
 					t.Fatalf("%s / %s / %s: refused: %s", g.name, site.name, CapsLabelT(req), msg)
 				}
-				if e.Capabilities != g.want[i] {
-					t.Errorf("%s / %s / requested %s: child caps %s, want %s",
-						g.name, site.name, CapsLabelT(req), CapsLabelT(e.Capabilities), CapsLabelT(g.want[i]))
+				if e.Capabilities != req {
+					t.Errorf("%s / %s / requested %s: child caps %s, want exactly the request",
+						g.name, site.name, CapsLabelT(req), CapsLabelT(e.Capabilities))
 				}
 			}
 		}
@@ -161,8 +189,26 @@ func TestSpawnScopeOutsideOwnScopeText(t *testing.T) {
 func TestSpawnWritesChildBound(t *testing.T) {
 	for _, site := range spawnSites {
 		h, _, cid, r := delegFixture(t, authority.Scope{}, protocol.Capability_FileRead, authority.Scope{})
-		e, msg, ok := site.do(t, h, cid, r, delegHeld, delegReq{
+		// A bound beyond P's own is refused and writes nothing.
+		before := len(h.Tasks.List(0))
+		recBefore, _ := h.Tasks.Get(r)
+		_, msg, ok := site.do(t, h, cid, r, delegHeld, delegReq{
 			dcaps: protocol.Capability_FileRead | protocol.Capability_Cancel, dscope: authority.Scope{Base: protocol.ScopeBase_None},
+			dcapsPresent: true, dscopePresent: true,
+		})
+		if ok || !strings.Contains(msg, "delegate-caps refused: cancel outside what you may delegate") {
+			t.Fatalf("%s: ok=%v msg=%q, want a delegate-caps refusal naming cancel", site.name, ok, msg)
+		}
+		if got := len(h.Tasks.List(0)); got != before {
+			t.Errorf("%s: refused bound created a task (%d -> %d)", site.name, before, got)
+		}
+		if rec, _ := h.Tasks.Get(r); !reflect.DeepEqual(rec, recBefore) {
+			t.Errorf("%s: refused bound changed the resumed record", site.name)
+		}
+
+		// Exactly P's bound is written to the child.
+		e, msg, ok := site.do(t, h, cid, r, delegHeld, delegReq{
+			dcaps: protocol.Capability_FileRead, dscope: authority.Scope{Base: protocol.ScopeBase_None},
 			dcapsPresent: true, dscopePresent: true,
 		})
 		if !ok {

@@ -58,7 +58,7 @@ the author chose it while writing; those rows are the ones to check.
 | # | Decision | Decided by |
 | --- | --- | --- |
 | D1 | A task carries a delegation bound separate from its own caps and scope; the operator writes it per task | operator |
-| D2 | The default bound delegates no bits: `delegate_caps = none`, `delegate_scope = subtree` with no ids. A parent spawned without one can still spawn (if it holds `spawn`), and every child it makes holds no caps. The ids it may write into a child's scope are its own and its descendants' (D21, D23) | operator |
+| D2 | The default bound delegates no bits: `delegate_caps = none`, `delegate_scope = subtree` with no ids. A parent spawned without one can still spawn (if it holds `spawn`), and every child it makes holds no caps (since the 2026-12-14 Amendment a request that NAMES a bit is refused rather than trimmed to none; an omitted `--caps` still gives none). The ids it may write into a child's scope are its own and its descendants' (D21, D23) | operator |
 | D3 | The bound is editable on a live task, through `caps set` — two more flags on it, not a new verb — and `--cascade` clamps descendants to it | operator (accepted the proposal) |
 | D4 | The bound covers scope as well as caps: visibility rank and ids too (P2) | operator |
 | D5 | Ids beyond what the ceiling's base covers are delegated per id, from a list the operator writes — not one switch for "the parent's ids" | operator |
@@ -68,7 +68,7 @@ the author chose it while writing; those rows are the ones to check.
 | D9 | Tasks recorded before this change replay with the default bound (D2). No migration; the operator re-grants with `caps set` where a supervisor needs to hand bits down | operator (accepted the playback) |
 | D10 | No per-capability bound: `--scope-for` overrides are bounded by the same ceiling as the base scope (their base by the action-base ceiling, their ids by the action-id list) | operator (accepted the playback) |
 | D11 | `delegate_scope` reuses the `TaskScope` format and the whole `--scope` grammar, so the ceiling has separate action and visibility ranks. The playback described one rank; `subtree` written alone still means one rank for both, because visibility follows the action base when its half is omitted | this spec |
-| D12 | A child's caps = `creator.caps ∩ creator.delegate_caps ∩ requested`. Bits and ranks above the bound are CLAMPED silently; ids outside it are REFUSED (`scope_not_permitted`). This is the existing split — `intersectCaps` and `minScopeBase` clamp, `attenuateScope` refuses ids (its doc comment, `server/capabilities.go:465-468`) | this spec |
+| D12 | A child's caps = `creator.caps ∩ creator.delegate_caps ∩ requested`. Bits and ranks above the bound are CLAMPED silently; ids outside it are REFUSED (`scope_not_permitted`). This is the existing split — `intersectCaps` and `minScopeBase` clamp, `attenuateScope` refuses ids (its doc comment, `server/capabilities.go:465-468`). **REPLACED 2026-12-14 for bits: a bit the granter does not hold or may not delegate is REFUSED (see the Amendment at the end); ranks are still clamped silently.** | this spec |
 | D13 | No stored invariant `delegate_caps ⊆ caps`. The bound is kept as written; every use intersects with the holder's caps. Narrowing a task's caps therefore never needs to rewrite its bound, and a bit granted back later re-enables delegating it if the bound still names it | this spec |
 | D14 | Changing only a task's bound is not a narrowing for connection teardown (`isNarrowing`): the bound is not exercised over any connection. A cascade that clamps a descendant's caps or scope still tears down that descendant's connections, as today | this spec |
 | D15 | Flags `--delegate-caps` (caps grammar) and `--delegate-scope` (the scope grammar, `descendants` and `-self` forms included, D22). Display keys `delegate=` and `delegate-scope=` | this spec |
@@ -117,7 +117,7 @@ requested values are written after `validateScope` alone, as today.
 
 ### Caps
 
-`child.caps = P.caps ∩ P.delegate_caps ∩ requested_caps`. This replaces
+*(Replaced 2026-12-14: see the Amendment. A requested bit outside `P.caps ∩ P.delegate_caps` is refused, not dropped; the intersection below is what a request that passes the check yields.)* `child.caps = P.caps ∩ P.delegate_caps ∩ requested_caps`. This replaces
 `intersectCaps(creatorCaps, req.RequestedCaps)` at all four grant sites AND in
 the mask `attenuateScope` is handed (`server/task_handler.go:1095`, `:1493`,
 and `resumedCaps` in `server/capabilities.go`), through one helper, so the
@@ -225,7 +225,7 @@ The zero values are the default bound: `Capability.none` is 0 and
 legacy WAL record all mean D2.
 
 `SubmitRequest.requested_caps`'s comment changes: `Capability.all` now means
-"everything the creator may delegate", not "the creator's full set".
+"everything the creator may delegate", not "the creator's full set". **REPLACED 2026-12-14: `all` is every capability bit with no special meaning; see the Amendment.**
 
 Rollout (D18): server first, then every client. Run
 `scripts/wire-skew-check.sh` before landing.
@@ -276,7 +276,7 @@ and this table is checked back against the code at the end (item 39).
 | wasm snapshot | `delegateCaps` label + `delegateCapsBits`, `delegateScope` label + `delegateScopeBase` / `delegateScopeVisBase` / `delegateScopeIds` / `delegateScopeVisIds` raw (item 22) |
 | WebUI command input | the new flags through the wasm bridge's parse |
 | README | the "Capabilities and scope" section: the bound, its default, `--delegate-*`, and `caps set` editing it |
-| Agent skill | `runner/agentskills/supervising-workers/SKILL.md` (and both mirrors), section "Capabilities and scope": a child receives `creator_caps ∩ delegate_caps ∩ requested`; by default you may delegate no bits, so check `whoami` before promising a worker a bit; an id refused as "outside what you may delegate" is the operator's to widen, not a bug. The `--caps all` sentence (`:408`) changes to "everything you may delegate". The own-id (`:427`) and sibling (`:454`) recipes stay valid for their ids under the default ceiling (D21), and gain "the bit they grant — e.g. `board_peer` — must be in your `delegate`, or it is dropped"; under `descendants` your own id can be handed down only as a view-only id |
+| Agent skill | `runner/agentskills/supervising-workers/SKILL.md` (and both mirrors), section "Capabilities and scope": a child receives `creator_caps ∩ delegate_caps ∩ requested`; by default you may delegate no bits, so check `whoami` before promising a worker a bit; an id refused as "outside what you may delegate" is the operator's to widen, not a bug. The `--caps all` sentence (`:408`) changes to "everything you may delegate" (**REPLACED 2026-12-14**: `all` is every bit, so a task that lacks one must name bits). The own-id (`:427`) and sibling (`:454`) recipes stay valid for their ids under the default ceiling (D21), and gain "the bit they grant — e.g. `board_peer` — must be in your `delegate`, or it is dropped" (**REPLACED 2026-12-14**: or the request is refused); under `descendants` your own id can be handed down only as a view-only id |
 | Spec | this file; the resume-caps spec's D8 is unaffected |
 
 ## Testing
@@ -453,3 +453,48 @@ decided as follows.
   `delegate_caps` half it does write unchanged (`ChildBound` returns the caps
   beside a scope error). Found in the final review.
 
+## Amendment — 2026-12-14: a grant outside the granter's bound is refused
+
+**Replaces** D12's "bits above the bound are CLAMPED silently", the Caps rule's
+intersection as a filter, the wire comment that `all` means "everything the
+creator may delegate", and the skill row's `--caps all` and `board_peer` wording,
+each marked above. Everything else in this document stands.
+
+**What moved it.** A `schedule edit` by a task succeeded while a bit outside the
+editor's `delegate` was dropped from the stored authority; it was noticed only by
+reading `schedule show` afterwards. A grant that silently differs from the
+request leaves the requester believing the worker holds what it does not.
+
+**Decided by the operator (2026-12-14), in conversation:**
+
+| Question | Decision | Decided by |
+| --- | --- | --- |
+| A requested bit the granter does not hold, or holds but may not delegate | REFUSED, with every offending bit and its reason in one message: `caps refused: spawn not held by you; cancel outside what you may delegate (whoami: delegate=…); narrow the request, or ask the operator to widen your delegate`. Nothing is granted. | operator, 2026-12-14 |
+| `--delegate-caps` beyond the granter's own bound | Refused the same way (`delegate-caps refused: …`). | operator, 2026-12-14 |
+| Meaning of `all` | Every capability bit, always; no "everything you may delegate" reading. A task that lacks a bit cannot request `all` and must name bits. The operator is unbounded and unaffected. | operator, 2026-12-14 |
+| Grants a refusal covers | Every site that writes authority from a request: `session new --caps` (fresh and resume re-grant), `schedule new` / `edit`, a task's `caps set`, `issue decide`, `credential new`. | this spec |
+| A schedule firing and an issue start | Write the grant stored at save time and refuse nothing; the check ran when the schedule or issue was saved. | scope of this change (not separately decided) |
+| Scope ranks (action base, visibility, `--scope-for` ranks) | UNCHANGED: still clamped silently to `delegate_scope`. An id outside the ceiling was and is refused. | scope of this change (not separately decided) |
+| `caps set --cascade` clamping of descendants | UNCHANGED: still clamps (a cascade has no one to refuse, as written above). | scope of this change (not separately decided) |
+
+**Where it lives.** `authority.Granter.RefuseCaps` and `RefuseDelegateCaps`
+(`authority/delegate.go`), called from the server's `grantFor` before the
+intersection runs, so one check serves every grant site. `caps what-if` mirrors
+it and prints the same refusal for a spawn the server would refuse. The ceiling
+intersection stays as the computation of the stored value; after a passing check
+it removes nothing. No wire change.
+
+**What stays silent.** Scope ranks are still clamped silently by this change;
+whether they should be refused too is NOT DECIDED (open question for the
+operator, 2026-12-14); an id outside delegate-scope was and is refused. The
+child's resulting scope is readable in `whoami --json` and `caps what-if`. A firing and an issue start stay silent
+because no requester is present to read a refusal and the stored grant was
+already checked. The cascade clamp stays because it is the operator narrowing
+live tasks on purpose.
+
+**Accepted consequence.** A worker that asks `--caps all` now gets a refusal
+instead of a trimmed grant, and must name bits. Its parent's skill says so
+(`supervising-workers`, "Capabilities and scope").
+
+**Surfaces.** The embedded `supervising-workers` skill (and its `.claude/` and
+`.agents/` mirrors) is rewritten for the refusal and for `all`.

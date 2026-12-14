@@ -286,10 +286,16 @@ carries a **delegation bound** — `delegate_caps`, a capability mask, and
 `delegate_scope`, a scope in the `--scope` grammar — limiting what it may
 write onto a task it spawns or re-grants on resume:
 
-- the child's caps are `your caps ∩ your delegate_caps ∩ requested`, so
-  `--caps all` means "everything you may delegate";
+- the child's caps are `your caps ∩ your delegate_caps ∩ requested`, and a
+  request naming a bit outside that is **refused**, not trimmed: `caps refused:
+  spawn not held by you; cancel outside what you may delegate (whoami:
+  delegate=…)`. `all` is every capability, as anywhere else, so a task that
+  lacks any bit cannot ask for it; name the bits. The same holds for
+  `--delegate-caps`, which must lie inside your own bound. The operator is
+  bounded by nothing. A schedule's firing and an issue's start write the grant
+  that was stored (and checked) when it was saved, so they refuse nothing;
 - the child's ranks (action base, visibility, every `--scope-for`) are at
-  most `delegate_scope`'s, clamped silently like the caps;
+  most `delegate_scope`'s, clamped silently (an id outside is refused, below);
 - the ids you may write into a child's scope are read from `delegate_scope`
   **around you**: action ids from its action set, view-only ids from its
   visible set. One outside it is refused with `scope id <id> is outside what

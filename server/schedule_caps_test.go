@@ -22,6 +22,10 @@ func TestScheduleManagementAndRunAreIndependent(t *testing.T) {
 			conn, _ := e.agent(t, authority.Grant{
 				Caps:  bit | protocol.Capability_Spawn | protocol.Capability_Resume | protocol.Capability_FileRead,
 				Scope: authority.Scope{Base: protocol.ScopeBase_Global},
+				// What the create below grants (file_read) must lie inside what
+				// the agent may delegate, or it is refused.
+				DelegateCaps:  bit | protocol.Capability_Spawn | protocol.Capability_Resume | protocol.Capability_FileRead,
+				DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global},
 			})
 			for _, kind := range []protocol.TaskControlKind{
 				protocol.TaskControlKind_ScheduleCreate, protocol.TaskControlKind_ScheduleEdit,

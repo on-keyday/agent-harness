@@ -5069,3 +5069,18 @@ omitted: 13 (`whoami` states the caller's authority, not its link history),
          does not tick between snapshots, unlike `authority_age_ms` (the next
          snapshot refreshes it).
 missed:  none by the walk.
+
+### 2026-12-14 — a grant outside the granter's bound is refused, not trimmed; `all` is every bit (issue ebd67840)
+
+Walk of 1–39 for a behaviour change with no new field and no wire change. `done`/`omitted`; everything unlisted `n/a`.
+
+- 15 `done` — `cli/verb/caps.go` DELEGATION help paragraph says a bit not held / not delegable is refused by name and that `all` is every bit (the `all` description there already read "full capability set").
+- 24 `done` — every grant site: all go through `grantFor` (open, resume re-grant, schedule new/edit, task `caps set`, issue decide, credential new/rekey); a schedule firing and an issue start write the stored grant and refuse nothing (written down in the spec Amendment and `docs/capabilities.md`). Scope ranks and `caps set --cascade` stay clamped: `omitted`, not decided (spec marks it an open question).
+- 25 `n/a` — presence bits are unchanged: only a half that is being written is checked (`u.Caps`, `u.DelegateCaps`).
+- 29 `done` — the refusal names the bits and the reason (`caps refused: cancel not held by you; spawn outside what you may delegate (whoami: delegate=…)`).
+- 33 `done` — this is the item: the typed `--caps` / `--delegate-caps` either takes effect or errors.
+- 36 `done` — `runner/agentskills/supervising-workers/SKILL.md` and both mirrors (byte-identical, `TestMirrorsMatchEmbeddedSkills`).
+- 37 `done` — `docs/superpowers/specs/2026-10-22-delegation-bound-design.md` (rows marked REPLACED + Amendment) and `docs/capabilities.md`.
+- 39 `done` — the spec's own matrix is the grant sites above.
+- TUI and WebUI forms (items 5, 6, 9, 19, 22, 34a) `omitted` — they send `--caps` through the same wire request and show the server's refusal text through their existing error path; the new text was not looked at in a browser or the TUI.
+- Live check: `scripts/verify_authz` `bound-caps/*` (4 new cases) run against a dummy harness built from this tree, 13/13 PASS. `verify_authz` is not part of `make test` or `land.py`.

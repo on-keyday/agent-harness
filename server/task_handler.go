@@ -1634,6 +1634,19 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 		DelegateCaps: fresh || r.DelegateCapsPresent, DelegateScope: fresh || r.DelegateScopePresent,
 		SpawnDepth: fresh || r.SpawnDepthPresent, MaxDescendants: fresh || r.MaxDescendantsPresent,
 	}
+	// A bit the granter cannot write is refused by name, never dropped: a
+	// success that quietly granted less is read as having granted it. Only a
+	// half being written is checked, as with the scope below.
+	if u.Caps {
+		if err := g.RefuseCaps(r.Caps); err != nil {
+			return GrantUpdate{}, err
+		}
+	}
+	if u.DelegateCaps {
+		if err := g.RefuseDelegateCaps(r.DelegateCaps); err != nil {
+			return GrantUpdate{}, err
+		}
+	}
 	// The spawn limits (spawn_limit.go): the depth only shrinks down a chain.
 	// On a fresh task the descendant limit is written as asked, since every
 	// ancestor's own is checked on each creation anyway. On a resume by a

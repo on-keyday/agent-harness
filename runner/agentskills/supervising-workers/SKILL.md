@@ -502,21 +502,28 @@ without a scope is not "may cancel" — it is "may cancel anything on the
 server", which is why both exist. `harness-cli caps` lists the capability names
 and the scope forms (`--json` for the machine-readable form).
 
-- **Attenuating, never amplifying.** A child receives
-  `creator_caps ∩ delegate_caps ∩ requested` — you can only grant a subset of
-  what you yourself hold AND may delegate, and caps are monotonically
-  non-increasing down a spawn chain.
+- **Attenuating, never amplifying.** You can only grant a subset of what you
+  yourself hold AND may delegate, and caps are monotonically non-increasing down
+  a spawn chain. A request for a bit outside that is REFUSED, not trimmed (next
+  item).
 - **By default you may delegate no bits.** Your `delegate` (the caps you may
   put into a child's) and `delegate-scope` (the most scope you may give it) are
   the operator's to set; the default is `delegate=none delegate-scope=subtree`,
-  so every child you spawn holds no caps whatever `--caps` says. Read
-  `harness-cli whoami` before promising a worker a bit. A bit you hold but may
-  not delegate is DROPPED silently, like one you do not hold; an id refused as
-  "outside what you may delegate (see whoami: delegate-scope)" is outside your
-  bound, not your own scope — the operator widens it with `caps set <you>
-  --delegate-caps … / --delegate-scope …`, so ask, do not retry. A child's own
-  bound (`--delegate-caps` / `--delegate-scope` on the spawn) is clamped to
-  yours.
+  so any `--caps` naming a bit is refused. Read `harness-cli whoami` (its
+  `delegate=`) before promising a worker a bit, and name the bits you will
+  grant. A bit you do not hold, or hold but may not delegate, REFUSES the whole
+  request: `caps refused: spawn not held by you; cancel outside what you may
+  delegate (whoami: delegate=…); narrow the request, or ask the operator to
+  widen your delegate`. Nothing is granted and nothing is dropped silently, so
+  do not retry the same request: narrow it, or ask the operator to widen your
+  delegate. `--delegate-caps` beyond your own bound is refused the same way
+  (`delegate-caps refused: …`). An id refused as "outside what you may delegate
+  (see whoami: delegate-scope)" is likewise outside your bound, not your own
+  scope — the operator widens it with `caps set <you> --delegate-caps … /
+  --delegate-scope …`, so ask, do not retry. The scope RANKS you request (the
+  base, the visibility half, `--scope-for` ranks) are still clamped to your
+  `delegate-scope` silently; read `whoami --json` or `caps what-if` for what
+  the worker got.
 - **Spawn limits bound how many tasks you may create.** `whoami` prints
   `spawn-depth=… max-descendants=… descendants=… room=…`; `room` is how many
   more you may create now, under every limited ancestor. Check it before
@@ -531,8 +538,9 @@ and the scope forms (`--json` for the machine-readable form).
 - **Omitted ⇒ none.** No `--caps` flag means the child gets NOTHING: it is a
   data-plane-only worker (agentboard within its base set + its own ls) and every
   control-plane verb answers `permission denied`. Name what it needs —
-  `--caps spawn,file_read`, or `--caps all` for everything you may delegate
-  (intersected with your own set and your `delegate`). A worker you expect to spawn, resume or
+  `--caps spawn,file_read`. `--caps all` is every capability bit, so it works
+  only for a granter that holds and may delegate all of them (the operator);
+  from a task it is refused, so name the bits. A worker you expect to spawn, resume or
   supervise its own children, attach to a PTY, move files, or notify the
   operator will NOT be able to until you say so — and spawning and resuming are
   two grants, `spawn` and `resume`. Forgot at spawn time? `caps set <id>
@@ -554,7 +562,7 @@ and the scope forms (`--json` for the machine-readable form).
   under the default `delegate-scope` (subtree: your own id and your
   descendants'); under `descendants` your own id can be handed down only as a
   view-only id (`vis-ids:`). The bit that recipe grants must also be in your
-  `delegate`, or it is dropped.
+  `delegate`, or the request is refused.
 - **Visibility is an axis of the scope, not a cap.** A scope is written
   `[<visibility>/]<action>`; omitting the visibility half makes it follow the
   action half. `--scope global/subtree` sees every task and acts on its own
@@ -586,7 +594,7 @@ and the scope forms (`--json` for the machine-readable form).
   — which rewrites the whole scope, so it also needs `--scope <base>` and any
   other override the worker should keep. The worker's siblings are your own
   children, so their ids are inside the default `delegate-scope`; but
-  `board_peer` itself must be in your `delegate`, or it is dropped.
+  `board_peer` itself must be in your `delegate`, or the request is refused.
   A team channel for you and your workers is
   `tree.<your-full-task-id>.<suffix>`, readable and writable by the whole
   subtree with no bit. The `harness-cli` skill's `references/reach.md` has the
@@ -657,10 +665,10 @@ and the scope forms (`--json` for the machine-readable form).
   It works on a strict descendant inside your `resume` scope — never yourself,
   your parent or a sibling (those answer *no such task*) — and computes exactly
   what a resume with `--caps` / `--scope` / `--delegate-*` would, without
-  stopping the worker: caps are `yours ∩ your delegate ∩ requested` (a bit you
-  may not delegate is dropped), the scope is bounded by your reach, and an id
-  outside it is refused with the reason (`… is outside what you may
-  delegate`). `--cascade` narrows the worker's own workers with it, and a
+  stopping the worker: a bit you do not hold or may not delegate refuses the
+  request (`caps refused: …`; narrow it or ask the operator, do not retry), the
+  scope is bounded by your reach, and an id outside it is refused with the
+  reason (`… is outside what you may delegate`). `--cascade` narrows the worker's own workers with it, and a
   narrowing closes the worker's open attaches and transfers, as the operator's
   does. Preview it first with `harness-cli caps what-if <worker-id> --caps …`,
   which applies the same rule. Your own bound stays the operator's to widen.
@@ -707,9 +715,10 @@ and the scope forms (`--json` for the machine-readable form).
 - **Try the spawn before you send it: `harness-cli caps what-if <your-id>
   --spawn --caps … --scope …`.** It applies the server's spawn rules to your
   listing and sends nothing: the child (`new`) with the caps and scope it would
-  actually get — a bit you may not delegate already shows as missing — and per
-  bit which of your ancestors' reach gains it. A spawn the server would refuse
-  prints the refusal it would give (`… is outside what you may delegate`), so
+  actually get, and per bit which of your ancestors' reach gains it. A spawn
+  the server would refuse prints the refusal it would give (`caps refused: …`
+  for a bit you do not hold or may not delegate, `… is outside what you may
+  delegate` for an id), so
   fix the flags before spawning rather than after a denial. The report starts
   `(over your listing only)` for you, since your listing has gaps.
 - **See what you handed out with `harness-cli caps audit`.** One line per
@@ -801,9 +810,11 @@ harness-cli schedule rm <schedule-id>            # the task stays; a run is not 
   `--deadline`, `--agent` and `--repo` (or `--task T` to bind an existing
   task, not running in foreground), with `session new --background`'s run
   flags and `session new`'s `--caps` / `--scope` / `--scope-for` /
-  `--delegate-*`. The stored authority is bounded by yours; an edit recomputes
-  it with the editor as granter, so editing a schedule never leaves it wider
-  than you. Check `whoami` before promising to create one.
+  `--delegate-*`. The stored authority is bounded by yours: a bit you do not
+  hold or may not delegate refuses the `new` / `edit` (`caps refused: …`), it is
+  not trimmed; an edit recomputes it with the editor as granter, so editing a
+  schedule never leaves it wider than you. Check `whoami` before promising to
+  create one. A firing runs the grant stored at save time and refuses nothing.
 - **Existing grants keep management access, not manual firing.** The old
   `schedule` name is removed; its saved numeric bit now means `schedule_edit`.
   Neither it nor an old saved `all` grants `schedule_run` automatically; grant
@@ -879,7 +890,8 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
   and `spawn` (`decide --drop --text REASON` closes without a task and needs
   `issue_decide` only; `decide --task <ended task>` resumes that task instead of
   creating one and needs `resume`). The started task holds only what you grant with
-  `session new`'s authority flags, bounded by your own, and the decision
+  `session new`'s authority flags, bounded by your own (a bit outside it refuses
+  the decide with `caps refused: …`), and the decision
   records you as its decider. It needs no issue bit to read its own issue:
   a task a decision started or resumed may `issue show` that issue (only that
   one), and its prompt says so.

@@ -176,6 +176,9 @@ func TestSetCapsWritesProvenance(t *testing.T) {
 // for an operator.
 func TestResumeWritesResumer(t *testing.T) {
 	f := newResumeFixture(t, protocol.Capability_Resume|protocol.Capability_FileRead, authority.Scope{})
+	// The resumer may delegate what it re-grants (file_read); a re-grant beyond
+	// that is refused, not clamped.
+	f.h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), f.selfID, GrantUpdate{DelegateCaps: true, To: authority.Grant{DelegateCaps: protocol.Capability_FileRead}}, AuthorityWrite{})
 	now := time.Now()
 	f.h.Registry.Add(&RunnerEntry{ID: tcid("R"), Hostname: "r", AllowedRoots: []string{"/r"}, MaxTasks: 4,
 		ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: newOpenableConn(t)})

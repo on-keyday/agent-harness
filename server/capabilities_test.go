@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,30 +109,54 @@ func TestSpawnAttenuation(t *testing.T) {
 	// Wire the parent as the principal on "agent-conn".
 	h.recordIdentity(tcid("agent-conn"), h.connGenOf(tcid("agent-conn")), gate.TaskIdentity(ptid, [32]byte{}))
 
-	open := func(name string, cid objproto.ConnectionID, creator protocol.TaskID, requested protocol.Capability) TaskEntry {
+	open := func(name string, cid objproto.ConnectionID, creator protocol.TaskID, requested protocol.Capability) (TaskEntry, protocol.OpenInteractiveResponse) {
 		t.Helper()
 		req := detachedOpen(0, 0)
 		req.SetRepoPath([]byte("/x/repo"))
 		req.RequestedCaps = requested
 		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, pOf(h, cid).Held().Caps()), nil, req, protocol.ClientKind_Cli, "")
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
+			return TaskEntry{}, resp
+		}
+		return taskOf(t, h, resp), resp
+	}
+	mustOpen := func(name string, cid objproto.ConnectionID, creator protocol.TaskID, requested protocol.Capability) TaskEntry {
+		t.Helper()
+		te, resp := open(name, cid, creator, requested)
+		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			t.Fatalf("%s status=%v want Ok (%s)", name, resp.Status, resp.ErrorMsg)
 		}
-		return taskOf(t, h, resp)
+		return te
+	}
+	// refuses: the open is refused with ScopeNotPermitted naming bit, and no
+	// task is created.
+	refuses := func(name string, cid objproto.ConnectionID, creator protocol.TaskID, requested protocol.Capability, bit string) {
+		t.Helper()
+		before := len(h.Tasks.List(0))
+		_, resp := open(name, cid, creator, requested)
+		if resp.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted {
+			t.Fatalf("%s status=%v want ScopeNotPermitted (%s)", name, resp.Status, resp.ErrorMsg)
+		}
+		if msg := string(resp.ErrorMsg); !strings.Contains(msg, bit) || !strings.Contains(msg, "not held by you") {
+			t.Fatalf("%s message %q does not name %q as not held by you", name, msg, bit)
+		}
+		if got := len(h.Tasks.List(0)); got != before {
+			t.Fatalf("%s: refused open created a task (%d -> %d)", name, before, got)
+		}
 	}
 
-	// Case 1: request Capability_All from a limited parent → child gets parent's set.
-	if c := open("case1", tcid("agent-conn"), ptid, protocol.Capability_All).Capabilities; c != parentCaps {
+	// Case 1: request exactly the parent's set → child gets it; request
+	// Capability_All → refused (it is not an implicit clamp any more).
+	if c := mustOpen("case1", tcid("agent-conn"), ptid, parentCaps).Capabilities; c != parentCaps {
 		t.Fatalf("child1 caps = %#x, want parent caps %#x", c, parentCaps)
 	}
+	refuses("case1-all", tcid("agent-conn"), ptid, protocol.Capability_All, "cancel")
 
-	// Case 2: request a cap the parent does NOT hold → child does not get it.
-	if c := open("case2", tcid("agent-conn"), ptid, protocol.Capability_FileWrite).Capabilities; c != protocol.Capability_None {
-		t.Fatalf("child2 caps = %#x, want None (parent lacks FileWrite)", c)
-	}
+	// Case 2: request a cap the parent does NOT hold → refused.
+	refuses("case2", tcid("agent-conn"), ptid, protocol.Capability_FileWrite, "file_write")
 
 	// Case 3: operator (connID not in principals) → child inherits full set.
-	if c := open("case3", objproto.ConnectionID{}, protocol.TaskID{}, protocol.Capability_All).Capabilities; c != protocol.Capability_All {
+	if c := mustOpen("case3", objproto.ConnectionID{}, protocol.TaskID{}, protocol.Capability_All).Capabilities; c != protocol.Capability_All {
 		t.Fatalf("child3 caps = %#x, want All (operator creator)", c)
 	}
 }

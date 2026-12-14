@@ -236,7 +236,7 @@ func TestOpenRejectsUnpermittedScope(t *testing.T) {
 
 	oi := detachedOpen(40, 120)
 	oi.SetRepoPath([]byte("/r"))
-	oi.RequestedCaps = protocol.Capability_All
+	oi.RequestedCaps = protocol.Capability_None // the caps half is not under test; c may delegate none
 	oi.Scope = authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{u}}.ToWire()
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 1}}
 	req.SetOpenInteractive(*oi)

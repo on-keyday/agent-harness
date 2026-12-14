@@ -2,6 +2,7 @@ package authority
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
@@ -83,13 +84,70 @@ func (e *OutOfDelegationError) Error() string {
 }
 
 // ChildCaps is the mask a task granted by g holds: g's caps, inside what g may
-// delegate, inside the request. Capability_All therefore means "everything
-// the granter may delegate".
+// delegate, inside the request. It is the mask a grant would WRITE; a request
+// naming a bit it drops is refused by RefuseCaps before this is used, so a
+// bit is never lost without a word. Capability_All is every bit, like any
+// other mask: it is no shorthand for "what g may delegate" (Delegable is).
 func (g *Granter) ChildCaps(requested protocol.Capability) protocol.Capability {
 	if g == nil {
 		return requested
 	}
 	return g.held.Caps & g.held.DelegateCaps & requested
+}
+
+// Delegable is the bits g could hand to a task it creates: what it holds, inside
+// what it may delegate. An internal question ("what could a child receive"),
+// not something a request can spell with an alias.
+func (g *Granter) Delegable() protocol.Capability {
+	return g.ChildCaps(protocol.Capability_All)
+}
+
+// CapsNotGrantableError is a request naming bits g cannot write onto the task:
+// NotHeld are bits g does not hold, NotDelegable bits it holds but may not
+// hand down (its delegation bound). Field is the flag the mask came in, "caps"
+// or "delegate-caps". A delegation bound may name a bit its writer does not
+// hold, so only NotDelegable is ever set for "delegate-caps".
+type CapsNotGrantableError struct {
+	Field                 string
+	NotHeld, NotDelegable protocol.Capability
+	Delegate              protocol.Capability // g's own bound, for the message
+}
+
+func (e *CapsNotGrantableError) Error() string {
+	var parts []string
+	if e.NotHeld != 0 {
+		parts = append(parts, CapsLabel(e.NotHeld)+" not held by you")
+	}
+	if e.NotDelegable != 0 {
+		parts = append(parts, CapsLabel(e.NotDelegable)+" outside what you may delegate (whoami: delegate="+CapsLabel(e.Delegate)+")")
+	}
+	return e.Field + " refused: " + strings.Join(parts, "; ") + "; narrow the request, or ask the operator to widen your delegate"
+}
+
+// RefuseCaps is nil when g can write every bit of requested as the task's caps,
+// else a *CapsNotGrantableError naming what it cannot and why.
+func (g *Granter) RefuseCaps(requested protocol.Capability) error {
+	if g == nil {
+		return nil
+	}
+	missing := requested &^ g.ChildCaps(requested)
+	if missing == 0 {
+		return nil
+	}
+	return &CapsNotGrantableError{Field: "caps", NotHeld: missing &^ g.held.Caps,
+		NotDelegable: missing & g.held.Caps, Delegate: g.held.DelegateCaps}
+}
+
+// RefuseDelegateCaps is nil when requested lies inside g's own delegation
+// bound, which is the only ceiling a bound has (ChildBound).
+func (g *Granter) RefuseDelegateCaps(requested protocol.Capability) error {
+	if g == nil {
+		return nil
+	}
+	if missing := requested &^ g.held.DelegateCaps; missing != 0 {
+		return &CapsNotGrantableError{Field: "delegate-caps", NotDelegable: missing, Delegate: g.held.DelegateCaps}
+	}
+	return nil
 }
 
 // ChildScope is the scope a task granted by g gets: Attenuate against g's own

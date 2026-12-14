@@ -3,6 +3,7 @@ package authority
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -287,5 +288,49 @@ func TestChildBoundForcesExcludeSelfUnderLowVisibility(t *testing.T) {
 		if !fresh.ExcludeSelf || !existing.ExcludeSelf {
 			t.Errorf("ceiling %s/none: fresh excl=%v existing excl=%v, want both forced", base, fresh.ExcludeSelf, existing.ExcludeSelf)
 		}
+	}
+}
+
+// A bit the granter cannot write is refused by name, split into "not held" and
+// "held but outside its delegate"; nothing is dropped silently. all is every
+// bit, so it is refused whenever any bit is missing.
+func TestRefuseCapsNamesWhatIsMissing(t *testing.T) {
+	held := Grant{Caps: fileRead | cancel, DelegateCaps: fileRead}
+	g := NewGranter(delegP, held, delegTree)
+	if err := g.RefuseCaps(fileRead); err != nil {
+		t.Errorf("a delegable bit was refused: %v", err)
+	}
+	err := g.RefuseCaps(fileRead | cancel | protocol.Capability_Spawn)
+	var ne *CapsNotGrantableError
+	if !errors.As(err, &ne) {
+		t.Fatalf("err = %v, want *CapsNotGrantableError", err)
+	}
+	if ne.NotHeld != protocol.Capability_Spawn || ne.NotDelegable != cancel {
+		t.Errorf("NotHeld=%v NotDelegable=%v, want spawn / cancel", ne.NotHeld, ne.NotDelegable)
+	}
+	for _, want := range []string{"spawn not held by you", "cancel outside what you may delegate"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("message %q lacks %q", err, want)
+		}
+	}
+	if err := g.RefuseCaps(protocol.Capability_All); err == nil {
+		t.Error("all was accepted although bits are missing: it must mean every bit")
+	}
+	var operator *Granter
+	if err := operator.RefuseCaps(protocol.Capability_All); err != nil {
+		t.Errorf("the operator was refused: %v", err)
+	}
+}
+
+func TestRefuseDelegateCapsOnlyChecksTheBound(t *testing.T) {
+	g := NewGranter(delegP, Grant{Caps: fileRead, DelegateCaps: fileRead | cancel}, delegTree)
+	// A bound may name a bit its writer does not hold, as ChildBound allows.
+	if err := g.RefuseDelegateCaps(cancel); err != nil {
+		t.Errorf("a bit inside the bound was refused: %v", err)
+	}
+	err := g.RefuseDelegateCaps(protocol.Capability_Spawn)
+	var ne *CapsNotGrantableError
+	if !errors.As(err, &ne) || ne.NotDelegable != protocol.Capability_Spawn || ne.NotHeld != 0 || ne.Field != "delegate-caps" {
+		t.Errorf("err = %#v, want delegate-caps / spawn not delegable", err)
 	}
 }

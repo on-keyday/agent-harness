@@ -1129,6 +1129,18 @@ finally:
         assert re.fullmatch("[0-9a-f]{32}", child), made
         c.ids["bound-caps-child"] = child
         c.wait_done(child)
+
+        # A bit past the bound is refused by name, never trimmed: nothing is
+        # created and the text says which bit and why (2026-12-14).
+        spawn_argv = ["session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
+                      "--oneshot", "--prompt", "true"]
+        check("bound-caps/not-held-refused", spawn_argv + ["--caps", "file_read,cancel"],
+              contains="cancel not held by you")
+        check("bound-caps/not-delegable-refused", spawn_argv + ["--caps", "spawn"],
+              contains="spawn outside what you may delegate")
+        check("bound-caps/all-refused", spawn_argv + ["--caps", "all"], contains="not held by you")
+        check("bound-caps/delegate-caps-refused", spawn_argv + ["--caps", "file_read", "--delegate-caps", "spawn"],
+              contains="delegate-caps refused")
         out = op("schedule", "new", "--cron", "0 0 1 1 *", "--tz", "UTC", "--task", child,
                  "--agent", "bash", "--oneshot", "--prompt", "true", "--deadline", "20s",
                  "--caps", "file_read")
