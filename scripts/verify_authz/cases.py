@@ -1210,3 +1210,78 @@ finally:
             assert limits()[1] == want, (label, limits())
             recorded("bound-caps/" + label, "max-descendants " + str(want if want is not None else "unbounded"))
         op("schedule", "rm", sid)
+
+        # A grant outside the granter's bound is refused by name at EVERY site
+        # that writes authority from a request, not only at session new (the
+        # spec's amendment of 2026-12-14, "Grants a refusal covers"): the
+        # resume re-grant, schedule new / edit, a task's caps set, issue decide
+        # and credential new. Each refusal sits beside the same call with a
+        # bit the actor may delegate, so it cannot pass because the whole path
+        # is broken, and writes nothing: `spawn` is held by the actor but is
+        # outside its delegate (file_read, exec_view); `cancel` is not held.
+        grant(holder + ",schedule_edit,issue_edit,issue_decide,credential_issue", *bound)
+        refused, past_bound = "caps refused", "spawn outside what you may delegate"
+
+        # session new --resume re-grants a resumed task's caps.
+        resume = ["session", "new", "-d", "--resume", child, "--agent", "bash", "--oneshot",
+                  "--prompt", "true", "--deadline", "20s"]
+        check("bound-caps/resume-not-delegable-refused", resume + ["--caps", "spawn"], contains=past_bound)
+        check("bound-caps/resume-not-held-refused", resume + ["--caps", "cancel"], contains="cancel not held by you")
+        check("bound-caps/resume-delegable-allowed", resume + ["--caps", "file_read"], True, unchanged=False)
+        c.wait_done(child)
+
+        # schedule new / edit.
+        sched_new = ["schedule", "new", "--cron", "0 0 1 1 *", "--tz", "UTC", "--repo", c.args.repo,
+                     "--agent", "bash", "--oneshot", "--prompt", "true", "--deadline", "20s"]
+        listing = op("schedule", "ls", "--json")
+        check("bound-caps/schedule-new-not-delegable-refused", sched_new + ["--caps", "spawn"], contains=past_bound)
+        check("bound-caps/schedule-new-not-held-refused", sched_new + ["--caps", "cancel"],
+              contains="cancel not held by you")
+        assert op("schedule", "ls", "--json") == listing, "a refused schedule new wrote a schedule"
+        made = check("bound-caps/schedule-new-delegable-allowed", sched_new + ["--caps", "file_read"], True,
+                     unchanged=False)
+        sid2 = re.search(r"schedule new ([0-9a-f]{32})", made["out"]).group(1)
+        c.ids["bound-caps-refusal-schedule"] = sid2
+        before = op("schedule", "show", "--json", sid2)
+        check("bound-caps/schedule-edit-not-delegable-refused", ["schedule", "edit", "--caps", "spawn", sid2],
+              contains=past_bound)
+        assert op("schedule", "show", "--json", sid2) == before, "a refused schedule edit changed the schedule"
+        check("bound-caps/schedule-edit-delegable-allowed", ["schedule", "edit", "--caps", "exec_view", sid2], True,
+              unchanged=False)
+        op("schedule", "rm", sid2)
+
+        # caps set by a task on its own descendant, and --delegate-caps with it.
+        check("bound-caps/caps-set-not-delegable-refused", ["caps", "set", child, "--caps", "spawn"],
+              contains=refused)
+        check("bound-caps/caps-set-delegable-allowed", ["caps", "set", child, "--caps", "exec_view"], True,
+              unchanged=False)
+        assert limits()[0] == "exec_view", limits()
+
+        # issue decide --caps (the actor files the issue, which a filer may decide).
+        filed = request("issue", "new", "--title", "bound-caps refusal", "--repo", c.args.repo,
+                        "--agent", "bash", "--proposal", "noop")
+        issue = re.search(r"[0-9a-f]{32}", filed["out"] + filed["err"]).group(0)
+        c.ids["bound-caps-refusal-issue"] = issue
+        decide = ["issue", "decide", "--proposal", "0", "--deliver", "none", "--deadline", "20s",
+                  "--task", child, issue]
+        check("bound-caps/decide-not-delegable-refused", decide[:-1] + ["--caps", "spawn", issue],
+              contains=refused)
+        assert not [t for t in json.loads(op("ls", "--json"))["tasks"] if t.get("issue_id") == issue], \
+            "a refused decision started a task"
+        after_run(lambda: check("bound-caps/decide-delegable-allowed", decide[:-1] + ["--caps", "file_read", issue],
+                                True, unchanged=False), stop=True)
+
+        # credential new.
+        key = fixture / "bound-caps-refusal.seed"
+        public = re.search(r"[0-9a-f]{64}", op("credential", "keygen", "--out", str(key))).group(0)
+        cred = ["credential", "new", "--ttl", "1h", "--pubkey", public]
+        check("bound-caps/credential-not-delegable-refused", cred + ["--caps", "spawn"], contains=refused)
+        made = check("bound-caps/credential-delegable-allowed", cred + ["--caps", "file_read"], True,
+                     unchanged=False)
+        assert "credential bind" in made["out"] + made["err"], made
+
+        # caps what-if answers what a spawn would be refused, without writing.
+        check("bound-caps/what-if-not-delegable-refused", ["caps", "what-if", actor, "--spawn", "--caps", "spawn"],
+              contains=past_bound)
+        check("bound-caps/what-if-delegable-allowed", ["caps", "what-if", actor, "--spawn", "--caps", "file_read"],
+              True)
