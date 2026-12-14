@@ -84,9 +84,17 @@ func startAgent(m sandboxvm.Manifest) (*agentProc, error) {
 	if waitPID != nil {
 		p.Wait = func() int { return waitPID(p.PID) }
 	} else {
+		// Process.Wait, not cmd.Wait: cmd.Wait closes the StdoutPipe /
+		// StderrPipe read ends once the process has exited, and the pumps in
+		// runSession may not have read what it wrote yet ("it is incorrect to
+		// call Wait before all reads from the pipe have completed"). The pumps
+		// read to EOF themselves.
 		p.Wait = func() int {
-			cmd.Wait()
-			return statusCode(cmd.ProcessState.Sys().(syscall.WaitStatus))
+			st, err := cmd.Process.Wait()
+			if err != nil {
+				return -1
+			}
+			return statusCode(st.Sys().(syscall.WaitStatus))
 		}
 	}
 	return p, nil
