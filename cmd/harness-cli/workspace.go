@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"time"
 
@@ -31,7 +32,12 @@ import (
 func runWorkspaceAction(ctx context.Context, a verb.WorkspaceAction, cid func() objproto.ConnectionID, out io.Writer) error {
 	f, path, err := workspace.Load(workspaceCfgPath)
 	if err != nil {
-		return err
+		// A pull is how a new PC gets its file: an explicitly named config
+		// that does not exist yet is the file it creates, not an error.
+		if !(a.Sub == verb.SubPull && path != "" && errors.Is(err, fs.ErrNotExist)) {
+			return err
+		}
+		f = nil
 	}
 	inTask := workspaceInTask()
 	if path == "" && !inTask {

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -61,7 +62,11 @@ func main() {
 	slog.SetLogLoggerLevel(lvl)
 
 	wsFile, _, werr := workspace.Load(*configPath)
-	if werr != nil {
+	// A named config that does not exist yet is only fatal here when
+	// --workspace needs a value from it. Otherwise the verbs that read the
+	// file report it themselves — and `workspace pull` creates it, which is
+	// how a new PC gets one (spec 2026-12-14-workspace-server-copy).
+	if werr != nil && (*wsName != "" || !errors.Is(werr, fs.ErrNotExist)) {
 		die(fmt.Errorf("config: %w", werr))
 	}
 	var wsServerCID, wsWSPath string

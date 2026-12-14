@@ -38,6 +38,25 @@ type WorkspaceCopiesModal struct {
 	// rmArmed is the name a first `x` armed: removing a server copy takes
 	// a second `x` on the same row, since nothing brings it back.
 	rmArmed string
+
+	// status is the outcome of the last key's verb: the screen covers the
+	// results pane, so a refusal would otherwise be invisible until it closes.
+	status    string
+	statusErr bool
+}
+
+// SetStatus records a verb's outcome for the status line: the error line when
+// it failed (line, else err), its last output line when it succeeded.
+func (m *WorkspaceCopiesModal) SetStatus(text, line string, err error) {
+	switch {
+	case err != nil && line != "":
+		m.status, m.statusErr = line, true
+	case err != nil:
+		m.status, m.statusErr = err.Error(), true
+	default:
+		lines := strings.Split(strings.TrimSpace(text), "\n")
+		m.status, m.statusErr = lines[len(lines)-1], false
+	}
 }
 
 type workspaceCopyRow struct {
@@ -201,6 +220,17 @@ func (m *WorkspaceCopiesModal) View() string {
 		b.WriteString(FooterStyle.Render(fmt.Sprintf("  ↓ %d more\n", len(m.rows)-end)))
 	}
 	b.WriteString("\n")
+	if m.status != "" {
+		st := m.status
+		if r, lim := []rune(st), max(40, m.w-12); m.w > 0 && len(r) > lim {
+			st = string(r[:lim-1]) + "…"
+		}
+		if m.statusErr {
+			b.WriteString(ErrorStyle.Render(st) + "\n")
+		} else {
+			b.WriteString(st + "\n")
+		}
+	}
 	switch {
 	case m.renaming:
 		side := "local"
@@ -296,24 +326,24 @@ func (a *App) inWorkspaceCopies(msg tea.KeyMsg) tea.Cmd {
 			return a.openWorkspaceCopies()
 		case 'p', 'P':
 			if !ok || !r.Local {
-				a.cmdresult.Append(WarnStyle.Render("workspace push: the selected row has no local workspace"))
+				a.workspaceCopiesWarn("workspace push: the selected row has no local workspace")
 				return nil
 			}
 			return a.workspaceCopiesThen(verb.WorkspaceAction{Sub: verb.SubPush, Name: r.Name, Force: ch == 'P'})
 		case 'l', 'L':
 			if !ok || r.Server == nil {
-				a.cmdresult.Append(WarnStyle.Render("workspace pull: the selected row has no server copy"))
+				a.workspaceCopiesWarn("workspace pull: the selected row has no server copy")
 				return nil
 			}
 			return a.workspaceCopiesThen(verb.WorkspaceAction{Sub: verb.SubPull, Name: r.Name, Force: ch == 'L'})
 		case 'n', 'N':
 			if !m.BeginRename(ch == 'N') {
-				a.cmdresult.Append(WarnStyle.Render("workspace rename: the selected row has nothing on that side to rename"))
+				a.workspaceCopiesWarn("workspace rename: the selected row has nothing on that side to rename")
 			}
 			return nil
 		case 'x':
 			if !ok || r.Server == nil {
-				a.cmdresult.Append(WarnStyle.Render("workspace rm --server: the selected row has no server copy"))
+				a.workspaceCopiesWarn("workspace rm --server: the selected row has no server copy")
 				return nil
 			}
 			if m.ArmRm(r.Name) {
@@ -332,4 +362,11 @@ func (a *App) workspaceCopiesThen(v verb.WorkspaceAction) tea.Cmd {
 		return a.openWorkspaceCopies()
 	}
 	return tea.Sequence(cmd, a.openWorkspaceCopies())
+}
+
+// workspaceCopiesWarn reports a key the selected row cannot take, on the
+// screen's status line as well as in the results pane it covers.
+func (a *App) workspaceCopiesWarn(line string) {
+	a.cmdresult.Append(WarnStyle.Render(line))
+	a.workspaceCopies.status, a.workspaceCopies.statusErr = line, true
 }

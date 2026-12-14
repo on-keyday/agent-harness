@@ -1326,6 +1326,11 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.onWorkspaceCopies(msg)
 		return a, nil
 	case RecordResultMsg:
+		// The copies screen covers the results pane; its own status line
+		// carries the outcome of the key just pressed (the pane gets it too).
+		if a.workspaceCopies.IsOpen() && strings.HasPrefix(msg.Verb, "workspace ") {
+			a.workspaceCopies.SetStatus(msg.Text, msg.Line, msg.Err)
+		}
 		if a.bgform.Pending() && a.bgform.IsSchedule() &&
 			(msg.Verb == "schedule "+verb.SubNew || msg.Verb == "schedule "+verb.SubEdit) {
 			a.bgform.Answered(msg.Err)
