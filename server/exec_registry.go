@@ -29,10 +29,17 @@ type execRun struct {
 	// runnerID is TaskEntry.AssignedTo — an IDENTITY, so a kill can re-find the
 	// runner even after it has reconnected
 	// without re-reading the task — which may have been pruned meanwhile.
-	runnerID   protocol.RunnerID
-	argv       []string
-	startedAt  time.Time
-	control    trsf.SendStream
+	runnerID protocol.RunnerID
+	// runnerCID is the runner connection the exec was opened on, as a string
+	// (portForward.runnerCID's form). Its data stream lives on that
+	// connection, so the exec ends when it does: DropExecRunsForRunner.
+	runnerCID string
+	argv      []string
+	startedAt time.Time
+	control   trsf.SendStream
+	// data is the client's end of the exec's data stream, for
+	// DropExecRunsForRunner to close; the splice owns it otherwise.
+	data       trsf.BidirectionalStream
 	clientCID  objproto.ConnectionID
 	clientGen  uint64 // the connection generation that started it
 	clientKind protocol.ClientKind

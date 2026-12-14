@@ -69,7 +69,7 @@ func (f gateFacts) ExecOf(id uint64) (gate.ExecFacts, bool) {
 
 // execFacts is what an ExecEnd is asked about one exec.
 func execFacts(e *execRun) gate.ExecFacts {
-	ef := gate.ExecFacts{ID: e.execID, TaskHex: e.taskIDHex, RunnerID: e.runnerID, ClientCID: e.clientCID, ClientGen: e.clientGen}
+	ef := gate.ExecFacts{ID: e.execID, TaskHex: e.taskIDHex, RunnerID: e.runnerID, ClientCID: e.clientCID, ClientGen: e.clientGen, RunnerCID: e.runnerCID}
 	if e.action != nil {
 		ef.HasAction, ef.Action = true, e.action.id
 	}
@@ -230,7 +230,8 @@ func (h *TaskHandler) forgetIdentityGen(cid objproto.ConnectionID, gen uint64) {
 // child runs on, so a Ctrl-C'd `exec` left its row in `exec ls` and its
 // process on the runner. The other side of the same fact: a RUNNER
 // connection ending takes its session's forward state with it
-// (RunHandle.Close).
+// (RunHandle.Close), and ends the execs it was running
+// (DropExecRunsForRunner).
 //
 // gen is the generation ConnectionStarted gave this connection: only its own
 // identity, forwards and execs go.
@@ -239,6 +240,7 @@ func (h *TaskHandler) ConnectionEnded(cid objproto.ConnectionID, gen uint64) {
 	h.DropPortForwardsForConn(cid, gen)
 	h.DropRunnerStateForwards(cid)
 	h.DropExecRunsForConn(cid, gen)
+	h.DropExecRunsForRunner(cid)
 	h.DropIdleWatchersForConn(cid)
 }
 

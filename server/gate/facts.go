@@ -109,6 +109,7 @@ type ExecFacts struct {
 	RunnerID  protocol.RunnerID
 	ClientCID objproto.ConnectionID
 	ClientGen uint64
+	RunnerCID string // the runner connection it was opened on
 	HasAction bool
 	Action    [16]byte
 }

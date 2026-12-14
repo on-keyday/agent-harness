@@ -85,6 +85,43 @@ func TestDropExecRunsForConnWithNoRunner(t *testing.T) {
 	}
 }
 
+// A runner connection that ends ends the execs opened on it, and tells each
+// client: a SIGKILLed runner reports nothing, and the client's `exec` waited on
+// its outcome stream for good. The client's data stream is closed too, after
+// the outcome, because the client reads its outcome only once that stream ends.
+func TestDropExecRunsForRunnerEndsOnlyThatRunnersExecs(t *testing.T) {
+	h := &TaskHandler{Registry: NewRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
+	deadRunner, liveRunner := tcid("runner-a"), tcid("runner-b")
+	ctrl, data := newRecordingBidiStream(1), newRecordingBidiStream(2)
+	mine := h.execs().add(&execRun{taskIDHex: "aaaa", runnerCID: deadRunner.String(), clientCID: tcid("c"),
+		control: ctrl, data: data})
+	theirs := h.execs().add(&execRun{taskIDHex: "aaaa", runnerCID: liveRunner.String(), clientCID: tcid("c"),
+		control: newRecordingBidiStream(3), data: newRecordingBidiStream(4)})
+
+	h.DropExecRunsForRunner(deadRunner)
+
+	if _, ok := h.execs().get(mine); ok {
+		t.Error("an exec whose runner connection ended must be dropped")
+	}
+	if _, ok := h.execs().get(theirs); !ok {
+		t.Error("an exec on another runner connection must survive")
+	}
+	var ev protocol.ExecEvent
+	if err := ev.DecodeExactCopy(ctrl.Written()); err != nil {
+		t.Fatalf("control stream did not carry exactly one ExecEvent: %v", err)
+	}
+	if ev.Kind != protocol.ExecEventKind_Killed || ev.ExitCode != -1 {
+		t.Errorf("event = kind %v code %d, want killed/-1", ev.Kind, ev.ExitCode)
+	}
+	if !ctrl.Ended() {
+		t.Error("the control stream must end after its one event")
+	}
+	if !data.Ended() {
+		t.Error("the client's data stream must be closed, or the client never reaches its outcome")
+	}
+}
+
 // A failure carries -1 and its reason, not an invented exit code: 127 is a
 // shell's convention and there is no shell in this path.
 func TestExecRunFinishedFailedCarriesDetail(t *testing.T) {

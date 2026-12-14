@@ -97,13 +97,15 @@ func OnConnGone(f Facts, cid objproto.ConnectionID, gen uint64) (ConnEnd, bool) 
 }
 
 // RunnerEnd ends the forwards whose runner-side state lived on a runner
-// connection that no longer carries a current runner.
+// connection that no longer carries a current runner, and the execs opened on
+// such a connection.
 type RunnerEnd struct {
 	cid string
 	ok  bool
 }
 
 func (r RunnerEnd) CoversForward(f ForwardFacts) bool { return r.ok && f.RunnerCID == r.cid }
+func (r RunnerEnd) CoversExec(e ExecFacts) bool       { return r.ok && e.RunnerCID == r.cid }
 func (RunnerEnd) sealed()                             {}
 
 // OnRunnerGone is minted only when no current runner is registered on cid:

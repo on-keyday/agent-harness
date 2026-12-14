@@ -71,6 +71,9 @@ type Conn struct {
 	// pump on ctx alone), and folding them would make Wait report the receive
 	// loop's lifetime as the pump's.
 	dgDone chan struct{}
+	// streamCancel ends the ctx trsf.Streams, AutoSend and AutoPing run on.
+	// Start calls it when AutoReceive returns; see there.
+	streamCancel context.CancelFunc
 }
 
 // DialConfig configures a peer.Conn.
@@ -219,6 +222,8 @@ func WrapAcceptedConn(ctx context.Context, conn objproto.Connection, cfg DialCon
 		log:    cfg.Logger,
 		done:   make(chan struct{}),
 		dgDone: make(chan struct{}),
+
+		streamCancel: streamCancel,
 	}
 	go trsf.AutoSend(streamCtx, p, conn, nil)
 	go trsf.AutoPing(streamCtx, conn, cfg.PingInterval)
@@ -284,9 +289,18 @@ func (c *Conn) Start(ctx context.Context) {
 	// reconnect loop, an accept loop), so without this each dead connection
 	// left its pump behind.
 	dgCtx, stopDatagrams := context.WithCancel(ctx)
+	// The streams stop with it too. A peer's wire Close ends AutoReceive while
+	// the objproto connection stays open until its idle GC, and the stream ctx
+	// watched nothing but that connection: every stream read — `exec`'s
+	// outcome, `watch`'s topics, a forward's control stream — stayed parked,
+	// and AutoPing kept pinging a server that had already dropped the
+	// connection. Nothing more can arrive on a stream once AutoReceive is gone
+	// anyway: it is what feeds them. A read still returns what was already
+	// queued on its stream before it reports the cancel.
 	go func() {
 		defer close(c.done)
 		defer stopDatagrams()
+		defer c.streamCancel()
 		trsf.AutoReceive(ctx, c.trans, c.conn, c.dispatch)
 	}()
 	// A SECOND pump, because trsf delivers datagrams on their own queue rather

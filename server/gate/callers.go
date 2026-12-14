@@ -57,7 +57,10 @@ var InternalPermitCallers = map[string][]string{
 		"exec_run.go:DropExecRunsForConn",
 		"port_forward_list.go:DropPortForwardsForConn",
 	},
-	"OnRunnerGone": {"port_forward_list.go:DropRunnerStateForwards"},
+	"OnRunnerGone": {
+		"exec_run.go:DropExecRunsForRunner",
+		"port_forward_list.go:DropRunnerStateForwards",
+	},
 	// Minted by the RunnerRouter (runner_route.go) from the message's own
 	// ownership check; no server function calls them.
 	"OnRunnerForward": {},

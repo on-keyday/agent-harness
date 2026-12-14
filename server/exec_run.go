@@ -197,8 +197,10 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 	e := &execRun{
 		taskIDHex:  taskIDHex,
 		runnerID:   task.AssignedTo,
+		runnerCID:  runner.ID.String(),
 		argv:       execArgvStrings(body.Argv),
 		control:    ctrlStream,
+		data:       dataStream,
 		clientCID:  conn.ConnectionID(),
 		clientGen:  h.connGenFor(conn),
 		clientKind: h.lookupClientKind(conn.ConnectionID()),
@@ -263,6 +265,21 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 	if rb := gate.RollbackOf(p, execID); !h.execRegistered(rb, execID) {
 		h.stopExecOnRunner(rb, e, "client disconnected")
 		return errResp(protocol.ExecRunStatus_InternalError)
+	}
+	// The runner's connection may have ended before add: its
+	// DropExecRunsForRunner then ran over a registry without this exec, and
+	// nothing else would ever write its outcome. The registration is removed
+	// before ConnectionEnded runs, so this sees it whenever the drop missed.
+	// Only this open's own exec goes, by its rollback permit.
+	if !(gateFacts{h}).RunnerConnCurrent(runner.ID) {
+		rb := gate.RollbackOf(p, execID)
+		if _, still := h.removeExec(rb, execID, protocol.ExecEventKind_Killed, -1); still {
+			h.stopExecOnRunner(rb, e, "runner disconnected")
+			_ = dataStream.CloseBoth()
+			_ = ctrlStream.Close()
+			_ = runnerStream.CloseBoth()
+			return errResp(protocol.ExecRunStatus_RunnerUnreachable)
+		}
 	}
 	// Announced only once the runner has been told, so a send failure does not
 	// publish an exec that never started — the same rule the remote forward's
@@ -578,5 +595,47 @@ func (h *TaskHandler) DropExecRunsForConn(connID objproto.ConnectionID, gen uint
 			continue
 		}
 		h.stopExecOnRunner(gone, e, "client disconnected")
+	}
+}
+
+// DropExecRunsForRunner ends every exec opened on a runner connection that has
+// ended, and tells each one's client: killed, -1.
+//
+// The runner cannot report these itself. One killed with SIGKILL (or cut off
+// by the network) sends no exec_run_finished and no wire close, so the
+// client's `exec` sat on its outcome stream for good (TestRunnerKillEndsExec:
+// still parked 10s after the SIGKILL, its child's first line printed and
+// nothing after it). `forward -L` did not have this problem: the task fails
+// with its runner and its forwards end with it, but an exec is not part of the
+// task's run and nothing ended it.
+//
+// Its data stream is on the dead connection too, so a runner that reconnects
+// cannot resume it: killed is what happened from where the client stands. The
+// stop request still goes out, and reaches a runner that came back on a new
+// connection while the child runs on; a dead runner is logged and skipped.
+func (h *TaskHandler) DropExecRunsForRunner(runnerConn objproto.ConnectionID) {
+	gone, ok := gate.OnRunnerGone(gateFacts{h}, runnerConn)
+	if !ok {
+		slog.Error("exec_run: runner drop for a connection that still carries a current runner", "cid", runnerConn)
+		return
+	}
+	cid := runnerConn.String()
+	for _, e := range h.execs().list("") {
+		if e.runnerCID != cid {
+			continue
+		}
+		if _, still := h.removeExec(gone, e.execID, protocol.ExecEventKind_Killed, -1); !still {
+			continue
+		}
+		h.stopExecOnRunner(gone, e, "runner disconnected")
+		writeExecEvent(e, protocol.ExecEventKind_Killed, -1, "runner disconnected")
+		// The client reads its outcome only once its data stream has ended,
+		// and the splice ends that only when BOTH directions have: the
+		// runner's has (its connection is gone), but the client's half is
+		// open until the client finishes — which it is waiting to do. Close
+		// it here, after the outcome is written, so the client reads both.
+		if e.data != nil {
+			_ = e.data.CloseBoth()
+		}
 	}
 }

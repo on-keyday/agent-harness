@@ -175,7 +175,7 @@ func TestStartDatagramPumpEndsWithTheConnection(t *testing.T) {
 	ec := &endingConn{gone: make(chan struct{})}
 	tr := &dgTransport{in: make(chan []byte), sent: make(chan []byte, 1), maxSize: 1169}
 	c := &Conn{conn: ec, trans: tr, log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		done: make(chan struct{}), dgDone: make(chan struct{})}
+		done: make(chan struct{}), dgDone: make(chan struct{}), streamCancel: func() {}}
 	c.Start(ctx)
 
 	close(ec.gone)
