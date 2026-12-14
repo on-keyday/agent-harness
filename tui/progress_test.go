@@ -57,7 +57,7 @@ func TestApplyEventProgress(t *testing.T) {
 }
 
 func TestTaskDetail_ProgressAndTitle(t *testing.T) {
-	d := formatTaskDetail(progressTask(protocol.TaskKind_Interactive, "stage 2", 1, true, ""), nil)
+	d := formatTaskDetail(progressTask(protocol.TaskKind_Interactive, "stage 2", 1, true, ""), nil, nil)
 	if !strings.Contains(d, "progress:") || !strings.Contains(d, `"stage 2" (12m ago)`) {
 		t.Errorf("detail lacks the progress line:\n%s", d)
 	}
@@ -154,7 +154,7 @@ func TestProgressClearKey(t *testing.T) {
 // A cleared line shows in the detail popup as an empty quoted line with its
 // age — the quotes keep it apart from a task that wrote "(cleared)".
 func TestTaskDetail_ClearedLineShownQuoted(t *testing.T) {
-	d := formatTaskDetail(progressTask(protocol.TaskKind_Interactive, "", 9, false, ""), nil)
+	d := formatTaskDetail(progressTask(protocol.TaskKind_Interactive, "", 9, false, ""), nil, nil)
 	if !strings.Contains(d, `progress:      "" (12m ago)`) {
 		t.Errorf("detail lacks the cleared line:\n%s", d)
 	}

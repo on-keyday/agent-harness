@@ -3,7 +3,7 @@
 import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { regrantSeed, regrantRequest, regrantResultLine, regrantScheduleOpening, whatIfRequest, setParentLine } from "./regrant_model.js";
+import { limitsNowLine, regrantSeed, regrantRequest, regrantResultLine, regrantScheduleOpening, whatIfRequest, setParentLine } from "./regrant_model.js";
 import { maskOfNames } from "./caps_model.js";
 
 const defs = ["spawn", "file_read", "exec_run", "forward_local"].map((name, i) => ({ name, bit: 2 ** i }));
@@ -91,4 +91,11 @@ test("a task bound to a schedule: the dialog opens on also-schedule, and the cho
 test("set-parent result lines", () => {
   assert.equal(setParentLine(task.id, false, { oldParent: "", newParent: "fedcba9876543210" }), "set-parent 01234567: parent=(root) → fedcba98");
   assert.equal(setParentLine(task.id, true, { newParent: "", swappedId: "aaaaaaaabbbb" }), "set-parent 01234567 --swap: 01234567 now under (root), aaaaaaaa now under 01234567");
+});
+
+test("limitsNowLine: current descendants and level, absent without a level", () => {
+  const lv = { label: "1+", help: "h" };
+  assert.equal(limitsNowLine({ descendants: 0 }, lv), "now: descendants 0, level 1+");
+  assert.equal(limitsNowLine({ descendants: 3 }, null), "", "no level: no line, never level 0");
+  assert.equal(limitsNowLine({}, lv), "", "no descendants count: no line");
 });

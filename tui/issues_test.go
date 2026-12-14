@@ -383,13 +383,13 @@ func TestIssueRmAsksConfirmation(t *testing.T) {
 // names none), as it names its schedule.
 func TestTaskRowNamesItsIssue(t *testing.T) {
 	tk := liveTask(7, 0, 0)
-	if strings.Contains(formatTaskDetail(tk, nil), "issue:") {
+	if strings.Contains(formatTaskDetail(tk, nil, nil), "issue:") {
 		t.Fatal("a task no issue started must not name one")
 	}
 	id := protocol.IssueID{Id: [16]byte{0xab, 0xcd}}
 	tk.SetIssuePresent(true)
 	tk.SetIssueId(id)
-	if got := formatTaskDetail(tk, nil); !strings.Contains(got, "issue:         abcd") {
+	if got := formatTaskDetail(tk, nil, nil); !strings.Contains(got, "issue:         abcd") {
 		t.Errorf("task detail lacks its issue:\n%s", got)
 	}
 }

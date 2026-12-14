@@ -162,7 +162,7 @@ export function resumeTarget(t, runners) {
 // held is the hold's remaining window as the row shows it (kit/task_row_model.js
 // heldFor; the view passes it in, since a unit's model may not import kit's),
 // "" when there is no hold.
-export function infoRows(t, held) {
+export function infoRows(t, held, level) {
   const rows = [];
   const add = (label, value, tone) => rows.push({ label, value: String(value), tone: tone || "" });
   add("id", t.id);
@@ -190,6 +190,10 @@ export function infoRows(t, held) {
     add("max-descendants", t.maxDescendants.label);
     add("descendants", t.descendants);
   }
+  // level: generations below a root, counted from the snapshot (null when the
+  // task is not in it, so no row rather than a 0). help rides as the row's
+  // tooltip: it says what level is NOT (spawn-depth).
+  if (level) { add("level", level.label); rows[rows.length - 1].help = level.help; }
   if (t.authority) add("granter", t.authority);
   if (t.reparent) add("reparent", t.reparent);
   if (held) add("held_for", held, "warn");

@@ -203,7 +203,9 @@ export function OverrideRows({ rows, onChange, taskList }) {
 // overrides (--scope-for), deleg (the delegation bound), limits (spawn
 // limits). sessionMode: a plain subtree scope is the spawn default and is
 // shown as such.
-export function AuthorityBlock({ value, onChange, excludeId = "", excludeCaps = [], parts = {}, sessionMode = false, scopeLabels, taskList }) {
+// limitsNow: { text, help } for a read-only line of the task's current numbers in the
+// spawn-limits section; null when the block edits something that is not an existing task.
+export function AuthorityBlock({ value, onChange, excludeId = "", excludeCaps = [], parts = {}, sessionMode = false, scopeLabels, taskList, limitsNow = null }) {
   const a = value;
   const set = (patch) => onChange({ ...a, ...patch });
   const scopeLine = scopeText(a.scope, scopeSpec, sessionMode) || "subtree (default)";
@@ -235,6 +237,7 @@ export function AuthorityBlock({ value, onChange, excludeId = "", excludeCaps = 
             onInput=${(e) => set({ limits: { ...a.limits, max: e.currentTarget.value } })} /></label>
       </div>
       <p class="manage-note">空欄は unbounded。</p>
+      ${limitsNow ? html`<p class="manage-note manage-limits-now" title=${limitsNow.help}>${limitsNow.text}</p>` : null}
     </details>` : null}
   </div>`;
 }

@@ -130,20 +130,20 @@ func TestAgedTask_AgesLifecycle(t *testing.T) {
 }
 
 func TestTaskDetail_Lifecycle(t *testing.T) {
-	d := formatTaskDetail(lifecycleRow(protocol.LifecycleState_Waiting, 180000), nil)
+	d := formatTaskDetail(lifecycleRow(protocol.LifecycleState_Waiting, 180000), nil, nil)
 	if !strings.Contains(d, "lifecycle:     waiting (3m ago)") {
 		t.Errorf("detail lacks the lifecycle line:\n%s", d)
 	}
 	never := lifecycleRow(protocol.LifecycleState_Unset, 0)
 	never.LifecycleAt = 0
-	if d := formatTaskDetail(never, nil); !strings.Contains(d, "lifecycle:     - (never reported)") {
+	if d := formatTaskDetail(never, nil, nil); !strings.Contains(d, "lifecycle:     - (never reported)") {
 		t.Errorf("a never-reported lifecycle must read as such (D28):\n%s", d)
 	}
 	// D14: a finished task must not read "working" — the review found the
 	// popup ignored the terminal status the badge and the WebUI respect.
 	done := lifecycleRow(protocol.LifecycleState_Working, 1000)
 	done.Status = protocol.TaskStatus_Succeeded
-	if d := formatTaskDetail(done, nil); strings.Contains(d, "lifecycle:") {
+	if d := formatTaskDetail(done, nil, nil); strings.Contains(d, "lifecycle:") {
 		t.Errorf("a finished task printed a lifecycle line:\n%s", d)
 	}
 }
@@ -152,11 +152,11 @@ func TestTaskDetail_Program(t *testing.T) {
 	ti := lifecycleRow(protocol.LifecycleState_Waiting, 1000)
 	ti.ProgramState, ti.ProgramKind = protocol.ProgramState_Blocked, protocol.ProgramKind_Question
 	ti.SetProgramMsg([]byte("q?"))
-	if d := formatTaskDetail(ti, nil); !strings.Contains(d, "program:       blocked (question) — q?") {
+	if d := formatTaskDetail(ti, nil, nil); !strings.Contains(d, "program:       blocked (question) — q?") {
 		t.Errorf("detail lacks the program line:\n%s", d)
 	}
 	ti.ProgramState, ti.ProgramKind = protocol.ProgramState_None, protocol.ProgramKind_None
-	if d := formatTaskDetail(ti, nil); strings.Contains(d, "program:") {
+	if d := formatTaskDetail(ti, nil, nil); strings.Contains(d, "program:") {
 		t.Errorf("a program that never reported printed a line:\n%s", d)
 	}
 }

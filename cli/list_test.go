@@ -291,10 +291,10 @@ func TestLsTaskKindOneshotSession(t *testing.T) {
 	one.SetNoPty(true) // a one-shot's default (A-D33)
 	plain := protocol.TaskInfo{Status: protocol.TaskStatus_Running, Kind: protocol.TaskKind_Interactive}
 	plain.Id.Id[0] = 0x02
-	if got := taskLine(one, nil, 0); !strings.Contains(got, "  oneshot      repo=") {
+	if got := taskLine(one, nil, 0, nil); !strings.Contains(got, "  oneshot      repo=") {
 		t.Errorf("one-shot row lacks the kind:\n%s", got)
 	}
-	if got := taskLine(plain, nil, 0); strings.Contains(got, "oneshot") || !strings.Contains(got, "  interactive  repo=") {
+	if got := taskLine(plain, nil, 0, nil); strings.Contains(got, "oneshot") || !strings.Contains(got, "  interactive  repo=") {
 		t.Errorf("plain session row:\n%s", got)
 	}
 	if got := KindLabel(&one); got != "oneshot" {
@@ -335,7 +335,7 @@ func TestKindLabelMarksTheNonDefaultPTY(t *testing.T) {
 	}
 	row := mk(protocol.TaskKind_Interactive, true)
 	row.Status = protocol.TaskStatus_Running
-	if got := taskLine(*row, nil, 0); !strings.Contains(got, "  interactive+pipe  repo=") {
+	if got := taskLine(*row, nil, 0, nil); !strings.Contains(got, "  interactive+pipe  repo=") {
 		t.Errorf("no-PTY row lacks the kind mark:\n%s", got)
 	}
 }

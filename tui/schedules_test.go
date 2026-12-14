@@ -624,13 +624,13 @@ func schedTaskEvent(id byte, kind protocol.StatusEventKind, sched *protocol.Sche
 
 func TestTaskDetailNamesSchedule(t *testing.T) {
 	tk := liveTask(7, 0, 0)
-	if strings.Contains(formatTaskDetail(tk, nil), "schedule:") {
+	if strings.Contains(formatTaskDetail(tk, nil, nil), "schedule:") {
 		t.Fatal("an unbound task must not name a schedule")
 	}
 	sid := schedFixID(0xee)
 	tk.SetSchedulePresent(true)
 	tk.SetScheduleId(sid)
-	got := formatTaskDetail(tk, nil)
+	got := formatTaskDetail(tk, nil, nil)
 	if want := "schedule:      " + hex.EncodeToString(sid.Id[:]); !strings.Contains(got, want) {
 		t.Errorf("task detail lacks %q:\n%s", want, got)
 	}
@@ -649,7 +649,7 @@ func TestTaskEventsApplyTheScheduleBinding(t *testing.T) {
 	if !got.SchedulePresent() || got.ScheduleId() == nil || *got.ScheduleId() != sid {
 		t.Fatalf("binding not applied: present=%v id=%v", got.SchedulePresent(), got.ScheduleId())
 	}
-	if !strings.Contains(formatTaskDetail(*a.tasks.SelectedTask(), nil), hex.EncodeToString(sid.Id[:])) {
+	if !strings.Contains(formatTaskDetail(*a.tasks.SelectedTask(), nil, nil), hex.EncodeToString(sid.Id[:])) {
 		t.Errorf("the table's row model did not take the binding")
 	}
 	// Another kind of event keeps it; an unbinding event clears it.

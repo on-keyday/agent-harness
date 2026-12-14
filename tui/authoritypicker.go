@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -58,6 +59,10 @@ type AuthorityPickerModel struct {
 	// sends them only if they changed.
 	spawnDepth, maxDescendants protocol.SpawnLimit
 	limitsOpened               string
+	// now is the re-grant target's current descendants and level, read-only,
+	// "" when the target is not in the snapshot the picker was given: a level
+	// of 0 is a root, so an uncountable one is omitted rather than shown as 0.
+	now string
 
 	// schedHex is the schedule a re-grant target is bound to ("" for none);
 	// schedWrite is the operator's choice about it (caps set --also-schedule
@@ -192,6 +197,9 @@ func (m *AuthorityPickerModel) OpenRegrant(target protocol.TaskInfo, tasks []pro
 	m.setLimits(target.SpawnDepth, target.MaxDescendants)
 	m.setOverrides(target.Overrides, target.GrantConditions)
 	m.targetHex = FormatTaskID(target.Id)
+	if lv, ok := cli.TaskLevelOf(m.targetHex, tasks); ok {
+		m.now = fmt.Sprintf("now: descendants %d, level %s", target.Descendants, lv)
+	}
 	m.schedHex = cli.TaskScheduleHex(&target)
 	if m.schedHex != "" {
 		m.schedWrite = protocol.ScheduleGrantWrite_AlsoSchedule
@@ -376,6 +384,7 @@ func (m *AuthorityPickerModel) reset(mode AuthorityPickerMode, caps protocol.Cap
 	m.keepConns = false
 	m.spawnDepth, m.maxDescendants, m.limitsOpened = authority.Unbounded(), authority.Unbounded(), ""
 	m.schedHex, m.schedWrite = "", protocol.ScheduleGrantWrite_Unspecified
+	m.now = ""
 }
 
 func (m *AuthorityPickerModel) buildRows(tasks []protocol.TaskInfo) {
@@ -395,6 +404,12 @@ func (m *AuthorityPickerModel) buildRows(tasks []protocol.TaskInfo) {
 	m.appendSection(tasks, true)
 	m.rows = append(m.rows, pickerRow{kind: rowSection,
 		label: "— spawn limits: type digits · backspace · space = unbounded/0 —"})
+	if m.now != "" {
+		m.rows = append(m.rows, pickerRow{kind: rowSection, label: m.now})
+		m.rows = append(m.rows,
+			pickerRow{kind: rowSection, label: "  " + cli.TaskLevelHelpLevel},
+			pickerRow{kind: rowSection, label: "  " + cli.TaskLevelHelpSpawnDepth})
+	}
 	m.rows = append(m.rows, pickerRow{kind: rowSpawnDepth, label: "spawn depth"})
 	m.rows = append(m.rows, pickerRow{kind: rowMaxDescendants, label: "max descendants"})
 	if m.mode == PickerModeRegrant {

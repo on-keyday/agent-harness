@@ -257,7 +257,7 @@ func (a *App) onCredentialDetail() (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("no credential selected"))
 		return nil, true
 	}
-	a.detail.Open("Credential detail", formatTaskDetail(*t, runnerIndex(a.runnersSnapshot)))
+	a.detail.Open("Credential detail", formatTaskDetail(*t, runnerIndex(a.runnersSnapshot), a.levelOf(t.Id)))
 	return nil, true
 }
 

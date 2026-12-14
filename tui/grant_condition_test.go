@@ -49,10 +49,10 @@ func TestRegrantPickerCarriesGrantConditions(t *testing.T) {
 }
 
 func TestTaskDetailShowsGrantConditions(t *testing.T) {
-	if got := formatTaskDetail(conditionedTask(t, true), nil); !strings.Contains(got, "conditions:    forward_local:ports:8000-8100") {
+	if got := formatTaskDetail(conditionedTask(t, true), nil, nil); !strings.Contains(got, "conditions:    forward_local:ports:8000-8100") {
 		t.Fatalf("detail:\n%s", got)
 	}
-	if got := formatTaskDetail(conditionedTask(t, false), nil); !strings.Contains(got, "forward_local:(condition unknown)") {
+	if got := formatTaskDetail(conditionedTask(t, false), nil, nil); !strings.Contains(got, "forward_local:(condition unknown)") {
 		t.Fatalf("detail without the body:\n%s", got)
 	}
 }

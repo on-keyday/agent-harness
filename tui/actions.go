@@ -583,7 +583,7 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	case focusTasks:
 		if t := a.tasks.SelectedTask(); t != nil {
-			a.detail.Open("Task detail", formatTaskDetail(*t, runnerIndex(a.runnersSnapshot)))
+			a.detail.Open("Task detail", formatTaskDetail(*t, runnerIndex(a.runnersSnapshot), a.levelOf(t.Id)))
 			// The task's PTY records arrive after the popup opens (A-D28).
 			id := a.tasks.SelectedID()
 			// The agents' transcripts are read from the task's runner (pillar B),

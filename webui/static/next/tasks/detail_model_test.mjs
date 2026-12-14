@@ -96,3 +96,13 @@ test("D2: the one-shot note on a foreground one-shot that ended", () => {
   assert.equal(oneshotNote(T({ status: "Failed", oneshot: true, runMode: "background" })), "");
   assert.equal(oneshotNote(T({ oneshot: true })), "");
 });
+
+test("infoRows: level row beside the spawn limits, with its help, only when counted", () => {
+  const spawn = { spawnDepth: { label: "2" }, maxDescendants: { label: "unbounded" }, descendants: 0 };
+  const rows = infoRows(T(spawn), "", { label: "2", help: "spawn-depth vs level" });
+  const i = rows.findIndex((r) => r.label === "level");
+  assert.ok(i > rows.findIndex((r) => r.label === "descendants"));
+  assert.equal(rows[i].value, "2");
+  assert.equal(rows[i].help, "spawn-depth vs level");
+  assert.equal(infoRows(T(spawn), "", null).some((r) => r.label === "level"), false);
+});

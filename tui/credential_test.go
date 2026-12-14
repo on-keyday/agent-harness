@@ -90,7 +90,7 @@ func typeCmdline(a *App, line string) tea.Cmd {
 
 func TestCredentialDetailShowsKindExpiryAndLastUse(t *testing.T) {
 	tk := credFixTask(0xc1, "nightly", protocol.TaskStatus_Active)
-	d := formatTaskDetail(tk, nil)
+	d := formatTaskDetail(tk, nil, nil)
 	for _, want := range []string{
 		"kind:          credential\n",
 		"status:        Active\n",
@@ -111,7 +111,7 @@ func TestCredentialDetailShowsKindExpiryAndLastUse(t *testing.T) {
 	// An ordinary task has no credential lines.
 	var plain protocol.TaskInfo
 	plain.Kind = protocol.TaskKind_Oneshot
-	if d := formatTaskDetail(plain, nil); strings.Contains(d, "expires:") || strings.Contains(d, "last used:") {
+	if d := formatTaskDetail(plain, nil, nil); strings.Contains(d, "expires:") || strings.Contains(d, "last used:") {
 		t.Errorf("an ordinary task's detail carries credential lines:\n%s", d)
 	}
 }

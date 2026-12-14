@@ -396,7 +396,7 @@ func assignedToDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	return fmt.Sprintf("%s  at %s (%s)", id, cli.RunnerCIDStr(r.Cid), string(r.Hostname))
 }
 
-func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo) string {
+func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, level *cli.TaskLevel) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "id:            %s\n", hex.EncodeToString(t.Id.Id[:]))
 	// The marks name a `session new --oneshot` run and a PTY choice that is
@@ -537,6 +537,11 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	fmt.Fprintf(&sb, "delegate-scope: %s\n", cli.ScopeLabel(t.DelegateScope))
 	fmt.Fprintf(&sb, "spawn limits:  depth=%s max-descendants=%s descendants=%d\n",
 		authority.LimitLabel(t.SpawnDepth), authority.LimitLabel(t.MaxDescendants), t.Descendants)
+	// Gated on the level being countable (the task is in the snapshot), never
+	// on its value: 0 is a root. The help line says what level is NOT.
+	if level != nil {
+		fmt.Fprintf(&sb, "level:         %s  (%s;\n               %s)\n", level, cli.TaskLevelHelpLevel, cli.TaskLevelHelpSpawnDepth)
+	}
 	fmt.Fprintf(&sb, "granter:       %s\n", cli.AuthorityLabel(t))
 	if l := cli.ParentChangedLabel(t); l != "" {
 		fmt.Fprintf(&sb, "reparent:      %s\n", l)

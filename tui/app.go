@@ -2770,6 +2770,20 @@ func (a *App) agedTask(id string, t protocol.TaskInfo, now time.Time) protocol.T
 	return t
 }
 
+// levelOf is the task's cli.TaskLevel counted in the snapshot the client
+// holds (tasksByID), nil for a task that is not in it.
+func (a *App) levelOf(id protocol.TaskID) *cli.TaskLevel {
+	tasks := make([]protocol.TaskInfo, 0, len(a.tasksByID))
+	for _, t := range a.tasksByID {
+		tasks = append(tasks, t)
+	}
+	l, ok := cli.TaskLevelOf(FormatTaskID(id), tasks)
+	if !ok {
+		return nil
+	}
+	return &l
+}
+
 // refreshTasksTable rebuilds the tasks table from tasksByID, sorted by
 // descending CreatedAt: the rows protocol.ListKeep keeps (every live task, the
 // newest finished ones H allows, their creators) plus the caps audit's pins.

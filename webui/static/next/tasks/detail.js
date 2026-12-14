@@ -9,6 +9,7 @@ import { Button } from "../kit/button.js";
 import { Badge } from "../kit/badge.js";
 import { useStore } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
+import { levelView } from "../kernel/task_level.js";
 import { poll } from "../kernel/runtime.js";
 import { ACTIONS, detailModel, resumeTarget, infoRows, oneshotNote, stateKey } from "./detail_model.js";
 import { rowModel, heldFor } from "../kit/task_row_model.js";
@@ -77,12 +78,13 @@ function ActionButton({ id, t, guard, extra }) {
 
 function Info({ t }) {
   const [open, setOpen] = useState(false);
-  const rows = open ? infoRows(t, heldFor(t, Date.now())) : [];
+  const level = levelView(t);
+  const rows = open ? infoRows(t, heldFor(t, Date.now()), level) : [];
   return html`<section class="tasks-section">
     <${Button} variant="ghost" class="tasks-info-toggle" pressed=${open} onClick=${() => setOpen(!open)}>${open ? "▼" : "▶"} 情報<//>
     ${open ? html`<dl class="tasks-info">
-      ${rows.map((r, i) => html`<dt key=${`k${i}`} class="tasks-info-key">${r.label}</dt>
-        <dd key=${`v${i}`} class=${`tasks-info-val${r.tone ? ` tasks-${r.tone === "danger" ? "err" : "warn"}` : ""}`}>${r.value}</dd>`)}
+      ${rows.map((r, i) => html`<dt key=${`k${i}`} class="tasks-info-key" title=${r.help || null}>${r.label}</dt>
+        <dd key=${`v${i}`} class=${`tasks-info-val${r.tone ? ` tasks-${r.tone === "danger" ? "err" : "warn"}` : ""}`} title=${r.help || null}>${r.value}</dd>`)}
     </dl>` : null}
   </section>`;
 }

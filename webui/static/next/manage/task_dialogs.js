@@ -15,8 +15,9 @@ import { getState } from "../kernel/store.js";
 import { invoke } from "../kernel/intents.js";
 import { harness } from "./bridge.js";
 import { report, errorText, capDefs, scopeSpec } from "./state.js";
-import { regrantSeed, regrantRequest, regrantResultLine, regrantScheduleOpening, whatIfRequest, setParentLine } from "./regrant_model.js";
+import { regrantSeed, limitsNowLine, regrantRequest, regrantResultLine, regrantScheduleOpening, whatIfRequest, setParentLine } from "./regrant_model.js";
 import { AuthorityBlock, Check } from "./authority.js";
+import { levelView } from "../kernel/task_level.js";
 import { openManageDialog, registerDialogKind } from "./layer.js";
 
 const listedTasks = () => ((getState().snap && getState().snap.tasks) || []);
@@ -25,6 +26,9 @@ function Regrant({ task, whatIf, initial, onClose }) {
   const defs = capDefs();
   const opened = useMemo(() => regrantSeed(defs, task), []);
   const frozen = useMemo(listedTasks, []);
+  // The level rides on the task row the dialog was opened with.
+  const lv = useMemo(() => levelView(task), []);
+  const nowLine = limitsNowLine(task, lv);
   const [edited, setEdited] = useState(() => (initial ? initial.edited : regrantSeed(defs, task)));
   const [cascade, setCascade] = useState(initial ? initial.cascade : false);
   const [keepConns, setKeepConns] = useState(initial ? initial.keepConns : false);
@@ -76,7 +80,7 @@ function Regrant({ task, whatIf, initial, onClose }) {
       <label class="manage-choice"><input type="radio" name="manage-regrant-sched" checked=${schedule === "also"} onChange=${() => setSchedule("also")} /><span>スケジュールの grant にも書く(--also-schedule)</span></label>
       <label class="manage-choice"><input type="radio" name="manage-regrant-sched" checked=${schedule === "task"} onChange=${() => setSchedule("task")} /><span>このタスクだけ(--task-only・次の発火で置き換わる)</span></label>
     </div>` : null}
-    <${AuthorityBlock} value=${edited} onChange=${setEdited} excludeId=${task.id} taskList=${frozen}
+    <${AuthorityBlock} value=${edited} onChange=${setEdited} excludeId=${task.id} taskList=${frozen} limitsNow=${nowLine ? { text: nowLine, help: lv.help } : null}
       parts=${{ overrides: true, deleg: true, limits: true }} />
     <p class="manage-note">絞り込みの行には今の設定が入っている。行を消すとその絞り込みも消える(scope と一緒に書き込まれるため)。委譲の上限と spawn の上限は、変えたときだけ送る。</p>
     <${Check} checked=${cascade} disabled=${spawn} onChange=${setCascade}>--cascade(子孫の caps/scope も締める)<//>

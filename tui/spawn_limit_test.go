@@ -84,7 +84,7 @@ func TestPickerLimitsSection(t *testing.T) {
 
 func TestDetailShowsLimits(t *testing.T) {
 	var task protocol.TaskInfo
-	got := formatTaskDetail(task, nil)
+	got := formatTaskDetail(task, nil, nil)
 	if !strings.Contains(got, "spawn limits:  depth=unbounded max-descendants=unbounded descendants=0") {
 		t.Errorf("detail:\n%s", got)
 	}

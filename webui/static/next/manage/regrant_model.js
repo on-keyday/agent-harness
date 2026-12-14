@@ -30,6 +30,15 @@ export function regrantSeed(defs, t) {
 
 const delegKey = (d, scopeSpec) => `${d.caps} ${scopeText(d.scope, scopeSpec, false)}`;
 
+// limitsNowLine: the read-only "now:" line beside the spawn limits: the task's
+// current descendants (the snapshot's own count) and its level. "" when either
+// is not known — a task outside the snapshot has no level, and zero would read
+// as a root. level is kernel/task_level.js levelView's answer.
+export function limitsNowLine(t, level) {
+  if (!level || typeof t.descendants !== "number") return "";
+  return `now: descendants ${t.descendants}, level ${level.label}`;
+}
+
 // regrantScheduleOpening: the schedule choice the dialog opens on — "also"
 // (--also-schedule) for a task bound to a schedule, so the edit outlives its
 // next firing; "" for a task bound to none. "task" (--task-only) is the

@@ -20,10 +20,10 @@ func TestOneshotSessionRowAndDetail(t *testing.T) {
 	if got := aboutCell(plain); got != "<interactive>" {
 		t.Errorf("plain About = %q", got)
 	}
-	if d := formatTaskDetail(one, nil); !strings.Contains(d, "kind:          oneshot\n") {
+	if d := formatTaskDetail(one, nil, nil); !strings.Contains(d, "kind:          oneshot\n") {
 		t.Errorf("one-shot detail kind line:\n%s", d)
 	}
-	if d := formatTaskDetail(plain, nil); !strings.Contains(d, "kind:          interactive\n") {
+	if d := formatTaskDetail(plain, nil, nil); !strings.Contains(d, "kind:          interactive\n") {
 		t.Errorf("plain detail kind line:\n%s", d)
 	}
 }

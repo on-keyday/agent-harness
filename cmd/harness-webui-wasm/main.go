@@ -1965,8 +1965,9 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				})
 			}
 			tasks := make([]any, 0, len(lr.Tasks))
+			levels := cli.TaskLevels(lr.Tasks)
 			for _, t := range lr.Tasks {
-				tasks = append(tasks, map[string]any{
+				row := map[string]any{
 					"id":         hex.EncodeToString(t.Id.Id[:]),
 					"status":     t.Status.String(),
 					"kind":       t.Kind.String(),
@@ -2144,7 +2145,15 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 						"blockedMs":      float64(t.Conditions.BlockedMs),
 						"queueTimeoutMs": float64(t.Conditions.QueueTimeoutMs),
 					},
-				})
+				}
+				// level: generations below a root, counted once by cli.TaskLevels
+				// (the `ls` / TUI counter). Absent, not 0, for a task outside the
+				// set; levelLowerBound marks a chain that left the set ("N+").
+				if l := levels.Of(&t); l != nil {
+					row["level"] = float64(l.N)
+					row["levelLowerBound"] = l.AtLeast
+				}
+				tasks = append(tasks, row)
 			}
 			// taskTree is the creator hierarchy WITH its grid positions, both
 			// computed here rather than in JS. cli.BuildTaskTree already backs

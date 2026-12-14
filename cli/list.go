@@ -267,8 +267,9 @@ func renderList(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	if len(lr.Tasks) == 0 {
 		fmt.Fprintln(out, "  (none)")
 	}
+	levels := TaskLevels(lr.Tasks)
 	for _, t := range lr.Tasks {
-		fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t)))
+		fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t), levels.Of(&t)))
 	}
 	renderListTail(lr, w, out)
 }
@@ -348,12 +349,13 @@ func renderListOrdered(lr *protocol.ListResultBody, w listWanted, out io.Writer,
 	if len(lr.Tasks) == 0 {
 		fmt.Fprintln(out, "  (none)")
 	}
+	levels := TaskLevels(lr.Tasks)
 	for _, g := range OrderTasks(lr.Tasks, o, now) {
 		if g.Label != "" {
 			fmt.Fprintf(out, "  == %s (%d) ==\n", g.Label, len(g.Tasks))
 		}
 		for _, t := range g.Tasks {
-			fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t)))
+			fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t), levels.Of(&t)))
 		}
 	}
 	renderListTail(lr, w, out)
@@ -401,7 +403,10 @@ func CredentialColumns(t *protocol.TaskInfo) string {
 // wanted is the task's pending caps-request bits (listWanted.of), printed as
 // wanted= only when there are some: the column answers "is this task waiting
 // on me for a bit", and a row with none pending has no request to name.
-func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wanted protocol.Capability) string {
+//
+// level is the task's TaskLevel within the listing, nil when the caller holds
+// no task set to count it in: level= is then absent, never 0, which is a root.
+func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wanted protocol.Capability, level *TaskLevel) string {
 	// Prefer the task's own resolved agent profile (which can differ from
 	// its runner's default AgentBin on a multi-profile runner or after a
 	// cross-agent resume); fall back to the runner descriptor for tasks
@@ -535,6 +540,10 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 	// "no limit here" is what an operator checks before handing out spawn.
 	caps += "  spawn-depth=" + authority.LimitLabel(t.SpawnDepth) + " max-descendants=" + authority.LimitLabel(t.MaxDescendants) +
 		" descendants=" + strconv.FormatUint(uint64(t.Descendants), 10)
+	// How far below a root the task sits; not spawn-depth (TaskLevelHelp).
+	if level != nil {
+		caps += " level=" + level.String()
+	}
 	// Who wrote that authority. Always printed, `unknown` included, for the
 	// reason scope is.
 	caps += "  granter=" + AuthorityLabel(t)
@@ -609,11 +618,12 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	if len(lr.Tasks) == 0 {
 		fmt.Fprintln(out, "  (none)")
 	}
+	levels := TaskLevels(lr.Tasks)
 	for _, row := range BuildTaskTree(lr.Tasks) {
 		// by= is dropped in this view: the gutter already says who the creator
 		// is, and repeating it on every row is the noise the tree replaces.
 		// The orphan marker stays, because there the gutter says nothing.
-		line := taskLine(row.Task, runnerByID, w.of(&row.Task))
+		line := taskLine(row.Task, runnerByID, w.of(&row.Task), levels.Of(&row.Task))
 		if i := strings.Index(line, "  by="); i >= 0 {
 			if j := strings.Index(line[i+2:], "  "); j >= 0 {
 				line = line[:i] + line[i+2+j:]
@@ -848,8 +858,15 @@ type taskJSON struct {
 	SpawnDepth     *uint32 `json:"spawn_depth"`
 	MaxDescendants *uint32 `json:"max_descendants"`
 	Descendants    uint32  `json:"descendants"`
-	CreatedBy      string  `json:"created_by,omitempty"`
-	Prompt         string  `json:"prompt"`
+	// Level is the task's generation below a root, counted by the lister from
+	// the task set it holds (TaskLevel; not spawn-depth). A number, as
+	// descendants is; LevelLowerBound is true when the chain left the set
+	// at a creator the viewer cannot see, so the number is a floor (`ls`
+	// prints that as "N+"). Both are absent (not 0) where no set was in hand.
+	Level           *uint32 `json:"level,omitempty"`
+	LevelLowerBound *bool   `json:"level_lower_bound,omitempty"`
+	CreatedBy       string  `json:"created_by,omitempty"`
+	Prompt          string  `json:"prompt"`
 	// ExtraArgs is the current run's per-task agent args, [] when none: what a
 	// front-end resumes with (specs/2026-11-29-resume-agent-args-design.md).
 	ExtraArgs    []string `json:"extra_args"`
@@ -1000,8 +1017,10 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 		})
 	}
 
+	levels := TaskLevels(lr.Tasks)
 	for i := range lr.Tasks {
 		tj := newTaskJSON(&lr.Tasks[i], runnerByID)
+		tj.setLevel(levels.Of(&lr.Tasks[i]))
 		if groups != nil {
 			tj.Group = &groups[i]
 		}
@@ -1149,17 +1168,29 @@ func renderSessionsJSON(lr *protocol.ListResultBody, out io.Writer) {
 		runnerByID[r.Id.Hex()] = r
 	}
 	enc := json.NewEncoder(out)
+	levels := TaskLevels(lr.Tasks)
 	for i := range lr.Tasks {
 		t := &lr.Tasks[i]
 		if !protocol.IsSessionKind(t.Kind) {
 			continue
 		}
+		tj := newTaskJSON(t, runnerByID)
+		tj.setLevel(levels.Of(t))
 		_ = enc.Encode(sessionJSON{
-			taskJSON:        newTaskJSON(t, runnerByID),
+			taskJSON:        tj,
 			IsAttached:      t.IsAttached(),
 			RingBufferBytes: t.RingBufferBytes,
 		})
 	}
+}
+
+// setLevel fills the level fields; a nil level leaves both absent.
+func (j *taskJSON) setLevel(l *TaskLevel) {
+	if l == nil {
+		return
+	}
+	n, lb := uint32(l.N), l.AtLeast
+	j.Level, j.LevelLowerBound = &n, &lb
 }
 
 // taskIDHexOrEmpty returns the full hex encoding of a task id, or "" when every

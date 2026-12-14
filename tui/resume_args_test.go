@@ -88,10 +88,10 @@ func TestBgFormResumePrefillsAgentArgs(t *testing.T) {
 // The detail popup names the args, none included.
 func TestDetailShowsExtraArgs(t *testing.T) {
 	task := taskWithArgs("sandbox-claude", "--toolchain=go")
-	if s := formatTaskDetail(*task, nil); !strings.Contains(s, `extra args:    "--toolchain=go"`) {
+	if s := formatTaskDetail(*task, nil, nil); !strings.Contains(s, `extra args:    "--toolchain=go"`) {
 		t.Errorf("detail lacks the args line:\n%s", s)
 	}
-	if s := formatTaskDetail(*taskWithArgs("claude"), nil); !strings.Contains(s, "extra args:    none") {
+	if s := formatTaskDetail(*taskWithArgs("claude"), nil, nil); !strings.Contains(s, "extra args:    none") {
 		t.Errorf("detail lacks the none line:\n%s", s)
 	}
 }

@@ -108,7 +108,7 @@ func TestPickerDelegationSection(t *testing.T) {
 }
 
 func TestDetailShowsBound(t *testing.T) {
-	out := formatTaskDetail(protocol.TaskInfo{}, nil)
+	out := formatTaskDetail(protocol.TaskInfo{}, nil, nil)
 	if !strings.Contains(out, "delegate:      none\n") || !strings.Contains(out, "delegate-scope: subtree\n") {
 		t.Errorf("detail lacks the default bound lines:\n%s", out)
 	}
