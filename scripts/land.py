@@ -271,6 +271,9 @@ def build_note(root: Path, head: str, who: str, rev: str, dirty: bool, part: str
         why = (f"a package it builds changed since {rev[:12]}"
                if any(h.startswith(f"restart the {part}") for h in hints)
                else "only through files it embeds, e.g. webui/")
+        if part == "server" and any(p.startswith("webui/") for p in paths):
+            why += ("; webui/ files, which the server embeds, also changed: a --webui-dir server serves "
+                    "those from disk, so they alone need only a browser reload")
         return (f"land: running {who}: {tag}, {behind} commit(s) behind: {differs}restart it to run this landing "
                 f"({why}){note}")
     return (f"land: running {who}: {tag}, {behind} commit(s) behind: no package it builds changed since, "

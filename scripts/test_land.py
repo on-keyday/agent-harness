@@ -265,7 +265,7 @@ class LandTest(unittest.TestCase):
                 return hashes["head"]
             return hashes["old"]
         deps = {"harness-server": {"example.com/m/server"}, "agent-runner": set(), "harness-webui-wasm": set()}
-        self.head_for_fake = self.head
+        self.head_for_fake = g(self.wt, "rev-parse", "HEAD")
         with self.server_says(rev), mock.patch.dict(os.environ, {"LAND_BINCMP": ""}), \
                 mock.patch.object(land, "build_hash", side_effect=fake), \
                 mock.patch.object(land, "go_deps", side_effect=lambda r, c, e=None: deps[c]):
@@ -283,6 +283,12 @@ class LandTest(unittest.TestCase):
         base = g(self.main, "rev-parse", "HEAD")
         line = self.land_comparing({"old": "aa", "head": "bb"}, base)
         self.assertIn("binary differs: restart it to run this landing (a package it builds changed", line)
+
+    def test_a_differing_server_binary_names_embedded_webui_files(self) -> None:
+        base = g(self.main, "rev-parse", "HEAD")
+        commit(self.wt, "webui/static/x.js", "x\n")
+        line = self.land_comparing({"old": "aa", "head": "bb"}, base)
+        self.assertIn("webui/ files, which the server embeds, also changed", line)
 
     def test_a_failed_build_is_named_and_the_package_verdict_stays(self) -> None:
         base = g(self.main, "rev-parse", "HEAD")
