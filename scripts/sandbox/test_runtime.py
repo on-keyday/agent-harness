@@ -45,6 +45,20 @@ if os.environ.get("STUB_PODMAN_RM_RACE") and sys.argv[0].endswith("podman"):
         sys.exit(2)
     elif a[:2] == ["container", "exists"]:
         sys.exit(1)
+if os.environ.get("STUB_AWAIT_REAPER") and sys.argv[0].endswith("podman") and "run" in sys.argv[1:]:
+    # The wrapper forks its reaper and exits when the container does; the test
+    # runs it as a service unit, which kills what is still in its cgroup when
+    # it stops. A real run lasts far longer than the reaper needs to move into
+    # its own scope; this stub exits at once, so under host load the reaper's
+    # systemd-run (a Python start-up of its own) lost that race and the call
+    # was never recorded. Hold the "container" until it is (1 run in 60).
+    import time
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        with open(os.environ["STUB_LOG"]) as f:
+            if any(l.startswith('["systemd-run"') and '"bash"' in l and '"-c"' in l for l in f):
+                break
+        time.sleep(0.05)
 if sys.argv[0].endswith("podman") and sys.argv[1:3] == ["image", "inspect"]:
     # The image's labels / env, as the wrapper's --format asks for them.
     print(os.environ.get("STUB_IMAGE_INSPECT", ""))
@@ -379,7 +393,7 @@ class RuntimeTests(unittest.TestCase):
         # cgroup; setsid does not leave it, so the reaper died before archiving
         # and removing anything (measured 2026-12-05).
         unit = f"sandbox-reaper-test-{os.getpid()}-{time.time_ns()}.service"
-        result, calls = self.run_wrapper(unit=unit)
+        result, calls = self.run_wrapper(unit=unit, env_extra={"STUB_AWAIT_REAPER": "1"})
         self.assertEqual(result.returncode, 0, result.stderr)
         launch = self.reaper_launch(calls)
         self.assertIsNotNone(launch, calls)
