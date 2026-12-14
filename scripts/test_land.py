@@ -50,6 +50,7 @@ class LandTest(unittest.TestCase):
                                                 "LAND_HOMEDIRS_CMD": "true",
                                                 "LAND_WASM_CMD": "true",
                                                 "LAND_WHOAMI_CMD": "false",
+                                                "LAND_RUNNERS_CMD": "false",
                                                 "LAND_BUILD_CMD": "sh -c 'touch built'"})
         self.env.start()
 
@@ -210,6 +211,48 @@ class LandTest(unittest.TestCase):
 
     def test_a_dirty_build_is_marked(self) -> None:
         self.assertIn("(dirty build)", self.land_with_server(self.head, dirty=True))
+
+
+    def runners_say(self, runners: list) -> "mock._patch_dict":
+        import json
+        script = Path(self._tmp.name) / "runners.sh"
+        script.write_text("#!/bin/sh\ncat <<'EOF'\n%s\nEOF\n" % json.dumps({"runners": runners}))
+        script.chmod(0o755)
+        return mock.patch.dict(os.environ, {"LAND_RUNNERS_CMD": str(script)})
+
+    def land_with_runners(self, runners: list) -> str:
+        deps = {"harness-server": set(), "agent-runner": {"example.com/m/server"}, "harness-webui-wasm": set()}
+        with self.runners_say(runners), mock.patch.object(land, "go_deps", side_effect=lambda r, c, e=None: deps[c]):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        return "\n".join(l for l in out.splitlines() if "running runner" in l)
+
+    def test_each_runner_is_judged_by_the_packages_the_runner_builds(self) -> None:
+        base = g(self.main, "rev-parse", "HEAD")
+        out = self.land_with_runners([
+            {"hostname": "a", "build_revision": self.head, "build_reported": True},
+            {"hostname": "b", "build_revision": base, "build_reported": True},
+            {"hostname": "c", "build_revision": "", "build_reported": False}])
+        self.assertIn("runner a: " + self.head[:12] + ", this landing", out)
+        self.assertIn("runner b: " + base[:12] + ", 1 commit(s) behind: restart it", out)
+        self.assertIn("runner c: does not report a build", out)
+
+    def test_a_runner_behind_only_by_a_package_it_does_not_build_needs_no_restart(self) -> None:
+        # the runner builds only example.com/m/server here; docs change nothing for it
+        head2 = commit(self.wt, "docs/z.md", "z\n")
+        out = self.land_with_runners([{"hostname": "a", "build_revision": self.head, "build_reported": True}])
+        self.assertIn("no package it builds changed since", out)
+        self.assertEqual(g(self.origin, "rev-parse", "main"), head2)
+
+    def test_no_runner_listed_is_a_gap_not_none(self) -> None:
+        out = self.land_with_runners([])
+        self.assertIn("not checked (no runner listed (runner_view is needed", out)
+
+    def test_a_failed_runner_query_is_not_checked(self) -> None:
+        with mock.patch.object(land, "go_deps", return_value=set()):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("running runners: not checked (harness-cli ls:", out)
 
 
 class RestartHintsTest(unittest.TestCase):

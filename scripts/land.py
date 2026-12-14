@@ -30,7 +30,11 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    already at it, past it, or N commits behind with whether a package it
    builds changed since. The restart verdict of step 6 is about this landing's
    paths; this one is about what the server runs now. A failed query is
-   printed as not checked, never as a verdict. Run land.py with the
+   printed as not checked, never as a verdict. The same line is printed for
+   each runner (`harness-cli ls --json`, build_revision): a runner restart
+   kills the agents it hosts, so which runners are behind is worth reading
+   before deciding. Without runner_view the list is empty and is reported as
+   a gap, not as "no runners". Run land.py with the
    environment the task was given: stripping HARNESS_TASK_ID makes the query
    fail BadPsk.
 8. When the landed commits change the authorization boundary (GATE_PATHS),
@@ -38,7 +42,7 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
 
 Each step that fails stops the run with nothing after it done, and says which
 step and why. LAND_IDENT_CMD / LAND_HOMEDIRS_CMD / LAND_SKEW_CMD / LAND_WASM_CMD / LAND_BUILD_CMD replace those
-steps, and LAND_WHOAMI_CMD the server query (tests).
+steps, and LAND_WHOAMI_CMD / LAND_RUNNERS_CMD the server and runner queries (tests).
 """
 from __future__ import annotations
 
@@ -185,37 +189,80 @@ def query_server(main: Path) -> tuple[str, bool] | str:
     return str(d.get("server_revision", "")), bool(d.get("server_dirty", False))
 
 
+def build_note(root: Path, head: str, who: str, rev: str, dirty: bool, part: str, module: str,
+               server_deps: set[str] | None, runner_deps: set[str] | None) -> str:
+    """One line: the revision a running `part` ("server" or "runner") reports, and how it stands to head."""
+    if not rev:
+        return f"land: running {who}: build revision unknown (a build without a stamp)"
+    tag = f"{rev[:12]}{' (dirty build)' if dirty else ''}"
+    known = subprocess.run(["git", "-C", str(root), "cat-file", "-e", rev + "^{commit}"],
+                           capture_output=True).returncode == 0
+    if not known:
+        return f"land: running {who}: {tag}, not in this repository's history; compare by hand"
+    def anc(a: str, b: str) -> bool:
+        return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", a, b]).returncode == 0
+    if rev == head:
+        return f"land: running {who}: {tag}, this landing"
+    if anc(head, rev):
+        return f"land: running {who}: {tag}, which already contains this landing"
+    if not anc(rev, head):
+        return f"land: running {who}: {tag}, neither behind nor past the landed head; compare by hand"
+    behind = git(root, "rev-list", "--count", f"{rev}..{head}")
+    paths = git(root, "diff", "--name-only", f"{rev}..{head}").splitlines()
+    hints = restart_hints(paths, module, server_deps, runner_deps)
+    if hints and hints[0].startswith("could not compute"):
+        return f"land: running {who}: {tag}, {behind} commit(s) behind; {hints[0]}"
+    if any(h.startswith(f"restart the {part}") for h in hints):
+        return (f"land: running {who}: {tag}, {behind} commit(s) behind: restart it to run this landing "
+                f"(a package it builds changed since {rev[:12]})")
+    return (f"land: running {who}: {tag}, {behind} commit(s) behind: no package it builds changed since, "
+            "so it needs no restart for them")
+
+
 def server_note(root: Path, head: str, asked: tuple[str, bool] | str, module: str,
                 server_deps: set[str] | None, runner_deps: set[str] | None) -> str:
     """One line: the running server's revision and how it stands to head."""
     if isinstance(asked, str):
         return f"land: running server: not checked ({asked})"
-    rev, dirty = asked
-    if not rev:
-        return "land: running server: build revision unknown (a build without a stamp)"
-    tag = f"{rev[:12]}{' (dirty build)' if dirty else ''}"
-    known = subprocess.run(["git", "-C", str(root), "cat-file", "-e", rev + "^{commit}"],
-                           capture_output=True).returncode == 0
-    if not known:
-        return f"land: running server: {tag}, not in this repository's history; compare by hand"
-    def anc(a: str, b: str) -> bool:
-        return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", a, b]).returncode == 0
-    if rev == head:
-        return f"land: running server: {tag}, this landing"
-    if anc(head, rev):
-        return f"land: running server: {tag}, which already contains this landing"
-    if not anc(rev, head):
-        return f"land: running server: {tag}, neither behind nor past the landed head; compare by hand"
-    behind = git(root, "rev-list", "--count", f"{rev}..{head}")
-    paths = git(root, "diff", "--name-only", f"{rev}..{head}").splitlines()
-    hints = restart_hints(paths, module, server_deps, runner_deps)
-    if hints and hints[0].startswith("could not compute"):
-        return f"land: running server: {tag}, {behind} commit(s) behind; {hints[0]}"
-    if any(h.startswith("restart the server") for h in hints):
-        return (f"land: running server: {tag}, {behind} commit(s) behind: restart it to run this landing "
-                f"(a package it builds changed since {rev[:12]})")
-    return (f"land: running server: {tag}, {behind} commit(s) behind: no package it builds changed since, "
-            "so it needs no restart for them")
+    return build_note(root, head, "server", asked[0], asked[1], "server", module, server_deps, runner_deps)
+
+
+def query_runners(main: Path) -> list[tuple[str, str, bool, bool]] | str:
+    """(hostname, revision, dirty, reported) per runner `harness-cli ls --json` lists, or why not.
+
+    The list is empty without runner_view: the server answers with no runners
+    rather than refusing, so an empty list is reported as a gap, not as "none".
+    """
+    argv = shlex.split(os.environ.get("LAND_RUNNERS_CMD", "")) or [str(main / "bin" / "harness-cli"), "ls", "--json"]
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"harness-cli ls: {e}"
+    if p.returncode != 0:
+        return "harness-cli ls: " + (p.stderr.strip() or p.stdout.strip() or f"exit {p.returncode}").splitlines()[0]
+    try:
+        rs = json.loads(p.stdout).get("runners") or []
+    except (ValueError, AttributeError):
+        return "harness-cli ls: output is not the expected JSON"
+    if not rs:
+        return "no runner listed (runner_view is needed to see them)"
+    return [(str(r.get("hostname", "?")), str(r.get("build_revision", "")), bool(r.get("build_dirty", False)),
+             bool(r.get("build_reported", False))) for r in rs]
+
+
+def runner_notes(root: Path, head: str, asked: list[tuple[str, str, bool, bool]] | str, module: str,
+                 server_deps: set[str] | None, runner_deps: set[str] | None) -> list[str]:
+    """One line per runner: its build and how it stands to head."""
+    if isinstance(asked, str):
+        return [f"land: running runners: not checked ({asked})"]
+    out = []
+    for host, rev, dirty, reported in asked:
+        who = f"runner {host}"
+        if not reported:
+            out.append(f"land: running {who}: does not report a build (older than the build report)")
+        else:
+            out.append(build_note(root, head, who, rev, dirty, "runner", module, server_deps, runner_deps))
+    return out
 
 
 def run_step(name: str, argv: list[str], cwd: Path) -> None:
@@ -272,6 +319,8 @@ def land(cwd: Path, *, dry_run: bool = False) -> int:
     if not hints and paths:
         print("land: no running part changed; nothing to restart")
     print(server_note(root, head, query_server(main), module, server_deps, runner_deps))
+    for line in runner_notes(root, head, query_runners(main), module, server_deps, runner_deps):
+        print(line)
     for line in gate_notice(root, base, head):
         print(line)
     return 0
