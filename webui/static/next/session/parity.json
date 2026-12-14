@@ -519,7 +519,7 @@
    "dup_groups": [
     "PTY 記録 / 会話記録"
    ],
-   "evidence": "dummy-harness 2026-12-09: ⤓ raw → ea49b8b2-run1.raw downloaded; ⏲ 168h → expires at run end + 168h; 🗑 → confirm → removed"
+   "evidence": "dummy-harness 2026-12-09: ⤓ raw → ea49b8b2-run1.raw downloaded; ⏲ 168h → expires at run end + 168h; 🗑 → confirm → removed. 2026-12-14: ⤓ .txt → b9a2e5fd-run1.txt, plain text (no ESC), every scrolled-away row kept"
   },
   {
    "src": "S-046",

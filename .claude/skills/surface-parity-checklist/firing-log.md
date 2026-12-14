@@ -5139,6 +5139,7 @@ done:    1 (`record get` row: `text` in `--format`, `--tail` FlagUint, the
          (pillar A amendment to A-D27/A-D28), 39 (A-D28's surfaces).
 omitted: --tail on the WebUI (a download is the whole record; tail exists to
          keep a paste short), 38 (live panes render the ring, not records).
-missed:  none by the walk. Live: CLI and TUI cmdline on a dummy harness, the
-         classic WebUI dialog in Playwright; the `next/` records screen was not
-         opened (same model and bridge call, label map edited).
+missed:  none by the walk. Live, each on a dummy harness: CLI, TUI cmdline,
+         the classic WebUI dialog and the `next/` records screen in
+         Playwright (⤓ .txt pressed, the file plain text), MCP `record_get`
+         over stdio (text + tail, and the raw + tail refusal).
