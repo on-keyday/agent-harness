@@ -1,21 +1,28 @@
-// Package workspace reads and writes .harness/config: named client-side
+// Package wsconfig is the grammar of .harness/config: named client-side
 // workspaces describing which task to bring back, which forwards to establish
 // and which grid to open when a client starts, reconnects, or is asked to
-// re-apply.
+// re-apply. It parses the file and renders it back, and nothing else.
 //
-// This package owns the FILE, not the value grammars inside it. A forward value
-// is handed to cli.ParseForwardSpec / cli.ParseRemoteForwardSpec and a grid
-// value to cli.ParseGridArgs, so the config can never accept a spelling the
-// command line rejects.
-package workspace
+// It is its own package, outside cli/, because the SERVER parses it too: a
+// workspace pushed to the server is checked with Parse before it is stored
+// (docs/superpowers/specs/2026-12-14-workspace-server-copy-design.md, W7), and
+// the daemons may not build package cli (connauth's
+// TestDaemonsDoNotBuildPackageCli). The value grammars inside the file are
+// cli's: cli/workspace hands a forward value to cli.ParseForwardSpec /
+// cli.ParseRemoteForwardSpec and a grid value to cli.ParseGridArgs
+// (workspace.Validate), so the config can never accept a spelling the command
+// line rejects. cli/workspace re-exports this package's types.
+package wsconfig
 
 import (
 	"bufio"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/google/shlex"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -96,7 +103,13 @@ type Workspace struct {
 	// caller that can import sshgw resolves it.
 	SSHGateway    string
 	SSHGatewaySet bool
-	Tasks         []Task
+	// ServerRev is the revision of this workspace's server copy that this
+	// file last pulled or pushed (`server-rev`), 0 = never. It is this
+	// client's bookkeeping, not part of the workspace: a push strips it and
+	// the server refuses a text that carries it, and a pull's comparison
+	// ignores it (spec 2026-12-14-workspace-server-copy, W6).
+	ServerRev uint64
+	Tasks     []Task
 
 	// start, end is the half-open span of File.lines this workspace occupies.
 	// end advances only when a line is ASSIGNED to this workspace — a header or
@@ -244,8 +257,14 @@ func assign(ws *Workspace, tk *Task, key, val string, lineNo int) error {
 		ws.Grid, ws.GridSet = val, true
 	case "ssh-gateway":
 		ws.SSHGateway, ws.SSHGatewaySet = val, true
+	case "server-rev":
+		n, err := strconv.ParseUint(val, 10, 64)
+		if err != nil || n == 0 {
+			return fmt.Errorf("line %d: server-rev = %q (want a positive revision number)", lineNo, val)
+		}
+		ws.ServerRev = n
 	default:
-		return fmt.Errorf("line %d: unknown key %q in a workspace block (want server-cid, ws-path, repo, grid or ssh-gateway)", lineNo, key)
+		return fmt.Errorf("line %d: unknown key %q in a workspace block (want server-cid, ws-path, repo, grid, ssh-gateway or server-rev)", lineNo, key)
 	}
 	return nil
 }
@@ -286,4 +305,23 @@ func (f *File) Render() []byte {
 		return nil
 	}
 	return []byte(strings.Join(f.lines, "\n") + "\n")
+}
+
+// TaskByID returns the named task block, nil when the workspace has none.
+func (ws *Workspace) TaskByID(taskID string) *Task {
+	for i := range ws.Tasks {
+		if ws.Tasks[i].ID == taskID {
+			return &ws.Tasks[i]
+		}
+	}
+	return nil
+}
+
+// GridArgs splits the workspace's grid value the way a shell would, so the
+// value is written exactly as it is typed after `grid`.
+func (ws *Workspace) GridArgs() ([]string, error) {
+	if !ws.GridSet || strings.TrimSpace(ws.Grid) == "" {
+		return nil, nil
+	}
+	return shlex.Split(ws.Grid)
 }

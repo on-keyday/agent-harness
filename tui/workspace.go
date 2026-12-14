@@ -238,7 +238,7 @@ func (a *App) runWorkspaceAction(v verb.WorkspaceAction) tea.Cmd {
 				a.cmdresult.Append(ErrorStyle.Render("workspace apply: no workspace named " + v.Name))
 				return nil
 			}
-			if err := ws.Validate(); err != nil {
+			if err := workspace.Validate(ws); err != nil {
 				a.cmdresult.Append(ErrorStyle.Render(err.Error()))
 				return nil
 			}
@@ -417,7 +417,7 @@ func (a *App) reloadWorkspace(op string) bool {
 	// forward it replaced and start nothing.
 	if a.workspace != nil {
 		if ws, ok := f.Workspace(a.workspace.Name); ok {
-			if err := ws.Validate(); err != nil {
+			if err := workspace.Validate(ws); err != nil {
 				a.cmdresult.Append(ErrorStyle.Render(op + ": " + err.Error()))
 				return false
 			}

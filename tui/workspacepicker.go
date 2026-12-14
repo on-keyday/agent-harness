@@ -186,7 +186,7 @@ func (m *WorkspacePickerModel) Open(name string, live, resumable []protocol.Task
 			// registry. A declared forward down right now is still declared.
 			row.Forwards = append([]string(nil), d.Forwards...)
 			for _, v := range forwards[idHex] {
-				if !existing.Declares(idHex, v) {
+				if !workspace.Declares(existing, idHex, v) {
 					row.UnkeptRunning++
 				}
 			}

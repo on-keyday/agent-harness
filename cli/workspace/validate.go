@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/shlex"
 	"github.com/on-keyday/agent-harness/cli"
 )
 
@@ -52,19 +51,12 @@ func ParseForwardValue(value string) (ForwardDir, cli.ForwardSpec, cli.RemoteFor
 		fmt.Errorf("forward = %q: only -L and -R are accepted here", value)
 }
 
-// GridArgs splits the workspace's grid value the way a shell would, so the
-// value is written exactly as it is typed after `grid`.
-func (w *Workspace) GridArgs() ([]string, error) {
-	if !w.GridSet || strings.TrimSpace(w.Grid) == "" {
-		return nil, nil
-	}
-	return shlex.Split(w.Grid)
-}
-
 // Validate checks every value this workspace carries against the parser that
 // owns its grammar. Callers run it once after Parse; an apply then works from
-// values already known to be well formed.
-func (w *Workspace) Validate() error {
+// values already known to be well formed. A function rather than a method:
+// Workspace is wsconfig's type, and this check needs package cli, which
+// wsconfig may not import (the server builds it).
+func Validate(w *Workspace) error {
 	if w.GridSet {
 		args, err := w.GridArgs()
 		if err != nil {

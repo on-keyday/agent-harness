@@ -50,7 +50,7 @@ func TestReloadSeesAHandEdit(t *testing.T) {
 	if !strings.Contains(resultText(a), "-L 4000") {
 		t.Errorf("show did not print the hand edit:\n%s", resultText(a))
 	}
-	if !a.workspace.Declares(wsTaskA, "-L 4000") {
+	if !workspace.Declares(a.workspace, wsTaskA, "-L 4000") {
 		t.Error("the installed workspace does not carry the hand edit")
 	}
 }

@@ -395,7 +395,16 @@ func TestMergeKeepsResumePrompt(t *testing.T) {
 	}
 	// Validate refuses what the parser would.
 	bad := &Workspace{Name: "w", Tasks: []Task{{ID: id, ResumePrompt: "a\nb"}}}
-	if err := bad.Validate(); err == nil {
+	if err := Validate(bad); err == nil {
 		t.Error("Validate accepted a multi-line resume-prompt")
+	}
+}
+
+// A save observes no server copy, so the file's record of one survives it:
+// resetting server-rev would make the next push refuse as "never pulled".
+func TestMergeKeepsServerRev(t *testing.T) {
+	got := Merge(&Workspace{Name: "w", ServerRev: 9}, &Workspace{Name: "w", ServerCID: "ws:x-1"}, MergeDecisions{})
+	if got.ServerRev != 9 {
+		t.Errorf("ServerRev = %d, want 9", got.ServerRev)
 	}
 }

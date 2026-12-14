@@ -60,7 +60,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "config: no workspace named %q in %s\n", *wsName, wsFilePath)
 			os.Exit(2)
 		}
-		if err := w.Validate(); err != nil {
+		if err := workspace.Validate(w); err != nil {
 			fmt.Fprintln(os.Stderr, "config:", err)
 			os.Exit(2)
 		}

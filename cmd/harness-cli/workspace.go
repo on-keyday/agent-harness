@@ -123,7 +123,7 @@ func runWorkspaceAction(ctx context.Context, a verb.WorkspaceAction, cid func() 
 				return err
 			}
 		}
-		if err := ws.Validate(); err != nil {
+		if err := workspace.Validate(ws); err != nil {
 			return err
 		}
 		if f == nil {
@@ -166,9 +166,9 @@ func editWorkspaceForwards(f *workspace.File, path string, a verb.WorkspaceActio
 		var did bool
 		var err error
 		if a.Sub == verb.SubForwardAdd {
-			did, err = ws.AddForward(a.TaskID, v)
+			did, err = workspace.AddForward(&ws, a.TaskID, v)
 		} else {
-			did, err = ws.RemoveForward(a.TaskID, v)
+			did, err = workspace.RemoveForward(&ws, a.TaskID, v)
 		}
 		if err != nil {
 			return err

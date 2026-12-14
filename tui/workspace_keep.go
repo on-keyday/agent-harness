@@ -39,9 +39,9 @@ func (a *App) keepForward(op, wsName, taskID, value string, keep bool) {
 	var changed bool
 	var err error
 	if keep {
-		changed, err = ws.AddForward(taskID, value)
+		changed, err = workspace.AddForward(&ws, taskID, value)
 	} else {
-		changed, err = ws.RemoveForward(taskID, value)
+		changed, err = workspace.RemoveForward(&ws, taskID, value)
 	}
 	if err != nil {
 		a.cmdresult.Append(ErrorStyle.Render(op + ": " + err.Error()))
@@ -115,7 +115,7 @@ func (a *App) toggleKeepSelected() tea.Cmd {
 		return nil // reloadWorkspace already said it was uninstalled
 	}
 	taskID := FormatTaskID(fi.TaskId)
-	a.keepForward("keep", a.workspace.Name, taskID, value, !a.workspace.Declares(taskID, value))
+	a.keepForward("keep", a.workspace.Name, taskID, value, !workspace.Declares(a.workspace, taskID, value))
 	a.refreshForwardMarks()
 	return nil
 }
@@ -136,7 +136,7 @@ func (a *App) forwardMarks(fs []protocol.PortForwardInfo) map[uint64]string {
 		switch {
 		case !ok:
 			marks[fi.ForwardId] = ""
-		case a.workspace.Declares(FormatTaskID(fi.TaskId), value):
+		case workspace.Declares(a.workspace, FormatTaskID(fi.TaskId), value):
 			marks[fi.ForwardId] = "kept"
 		default:
 			marks[fi.ForwardId] = "-"

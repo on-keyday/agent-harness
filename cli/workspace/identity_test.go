@@ -78,7 +78,7 @@ func TestForwardKeyValueRefusesPortZero(t *testing.T) {
 
 func TestAddForwardCreatesBlock(t *testing.T) {
 	ws := &Workspace{Name: "dev"}
-	added, err := ws.AddForward(idTaskA, "-L 3000")
+	added, err := AddForward(ws, idTaskA, "-L 3000")
 	if err != nil || !added {
 		t.Fatalf("AddForward = %v, %v", added, err)
 	}
@@ -91,24 +91,24 @@ func TestAddForwardCreatesBlock(t *testing.T) {
 
 func TestAddForwardIsIdempotentAcrossSpellings(t *testing.T) {
 	ws := &Workspace{Name: "dev"}
-	if _, err := ws.AddForward(idTaskA, "-L 3000"); err != nil {
+	if _, err := AddForward(ws, idTaskA, "-L 3000"); err != nil {
 		t.Fatal(err)
 	}
-	added, err := ws.AddForward(idTaskA, "-L 127.0.0.1:3000:127.0.0.1:3000")
+	added, err := AddForward(ws, idTaskA, "-L 127.0.0.1:3000:127.0.0.1:3000")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if added || len(ws.Tasks[0].Forwards) != 1 {
 		t.Errorf("added=%v forwards=%v, want the second spelling refused as a duplicate", added, ws.Tasks[0].Forwards)
 	}
-	if !ws.Declares(idTaskA, "-L 127.0.0.1:3000:127.0.0.1:3000") || ws.Declares(idTaskB, "-L 3000") {
+	if !Declares(ws, idTaskA, "-L 127.0.0.1:3000:127.0.0.1:3000") || Declares(ws, idTaskB, "-L 3000") {
 		t.Error("Declares does not compare by task and identity")
 	}
 }
 
 func TestAddForwardLeavesPolicy(t *testing.T) {
 	ws := &Workspace{Name: "dev", Tasks: []Task{{ID: idTaskA, Resume: ResumeNo, Runner: RunnerAny}}}
-	if _, err := ws.AddForward(idTaskA, "-L 3000"); err != nil {
+	if _, err := AddForward(ws, idTaskA, "-L 3000"); err != nil {
 		t.Fatal(err)
 	}
 	if ws.Tasks[0].Resume != ResumeNo || ws.Tasks[0].Runner != RunnerAny {
@@ -118,14 +118,14 @@ func TestAddForwardLeavesPolicy(t *testing.T) {
 
 func TestRemoveForwardKeepsBlock(t *testing.T) {
 	ws := &Workspace{Name: "dev", Tasks: []Task{{ID: idTaskA, Resume: ResumeFresh, Forwards: []string{"-L 3000"}}}}
-	removed, err := ws.RemoveForward(idTaskA, "-L 127.0.0.1:3000:127.0.0.1:3000")
+	removed, err := RemoveForward(ws, idTaskA, "-L 127.0.0.1:3000:127.0.0.1:3000")
 	if err != nil || !removed {
 		t.Fatalf("RemoveForward = %v, %v", removed, err)
 	}
 	if len(ws.Tasks) != 1 || len(ws.Tasks[0].Forwards) != 0 || ws.Tasks[0].Resume != ResumeFresh {
 		t.Errorf("Tasks = %+v, want the block kept with no forwards", ws.Tasks)
 	}
-	if removed, _ := ws.RemoveForward(idTaskA, "-L 3000"); removed {
+	if removed, _ := RemoveForward(ws, idTaskA, "-L 3000"); removed {
 		t.Error("second RemoveForward reported a removal")
 	}
 }

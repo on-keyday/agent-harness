@@ -60,22 +60,13 @@ func (k ForwardKey) Value() (string, error) {
 	return v, nil
 }
 
-func (ws *Workspace) task(taskID string) *Task {
-	for i := range ws.Tasks {
-		if ws.Tasks[i].ID == taskID {
-			return &ws.Tasks[i]
-		}
-	}
-	return nil
-}
-
 // Declares reports whether the task's block declares this forward.
-func (ws *Workspace) Declares(taskID, value string) bool {
+func Declares(ws *Workspace, taskID, value string) bool {
 	k, err := ForwardIdentity(value)
 	if err != nil {
 		return false
 	}
-	t := ws.task(taskID)
+	t := ws.TaskByID(taskID)
 	return t != nil && declaresKey(t.Forwards, k)
 }
 
@@ -91,12 +82,12 @@ func declaresKey(values []string, k ForwardKey) bool {
 // AddForward declares value for the task, creating its block with the policy a
 // save gives a first-time block. An identical forward already declared is not
 // added twice. The value is written as given.
-func (ws *Workspace) AddForward(taskID, value string) (bool, error) {
+func AddForward(ws *Workspace, taskID, value string) (bool, error) {
 	k, err := ForwardIdentity(value)
 	if err != nil {
 		return false, err
 	}
-	t := ws.task(taskID)
+	t := ws.TaskByID(taskID)
 	if t == nil {
 		ws.Tasks = append(ws.Tasks, Task{ID: taskID, Resume: ResumeContinue, Runner: RunnerAssigned})
 		t = &ws.Tasks[len(ws.Tasks)-1]
@@ -111,12 +102,12 @@ func (ws *Workspace) AddForward(taskID, value string) (bool, error) {
 // RemoveForward drops every declaration of value from the task's block. The
 // block stays even when no forward is left: its resume/runner are a separate
 // statement about the task.
-func (ws *Workspace) RemoveForward(taskID, value string) (bool, error) {
+func RemoveForward(ws *Workspace, taskID, value string) (bool, error) {
 	k, err := ForwardIdentity(value)
 	if err != nil {
 		return false, err
 	}
-	t := ws.task(taskID)
+	t := ws.TaskByID(taskID)
 	if t == nil {
 		return false, nil
 	}

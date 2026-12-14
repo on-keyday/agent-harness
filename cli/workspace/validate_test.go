@@ -51,7 +51,7 @@ func TestValidateRejectsBadValues(t *testing.T) {
 			t.Fatalf("%s: Parse: %v", name, err)
 		}
 		ws, _ := f.Workspace("w")
-		if err := ws.Validate(); err == nil {
+		if err := Validate(ws); err == nil {
 			t.Errorf("%s: Validate succeeded, want an error", name)
 		}
 	}
@@ -64,7 +64,7 @@ func TestValidateAcceptsTheSampleFile(t *testing.T) {
 	}
 	for _, n := range f.Names() {
 		ws, _ := f.Workspace(n)
-		if err := ws.Validate(); err != nil {
+		if err := Validate(ws); err != nil {
 			t.Errorf("workspace %s: %v", n, err)
 		}
 	}
@@ -81,7 +81,7 @@ func TestValidateAcceptsEmptyGridValue(t *testing.T) {
 	if !ws.GridSet {
 		t.Fatal("`grid =` must set GridSet")
 	}
-	if err := ws.Validate(); err != nil {
+	if err := Validate(ws); err != nil {
 		t.Errorf("Validate: %v", err)
 	}
 }
@@ -112,7 +112,7 @@ func TestValidateSSHGateway(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := &Workspace{Name: "w", SSHGateway: tc.val, SSHGatewaySet: tc.set}
-			err := w.Validate()
+			err := Validate(w)
 			if tc.wantErr && err == nil {
 				t.Fatalf("Validate(%q) = nil, want an error", tc.val)
 			}
