@@ -76,7 +76,7 @@ decide, write down, in one place the deciding agent reads:
 
 ```bash
 harness-cli issue decide --proposal N --text "$TEXT" \
-  --deadline 3h --deliver commit \
+  --deadline 3h --deliver commit --caps issue_edit \
   --agent-arg --permission-mode --agent-arg auto \
   --task <an ended task of yours> <issue-id>
 ```
@@ -89,6 +89,11 @@ agent needs its own equivalent, passed the same way.)
   unfinished: the close reason follows how the run ended, not whether the work
   did. `--deliver commit` makes a worktree left dirty close it `unfinished`
   instead. Research or an audit can take `--deliver none` and a short deadline.
+- **`--caps` names what the worker holds, and naming none grants none.** A decision
+  replaces the task's earlier authority, so a worker started without `--caps`
+  cannot do the third ending in item 8 below (it cannot file a new issue). Give it
+  `issue_edit`, and no more than the work needs; what you grant is bounded by what
+  you hold.
 - **Reuse an ended task id** with `--task` instead of creating one per issue.
   Without `spawn` it is the only form open to you anyway. Add
   `--resume-conversation` only to continue the SAME issue (a pause, a send-back);
