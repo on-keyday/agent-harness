@@ -51,6 +51,7 @@ class LandTest(unittest.TestCase):
                                                 "LAND_WASM_CMD": "true",
                                                 "LAND_WHOAMI_CMD": "false",
                                                 "LAND_RUNNERS_CMD": "false",
+                                                "LAND_BINCMP": "off",
                                                 "LAND_BUILD_CMD": "sh -c 'touch built'"})
         self.env.start()
 
@@ -253,6 +254,66 @@ class LandTest(unittest.TestCase):
             rc, out, err = self.run_land()
         self.assertEqual(rc, 0, err)
         self.assertIn("running runners: not checked (harness-cli ls:", out)
+
+
+    # --- binary comparison -------------------------------------------------
+
+    def land_comparing(self, hashes: dict, rev: str, goos: str = "") -> str:
+        """Land with the server reporting `rev`; build_hash answers from `hashes[rev or 'head']`."""
+        def fake(root, r, cmd, g):
+            if r == self.head_for_fake:
+                return hashes["head"]
+            return hashes["old"]
+        deps = {"harness-server": {"example.com/m/server"}, "agent-runner": set(), "harness-webui-wasm": set()}
+        self.head_for_fake = self.head
+        with self.server_says(rev), mock.patch.dict(os.environ, {"LAND_BINCMP": ""}), \
+                mock.patch.object(land, "build_hash", side_effect=fake), \
+                mock.patch.object(land, "go_deps", side_effect=lambda r, c, e=None: deps[c]):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        return "\n".join(l for l in out.splitlines() if "running server" in l)
+
+    def test_identical_binaries_say_a_restart_changes_nothing_even_when_a_package_changed(self) -> None:
+        base = g(self.main, "rev-parse", "HEAD")
+        line = self.land_comparing({"old": "aa", "head": "aa"}, base)
+        self.assertIn("IDENTICAL", line)
+        self.assertNotIn("restart it", line)
+
+    def test_different_binaries_say_so_and_still_give_the_package_reason(self) -> None:
+        base = g(self.main, "rev-parse", "HEAD")
+        line = self.land_comparing({"old": "aa", "head": "bb"}, base)
+        self.assertIn("binary differs: restart it to run this landing (a package it builds changed", line)
+
+    def test_a_failed_build_is_named_and_the_package_verdict_stays(self) -> None:
+        base = g(self.main, "rev-parse", "HEAD")
+        deps = {"harness-server": {"example.com/m/server"}, "agent-runner": set(), "harness-webui-wasm": set()}
+        with self.server_says(base), mock.patch.dict(os.environ, {"LAND_BINCMP": ""}), \
+                mock.patch.object(land, "build_hash", side_effect=land.LandError("go build x: boom")), \
+                mock.patch.object(land, "go_deps", side_effect=lambda r, c, e=None: deps[c]):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        line = "\n".join(l for l in out.splitlines() if "running server" in l)
+        self.assertIn("[binary not compared (go build x: boom)]", line)
+        self.assertIn("restart it to run this landing", line)
+
+    def test_a_server_already_at_head_builds_nothing(self) -> None:
+        with mock.patch.dict(os.environ, {"LAND_BINCMP": ""}), \
+                mock.patch.object(land, "build_hash", side_effect=AssertionError("built")):
+            line = self.land_with_server(self.head)
+        self.assertIn("this landing", line)
+
+    def test_build_hash_is_real_and_cleans_up_its_worktree(self) -> None:
+        (self.wt / "cmd" / "x").mkdir(parents=True)
+        (self.wt / "cmd" / "x" / "main.go").write_text("package main\nfunc main() {}\n")
+        g(self.wt, "add", "cmd/x/main.go"); g(self.wt, "commit", "-q", "-m", "x")
+        rev = g(self.wt, "rev-parse", "HEAD")
+        land._HASHES.clear()
+        h1 = land.build_hash(self.wt, rev, "x", "")
+        self.assertEqual(len(h1), 64)
+        self.assertEqual(h1, land.build_hash(self.wt, rev, "x", ""))
+        self.assertNotIn("land-bincmp", g(self.wt, "worktree", "list"))
+        with self.assertRaises(land.LandError):
+            land.build_hash(self.wt, rev, "nope", "")
 
 
 class RestartHintsTest(unittest.TestCase):

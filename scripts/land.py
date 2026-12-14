@@ -30,7 +30,12 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    already at it, past it, or N commits behind with whether a package it
    builds changed since. The restart verdict of step 6 is about this landing's
    paths; this one is about what the server runs now. A failed query is
-   printed as not checked, never as a verdict. The same line is printed for
+   printed as not checked, never as a verdict. When the server or runner runs
+   an older revision, both it and the landed head are BUILT with the same
+   flags and their hashes compared: identical bytes mean a restart changes
+   nothing, a difference means it would run this landing. That is a
+   measurement; the package-level verdict of step 6 is only a reason. LAND_BINCMP=off
+   disables the builds (tests). The same line is printed for
    each runner (`harness-cli ls --json`, build_revision): a runner restart
    kills the agents it hosts, so which runners are behind is worth reading
    before deciding. Without runner_view the list is empty and is reported as
@@ -49,9 +54,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import hashlib
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -189,8 +196,49 @@ def query_server(main: Path) -> tuple[str, bool] | str:
     return str(d.get("server_revision", "")), bool(d.get("server_dirty", False))
 
 
+_HASHES: dict[tuple[str, str, str, str], str] = {}
+
+# Flags that leave out everything but the source: no VCS stamp, no build id, no
+# local paths. The running binary was built with make build's revision stamp, so
+# it is never compared; both sides here are built the same way from source.
+_BUILD_FLAGS = ["-trimpath", "-buildvcs=false", "-ldflags=-buildid="]
+
+
+def build_hash(root: Path, rev: str, cmd: str, goos: str) -> str:
+    """sha256 of ./cmd/<cmd> built from rev's tree (GOOS=goos when given); raises LandError."""
+    key = (str(root), rev, cmd, goos)
+    if key in _HASHES:
+        return _HASHES[key]
+    with tempfile.TemporaryDirectory(prefix="land-bincmp-") as td:
+        src, out = Path(td) / "src", Path(td) / "bin"
+        git(root, "worktree", "add", "-q", "--detach", str(src), rev)
+        try:
+            env = {**os.environ, **({"GOOS": goos} if goos else {})}
+            p = subprocess.run(["go", "build", *_BUILD_FLAGS, "-o", str(out), f"./cmd/{cmd}"],
+                               cwd=str(src), env=env, capture_output=True, text=True, timeout=900)
+            if p.returncode != 0:
+                raise LandError(f"go build {cmd} at {rev[:12]}: "
+                                f"{(p.stderr.strip() or p.stdout.strip()).splitlines()[-1] if (p.stderr or p.stdout).strip() else 'failed'}")
+            _HASHES[key] = hashlib.sha256(out.read_bytes()).hexdigest()
+        except subprocess.TimeoutExpired:
+            raise LandError(f"go build {cmd} at {rev[:12]}: timed out")
+        finally:
+            subprocess.run(["git", "-C", str(root), "worktree", "remove", "--force", str(src)], capture_output=True)
+    return _HASHES[key]
+
+
+def binary_verdict(root: Path, rev: str, head: str, cmd: str, goos: str) -> str | None:
+    """"identical", "differs", a "not compared (why)" string, or None when disabled."""
+    if os.environ.get("LAND_BINCMP", "") == "off":
+        return None
+    try:
+        return "identical" if build_hash(root, rev, cmd, goos) == build_hash(root, head, cmd, goos) else "differs"
+    except (LandError, OSError) as e:
+        return f"not compared ({e})"
+
+
 def build_note(root: Path, head: str, who: str, rev: str, dirty: bool, part: str, module: str,
-               server_deps: set[str] | None, runner_deps: set[str] | None) -> str:
+               server_deps: set[str] | None, runner_deps: set[str] | None, goos: str = "") -> str:
     """One line: the revision a running `part` ("server" or "runner") reports, and how it stands to head."""
     if not rev:
         return f"land: running {who}: build revision unknown (a build without a stamp)"
@@ -209,14 +257,24 @@ def build_note(root: Path, head: str, who: str, rev: str, dirty: bool, part: str
         return f"land: running {who}: {tag}, neither behind nor past the landed head; compare by hand"
     behind = git(root, "rev-list", "--count", f"{rev}..{head}")
     paths = git(root, "diff", "--name-only", f"{rev}..{head}").splitlines()
+    cmd = "harness-server" if part == "server" else "agent-runner"
+    verdict = binary_verdict(root, rev, head, cmd, goos)
+    if verdict == "identical":
+        return (f"land: running {who}: {tag}, {behind} commit(s) behind: its binary is IDENTICAL to this "
+                "landing's (both built from source with the same flags): a restart changes nothing")
     hints = restart_hints(paths, module, server_deps, runner_deps)
+    note = "" if verdict is None or verdict == "differs" else f" [binary {verdict}]"
     if hints and hints[0].startswith("could not compute"):
-        return f"land: running {who}: {tag}, {behind} commit(s) behind; {hints[0]}"
-    if any(h.startswith(f"restart the {part}") for h in hints):
-        return (f"land: running {who}: {tag}, {behind} commit(s) behind: restart it to run this landing "
-                f"(a package it builds changed since {rev[:12]})")
+        return f"land: running {who}: {tag}, {behind} commit(s) behind; {hints[0]}{note}"
+    differs = "binary differs: " if verdict == "differs" else ""
+    if verdict == "differs" or any(h.startswith(f"restart the {part}") for h in hints):
+        why = (f"a package it builds changed since {rev[:12]}"
+               if any(h.startswith(f"restart the {part}") for h in hints)
+               else "only through files it embeds, e.g. webui/")
+        return (f"land: running {who}: {tag}, {behind} commit(s) behind: {differs}restart it to run this landing "
+                f"({why}){note}")
     return (f"land: running {who}: {tag}, {behind} commit(s) behind: no package it builds changed since, "
-            "so it needs no restart for them")
+            f"so it needs no restart for them{note}")
 
 
 def server_note(root: Path, head: str, asked: tuple[str, bool] | str, module: str,
@@ -227,8 +285,8 @@ def server_note(root: Path, head: str, asked: tuple[str, bool] | str, module: st
     return build_note(root, head, "server", asked[0], asked[1], "server", module, server_deps, runner_deps)
 
 
-def query_runners(main: Path) -> list[tuple[str, str, bool, bool]] | str:
-    """(hostname, revision, dirty, reported) per runner `harness-cli ls --json` lists, or why not.
+def query_runners(main: Path) -> list[tuple[str, str, bool, bool, str]] | str:
+    """(hostname, revision, dirty, reported, goos) per runner `harness-cli ls --json` lists, or why not.
 
     The list is empty without runner_view: the server answers with no runners
     rather than refusing, so an empty list is reported as a gap, not as "none".
@@ -247,21 +305,21 @@ def query_runners(main: Path) -> list[tuple[str, str, bool, bool]] | str:
     if not rs:
         return "no runner listed (runner_view is needed to see them)"
     return [(str(r.get("hostname", "?")), str(r.get("build_revision", "")), bool(r.get("build_dirty", False)),
-             bool(r.get("build_reported", False))) for r in rs]
+             bool(r.get("build_reported", False)), str(r.get("goos", ""))) for r in rs]
 
 
-def runner_notes(root: Path, head: str, asked: list[tuple[str, str, bool, bool]] | str, module: str,
+def runner_notes(root: Path, head: str, asked: list[tuple[str, str, bool, bool, str]] | str, module: str,
                  server_deps: set[str] | None, runner_deps: set[str] | None) -> list[str]:
     """One line per runner: its build and how it stands to head."""
     if isinstance(asked, str):
         return [f"land: running runners: not checked ({asked})"]
     out = []
-    for host, rev, dirty, reported in asked:
+    for host, rev, dirty, reported, goos in asked:
         who = f"runner {host}"
         if not reported:
             out.append(f"land: running {who}: does not report a build (older than the build report)")
         else:
-            out.append(build_note(root, head, who, rev, dirty, "runner", module, server_deps, runner_deps))
+            out.append(build_note(root, head, who, rev, dirty, "runner", module, server_deps, runner_deps, goos))
     return out
 
 
