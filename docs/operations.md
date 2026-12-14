@@ -172,7 +172,8 @@ each root its own:
 - Keep the file at `<home>/.config/harness/roots/<slot>.json`, beside
   `runner-key`: the same rule on every OS (the home directory, not
   `XDG_CONFIG_HOME` or `%APPDATA%`), one file per slot.
-- A worktree root must be the top of a git work tree with a commit. That is
+- A worktree root must be the top of a git work tree, or a bare repository
+  (`git clone --bare`), with a commit. That is
   checked when a task opens, not at startup, so `git init` plus a first commit
   in a root makes it usable without a restart; until then an open there ends
   with `worktree_unavailable` and the reason.

@@ -251,6 +251,7 @@ created on disk; the task record ends failed with that reason. Today the same
 case ends it with `git worktree add`'s own error, or (a root inside another
 repo) does not fail at all. The check runs at every open, not
 once at startup, so a root made a repo later works without a restart.
+A bare repository is accepted too (§9).
 
 The bit is default-off and attenuated like every other; the operator holds
 it. The caps vocabulary gives it `ScopeNone`.
@@ -335,3 +336,22 @@ shipped; none changes a decision of §3.
   whose stored layout would switch the bound task's worktree mode while
   `resume_conversation` is set is skipped as refused, with the reason in its
   history.
+
+## 9. Amendment — a bare repository is a worktree root (2026-12-14)
+
+Changes D12; decided by the operator on issue `64d84d49`.
+
+A worktree root may also be a bare repository (`git clone --bare`) whose HEAD
+is a commit. `git worktree add` serves a bare repository, but the check of
+§5.5a asked `git rev-parse --show-toplevel`, which fails where there is no
+work tree, so such a root was refused as "not a git repository".
+
+The check now asks `git rev-parse --is-bare-repository --absolute-git-dir`
+first. For a bare repository the git directory is its top and must equal the
+root: git finds a bare repository from a directory inside it as well, so
+without that comparison `<bare>/refs` would be accepted and given worktrees of
+the enclosing repository, the case D12 refuses for a work tree. A repository
+that is neither bare nor a work tree from where the root is (a work tree's
+`.git` directory) is refused as "not a git work tree or a bare repository".
+A task's worktree is made under `<root>/.harness-worktrees/`, inside the bare
+repository's directory, as under a work tree's top.

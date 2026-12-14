@@ -8,17 +8,31 @@ import (
 )
 
 // worktreeRootProblem says why root cannot give a task a git worktree, or ""
-// when it can: it must be the top of a git work tree whose HEAD is a commit
-// (roots-file spec D12). A root inside another repo would get a worktree of
-// the enclosing repo, and an empty repo fails in `git worktree add`. Asked at
-// every open, never cached, so a root made a repo later works without a
-// restart.
+// when it can: it must be the top of a git work tree, or a bare repository
+// itself, whose HEAD is a commit (roots-file spec D12; bare: its §9). A root
+// inside another repo would get a worktree of the enclosing repo, and an
+// empty repo fails in `git worktree add`. Asked at every open, never cached,
+// so a root made a repo later works without a restart.
+//
+// A bare repo has no work tree, so --show-toplevel fails in it; its top is
+// its git dir. git also finds a bare repo from a directory inside it, which
+// is why the git dir is compared with root rather than the answer trusted.
 func worktreeRootProblem(root string) string {
-	out, err := hostcmd.Command("git", "-C", root, "rev-parse", "--show-toplevel").Output()
+	out, err := hostcmd.Command("git", "-C", root, "rev-parse", "--is-bare-repository", "--absolute-git-dir").Output()
 	if err != nil {
 		return root + " is not a git repository"
 	}
-	top := strings.TrimSpace(string(out))
+	bare, gitDir, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	top := gitDir
+	if bare != "true" {
+		out, err := hostcmd.Command("git", "-C", root, "rev-parse", "--show-toplevel").Output()
+		if err != nil {
+			// Inside a work tree's .git directory: a repository, but no
+			// work tree to make worktrees of.
+			return root + " is not a git work tree or a bare repository"
+		}
+		top = strings.TrimSpace(string(out))
+	}
 	if !samePath(top, root) {
 		return root + " is inside the git repository " + top + ", not its top"
 	}

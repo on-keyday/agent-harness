@@ -42,6 +42,50 @@ func TestWorktreeRootProblem(t *testing.T) {
 	if p := worktreeRootProblem(sub); !strings.Contains(p, "not its top") {
 		t.Fatalf("subdirectory of a repo: %q", p)
 	}
+	if p := worktreeRootProblem(filepath.Join(plain, ".git")); !strings.Contains(p, "not a git work tree or a bare repository") {
+		t.Fatalf("a work tree's .git directory: %q", p)
+	}
+
+	// A bare repo has no work tree, so --show-toplevel fails in it; it is
+	// still a repo `git worktree add` serves.
+	bare := filepath.Join(t.TempDir(), "bare.git")
+	gitRun(t, filepath.Dir(bare), "clone", "-q", "--bare", plain, bare)
+	if p := worktreeRootProblem(bare); p != "" {
+		t.Fatalf("bare repo with a commit: %q", p)
+	}
+	// git finds a bare repo from a directory inside it too.
+	if p := worktreeRootProblem(filepath.Join(bare, "refs")); !strings.Contains(p, "not its top") {
+		t.Fatalf("subdirectory of a bare repo: %q", p)
+	}
+	emptyBare := filepath.Join(t.TempDir(), "empty.git")
+	gitRun(t, filepath.Dir(emptyBare), "init", "-q", "--bare", "-b", "main", emptyBare)
+	if p := worktreeRootProblem(emptyBare); !strings.Contains(p, "no commit") {
+		t.Fatalf("bare repo without a commit: %q", p)
+	}
+}
+
+func TestOpenExecOnBareRepoRoot(t *testing.T) {
+	bare := filepath.Join(t.TempDir(), "bare.git")
+	gitRun(t, filepath.Dir(bare), "clone", "-q", "--bare", newTestRepo(t), bare)
+	s := &Session{Roots: []Root{{Path: bare, Worktree: true, Inject: true}}}
+	ms, _ := openOn(t, s, bare, nil)
+	var started string
+	for _, raw := range ms.sent {
+		msg := decodeRunnerMsg(t, raw)
+		switch msg.Kind {
+		case protocol.RunnerMessageType_TaskStarted:
+			started = string(msg.TaskStarted().WorktreeDir)
+		case protocol.RunnerMessageType_TaskFinished:
+			// The agent's own exit through the test's no-op stream is not
+			// this test's; only a refusal of the root is.
+			if em := msg.TaskFinished().ErrorMessage; bytes.Contains(em, []byte("worktree")) {
+				t.Fatalf("open on a bare repo root ended with %q", em)
+			}
+		}
+	}
+	if want := filepath.Join(bare, ".harness-worktrees"); filepath.Dir(started) != want {
+		t.Fatalf("TaskStarted dir = %q, want one under %s", started, want)
+	}
 }
 
 func TestModeForFallsBackToRoot(t *testing.T) {
