@@ -10,7 +10,7 @@ import (
 
 // Spool is a temp file that is gone once closed. It lives under the user
 // cache dir, not the temp dir, which can be tmpfs (RAM); off Windows it is
-// unlinked at once, so a runner that dies mid-transfer leaves nothing behind.
+// unlinked at once, so a helper that dies mid-transfer leaves nothing behind.
 type Spool struct{ *os.File }
 
 // NewSpool creates an empty Spool.

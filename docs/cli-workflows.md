@@ -319,8 +319,11 @@ bin/harness-cli record on|off <task-id>
 # runner host's PATH (Windows does not ship it). A runner profile names its
 # store with --agent-transcript-store (preset key transcriptStore); a store that
 # cannot be read is named on a `note:` line rather than listed as empty. These
-# are the agents' private on-disk formats: when an agent changes one, the runner
-# needs a matching update. Gate: transcript_read. exec_view is not enough, since
+# are the agents' private on-disk formats, read by the transcript helper
+# bin/harness-transcript, which the runner starts per request (`make build`
+# writes it; --transcript-helper names another): when an agent changes one, the
+# helper needs a matching update, and a rebuilt helper is used from the next
+# request on with no runner restart. Gate: transcript_read. exec_view is not enough, since
 # a transcript holds what never reached a screen. A row marked `shared` was
 # recorded in the repo itself (a --no-worktree task, where other tasks' and
 # the operator's sessions also land) and needs exec_run on the task as well.

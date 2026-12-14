@@ -1,0 +1,124 @@
+// Package transcriptproto is the protocol between agent-runner and the
+// transcript helper (cmd/harness-transcript), the process that knows each
+// agent's transcript store.
+//
+// The split follows the stream adapter's (runner/streamagent): what an agent
+// stores and in which format stops at the helper, so a store's format can
+// change, or a store be added, by replacing the helper — which the runner
+// starts afresh for every request — without rebuilding or restarting the
+// runner and the agents it carries. The runner keeps what is about the
+// request and the task: checking the request, the task's directory, which
+// stores its profiles name, and the wire answer
+// (docs/superpowers/specs/2026-11-14-pillar-b-transcripts-design.md, the
+// 2026-12-14 amendment).
+//
+// One exchange per process:
+//
+//	stdin   one Request, as one JSON line
+//	stdout  one Response, as one JSON line; after a `get` answered `ok`,
+//	        exactly Response.Size bytes of the file (or of the session's tar)
+//	stderr  diagnostics for a human; the runner quotes its tail when the
+//	        helper fails before answering
+//
+// The body after a get is raw bytes, not JSON: a transcript can be hundreds of
+// MiB, and the runner relays it unchanged to the wire, which carries it raw
+// after a TranscriptResult header in the same way.
+//
+// The vocabulary is neutral: kinds are names ("claude", "codex", ...) the
+// runner reads from its profiles and passes through without knowing them,
+// and statuses are strings the runner maps to its wire enum.
+package transcriptproto
+
+// Version is in every Request and Response. A helper answers a request of
+// another version with StatusBadRequest; the runner refuses a response of
+// another version. Bump it when an existing field changes meaning; a field
+// whose absence an old reader can safely ignore does not need a bump.
+const Version = 1
+
+// Op is what a Request asks.
+type Op string
+
+const (
+	// OpKinds lists the store kinds the helper knows (Response.Kinds). The
+	// runner asks it once at startup, to warn about a profile naming a kind
+	// no store answers to.
+	OpKinds Op = "kinds"
+	// OpSessions lists the sessions recorded in Dir (Response.Sessions).
+	OpSessions Op = "sessions"
+	// OpFiles lists the files of session Session in Dir (Response.Files).
+	OpFiles Op = "files"
+	// OpGet sends file File of session Session in Dir, or with File empty the
+	// whole session as a tar; Response.Size bytes follow the response line.
+	OpGet Op = "get"
+)
+
+// Store is one store the request may read: a kind a runner profile names,
+// and the binaries of every profile naming it, in profile order. A store
+// read through its agent's own CLI runs the one that is that CLI, so the
+// transcript is read by the version that wrote it; the others ignore Bins.
+type Store struct {
+	Kind string   `json:"kind"`
+	Bins []string `json:"bins,omitempty"`
+}
+
+// Request is the one line the runner writes.
+type Request struct {
+	V       int     `json:"v"`
+	Op      Op      `json:"op"`
+	Dir     string  `json:"dir,omitempty"`
+	Session string  `json:"session,omitempty"`
+	File    string  `json:"file,omitempty"`
+	Stores  []Store `json:"stores,omitempty"`
+}
+
+// Status is a Response's outcome.
+type Status string
+
+const (
+	StatusOK            Status = "ok"
+	StatusNoSuchSession Status = "no_such_session"
+	StatusNoSuchFile    Status = "no_such_file"
+	// StatusStoreError: no store could be read; Message says why.
+	StatusStoreError Status = "store_error"
+	// StatusNoStore: no kind in Request.Stores is one the helper knows.
+	StatusNoStore Status = "no_store"
+	// StatusBadRequest: the request was not this protocol (another version,
+	// an unknown op, not JSON).
+	StatusBadRequest Status = "bad_request"
+)
+
+// Session is one row of a sessions answer. Times are Unix nanoseconds of the
+// store's time; a store that keeps no creation time sends the zero time's
+// (time.Time{}.UnixNano()), so the runner passes on exactly what the store
+// said.
+type Session struct {
+	Agent     string `json:"agent"`
+	ID        string `json:"id"`
+	CreatedNs int64  `json:"created_ns"`
+	UpdatedNs int64  `json:"updated_ns"`
+	Size      int64  `json:"size"`
+	SizeKnown bool   `json:"size_known"`
+}
+
+// File is one row of a files answer.
+type File struct {
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	SizeKnown bool   `json:"size_known"`
+}
+
+// Response is the line the helper writes.
+type Response struct {
+	V        int       `json:"v"`
+	Status   Status    `json:"status"`
+	Message  string    `json:"message,omitempty"`
+	Kinds    []string  `json:"kinds,omitempty"`
+	Sessions []Session `json:"sessions,omitempty"`
+	Files    []File    `json:"files,omitempty"`
+	// Size is, for a get answered ok, the number of bytes after the line.
+	Size int64 `json:"size,omitempty"`
+}
+
+// MaxLine bounds one JSON line in either direction. A sessions answer is the
+// long one; at about 200 bytes a row this is some 300 000 sessions.
+const MaxLine = 64 << 20

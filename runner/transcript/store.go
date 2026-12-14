@@ -7,6 +7,12 @@
 // method that names a session re-checks that, and a file is opened only by a
 // name the session's own listing produced, so no path from a caller is ever
 // opened.
+//
+// This package is the transcript helper's (cmd/harness-transcript, through
+// Serve), not agent-runner's: the runner starts the helper per request and
+// relays its answer (runner/transcriptproto), so a store's format can change
+// by replacing the helper while the runner and its agents keep running.
+// TestAgentRunnerDoesNotBuildTheStores keeps agent-runner from building it.
 package transcript
 
 import (

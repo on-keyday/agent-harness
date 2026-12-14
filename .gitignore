@@ -21,6 +21,7 @@ bin/
 /harness-server
 /harness-tui
 /harness-stream-adapter
+/harness-transcript
 /harness-webui-wasm
 /sandbox-connect-proxy
 scripts/.venv/
@@ -59,6 +60,7 @@ go.work.sum
 /harness-server
 /harness-tui
 /harness-stream-adapter
+/harness-transcript
 /sandbox-connect-proxy
 
 # examples/memory-viewer writes the reader's whole auto-memory corpus verbatim

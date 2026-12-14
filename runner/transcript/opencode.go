@@ -31,7 +31,7 @@ const opencodeListMax = "2147483647"
 // lists the project's sessions with the directory each ran in; `session export
 // <id>` writes one session as JSON. Both pass --standalone: without it
 // opencode 2.x starts (or joins) a per-user background service, which the
-// runner would leave running with the runner's own environment.
+// helper would leave running with the runner's own environment.
 //
 // bin is the opencode the agent runs (New's agentBin), so the transcript is
 // read by the same version that wrote it — the CLI changed under the store

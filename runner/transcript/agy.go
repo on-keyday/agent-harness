@@ -33,9 +33,9 @@ const agyIndexTimeout = 30 * time.Second
 // and the conversation→workspace index conversation_summaries.db (B-F10).
 //
 // What this knows about agy's layout — those names, the table and its
-// columns — is agy's private format. When agy changes it the runner needs a
-// matching change, so a store that exists but no longer reads as expected is
-// an error naming what is missing, never an empty list.
+// columns — is agy's private format. When agy changes it the transcript
+// helper needs a matching change, so a store that exists but no longer reads
+// as expected is an error naming what is missing, never an empty list.
 type agyStore struct{ root string }
 
 func newAgy(getenv func(string) string) (Store, error) {
@@ -69,7 +69,7 @@ func (s *agyStore) index() ([]agyRow, error) {
 	}
 	index := filepath.Join(s.root, "conversation_summaries.db")
 	if _, err := os.Stat(index); err != nil {
-		return nil, fmt.Errorf("%s: %v (agy's layout differs from what this runner reads)", index, err)
+		return nil, fmt.Errorf("%s: %v (agy's layout differs from what this transcript helper reads)", index, err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agyIndexTimeout)
 	defer cancel()

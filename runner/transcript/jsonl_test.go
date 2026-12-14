@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/on-keyday/agent-harness/runner/claudedir"
 )
 
 func write(t *testing.T, path, body string) {
@@ -48,7 +50,7 @@ func TestClaudeSessionsMatchRecordedCwd(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/repo/.harness-worktrees/aaaa"
 	other := "/w/repo/.harness-worktrees/aaab"
-	proj := filepath.Join(root, "projects", ClaudeProjectDirName(dir))
+	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	line := func(cwd, id string) string {
 		return `{"type":"user","cwd":"` + cwd + `","sessionId":"` + id + `","timestamp":"2026-11-14T01:02:03.000Z"}` + "\n"
 	}
@@ -83,9 +85,9 @@ func TestClaudeTruncatedNameIsCheckedInside(t *testing.T) {
 	root := t.TempDir()
 	long := "/" + strings.Repeat("x", 220) + "/.harness-worktrees/aaaa"
 	longOther := "/" + strings.Repeat("x", 220) + "/.harness-worktrees/bbbb"
-	enc := ClaudeProjectDirName(long)
-	write(t, filepath.Join(root, "projects", enc[:ClaudeProjectDirNameLimit]+"-h1", "mine.jsonl"), `{"cwd":"`+long+`"}`+"\n")
-	write(t, filepath.Join(root, "projects", enc[:ClaudeProjectDirNameLimit]+"-h2", "theirs.jsonl"), `{"cwd":"`+longOther+`"}`+"\n")
+	enc := claudedir.ProjectDirName(long)
+	write(t, filepath.Join(root, "projects", enc[:claudedir.ProjectDirNameLimit]+"-h1", "mine.jsonl"), `{"cwd":"`+long+`"}`+"\n")
+	write(t, filepath.Join(root, "projects", enc[:claudedir.ProjectDirNameLimit]+"-h2", "theirs.jsonl"), `{"cwd":"`+longOther+`"}`+"\n")
 	st, _ := New("claude", env(map[string]string{"CLAUDE_CONFIG_DIR": root}), "")
 	ss, err := st.Sessions(long)
 	if err != nil {
@@ -101,7 +103,7 @@ func TestClaudeTruncatedNameIsCheckedInside(t *testing.T) {
 func TestClaudeFilesIncludeSubagentsAndToolResults(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/cccc"
-	proj := filepath.Join(root, "projects", ClaudeProjectDirName(dir))
+	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	write(t, filepath.Join(proj, "s1.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
 	write(t, filepath.Join(proj, "s1", "subagents", "a.jsonl"), "{}\n")
 	write(t, filepath.Join(proj, "s1", "tool-results", "t.txt"), "out")
@@ -183,7 +185,7 @@ func TestPiSessionDirFromAgentDir(t *testing.T) {
 func TestOpenRefusesNamesNotListed(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/gggg"
-	proj := filepath.Join(root, "projects", ClaudeProjectDirName(dir))
+	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	write(t, filepath.Join(proj, "s1.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
 	write(t, filepath.Join(proj, "s2.jsonl"), `{"cwd":"/elsewhere"}`+"\n")
 	write(t, filepath.Join(root, "secret.txt"), "no")
@@ -215,7 +217,7 @@ func TestOpenRefusesNamesNotListed(t *testing.T) {
 func TestOpenWhileWritten(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/hhhh"
-	proj := filepath.Join(root, "projects", ClaudeProjectDirName(dir))
+	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	path := filepath.Join(proj, "s1.jsonl")
 	first := `{"cwd":"` + dir + `"}` + "\n"
 	write(t, path, first)

@@ -321,6 +321,21 @@ class ExpandAgentsPresetTest(unittest.TestCase):
         with self.assertRaises(AgentsPresetError):
             expand_agents_preset("claude", ["--agent-transcript-store", "claude"])
 
+    # The stores are read by the transcript helper, one per runner: emitted
+    # once, beside the runner this module ships with, when any preset of the
+    # slot names a store — and not for a slot of shells, which has none.
+    def test_transcript_helper_reaches_the_runner(self) -> None:
+        out = expand_agents_preset("bash,claude,codex", [])
+        self.assertEqual(out.count("--transcript-helper"), 1)
+        helper = Path(out[out.index("--transcript-helper") + 1])
+        self.assertEqual(helper.stem, "harness-transcript")
+        self.assertEqual(helper.parent, Path(agent_presets._STREAM_ADAPTER).parent)
+        self.assertNotIn("--transcript-helper", expand_agents_preset("bash", []))
+
+    def test_conflict_with_explicit_transcript_helper_rejected(self) -> None:
+        with self.assertRaises(AgentsPresetError):
+            expand_agents_preset("claude", ["--transcript-helper", "/opt/mine"])
+
     # How a PTY open hands over the initial prompt reaches the runner for the
     # default profile (a flag) and for an extra one (the JSON key), and every
     # preset states it, so agent_profiles_json cannot KeyError on one.

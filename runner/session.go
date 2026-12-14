@@ -349,10 +349,15 @@ type Session struct {
 	rootsState   *RootsState
 	AllowedRoots []string // absolute paths this runner is allowed to serve
 
-	// transcriptEnv is the environment the agents' transcript stores are
-	// resolved through (pillar B, B-D5); nil means this process's, which the
-	// agents it starts inherit. A test points the stores at temp dirs.
-	transcriptEnv func(string) string
+	// TranscriptHelper is --transcript-helper: the binary that reads the
+	// agents' transcript stores (cmd/harness-transcript), resolved per
+	// request by ResolveTranscriptHelper; "" runs the one beside this
+	// agent-runner.
+	TranscriptHelper string
+	// transcriptEnv is the transcript helper's environment, which the stores
+	// are resolved through (pillar B, B-D5); nil means this process's, which
+	// the agents it starts inherit. A test points the stores at temp dirs.
+	transcriptEnv []string
 
 	// HostLog reads this runner's process log for RunnerRequestType_HostLog (pillar C).
 	HostLog *hostlog.Reader

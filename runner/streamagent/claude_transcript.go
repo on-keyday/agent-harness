@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/on-keyday/agent-harness/runner/agentlog"
-	"github.com/on-keyday/agent-harness/runner/transcript"
+	"github.com/on-keyday/agent-harness/runner/claudedir"
 )
 
 // Transcript replay: a resumed session shows the operator the conversation the
@@ -41,16 +41,17 @@ type transcriptReplay struct {
 }
 
 // claudeConfigDir, encodeProjectDirName and projectDirNameLimit are claude's
-// storage rules, kept once in runner/transcript (pillar B reads the same
-// store). getenv is the agent's environment, which is the adapter's own.
+// storage rules, kept once in runner/claudedir (pillar B's transcript store
+// reads the same store). getenv is the agent's environment, which is the
+// adapter's own.
 var (
-	claudeConfigDir      = transcript.ClaudeConfigDir
-	encodeProjectDirName = transcript.ClaudeProjectDirName
+	claudeConfigDir      = claudedir.ConfigDir
+	encodeProjectDirName = claudedir.ProjectDirName
 )
 
 // projectDirNameLimit: past it claude truncates the name and appends an
 // undocumented hash, so a longer name is matched on this prefix instead.
-const projectDirNameLimit = transcript.ClaudeProjectDirNameLimit
+const projectDirNameLimit = claudedir.ProjectDirNameLimit
 
 // findClaudeTranscript returns the transcript `--continue` resumes in dir: the
 // newest *.jsonl under the project directory claude uses for it. That is the

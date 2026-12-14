@@ -546,7 +546,7 @@ def default_bin_dir() -> Path:
 
 
 def host_binaries(args) -> list[Path]:
-    """The three harness binaries the guest slot needs.
+    """The harness binaries the guest slot needs.
 
     Deliberately built binaries and not a guest-side `go build`: the slot must
     be wire-compatible with the running server, so it ships the same bytes the
@@ -554,7 +554,7 @@ def host_binaries(args) -> list[Path]:
     """
     bindir = Path(args.bin_dir).expanduser() if args.bin_dir else default_bin_dir()
     missing, found = [], []
-    for name in ("agent-runner", "harness-cli", "harness-stream-adapter"):
+    for name in ("agent-runner", "harness-cli", "harness-stream-adapter", "harness-transcript"):
         b = bindir / name
         (found if b.exists() else missing).append(b)
     if missing:
@@ -717,6 +717,8 @@ def runner_flags(args) -> list[str]:
             val = f"{GUEST_BIN}/{args.agent}"
         elif flag == "--agent-stream-adapter" and val:
             val = f"{GUEST_BIN}/harness-stream-adapter"
+        elif flag == "--transcript-helper" and val:
+            val = f"{GUEST_BIN}/harness-transcript"
         out += [flag, val]
     return out
 

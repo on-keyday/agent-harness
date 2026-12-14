@@ -96,6 +96,19 @@ _STREAM_ADAPTER = str(
     _BIN_DIR / ("harness-stream-adapter.exe" if os.name == "nt" else "harness-stream-adapter")
 )
 
+# The transcript helper (`transcript ls/get`), for a slot any of whose presets
+# names a transcriptStore. Unlike the adapter it is one per RUNNER, not per
+# agent: it reads every store the slot's profiles name, so it is emitted once
+# as --transcript-helper rather than carried in each preset. Taken from the
+# same sibling build for the same reason, and a build artifact in the same
+# way: the runner resolves it per request and fails that request, naming
+# `make build`, when it is missing. agent-runner without the flag runs the
+# harness-transcript beside itself, which from bin/ is this same file; the
+# flag is emitted anyway so --dry-run says which helper the slot reads with.
+_TRANSCRIPT_HELPER = str(
+    _BIN_DIR / ("harness-transcript.exe" if os.name == "nt" else "harness-transcript")
+)
+
 # The interactive templates carry {prompt}: a session's initial prompt is the
 # agent's first turn (pillar A spec, A-D3; each form read from the agent's own
 # --help, F18). A positional prompt follows `--` so a prompt starting with a
@@ -112,8 +125,9 @@ _STREAM_ADAPTER = str(
 # terminal once the agent turns bracketed paste on, for an agent whose TUI has
 # no argv form for a first turn, and its interactive templates then hold no
 # {prompt} (runner.InteractivePromptTyped; pillar A spec, A-D3 amendment).
-# transcriptStore names where the agent keeps its transcripts, as
-# runner/transcript knows them (pillar B); "" for a shell. agentArgs is
+# transcriptStore names where the agent keeps its transcripts, as the
+# transcript helper (cmd/harness-transcript) knows them (pillar B); "" for a
+# shell. agentArgs is
 # empty here and set only by the sandbox derivation below. The argv values are the
 # flag-STRING template form ({args}/{prompt} tokens, shlex-split by agent-runner itself for the
 # default profile — see cmd/agent-runner/main.go parseAgentArgsFlag). For
@@ -540,6 +554,7 @@ _CONFLICTING_FLAGS = (
     "--agent-stream-adapter",
     "--agent-transcript-store",
     "--agent-profiles",
+    "--transcript-helper",
 )
 
 
@@ -654,7 +669,9 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     emitted even when the preset's value is the default or empty, so
     ``--dry-run`` states how the prompt is handed over and that the agent has
     no event-stream adapter / no transcript store rather than leaving the
-    reader to infer it from an absent flag. ``--agent-args`` is
+    reader to infer it from an absent flag. ``--transcript-helper`` (one per
+    runner, not per preset) is emitted when any named preset has a
+    transcriptStore. ``--agent-args`` is
     emitted only when the default preset carries agentArgs (a sandbox-*
     preset), because emitting it empty would collide with a caller's own.
 
@@ -671,7 +688,7 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     --agent-resume-oneshot-argv/--agent-interactive-argv/
     --agent-resume-interactive-argv/--agent-interactive-prompt/
     --agent-stream-adapter/--agent-transcript-store/
-    --agent-profiles, this raises
+    --agent-profiles/--transcript-helper, this raises
     AgentsPresetError instead of silently overriding or merging. --agents is
     an all-or-nothing shortcut for the known presets; use the explicit
     per-flag form instead of mixing it with --agents in the same invocation.
@@ -740,6 +757,8 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     extra_names = names[1:]
     if extra_names:
         out += ["--agent-profiles", agent_profiles_json(extra_names)]
+    if any(KNOWN_AGENT_PRESETS[n]["transcriptStore"] for n in names):
+        out += ["--transcript-helper", _TRANSCRIPT_HELPER]
 
     return out
 

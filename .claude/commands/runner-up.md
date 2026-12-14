@@ -1,6 +1,6 @@
 ---
 description: Spawn an agent-runner slot via scripts/runner.sh up (auto-resolves server-cid from env). `persist` keyword routes via runner-autostart.py register for boot/login persistence.
-argument-hint: "<tag> [persist] [roots=PATH,PATH | roots-file=PATH] [no-worktree] [agent-bin=PATH] [max-tasks=N] [hostname=LABEL] [runner-key-file=PATH] [agent-args=\"...\"] [agent-oneshot-argv=\"...\"] [agent-resume-oneshot-argv=\"...\"] [agent-interactive-argv=\"...\"] [agent-resume-interactive-argv=\"...\"] [agent-interactive-prompt=argv|typed] [agent-stream-adapter=PATH] [agent-transcript-store=NAME] [server-cid=CID]"
+argument-hint: "<tag> [persist] [roots=PATH,PATH | roots-file=PATH] [no-worktree] [agent-bin=PATH] [max-tasks=N] [hostname=LABEL] [runner-key-file=PATH] [agent-args=\"...\"] [agent-oneshot-argv=\"...\"] [agent-resume-oneshot-argv=\"...\"] [agent-interactive-argv=\"...\"] [agent-resume-interactive-argv=\"...\"] [agent-interactive-prompt=argv|typed] [agent-stream-adapter=PATH] [agent-transcript-store=NAME] [transcript-helper=PATH] [server-cid=CID]"
 allowed-tools: Bash
 ---
 
@@ -403,7 +403,8 @@ Arguments: $ARGUMENTS
          [--agent-resume-interactive-argv "<...>"] \
          [--agent-interactive-prompt <argv|typed>] \
          [--agent-stream-adapter <path to bin/harness-stream-adapter>] \
-         [--agent-transcript-store "<claude|codex|pi|agy|opencode|kiro>"]
+         [--agent-transcript-store "<claude|codex|pi|agy|opencode|kiro>"] \
+         [--transcript-helper <path to bin/harness-transcript>]
      ```
 
    - **`persist` in `$ARGUMENTS`** — runner is also registered with the OS login-autostart (Linux systemd user unit / Windows Task Scheduler) so it comes back after reboot / sign-out. Build instead:
@@ -424,7 +425,8 @@ Arguments: $ARGUMENTS
          [--agent-resume-interactive-argv "<...>"] \
          [--agent-interactive-prompt <argv|typed>] \
          [--agent-stream-adapter <path to bin/harness-stream-adapter>] \
-         [--agent-transcript-store "<claude|codex|pi|agy|opencode|kiro>"]
+         [--agent-transcript-store "<claude|codex|pi|agy|opencode|kiro>"] \
+         [--transcript-helper <path to bin/harness-transcript>]
      ```
 
      `--agent-interactive-prompt` says how an interactive open hands the
@@ -436,6 +438,14 @@ Arguments: $ARGUMENTS
      its transcripts, for `transcript ls/get`; empty (a shell) means none.
      `--agents` sets it from `scripts/agent_presets.py`, so passing it
      explicitly alongside `--agents` is refused as a conflict.
+
+     `--transcript-helper` is the binary that reads those stores, one per
+     runner (not per profile); the runner starts it per request. `--agents`
+     emits it pointing at `bin/harness-transcript` beside the `agent-runner`
+     it launches whenever a preset names a store, and conflicts with an
+     explicit one. Without the flag the runner runs the `harness-transcript`
+     beside itself, so a slot replayed from an older argv still reads its
+     transcripts once `make build` has written the helper.
 
      `runner-autostart.py register` writes the autostart entry, then starts the slot immediately by default (same as `--now` semantics), so a single invocation registers + brings it up.
 

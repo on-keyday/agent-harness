@@ -499,3 +499,77 @@ profiles).
 runner does, so runners need no restart. A client built before this change
 does not know these shapes, so after restarting the server, rebuild the CLI
 and TUI. The WebUI's wasm is served by the server.
+
+## Amendment (2026-12-14): the stores run in a helper, not in the runner
+
+**DECIDED (operator, 2026-12-14, issue 5c25c69f, proposal 0):** move the six
+stores out of agent-runner into a separate binary, in the stream adapter's
+shape. Behaviour and wire unchanged. One runner restart on first deployment.
+
+Why: the stores are the agents' private formats (B-F1, B-F8). While they were
+built into agent-runner, a format change or a new store needed a runner rebuild
+and restart, and a restart ends the agents the runner carries. The event-stream
+adapter already keeps vendor specifics out of the runner the same way
+(`cmd/harness-stream-adapter`).
+
+**Split.**
+- **The runner keeps** what concerns the request and the task: the roots gate,
+  the session and file name bounds, the task's directory and whether it is
+  shared (B-D2), which stores the profiles name
+  (`ProfileSet.TranscriptStores`), and the wire answer
+  (`runner/transcript_query.go`, `transcriptAnswer`). The runner no longer has
+  a list of store kinds compiled in.
+- **The helper** (`cmd/harness-transcript`, a thin `main` over
+  `transcript.Serve`) runs everything at the Store level and below: the six
+  stores; which of a profile's binaries the opencode store runs (the profile
+  whose file is opencode itself; formerly `TranscriptAgentBin`); the merge
+  across stores; the first store holding a session; the sized open, the spool
+  and the streamed tar.
+- `TestAgentRunnerDoesNotBuildTheStores` (`runner/transcript/deps_test.go`)
+  fails if agent-runner builds `runner/transcript`. claude's directory rules,
+  which the stream adapter's resume replay also reads, moved to
+  `runner/claudedir`, so agent-runner (which builds `runner/streamagent` for
+  its protocol types) no longer builds the stores through them.
+  `scripts/land.py` decides from the same `go list -deps` which daemons a
+  landing needs restarted. A store change therefore no longer names the
+  runner.
+
+**Protocol** (`runner/transcriptproto`): one process per request. The runner
+writes one JSON request line on stdin: op (`kinds`, `sessions`, `files`, `get`),
+directory, session, file, and the named stores, each a kind and the bins of
+every profile that names it. The helper writes one JSON response line on
+stdout: status, message, and the rows. After a `get` answered `ok`, exactly
+`size` raw bytes follow. Statuses are strings, and the runner maps them to
+`TranscriptStatus`. `no_store` (no named kind is one the helper knows) is
+worded by the runner as before. `bad_request` and any unknown status become
+`internal_error`. A helper that cannot be found, dies before answering, does
+not answer JSON or speaks another version is `store_error`, with the message
+naming the helper and the tail of its stderr. A body that ends short fails the
+transfer, the same way a failing tar did before.
+
+**Path and launch.** The helper path is set the way
+`--agent-stream-adapter` sets the adapter's: a path flag (here the
+runner-wide `--transcript-helper`), resolved by `exec.LookPath` on every
+request, so a rebuilt helper is used from the next request on with no restart.
+agent-runner warns at startup when the helper cannot be resolved, or when a
+profile names a kind the helper does not report (`kinds`). That second check
+replaces the compiled-in kind list. It is set once per runner, not per profile,
+because one helper reads every store. Empty means `harness-transcript` in
+agent-runner's own directory, where `make build` puts both and where the
+runner already finds the harness-cli it gives its agents. A slot restarted by
+replaying an older argv therefore still reads its transcripts.
+`scripts/agent_presets.py` emits the flag when any preset of the slot names a
+store. `scripts/kvm-runner` ships the helper and points the flag at the
+guest's copy. The helper starts through `hostcmd`, so it opens no console
+window on Windows. Its environment is the runner's, unchanged: it is still
+"the agent's environment" (B-D5). A sandboxed profile's sessions are still
+found in the host store (B-F4).
+
+**Tests.** The store tests stay in `runner/transcript`, the helper's package
+(`hostile_unix_test.go` among them). `TestEveryKindConforms` walks `Kinds`
+through `Serve` with a fixture per kind. A kind added to `New` without a
+fixture fails it. The runner's tests run a real helper process: the test
+binary acts as the helper through `TestMain`.
+
+**Not verified:** a Windows runner starting the helper (the `.exe` default
+and `hostcmd`'s flag ran only as builds), as for the rest of pillar B (B-D9).

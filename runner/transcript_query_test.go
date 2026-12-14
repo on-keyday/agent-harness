@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,12 +15,13 @@ import (
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/agent-harness/runner/transcript"
+	"github.com/on-keyday/agent-harness/runner/claudedir"
 	"github.com/on-keyday/objtrsf/trsf"
 )
 
 // transcriptFixture is a runner with a claude and a codex profile whose
-// stores live under temp dirs, and a repo it serves.
+// stores live under temp dirs, and a repo it serves. Its transcript helper is
+// this test binary (TestMain), run with only the environment env holds.
 type transcriptFixture struct {
 	s          *Session
 	repo, task string
@@ -40,9 +42,14 @@ func newTranscriptFixture(t *testing.T) *transcriptFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vars := map[string]string{"CLAUDE_CONFIG_DIR": f.claude, "CODEX_HOME": f.codex}
-	f.s = &Session{Profiles: ps, AllowedRoots: []string{f.repo}, transcriptEnv: func(k string) string { return vars[k] }}
+	f.s = &Session{Profiles: ps, AllowedRoots: []string{f.repo}, TranscriptHelper: selfHelper(t),
+		transcriptEnv: []string{transcriptHelperSelf + "=1", "CLAUDE_CONFIG_DIR=" + f.claude, "CODEX_HOME=" + f.codex}}
 	return f
+}
+
+// setEnv adds k=v to the helper's environment.
+func (f *transcriptFixture) setEnv(k, v string) {
+	f.s.transcriptEnv = append(f.s.transcriptEnv, k+"="+v)
 }
 
 func (f *transcriptFixture) worktree() string {
@@ -61,7 +68,7 @@ func writeFile(t *testing.T, path, body string) {
 
 func (f *transcriptFixture) claudeSession(t *testing.T, dir, id, extra string) {
 	t.Helper()
-	p := filepath.Join(f.claude, "projects", transcript.ClaudeProjectDirName(dir), id+".jsonl")
+	p := filepath.Join(f.claude, "projects", claudedir.ProjectDirName(dir), id+".jsonl")
 	writeFile(t, p, `{"cwd":"`+dir+`","timestamp":"2026-11-14T00:00:00Z"}`+"\n"+extra)
 }
 
@@ -86,7 +93,7 @@ func (f *transcriptFixture) req(op protocol.TranscriptOp, session, file string, 
 func (f *transcriptFixture) answer(t *testing.T, r *protocol.RunnerTranscriptRequest) (protocol.TranscriptResult, []byte) {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := f.s.writeTranscriptAnswer(r, &buf); err != nil {
+	if err := f.s.writeTranscriptAnswer(context.Background(), r, &buf); err != nil {
 		t.Fatal(err)
 	}
 	rd := bytes.NewReader(buf.Bytes())
@@ -163,7 +170,7 @@ func TestTranscriptSharedHiddenWithoutIncludeShared(t *testing.T) {
 func TestTranscriptWholeSessionIsTar(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.claudeSession(t, f.worktree(), "s1", "{}\n")
-	writeFile(t, filepath.Join(f.claude, "projects", transcript.ClaudeProjectDirName(f.worktree()), "s1", "subagents", "a.jsonl"), "sub")
+	writeFile(t, filepath.Join(f.claude, "projects", claudedir.ProjectDirName(f.worktree()), "s1", "subagents", "a.jsonl"), "sub")
 	files, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, "s1", "", false))
 	var listed []string
 	for _, fl := range files.Files().Files {
@@ -240,7 +247,7 @@ func TestTranscriptBounds(t *testing.T) {
 func TestTranscriptStreamsLargeFile(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.claudeSession(t, f.worktree(), "big", "")
-	p := filepath.Join(f.claude, "projects", transcript.ClaudeProjectDirName(f.worktree()), "big.jsonl")
+	p := filepath.Join(f.claude, "projects", claudedir.ProjectDirName(f.worktree()), "big.jsonl")
 	fh, err := os.OpenFile(p, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +261,7 @@ func TestTranscriptStreamsLargeFile(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	var n countWriter
-	if err := f.s.writeTranscriptAnswer(f.req(protocol.TranscriptOp_Get, "big", "big.jsonl", false), &n); err != nil {
+	if err := f.s.writeTranscriptAnswer(context.Background(), f.req(protocol.TranscriptOp_Get, "big", "big.jsonl", false), &n); err != nil {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&after)
@@ -294,7 +301,7 @@ func TestProfileTranscriptStoreFromJSON(t *testing.T) {
 		t.Fatalf("parsed %+v err %v", ps, err)
 	}
 	set, _ := NewProfileSet(AgentProfile{Name: "d", Bin: "x", TranscriptStore: "nope"}, ps)
-	if bad := set.UnrecognisedTranscriptStores(); len(bad) != 1 || !strings.Contains(bad[0], "nope") {
+	if bad := set.UnrecognisedTranscriptStores([]string{"claude", "codex"}); len(bad) != 1 || !strings.Contains(bad[0], "nope") {
 		t.Fatalf("unrecognised %v", bad)
 	}
 }
@@ -305,7 +312,7 @@ func TestProfileTranscriptStoreFromJSON(t *testing.T) {
 func TestTranscriptGetOfAGrowingFileMatchesItsSize(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.claudeSession(t, f.worktree(), "live", "")
-	p := filepath.Join(f.claude, "projects", transcript.ClaudeProjectDirName(f.worktree()), "live.jsonl")
+	p := filepath.Join(f.claude, "projects", claudedir.ProjectDirName(f.worktree()), "live.jsonl")
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
@@ -380,18 +387,18 @@ func TestWholeSessionTarIsStreamedNotStaged(t *testing.T) {
 	tmp := t.TempDir()
 	f := newTranscriptFixture(t)
 	f.claudeSession(t, f.worktree(), "big", "")
-	proj := filepath.Join(f.claude, "projects", transcript.ClaudeProjectDirName(f.worktree()))
+	proj := filepath.Join(f.claude, "projects", claudedir.ProjectDirName(f.worktree()))
 	p := filepath.Join(proj, "big", "tool-results", "huge.txt")
 	writeFile(t, p, "")
 	if err := os.Truncate(p, 64<<20); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TMPDIR", tmp)
+	f.setEnv("TMPDIR", tmp) // the helper's spool falls back to it: its env has no cache dir
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	w := &stagingWriter{t: t, dir: tmp}
-	if err := f.s.writeTranscriptAnswer(f.req(protocol.TranscriptOp_Get, "big", "", false), w); err != nil {
+	if err := f.s.writeTranscriptAnswer(context.Background(), f.req(protocol.TranscriptOp_Get, "big", "", false), w); err != nil {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&after)
@@ -408,7 +415,7 @@ func TestWholeSessionTarIsStreamedNotStaged(t *testing.T) {
 func TestWholeSessionTarSizeMatchesWithLongNames(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.claudeSession(t, f.worktree(), "s1", "x\n")
-	proj := filepath.Join(f.claude, "projects", transcript.ClaudeProjectDirName(f.worktree()))
+	proj := filepath.Join(f.claude, "projects", claudedir.ProjectDirName(f.worktree()))
 	writeFile(t, filepath.Join(proj, "s1", "subagents", strings.Repeat("n", 150)+".jsonl"), "sub")
 	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "", false))
 	if res.Status != protocol.TranscriptStatus_Ok || res.Get() == nil || res.Get().Size != uint64(len(rest)) {
@@ -416,31 +423,27 @@ func TestWholeSessionTarSizeMatchesWithLongNames(t *testing.T) {
 	}
 }
 
-// The opencode store runs the opencode the agent runs: the bin of a profile
-// naming the store whose file is opencode itself. A sandbox wrapper names the
-// same store but is not opencode, so it is never picked.
-func TestTranscriptAgentBinIsTheProfilesOpencode(t *testing.T) {
-	wrapper := AgentProfile{Name: "sandbox-opencode", Bin: "/repo/scripts/sandbox/opencode-in-podman.sh", TranscriptStore: "opencode"}
-	for _, tc := range []struct {
-		name  string
-		extra []AgentProfile
-		want  string
-	}{
-		{"wrapper only", []AgentProfile{wrapper}, ""},
-		{"wrapper first", []AgentProfile{wrapper, {Name: "opencode", Bin: "/home/u/.opencode/bin/opencode", TranscriptStore: "opencode"}}, "/home/u/.opencode/bin/opencode"},
-		{"windows extension", []AgentProfile{{Name: "opencode", Bin: "/w/opencode.exe", TranscriptStore: "opencode"}}, "/w/opencode.exe"},
-		{"opencode without the store", []AgentProfile{{Name: "opencode", Bin: "/b/opencode"}}, ""},
-	} {
-		ps, err := NewProfileSet(AgentProfile{Name: "claude", Bin: "/b/claude", TranscriptStore: "claude"}, tc.extra)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := ps.TranscriptAgentBin("opencode"); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
-		if got := ps.TranscriptAgentBin("claude"); got != "" {
-			t.Errorf("%s: claude's store reads files, so no bin: %q", tc.name, got)
-		}
+// Each store is asked once, with the bin of every profile naming it in
+// profile order: which one a store runs (the opencode store runs the profile
+// whose file is opencode itself, never a sandbox wrapper) is the helper's
+// choice (transcript.agentBin), so the runner hands over all of them.
+func TestTranscriptStoresCarryEveryProfilesBin(t *testing.T) {
+	ps, err := NewProfileSet(AgentProfile{Name: "claude", Bin: "/b/claude", TranscriptStore: "claude"},
+		[]AgentProfile{
+			{Name: "sandbox-opencode", Bin: "/repo/scripts/sandbox/opencode-in-podman.sh", TranscriptStore: "opencode"},
+			{Name: "bash", Bin: "/bin/bash"},
+			{Name: "opencode", Bin: "/home/u/.opencode/bin/opencode", TranscriptStore: "opencode"},
+			{Name: "sandbox-claude", Bin: "/repo/scripts/sandbox/claude-in-podman.sh", TranscriptStore: "claude"},
+			{Name: "typo", Bin: "/b/x", TranscriptStore: "nope"},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(ps.TranscriptStores())
+	want := "[{claude [/b/claude /repo/scripts/sandbox/claude-in-podman.sh]} " +
+		"{opencode [/repo/scripts/sandbox/opencode-in-podman.sh /home/u/.opencode/bin/opencode]} {nope [/b/x]}]"
+	if got != want {
+		t.Fatalf("stores %s\nwant   %s", got, want)
 	}
 }
 
@@ -458,7 +461,7 @@ func TestOpencodeTranscriptRunsTheProfilesBinaryOffPath(t *testing.T) {
 	if err := os.Chmod(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", t.TempDir())
+	// The helper's environment has no PATH at all.
 	ps, err := NewProfileSet(AgentProfile{Name: "sandbox-opencode", Bin: "/x/opencode-in-podman.sh", TranscriptStore: "opencode"},
 		[]AgentProfile{{Name: "opencode", Bin: bin, TranscriptStore: "opencode"}})
 	if err != nil {

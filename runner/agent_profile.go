@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/agent-harness/runner/transcript"
+	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 )
 
 // AgentProfile is one named agent launch profile: a binary plus the argv
@@ -31,10 +32,10 @@ type AgentProfile struct {
 	// the terminal. The one-shot templates always carry it in argv.
 	InteractivePrompt InteractivePrompt
 
-	// TranscriptStore names where this agent keeps its transcripts, as
-	// runner/transcript.New knows them ("claude", "codex", "pi", "agy",
-	// "opencode", "kiro"); "" for an agent with none (a shell). Pillar B lists and
-	// reads them by it.
+	// TranscriptStore names where this agent keeps its transcripts, as the
+	// transcript helper (cmd/harness-transcript) knows them ("claude",
+	// "codex", "pi", "agy", "opencode", "kiro"); "" for an agent with none (a
+	// shell). Pillar B lists and reads them by it.
 	TranscriptStore string
 
 	// StreamAdapter is the binary that runs this agent as an EVENT-STREAM
@@ -269,58 +270,41 @@ func ParseAgentProfilesJSON(s string) ([]AgentProfile, error) {
 }
 
 // UnrecognisedTranscriptStores returns `<name>: "<value>"` for every profile
-// whose TranscriptStore is neither empty nor a kind runner/transcript knows.
-// agent-runner logs these once at startup so a typo is visible rather than
-// silently listing no transcripts.
-func (ps ProfileSet) UnrecognisedTranscriptStores() []string {
-	known := map[string]bool{}
-	for _, k := range transcript.Kinds {
-		known[k] = true
-	}
+// whose TranscriptStore is neither empty nor one of known, the kinds the
+// transcript helper reports (TranscriptHelperKinds). agent-runner logs these
+// once at startup so a typo is visible rather than silently listing no
+// transcripts.
+func (ps ProfileSet) UnrecognisedTranscriptStores(known []string) []string {
 	var out []string
 	for _, p := range ps.profiles {
-		if p.TranscriptStore != "" && !known[p.TranscriptStore] {
+		if p.TranscriptStore != "" && !slices.Contains(known, p.TranscriptStore) {
 			out = append(out, fmt.Sprintf("%s: %q", p.Name, p.TranscriptStore))
 		}
 	}
 	return out
 }
 
-// TranscriptAgentBin returns, for a store read through the agent's own CLI
-// (transcript.CLIName), the Bin of the first profile naming that store whose
-// file is that CLI (modulo a Windows extension) — after ResolveBinPaths, the
-// exact binary that profile's agent runs. "" when none is: a store read from
-// files, or a runner whose only such profile is a wrapper (sandbox-opencode
-// runs opencode-in-podman.sh, which cannot list sessions), and the store then
-// runs the CLI's name from PATH.
-func (ps ProfileSet) TranscriptAgentBin(kind string) string {
-	name := transcript.CLIName(kind)
-	if name == "" {
-		return ""
-	}
+// TranscriptStores returns the distinct store kinds the profiles name, in
+// profile order, each with the Bin of every profile naming it (after
+// ResolveBinPaths, the exact binaries those agents run): several profiles —
+// an agent and its sandboxed variant — share one store, which is asked once.
+// Which of the bins a store runs, if any, is the helper's to decide; so is
+// whether it knows the kind at all.
+func (ps ProfileSet) TranscriptStores() []transcriptproto.Store {
+	var out []transcriptproto.Store
+	at := map[string]int{}
 	for _, p := range ps.profiles {
-		if p.TranscriptStore == kind && protocol.EqualAgentProfileName(filepath.Base(p.Bin), name) {
-			return p.Bin
+		k := p.TranscriptStore
+		if k == "" {
+			continue
 		}
-	}
-	return ""
-}
-
-// TranscriptStores returns the distinct, recognised store kinds of the
-// profiles, in profile order: several profiles (an agent and its sandboxed
-// variant) share one store, which is asked once.
-func (ps ProfileSet) TranscriptStores() []string {
-	known := map[string]bool{}
-	for _, k := range transcript.Kinds {
-		known[k] = true
-	}
-	seen := map[string]bool{}
-	var out []string
-	for _, p := range ps.profiles {
-		if k := p.TranscriptStore; known[k] && !seen[k] {
-			seen[k] = true
-			out = append(out, k)
+		i, ok := at[k]
+		if !ok {
+			i = len(out)
+			at[k] = i
+			out = append(out, transcriptproto.Store{Kind: k})
 		}
+		out[i].Bins = append(out[i].Bins, p.Bin)
 	}
 	return out
 }

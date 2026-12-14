@@ -127,7 +127,7 @@ func TestTranscriptSharedFollowsRequestMode(t *testing.T) {
 	r := f.req(protocol.TranscriptOp_Sessions, "", "", false)
 	r.SetModePresent(true)
 	r.SetNoWorktree(true)
-	res, _ := f.s.transcriptAnswer(r)
+	res, _ := f.s.transcriptAnswer(context.Background(), r)
 	if !strings.Contains(string(res.Message), "shared") {
 		t.Fatalf("a task recorded worktree-less is not answered as shared: %q", res.Message)
 	}

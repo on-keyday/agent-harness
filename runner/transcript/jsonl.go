@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/on-keyday/agent-harness/runner/claudedir"
 )
 
 // lineStore is a store whose sessions are JSON-lines files that record their
@@ -191,41 +193,8 @@ func jsonTime(raw json.RawMessage) time.Time {
 
 // --- claude -----------------------------------------------------------------
 
-// ClaudeProjectDirNameLimit is the length past which claude truncates a
-// project directory name and appends an undocumented hash (B-F2).
-const ClaudeProjectDirNameLimit = 200
-
-// ClaudeProjectDirName is claude's name for a working directory under
-// projects/: every character that is not an ASCII letter or digit becomes '-'.
-// Documented at code.claude.com/docs/en/agent-sdk/sessions.
-func ClaudeProjectDirName(absDir string) string {
-	var b strings.Builder
-	for i := 0; i < len(absDir); i++ {
-		c := absDir[i]
-		if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') {
-			b.WriteByte(c)
-		} else {
-			b.WriteByte('-')
-		}
-	}
-	return b.String()
-}
-
-// ClaudeConfigDir is where claude keeps its state: $CLAUDE_CONFIG_DIR, else
-// ~/.claude.
-func ClaudeConfigDir(getenv func(string) string) (string, error) {
-	if d := getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		return d, nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".claude"), nil
-}
-
 func newClaude(getenv func(string) string) (Store, error) {
-	cfg, err := ClaudeConfigDir(getenv)
+	cfg, err := claudedir.ConfigDir(getenv)
 	if err != nil {
 		return nil, err
 	}
@@ -233,9 +202,9 @@ func newClaude(getenv func(string) string) (Store, error) {
 	return &lineStore{
 		agent: "claude",
 		candidates: func(dir string) ([]string, error) {
-			name := ClaudeProjectDirName(dir)
+			name := claudedir.ProjectDirName(dir)
 			var dirs []string
-			if len(name) <= ClaudeProjectDirNameLimit {
+			if len(name) <= claudedir.ProjectDirNameLimit {
 				dirs = []string{filepath.Join(projects, name)}
 			} else {
 				entries, err := os.ReadDir(projects)
@@ -243,7 +212,7 @@ func newClaude(getenv func(string) string) (Store, error) {
 					return nil, err
 				}
 				for _, e := range entries {
-					if e.IsDir() && strings.HasPrefix(e.Name(), name[:ClaudeProjectDirNameLimit]) {
+					if e.IsDir() && strings.HasPrefix(e.Name(), name[:claudedir.ProjectDirNameLimit]) {
 						dirs = append(dirs, filepath.Join(projects, e.Name()))
 					}
 				}

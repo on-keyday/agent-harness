@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/on-keyday/agent-harness/runner/claudedir"
 )
 
 // A sandboxed agent can write its own store (agy mounts ~/.gemini, claude its
@@ -65,7 +67,7 @@ func TestClaudeHostileIdAndSymlinkedCompanions(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/repo/.harness-worktrees/aaaa"
 	projects := filepath.Join(root, "projects")
-	proj := filepath.Join(projects, ClaudeProjectDirName(dir))
+	proj := filepath.Join(projects, claudedir.ProjectDirName(dir))
 	line := `{"type":"user","cwd":"` + dir + `","timestamp":"2026-11-14T01:02:03.000Z"}` + "\n"
 	write(t, filepath.Join(projects, "-other-project", "victim.jsonl"), line)
 	write(t, filepath.Join(proj, "...jsonl"), line) // id ".."

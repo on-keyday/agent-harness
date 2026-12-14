@@ -83,7 +83,7 @@ func TestRemovedRootHeldTaskKeepsRequests(t *testing.T) {
 	tr := func(id protocol.TaskID) string {
 		r := &protocol.RunnerTranscriptRequest{Op: protocol.TranscriptOp_Sessions, TaskId: id}
 		r.SetRepoPath([]byte(repo))
-		res, _ := s.transcriptAnswer(r)
+		res, _ := s.transcriptAnswer(context.Background(), r)
 		return string(res.Message)
 	}
 	if m := tr(held); strings.Contains(m, "not one of this runner's roots") {

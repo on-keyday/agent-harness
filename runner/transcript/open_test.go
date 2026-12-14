@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/on-keyday/agent-harness/runner/claudedir"
 )
 
 // An agent can write into its own store (a sandbox mounts it read-write). A
@@ -22,7 +24,7 @@ func TestSymlinkedFileIsNotListedOrOpened(t *testing.T) {
 	secret := filepath.Join(t.TempDir(), "id_ed25519")
 	write(t, secret, "SECRET")
 	dir := "/w/r/.harness-worktrees/link"
-	proj := filepath.Join(root, "projects", ClaudeProjectDirName(dir))
+	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	write(t, filepath.Join(proj, "s1.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
 	if err := os.MkdirAll(filepath.Join(proj, "s1", "tool-results"), 0o755); err != nil {
 		t.Fatal(err)
@@ -58,7 +60,7 @@ func TestSymlinkSwapWhileOpeningNeverReadsTheTarget(t *testing.T) {
 	secret := filepath.Join(t.TempDir(), "secret")
 	write(t, secret, "SECRET")
 	dir := "/w/r/.harness-worktrees/race"
-	proj := filepath.Join(root, "projects", ClaudeProjectDirName(dir))
+	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	main := filepath.Join(proj, "s1.jsonl")
 	body := `{"cwd":"` + dir + `"}` + "\n"
 	write(t, main, body)
@@ -107,7 +109,7 @@ func TestSymlinkSwapWhileOpeningNeverReadsTheTarget(t *testing.T) {
 func TestSessionsSkipFifoAndDevices(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/fifo"
-	proj := filepath.Join(root, "projects", ClaudeProjectDirName(dir))
+	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	write(t, filepath.Join(proj, "ok.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
 	if err := syscall.Mkfifo(filepath.Join(proj, "fifo.jsonl"), 0o644); err != nil {
 		t.Fatal(err)
@@ -136,7 +138,7 @@ func TestSessionsSkipFifoAndDevices(t *testing.T) {
 func TestHeaderReadIsBounded(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/huge"
-	proj := filepath.Join(root, "projects", ClaudeProjectDirName(dir))
+	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	p := filepath.Join(proj, "big.jsonl")
 	write(t, p, "")
 	if err := os.Truncate(p, 200<<20); err != nil { // 200 MiB of NULs, no newline

@@ -1,20 +1,15 @@
 package runner
 
 import (
-	"archive/tar"
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/agent-harness/runner/transcript"
+	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 	"github.com/on-keyday/objtrsf/trsf"
 )
 
@@ -29,7 +24,7 @@ func (s *Session) handleTranscript(ctx context.Context, req *protocol.RunnerTran
 		return
 	}
 	defer stream.CloseBoth()
-	if err := s.writeTranscriptAnswer(req, stream); err != nil {
+	if err := s.writeTranscriptAnswer(ctx, req, stream); err != nil {
 		log.Error("transcript: write answer", "err", err)
 		return
 	}
@@ -40,8 +35,8 @@ func (s *Session) handleTranscript(ctx context.Context, req *protocol.RunnerTran
 
 // writeTranscriptAnswer writes the TranscriptResult header and, for a get,
 // the bytes after it. A file is copied in chunks, never held whole.
-func (s *Session) writeTranscriptAnswer(req *protocol.RunnerTranscriptRequest, w io.Writer) error {
-	res, body := s.transcriptAnswer(req)
+func (s *Session) writeTranscriptAnswer(ctx context.Context, req *protocol.RunnerTranscriptRequest, w io.Writer) error {
+	res, body := s.transcriptAnswer(ctx, req)
 	hdr, err := res.Append(nil)
 	if err != nil {
 		if body != nil {
@@ -77,9 +72,31 @@ func transcriptFail(op protocol.TranscriptOp, st protocol.TranscriptStatus, msg 
 	return res
 }
 
-// transcriptAnswer resolves the task's directory and every store this
-// runner's profiles name, and answers the request (B-D1, B-D2, B-D8).
-func (s *Session) transcriptAnswer(req *protocol.RunnerTranscriptRequest) (protocol.TranscriptResult, io.ReadCloser) {
+// noTranscriptStoreMsg: no profile names a store the helper knows.
+const noTranscriptStoreMsg = "no profile on this runner names a transcript store (--agent-transcript-store; preset key transcriptStore) — a slot restarted with an argv from before transcripts needs a restart through its unit"
+
+// helperOps is the wire op each helper op answers.
+var helperOps = map[protocol.TranscriptOp]transcriptproto.Op{
+	protocol.TranscriptOp_Sessions: transcriptproto.OpSessions,
+	protocol.TranscriptOp_Files:    transcriptproto.OpFiles,
+	protocol.TranscriptOp_Get:      transcriptproto.OpGet,
+}
+
+// helperStatuses is the wire status each helper status answers with.
+// StatusNoStore and StatusBadRequest are not here: the first has its own
+// message, and the second is a fault between runner and helper.
+var helperStatuses = map[transcriptproto.Status]protocol.TranscriptStatus{
+	transcriptproto.StatusOK:            protocol.TranscriptStatus_Ok,
+	transcriptproto.StatusNoSuchSession: protocol.TranscriptStatus_NoSuchSession,
+	transcriptproto.StatusNoSuchFile:    protocol.TranscriptStatus_NoSuchFile,
+	transcriptproto.StatusStoreError:    protocol.TranscriptStatus_StoreError,
+}
+
+// transcriptAnswer checks the request, resolves the task's directory and the
+// stores this runner's profiles name, and has the transcript helper read them
+// (B-D1, B-D2, B-D8). What a store holds and how it is read is the helper's
+// (runner/transcriptproto); this keeps what is about the task and the wire.
+func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTranscriptRequest) (protocol.TranscriptResult, io.ReadCloser) {
 	op := req.Op
 	repo := string(req.RepoPath)
 	if s.rootsConfigured() && !s.heldOrRoot(repo, hex.EncodeToString(req.TaskId.Id[:])) {
@@ -109,254 +126,72 @@ func (s *Session) transcriptAnswer(req *protocol.RunnerTranscriptRequest) (proto
 		return transcriptFail(op, protocol.TranscriptStatus_NoSuchSession, "a shared session needs exec_run"), nil
 	}
 
-	getenv := s.transcriptEnv
-	if getenv == nil {
-		getenv = os.Getenv
+	stores := s.Profiles.TranscriptStores()
+	if len(stores) == 0 {
+		return transcriptFail(op, protocol.TranscriptStatus_StoreError, noTranscriptStoreMsg), nil
 	}
-	var stores []transcript.Store
-	var failures []string
-	for _, kind := range s.Profiles.TranscriptStores() {
-		st, err := transcript.New(kind, getenv, s.Profiles.TranscriptAgentBin(kind))
-		if err != nil {
-			failures = append(failures, kind+": "+err.Error())
-			continue
-		}
-		stores = append(stores, st)
-	}
-	if len(stores) == 0 && len(failures) == 0 {
-		return transcriptFail(op, protocol.TranscriptStatus_StoreError, "no profile on this runner names a transcript store (--agent-transcript-store; preset key transcriptStore) — a slot restarted with an argv from before transcripts needs a restart through its unit"), nil
-	}
-
-	if op == protocol.TranscriptOp_Sessions {
-		return listTranscriptSessions(stores, failures, dir, shared), nil
-	}
-	if session == "" {
+	if op != protocol.TranscriptOp_Sessions && session == "" {
 		return transcriptFail(op, protocol.TranscriptStatus_NoSuchSession, "no session named"), nil
 	}
-	// The store that recorded this session in dir; ids are the agents' own,
-	// so the first store that knows it answers.
-	var owner transcript.Store
-	var files []transcript.File
-	for _, st := range stores {
-		fs, err := st.Files(dir, session)
-		if errors.Is(err, transcript.ErrNoSession) {
-			continue
-		}
-		if err != nil {
-			failures = append(failures, st.Agent()+": "+err.Error())
-			continue
-		}
-		owner, files = st, fs
-		break
+	hop, ok := helperOps[op]
+	if !ok {
+		return transcriptFail(op, protocol.TranscriptStatus_InternalError, fmt.Sprintf("unknown op %v", op)), nil
 	}
-	if owner == nil {
-		// Not in any store that answered. A store that could not be read (one
-		// not built, a missing binary) does not turn that into store_error: it
-		// is named, and the answer stays "no such session".
-		msg := "no session " + session + " in this task's directory"
-		if len(failures) > 0 {
-			msg += " (unavailable: " + strings.Join(failures, "; ") + ")"
-		}
-		return transcriptFail(op, protocol.TranscriptStatus_NoSuchSession, msg), nil
+
+	helper, err := ResolveTranscriptHelper(s.TranscriptHelper)
+	if err != nil {
+		return transcriptFail(op, protocol.TranscriptStatus_StoreError,
+			"transcript helper not found (`make build` writes bin/"+TranscriptHelperName+"; --transcript-helper names another): "+err.Error()), nil
 	}
+	resp, body, err := askTranscriptHelper(ctx, helper, s.transcriptEnv, transcriptproto.Request{
+		Op: hop, Dir: dir, Session: session, File: file, Stores: stores,
+	})
+	if err != nil {
+		return transcriptFail(op, protocol.TranscriptStatus_StoreError, err.Error()), nil
+	}
+	if resp.Status == transcriptproto.StatusNoStore {
+		return transcriptFail(op, protocol.TranscriptStatus_StoreError, noTranscriptStoreMsg), nil
+	}
+	st, ok := helperStatuses[resp.Status]
+	if !ok {
+		if body != nil {
+			body.Close()
+		}
+		return transcriptFail(op, protocol.TranscriptStatus_InternalError,
+			fmt.Sprintf("transcript helper %s answered %s: %s", helper, resp.Status, resp.Message)), nil
+	}
+	res := transcriptFail(op, st, resp.Message)
 	switch op {
+	case protocol.TranscriptOp_Sessions:
+		var rows []protocol.TranscriptSession
+		for _, x := range resp.Sessions {
+			var row protocol.TranscriptSession
+			row.SetAgent([]byte(x.Agent))
+			row.SetId([]byte(x.ID))
+			row.CreatedNs = uint64(x.CreatedNs)
+			row.UpdatedNs = uint64(x.UpdatedNs)
+			row.Size = uint64(x.Size)
+			row.SetShared(shared)
+			row.SetSizeKnown(x.SizeKnown)
+			rows = append(rows, row)
+		}
+		var b protocol.TranscriptSessionsBody
+		b.SetSessions(rows)
+		res.SetSessions(b)
 	case protocol.TranscriptOp_Files:
-		res := protocol.TranscriptResult{Status: protocol.TranscriptStatus_Ok, Op: op}
-		var body protocol.TranscriptFilesBody
 		var rows []protocol.TranscriptFile
-		for _, f := range files {
+		for _, f := range resp.Files {
 			var row protocol.TranscriptFile
 			row.SetName([]byte(f.Name))
 			row.Size = uint64(f.Size)
 			row.SetSizeKnown(f.SizeKnown)
 			rows = append(rows, row)
 		}
-		body.SetFiles(rows)
-		res.SetFiles(body)
-		return res, nil
+		var b protocol.TranscriptFilesBody
+		b.SetFiles(rows)
+		res.SetFiles(b)
 	case protocol.TranscriptOp_Get:
-		var body io.ReadCloser
-		var size int64
-		var err error
-		if file == "" {
-			body, size, err = tarSession(owner, dir, session, files)
-		} else {
-			body, size, err = openSized(owner, dir, session, file)
-		}
-		if errors.Is(err, transcript.ErrNoFile) {
-			return transcriptFail(op, protocol.TranscriptStatus_NoSuchFile, "no file "+file+" in session "+session), nil
-		}
-		if err != nil {
-			return transcriptFail(op, protocol.TranscriptStatus_StoreError, err.Error()), nil
-		}
-		res := protocol.TranscriptResult{Status: protocol.TranscriptStatus_Ok, Op: op}
-		res.SetGet(protocol.TranscriptGetBody{Size: uint64(size)})
-		return res, body
+		res.SetGet(protocol.TranscriptGetBody{Size: uint64(resp.Size)})
 	}
-	return transcriptFail(op, protocol.TranscriptStatus_InternalError, fmt.Sprintf("unknown op %v", op)), nil
-}
-
-func listTranscriptSessions(stores []transcript.Store, failures []string, dir string, shared bool) protocol.TranscriptResult {
-	var rows []protocol.TranscriptSession
-	answered := 0
-	for _, st := range stores {
-		ss, err := st.Sessions(dir)
-		if err != nil {
-			failures = append(failures, st.Agent()+": "+err.Error())
-			continue
-		}
-		answered++
-		for _, x := range ss {
-			var row protocol.TranscriptSession
-			row.SetAgent([]byte(x.Agent))
-			row.SetId([]byte(x.ID))
-			row.CreatedNs = uint64(x.Created.UnixNano())
-			row.UpdatedNs = uint64(x.Updated.UnixNano())
-			row.Size = uint64(x.Size)
-			row.SetShared(shared)
-			row.SetSizeKnown(x.SizeKnown)
-			rows = append(rows, row)
-		}
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].CreatedNs < rows[j].CreatedNs })
-	// store_error only when no store answered at all; otherwise the rows
-	// stand and the message names the agents that could not be read.
-	status := protocol.TranscriptStatus_Ok
-	if answered == 0 {
-		status = protocol.TranscriptStatus_StoreError
-	}
-	res := protocol.TranscriptResult{Status: status, Op: protocol.TranscriptOp_Sessions}
-	res.SetMessage([]byte(strings.Join(failures, "; ")))
-	var body protocol.TranscriptSessionsBody
-	body.SetSessions(rows)
-	res.SetSessions(body)
-	return res
-}
-
-// openSized opens one file of the session with the size that will be sent.
-// A file is sent as it was when opened — sized by Stat, read no further — so
-// a live session growing meanwhile still matches its header. That covers a
-// file the store produced on read (opencode's export, already complete in a
-// spool when Open returns). Any other reader is spooled first: its size is
-// known only then, and a failure surfaces here, before any ok.
-func openSized(st transcript.Store, dir, id, name string) (io.ReadCloser, int64, error) {
-	rc, err := st.Open(dir, id, name)
-	if err != nil {
-		return nil, 0, err
-	}
-	if f, ok := rc.(interface{ Stat() (os.FileInfo, error) }); ok {
-		fi, err := f.Stat()
-		if err != nil {
-			rc.Close()
-			return nil, 0, err
-		}
-		return limitedFile{io.LimitReader(rc, fi.Size()), rc}, fi.Size(), nil
-	}
-	defer rc.Close()
-	return spool(rc)
-}
-
-type limitedFile struct {
-	io.Reader
-	c io.Closer
-}
-
-func (l limitedFile) Close() error { return l.c.Close() }
-
-// spool copies r to a transcript.Spool and returns it rewound, with its size.
-func spool(r io.Reader) (io.ReadCloser, int64, error) {
-	t, err := transcript.NewSpool()
-	if err != nil {
-		return nil, 0, err
-	}
-	n, err := io.Copy(t, r)
-	if err == nil {
-		_, err = t.Seek(0, io.SeekStart)
-	}
-	if err != nil {
-		t.Close()
-		return nil, 0, err
-	}
-	return t, n, nil
-}
-
-// tarEntry is one file of a whole-session tar, opened and sized up front.
-type tarEntry struct {
-	name string
-	body io.ReadCloser
-	size int64
-}
-
-func (e tarEntry) header() *tar.Header {
-	return &tar.Header{Name: e.name, Mode: 0o644, Size: e.size}
-}
-
-// tarSession streams the session's files as a tar whose length is known
-// before the first byte: every file is opened and sized first (openSized),
-// the length is a dry run of the same tar writer over a counter, and the tar
-// itself is then written straight from the files — nothing is staged, so a
-// large session never sits in a temp dir that may be RAM (review of Tasks
-// 2–4, I3). A file that cannot be opened fails the get before any ok.
-func tarSession(st transcript.Store, dir, id string, files []transcript.File) (io.ReadCloser, int64, error) {
-	var entries []tarEntry
-	closeAll := func() {
-		for _, e := range entries {
-			e.body.Close()
-		}
-	}
-	for _, f := range files {
-		body, size, err := openSized(st, dir, id, f.Name)
-		if err != nil {
-			closeAll()
-			return nil, 0, err
-		}
-		entries = append(entries, tarEntry{f.Name, body, size})
-	}
-	var count countingWriter
-	tw := tar.NewWriter(&count)
-	for _, e := range entries {
-		if err := tw.WriteHeader(e.header()); err != nil {
-			closeAll()
-			return nil, 0, err
-		}
-		if _, err := io.CopyN(tw, zeroReader{}, e.size); err != nil {
-			closeAll()
-			return nil, 0, err
-		}
-	}
-	if err := tw.Close(); err != nil {
-		closeAll()
-		return nil, 0, err
-	}
-	pr, pw := io.Pipe()
-	go func() {
-		defer closeAll()
-		tw := tar.NewWriter(pw)
-		for _, e := range entries {
-			if err := tw.WriteHeader(e.header()); err != nil {
-				pw.CloseWithError(err)
-				return
-			}
-			if _, err := io.CopyN(tw, e.body, e.size); err != nil {
-				pw.CloseWithError(err)
-				return
-			}
-		}
-		pw.CloseWithError(tw.Close())
-	}()
-	return pr, int64(count), nil
-}
-
-type countingWriter int64
-
-func (c *countingWriter) Write(p []byte) (int, error) {
-	*c += countingWriter(len(p))
-	return len(p), nil
-}
-
-type zeroReader struct{}
-
-func (zeroReader) Read(p []byte) (int, error) {
-	clear(p)
-	return len(p), nil
+	return res, body
 }

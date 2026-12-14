@@ -55,8 +55,9 @@ messaging, WASM transport, PSK auth, etc. are alongside it under
   (agent-to-agent messaging), and serves the WASM WebUI on the HTTP listener.
 - **Runner** (`cmd/agent-runner`): worker bound to allowed repo `--roots`
   with `--max-tasks` concurrency. Creates per-task `git worktree` checkouts,
-  runs agents in a PTY or behind `harness-stream-adapter`, and injects
-  `HARNESS_*` env vars plus skills for agentboard access.
+  runs agents in a PTY or behind `harness-stream-adapter`, reads their
+  transcripts through `harness-transcript`, and injects `HARNESS_*` env vars
+  plus skills for agentboard access.
 - **Clients**: `harness-cli` (control, sessions, file transfer, port
   forwarding, `exec`, SSH gateway, notifications, schedules, issues, credentials),
   `harness-tui` (Bubble Tea interactive frontend), and `harness-webui-wasm`
@@ -209,6 +210,10 @@ cmd/
   harness-stream-adapter/ event-stream adapter: runs an agent behind the neutral
                       NDJSON protocol (runner/streamagent); named per profile via
                       --agent-stream-adapter
+  harness-transcript/   transcript helper: reads the agents' own transcript stores
+                      (runner/transcript) for `transcript ls/get`; the runner
+                      starts it per request (runner/transcriptproto) and runs
+                      the one beside itself unless --transcript-helper names one
 scripts/              {runner,server,restart}.{py,sh} daemon lifecycle helpers (sh
                       is a thin shim over py); daemon.py + bootstrap.py provide
                       the cross-platform up/down/respawn primitives via psutil.

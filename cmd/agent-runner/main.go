@@ -31,7 +31,6 @@ import (
 	"github.com/on-keyday/agent-harness/runner"
 	"github.com/on-keyday/agent-harness/runner/agentskills"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/agent-harness/runner/transcript"
 	"github.com/on-keyday/agent-harness/shutdownwatch"
 )
 
@@ -51,6 +50,7 @@ type mainConfig struct {
 	AgentInteractivePrompt     string
 	AgentProfilesJSON          string
 	AgentTranscriptStore       string
+	TranscriptHelper           string
 	StreamAdapter              string
 	WSPath                     string
 	Hostname                   string
@@ -135,7 +135,11 @@ func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	// Bound and discarded: restart.py replays a runner's argv, and an unknown
 	// flag would stop the replayed runner from starting (spec A-D32).
 	fs.String("agent-log-format", "", "ignored since A3; kept so a replayed argv still starts")
-	fs.StringVar(&c.AgentTranscriptStore, "agent-transcript-store", c.AgentTranscriptStore, "where the default agent profile keeps its transcripts, for `transcript ls/get`: \"\" (none), claude, codex, pi, agy, opencode or kiro")
+	fs.StringVar(&c.AgentTranscriptStore, "agent-transcript-store", c.AgentTranscriptStore, "where the default agent profile keeps its transcripts, for `transcript ls/get`: \"\" (none) or a store kind the transcript helper knows (`harness-transcript -h` lists them: claude, codex, pi, agy, opencode, kiro, …)")
+	fs.StringVar(&c.TranscriptHelper, "transcript-helper", c.TranscriptHelper,
+		"path to the transcript helper (harness-transcript), which reads the agents' transcript stores for "+
+			"`transcript ls/get` on behalf of every profile. Empty runs "+runner.TranscriptHelperName+" from this "+
+			"agent-runner's own directory. Read per request, so replacing the helper needs no restart")
 	fs.StringVar(&c.StreamAdapter, "agent-stream-adapter", c.StreamAdapter,
 		"path to the event-stream adapter for the default agent profile (e.g. harness-stream-adapter). "+
 			"Empty means this profile cannot serve event-stream tasks, and a request for one is refused "+
@@ -331,14 +335,39 @@ func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 	if err != nil {
 		return runner.ProfileSet{}, fmt.Errorf("--agent-profiles: %w", err)
 	}
-	if bad := profiles.UnrecognisedTranscriptStores(); len(bad) > 0 {
-		fmt.Fprintf(warn, "agent-runner: unrecognised --agent-transcript-store/transcriptStore (no transcripts listed for these) for %v; recognised: %s\n",
-			bad, strings.Join(transcript.Kinds, ", "))
-	}
 	if bad := profiles.UnresolvableStreamAdapters(); len(bad) > 0 {
 		fmt.Fprintf(warn, "agent-runner: event-stream adapter not resolvable now (event-stream tasks on these profiles will fail until it appears; `make build` writes it) for %v\n", bad)
 	}
 	return profiles, nil
+}
+
+// checkTranscriptHelper reports, once at startup, what would otherwise show
+// only as the first `transcript ls` failing: no helper where the runner will
+// look, or a profile naming a store kind the helper does not know (a typo,
+// or a helper older than the profile). It only warns, like the stream
+// adapter's check: the helper is resolved per request, so one that appears
+// later, or a replaced one, is used without a restart.
+func checkTranscriptHelper(warn io.Writer, configured string, profiles runner.ProfileSet) {
+	if len(profiles.TranscriptStores()) == 0 {
+		return
+	}
+	path, err := runner.ResolveTranscriptHelper(configured)
+	if err != nil {
+		fmt.Fprintf(warn, "agent-runner: transcript helper not resolvable now (`transcript ls/get` fails until it appears; `make build` writes bin/%s): %v\n",
+			runner.TranscriptHelperName, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	kinds, err := runner.TranscriptHelperKinds(ctx, path)
+	if err != nil {
+		fmt.Fprintf(warn, "agent-runner: transcript helper: %v\n", err)
+		return
+	}
+	if bad := profiles.UnrecognisedTranscriptStores(kinds); len(bad) > 0 {
+		fmt.Fprintf(warn, "agent-runner: unrecognised --agent-transcript-store/transcriptStore (no transcripts listed for these) for %v; %s recognises: %s\n",
+			bad, path, strings.Join(kinds, ", "))
+	}
 }
 
 // scrubOperatorSecret drops the operator-only secret from this process's
@@ -436,6 +465,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "agent-runner: agent bin not resolvable now (kept verbatim; spawn will fail unless it appears on PATH) for %v\n", bad)
 	}
 	cfg.Profiles = profiles
+	checkTranscriptHelper(os.Stderr, cfg.TranscriptHelper, profiles)
 
 	hostname := cfg.Hostname
 	if hostname == "" {
@@ -549,22 +579,23 @@ func main() {
 		go rootsWatcher.Run(ctx, runner.RootsWatchInterval)
 	}
 	runCfg := runner.Config{
-		RunnerID:        runnerID,
-		Tasks:           tasks,
-		ProcessCtx:      ctx,
-		Roots:           roots,
-		MaxTasks:        runner.EffectiveMaxTasks(rootsCfg, cfg.MaxTasks),
-		RootsState:      rootsState,
-		RootsWatcher:    rootsWatcher,
-		Hostname:        hostname,
-		Profiles:        cfg.Profiles,
-		Logger:          slog.Default(),
-		HostLog:         hostLogReader,
-		ServerPubKey:    serverPubKey,
-		RunnerKey:       runnerKey,
-		NotEnrolledOnce: new(sync.Once),
-		AgentSkillsFS:   agentSkillsFS,
-		PingInterval:    cfg.PingInterval,
+		RunnerID:         runnerID,
+		Tasks:            tasks,
+		ProcessCtx:       ctx,
+		Roots:            roots,
+		MaxTasks:         runner.EffectiveMaxTasks(rootsCfg, cfg.MaxTasks),
+		RootsState:       rootsState,
+		RootsWatcher:     rootsWatcher,
+		Hostname:         hostname,
+		Profiles:         cfg.Profiles,
+		TranscriptHelper: cfg.TranscriptHelper,
+		Logger:           slog.Default(),
+		HostLog:          hostLogReader,
+		ServerPubKey:     serverPubKey,
+		RunnerKey:        runnerKey,
+		NotEnrolledOnce:  new(sync.Once),
+		AgentSkillsFS:    agentSkillsFS,
+		PingInterval:     cfg.PingInterval,
 		// runner kick: end the tasks, close the connection, exit 0. Dial
 		// mode's PersistLoop does not reconnect after the cancel; listen
 		// mode's ListenAndServe drains and returns.

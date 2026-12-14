@@ -103,6 +103,9 @@ type Config struct {
 	// runner/agent_profile.go and buildRunnerHello.
 	Profiles ProfileSet
 
+	// TranscriptHelper is --transcript-helper (Session.TranscriptHelper).
+	TranscriptHelper string
+
 	Logger *slog.Logger
 	// ServerPubKey, when non-nil, is the server's Ed25519 public key: the
 	// handshake refuses a PskAuthResponse whose signature does not verify
@@ -483,23 +486,24 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 
 	sender := &peerSender{pc: pc}
 	session := &Session{
-		reg:            cfg.Tasks,
-		processCtx:     cfg.ProcessCtx,
-		Roots:          rootsOf(cfg),
-		rootsState:     cfg.RootsState,
-		AllowedRoots:   cfg.AllowedRoots,
-		Profiles:       cfg.Profiles,
-		ServerCID:      serverCID,
-		Hostname:       cfg.Hostname,
-		MintedRunnerID: cfg.RunnerID,
-		WSPath:         connauth.WebSocketPath,
-		BinDir:         binDir,
-		ServerPubKey:   cfg.ServerPubKey,
-		OnLeave:        cfg.OnLeave,
-		ProxyVia:       cfg.ProxyVia,
-		Sender:         sender,
-		Streams:        pc.Transport(),
-		creator:        pc.Transport(),
+		reg:              cfg.Tasks,
+		processCtx:       cfg.ProcessCtx,
+		Roots:            rootsOf(cfg),
+		rootsState:       cfg.RootsState,
+		AllowedRoots:     cfg.AllowedRoots,
+		Profiles:         cfg.Profiles,
+		TranscriptHelper: cfg.TranscriptHelper,
+		ServerCID:        serverCID,
+		Hostname:         cfg.Hostname,
+		MintedRunnerID:   cfg.RunnerID,
+		WSPath:           connauth.WebSocketPath,
+		BinDir:           binDir,
+		ServerPubKey:     cfg.ServerPubKey,
+		OnLeave:          cfg.OnLeave,
+		ProxyVia:         cfg.ProxyVia,
+		Sender:           sender,
+		Streams:          pc.Transport(),
+		creator:          pc.Transport(),
 		// The uplink is the connection every task shares. Registered here
 		// because this is where it becomes the Session's, and it is the end
 		// that SENDS every pull -- the state nobody could see before.
