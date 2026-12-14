@@ -71,7 +71,10 @@ partial/failed run do not mean that the whole suite passed.
   next firing keeps 5. `issue decide --task` keeps an unnamed
   `--max-descendants` and writes a named one, `unbounded` included. The TUI
   picker and the new WebUI dialog open on `--also-schedule`; this group pins
-  the server behaviour they rely on.
+  the server behaviour they rely on. The same group pins the delegation
+  refusal (2026-12-14): a task asking for a bit it does not hold, one it holds
+  but may not delegate, `all`, or a `--delegate-caps` past its own bound is
+  refused naming the bit and nothing is created.
 - Credential identity, scoped access, re-key, old-key rejection and revocation.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
@@ -122,6 +125,16 @@ setup: error cleanup and deferred cleanup both closed one channel. Cleanup is
 now idempotent and remote-forward setup failures propagate a nonzero exit
 status. Both server revisions use this same fixed CLI; the differential test
 compares server authorization, not the historical client panic.
+
+## In `make test`
+
+`make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
+(default `bound-caps`) against ONE dummy harness built from the working tree,
+through `run_current.py`; it takes about a minute, builds with `make build`, and
+fails on the first failed case. It is the only part of this suite that gates a
+change by default, so a group that should not regress goes in that variable:
+`make authz-test AUTHZ_SECTIONS=bound-caps,issue`. The two-revision comparison
+above stays a manual run.
 
 ## Re-run selected groups
 
