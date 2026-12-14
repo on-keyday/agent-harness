@@ -160,6 +160,39 @@ class RootArgsTest(unittest.TestCase):
         for extra in (["--roots-file", "/t/r.json"], ["--roots-file=/t/r.json"], ["-roots-file", "/t/r.json"]):
             self.assertEqual(dummy_harness.default_root_args(Path("/t/repo"), extra), [], extra)
 
+    def test_worktree_keeps_the_runners_own_default(self):
+        # --no-worktree is what switches the per-task harness/<id> checkout off;
+        # asking for worktrees must drop it, not add a second flag beside it.
+        args = dummy_harness.default_root_args(Path("/t/repo"), [], worktree=True)
+        self.assertEqual(args, ["--roots", "/t/repo"])
+        self.assertNotIn("--no-worktree", args)
+
+    def test_roots_file_still_wins_over_worktree(self):
+        self.assertEqual(
+            dummy_harness.default_root_args(Path("/t/repo"), ["--roots-file", "/t/r.json"], worktree=True), [])
+
+
+class FakeAgentArgsTest(unittest.TestCase):
+    """A decision (`issue decide`) and a schedule start a BACKGROUND run with a
+    prompt. A profile whose fresh interactive template has no {prompt} ends that
+    run `Failed` with `prompt_unsupported`, and the fake agent had exactly that
+    shape, so nothing started from an issue could be exercised against it."""
+
+    def args(self):
+        return dummy_harness.fake_agent_runner_args(Path("/t/fake-claude.py"), "/usr/bin/python3")
+
+    def value(self, flag):
+        a = self.args()
+        return a[a.index(flag) + 1]
+
+    def test_fresh_interactive_template_takes_a_prompt(self):
+        self.assertIn("{prompt}", self.value("--agent-interactive-argv"))
+
+    def test_every_template_leads_with_the_script(self):
+        for flag in ("--agent-oneshot-argv", "--agent-resume-oneshot-argv",
+                     "--agent-interactive-argv", "--agent-resume-interactive-argv"):
+            self.assertTrue(self.value(flag).startswith("/t/fake-claude.py "), flag)
+
 
 if __name__ == "__main__":
     unittest.main()

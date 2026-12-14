@@ -26,10 +26,19 @@ green result there says nothing about your code.
 ## The script
 
 ```
-scripts/dummy-harness.sh up [--agent claude|fake] [--model NAME] [--detach] [--name N] [--tls] [--known-psk]
+scripts/dummy-harness.sh up [--agent claude|fake] [--model NAME] [--detach] [--name N] [--tls] [--known-psk] [--worktree]
 scripts/dummy-harness.sh env  [--name N]     # eval this
 scripts/dummy-harness.sh down [--name N]
 ```
+
+**`--worktree`** gives every task its own `harness/<id>` branch, as the live
+fleet's roots do; without it the root is worktree-less, so a task has no branch
+of its own and a check that reads branches (where a worker stands, what it
+committed) has nothing to read. The `bash` and `fake` profiles are both usable
+for a task started from an issue (`issue decide`) or a schedule: the fake's fresh
+interactive template takes a `{prompt}`, which a background run requires. Every
+call needs `--server-cid "$CID"` after the `eval`; a bare `harness-cli` dials the
+default address and reports a refused connection, not a missing flag.
 
 `--tls` serves `wss://` and an `https://` WebUI with a throwaway self-signed
 certificate for 127.0.0.1 (needs `openssl`); the instance's `CID` is then

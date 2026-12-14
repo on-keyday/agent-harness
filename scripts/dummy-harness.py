@@ -27,13 +27,17 @@ then the page looks like the change did not work.
 
 Usage:
   scripts/dummy-harness.py up [--agent claude|kiro|fake] [--model NAME] [--detach] [--name N] [--udp]
-                              [--tls] [--known-psk] [--server-arg=--flag ...] [-- <extra agent-runner flags>]
+                              [--tls] [--known-psk] [--worktree] [--server-arg=--flag ...]
+                              [-- <extra agent-runner flags>]
   scripts/dummy-harness.py env  [--name N]   # print `export` lines for an instance
   scripts/dummy-harness.py down [--name N]
 
 Flags after `--` go to agent-runner verbatim, appended last. The runner here
 defaults to --no-worktree, which switches skill/settings injection OFF; add
-`-- --force-inject-harness-settings` when the check needs them injected.
+`-- --force-inject-harness-settings` when the check needs them injected. A check
+that needs a task to have its own `harness/<id>` branch and worktree (a worker
+pool resumed task after task, a branch read to see where a worker stands) passes
+`--worktree` instead: the root then keeps the runner's own default, worktrees on.
 `-- --roots-file FILE` replaces that default root with the file's roots (the
 dummy repo is then a root only if the file lists it).
 
@@ -421,19 +425,43 @@ def webui_url(port: int, tls: bool, psk: str) -> str | None:
     return f"{'https' if tls else 'http'}://127.0.0.1:{port}/#psk={psk}"
 
 
-def default_root_args(repo: Path, extra: list[str]) -> list[str]:
-    """The runner's root: the dummy repo, worktree-less — unless the flags
-    after `--` name a roots file, which agent-runner refuses beside --roots /
-    --no-worktree. The file then decides every root, the dummy repo included
-    only if it lists it."""
+def default_root_args(repo: Path, extra: list[str], worktree: bool = False) -> list[str]:
+    """The runner's root: the dummy repo, worktree-less by default (`worktree`
+    gives every task its own harness/<id> checkout, as the live fleet's roots
+    do) — unless the flags after `--` name a roots file, which agent-runner
+    refuses beside --roots / --no-worktree. The file then decides every root,
+    the dummy repo included only if it lists it."""
     for a in extra:
         if a.lstrip("-").split("=", 1)[0] == "roots-file":
             return []
+    if worktree:
+        return ["--roots", str(repo)]
     return ["--roots", str(repo), "--no-worktree"]
 
 
+def fake_agent_runner_args(fake: Path, python: str) -> list[str]:
+    """The runner flags that make the `fake` agent a profile every launch path
+    can use. agent-bin is the interpreter and the script leads every argv
+    template, so the fake needs no shebang and no exec bit — which is what makes
+    it work identically on Windows.
+
+    The FRESH interactive template carries {prompt} on purpose: a decision
+    (`issue decide`) and a schedule start a background run with a prompt, and a
+    profile whose interactive template has no {prompt} ends that run `Failed`
+    with `prompt_unsupported` — which is what the fake did before, so nothing
+    that starts a task from an issue could be checked against it."""
+    return [
+        "--agent-bin", python,
+        "--agent-oneshot-argv", f"{fake} --output-format stream-json --verbose {{args}} -p {{prompt}}",
+        "--agent-resume-oneshot-argv", f"{fake} --output-format stream-json --verbose {{args}} --continue -p {{prompt}}",
+        "--agent-interactive-argv", f"{fake} {{args}} {{prompt}}",
+        "--agent-resume-interactive-argv", f"{fake} {{args}} {{prompt}} --continue",
+    ]
+
+
 def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool,
-           extra: list[str], server_args: list[str], known_psk: bool = False) -> int:
+           extra: list[str], server_args: list[str], known_psk: bool = False,
+           worktree: bool = False) -> int:
     if agent not in ("claude", "kiro", "fake"):
         die(f"unknown --agent: {agent} (want claude, kiro or fake)")
 
@@ -507,7 +535,7 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
     runner_args: list[str] = [
         str(daemon.bin_path("agent-runner")),
         "--server-cid", runner_cid, "--runner-key-file", str(runner_key),
-        *default_root_args(repo, extra),
+        *default_root_args(repo, extra, worktree),
         "--max-tasks", "4",
     ]
     # No profile at all beats one that registers and then fails per task: an
@@ -540,15 +568,7 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
     else:
         fake = tmp / "fake-claude.py"
         fake.write_text(FAKE_AGENT, encoding="utf-8")
-        # agent-bin is the interpreter and the script leads every argv template,
-        # so the fake needs no shebang and no exec bit — which is what makes it
-        # work identically on Windows.
-        runner_args += [
-            "--agent-bin", sys.executable,
-            "--agent-oneshot-argv", f"{fake} --output-format stream-json --verbose {{args}} -p {{prompt}}",
-            "--agent-resume-oneshot-argv", f"{fake} --output-format stream-json --verbose {{args}} --continue -p {{prompt}}",
-            "--agent-resume-interactive-argv", f"{fake} {{args}} --continue",
-        ]
+        runner_args += fake_agent_runner_args(fake, sys.executable)
     runner_args += extra
 
     runner = spawn(runner_args, tmp / "runner.log")
@@ -630,6 +650,8 @@ def main(argv: list[str]) -> int:
                    help="serve wss:// + https:// with a throwaway self-signed cert (needs openssl)")
     p.add_argument("--known-psk", action="store_true",
                    help=f"use the published operator PSK {KNOWN_PSK!r} and print the WebUI URL")
+    p.add_argument("--worktree", action="store_true",
+                   help="give every task its own harness/<id> worktree (the default root is worktree-less)")
     # Everything after a literal `--` goes to agent-runner verbatim, appended
     # last so it overrides the defaults built above. Needed for runner flags this
     # script has no opinion about — e.g. --agentskills-dir, or
@@ -646,7 +668,7 @@ def main(argv: list[str]) -> int:
 
     if args.sub == "up":
         return cmd_up(args.name, args.agent, args.model, args.detach, args.udp, args.tls, extra,
-                      args.server_arg, known_psk=args.known_psk)
+                      args.server_arg, known_psk=args.known_psk, worktree=args.worktree)
     if args.sub == "env":
         return cmd_env(args.name)
     if args.sub == "down":
