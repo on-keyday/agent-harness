@@ -1122,16 +1122,21 @@ func (h *TaskHandler) scheduleRun(who caller, id protocol.ScheduleID) (protocol.
 	if outcome == protocol.ScheduleOutcome_Pending {
 		return scheduleRefusal(protocol.ScheduleStatus_InternalError, "the firing could not be recorded; nothing was started"), 0
 	}
-	msg := scheduleOutcomeName(outcome)
+	// The answer carries the outcome itself (run_now or a skipped_*), so a
+	// client cannot report a skip as a run; message is that history entry's
+	// reason, when it has one (skipped_refused's refusal).
+	msg := ""
 	if after, ok := scheduleOf(h, runReach); ok {
 		for i := len(after.History) - 1; i >= 0; i-- {
 			if e := after.History[i]; e.Outcome == outcome && e.Message != "" {
-				msg += ": " + e.Message
+				msg = e.Message
 				break
 			}
 		}
 	}
-	return scheduleOK(id, msg), 0
+	r := scheduleOK(id, msg)
+	r.Outcome = outcome
+	return r, 0
 }
 
 // scheduleRunCheck is `schedule run`'s FireCheck: reach (no_such_schedule),

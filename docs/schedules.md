@@ -41,8 +41,13 @@ harness-cli schedule show [--json] <schedule-id>
 # checks above.
 harness-cli schedule edit --cron '*/30 * * * *' <schedule-id>
 # run fires it now, outside its times (recorded run_now); the next firing is
-# unchanged. It exists so a schedule set for 09:00 can be tried at once.
-harness-cli schedule run <schedule-id>
+# unchanged. It exists so a schedule set for 09:00 can be tried at once. A
+# firing that starts nothing (skipped_busy while the task is queued or running,
+# skipped_no_task, skipped_task_gone, skipped_refused) is recorded as such and
+# answered as an error naming the outcome, so the exit code is non-zero (the
+# TUI and the WebUI show it as an error line); --allow-skip prints it as the
+# result and exits 0.
+harness-cli schedule run [--allow-skip] <schedule-id>
 # rm deletes the schedule. Its task stays as an ordinary background task, and
 # a run in progress is not cancelled (cancel it to stop it).
 harness-cli schedule rm <schedule-id>
@@ -78,7 +83,7 @@ the last 50:
 | outcome | meaning |
 | --- | --- |
 | `fired` | a run was started (the first firing created the task) |
-| `run_now` | `schedule run` started one |
+| `run_now` | `schedule run` started one (any other outcome of a `schedule run` is its error) |
 | `skipped_busy` | the task was still queued or running |
 | `skipped_no_task` | the schedule has no task (it was unbound); `schedule edit --task` binds one |
 | `skipped_task_gone` | the task was pruned; `restore` brings it back and the next firing runs |

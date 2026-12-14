@@ -639,10 +639,59 @@ func (c *Client) ScheduleDelete(ctx context.Context, id string) error {
 	return err
 }
 
-// ScheduleRun fires a schedule now (S-D13).
-func (c *Client) ScheduleRun(ctx context.Context, id string) error {
-	_, err := c.scheduleByID(ctx, "run", protocol.TaskControlKind_ScheduleRun, id)
-	return err
+// ScheduleFiring is how the server answered `schedule run`: the outcome the
+// firing recorded — run_now when it started a run, otherwise the skipped_*
+// outcome — and that history entry's message.
+type ScheduleFiring struct {
+	Outcome protocol.ScheduleOutcome
+	Message string
+}
+
+// Started reports whether the firing started a run.
+func (f ScheduleFiring) Started() bool { return f.Outcome == protocol.ScheduleOutcome_RunNow }
+
+// scheduleSkipGloss is docs/schedules.md's meaning of each outcome a
+// `schedule run` can be skipped with, for the answers that carry no message.
+var scheduleSkipGloss = map[protocol.ScheduleOutcome]string{
+	protocol.ScheduleOutcome_SkippedBusy:     "its task is still queued or running",
+	protocol.ScheduleOutcome_SkippedNoTask:   "the schedule has no task (it was unbound); schedule edit --task binds one",
+	protocol.ScheduleOutcome_SkippedTaskGone: "its task was pruned; restore brings it back",
+	protocol.ScheduleOutcome_SkippedRefused:  "the resume or the creation was refused",
+}
+
+// skipped is a skipped firing as the results word it: the outcome, then the
+// server's message or, without one, the outcome's meaning.
+func (f ScheduleFiring) skipped() string {
+	what := schedOutcomeWord(f.Outcome)
+	switch {
+	case f.Message != "":
+		what += ": " + f.Message
+	case scheduleSkipGloss[f.Outcome] != "":
+		what += ": " + scheduleSkipGloss[f.Outcome]
+	}
+	return "not fired: " + what + "; nothing was started and its next firing is unchanged"
+}
+
+// ScheduleSkippedError is a `schedule run` the server answered with a firing
+// that started nothing (skipped_busy, skipped_refused, …). The firing is
+// recorded in the schedule's history like any other; the error is so that a
+// script, and every surface's result line, cannot read it as a run.
+type ScheduleSkippedError struct {
+	ID     string
+	Firing ScheduleFiring
+}
+
+func (e *ScheduleSkippedError) Error() string { return "schedule run: " + e.Firing.skipped() }
+
+// ScheduleRun fires a schedule now (S-D13) and returns what the firing
+// recorded. A skipped firing is not an error here: the caller decides
+// (ScheduleIDWith refuses it unless --allow-skip).
+func (c *Client) ScheduleRun(ctx context.Context, id string) (ScheduleFiring, error) {
+	r, err := c.scheduleByID(ctx, "run", protocol.TaskControlKind_ScheduleRun, id)
+	if err != nil {
+		return ScheduleFiring{}, err
+	}
+	return ScheduleFiring{Outcome: r.Outcome, Message: string(r.Message)}, nil
 }
 
 // ScheduleList returns every schedule the caller can reach.
@@ -785,14 +834,17 @@ func scheduleChangeList(o ScheduleSpecOpts) string {
 	return strings.Join(ch, ", ") + " (the stored authority is recomputed with you as granter)"
 }
 
-// ScheduleIDWith runs schedule run / rm.
+// ScheduleIDWith runs schedule run / rm. A run the server skipped is a
+// *ScheduleSkippedError (a non-zero exit on the CLI, an error line on the TUI
+// and the WebUI) unless the action allows it, when it is a result line.
 func ScheduleIDWith(ctx context.Context, c *Client, a verb.ScheduleIDAction, out io.Writer) error {
 	switch a.Sub {
 	case verb.SubRun:
-		if err := c.ScheduleRun(ctx, a.ID); err != nil {
+		f, err := c.ScheduleRun(ctx, a.ID)
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "schedule run %s: fired now (run_now); its next firing is unchanged\n", a.ID)
+		return scheduleRunResult(a, f, out)
 	case verb.SubRm:
 		if err := c.ScheduleDelete(ctx, a.ID); err != nil {
 			return err
@@ -800,6 +852,21 @@ func ScheduleIDWith(ctx context.Context, c *Client, a verb.ScheduleIDAction, out
 		fmt.Fprintf(out, "schedule rm %s: deleted; its task stays and a run in progress is not cancelled\n", a.ID)
 	default:
 		return fmt.Errorf("schedule: unknown sub-verb %q", a.Sub)
+	}
+	return nil
+}
+
+// scheduleRunResult reports a `schedule run` the server answered ok: the
+// result line for a run it started, and for a skipped one an error — or, with
+// --allow-skip, the result line naming the outcome.
+func scheduleRunResult(a verb.ScheduleIDAction, f ScheduleFiring, out io.Writer) error {
+	switch {
+	case f.Started():
+		fmt.Fprintf(out, "schedule run %s: fired now (run_now); its next firing is unchanged\n", a.ID)
+	case a.AllowSkip:
+		fmt.Fprintf(out, "schedule run %s: %s\n", a.ID, f.skipped())
+	default:
+		return &ScheduleSkippedError{ID: a.ID, Firing: f}
 	}
 	return nil
 }

@@ -797,7 +797,7 @@ func TestCredentialFiresBoundScheduleEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := resp.ScheduleRun(); r == nil || r.Status != protocol.ScheduleStatus_Ok || !strings.HasPrefix(string(r.Message), "run_now") {
+	if r := resp.ScheduleRun(); r == nil || r.Status != protocol.ScheduleStatus_Ok || r.Outcome != protocol.ScheduleOutcome_RunNow {
 		t.Fatalf("schedule run from the credential answered %v %+v", resp.Kind, resp.ScheduleRun())
 	}
 	if rec, _ := e.s.Tasks().Get(target); rec.Status != protocol.TaskStatus_Queued || rec.Run != 2 {

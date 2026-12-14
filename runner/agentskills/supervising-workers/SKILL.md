@@ -802,7 +802,7 @@ harness-cli schedule new --cron '0 9 * * mon-fri' --tz Asia/Tokyo \
 harness-cli schedule ls [--json]                 # needs no bit, only reach
 harness-cli schedule show <schedule-id>          # definition, history, wait statistics
 harness-cli schedule edit --cron '*/30 * * * *' <schedule-id>
-harness-cli schedule run <schedule-id>           # fire now (history: run_now)
+harness-cli schedule run <schedule-id>           # fire now (history: run_now); a skip exits non-zero
 harness-cli schedule rm <schedule-id>            # the task stays; a run is not cancelled
 ```
 
@@ -857,7 +857,10 @@ harness-cli schedule rm <schedule-id>            # the task stays; a run is not 
   running), `skipped_no_task`, `skipped_task_gone`, `skipped_refused` (with the
   reason), `resumed_by`, `unbound`, and `pending` / `lost` for a firing a
   server crash interrupted. A firing runs at most once, and one missed while
-  the server was down runs once when it comes back.
+  the server was down runs once when it comes back. `schedule run` answers
+  with its own firing's outcome: anything but `run_now` started nothing and is
+  an error naming that outcome (`schedule run: not fired: skipped_busy: …`,
+  non-zero exit); pass `--allow-skip` when a skip is an acceptable answer.
 - **Taking a scheduled task away needs the bit too.** A resume that asks for
   `--foreground`, or `session mode <id> foreground`, on a task bound to a
   schedule needs `schedule_edit` as well as what it needs today; it unbinds the task,

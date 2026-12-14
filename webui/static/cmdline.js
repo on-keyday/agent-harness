@@ -345,7 +345,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
       switch (tokens[1]) {
         case "new": out = await ctx.harness.scheduleCreate(rest); break;
         case "edit": out = await ctx.harness.scheduleEdit(rest); break;
-        case "run": out = await ctx.harness.scheduleRun(b.args[0]); break;
+        case "run": out = await ctx.harness.scheduleRun(b.args[0], { allowSkip: !!b.flags["allow-skip"] }); break;
         case "rm": out = await ctx.harness.scheduleDelete(b.args[0]); break;
         case "ls": out = (await ctx.harness.scheduleList({ json: !!b.flags.json })).text; break;
         case "show": out = (await ctx.harness.scheduleShow(b.args[0], { json: !!b.flags.json })).text; break;

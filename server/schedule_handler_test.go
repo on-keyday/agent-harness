@@ -904,8 +904,8 @@ func TestRunFiresNowAndPokesNothing(t *testing.T) {
 	}
 
 	r := e.call(t, conn, protocol.TaskControlKind_ScheduleRun, sc.ID)
-	if r.Status != protocol.ScheduleStatus_Ok || !strings.Contains(string(r.Message), "run_now") {
-		t.Fatalf("run: %v %q", r.Status, r.Message)
+	if r.Status != protocol.ScheduleStatus_Ok || r.Outcome != protocol.ScheduleOutcome_RunNow {
+		t.Fatalf("run: %v %v %q", r.Status, r.Outcome, r.Message)
 	}
 	if len(e.fires) != 1 || e.fires[0] != sc.ID || !e.manual[0] {
 		t.Fatalf("fires %v manual %v", e.fires, e.manual)
@@ -919,10 +919,11 @@ func TestRunFiresNowAndPokesNothing(t *testing.T) {
 	if r := e.call(t, conn, protocol.TaskControlKind_ScheduleRun, sc.ID); r.Status != protocol.ScheduleStatus_InternalError {
 		t.Errorf("unrecorded firing: %v", r.Status)
 	}
-	// A skip is reported as what it was.
+	// A skip is reported as what it was: the outcome is a field of the
+	// answer, not words in its message, so no client can read it as a run.
 	e.outcome = protocol.ScheduleOutcome_SkippedBusy
-	if r := e.call(t, conn, protocol.TaskControlKind_ScheduleRun, sc.ID); r.Status != protocol.ScheduleStatus_Ok || !strings.Contains(string(r.Message), "skipped_busy") {
-		t.Errorf("busy: %v %q", r.Status, r.Message)
+	if r := e.call(t, conn, protocol.TaskControlKind_ScheduleRun, sc.ID); r.Status != protocol.ScheduleStatus_Ok || r.Outcome != protocol.ScheduleOutcome_SkippedBusy {
+		t.Errorf("busy: %v %v %q", r.Status, r.Outcome, r.Message)
 	}
 }
 

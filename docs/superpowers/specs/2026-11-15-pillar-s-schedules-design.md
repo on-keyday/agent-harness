@@ -122,6 +122,37 @@ by `scheduleRunCheck`; `schedulePower` now serves new and edit. Tests:
 `TestSchedulePowerResumeExactRunsButDoesNotEdit`,
 `TestScheduleRunExactOutOfScopeIsNotReachable`.
 
+## Amendment — 2026-12-14: `schedule run` reports its own firing's outcome
+
+Decided by: operator, 2026-12-14 (issue 903210b2, proposal 0). Amends S-D13.
+
+The problem: the server answered `schedule run` `ok` whatever the firing
+recorded, with the outcome only as words in `message`, and every surface
+printed `fired now (run_now)` and exited 0 without reading it. A run of a
+schedule whose task was still running recorded `skipped_busy`, started
+nothing, and was reported as a run.
+
+- `ScheduleResponse` gains `outcome :ScheduleOutcome` (appended). For
+  `schedule_run` answered `ok` it is what the firing recorded: `run_now`, or a
+  `skipped_*` outcome; `message` is that history entry's reason (only
+  `skipped_refused` has one), no longer prefixed with the outcome's name. Every
+  other answer carries `pending`. Only clients decode the format (CLI, TUI, the
+  WebUI's wasm), never a runner, and it is not persisted. No compatibility
+  shim: the schedule verbs are not on the path the harness upgrades itself
+  through.
+- `cli.(*Client).ScheduleRun` returns the outcome and the message
+  (`cli.ScheduleFiring`). `cli.ScheduleIDWith`, which the CLI, the TUI key and
+  command line, and both WebUIs' button and command line all reach, prints
+  `fired now (run_now)` only for `run_now`. Any other outcome is a
+  `*cli.ScheduleSkippedError` (`schedule run: not fired: skipped_busy: its task
+  is still queued or running; nothing was started and its next firing is
+  unchanged`): a non-zero exit on the CLI, an error line on the TUI and the
+  WebUI.
+- `schedule run --allow-skip` (declared in `cli/verb/table.go`, so all three
+  command lines parse it) prints the same words as the result line and exits
+  0. The TUI `n` key and the WebUI Run-now buttons send no flag, so a skip is
+  always an error line there.
+
 ## Why
 
 GD's second motive: work a machine starts on a schedule and that ends itself

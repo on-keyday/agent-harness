@@ -271,12 +271,13 @@ func schedShort(id string) string {
 // the function the command line's `schedule run` / `schedule rm` reach through
 // tuiVerbs — so the key and the typed verb say the same thing and name the
 // target and the change (checklist 29/30). The result lands in cmdresult as a
-// RecordResultMsg, which also refreshes the table (see Update).
-func (a *App) scheduleIDCmd(sub, id string) tea.Cmd {
-	act := verb.ScheduleIDAction{Sub: sub, ID: id}
+// RecordResultMsg, which also refreshes the table (see Update). act carries
+// the typed line's flags (`schedule run --allow-skip`); a key sends none, so a
+// run the server skipped is an error line naming the outcome.
+func (a *App) scheduleIDCmd(act verb.ScheduleIDAction) tea.Cmd {
 	h := tuiVerbs{a}
 	exec := a.schedExec
-	return h.scheduleRecord("schedule "+sub, id, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+	return h.scheduleRecord("schedule "+act.Sub, act.ID, func(ctx context.Context, c *cli.Client, out io.Writer) error {
 		if exec != nil {
 			return exec(ctx, act, out)
 		}
@@ -290,7 +291,7 @@ func (a *App) onScheduleRunNow(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.cmdresult.Append(WarnStyle.Render("schedule run: no schedule selected"))
 		return nil, true
 	}
-	return a.scheduleIDCmd(verb.SubRun, id), true
+	return a.scheduleIDCmd(verb.ScheduleIDAction{Sub: verb.SubRun, ID: id}), true
 }
 
 // onScheduleDelete only ASKS: it arms schedDeleteID, and inSchedDeleteConfirm
@@ -317,7 +318,7 @@ func (a *App) inSchedDeleteConfirm(msg tea.KeyMsg) tea.Cmd {
 	id := a.schedDeleteID
 	a.schedDeleteID = ""
 	if msg.String() == "y" || msg.String() == "Y" {
-		return a.scheduleIDCmd(verb.SubRm, id)
+		return a.scheduleIDCmd(verb.ScheduleIDAction{Sub: verb.SubRm, ID: id})
 	}
 	a.cmdresult.Append(fmt.Sprintf("schedule rm %s: cancelled; nothing deleted", schedShort(id)))
 	return nil

@@ -60,7 +60,9 @@ rows, refreshed with the snapshot): `ID` (first 8 hex; `d` shows all 32),
 `Cron`, `Next` (in the schedule's zone), `Last` (outcome and age), `Task`,
 and, on a wide terminal, `About` (the prompt head), `Agent` and `Repo`. With
 the cursor on a schedule, `d` opens its detail — history and wait
-statistics — in the popup, `n` fires it now (`schedule run`), and `x` deletes
+statistics — in the popup, `n` fires it now (`schedule run`; a firing the
+server skips, such as `skipped_busy` while its task runs, is an error line
+naming that outcome), and `x` deletes
 it after a `y` (any other key keeps it; its task stays). `N` there opens a
 "new schedule" form (the Tasks table's `N` is a background session): cron,
 zone, repo, the task to bind (empty for a new one, or an id or its prefix),

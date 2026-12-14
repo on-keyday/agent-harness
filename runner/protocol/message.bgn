@@ -7187,12 +7187,16 @@ enum ScheduleStatus:
 
 # message: why, for the statuses that have more to say. stream_id is non-zero
 # for list and show (a ScheduleRow list / a ScheduleDetail on that stream).
+# outcome (appended): for schedule_run answered ok, what the firing recorded —
+# run_now when it started a run, otherwise the skipped_* outcome, with that
+# history entry's message (if any) in message. pending in every other answer.
 format ScheduleResponse:
     status :ScheduleStatus
     message_len :u16
     message :[message_len]u8
     id :ScheduleID
     stream_id :u64
+    outcome :ScheduleOutcome
 
 # S-D21: stored, not derived from history.
 enum ScheduleTaskState:

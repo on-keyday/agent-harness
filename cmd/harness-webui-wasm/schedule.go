@@ -83,20 +83,23 @@ func scheduleSpecPromise(args []js.Value, edit bool) any {
 	})
 }
 
-// harnessScheduleRun(id) / harnessScheduleDelete(id) → Promise<string>: the
-// line `schedule run` / `schedule rm` prints, naming the schedule and the change.
+// harnessScheduleRun(id, {allowSkip}) / harnessScheduleDelete(id) →
+// Promise<string>: the line `schedule run` / `schedule rm` prints, naming the
+// schedule and the change. A run the server skipped rejects with the outcome
+// (skipped_busy, …) unless allowSkip, when it is the resolved line.
 func harnessScheduleRun(this js.Value, args []js.Value) any {
-	return scheduleIDPromise(argString(args, 0), verb.SubRun)
+	allowSkip := len(args) > 1 && args[1].Type() == js.TypeObject && args[1].Get("allowSkip").Truthy()
+	return scheduleIDPromise(verb.ScheduleIDAction{ID: argString(args, 0), Sub: verb.SubRun, AllowSkip: allowSkip})
 }
 
 func harnessScheduleDelete(this js.Value, args []js.Value) any {
-	return scheduleIDPromise(argString(args, 0), verb.SubRm)
+	return scheduleIDPromise(verb.ScheduleIDAction{ID: argString(args, 0), Sub: verb.SubRm})
 }
 
-func scheduleIDPromise(id, sub string) any {
+func scheduleIDPromise(act verb.ScheduleIDAction) any {
 	return schedulePromise(func(c *cli.Client) (any, error) {
 		var out bytes.Buffer
-		if err := cli.ScheduleIDWith(rootCtx, c, verb.ScheduleIDAction{ID: id, Sub: sub}, &out); err != nil {
+		if err := cli.ScheduleIDWith(rootCtx, c, act, &out); err != nil {
 			return nil, err
 		}
 		return out.String(), nil

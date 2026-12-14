@@ -3452,6 +3452,10 @@
     "description": "fire a schedule now, outside its times (recorded run_now); its next firing is unchanged. Needs the schedule_run capability and reach to the schedule's task, plus spawn before its task is created or resume or resume_exact over its bound task",
     "inputSchema": {
       "properties": {
+        "allow-skip": {
+          "default": false,
+          "type": "boolean"
+        },
         "schedule-id": {
           "pattern": "^[0-9a-f]{32}$",
           "type": "string"

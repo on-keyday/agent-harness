@@ -1381,7 +1381,7 @@ func (h tuiVerbs) scheduleID(v verb.ScheduleIDAction) tea.Cmd {
 		return nil
 	}
 	v.ID = full
-	return h.a.scheduleIDCmd(v.Sub, full)
+	return h.a.scheduleIDCmd(v)
 }
 
 func (h tuiVerbs) ScheduleNew(v verb.ScheduleSpecAction) tea.Cmd  { return h.scheduleSpec(v) }

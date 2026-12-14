@@ -1009,8 +1009,10 @@ type SSHGatewayAction struct {
 // ScheduleIDAction is built by: schedule rm, schedule run.
 type ScheduleIDAction struct {
 	ActionMarker
-	ID  string
-	Sub string
+	// a skipped firing (skipped_busy, …) is the result and exits 0, not an error
+	AllowSkip bool
+	ID        string
+	Sub       string
 }
 
 // ScheduleLsAction is built by: schedule ls.
@@ -5783,6 +5785,7 @@ func init() {
 		"schedule run\x00cli": func(b Bound) (Action, error) {
 			a := ScheduleIDAction{}
 			a.Sub = "run"
+			a.AllowSkip = b.Bool("allow-skip")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -5791,6 +5794,7 @@ func init() {
 		"schedule run\x00tui": func(b Bound) (Action, error) {
 			a := ScheduleIDAction{}
 			a.Sub = "run"
+			a.AllowSkip = b.Bool("allow-skip")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}
@@ -5799,6 +5803,7 @@ func init() {
 		"schedule run\x00webui": func(b Bound) (Action, error) {
 			a := ScheduleIDAction{}
 			a.Sub = "run"
+			a.AllowSkip = b.Bool("allow-skip")
 			if len(b.Args) > 0 {
 				a.ID = b.Args[0]
 			}

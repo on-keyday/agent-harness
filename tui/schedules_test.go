@@ -889,6 +889,30 @@ func TestTypedScheduleVerbsResolveThePrefix(t *testing.T) {
 	}
 }
 
+// A typed `schedule run --allow-skip` reaches the run with the flag; the key
+// sends none, so a skip it meets is an error line (cli.ScheduleIDWith).
+func TestTypedScheduleRunCarriesAllowSkip(t *testing.T) {
+	a, _ := schedKeyApp(t)
+	var got []bool
+	a.schedExec = func(_ context.Context, act verb.ScheduleIDAction, _ io.Writer) error {
+		got = append(got, act.AllowSkip)
+		return nil
+	}
+	act, err := ParseCommand("schedule run --allow-skip b2b2", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, handled := verb.DispatchTUIAction[tea.Cmd](tuiVerbs{a}, act)
+	if !handled {
+		t.Fatal("schedule run not dispatched")
+	}
+	runCmd(a, cmd)
+	runCmd(a, pressRune(a, rune(mainKeys.ScheduleRunNow[0])))
+	if want := []bool{true, false}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("allow-skip per run %v, want %v (typed, then the key)", got, want)
+	}
+}
+
 // Errors from n / x and the typed verbs name the target and keep the server's
 // status words, not "schedule run failed: schedule run: ...".
 func TestScheduleErrorsNameTheTarget(t *testing.T) {

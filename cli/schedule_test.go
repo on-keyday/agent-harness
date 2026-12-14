@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -281,6 +282,44 @@ func TestEveryScheduleStatusHasAMessage(t *testing.T) {
 	err := scheduleStatusError("run", protocol.ScheduleStatus_NotReady, nil)
 	if !strings.Contains(err.Error(), "still starting") {
 		t.Errorf("run on not_ready must say the server is still starting: %v", err)
+	}
+}
+
+// `schedule run` reports what the server's firing recorded: a run it started
+// is the result line, any skip is an error naming the outcome (a non-zero exit
+// on the CLI) unless --allow-skip, which prints the same words as the result.
+func TestScheduleRunReportsTheOutcome(t *testing.T) {
+	run := func(f ScheduleFiring, allowSkip bool) (string, error) {
+		var out bytes.Buffer
+		err := scheduleRunResult(verb.ScheduleIDAction{Sub: verb.SubRun, ID: schedHexID, AllowSkip: allowSkip}, f, &out)
+		return out.String(), err
+	}
+	out, err := run(ScheduleFiring{Outcome: protocol.ScheduleOutcome_RunNow}, false)
+	if err != nil || !strings.Contains(out, "schedule run "+schedHexID+": fired now (run_now)") {
+		t.Fatalf("run_now: %q %v", out, err)
+	}
+	for _, c := range []struct {
+		f    ScheduleFiring
+		want string
+	}{
+		{ScheduleFiring{Outcome: protocol.ScheduleOutcome_SkippedBusy}, "skipped_busy: its task is still queued or running"},
+		{ScheduleFiring{Outcome: protocol.ScheduleOutcome_SkippedNoTask}, "skipped_no_task: the schedule has no task"},
+		{ScheduleFiring{Outcome: protocol.ScheduleOutcome_SkippedTaskGone}, "skipped_task_gone: its task was pruned"},
+		{ScheduleFiring{Outcome: protocol.ScheduleOutcome_SkippedRefused, Message: "spawn limit reached"}, "skipped_refused: spawn limit reached"},
+		{ScheduleFiring{Outcome: protocol.ScheduleOutcome_SkippedRefused}, "skipped_refused: the resume or the creation was refused"},
+	} {
+		out, err := run(c.f, false)
+		var skip *ScheduleSkippedError
+		if !errors.As(err, &skip) || out != "" {
+			t.Fatalf("%v: out %q err %v, want a *ScheduleSkippedError and no result line", c.f.Outcome, out, err)
+		}
+		if msg := err.Error(); !strings.HasPrefix(msg, "schedule run: not fired: "+c.want) || strings.Contains(msg, "fired now") {
+			t.Errorf("%v: %q", c.f.Outcome, msg)
+		}
+		out, err = run(c.f, true)
+		if err != nil || !strings.HasPrefix(out, "schedule run "+schedHexID+": not fired: "+c.want) {
+			t.Errorf("%v --allow-skip: %q %v", c.f.Outcome, out, err)
+		}
 	}
 }
 

@@ -3749,11 +3749,15 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"fire a schedule now, outside its times (recorded run_now); its next firing is unchanged. Needs the schedule_run capability and reach to the schedule's task, plus spawn before its task is created or resume or resume_exact over its bound task",
+			"a firing that starts nothing is recorded as such (skipped_busy while its task is queued or running, skipped_no_task, skipped_task_gone, skipped_refused with the reason) and answered as an error naming that outcome, so the exit code is non-zero; --allow-skip prints it as the result and exits 0",
 		},
-		Action:   "ScheduleIDAction",
-		Const:    map[string]string{"Sub": "run"},
-		Args:     []Arg{{Name: "schedule-id", Type: ArgTaskID, Field: "ID"}},
-		Examples: []string{"schedule run aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		Action: "ScheduleIDAction",
+		Const:  map[string]string{"Sub": "run"},
+		Args:   []Arg{{Name: "schedule-id", Type: ArgTaskID, Field: "ID"}},
+		Flags: []Flag{
+			{Name: "allow-skip", Type: FlagBool, Default: false, Field: "AllowSkip", Help: "a skipped firing (skipped_busy, …) is the result and exits 0, not an error"},
+		},
+		Examples: []string{"schedule run aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "schedule run --allow-skip aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	},
 	{
 		Path: []string{"schedule", "rm"}, CmdlineSurfaces: CLI | TUI | WebUI,

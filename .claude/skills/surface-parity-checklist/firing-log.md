@@ -5084,3 +5084,23 @@ Walk of 1–39 for a behaviour change with no new field and no wire change. `don
 - 39 `done` — the spec's own matrix is the grant sites above.
 - TUI and WebUI forms (items 5, 6, 9, 19, 22, 34a) `omitted` — they send `--caps` through the same wire request and show the server's refusal text through their existing error path; the new text was not looked at in a browser or the TUI.
 - Live check: `scripts/verify_authz` `bound-caps/*` (4 new cases) run against a dummy harness built from this tree, 13/13 PASS. `verify_authz` is not part of `make test` or `land.py`.
+
+### 2026-12-14 — `schedule run` reports the firing's outcome; `--allow-skip` (issue 903210b2)
+
+1–39 walked after the code, for a new response field (`ScheduleResponse.outcome`)
+and a new flag on one verb. S1–S6 did not fire.
+done:    1 (`schedule run` row: `--allow-skip` and a note on the skip error),
+         4 (TUI `n` sends no flag: a skip is an error line naming the outcome),
+         6 (old and new WebUI Run-now buttons: unchanged calls, the skip arrives
+         through their existing failure line), 7 (`cmdline.js` passes the flag to
+         `scheduleRun`), 8 (wasm `scheduleRun(id, {allowSkip})`), 24 (the flag is
+         declared on `run` only; key and buttons never carry it), 27 and 28a (one
+         funnel, `cli.ScheduleIDWith`; the TUI now hands it the whole action
+         instead of rebuilding it from sub + id, which would have dropped the
+         flag), 29 (`schedule run <id>: not fired: skipped_busy: …`), 33 (the item:
+         a skip is no longer reported as a run), 36 (supervising-workers, embedded
+         and both mirrors), 37 (pillar S Amendment 2026-12-14), 39 (pillar S
+         Surfaces: CLI, TUI key and cmdline, WebUI dialog and cmdline all reach
+         `ScheduleIDWith`).
+omitted: none.
+missed:  none by the walk.

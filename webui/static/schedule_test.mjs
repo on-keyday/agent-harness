@@ -178,8 +178,10 @@ test("schedule … on the command line dispatches all six verbs", async () => {
   assert.equal(named(r.calls, "scheduleEdit").length, 1);
 
   r = await run(`schedule run ${ID}`, { scheduleRun: "ran" });
-  eq(named(r.calls, "scheduleRun")[0].slice(1), [ID]);
+  eq(named(r.calls, "scheduleRun")[0].slice(1), [ID, { allowSkip: false }]);
   assert.equal(r.out, "ran");
+  r = await run(`schedule run --allow-skip ${ID}`, { scheduleRun: "ran" });
+  eq(named(r.calls, "scheduleRun")[0].slice(1), [ID, { allowSkip: true }], "--allow-skip reaches the bridge");
 
   r = await run(`schedule rm ${ID}`, { scheduleDelete: "gone" });
   eq(named(r.calls, "scheduleDelete")[0].slice(1), [ID]);
