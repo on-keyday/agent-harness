@@ -717,7 +717,7 @@ func (s *TaskStore) writeParentChangedLocked(e *TaskEntry, by protocol.TaskID) {
 	}
 }
 
-// SetParent re-points a live task's parent link; by is who does it (zero = the
+// SetParent re-points a task's parent link (running or ended); by is who does it (zero = the
 // operator), recorded with the time beside the link. The store itself only
 // refuses a missing task. Cycle prevention is the HANDLER's job
 // (authority.DescendantsOf) — by the time this runs the request is valid.

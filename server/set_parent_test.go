@@ -300,3 +300,42 @@ func TestSetParentSwapDanglingParent(t *testing.T) {
 		t.Fatalf("status = %v, want parent_not_found", got.Status)
 	}
 }
+
+// Reparenting does not look at the target's status: a task that has ended
+// moves, and swaps with its parent, like a running one. The handler's doc
+// comment said "a live task" for a while, which read as a restriction there
+// never was; this pins that there is none.
+func TestSetParentMovesAnEndedTask(t *testing.T) {
+	h, p, c, g, _ := scopeFixture(t)
+	// p -> c -> g. End both descendants: g succeeded, c failed.
+	h.Tasks.Finish(g, 0, nil)
+	h.Tasks.Finish(c, 1, nil)
+	for _, id := range []string{g, c} {
+		if e, _ := h.Tasks.Get(id); e.Status != protocol.TaskStatus_Succeeded && e.Status != protocol.TaskStatus_Failed {
+			t.Fatalf("fixture: %s is %v, want a terminal status", id[:8], e.Status)
+		}
+	}
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9930-1")}
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, p), [32]byte{}))
+	creatorOf := func(hex string) protocol.TaskID { e, _ := h.Tasks.Get(hex); return e.CreatorTaskID }
+
+	// The ended grandchild is adopted by the caller.
+	if got := sendSetParent(t, h, conn, protocol.SetParentRequest{TaskId: hexToTaskID(t, g), ParentId: hexToTaskID(t, p)}); got.Status != protocol.SetParentStatus_Ok {
+		t.Fatalf("move an ended task: %v", got.Status)
+	}
+	if creatorOf(g) != hexToTaskID(t, p) {
+		t.Fatalf("g.creator = %x, want p", creatorOf(g).Id)
+	}
+	// Back under c (also ended), then swap g with its ended parent c.
+	if got := sendSetParent(t, h, conn, protocol.SetParentRequest{TaskId: hexToTaskID(t, g), ParentId: hexToTaskID(t, c)}); got.Status != protocol.SetParentStatus_Ok {
+		t.Fatalf("move an ended task under an ended parent: %v", got.Status)
+	}
+	swap := protocol.SetParentRequest{TaskId: hexToTaskID(t, g)}
+	swap.SetSwap(true)
+	if got := sendSetParent(t, h, conn, swap); got.Status != protocol.SetParentStatus_Ok {
+		t.Fatalf("swap an ended task with its ended parent: %v", got.Status)
+	}
+	if creatorOf(g) != hexToTaskID(t, p) || creatorOf(c) != hexToTaskID(t, g) {
+		t.Fatalf("after swap: g.creator=%x c.creator=%x", creatorOf(g).Id, creatorOf(c).Id)
+	}
+}

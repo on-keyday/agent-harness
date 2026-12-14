@@ -41,7 +41,9 @@ partial/failed run do not mean that the whole suite passed.
   an unrelated task stay absent, and `cancel` / `file ls` on the creator are
   refused.
 - Task/runner visibility in lists; strict-descendant rename/re-grant,
-  operator-only parent changes, cancel/prune/restore and spawn limits.
+  parent changes (refused without `reparent`; with it, an ENDED strict
+  descendant moves under a sibling, and a task outside the scope is refused),
+  cancel/prune/restore and spawn limits.
 - Findings decided after the baseline (`decided`): `conns` for a task named
   in the scope's ids and for a descendant the scope no longer shows (D14),
   and an open-resume of an unreachable existing target against a missing id
@@ -129,8 +131,8 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps`) against ONE dummy harness built from the working tree,
-through `run_current.py`; it takes about a minute, builds with `make build`, and
+(default `bound-caps,identity`) against ONE dummy harness built from the working
+tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:
 `make authz-test AUTHZ_SECTIONS=bound-caps,issue`. The two-revision comparison

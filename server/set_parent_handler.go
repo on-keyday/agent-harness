@@ -11,7 +11,7 @@ import (
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
-// handleSetParent re-points a live task's parent link (its creator_task_id),
+// handleSetParent re-points a task's parent link (running or ended) (its creator_task_id),
 // or — swap — inverts the task with its current parent.
 //
 // The reach is gate.Principal.RequireReparent / RequireReparentSwap: the

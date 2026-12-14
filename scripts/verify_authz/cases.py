@@ -368,7 +368,19 @@ finally:
         check("rename/non-descendant", ["session", "rename", target, "forbidden-name"])
         check("regrant/non-descendant", ["caps", "set", target, "--caps", "none"])
         check("set-parent/operator-only", ["caps", "set-parent", "--none", child])
+        # reparent never looked at the target's status: an ENDED strict
+        # descendant moves like a running one (a comment once said "live").
+        grant("spawn,resume", "global")
+        sibling = check("delegation/create-sibling", ["session", "new", "-d", "--repo", c.args.repo,
+                                                       "--agent", "bash"], True, unchanged=False)["out"].strip()
         op("cancel", child)
+        c.wait_done(child)
+        grant("reparent", "subtree")
+        check("set-parent/ended-descendant-allowed", ["caps", "set-parent", "--parent", sibling, child],
+              True, unchanged=False)
+        check("set-parent/ended-stranger-refused", ["caps", "set-parent", "--parent", sibling, target])
+        grant("resume", "global")
+        op("cancel", sibling)
 
         doomed = c.new("cancel-target")
         target = doomed
