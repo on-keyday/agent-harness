@@ -140,6 +140,9 @@ view: at no point does it observe a half-extracted tree.
 **dir_push (runner)**:
 
 1. Validate `rel_path`. Compute `dest := <worktree>/<rel_path>`.
+   `dest` that is the worktree root itself (`.`, `./`, `a/..`) or
+   `<worktree>/.harness-staging` → ack `PathInvalid` (see "The worktree root
+   is never a removable leaf" below).
 2. Stat `dest`:
    - If exists and `!force` → ack `AlreadyExists`, close stream, no staging
      created.
@@ -164,9 +167,20 @@ view: at no point does it observe a half-extracted tree.
 6. Ack `Ok`. Close stream.
 
 On any error in steps 4–5: `RemoveAll(staging)`, ack appropriate status,
-close. The `.harness-staging/` parent directory is not removed; future
-transfers reuse it. Crashed-runner cleanup is left to the existing
-`harness-cli prune-local` family (out of scope for this spec).
+close. In every outcome the `.harness-staging/` parent is then removed if
+it is empty (another in-flight dir_push keeps it), before the ack is
+written. (Changed 2026-12-14, operator decision on issue 379000d7: the parent
+used to be left in place and showed up in the agent's tree and, for a
+`--no-worktree` task, in the repository.) A dir left by a crashed runner
+keeps the parent until it is removed by hand.
+
+**The worktree root is never a removable leaf.** `ValidateRelPath` resolves
+`.`, `./` and `a/..` to the worktree root, which pull, dir_pull, mkdir and ls
+may name. push, delete, dir_push and dir_delete — the directions that delete
+or overwrite their leaf — ack `PathInvalid` for it. Before 2026-12-14
+(issue 379000d7) `dir_delete --force .` ran `RemoveAll` on the whole
+worktree, and for a `--no-worktree` task on the repository, `.git` included;
+`dir_push --force <dir> .` did the same and then failed its rename.
 
 **dir_pull (runner)**:
 

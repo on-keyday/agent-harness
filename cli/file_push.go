@@ -190,7 +190,7 @@ func ackError(op string, ack *protocol.FileTransferAck) error {
 	var msg string
 	switch ack.Status {
 	case protocol.FileTransferStatus_PathInvalid:
-		msg = fmt.Sprintf("file %s: path invalid (escapes worktree or empty)", op)
+		msg = fmt.Sprintf("file %s: path invalid (empty, escapes the worktree, or names the worktree root)", op)
 	case protocol.FileTransferStatus_NotFound:
 		switch op {
 		case "push", "push --recursive":
