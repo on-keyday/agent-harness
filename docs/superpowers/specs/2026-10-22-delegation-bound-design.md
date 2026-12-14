@@ -68,7 +68,7 @@ the author chose it while writing; those rows are the ones to check.
 | D9 | Tasks recorded before this change replay with the default bound (D2). No migration; the operator re-grants with `caps set` where a supervisor needs to hand bits down | operator (accepted the playback) |
 | D10 | No per-capability bound: `--scope-for` overrides are bounded by the same ceiling as the base scope (their base by the action-base ceiling, their ids by the action-id list) | operator (accepted the playback) |
 | D11 | `delegate_scope` reuses the `TaskScope` format and the whole `--scope` grammar, so the ceiling has separate action and visibility ranks. The playback described one rank; `subtree` written alone still means one rank for both, because visibility follows the action base when its half is omitted | this spec |
-| D12 | A child's caps = `creator.caps ∩ creator.delegate_caps ∩ requested`. Bits and ranks above the bound are CLAMPED silently; ids outside it are REFUSED (`scope_not_permitted`). This is the existing split — `intersectCaps` and `minScopeBase` clamp, `attenuateScope` refuses ids (its doc comment, `server/capabilities.go:465-468`). **REPLACED 2026-12-14 for bits: a bit the granter does not hold or may not delegate is REFUSED (see the Amendment at the end); ranks are still clamped silently.** | this spec |
+| D12 | A child's caps = `creator.caps ∩ creator.delegate_caps ∩ requested`. Bits and ranks above the bound are CLAMPED silently; ids outside it are REFUSED (`scope_not_permitted`). This is the existing split — `intersectCaps` and `minScopeBase` clamp, `attenuateScope` refuses ids (its doc comment, `server/capabilities.go:465-468`). **REPLACED 2026-12-14 for bits: a bit the granter does not hold or may not delegate is REFUSED (see the Amendment at the end); ranks are still clamped silently.** **REPLACED 2026-12-15 for ranks: a requested rank above `delegate_scope`'s is REFUSED too (Amendment 2026-12-15).** | this spec |
 | D13 | No stored invariant `delegate_caps ⊆ caps`. The bound is kept as written; every use intersects with the holder's caps. Narrowing a task's caps therefore never needs to rewrite its bound, and a bit granted back later re-enables delegating it if the bound still names it | this spec |
 | D14 | Changing only a task's bound is not a narrowing for connection teardown (`isNarrowing`): the bound is not exercised over any connection. A cascade that clamps a descendant's caps or scope still tears down that descendant's connections, as today | this spec |
 | D15 | Flags `--delegate-caps` (caps grammar) and `--delegate-scope` (the scope grammar, `descendants` and `-self` forms included, D22). Display keys `delegate=` and `delegate-scope=` | this spec |
@@ -126,7 +126,9 @@ scope is clamped for exactly the bits the task ends up holding.
 ### Scope
 
 The existing `attenuateScope` runs unchanged, then the ceiling applies to its
-output:
+output. *(Replaced 2026-12-15 for the ranks: a REQUESTED rank above the
+ceiling's is refused before this runs (Amendment 2026-12-15); the `min` rows
+below are what a request that passes the check yields.)*
 
 | Field of the child's scope | Rule |
 | --- | --- |
@@ -474,7 +476,7 @@ request leaves the requester believing the worker holds what it does not.
 | Meaning of `all` | Every capability bit, always; no "everything you may delegate" reading. A task that lacks a bit cannot request `all` and must name bits. The operator is unbounded and unaffected. | operator, 2026-12-14 |
 | Grants a refusal covers | Every site that writes authority from a request: `session new --caps` (fresh and resume re-grant), `schedule new` / `edit`, a task's `caps set`, `issue decide`, `credential new`. | this spec |
 | A schedule firing and an issue start | Write the grant stored at save time and refuse nothing; the check ran when the schedule or issue was saved. | scope of this change (not separately decided) |
-| Scope ranks (action base, visibility, `--scope-for` ranks) | UNCHANGED: still clamped silently to `delegate_scope`. An id outside the ceiling was and is refused. | scope of this change (not separately decided) |
+| Scope ranks (action base, visibility, `--scope-for` ranks) | UNCHANGED: still clamped silently to `delegate_scope`. An id outside the ceiling was and is refused. **REPLACED 2026-12-15: refused, see the Amendment below.** | scope of this change (not separately decided) |
 | `caps set --cascade` clamping of descendants | UNCHANGED: still clamps (a cascade has no one to refuse, as written above). | scope of this change (not separately decided) |
 
 **Where it lives.** `authority.Granter.RefuseCaps` and `RefuseDelegateCaps`
@@ -486,7 +488,7 @@ it removes nothing. No wire change.
 
 **What stays silent.** Scope ranks are still clamped silently by this change;
 whether they should be refused too is NOT DECIDED (open question for the
-operator, 2026-12-14); an id outside delegate-scope was and is refused. The
+operator, 2026-12-14) — **DECIDED 2026-12-15: refused (next Amendment)**; an id outside delegate-scope was and is refused. The
 child's resulting scope is readable in `whoami --json` and `caps what-if`. A firing and an issue start stay silent
 because no requester is present to read a refusal and the stored grant was
 already checked. The cascade clamp stays because it is the operator narrowing
@@ -498,3 +500,106 @@ instead of a trimmed grant, and must name bits. Its parent's skill says so
 
 **Surfaces.** The embedded `supervising-workers` skill (and its `.claude/` and
 `.agents/` mirrors) is rewritten for the refusal and for `all`.
+
+## Amendment — 2026-12-15: a scope rank above the granter's bound is refused
+
+**Replaces** the 2026-12-14 Amendment's "Scope ranks … UNCHANGED: still
+clamped silently" row and its open question, D12's rank half, and the rank
+rows of § Scope as a filter (each marked above). Everything else stands.
+
+**Decided by the operator (2026-12-15, issue 20d2b8be, proposal 0):** a
+requested scope rank above the granter's `delegate_scope` is refused by name,
+as a bit is: every reason in one message, nothing granted. The sites are the
+bit refusal's. A firing, an issue start and `caps set --cascade` stay silent,
+for the reasons the 2026-12-14 Amendment gives. The principle is the
+operator's: do not narrow silently.
+
+**Measured before the change** (2026-12-15, a dummy harness built from
+`79be5e6e`). Actor `A`: `caps set A --caps
+spawn,resume,file_read,exec_view,schedule_edit,issue_edit,issue_decide,credential_issue
+--scope global --delegate-caps file_read,exec_view --delegate-scope subtree`.
+So `A`'s own scope is wider than its ceiling, and only the ceiling narrows.
+Each request ran inside `A` (`harness-cli exec A harness-cli …`). Every one
+exited 0, and every stored scope read `subtree`:
+
+| Site | Request | Answer | Stored (`ls --json` / `schedule show --json`) |
+| --- | --- | --- | --- |
+| `session new` | `--caps file_read --scope global` | exit 0, a task id | `scope=subtree` |
+| `session new` | `--scope global/subtree` (visibility global) | exit 0 | `scope=subtree` |
+| `session new` | `--scope subtree --scope-for file_read=global` | exit 0 | `scope=subtree`, `scope_by_cap={file_read: subtree}` |
+| `session new` | `--delegate-scope global` | exit 0 | `delegate_scope=subtree` |
+| `session new --background --resume C` | `--caps file_read --scope global` | exit 0 | `scope=subtree` |
+| `schedule new` | `--caps file_read --scope global` | `schedule new <id>`, exit 0 | `scope=subtree` |
+| `schedule edit` | `--scope global/subtree` | `changed scope (the stored authority is recomputed with you as granter)`, exit 0 | `scope=subtree` |
+| `caps set C` (task) | `--scope global` | `changed 1 task(s)`, exit 0 | `scope=subtree` |
+| `issue decide --task C` | `--caps file_read --scope global` | `resumed task C`, exit 0 | `scope=subtree` |
+| `credential new` | `--caps file_read --scope global` | `credential … issued`, exit 0 | `scope=subtree` |
+| `caps what-if A --spawn` | `--caps file_read --scope global` | exit 0, prints `new caps=file_read scope=subtree` with no word on the narrowing | — |
+
+Where the result was visible: only by reading the stored scope afterwards
+(`ls --json`, `whoami --json` inside the child, `schedule show`). The
+`caps what-if` line showed `scope=subtree` and did not say that `global` had
+been asked for.
+
+**What is refused.** `authority.Granter.RefuseScopeRanks` (for `--scope`) and
+`RefuseDelegateScopeRanks` (for `--delegate-scope`), in
+`authority/delegate.go`, compare the REQUEST with the ceiling `C =
+delegate_scope`. The action base is refused when it is above `C.Base`. The
+visibility rank is refused when it is above `C.VisRank()`; a visibility rank
+the request did not spell follows its base and is reported once, as the
+base. Each `--scope-for` rank is refused when it is above `C.Base`.
+`Granter.RefuseGrant` joins every refusal of a request into one error: bits,
+delegate bits, scope ranks and delegate-scope ranks. Text:
+`scope refused: action base global; --scope-for cancel=global above what you
+may delegate (whoami: delegate-scope=subtree); narrow the request, or ask the
+operator to widen your delegate-scope`. `whoami: delegate-scope=` uses the
+`--scope` grammar, visibility first (`none/subtree`). The server's `grantFor`
+calls `RefuseGrant` for the halves a request writes, so every grant site
+shares one check, and `caps what-if` calls the same function. Only a written
+half is checked: a resume that re-grants caps alone is not refused for a
+scope it carries but does not write. No wire change.
+
+**`--delegate-scope` ranks are refused too.** The decision names the scope
+ranks; the delegate bound's ranks have the same ceiling (`ChildBound`), and
+the bits' refusal covered `--delegate-caps` beside `--caps`. *(This spec's
+reading of "bit と同じ形で", not separately decided.)*
+
+**The default scope is not refused** *(this spec)*. An omitted `--scope`
+travels as the zero `TaskScope`, which is `subtree`, and the wire does not
+tell it from a typed `--scope subtree` (`cli/session_opts.go`: Scope "needs no
+pointer"). A ceiling below `subtree` (`none`, `none/subtree`) would otherwise
+refuse every spawn that names no scope. `DefaultScope()`, exactly (no
+visibility of its own, no ids, no overrides, no `exclude_self`), is therefore
+narrowed to the ceiling as before, as an omitted `--caps` is none. A typed
+`--scope subtree+ids:X` under such a ceiling is refused.
+
+**What stays silent, and why.**
+- A schedule firing and an issue start write the grant that was checked when
+  it was saved (2026-12-14 Amendment).
+- `caps set --cascade` clamps descendants (`ClampDescendant`): the operator
+  narrowing live tasks on purpose.
+- `Attenuate` against the granter's OWN scope (§ Scope's first step, and the
+  `--scope-for` narrowings it moves onto a child) is unchanged. A rank above
+  the granter's own scope but inside its ceiling is still clamped silently.
+  The decision covers the ceiling. Whether the granter's own scope should
+  refuse too is NOT DECIDED (open question for the operator, 2026-12-15).
+
+**Consequence.** A schedule edit or a `schedule new --task T` recomputes the
+whole stored grant with the editor as granter. A stored scope ranked above
+the editor's ceiling is therefore refused even when the edit names no scope,
+as a stored bit beyond the editor's bound already was. Two server tests that
+pinned "still narrowed" were rewritten to this
+(`TestEditRecomputesGrantWithoutFlags`,
+`TestCreateWithTaskGrantBoundedByCreator`).
+
+**Tests.** Unit: `TestRefuseScopeRanksNamesEveryRank` and
+`TestRefuseGrantJoinsEveryReason` (`authority/delegate_test.go`);
+`TestSpawnScopeRanksAboveCeilingRefused` (`server/delegation_spawn_test.go`),
+fresh and resume. It checks every form, that nothing is written, the control
+at the ceiling, the unwritten-half exemption and the default-scope exemption.
+Live: 21 `bound-caps/rank-*` cases in `scripts/verify_authz/cases.py`, run by
+`make authz-test`, at every site with a control at the ceiling's rank. With
+`refuseRanks` disabled, all 13 refusal cases failed. Every control passed
+except the decide control, whose issue the accepted refused decide had
+already started (`make authz-test AUTHZ_SECTIONS=bound-caps`, with the
+refusal cases made to report instead of abort, 2026-12-15).

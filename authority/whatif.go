@@ -184,10 +184,7 @@ func apply(before []Task, c Change) ([]Task, error) {
 			}
 			g = NewGranter(creator.ID, creator.grant(), v.children)
 		}
-		if err := g.RefuseCaps(c.Caps); err != nil {
-			return nil, err
-		}
-		if err := g.RefuseDelegateCaps(c.DelegateCaps); err != nil {
+		if err := g.RefuseGrant(&c.Caps, &c.DelegateCaps, &c.Scope, &c.DelegateScope); err != nil {
 			return nil, err
 		}
 		caps := g.ChildCaps(c.Caps)
@@ -240,16 +237,11 @@ func taskRegrant(v view, c Regrant, t Task) (Task, error) {
 		return Task{}, notFound
 	}
 	g := NewGranter(actor.ID, actor.grant(), v.children)
-	if c.Caps != nil {
-		if err := g.RefuseCaps(*c.Caps); err != nil {
-			return Task{}, err
-		}
-		t.Caps = g.ChildCaps(*c.Caps)
+	if err := g.RefuseGrant(c.Caps, c.DelegateCaps, c.Scope, c.DelegateScope); err != nil {
+		return Task{}, err
 	}
-	if c.DelegateCaps != nil {
-		if err := g.RefuseDelegateCaps(*c.DelegateCaps); err != nil {
-			return Task{}, err
-		}
+	if c.Caps != nil {
+		t.Caps = g.ChildCaps(*c.Caps)
 	}
 	if c.Scope != nil {
 		scope, err := g.ChildScope(*c.Scope, t.Caps)

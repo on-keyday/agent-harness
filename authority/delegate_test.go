@@ -334,3 +334,90 @@ func TestRefuseDelegateCapsOnlyChecksTheBound(t *testing.T) {
 		t.Errorf("err = %#v, want delegate-caps / spawn not delegable", err)
 	}
 }
+
+// A scope rank above the granter's delegate-scope is refused by name, like a
+// bit outside its delegate (2026-12-15): the action base, a spelled
+// visibility rank and each --scope-for rank, every one in one message. A
+// rank inside the ceiling, the operator, and the default scope (what an
+// omitted --scope sends) pass.
+func TestRefuseScopeRanksNamesEveryRank(t *testing.T) {
+	global, subtree, none := protocol.ScopeBase_Global, protocol.ScopeBase_Subtree, protocol.ScopeBase_None
+	g := granterP(fileRead, Scope{Base: subtree}) // ceiling subtree
+	for _, tc := range []struct {
+		name string
+		req  Scope
+		want []string // "" = passes
+	}{
+		{"inside", Scope{Base: subtree, IDs: []string{delegS}}, nil},
+		{"narrower", Scope{Base: none}, nil},
+		{"base above, visibility following it named once", Scope{Base: global},
+			[]string{"scope refused: action base global above what you may delegate (whoami: delegate-scope=subtree)"}},
+		{"visibility spelled above", Scope{Base: subtree, VisBasePresent: true, VisBase: global},
+			[]string{"visibility global"}},
+		{"both spelled above", Scope{Base: global, VisBasePresent: true, VisBase: global},
+			[]string{"action base global; visibility global"}},
+		{"override above", Scope{Base: subtree, Overrides: []ScopeOverride{{Caps: fileRead, Base: global}}},
+			[]string{"--scope-for file_read=global"}},
+		{"override at the ceiling", Scope{Base: none, Overrides: []ScopeOverride{{Caps: fileRead, Base: subtree}}}, nil},
+		{"every reason at once", Scope{Base: global, Overrides: []ScopeOverride{{Caps: cancel, Base: global}}},
+			[]string{"action base global; --scope-for cancel=global above"}},
+	} {
+		err := g.RefuseScopeRanks(tc.req)
+		if tc.want == nil {
+			if err != nil {
+				t.Errorf("%s: refused: %v", tc.name, err)
+			}
+			continue
+		}
+		var se *ScopeNotGrantableError
+		if !errors.As(err, &se) || se.Field != "scope" {
+			t.Errorf("%s: err = %v, want a *ScopeNotGrantableError for scope", tc.name, err)
+			continue
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q lacks %q", tc.name, err, w)
+			}
+		}
+	}
+	// A ceiling below the default (none/subtree: visibility none, action
+	// subtree): the default scope is narrowed, as an
+	// omitted --caps is none, but a typed scope that names more is refused.
+	low := granterP(fileRead, Scope{Base: subtree, VisBasePresent: true, VisBase: none})
+	if err := low.RefuseScopeRanks(DefaultScope()); err != nil {
+		t.Errorf("the default scope was refused: %v", err)
+	}
+	if err := low.RefuseScopeRanks(Scope{Base: subtree, IDs: []string{delegS}}); err == nil ||
+		!strings.Contains(err.Error(), "visibility subtree above what you may delegate (whoami: delegate-scope=none/subtree)") {
+		t.Errorf("a typed subtree under a none/subtree ceiling: %v", err)
+	}
+	var operator *Granter
+	if err := operator.RefuseScopeRanks(Scope{Base: global}); err != nil {
+		t.Errorf("the operator was refused: %v", err)
+	}
+	if err := g.RefuseDelegateScopeRanks(Scope{Base: global}); err == nil || !strings.HasPrefix(err.Error(), "delegate-scope refused: action base global") {
+		t.Errorf("--delegate-scope global: %v", err)
+	}
+}
+
+// RefuseGrant gives every reason, caps and scope alike, in one error, and
+// checks only the halves a request writes.
+func TestRefuseGrantJoinsEveryReason(t *testing.T) {
+	g := granterP(fileRead, Scope{Base: protocol.ScopeBase_Subtree})
+	caps, dcaps := cancel, protocol.Capability_Spawn
+	scope, dscope := Scope{Base: protocol.ScopeBase_Global}, Scope{Base: protocol.ScopeBase_Global}
+	err := g.RefuseGrant(&caps, &dcaps, &scope, &dscope)
+	for _, w := range []string{"caps refused: cancel outside", "delegate-caps refused: spawn", "scope refused: action base global",
+		"delegate-scope refused: action base global"} {
+		if err == nil || !strings.Contains(err.Error(), w) {
+			t.Errorf("%v lacks %q", err, w)
+		}
+	}
+	if err := g.RefuseGrant(nil, nil, nil, nil); err != nil {
+		t.Errorf("nothing written, yet refused: %v", err)
+	}
+	ok := fileRead
+	if err := g.RefuseGrant(&ok, nil, nil, nil); err != nil {
+		t.Errorf("a grantable request was refused: %v", err)
+	}
+}

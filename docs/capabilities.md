@@ -80,9 +80,10 @@ a pubsub stream is published: every topic's publisher is the server.
 `--caps NAMES` and `--scope SPEC` (on `session new`, also
 in the TUI and WebUI spawn surfaces) widen or
 redirect that within what the spawner itself holds AND may delegate: the
-server grants `caps_child = caps_parent ∩ delegate_parent ∩ requested` and
-clamps the scope to the spawner's own reach and its delegation bound (see
-**Delegation bound** below), so a task can never exceed its parent. A supervisor
+server grants `caps_child = caps_parent ∩ delegate_parent ∩ requested`,
+clamps the scope to the spawner's own reach, and refuses a bit or a scope
+rank past its delegation bound (see **Delegation bound** below), so a task
+can never exceed its parent. A supervisor
 that spawns, restarts and drives workers therefore has to say so —
 `--caps spawn,resume,exec_cowrite,notify` — and anything missed afterwards is
 `caps set <id> --caps …` on the live task, no restart. `NAMES`
@@ -295,7 +296,15 @@ write onto a task it spawns or re-grants on resume:
   bounded by nothing. A schedule's firing and an issue's start write the grant
   that was stored (and checked) when it was saved, so they refuse nothing;
 - the child's ranks (action base, visibility, every `--scope-for`) are at
-  most `delegate_scope`'s, clamped silently (an id outside is refused, below);
+  most `delegate_scope`'s, and a request for a rank above it is **refused**
+  the same way (2026-12-15): `scope refused: action base global above what you
+  may delegate (whoami: delegate-scope=subtree)`, naming every rank that is
+  over, `--delegate-scope`'s too. Every reason, bits and ranks, comes in one
+  message, and nothing is granted. An omitted `--scope` (the default `subtree`,
+  which the wire cannot tell from a typed one) is not refused: under a lower
+  `delegate_scope` it is narrowed to it, as an omitted `--caps` is none. A
+  firing, an issue start and `caps set --cascade` still narrow without a
+  word, for the reasons above;
 - the ids you may write into a child's scope are read from `delegate_scope`
   **around you**: action ids from its action set, view-only ids from its
   visible set. One outside it is refused with `scope id <id> is outside what

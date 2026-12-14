@@ -474,11 +474,26 @@ func TestEditRecomputesGrantWithoutFlags(t *testing.T) {
 	if got := e.stored(t, sc.ID); got.Prompt == "a new prompt" || got.EditedBy != "" || !reflect.DeepEqual(got.Grant, sc.Grant) {
 		t.Fatalf("a refused edit changed the schedule: %+v", got)
 	}
-	// With a stored grant inside the editor's caps and bound the same edit is
-	// accepted; the scope is still narrowed to the editor's.
+	// Caps and bound inside the editor's, but a scope and a bound ranked
+	// global above its delegate-scope (subtree): refused too, naming both,
+	// rather than narrowed (2026-12-15), and the schedule is untouched.
 	sc.Grant = authority.Grant{Caps: protocol.Capability_FileRead,
 		Scope: authority.Scope{Base: protocol.ScopeBase_Global}, DelegateCaps: protocol.Capability_FileRead,
 		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}, SpawnDepth: authority.LimitOf(2), MaxDescendants: authority.LimitOf(5)}
+	if err := e.store.Put(sc); err != nil {
+		t.Fatal(err)
+	}
+	r = e.edit(t, e.connIDOf(conn), sc.ID, sp, "a new prompt")
+	if r.Status != protocol.ScheduleStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "scope refused: action base global") ||
+		!strings.Contains(string(r.Message), "delegate-scope refused: action base global") {
+		t.Fatalf("global stored scope: %v %q, want ScopeNotPermitted naming scope and delegate-scope", r.Status, r.Message)
+	}
+	if got := e.stored(t, sc.ID); got.Prompt == "a new prompt" || !reflect.DeepEqual(got.Grant, sc.Grant) {
+		t.Fatalf("a refused edit changed the schedule: %+v", got)
+	}
+	// With a stored grant inside the editor's caps, bound and ceiling the
+	// same edit is accepted.
+	sc.Grant.Scope, sc.Grant.DelegateScope = authority.Scope{Base: protocol.ScopeBase_Subtree}, authority.Scope{Base: protocol.ScopeBase_Subtree}
 	if err := e.store.Put(sc); err != nil {
 		t.Fatal(err)
 	}
@@ -1238,9 +1253,23 @@ func TestCreateWithTaskGrantBoundedByCreator(t *testing.T) {
 	if n := len(e.store.List()); n != 0 {
 		t.Fatalf("a refused create stored %d schedules", n)
 	}
-	// A bound task whose caps and bound are inside the creator's is accepted
-	// (its global scope is still narrowed to the creator's).
-	task := mkTask(authority.Grant{Caps: protocol.Capability_FileRead, Scope: global, DelegateCaps: protocol.Capability_FileRead, DelegateScope: global})
+	// Caps and bound inside the creator's, but a scope and bound ranked global
+	// above its delegate-scope: refused naming both, not narrowed (2026-12-15).
+	ranked := mkTask(authority.Grant{Caps: protocol.Capability_FileRead, Scope: global, DelegateCaps: protocol.Capability_FileRead, DelegateScope: global})
+	sp = bindSpec(t, createSpec(), ranked)
+	sp.SetRequestedCapsPresent(false)
+	r = e.create(t, e.connIDOf(conn), sp, "go")
+	if r.Status != protocol.ScheduleStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "scope refused: action base global") ||
+		!strings.Contains(string(r.Message), "delegate-scope refused: action base global") {
+		t.Fatalf("global bound task: %v %q, want ScopeNotPermitted naming scope and delegate-scope", r.Status, r.Message)
+	}
+	if n := len(e.store.List()); n != 0 {
+		t.Fatalf("a refused create stored %d schedules", n)
+	}
+	// A bound task whose caps, bound and ranks are inside the creator's is
+	// accepted.
+	subtree := authority.Scope{Base: protocol.ScopeBase_Subtree}
+	task := mkTask(authority.Grant{Caps: protocol.Capability_FileRead, Scope: subtree, DelegateCaps: protocol.Capability_FileRead, DelegateScope: subtree})
 	sp = bindSpec(t, createSpec(), task)
 	sp.SetRequestedCapsPresent(false)
 	r = e.create(t, e.connIDOf(conn), sp, "go")

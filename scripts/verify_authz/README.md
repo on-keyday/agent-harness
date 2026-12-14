@@ -83,6 +83,15 @@ partial/failed run do not mean that the whole suite passed.
   (no task starts), `credential new` and the `caps what-if` mirror. With the
   refusal check disabled every one of those refusal cases fails and every
   control still passes (the negative control, run when they were added).
+  The `bound-caps/rank-*` cases pin the same refusal for a scope rank above
+  the actor's `delegate-scope` (2026-12-15), at the same sites: the actor
+  holds a global scope of its own and a `subtree` ceiling, so only the ceiling
+  can refuse. `session new` is refused for the action base, the visibility
+  half, a `--scope-for` rank, a `--delegate-scope` rank, and a bit and a rank
+  together in one message; each site's refusal sits beside the same call at
+  the ceiling's rank, which succeeds. With the rank check disabled all 13
+  refusal cases failed and every control passed except the decide control,
+  whose issue the accepted refused decide had already started (2026-12-15).
 - Credential identity, scoped access, re-key, old-key rejection and revocation.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.

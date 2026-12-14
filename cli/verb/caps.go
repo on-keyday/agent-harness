@@ -373,7 +373,11 @@ func WriteCaps(w io.Writer, asJSON bool) error {
 		"bits, and lets you name your own and your descendants' ids. `whoami`\n"+
 		"shows yours. A bit you do not hold or may not delegate is refused by\n"+
 		"name (`caps refused: …`), never trimmed; `all` is every bit, so name\n"+
-		"the bits instead. An id refused as \"outside what you may delegate\" is the\n"+
+		"the bits instead. A scope rank above your --delegate-scope (the action\n"+
+		"base, the visibility half, a --scope-for or --delegate-scope rank) is\n"+
+		"refused the same way (`scope refused: …`); every reason comes in one\n"+
+		"message. An omitted --scope is narrowed, not refused, as an omitted\n"+
+		"--caps is none. An id refused as \"outside what you may delegate\" is the\n"+
 		"operator's to widen: `caps set <id> --delegate-caps … --delegate-scope …`\n"+
 		"(with --cascade, also clamps the task's descendants to the new bound).\n"+
 		"\nSPAWN LIMITS\n"+

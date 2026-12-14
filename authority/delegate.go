@@ -1,6 +1,7 @@
 package authority
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -148,6 +149,108 @@ func (g *Granter) RefuseDelegateCaps(requested protocol.Capability) error {
 		return &CapsNotGrantableError{Field: "delegate-caps", NotDelegable: missing, Delegate: g.held.DelegateCaps}
 	}
 	return nil
+}
+
+// ScopeNotGrantableError is a requested scope whose ranks reach above g's
+// delegation ceiling: Ranks names each one the way the request spelled it
+// (the action base, the visibility rank, a --scope-for entry's rank). Field
+// is the flag the scope came in, "scope" or "delegate-scope"; Ceiling is g's
+// own delegate-scope, for the message.
+type ScopeNotGrantableError struct {
+	Field   string
+	Ranks   []string
+	Ceiling Scope
+}
+
+func (e *ScopeNotGrantableError) Error() string {
+	return e.Field + " refused: " + strings.Join(e.Ranks, "; ") +
+		" above what you may delegate (whoami: delegate-scope=" + rankPair(e.Ceiling) +
+		"); narrow the request, or ask the operator to widen your delegate-scope"
+}
+
+// rankPair is a scope's two ranks as the --scope grammar writes them,
+// visibility first: "subtree", or "none/subtree" (visibility none, action
+// subtree) when the two differ.
+func rankPair(s Scope) string {
+	if v := s.VisRank(); v != s.Base {
+		return v.String() + "/" + s.Base.String()
+	}
+	return s.Base.String()
+}
+
+// RefuseScopeRanks is nil when no rank of the requested scope reaches above
+// g's delegation ceiling, else a *ScopeNotGrantableError naming every one
+// that does. It is RefuseCaps for scope: the ceiling's ranks are what g may
+// hand down, and a grant past them used to be narrowed without a word. Ids
+// are not this check's: an id outside the ceiling is refused by ChildScope.
+// The default scope (DefaultScope, what an omitted --scope sends: the wire
+// does not tell it from a typed `subtree`) is never refused; under a ceiling
+// below it, it is still narrowed to the ceiling, as an omitted --caps is none.
+func (g *Granter) RefuseScopeRanks(req Scope) error {
+	return g.refuseRanks(req, "scope")
+}
+
+// RefuseDelegateScopeRanks is RefuseScopeRanks for the delegation bound a
+// grant writes (--delegate-scope), whose ceiling is the same (ChildBound).
+func (g *Granter) RefuseDelegateScopeRanks(req Scope) error {
+	return g.refuseRanks(req, "delegate-scope")
+}
+
+func (g *Granter) refuseRanks(req Scope, field string) error {
+	if g == nil || isDefaultScope(req) {
+		return nil
+	}
+	c := g.held.DelegateScope
+	above := func(b, ceiling protocol.ScopeBase) bool { return BaseRank(b) > BaseRank(ceiling) }
+	var ranks []string
+	baseAbove := above(req.Base, c.Base)
+	if baseAbove {
+		ranks = append(ranks, "action base "+req.Base.String())
+	}
+	// A visibility rank the request did not spell follows its base: that one
+	// typed value is reported once, as the base.
+	if above(req.VisRank(), c.VisRank()) && (req.VisBasePresent || !baseAbove) {
+		ranks = append(ranks, "visibility "+req.VisRank().String())
+	}
+	for _, o := range req.Overrides {
+		if above(o.Base, c.Base) {
+			ranks = append(ranks, "--scope-for "+CapsLabel(o.Caps)+"="+o.Base.String())
+		}
+	}
+	if len(ranks) == 0 {
+		return nil
+	}
+	return &ScopeNotGrantableError{Field: field, Ranks: ranks, Ceiling: c}
+}
+
+// RefuseGrant is every reason g may not write the halves of a grant a request
+// writes, in one error (nil when there is none): each bit outside what g holds
+// or may delegate, and each scope rank above g's delegation ceiling, for the
+// caps, the scope and the two halves of the bound. A nil half is one the
+// request does not write. The server's grant sites (grantFor) and caps
+// what-if both ask this, so a what-if refuses exactly what the server does.
+func (g *Granter) RefuseGrant(caps, delegateCaps *protocol.Capability, scope, delegateScope *Scope) error {
+	var refusals []error
+	if caps != nil {
+		refusals = append(refusals, g.RefuseCaps(*caps))
+	}
+	if delegateCaps != nil {
+		refusals = append(refusals, g.RefuseDelegateCaps(*delegateCaps))
+	}
+	if scope != nil {
+		refusals = append(refusals, g.RefuseScopeRanks(*scope))
+	}
+	if delegateScope != nil {
+		refusals = append(refusals, g.RefuseDelegateScopeRanks(*delegateScope))
+	}
+	return errors.Join(refusals...)
+}
+
+// isDefaultScope reports whether s is exactly DefaultScope: no visibility
+// rank of its own, no exclude_self, no ids, no overrides.
+func isDefaultScope(s Scope) bool {
+	return s.Base == protocol.ScopeBase_Subtree && !s.VisBasePresent && !s.ExcludeSelf &&
+		len(s.IDs) == 0 && len(s.VisIDs) == 0 && len(s.Overrides) == 0
 }
 
 // ChildScope is the scope a task granted by g gets: Attenuate against g's own

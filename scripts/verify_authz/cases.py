@@ -1285,3 +1285,84 @@ finally:
               contains=past_bound)
         check("bound-caps/what-if-delegable-allowed", ["caps", "what-if", actor, "--spawn", "--caps", "file_read"],
               True)
+
+        # A scope rank above the granter's delegate-scope is refused by name
+        # at the same sites, never narrowed (delegation-bound spec, Amendment
+        # 2026-12-15): the action base, a spelled visibility rank, a
+        # --scope-for rank and a --delegate-scope rank. The actor's OWN scope
+        # is global, so only its ceiling (subtree) can refuse; each refusal sits
+        # beside the same call at the ceiling's rank, and writes nothing.
+        grant(holder + ",schedule_edit,issue_edit,issue_decide,credential_issue", "global",
+              "--delegate-caps", "file_read,exec_view", "--delegate-scope", "subtree")
+        above, at = ["--scope", "global"], ["--scope", "subtree"]
+        rank_refused = "scope refused: action base global above what you may delegate (whoami: delegate-scope=subtree)"
+
+        # session new: each rank form, then every reason in one message.
+        rank_spawn = spawn_argv + ["--caps", "file_read"]
+        check("bound-caps/rank-spawn-base-refused", rank_spawn + above, contains=rank_refused)
+        # The grammar is <visibility>/<action>: visibility global, action subtree.
+        check("bound-caps/rank-spawn-visibility-refused", rank_spawn + ["--scope", "global/subtree"],
+              contains="scope refused: visibility global")
+        check("bound-caps/rank-spawn-scope-for-refused", rank_spawn + at + ["--scope-for", "file_read=global"],
+              contains="scope refused: --scope-for file_read=global")
+        check("bound-caps/rank-spawn-delegate-scope-refused", rank_spawn + ["--delegate-scope", "global"],
+              contains="delegate-scope refused: action base global")
+        both = check("bound-caps/rank-spawn-every-reason-refused", spawn_argv + ["--caps", "file_read,spawn"] + above,
+                     contains=rank_refused)
+        assert past_bound in both["out"] + both["err"], ("one message names the bit and the rank", both)
+        made = check("bound-caps/rank-spawn-at-ceiling-allowed", rank_spawn + at, True, unchanged=False)
+        ranked = made["out"].strip()
+        c.ids["bound-caps-rank-child"] = ranked
+        assert c.state()[ranked]["scope"] == "subtree", c.state()[ranked]
+        c.wait_done(ranked)
+
+        # session new --resume re-grants the resumed task's scope.
+        resume_rank = resume + ["--caps", "file_read"]
+        check("bound-caps/rank-resume-refused", resume_rank + above, contains=rank_refused)
+        check("bound-caps/rank-resume-at-ceiling-allowed", resume_rank + at, True, unchanged=False)
+        c.wait_done(child)
+
+        # schedule new / edit.
+        listing = op("schedule", "ls", "--json")
+        check("bound-caps/rank-schedule-new-refused", sched_new + ["--caps", "file_read"] + above, contains=rank_refused)
+        assert op("schedule", "ls", "--json") == listing, "a refused schedule new wrote a schedule"
+        made = check("bound-caps/rank-schedule-new-at-ceiling-allowed", sched_new + ["--caps", "file_read"] + at, True,
+                     unchanged=False)
+        sid3 = re.search(r"schedule new ([0-9a-f]{32})", made["out"]).group(1)
+        c.ids["bound-caps-rank-schedule"] = sid3
+        before = op("schedule", "show", "--json", sid3)
+        check("bound-caps/rank-schedule-edit-refused", ["schedule", "edit"] + above + [sid3], contains=rank_refused)
+        assert op("schedule", "show", "--json", sid3) == before, "a refused schedule edit changed the schedule"
+        check("bound-caps/rank-schedule-edit-at-ceiling-allowed", ["schedule", "edit", "--scope", "none/subtree", sid3],
+              True, unchanged=False)
+        op("schedule", "rm", sid3)
+
+        # caps set by a task on its own descendant.
+        check("bound-caps/rank-caps-set-refused", ["caps", "set", child] + above, contains=rank_refused)
+        check("bound-caps/rank-caps-set-delegate-scope-refused", ["caps", "set", child, "--delegate-scope", "global"],
+              contains="delegate-scope refused: action base global")
+        check("bound-caps/rank-caps-set-at-ceiling-allowed", ["caps", "set", child, "--scope", "none/subtree"], True,
+              unchanged=False)
+        assert c.state()[child]["scope"] == "none/subtree", c.state()[child]
+
+        # issue decide --scope.
+        filed = request("issue", "new", "--title", "bound-caps rank refusal", "--repo", c.args.repo,
+                        "--agent", "bash", "--proposal", "noop")
+        issue2 = re.search(r"[0-9a-f]{32}", filed["out"] + filed["err"]).group(0)
+        c.ids["bound-caps-rank-issue"] = issue2
+        check("bound-caps/rank-decide-refused", decide[:-1] + ["--caps", "file_read"] + above + [issue2], contains=rank_refused)
+        assert not [t for t in json.loads(op("ls", "--json"))["tasks"] if t.get("issue_id") == issue2], \
+            "a refused decision started a task"
+        after_run(lambda: check("bound-caps/rank-decide-at-ceiling-allowed",
+                                decide[:-1] + ["--caps", "file_read"] + at + [issue2], True, unchanged=False), stop=True)
+
+        # credential new.
+        check("bound-caps/rank-credential-refused", cred + ["--caps", "file_read"] + above, contains=rank_refused)
+        made = check("bound-caps/rank-credential-at-ceiling-allowed", cred + ["--caps", "file_read"] + at, True,
+                     unchanged=False)
+        assert "credential bind" in made["out"] + made["err"], made
+
+        # caps what-if answers the refusal a spawn would get, without writing.
+        whatif = ["caps", "what-if", actor, "--spawn", "--caps", "file_read"]
+        check("bound-caps/rank-what-if-refused", whatif + above, contains=rank_refused)
+        check("bound-caps/rank-what-if-at-ceiling-allowed", whatif + at, True)

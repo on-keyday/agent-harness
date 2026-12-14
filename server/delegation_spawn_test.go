@@ -304,3 +304,75 @@ func TestResumeCapsHalfIgnoresUnwrittenScopeRefusal(t *testing.T) {
 		}
 	}
 }
+
+// A scope rank above the granter's delegate-scope is refused by name, fresh
+// and resuming, as a bit outside its delegate is (2026-12-15): nothing is
+// created and the resumed record is untouched. P holds a global scope of
+// its own, so only the ceiling (subtree) can be what refuses.
+func TestSpawnScopeRanksAboveCeilingRefused(t *testing.T) {
+	global, subtree := protocol.ScopeBase_Global, protocol.ScopeBase_Subtree
+	fr := protocol.Capability_FileRead
+	for _, site := range spawnSites {
+		for _, tc := range []struct {
+			name string
+			a    delegReq
+			want []string
+		}{
+			{"base", delegReq{caps: fr, scope: authority.Scope{Base: global}},
+				[]string{"scope refused: action base global above what you may delegate (whoami: delegate-scope=subtree)"}},
+			{"visibility", delegReq{caps: fr, scope: authority.Scope{Base: subtree, VisBasePresent: true, VisBase: global}},
+				[]string{"scope refused: visibility global"}},
+			{"--scope-for", delegReq{caps: fr, scope: authority.Scope{Base: subtree,
+				Overrides: []authority.ScopeOverride{{Caps: fr, Base: global}}}}, []string{"scope refused: --scope-for file_read=global"}},
+			{"delegate-scope", delegReq{caps: fr, dscope: authority.Scope{Base: global}}, []string{"delegate-scope refused: action base global"}},
+			{"every reason in one message", delegReq{caps: fr | protocol.Capability_Cancel, scope: authority.Scope{Base: global}},
+				[]string{"caps refused: cancel outside what you may delegate", "scope refused: action base global"}},
+		} {
+			h, _, cid, r := delegFixture(t, authority.Scope{Base: global}, fr, authority.Scope{Base: subtree})
+			a := tc.a
+			a.capsPresent, a.scopePresent, a.dscopePresent = true, true, true
+			before := len(h.Tasks.List(0))
+			recBefore, _ := h.Tasks.Get(r)
+			_, msg, ok := site.do(t, h, cid, r, delegHeld, a)
+			if ok {
+				t.Errorf("%s / %s: accepted, want refused", site.name, tc.name)
+				continue
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(msg, w) {
+					t.Errorf("%s / %s: %q lacks %q", site.name, tc.name, msg, w)
+				}
+			}
+			if got := len(h.Tasks.List(0)); got != before {
+				t.Errorf("%s / %s: a refusal created a task", site.name, tc.name)
+			}
+			if rec, _ := h.Tasks.Get(r); !reflect.DeepEqual(rec, recBefore) {
+				t.Errorf("%s / %s: a refusal changed the resumed record", site.name, tc.name)
+			}
+		}
+
+		// The control: the same request at the ceiling's rank is written.
+		h, _, cid, r := delegFixture(t, authority.Scope{Base: global}, fr, authority.Scope{Base: subtree})
+		e, msg, ok := site.do(t, h, cid, r, delegHeld, delegReq{caps: fr, scope: authority.Scope{Base: subtree},
+			capsPresent: true, scopePresent: true})
+		if !ok || e.Scope.Base != subtree || e.Capabilities != fr {
+			t.Errorf("%s at the ceiling: ok=%v msg=%q scope=%+v", site.name, ok, msg, e.Scope)
+		}
+		// A resume that does not write the scope is not refused for one it
+		// carries: only a written half is checked.
+		if isResume(site.name) {
+			h, _, cid, r = delegFixture(t, authority.Scope{Base: global}, fr, authority.Scope{Base: subtree})
+			if _, msg, ok := site.do(t, h, cid, r, delegHeld, delegReq{caps: fr, scope: authority.Scope{Base: global}, capsPresent: true}); !ok {
+				t.Errorf("%s with the scope unwritten: refused: %s", site.name, msg)
+			}
+		}
+		// Under a ceiling below the default scope, the default (an omitted
+		// --scope) is narrowed, not refused, as an omitted --caps is none.
+		h, _, cid, r = delegFixture(t, authority.Scope{Base: global}, fr,
+			authority.Scope{Base: subtree, VisBasePresent: true, VisBase: protocol.ScopeBase_None})
+		e, msg, ok = site.do(t, h, cid, r, delegHeld, delegReq{caps: fr, scope: authority.DefaultScope(), capsPresent: true, scopePresent: true})
+		if !ok || e.Scope.VisRank() != protocol.ScopeBase_None {
+			t.Errorf("%s default scope under none/subtree: ok=%v msg=%q scope=%+v, want written as none/subtree", site.name, ok, msg, e.Scope)
+		}
+	}
+}

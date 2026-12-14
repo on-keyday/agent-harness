@@ -520,10 +520,14 @@ and the scope forms (`--json` for the machine-readable form).
   (`delegate-caps refused: …`). An id refused as "outside what you may delegate
   (see whoami: delegate-scope)" is likewise outside your bound, not your own
   scope — the operator widens it with `caps set <you> --delegate-caps … /
-  --delegate-scope …`, so ask, do not retry. The scope RANKS you request (the
-  base, the visibility half, `--scope-for` ranks) are still clamped to your
-  `delegate-scope` silently; read `whoami --json` or `caps what-if` for what
-  the worker got.
+  --delegate-scope …`, so ask, do not retry. A scope RANK above your
+  `delegate-scope` is refused the same way, never narrowed: the action base,
+  the visibility half and each `--scope-for` rank, and `--delegate-scope`'s
+  own (`scope refused: action base global above what you may delegate
+  (whoami: delegate-scope=subtree); …`). Every reason, bits and ranks, comes
+  in one message. An omitted `--scope` (the default `subtree`) is not
+  refused; under a `delegate-scope` below it, it is narrowed to that, as an
+  omitted `--caps` is none.
 - **Spawn limits bound how many tasks you may create.** `whoami` prints
   `spawn-depth=… max-descendants=… descendants=… room=…`; `room` is how many
   more you may create now, under every limited ancestor. Check it before

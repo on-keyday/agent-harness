@@ -1639,18 +1639,14 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 		DelegateCaps: fresh || r.DelegateCapsPresent, DelegateScope: fresh || r.DelegateScopePresent,
 		SpawnDepth: fresh || r.SpawnDepthPresent, MaxDescendants: fresh || r.MaxDescendantsPresent,
 	}
-	// A bit the granter cannot write is refused by name, never dropped: a
-	// success that quietly granted less is read as having granted it. Only a
-	// half being written is checked, as with the scope below.
-	if u.Caps {
-		if err := g.RefuseCaps(r.Caps); err != nil {
-			return GrantUpdate{}, err
-		}
-	}
-	if u.DelegateCaps {
-		if err := g.RefuseDelegateCaps(r.DelegateCaps); err != nil {
-			return GrantUpdate{}, err
-		}
+	// A bit, or a scope rank, the granter cannot write is refused by name,
+	// never dropped: a success that quietly granted less is read as having
+	// granted it. Only a half being written is checked, as with the ids
+	// below, and every reason is given in one message, so one retry can fix
+	// the whole request.
+	if err := g.RefuseGrant(writtenHalf(u.Caps, &r.Caps), writtenHalf(u.DelegateCaps, &r.DelegateCaps),
+		writtenHalf(u.Scope, &r.Scope), writtenHalf(u.DelegateScope, &r.DelegateScope)); err != nil {
+		return GrantUpdate{}, err
 	}
 	// The spawn limits (spawn_limit.go): the depth only shrinks down a chain.
 	// On a fresh task the descendant limit is written as asked, since every
@@ -1694,6 +1690,15 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 	}
 	u.To.DelegateCaps, u.To.DelegateScope = dcaps, dscope
 	return u, nil
+}
+
+// writtenHalf is v when the half is being written, nil when it is not
+// (Granter.RefuseGrant checks only written halves).
+func writtenHalf[T any](written bool, v *T) *T {
+	if written {
+		return v
+	}
+	return nil
 }
 
 // previousRunStopping refuses a resume of a task whose last run a runner has
