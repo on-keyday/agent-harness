@@ -280,3 +280,29 @@ func cat(parts ...[]byte) []byte {
 	}
 	return out
 }
+
+// A tool call that failed can carry state.error as an object rather than a
+// string. One such part must not fail the whole conversation (it did: the
+// reader typed the field as a string and the runner answered store_error for
+// every opencode session holding one failed call).
+func TestOpencodeToolErrorMayBeAnObject(t *testing.T) {
+	exp := `{"messages":[
+	 {"type":"user","text":"U1","time":{"created":1}},
+	 {"type":"assistant","time":{"created":2},"content":[
+	  {"type":"tool","name":"bash","state":{"input":{"command":"ls"},"error":"plain failure"}},
+	  {"type":"tool","name":"bash","state":{"input":{"command":"ls"},"error":{"name":"ToolError","message":"object failure"}}},
+	  {"type":"text","text":"A1"}]}]}`
+	var got []string
+	err := opencodeMessages(strings.NewReader(exp), func(m Message) {
+		got = append(got, string(m.Role)+"|"+m.Text)
+	})
+	if err != nil {
+		t.Fatalf("opencodeMessages: %v", err)
+	}
+	joined := strings.Join(got, "\n")
+	for _, want := range []string{"plain failure", `"message":"object failure"`, "assistant|A1"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in:\n%s", want, joined)
+		}
+	}
+}

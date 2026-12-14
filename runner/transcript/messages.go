@@ -445,8 +445,8 @@ func opencodeMessages(r io.Reader, emit func(Message)) error {
 					if out == "" {
 						out = jsonText(p.State.Output)
 					}
-					if out == "" && p.State.Error != "" {
-						out = p.State.Error
+					if out == "" {
+						out = jsonText(p.State.Error)
 					}
 					emit(Message{Role: RoleToolResult, Name: name, Text: out, Time: at})
 				}
@@ -465,6 +465,9 @@ type opencodePart struct {
 		Input   json.RawMessage `json:"input"`
 		Output  json.RawMessage `json:"output"`
 		Content json.RawMessage `json:"content"`
-		Error   string          `json:"error"`
+		// A string in one export and an object ({name, message, ...}) in
+		// another; a typed string field failed the WHOLE conversation on the
+		// first tool call that had failed the second way.
+		Error json.RawMessage `json:"error"`
 	} `json:"state"`
 }
