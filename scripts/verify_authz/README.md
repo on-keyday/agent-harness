@@ -76,7 +76,13 @@ partial/failed run do not mean that the whole suite passed.
   the server behaviour they rely on. The same group pins the delegation
   refusal (2026-12-14): a task asking for a bit it does not hold, one it holds
   but may not delegate, `all`, or a `--delegate-caps` past its own bound is
-  refused naming the bit and nothing is created.
+  refused naming the bit and nothing is created. The refusal is pinned at every
+  site the amendment lists, each beside the same call with a delegable bit
+  that succeeds: `session new` (fresh and `--resume`), `schedule new` and
+  `edit` (the schedule is unchanged), a task's `caps set`, `issue decide`
+  (no task starts), `credential new` and the `caps what-if` mirror. With the
+  refusal check disabled every one of those refusal cases fails and every
+  control still passes (the negative control, run when they were added).
 - Credential identity, scoped access, re-key, old-key rejection and revocation.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
