@@ -87,8 +87,8 @@ func TestIssueShowRefusedToATaskNoDecisionStarted(t *testing.T) {
 func TestIssueShowResumedTaskReadsTheIssueItsRowNames(t *testing.T) {
 	e := newCapsReqEnv(t)
 	first := e.seedIssue(t, "first", "")
-	// The row names, among the issues whose newest entry the task is, the one
-	// created last (IssueStore.TaskIssueIDs).
+	// Both name the task as their newest entry; the row names the one whose
+	// decision started it last (IssueStore.TaskIssueIDs), here the second.
 	added, err := e.store.Add(Issue{Title: "second", Body: "body", Repo: "/r", Agent: "claude", CreatedAt: issueNow.Add(time.Minute)})
 	if err != nil {
 		t.Fatal(err)
@@ -124,5 +124,32 @@ func TestIssueShowOwnIssueWithABitOutsideItsReach(t *testing.T) {
 	}
 	if p := e.h.CapsRequests.Pending(task); p != 0 {
 		t.Errorf("pending = %#x, want none", uint64(p))
+	}
+}
+
+// A task resumed for an issue created BEFORE one it served earlier names the
+// issue it was just resumed for, not the later-created one.
+func TestIssueShowResumedForAnOlderIssueReadsThatIssue(t *testing.T) {
+	e := newCapsReqEnv(t)
+	older := e.seedIssue(t, "older", "")
+	added, err := e.store.Add(Issue{Title: "younger", Body: "body", Repo: "/r", Agent: "claude", CreatedAt: issueNow.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	younger := added.ID
+	conn, task := e.agent(t, 0, "")
+	e.linkTask(t, younger, task) // served the younger issue first
+	e.linkTask(t, older, task)   // then resumed for the older one
+	if err := e.store.Update(older, func(i *Issue) error {
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Started, At: issueNow.Add(2 * time.Hour), TaskID: task})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if row, _ := e.store.IssueOfTask(task); row != older {
+		t.Fatalf("the row names %s, want the issue it was resumed for last", row)
+	}
+	if r := issueResp(t, e.byID(t, conn, protocol.TaskControlKind_IssueShow, older)); r.Status != protocol.IssueStatus_Ok {
+		t.Fatalf("show of the issue it was resumed for: %v", r.Status)
 	}
 }

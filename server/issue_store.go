@@ -440,8 +440,14 @@ func (st *IssueStore) IssueOfTask(taskID string) (string, bool) {
 
 // TaskIssueIDs maps every task an issue started or resumed to that issue's id,
 // for the task listing's issue column. A task in several issues maps to the
-// one whose newest entry it is, and among those (or among none) to the issue
-// created last: the latest decision that put it to work.
+// one whose newest entry it is, and among those to the one whose decision
+// started or resumed it last (the time of its newest `started` entry for the
+// task; the issue's creation time when its history no longer holds one). Among
+// issues that name the task but are not newest for it, the one created last.
+//
+// Creation order alone picked the wrong issue: a task resumed for an older
+// issue than one it had served before kept naming the younger one, so the
+// worker could not show the issue it had just been resumed for (2026-12-14).
 func (st *IssueStore) TaskIssueIDs() map[string]string {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -449,16 +455,36 @@ func (st *IssueStore) TaskIssueIDs() map[string]string {
 }
 
 func (st *IssueStore) taskIssueIDsLocked() map[string]string {
-	out := map[string]string{}
-	newest := map[string]bool{}
-	for _, i := range st.listLocked() { // oldest created first: a later issue overwrites
+	type pick struct {
+		id     string
+		newest bool
+		at     time.Time
+	}
+	best := map[string]pick{}
+	for _, i := range st.listLocked() { // oldest created first: a later issue wins a tie
 		for n, t := range i.TaskIDs {
-			isNewest := n == len(i.TaskIDs)-1
-			if newest[t] && !isNewest {
-				continue
+			c := pick{id: i.ID, newest: n == len(i.TaskIDs)-1, at: i.CreatedAt}
+			if c.newest {
+				for _, h := range i.History {
+					if h.Kind == protocol.IssueHistoryKind_Started && h.TaskID == t && h.At.After(c.at) {
+						c.at = h.At
+					}
+				}
 			}
-			out[t], newest[t] = i.ID, isNewest
+			if cur, ok := best[t]; ok {
+				if cur.newest && !c.newest {
+					continue
+				}
+				if cur.newest == c.newest && c.at.Before(cur.at) {
+					continue
+				}
+			}
+			best[t] = c
 		}
+	}
+	out := make(map[string]string, len(best))
+	for t, c := range best {
+		out[t] = c.id
 	}
 	return out
 }
