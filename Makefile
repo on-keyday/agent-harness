@@ -10,8 +10,12 @@ BIN_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(CMDS)))
 # running slot holds open, which a full `make build` cannot overwrite.
 HELPER_CMDS := harness-stream-adapter harness-transcript sandbox-connect-proxy
 HELPER_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(HELPER_CMDS)))
+# The binaries a person runs, not a daemon (a subset of CMDS). `make clients`
+# rebuilds only these, leaving agent-runner and harness-server alone.
+CLIENT_CMDS := harness-cli harness-tui
+CLIENT_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(CLIENT_CMDS)))
 
-.PHONY: all build helpers release check webui-build wasm-check test test-remote scripts-test authz-test sandbox-upstream js-test webui-layout-check webui-smoke vet clean protoregen help $(BIN_TARGETS)
+.PHONY: all build helpers clients release check webui-build wasm-check test test-remote scripts-test authz-test sandbox-upstream js-test webui-layout-check webui-smoke vet clean protoregen help $(BIN_TARGETS)
 
 # Per-target flags appended to `go build` in the BIN_TARGETS recipe. Empty by
 # default so `make build` matches dev expectations (debug info preserved);
@@ -79,6 +83,9 @@ build: webui-build $(BIN_TARGETS) $(LINUX_STATIC_TARGETS)
 
 # No webui-build and no daemon: only HELPER_CMDS (see above).
 helpers: $(HELPER_TARGETS)
+
+# No webui-build and no daemon: only CLIENT_CMDS (see above).
+clients: $(CLIENT_TARGETS)
 
 # Static (no libc): the Firecracker runtime runs this copy jailed in the run's
 # network namespace with nothing else in its root (plan ruling R8).
@@ -278,6 +285,7 @@ help:
 	@echo "  webui-smoke   every new-UI view against a dummy harness: no console error, no rejected bridge call (local; needs a browser)"
 	@echo "  build         webui-build + emit bin/<cmd> for each cmd/*"
 	@echo "  helpers       rebuild only the per-request helper binaries (harness-transcript, harness-stream-adapter, sandbox-connect-proxy); no runner restart, no wasm"
+	@echo "  clients       rebuild only harness-cli and harness-tui (what a person runs); no daemon, no wasm"
 	@echo "  release       build with -trimpath -ldflags=\"-s -w\" (used by CI matrix)"
 	@echo "  check         webui-build + go build ./... (compile-check, no artifacts)"
 	@echo "  wasm-check    GOOS=js GOARCH=wasm go build (lint level)"
