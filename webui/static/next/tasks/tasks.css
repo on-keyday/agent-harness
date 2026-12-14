@@ -17,8 +17,7 @@
   overflow: auto;
 }
 .tasks-screen-tree { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); }
-.tasks-screen-tree-alone { grid-template-columns: minmax(0, 1fr); }
-.tasks-pick { color: var(--muted); margin: 0.5rem 0; }
+.tasks-screen-alone { grid-template-columns: minmax(0, 1fr); }
 
 /* ---- toolbar ---- */
 .tasks-toolbar { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; min-width: 0; }

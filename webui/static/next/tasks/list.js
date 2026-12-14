@@ -194,12 +194,14 @@ export function TasksScreen({ taskId }) {
   if (narrow) {
     return taskId ? html`<${TaskDetail} taskId=${taskId} />` : html`<${ListPane} narrow />`;
   }
-  // The tree wants the width, not a 420px list column: with the tree on it
-  // takes the left (all of it until a task is picked) and the detail is 420px.
+  // With no task picked there is no detail to place, so the list takes the
+  // whole width instead of leaving a column that says "pick a task". The tree
+  // wants the width too, not a 420px list column: with the tree on it takes
+  // the left and the detail is 420px.
   const tree = !!ui.tree;
-  const cls = `tasks-screen tasks-screen-wide${tree ? (taskId ? " tasks-screen-tree" : " tasks-screen-tree-alone") : ""}`;
+  const cls = `tasks-screen tasks-screen-wide${!taskId ? " tasks-screen-alone" : tree ? " tasks-screen-tree" : ""}`;
   return html`<div class=${cls}>
     <${ListPane} selectedId=${taskId} narrow=${false} />
-    ${taskId ? html`<${TaskDetail} taskId=${taskId} />` : tree ? null : html`<p class="tasks-pick">タスクを選ぶと、ここに詳細と操作が出る</p>`}
+    ${taskId ? html`<${TaskDetail} taskId=${taskId} />` : null}
   </div>`;
 }
