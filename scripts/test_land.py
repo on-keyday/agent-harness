@@ -49,6 +49,7 @@ class LandTest(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {"LAND_SKEW_CMD": "true", "LAND_IDENT_CMD": "true",
                                                 "LAND_HOMEDIRS_CMD": "true",
                                                 "LAND_WASM_CMD": "true",
+                                                "LAND_WHOAMI_CMD": "false",
                                                 "LAND_BUILD_CMD": "sh -c 'touch built'"})
         self.env.start()
 
@@ -156,6 +157,60 @@ class LandTest(unittest.TestCase):
             rc, out, err = self.run_land()
         self.assertEqual(rc, 0, err)
         self.assertNotIn("authorization boundary", out)
+
+    # --- the running server's revision, asked of harness-cli whoami ---------
+
+    def server_says(self, rev: str, dirty: bool = False) -> "mock._patch_dict":
+        script = Path(self._tmp.name) / "whoami.sh"
+        script.write_text("#!/bin/sh\necho '{\"server_revision\":\"%s\",\"server_dirty\":%s}'\n"
+                          % (rev, "true" if dirty else "false"))
+        script.chmod(0o755)
+        return mock.patch.dict(os.environ, {"LAND_WHOAMI_CMD": str(script)})
+
+    def land_with_server(self, rev: str, dirty: bool = False) -> str:
+        deps = {"harness-server": {"example.com/m/server"}, "agent-runner": set(), "harness-webui-wasm": set()}
+        with self.server_says(rev, dirty), mock.patch.object(land, "go_deps", side_effect=lambda r, c, e=None: deps[c]):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        return "\n".join(l for l in out.splitlines() if "running server" in l)
+
+    def test_a_failed_query_is_not_checked_never_a_verdict(self) -> None:
+        # setUp's LAND_WHOAMI_CMD is `false`: the query fails.
+        with mock.patch.object(land, "go_deps", return_value=set()):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("running server: not checked (harness-cli whoami:", out)
+        self.assertNotIn("restart it", out.split("running server", 1)[1])
+
+    def test_a_server_at_the_landed_head_says_so(self) -> None:
+        self.assertIn("this landing", self.land_with_server(self.head))
+
+    def test_a_server_behind_by_a_server_package_must_restart(self) -> None:
+        base = g(self.main, "rev-parse", "HEAD")
+        line = self.land_with_server(base)
+        self.assertIn("1 commit(s) behind: restart it to run this landing", line)
+        self.assertIn(base[:12], line)
+
+    def test_a_server_behind_only_by_docs_needs_no_restart(self) -> None:
+        # The server runs self.head; the landed head adds a docs file only.
+        head2 = commit(self.wt, "docs/x.md", "x\n")
+        line = self.land_with_server(self.head)
+        self.assertIn("no package it builds changed since", line)
+        self.assertEqual(g(self.origin, "rev-parse", "main"), head2)
+
+    def test_a_server_past_the_landed_head_already_contains_it(self) -> None:
+        # A commit above self.head exists in the repository, but HEAD stays at
+        # self.head: that is the landing, and the server runs a later build.
+        later = commit(self.wt, "docs/y.md", "y\n")
+        g(self.wt, "reset", "-q", "--hard", self.head)
+        self.assertIn("already contains this landing", self.land_with_server(later))
+
+    def test_an_unstamped_dirty_or_foreign_revision_is_named_not_judged(self) -> None:
+        self.assertIn("build revision unknown", self.land_with_server(""))
+
+    def test_a_dirty_build_is_marked(self) -> None:
+        self.assertIn("(dirty build)", self.land_with_server(self.head, dirty=True))
+
 
 class RestartHintsTest(unittest.TestCase):
     """What needs a restart is decided by which daemon BUILDS a changed package

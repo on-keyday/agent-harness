@@ -25,16 +25,25 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    else refreshes it.
 6. Print which running parts the landed paths touch: the daemons need a
    restart, the WebUI a browser reload.
-7. When the landed commits change the authorization boundary (GATE_PATHS),
+7. Ask the running server which revision it is (`harness-cli whoami --json`,
+   from the main checkout's bin/) and say how it stands to the landed head:
+   already at it, past it, or N commits behind with whether a package it
+   builds changed since. The restart verdict of step 6 is about this landing's
+   paths; this one is about what the server runs now. A failed query is
+   printed as not checked, never as a verdict. Run land.py with the
+   environment the task was given: stripping HARNESS_TASK_ID makes the query
+   fail BadPsk.
+8. When the landed commits change the authorization boundary (GATE_PATHS),
    print a block naming the change, for the lander to relay to the operator.
 
 Each step that fails stops the run with nothing after it done, and says which
 step and why. LAND_IDENT_CMD / LAND_HOMEDIRS_CMD / LAND_SKEW_CMD / LAND_WASM_CMD / LAND_BUILD_CMD replace those
-steps (tests).
+steps, and LAND_WHOAMI_CMD the server query (tests).
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shlex
 import subprocess
@@ -155,6 +164,60 @@ def gate_notice(root: Path, base: str, head: str) -> list[str]:
     return out
 
 
+def query_server(main: Path) -> tuple[str, bool] | str:
+    """(revision, dirty) the running server reports, or why it could not be asked.
+
+    `harness-cli whoami --json` needs no capability. It is asked with the
+    caller's own environment: that is the task's identity, which a stripped
+    environment loses (BadPsk).
+    """
+    argv = shlex.split(os.environ.get("LAND_WHOAMI_CMD", "")) or [str(main / "bin" / "harness-cli"), "whoami", "--json"]
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"harness-cli whoami: {e}"
+    if p.returncode != 0:
+        return "harness-cli whoami: " + (p.stderr.strip() or p.stdout.strip() or f"exit {p.returncode}").splitlines()[0]
+    try:
+        d = json.loads(p.stdout)
+    except ValueError:
+        return "harness-cli whoami: output is not JSON"
+    return str(d.get("server_revision", "")), bool(d.get("server_dirty", False))
+
+
+def server_note(root: Path, head: str, asked: tuple[str, bool] | str, module: str,
+                server_deps: set[str] | None, runner_deps: set[str] | None) -> str:
+    """One line: the running server's revision and how it stands to head."""
+    if isinstance(asked, str):
+        return f"land: running server: not checked ({asked})"
+    rev, dirty = asked
+    if not rev:
+        return "land: running server: build revision unknown (a build without a stamp)"
+    tag = f"{rev[:12]}{' (dirty build)' if dirty else ''}"
+    known = subprocess.run(["git", "-C", str(root), "cat-file", "-e", rev + "^{commit}"],
+                           capture_output=True).returncode == 0
+    if not known:
+        return f"land: running server: {tag}, not in this repository's history; compare by hand"
+    def anc(a: str, b: str) -> bool:
+        return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", a, b]).returncode == 0
+    if rev == head:
+        return f"land: running server: {tag}, this landing"
+    if anc(head, rev):
+        return f"land: running server: {tag}, which already contains this landing"
+    if not anc(rev, head):
+        return f"land: running server: {tag}, neither behind nor past the landed head; compare by hand"
+    behind = git(root, "rev-list", "--count", f"{rev}..{head}")
+    paths = git(root, "diff", "--name-only", f"{rev}..{head}").splitlines()
+    hints = restart_hints(paths, module, server_deps, runner_deps)
+    if hints and hints[0].startswith("could not compute"):
+        return f"land: running server: {tag}, {behind} commit(s) behind; {hints[0]}"
+    if any(h.startswith("restart the server") for h in hints):
+        return (f"land: running server: {tag}, {behind} commit(s) behind: restart it to run this landing "
+                f"(a package it builds changed since {rev[:12]})")
+    return (f"land: running server: {tag}, {behind} commit(s) behind: no package it builds changed since, "
+            "so it needs no restart for them")
+
+
 def run_step(name: str, argv: list[str], cwd: Path) -> None:
     print(f"land: {name}: {' '.join(shlex.quote(a) for a in argv)}", flush=True)
     if subprocess.run(argv, cwd=str(cwd)).returncode != 0:
@@ -200,13 +263,15 @@ def land(cwd: Path, *, dry_run: bool = False) -> int:
     run_step("build", build, main)
     module = next((l.split()[1] for l in (root / "go.mod").read_text().splitlines()
                    if l.startswith("module ")), "") if (root / "go.mod").is_file() else ""
-    hints = restart_hints(paths, module, go_deps(root, "harness-server"), go_deps(root, "agent-runner"),
+    server_deps, runner_deps = go_deps(root, "harness-server"), go_deps(root, "agent-runner")
+    hints = restart_hints(paths, module, server_deps, runner_deps,
                           go_deps(root, "harness-webui-wasm", {"GOOS": "js", "GOARCH": "wasm"})) if paths else []
     print(f"land: landed {head[:12]} and built {main}/bin")
     for h in hints:
         print(f"land: {h}")
     if not hints and paths:
         print("land: no running part changed; nothing to restart")
+    print(server_note(root, head, query_server(main), module, server_deps, runner_deps))
     for line in gate_notice(root, base, head):
         print(line)
     return 0
