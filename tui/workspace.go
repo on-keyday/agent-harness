@@ -227,6 +227,9 @@ func (a *App) gridArgsString() string {
 // runWorkspaceAction handles the `workspace` verb. save and apply act on the
 // live client; ls and show read the file.
 func (a *App) runWorkspaceAction(v verb.WorkspaceAction) tea.Cmd {
+	if handled, cmd := a.runWorkspaceServerAction(v); handled {
+		return cmd
+	}
 	switch v.Sub {
 	case verb.SubApply:
 		if !a.reloadWorkspace("workspace apply") {

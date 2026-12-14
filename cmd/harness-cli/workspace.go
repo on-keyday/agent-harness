@@ -3,12 +3,17 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"time"
 
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/cli/workspace"
+	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -28,8 +33,12 @@ func runWorkspaceAction(ctx context.Context, a verb.WorkspaceAction, cid func() 
 	if err != nil {
 		return err
 	}
-	if path == "" {
+	inTask := workspaceInTask()
+	if path == "" && !inTask {
 		path = workspace.DefaultPath
+	}
+	if handled, err := runWorkspaceServerAction(ctx, a, f, path, cid, out); handled {
+		return err
 	}
 
 	switch a.Sub {
@@ -145,6 +154,128 @@ func runWorkspaceAction(ctx context.Context, a verb.WorkspaceAction, cid func() 
 	return fmt.Errorf("workspace: unhandled sub-verb %q", a.Sub)
 }
 
+// runWorkspaceServerAction serves the verbs that touch the server copies
+// (spec 2026-12-14-workspace-server-copy): push, pull, rename, and ls / show /
+// rm with --server. It reports whether a was one of them.
+//
+// path is "" in a task (HARNESS_AUTH_TICKET: no config is read), which is how
+// push and pull know to refuse there while the server-only verbs still work.
+func runWorkspaceServerAction(ctx context.Context, a verb.WorkspaceAction, f *workspace.File, path string, cid func() objproto.ConnectionID, out io.Writer) (bool, error) {
+	server := a.Server || a.Sub == verb.SubPush || a.Sub == verb.SubPull
+	if a.Sub == verb.SubRename && !a.Server {
+		_, err := renameLocal(f, path, a, out)
+		return true, err
+	}
+	if !server {
+		return false, nil
+	}
+	switch a.Sub {
+	case verb.SubLs, verb.SubShow, verb.SubRm, verb.SubRename, verb.SubPush, verb.SubPull:
+	default:
+		return true, fmt.Errorf("workspace %s: --server is not an option here", a.Sub)
+	}
+	c, err := cli.Dial(ctx, cid(), protocol.ClientKind_Cli)
+	if err != nil {
+		return true, err
+	}
+	defer c.Close()
+	now := time.Now()
+	name := a.Name
+	if name == "" && (a.Sub == verb.SubPush || a.Sub == verb.SubPull) {
+		name = workspaceSelected
+		if name == "" {
+			return true, fmt.Errorf("workspace %s: name a workspace (or pass --workspace NAME); `workspace ls%s` lists them",
+				a.Sub, map[bool]string{true: " --server", false: ""}[a.Sub == verb.SubPull])
+		}
+	}
+	switch a.Sub {
+	case verb.SubPush:
+		line, err := workspace.Push(ctx, c, f, path, name, a.Force, now)
+		if err != nil {
+			return true, err
+		}
+		fmt.Fprintln(out, line)
+	case verb.SubPull:
+		line, _, err := workspace.Pull(ctx, c, f, path, name, a.As, a.Force, now)
+		if err != nil {
+			return true, err
+		}
+		fmt.Fprintln(out, line)
+	case verb.SubLs:
+		rows, err := c.WorkspaceList(ctx)
+		if err != nil {
+			return true, err
+		}
+		if a.JSON {
+			enc := json.NewEncoder(out)
+			enc.SetIndent("", "  ")
+			if rows == nil {
+				rows = []cli.WorkspaceCopyRow{}
+			}
+			return true, enc.Encode(rows)
+		}
+		for _, l := range workspace.ServerLsLines(rows, now) {
+			fmt.Fprintln(out, l)
+		}
+	case verb.SubShow:
+		names := []string{a.Name}
+		if a.Name == "" {
+			rows, err := c.WorkspaceList(ctx)
+			if err != nil {
+				return true, err
+			}
+			if len(rows) == 0 {
+				fmt.Fprintln(out, "no workspaces on the server")
+				return true, nil
+			}
+			names = names[:0]
+			for _, r := range rows {
+				names = append(names, r.Name)
+			}
+		}
+		for i, n := range names {
+			row, text, err := c.WorkspacePull(ctx, n)
+			if err != nil {
+				return true, err
+			}
+			if i > 0 {
+				fmt.Fprintln(out)
+			}
+			fmt.Fprint(out, workspace.ServerShowText(row, text, now))
+		}
+	case verb.SubRm:
+		row, err := c.WorkspaceRm(ctx, a.Name)
+		if err != nil {
+			return true, err
+		}
+		fmt.Fprintf(out, "workspace rm --server %s: removed rev %d (%d task(s)); the local file is untouched\n", a.Name, row.Rev, row.TaskCount)
+	case verb.SubRename:
+		row, err := c.WorkspaceRename(ctx, a.Name, a.NewName)
+		var ex *cli.ErrWorkspaceExists
+		if errors.As(err, &ex) {
+			return true, fmt.Errorf("workspace rename --server: refused — the server already keeps %s (%s)", a.NewName, ex.Cur.Summary(now))
+		}
+		if err != nil {
+			return true, err
+		}
+		fmt.Fprintf(out, "workspace rename --server %s %s: now rev %d; the local file is untouched\n", a.Name, a.NewName, row.Rev)
+	}
+	return true, nil
+}
+
+func renameLocal(f *workspace.File, path string, a verb.WorkspaceAction, out io.Writer) (bool, error) {
+	line, err := workspace.RenameLocal(f, path, a.Name, a.NewName)
+	if err != nil {
+		return true, err
+	}
+	fmt.Fprintln(out, line)
+	return true, nil
+}
+
+// workspaceInTask is whether this process is an in-task agent, which reads no
+// config (workspace.Load's rule).
+func workspaceInTask() bool { return os.Getenv("HARNESS_AUTH_TICKET") != "" }
+
 // editWorkspaceForwards is `workspace forward add/rm`: the file only. A CLI
 // process holds no forward, so there is nothing for it to start, stop, adopt
 // or release — which is also why this verb, unlike `apply`, exists here.
@@ -214,6 +345,9 @@ func workspaceForwardValues(a verb.WorkspaceAction) []string {
 var (
 	workspaceCfgPath      string
 	workspaceServerCIDStr string
+	// workspaceSelected is the global --workspace value: the default NAME of
+	// push and pull.
+	workspaceSelected string
 )
 
 func countTaskForwards(ws *workspace.Workspace) int {

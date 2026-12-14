@@ -1357,7 +1357,7 @@ var Verbs = []VerbSpec{
 	},
 	{
 		Path: []string{"workspace", "rm"},
-		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{},
+		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspaceRm},
 		SurfaceNotes: map[Surface][]string{TUI: {"delete one workspace from .harness/config"}},
 		Notes: []string{
 			"delete one workspace from .harness/config (other workspaces and comments kept)",
@@ -1367,36 +1367,54 @@ var Verbs = []VerbSpec{
 		CmdlineSurfaces: CLI | TUI,
 		// A name is required, and there is no "the current one" shorthand:
 		// deleting is the one verb here that cannot be undone by re-running it.
-		Args:     []Arg{{Name: "name", Type: ArgString, Field: "Name"}},
-		Examples: []string{"workspace rm dev"},
+		Args: []Arg{{Name: "name", Type: ArgString, Field: "Name"}},
+		Flags: []Flag{
+			{Name: "server", Type: FlagBool, Default: false, Field: "Server",
+				Help: "remove the server copy instead (needs workspace_edit); the local file is untouched"},
+		},
+		Examples: []string{"workspace rm dev", "workspace rm --server dev"},
 	},
 	{
 		Path: []string{"workspace", "ls"},
-		MCP:  &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{},
-		SurfaceNotes: map[Surface][]string{TUI: {"list the workspaces in .harness/config"}},
+		MCP:  &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspaceList},
+		SurfaceNotes: map[Surface][]string{TUI: {"list the workspaces in .harness/config; --server opens the copies screen (push / pull / rename / rm on a key)"}},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/workspacepicker.go:WorkspacePickerModel"},
+			{Surface: TUI, At: "tui/workspacecopies.go:WorkspaceCopiesModal"},
 		},
 		Notes: []string{
-			"list the workspaces in .harness/config",
+			"list the workspaces in .harness/config; --server lists the copies kept on the server",
+			"(rev, task count, last update and by whom; needs workspace_view)",
 		},
 		Action:          "WorkspaceAction",
 		Const:           map[string]string{"Sub": "ls"},
 		CmdlineSurfaces: CLI | TUI,
-		Examples:        []string{"workspace ls"},
+		Flags: []Flag{
+			{Name: "server", Type: FlagBool, Default: false, Field: "Server",
+				Help: "list the copies kept on the server instead (needs workspace_view)"},
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", CmdlineSurfaces: CLI,
+				SurfaceReason: "the TUI renders into a results pane, not a pipe, so there is nothing for JSON to be read by",
+				Help:          "with --server: the rows as a JSON array"},
+		},
+		Examples: []string{"workspace ls", "workspace ls --server"},
 	},
 	{
 		Path: []string{"workspace", "show"},
-		MCP:  &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{},
+		MCP:  &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspacePull, protocol.TaskControlKind_WorkspaceList},
 		SurfaceNotes: map[Surface][]string{TUI: {"print one workspace"}},
 		Notes: []string{
-			"print one workspace, or all of them when no name is given",
+			"print one workspace, or all of them when no name is given;",
+			"--server prints the server copy (or every copy) instead, after a `# server copy:` line (needs workspace_view)",
 		},
 		Action:          "WorkspaceAction",
 		Const:           map[string]string{"Sub": "show"},
 		CmdlineSurfaces: CLI | TUI,
 		Args:            []Arg{{Name: "name", Type: ArgString, Variadic: true, MaxCount: 1, Field: "Name"}},
-		Examples:        []string{"workspace show", "workspace show dev"},
+		Flags: []Flag{
+			{Name: "server", Type: FlagBool, Default: false, Field: "Server",
+				Help: "print the server copy instead (needs workspace_view); writes nothing"},
+		},
+		Examples: []string{"workspace show", "workspace show dev", "workspace show --server dev"},
 	},
 	{
 		Path:         []string{"workspace", "apply"},
@@ -1427,6 +1445,81 @@ var Verbs = []VerbSpec{
 				Help: "also stop what the workspace started"},
 		},
 		Examples: []string{"workspace detach", "workspace detach --stop"},
+	},
+	// workspace push / pull / rename: the server-kept copies
+	// (docs/superpowers/specs/2026-12-14-workspace-server-copy-design.md). The
+	// local file stays the only thing a client applies; these move one
+	// workspace's text between it and the server.
+	{
+		Path: []string{"workspace", "push"},
+		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspacePush},
+		SurfaceNotes: map[Surface][]string{TUI: {"NAME defaults to the installed workspace"}},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/workspacecopies.go:WorkspaceCopiesModal"},
+		},
+		Notes: []string{
+			"store one workspace from .harness/config on the server, so another PC can `workspace pull` it",
+			"(needs workspace_edit). Refused when the server copy is not the rev this file last pulled or",
+			"pushed (its server-rev key) -- another PC changed it; --force overwrites. NAME defaults to",
+			"--workspace. Applying still reads only the local file.",
+		},
+		Action:          "WorkspaceAction",
+		Const:           map[string]string{"Sub": "push"},
+		CmdlineSurfaces: CLI | TUI,
+		Args:            []Arg{{Name: "name", Type: ArgString, Variadic: true, MaxCount: 1, Field: "Name"}},
+		Flags: []Flag{
+			{Name: "force", Type: FlagBool, Default: false, Field: "Force",
+				Help: "overwrite the server copy even if another PC changed it since your last pull or push"},
+		},
+		Examples: []string{"workspace push dev", "workspace push --force dev"},
+	},
+	{
+		Path: []string{"workspace", "pull"},
+		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspacePull},
+		SurfaceNotes: map[Surface][]string{TUI: {"NAME defaults to the installed workspace; pulling it does not re-apply it (`workspace apply`)"}},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/workspacecopies.go:WorkspaceCopiesModal"},
+		},
+		Notes: []string{
+			"copy a workspace kept on the server into .harness/config (needs workspace_view) and record",
+			"its rev as server-rev. Refused when a local workspace of that name has other content;",
+			"--force replaces it, --as OTHER takes the copy under another name (not tracked: pushing",
+			"OTHER stores OTHER). NAME defaults to --workspace.",
+		},
+		Action:          "WorkspaceAction",
+		Const:           map[string]string{"Sub": "pull"},
+		CmdlineSurfaces: CLI | TUI,
+		Args:            []Arg{{Name: "name", Type: ArgString, Variadic: true, MaxCount: 1, Field: "Name"}},
+		Flags: []Flag{
+			{Name: "force", Type: FlagBool, Default: false, Field: "Force",
+				Help: "replace a local workspace of the same name that differs"},
+			{Name: "as", Type: FlagString, Default: "", Field: "As",
+				Help: "write the copy under this local name instead"},
+		},
+		Examples: []string{"workspace pull dev", "workspace pull dev --as dev-old"},
+	},
+	{
+		Path: []string{"workspace", "rename"},
+		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspaceRename},
+		SurfaceNotes: map[Surface][]string{TUI: {"renaming the installed workspace keeps it installed under NEW"}},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/workspacecopies.go:WorkspaceCopiesModal"},
+		},
+		Notes: []string{
+			"rename a workspace in .harness/config (every header follows; server-rev is dropped, since",
+			"NEW was never pushed). --server renames the server copy instead (needs workspace_edit).",
+			"Either is refused when NEW already exists there.",
+		},
+		Action:          "WorkspaceAction",
+		Const:           map[string]string{"Sub": "rename"},
+		CmdlineSurfaces: CLI | TUI,
+		Args: []Arg{{Name: "name", Type: ArgString, Field: "Name"},
+			{Name: "new-name", Type: ArgString, Field: "NewName"}},
+		Flags: []Flag{
+			{Name: "server", Type: FlagBool, Default: false, Field: "Server",
+				Help: "rename the server copy instead; the local file is untouched"},
+		},
+		Examples: []string{"workspace rename dev laptop", "workspace rename --server dev laptop"},
 	},
 	// workspace forward add/rm: one forward in or out of a workspace, without
 	// re-saving the whole thing through the picker. File only, on both

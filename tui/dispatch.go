@@ -799,6 +799,9 @@ func (h tuiVerbs) WorkspaceForwardAdd(v verb.WorkspaceAction) tea.Cmd {
 func (h tuiVerbs) WorkspaceForwardRm(v verb.WorkspaceAction) tea.Cmd {
 	return h.a.runWorkspaceAction(v)
 }
+func (h tuiVerbs) WorkspacePush(v verb.WorkspaceAction) tea.Cmd   { return h.a.runWorkspaceAction(v) }
+func (h tuiVerbs) WorkspacePull(v verb.WorkspaceAction) tea.Cmd   { return h.a.runWorkspaceAction(v) }
+func (h tuiVerbs) WorkspaceRename(v verb.WorkspaceAction) tea.Cmd { return h.a.runWorkspaceAction(v) }
 
 // --- the screen-state family -------------------------------------------
 //

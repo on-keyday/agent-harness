@@ -61,6 +61,7 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.filepicker.IsOpen() }, (*App).inFilePicker},
 	{func(a *App) bool { return a.popup.IsOpen() }, (*App).inSubmitPopup},
 	{func(a *App) bool { return a.workspacePicker.IsOpen() }, (*App).inWorkspacePicker},
+	{func(a *App) bool { return a.workspaceCopies.IsOpen() }, (*App).inWorkspaceCopies},
 	{func(a *App) bool { return a.authorityPicker.IsOpen() }, (*App).inAuthorityPicker},
 	// The issue list: the issue form and the authority picker are opened from
 	// it and drawn over it, so they come first.

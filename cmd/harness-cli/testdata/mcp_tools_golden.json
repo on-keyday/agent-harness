@@ -936,6 +936,10 @@
       "properties": {
         "name": {
           "type": "string"
+        },
+        "server": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
@@ -950,9 +954,18 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "list the workspaces in .harness/config",
+    "description": "list the workspaces in .harness/config; --server lists the copies kept on the server",
     "inputSchema": {
-      "properties": {},
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        },
+        "server": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
       "type": "object"
     },
     "name": "workspace_ls"
@@ -962,9 +975,36 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "print one workspace, or all of them when no name is given",
+    "description": "print one workspace, or all of them when no name is given;",
     "inputSchema": {
       "properties": {
+        "name": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "server": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "workspace_show"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "store one workspace from .harness/config on the server, so another PC can `workspace pull` it",
+    "inputSchema": {
+      "properties": {
+        "force": {
+          "default": false,
+          "type": "boolean"
+        },
         "name": {
           "items": {
             "type": "string"
@@ -974,7 +1014,61 @@
       },
       "type": "object"
     },
-    "name": "workspace_show"
+    "name": "workspace_push"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "copy a workspace kept on the server into .harness/config (needs workspace_view) and record",
+    "inputSchema": {
+      "properties": {
+        "as": {
+          "default": "",
+          "type": "string"
+        },
+        "force": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "name": "workspace_pull"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "rename a workspace in .harness/config (every header follows; server-rev is dropped, since",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "new-name": {
+          "type": "string"
+        },
+        "server": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "new-name"
+      ],
+      "type": "object"
+    },
+    "name": "workspace_rename"
   },
   {
     "annotations": {

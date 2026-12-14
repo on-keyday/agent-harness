@@ -224,6 +224,9 @@ type App struct {
 	// workspacePicker chooses WHICH tasks a save records, and their resume /
 	// runner. See its doc comment for why no automatic rule replaced it.
 	workspacePicker WorkspacePickerModel
+	// workspaceCopies is the server-kept workspace copies beside the local
+	// file's workspaces, opened by `workspace ls --server`.
+	workspaceCopies WorkspaceCopiesModal
 	// workspacePickerBase is the target workspace's rendered block from the
 	// read the picker was built on (nil when it did not exist). A commit whose
 	// fresh read differs refuses to write: the rows would revert the change.
@@ -1319,6 +1322,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, DoRecordList(a.client, id)
 		}
 		return a, nil
+	case WorkspaceCopiesMsg:
+		a.onWorkspaceCopies(msg)
+		return a, nil
 	case RecordResultMsg:
 		if a.bgform.Pending() && a.bgform.IsSchedule() &&
 			(msg.Verb == "schedule "+verb.SubNew || msg.Verb == "schedule "+verb.SubEdit) {
@@ -2090,6 +2096,7 @@ func (a *App) updateWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	a.rawModal.SetSize(a.width, a.overlayHeight())
 	a.authorityPicker.SetSize(a.width, a.overlayHeight())
 	a.workspacePicker.SetSize(a.width, a.overlayHeight())
+	a.workspaceCopies.SetSize(a.width, a.overlayHeight())
 	return a, nil
 }
 
@@ -2561,6 +2568,9 @@ func (a *App) overlayView() (string, bool) {
 	}
 	if a.workspacePicker.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.workspacePicker.View()), true
+	}
+	if a.workspaceCopies.IsOpen() {
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.workspaceCopies.View()), true
 	}
 	if a.authorityPicker.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.authorityPicker.View()), true

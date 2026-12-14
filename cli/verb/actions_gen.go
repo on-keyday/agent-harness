@@ -1486,7 +1486,7 @@ type TranscriptLsAction struct {
 	Session string
 }
 
-// WorkspaceAction is built by: workspace apply, workspace detach, workspace forward add, workspace forward rm, workspace ls, workspace rm, workspace save, workspace show.
+// WorkspaceAction is built by: workspace apply, workspace detach, workspace forward add, workspace forward rm, workspace ls, workspace pull, workspace push, workspace rename, workspace rm, workspace save, workspace show.
 type WorkspaceAction struct {
 	ActionMarker
 	// record only this task (32 hex); omitted = every task the registry reports a forward for
@@ -1503,8 +1503,17 @@ type WorkspaceAction struct {
 	All  bool
 	Name string
 	Sub  string
+	// remove the server copy instead (needs workspace_edit); the local file is untouched
+	Server bool
+	// with --server: the rows as a JSON array
+	JSON bool
 	// also stop what the workspace started
 	Stop bool
+	// overwrite the server copy even if another PC changed it since your last pull or push
+	Force bool
+	// write the copy under this local name instead
+	As      string
+	NewName string
 	// a -L spec to declare, as `forward` takes it (repeatable)
 	L []string
 	// a -R spec to declare, as `forward` takes it (repeatable)
@@ -2870,6 +2879,7 @@ func init() {
 		"workspace rm\x00cli": func(b Bound) (Action, error) {
 			a := WorkspaceAction{}
 			a.Sub = "rm"
+			a.Server = b.Bool("server")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -2878,6 +2888,7 @@ func init() {
 		"workspace rm\x00tui": func(b Bound) (Action, error) {
 			a := WorkspaceAction{}
 			a.Sub = "rm"
+			a.Server = b.Bool("server")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -2886,16 +2897,20 @@ func init() {
 		"workspace ls\x00cli": func(b Bound) (Action, error) {
 			a := WorkspaceAction{}
 			a.Sub = "ls"
+			a.Server = b.Bool("server")
+			a.JSON = b.Bool("json")
 			return a, nil
 		},
 		"workspace ls\x00tui": func(b Bound) (Action, error) {
 			a := WorkspaceAction{}
 			a.Sub = "ls"
+			a.Server = b.Bool("server")
 			return a, nil
 		},
 		"workspace show\x00cli": func(b Bound) (Action, error) {
 			a := WorkspaceAction{}
 			a.Sub = "show"
+			a.Server = b.Bool("server")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -2904,6 +2919,7 @@ func init() {
 		"workspace show\x00tui": func(b Bound) (Action, error) {
 			a := WorkspaceAction{}
 			a.Sub = "show"
+			a.Server = b.Bool("server")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -2921,6 +2937,68 @@ func init() {
 			a := WorkspaceAction{}
 			a.Sub = "detach"
 			a.Stop = b.Bool("stop")
+			return a, nil
+		},
+		"workspace push\x00cli": func(b Bound) (Action, error) {
+			a := WorkspaceAction{}
+			a.Sub = "push"
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"workspace push\x00tui": func(b Bound) (Action, error) {
+			a := WorkspaceAction{}
+			a.Sub = "push"
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"workspace pull\x00cli": func(b Bound) (Action, error) {
+			a := WorkspaceAction{}
+			a.Sub = "pull"
+			a.Force = b.Bool("force")
+			a.As = b.Str("as")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"workspace pull\x00tui": func(b Bound) (Action, error) {
+			a := WorkspaceAction{}
+			a.Sub = "pull"
+			a.Force = b.Bool("force")
+			a.As = b.Str("as")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"workspace rename\x00cli": func(b Bound) (Action, error) {
+			a := WorkspaceAction{}
+			a.Sub = "rename"
+			a.Server = b.Bool("server")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.NewName = b.Args[1]
+			}
+			return a, nil
+		},
+		"workspace rename\x00tui": func(b Bound) (Action, error) {
+			a := WorkspaceAction{}
+			a.Sub = "rename"
+			a.Server = b.Bool("server")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.NewName = b.Args[1]
+			}
 			return a, nil
 		},
 		"workspace forward add\x00cli": func(b Bound) (Action, error) {
@@ -7374,6 +7452,9 @@ const (
 	CmdWorkspaceShow          = "workspace show"
 	CmdWorkspaceApply         = "workspace apply"
 	CmdWorkspaceDetach        = "workspace detach"
+	CmdWorkspacePush          = "workspace push"
+	CmdWorkspacePull          = "workspace pull"
+	CmdWorkspaceRename        = "workspace rename"
 	CmdWorkspaceForwardAdd    = "workspace forward add"
 	CmdWorkspaceForwardRm     = "workspace forward rm"
 	CmdBoardTopics            = "board topics"
@@ -7547,14 +7628,17 @@ const (
 	SubNotifyWatch     = "notify-watch"
 	SubOff             = "off"
 	SubOn              = "on"
+	SubPull            = "pull"
 	SubPurge           = "purge"
 	SubPurgeThread     = "purge-thread"
+	SubPush            = "push"
 	SubQuit            = "quit"
 	SubRead            = "read"
 	SubReconnect       = "reconnect"
 	SubRefresh         = "refresh"
 	SubReject          = "reject"
 	SubRekey           = "rekey"
+	SubRename          = "rename"
 	SubReopen          = "reopen"
 	SubRepo            = "repo"
 	SubResize          = "resize"
@@ -8551,6 +8635,69 @@ func ParseCmdWorkspaceDetach(sf Surface, args []string, ctx map[string]string) (
 	sp, ok := Lookup("workspace", "detach")
 	if !ok {
 		return zero, fmt.Errorf("workspace detach: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(WorkspaceAction)
+	return a, nil
+}
+
+func ParseCmdWorkspacePush(sf Surface, args []string, ctx map[string]string) (WorkspaceAction, error) {
+	var zero WorkspaceAction
+	sp, ok := Lookup("workspace", "push")
+	if !ok {
+		return zero, fmt.Errorf("workspace push: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(WorkspaceAction)
+	return a, nil
+}
+
+func ParseCmdWorkspacePull(sf Surface, args []string, ctx map[string]string) (WorkspaceAction, error) {
+	var zero WorkspaceAction
+	sp, ok := Lookup("workspace", "pull")
+	if !ok {
+		return zero, fmt.Errorf("workspace pull: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(WorkspaceAction)
+	return a, nil
+}
+
+func ParseCmdWorkspaceRename(sf Surface, args []string, ctx map[string]string) (WorkspaceAction, error) {
+	var zero WorkspaceAction
+	sp, ok := Lookup("workspace", "rename")
+	if !ok {
+		return zero, fmt.Errorf("workspace rename: not in the verb table")
 	}
 	sp = sp.For(sf)
 	fs := sp.NewFlagSet(flag.ContinueOnError)
@@ -11415,6 +11562,12 @@ type CLIDispatch[R any] interface {
 	WorkspaceLs(WorkspaceAction) R
 	// workspace show
 	WorkspaceShow(WorkspaceAction) R
+	// workspace push
+	WorkspacePush(WorkspaceAction) R
+	// workspace pull
+	WorkspacePull(WorkspaceAction) R
+	// workspace rename
+	WorkspaceRename(WorkspaceAction) R
 	// workspace forward add
 	WorkspaceForwardAdd(WorkspaceAction) R
 	// workspace forward rm
@@ -11900,6 +12053,24 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.WorkspaceShow(a), true, nil
+	case CmdWorkspacePush:
+		a, perr := ParseCmdWorkspacePush(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.WorkspacePush(a), true, nil
+	case CmdWorkspacePull:
+		a, perr := ParseCmdWorkspacePull(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.WorkspacePull(a), true, nil
+	case CmdWorkspaceRename:
+		a, perr := ParseCmdWorkspaceRename(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.WorkspaceRename(a), true, nil
 	case CmdWorkspaceForwardAdd:
 		a, perr := ParseCmdWorkspaceForwardAdd(CLI, args, ctx)
 		if perr != nil {
@@ -12705,6 +12876,12 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 			return h.WorkspaceLs(a), true
 		case "show":
 			return h.WorkspaceShow(a), true
+		case "push":
+			return h.WorkspacePush(a), true
+		case "pull":
+			return h.WorkspacePull(a), true
+		case "rename":
+			return h.WorkspaceRename(a), true
 		case "forward-add":
 			return h.WorkspaceForwardAdd(a), true
 		case "forward-rm":
@@ -13237,6 +13414,24 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdWorkspaceShow:
 			a, perr := ParseCmdWorkspaceShow(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdWorkspacePush:
+			a, perr := ParseCmdWorkspacePush(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdWorkspacePull:
+			a, perr := ParseCmdWorkspacePull(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdWorkspaceRename:
+			a, perr := ParseCmdWorkspaceRename(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -14027,6 +14222,12 @@ type TUIDispatch[R any] interface {
 	WorkspaceApply(WorkspaceAction) R
 	// workspace detach
 	WorkspaceDetach(WorkspaceAction) R
+	// workspace push
+	WorkspacePush(WorkspaceAction) R
+	// workspace pull
+	WorkspacePull(WorkspaceAction) R
+	// workspace rename
+	WorkspaceRename(WorkspaceAction) R
 	// workspace forward add
 	WorkspaceForwardAdd(WorkspaceAction) R
 	// workspace forward rm
@@ -14448,6 +14649,24 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.WorkspaceDetach(a), true, nil
+	case CmdWorkspacePush:
+		a, perr := ParseCmdWorkspacePush(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.WorkspacePush(a), true, nil
+	case CmdWorkspacePull:
+		a, perr := ParseCmdWorkspacePull(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.WorkspacePull(a), true, nil
+	case CmdWorkspaceRename:
+		a, perr := ParseCmdWorkspaceRename(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.WorkspaceRename(a), true, nil
 	case CmdWorkspaceForwardAdd:
 		a, perr := ParseCmdWorkspaceForwardAdd(TUI, args, ctx)
 		if perr != nil {
@@ -15034,6 +15253,12 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 			return h.WorkspaceApply(a), true
 		case "detach":
 			return h.WorkspaceDetach(a), true
+		case "push":
+			return h.WorkspacePush(a), true
+		case "pull":
+			return h.WorkspacePull(a), true
+		case "rename":
+			return h.WorkspaceRename(a), true
 		case "forward-add":
 			return h.WorkspaceForwardAdd(a), true
 		case "forward-rm":
@@ -15496,6 +15721,24 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdWorkspaceDetach:
 			a, perr := ParseCmdWorkspaceDetach(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdWorkspacePush:
+			a, perr := ParseCmdWorkspacePush(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdWorkspacePull:
+			a, perr := ParseCmdWorkspacePull(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdWorkspaceRename:
+			a, perr := ParseCmdWorkspaceRename(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

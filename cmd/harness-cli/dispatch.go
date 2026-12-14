@@ -1353,6 +1353,15 @@ func (h cliVerbs) WorkspaceForwardAdd(a verb.WorkspaceAction) error {
 func (h cliVerbs) WorkspaceForwardRm(a verb.WorkspaceAction) error {
 	return runWorkspaceAction(h.ctx, a, h.cid, h.stdout())
 }
+func (h cliVerbs) WorkspacePush(a verb.WorkspaceAction) error {
+	return runWorkspaceAction(h.ctx, a, h.cid, h.stdout())
+}
+func (h cliVerbs) WorkspacePull(a verb.WorkspaceAction) error {
+	return runWorkspaceAction(h.ctx, a, h.cid, h.stdout())
+}
+func (h cliVerbs) WorkspaceRename(a verb.WorkspaceAction) error {
+	return runWorkspaceAction(h.ctx, a, h.cid, h.stdout())
+}
 
 // PruneLocal removes worktrees on THIS machine. The repo comes off the action
 // with its ladder already applied (env, then workspace config), which is a

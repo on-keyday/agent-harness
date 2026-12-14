@@ -98,6 +98,7 @@ func main() {
 		return ""
 	}
 	workspaceCfgPath = *configPath
+	workspaceSelected = *wsName
 	workspaceServerCIDStr = cliopts.ResolveStringWith(*serverCID, "HARNESS_SERVER_CID", wsServerCID)
 
 	parseCID := func() objproto.ConnectionID {

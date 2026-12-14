@@ -65,6 +65,11 @@ var pureMapKinds = []protocol.TaskControlKind{
 	protocol.TaskControlKind_ScheduleDelete,
 	protocol.TaskControlKind_CredentialIssue,
 	protocol.TaskControlKind_CredentialRekey,
+	protocol.TaskControlKind_WorkspacePush,
+	protocol.TaskControlKind_WorkspacePull,
+	protocol.TaskControlKind_WorkspaceList,
+	protocol.TaskControlKind_WorkspaceRm,
+	protocol.TaskControlKind_WorkspaceRename,
 }
 
 func TestMapKindsNeedTheirCentralBit(t *testing.T) {
