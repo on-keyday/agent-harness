@@ -1474,8 +1474,12 @@ type SpawnAction struct {
 // TranscriptGetAction is built by: transcript get.
 type TranscriptGetAction struct {
 	ActionMarker
-	// write to this file instead of stdout (required on the TUI command line); created only once the first…
-	Output  string
+	// write to this file instead of stdout (required on the TUI command line, except with --last); created…
+	Output string
+	// print the last N conversation entries instead of a file (also the form with no session, where N is 1…
+	Last uint16
+	// with --last: which roles to count and print, comma-separated (assistant,user,tool_use,tool_result,th…
+	Roles   string
 	TaskID  string
 	Session string
 	File    string
@@ -5200,6 +5204,8 @@ func init() {
 		"transcript get\x00cli": func(b Bound) (Action, error) {
 			a := TranscriptGetAction{}
 			a.Output = b.Str("o")
+			a.Last = uint16(uintOf(b.Flags["last"]))
+			a.Roles = b.Str("roles")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -5214,6 +5220,8 @@ func init() {
 		"transcript get\x00tui": func(b Bound) (Action, error) {
 			a := TranscriptGetAction{}
 			a.Output = b.Str("o")
+			a.Last = uint16(uintOf(b.Flags["last"]))
+			a.Roles = b.Str("roles")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}

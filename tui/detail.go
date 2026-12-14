@@ -56,6 +56,10 @@ type DetailPopup struct {
 	recordsBlock, transcriptsBlock string
 	// transcriptsFor is the task whose agent transcripts the popup waits for.
 	transcriptsFor string
+	// lastMessageBlock is the task's last assistant text, under the prompt in
+	// the prompt's shape (issue b3f4bca4). It is read when the popup opens
+	// and again on s, never polled; its header says when it was fetched.
+	lastMessageBlock string
 	// wrap soft-wraps the body to the viewport width (OpenWrapped). Bodies
 	// whose lines are long by nature (a schedule's history entries carry
 	// seven times and a message) would otherwise run off the edge, taking
@@ -127,7 +131,7 @@ func (d *DetailPopup) Open(title, body string) {
 	d.title = title
 	d.body = body
 	d.base, d.recordsFor, d.records = body, "", nil
-	d.recordsBlock, d.transcriptsBlock, d.transcriptsFor = "", "", ""
+	d.recordsBlock, d.transcriptsBlock, d.transcriptsFor, d.lastMessageBlock = "", "", "", ""
 	d.vp.SetContent(body)
 	d.vp.GotoTop()
 }
@@ -184,9 +188,42 @@ func (d *DetailPopup) SetTranscriptList(taskID string, ss []protocol.TranscriptS
 	d.render()
 }
 
+// WatchLastMessage shows block as the last-message section until the
+// message arrives (SetLastMessage).
+func (d *DetailPopup) WatchLastMessage(block string) {
+	d.lastMessageBlock = block
+	d.render()
+}
+
+// SetLastMessage shows a task's last assistant text when the popup still
+// shows taskID.
+func (d *DetailPopup) SetLastMessage(taskID string, m cli.LastMessage, err error) {
+	if !d.open || d.transcriptsFor != taskID {
+		return
+	}
+	d.lastMessageBlock = formatLastMessageBlock(m, err)
+	d.render()
+}
+
+// formatLastMessageBlock is the popup's last-message section, in the
+// prompt's shape: a label line, then the text in full, unbounded.
+func formatLastMessageBlock(m cli.LastMessage, err error) string {
+	switch {
+	case err != nil:
+		return "\nlast message:  (" + err.Error() + ")"
+	case m.None:
+		return "\n" + m.LastMessageHeader() + ":\n(no assistant text in session " + m.Session + ")"
+	}
+	s := "\n" + m.LastMessageHeader() + ":\n" + m.Text
+	if m.Note != "" {
+		s += "\n  note: " + m.Note
+	}
+	return s
+}
+
 func (d *DetailPopup) render() {
 	body := strings.TrimRight(d.base, "\n")
-	for _, b := range []string{d.recordsBlock, d.transcriptsBlock} {
+	for _, b := range []string{d.lastMessageBlock, d.recordsBlock, d.transcriptsBlock} {
 		if b != "" {
 			body += "\n" + b
 		}
@@ -286,7 +323,7 @@ func (d *DetailPopup) View() string {
 	header := HeaderStyle.Render(d.title)
 	hint := "Esc: close"
 	if d.transcriptsFor != "" {
-		hint = modalKeys.DetailTranscripts + ": transcripts · " + hint
+		hint = modalKeys.DetailTranscripts + ": transcripts + last message · " + hint
 	}
 	if len(d.records) > 0 {
 		hint = modalKeys.DetailRecordKeep + ": keep · " + hint

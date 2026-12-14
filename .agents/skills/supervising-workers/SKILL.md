@@ -1013,7 +1013,9 @@ where the answer goes **before** you open it:
 2. **While it runs**: `harness-cli session snapshot <id>` (needs `exec_view`)
    prints the screen, i.e. the JSON lines as emitted.
 3. **After it ended**: the agent's transcript holds the whole run, answer
-   included — `transcript ls <id>` / `transcript get <id> <SESSION> <FILE>`
+   included — `transcript get <id>` prints the agent's last entry of its
+   newest session, `--last N` the last N; `transcript ls <id>` /
+   `transcript get <id> <SESSION> <FILE>` fetch the files as stored
    (needs `transcript_read`, and the runner online; see "Reading a worker's
    conversation" below). A `bash` one-shot has no transcript: open it with
    `--record` (needs `record_persist`) and read it afterwards with
@@ -1260,12 +1262,23 @@ candidates are on more than one host answers `runner_ambiguous`. It needs
 `transcript_read` with the task in that bit's scope.
 
 ```bash
+harness-cli transcript get "$TASK_ID"                     # the newest session's last entry, as text
+harness-cli transcript get --last 10 "$TASK_ID"           # its last 10 entries
+harness-cli transcript get --last 5 --roles assistant "$TASK_ID" <SESSION>   # one session, its last 5 replies
 harness-cli transcript ls  "$TASK_ID"                     # agent, session, created/updated, size
 harness-cli transcript ls  "$TASK_ID" <SESSION>           # the files that session is made of
 harness-cli transcript get "$TASK_ID" <SESSION> <FILE> > f.jsonl   # one file, as stored
 harness-cli transcript get -o s.tar "$TASK_ID" <SESSION>           # the whole session, as a tar
 ```
 
+- `get --last N` (and `get` with no session) prints entries the same way for
+  every agent — `assistant`, `user`, `tool_use` (with the tool), `tool_result`,
+  `thinking` — each under a line naming its role and time, so no per-agent
+  parser is needed. It counts every role but `thinking` unless `--roles` names
+  them. A turn that ended in tool calls has no `assistant` entry: the last
+  `assistant` entry is the last text written before them. One answer's text is
+  capped at 1 MiB, newest first; a cut says so with the full size. A runner
+  built before this answers `runner_unsupported`.
 - `ls` lists the sessions **every** agent recorded in the task's working
   directory, so a worker resumed under another agent lists both. To find one
   run's session, read the `created` times against when the run started.

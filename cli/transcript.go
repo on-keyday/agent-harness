@@ -42,7 +42,11 @@ func transcriptStatusError(verb string, st protocol.TranscriptStatus, msg []byte
 	case protocol.TranscriptStatus_RunnerOffline:
 		what += ": the task's runner is not connected (transcripts are read from it; none is kept on the server)"
 	case protocol.TranscriptStatus_RunnerUnsupported:
-		what += ": the task's runner predates transcripts; rebuild and restart it"
+		if verb == transcriptLastVerb {
+			what += ": the task's runner predates `transcript get --last` (it reads transcripts, but not their entries); restart it on a newer build"
+		} else {
+			what += ": the task's runner predates transcripts; rebuild and restart it"
+		}
 	case protocol.TranscriptStatus_RunnerAmbiguous:
 		what += ": " + runnerAmbiguousText
 	}
@@ -93,7 +97,11 @@ func awaitTranscriptAnswer(ctx context.Context, verb string, wait time.Duration,
 	defer cancel()
 	resp, err := rt(rctx)
 	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-		return nil, fmt.Errorf("transcript %s: no answer from the server in %s — a server older than transcripts drops the request", verb, wait)
+		older := "transcripts"
+		if verb == transcriptLastVerb {
+			older = "`transcript get --last`"
+		}
+		return nil, fmt.Errorf("transcript %s: no answer from the server in %s — a server older than %s drops the request", verb, wait, older)
 	}
 	return resp, err
 }
@@ -122,6 +130,8 @@ func (c *Client) transcriptRoundTrip(ctx context.Context, verb string, req *prot
 		return protocol.TranscriptResult{}, "", fmt.Errorf("transcript %s: unexpected response kind %v", verb, resp.Kind)
 	case req.Header.Kind == protocol.TaskControlKind_TranscriptList:
 		r = resp.TranscriptList()
+	case req.Header.Kind == protocol.TaskControlKind_TranscriptMessages:
+		r = resp.TranscriptMessages()
 	default:
 		r = resp.TranscriptGet()
 	}

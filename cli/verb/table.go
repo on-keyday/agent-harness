@@ -3762,23 +3762,40 @@ var Verbs = []VerbSpec{
 			"transcript ls aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
 		},
 	},
+	// Not typable on the WebUI's command line: it has no transcript verb at
+	// all (neither ls nor get), and the task sheet's transcript section and
+	// the task detail's "last message" row are where the WebUI reads them
+	// (issue b3f4bca4 decided not to add one for --last).
 	{
 		Path: []string{"transcript", "get"}, CmdlineSurfaces: CLI | TUI,
-		MCP: &MCPTool{SideEffect: MCPRead, WriteFlags: []string{"o"}}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptGet},
-		ModalSurfaces: []ModalSurface{{Surface: WebUI, At: "webui/static/main.js:buildTaskSheet"}},
+		MCP:   &MCPTool{SideEffect: MCPRead, WriteFlags: []string{"o"}},
+		Sends: []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptGet, protocol.TaskControlKind_TranscriptMessages},
+		ModalSurfaces: []ModalSurface{
+			{Surface: WebUI, At: "webui/static/main.js:buildTaskSheet"},
+			{Surface: TUI, At: "tui/detail.go:formatLastMessageBlock"},
+			{Surface: WebUI, At: "webui/static/next/tasks/detail.js:LastMessageRow"},
+		},
 		Notes: []string{
 			"write one file of an agent session as the agent stored it, or with no file the whole session as a tar (transcript_read)",
+			"with --last N, or with no session at all, print the last N entries of the session's conversation instead (N defaults to 1; no session = the session last written in the task's directory), each under a line naming its role: assistant, user, tool_use (with the tool), tool_result, thinking",
+			"the entries are the same for every agent: the runner's transcript helper reads each agent's own format. A turn the agent ended with tool calls and no text has no assistant entry of its own -- it is its tool_use entries, and the last assistant entry is the last text written before them",
+			"the helper caps the text of one answer at 1 MiB, spent from the newest entry back; an entry it cut says so with its full size, and older ones are left out",
 		},
 		Action: "TranscriptGetAction",
 		Args: []Arg{
 			{Name: "task-id", Type: ArgTaskID, Field: "TaskID"},
-			{Name: "session", Type: ArgString, Field: "Session"},
-			{Name: "file", Type: ArgString, Variadic: true, MaxCount: 1, Field: "File"},
+			{Name: "session", Type: ArgString, Optional: true, Field: "Session"},
+			{Name: "file", Type: ArgString, Optional: true, Field: "File"},
 		},
 		Flags: []Flag{
-			{Name: "o", Type: FlagString, Default: "", Field: "Output", Help: "write to this file instead of stdout (required on the TUI command line); created only once the first byte arrives"},
+			{Name: "o", Type: FlagString, Default: "", Field: "Output", Help: "write to this file instead of stdout (required on the TUI command line, except with --last); created only once the first byte arrives"},
+			{Name: "last", Type: FlagUint, Default: uint(0), Field: "Last", FieldType: "uint16", Help: "print the last N conversation entries instead of a file (also the form with no session, where N is 1)"},
+			{Name: "roles", Type: FlagString, Default: "", Field: "Roles", Help: "with --last: which roles to count and print, comma-separated (assistant,user,tool_use,tool_result,thinking); default every role but thinking"},
 		},
 		Examples: []string{
+			"transcript get aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"transcript get --last 5 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"transcript get --last 20 --roles assistant,thinking aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
 			"transcript get aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
 			"transcript get -o session.tar aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
 		},

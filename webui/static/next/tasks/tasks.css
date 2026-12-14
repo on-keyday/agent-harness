@@ -91,6 +91,8 @@
 .tasks-info-key { color: var(--muted); font-family: ui-monospace, monospace; }
 .tasks-info-val { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .tasks-info-toggle { justify-content: flex-start; }
+.tasks-last-message-head { color: var(--muted); display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.tasks-last-message { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---- tree (IA §4.5) ---- */
 .tasks-tree-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; color: var(--info); font-family: ui-monospace, monospace; font-size: 0.9em; }

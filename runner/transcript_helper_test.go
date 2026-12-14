@@ -145,3 +145,76 @@ func TestResolveTranscriptHelperDefaultIsBesideTheRunner(t *testing.T) {
 		t.Fatalf("configured: %q %v", got, err)
 	}
 }
+
+// messagesReq is a messages request for the fixture's task.
+func (f *transcriptFixture) messagesReq(session string, last uint16, roles ...protocol.TranscriptRole) *protocol.RunnerTranscriptRequest {
+	r := f.req(protocol.TranscriptOp_Messages, session, "", false)
+	var p protocol.TranscriptMessagesParams
+	p.Last = last
+	for _, role := range roles {
+		for _, x := range transcriptRoles {
+			if x.role == role {
+				x.set(&p.Roles)
+			}
+		}
+	}
+	r.SetMessages(p)
+	return r
+}
+
+// A messages request goes through the helper and comes back as the wire's
+// messages body: the newest session when none is named, the roles asked for.
+func TestTranscriptMessagesThroughTheHelper(t *testing.T) {
+	f := newTranscriptFixture(t)
+	f.claudeSession(t, f.worktree(), "s1",
+		`{"type":"user","message":{"role":"user","content":"hi"}}`+"\n"+
+			`{"type":"assistant","timestamp":"2026-11-14T00:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"HELLO"},{"type":"tool_use","name":"bash","input":{"command":"ls"}}]}}`+"\n")
+	res, rest := f.answer(t, f.messagesReq("", 1, protocol.TranscriptRole_Assistant))
+	b := res.Messages()
+	if res.Status != protocol.TranscriptStatus_Ok || b == nil || len(rest) != 0 {
+		t.Fatalf("status %v %q, %d bytes after", res.Status, res.Message, len(rest))
+	}
+	if string(b.Session) != "s1" || string(b.Agent) != "claude" || len(b.Messages) != 1 ||
+		b.Messages[0].Role != protocol.TranscriptRole_Assistant || string(b.Messages[0].Text) != "HELLO" || b.Messages[0].TimeNs == 0 {
+		t.Fatalf("body %+v", b)
+	}
+	res, _ = f.answer(t, f.messagesReq("s1", 10))
+	var got []string
+	for _, m := range res.Messages().Messages {
+		got = append(got, m.Role.String()+":"+string(m.Name))
+	}
+	if strings.Join(got, ",") != "User:,Assistant:,ToolUse:bash" {
+		t.Fatalf("every role: %v", got)
+	}
+}
+
+// A helper built before the messages op answers it bad_request; the runner
+// says the helper needs rebuilding, and no runner restart.
+func TestTranscriptMessagesFromAnOldHelper(t *testing.T) {
+	f := newTranscriptFixture(t)
+	f.s.TranscriptHelper = fakeHelper(t, `echo '{"v":1,"status":"bad_request","message":"unknown op \"messages\""}'`+"\n")
+	res, _ := f.answer(t, f.messagesReq("", 1, protocol.TranscriptRole_Assistant))
+	if res.Status != protocol.TranscriptStatus_StoreError || !strings.Contains(string(res.Message), "predates") || res.Messages() == nil {
+		t.Fatalf("status %v %q", res.Status, res.Message)
+	}
+}
+
+// The runner's role table and the helper's roles are the same list in the
+// same order: the wire enum, the names the helper speaks, and the bits.
+func TestTranscriptRolesMatchTheHelper(t *testing.T) {
+	if len(transcriptRoles) != len(transcript.Roles) {
+		t.Fatalf("%d roles here, %d in the helper", len(transcriptRoles), len(transcript.Roles))
+	}
+	for i, r := range transcriptRoles {
+		if r.name != transcript.Roles[i] || int(r.role) != i {
+			t.Fatalf("role %d: %v %q, helper %q", i, r.role, r.name, transcript.Roles[i])
+		}
+		var bits protocol.TranscriptRoles
+		r.set(&bits)
+		for j, o := range transcriptRoles {
+			if o.in(&bits) != (i == j) {
+				t.Fatalf("setting %s's bit reads as %s: %v", r.name, o.name, o.in(&bits))
+			}
+		}
+	}
+}

@@ -693,18 +693,22 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		rootModes = append([]protocol.TaskWorkMode{}, *m...)
 	}
 	return &RunnerEntry{
-		ID:               runnerID,
-		RootModes:        rootModes,
-		Identity:         hello.RunnerId,
-		Hostname:         string(hello.Hostname),
-		GOOS:             string(hello.Goos),
-		Build:            build,
-		AllowedRoots:     roots,
-		MaxTasks:         maxTasks,
-		AgentBin:         string(hello.AgentBin),
-		AgentProfiles:    profiles,
-		SkillsInjected:   hello.SkillsInjected(),
-		Transcripts:      hello.Transcripts(),
+		ID:             runnerID,
+		RootModes:      rootModes,
+		Identity:       hello.RunnerId,
+		Hostname:       string(hello.Hostname),
+		GOOS:           string(hello.Goos),
+		Build:          build,
+		AllowedRoots:   roots,
+		MaxTasks:       maxTasks,
+		AgentBin:       string(hello.AgentBin),
+		AgentProfiles:  profiles,
+		SkillsInjected: hello.SkillsInjected(),
+		Transcripts:    hello.Transcripts(),
+		TranscriptMessages: func() bool {
+			f := hello.Features()
+			return f != nil && f.TranscriptMessages()
+		}(),
 		OneshotSessions:  hello.OneshotSessions(),
 		HostLogs:         hello.HostLogs(),
 		IsolatedState:    hello.IsolatedState(),

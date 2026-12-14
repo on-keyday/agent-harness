@@ -291,6 +291,15 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			},
 			Handle: h.serveTranscript,
 		},
+		protocol.TaskControlKind_TranscriptMessages: {
+			Target: gate.TaskTarget(taskOfTranscriptMessages),
+			OutOfReach: func(*protocol.TaskControlRequest) protocol.TaskControlResponse {
+				resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_TranscriptMessages}
+				resp.SetTranscriptMessages(protocol.TranscriptResponse{Status: protocol.TranscriptStatus_NoSuchTask})
+				return resp
+			},
+			Handle: h.serveTranscript,
+		},
 		protocol.TaskControlKind_HostLog:    {Target: gate.Infra(), Handle: h.serveHostLog},
 		protocol.TaskControlKind_DialRunner: {Target: gate.Infra(), Handle: h.serveDialRunner},
 	}
@@ -432,6 +441,13 @@ func taskOfRecordDelete(r *protocol.TaskControlRequest) (protocol.TaskID, bool) 
 
 func taskOfTranscriptList(r *protocol.TaskControlRequest) (protocol.TaskID, bool) {
 	if b := r.TranscriptList(); b != nil {
+		return b.TaskId, true
+	}
+	return protocol.TaskID{}, false
+}
+
+func taskOfTranscriptMessages(r *protocol.TaskControlRequest) (protocol.TaskID, bool) {
+	if b := r.TranscriptMessages(); b != nil {
 		return b.TaskId, true
 	}
 	return protocol.TaskID{}, false

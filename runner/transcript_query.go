@@ -68,8 +68,39 @@ func transcriptFail(op protocol.TranscriptOp, st protocol.TranscriptStatus, msg 
 		res.SetFiles(protocol.TranscriptFilesBody{})
 	case protocol.TranscriptOp_Get:
 		res.SetGet(protocol.TranscriptGetBody{})
+	case protocol.TranscriptOp_Messages:
+		res.SetMessages(protocol.TranscriptMessagesBody{})
 	}
 	return res
+}
+
+// transcriptMessagesBody is a helper's messages answer as the wire carries it.
+func transcriptMessagesBody(resp transcriptproto.Response) (protocol.TranscriptMessagesBody, error) {
+	var b protocol.TranscriptMessagesBody
+	b.SetAgent([]byte(resp.Agent))
+	b.SetSession([]byte(resp.Session))
+	b.SetTruncated(resp.Truncated)
+	b.TotalSize = uint64(resp.TotalSize)
+	rows := make([]protocol.TranscriptMessage, 0, len(resp.Messages))
+	for _, m := range resp.Messages {
+		var row protocol.TranscriptMessage
+		known := false
+		for _, r := range transcriptRoles {
+			if r.name == m.Role {
+				row.Role, known = r.role, true
+			}
+		}
+		if !known {
+			return b, fmt.Errorf("the transcript helper answered role %q, which this runner does not know", m.Role)
+		}
+		row.SetName([]byte(m.Name))
+		row.TimeNs = uint64(max(m.TimeNs, 0))
+		row.Size = uint64(m.Size)
+		row.SetText([]byte(m.Text))
+		rows = append(rows, row)
+	}
+	b.SetMessages(rows)
+	return b, nil
 }
 
 // noTranscriptStoreMsg: no profile names a store the helper knows.
@@ -80,6 +111,23 @@ var helperOps = map[protocol.TranscriptOp]transcriptproto.Op{
 	protocol.TranscriptOp_Sessions: transcriptproto.OpSessions,
 	protocol.TranscriptOp_Files:    transcriptproto.OpFiles,
 	protocol.TranscriptOp_Get:      transcriptproto.OpGet,
+	protocol.TranscriptOp_Messages: transcriptproto.OpMessages,
+}
+
+// transcriptRoles pairs each wire role with the helper's name for it, in the
+// enum's order. The roles are shared by every store; which a client asks for
+// is the client's, so the runner only translates.
+var transcriptRoles = []struct {
+	role protocol.TranscriptRole
+	name string
+	in   func(*protocol.TranscriptRoles) bool
+	set  func(*protocol.TranscriptRoles)
+}{
+	{protocol.TranscriptRole_Assistant, "assistant", (*protocol.TranscriptRoles).Assistant, func(r *protocol.TranscriptRoles) { r.SetAssistant(true) }},
+	{protocol.TranscriptRole_User, "user", (*protocol.TranscriptRoles).User, func(r *protocol.TranscriptRoles) { r.SetUser(true) }},
+	{protocol.TranscriptRole_ToolUse, "tool_use", (*protocol.TranscriptRoles).ToolUse, func(r *protocol.TranscriptRoles) { r.SetToolUse(true) }},
+	{protocol.TranscriptRole_ToolResult, "tool_result", (*protocol.TranscriptRoles).ToolResult, func(r *protocol.TranscriptRoles) { r.SetToolResult(true) }},
+	{protocol.TranscriptRole_Thinking, "thinking", (*protocol.TranscriptRoles).Thinking, func(r *protocol.TranscriptRoles) { r.SetThinking(true) }},
 }
 
 // helperStatuses is the wire status each helper status answers with.
@@ -130,7 +178,8 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 	if len(stores) == 0 {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, noTranscriptStoreMsg), nil
 	}
-	if op != protocol.TranscriptOp_Sessions && session == "" {
+	// A messages request without a session reads the newest one.
+	if op != protocol.TranscriptOp_Sessions && op != protocol.TranscriptOp_Messages && session == "" {
 		return transcriptFail(op, protocol.TranscriptStatus_NoSuchSession, "no session named"), nil
 	}
 	hop, ok := helperOps[op]
@@ -143,14 +192,25 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError,
 			"transcript helper not found (`make build` writes bin/"+TranscriptHelperName+"; --transcript-helper names another): "+err.Error()), nil
 	}
-	resp, body, err := askTranscriptHelper(ctx, helper, s.transcriptEnv, transcriptproto.Request{
-		Op: hop, Dir: dir, Session: session, File: file, Stores: stores,
-	})
+	hreq := transcriptproto.Request{Op: hop, Dir: dir, Session: session, File: file, Stores: stores}
+	if p := req.Messages(); p != nil {
+		hreq.Last = int(p.Last)
+		for _, r := range transcriptRoles {
+			if r.in(&p.Roles) {
+				hreq.Roles = append(hreq.Roles, r.name)
+			}
+		}
+	}
+	resp, body, err := askTranscriptHelper(ctx, helper, s.transcriptEnv, hreq)
 	if err != nil {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, err.Error()), nil
 	}
 	if resp.Status == transcriptproto.StatusNoStore {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, noTranscriptStoreMsg), nil
+	}
+	if hop == transcriptproto.OpMessages && resp.Status == transcriptproto.StatusBadRequest && resp.Message == `unknown op "messages"` {
+		return transcriptFail(op, protocol.TranscriptStatus_StoreError,
+			"the transcript helper "+helper+" predates `transcript get --last` (rebuild it: `make build`; the runner needs no restart)"), nil
 	}
 	st, ok := helperStatuses[resp.Status]
 	if !ok {
@@ -192,6 +252,12 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 		res.SetFiles(b)
 	case protocol.TranscriptOp_Get:
 		res.SetGet(protocol.TranscriptGetBody{Size: uint64(resp.Size)})
+	case protocol.TranscriptOp_Messages:
+		b, err := transcriptMessagesBody(resp)
+		if err != nil {
+			return transcriptFail(op, protocol.TranscriptStatus_InternalError, err.Error()), nil
+		}
+		res.SetMessages(b)
 	}
 	return res, body
 }

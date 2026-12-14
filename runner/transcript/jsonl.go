@@ -3,6 +3,7 @@ package transcript
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -27,6 +28,11 @@ type lineStore struct {
 	// companions returns the files beside main that belong to the session,
 	// relative to base, and base itself (the directory names are relative to).
 	companions func(main, id string) (base string, rel []string)
+	// conversation is the file the session's conversation is in, given its
+	// main file (kiro keeps it beside session.json); nil means main itself.
+	conversation func(main string) string
+	// messages reads a conversation file (messages.go).
+	messages func(r io.Reader, emit func(Message)) error
 }
 
 type header struct {
@@ -136,6 +142,23 @@ func (s *lineStore) Open(dir, id, name string) (io.ReadCloser, error) {
 	return nil, ErrNoFile
 }
 
+func (s *lineStore) EachMessage(dir, id string, emit func(Message)) error {
+	m, err := s.find(dir, id)
+	if err != nil {
+		return err
+	}
+	path := m.path
+	if s.conversation != nil {
+		path = s.conversation(m.path)
+	}
+	f, _, err := openRegular(filepath.Dir(path), filepath.Base(path))
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	defer f.Close()
+	return s.messages(f, emit)
+}
+
 // headerLines reads at most max lines of path as JSON objects and hands each
 // to visit until it returns true. A line longer than 1 MiB is skipped
 // unread: a header is short, and a tool output can be very long. Reading
@@ -200,7 +223,8 @@ func newClaude(getenv func(string) string) (Store, error) {
 	}
 	projects := filepath.Join(cfg, "projects")
 	return &lineStore{
-		agent: "claude",
+		agent:    "claude",
+		messages: claudeMessages,
 		candidates: func(dir string) ([]string, error) {
 			name := claudedir.ProjectDirName(dir)
 			var dirs []string
@@ -261,7 +285,8 @@ func newCodex(getenv func(string) string) (Store, error) {
 	}
 	sessions := filepath.Join(home, "sessions")
 	return &lineStore{
-		agent: "codex",
+		agent:    "codex",
+		messages: codexMessages,
 		candidates: func(string) ([]string, error) {
 			var out []string
 			err := filepath.WalkDir(sessions, func(p string, d fs.DirEntry, err error) error {
@@ -319,7 +344,8 @@ func newPi(getenv func(string) string) (Store, error) {
 		dir = filepath.Join(agent, "sessions")
 	}
 	return &lineStore{
-		agent: "pi",
+		agent:    "pi",
+		messages: piMessages,
 		candidates: func(string) ([]string, error) {
 			ms, err := filepath.Glob(filepath.Join(dir, "*", "*.jsonl"))
 			var out []string

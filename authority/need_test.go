@@ -9,14 +9,14 @@ import (
 
 // lastKind is the highest TaskControlKind the protocol defines. The test below
 // fails when a kind is added past it, so the bound cannot go stale silently.
-const lastKind = protocol.TaskControlKind_WorkspaceRename
+const lastKind = protocol.TaskControlKind_TranscriptMessages
 
 func reqOf(k protocol.TaskControlKind) *protocol.TaskControlRequest {
 	return &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: k}}
 }
 
 func TestEveryKindIsClassified(t *testing.T) {
-	if s := (lastKind + 1).String(); s != "TaskControlKind(111)" {
+	if s := (lastKind + 1).String(); s != "TaskControlKind(112)" {
 		t.Fatalf("kind %d is now %q: a kind was added past lastKind; classify it in RequestNeed and move lastKind", lastKind+1, s)
 	}
 	for k := protocol.TaskControlKind(0); k <= lastKind; k++ {
@@ -62,6 +62,7 @@ var pureMapKinds = []protocol.TaskControlKind{
 	protocol.TaskControlKind_RecordDelete,
 	protocol.TaskControlKind_TranscriptList,
 	protocol.TaskControlKind_TranscriptGet,
+	protocol.TaskControlKind_TranscriptMessages,
 	protocol.TaskControlKind_ScheduleDelete,
 	protocol.TaskControlKind_CredentialIssue,
 	protocol.TaskControlKind_CredentialRekey,

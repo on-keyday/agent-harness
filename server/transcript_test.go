@@ -21,16 +21,20 @@ type transcriptFixture struct {
 	callerID int
 }
 
-func newTranscriptServerFixture(t *testing.T, runnerServes bool) *transcriptFixture {
+func newTranscriptServerFixture(t *testing.T, runnerServes bool, also ...func(*RunnerEntry)) *transcriptFixture {
 	t.Helper()
 	h := newTestHandler(t)
 	rc := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9140-1"), nextStreamID: 100}
 	now := time.Now()
-	h.Registry.Add(&RunnerEntry{
+	e := &RunnerEntry{
 		ID: tcid("R"), Identity: testRunnerID("R"), Hostname: "h", AllowedRoots: []string{"/r"}, MaxTasks: 4,
 		ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: rc,
 		Transcripts: runnerServes,
-	})
+	}
+	for _, f := range also {
+		f(e)
+	}
+	h.Registry.Add(e)
 	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	h.Tasks.Assign(id, testRunnerID("R"), RunnerHost{}, "/r/.harness-worktrees/"+id, nil, false)
@@ -86,7 +90,7 @@ func (f *transcriptFixture) sentTranscriptRequests(t *testing.T) []protocol.Runn
 }
 
 func TestTranscriptKindsRequireTranscriptRead(t *testing.T) {
-	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptList, protocol.TaskControlKind_TranscriptGet} {
+	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptList, protocol.TaskControlKind_TranscriptGet, protocol.TaskControlKind_TranscriptMessages} {
 		if got, ok := authority.CentralCap(k); !ok || got != protocol.Capability_TranscriptRead {
 			t.Fatalf("%v requires %v (gated %v), want transcript_read", k, got, ok)
 		}
@@ -169,10 +173,78 @@ func TestRunnerEntryRecordsTranscriptsFromHello(t *testing.T) {
 // Every field the server relays reaches the runner.
 func TestRunnerTranscriptRequestCopiesEveryField(t *testing.T) {
 	tid := protocol.TaskID{Id: [16]byte{1, 2, 3}}
-	r := runnerTranscriptRequest(tid, protocol.TranscriptOp_Get, []byte("sess"), []byte("file"), "/repo", true, 77, nil)
+	r := runnerTranscriptRequest(tid, protocol.TranscriptOp_Get, []byte("sess"), []byte("file"), nil, "/repo", true, 77, nil)
 	if r.TaskId != tid || r.Op != protocol.TranscriptOp_Get || string(r.Session) != "sess" || string(r.File) != "file" ||
-		string(r.RepoPath) != "/repo" || !r.IncludeShared() || r.StreamId != 77 {
+		string(r.RepoPath) != "/repo" || !r.IncludeShared() || r.StreamId != 77 || r.Messages() != nil {
 		t.Fatalf("relayed %+v", r)
+	}
+	var p protocol.TranscriptMessagesParams
+	p.Last = 7
+	p.Roles.SetAssistant(true)
+	p.Roles.SetToolUse(true)
+	m := runnerTranscriptRequest(tid, protocol.TranscriptOp_Messages, nil, nil, &p, "/repo", false, 78, nil)
+	if got := m.Messages(); m.Op != protocol.TranscriptOp_Messages || got == nil || got.Last != 7 ||
+		!got.Roles.Assistant() || !got.Roles.ToolUse() || got.Roles.User() || got.Roles.Thinking() {
+		t.Fatalf("messages relayed %+v", m)
+	}
+}
+
+// The registry learns from the hello whether a runner answers messages.
+func TestRunnerEntryRecordsTranscriptMessagesFromHello(t *testing.T) {
+	hello := protocol.RunnerHello{Version: 3}
+	hello.SetTranscripts(true)
+	if e := runnerEntryFromHello(tcid("R"), hello, 1, time.Now()); e.TranscriptMessages {
+		t.Fatal("a hello without the feature byte set reads as answering messages")
+	}
+	var f protocol.RunnerFeatures
+	f.SetTranscriptMessages(true)
+	hello.SetFeatures(f)
+	if e := runnerEntryFromHello(tcid("R"), hello, 1, time.Now()); !e.TranscriptMessages {
+		t.Fatal("RunnerEntry.TranscriptMessages not set from the hello")
+	}
+	v2 := protocol.RunnerHello{Version: 2}
+	v2.SetTranscripts(true)
+	if e := runnerEntryFromHello(tcid("R"), v2, 1, time.Now()); e.TranscriptMessages || !e.Transcripts {
+		t.Fatalf("a version-2 runner: %+v", e)
+	}
+}
+
+// A runner that answers transcripts but not messages (built before them) is
+// never sent a messages request, and the caller is told the runner predates
+// it; a newer runner is sent the caller's count and roles.
+func TestTranscriptMessagesOnlyToARunnerThatSaysSo(t *testing.T) {
+	ask := func(f *transcriptFixture) protocol.TranscriptStatus {
+		var body protocol.TranscriptMessagesRequest
+		body.TaskId = hexToTaskID(t, f.taskHex)
+		body.Params.Last = 3
+		body.Params.Roles.SetAssistant(true)
+		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_TranscriptMessages, RequestId: 6}}
+		req.SetTranscriptMessages(body)
+		conn := f.operator(t)
+		f.runner.nextStreamID, conn.nextStreamID = 100, 200
+		f.h.Handle(conn, encodeTaskControlRequest(t, req))
+		r := lastTaskControlResponse(t, conn)
+		m := r.TranscriptMessages()
+		if m == nil {
+			t.Fatalf("response kind %v, want transcript_messages", r.Kind)
+		}
+		return m.Status
+	}
+	old := newTranscriptServerFixture(t, true)
+	if st := ask(old); st != protocol.TranscriptStatus_RunnerUnsupported {
+		t.Fatalf("a runner without the feature: %v, want runner_unsupported", st)
+	}
+	if n := len(old.sentTranscriptRequests(t)); n != 0 {
+		t.Fatalf("%d requests reached it", n)
+	}
+	f := newTranscriptServerFixture(t, true, func(e *RunnerEntry) { e.TranscriptMessages = true })
+	if st := ask(f); st != protocol.TranscriptStatus_Ok {
+		t.Fatalf("a runner with it: %v", st)
+	}
+	sent := f.sentTranscriptRequests(t)
+	if len(sent) != 1 || sent[0].Op != protocol.TranscriptOp_Messages || sent[0].Messages() == nil ||
+		sent[0].Messages().Last != 3 || !sent[0].Messages().Roles.Assistant() {
+		t.Fatalf("sent %+v", sent)
 	}
 }
 

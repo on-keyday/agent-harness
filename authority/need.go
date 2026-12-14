@@ -176,8 +176,9 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	// Agent transcripts (pillar B, B-D10): transcript_read, scoped in the
 	// handler. exec_run on the task only WIDENS a listing to sessions recorded
 	// in a shared directory; it is not a requirement.
-	protocol.TaskControlKind_TranscriptList: protocol.Capability_TranscriptRead,
-	protocol.TaskControlKind_TranscriptGet:  protocol.Capability_TranscriptRead,
+	protocol.TaskControlKind_TranscriptList:     protocol.Capability_TranscriptRead,
+	protocol.TaskControlKind_TranscriptGet:      protocol.Capability_TranscriptRead,
+	protocol.TaskControlKind_TranscriptMessages: protocol.Capability_TranscriptRead,
 	// Schedule management and explicit firing are independent powers.
 	// List / show need no bit and are bounded by reach.
 	protocol.TaskControlKind_ScheduleCreate: protocol.Capability_ScheduleEdit,

@@ -95,3 +95,24 @@ func harnessTranscriptGet(this js.Value, args []js.Value) any {
 		return w.parts, nil
 	})
 }
+
+// harnessTranscriptLastMessage(taskId) → Promise<{text, none, session,
+// header, note}>: the task's last assistant text for the task detail's "last
+// message" row (issue b3f4bca4). The page asks when the row is shown and when
+// it is refreshed, never on a timer; header carries the fetch time.
+func harnessTranscriptLastMessage(this js.Value, args []js.Value) any {
+	task := argString(args, 0)
+	return recordPromise("transcript get --last", func(c *cli.Client) (any, error) {
+		m, err := cli.TranscriptLastMessage(rootCtx, c, task)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"text":    m.Text,
+			"none":    m.None,
+			"session": m.Session,
+			"header":  m.LastMessageHeader(),
+			"note":    m.Note,
+		}, nil
+	})
+}

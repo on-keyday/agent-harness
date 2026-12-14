@@ -591,11 +591,15 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 			// — so they are listed only when asked, with s in the popup.
 			a.detail.WatchTranscripts(id, transcriptsOnS)
 			if a.client == nil {
+				a.detail.WatchLastMessage("\nlast message:  (not connected)")
 				a.detail.WatchRecords(id, "records:       (not connected)")
 				return nil, true
 			}
+			// The task's last assistant text, read once now and again on s
+			// (issue b3f4bca4): one request, not a poll.
+			a.detail.WatchLastMessage("\nlast message:  loading…")
 			a.detail.WatchRecords(id, "records:       loading…")
-			return DoRecordList(a.client, id), true
+			return tea.Batch(DoRecordList(a.client, id), DoTranscriptLastMessage(a.client, id)), true
 		}
 		a.cmdresult.Append(WarnStyle.Render("no task selected"))
 		return nil, true
@@ -611,7 +615,8 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 const transcriptsOnS = "transcripts:   " + "s: list (read from the task's runner)"
 
 // listTranscripts is s in a task's d popup: it asks the task's runner for the
-// agents' sessions (pillar B); s again asks again.
+// agents' sessions (pillar B) and the last assistant text again; s again
+// asks again.
 func (a *App) listTranscripts() tea.Cmd {
 	id := a.detail.TranscriptsFor()
 	if a.client == nil {
@@ -619,7 +624,8 @@ func (a *App) listTranscripts() tea.Cmd {
 		return nil
 	}
 	a.detail.WatchTranscripts(id, "transcripts:   loading…")
-	return DoTranscriptList(a.client, id)
+	a.detail.WatchLastMessage("\nlast message:  loading…")
+	return tea.Batch(DoTranscriptList(a.client, id), DoTranscriptLastMessage(a.client, id))
 }
 
 // `c` cancels the selected task when tasks panel is focused.

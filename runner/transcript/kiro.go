@@ -41,7 +41,9 @@ func newKiro(getenv func(string) string) (Store, error) {
 	}
 	sessions := filepath.Join(home, "sessions")
 	return &lineStore{
-		agent: "kiro",
+		agent:        "kiro",
+		messages:     kiroMessages,
+		conversation: func(main string) string { return filepath.Join(filepath.Dir(main), "messages.jsonl") },
 		candidates: func(string) ([]string, error) {
 			ms, err := filepath.Glob(filepath.Join(sessions, "*", "*", "session.json"))
 			var out []string

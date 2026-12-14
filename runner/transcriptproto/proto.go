@@ -50,6 +50,11 @@ const (
 	// OpGet sends file File of session Session in Dir, or with File empty the
 	// whole session as a tar; Response.Size bytes follow the response line.
 	OpGet Op = "get"
+	// OpMessages sends the last Last entries of session Session's
+	// conversation in Dir whose role is in Roles (Response.Messages), the
+	// newest session when Session is empty. Their text is capped at
+	// MessagesMaxBytes in all: past it Response.Truncated says so.
+	OpMessages Op = "messages"
 )
 
 // Store is one store the request may read: a kind a runner profile names,
@@ -69,6 +74,11 @@ type Request struct {
 	Session string  `json:"session,omitempty"`
 	File    string  `json:"file,omitempty"`
 	Stores  []Store `json:"stores,omitempty"`
+	// Last and Roles are OpMessages': how many entries, and of which roles
+	// (every role when empty). The roles are the client's choice, so what a
+	// client shows by default can change with no helper or runner change.
+	Last  int      `json:"last,omitempty"`
+	Roles []string `json:"roles,omitempty"`
 }
 
 // Status is a Response's outcome.
@@ -107,6 +117,24 @@ type File struct {
 	SizeKnown bool   `json:"size_known"`
 }
 
+// Message is one conversation entry of a messages answer. Role is one of
+// the roles every store shares: assistant, user, tool_use, tool_result,
+// thinking. Size is Text's size before the cap: Text is shorter when the
+// answer was cut.
+type Message struct {
+	Role   string `json:"role"`
+	Name   string `json:"name,omitempty"`
+	Text   string `json:"text"`
+	TimeNs int64  `json:"time_ns,omitempty"`
+	Size   int64  `json:"size"`
+}
+
+// MessagesMaxBytes caps the text of one messages answer. The cap is the
+// helper's, not the caller's: a caller asking for the last 10 000 entries of
+// a session full of tool output must not make the runner relay hundreds of
+// MiB it never asked to hold.
+const MessagesMaxBytes = 1 << 20
+
 // Response is the line the helper writes.
 type Response struct {
 	V        int       `json:"v"`
@@ -117,6 +145,15 @@ type Response struct {
 	Files    []File    `json:"files,omitempty"`
 	// Size is, for a get answered ok, the number of bytes after the line.
 	Size int64 `json:"size,omitempty"`
+	// A messages answer: the session and the agent whose store holds it
+	// (the newest one when none was named), its entries oldest first, and,
+	// when they did not fit MessagesMaxBytes, Truncated with TotalSize the
+	// text they had before the cut.
+	Agent     string    `json:"agent,omitempty"`
+	Session   string    `json:"session,omitempty"`
+	Messages  []Message `json:"messages,omitempty"`
+	Truncated bool      `json:"truncated,omitempty"`
+	TotalSize int64     `json:"total_size,omitempty"`
 }
 
 // MaxLine bounds one JSON line in either direction. A sessions answer is the

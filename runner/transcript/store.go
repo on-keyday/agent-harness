@@ -56,6 +56,11 @@ type Store interface {
 	Files(dir, id string) ([]File, error)
 	// Open opens one of Files' names; ErrNoSession or ErrNoFile otherwise.
 	Open(dir, id, name string) (io.ReadCloser, error)
+	// EachMessage hands emit the session's conversation in the store's
+	// order, as roles every store shares (Message, messages.go);
+	// ErrNoSession unless it was recorded in dir. An error says why the
+	// store could not be read as a conversation.
+	EachMessage(dir, id string, emit func(Message)) error
 }
 
 // Kinds are the store kinds New knows, as a profile names them

@@ -327,6 +327,18 @@ bin/harness-cli record on|off <task-id>
 # a transcript holds what never reached a screen. A row marked `shared` was
 # recorded in the repo itself (a --no-worktree task, where other tasks' and
 # the operator's sessions also land) and needs exec_run on the task as well.
+bin/harness-cli transcript get <task-id>             # the newest session's last entry, as text
+bin/harness-cli transcript get --last 10 <task-id>   # its last 10 entries (every role but thinking)
+bin/harness-cli transcript get --last 5 --roles assistant,thinking <task-id> <session>
+# Entries read the same for every agent: assistant / user / tool_use / tool_result
+# / thinking, each under a line with its role, tool and time. The runner's
+# transcript helper reads the agent's own format and caps one answer's text at
+# 1 MiB (newest first; a cut entry says so with its full size). A turn that
+# ended in tool calls has no assistant entry; the last assistant entry is the
+# last text before them. A runner older than this answers runner_unsupported;
+# a helper older than it, store_error naming `make build`. The TUI `d` popup and
+# the WebUI task detail's 情報 show the last assistant text as "last message",
+# read when shown and on s / 更新, never polled.
 bin/harness-cli transcript ls <task-id>              # agent, session, created/updated, size
 bin/harness-cli transcript ls <task-id> <session>    # the files that session is made of
 bin/harness-cli transcript get <task-id> <session> <file> > s.jsonl   # one file, as stored

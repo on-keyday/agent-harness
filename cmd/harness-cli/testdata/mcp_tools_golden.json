@@ -3181,12 +3181,18 @@
     "inputSchema": {
       "properties": {
         "file": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
+          "type": "string"
+        },
+        "last": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
         },
         "o": {
+          "default": "",
+          "type": "string"
+        },
+        "roles": {
           "default": "",
           "type": "string"
         },
@@ -3199,8 +3205,7 @@
         }
       },
       "required": [
-        "task-id",
-        "session"
+        "task-id"
       ],
       "type": "object"
     },

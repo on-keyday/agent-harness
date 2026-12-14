@@ -95,6 +95,9 @@ func TestPskAuthRequestRunnerRoleRoundTrip(t *testing.T) {
 	if !rh.SetBuild(build) {
 		t.Fatal("SetBuild returned false")
 	}
+	if !rh.SetFeatures(RunnerFeatures{}) { // version >= 3 carries them
+		t.Fatal("SetFeatures returned false")
+	}
 
 	auth := RunnerAuth{Hello: rh}
 	for i := range auth.Key {

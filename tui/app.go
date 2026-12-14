@@ -1304,6 +1304,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case TranscriptListMsg:
 		a.detail.SetTranscriptList(msg.TaskID, msg.Sessions, msg.Note, msg.Err)
 		return a, nil
+	case LastMessageMsg:
+		a.detail.SetLastMessage(msg.TaskID, msg.Message, msg.Err)
+		return a, nil
 	case RecordKeepResultMsg:
 		if a.recordKeep.IsOpen() && a.recordKeep.Ref() == msg.Ref {
 			if msg.Err != nil {

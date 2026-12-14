@@ -36,6 +36,12 @@ func TestRunnerHelloRoundTrip(t *testing.T) {
 	if !orig.SetBuild(wantBuild) {
 		t.Fatal("SetBuild returned false unexpectedly")
 	}
+	// version >= 3 carries features, which encode as their bits.
+	var wantFeatures RunnerFeatures
+	wantFeatures.SetTranscriptMessages(true)
+	if !orig.SetFeatures(wantFeatures) {
+		t.Fatal("SetFeatures returned false unexpectedly")
+	}
 
 	buf := orig.MustAppend(nil)
 
@@ -71,6 +77,9 @@ func TestRunnerHelloRoundTrip(t *testing.T) {
 	}
 	if b := decoded.Build(); b == nil || !bytes.Equal(b.Revision, wantBuild.Revision) || !b.Dirty() {
 		t.Errorf("Build: got %+v, want %+v", b, wantBuild)
+	}
+	if f := decoded.Features(); f == nil || !f.TranscriptMessages() {
+		t.Errorf("Features: got %+v, want transcript_messages", f)
 	}
 }
 

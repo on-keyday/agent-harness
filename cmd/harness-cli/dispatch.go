@@ -1439,8 +1439,20 @@ func (h cliVerbs) TranscriptLs(a verb.TranscriptLsAction) error {
 	return cli.TranscriptLs(h.ctx, h.cid(), a.TaskID, a.Session, h.stdout())
 }
 
-// TranscriptGet writes to stdout, or to -o through cli.TranscriptToFile.
+// TranscriptGet writes to stdout, or to -o through cli.TranscriptToFile. With
+// --last, or no session, it prints the conversation's last entries instead.
 func (h cliVerbs) TranscriptGet(a verb.TranscriptGetAction) error {
+	if last, ok, err := cli.TranscriptLastMode(a.Last, a.Session, a.File, a.Roles); ok || err != nil {
+		if err != nil {
+			return err
+		}
+		if a.Output == "" {
+			return cli.TranscriptLast(h.ctx, h.cid(), a.TaskID, a.Session, last, a.Roles, h.stdout())
+		}
+		return cli.TranscriptToFile(a.Output, func(w io.Writer) error {
+			return cli.TranscriptLast(h.ctx, h.cid(), a.TaskID, a.Session, last, a.Roles, w)
+		})
+	}
 	if a.Output == "" {
 		return cli.TranscriptGetOut(h.ctx, h.cid(), a.TaskID, a.Session, a.File, h.stdout(), h.stderr())
 	}

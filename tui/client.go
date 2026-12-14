@@ -551,6 +551,24 @@ func DoTranscriptList(c *cli.Client, taskID string) tea.Cmd {
 	}
 }
 
+// DoTranscriptLastMessage reads a task's last assistant text for the detail
+// popup (issue b3f4bca4).
+func DoTranscriptLastMessage(c *cli.Client, taskID string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		m, err := cli.TranscriptLastMessage(ctx, c, taskID)
+		return LastMessageMsg{TaskID: taskID, Message: m, Err: err}
+	}
+}
+
+// LastMessageMsg carries a task's last assistant text to the detail popup.
+type LastMessageMsg struct {
+	TaskID  string
+	Message cli.LastMessage
+	Err     error
+}
+
 // TranscriptListMsg carries a task's agent sessions to the detail popup; Note
 // names the stores that could not be read.
 type TranscriptListMsg struct {

@@ -650,8 +650,13 @@ func runnerBuild(s buildinfo.Stamp) protocol.RunnerBuild {
 func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	// Version 2 carries build: which commit this process runs, so whether a
 	// slot already runs a landed change is read from `ls`, not from the host.
-	hh := protocol.RunnerHello{Version: 2, RunnerId: cfg.RunnerID}
+	// Version 3 carries features: what this build answers that an older one
+	// would answer in a shape a client cannot tell from a cut stream.
+	hh := protocol.RunnerHello{Version: 3, RunnerId: cfg.RunnerID}
 	hh.SetBuild(runnerBuild(buildinfo.Read()))
+	var features protocol.RunnerFeatures
+	features.SetTranscriptMessages(true)
+	hh.SetFeatures(features)
 	// What this process is still holding from a previous server's shutdown.
 	// Empty for every ordinary reconnect. It rides the hello so the server can
 	// register and re-adopt in one step, rather than holding a window open

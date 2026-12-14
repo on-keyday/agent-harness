@@ -6,7 +6,7 @@ import (
 	"github.com/on-keyday/agent-harness/buildinfo"
 )
 
-// The hello is version 2 and carries this binary's build exactly as
+// The hello is version 3 and carries this binary's build exactly as
 // buildinfo.Read() reports it: the same reader whoami's server= uses, so a
 // runner's rev= and the server's are comparable.
 func TestHelloCarriesThisBinarysBuild(t *testing.T) {
@@ -15,8 +15,11 @@ func TestHelloCarriesThisBinarysBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	hh := buildRunnerHello(Config{MaxTasks: 1, Profiles: ps})
-	if hh.Version != 2 {
-		t.Fatalf("version = %d, want 2", hh.Version)
+	if hh.Version != 3 {
+		t.Fatalf("version = %d, want 3", hh.Version)
+	}
+	if f := hh.Features(); f == nil || !f.TranscriptMessages() {
+		t.Fatal("the hello does not say this runner answers transcript messages")
 	}
 	b := hh.Build()
 	if b == nil {

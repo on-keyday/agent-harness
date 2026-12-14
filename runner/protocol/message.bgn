@@ -199,6 +199,19 @@ format RunnerHello:
     # until the server is updated -- so the server is updated first.
     if version >= 2:
         build :RunnerBuild
+    # Appended after build, gated on version for the same reason and with the
+    # same consequence: a server from before it refuses a version-3 hello
+    # no_identity until it is updated, so the server is updated first.
+    if version >= 3:
+        features :RunnerFeatures
+
+# RunnerFeatures: requests this runner answers that an older one does not,
+# where an older one would answer something a client cannot tell from a cut
+# stream. A runner sends 0 for what it does not answer, and is never sent it.
+format RunnerFeatures:
+    # TranscriptOp.messages (issue b3f4bca4).
+    transcript_messages :u1
+    reserved :u7
 
 # RunnerBuild is which commit a runner PROCESS was built from, as
 # buildinfo.Read() reports it (the same reader as WhoAmIResponse's
@@ -1025,6 +1038,9 @@ enum TaskControlKind:
     workspace_list          # appended: every copy's row, on a stream
     workspace_rm            # appended: delete one copy
     workspace_rename        # appended: rename one copy; refused when the new name is taken
+    # The last entries of a session's conversation, as roles every agent
+    # shares (issue b3f4bca4); as transcript_get, transcript_read on the task.
+    transcript_messages     # appended: on a stream, like transcript_get
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -3625,6 +3641,7 @@ format TaskControlRequest:
         TaskControlKind.record_switch            => record_switch            :RecordSwitchRequest
         TaskControlKind.transcript_list          => transcript_list          :TranscriptListRequest
         TaskControlKind.transcript_get           => transcript_get           :TranscriptGetRequest
+        TaskControlKind.transcript_messages      => transcript_messages      :TranscriptMessagesRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
         TaskControlKind.schedule_edit            => schedule_edit            :ScheduleEditRequest
         TaskControlKind.schedule_delete          => schedule_delete          :ScheduleIDRequest
@@ -3865,6 +3882,7 @@ format TaskControlResponse:
         TaskControlKind.record_switch            => record_switch            :RecordSwitchResponse
         TaskControlKind.transcript_list          => transcript_list          :TranscriptResponse
         TaskControlKind.transcript_get           => transcript_get           :TranscriptResponse
+        TaskControlKind.transcript_messages      => transcript_messages      :TranscriptResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
         TaskControlKind.schedule_edit            => schedule_edit            :ScheduleResponse
         TaskControlKind.schedule_delete          => schedule_delete          :ScheduleResponse
@@ -6596,6 +6614,40 @@ format TranscriptGetRequest:
     file_len :u16
     file :[file_len]u8
 
+# TranscriptMessagesRequest: the last `last` entries of a session's
+# conversation whose role is in roles (a TranscriptRoles bit set; 0 = every
+# role), oldest first; with an empty session, the session last written in the
+# task's directory. Which roles a client shows by default is the client's: it
+# says so here, so changing that default changes neither runner nor helper.
+format TranscriptMessagesRequest:
+    task_id :TaskID
+    session_len :u16
+    session :[session_len]u8
+    params :TranscriptMessagesParams
+
+format TranscriptMessagesParams:
+    last :u16             # 0 is taken as 1
+    roles :TranscriptRoles
+
+# One bit per TranscriptRole, in its order.
+format TranscriptRoles:
+    assistant :u1
+    user :u1
+    tool_use :u1
+    tool_result :u1
+    thinking :u1
+    reserved :u3
+
+# The role of a conversation entry, shared by every agent's store: the
+# transcript helper maps each store's own record kinds onto these.
+enum TranscriptRole:
+    :u8
+    assistant             # text the agent wrote to the user
+    user                  # a user turn
+    tool_use              # a tool call: name is the tool, text its input
+    tool_result           # a tool's output: name is the tool when the store says
+    thinking              # the agent's reasoning, where the store keeps it as text
+
 enum TranscriptStatus:
     :u8
     ok
@@ -6620,6 +6672,7 @@ enum TranscriptOp:
     sessions
     files
     get
+    messages              # sent only to a runner whose hello says it answers it (RunnerFeatures)
 
 # Server -> runner. include_shared: the caller also holds exec_run on the
 # task, so sessions recorded in a shared directory (the repo itself) may be
@@ -6641,6 +6694,10 @@ format RunnerTranscriptRequest:
     session :[session_len]u8
     file_len :u16
     file :[file_len]u8
+    # Appended, and only for op messages: a runner from before it is never
+    # sent that op, so it never meets these bytes.
+    if op == TranscriptOp.messages:
+        messages :TranscriptMessagesParams
 
 # One session: the agent whose store holds it, the agent's id for it, when it
 # was created and last written (unix ns), the bytes of all its files, and
@@ -6684,6 +6741,33 @@ format TranscriptFilesBody:
     count :u32
     files :[count]TranscriptFile
 
+# One conversation entry. size is text's size before the helper's cap
+# (transcriptproto.MessagesMaxBytes): text is shorter when the answer was cut.
+# time_ns is 0 when the store keeps no time for the entry.
+format TranscriptMessage:
+    role :TranscriptRole
+    name_len :u16
+    name :[name_len]u8
+    time_ns :u64
+    size :u64
+    text_len :u32
+    text :[text_len]u8
+
+# The answer to op messages: the session read (the newest one when none was
+# named) and the agent whose store holds it, the entries oldest first, and
+# whether their text was cut to the helper's cap, with total_size the text the
+# entries had before it. Nothing follows this header.
+format TranscriptMessagesBody:
+    agent_len :u8
+    agent :[agent_len]u8
+    session_len :u16
+    session :[session_len]u8
+    truncated :u1
+    reserved :u7
+    total_size :u64
+    count :u32
+    messages :[count]TranscriptMessage
+
 # What follows a get's header: exactly size bytes, the file as it was when
 # opened, or a tar of the session. A reader that sees the stream end sooner
 # was cut and must not report the file as complete.
@@ -6702,6 +6786,7 @@ format TranscriptResult:
         TranscriptOp.sessions => sessions :TranscriptSessionsBody
         TranscriptOp.files    => files    :TranscriptFilesBody
         TranscriptOp.get      => get      :TranscriptGetBody
+        TranscriptOp.messages => messages :TranscriptMessagesBody
 
 # ---------------------------------------------------------------------------
 # Out-of-band exec: run one argv in a task's worktree as its own process.

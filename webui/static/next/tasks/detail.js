@@ -5,7 +5,7 @@
 import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
-import { Button } from "../kit/button.js";
+import { Button, RefreshButton } from "../kit/button.js";
 import { Badge } from "../kit/badge.js";
 import { useStore } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
@@ -14,6 +14,41 @@ import { poll } from "../kernel/runtime.js";
 import { ACTIONS, detailModel, resumeTarget, infoRows, oneshotNote, stateKey } from "./detail_model.js";
 import { rowModel, heldFor } from "../kit/task_row_model.js";
 import { run, resume } from "./actions.js";
+import { harness } from "./bridge.js";
+import { latestLoad } from "../kernel/classic.js";
+
+const lastMessageLatest = latestLoad();
+
+// LastMessageRow: 情報's "last message" row (issue b3f4bca4) — the agent's
+// last text, in full and in the prompt's shape (no height cap, nothing to
+// expand). Read from the task's runner when the row is shown and when 更新
+// is pressed, never on a timer; the header says when it was fetched.
+function LastMessageRow({ taskId }) {
+  const [m, setM] = useState(null);
+  const [error, setError] = useState("");
+  const load = async () => {
+    const tok = lastMessageLatest.begin();
+    setError("");
+    try {
+      const r = await harness.transcriptLastMessage(taskId);
+      if (lastMessageLatest.current(tok)) setM(r);
+    } catch (e) {
+      if (lastMessageLatest.current(tok)) { setM(null); setError(e.message); }
+    }
+  };
+  useEffect(() => { setM(null); load(); }, [taskId]);
+  const body = error ? error
+    : !m ? "読み込み中…"
+    : m.none ? `(session ${m.session} に assistant の text はありません)`
+    : m.text;
+  return html`
+    <dt key="lmk" class="tasks-info-key" title="transcript get --last 1 --roles assistant">last message</dt>
+    <dd key="lmv" class=${`tasks-info-val${error ? " tasks-err" : ""}`}>
+      <div class="tasks-last-message-head">${m ? m.header : ""} <${RefreshButton} onRefresh=${load} /></div>
+      <div class="tasks-last-message">${body}</div>
+      ${m && m.note ? html`<div class="tasks-dim">note: ${m.note}</div>` : null}
+    </dd>`;
+}
 
 // Pointer tracking for the tap guard (IA §5.1 D2): a primary set that is
 // replaced while a finger is down stays disabled until that finger lifts, so
@@ -85,6 +120,7 @@ function Info({ t }) {
     ${open ? html`<dl class="tasks-info">
       ${rows.map((r, i) => html`<dt key=${`k${i}`} class="tasks-info-key" title=${r.help || null}>${r.label}</dt>
         <dd key=${`v${i}`} class=${`tasks-info-val${r.tone ? ` tasks-${r.tone === "danger" ? "err" : "warn"}` : ""}`} title=${r.help || null}>${r.value}</dd>`)}
+      <${LastMessageRow} taskId=${t.id} />
     </dl>` : null}
   </section>`;
 }

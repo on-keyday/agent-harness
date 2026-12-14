@@ -107,3 +107,38 @@ func TestTuiTranscriptGetNeedsOutputFile(t *testing.T) {
 		t.Fatalf("no explanation naming -o: %v", a.cmdresult.lines)
 	}
 }
+
+// The d popup shows the task's last assistant text under the prompt, in the
+// prompt's shape, with when it was fetched; it is asked for when the popup
+// opens (the app holds no client here, so the popup says so instead).
+func TestDetailShowsTheLastMessageUnderThePrompt(t *testing.T) {
+	a := bgTaskApp(t, protocol.TaskStatus_Detached, protocol.RunMode_Background)
+	a.focus = focusTasks
+	id := a.tasks.SelectedID()
+	if _, ok := a.onDetail(keyRune('d')); !ok || !a.detail.IsOpen() {
+		t.Fatal("d did not open the detail popup")
+	}
+	if !strings.Contains(a.detail.body, "last message:") {
+		t.Fatalf("no last-message line on open:\n%s", a.detail.body)
+	}
+	at := time.Date(2026, 12, 14, 21, 0, 5, 0, time.Local)
+	m, _ := a.Update(LastMessageMsg{TaskID: id, Message: cli.LastMessage{Text: "DONE: all green\nsecond line", Session: "s1", At: at}})
+	a = m.(*App)
+	body := a.detail.body
+	want := "last message (fetched 21:00:05):\nDONE: all green\nsecond line"
+	if !strings.Contains(body, want) {
+		t.Fatalf("popup lacks %q:\n%s", want, body)
+	}
+	if strings.Index(body, "last message (") < strings.Index(body, "prompt:") || strings.Index(body, "last message (") > strings.Index(body, "records:") {
+		t.Fatalf("the last message is not between the prompt and the records:\n%s", body)
+	}
+	// Another task's answer arriving late does not land in this popup.
+	m, _ = a.Update(LastMessageMsg{TaskID: "other", Message: cli.LastMessage{Text: "WRONG", At: at}})
+	if strings.Contains(m.(*App).detail.body, "WRONG") {
+		t.Fatal("another task's last message was shown")
+	}
+	m, _ = a.Update(LastMessageMsg{TaskID: id, Err: errors.New("transcript get --last: runner_unsupported")})
+	if !strings.Contains(m.(*App).detail.body, "last message:  (transcript get --last: runner_unsupported)") {
+		t.Fatalf("the error is not shown:\n%s", m.(*App).detail.body)
+	}
+}

@@ -1521,7 +1521,7 @@ func (h *TaskHandler) serveCredentialRekey(c *call) {
 // serveRecord serves RecordList, RecordGet, RecordDelete, RecordKeep, RecordSwitch.
 func (h *TaskHandler) serveRecord(c *call) { h.handleRecord(c) }
 
-// serveTranscript serves TranscriptList, TranscriptGet.
+// serveTranscript serves TranscriptList, TranscriptGet, TranscriptMessages.
 func (h *TaskHandler) serveTranscript(c *call) {
 	req := c.Req()
 	conn := c.Conn()

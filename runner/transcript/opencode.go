@@ -180,6 +180,16 @@ func (s *opencodeStore) Open(dir, id, name string) (io.ReadCloser, error) {
 	return f, nil
 }
 
+// EachMessage reads the session's export (Open), which is the conversation.
+func (s *opencodeStore) EachMessage(dir, id string, emit func(Message)) error {
+	rc, err := s.Open(dir, id, opencodeExportName)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	return opencodeMessages(rc, emit)
+}
+
 // oneJSONValue reads r to its end and reports whether it held exactly one
 // complete JSON value, token by token, so a large export is never held whole.
 func oneJSONValue(r io.Reader) error {

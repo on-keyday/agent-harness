@@ -25,6 +25,7 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 		taskID        protocol.TaskID
 		op            protocol.TranscriptOp
 		session, file []byte
+		params        *protocol.TranscriptMessagesParams
 	)
 	switch req.Header.Kind {
 	case protocol.TaskControlKind_TranscriptList:
@@ -44,6 +45,13 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 			return
 		}
 		taskID, session, file, op = r.TaskId, r.Session, r.File, protocol.TranscriptOp_Get
+	case protocol.TaskControlKind_TranscriptMessages:
+		r := req.TranscriptMessages()
+		if r == nil {
+			slog.Error("TaskHandler: TranscriptMessages variant is nil")
+			return
+		}
+		taskID, session, op, params = r.TaskId, r.Session, protocol.TranscriptOp_Messages, &r.Params
 	default:
 		return
 	}
@@ -62,12 +70,15 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 		// only to a caller that may run a command in that task's worktree.
 		runBit := requiredCentral(protocol.TaskControlKind_OpenExecRun)
 		includeShared := who.Has(runBit) && who.InScope(runBit, idHex)
-		out = h.transcriptQuery(conn, target, taskID, op, session, file, includeShared, who.RunnerView().Sees())
+		out = h.transcriptQuery(conn, target, taskID, op, session, file, params, includeShared, who.RunnerView().Sees())
 	}
 	withholdAsked(who.RunnerView(), &out.AnsweredBy)
-	if req.Header.Kind == protocol.TaskControlKind_TranscriptList {
+	switch req.Header.Kind {
+	case protocol.TaskControlKind_TranscriptList:
 		resp.SetTranscriptList(out)
-	} else {
+	case protocol.TaskControlKind_TranscriptMessages:
+		resp.SetTranscriptMessages(out)
+	default:
 		resp.SetTranscriptGet(out)
 	}
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
@@ -79,7 +90,7 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 //
 // sees: the caller holds runner_view, so a merged row may carry its runner's
 // identity (withholdAsked does the same for the response).
-func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, includeShared, sees bool) protocol.TranscriptResponse {
+func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params *protocol.TranscriptMessagesParams, includeShared, sees bool) protocol.TranscriptResponse {
 	fail := func(s protocol.TranscriptStatus) protocol.TranscriptResponse {
 		return protocol.TranscriptResponse{Status: s}
 	}
@@ -101,9 +112,13 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	}
 	// A runner from before pillar B would drop the connection over an
 	// unknown request type: never send it one.
+	//
+	// A runner from before TranscriptOp.messages answers it with a header a
+	// client cannot tell from a cut stream: it is asked only by one that says
+	// it answers it, and runner_unsupported names the skew otherwise.
 	var asked []RunnerEntry
 	for _, r := range runners {
-		if r.Transcripts {
+		if r.Transcripts && (op != protocol.TranscriptOp_Messages || r.TranscriptMessages) {
 			asked = append(asked, r)
 		}
 	}
@@ -120,7 +135,7 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	}
 	request := func(streamID uint64) *protocol.RunnerRequest {
 		rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_Transcript}
-		rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, task.RepoPath, includeShared, streamID, task.recordedMode()))
+		rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, params, task.RepoPath, includeShared, streamID, task.recordedMode()))
 		return &rreq
 	}
 	okResp := protocol.TranscriptResponse{Status: protocol.TranscriptStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer, asked...)}
@@ -146,7 +161,7 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 
 // runnerTranscriptRequest builds the runner's request: one relay site for a
 // struct that may grow, so a test asserts every field reaches it.
-func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, repoPath string, includeShared bool, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
+func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params *protocol.TranscriptMessagesParams, repoPath string, includeShared bool, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
 	r := protocol.RunnerTranscriptRequest{TaskId: taskID, StreamId: streamID, Op: op}
 	r.SetIncludeShared(includeShared)
 	present, noWorktree, _ := modeBits(mode)
@@ -155,5 +170,8 @@ func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, s
 	r.SetRepoPath([]byte(repoPath))
 	r.SetSession(session)
 	r.SetFile(file)
+	if params != nil {
+		r.SetMessages(*params)
+	}
 	return r
 }

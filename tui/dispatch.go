@@ -1274,8 +1274,33 @@ func (h tuiVerbs) TranscriptLs(v verb.TranscriptLsAction) tea.Cmd {
 
 // TranscriptGet needs -o here: a transcript's bytes (or a tar) written into
 // the results pane would draw into the TUI itself. -o is written through
-// cli.TranscriptToFile, as on the CLI.
+// cli.TranscriptToFile, as on the CLI. The last entries (--last, or no
+// session) are text and go to the results pane, with their control
+// characters dropped (cli.RenderTranscriptMessages), so -o is optional there.
 func (h tuiVerbs) TranscriptGet(v verb.TranscriptGetAction) tea.Cmd {
+	if last, ok, err := cli.TranscriptLastMode(v.Last, v.Session, v.File, v.Roles); ok || err != nil {
+		if err != nil {
+			h.a.cmdresult.Append(ErrorStyle.Render(err.Error()))
+			return nil
+		}
+		full, errStr := h.a.resolveTaskIDPrefix(v.TaskID)
+		if errStr != "" {
+			h.a.cmdresult.Append(ErrorStyle.Render(errStr))
+			return nil
+		}
+		return h.recordCmd("transcript get", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+			if v.Output == "" {
+				return cli.TranscriptLastWith(ctx, c, full, v.Session, last, v.Roles, out)
+			}
+			err := cli.TranscriptToFile(v.Output, func(w io.Writer) error {
+				return cli.TranscriptLastWith(ctx, c, full, v.Session, last, v.Roles, w)
+			})
+			if err == nil {
+				fmt.Fprintf(out, "transcript get --last: written to %s\n", v.Output)
+			}
+			return err
+		})
+	}
 	if v.Output == "" {
 		h.a.cmdresult.Append(ErrorStyle.Render("transcript get: give -o <file> — a transcript's bytes would draw over the TUI"))
 		return nil

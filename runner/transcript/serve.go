@@ -13,6 +13,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/runner/transcriptproto"
@@ -86,7 +88,7 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 	switch req.Op {
 	case transcriptproto.OpKinds:
 		return transcriptproto.Response{Status: transcriptproto.StatusOK, Kinds: slices.Clone(Kinds)}, nil
-	case transcriptproto.OpSessions, transcriptproto.OpFiles, transcriptproto.OpGet:
+	case transcriptproto.OpSessions, transcriptproto.OpFiles, transcriptproto.OpGet, transcriptproto.OpMessages:
 	default:
 		return fail(transcriptproto.StatusBadRequest, fmt.Sprintf("unknown op %q", req.Op)), nil
 	}
@@ -112,25 +114,17 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 	}
 
 	dir, session, file := req.Dir, req.Session, req.File
-	if req.Op == transcriptproto.OpSessions {
+	switch {
+	case req.Op == transcriptproto.OpSessions:
 		return listSessions(stores, failures, dir), nil
-	}
-	// The store that recorded this session in dir; ids are the agents' own,
-	// so the first store that knows it answers.
-	var owner Store
-	var files []File
-	for _, st := range stores {
-		fs, err := st.Files(dir, session)
-		if errors.Is(err, ErrNoSession) {
-			continue
+	case req.Op == transcriptproto.OpMessages && session == "":
+		newest, owner, resp := newestSession(stores, failures, dir)
+		if owner == nil {
+			return resp, nil
 		}
-		if err != nil {
-			failures = append(failures, st.Agent()+": "+err.Error())
-			continue
-		}
-		owner, files = st, fs
-		break
+		return messagesAnswer(owner, dir, newest, req), nil
 	}
+	owner, files, failures := ownerOf(stores, failures, dir, session)
 	if owner == nil {
 		// Not in any store that answered. A store that could not be read (one
 		// not built, a missing binary) does not turn that into store_error: it
@@ -140,6 +134,9 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 			msg += " (unavailable: " + strings.Join(failures, "; ") + ")"
 		}
 		return fail(transcriptproto.StatusNoSuchSession, msg), nil
+	}
+	if req.Op == transcriptproto.OpMessages {
+		return messagesAnswer(owner, dir, session, req), nil
 	}
 	if req.Op == transcriptproto.OpFiles {
 		rows := make([]transcriptproto.File, 0, len(files))
@@ -163,6 +160,125 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 		return fail(transcriptproto.StatusStoreError, err.Error()), nil
 	}
 	return transcriptproto.Response{Status: transcriptproto.StatusOK, Size: size}, body
+}
+
+// ownerOf is the store that recorded session in dir, and its files: ids are
+// the agents' own, so the first store that knows it answers. A store that
+// could not be read is added to failures.
+func ownerOf(stores []Store, failures []string, dir, session string) (Store, []File, []string) {
+	for _, st := range stores {
+		fs, err := st.Files(dir, session)
+		if errors.Is(err, ErrNoSession) {
+			continue
+		}
+		if err != nil {
+			failures = append(failures, st.Agent()+": "+err.Error())
+			continue
+		}
+		return st, fs, failures
+	}
+	return nil, nil, failures
+}
+
+// newestSession is the session last written in dir, across every store, and
+// the store holding it. With none, resp says why: no store could be read
+// (store_error), or none holds a session there (no_such_session).
+func newestSession(stores []Store, failures []string, dir string) (string, Store, transcriptproto.Response) {
+	var best Session
+	var owner Store
+	answered := 0
+	at := func(x Session) time.Time {
+		if x.Updated.After(x.Created) {
+			return x.Updated
+		}
+		return x.Created
+	}
+	for _, st := range stores {
+		ss, err := st.Sessions(dir)
+		if err != nil {
+			failures = append(failures, st.Agent()+": "+err.Error())
+			continue
+		}
+		answered++
+		for _, x := range ss {
+			if owner == nil || at(x).After(at(best)) {
+				best, owner = x, st
+			}
+		}
+	}
+	if owner != nil {
+		return best.ID, owner, transcriptproto.Response{}
+	}
+	if answered == 0 {
+		return "", nil, fail(transcriptproto.StatusStoreError, strings.Join(failures, "; "))
+	}
+	msg := "no session in this task's directory"
+	if len(failures) > 0 {
+		msg += " (unavailable: " + strings.Join(failures, "; ") + ")"
+	}
+	return "", nil, fail(transcriptproto.StatusNoSuchSession, msg)
+}
+
+// messagesMaxLast bounds how many entries one request may ask for.
+const messagesMaxLast = 10000
+
+// messagesAnswer is the last req.Last entries of session id held by st, of
+// the roles req.Roles names. Their text is capped at MessagesMaxBytes,
+// spent from the newest entry back: the entry that does not fit keeps its
+// beginning, and older ones are dropped. Truncated and TotalSize then say
+// that, and how much there was.
+func messagesAnswer(st Store, dir, id string, req transcriptproto.Request) transcriptproto.Response {
+	for _, r := range req.Roles {
+		if !slices.Contains(Roles, r) {
+			return fail(transcriptproto.StatusBadRequest, fmt.Sprintf("unknown role %q; the roles are %s", r, strings.Join(Roles, ", ")))
+		}
+	}
+	last := min(max(req.Last, 1), messagesMaxLast)
+	ms, err := LastMessages(st, dir, id, req.Roles, last)
+	if errors.Is(err, ErrNoSession) {
+		return fail(transcriptproto.StatusNoSuchSession, "no session "+id+" in this task's directory")
+	}
+	if err != nil {
+		return fail(transcriptproto.StatusStoreError, st.Agent()+": "+err.Error())
+	}
+	resp := transcriptproto.Response{Status: transcriptproto.StatusOK, Agent: st.Agent(), Session: id}
+	budget := int64(transcriptproto.MessagesMaxBytes)
+	out := make([]transcriptproto.Message, 0, len(ms))
+	for i := len(ms) - 1; i >= 0; i-- {
+		m := ms[i]
+		size := int64(len(m.Text))
+		resp.TotalSize += size
+		if budget <= 0 {
+			resp.Truncated = true
+			continue
+		}
+		text := m.Text
+		budget -= size
+		if budget < 0 {
+			// This entry keeps its beginning; the older ones are dropped.
+			text = cutUTF8(text, int(budget+size))
+			resp.Truncated = true
+		}
+		var ns int64
+		if !m.Time.IsZero() {
+			ns = m.Time.UnixNano()
+		}
+		out = append(out, transcriptproto.Message{Role: m.Role, Name: m.Name, Text: text, TimeNs: ns, Size: size})
+	}
+	slices.Reverse(out)
+	resp.Messages = out
+	return resp
+}
+
+// cutUTF8 is s cut to at most n bytes, not inside a character.
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // agentBin picks, for a store read through its agent's own CLI (CLIName),

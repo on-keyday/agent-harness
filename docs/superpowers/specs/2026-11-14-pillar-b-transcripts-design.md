@@ -573,3 +573,75 @@ binary acts as the helper through `TestMain`.
 
 **Not verified:** a Windows runner starting the helper (the `.exe` default
 and `hostcmd`'s flag ran only as builds), as for the rest of pillar B (B-D9).
+
+## Amendment (2026-12-14): the last entries of a conversation
+
+**DECIDED (operator, 2026-12-14, issue b3f4bca4, proposal 3).** Reading what
+an agent last said needed the whole raw file and a parser per agent. The
+helper (previous amendment) now reads each store as a conversation, and
+`transcript get --last N` prints its last entries in roles every agent shares.
+
+- **Roles** (wire `TranscriptRole`, helper `transcript.Roles`): `assistant`,
+  `user`, `tool_use` (name = the tool, text = its input), `tool_result`,
+  `thinking`. How each store maps onto them was read from real sessions on a
+  runner host, and is documented beside each reader
+  (`runner/transcript/messages.go`, `agy_messages.go`): claude's
+  user/assistant records and their blocks, skipping meta and sidechain
+  records; codex's `response_item` records; pi's message records; kiro's
+  payloads, where `operationType` Say is assistant and Reasoning is thinking;
+  opencode's export, in both the 1.x and the 2.x shape; agy's protobuf steps
+  (type 14 user, 15 response, 132 tool result), whose schema agy does not
+  publish. A turn that ended in tool calls has no assistant entry: the last
+  assistant entry is the last text written before them.
+- **Which roles are counted and shown is the client's choice**, and travels
+  in the request as a bit set. The CLI and TUI default to every role but
+  thinking (`cli.TranscriptDefaultRoles`). Changing that default changes
+  neither the runner nor the helper.
+- **Cap.** The helper caps one answer's text at
+  `transcriptproto.MessagesMaxBytes` (1 MiB). It spends the cap from the newest
+  entry back: the entry that does not fit keeps its beginning and older
+  entries are dropped. The answer carries `truncated`, and `total_size` holds
+  the text's size before the cut. Each entry carries its full `size`.
+- **Wire.** `TaskControlKind.transcript_messages` (`transcript_read`, like
+  `transcript_get`), `TranscriptOp.messages`, `TranscriptMessagesParams`
+  (count and roles; sent only with that op), and
+  `TranscriptMessagesBody` in `TranscriptResult`. A session left empty means
+  the session last written in the task's directory.
+- **Old runners and helpers.** A runner from before this would answer the op
+  with a header that has no body, which a client cannot tell from a cut
+  stream. So `RunnerHello` version 3 carries `RunnerFeatures.transcript_messages`,
+  and the server asks only a runner that sets it; otherwise it answers
+  `runner_unsupported`, which the client words as "predates `transcript get
+  --last`". As with version 2, a server from before this refuses a version-3
+  hello until it is updated: **update the server first.** A helper from before
+  this answers the op `bad_request`, and the runner turns that into
+  `store_error` naming `make build`, with no runner restart.
+- **Surfaces.** CLI and TUI command line: `transcript get --last N
+  [--roles …] <task> [<session>]`. With no session it is `--last 1` on the
+  newest session. The TUI prints into its results pane with control
+  characters removed, as the CLI does. The TUI `d` popup and the WebUI
+  (next/) task detail's 情報 show a "last message" under the prompt: the
+  last assistant text, in full, with no height cap. It is fetched when the
+  popup or the row is shown and again on `s` or 更新, never polled, and its
+  header says when it was fetched. The WebUI command line has no transcript
+  verb, so none is added (verb table, `transcript get`).
+- **Tests.** `TestEveryKindReadsItsConversation` walks `Kinds`. A kind without
+  a conversation fixture fails it. Each fixture is the store's own format,
+  and must read back as the same six entries.
+- **Surface walk** (surface-parity-checklist 1–39, after the code; S1–S6 did
+  not fire). done: 1 (the `transcript get` row: optional session and file,
+  `--last`, `--roles`; the MCP tool follows from it), 2 (the cross-flag
+  refusals live in `cli.TranscriptLastMode`, which the CLI and the TUI both
+  call), 4 (`s` in the `d` popup re-reads), 5 / 17 (`d` popup), 6 / 21
+  (next/ 情報, `LastMessageRow`), 8 (wasm `transcriptLastMessage`), 24
+  (`--last` and `--roles` on the file path are refused; `-o` with `--last`
+  writes the text), 25 (`last` 0 is 1; roles 0 is every role, but a client
+  always names them), 27 / 28a (one request build,
+  `cli.Client.TranscriptMessages`, used by the CLI, the TUI and wasm), 29 /
+  30 (TUI results pane), 31 (no entries, and no assistant text, are said),
+  32 (role names in three places, each pinned to `transcript.Roles` by a
+  test), 33 (an unknown role is refused), 36 (supervising-workers, embedded
+  and both mirrors), 37, 39. omitted: 7 (WebUI command line, as above), and
+  the classic WebUI (`main.js`), because the decision names next/. n/a: 11–16,
+  18–20, 22, 23 and 28, since no task field changed, and 15, since the verb
+  and its bit are unchanged.

@@ -197,7 +197,6 @@ var screenGaps = map[string]Surface{
 	"session stream turn":      TUI | WebUI, // before the rule: the TUI has an action for this (Do…) but dispatch.go is its only caller, so it IS the command line running the verb — already CmdlineSurfaces
 	"ssh-gateway status":       TUI,
 	"ssh-gateway stop":         TUI,
-	"transcript get":           TUI,
 	"workspace detach":         TUI,
 	"workspace rm":             TUI,
 	"workspace save":           TUI,
