@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/vtgrid"
 	"github.com/on-keyday/objtrsf/exec/frame"
 )
 
@@ -135,6 +136,69 @@ func RenderAsciicast(entries []protocol.RecordEntry) ([]byte, error) {
 		}
 	}
 	return out.Bytes(), nil
+}
+
+// recordText renders a record as plain text: the output played through a
+// vtgrid screen that keeps its scrollback, so what comes out is what a
+// terminal would hold at the end of the run — the rows that scrolled away,
+// then the screen — with every escape sequence spent on the grid instead of
+// printed. A size entry resizes the screen; output before the first one lands
+// on 80x24, as it does in RenderAsciicast.
+type recordText struct {
+	term      *vtgrid.Terminal
+	withSynth bool
+}
+
+func newRecordText(withSynth bool) *recordText {
+	t := vtgrid.New(80, 24)
+	t.KeepScrollback()
+	return &recordText{term: t, withSynth: withSynth}
+}
+
+func (r *recordText) add(e protocol.RecordEntry) {
+	if c, rows, ok := recordSize(e); ok {
+		if c > 0 && rows > 0 {
+			r.term.Resize(c, rows)
+		}
+		return
+	}
+	if isOutput(e, r.withSynth) {
+		_, _ = r.term.Write(e.Payload)
+	}
+}
+
+// lines is the scrollback then the screen, each row without its trailing
+// blanks, and without the empty rows below the last written one. tail > 0
+// keeps only the last tail of them.
+func (r *recordText) lines(tail int) []string {
+	ls := append(append([]string(nil), r.term.Scrollback()...), r.term.Lines()...)
+	for i := range ls {
+		ls[i] = strings.TrimRight(ls[i], " ")
+	}
+	for len(ls) > 0 && ls[len(ls)-1] == "" {
+		ls = ls[:len(ls)-1]
+	}
+	if tail > 0 && len(ls) > tail {
+		ls = ls[len(ls)-tail:]
+	}
+	return ls
+}
+
+// RenderText renders a record as `record get --format text` prints it: one
+// line per row, the last tail rows when tail > 0.
+func RenderText(entries []protocol.RecordEntry, withSynth bool, tail int) []byte {
+	r := newRecordText(withSynth)
+	for _, e := range entries {
+		r.add(e)
+	}
+	return joinLines(r.lines(tail))
+}
+
+func joinLines(ls []string) []byte {
+	if len(ls) == 0 {
+		return nil
+	}
+	return []byte(strings.Join(ls, "\n") + "\n")
 }
 
 // incompleteTail returns where a trailing, not yet complete UTF-8 sequence

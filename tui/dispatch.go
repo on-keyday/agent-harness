@@ -1206,11 +1206,12 @@ func (h tuiVerbs) RecordLs(v verb.RecordLsAction) tea.Cmd {
 	})
 }
 
-// RecordGet needs -o here: raw terminal bytes written into the results pane
-// would draw into the TUI itself.
+// RecordGet needs -o here for raw and asciicast: raw terminal bytes written
+// into the results pane would draw into the TUI itself. --format text holds no
+// escape sequence, so without -o it is printed in the pane.
 func (h tuiVerbs) RecordGet(v verb.RecordGetAction) tea.Cmd {
-	if v.Output == "" {
-		h.a.cmdresult.Append(ErrorStyle.Render("record get: give -o <file> — a record's raw bytes would draw over the TUI"))
+	if v.Output == "" && v.Format != "text" {
+		h.a.cmdresult.Append(ErrorStyle.Render("record get: give -o <file>, or --format text — a record's raw bytes would draw over the TUI"))
 		return nil
 	}
 	ref, ok := h.resolveRecordRef(v.Ref)
@@ -1218,12 +1219,15 @@ func (h tuiVerbs) RecordGet(v verb.RecordGetAction) tea.Cmd {
 		return nil
 	}
 	return h.recordCmd("record get", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		if v.Output == "" {
+			return cli.RecordGetWith(ctx, c, ref, v.Format, !v.WithoutSynth, int(v.Tail), out)
+		}
 		f, err := os.Create(v.Output)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
-		if err := cli.RecordGetWith(ctx, c, ref, v.Format, !v.WithoutSynth, f); err != nil {
+		if err := cli.RecordGetWith(ctx, c, ref, v.Format, !v.WithoutSynth, int(v.Tail), f); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "record get: %s written to %s", ref, v.Output)

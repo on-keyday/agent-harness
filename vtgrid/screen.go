@@ -16,6 +16,11 @@ type screen struct {
 	// narrowed it. A left/right margin mode exists in the spec; nothing in the
 	// captured corpora emits it, so it is not modelled.
 	top, bottom int
+
+	// spill, when set, is handed each row a scroll pushes off the top of the
+	// screen, before the row is blanked. Only the primary screen's is ever set
+	// (Terminal.KeepScrollback).
+	spill func(row []Cell)
 }
 
 func newScreen(cols, rows int, bg Color) *screen {
@@ -65,7 +70,18 @@ func (s *screen) clearCells(y, x0, x1 int, bg Color) {
 // scrollUp moves the scroll region's contents up by n rows, blanking the n
 // rows that open at the bottom. Rotation is over row headers; no cell is
 // copied.
+//
+// A row leaves the screen only when the region starts at the top row: a
+// narrower region scrolls inside the screen, and what it drops is an app's
+// canvas, not history. That is the rule xterm and VTE save scrollback by.
+// Delete-line (CSI M) also lifts rows out, but by erasing, not by scrolling,
+// so it goes through scrollRegionUp and never spills.
 func (s *screen) scrollUp(n int, bg Color) {
+	if s.spill != nil && s.top == 0 && n > 0 {
+		for _, row := range s.lines[:min(n, s.bottom+1)] {
+			s.spill(row)
+		}
+	}
 	s.scrollRegionUp(s.top, s.bottom, n, bg)
 }
 

@@ -226,3 +226,61 @@ func TestPtyChoiceRidesTheOpenRequest(t *testing.T) {
 		t.Fatal("RunModeFlags.Apply dropped the PTY choice")
 	}
 }
+
+// --format text plays the record through a screen: escapes are spent, a
+// carriage-return redraw leaves only its last state, rows that scrolled away
+// come before the screen, and the blank rows under the last line are dropped.
+func TestRenderTextIsWhatTheTerminalHeld(t *testing.T) {
+	es := []protocol.RecordEntry{
+		sizeEntry(1, 20, 3),
+		rEntry(2, frame.FrameType_Synth, "\x1b[?25l"),
+		rEntry(3, frame.FrameType_Stdout, "$ make\r\n\x1b[31mFAIL\x1b[0m pkg\r\n"),
+		rEntry(4, frame.FrameType_Stderr, "50%\r100%\r\nexit 1\r\n$ "),
+	}
+	got := string(RenderText(es, true, 0))
+	want := "$ make\nFAIL pkg\n100%\nexit 1\n$\n"
+	if got != want {
+		t.Fatalf("text:\n%q\nwant\n%q", got, want)
+	}
+	if strings.Contains(got, "\x1b") {
+		t.Fatal("an escape sequence survived")
+	}
+	if got := string(RenderText(es, true, 2)); got != "exit 1\n$\n" {
+		t.Fatalf("--tail 2: %q", got)
+	}
+	if got := string(RenderText(es, true, 50)); got != want {
+		t.Fatalf("--tail past the start: %q", got)
+	}
+	if got := RenderText(nil, true, 0); len(got) != 0 {
+		t.Fatalf("an empty record renders %q", got)
+	}
+}
+
+// Synth bytes are drawn unless withSynth is false, as on the raw form.
+func TestRenderTextWithoutSynth(t *testing.T) {
+	es := []protocol.RecordEntry{
+		rEntry(1, frame.FrameType_Synth, "seed\r\n"),
+		rEntry(2, frame.FrameType_Stdout, "out"),
+	}
+	if got := string(RenderText(es, true, 0)); got != "seed\nout\n" {
+		t.Fatalf("with synth: %q", got)
+	}
+	if got := string(RenderText(es, false, 0)); got != "out\n" {
+		t.Fatalf("without synth: %q", got)
+	}
+}
+
+func TestCheckRecordGetTail(t *testing.T) {
+	for _, c := range []struct {
+		format string
+		tail   int
+		ok     bool
+	}{
+		{"text", 0, true}, {"text", 40, true}, {"raw", 0, true}, {"asciicast", 0, true},
+		{"raw", 5, false}, {"asciicast", 5, false}, {"", 5, false}, {"text", -1, false},
+	} {
+		if err := CheckRecordGetTail(c.format, c.tail); (err == nil) != c.ok {
+			t.Errorf("%s --tail %d: err %v, want ok=%v", c.format, c.tail, err, c.ok)
+		}
+	}
+}

@@ -1,6 +1,6 @@
 // The records screen of one task (session inventory R1-R3; IA §3.2 puts both
 // under the detail as one screen): its PTY records — each run's size and
-// expiry, raw / asciicast download, expiry change, delete, and the live
+// expiry, raw / asciicast / text download, expiry change, delete, and the live
 // terminal's recording switch — and its agent transcripts, read from the
 // task's runner on demand.
 //
@@ -68,7 +68,7 @@ function RecordsSection({ task }) {
       await load();
     } catch (e) { report(e.message, "error"); }
   };
-  const label = { raw: "⤓ raw", asciicast: "⤓ .cast", keep: "⏲ 期限", delete: "🗑 削除" };
+  const label = { raw: "⤓ raw", asciicast: "⤓ .cast", text: "⤓ .txt", keep: "⏲ 期限", delete: "🗑 削除" };
   return html`<${Card} title="▤ PTY 記録" actions=${[
       m.switchTo ? html`<${Button} key="sw" onClick=${swap}>${m.switchTo === "on" ? "● PTY 記録を開始" : "■ PTY 記録を停止"}<//>` : null,
       html`<${RefreshButton} key="re" onRefresh=${load} />`,

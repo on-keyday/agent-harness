@@ -876,11 +876,13 @@ type PruneLocalAction struct {
 // RecordGetAction is built by: record get.
 type RecordGetAction struct {
 	ActionMarker
-	// raw (the output bytes) or asciicast (asciicast v2, for asciinema play)
+	// raw (the output bytes), asciicast (asciicast v2, for asciinema play) or text (what the terminal show…
 	Format string
+	// with --format text: only the last N lines (0 = all); refused with raw and asciicast, whose end does …
+	Tail uint
 	// drop the bytes the server made (segment heads, a seed's modes), as on session snapshot --raw
 	WithoutSynth bool
-	// write to this file instead of stdout (required on the TUI command line)
+	// write to this file instead of stdout (required on the TUI command line, except with --format text, w…
 	Output string
 	Ref    string
 }
@@ -5090,6 +5092,7 @@ func init() {
 		"record get\x00cli": func(b Bound) (Action, error) {
 			a := RecordGetAction{}
 			a.Format = b.Str("format")
+			a.Tail = uintOf(b.Flags["tail"])
 			a.WithoutSynth = b.Bool("without-synth")
 			a.Output = b.Str("o")
 			if len(b.Args) > 0 {
@@ -5100,6 +5103,7 @@ func init() {
 		"record get\x00tui": func(b Bound) (Action, error) {
 			a := RecordGetAction{}
 			a.Format = b.Str("format")
+			a.Tail = uintOf(b.Flags["tail"])
 			a.WithoutSynth = b.Bool("without-synth")
 			a.Output = b.Str("o")
 			if len(b.Args) > 0 {

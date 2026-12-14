@@ -463,7 +463,8 @@ function composeBoxesFromTask(t) {
 
 // recordDownloadName names a downloaded record by its task and run.
 function recordDownloadName(taskId, run, format) {
-  return `${String(taskId).slice(0, 8)}-run${run}.${format === "asciicast" ? "cast" : "raw"}`;
+  const ext = { asciicast: "cast", text: "txt" }[format] || "raw";
+  return `${String(taskId).slice(0, 8)}-run${run}.${ext}`;
 }
 
 // --- Agent transcripts (pillar B) --------------------------------------------
@@ -508,7 +509,7 @@ function recordSheetModel(t, recs) {
     rows: (recs || []).map((r) => ({
       run: r.run,
       text: r.row + (r.recording ? "  (recording)" : ""),
-      actions: ["raw", "asciicast", "keep", "delete"],
+      actions: ["raw", "asciicast", "text", "keep", "delete"],
     })),
     switchTo: live ? (t.recording ? "off" : "on") : "",
   };

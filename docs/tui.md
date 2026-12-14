@@ -167,7 +167,9 @@ The cmdline accepts `session {new,attach,ls,kill}
 its output into the cmdresult pane, stdout marked `1|` and stderr `2|`;
 `exec ls` / `exec kill <exec-id>` / `exec tap <exec-id>` list, stop and watch
 the running ones; `t` on the execs modal (`e`) taps the selected row.
-`record get` and `transcript get` there need `-o FILE`.
+`record get` and `transcript get` there need `-o FILE`, except
+`record get --format text [--tail N]`, which holds no escape sequence and
+prints in the cmdresult pane.
 `ssh-gateway [start [bind:port] | stop]` hosts the SSH front door from the TUI
 itself (see [SSH gateway](exec-ssh-x11.md#ssh-gateway)); with no argument it reports the address it is
 listening on, or that it is not running. It dies with the TUI, and with the

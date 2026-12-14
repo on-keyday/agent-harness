@@ -1411,7 +1411,7 @@ func (h cliVerbs) RecordGet(a verb.RecordGetAction) error {
 		defer f.Close()
 		out = f
 	}
-	return cli.RecordGetOut(h.ctx, h.cid(), a.Ref, a.Format, !a.WithoutSynth, out)
+	return cli.RecordGetOut(h.ctx, h.cid(), a.Ref, a.Format, !a.WithoutSynth, int(a.Tail), out)
 }
 
 func (h cliVerbs) RecordRm(a verb.RecordRmAction) error {

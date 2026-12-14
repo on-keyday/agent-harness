@@ -5121,3 +5121,24 @@ done:    1, 2 (`--as` with `--force` refused in `workspace.Pull`), 3, 5 (new
          31, 33, 35, 37, 39.
 omitted: 6 / 7 / 8 (WebUI: not built — spec W10 revised to say so).
 missed:  30 at first — caught by the dummy-harness run, not by the walk.
+
+### 2026-12-14 — `record get --format text` and `--tail N` (issue d39f9814)
+
+1–39 walked after the code, for a new format value and a new flag on one verb.
+S1–S6 did not fire.
+done:    1 (`record get` row: `text` in `--format`, `--tail` FlagUint, the
+         raw/asciicast + tail refusal in Validate; MCP's `record_get` gains
+         `tail` from it), 2 (the same refusal in `cli.CheckRecordGetTail`,
+         which RecordGetWith runs, so the wasm path that skips Validate is
+         covered), 6 (both WebUIs: `⤓ .txt` beside raw / .cast via the shared
+         `recordSheetModel` / `recordDownloadName`), 8 (wasm `recordGet` passes
+         tail 0), 24 (tail per format: text applies, raw/asciicast refuse; on
+         the TUI, text needs no `-o`), 27/28a (one funnel, `cli.RecordGetWith`,
+         called by CLI, TUI cmdline and wasm), 33, 35 (`docs/cli-workflows.md`,
+         `docs/tui.md`), 36 (session-debugging, embedded and both mirrors), 37
+         (pillar A amendment to A-D27/A-D28), 39 (A-D28's surfaces).
+omitted: --tail on the WebUI (a download is the whole record; tail exists to
+         keep a paste short), 38 (live panes render the ring, not records).
+missed:  none by the walk. Live: CLI and TUI cmdline on a dummy harness, the
+         classic WebUI dialog in Playwright; the `next/` records screen was not
+         opened (same model and bridge call, label map edited).

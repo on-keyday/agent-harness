@@ -88,8 +88,9 @@ func harnessRecordList(this js.Value, args []js.Value) any {
 }
 
 // harnessRecordGet(ref, format, withSynth) → Promise<Uint8Array>: the raw
-// output or asciicast v2, rendered by the CLI's code so a download is
-// byte-for-byte what `record get` writes.
+// output, asciicast v2 or text, rendered by the CLI's code so a download is
+// byte-for-byte what `record get` writes. No tail: a download is the whole
+// record, and --tail exists to keep a paste short.
 func harnessRecordGet(this js.Value, args []js.Value) any {
 	ref, format, withSynth := argString(args, 0), argString(args, 1), true
 	if len(args) > 2 && args[2].Type() == js.TypeBoolean {
@@ -97,7 +98,7 @@ func harnessRecordGet(this js.Value, args []js.Value) any {
 	}
 	return recordPromise("record get", func(c *cli.Client) (any, error) {
 		var buf bytes.Buffer
-		if err := cli.RecordGetWith(rootCtx, c, ref, format, withSynth, &buf); err != nil {
+		if err := cli.RecordGetWith(rootCtx, c, ref, format, withSynth, 0, &buf); err != nil {
 			return nil, err
 		}
 		u8 := js.Global().Get("Uint8Array").New(buf.Len())

@@ -94,6 +94,18 @@ func TestTuiRecordGetNeedsOutputFile(t *testing.T) {
 	}
 }
 
+// --format text holds no escape sequence, so it goes to the results pane
+// without -o.
+func TestTuiRecordGetTextNeedsNoOutputFile(t *testing.T) {
+	a := New(Config{})
+	a.client = &cli.Client{} // non-nil is enough; the returned cmd is never run
+	id := strings.Repeat("ab", 16)
+	a.tasksByID[id] = protocol.TaskInfo{}
+	if cmd := (tuiVerbs{a}).RecordGet(verb.RecordGetAction{Ref: id, Format: "text", Tail: 10}); cmd == nil {
+		t.Fatalf("record get --format text without -o did not run: %v", a.cmdresult.lines)
+	}
+}
+
 // Final review I1: an attached `session new` typed on the TUI command line
 // carries --record / --no-record (and the rest of the run-mode flags) like a
 // detached one does.

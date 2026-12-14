@@ -18,9 +18,11 @@
 // queries, VPA and OSC 1337/99 — almost none of which this implements — and
 // every one rendered at 100% parity on first contact.
 //
-// In particular there is no scrollback here — the harness's 1 MiB replay ring
-// already is the scrollback, and holding a second copy as cells is what makes
-// a general emulator expensive.
+// In particular there is no scrollback by default — the harness's 1 MiB replay
+// ring already is the scrollback, and holding a second copy as cells is what
+// makes a general emulator expensive. A caller rendering a whole stream as text
+// (a PTY record, which is not bounded by the ring) opts in with
+// KeepScrollback, which keeps the lost rows as strings, not cells.
 //
 // A cell carries what a terminal cell carries: a rune and any combining marks,
 // its width, the SGR attributes, an underline STYLE (curly is not single),
@@ -104,6 +106,11 @@ type Terminal struct {
 	// model only records them, answering is its owner's job (TakeProgramStatusQueries).
 	program        ProgramStatus
 	programQueries int
+
+	// scrollback is the text of every primary-screen row a scroll pushed off
+	// the top, oldest first; nil unless KeepScrollback was called.
+	scrollback []string
+	lineBuf    strings.Builder
 
 	// Parser state, persisted across Write calls so a sequence split across
 	// two frames is still recognised at the boundary.
@@ -211,19 +218,44 @@ func (t *Terminal) Lines() []string {
 	out := make([]string, t.rows)
 	var b strings.Builder
 	for y := 0; y < t.rows; y++ {
-		b.Reset()
-		b.Grow(t.cols)
-		for x := 0; x < t.cols; x++ {
-			c := t.scr.lines[y][x]
-			if c.Width == 0 {
-				continue // continuation of the wide glyph to the left
-			}
-			b.WriteString(t.Text(c))
-		}
-		out[y] = b.String()
+		out[y] = t.rowText(&b, t.scr.lines[y])
 	}
 	return out
 }
+
+func (t *Terminal) rowText(b *strings.Builder, row []Cell) string {
+	b.Reset()
+	b.Grow(len(row))
+	for _, c := range row {
+		if c.Width == 0 {
+			continue // continuation of the wide glyph to the left
+		}
+		b.WriteString(t.Text(c))
+	}
+	return b.String()
+}
+
+// KeepScrollback starts keeping, as text, every row that scrolls off the top
+// of the primary screen — what a terminal's scrollback would hold. Rows an app
+// scrolls on the alternate screen, or inside a scroll region that does not
+// start at the top, are not kept (see screen.scrollUp), and ED 3 (CSI 3 J)
+// empties it, as it does a terminal's. It grows without bound: the caller
+// chooses to read a finite stream. Rows are kept as Lines renders them,
+// trailing blanks included. A resize that shrinks the screen drops the bottom
+// rows rather than pushing the top ones here (screen.resize).
+func (t *Terminal) KeepScrollback() {
+	if t.scrollback != nil {
+		return
+	}
+	t.scrollback = []string{}
+	t.pri.spill = func(row []Cell) {
+		t.scrollback = append(t.scrollback, t.rowText(&t.lineBuf, row))
+	}
+}
+
+// Scrollback returns the rows KeepScrollback kept, oldest first; nil when it
+// was never called.
+func (t *Terminal) Scrollback() []string { return t.scrollback }
 
 // String is Lines joined by newlines.
 func (t *Terminal) String() string { return strings.Join(t.Lines(), "\n") }

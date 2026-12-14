@@ -288,8 +288,14 @@ func RecordLsWith(ctx context.Context, c *Client, taskIDHex string, out io.Write
 }
 
 // RecordGetWith writes one run's record to out: the raw output (what
-// `session snapshot --raw` prints), or asciicast v2 with format "asciicast".
-func RecordGetWith(ctx context.Context, c *Client, ref, format string, withSynth bool, out io.Writer) error {
+// `session snapshot --raw` prints), asciicast v2 with format "asciicast", or
+// the text a terminal would hold at the run's end with format "text"
+// (RenderText). tail > 0 keeps the last tail lines of the text; the other two
+// formats refuse it (CheckRecordGetTail).
+func RecordGetWith(ctx context.Context, c *Client, ref, format string, withSynth bool, tail int, out io.Writer) error {
+	if err := CheckRecordGetTail(format, tail); err != nil {
+		return err
+	}
 	switch format {
 	case "", "raw":
 		return c.RecordGet(ctx, ref, func(e protocol.RecordEntry) error {
@@ -316,8 +322,32 @@ func RecordGetWith(ctx context.Context, c *Client, ref, format string, withSynth
 		}
 		_, err = out.Write(b)
 		return err
+	case "text":
+		r := newRecordText(withSynth)
+		if err := c.RecordGet(ctx, ref, func(e protocol.RecordEntry) error {
+			r.add(e)
+			return nil
+		}); err != nil {
+			return err
+		}
+		_, err := out.Write(joinLines(r.lines(tail)))
+		return err
 	}
-	return fmt.Errorf("record get: --format %q: want raw or asciicast", format)
+	return fmt.Errorf("record get: --format %q: want raw, asciicast or text", format)
+}
+
+// CheckRecordGetTail refuses --tail on a format it cannot cut: the last N
+// lines of raw bytes or of a cast start mid-way through the terminal's state
+// (a cursor move, a mode, a colour set earlier), so they would not replay the
+// end of the run. Only the text form has lines to count.
+func CheckRecordGetTail(format string, tail int) error {
+	if tail < 0 {
+		return fmt.Errorf("record get: --tail %d: want 0 (everything) or a positive line count", tail)
+	}
+	if tail > 0 && format != "text" {
+		return fmt.Errorf("record get: --tail applies to --format text only: the end of a raw record or a cast does not replay on its own")
+	}
+	return nil
 }
 
 // CheckRecordRm refuses `record rm <task-id>` with no run and no --all-runs:
@@ -404,8 +434,8 @@ func RecordLs(ctx context.Context, peerCID objproto.ConnectionID, taskIDHex stri
 	return recordDial(ctx, peerCID, func(c *Client) error { return RecordLsWith(ctx, c, taskIDHex, out) })
 }
 
-func RecordGetOut(ctx context.Context, peerCID objproto.ConnectionID, ref, format string, withSynth bool, out io.Writer) error {
-	return recordDial(ctx, peerCID, func(c *Client) error { return RecordGetWith(ctx, c, ref, format, withSynth, out) })
+func RecordGetOut(ctx context.Context, peerCID objproto.ConnectionID, ref, format string, withSynth bool, tail int, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return RecordGetWith(ctx, c, ref, format, withSynth, tail, out) })
 }
 
 func RecordRm(ctx context.Context, peerCID objproto.ConnectionID, ref string, allRuns bool, out io.Writer) error {

@@ -3651,26 +3651,34 @@ var Verbs = []VerbSpec{
 		MCP: &MCPTool{SideEffect: MCPRead, WriteFlags: []string{"o"}}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_RecordGet},
 		ModalSurfaces: []ModalSurface{{Surface: WebUI, At: "webui/static/main.js:buildTaskSheet"}},
 		Notes: []string{
-			"write one run's PTY record: the raw output, as session snapshot --raw prints it, or asciicast v2 (asciinema play)",
+			"write one run's PTY record: the raw output, as session snapshot --raw prints it, asciicast v2 (asciinema play), or plain text",
 			"<task-id> is the latest run; <task-id>#<n> names a run",
+			"--format text plays the record through a screen model and prints what a terminal would hold at the run's end — the lines that scrolled away, then the last screen — with no escape sequences; --tail N keeps its last N lines",
 		},
 		Action: "RecordGetAction",
 		Args:   []Arg{{Name: "record", Type: ArgString, Field: "Ref"}},
 		Flags: []Flag{
-			{Name: "format", Type: FlagString, Default: "raw", Field: "Format", Help: "raw (the output bytes) or asciicast (asciicast v2, for asciinema play)"},
+			{Name: "format", Type: FlagString, Default: "raw", Field: "Format", Help: "raw (the output bytes), asciicast (asciicast v2, for asciinema play) or text (what the terminal showed, without escape sequences)"},
+			{Name: "tail", Type: FlagUint, Default: uint(0), Field: "Tail", Help: "with --format text: only the last N lines (0 = all); refused with raw and asciicast, whose end does not replay on its own"},
 			{Name: "without-synth", Type: FlagBool, Default: false, Field: "WithoutSynth", Help: "drop the bytes the server made (segment heads, a seed's modes), as on session snapshot --raw"},
-			{Name: "o", Type: FlagString, Default: "", Field: "Output", Help: "write to this file instead of stdout (required on the TUI command line)"},
+			{Name: "o", Type: FlagString, Default: "", Field: "Output", Help: "write to this file instead of stdout (required on the TUI command line, except with --format text, which prints in the results pane)"},
 		},
 		Validate: func(b Bound) error {
 			switch f := b.Str("format"); f {
+			case "text":
+				return nil
 			case "raw", "asciicast":
+				if uintOf(b.Flags["tail"]) > 0 {
+					return fmt.Errorf("--tail applies to --format text only: the end of a raw record or a cast does not replay on its own")
+				}
 				return nil
 			default:
-				return fmt.Errorf("--format %q: want raw or asciicast", f)
+				return fmt.Errorf("--format %q: want raw, asciicast or text", f)
 			}
 		},
 		Examples: []string{
 			"record get aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"record get --format text --tail 40 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			"record get --format asciicast -o run2.cast aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2",
 		},
 	},

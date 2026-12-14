@@ -835,7 +835,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   const gridExcluded = new Set();
   // PTY records (A-D28): a dialog like 会話記録, rather than inline rows in
   // the task sheet (which rebuilds on every snapshot tick). Lists each run's
-  // record with size and expiry, downloads raw or asciicast, adjusts expiry or
+  // record with size and expiry, downloads raw, asciicast or text, adjusts expiry or
   // deletes; a live terminal also switches recording on/off from the footer.
   const recordModal = document.getElementById("record-modal");
   const recordList = document.getElementById("record-modal-list");
@@ -890,7 +890,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       acts.className = "transcript-actions";
       const ref = `${st.t.id}#${row.run}`;
       for (const act of row.actions) {
-        const label = { delete: "🗑 削除", keep: "⏲ 期限", raw: "⤓ raw" }[act] || "⤓ .cast";
+        const label = { delete: "🗑 削除", keep: "⏲ 期限", raw: "⤓ raw", text: "⤓ .txt" }[act] || "⤓ .cast";
         const b = transcriptButton(label, async () => {
           if (act === "keep") {
             const v = window.prompt(`${ref} の保存期限 (run の終了から): forever / 168h / 30m`, "forever");

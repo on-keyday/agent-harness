@@ -697,6 +697,40 @@ revisiting it: an agent with no argv form for a first turn appeared.
   Windows runner, and a client typing into the session while the prompt is
   written.
 
+## Amendment to A-D27 / A-D28: `record get --format text` and `--tail` (2026-12-14)
+
+**Adds** the text rendering A-D27 left out of A1 ("can be added later").
+**Decided by** the operator (2026-12-14, issue d39f9814): a record could not
+be pasted into a terminal or an agent's context without its escape
+sequences. Still client-side: the server sends the same entries, and nothing
+on the wire changed.
+
+- **What text is.** The entries are played, in order, through a `vtgrid`
+  screen (`cli/record_render.go`, `recordText`): a size entry resizes it;
+  output before the first size entry lands on 80×24, as asciicast's header
+  defaults. The result is what a terminal would hold at the run's end: the
+  rows that scrolled off the top of the primary screen, then the last screen,
+  each without trailing blanks, without the empty rows below the last
+  written one. Synth frames are drawn unless `--without-synth`, as on raw.
+- **Scrollback in `vtgrid`.** `vtgrid` kept none (the ring is the live
+  path's scrollback). `Terminal.KeepScrollback` keeps, as strings, the rows a
+  scroll pushes off the top of the primary screen while the scroll region
+  starts at the top row, as xterm and VTE do; the alternate screen, a narrower
+  region and delete-line keep nothing; ED 3 empties it. Off by default, so the
+  snapshot and pane paths are unchanged. Not modelled: a resize that shrinks
+  the screen drops the bottom rows instead of pushing the top ones into the
+  scrollback (resize is approximate, as before).
+- **`--tail N`** keeps the last N lines of the text. With raw and asciicast
+  it is **refused** (the verb table and `cli.CheckRecordGetTail`): their last
+  N lines or events start mid-way through the terminal's state, so they would
+  not replay the run's end. The whole record is still fetched and cut on the
+  client.
+- **Surfaces.** CLI and the TUI command line take both flags; on the TUI,
+  `--format text` needs no `-o` and prints in the results pane (it holds no
+  escape sequence). The WebUI's records (classic dialog and `next/` screen)
+  download `.txt` beside raw and `.cast`; it takes no tail, a download being
+  the whole record. MCP's `record_get` gains `tail` from the declaration.
+
 ## Testing (A2)
 
 - Unit, server: a background open with no candidate is Queued, not refused;

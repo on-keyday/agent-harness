@@ -448,13 +448,19 @@ opened with `--record` (or switched on with `record on <id>`, which needs
 harness-cli record ls "$ID"                       # its runs: size, expiry, recording
 harness-cli record get --without-synth "$ID"      # the latest run, as --raw prints it
 harness-cli record get "$ID#2" | grep -a 'FAIL'   # an earlier run
+harness-cli record get --format text --tail 40 "$ID"  # its last 40 lines, as plain text
 ```
 
 Reading needs `exec_view`, like `snapshot`. Input is never recorded, and an
 event-stream session never is (its transcript is its record). A record past
 the server's cap keeps the most recent part and says `truncated-from` in
-`record ls`. `--format asciicast` writes asciinema's format, for a person to
-replay — it is no easier for you to read than the raw bytes.
+`record ls`. **`--format text` is the form to read or quote**: the record
+played through a screen model, so escapes, `\r` overwrites and redraws are
+already applied — the lines that scrolled away, then the last screen, as a
+terminal would hold them at the run's end. `--tail N` cuts it to the last N
+lines (refused with raw and asciicast). `--format asciicast` writes
+asciinema's format, for a person to replay — it is no easier for you to read
+than the raw bytes.
 
 ## Parsing raw PTY bytes
 

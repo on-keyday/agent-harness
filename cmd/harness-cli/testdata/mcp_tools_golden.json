@@ -3025,7 +3025,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "write one run's PTY record: the raw output, as session snapshot --raw prints it, or asciicast v2 (asciinema play)",
+    "description": "write one run's PTY record: the raw output, as session snapshot --raw prints it, asciicast v2 (asciinema play), or plain text",
     "inputSchema": {
       "properties": {
         "format": {
@@ -3038,6 +3038,11 @@
         },
         "record": {
           "type": "string"
+        },
+        "tail": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
         },
         "without-synth": {
           "default": false,

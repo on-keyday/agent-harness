@@ -26,6 +26,7 @@ test("Compose's record select maps to the open's record option; default sends no
 test("a record download is named for its task and run", () => {
   assert.equal(page.recordDownloadName(ID, 3, "raw"), "01234567-run3.raw");
   assert.equal(page.recordDownloadName(ID, 3, "asciicast"), "01234567-run3.cast");
+  assert.equal(page.recordDownloadName(ID, 3, "text"), "01234567-run3.txt");
 });
 
 test("the sheet lists each record with its size and expiry, and what can be done", () => {
@@ -38,7 +39,7 @@ test("the sheet lists each record with its size and expiry, and what can be done
     "#2  size=3.0MiB  expires=forever  (recording)",
     "#1  size=1.0KiB  expires=2026-12-01 00:00:00",
   ]);
-  assert.deepEqual([...m.rows[0].actions], ["raw", "asciicast", "keep", "delete"]); // copied out of the vm realm
+  assert.deepEqual([...m.rows[0].actions], ["raw", "asciicast", "text", "keep", "delete"]); // copied out of the vm realm
   assert.equal(m.switchTo, "off", "a live recorded session offers switching off");
   const idle = page.recordSheetModel({ status: "Running", liveTerminal: true, recording: false }, []);
   assert.equal(idle.switchTo, "on");

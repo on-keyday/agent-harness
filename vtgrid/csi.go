@@ -254,9 +254,13 @@ func (t *Terminal) eraseDisplay(mode int) {
 		}
 		t.scr.clearCells(t.y, 0, t.x, t.pen.BG)
 	case 2, 3:
-		// 3 additionally clears scrollback, which this model does not keep.
+		// 3 additionally clears scrollback, which this model keeps only when
+		// asked to (KeepScrollback).
 		for y := 0; y < t.rows; y++ {
 			t.scr.clearRow(y, t.pen.BG)
+		}
+		if mode == 3 && t.scrollback != nil {
+			t.scrollback = t.scrollback[:0]
 		}
 	}
 }

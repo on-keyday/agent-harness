@@ -287,13 +287,19 @@ bin/harness-cli record ls [<task-id>]            # run, start/end, size, expiry
 bin/harness-cli record get <task-id>#1 > run1.raw  # what snapshot --raw prints
 bin/harness-cli record get --format asciicast -o run1.cast <task-id>#1
 asciinema play run1.cast                        # asciicast v2, at its own pace
+# --format text plays the record through a screen model and prints what a
+# terminal would hold at the run's end — the lines that scrolled away, then the
+# last screen — with no escape sequences. --tail N keeps its last N lines; it is
+# refused with raw and asciicast, whose end does not replay on its own.
+bin/harness-cli record get --format text --tail 40 <task-id>   # paste-sized
 bin/harness-cli record keep --for 168h <task-id>#1   # or --forever
 bin/harness-cli record rm <task-id>#1            # or <task-id> --all-runs
 bin/harness-cli record on|off <task-id>
 # TUI: the N form's record field (default|on|off), the records in `d` (`t`
 # there changes a record's retention: forever or a duration), the verbs on the
-# command line (`record get` there needs -o). WebUI: the 新規作成 form's
-# "PTY 記録" select (under 録画など); the task sheet lists, downloads (raw / .cast), changes the retention
+# command line (`record get` there needs -o, except --format text, which prints
+# in the results pane). WebUI: the 新規作成 form's
+# "PTY 記録" select (under 録画など); the task sheet lists, downloads (raw / .cast / .txt), changes the retention
 # (⏲ 期限), deletes and switches.
 
 # 5e. Agent transcripts: the conversation as the agent itself stored it — tool
