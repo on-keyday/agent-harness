@@ -1650,15 +1650,20 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 	// The spawn limits (spawn_limit.go): the depth only shrinks down a chain.
 	// On a fresh task the descendant limit is written as asked, since every
 	// ancestor's own is checked on each creation anyway. On a resume by a
-	// task it only tightens: the task resumed may be an ancestor of the
-	// resumer, whose limit is the one bounding it, and widening it would let
-	// an agent lift its own bound. A nil granter is the root and writes as
-	// asked, as it does for every other half.
+	// task it only tightens, except that max_descendants of a task BELOW the
+	// resumer is written as asked: the task resumed may be the resumer itself
+	// or an ancestor, whose limit is the one bounding it, and widening that
+	// would let an agent lift its own bound; but a limit given to a descendant
+	// cannot widen the resumer's, since each ancestor's is checked on every
+	// creation (the same reason a fresh child's is written as asked). A nil
+	// granter is the root and writes as asked, as it does for every other half.
 	u.To.SpawnDepth = g.ChildSpawnDepth(r.SpawnDepth)
 	u.To.MaxDescendants = r.MaxDescendants
 	if !fresh && g != nil {
 		if base.found {
-			u.To.MaxDescendants = authority.MinLimit(r.MaxDescendants, base.maxDescendants)
+			if !g.StrictDescendant(idHex) {
+				u.To.MaxDescendants = authority.MinLimit(r.MaxDescendants, base.maxDescendants)
+			}
 			// The depth only tightens too. ChildSpawnDepth is "granter − 1",
 			// right for a CHILD but not for a target further down: widening a
 			// grandchild's depth to the granter's − 1 would let the granter's

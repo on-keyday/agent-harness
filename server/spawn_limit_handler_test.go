@@ -189,6 +189,36 @@ func TestResumeRegrantCannotWidenAncestorLimit(t *testing.T) {
 	}
 }
 
+// The same re-grant onto a task BELOW the resumer is written as asked: each
+// ancestor's limit is checked on every creation, so what D is given cannot
+// widen the one bounding R. D is ended and holds max_descendants=1; its parent
+// R resumes it asking for unbounded and D then holds unbounded. (It used to be
+// held to min(asked, 1), so an agent could not raise a descendant's limit.)
+func TestResumeRegrantMayWidenADescendantsLimit(t *testing.T) {
+	h := newTestHandler(t)
+	openRunner(t, h)
+	r := h.Tasks.Create("/r", "r", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: delegHeld, MaxDescendants: authority.LimitOf(3)}, "")
+	d := h.Tasks.Create("/r", "d", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, r), "",
+		protocol.RunnerSelector{}, nil, authority.Grant{MaxDescendants: authority.LimitOf(1)}, "")
+	h.Tasks.Assign(d, testRunnerID("R"), RunnerHost{}, "/wt/d", nil, false)
+	h.Tasks.Finish(d, 0, nil)
+	cid := bindPrincipal(t, h, r)
+	req := openReq(delegReq{})
+	req.ResumeTaskId = hexToTaskID(t, d)
+	req.SetMaxDescendantsPresent(true) // the zero value: unbounded
+	if resp := agentOpen(h, cid, req); resp.Status != protocol.OpenInteractiveStatus_Ok {
+		t.Fatalf("resume of D: %v %s", resp.Status, resp.ErrorMsg)
+	}
+	if e, _ := h.Tasks.Get(d); e.MaxDescendants.Limited() {
+		t.Errorf("D's limit is %s, want unbounded: the parent's re-grant was held to the old value", authority.LimitLabel(e.MaxDescendants))
+	}
+	// R's own limit still bounds the whole subtree, D's new one notwithstanding.
+	if e, _ := h.Tasks.Get(r); !sameSpawnLimit(e.MaxDescendants, authority.LimitOf(3)) {
+		t.Errorf("R's own limit changed to %s", authority.LimitLabel(e.MaxDescendants))
+	}
+}
+
 // A creation the limits refuse is refused before runner resolution: a full
 // or depth-0 agent hears spawn_limit, not no_runner or a runner picker.
 func TestSpawnLimitBeforeRunnerResolution(t *testing.T) {

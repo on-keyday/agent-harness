@@ -60,3 +60,20 @@ func (g *Granter) ChildSpawnDepth(requested protocol.SpawnLimit) protocol.SpawnL
 	}
 	return MinLimit(requested, DecLimit(g.held.SpawnDepth))
 }
+
+// StrictDescendant reports whether id is a task below g's own task: not g's
+// task itself, nor an ancestor of it, nor an unrelated one. A nil Granter (the
+// operator) has no task of its own, so nothing is below it in this sense.
+//
+// It decides whether a re-grant may WIDEN max_descendants: each ancestor's
+// limit is checked on every creation, so a limit given to a task below g
+// cannot widen the one bounding g, whereas a re-grant of g's own task or of an
+// ancestor would lift the limit bounding g itself.
+func (g *Granter) StrictDescendant(id string) bool {
+	if g == nil || id == "" || id == g.own.hex {
+		return false
+	}
+	below := map[string]bool{}
+	DescendantsOf(g.own.children, g.own.hex, below)
+	return below[id]
+}

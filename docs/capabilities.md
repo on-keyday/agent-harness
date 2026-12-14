@@ -389,8 +389,11 @@ replays unbounded. A refusal is `spawn_limit` with the reason, e.g.
 an existing task, or ask the operator to prune or raise the limit`. A resume
 creates no record and is never refused by either limit, which is how an
 agent reuses a place; a resume by a task that re-grants `--max-descendants`
-can only tighten it, so an agent cannot lift the limit bounding it by
-resuming its ancestor. Nothing depends on who asks: an operator-created
+can only tighten it when the resumed task is the resumer itself or an
+ancestor, so an agent cannot lift the limit bounding it by resuming its
+ancestor; for a task below the resumer the value is written as asked, since
+each ancestor's limit is still checked on every creation. `--spawn-depth` only
+tightens either way. Nothing depends on who asks: an operator-created
 task has no ancestors, so no limit applies to its creation. `caps
 set-parent` can still move tasks into a full subtree, leaving it over its
 limit until places are freed.

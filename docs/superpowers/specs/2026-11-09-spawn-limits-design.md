@@ -298,6 +298,23 @@ follows.
   "every ancestor is checked anyway" does not hold when the resumed task IS
   the ancestor. A root (operator) resume writes as requested, as for every
   other grant half. Pinned by `TestResumeRegrantCannotWidenAncestorLimit`.
+- **Amendment to that correction — 2026-12-14: only for the resumer itself and
+  its ancestors.** The correction above held `max_descendants` to
+  min(requested, recorded) for every existing target. That is needed only where
+  the resumed task bounds the resumer: its own task or an ancestor, where D6's
+  "every ancestor is checked anyway" does not hold. For a task strictly below
+  the resumer it does hold (each creation under D is checked against D's limit
+  and every ancestor's, the resumer's included), so a limit given to a
+  descendant cannot widen the resumer's, and an agent could not raise a
+  descendant's limit at all, which the operator found wrong. A task below the
+  resumer is now written as asked (`Granter.StrictDescendant`); the resumer
+  itself, an ancestor and any unrelated task stay min(requested, recorded).
+  `spawn_depth` is unchanged: it is stamped at creation as min(requested,
+  creator − 1) and is not re-checked against ancestors, so widening a
+  grandchild's depth would let the chain pass the granter's own limit. Decided
+  by the operator 2026-12-14 (they asked for a descendant's max_descendants to
+  be changeable by the agent); pinned by
+  `TestResumeRegrantMayWidenADescendantsLimit`.
 - **The check also runs before runner resolution** (`TaskStore.CheckSpawnLimits`),
   so a refused creation is not first answered `no_runner` or a runner picker.
   It is advisory; the check under the inserting lock decides. Under that lock
