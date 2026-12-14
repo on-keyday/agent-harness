@@ -48,12 +48,16 @@ in use; find out which one you are in before you decide anything.**
   before it lands. The worker never lands.
 - **No gate before landing**: an agent decides and an agent (the lander) lands,
   after automated checks — regenerated files show no diff, build and tests pass,
-  one independent review given only the diff, a search for private details
-  leaking into public files. The human keeps what agents cannot take (in the
+  a review given only the diff, a search for private details leaking into
+  public files. The human keeps what agents cannot take (in the
   repository that runs this, the deploy to production) and reads the lander's
   report afterwards. The worker records its design decisions (the options
   compared, why, what it checked) in the commit message so there is something to
   read.
+
+In every pattern the worker has its diff reviewed before the commit (item 7
+below). The patterns differ in who looks next, not in whether that review
+happens: a review is better than none, so it is not left optional.
 
 Which one to use is the owner's call, and the risk is the owner's. Where agents
 decide, write down, in one place the deciding agent reads:
@@ -97,7 +101,10 @@ agent needs its own equivalent, passed the same way.)
   to; forget the cancel and it holds its slot. For a peer that sends no report,
   `session await-idle` is the completion edge.
 - `--text` is at most 1000 characters; long design goes in the issue body (4000).
-  Quote it with `<<'EOF'` when it contains backticks.
+  Quote it with `<<'EOF'` when it contains backticks. The eleven items below do
+  not fit in 1000 characters: keep them in a file the worker can read (the
+  repository's own place for worker instructions), and let `--text` say to read
+  it in full and follow it, plus what is specific to this issue.
 - Pipe issue ids from output into `issue show` / `close`; they take the full id.
 
 **What `--text` must say**, because the worker starts without your context:
@@ -112,10 +119,15 @@ agent needs its own equivalent, passed the same way.)
    in the exact spelling the help prints;
 5. add the missing tests in the same change wherever a test can check the
    behaviour: a positive control beside each refusal, a negative control when it
-   is cheap;
+   is cheap. Never weaken, skip or delete a test or a verification script to make
+   a change pass; if one has to change, name it and say why in the report;
 6. record design decisions in the commit message: the options compared, why, what
    was checked, the sources read;
-7. have one independent review given only the diff, before the commit;
+7. have one review given only the diff before the commit, and do not skip it
+   because the tests pass: it looks for what the tests were not written to
+   catch. Use a subagent of your own runtime, or a fresh session, that is given
+   the diff and nothing else; if you cannot start one, say so in the report
+   instead of skipping it silently;
 8. end in exactly one of three ways: a finished commit; a `WIP:` commit (what was
    done, what remains, what was decided) with the issue id as a trailer; or a new
    issue for what needs a human. Leave nothing uncommitted — under `--deliver
@@ -137,16 +149,27 @@ operator arriving meanwhile is answered before the next tool call.
 
 ## 4. Verify before it lands
 
-The report is the worker's claim. In a scratch worktree, never the worker's:
+The report is the worker's claim. A check is worth what it can detect and what
+the party being checked can change: a test the worker wrote, or a script it can
+edit, proves only that the worker's version passes. In a scratch worktree, never
+the worker's:
 
 1. Rebase the branch onto the current trunk and read the whole diff — wire,
    authority and server files, docs, embedded skills and their mirrors included.
-2. Run the full test target yourself; a landing script's quick checks are not it.
+   First look for changes to the checkers themselves — a test deleted or
+   loosened or skipped, a changed expected value, a verification script, a hook,
+   a CI setting — and read those before anything else.
+2. Run the full test target yourself, and where you can with the trunk's copy of
+   the checkers rather than the branch's; a landing script's quick checks are not
+   it.
 3. **A refusal or guard the change adds: disable it and confirm the new cases go
    red**, then restore. A guard that cannot fail is not a guard.
-4. Land by the repository's policy. A finding that breaks a present use is not
-   landed: it goes back to the same worker (`issue reopen`, then `issue decide
-   --task`). Any other finding is filed as a new issue.
+4. Land by the repository's policy; if it does not name you as the one who lands,
+   report the branch as ready and stop. A finding that breaks a present use is
+   not landed: it goes back to the same worker (`issue reopen`, then `issue
+   decide --task`). So does a checker weakened with no stated reason, and a
+   report that says nothing about the diff-only review (§2, item 7). Any other
+   finding is filed as a new issue.
 5. `cancel` the worker. A finished, idle worker does not end itself, and the
    issue stays `running` until its task does.
 6. Remove the scratch worktree and branch (check first that it is clean and an
