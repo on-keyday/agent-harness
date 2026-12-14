@@ -1,112 +1,111 @@
 ---
 name: issue-driven-development
-description: Use when a task of this repo goes issue → operator's answer → worker → landing — filing an issue with proposals, deciding one (`issue decide`) after the operator approves, supervising the worker it starts, verifying and landing its branch, and closing the loop. Repo-local — the commands are in supervising-workers and docs/issues.md; this is the order, the flags that must not be forgotten, and the checks before landing.
+description: Use when work runs as issue → the operator's answer → a worker task → landing — filing an issue with proposals, deciding one (`issue decide`) only after the operator approves, supervising the worker it starts, verifying its branch before landing, and closing the loop. The order of the steps, the flags that must not be forgotten, and the checks that keep a "succeeded" close from being read as "done". The commands themselves are in supervising-workers.
 ---
 
-# Issue-driven development (this repo)
+# Issue-driven development
 
 An issue is a question to the operator; **answering it starts a task**. The
-commands are in `harness-cli skill supervising-workers` ("Filing issues") and
-`docs/issues.md`. This file is the loop around them: who may do which step, what
-to pass every time, and what to check before a worker's branch lands.
+commands are in `harness-cli skill supervising-workers` ("Filing issues"). This
+is the loop around them: who may do which step, what to pass every time, what
+the worker must be told, and what to check before its branch lands.
+
+Landing itself follows the repository's own policy (`harness-cli skill
+landing-to-main`); this loop ends at "the branch is verified and landed by
+whoever owns landing".
 
 ## 1. File
 
 `issue new --key <source>:<slug> --repo <repo> --title … --body … --proposal …`
 
-- Body for a reader who was not there: what is wrong, what you saw, what you
-  ruled out, what you did NOT check. It reaches the worker fenced as data.
-- Two or three proposals, each carrying out as written, each with its cost.
-  Whether to mark one as recommended is the filer's call — **either is fine, but
-  see §3: the worker is told to question the framing whatever you write.**
-- Filing is not deciding. Do not decide an issue you filed or one the operator
-  set aside.
+- **Body for a reader who was not there**: what is wrong, what you saw, what you
+  ruled out, and what you did NOT check. It reaches the worker fenced as data.
+- **Two or three proposals**, each something a task can carry out as written, each
+  with its cost. Whether to mark one as recommended is the filer's call — either
+  works, but **the worker is told to question the framing whatever you write**
+  (§2, item 3). A proposal is the filer's view of the problem before anyone
+  measured it.
+- Filing is not deciding. Never decide an issue you filed, and never one the
+  operator set aside.
 
-## 2. Decide — only after the operator approves a proposal
+## 2. Decide — only after the operator approves
 
-A question mark is not approval. If you infer the number, say which one you
-assumed. An issue the operator postponed is never decided.
+A question mark is not approval. If you had to infer which proposal, say which
+number you assumed. An issue the operator postponed is not decided.
 
 ```bash
 harness-cli issue decide --proposal N --text "$TEXT" \
-  --deadline 3h --deliver commit --agent-arg --permission-mode --agent-arg auto \
-  [--task <ended task of yours> [--resume-conversation]] <issue-id>
+  --deadline 3h --deliver commit \
+  --agent-arg --permission-mode --agent-arg auto \
+  --task <an ended task of yours> <issue-id>
 ```
 
-- **`--deadline` always.** The default is 1h; a long implementation is cut at
-  that point and the issue closes `closed:task_succeeded` although it is
-  unfinished (the close reason follows how the run ended, not whether the work
-  did). `--deliver commit` makes a dirty worktree close it `unfinished` instead.
-  Research or audit work can take `--deliver none` and a short deadline.
-- **Reuse an ended task id** with `--task` rather than minting one per issue. You
-  usually hold no `spawn`, so this is also the only form open to you.
-  `--resume-conversation` only to continue the SAME issue; for a new one the agent
-  starts blank on purpose.
+(`--agent-arg --permission-mode --agent-arg auto` is Claude's flag; another
+agent needs its own equivalent, passed the same way.)
+
+- **`--deadline` every time.** The default is 1h. A long implementation is cut at
+  that point, and the issue closes `closed:task_succeeded` although the work is
+  unfinished: the close reason follows how the run ended, not whether the work
+  did. `--deliver commit` makes a worktree left dirty close it `unfinished`
+  instead. Research or an audit can take `--deliver none` and a short deadline.
+- **Reuse an ended task id** with `--task` instead of creating one per issue.
+  Without `spawn` it is the only form open to you anyway. Add
+  `--resume-conversation` only to continue the SAME issue (a pause, a send-back);
+  for a new issue the agent starts blank on purpose.
 - **`--turn-end` is a choice, not a rule.** The default `any` ends the run when
-  the worker's turn ends — fine for work that finishes in one turn, but a worker
-  that stops to wait for you is then cancelled and the issue closes as if done:
-  read the worker's report before trusting `task_succeeded`. `--turn-end off`
-  keeps it alive until the deadline or your `cancel`, which is for multi-turn work
-  you will talk to; forget the cancel and it holds its slot. For a peer that
-  sends no report, `session await-idle` is the completion edge.
+  the worker's turn ends: fine when the work finishes in one turn, but a worker
+  that stops to wait for you is then cancelled and the issue closes as if done —
+  read its report before trusting `task_succeeded`. `--turn-end off` keeps it
+  alive until the deadline or your `cancel`, for multi-turn work you will talk
+  to; forget the cancel and it holds its slot. For a peer that sends no report,
+  `session await-idle` is the completion edge.
 - `--text` is at most 1000 characters; long design goes in the issue body (4000).
   Quote it with `<<'EOF'` when it contains backticks.
-- Issue ids go to `issue show/close` in full: pipe them from output.
+- Pipe issue ids from output into `issue show` / `close`; they take the full id.
 
 **What `--text` must say**, because the worker starts without your context:
 
-1. rebase onto current main first (a worker's branch is cut once and goes stale);
+1. rebase onto the current trunk first (a worker's branch is cut once and goes
+   stale);
 2. what to build, and the files or paths you already read;
-3. **question the issue's framing before adopting a proposal.** Proposals are the
-   filer's view of the problem, written before anyone measured; the worker may
-   take another route, and says so in its report;
-4. verify live where a Go test cannot reach (argv, keys, clicks): the dummy
-   harness, in the spelling the help text prints;
+3. **question the issue's framing before adopting a proposal.** Another route is
+   allowed; say so in the report and say why;
+4. verify live where a unit test cannot reach (argv, keystrokes, clicks), in the
+   exact spelling the help prints;
 5. fill missing tests in the same change: a positive control beside each refusal,
-   a negative control when cheap;
-6. `make test` exit 0; commit; report the sha to your own `chat.<short-id>`;
-   **do not land** — landing is the supervisor's.
+   a negative control when it is cheap;
+6. run the full test target to a zero exit; commit; report the sha to your
+   `chat.<short-id>`; **do not land** — landing belongs to the supervisor.
 
 ## 3. Supervise
 
-Wait for the report (agentboard). Do not arm `await-idle` for a worker you asked
-to report back, and do not poll. If a mid-turn message arrives from the operator,
-answer it before the next tool call.
+Wait for the worker's report on the agentboard. Do not arm `await-idle` for a
+worker you asked to report back, and do not poll its screen. A message from the
+operator arriving meanwhile is answered before the next tool call.
 
-## 4. Verify, then land
+## 4. Verify before it lands
 
-On the report, in a scratch worktree (never the worker's):
+The report is the worker's claim. In a scratch worktree, never the worker's:
 
-1. Rebase the branch onto current `main`; read the whole diff — including wire,
-   authority and server files, the docs, the embedded skill and its two mirrors.
-2. `make test` (about 8–10 minutes; run it in the background and wait for it).
-   `scripts/land.py` does NOT run it.
-3. A refusal or guard the change adds: **disable it and confirm the new cases
-   go red**, then restore. A guard that cannot fail is not a guard.
-4. `scripts/land.py` from the scratch worktree, environment not stripped. It
-   pushes, fast-forwards main and builds.
-5. `harness-cli cancel <worker>`: an idle finished worker is not ended by
-   itself, and the issue stays `running` until it is.
-6. Remove the scratch worktree and branch (check it is clean and an ancestor of
-   main first), and fast-forward your own session worktree.
+1. Rebase the branch onto the current trunk and read the whole diff — wire,
+   authority and server files, docs, embedded skills and their mirrors included.
+2. Run the full test target yourself; a landing script's quick checks are not it.
+3. **A refusal or guard the change adds: disable it and confirm the new cases go
+   red**, then restore. A guard that cannot fail is not a guard.
+4. Land by the repository's policy.
+5. `cancel` the worker. A finished, idle worker does not end itself, and the
+   issue stays `running` until its task does.
+6. Remove the scratch worktree and branch (check first that it is clean and an
+   ancestor of the trunk, in a separate command from the removal).
 
-## 5. Report the restart need by the landed paths
+## Traps
 
-Not by commit count and not from land.py's hint: classify the paths.
-
-- `webui/` and wasm: reload the browser. Never a server restart.
-- `cli/` (minus `cli/cliopts/`), `tui/`: the client binaries only (`make clients`).
-- Helpers (`harness-transcript`, `harness-stream-adapter`, `sandbox-connect-proxy`):
-  resolved per request; `make helpers`, no runner restart.
-- A wire (`.bgn`) change: **server first, then runners**.
-- Name the daemon. A runner restart kills the agents on it; a deliberate server
-  restart holds and re-adopts live tasks. The operator restarts both.
-
-## Traps seen
-
-- A close reason is the run's end, not the work's: check the report and the diff.
-- A silent success is a finding. If a request is narrowed, clamped or dropped
-  without a word, file it; do not document it as the spec.
-- "The CLI has it" is not coverage — the operator works in the TUI. A feature
-  that reaches only one of the three UIs needs a stated reason in the diff.
+- A close reason is how the run ended, not the work: check the report and the
+  diff.
+- A request narrowed, clamped or dropped without a word is a finding: file it
+  rather than document it as the specification.
+- "The command line has it" is not coverage when the operator works in a UI:
+  a feature reaching one of several operator surfaces needs a stated reason.
 - A worker's own measurement is its claim until you re-run what matters.
+- Landing is the supervisor's step. A worker that lands has skipped the
+  verification above.

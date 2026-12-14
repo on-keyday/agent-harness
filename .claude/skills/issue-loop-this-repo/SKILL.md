@@ -1,0 +1,57 @@
+---
+name: issue-loop-this-repo
+description: Use with issue-driven-development when the issue loop runs in THIS repository — the verification and landing steps that are specific here (the full test target, scripts/land.py, the negative control through verify_authz), how to decide which daemon needs a restart after a landing, and the three-UI rule. Repo-local — it names files other repositories do not have.
+---
+
+# The issue loop, in this repository
+
+`issue-driven-development` (embedded, shipped to every repo) is the loop. This
+file is only what differs here.
+
+## Verify and land (its §4)
+
+- **Full test target:** `make test`, about 8–10 minutes. Run it in the
+  background and wait for the exit line; `scripts/land.py` does NOT run it (its
+  checks take 30–60 s). Do it for anything larger than a docs change.
+- **Rebase first.** A worker's branch is cut once from the trunk of that day.
+  Rebase it onto the current `main` in a scratch worktree before reading the diff.
+- **Negative control for an authorization refusal:** `scripts/verify_authz`
+  (`make authz-test AUTHZ_SECTIONS=bound-caps,identity`; part of `make test`).
+  Disable the refusal, confirm the new cases go red and the controls stay green,
+  restore. `run_current.py` buffers its output until the end, so toggling the
+  code mid-run by watching the log does not work.
+- **Land with `scripts/land.py`** from the scratch worktree, environment not
+  stripped. It checks, runs the wire-skew check, pushes, fast-forwards `main`
+  and runs `make build`. Never cherry-pick onto the remote.
+- A **child of a parent session** reports ready instead of landing.
+- Stage by explicit path only. Commit messages end with the co-author line the
+  session was given. The repository is public: no local hostnames, addresses or
+  private paths in committed files; `(operator, date)` provenance is fine, quotes
+  are not.
+- Keep your own session worktree fast-forwarded to `main` after each landing
+  (`git merge --ff-only main` when it is not ahead). Do not wait to be asked.
+
+## What needs a restart (its report)
+
+Classify by the landed paths; the hint `land.py` prints counts commits and says
+"restart" for a code move inside a daemon package.
+
+- `webui/` and the wasm bridge: reload the browser. Never a server restart (the
+  live server serves the directory from disk).
+- `cli/` (minus `cli/cliopts/`) and `tui/`: client binaries only — `make clients`.
+- The per-request helpers (`harness-transcript`, `harness-stream-adapter`,
+  `sandbox-connect-proxy`): `make helpers`; no runner restart.
+- A `.bgn` (wire) change: **server first, then the runners.**
+- The operator restarts daemons. Name which one: a runner restart kills the agents
+  on it; a deliberate server restart holds and re-adopts live tasks.
+
+## What `--text` adds here
+
+- Use the dummy harness (`scripts/dummy-harness.sh`) for the live check; its
+  `scripts/.venv` bootstrap is allowed to run, say that it did.
+- The operator uses the TUI daily and the CLI rarely. "The CLI has it" is not
+  coverage: a feature needs a TUI and a WebUI surface, or a reason in the diff
+  that is functional impossibility (`surface-parity-checklist`, items 1–39).
+- Embedded skills have one source in `runner/agentskills/`, byte-identical copies
+  under `.claude/skills/` and `.agents/skills/`; `make test` enforces it, and
+  fails a backticked repository path in an embedded skill.
