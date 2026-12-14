@@ -44,7 +44,7 @@ OUT:
 | W0 | Local file stays authoritative; add push / pull / `ls --server` / `rm --server` and rename; apply reads the local file only | operator (proposal 0, 2026-12-14) |
 | W1 | The collision rules: push refuses when the rev it last pulled or pushed differs from the server's, `--force` overwrites; pull refuses when a local block of that name exists with different content, `--force` replaces, `--as OTHER` imports under another name; `rename OLD NEW` locally and `rename --server` (refused when NEW exists); a refusal names the other side's task count and last update | operator (proposal 0, 2026-12-14) |
 | W2 | **Unit and name (issue question 1)**: one copy per workspace, keyed by its `[workspace NAME]` name. The stored text is that workspace's block exactly as `workspace show NAME` prints it | proposed, not operator-decided |
-| W3 | **Whose (issue question 2)**: one namespace per server, shared by every principal that holds the bit. Two new grantable bits, `workspace_view` (list, show, pull) and `workspace_edit` (push, rm, rename); neither is in a task's default grant, the operator holds both through `all`. No task scope | proposed, not operator-decided — **open question for the operator**: who may read and write |
+| W3 | **Whose (issue question 2)**: one namespace per server, shared by every principal that holds the bit. Two new grantable bits, `workspace_view` (list, show, pull) and `workspace_edit` (push, rm, rename); neither is in a task's default grant, the operator holds both through `all`. No task scope | operator (2026-12-14) |
 | W4 | **Persistence (issue question 3)**: `<data-dir>/workspaces.json`, rewritten whole and atomically, outside the WAL — the schedules / issues pattern. No `--data-dir`: memory only, with a logged warning. A file that does not parse stops the server from starting | proposed, not operator-decided |
 | W5 | **Collision (issue question 4)**: a server-wide revision counter. Every push and every server rename takes the next value; the server checks the rev a push expects under its lock, so two PCs cannot both pass | proposed, not operator-decided |
 | W6 | The client records the rev it last pulled or pushed as a `server-rev` key in `[workspace NAME]` | proposed, not operator-decided |
@@ -87,7 +87,8 @@ filtering task blocks by the reader's scope would make a pull write a partial
 workspace and the next push delete the blocks the reader could not see. The bit
 is the whole gate, and granting it is the operator saying the holder may see
 those ids. This is the "who may read and write" question the issue reserved for
-the operator, and it is answered here only as a proposal.
+the operator; the operator approved this answer on 2026-12-14, after the
+implementation had landed with it.
 
 Not operator-only: in this repository only the power to re-grant authority
 (`caps set` and its surfaces) is reserved to the operator, so both bits are
