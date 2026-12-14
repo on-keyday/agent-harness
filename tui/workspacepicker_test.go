@@ -3,9 +3,11 @@ package tui
 import (
 	"encoding/hex"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/on-keyday/agent-harness/cli/workspace"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
@@ -402,5 +404,98 @@ func TestWorkspacePickerCountsUnkeptRunning(t *testing.T) {
 	}
 	if tasks, _ := m.Result(); len(tasks[0].Forwards) != 1 {
 		t.Errorf("the running forward was added to the row: %q", tasks[0].Forwards)
+	}
+}
+
+// `p` edits the focused row's resume-prompt through the same one-line input
+// `f` uses, starting from the file's value; Enter on the editor applies it and
+// Enter on the picker writes it. Driven through the key handler, so the
+// binding and the batched-rune path are exercised, not only the model.
+func TestWorkspacePickerResumePromptKeysWriteTheFile(t *testing.T) {
+	a, path := newWorkspaceApp(t, reloadSample+"resume-prompt = old note\n")
+	a.workspaceSaveName = "dev"
+	a.finishWorkspaceSave(nil)
+	if !a.workspacePicker.IsOpen() {
+		t.Fatal("the picker did not open")
+	}
+	a.inWorkspacePicker(runes("p"))
+	if !a.workspacePicker.IsEditing() || a.workspacePicker.input.Value() != "old note" {
+		t.Fatalf("p did not open the editor on the file's value: editing=%v value=%q",
+			a.workspacePicker.IsEditing(), a.workspacePicker.input.Value())
+	}
+	a.workspacePicker.input.SetValue("")
+	a.inWorkspacePicker(runes("check git status, then continue"))
+	a.inWorkspacePicker(tea.KeyMsg{Type: tea.KeyEnter})
+	if a.workspacePicker.IsEditing() {
+		t.Fatalf("Enter did not apply the edit: %s", resultText(a))
+	}
+	if !strings.Contains(a.workspacePicker.View(), "prompt: check git status") {
+		t.Errorf("the row does not show its prompt:\n%s", a.workspacePicker.View())
+	}
+	a.inWorkspacePicker(tea.KeyMsg{Type: tea.KeyEnter})
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "resume-prompt = check git status, then continue\n") {
+		t.Errorf("the file does not carry the edited prompt:\n%s", got)
+	}
+
+	// Empty removes the key.
+	a.workspaceSaveName = "dev"
+	a.finishWorkspaceSave(nil)
+	a.inWorkspacePicker(runes("p"))
+	a.workspacePicker.input.SetValue("   ")
+	a.inWorkspacePicker(tea.KeyMsg{Type: tea.KeyEnter})
+	a.inWorkspacePicker(tea.KeyMsg{Type: tea.KeyEnter})
+	got, _ = os.ReadFile(path)
+	if strings.Contains(string(got), "resume-prompt") {
+		t.Errorf("an emptied prompt was kept:\n%s", got)
+	}
+}
+
+// A value the file parser would refuse is refused in the editor, which stays
+// open with the row unchanged — the picker cannot write what the next start
+// would fail to parse. Control characters never get this far (the input
+// sanitizes them on entry); what does is a value inside the rune CharLimit and
+// over the byte cap.
+func TestWorkspacePickerResumePromptRefusesWhatTheParserWould(t *testing.T) {
+	var m WorkspacePickerModel
+	existing := &workspace.Workspace{Name: "mine", Tasks: []workspace.Task{
+		{ID: wsTaskA, Resume: workspace.ResumeContinue, ResumePrompt: "keep"},
+	}}
+	m.Open("mine", nil, nil, existing, nil, "", false, "", false)
+	m.BeginPromptEdit()
+	m.input.SetValue(strings.Repeat("あ", protocol.PromptMax/3+1))
+	if len(m.input.Value()) <= protocol.PromptMax {
+		t.Fatalf("fixture: the input holds %d bytes, not over the cap", len(m.input.Value()))
+	}
+	if err := m.CommitEdit(); err == nil || !strings.Contains(err.Error(), "byte cap") {
+		t.Errorf("an over-cap value: err = %v", err)
+	}
+	if !m.IsEditing() {
+		t.Error("a refused edit must stay open")
+	}
+	m.CancelEdit()
+	if tasks, _ := m.Result(); tasks[0].ResumePrompt != "keep" {
+		t.Errorf("a refused edit changed the row (%d bytes)", len(tasks[0].ResumePrompt))
+	}
+}
+
+// A fast "pcontinue" arrives as ONE KeyMsg. Once p opens the editor the rest
+// is text for it; read as picker commands, its 'n' would untick every row and
+// its 'u' cycle the runner.
+func TestWorkspacePickerBatchedRunesAfterPAreText(t *testing.T) {
+	a, _ := newWorkspaceApp(t, reloadSample)
+	a.workspaceSaveName = "dev"
+	a.finishWorkspaceSave(nil)
+	a.inWorkspacePicker(runes("pcontinue"))
+	if got := a.workspacePicker.input.Value(); got != "continue" {
+		t.Errorf("input = %q, want the rest of the burst", got)
+	}
+	a.inWorkspacePicker(tea.KeyMsg{Type: tea.KeyEnter})
+	tasks, _ := a.workspacePicker.Result()
+	if len(tasks) != 1 || tasks[0].Runner != workspace.RunnerAssigned || tasks[0].ResumePrompt != "continue" {
+		t.Errorf("tasks = %+v, want the row ticked, runner untouched, prompt set", tasks)
 	}
 }

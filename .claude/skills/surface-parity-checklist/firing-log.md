@@ -5143,3 +5143,30 @@ missed:  none by the walk. Live, each on a dummy harness: CLI, TUI cmdline,
          the classic WebUI dialog and the `next/` records screen in
          Playwright (⤓ .txt pressed, the file plain text), MCP `record_get`
          over stdio (text + tail, and the raw + tail refusal).
+
+### 2026-12-14 — the workspace picker's `p` edits a task's `resume-prompt` (issue 1323a7ab)
+
+1–39 walked after the code, for a new picker key over an existing file key.
+S1–S6 did not fire.
+done:    1 (`workspace save` row: `--resume-prompt` stays `CmdlineSurfaces:
+         CLI`, its SurfaceReason now names the picker's `p`; the TUI
+         SurfaceNote lists resume-prompt), 5 (`tui/workspacepicker.go`
+         `BeginPromptEdit` on the `f` editor's input; `tui/overlays.go` binds
+         `p`; a batched burst after `f`/`p` now goes to the input — it was
+         read as picker commands for `f` already), 19 (the picker row shows
+         `prompt: <24 cols>`), 24 (per path: picker writes and removes it
+         under `Policy`; CLI save first-time blocks only; TUI `--all` keeps
+         it; TUI line refuses the flag), 25 (an empty value is a parse
+         error, so `""` is unambiguously "no key"), 27/28a (the picker's one
+         `workspace.Task` literal in `Result` carries it; `Merge` is the one
+         funnel), 30, 31 (shown on the key's existence), 32
+         (`workspace.ValidateResumePrompt`, no copy), 33 (TUI `workspace save
+         --resume-prompt x` → "flag provided but not defined", seen live),
+         34a (same one-line input as `f`), 35 (`docs/workspace-config.md`;
+         README defers to it), 37 (third 2026-12-14 amendment; N5 marked
+         reversed in place), 39 (that amendment's surfaces table).
+omitted: 6 / 7 / 8 (WebUI: no workspace — no file).
+missed:  none by the walk. Live on a dummy harness, keys sent one per
+         `session send`: `p` → typed → Enter → Enter wrote the line; reopen
+         showed it, Ctrl-U + Enter + Enter removed it; a hand-written value
+         survived an untouched save.

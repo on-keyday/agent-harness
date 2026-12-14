@@ -26,6 +26,11 @@ type workspacePickerRow struct {
 	Resume   workspace.Resume
 	Runner   workspace.Runner
 	Forwards []string
+	// ResumePrompt is the task's `resume-prompt`: the one line an apply passes
+	// as the resumed session's initial prompt. "" = no key. A declared task
+	// starts from the file's value, so Enter on an untouched row writes back
+	// what was there.
+	ResumePrompt string
 	// UnkeptRunning counts a declared task's running, savable forwards that
 	// its block does not declare. Shown, never added: adding one is `w` in the
 	// forwards pane.
@@ -46,7 +51,8 @@ type workspacePickerRow struct {
 //
 // resume / runner are cycled per row rather than typed, for item 34a's reason:
 // both are small closed enums, so a form should offer their states rather than
-// a text box.
+// a text box. forwards and resume-prompt are free text, and both are typed into
+// the same one-line input (f, p).
 type WorkspacePickerModel struct {
 	open bool
 	name string
@@ -66,8 +72,12 @@ type WorkspacePickerModel struct {
 	// from the registry and nothing could add to it — so declaring "-L 3000 next
 	// time" for a task that is not running was expressible only by hand-editing
 	// the file, which is the thing this picker exists to remove.
-	editing bool
-	input   textinput.Model
+	// editField says which of the row's two text values the input edits; both
+	// use the one input so a string value is the same kind of control as its
+	// sibling (item 34a).
+	editing   bool
+	editField workspaceEditField
+	input     textinput.Model
 
 	gridChoice   workspaceGridChoice
 	gridArgs     string
@@ -94,6 +104,14 @@ const (
 	gridKeep workspaceGridChoice = iota // leave the file's grid line as it is
 	gridSet                             // write the selection from this session
 	gridNone                            // remove the grid line
+)
+
+// workspaceEditField is which text value of the focused row the input edits.
+type workspaceEditField int
+
+const (
+	editForwards     workspaceEditField = iota // `f`: the row's forward lines, comma-separated
+	editResumePrompt                           // `p`: the row's resume-prompt
 )
 
 // maxResumableRows bounds the finished-task tail. Live sessions and declared
@@ -191,6 +209,7 @@ func (m *WorkspacePickerModel) Open(name string, live, resumable []protocol.Task
 				}
 			}
 			row.Resume, row.Runner = d.Resume, d.Runner
+			row.ResumePrompt = d.ResumePrompt
 			if row.Resume == "" {
 				row.Resume = workspace.ResumeNo
 			}
@@ -392,7 +411,8 @@ func (m *WorkspacePickerModel) gwRowLabel() string {
 	return "ssh-gateway: none"
 }
 
-// IsEditing reports whether the forward input has the keyboard.
+// IsEditing reports whether the row editor (forwards or resume-prompt) has the
+// keyboard.
 func (m *WorkspacePickerModel) IsEditing() bool { return m.editing }
 
 // BeginEdit opens the forward editor on the focused row, pre-filled with what
@@ -402,9 +422,7 @@ func (m *WorkspacePickerModel) BeginEdit() {
 	if len(m.rows) == 0 {
 		return
 	}
-	if m.input.Prompt == "" {
-		m.input = textinput.New()
-	}
+	m.openInput(editForwards)
 	// Width is 64, so a placeholder longer than that is cut mid-word — the old
 	// one spelled the long form out and lost its own "(empty = none)" to the
 	// truncation. Two examples fit and say more: a bare port is accepted, and
@@ -412,10 +430,43 @@ func (m *WorkspacePickerModel) BeginEdit() {
 	// returns, which names both forms.
 	m.input.Placeholder = "-L 3000, -L [bind:]lport:rhost:rport, -R …  (empty = none)"
 	m.input.CharLimit = 1024
-	m.input.Width = 64
 	m.input.SetValue(strings.Join(m.rows[m.cur].Forwards, ", "))
 	m.input.CursorEnd()
+}
+
+// BeginPromptEdit opens the resume-prompt editor on the focused row, pre-filled
+// with the row's current value, the same way BeginEdit does for forwards.
+//
+// A row whose task runs a `bash` / `cmd` profile is NOT warned about. The client
+// holds no fact to warn on: whether a profile has a `{prompt}` slot is its argv
+// template, which lives on the runner and is not on the wire, and the profile's
+// NAME is not that property — a profile is configurable, and guessing from a
+// name is what workspacePromptRefused's recorded-refusal rule exists to avoid.
+// What happens instead is bounded and already reported: the first resume is
+// refused (no text reaches a shell), the task shows Failed once, and the next
+// apply resumes it plainly with a line saying so. The placeholder names the
+// two stock profiles so the cost is not a surprise.
+func (m *WorkspacePickerModel) BeginPromptEdit() {
+	if len(m.rows) == 0 {
+		return
+	}
+	m.openInput(editResumePrompt)
+	m.input.Placeholder = "one line sent on resume  (empty = none; bash/cmd refuse it)"
+	// CharLimit counts runes and PromptMax bytes; ValidateResumePrompt is the
+	// byte check, so this only stops a paste from running away.
+	m.input.CharLimit = protocol.PromptMax
+	m.input.SetValue(m.rows[m.cur].ResumePrompt)
+	m.input.CursorEnd()
+}
+
+// openInput readies the shared one-line input for field.
+func (m *WorkspacePickerModel) openInput(field workspaceEditField) {
+	if m.input.Prompt == "" {
+		m.input = textinput.New()
+	}
+	m.input.Width = 64
 	m.input.Focus()
+	m.editField = field
 	m.editing = true
 }
 
@@ -425,14 +476,29 @@ func (m *WorkspacePickerModel) CancelEdit() {
 	m.input.Blur()
 }
 
-// CommitEdit parses the typed line and replaces the focused row's forwards.
-// Every value goes through the same parser `harness-cli forward` uses, so the
-// picker cannot write a spec the command line would reject.
+// CommitEdit applies the typed line to the focused row. A forward line goes
+// through the same parser `harness-cli forward` uses, and a resume-prompt
+// through the same check the file parser and `--resume-prompt` use, so the
+// picker cannot write a value the command line or the next start would reject.
+// A refused value leaves the editor open and the row unchanged.
 func (m *WorkspacePickerModel) CommitEdit() error {
 	if !m.editing {
 		return nil
 	}
 	raw := strings.TrimSpace(m.input.Value())
+	if m.editField == editResumePrompt {
+		// Empty removes the key. The value is stored trimmed because the file
+		// parser trims it: what the row shows is what the next load reads.
+		if raw != "" {
+			if err := workspace.ValidateResumePrompt(raw); err != nil {
+				return err
+			}
+		}
+		m.rows[m.cur].ResumePrompt = raw
+		m.editing = false
+		m.input.Blur()
+		return nil
+	}
 	var out []string
 	if raw != "" {
 		for _, part := range strings.Split(raw, ",") {
@@ -479,16 +545,17 @@ func (m *WorkspacePickerModel) Result() ([]workspace.Task, map[string]bool) {
 			continue
 		}
 		tasks = append(tasks, workspace.Task{
-			ID: r.IDHex, Resume: r.Resume, Runner: r.Runner, Forwards: r.Forwards,
+			ID: r.IDHex, Resume: r.Resume, Runner: r.Runner, ResumePrompt: r.ResumePrompt, Forwards: r.Forwards,
 		})
 	}
 	return tasks, observed
 }
 
 // Decisions is what this picker states to Merge: every listed row was looked
-// at, an unticked one is dropped, and a ticked one's resume / runner are the
-// values on screen — the operator cycled them here, so they are not the
-// hand-edits a save must preserve.
+// at, an unticked one is dropped, and a ticked one's resume / runner /
+// resume-prompt are the values on screen — the row started from the file and
+// the operator changed them here, so they are not hand-edits a save must
+// preserve.
 func (m *WorkspacePickerModel) Decisions() workspace.MergeDecisions {
 	d := workspace.MergeDecisions{Observed: map[string]bool{}, Drop: map[string]bool{}, Policy: map[string]bool{}}
 	for _, r := range m.rows {
@@ -586,6 +653,11 @@ func (m *WorkspacePickerModel) View() string {
 		if r.UnkeptRunning > 0 {
 			fwd += fmt.Sprintf("  +%d running, not kept", r.UnkeptRunning)
 		}
+		// Shown when the key exists, never on its value; absence prints
+		// nothing because there is no key, not because the key is empty.
+		if r.ResumePrompt != "" {
+			fwd += "  prompt: " + runewidth.Truncate(r.ResumePrompt, 24, "…")
+		}
 		line := fmt.Sprintf("%s%s %-52s  resume:%-8s runner:%-8s%s",
 			cursor, mark, r.Label, r.Resume, r.Runner, fwd)
 		if idx == m.cur {
@@ -603,11 +675,15 @@ func (m *WorkspacePickerModel) View() string {
 			m.resumableTotal-maxResumableRows, maxResumableRows)))
 	}
 	if m.editing {
-		b.WriteString("\n" + m.rows[m.cur].IDHex[:8] + " forwards: " + m.input.View() + "\n")
+		what := " forwards: "
+		if m.editField == editResumePrompt {
+			what = " resume-prompt: "
+		}
+		b.WriteString("\n" + m.rows[m.cur].IDHex[:8] + what + m.input.View() + "\n")
 		b.WriteString(FooterStyle.Render("enter apply · esc cancel"))
 		return box.Render(b.String())
 	}
 	b.WriteString("\n" + FooterStyle.Render(
-		"↑↓/jk move · space include · r resume · u runner · f forwards · g grid · a/n all/none · enter save · esc cancel"))
+		"↑↓/jk move · space include · r resume · u runner · f forwards · p resume-prompt · g grid · a/n all/none · enter save · esc cancel"))
 	return box.Render(b.String())
 }

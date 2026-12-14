@@ -1303,7 +1303,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"workspace", "save"},
 		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_ListPortForwards},
-		SurfaceNotes: map[Surface][]string{TUI: {"pick which tasks, their resume/runner, their forwards and the grid (--all: no picker)"}},
+		SurfaceNotes: map[Surface][]string{TUI: {"pick which tasks, their resume/runner/resume-prompt, their forwards and the grid (--all: no picker)"}},
 		Notes: []string{
 			"records every task the registry reports a forward for; --task narrows it to one.",
 			"It MERGES: it ADDS forwards not yet declared and never removes one (drop one with",
@@ -1344,7 +1344,7 @@ var Verbs = []VerbSpec{
 				SurfaceReason: "written through the TUI's picker rather than a flag",
 				Help:          "assigned | any — for a task block being written for the FIRST time"},
 			{Name: "resume-prompt", Type: FlagString, Default: "", Field: "ResumePrompt", CmdlineSurfaces: CLI,
-				SurfaceReason: "the TUI picker has no text column; a TUI save keeps an existing resume-prompt and a new one is set here or by hand",
+				SurfaceReason: "written per task in the TUI's picker (p), like --resume and --runner: the TUI line names no task for a typed value to land on",
 				Help:          "one line of text an apply passes as the resumed task's initial prompt — for a task block being written for the FIRST time (bash/cmd tasks refuse it, fail once, then come back without it)"},
 			{Name: "repo", Type: FlagString, Default: "", Field: "Repo", CmdlineSurfaces: CLI,
 				SurfaceReason: "the TUI already knows its repo from the session",

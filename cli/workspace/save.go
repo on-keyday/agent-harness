@@ -18,7 +18,7 @@ package workspace
 // callers decide different things. The picker states, per listed row, whether
 // the task stays and what its policy is; the CLI save and `save --all` state
 // nothing and only report what is running. So: a Drop block is removed, a
-// Policy block takes observed's resume/runner, an Observed block has its
+// Policy block takes observed's resume/runner/resume-prompt, an Observed block has its
 // `forward` lines replaced by observed's, and every other block keeps its own
 // lines and gains observed's forwards it does not already declare (by
 // ForwardIdentity). A save with no decisions therefore never removes a
@@ -62,10 +62,12 @@ func Merge(existing, observed *Workspace, d MergeDecisions) *Workspace {
 		merged.Forwards = append([]string(nil), old.Forwards...)
 		seen := observed.TaskByID(old.ID)
 		if d.Policy[old.ID] && seen != nil {
-			merged.Resume, merged.Runner = seen.Resume, seen.Runner
-			// ResumePrompt is deliberately NOT taken: no picker row carries
-			// one, so copying it would reset a hand-written note to "" on
-			// every picker save — the incident this function exists for.
+			// The picker's row starts from the file's resume-prompt and `p`
+			// edits it, so the observed value IS the operator's statement —
+			// "" included, which removes the key. A caller that states no
+			// Policy (the CLI save, --all) never reaches here, so a
+			// hand-written note survives those.
+			merged.Resume, merged.Runner, merged.ResumePrompt = seen.Resume, seen.Runner, seen.ResumePrompt
 		}
 		switch {
 		case d.Observed[old.ID]:
@@ -96,5 +98,5 @@ func Merge(existing, observed *Workspace, d MergeDecisions) *Workspace {
 type MergeDecisions struct {
 	Observed map[string]bool // forward lines replaced by observed's
 	Drop     map[string]bool // block removed
-	Policy   map[string]bool // resume / runner taken from observed
+	Policy   map[string]bool // resume / runner / resume-prompt taken from observed
 }

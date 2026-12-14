@@ -971,7 +971,7 @@ workspace exists to remove.
 | N2 | The key is opt-in: absent means the resume carries no prompt, exactly as before | proposed, not operator-decided |
 | N3 | An apply that resumes a task (`resume` is not `no`) passes the text as `cli.SessionOpts.Prompt`, the field `session new --resume ID --prompt TEXT` sets. The runner puts it into the profile's `{prompt}` argv token | proposed, not operator-decided (the mechanism is the one the operator named) |
 | N4 | When the task's recorded end message has the `prompt_unsupported` code, the next resume of it carries no prompt, and the result line says the task came back without the note and why. See "What the refusal looks like to the client" | proposed, not operator-decided |
-| N5 | `workspace save` keeps an existing `resume-prompt` on every block that remains (`Merge` never takes it from the observed side); `workspace save --resume-prompt TEXT` sets it on a block written for the first time; the TUI picker has no text column | proposed, not operator-decided |
+| N5 | `workspace save` keeps an existing `resume-prompt` on every block that remains (`Merge` never takes it from the observed side); `workspace save --resume-prompt TEXT` sets it on a block written for the first time; the TUI picker has no text column. *(First and last clauses reversed for the picker by the third 2026-12-14 amendment: `p` edits it and `Merge` takes it under `Policy`.)* | proposed, not operator-decided |
 
 Recommended note text, as an example of what to put in the key:
 
@@ -1029,8 +1029,8 @@ lose the note; no such path exists today.
 | TUI apply (start, reconnect, `workspace apply`) | passes the key as the resume's initial prompt; the result line says `with its resume-prompt`, or `resumed without its resume-prompt` after a `prompt_unsupported` refusal |
 | `harness-cli workspace save` | `--resume-prompt TEXT`, first-time blocks only, like `--resume` / `--runner` |
 | `harness-cli workspace show`, TUI `workspace show` | print the key (they render the same block a save writes) |
-| TUI `workspace save` (picker) | keeps an existing key; no way to type one, because the picker has no text column |
-| TUI cmdline `workspace save` | one `VerbSpec` row; the flag is declared `CmdlineSurfaces: CLI` for the picker's reason |
+| TUI `workspace save` (picker) | keeps an existing key; no way to type one, because the picker has no text column. *(Superseded: `p` edits it — third 2026-12-14 amendment.)* |
+| TUI cmdline `workspace save` | one `VerbSpec` row; the flag is declared `CmdlineSurfaces: CLI` for the picker's reason. *(Still CLI-only; the reason is restated in the third 2026-12-14 amendment.)* |
 | WebUI / wasm | omitted — no file, same reason as the rest of this spec |
 | server / runner / `.bgn` | n/a — no wire change; the open path already carries a prompt |
 
@@ -1040,7 +1040,8 @@ lose the note; no such path exists today.
   round-trips through `Render` and `Set`; empty, over-long, tab / escape /
   newline values and the key on a workspace block are parse errors.
 - `Merge` keeps an existing `resume-prompt` under no decisions, `Observed` and
-  `Policy`, and the written file still holds it.
+  `Policy`, and the written file still holds it. *(`Policy` now takes the
+  observed value — third 2026-12-14 amendment.)*
 - The request an apply builds for a task carries the text as
   `SessionOpts.Prompt`, and a block with no key sends none.
 - A task whose `ErrorMessage` has the `prompt_unsupported` code is resumed with
@@ -1079,3 +1080,47 @@ are functions now rather than methods.
 
 The WebUI is still omitted. For push and pull the reason above holds (no
 file); for the server-only verbs it is a scope cut recorded there (W10).
+
+## Amendment (2026-12-14, third) — the picker edits `resume-prompt`
+
+### Problem
+
+N5 left the TUI picker unable to write a `resume-prompt`: it kept an existing
+one and offered no way to type a new one, so setting the note that makes a
+resumed agent act without a person typing "continue" meant the CLI or an
+editor (issue 1323a7ab). "No text column" was a cost cut, not an
+impossibility: the same picker's `f` already edits a task's forwards in a
+one-line input.
+
+### Decisions
+
+| # | Decision | Decided by |
+| --- | --- | --- |
+| P0 | Add a picker key that edits the focused task's `resume-prompt` in the same one-line input as `f`; empty removes the key; update the flag's `SurfaceReason` and the docs; decide the TUI command line by the verb table's rule | operator (issue 1323a7ab, proposal 0, 2026-12-14) |
+| P1 | The key is `p` (free in the picker; `f` / `p` = forwards / prompt) | this spec |
+| P2 | The value is checked by `workspace.ValidateResumePrompt`, the check the file parser and `--resume-prompt` run; a refused value keeps the editor open and the row unchanged. Stored trimmed, because the parser trims | this spec |
+| P3 | **Reverses N5's "`Merge` never takes it from the observed side"** for `Policy`: a ticked picker row's `resume-prompt` is written, `""` removing the key. The fact that moved it: N5's reason was that no picker row carried a prompt, so taking it would reset a hand-written note on every save; the row now starts from the file's value, so an untouched row writes back what was there. The CLI save and `--all` state no `Policy`, so they still keep it | this spec |
+| P4 | No warning on a `bash` / `cmd` task. The client holds no fact to warn on: whether a profile has a `{prompt}` slot is its argv template, held by the runner and not on the wire, and a profile's name is not that property (the safety rule above rejects a name list for the same reason). The cost is the bounded, already-reported N4 sequence; the input's placeholder names the two stock profiles | this spec |
+| P5 | `--resume-prompt` stays off the TUI command line. The rule "a verb typable on a UI has a screen there" is met by the picker, which is where the TUI writes per-task values; the TUI's `workspace save` line names no task (`--task` is CLI-only), so a typed value would have no row to land on — the reason `--resume` and `--runner` are CLI-only | this spec |
+| P6 | A batched rune burst after `f` / `p` ("pcontinue" typed fast arrives as one key message) is text for the opened input, not picker commands. This was already wrong for `f` | this spec |
+
+### Surfaces
+
+| surface | verdict |
+| --- | --- |
+| TUI workspace picker | `p` edits; the row shows `prompt: <first 24 columns>` when the key exists, nothing when it does not; footer names `p` |
+| TUI command line `workspace save` | unchanged: `--resume-prompt` is `CmdlineSurfaces: CLI` (P5) |
+| `harness-cli workspace save` | unchanged: first-time blocks only; never overwrites |
+| WebUI / wasm | omitted — no file |
+| server / runner / `.bgn` | n/a |
+
+### Tests
+
+- Driven through the picker's key handler: `p` opens on the file's value, an
+  edit and two Enters write it to the file, and an emptied value removes the key.
+- A value within the input's rune limit and over the byte cap is refused, the
+  editor stays open, and the row keeps its value.
+- `pcontinue` as one key message sets the input to `continue` and changes no
+  row.
+- `Merge` under `Policy` takes the observed prompt, `""` included; under no
+  decisions and `Observed` it keeps the file's.

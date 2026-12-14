@@ -894,12 +894,12 @@ func (a *App) inSubmitPopup(msg tea.KeyMsg) tea.Cmd {
 }
 
 // Workspace-save picker: j/k move, space includes a task, r/u/g/s cycle its
-// resume / runner / grid / gateway choices, f edits its forward lines, a/n
-// tick all or none, enter writes, esc cancels.
+// resume / runner / grid / gateway choices, f edits its forward lines, p its
+// resume-prompt, a/n tick all or none, enter writes, esc cancels.
 func (a *App) inWorkspacePicker(msg tea.KeyMsg) tea.Cmd {
-	// The forward editor owns every key while it is up, or typing "-L
-	// 3000:…" would be read as move/include/cycle commands. Only Enter
-	// and Esc are claimed back.
+	// The row editor (forwards or resume-prompt) owns every key while it is
+	// up, or typing "-L 3000:…" or a sentence would be read as
+	// move/include/cycle commands. Only Enter and Esc are claimed back.
 	if a.workspacePicker.IsEditing() {
 		switch msg.Type {
 		case tea.KeyEsc:
@@ -933,7 +933,12 @@ func (a *App) inWorkspacePicker(msg tea.KeyMsg) tea.Cmd {
 		// Per rune, not msg.String(): fast key-repeat batches a "jjj"
 		// burst into ONE KeyMsg, and comparing the string would make it
 		// an unknown key rather than three moves.
-		for _, r := range msg.Runes {
+		for i, r := range msg.Runes {
+			// f / p open the row editor; the rest of a batched burst
+			// ("pcontinue" typed fast) is text for it, not commands.
+			if a.workspacePicker.IsEditing() {
+				return a.workspacePicker.UpdateInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: msg.Runes[i:]})
+			}
 			switch r {
 			case 'j':
 				a.workspacePicker.Move(1)
@@ -951,6 +956,8 @@ func (a *App) inWorkspacePicker(msg tea.KeyMsg) tea.Cmd {
 				a.workspacePicker.CycleGateway()
 			case 'f':
 				a.workspacePicker.BeginEdit()
+			case 'p':
+				a.workspacePicker.BeginPromptEdit()
 			case 'a':
 				a.workspacePicker.SetAll(true)
 			case 'n':

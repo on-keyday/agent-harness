@@ -361,10 +361,11 @@ func TestMergeAddOnlySkipsAnIdenticalForward(t *testing.T) {
 	}
 }
 
-// A save must keep a hand-written resume-prompt on a block that remains — the
-// same incident as resume/runner (a save reset hand-set per-task values). The
-// picker states Policy for its rows, and its rows carry no prompt, so taking
-// Policy must not take the prompt.
+// A save that states no policy for a block must keep its hand-written
+// resume-prompt — the same incident as resume/runner (a save reset hand-set
+// per-task values). The picker states Policy, and its row carries the prompt
+// (seeded from the file, edited with `p`), so under Policy the observed value
+// is taken, "" included: that is how the picker removes the key.
 func TestMergeKeepsResumePrompt(t *testing.T) {
 	const id = "3f2a9c00000000000000000000000001"
 	existing, err := Parse(strings.NewReader("[workspace w]\n\n[workspace w task " + id + "]\nresume = continue\nrunner = assigned\nresume-prompt = keep me\n"))
@@ -376,7 +377,6 @@ func TestMergeKeepsResumePrompt(t *testing.T) {
 	for name, d := range map[string]MergeDecisions{
 		"no decisions": {},
 		"observed":     {Observed: map[string]bool{id: true}},
-		"policy":       {Policy: map[string]bool{id: true}},
 	} {
 		got := Merge(ex, observed, d)
 		if got.Tasks[0].ResumePrompt != "keep me" {
@@ -387,6 +387,14 @@ func TestMergeKeepsResumePrompt(t *testing.T) {
 		if !strings.Contains(string(f.Render()), "resume-prompt = keep me\n") {
 			t.Errorf("%s: the saved file lost it:\n%s", name, f.Render())
 		}
+	}
+	policy := MergeDecisions{Policy: map[string]bool{id: true}}
+	edited := &Workspace{Name: "w", Tasks: []Task{{ID: id, Resume: ResumeFresh, Runner: RunnerAny, ResumePrompt: "new"}}}
+	if got := Merge(ex, edited, policy); got.Tasks[0].ResumePrompt != "new" {
+		t.Errorf("policy: the picker's edited prompt was not taken: %+v", got.Tasks[0])
+	}
+	if got := Merge(ex, observed, policy); got.Tasks[0].ResumePrompt != "" {
+		t.Errorf("policy: a picker row cleared to empty kept the old prompt: %+v", got.Tasks[0])
 	}
 	// A task seen for the first time takes the observed prompt (CLI --resume-prompt).
 	fresh := &Workspace{Name: "w", Tasks: []Task{{ID: "7b1e000000000000000000000000000f", ResumePrompt: "new note"}}}

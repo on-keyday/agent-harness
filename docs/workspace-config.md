@@ -122,8 +122,10 @@ has a forward. Space includes or excludes a task, `r` cycles
 its `resume` (no / continue / fresh), `u` its `runner` (assigned / any), `f`
 edits that task's `forward` lines (comma-separated, parsed by the same parser
 `harness-cli forward` uses, so the picker cannot write a spec the command line
-would reject), `g` cycles the `grid` line (keep / this session's selection /
-none), `a`/`n` tick all or none, Enter writes and Esc cancels.
+would reject), `p` edits that task's `resume-prompt` in the same one-line input
+(checked as the file parser checks it; empty removes the key), `g` cycles the
+`grid` line (keep / this session's selection / none), `s` the `ssh-gateway`
+line the same way, `a`/`n` tick all or none, Enter writes and Esc cancels.
 
 The grid is chosen HERE rather than read from whether the grid is open, because
 it cannot be: the grid is a full-screen overlay that intercepts every key, so
@@ -136,14 +138,14 @@ running — `workspace save <name> --all` takes every live session without askin
 for when pressing Enter is the only thing the picker would do.
 
 A save **merges**: task blocks it did not list are left alone. The picker writes
-what it shows — a `resume` / `runner` you cycled is written, and an unticked row
-drops its block — and it starts from what the file already says, forwards
-included: a declared forward that is not running is still on its row, and a
+what it shows — a `resume` / `runner` you cycled and a `resume-prompt` you edited
+are written, and an unticked row drops its block — and it starts from what the
+file already says, forwards and `resume-prompt` included: a declared forward that is not running is still on its row, and a
 running one the block does not declare shows as `+N running, not kept` (`w` in
 the forwards pane adds it). If the workspace changed on disk while the picker
 was open, Enter refuses and writes nothing; reopen `workspace save`. The CLI
 save and `--all` decide nothing per task: they never drop a block and never
-overwrite an existing block's `resume` / `runner`.
+overwrite an existing block's `resume` / `runner` / `resume-prompt`.
 
 Both save paths read the server-side forward registry and write every forward
 whose client endpoint is an OS socket, skipping the in-process ones with a
@@ -188,8 +190,14 @@ the resume carries no prompt. The text only ever travels through the profile's
 no `{prompt}` (`bash`, `cmd`) refuses the open: that task shows `Failed` once
 (`err="prompt_unsupported: …"`), and the apply that follows resumes it without the
 text, so it comes back — one extra resume and one visible failure per time it is
-brought back. A save keeps an existing `resume-prompt`; `workspace save --resume-prompt`
-sets it on a block written for the first time (the TUI picker has no text column).
+brought back. The TUI picker's `p` sets, changes or (empty) removes it per task,
+and does not warn on a `bash` / `cmd` task: whether a profile has a `{prompt}`
+slot is its argv template, which only the runner holds, so the one fact to warn
+on is the refusal above, and it is already reported. `harness-cli workspace save
+--resume-prompt` sets it on a block written for the first time and otherwise
+keeps the existing one; the TUI command line has no such flag — it names no task
+for the value to land on, so the picker is where it is written, as with
+`--resume` / `--runner`.
 
 ## Another PC: keep a copy on the server
 
