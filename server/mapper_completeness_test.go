@@ -172,6 +172,8 @@ func populatedTaskEntry(now time.Time) TaskEntry {
 		AuthoritySource: protocol.AuthoritySource_Cascade,
 		AuthorityActor:  protocol.TaskID{Id: [16]byte{0x3f}},
 		AuthorityAt:     now.Add(-time.Second),
+		ParentChangedBy: protocol.TaskID{Id: [16]byte{0x5a}},
+		ParentChangedAt: now.Add(-time.Second),
 		RunMode:         protocol.RunMode_Background,
 		Cond:            RunConditions{Deadline: time.Hour, TurnEnd: protocol.TurnEndSignal_Quiet, Quiet: time.Minute, Blocked: time.Minute, QueueTimeout: time.Minute},
 		DeadlineAt:      now.Add(time.Hour).UnixNano(),
@@ -194,6 +196,11 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// Live-session telemetry: not part of the entry→wire copy. The list
 		// handler fills these from the session registry after toTaskInfo.
 		"LastOutputAt": "filled by the list handler from live session state, not from TaskEntry",
+		// The byte holding parent_changed_by_hidden (a list-time redaction, set
+		// by the list handler like authority_actor_hidden) and its reserved
+		// bits: nothing on the entry to copy. The name is the generated one;
+		// a regeneration that renames it fails this test, which is the cue.
+		"tmp9295": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",

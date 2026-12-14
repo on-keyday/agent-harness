@@ -2583,7 +2583,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "OPERATOR ONLY: re-point a LIVE task's parent link — the edge subtree scopes walk. --none detaches it to the operator root; --swap inverts it with its current parent. Caps and scope are untouched",
+    "description": "re-point a LIVE task's parent link — the edge subtree scopes walk. --none detaches it to the operator root; --swap inverts it with its current parent. Caps and scope are untouched. The operator may move any task; a task needs reparent and may move only a strict descendant of its own (in that bit's scope), under itself or another descendant of its own — never to the root. The move is recorded (reparent= in ls)",
     "inputSchema": {
       "properties": {
         "none": {

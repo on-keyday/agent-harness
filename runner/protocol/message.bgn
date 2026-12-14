@@ -1401,7 +1401,8 @@ enum RunnerLink:
 # AuthoritySource is who last wrote a task's authority — its caps, its scope,
 # or the parent link its subtree scopes are measured from. Carried on TaskInfo
 # so a task wider than its parent can say why: a grant the operator wrote, a
-# parent narrowed after it, a moved parent link. 0 is a record from before
+# parent narrowed after it. (A moved parent link is no longer a source: who
+# moved it is parent_changed_by.) 0 is a record from before
 # this field existed.
 enum AuthoritySource:
     :u8
@@ -1644,6 +1645,19 @@ format TaskInfo:
     # one-hop parent row, which carries no stored field.
     if wait_reason == WaitReason.lacks_root:
         wait_selector :RunnerSelector
+    # Appended: who last moved this task's parent link (set_parent, plain or
+    # swap; both tasks of a swap), and when. parent_changed_at is unix nanos on
+    # the SERVER clock, 0 = never moved; parent_changed_age_ms is now minus it,
+    # computed on the server as authority_age_ms is, and meaningless when the
+    # time is 0. The actor is zero for an operator, and for a caller that
+    # cannot see it (parent_changed_by_hidden says which). Kept apart from
+    # authority_*: moving a parent link grants nothing, so it must not
+    # overwrite the record of who granted the caps.
+    parent_changed_at :u64
+    parent_changed_age_ms :u64
+    parent_changed_by :TaskID
+    parent_changed_by_hidden :u1
+    reserved_parent_changed :u7
 
 format ListResult:
     # Server-initiated send-stream id; client reads ListResultBody bytes
@@ -4171,6 +4185,9 @@ enum SetParentStatus:
     # swap == 1 with a non-zero parent_id. Rejected rather than ignored: a
     # typed option either takes effect or errors.
     swap_takes_no_parent = "swap_takes_no_parent"
+    # not_operator is no longer answered: set_parent is gated by the reparent
+    # bit, and a caller without it is refused before the handler runs. The
+    # ordinal stays so an older server's answer still decodes.
     not_operator         = "not_operator"
     internal_error       = "internal_error"
 
@@ -5595,6 +5612,15 @@ enum Capability:
     # other two issue bits (the visibility rank, or this bit's own scope over
     # the filer). It files, edits, decides nothing. Default-off, appended.
     issue_view = 0x4000000000, "issue_view"
+    # reparent moves a task's parent link (set_parent, plain or swap). A TASK
+    # may do it only inside its own subtree: the target a strict descendant in
+    # this bit's scope, the new parent the task itself or one of its
+    # descendants, so the set of tasks the task reaches is the same before and
+    # after. (What kept set_parent operator-only was the self-amplification of
+    # a bit that could adopt a task from outside; it needs a target or a new
+    # parent outside the subtree.) The operator holds it through `all`.
+    # Default-off, appended.
+    reparent = 0x8000000000, "reparent"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -5606,14 +5632,14 @@ enum Capability:
     # nor, at 0xffffffff, action_admin; nor, at 0x1ffffffff, host_log; nor, at
     # 0x3ffffffff, worktree_mode; nor, at 0x7ffffffff, issue_edit and
     # issue_decide; nor, at 0x1fffffffff, runner_view; nor, at 0x3fffffffff,
-    # issue_view).
+    # issue_view; nor, at 0x7fffffffff, reparent).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x7fffffffff, "all"
+    all            = 0xffffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,

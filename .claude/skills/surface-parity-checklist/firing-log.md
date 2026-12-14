@@ -5047,3 +5047,25 @@ missed:  none by the walk. Item 15 fired: `record_persist` and `worktree_mode`
          by a test, not the list: nine more rows made the TUI decision form
          taller than 24 lines (nothing in 1–39 asks whether a form still fits;
          34a asks only for the kind of control) — the form now scrolls.
+
+### 2026-12-14 — `reparent` bit: a task moves a descendant inside its own subtree; the mover is recorded
+
+1–39 walked after the code; the reversal of "operator-only" and every decision are
+in the task-reparent spec's Amendment. S1–S6 did not fire.
+done:    1 (`caps set-parent` row: help text and notes name the bit and the
+         bound), 7 (dispatch unchanged), 11 (`reparent=<actor> (<age>)`, only
+         for a moved task), 12 and 14 (four `parent_changed_*` JSON fields, the
+         row struct is shared with `session ls`), 15 (`CapDescription`, tier
+         mid), 17 (TUI popup `reparent:` line), 20 and 21 (WebUI old row, new
+         sheet), 23 (wasm `reparent` label), 24 (plain / swap / operator / task
+         paths each written down), 28 (WAL `parent_changed_by` / `_at`; a record
+         without them replays as never moved), 31 (printed only when moved:
+         absence, not a measurement), 33 (an out-of-reach target or parent is
+         refused, never clamped), 36 (supervising-workers, embedded source and
+         both mirrors), 37 (Amendment), 39 (the spec's Surfaces rows 24 and 35
+         marked reversed).
+omitted: 13 (`whoami` states the caller's authority, not its link history),
+         16 (TUI table has no creator column either), TUI `ParentChanged` age
+         does not tick between snapshots, unlike `authority_age_ms` (the next
+         snapshot refreshes it).
+missed:  none by the walk.

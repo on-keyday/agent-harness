@@ -286,13 +286,75 @@ func (p Principal) RequireRekey(idHex string) (Permit[Rekey], bool) {
 	return permitFor[Rekey](idHex, 0), true
 }
 
-// RequireOperator is an operator-only kind's check (SetParent): operator
-// identity is the one ungrantable predicate, established at the handshake.
-func (p Principal) RequireOperator() (Permit[OperatorOnly], bool) {
-	if !p.IsOperator() {
-		return Permit[OperatorOnly]{}, false
+// strictDescendantInReparentScope is the target half of a task's reparent:
+// targetHex is a STRICT descendant of the caller (never itself or an ancestor,
+// which would let it act through that task's tree position) and inside the
+// reparent bit's scope. Descendants are read from the live creator index.
+func (p Principal) strictDescendantInReparentScope(targetHex string) (self string, descendants map[string]bool, ok bool) {
+	central, found := authority.CentralCap(protocol.TaskControlKind_SetParent)
+	if !found {
+		panic("gate: SetParent has no central capability")
 	}
-	return Permit[OperatorOnly]{anyTarget: true, ok: true}, true
+	self = p.actorHex()
+	if self == "" || self == targetHex || !p.InScope(central, targetHex) {
+		return "", nil, false
+	}
+	descendants = map[string]bool{}
+	authority.DescendantsOf(p.f.Children(), self, descendants)
+	if !descendants[targetHex] {
+		return "", nil, false
+	}
+	return self, descendants, true
+}
+
+// RequireReparent is set_parent's reach for a move of targetHex under
+// newParentHex ("" = the operator root). The operator may move any task
+// anywhere. A task may move only a strict descendant of itself inside the
+// reparent bit's scope, and only under itself or one of its descendants: both
+// ends then lie in its own subtree, so the set of tasks it reaches is the same
+// before and after. A caller that could name a target or a parent outside
+// that subtree could adopt a task from elsewhere and gain its whole subtree,
+// which is why the bit was operator-only until it carried this bound.
+// Out of reach answers the kind's not_found / parent_not_found, as an id
+// outside any scope does.
+func (p Principal) RequireReparent(targetHex, newParentHex string) (Permit[Reparent], bool) {
+	if p.IsOperator() {
+		return Permit[Reparent]{anyTarget: true, ok: true}, true
+	}
+	self, descendants, ok := p.strictDescendantInReparentScope(targetHex)
+	if !ok || newParentHex == "" || (newParentHex != self && !descendants[newParentHex]) {
+		return Permit[Reparent]{}, false
+	}
+	return permitFor[Reparent](targetHex, 0), true
+}
+
+// RequireReparentSwap is set_parent's reach for inverting targetHex with its
+// current parent: the target takes the parent's own parent and the parent
+// becomes the target's child. For a task the target must be a strict
+// descendant in the bit's scope as for RequireReparent, and its parent a
+// STRICT descendant of the caller too: a parent that is the caller itself
+// would carry the target above the caller, out of its subtree.
+func (p Principal) RequireReparentSwap(targetHex string) (Permit[Reparent], bool) {
+	if p.IsOperator() {
+		return Permit[Reparent]{anyTarget: true, ok: true}, true
+	}
+	self, descendants, ok := p.strictDescendantInReparentScope(targetHex)
+	if !ok {
+		return Permit[Reparent]{}, false
+	}
+	for parent, kids := range p.f.Children() {
+		for _, k := range kids {
+			if k == targetHex {
+				// descendants holds the caller itself too (DescendantsOf
+				// seeds the walk with its root), so strictness is checked here.
+				if parent == self || !descendants[parent] {
+					return Permit[Reparent]{}, false
+				}
+				return permitFor[Reparent](targetHex, 0), true
+			}
+		}
+	}
+	return Permit[Reparent]{}, false
 }
 
 // RequireResumeTarget is a resume's target check (ResumeTargetAllowed): some

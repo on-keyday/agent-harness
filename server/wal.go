@@ -156,12 +156,20 @@ type WALEvent struct {
 	HoldDeadlineNs int64 `json:"hold_deadline_ns,omitempty"`
 	// AuthoritySource / AuthorityActor / AuthorityAt are who last wrote the
 	// task's authority and when (TaskEntry's fields of the same names). Written
-	// on task_created, task_caps_changed and task_parent_changed, each a
+	// on task_created and task_caps_changed (a parent move grants nothing and
+	// writes ParentChangedBy / At instead), each a
 	// snapshot that replay assigns; a legacy record has none of the keys and
 	// replays as unknown.
 	AuthoritySource uint8  `json:"authority_source,omitempty"`
 	AuthorityActor  string `json:"authority_actor,omitempty"`
 	AuthorityAt     int64  `json:"authority_at,omitempty"`
+	// ParentChangedBy / ParentChangedAt are who moved the task's parent link
+	// and when (TaskEntry's fields of the same names), written on
+	// task_parent_changed only, as a snapshot: an absent ParentChangedBy is
+	// the operator, and an absent ParentChangedAt a record from before the
+	// field, replayed as never moved.
+	ParentChangedBy string `json:"parent_changed_by,omitempty"`
+	ParentChangedAt int64  `json:"parent_changed_at,omitempty"`
 	// Pillar A run mode (docs/superpowers/specs/2026-11-13-pillar-a-run-modes-design.md).
 	// task_created / task_resumed: RunMode, the conditions (TurnEnd, *Ms,
 	// Rows, Cols) and QueueDeadlineNs. task_assigned: DeadlineNs.
@@ -271,6 +279,8 @@ type walEventJSON struct {
 	AuthoritySource             uint8              `json:"authority_source,omitempty"`
 	AuthorityActor              string             `json:"authority_actor,omitempty"`
 	AuthorityAt                 int64              `json:"authority_at,omitempty"`
+	ParentChangedBy             string             `json:"parent_changed_by,omitempty"`
+	ParentChangedAt             int64              `json:"parent_changed_at,omitempty"`
 	RunMode                     uint8              `json:"run_mode,omitempty"`
 	TurnEnd                     uint8              `json:"turn_end,omitempty"`
 	DeadlineMs                  int64              `json:"deadline_ms,omitempty"`
@@ -350,6 +360,8 @@ func (e WALEvent) MarshalJSON() ([]byte, error) {
 		AuthoritySource:             e.AuthoritySource,
 		AuthorityActor:              e.AuthorityActor,
 		AuthorityAt:                 e.AuthorityAt,
+		ParentChangedBy:             e.ParentChangedBy,
+		ParentChangedAt:             e.ParentChangedAt,
 		RunMode:                     e.RunMode,
 		TurnEnd:                     e.TurnEnd,
 		DeadlineMs:                  e.DeadlineMs,
@@ -432,6 +444,8 @@ func (e *WALEvent) UnmarshalJSON(b []byte) error {
 	e.AuthoritySource = j.AuthoritySource
 	e.AuthorityActor = j.AuthorityActor
 	e.AuthorityAt = j.AuthorityAt
+	e.ParentChangedBy = j.ParentChangedBy
+	e.ParentChangedAt = j.ParentChangedAt
 	e.RunMode = j.RunMode
 	e.TurnEnd = j.TurnEnd
 	e.DeadlineMs = j.DeadlineMs

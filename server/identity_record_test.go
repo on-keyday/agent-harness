@@ -155,8 +155,8 @@ func TestUnrecordedConnectionIsNotTheOperatorForIdentityKinds(t *testing.T) {
 	sp := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SetParent, RequestId: 2}}
 	sp.SetSetParent(protocol.SetParentRequest{TaskId: vid})
 	h.Handle(conn, encodeTaskControlRequest(t, sp))
-	if r := lastTaskControlResponse(t, conn); r.SetParent() == nil || r.SetParent().Status != protocol.SetParentStatus_NotOperator {
-		t.Errorf("set_parent from no identity: %+v, want not_operator", r)
+	if r := lastTaskControlResponse(t, conn); r.Kind != protocol.TaskControlKind_PermissionDenied {
+		t.Errorf("set_parent from no identity: %+v, want permission_denied", r)
 	}
 
 	tr := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_TaskRename, RequestId: 3}}

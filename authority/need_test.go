@@ -125,7 +125,7 @@ func TestNoBitKinds(t *testing.T) {
 		},
 		NeedRetired:    {protocol.TaskControlKind_RetiredSubmit, protocol.TaskControlKind_RetiredGetTaskLog},
 		NeedNotRequest: {protocol.TaskControlKind_ClientHello, protocol.TaskControlKind_PermissionDenied},
-		NeedIdentity:   {protocol.TaskControlKind_SetCaps, protocol.TaskControlKind_SetParent, protocol.TaskControlKind_TaskRename},
+		NeedIdentity:   {protocol.TaskControlKind_SetCaps, protocol.TaskControlKind_TaskRename},
 	}
 	for class, kinds := range cases {
 		for _, k := range kinds {

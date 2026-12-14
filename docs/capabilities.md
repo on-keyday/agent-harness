@@ -11,7 +11,7 @@ keeping a session's PTY record — switching recording on or keeping a record lo
 deleting one, switching recording off or shortening its retention (`record_delete`),
 reading the agents' own transcripts of a task's working directory (`transcript_read`),
 creating, editing, running and deleting a server-kept cron schedule and unbinding a task from one (`schedule_edit` / `schedule_run`, see [Schedules](schedules.md)), reading server-kept issues and nothing else (`issue_view`), filing, editing and closing them (`issue_edit`) and answering one — which starts a task (`issue_decide`, which also needs `spawn`, or `resume` for `decide --task`, which resumes an ended task; see [Issues](issues.md)), issuing or re-keying a credential task (`credential_issue`, see [Credential tasks](credentials.md)) and
-defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`), choosing a task's worktree mode and skill injection instead of its root's (`worktree_mode`, no scope; `session new` / `schedule new` `--worktree` / `--no-worktree` / `--inject` / `--no-inject`, see [Runner roots](operations.md#runner-roots)), seeing the runners (`runner_view`, no scope; see **Seeing runners** below)) — and a **target scope** bounding WHICH tasks those
+defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`), choosing a task's worktree mode and skill injection instead of its root's (`worktree_mode`, no scope; `session new` / `schedule new` `--worktree` / `--no-worktree` / `--inject` / `--no-inject`, see [Runner roots](operations.md#runner-roots)), seeing the runners (`runner_view`, no scope; see **Seeing runners** below), moving a task's parent link inside the holder's own subtree (`reparent`, see **Moving a parent link** below)) — and a **target scope** bounding WHICH tasks those
 capabilities may be pointed at.
 
 Attaching to a session is three capabilities, not one, because the three
@@ -190,6 +190,35 @@ The design is `docs/superpowers/specs/2026-12-04-runner-view-design.md`.
 The same holds for `issue_view` (2026-12-12): a task granted `all` before it
 existed does not hold it, and reads issues only through `issue_edit` or
 `issue_decide`.
+
+## Moving a parent link
+
+The parent link is the edge `subtree` scopes walk. `caps set-parent` re-points
+it (`--parent <id>`, `--none` for the operator root, `--swap` to invert a task
+with its current parent). The operator may move any task. A task needs
+`reparent` (2026-12-14; a task granted `all` before it existed does not hold
+it) and is bounded to its own subtree:
+
+- the target is a **strict descendant** of the caller, inside `reparent`'s scope
+  (`--scope-for reparent=…`); never the caller or an ancestor;
+- the new parent is the caller itself or any descendant of it; never the root,
+  never a task outside its subtree. Both ends stay inside the subtree, so the
+  tasks the caller reaches are the same afterwards;
+- `--swap` is allowed when the target's current parent is a strict descendant
+  of the caller (a parent that is the caller itself would lift the target out).
+
+A target or parent outside that answers `no such task` / `no such parent task`.
+Nothing is compared between the caps of the new parent and the caller's, and no
+spawn limit is checked (a subtree moved into a full one is left over its
+limit, as for the operator): a new parent the operator widened beyond the
+caller can therefore act, with the caps it already held, on a task that was
+moved under it. It grants nothing and closes no connection. The move is
+recorded on the task apart from the authority record: `ls` prints
+`reparent=<actor> (<age>)` for a task that was moved (`parent_changed_by`,
+`parent_changed_at`, `parent_changed_age_ms` in the JSON forms), and the
+`granter=` is unchanged. A moved worker also changes whose `chat.<id>` it may
+reach without `board_peer`, since that follows the parent link. Design:
+`docs/superpowers/specs/2026-08-14-task-reparent-design.md`, Amendment.
 
 ## Caps requests
 

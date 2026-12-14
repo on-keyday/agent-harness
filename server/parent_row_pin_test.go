@@ -37,6 +37,14 @@ func parentRowClearListReference(info *protocol.TaskInfo) {
 	info.SetTitle(nil)
 	// The selector a lacks_root wait names is where the parent runs (B3).
 	info.SetWaitSelector(protocol.RunnerSelector{})
+	// Who moved the creator's own parent link is another task's stored fact:
+	// left out, like the progress line. (Added with the reparent bit; the
+	// hidden flag stays, as authority_actor_hidden does, and the reserved
+	// bits beside it are never carried.)
+	info.ParentChangedBy = protocol.TaskID{}
+	info.ParentChangedAt = 0
+	info.ParentChangedAgeMs = 0
+	info.SetReservedParentChanged(0)
 }
 
 // populatedParentRow is a TaskInfo with every field and every bit set,
@@ -50,6 +58,7 @@ func populatedParentRow(t *testing.T) protocol.TaskInfo {
 	info.ProgressAgeMs = 1001
 	info.LifecycleAgeMs = 1002
 	info.AuthorityAgeMs = 1003
+	info.ParentChangedAgeMs = 1006
 	info.DeadlineRemainingMs = 1004
 	// What handleList fills after toTaskInfo: schedule binding, descendant
 	// count, wait reason and the live-session reads.
@@ -79,6 +88,8 @@ func populatedParentRow(t *testing.T) protocol.TaskInfo {
 	info.SetRecording(true)
 	info.SetReservedOneshot(true)
 	info.SetReserved(0x3f)
+	info.SetParentChangedByHidden(true)
+	info.SetReservedParentChanged(0x7f)
 
 	assertNoZeroFields(t, info, map[string]string{})
 	for name, on := range map[string]bool{
@@ -107,7 +118,7 @@ func encodeTaskInfo(t *testing.T, info protocol.TaskInfo) []byte {
 // parentRowPinSHA256 is the sha256 of the encoded reference parent row of
 // populatedParentRow. It changes only when the fixture or the TaskInfo
 // encoding changes, never when the redaction is reimplemented.
-const parentRowPinSHA256 = "9f3c1d74d3ed689404f7fcf03cebc7916e70f12e39980c6c8523d30e0697cdfb"
+const parentRowPinSHA256 = "4223d8b204bdd4acbd5fb1c44c9194f039ec2021d956be35eceb9769854a0095"
 
 // TestParentRowMatchesClearListReference: the parent row the list handler
 // emits is the reference's, byte for byte, on a row with everything set.
@@ -166,6 +177,7 @@ var parentRowLeftOut = map[string]bool{
 	"AgentProfileLen": true, "AgentProfile": true, "ExtraArgs": true, "AssignedTo": true,
 	"ProgressLen": true, "Progress": true, "ProgressAt": true, "ProgressAgeMs": true,
 	"TitleLen": true, "Title": true,
+	"ParentChangedAt": true, "ParentChangedAgeMs": true, "ParentChangedBy": true,
 }
 
 func TestParentRowLeavesOutExactlyTheListedFields(t *testing.T) {

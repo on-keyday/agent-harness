@@ -29,8 +29,9 @@ type SetParentResult struct {
 }
 
 // SetParentWith re-points a live task's parent link over an already-connected
-// client. Operator-only, enforced server-side by the caller having no
-// principal task. Long-lived embedders (TUI/WebUI) call this form.
+// client. The operator may move any task; a task needs the reparent bit and
+// is bounded to its own subtree (server/gate RequireReparent). Long-lived
+// embedders (TUI/WebUI) call this form.
 func SetParentWith(ctx context.Context, c taskControlClient, opts SetParentOpts) (SetParentResult, error) {
 	if opts.Swap && opts.ParentID != "" {
 		return SetParentResult{}, fmt.Errorf("set-parent: --swap picks the task's CURRENT parent; it cannot be combined with --parent")
@@ -118,8 +119,9 @@ func setParentStatusError(s protocol.SetParentStatus) error {
 	case protocol.SetParentStatus_SwapTakesNoParent:
 		return fmt.Errorf("swap takes no parent id: --swap picks the task's current parent")
 	case protocol.SetParentStatus_NotOperator:
-		return fmt.Errorf("operator only: the parent link can be re-pointed from an " +
-			"operator connection, not from inside a task")
+		// No longer answered (a task without reparent is refused as a
+		// permission denial before the handler); the ordinal is kept.
+		return fmt.Errorf("not permitted to re-point the parent link")
 	default:
 		return fmt.Errorf("set-parent failed: %v", s)
 	}

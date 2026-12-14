@@ -263,6 +263,11 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	// exec's stdin is the same power as reading its stdout — so the bit is
 	// known before the registry lookup. Visibility and scope are in the handler.
 	protocol.TaskControlKind_OpenExecTap: protocol.Capability_ExecTap,
+	// set_parent: the bit is the central gate's; the reach is the handler's
+	// (gate.Principal.RequireReparent): the operator, or a task only inside
+	// its own subtree -- a strict descendant of it in this bit's scope, moved
+	// under itself or one of its descendants.
+	protocol.TaskControlKind_SetParent: protocol.Capability_Reparent,
 }
 
 // CentralCap is the bit the server's central gate checks for kind before
@@ -335,7 +340,7 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	protocol.TaskControlKind_PermissionDenied: NeedNotRequest,
 
 	// The operator, or a task holding resume over a strict descendant of
-	// itself (gate.Principal.RequireRegrant); SetParent is operator-only.
+	// itself (gate.Principal.RequireRegrant).
 	// Caps requests (caps-request spec D8): a task files only its own entries,
 	// as progress_set writes only its own row; the list is filtered to the
 	// caller's own entries and those of the tasks it could caps-set.
@@ -346,7 +351,6 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	// Deciding is a caps set (D9): the operator, or a task that could caps-set
 	// the asker (gate.Principal.RequireRegrant).
 	protocol.TaskControlKind_CapsRequestDecide: NeedIdentity,
-	protocol.TaskControlKind_SetParent:         NeedIdentity,
 	protocol.TaskControlKind_TaskRename:        NeedIdentity,
 }
 

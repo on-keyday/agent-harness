@@ -3179,14 +3179,14 @@ var Verbs = []VerbSpec{
 		Path: []string{"caps", "set-parent"}, CmdlineSurfaces: CLI | TUI | WebUI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_SetParent},
 		WebUIDispatch: WebUIDispatch{Fn: "setParent"},
-		SurfaceNotes:  map[Surface][]string{WebUI: {"re-point the task's parent link (--none: to root; --swap: invert with its current parent); operator-only"}, TUI: {"OPERATOR: re-point a live task's parent, the edge subtree scopes walk; --swap inverts it with its current parent"}},
+		SurfaceNotes:  map[Surface][]string{WebUI: {"re-point the task's parent link (--none: to root; --swap: invert with its current parent); needs reparent (a task: only inside its own subtree), or is the operator's"}, TUI: {"re-point a live task's parent, the edge subtree scopes walk; --swap inverts it with its current parent; needs reparent (a task: only inside its own subtree), or is the operator's"}},
 		ModalSurfaces: []ModalSurface{
 			// A on the tasks pane opens the picker in parent mode.
 			{Surface: TUI, At: "tui/authoritypicker.go:AuthorityPickerModel"},
 			{Surface: WebUI, At: "webui/index.html#parent-apply"},
 		},
 		Notes: []string{
-			"OPERATOR ONLY: re-point a LIVE task's parent link \u2014 the edge subtree scopes walk. --none detaches it to the operator root; --swap inverts it with its current parent. Caps and scope are untouched",
+			"re-point a LIVE task's parent link \u2014 the edge subtree scopes walk. --none detaches it to the operator root; --swap inverts it with its current parent. Caps and scope are untouched. The operator may move any task; a task needs reparent and may move only a strict descendant of its own (in that bit's scope), under itself or another descendant of its own \u2014 never to the root. The move is recorded (reparent= in ls)",
 		},
 		Action: "SetParentAction",
 		Args:   []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},

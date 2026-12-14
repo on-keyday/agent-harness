@@ -189,14 +189,99 @@ func TestRequireRekey(t *testing.T) {
 	}
 }
 
-func TestRequireOperator(t *testing.T) {
-	f, _, c, _, _ := family()
-	if pm, ok := Resolve(f, OperatorIdentity()).RequireOperator(); !ok || !pm.Covers("anything", 0) {
-		t.Error("operator refused, or the permit is bounded")
+func TestRequireReparent(t *testing.T) {
+	f, par, c, g, u := family()
+	all := authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}
+	g2 := f.add(5, c, all) // g's sibling
+	gg := f.add(6, g, all) // c's grandchild
+	op := Resolve(f, OperatorIdentity())
+	for name, tc := range map[string]struct{ target, parent protocol.TaskID }{
+		"anywhere": {u, g}, "to the root": {g, protocol.TaskID{}}, "a stranger under a stranger": {g, u},
+	} {
+		pm, ok := op.RequireReparent(hexOf(tc.target), hexOrNone(tc.parent))
+		if !ok || !pm.Covers(hexOf(tc.target), 0) {
+			t.Errorf("operator, %s: refused or not covering the target", name)
+		}
 	}
-	if _, ok := Resolve(f, TaskIdentity(c, noKey)).RequireOperator(); ok {
-		t.Error("a task admitted")
+	p := Resolve(f, TaskIdentity(c, noKey))
+	// Both ends inside the caller's subtree: admitted, and the permit names
+	// exactly the target.
+	for name, tc := range map[string]struct{ target, parent protocol.TaskID }{
+		"a grandchild up under itself":     {gg, c},
+		"a child under its sibling":        {g, g2},
+		"a child under its own grandchild": {g2, gg},
+		"a grandchild under another child": {gg, g2},
+	} {
+		pm, ok := p.RequireReparent(hexOf(tc.target), hexOf(tc.parent))
+		if !ok || !pm.Covers(hexOf(tc.target), 0) || pm.Covers(hexOf(u), 0) {
+			t.Errorf("%s: refused, or the permit is not for exactly the target", name)
+		}
 	}
+	// A target or a new parent outside the subtree is what the bit may never
+	// reach, whatever the other end is.
+	for name, tc := range map[string]struct{ target, parent protocol.TaskID }{
+		"itself":                     {c, g},
+		"its parent":                 {par, g},
+		"a stranger":                 {u, c},
+		"a descendant to its parent": {g, par},
+		"a descendant to a stranger": {g, u},
+		"a descendant to the root":   {g, protocol.TaskID{}},
+	} {
+		if _, ok := p.RequireReparent(hexOf(tc.target), hexOrNone(tc.parent)); ok {
+			t.Errorf("%s: admitted", name)
+		}
+	}
+	// The bit's scope bounds the target; the new parent is structural, so a
+	// scope that excludes the caller itself still lets it adopt.
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_Reparent, Base: protocol.ScopeBase_Subtree, ExcludeSelf: true}}})
+	if _, ok := p.RequireReparent(hexOf(gg), hexOf(c)); !ok {
+		t.Error("a descendants scope: adopting under the caller itself refused")
+	}
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_Reparent, Base: protocol.ScopeBase_None}}})
+	if _, ok := p.RequireReparent(hexOf(gg), hexOf(c)); ok {
+		t.Error("a descendant outside the reparent scope: admitted")
+	}
+	if _, ok := Resolve(f, Identity{}).RequireReparent(hexOf(gg), hexOf(c)); ok {
+		t.Error("no identity: admitted")
+	}
+}
+
+func TestRequireReparentSwap(t *testing.T) {
+	f, par, c, g, u := family()
+	all := authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}
+	gg := f.add(6, g, all)
+	if _, ok := Resolve(f, OperatorIdentity()).RequireReparentSwap(hexOf(u)); !ok {
+		t.Error("operator refused")
+	}
+	p := Resolve(f, TaskIdentity(c, noKey))
+	// gg's parent g is a strict descendant of c: gg takes g's place under c.
+	if pm, ok := p.RequireReparentSwap(hexOf(gg)); !ok || !pm.Covers(hexOf(gg), 0) {
+		t.Error("a grandchild swapped with its parent: refused")
+	}
+	// g's parent is c itself: the swap would carry g above c, out of its subtree.
+	if _, ok := p.RequireReparentSwap(hexOf(g)); ok {
+		t.Error("a child swapped with the caller itself: admitted")
+	}
+	for name, id := range map[string]protocol.TaskID{"itself": c, "its parent": par, "a stranger": u} {
+		if _, ok := p.RequireReparentSwap(hexOf(id)); ok {
+			t.Errorf("%s: admitted", name)
+		}
+	}
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_Reparent, Base: protocol.ScopeBase_None}}})
+	if _, ok := p.RequireReparentSwap(hexOf(gg)); ok {
+		t.Error("a descendant outside the reparent scope: admitted")
+	}
+}
+
+// hexOrNone is the hex of a task id, "" for the zero id (the operator root).
+func hexOrNone(id protocol.TaskID) string {
+	if id.Id == ([16]byte{}) {
+		return ""
+	}
+	return hexOf(id)
 }
 
 // callOn admits req through a one-route router and returns the Call its

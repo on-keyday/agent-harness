@@ -62,7 +62,7 @@ Every point below is decided. None is left to the implementer.
 | Are the former parent's ancestors touched? | **No.** | Descendants follow the moved node implicitly (their own links are untouched and still point at it). Ancestors are not consulted, walked, or notified. |
 | Is the inversion atomic? | **Yes — a `swap` bit on the request, applied under one `TaskStore` lock.** | The alternative (client-side composition of two `set_parent` calls) costs two round trips, forces every UI to duplicate the ordering logic, needs a snapshot read to resolve the grandparent, and leaves an observable half-applied state on failure. |
 | Does `swap` need a cycle check? | **No** — by construction. | Both links are rewritten before the lock is released, so the two-cycle the two-call sequence would transiently form is never observable. The non-swap path still checks. |
-| Is the caller gated on a capability bit? | **No — operator-only**, same predicate as `set_caps`. | A bit authorising "re-point parents" is self-amplifying: whoever holds it adopts any victim task under itself and gains that victim's entire subtree, and `intersectCaps` can never claw it back. Operator identity (no principal task, established at the PSK gate in `server/psk.go`) is the only ungrantable predicate the server has. |
+| Is the caller gated on a capability bit? | **No — operator-only**, same predicate as `set_caps`. **REPLACED 2026-12-14: see the Amendment at the end; a task holding `reparent` may move a task inside its own subtree.** | A bit authorising "re-point parents" is self-amplifying: whoever holds it adopts any victim task under itself and gains that victim's entire subtree, and `intersectCaps` can never claw it back. Operator identity (no principal task, established at the PSK gate in `server/psk.go`) is the only ungrantable predicate the server has. |
 | Does the response report the moved descendants? | **No.** Three task ids only. | No descendant record is written — they follow implicitly. A `+N descendant(s) moved` suffix would name a fan-out that did not happen, which is the failure mode checklist item 29 exists to prevent. |
 | CLI placement | **`harness-cli caps set-parent`**, inside the existing `caps` verb family. | `caps` is already the operator-only authority family (`cmd/harness-cli/main.go:191`, dispatching on `args[0] == "set"`). The parent link is an authority-topology edge; grouping it there keeps every operator-only mutator under one verb. |
 
@@ -74,7 +74,8 @@ The complete schema change, in one place. All additions to
 ### `TaskControlKind` — one new member
 
 ```
-    set_parent      # operator-only: re-point a live task's parent link, or
+    set_parent      # (operator-only when written; REPLACED 2026-12-14 by the
+                    # reparent bit, see the Amendment) re-point a live task's parent link, or
                     # swap it with its current parent. Gated on the caller
                     # having NO principal task, not on a capability bit — same
                     # self-amplification argument as set_caps: a task able to
@@ -155,7 +156,7 @@ written, so reporting them would name a fan-out that did not occur.
 
 New file `server/set_parent_handler.go`, mirroring `server/set_caps_handler.go`.
 
-**Gate.** `h.lookupPrincipal(cid).Id != ([16]byte{})` → `not_operator`. As in
+**Gate.** *(Replaced 2026-12-14: see the Amendment. The text below is the gate as first written.)* `h.lookupPrincipal(cid).Id != ([16]byte{})` → `not_operator`. As in
 `set_caps`, `not_operator` is a real answer rather than a not-found: it says
 something about the caller and nothing about the target, so it is not an
 existence oracle.
@@ -337,7 +338,7 @@ verified the field reaches each one, not because a line was added.
     variant, no spawn-time form). A spawn's parent is still fixed by the creating
     connection's principal and is not settable on `submit` / `interactive` /
     `session new` — deliberately, since letting a spawner *name* a parent is the
-    self-amplification hole the operator-only gate closes.
+    self-amplification hole the operator-only gate closed, and that the Amendment's bound (a target and a parent both inside the caller's own subtree) closes for a task.
 25. **Presence** — done, and the answer is that no presence bit is needed;
     the reasoning is recorded in the Decisions table and in the schema comment
     rather than left implicit.
@@ -376,10 +377,9 @@ verified the field reaches each one, not because a line was added.
 34. **`README.md`** — done. The "Capabilities and scope" section gains the
     parent-link paragraph (what subtree is computed from, and that the operator
     can re-point it), and the TUI cmdline verb list gains `set-parent`.
-35. **Agent-facing skill texts** — n/a. `set_parent` is operator-only; an agent
-    can never call it, so `runner/agentskills/*/SKILL.md` gains nothing and the
-    `.claude/` + `.agents/` mirrors stay as they are. The repo-dev skills are
-    untouched.
+35. **Agent-facing skill texts** — n/a as first written (`set_parent` was
+    operator-only). **Reversed 2026-12-14:** an agent holding `reparent` can call
+    it, so `supervising-workers` gains it (Amendment, Surfaces).
 36. **The feature's spec** — done. This document. The task-scoped caps spec
     (`docs/superpowers/specs/2026-08-13-task-scoped-caps-design.md`) describes
     the subtree walk over an immutable creator link; it gains an Amendment
@@ -434,3 +434,61 @@ and the mutually-exclusive rejection.
   entire reason this feature exists instead of "delete and recreate".
 - **Connection teardown on reparent.** Decided against; `caps set` remains the
   verb that reaches in-flight work.
+
+## Amendment — 2026-12-14: a task may reparent inside its own subtree
+
+**Replaces** the Decisions row "Is the caller gated on a capability bit? No —
+operator-only" and the places that restate it (the `set_parent` comment in the
+wire schema, the Gate paragraph, Operator surfaces items 24 and 35), each marked
+above. Everything else in this document stands.
+
+**What moved it.** The row's reason was self-amplification: a bit that lets its
+holder adopt a task from elsewhere under itself gives it that task's whole
+subtree. That needs a target or a new parent OUTSIDE the holder's own subtree.
+A move whose target and new parent both lie inside the caller's subtree leaves
+the set of tasks the caller reaches exactly as it was, so the reason does not
+reach it. A precedent for a task-held bit bounded this way already exists:
+`gate.Principal.RequireRegrant` (`caps set`, `session rename`) lets a task act
+only on a strict descendant inside its resume scope.
+
+**Decided by the operator (2026-12-14), in this order of the conversation:**
+
+| Question | Decision | Why |
+|---|---|---|
+| Gate | A new capability bit `reparent = 0x8000000000`, the 40th; `all` widens to `0xffffffffff`. Default-off, delegated only if the operator puts it in a task's `delegate`. The operator holds it through `all`. A task granted `all` before it existed does not hold it. Central gate: `authority.centralCap[set_parent]`. | The same shape as every other task-held verb; a caller without it is answered `permission_denied` before the handler runs. |
+| Target | A STRICT descendant of the caller (never itself or an ancestor) inside the bit's scope (`--scope-for reparent=…`). | The scope bounds which descendants may be moved, as it bounds which a `cancel` may reach. |
+| New parent | The caller itself, or any descendant of it. Never "all-zero" (the root), never a task outside. | Both ends in the caller's subtree. A rule limited to the caller's direct children was proposed and dropped: it also excluded the caller itself, which blocked the case of a root pulling a grandchild up under itself, and it did not narrow what an adopting task gains. The scope does not bound the new parent: a `descendants` scope still lets the caller adopt under itself. |
+| Swap | The target is a strict descendant in scope AND its current parent is a STRICT descendant of the caller. | A parent that is the caller itself would carry the target above the caller, out of its subtree. |
+| Do the new parent's caps have to fit inside the caller's? | **No, not checked.** | A new parent X gains reach over the moved subtree with the caps X already holds. If the operator widened X beyond the caller (say X holds `file_write`, the caller does not), the caller can ask X to write into a task it moved under X. The caller could already ask X to do that to tasks X creates; what is new is that it reaches a task that existed before. The exposure is small and needs X's cooperation, and a check would refuse the ordinary case of an operator widening one worker. Recorded here so it is a known property, not an oversight. If it becomes a problem, the check is a per-(bit, task) comparison using the reach difference `authority.WhatIf` already computes for a reparent. |
+| Spawn limits | **No check beyond today's.** Spawn limits D4 and D5 apply as they do to the operator: counts follow the current links and a subtree moved into a full one is left over its limit, and a task keeps its own `spawn_depth`. | The caller's own subtree, and so every limit on the caller and its ancestors, is the same size before and after. Only limits on individual descendants shift, which D4 already accepts. `child.spawn_depth ≤ parent.spawn_depth − 1` is a rule at creation (D5, D13), not an invariant a reparent could break. |
+| Credential tasks | **No exception.** | A credential in the caller's subtree is already one the caller may re-key (`RequireRekey`); moving it under a descendant W lets W re-key it only if W holds `credential_issue`, which the caller could already have granted W. Its caps were bounded by its issuer's when issued (`credential_issue` is attenuated like spawn). The case that needs an operator, a credential outside the caller's subtree, is outside this bit. |
+| Who moved it | Two new fields on the task: who last moved its parent link and when (`TaskEntry.ParentChangedBy`, `ParentChangedAt`), on `TaskInfo` as `parent_changed_by`, `parent_changed_at`, `parent_changed_age_ms`, `parent_changed_by_hidden`, appended after `wait_selector`. Written on both tasks of a swap. An operator's move records a zero actor with the time. A task that was never moved carries a zero time and shows nothing. In the WAL: `parent_changed_by` and `parent_changed_at` on `task_parent_changed`. | Kept apart from the authority record on purpose. Moving a parent link grants nothing, so `AuthoritySource` stays the granter of the caps (the earlier `reparent` value was removed from it for that reason, `08ac8fee`). The actor is withheld from a reader who cannot see it, as `authority_actor` is. |
+| Answers | `not_found` for a target out of the caller's reach, `parent_not_found` for a new parent out of it (a nonexistent one, one outside the subtree, and the root, alike), so neither is an existence oracle. `not_operator` is no longer answered; the ordinal stays. | |
+
+**Unchanged.** No caps or scope write, no connection teardown, no descendant
+list in the response, the cycle check, and the swap's single lock.
+
+**The scenario the unchecked row accepts.** R holds `spawn, resume, cancel,
+exec_view, exec_cowrite, reparent` and not `file_write`. R spawned W1 and T. The
+operator widens W1 with `caps set W1 --caps …,file_write` for W1's own subtree.
+R then runs `caps set-parent T --parent W1`; W1 can now write into T's worktree.
+
+**Surfaces.** The verb stays `caps set-parent`; its help names the bit and the
+bound. `caps` catalog: the new bit's `CapDescription`, tier mid (`capAuditTable`)
+and a default scope kind. WebUI and TUI list the bit from the catalog. `ls`
+shows `reparent=<actor> (<age>)` when the task was moved, in the human rows, the
+JSON, the TUI detail popup, the WebUI task sheet and the wasm snapshot; the
+parent-hop row leaves it out (a stored field of another task). The agent-facing
+`supervising-workers` skill gains the verb and its bound (mirrored under
+`.claude/` and `.agents/`), and `docs/capabilities.md` the bit.
+
+**Rollout.** `TaskInfo` grew at its end and `Capability` gained a bit; no
+handshake format changed. Restart the server first, then the clients.
+
+**Tests.** `RequireReparent` and `RequireReparentSwap` (every admitted and
+refused pair above, the scope, no identity); the handler answers for a task
+caller (admitted, target out of reach, parent out of reach, the root refused,
+swap with the caller as parent refused); the WAL round trip of the mover and a
+record from before it; `ParentChangedBy` hidden from a reader who cannot see it;
+the parent row leaves the new fields out; and the completeness tests that name
+every bit (`capability_test`, the audit table, `scope_percap_completeness`).

@@ -2620,6 +2620,14 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 				taskInfos[i].SetAuthorityActorHidden(true)
 			}
 		}
+		// Who moved the parent link, by the same rule. The parent-hop row
+		// carries none of it, so it has nothing to hide.
+		if a := t.ParentChangedBy; a.Id != ([16]byte{}) && t.ID != redactedHex {
+			if aHex := hex.EncodeToString(a.Id[:]); !v.Has(aHex) && aHex != parentHex {
+				taskInfos[i].ParentChangedBy = protocol.TaskID{}
+				taskInfos[i].SetParentChangedByHidden(true)
+			}
+		}
 		// The selector a lacks_root names is a stored field: the parent-hop
 		// row gets the zero one.
 		waitSel := t.Selector
@@ -2936,6 +2944,13 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 		// Server clock, as progress_age_ms: a client never subtracts.
 		info.AuthorityAgeMs = progressAgeMs(t.AuthorityAt.UnixNano())
 	}
+	// Who last moved the parent link and when (set_parent), apart from the
+	// authority record above: a move grants nothing.
+	info.ParentChangedBy = t.ParentChangedBy
+	if !t.ParentChangedAt.IsZero() {
+		info.ParentChangedAt = uint64(t.ParentChangedAt.UnixNano())
+		info.ParentChangedAgeMs = progressAgeMs(t.ParentChangedAt.UnixNano())
+	}
 	// Credential tasks (credential-tasks D7, D20); zero on any other kind.
 	info.CredentialExpiresAt = unixNano(t.ExpiresAt)
 	info.CredentialLastUsedAt = unixNano(t.LastUsedAt)
@@ -2993,6 +3008,10 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 	row.SetIsAttached(full.IsAttached())
 	row.SetLiveTerminal(full.LiveTerminal())
 	row.SetAuthorityActorHidden(full.AuthorityActorHidden())
+	// The flag byte it shares with the hidden-actor bit, so the byte is kept;
+	// the move itself (who, when) is another task's stored field and is left
+	// out, like the progress line.
+	row.SetParentChangedByHidden(full.ParentChangedByHidden())
 	row.SetCancelledByHidden(full.CancelledByHidden())
 	row.SetRecording(full.Recording())
 	row.SetReservedOneshot(full.ReservedOneshot())

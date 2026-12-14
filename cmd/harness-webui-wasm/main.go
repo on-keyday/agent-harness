@@ -2009,6 +2009,8 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// Rendered in Go, as every surface's: the page formats
 					// nothing about provenance itself.
 					"authority": cli.AuthorityLabel(t),
+					// Who moved the parent link, "" when never moved.
+					"reparent": cli.ParentChangedLabel(t),
 					// Raw prefill fields beside the labels: the re-grant
 					// dialog seeds its chips/radios/checklist from these —
 					// back-parsing label forms like "all,-spawn" would mean

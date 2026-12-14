@@ -186,6 +186,8 @@ func TestWALEventJSONRoundTripCopiesEveryField(t *testing.T) {
 		AuthoritySource:             uint8(protocol.AuthoritySource_Cascade),
 		AuthorityActor:              "00112233445566778899aabbccddeeff",
 		AuthorityAt:                 1234567892,
+		ParentChangedBy:             "ffeeddccbbaa99887766554433221101",
+		ParentChangedAt:             1234567897,
 		DelegateCaps:                uint64(protocol.Capability_FileRead),
 		DelegateScopeBase:           uint8(protocol.ScopeBase_None),
 		DelegateScopeVisBase:        uint8(protocol.ScopeBase_Global),

@@ -664,6 +664,19 @@ and the scope forms (`--json` for the machine-readable form).
   narrowing closes the worker's open attaches and transfers, as the operator's
   does. Preview it first with `harness-cli caps what-if <worker-id> --caps …`,
   which applies the same rule. Your own bound stays the operator's to widen.
+- **Move your own workers in your tree: `harness-cli caps set-parent <worker-id>
+  --parent <id>` (or `--swap`).** Needs `reparent`. The worker must be a strict
+  descendant of yours inside that bit's scope, and the new parent is yourself or
+  another descendant of yours — never the root, never a task outside your tree,
+  and `--swap` only when the worker's current parent is a descendant of yours,
+  not you. Anything else answers *no such task* / *no such parent task*. Both
+  ends stay in your tree, so what you reach does not change; it grants nothing
+  and closes no connection. The move is recorded: `ls` shows `reparent=<actor>
+  (<age>)` on a moved task, apart from `granter=`. It changes whose `chat.<id>`
+  the worker may reach without `board_peer` (its creator's), so tell it. The
+  new parent can then act on the moved task with the caps it already holds,
+  which may be more than yours if the operator widened it: move a task only
+  under a parent you would let touch it. No spawn limit is checked.
 - **Your workers' caps requests are yours to answer too.** A worker's
   `permission denied` lands on the caps-request list as the weakest bit that
   would have let it through, and a worker may ask with `caps request --caps …
@@ -716,7 +729,7 @@ Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_
 `exec_control`, `exec_resize`, `exec_run`, `exec_tap`, `file_read`, `file_write`,
 `forward_local`, `forward_remote`, `forward_link`, `forward_tap`, `notify`, `prune`,
 `runner_admin`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
-`record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view` — plus the aliases `none` / `all`. `harness-cli caps`
+`record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view`, `reparent` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
 `runner_view` shows the runners — `ls`'s RUNNERS, their `watch` events and
 `conns` rows, an ambiguous spawn's candidates — and has no scope; a global

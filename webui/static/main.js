@@ -8662,6 +8662,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // Who last granted that authority, last in the authority group as on an
       // ls row (cli.AuthorityLabel, rendered in Go; `unknown` included).
       if (t.authority) metaText += `  granter=${t.authority}`;
+      // Who moved the parent link (cli.ParentChangedLabel); absent when never moved.
+      if (t.reparent) metaText += `  reparent=${t.reparent}`;
       // A held task's remaining window. Present only when there IS a hold —
       // a task with none has nothing to describe here, unlike the observer
       // counts below, whose zeros are measurements. Counted down from the raw

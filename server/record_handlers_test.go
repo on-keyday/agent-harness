@@ -243,7 +243,7 @@ func TestRecordSwitchGates(t *testing.T) {
 func TestExcludeSelfProtectsOwnRecord(t *testing.T) {
 	f := newRecFixture(t)
 	// The target becomes the caller's child, so a subtree covers it.
-	if _, ok := f.h.Tasks.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), f.target, hexToTaskID(t, f.caller)); !ok {
+	if _, ok := f.h.Tasks.SetParent(gate.TestPermit[gate.Reparent]("", 0), f.target, hexToTaskID(t, f.caller), protocol.TaskID{}); !ok {
 		t.Fatal("SetParent failed")
 	}
 	f.grant(t, protocol.Capability_RecordDelete|protocol.Capability_ExecView, authority.Scope{

@@ -56,11 +56,19 @@ type TaskEntry struct {
 	SpawnDepth     protocol.SpawnLimit
 	MaxDescendants protocol.SpawnLimit
 	// AuthoritySource, AuthorityActor and AuthorityAt are who last wrote this
-	// task's authority — its caps, its scope or its parent link — and when.
+	// task's authority — its caps or its scope — and when. A parent move is
+	// recorded apart, in ParentChangedBy / ParentChangedAt.
 	// The zero values are a task recorded before provenance existed.
 	AuthoritySource protocol.AuthoritySource
 	AuthorityActor  protocol.TaskID
 	AuthorityAt     time.Time
+	// ParentChangedBy and ParentChangedAt are who last moved this task's parent
+	// link (set_parent, plain or swap) and when; zero ParentChangedAt = never
+	// moved, and a zero ParentChangedBy with a time is the operator. Kept
+	// apart from the Authority* record: moving a parent link grants nothing,
+	// so it must not overwrite who granted the caps.
+	ParentChangedBy protocol.TaskID
+	ParentChangedAt time.Time
 	// AgentProfile is the resolved agent profile name for this task, chosen
 	// by the spawn-path filter/resolution (server/task_handler.go) from the
 	// bound runner's advertised RunnerHello.AgentProfiles. Set at Create time;
@@ -689,7 +697,9 @@ func (s *TaskStore) applyGrantUpdateLocked(e *TaskEntry, u GrantUpdate, by Autho
 // with the creator_task_id key absent (omitempty); for THIS event type absence
 // means "set to zero" — the type itself carries the intent, unlike
 // task_created where an absent key means the link was never set.
-func (s *TaskStore) writeParentChangedLocked(e *TaskEntry) {
+func (s *TaskStore) writeParentChangedLocked(e *TaskEntry, by protocol.TaskID) {
+	e.ParentChangedBy = by
+	e.ParentChangedAt = time.Now()
 	if s.wal == nil {
 		return
 	}
@@ -698,18 +708,22 @@ func (s *TaskStore) writeParentChangedLocked(e *TaskEntry) {
 	if parent.Id != ([16]byte{}) {
 		creatorHex = hex.EncodeToString(parent.Id[:])
 	}
-	ev := WALEvent{Type: "task_parent_changed", TaskID: id, CreatorTaskID: creatorHex}
+	ev := WALEvent{Type: "task_parent_changed", TaskID: id, CreatorTaskID: creatorHex, ParentChangedAt: e.ParentChangedAt.UnixNano()}
+	if by.Id != ([16]byte{}) {
+		ev.ParentChangedBy = hex.EncodeToString(by.Id[:])
+	}
 	if err := s.wal.Write(ev); err != nil {
 		slog.Error("WAL write failed", "op", "task_parent_changed", "task_id", id, "err", err)
 	}
 }
 
-// SetParent re-points a live task's parent link. Operator-only at the handler;
-// the store itself only refuses a missing task. Cycle prevention is the
-// HANDLER's job (authority.DescendantsOf) — by the time this runs the request is valid.
+// SetParent re-points a live task's parent link; by is who does it (zero = the
+// operator), recorded with the time beside the link. The store itself only
+// refuses a missing task. Cycle prevention is the HANDLER's job
+// (authority.DescendantsOf) — by the time this runs the request is valid.
 //
-// p is the operator's permit (RequireOperator); without it nothing moves.
-func (s *TaskStore) SetParent(p gate.Permit[gate.OperatorOnly], id string, parent protocol.TaskID) (TaskEntry, bool) {
+// p is the reparent permit (RequireReparent); without it nothing moves.
+func (s *TaskStore) SetParent(p gate.Permit[gate.Reparent], id string, parent protocol.TaskID, by protocol.TaskID) (TaskEntry, bool) {
 	if !p.Covers(id, 0) {
 		return TaskEntry{}, false
 	}
@@ -720,7 +734,7 @@ func (s *TaskStore) SetParent(p gate.Permit[gate.OperatorOnly], id string, paren
 		return TaskEntry{}, false
 	}
 	e.CreatorTaskID = parent
-	s.writeParentChangedLocked(e)
+	s.writeParentChangedLocked(e, by)
 	snapshot := *e
 	s.mu.Unlock()
 	return snapshot, true
@@ -742,8 +756,9 @@ var (
 // creator (pruned) is a state the store already reaches today, and rejecting
 // it would make an unrelated prune block a reparent.
 //
-// op is the operator's permit (RequireOperator); without it, ErrSwapNotFound.
-func (s *TaskStore) SwapWithParent(op gate.Permit[gate.OperatorOnly], id string) (target, former TaskEntry, err error) {
+// op is the reparent permit (RequireReparentSwap); without it, ErrSwapNotFound.
+// by is who does it, recorded on both tasks as SetParent records it.
+func (s *TaskStore) SwapWithParent(op gate.Permit[gate.Reparent], id string, by protocol.TaskID) (target, former TaskEntry, err error) {
 	if !op.Covers(id, 0) {
 		return TaskEntry{}, TaskEntry{}, ErrSwapNotFound
 	}
@@ -766,8 +781,8 @@ func (s *TaskStore) SwapWithParent(op gate.Permit[gate.OperatorOnly], id string)
 		return TaskEntry{}, TaskEntry{}, ErrSwapNotFound // store keys are valid hex by construction
 	}
 	t.CreatorTaskID, p.CreatorTaskID = p.CreatorTaskID, tid
-	s.writeParentChangedLocked(t)
-	s.writeParentChangedLocked(p)
+	s.writeParentChangedLocked(t, by)
+	s.writeParentChangedLocked(p, by)
 	return *t, *p, nil
 }
 
@@ -1789,6 +1804,15 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 					}
 				}
 				t.CreatorTaskID = p
+				// The mover is a snapshot like the link: a record from before
+				// it was kept replays as never moved by anyone known.
+				t.ParentChangedBy, t.ParentChangedAt = protocol.TaskID{}, time.Time{}
+				if ev.ParentChangedAt != 0 {
+					t.ParentChangedAt = time.Unix(0, ev.ParentChangedAt)
+					if raw, err := hex.DecodeString(ev.ParentChangedBy); err == nil && len(raw) == len(t.ParentChangedBy.Id) {
+						copy(t.ParentChangedBy.Id[:], raw)
+					}
+				}
 			}
 		case "task_restored":
 			// Nothing to apply: the entry is rebuilt by the events this

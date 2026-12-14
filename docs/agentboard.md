@@ -205,7 +205,9 @@ re-granted its descendant live; the actor is that task), `cascade` (clamped by a
 `caps set --cascade` on the actor), `resume` (a resume that re-granted), and
 `unknown` for a task recorded before this field existed. `caps set-parent` /
 `--swap` grant nothing — caps and scope are untouched — so they leave the
-record alone. An actor the caller cannot see reads `@hidden`. The
+record alone; who moved the link, and when, is a separate record shown as
+`reparent=<actor> (<age>)` on a task that was moved (`parent_changed_by`,
+`parent_changed_at`, `parent_changed_age_ms` in the JSON). An actor the caller cannot see reads `@hidden`. The
 TUI `d` popup, the WebUI task row and every `caps audit` holder line show
 the same label. It is what explains a task that is wider than its parent: a
 grant the operator wrote, or a parent narrowed after the fact.
@@ -370,7 +372,9 @@ left. The overlay
 stays through the poll; Escape, its ✕, closing the tree or reach mode clears it.
 
 The **subtree** walk follows each task's parent link (who spawned whom,
-`by=` in `ls`). The link itself is operator-mutable on a live task:
+`by=` in `ls`). The link itself is mutable on a live task, by the operator
+anywhere and by a task holding `reparent` inside its own subtree only (see
+[Moving a parent link](capabilities.md#moving-a-parent-link)):
 
 ```bash
 bin/harness-cli caps set-parent <task-id> --parent <task-id>  # move under another task

@@ -104,6 +104,9 @@ func GrantableCaps() []protocol.Capability {
 		// (issue tracker Amendment 13). Scoped by the issue's filer, as the
 		// other issue bits are.
 		protocol.Capability_IssueView,
+		// reparent last: moving a task's parent link inside the holder's own
+		// subtree (task-reparent spec Amendment). Scoped by the target.
+		protocol.Capability_Reparent,
 		protocol.Capability_All,
 	}
 }
@@ -240,6 +243,12 @@ func CapDescription(c protocol.Capability) string {
 		return "list, show and count issues (issue ls / show / stats) and follow their changes on watch, and nothing else: files, edits, closes and decides none. " +
 			"issue_edit and issue_decide read the same. Scoped by the issue's filer: by default you see the issues filed by you and your descendants; " +
 			"a wider scope for this bit, or a global visibility rank, reaches more"
+	case protocol.Capability_Reparent:
+		return "move a task's parent link (caps set-parent, or --swap with its parent) inside your own subtree: the task a strict descendant of yours in this bit's scope, " +
+			"moved under you or under one of your descendants. Both ends stay in your subtree, so the tasks you reach are the same afterwards; " +
+			"a task or a new parent outside it is refused. It grants no caps and changes no scope, closes no connection, and checks no spawn limit " +
+			"(a subtree moved into a full one leaves it over its limit, and a task keeps its own spawn_depth). " +
+			"The move is recorded on the task (reparent= in ls): who moved it and when. The operator holds it through all and may move any task anywhere"
 	case protocol.Capability_RunnerView:
 		return "see the runners: ls's RUNNERS, watch's runner rows, the runners' rows of conns and their trsf state, " +
 			"the candidates of an ambiguous open (without it: profile_required or runner_choice_hidden), a queued task's wait reason, " +
@@ -573,6 +582,10 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	// Weak: it reads issues (text a filer wrote) and acts on nothing; the
 	// other two issue bits read the same.
 	protocol.Capability_IssueView: {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_IssueEdit, protocol.Capability_IssueDecide}},
+	// Mid: it rewrites who reaches whom inside the holder's subtree (the new
+	// parent gains reach over the moved task's subtree, with the caps it
+	// already held) and writes no authority.
+	protocol.Capability_Reparent: {tier: TierMid},
 }
 
 // CapTierOf is c's audit tier. A bit missing from the table reads as strong,

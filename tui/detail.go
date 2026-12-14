@@ -538,6 +538,9 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	fmt.Fprintf(&sb, "spawn limits:  depth=%s max-descendants=%s descendants=%d\n",
 		authority.LimitLabel(t.SpawnDepth), authority.LimitLabel(t.MaxDescendants), t.Descendants)
 	fmt.Fprintf(&sb, "granter:       %s\n", cli.AuthorityLabel(t))
+	if l := cli.ParentChangedLabel(t); l != "" {
+		fmt.Fprintf(&sb, "reparent:      %s\n", l)
+	}
 	if proc {
 		fmt.Fprintf(&sb, "repo:          %s\n", string(t.RepoPath))
 	}

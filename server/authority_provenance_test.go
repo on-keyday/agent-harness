@@ -97,11 +97,11 @@ func TestProvenanceReparentKeepsTheGranter(t *testing.T) {
 	p := createTask(s, protocol.TaskID{})
 	c := createTask(s, taskIDFromHex(p))
 	other := createTask(s, protocol.TaskID{})
-	s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), c, taskIDFromHex(other))
+	s.SetParent(gate.TestPermit[gate.Reparent]("", 0), c, taskIDFromHex(other), protocol.TaskID{})
 	wantProvenance(t, s, c, protocol.AuthoritySource_Spawn, taskIDFromHex(p))
 
 	g := createTask(s, taskIDFromHex(c))
-	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.OperatorOnly]("", 0), g); err != nil {
+	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.Reparent]("", 0), g, protocol.TaskID{}); err != nil {
 		t.Fatalf("swap: %v", err)
 	}
 	wantProvenance(t, s, g, protocol.AuthoritySource_Spawn, taskIDFromHex(c))
@@ -118,7 +118,7 @@ func TestProvenanceSurvivesReplay(t *testing.T) {
 	s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}}},
 		AuthorityWrite{Source: protocol.AuthoritySource_Cascade, Actor: taskIDFromHex(p)})
 
-	s.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), g, taskIDFromHex(p))
+	s.SetParent(gate.TestPermit[gate.Reparent]("", 0), g, taskIDFromHex(p), protocol.TaskID{})
 
 	events, _, err := ReadWAL(path)
 	if err != nil {

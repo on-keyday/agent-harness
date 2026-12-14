@@ -191,6 +191,7 @@ export function infoRows(t, held) {
     add("descendants", t.descendants);
   }
   if (t.authority) add("granter", t.authority);
+  if (t.reparent) add("reparent", t.reparent);
   if (held) add("held_for", held, "warn");
   if (isLive(t)) {
     add("cowrite", t.cowriters || 0);

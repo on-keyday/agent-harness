@@ -653,8 +653,8 @@ func (a *App) onReGrant(msg tea.KeyMsg) (tea.Cmd, bool) {
 }
 
 // `A` opens the same picker as a parent chooser: re-point the selected
-// task's parent link (root / swap / another task). Operator-only
-// server-side, like re-grant; applying goes through the picker's
+// task's parent link (root / swap / another task). The server bounds a task
+// caller to its own subtree; applying goes through the picker's
 // Enter handler.
 func (a *App) onSetParent(msg tea.KeyMsg) (tea.Cmd, bool) {
 	t := a.tasks.SelectedTask()

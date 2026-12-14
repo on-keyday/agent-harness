@@ -538,6 +538,11 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 	// Who wrote that authority. Always printed, `unknown` included, for the
 	// reason scope is.
 	caps += "  granter=" + AuthorityLabel(t)
+	// Who moved the parent link (caps set-parent), only for a task that was
+	// moved: unlike scope, "never moved" is an absence, not a measurement.
+	if l := ParentChangedLabel(t); l != "" {
+		caps += "  reparent=" + l
+	}
 	// The kind column is fixed-width; a one-shot run's longer label pushes
 	// only its own row's repo= right.
 	// The current run's per-task agent args, none included: "this task was
@@ -879,6 +884,12 @@ type taskJSON struct {
 	AuthorityActorHidden bool   `json:"authority_actor_hidden"`
 	AuthorityAt          uint64 `json:"authority_at"`
 	AuthorityAgeMs       uint64 `json:"authority_age_ms"`
+	// Who last moved the parent link (set_parent), apart from the authority
+	// record: parent_changed_at == 0 is "never moved".
+	ParentChangedBy       string `json:"parent_changed_by"`
+	ParentChangedByHidden bool   `json:"parent_changed_by_hidden"`
+	ParentChangedAt       uint64 `json:"parent_changed_at"`
+	ParentChangedAgeMs    uint64 `json:"parent_changed_age_ms"`
 	// Run mode (pillar A, A-D11, A-D14), wire words, all present at zero:
 	// end_reason "none" on a live task, deadline 0 when there is none,
 	// wait_reason "none" unless a queued background task waits.
@@ -1091,6 +1102,11 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 		AuthorityActorHidden: t.AuthorityActorHidden(),
 		AuthorityAt:          t.AuthorityAt,
 		AuthorityAgeMs:       t.AuthorityAgeMs,
+
+		ParentChangedBy:       taskIDHexOrEmpty(t.ParentChangedBy.Id[:]),
+		ParentChangedByHidden: t.ParentChangedByHidden(),
+		ParentChangedAt:       t.ParentChangedAt,
+		ParentChangedAgeMs:    t.ParentChangedAgeMs,
 
 		RunMode:             EnumWireName(t.RunMode.String()),
 		EndReason:           EnumWireName(t.EndReason.String()),

@@ -389,7 +389,7 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.ViewOnly}, Scope: scopeTasks, Do: (*App).onViewOnly, Short: "v view-only", Long: "attach read-only (no input forwarded)"},
 	{Keys: []string{mainKeys.Cancel}, Scope: scopeTasks, Do: (*App).onCancel, Short: "c cancel", Long: "cancel the selected task"},
 	{Keys: []string{mainKeys.ReGrant}, Scope: scopeTasks, Do: (*App).onReGrant, Short: "a re-grant", Long: "open the re-grant picker for the selected task's caps/scope (operator-only)"},
-	{Keys: []string{mainKeys.SetParent}, Scope: scopeTasks, Do: (*App).onSetParent, Short: "A set parent", Long: "re-point the selected task's parent link (root / swap / another task; operator-only)"},
+	{Keys: []string{mainKeys.SetParent}, Scope: scopeTasks, Do: (*App).onSetParent, Short: "A set parent", Long: "re-point the selected task's parent link (root / swap / another task; a task only inside its own subtree)"},
 	{Keys: []string{mainKeys.AwaitIdle, mainKeys.AwaitIdleNotify}, Scope: scopeTasks, Do: (*App).onAwaitIdle,
 		Short: "w/W watch", Long: "arm a one-shot watcher on the selected task, picking what to wake on: output quiet, the hooks' lifecycle, the program's status, any of them, or the next progress line (W notifies the operator)"},
 	{Keys: []string{mainKeys.ProgressClear}, Scope: scopeTasks, Do: (*App).onProgressClear,

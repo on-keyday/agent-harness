@@ -22,21 +22,102 @@ func sendSetParent(t *testing.T, h *TaskHandler, conn *fakeConn, req protocol.Se
 	return *got
 }
 
-// Same gate as set_caps: operator identity, never a capability bit — a bit
-// authorising "re-point parents" would adopt any victim under its holder.
-func TestSetParentRejectsNonOperator(t *testing.T) {
-	h, p, c, _, u := scopeFixture(t)
+// A task without the reparent bit is refused by the central gate before the
+// handler runs, whatever it names.
+func TestSetParentWithoutTheBitIsDenied(t *testing.T) {
+	h, _, c, _, u := scopeFixture(t)
+	setCaps := func(hex string, caps protocol.Capability) {
+		if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), hex, GrantUpdate{Caps: true, To: authority.Grant{Caps: caps}}, AuthorityWrite{}); !ok {
+			t.Fatal("SetCaps: task not found")
+		}
+	}
+	setCaps(c, protocol.Capability_All&^protocol.Capability_Reparent)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9910-1")}
 	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
-
-	got := sendSetParent(t, h, conn, protocol.SetParentRequest{
-		TaskId: hexToTaskID(t, u), ParentId: hexToTaskID(t, c),
-	})
-	if got.Status != protocol.SetParentStatus_NotOperator {
-		t.Fatalf("status = %v, want not_operator", got.Status)
+	tc := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SetParent, RequestId: 1}}
+	tc.SetSetParent(protocol.SetParentRequest{TaskId: hexToTaskID(t, u), ParentId: hexToTaskID(t, c)})
+	h.Handle(conn, encodeTaskControlRequest(t, tc))
+	if resp := lastTaskControlResponse(t, conn); resp.Kind != protocol.TaskControlKind_PermissionDenied {
+		t.Fatalf("kind = %v, want permission_denied", resp.Kind)
 	}
-	if e, _ := h.Tasks.Get(c); e.CreatorTaskID != hexToTaskID(t, p) {
-		t.Fatal("a confined caller moved a parent link")
+}
+
+// A task holding the bit moves a strict descendant under itself or another
+// descendant, and nothing outside its subtree.
+func TestSetParentByTask(t *testing.T) {
+	h, p, c, g, u := scopeFixture(t)
+	// p -> c -> g, and u is a stranger. Add d under p, a sibling of c.
+	d := h.Tasks.Create("/r", "d", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+		hexToTaskID(t, p), "", protocol.RunnerSelector{}, nil,
+		authority.Grant{Caps: protocol.Capability_All &^ protocol.Capability_BoardObserve}, "")
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9920-1")}
+	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, p), [32]byte{}))
+	creatorOf := func(hex string) protocol.TaskID { e, _ := h.Tasks.Get(hex); return e.CreatorTaskID }
+
+	// Adopt the grandchild g under p itself.
+	if got := sendSetParent(t, h, conn, protocol.SetParentRequest{TaskId: hexToTaskID(t, g), ParentId: hexToTaskID(t, p)}); got.Status != protocol.SetParentStatus_Ok {
+		t.Fatalf("adopt grandchild: %v", got.Status)
+	}
+	e, _ := h.Tasks.Get(g)
+	if creatorOf(g) != hexToTaskID(t, p) || e.ParentChangedBy != hexToTaskID(t, p) || e.ParentChangedAt.IsZero() {
+		t.Fatalf("g: creator=%x by=%x at=%v", creatorOf(g).Id, e.ParentChangedBy.Id, e.ParentChangedAt)
+	}
+	// Move c under its sibling d.
+	if got := sendSetParent(t, h, conn, protocol.SetParentRequest{TaskId: hexToTaskID(t, c), ParentId: hexToTaskID(t, d)}); got.Status != protocol.SetParentStatus_Ok {
+		t.Fatalf("under sibling: %v", got.Status)
+	}
+	// Refused: the caller itself, a stranger as target, a stranger as parent, the root.
+	for name, req := range map[string]protocol.SetParentRequest{
+		"self target":     {TaskId: hexToTaskID(t, p), ParentId: hexToTaskID(t, d)},
+		"stranger target": {TaskId: hexToTaskID(t, u), ParentId: hexToTaskID(t, p)},
+	} {
+		if got := sendSetParent(t, h, conn, req); got.Status != protocol.SetParentStatus_NotFound {
+			t.Errorf("%s: %v, want not_found", name, got.Status)
+		}
+	}
+	for name, req := range map[string]protocol.SetParentRequest{
+		"stranger parent": {TaskId: hexToTaskID(t, d), ParentId: hexToTaskID(t, u)},
+		"root":            {TaskId: hexToTaskID(t, d)},
+	} {
+		if got := sendSetParent(t, h, conn, req); got.Status != protocol.SetParentStatus_ParentNotFound {
+			t.Errorf("%s: %v, want parent_not_found", name, got.Status)
+		}
+	}
+	if creatorOf(u) != (protocol.TaskID{}) || creatorOf(d) != hexToTaskID(t, p) {
+		t.Fatal("a refused request moved a link")
+	}
+	// Swap: c is now under d; swapping c with its parent d is allowed (d is a
+	// strict descendant), but swapping d (parent p = the caller) is not.
+	swapReq := func(hex string) protocol.SetParentRequest {
+		r := protocol.SetParentRequest{TaskId: hexToTaskID(t, hex)}
+		r.SetSwap(true)
+		return r
+	}
+	if got := sendSetParent(t, h, conn, swapReq(d)); got.Status != protocol.SetParentStatus_NotFound {
+		t.Errorf("swap with the caller as parent: %v, want not_found", got.Status)
+	}
+	if got := sendSetParent(t, h, conn, swapReq(c)); got.Status != protocol.SetParentStatus_Ok {
+		t.Errorf("swap under a descendant: %v, want ok", got.Status)
+	}
+	if creatorOf(c) != hexToTaskID(t, p) || creatorOf(d) != hexToTaskID(t, c) {
+		t.Fatalf("after swap: c.creator=%x d.creator=%x", creatorOf(c).Id, creatorOf(d).Id)
+	}
+	if ed, _ := h.Tasks.Get(d); ed.ParentChangedBy != hexToTaskID(t, p) {
+		t.Fatal("the swap did not record the mover on the former parent")
+	}
+}
+
+// The operator's move records a zero actor and a time.
+func TestSetParentByOperatorRecordsTimeNotActor(t *testing.T) {
+	h, _, c, _, _ := scopeFixture(t)
+	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9921-1")}
+	recordOperator(h, opConn.ConnectionID())
+	if got := sendSetParent(t, h, opConn, protocol.SetParentRequest{TaskId: hexToTaskID(t, c)}); got.Status != protocol.SetParentStatus_Ok {
+		t.Fatalf("detach: %v", got.Status)
+	}
+	e, _ := h.Tasks.Get(c)
+	if e.ParentChangedBy != (protocol.TaskID{}) || e.ParentChangedAt.IsZero() {
+		t.Fatalf("by=%x at=%v", e.ParentChangedBy.Id, e.ParentChangedAt)
 	}
 }
 
@@ -209,7 +290,7 @@ func TestSetParentSwapDanglingParent(t *testing.T) {
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9915-1")}
 	var ghost protocol.TaskID
 	ghost.Id[15] = 0xEE
-	if _, ok := h.Tasks.SetParent(gate.TestPermit[gate.OperatorOnly]("", 0), c, ghost); !ok {
+	if _, ok := h.Tasks.SetParent(gate.TestPermit[gate.Reparent]("", 0), c, ghost, protocol.TaskID{}); !ok {
 		t.Fatal("fixture: SetParent to a dangling id failed")
 	}
 	req := protocol.SetParentRequest{TaskId: hexToTaskID(t, c)}

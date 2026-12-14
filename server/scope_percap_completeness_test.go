@@ -104,6 +104,9 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// through this bit's scope, among the caller's own descendants
 	// (credential-tasks D18): gate.Principal.RequireRekey.
 	protocol.Capability_CredentialIssue: {kind: capResolvedVia, via: ".RequireRekey("},
+	// A task moves only a strict descendant in this bit's scope, under itself
+	// or a descendant of itself: gate.Principal.RequireReparent.
+	protocol.Capability_Reparent: {kind: capResolvedVia, via: ".RequireReparent("},
 	protocol.Capability_ActionAdmin: {
 		kind:   capNoTargetResolution,
 		reason: "an action is server configuration, not a task; an edit's per-holder gate (C11) uses the editor's resume and exec_run scopes, not this bit's",
@@ -219,6 +222,7 @@ func resolutionCallLines(src string) []string {
 			// The same resolutions returning a permit (authz gate P2a).
 			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") ||
 			strings.Contains(line, ".RequireRekey(") || strings.Contains(line, ".RequireResumeTarget(") ||
+			strings.Contains(line, ".RequireReparent(") ||
 			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".ScheduleManaged(") ||
 			strings.Contains(line, ".ScheduleRunReached(") || strings.Contains(line, ".RequireBoardMember(") ||
 			strings.Contains(line, ".IssueActReach(") || strings.Contains(line, ".IssueReadReach(") {

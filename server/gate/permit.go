@@ -127,8 +127,9 @@ type (
 	Regrant struct{}
 	// Rekey: the operator, or a descendant in credential_rekey's scope.
 	Rekey struct{}
-	// OperatorOnly: the operator (SetParent).
-	OperatorOnly struct{}
+	// Reparent: the operator, or a task moving a strict descendant in the
+	// reparent bit's scope under itself or one of its descendants (SetParent).
+	Reparent struct{}
 	// Admitted: the task the Router admitted for a task-bearing route.
 	Admitted struct{}
 	// ResumeTarget: a resume's target is in the scope of a resume bit the
