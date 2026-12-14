@@ -32,18 +32,25 @@ whoever owns landing".
 
 ## 2. Decide
 
-**Where the human gate sits is a choice made per repository; find out which you
-are in before you decide anything.**
+**Where the human gate sits is a choice made per repository. Three patterns are
+in use; find out which one you are in before you decide anything.**
 
 - **Gate at the decision** (the default here): the operator approves a proposal
   first. A question mark is not approval. If you had to infer which proposal, say
   which number you assumed. An issue the operator postponed is not decided.
-- **Gate at landing**: an agent decides on its own and the human checks the
-  result before it lands. This is safe only with all three of: the worker never
-  lands; a separate step (the lander) inspects every branch; and the worker must
-  record its design decisions (the options compared, why, what it checked) in the
-  commit message, so the check after the fact has something to read.
-  Then also write down, in one place the deciding agent reads:
+- **Gate at landing**: an agent decides on its own; a human looks at the branch
+  before it lands. The worker never lands.
+- **No gate before landing**: an agent decides and an agent (the lander) lands,
+  after automated checks — regenerated files show no diff, build and tests pass,
+  one independent review given only the diff, a search for private details
+  leaking into public files. The human keeps what agents cannot take (in the
+  repository that runs this, the deploy to production) and reads the lander's
+  report afterwards. The worker records its design decisions (the options
+  compared, why, what it checked) in the commit message so there is something to
+  read.
+
+Which one to use is the owner's call, and the risk is the owner's. Where agents
+decide, write down, in one place the deciding agent reads:
   - which issues an agent may never decide — name the kinds (side effects on
     production, passwords, network or router settings, edits to the owner's own
     documents, anything irreversible) and mark them in the title so the rule is
