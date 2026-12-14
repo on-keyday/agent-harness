@@ -25,15 +25,37 @@ whoever owns landing".
   works, but **the worker is told to question the framing whatever you write**
   (§2, item 3). A proposal is the filer's view of the problem before anyone
   measured it.
-- Filing does not decide: an issue is decided after the operator approves a
-  proposal (§2), and never one the operator set aside. Whether the task that
-  filed an issue may also decide it is the server's check, not a rule written
-  here — read the refusal if it comes.
+- Filing does not decide, but a task holding `issue_decide` may decide its own
+  issue (`supervising-workers`). What gates a decide is the human gate you run
+  under (§2); an issue the operator set aside is never decided.
+- `--key` on every filing, so a finding is not filed twice.
 
-## 2. Decide — only after the operator approves
+## 2. Decide
 
-A question mark is not approval. If you had to infer which proposal, say which
-number you assumed. An issue the operator postponed is not decided.
+**Where the human gate sits is a choice made per repository; find out which you
+are in before you decide anything.**
+
+- **Gate at the decision** (the default here): the operator approves a proposal
+  first. A question mark is not approval. If you had to infer which proposal, say
+  which number you assumed. An issue the operator postponed is not decided.
+- **Gate at landing**: an agent decides on its own and the human checks the
+  result before it lands. This is safe only with all three of: the worker never
+  lands; a separate step (the lander) inspects every branch; and the worker must
+  record its design decisions (the options compared, why, what it checked) in the
+  commit message, so the check after the fact has something to read.
+  Then also write down, in one place the deciding agent reads:
+  - which issues an agent may never decide — name the kinds (side effects on
+    production, passwords, network or router settings, edits to the owner's own
+    documents, anything irreversible) and mark them in the title so the rule is
+    mechanical;
+  - the gates before a decide: machine load and memory, API quota, how many
+    workers are alive (a cap on the live count is needed separately from a cap
+    on starts per round), and how many issues one round may start;
+  - the order: issues a human filed first, then the agent-filed ones that move
+    the work most (a feature or root cause before a small fix);
+  - the branch's state as the record of where a worker is: no commit = free, a
+    commit = waiting to land, a `WIP:` commit with an issue trailer = reopen the
+    issue and decide it onto the same task.
 
 ```bash
 harness-cli issue decide --proposal N --text "$TEXT" \
@@ -72,12 +94,27 @@ agent needs its own equivalent, passed the same way.)
 2. what to build, and the files or paths you already read;
 3. **question the issue's framing before adopting a proposal.** Another route is
    allowed; say so in the report and say why;
-4. verify live where a unit test cannot reach (argv, keystrokes, clicks), in the
-   exact spelling the help prints;
-5. fill missing tests in the same change: a positive control beside each refusal,
-   a negative control when it is cheap;
-6. run the full test target to a zero exit; commit; report the sha to your
-   `chat.<short-id>`; **do not land** — landing belongs to the supervisor.
+4. verify with the issue's own completion command and put its result in the
+   report; where a unit test cannot reach (argv, keystrokes, clicks), run it live
+   in the exact spelling the help prints;
+5. add the missing tests in the same change wherever a test can check the
+   behaviour: a positive control beside each refusal, a negative control when it
+   is cheap;
+6. record design decisions in the commit message: the options compared, why, what
+   was checked, the sources read;
+7. have one independent review given only the diff, before the commit;
+8. end in exactly one of three ways: a finished commit; a `WIP:` commit (what was
+   done, what remains, what was decided) with the issue id as a trailer; or a new
+   issue for what needs a human. Leave nothing uncommitted — under `--deliver
+   commit` it closes the issue `unfinished`;
+9. on a reused task, sync to the trunk first; if an earlier issue's unlanded
+   commit is still on the branch, do not touch it: file that work again and end;
+10. if nobody is there to answer, do not ask: decide and record it. Name the
+    operations that are forbidden and what to do instead;
+11. run the full test target to a zero exit (or per package when the machine is
+    loaded); report: changes / decisions and reasons / verification commands and
+    results / what is unresolved, and the sha, to your `chat.<short-id>`; **do
+    not land** — landing belongs to the supervisor.
 
 ## 3. Supervise
 
@@ -94,7 +131,9 @@ The report is the worker's claim. In a scratch worktree, never the worker's:
 2. Run the full test target yourself; a landing script's quick checks are not it.
 3. **A refusal or guard the change adds: disable it and confirm the new cases go
    red**, then restore. A guard that cannot fail is not a guard.
-4. Land by the repository's policy.
+4. Land by the repository's policy. A finding that breaks a present use is not
+   landed: it goes back to the same worker (`issue reopen`, then `issue decide
+   --task`). Any other finding is filed as a new issue.
 5. `cancel` the worker. A finished, idle worker does not end itself, and the
    issue stays `running` until its task does.
 6. Remove the scratch worktree and branch (check first that it is clean and an
