@@ -29,7 +29,9 @@ forward = -R 8080:127.0.0.1:8080
 
 The file is resolved as `--config <path>` → `HARNESS_CONFIG` →
 `./.harness/config` (current directory only; the search does not walk up). An
-explicitly named file that is missing is an error; a missing default is silent.
+explicitly named file that is missing is an error for any verb that reads it
+(and for `--workspace`); `workspace pull` creates it. A missing default is
+silent.
 **It is not read at all when `HARNESS_AUTH_TICKET` is set** — the sandbox
 wrapper forwards environment by `HARNESS_*` prefix, so an in-task agent must
 never pick up an operator's workspace.
@@ -41,9 +43,10 @@ line, so a typo'd `fowardd` cannot silently establish nothing. `forward` and
 rejects. There is no key for the operator secret: it keeps its two existing
 homes.
 
-Nothing here is a wire change. Both forward directions terminate in a client
-process, so a declaration held server-side could never enact itself — which is
-why this is a client-side file.
+Both forward directions terminate in a client process, so a declaration held
+server-side could never enact itself — which is why this is a client-side file.
+The server can still KEEP a copy of one for another PC to pull (below); it never
+applies one.
 
 ```bash
 bin/harness-tui --workspace default          # applies on start and every reconnect
@@ -188,6 +191,47 @@ text, so it comes back — one extra resume and one visible failure per time it 
 brought back. A save keeps an existing `resume-prompt`; `workspace save --resume-prompt`
 sets it on a block written for the first time (the TUI picker has no text column).
 
+## Another PC: keep a copy on the server
+
+The file stays the only thing a client applies, but one workspace's text can be
+kept on the server and pulled on another PC instead of copying the file by hand
+(spec `2026-12-14-workspace-server-copy-design.md`):
+
+```bash
+bin/harness-cli workspace push dev                 # store it; records server-rev = N in the file
+bin/harness-cli --config ~/.harness/config workspace pull dev   # on the other PC; creates the file if needed
+bin/harness-cli workspace ls --server              # name, rev, task count, last update, by whom
+bin/harness-cli workspace show --server dev        # the stored text, writes nothing
+bin/harness-cli workspace rm --server dev          # the server copy only
+bin/harness-cli workspace rename dev laptop        # the local block (drops server-rev)
+bin/harness-cli workspace rename --server dev laptop
+```
+
+Every push and server rename takes the next value of one server-wide revision
+counter, and the file records the one it last pulled or pushed as `server-rev`
+under `[workspace NAME]`. A push whose `server-rev` is not the server copy's rev
+is refused — another PC changed it, or you never pulled it — and the refusal
+names the server copy's rev, task count and last update; `--force` overwrites.
+A pull onto a local workspace of the same name with different content is
+refused naming the local side; `--force` replaces it, and `--as OTHER` takes the
+copy under another name, untracked (pushing OTHER stores OTHER). The rev is
+never reused, so a copy removed and pushed again cannot match a stale PC's
+number by accident. `server-rev` is never sent; the server refuses a text that
+carries one.
+
+Reading needs `workspace_view`, writing `workspace_edit` — grantable bits, both
+held by the operator through `all`. A task's `harness-cli` reads no
+`.harness/config`, so in a task only `ls --server`, `show --server`, `rm
+--server` and `rename --server` do anything.
+
+In the TUI the same verbs run on the command line, with NAME defaulting to the
+installed workspace, and `workspace ls --server` opens a screen listing the
+file's workspaces beside the server's copies: `p`/`P` push (`--force`), `l`/`L`
+pull, `n`/`N` rename locally / on the server, `x x` removes the server copy, `r`
+refreshes. Pulling the installed workspace does not re-apply it; `workspace
+apply` does.
+
 The WebUI has no workspace: a browser has no file to read, and it cannot listen,
 so `-L` has no equivalent there (its analogue is the preview pin, which binds
-nothing locally).
+nothing locally). The server copies are not shown there either (not built: see
+the spec's W10).

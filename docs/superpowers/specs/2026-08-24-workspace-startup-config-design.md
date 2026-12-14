@@ -1048,3 +1048,34 @@ lose the note; no such path exists today.
 - Snapshots in sequence — Failed (`runner_disconnected`), Failed
   (`prompt_unsupported`), live — issue a prompted resume, exactly one plain
   resume, then nothing.
+
+## Amendment (2026-12-14, second) — the server keeps copies; three statements above change
+
+`2026-12-14-workspace-server-copy-design.md` (issue 4252b21c, proposal 0) adds
+`workspace push / pull / rename` and `ls / show / rm --server`: the server keeps
+the text of a workspace so another PC can pull it. The local file stays the
+only thing a client applies. Three statements in this spec no longer hold as
+written:
+
+- **"This design adds no `.bgn` field, no server state, and no new RPC"** and
+  the Surfaces row `server / runner / .bgn / WAL | n/a`. The copies are server
+  state (`<data-dir>/workspaces.json`, not the WAL) with five task-control
+  kinds and two capability bits. The reason this spec gave — a server-held
+  declaration cannot enact itself — still holds and still decides that the
+  server never APPLIES one.
+- **"A missing file here is an error"** (`--config`, `HARNESS_CONFIG`). It is
+  an error for every verb that reads the file and for `--workspace`, but
+  `harness-cli` no longer stops at start-up on it otherwise, so `workspace
+  pull` can create the file on a new PC (that spec's W12).
+- **The grammar** gains `server-rev` under `[workspace <name>]`: the revision
+  of the server copy this file last pulled or pushed. `workspace save` carries
+  it, a local rename drops it, and it is never sent to the server.
+
+The file grammar itself (`Parse`, `Set`, `Remove`, `Block`) moved from
+`cli/workspace` to the top-level package `wsconfig`, because the server parses
+a pushed text and the daemons may not build package `cli`. `cli/workspace`
+re-exports its types; `Validate`, `Declares`, `AddForward` and `RemoveForward`
+are functions now rather than methods.
+
+The WebUI is still omitted. For push and pull the reason above holds (no
+file); for the server-only verbs it is a scope cut recorded there (W10).

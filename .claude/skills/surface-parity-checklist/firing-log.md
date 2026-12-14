@@ -5104,3 +5104,20 @@ done:    1 (`schedule run` row: `--allow-skip` and a note on the skip error),
          `ScheduleIDWith`).
 omitted: none.
 missed:  none by the walk.
+
+### 2026-12-14 — workspace copies on the server: push / pull / rename, `--server` (issue 4252b21c)
+
+1–39 walked after the code, for three new verbs, a `--server` flag on three
+verbs, two capability bits and a new config key (`server-rev`). S1–S6 did not
+fire. The per-number verdicts are in the spec
+(`2026-12-14-workspace-server-copy-design.md`, "Surface walk").
+done:    1, 2 (`--as` with `--force` refused in `workspace.Pull`), 3, 5 (new
+         `WorkspaceCopiesModal`, batched runes tested), 7/8 n/a by 10's omission,
+         10, 15 (`caps` catalog + audit tiers for both bits), 24 (NAME default
+         per surface; `--server` per verb), 27/28a (one funnel:
+         `cli/workspace.Push` / `Pull`, called by CLI, TUI cmdline and the
+         screen), 28 (`workspaces.json`, a new file; no WAL record), 29, 30 (the
+         screen covers the results pane — found live, fixed with a status line),
+         31, 33, 35, 37, 39.
+omitted: 6 / 7 / 8 (WebUI: not built — spec W10 revised to say so).
+missed:  30 at first — caught by the dummy-harness run, not by the walk.

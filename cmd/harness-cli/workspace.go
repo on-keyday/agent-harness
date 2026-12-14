@@ -172,6 +172,11 @@ func runWorkspaceServerAction(ctx context.Context, a verb.WorkspaceAction, f *wo
 		_, err := renameLocal(f, path, a, out)
 		return true, err
 	}
+	if a.Sub == verb.SubLs && a.JSON && !server {
+		// The local list is names only; a typed option either takes effect
+		// or errors (surface-parity item 33).
+		return true, fmt.Errorf("workspace ls: --json is for --server's rows")
+	}
 	if !server {
 		return false, nil
 	}

@@ -51,7 +51,9 @@ OUT:
 | W7 | The server checks a pushed text with `wsconfig.Parse` (the file grammar, moved out of `cli/workspace`); the forward / grid / ssh-gateway value grammars are checked by the pushing client and again by the pulling client | proposed, not operator-decided |
 | W8 | `workspace show --server [NAME]` prints a stored copy without writing anything | proposed, not operator-decided |
 | W9 | Limits: name 1–64 bytes, text 64 KiB, 256 copies; refused, never cut | proposed, not operator-decided |
-| W10 | WebUI: `ls --server`, `show --server`, `rm --server`, `rename --server` only; push and pull are omitted | proposed, not operator-decided |
+| W10 | WebUI: nothing is built in this change. Push and pull cannot exist there (no local file); `ls / show / rm / rename --server` could, and are not built — see W10 below | proposed, not operator-decided — **revised during the build** (first draft offered the four server-only verbs on the WebUI command input) |
+| W11 | TUI: `workspace ls --server` opens a screen (`WorkspaceCopiesModal`) with push / pull / rename / rm on keys | proposed, not operator-decided (added during the build) |
+| W12 | A `--config PATH` that does not exist yet no longer stops `harness-cli` at start-up unless `--workspace` needs it; `workspace pull` creates the file | proposed, not operator-decided (found by the live check) |
 
 ### W2 — one copy per workspace
 
@@ -87,9 +89,9 @@ is the whole gate, and granting it is the operator saying the holder may see
 those ids. This is the "who may read and write" question the issue reserved for
 the operator, and it is answered here only as a proposal.
 
-Not operator-only: the memory rule that only the power to re-grant is
-operator-only applies, and both bits are grantable with `caps set` like any
-other.
+Not operator-only: in this repository only the power to re-grant authority
+(`caps set` and its surfaces) is reserved to the operator, so both bits are
+grantable with `caps set` like any other.
 
 **What an in-task agent can do.** A task's `harness-cli` does not read
 `.harness/config` at all (`HARNESS_AUTH_TICKET` set — workspace spec,
@@ -172,7 +174,8 @@ package, so the headers of the workspace and of every task block follow.
 
 `pull` writes the file; there was no way to look at a copy before deciding to
 pull it, or to see what a refusal is talking about. `show --server NAME` prints
-the stored text and a `# rev N, K task(s), updated … by …` line before it.
+the stored text after a `# server copy: rev N, K task(s), updated … by …` line
+(a comment, so the output parses back as a config).
 Without NAME it prints every copy.
 
 ### W9 — limits
@@ -184,14 +187,46 @@ is refused with the number, never cut. The text travels on a payload stream
 both ways (a control message is one datagram; over UDP an oversized one is
 dropped silently), so 64 KiB is a storage bound, not a datagram one.
 
-### W10 — the WebUI
+### W10 — the WebUI (revised during the build)
 
 The workspace spec omitted the WebUI because a browser has no file. That still
 holds for push and pull, which move text between the server and a local file:
-there is no local file to move it to. It does not hold for the verbs that only
-touch the server copy, so `ls --server`, `show --server`, `rm --server` and
-`rename --server` are reachable from the WebUI command input. Applying a
-workspace in the browser remains out (proposal 1).
+there is no local file to move it to.
+
+It does not hold for the verbs that only touch the server copy (`ls`, `show`,
+`rm`, `rename` with `--server`). The first draft put those four on the WebUI
+command input. They are **not built**, and the reason is cost, not
+impossibility, so it is recorded as a scope cut rather than as a property of
+the browser: the verb table requires a verb typable on a UI's command line to
+have a screen on that UI (`cli/verb` `TestTypableOnAUIMeansAScreenThere`), the
+WebUI has no workspace view to host one, and the `workspace` rows are CLI | TUI
+today. Building it means a WebUI panel for the copies (the TUI's W11 screen is
+the model) plus the four rows gaining `WebUI`. Applying a workspace in the
+browser remains out either way (proposal 1).
+
+### W11 — the TUI screen
+
+The same verb-table rule applies to the TUI, where the verbs ARE typable, so
+the TUI gets a screen rather than a declared gap: `workspace ls --server` opens
+`WorkspaceCopiesModal` (`tui/workspacecopies.go`), one row per name across the
+local file and the server — `local: N task(s), server-rev R | server: rev N, K
+task(s), updated … by …`. Keys: `p` / `P` push (`--force`), `l` / `L` pull, `n`
+/ `N` rename locally / on the server (a name input pre-filled with the current
+name), `x` twice removes the server copy (nothing brings it back), `r`
+refreshes, Esc closes. Each key runs the command-line verb through
+`runWorkspaceAction` and then refreshes, in sequence. The screen covers the
+results pane, so it has its own status line carrying the outcome of the last
+key — a refused push was invisible without it (found on the dummy harness).
+
+### W12 — a named config that does not exist yet
+
+The workspace spec made a missing `--config PATH` an error ("Location"). The
+first live pull on a fresh "PC" — `harness-cli --config PATH workspace pull
+dev` — died in `main()` on exactly that, before the verb ran, so the one verb
+whose job is to create the file could not. `main()` now stops on it only when
+`--workspace` needs a value from the file; every verb that reads the file
+still reports it, and `workspace pull` creates it. A missing default path
+stays silent, as before.
 
 ## Verbs
 
@@ -218,8 +253,10 @@ refused together (a copy under another name collides with nothing).
 3. On success write the answered rev to `server-rev` and save the file.
    `workspace push dev: rev 12 (3 task(s))`.
 4. On a rev mismatch nothing is written:
-   `workspace push dev: refused — the server copy changed since rev 9 (server: rev 11, 4 task(s), updated 2026-12-14 10:02 (5m ago) by operator); pull it, or push --force to overwrite`.
-   With no `server-rev` the clause reads `you have never pulled or pushed it`.
+   `workspace push dev: refused — it changed since rev 9 (server: rev 11, 4 task(s), updated 2026-12-14 10:02 (5m0s ago) by operator); pull it, or push --force to overwrite`.
+   With no `server-rev` the clause reads `you have never pulled or pushed it`;
+   with no copy on the server, `(the server no longer keeps it: removed or
+   renamed)`.
 
 ### pull
 
@@ -229,15 +266,16 @@ refused together (a copy under another name collides with nothing).
 4. No local block of that name: add it. Same content (ignoring `server-rev`):
    only `server-rev` is updated — `already the same as rev 11`. Different
    content without `--force`: refused, naming the local side —
-   `workspace pull dev: refused — local dev differs from server rev 11 (local: 2 task(s), server-rev 9, file modified 2026-12-14 09:40 (27m ago)); push it, pull --force to replace, or pull --as OTHER`.
+   `workspace pull dev: refused — local dev differs from server rev 11, 4 task(s), updated … by operator (local: 2 task(s), server-rev 9, file modified 2026-12-14 09:40 (27m0s ago)); push it, pull --force to replace, or pull --as OTHER`.
 5. In the TUI, pulling the INSTALLED workspace replaces the installed copy, by
    the D10 rule (the file is re-read at every workspace operation); it is not
    applied until `workspace apply`.
 
 ### ls --server
 
-One row per copy: `NAME  rev N  K task(s)  updated <time> (<age>) by <who>`,
-`--json` for the rows. An empty server prints `no workspaces on the server`.
+One row per copy: `NAME  rev N, K task(s), updated <time> (<age>) by <who>`,
+`--json` for the rows (refused without `--server`). An empty server prints `no
+workspaces on the server`. In the TUI it opens the W11 screen instead.
 
 ### rm --server
 
@@ -271,8 +309,8 @@ OLD is absent or NEW exists. The local file is not touched.
   on `rev_mismatch` the server's current copy (absent when it has none), on
   `exists` the copy in the way. The pull and list answers carry their payload
   on a stream: `WorkspacePullBody {row, text}` and `WorkspaceListBody {rows}`.
-- `WorkspaceRow {name, rev:u64, task_count:u16, updated_at_ms:u64,
-  updated_by}`.
+- `WorkspaceRow {name, rev:u64, task_count:u16, updated_at:u64 (unix nanos),
+  updated_by:TaskID (zero = the operator)}`.
 - `scripts/wire-skew-check.sh` runs before landing. No WAL record changes.
 
 ## Surfaces
@@ -282,10 +320,11 @@ OLD is absent or NEW exists. The local file is not touched.
 | `harness-cli workspace push / pull / rename` | new rows in `cli/verb/table.go` |
 | `harness-cli workspace ls / show / rm` | `--server` flag on the existing rows |
 | TUI command line | the same rows (`CmdlineSurfaces: CLI \| TUI`) |
-| TUI keybindings / pickers | omitted — the command line reaches every verb and none is routine enough for a key |
-| WebUI command input / wasm | `ls --server`, `show --server`, `rm --server`, `rename --server` (W10); push / pull omitted — no local file |
-| WebUI buttons | omitted — no workspace pane exists in the WebUI to put them in |
-| `caps` catalog | the two bits, with the verbs they authorize |
+| TUI screen | `WorkspaceCopiesModal`, opened by `workspace ls --server` (W11); declared as the `ModalSurfaces` row of push, pull, rename and ls |
+| TUI keybinding on the main screen | omitted — the screen is opened from the command line, as the save picker is |
+| WebUI command input / wasm / buttons | omitted — not built (W10) |
+| `caps` catalog | the two bits, with the verbs they authorize; audit tiers `workspace_view` weak, `workspace_edit` mid, both unscoped |
+| MCP | `workspace_push`, `workspace_pull`, `workspace_rename` tools; ls / show / rm gain `--server` |
 | server | `workspaces.json`, the handler, the central gate |
 | `.harness/config` | `server-rev` key |
 
@@ -297,9 +336,81 @@ OLD is absent or NEW exists. The local file is not touched.
 - Store: round trip through the file, `next_rev` never reuses a value across
   rm and re-push, a bad file refuses to load.
 - Handler: push with the right rev, with a stale rev (refused, row is the
-  server's), with `force`; pull of a missing copy; rename onto an existing name;
-  each verb refused without its bit.
+  server's), with `force`; pull of a missing copy; rename onto an existing name
+  — through the real client against an in-process server
+  (`cli/workspace_copy_test.go`).
+- Gate: the five kinds are pure central-map kinds (`authority`
+  `TestMapKindsNeedTheirCentralBit`); the refusal without the bit was seen live
+  (below).
 - Client: push writes `server-rev`; pull into an empty file, onto an identical
   block (rev only), onto a different block (refused / `--force` / `--as`).
+- TUI: the screen's row merge, a batched key burst, the two-step remove, the
+  status line (`tui/workspacecopies_test.go`).
 - The CLI's argv in the spelling the help prints, against a dummy harness
   (Pitfall 13).
+
+## What the live check showed (2026-12-14, dummy harness, `--agent fake`)
+
+Two config files stood for two PCs (`--config a/config`, `--config b/config`).
+
+- CLI: `push dev` → `rev 1 (1 task(s))`, `server-rev  = 1` written; `pull dev`
+  into a config that did not exist (after W12) → `added from rev 1`; again →
+  `already the same as rev 1; nothing written`; B `forward add` + `push` → rev
+  2; A `push` → `refused — it changed since rev 1 (server: rev 2, 1 task(s),
+  updated … by operator)`, exit 1; A `pull` → `refused — local dev differs …
+  (local: 1 task(s), server-rev 1, file modified …)`; `--as dev-b` and
+  `--force` as specified; `rename --server` onto a taken name refused naming
+  that copy; `rm --server` twice → the second `no_such_workspace`, exit 1;
+  `ls --server --json` and `show --server` as specified.
+- Agent face: a `bash` oneshot with `--caps file_read` got `permission denied:
+  WorkspaceList requires capability workspace_view`, recorded as a caps
+  request; with `file_read,workspace_view` it listed and showed; `pull` in
+  either answered the no-local-file refusal (a task reads no config).
+- TUI (harness-tui in a dummy PTY, 45x200): `workspace ls --server` opened the
+  screen; `p` on a copy renamed away was refused (visible only after the W11
+  status line was added), `P` pushed, a batched `jjp` moved twice and pushed,
+  `l` pulled, `N` + input renamed on the server, `x` armed and `x` removed;
+  the command-line forms (`show --server`, local `rename`, `pull --as`, `rm
+  --server` of a missing name) answered on the results pane.
+- `scripts/wire-skew-check.sh` e7c36020 → this branch: PASS in both directions
+  (the old server accepted the new hello and the reverse; the runner
+  re-registered after the upgrade).
+
+## Surface walk (surface-parity-checklist 1–39)
+
+Walked after the code. S1–S6: not triggered (no agent, preset or launch env
+changes).
+
+| # | verdict |
+| --- | --- |
+| 1 | done — three rows and `--server` / `--force` / `--as` / `--json` in `cli/verb/table.go`; `--json` is CLI-only with its reason |
+| 2 | done — `--as` with `--force` is refused in `workspace.Pull`, the one funnel every surface reaches |
+| 3 | done — the screen's keys are items 4–5 |
+| 4 | n/a — no main-screen key (Surfaces table) |
+| 5 | done — `WorkspaceCopiesModal`; batched runes handled per rune and tested |
+| 6 | omitted — WebUI not built (W10) |
+| 7 | omitted — as 6: the rows carry no `WebUI` and no `WebUIDispatch` |
+| 8 | omitted — as 6 |
+| 9 | n/a — no spawn |
+| 10 | done — CLI stdout + exit code, TUI `RecordResultMsg` + the screen's status line |
+| 11–14 | n/a — no task / runner / session field |
+| 15 | done — `CapDescription` names the verbs each bit authorizes; audit table tiers |
+| 16–23 | n/a — no task / runner row or snapshot field; the bits reach the TUI authority picker and WebUI chips through `GrantableCaps` with no per-surface edit |
+| 24 | done — NAME default per surface (CLI `--workspace`, TUI installed workspace); `--server` means the server copy on each of ls / show / rm / rename and is implied by push / pull |
+| 25 | done — `force` is a bit; `expected_rev = 0` means "never synced", which is the literal rule W1 states |
+| 26 | n/a — no session defaults |
+| 27 | done — `cli/workspace.Push` / `Pull` / `RenameLocal`, called by the CLI, the TUI command line and the screen |
+| 28 | done — `workspaces.json` is a new file; no WAL record changes; an old server never wrote one |
+| 28a | done — one request builder per kind in `cli/workspace_copy.go` |
+| 29 | done — every result names the workspace and the rev; refusals name the other side's task count and last update (W1) |
+| 30 | done — found missed live (the screen hid the results pane); fixed with the status line |
+| 31 | done — `0 task(s)` and `never pushed or pulled` are printed, not elided |
+| 32 | n/a — the text is rendered by `wsconfig.Block` everywhere |
+| 33 | done — `ls --json` without `--server` is refused (`--json is for --server's rows`) rather than ignored |
+| 34 / 34a | n/a — no varying column set; the rename input is the one text field and a name is typed |
+| 35 | done — `docs/workspace-config.md` and its README index line |
+| 36 | n/a — no agent-facing skill mentions the workspace verbs |
+| 37 | done — this spec, and an Amendment in `2026-08-24-workspace-startup-config-design.md` |
+| 38 | n/a — no screen-rendering surface |
+| 39 | done — this spec's Surfaces table checked row by row against the code above |
+

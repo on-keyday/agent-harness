@@ -124,7 +124,7 @@ and `forward tap`, and notifications.
 | [docs/schedules.md](docs/schedules.md) | Server-kept cron schedules (`schedule {new,ls,show,edit,run,rm}`) |
 | [docs/issues.md](docs/issues.md) | Server-kept issues an agent files and the operator answers — answering starts a task (`issue {new,ls,show,stats,edit,propose,decide,close,reopen,rm}`); `issue stats` counts filed / closed / open per time bucket |
 | [docs/credentials.md](docs/credentials.md) | Credential tasks for external scripts (`credential {keygen,new,bind,rekey,ls,revoke}`) |
-| [docs/workspace-config.md](docs/workspace-config.md) | Per-workspace `.harness/config` (`workspace` commands & `--config`/`--workspace`) |
+| [docs/workspace-config.md](docs/workspace-config.md) | Per-workspace `.harness/config` (`workspace` commands & `--config`/`--workspace`; `workspace push`/`pull` to move one between PCs through the server) |
 | [docs/tui.md](docs/tui.md) | `harness-tui` keybindings, tables, commands, and workflows |
 | [docs/webui.md](docs/webui.md) | In-browser WASM WebUI, dev hot-reload (`--webui-dir`), mobile layout |
 | [scripts/sandbox/README.md](scripts/sandbox/README.md) | Opt-in rootless podman sandbox kit — quick setup & roadmap (detailed docs in [sandbox-agents.md](docs/sandbox-agents.md), [sandbox-security.md](docs/sandbox-security.md), [sandbox-features.md](docs/sandbox-features.md)) |

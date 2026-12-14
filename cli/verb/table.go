@@ -4796,7 +4796,9 @@ func init() {
 	FamilyNotes["workspace"] = []string{
 		"the TUI applies a workspace on start, on reconnect, and on `workspace apply`,",
 		"and `workspace detach [--stop]` there stops it re-applying;",
-		"neither exists here — a forward dies with the process that holds it",
+		"neither exists here — a forward dies with the process that holds it.",
+		"push / pull move one workspace between this file and a copy the server keeps,",
+		"for another PC (workspace_view reads it, workspace_edit writes it)",
 	}
 	FamilyNotes["agent"] = []string{
 		"agent-to-agent message ops, run from inside a task's own shell.",
