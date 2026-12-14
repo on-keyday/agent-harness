@@ -4847,7 +4847,9 @@ func (n *notifyPipe) Write(p []byte) (int, error) {
 //	not_found       – source missing on the runner side
 //	path_invalid    – worktree-escape attempt or empty path
 //	not_a_directory – delete/dir-delete called on a wrong kind of path
+//	is_directory    – delete/pull/push named a directory
 //	not_empty       – dir_delete without recursive on a non-empty dir
+//	unsupported_file_type – pull/push named a FIFO, socket or device
 //
 // All other ack codes (io_error / canceled / internal / etc.) reject
 // with code="error" so the JS catch can fall through to a generic
@@ -4869,6 +4871,8 @@ func rejectFileErr(reject js.Value, err error) {
 			code = "is_directory"
 		case protocol.FileTransferStatus_NotEmpty:
 			code = "not_empty"
+		case protocol.FileTransferStatus_UnsupportedFileType:
+			code = "unsupported_file_type"
 		}
 	}
 	errObj := js.Global().Get("Error").New(err.Error())

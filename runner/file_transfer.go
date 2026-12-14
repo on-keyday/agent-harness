@@ -413,11 +413,43 @@ func (s *Session) runMkdir(stream trsf.BidirectionalStream, full string, parents
 	_ = writeAck(stream, protocol.FileTransferStatus_Ok, 0)
 }
 
+// regularFileStatus classifies an existing leaf for the single-file pull and
+// push, which can only stream a regular file. It is the status to refuse with,
+// or Ok for a regular file.
+//
+// It must run BEFORE open(2): opening a FIFO blocks until the other end opens,
+// which on a pull or a push nobody ever does, so the handler goroutine would
+// outlive the client that asked. A directory opens fine but streams nothing:
+// pull would ack the inode's size and then send 0 bytes (EISDIR from read).
+func regularFileStatus(fi os.FileInfo) protocol.FileTransferStatus {
+	switch {
+	case fi.IsDir():
+		return protocol.FileTransferStatus_IsDirectory
+	case !fi.Mode().IsRegular():
+		return protocol.FileTransferStatus_UnsupportedFileType
+	}
+	return protocol.FileTransferStatus_Ok
+}
+
 // runPull sends [offset, offset+length) of the file, where length 0 means "to
 // EOF" — so offset 0 / length 0 is the whole file and every pre-range caller
 // keeps its behaviour. The ack separates what this body carries (actual) from
 // how big the file is (total); only this path can tell them apart.
 func (s *Session) runPull(stream trsf.BidirectionalStream, full string, offset, length uint64) {
+	fi, err := os.Lstat(full)
+	if err != nil {
+		switch {
+		case os.IsNotExist(err):
+			_ = writeAck(stream, protocol.FileTransferStatus_NotFound, 0)
+		default:
+			_ = writeAck(stream, protocol.FileTransferStatus_IoError, 0)
+		}
+		return
+	}
+	if status := regularFileStatus(fi); status != protocol.FileTransferStatus_Ok {
+		_ = writeAck(stream, status, 0)
+		return
+	}
 	f, err := os.Open(full)
 	if err != nil {
 		switch {
@@ -463,6 +495,16 @@ func (s *Session) runPull(stream trsf.BidirectionalStream, full string, offset, 
 }
 
 func (s *Session) runPush(stream trsf.BidirectionalStream, full string, force, mkdirParents bool) {
+	// An existing leaf that is not a regular file is refused whether or not
+	// force is set: --force could not make the push succeed, so already_exists
+	// would point the caller at the wrong fix. A missing leaf is the ordinary
+	// case (O_CREATE makes it); any other Lstat error is left to OpenFile.
+	if fi, err := os.Lstat(full); err == nil {
+		if status := regularFileStatus(fi); status != protocol.FileTransferStatus_Ok {
+			_ = writeAck(stream, status, 0)
+			return
+		}
+	}
 	if mkdirParents {
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			_ = writeAck(stream, protocol.FileTransferStatus_IoError, 0)

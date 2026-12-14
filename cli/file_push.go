@@ -33,6 +33,14 @@ type FilePushOpts struct {
 // Returns an error if the runner rejects (already_exists, path_invalid)
 // or the local file cannot be read.
 func (c *Client) FilePush(ctx context.Context, taskIDHex, localPath, remoteRel string, opts FilePushOpts) error {
+	// Checked before open and before any stream exists: opening a local FIFO
+	// blocks until a writer appears, and a directory opens fine but fails the
+	// first read only after the runner has created (or, with --force,
+	// truncated) the destination. Stat follows a symlink, so a link to a
+	// regular file still pushes that file's contents.
+	if err := checkPushableLocal(localPath); err != nil {
+		return err
+	}
 	src, err := os.Open(localPath)
 	if err != nil {
 		return fmt.Errorf("file push: open local: %w", err)
@@ -43,6 +51,23 @@ func (c *Client) FilePush(ctx context.Context, taskIDHex, localPath, remoteRel s
 		return fmt.Errorf("file push: stat local: %w", err)
 	}
 	return c.filePushFromReader(ctx, taskIDHex, src, uint64(st.Size()), remoteRel, opts, nil)
+}
+
+// checkPushableLocal refuses a local source that a single-file push cannot
+// stream: a directory (that is push --recursive) or anything that is not a
+// regular file.
+func checkPushableLocal(localPath string) error {
+	st, err := os.Stat(localPath)
+	if err != nil {
+		return fmt.Errorf("file push: stat local: %w", err)
+	}
+	switch {
+	case st.IsDir():
+		return fmt.Errorf("file push: %s is a directory (use -r/--recursive)", localPath)
+	case !st.Mode().IsRegular():
+		return fmt.Errorf("file push: %s is not a regular file (%s)", localPath, st.Mode().Type())
+	}
+	return nil
 }
 
 // FilePushBytes is the bytes-in variant of FilePush. Used by the WebUI
@@ -213,7 +238,16 @@ func ackError(op string, ack *protocol.FileTransferAck) error {
 	case protocol.FileTransferStatus_Canceled:
 		msg = fmt.Sprintf("file %s: canceled", op)
 	case protocol.FileTransferStatus_IsDirectory:
-		msg = fmt.Sprintf("file %s: is a directory", op)
+		switch op {
+		case "pull":
+			msg = "file pull: is a directory (use -r/--recursive)"
+		case "push":
+			msg = "file push: destination is a directory"
+		default:
+			msg = fmt.Sprintf("file %s: is a directory", op)
+		}
+	case protocol.FileTransferStatus_UnsupportedFileType:
+		msg = fmt.Sprintf("file %s: not a regular file (FIFO, socket or device)", op)
 	case protocol.FileTransferStatus_NotADirectory:
 		if op == "mkdir" {
 			msg = "file mkdir: exists and is not a directory"

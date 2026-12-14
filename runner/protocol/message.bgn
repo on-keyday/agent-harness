@@ -4771,13 +4771,18 @@ enum FileTransferStatus:
     already_exists = "already_exists"
     io_error       = "io_error"
     canceled       = "canceled"
-    is_directory   = "is_directory"   # delete only: rel_path resolved to a directory.
+    is_directory   = "is_directory"   # delete / pull / push: rel_path resolved to a directory.
     not_a_directory = "not_a_directory"  # dir_push: dest exists but is a regular file. dir_pull / dir_delete: source is a regular file (not a directory).
     not_empty       = "not_empty"     # dir_delete: target directory is non-empty and force=0 (recursive not requested).
     range_invalid   = "range_invalid"  # offset/length were set on a direction that has no
                                        # byte range (anything but pull). Refused rather than
                                        # ignored: ignoring it would hand a caller who asked
                                        # for a slice the whole object.
+    unsupported_file_type = "unsupported_file_type"  # pull / push: rel_path names an existing
+                                       # object that is neither a regular file nor a
+                                       # directory (FIFO, socket, device). Refused before
+                                       # open(2): opening a FIFO blocks until the other end
+                                       # opens, which on a pull or push nobody ever does.
 
 format FileTransferAck:
     status      :FileTransferStatus
