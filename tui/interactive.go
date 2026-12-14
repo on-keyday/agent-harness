@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/cli/workspace"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	agentexec "github.com/on-keyday/objtrsf/exec"
 )
@@ -229,23 +231,49 @@ func workspaceResumeOpts(assignedTo protocol.RunnerID, unpinned bool) cli.Select
 // DoResumeSessionDetached resumes a terminal task into a detachable session
 // without attaching to it, so nothing takes over the operator's terminal. This is what a workspace apply uses: the screen is restored by the
 // grid, not by a handover.
-func DoResumeSessionDetached(c *cli.Client, assignedTo protocol.RunnerID, unpinned bool, extraArgs []string, resumeTaskID string, auth Authority, resumeConversation bool, agentProfile string, size TermSize) tea.Cmd {
+//
+// req is built by workspaceResumeRequest; req.RunMode.Prompt, when non-empty,
+// is the resumed session's initial prompt (the workspace's `resume-prompt`).
+// It rides cli.SessionOpts.Prompt, so the runner puts it into the profile's
+// {prompt} token and nowhere else: a profile with no such token refuses the
+// open rather than typing the text.
+func DoResumeSessionDetached(c *cli.Client, assignedTo protocol.RunnerID, unpinned bool, req sessionRequest, auth Authority) tea.Cmd {
 	return func() tea.Msg {
-		_, taskID, err := openResumeWithRetry(c, workspaceResumeOpts(assignedTo, unpinned), sessionRequest{
-			Detached:           true,
-			ExtraArgs:          extraArgs,
-			ResumeTaskID:       resumeTaskID,
-			ResumeConversation: resumeConversation,
-			AgentProfile:       agentProfile,
-			// Both must be non-zero to take effect. Nobody attaches to this
-			// session, so the TUI's own terminal is the only size proxy there
-			// is — the same reasoning DoStartDetachedSession records.
-			InitialRows: size.Rows, InitialCols: size.Cols,
-		}, auth)
+		req.Detached = true
+		_, taskID, err := openResumeWithRetry(c, workspaceResumeOpts(assignedTo, unpinned), req, auth)
 		if err != nil {
 			return SessionStartedMsg{Err: err}
 		}
 		return SessionStartedMsg{TaskID: taskID}
+	}
+}
+
+// workspacePromptRefused reports whether the task's last run was refused for
+// having a prompt its profile cannot take: the runner ends it with an
+// ErrorMessage "prompt_unsupported: …" (protocol.PromptUnsupportedCode). That
+// recorded reason, not an agent name, is how a resume learns the profile takes
+// no prompt — so a bash/cmd task is resumed once with the note, refused, and
+// the next apply resumes it plainly.
+func workspacePromptRefused(info *protocol.TaskInfo) bool {
+	return info != nil && bytes.HasPrefix(info.ErrorMessage, []byte(protocol.PromptUnsupportedCode+":"))
+}
+
+// workspaceResumeRequest is the request a workspace apply resumes decl's task
+// with. Both must be non-zero for the size to take effect: nobody attaches to
+// this session, so the TUI's own terminal is the only size proxy there is — the
+// same reasoning DoStartDetachedSession records.
+func workspaceResumeRequest(info *protocol.TaskInfo, decl workspace.Task, size TermSize) sessionRequest {
+	prompt := decl.ResumePrompt
+	if workspacePromptRefused(info) {
+		prompt = ""
+	}
+	return sessionRequest{
+		ExtraArgs:          resumeArgs(info, string(info.AgentProfile)),
+		ResumeTaskID:       decl.ID,
+		ResumeConversation: decl.Resume == workspace.ResumeContinue,
+		AgentProfile:       string(info.AgentProfile),
+		InitialRows:        size.Rows, InitialCols: size.Cols,
+		RunMode: cli.RunModeFlags{Prompt: prompt},
 	}
 }
 

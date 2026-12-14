@@ -90,6 +90,11 @@ func renderWorkspace(ws *Workspace) []string {
 			fmt.Sprintf("[workspace %s task %s]", ws.Name, t.ID),
 			fmt.Sprintf("%-8s = %s", "resume", resume),
 			fmt.Sprintf("%-8s = %s", "runner", runner))
+		if t.ResumePrompt != "" {
+			// Not padded to the 8-wide column: the key is longer than it, and
+			// widening the column would rewrite every existing block on a save.
+			out = append(out, "resume-prompt = "+t.ResumePrompt)
+		}
 		for _, fw := range t.Forwards {
 			out = append(out, fmt.Sprintf("%-8s = %s", "forward", fw))
 		}
@@ -125,7 +130,7 @@ func (f *File) Save(path string) error {
 //   - **Task blocks it never looked at.** Saving one task wiped every sibling
 //     block, so `harness-cli workspace save default --task X` silently deleted
 //     the operator's other tasks.
-//   - **`resume` and `runner`.** Those are POLICY, not observable state — this
+//   - **`resume`, `runner` and `resume-prompt`.** Those are POLICY, not observable state — this
 //     spec's own text calls them "the two values an operator is expected to
 //     hand-edit afterwards" — and a save reset them to the defaults every time.
 //
@@ -175,6 +180,9 @@ func Merge(existing, observed *Workspace, d MergeDecisions) *Workspace {
 		seen := observed.task(old.ID)
 		if d.Policy[old.ID] && seen != nil {
 			merged.Resume, merged.Runner = seen.Resume, seen.Runner
+			// ResumePrompt is deliberately NOT taken: no picker row carries
+			// one, so copying it would reset a hand-written note to "" on
+			// every picker save — the incident this function exists for.
 		}
 		switch {
 		case d.Observed[old.ID]:

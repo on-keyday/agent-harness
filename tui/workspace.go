@@ -70,12 +70,21 @@ func (a *App) applyWorkspace() tea.Cmd {
 		resuming := workspaceWantsResume(info, decl)
 		switch {
 		case resuming:
-			a.cmdresult.Append(fmt.Sprintf("workspace %s: resuming %s (%s, %s)",
-				ws.Name, pfShortID(decl.ID), decl.Resume, decl.Runner))
+			line := fmt.Sprintf("workspace %s: resuming %s (%s, %s)",
+				ws.Name, pfShortID(decl.ID), decl.Resume, decl.Runner)
+			switch {
+			case decl.ResumePrompt != "" && workspacePromptRefused(info):
+				line = fmt.Sprintf("workspace %s: %s: resumed without its resume-prompt (the profile takes no prompt) (%s, %s)",
+					ws.Name, pfShortID(decl.ID), decl.Resume, decl.Runner)
+			case decl.ResumePrompt != "":
+				line = fmt.Sprintf("workspace %s: resuming %s (%s, %s, with its resume-prompt)",
+					ws.Name, pfShortID(decl.ID), decl.Resume, decl.Runner)
+			}
+			a.cmdresult.Append(line)
 			cmds = append(cmds, DoResumeSessionDetached(a.client, info.AssignedTo,
-				decl.Runner == workspace.RunnerAny, resumeArgs(info, string(info.AgentProfile)), decl.ID, a.authority(),
-				decl.Resume == workspace.ResumeContinue, string(info.AgentProfile),
-				TermSize{Rows: uint16(a.height), Cols: uint16(a.width)}))
+				decl.Runner == workspace.RunnerAny,
+				workspaceResumeRequest(info, decl, TermSize{Rows: uint16(a.height), Cols: uint16(a.width)}),
+				a.authority()))
 		case info == nil && decl.Resume != workspace.ResumeNo && decl.Resume != "":
 			a.cmdresult.Append(WarnStyle.Render(fmt.Sprintf(
 				"workspace %s: task %s is not in the visible task set — not resumed",

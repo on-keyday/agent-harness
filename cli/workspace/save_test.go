@@ -360,3 +360,42 @@ func TestMergeAddOnlySkipsAnIdenticalForward(t *testing.T) {
 		t.Errorf("forwards = %q, want the declared spelling alone", got.Tasks[0].Forwards)
 	}
 }
+
+// A save must keep a hand-written resume-prompt on a block that remains — the
+// same incident as resume/runner (a save reset hand-set per-task values). The
+// picker states Policy for its rows, and its rows carry no prompt, so taking
+// Policy must not take the prompt.
+func TestMergeKeepsResumePrompt(t *testing.T) {
+	const id = "3f2a9c00000000000000000000000001"
+	existing, err := Parse(strings.NewReader("[workspace w]\n\n[workspace w task " + id + "]\nresume = continue\nrunner = assigned\nresume-prompt = keep me\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex, _ := existing.Workspace("w")
+	observed := &Workspace{Name: "w", Tasks: []Task{{ID: id, Resume: ResumeFresh, Runner: RunnerAny}}}
+	for name, d := range map[string]MergeDecisions{
+		"no decisions": {},
+		"observed":     {Observed: map[string]bool{id: true}},
+		"policy":       {Policy: map[string]bool{id: true}},
+	} {
+		got := Merge(ex, observed, d)
+		if got.Tasks[0].ResumePrompt != "keep me" {
+			t.Errorf("%s: Merge dropped resume-prompt: %+v", name, got.Tasks[0])
+		}
+		f := New()
+		f.Set(got)
+		if !strings.Contains(string(f.Render()), "resume-prompt = keep me\n") {
+			t.Errorf("%s: the saved file lost it:\n%s", name, f.Render())
+		}
+	}
+	// A task seen for the first time takes the observed prompt (CLI --resume-prompt).
+	fresh := &Workspace{Name: "w", Tasks: []Task{{ID: "7b1e000000000000000000000000000f", ResumePrompt: "new note"}}}
+	if got := Merge(nil, fresh, MergeDecisions{}); got.Tasks[0].ResumePrompt != "new note" {
+		t.Errorf("a new block lost its prompt: %+v", got.Tasks[0])
+	}
+	// Validate refuses what the parser would.
+	bad := &Workspace{Name: "w", Tasks: []Task{{ID: id, ResumePrompt: "a\nb"}}}
+	if err := bad.Validate(); err == nil {
+		t.Error("Validate accepted a multi-line resume-prompt")
+	}
+}

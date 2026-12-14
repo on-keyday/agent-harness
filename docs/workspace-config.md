@@ -22,6 +22,7 @@ ssh-gateway = 127.0.0.1:2222            # empty value = its default bind; no key
 [workspace default task 3f2a9c…]
 resume  = continue                      # no (default) | continue (r/u) | fresh (R/U)
 runner  = assigned                      # assigned (r/R, default) | any (u/U)
+resume-prompt = Check git status, then continue   # optional: one line, sent as the resumed session's first prompt
 forward = -L 3000:127.0.0.1:3000
 forward = -R 8080:127.0.0.1:8080
 ```
@@ -93,7 +94,7 @@ says. From the CLI:
 workspaces and every comment stay as they were.
 
 ```bash
-bin/harness-cli workspace save <name> [--task <32-hex>] [--repo PATH]
+bin/harness-cli workspace save <name> [--task <32-hex>] [--repo PATH] [--resume-prompt TEXT]
 bin/harness-cli workspace rm <name>
 bin/harness-cli workspace ls
 bin/harness-cli workspace show [<name>]
@@ -173,6 +174,19 @@ a server restart marks an interrupted task Failed, which is exactly the case it
 exists for. One consequence worth expecting: a session ended on purpose exits 0,
 which is Succeeded, so the next apply resumes it — `resume = no`, or dropping
 the task block, is the answer.
+
+A resumed agent comes back with its conversation and then waits at its prompt
+for a person to type "continue". `resume-prompt` removes that step: when an apply
+resumes the task, the text is passed as the session's initial prompt, the same
+as `session new --resume <id> --prompt TEXT`. It is one line, verbatim, at most
+16 KiB, with no control characters (a bad value is a parse error); no key means
+the resume carries no prompt. The text only ever travels through the profile's
+`{prompt}` argv token, never into a shell. A profile whose resume template has
+no `{prompt}` (`bash`, `cmd`) refuses the open: that task shows `Failed` once
+(`err="prompt_unsupported: …"`), and the apply that follows resumes it without the
+text, so it comes back — one extra resume and one visible failure per time it is
+brought back. A save keeps an existing `resume-prompt`; `workspace save --resume-prompt`
+sets it on a block written for the first time (the TUI picker has no text column).
 
 The WebUI has no workspace: a browser has no file to read, and it cannot listen,
 so `-L` has no equivalent there (its analogue is the preview pin, which binds

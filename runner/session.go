@@ -846,11 +846,11 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		profileName = "(default)"
 	}
 	if errors.Is(err, errPromptUnsupported) {
-		refuse("prompt_unsupported: profile " + profileName + " has no {prompt} in its interactive template")
+		refuse(protocol.PromptUnsupportedCode + ": profile " + profileName + " has no {prompt} in its interactive template")
 		return
 	}
 	if errors.Is(err, errTypedPromptPasteEnd) {
-		refuse("prompt_unsupported: profile " + profileName + " types its prompt, and " + err.Error())
+		refuse(protocol.PromptUnsupportedCode + ": profile " + profileName + " types its prompt, and " + err.Error())
 		return
 	}
 	if err != nil {
@@ -862,7 +862,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// it. Refused rather than written raw, for the reason a pipe child gets no
 	// wake.
 	if typedPrompt != "" && oer.NoPty() {
-		refuse("prompt_unsupported: profile " + profileName + " types its prompt into a terminal, and this session has none (--no-pty)")
+		refuse(protocol.PromptUnsupportedCode + ": profile " + profileName + " types its prompt into a terminal, and this session has none (--no-pty)")
 		return
 	}
 

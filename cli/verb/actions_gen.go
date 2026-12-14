@@ -1495,6 +1495,8 @@ type WorkspaceAction struct {
 	Resume string
 	// assigned | any — for a task block being written for the FIRST time
 	Runner string
+	// one line of text an apply passes as the resumed task's initial prompt — for a task block being wri…
+	ResumePrompt string
 	// repo identifier to record in the workspace
 	Repo string
 	// write every live session without opening the picker
@@ -2849,6 +2851,7 @@ func init() {
 			a.TaskID = b.Str("task")
 			a.Resume = b.Str("resume")
 			a.Runner = b.Str("runner")
+			a.ResumePrompt = b.Str("resume-prompt")
 			a.Repo = b.Str("repo")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]

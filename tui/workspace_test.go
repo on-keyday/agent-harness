@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/workspace"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
@@ -151,5 +153,85 @@ func TestWorkspaceDeclares(t *testing.T) {
 	}
 	if a.workspaceDeclares("") {
 		t.Error("claimed the empty task id")
+	}
+}
+
+// The workspace's resume-prompt becomes the resumed session's initial prompt —
+// cli.SessionOpts.Prompt, the field `session new --resume ID --prompt` sets —
+// and a block without one sends none.
+func TestWorkspaceResumeRequestCarriesThePrompt(t *testing.T) {
+	info := &protocol.TaskInfo{Status: protocol.TaskStatus_Failed, Kind: protocol.TaskKind_Interactive, AgentProfile: []byte("claude")}
+	with := workspace.Task{ID: wsTaskA, Resume: workspace.ResumeContinue, ResumePrompt: "check git status, then continue"}
+	req := workspaceResumeRequest(info, with, TermSize{Rows: 24, Cols: 80})
+	if got := (Authority{}).opts(req).Prompt; got != with.ResumePrompt {
+		t.Errorf("SessionOpts.Prompt = %q, want %q", got, with.ResumePrompt)
+	}
+	if req.ResumeTaskID != wsTaskA || !req.ResumeConversation {
+		t.Errorf("the request is not a conversation-keeping resume of the task: %+v", req)
+	}
+	without := workspace.Task{ID: wsTaskA, Resume: workspace.ResumeFresh}
+	if got := (Authority{}).opts(workspaceResumeRequest(info, without, TermSize{})).Prompt; got != "" {
+		t.Errorf("a block with no resume-prompt sent %q", got)
+	}
+}
+
+// apply says that the resume carries the note, so an operator reading the
+// result line knows which resumes were told what.
+func TestApplyAnnouncesAResumePrompt(t *testing.T) {
+	a, _ := newWorkspaceApp(t, "[workspace dev]\n\n[workspace dev task "+wsTaskA+"]\nresume = continue\nresume-prompt = continue\n")
+	a.client = &cli.Client{}
+	a.tasksByID = map[string]protocol.TaskInfo{wsTaskA: {Status: protocol.TaskStatus_Failed, Kind: protocol.TaskKind_Interactive}}
+	if cmd := a.applyWorkspace(); cmd == nil {
+		t.Fatal("apply issued no resume")
+	}
+	if got := resultText(a); !strings.Contains(got, "with its resume-prompt") {
+		t.Errorf("the result line does not mention the note:\n%s", got)
+	}
+}
+
+func refusedTask(msg string) *protocol.TaskInfo {
+	return &protocol.TaskInfo{Status: protocol.TaskStatus_Failed, Kind: protocol.TaskKind_Interactive,
+		AgentProfile: []byte("bash"), ErrorMessage: []byte(msg)}
+}
+
+const promptRefusal = protocol.PromptUnsupportedCode + ": profile bash has no {prompt} in its interactive template"
+
+// A task the runner refused a prompt for is resumed WITHOUT one: nothing the
+// workspace wrote can then reach a profile that has no {prompt} to carry it.
+func TestWorkspaceResumeDropsThePromptAfterAPromptRefusal(t *testing.T) {
+	decl := workspace.Task{ID: wsTaskA, Resume: workspace.ResumeContinue, ResumePrompt: "continue"}
+	got := (Authority{}).opts(workspaceResumeRequest(refusedTask(promptRefusal), decl, TermSize{})).Prompt
+	if got != "" {
+		t.Errorf("a prompt_unsupported task was resumed with prompt %q", got)
+	}
+	// A different failure keeps the prompt.
+	for _, other := range []string{"runner_disconnected", "server_restart", "agent_profile: unknown", ""} {
+		if got := (Authority{}).opts(workspaceResumeRequest(refusedTask(other), decl, TermSize{})).Prompt; got != "continue" {
+			t.Errorf("end message %q: prompt = %q, want it carried", other, got)
+		}
+	}
+}
+
+// Snapshots in sequence: the first resume carries the note, the refused task
+// gets exactly one plain resume, and a live task gets none — no loop.
+func TestWorkspaceResumeSequenceDoesNotLoop(t *testing.T) {
+	a, _ := newWorkspaceApp(t, "[workspace dev]\n\n[workspace dev task "+wsTaskA+"]\nresume = continue\nresume-prompt = continue\n")
+	a.client = &cli.Client{}
+	count := func(sub string) int { return strings.Count(resultText(a), sub) }
+
+	a.tasksByID = map[string]protocol.TaskInfo{wsTaskA: *refusedTask("runner_disconnected")}
+	if a.applyWorkspace() == nil || count("with its resume-prompt") != 1 || count("resumed without") != 0 {
+		t.Fatalf("pass 1 should resume with the prompt:\n%s", resultText(a))
+	}
+	a.tasksByID = map[string]protocol.TaskInfo{wsTaskA: *refusedTask(promptRefusal)}
+	if a.applyWorkspace() == nil || count("resumed without its resume-prompt (the profile takes no prompt)") != 1 || count("with its resume-prompt") != 1 {
+		t.Fatalf("pass 2 should resume once without the prompt:\n%s", resultText(a))
+	}
+	a.tasksByID = map[string]protocol.TaskInfo{wsTaskA: {Status: protocol.TaskStatus_Detached, Kind: protocol.TaskKind_Interactive}}
+	if cmd := a.applyWorkspace(); cmd != nil {
+		t.Errorf("pass 3 (live task) issued a command:\n%s", resultText(a))
+	}
+	if count("resuming")+count("resumed without") != 2 {
+		t.Errorf("want exactly two resumes in total:\n%s", resultText(a))
 	}
 }

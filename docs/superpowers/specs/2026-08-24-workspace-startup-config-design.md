@@ -137,6 +137,7 @@ Keys under `[workspace <name> task <id>]`:
 | --- | --- |
 | `resume` | `no` (default) \| `continue` \| `fresh` |
 | `runner` | `assigned` (default) \| `any` |
+| `resume-prompt` | one line of text, verbatim, sent as the resumed session's initial prompt; absent = none. Added by the Amendment (2026-12-14) |
 | `forward` | the `-L …` or `-R …` argument of `harness-cli forward`, verbatim; repeatable |
 
 `resume` and `runner` are the two axes of the existing keys: `r`/`R` are
@@ -352,6 +353,7 @@ would have had no CLI implementation.
 | `harness-tui` flags | `--config`, `--workspace` |
 | `harness-cli` global flags | `--config`, `--workspace`; they resolve `server-cid` / `ws-path` / `repo` only |
 | `harness-cli workspace` | new verb family: `save`, `ls`, `show` — no `apply`, see below |
+| `resume-prompt` key | CLI `save --resume-prompt`: done; TUI apply: done; WebUI: omitted — no file, same reason as the rest (Amendment 2026-12-14) |
 | TUI command line | new verb family `workspace`: `save`, `apply`, `detach`, `ls`, `show`, `rm` |
 | TUI keybindings | omitted — re-applying is rare and the command line reaches it |
 | TUI popups / pickers | n/a — no new modal |
@@ -949,3 +951,100 @@ a save, which is what made this worth deciding.
   `workspace apply` applies, and a following TUI save preserves it.
 - `workspace forward add/rm` through the CLI's argv, in the spelling the help
   prints (Pitfall 13): the file changes, nothing else does.
+
+## Amendment (2026-12-14) — a resume can carry a note
+
+### Problem
+
+An apply brings a terminal task back with `DoResumeSessionDetached`. A resumed
+LLM agent returns with its conversation and then sits at its input prompt until a
+person types "continue". After a runner or server restart that person has to be
+at the keyboard for every task the workspace resumes, which is the manual step a
+workspace exists to remove.
+
+### Decisions
+
+| # | Decision | Decided by |
+| --- | --- | --- |
+| N0 | Scope: after a resume, send the agent a note; never to a `bash` / `cmd` profile; workspace apply only; the WebUI is not included | operator (2026-12-14) |
+| N1 | The note is the per-task key `resume-prompt` in `[workspace <name> task <id>]`: one line, verbatim, non-empty, at most `protocol.PromptMax` bytes, no control character (a bad value is a parse error, like every other bad value here) | proposed, not operator-decided |
+| N2 | The key is opt-in: absent means the resume carries no prompt, exactly as before | proposed, not operator-decided |
+| N3 | An apply that resumes a task (`resume` is not `no`) passes the text as `cli.SessionOpts.Prompt`, the field `session new --resume ID --prompt TEXT` sets. The runner puts it into the profile's `{prompt}` argv token | proposed, not operator-decided (the mechanism is the one the operator named) |
+| N4 | When the task's recorded end message has the `prompt_unsupported` code, the next resume of it carries no prompt, and the result line says the task came back without the note and why. See "What the refusal looks like to the client" | proposed, not operator-decided |
+| N5 | `workspace save` keeps an existing `resume-prompt` on every block that remains (`Merge` never takes it from the observed side); `workspace save --resume-prompt TEXT` sets it on a block written for the first time; the TUI picker has no text column | proposed, not operator-decided |
+
+Recommended note text, as an example of what to put in the key:
+
+```
+resume-prompt = The runner was restarted and your process was replaced; your conversation is restored. Before repeating any step that was in flight, check the state on disk (git status, the files you were editing). If your last turn had finished, wait for instructions instead.
+```
+
+### Safety rule and its mechanism
+
+The text must never reach a shell. The mechanism is the runner's own refusal, not
+a list of agent names in the client: a profile whose interactive / resume argv
+template has no `{prompt}` token — `bash` and `cmd` in
+`scripts/agent_presets.py` have `{args}` only — cannot take a prompt, and the
+runner refuses the open (`errPromptUnsupported`, `buildInteractiveArgs`,
+`runner/agent_command.go`; reported by `runner/session.go` as
+`prompt_unsupported: profile … has no {prompt} in its interactive template`).
+The prompt is only ever a value substituted into that token, so a profile without
+the token has nowhere to put it: nothing is typed into a PTY.
+
+### What the refusal looks like to the client
+
+The open request succeeds and returns a task id; the runner then ends the task
+with `TaskFinished(-1, "prompt_unsupported: …")`, which the server records as the
+task's `ErrorMessage` (`TaskInfo.ErrorMessage`, `end_reason` stays the generic
+`failed`; `harness-cli ls` prints it as `err=`). There is no
+`OpenInteractiveStatus` for it and no `.bgn` change is made. The runner writes the
+code with `protocol.PromptUnsupportedCode` (`runner/protocol/prompt.go`, used at
+the three `refuse` sites in `runner/session.go`), and the TUI recognises it by
+that constant plus `:` as a prefix of `TaskInfo.ErrorMessage`
+(`workspacePromptRefused`, `tui/interactive.go`) — the "code: detail" form the
+other recorded reasons (`runner_disconnected`, `hold_expired`, `server_restart`)
+share.
+
+The rule (N4): an apply resumes a terminal task with its `resume-prompt` unless
+that task's recorded message has the `prompt_unsupported` code, in which case it
+resumes plainly and the result line reads `<task8>: resumed without its
+resume-prompt (the profile takes no prompt)`. A task that failed for any other
+reason is unaffected and gets the prompt.
+
+For a `bash` / `cmd` task with the key the sequence is therefore: first resume
+with the prompt, the runner refuses (no text reaches a shell), the task shows
+`Failed` once; the apply that the `SessionStartedMsg` re-arm triggers sees
+`prompt_unsupported` and resumes it plainly, and it comes back without the text.
+It does not loop: after the plain resume the task is live, not terminal. What the
+operator sees is one `Failed` flash and one extra resume per such task, once per
+time the task needs bringing back. Cost accepted: the plain resume is a second
+open, and an agent task that for some other reason ends with this code would also
+lose the note; no such path exists today.
+
+### Surfaces
+
+| surface | verdict |
+| --- | --- |
+| `.harness/config` | `resume-prompt` key, parsed and rendered by `cli/workspace` |
+| TUI apply (start, reconnect, `workspace apply`) | passes the key as the resume's initial prompt; the result line says `with its resume-prompt`, or `resumed without its resume-prompt` after a `prompt_unsupported` refusal |
+| `harness-cli workspace save` | `--resume-prompt TEXT`, first-time blocks only, like `--resume` / `--runner` |
+| `harness-cli workspace show`, TUI `workspace show` | print the key (they render the same block a save writes) |
+| TUI `workspace save` (picker) | keeps an existing key; no way to type one, because the picker has no text column |
+| TUI cmdline `workspace save` | one `VerbSpec` row; the flag is declared `CmdlineSurfaces: CLI` for the picker's reason |
+| WebUI / wasm | omitted — no file, same reason as the rest of this spec |
+| server / runner / `.bgn` | n/a — no wire change; the open path already carries a prompt |
+
+### Tests
+
+- `resume-prompt` parses verbatim (an `=` or `#` inside the text survives) and
+  round-trips through `Render` and `Set`; empty, over-long, tab / escape /
+  newline values and the key on a workspace block are parse errors.
+- `Merge` keeps an existing `resume-prompt` under no decisions, `Observed` and
+  `Policy`, and the written file still holds it.
+- The request an apply builds for a task carries the text as
+  `SessionOpts.Prompt`, and a block with no key sends none.
+- A task whose `ErrorMessage` has the `prompt_unsupported` code is resumed with
+  no prompt and the line says so; any other message keeps the prompt.
+- Snapshots in sequence — Failed (`runner_disconnected`), Failed
+  (`prompt_unsupported`), live — issue a prompted resume, exactly one plain
+  resume, then nothing.

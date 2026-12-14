@@ -90,6 +90,11 @@ func (w *Workspace) Validate() error {
 		_ = host // an empty host is legal — it binds every interface
 	}
 	for _, t := range w.Tasks {
+		if t.ResumePrompt != "" {
+			if err := ValidateResumePrompt(t.ResumePrompt); err != nil {
+				return fmt.Errorf("workspace %s task %s: %w", w.Name, t.ID[:8], err)
+			}
+		}
 		for _, fw := range t.Forwards {
 			if _, _, _, err := ParseForwardValue(fw); err != nil {
 				return fmt.Errorf("workspace %s task %s: %w", w.Name, t.ID[:8], err)

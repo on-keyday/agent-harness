@@ -3,6 +3,8 @@ package workspace
 import (
 	"strings"
 	"testing"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 const sample = `# my harness setup
@@ -164,5 +166,62 @@ func TestUnknownWorkspaceKeyNamesSSHGateway(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "ssh-gateway") {
 		t.Errorf("error %q does not name the ssh-gateway key", err)
+	}
+}
+
+const promptSample = `[workspace w]
+
+[workspace w task 3f2a9c00000000000000000000000001]
+resume  = continue
+runner  = assigned
+resume-prompt = The runner was restarted; check git status before repeating a step. a=b # not a comment
+`
+
+func TestResumePromptParsesVerbatimAndRoundTrips(t *testing.T) {
+	f, err := Parse(strings.NewReader(promptSample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := f.Workspace("w")
+	want := "The runner was restarted; check git status before repeating a step. a=b # not a comment"
+	if got := ws.Tasks[0].ResumePrompt; got != want {
+		t.Errorf("ResumePrompt = %q, want %q", got, want)
+	}
+	if got := string(f.Render()); got != promptSample {
+		t.Errorf("Render is not byte-identical:\n%s", got)
+	}
+	// Written by Set it parses back to the same value.
+	g := New()
+	g.Set(ws)
+	back, err := Parse(strings.NewReader(string(g.Render())))
+	if err != nil {
+		t.Fatalf("Set's output does not parse: %v\n%s", err, g.Render())
+	}
+	if w2, _ := back.Workspace("w"); w2.Tasks[0].ResumePrompt != want {
+		t.Errorf("Set round trip lost the prompt: %q", w2.Tasks[0].ResumePrompt)
+	}
+}
+
+func TestResumePromptBadValuesAreParseErrors(t *testing.T) {
+	hdr := "[workspace w]\n[workspace w task 3f2a9c00000000000000000000000001]\n"
+	cases := map[string]string{
+		"empty":        hdr + "resume-prompt =\n",
+		"control char": hdr + "resume-prompt = a\x1bb\n",
+		"tab":          hdr + "resume-prompt = a\tb\n",
+		"too long":     hdr + "resume-prompt = " + strings.Repeat("x", protocol.PromptMax+1) + "\n",
+		"on workspace": "[workspace w]\nresume-prompt = hi\n",
+	}
+	for name, src := range cases {
+		if _, err := Parse(strings.NewReader(src)); err == nil {
+			t.Errorf("%s: Parse succeeded, want an error", name)
+		}
+	}
+	// A newline cannot be carried by a one-line key; the value a flag hands
+	// over is refused by the same check.
+	if err := ValidateResumePrompt("a\nb"); err == nil {
+		t.Error("a newline was accepted")
+	}
+	if err := ValidateResumePrompt(strings.Repeat("x", protocol.PromptMax)); err != nil {
+		t.Errorf("a prompt at the cap was refused: %v", err)
 	}
 }

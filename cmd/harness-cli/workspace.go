@@ -104,7 +104,7 @@ func runWorkspaceAction(ctx context.Context, a verb.WorkspaceAction, cid func() 
 			id := hex.EncodeToString(forwards[i].TaskId.Id[:])
 			t, seen := byTask[id]
 			if !seen {
-				t = &workspace.Task{ID: id, Resume: workspace.Resume(*resume), Runner: workspace.Runner(*runner)}
+				t = &workspace.Task{ID: id, Resume: workspace.Resume(*resume), Runner: workspace.Runner(*runner), ResumePrompt: a.ResumePrompt}
 				byTask[id] = t
 				order = append(order, id)
 			}
@@ -114,9 +114,10 @@ func runWorkspaceAction(ctx context.Context, a verb.WorkspaceAction, cid func() 
 		for _, id := range order {
 			ws.Tasks = append(ws.Tasks, *byTask[id])
 		}
-		// Validate here rather than trusting the flags: --resume / --runner are
-		// free-form strings at this layer, and an unknown one must be refused
-		// before it reaches the file, not on the next client's start-up.
+		// Validate here rather than trusting the flags: --resume / --runner /
+		// --resume-prompt are free-form strings at this layer, and an unknown
+		// one must be refused before it reaches the file, not on the next
+		// client's start-up. (ws.Validate below checks the prompt's grammar.)
 		for _, t := range ws.Tasks {
 			if err := validateWorkspaceEnums(t); err != nil {
 				return err

@@ -14,6 +14,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 // Resume says what an apply does with a task found in a terminal state.
@@ -35,10 +38,36 @@ const (
 
 // Task is one [workspace <name> task <id>] block.
 type Task struct {
-	ID       string // 32 lowercase hex
-	Resume   Resume
-	Runner   Runner
-	Forwards []string // verbatim "-L …" / "-R …", in file order
+	ID     string // 32 lowercase hex
+	Resume Resume
+	Runner Runner
+	// ResumePrompt is the text an apply passes as the resumed session's
+	// initial prompt (`session new --resume ID --prompt TEXT`). "" = none: the
+	// resume carries no prompt, as before the key existed. One line, verbatim;
+	// see ValidateResumePrompt.
+	ResumePrompt string
+	Forwards     []string // verbatim "-L …" / "-R …", in file order
+}
+
+// ValidateResumePrompt is the grammar of a `resume-prompt` value: non-empty,
+// at most protocol.PromptMax bytes (the cap every initial prompt has), and
+// free of control characters — the file is line-oriented, so a newline cannot
+// be carried, and a tab or an escape byte has no business in a one-line note.
+// The CLI flag path calls it too, so the file never holds what the parser
+// would refuse on the next start.
+func ValidateResumePrompt(v string) error {
+	if strings.TrimSpace(v) == "" {
+		return fmt.Errorf("resume-prompt is empty")
+	}
+	if len(v) > protocol.PromptMax {
+		return fmt.Errorf("resume-prompt is %d bytes, over the %d-byte cap", len(v), protocol.PromptMax)
+	}
+	for _, r := range v {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("resume-prompt holds a control character (%U); it must be one line of plain text", r)
+		}
+	}
+	return nil
 }
 
 // Workspace is one [workspace <name>] block plus its task blocks.
@@ -192,11 +221,17 @@ func assign(ws *Workspace, tk *Task, key, val string, lineNo int) error {
 				return nil
 			}
 			return fmt.Errorf("line %d: runner = %q (want assigned or any)", lineNo, val)
+		case "resume-prompt":
+			if err := ValidateResumePrompt(val); err != nil {
+				return fmt.Errorf("line %d: %w", lineNo, err)
+			}
+			tk.ResumePrompt = val
+			return nil
 		case "forward":
 			tk.Forwards = append(tk.Forwards, val)
 			return nil
 		}
-		return fmt.Errorf("line %d: unknown key %q in a task block (want resume, runner or forward)", lineNo, key)
+		return fmt.Errorf("line %d: unknown key %q in a task block (want resume, runner, resume-prompt or forward)", lineNo, key)
 	}
 	switch key {
 	case "server-cid":

@@ -906,6 +906,10 @@
           "default": "continue",
           "type": "string"
         },
+        "resume-prompt": {
+          "default": "",
+          "type": "string"
+        },
         "runner": {
           "default": "assigned",
           "type": "string"
