@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 // New returns an empty file, for a first `workspace save`.
@@ -187,7 +189,7 @@ func (f *File) Rename(from, to string) error {
 }
 
 // NameMax is the longest workspace name the server keeps (W9).
-const NameMax = 64
+const NameMax = protocol.WorkspaceNameMax
 
 // ValidateName is the grammar of a workspace name: a header token — one word,
 // no whitespace, no control character, no bracket — of at most NameMax bytes.
@@ -210,7 +212,7 @@ func ValidateName(name string) error {
 }
 
 // TextMax is the largest workspace text the server keeps (W9).
-const TextMax = 64 << 10
+const TextMax = protocol.WorkspaceTextMax
 
 // ParseStored checks a workspace text as the server stores it: it parses, it
 // holds exactly one workspace, that workspace is called `name`, and it carries

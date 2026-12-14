@@ -136,6 +136,18 @@ const runnerKeysFileName = "runner-keys.json"
 const schedulesFileName = "schedules.json"
 const issuesFileName = "issues.json"
 const capsRequestsFileName = "caps_requests.json"
+const workspacesFileName = "workspaces.json"
+
+// loadWorkspaces reads <data-dir>/workspaces.json (workspace-server-copy spec
+// W4). A file that does not parse is a startup error. With no data dir the
+// copies live in memory only.
+func loadWorkspaces(dataDir string) (*server.WorkspaceStore, error) {
+	if dataDir == "" {
+		slog.Warn("no --data-dir: workspace copies will not survive a restart")
+		return server.LoadWorkspaceStore("")
+	}
+	return server.LoadWorkspaceStore(filepath.Join(dataDir, workspacesFileName))
+}
 
 // loadCapsRequests reads <data-dir>/caps_requests.json (caps-request spec
 // D11). A file that does not parse is a startup error. With no data dir the
@@ -378,6 +390,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
 		os.Exit(1)
 	}
+	workspaces, err := loadWorkspaces(*dataDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
+		os.Exit(1)
+	}
 	runnerDials, err := loadRunnerDials(*dataDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
@@ -438,6 +455,7 @@ func main() {
 		Schedules:            schedules,
 		Issues:               issues,
 		CapsRequests:         capsRequests,
+		Workspaces:           workspaces,
 		RunnerDials:          runnerDials,
 		WebUIFS:              webUIFS,
 		WebUINoCache:         webUINoCache,

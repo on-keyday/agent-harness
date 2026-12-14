@@ -1015,6 +1015,16 @@ enum TaskControlKind:
     # Amendment 10): every issue the caller sees, with the time each was filed
     # and the time each closed issue last closed, on a stream; as issue_list.
     issue_stats             # appended: per-issue filed / closed times on a stream
+    # Server-kept workspace copies
+    # (docs/superpowers/specs/2026-12-14-workspace-server-copy-design.md). The
+    # client's .harness/config stays the only thing a client applies; these keep
+    # a named copy of one workspace's text so another PC can pull it. push / rm /
+    # rename need workspace_edit; pull and list need workspace_view. No scope.
+    workspace_push          # appended: store one workspace's text, refused on a stale rev unless force
+    workspace_pull          # appended: one copy's row and text, on a stream
+    workspace_list          # appended: every copy's row, on a stream
+    workspace_rm            # appended: delete one copy
+    workspace_rename        # appended: rename one copy; refused when the new name is taken
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -3641,6 +3651,11 @@ format TaskControlRequest:
         TaskControlKind.caps_request_list        => caps_request_list        :CapsRequestListRequest
         TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestDecideRequest
         TaskControlKind.issue_stats              => issue_stats              :IssueStatsRequest
+        TaskControlKind.workspace_push           => workspace_push           :WorkspacePushRequest
+        TaskControlKind.workspace_pull           => workspace_pull           :WorkspaceNameRequest
+        TaskControlKind.workspace_list           => workspace_list           :WorkspaceListRequest
+        TaskControlKind.workspace_rm             => workspace_rm             :WorkspaceNameRequest
+        TaskControlKind.workspace_rename         => workspace_rename         :WorkspaceRenameRequest
         .. => error("Unexpected task")
 
 # --- credential tasks (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
@@ -3876,6 +3891,11 @@ format TaskControlResponse:
         TaskControlKind.caps_request_list        => caps_request_list        :CapsRequestResponse
         TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestResponse
         TaskControlKind.issue_stats              => issue_stats              :IssueResponse
+        TaskControlKind.workspace_push           => workspace_push           :WorkspaceResponse
+        TaskControlKind.workspace_pull           => workspace_pull           :WorkspaceResponse
+        TaskControlKind.workspace_list           => workspace_list           :WorkspaceResponse
+        TaskControlKind.workspace_rm             => workspace_rm             :WorkspaceResponse
+        TaskControlKind.workspace_rename         => workspace_rename         :WorkspaceResponse
 
 # --- runner enrollment (2026-10-27-runner-enrollment-design.md) --------------
 # The server lets a runner register under AuthRole.runner only when it signs
@@ -5626,6 +5646,16 @@ enum Capability:
     # parent outside the subtree.) The operator holds it through `all`.
     # Default-off, appended.
     reparent = 0x8000000000, "reparent"
+    # Server-kept workspace copies
+    # (docs/superpowers/specs/2026-12-14-workspace-server-copy-design.md, W3).
+    # workspace_view lists copies and reads one (`workspace ls --server`,
+    # `show --server`, `pull`); workspace_edit stores, removes and renames one
+    # (`push`, `rm --server`, `rename --server`). Independent: edit alone may
+    # push but not read back. A copy holds task ids, server addresses and repo
+    # paths, no secret; no task scope applies, the bit is the whole gate.
+    # Default-off, appended.
+    workspace_view = 0x10000000000, "workspace_view"
+    workspace_edit = 0x20000000000, "workspace_edit"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -5637,14 +5667,15 @@ enum Capability:
     # nor, at 0xffffffff, action_admin; nor, at 0x1ffffffff, host_log; nor, at
     # 0x3ffffffff, worktree_mode; nor, at 0x7ffffffff, issue_edit and
     # issue_decide; nor, at 0x1fffffffff, runner_view; nor, at 0x3fffffffff,
-    # issue_view; nor, at 0x7fffffffff, reparent).
+    # issue_view; nor, at 0x7fffffffff, reparent; nor, at 0xffffffffff,
+    # workspace_view and workspace_edit).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0xffffffffff, "all"
+    all            = 0x3ffffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,
@@ -7904,3 +7935,83 @@ format HostLogResult:
     returned_bytes :u32
     message_len    :u16
     message        :[message_len]u8
+
+# --- server-kept workspace copies (docs/superpowers/specs/2026-12-14-workspace-server-copy-design.md) ---
+# The server keeps, per name, the text of one workspace as `workspace show NAME`
+# prints it (the .harness/config line format), checked with that file's parser
+# when stored. Every push and every rename takes the next value of a
+# server-wide revision counter, so a rev is never reused for another text.
+
+enum WorkspaceStatus:
+    :u8
+    ok
+    no_such_workspace   # pull / rm / rename of a name the server keeps no copy of
+    exists              # rename onto a name the server already keeps; row is that copy
+    rev_mismatch        # push whose expected_rev is not the copy's rev (0 = no copy); row is the copy, absent when there is none
+    bad_text            # a text that does not parse, is not exactly one workspace named as the request, or carries server-rev; or a bad name
+    too_long            # a text over protocol.WorkspaceTextMax bytes
+    too_many            # the server keeps protocol.WorkspaceCopiesMax copies already
+    internal_error
+
+# A workspace's text: the payload stream of a push, and part of a pull's answer.
+format WorkspaceText:
+    text_len :u32
+    text :[text_len]u8
+
+# expected_rev is the rev the client last pulled or pushed (its server-rev), 0
+# when it never did; force skips the comparison. body_stream_id carries a
+# WorkspaceText.
+format WorkspacePushRequest:
+    force :u1
+    reserved :u7
+    expected_rev :u64
+    name_len :u8
+    name :[name_len]u8
+    body_stream_id :u64
+
+# pull and rm.
+format WorkspaceNameRequest:
+    name_len :u8
+    name :[name_len]u8
+
+format WorkspaceRenameRequest:
+    name_len :u8
+    name :[name_len]u8
+    new_name_len :u8
+    new_name :[new_name_len]u8
+
+format WorkspaceListRequest:
+    reserved :u8
+
+# One copy. updated_by is the principal that last pushed or renamed it, zero =
+# the operator. updated_at is unix nanos. task_count is its task blocks.
+format WorkspaceRow:
+    name_len :u8
+    name :[name_len]u8
+    rev :u64
+    task_count :u16
+    updated_at :u64
+    updated_by :TaskID
+
+# message: why, for the statuses that have more to say. row: the copy the
+# answer is about — the stored one after push / rename, the removed one after
+# rm, the server's current copy on rev_mismatch, the copy in the way on exists.
+# stream_id is non-zero for pull (a WorkspacePullBody) and list (a
+# WorkspaceListBody).
+format WorkspaceResponse:
+    status :WorkspaceStatus
+    row_present :u1
+    reserved :u7
+    message_len :u16
+    message :[message_len]u8
+    if row_present == 1:
+        row :WorkspaceRow
+    stream_id :u64
+
+format WorkspacePullBody:
+    row :WorkspaceRow
+    text :WorkspaceText
+
+format WorkspaceListBody:
+    rows_len :u16
+    rows :[rows_len]WorkspaceRow

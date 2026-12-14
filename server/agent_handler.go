@@ -387,6 +387,10 @@ func payloadStreamsOf(req *protocol.TaskControlRequest) []uint64 {
 			add(r.BodyStreamId)
 			add(r.GrantConditionsStreamId)
 		}
+	case protocol.TaskControlKind_WorkspacePush:
+		if r := req.WorkspacePush(); r != nil {
+			add(r.BodyStreamId)
+		}
 	}
 	return out
 }

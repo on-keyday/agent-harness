@@ -93,6 +93,10 @@ type Config struct {
 	// <data-dir>/caps_requests.json). nil → New starts an empty in-memory one.
 	CapsRequests *CapsRequestStore
 
+	// Workspaces is the set of server-kept workspace copies (harness-server
+	// loads <data-dir>/workspaces.json). nil → New starts an empty in-memory set.
+	Workspaces *WorkspaceStore
+
 	// RunnerDials is the set of runners this server keeps dialing
 	// (harness-server loads <data-dir>/runner-dials.json). nil → New starts an
 	// empty in-memory set.
@@ -294,6 +298,9 @@ func New(cfg Config) *Server {
 	if cfg.CapsRequests == nil {
 		cfg.CapsRequests = NewCapsRequestStore()
 	}
+	if cfg.Workspaces == nil {
+		cfg.Workspaces, _ = LoadWorkspaceStore("")
+	}
 	if cfg.RunnerDials == nil {
 		cfg.RunnerDials, _ = LoadRunnerDialStore("")
 	}
@@ -376,6 +383,7 @@ func New(cfg Config) *Server {
 			Lock: s.sched.firingMutex, Ready: s.sched.started.Load, Now: s.sched.now,
 		},
 		CapsRequests: cfg.CapsRequests,
+		Workspaces:   cfg.Workspaces,
 		Issues: &IssueOps{
 			Store: cfg.Issues, Lock: s.iss.lock, Now: s.iss.now, Ready: s.iss.started.Load,
 			OnChanged: s.issueChanged, Decide: s.decideIssue,

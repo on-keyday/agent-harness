@@ -72,6 +72,11 @@ type TaskHandler struct {
 	// (caps_request_record.go); nil records nothing.
 	CapsRequests *CapsRequestStore
 
+	// Workspaces is the server-kept workspace copies (workspace_handler.go);
+	// nil on a handler built without a Server, whose workspace verbs answer
+	// internal_error.
+	Workspaces *WorkspaceStore
+
 	// runWatchSet holds the background run watchers (run_watch.go).
 	runWatchOnce sync.Once
 	runWatchSet  *runWatchers

@@ -119,6 +119,14 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 		kind:   capNoTargetResolution,
 		reason: "it shows runners, which no task scope contains: held, every runner; not held, none (runner-view spec D1)",
 	},
+	protocol.Capability_WorkspaceView: {
+		kind:   capNoTargetResolution,
+		reason: "a workspace copy is the operator's stored text, not a task; no task owns it, so the bit is the whole gate (workspace-server-copy spec W3)",
+	},
+	protocol.Capability_WorkspaceEdit: {
+		kind:   capNoTargetResolution,
+		reason: "as workspace_view: pushing, removing or renaming a copy names no task (workspace-server-copy spec W3)",
+	},
 	protocol.Capability_HostLog: {
 		kind:   capNoTargetResolution,
 		reason: "a host's process log mixes every task on that host and cannot be scoped to a subset of tasks (pillar C, G19)",

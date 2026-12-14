@@ -107,6 +107,10 @@ func GrantableCaps() []protocol.Capability {
 		// reparent last: moving a task's parent link inside the holder's own
 		// subtree (task-reparent spec Amendment). Scoped by the target.
 		protocol.Capability_Reparent,
+		// workspace_view and workspace_edit after reparent: the server-kept
+		// copies of client workspaces (workspace-server-copy spec W3). No scope.
+		protocol.Capability_WorkspaceView,
+		protocol.Capability_WorkspaceEdit,
 		protocol.Capability_All,
 	}
 }
@@ -254,6 +258,14 @@ func CapDescription(c protocol.Capability) string {
 			"the candidates of an ambiguous open (without it: profile_required or runner_choice_hidden), a queued task's wait reason, " +
 			"and, with host_log, a runner's process log. No scope: every runner or none. " +
 			"A global view of tasks shows no runner without it"
+	case protocol.Capability_WorkspaceView:
+		return "list and read the workspace copies kept on the server (workspace ls --server, show --server, pull): " +
+			"their task ids, server addresses and repo paths. Changes nothing. No scope: every copy or none. " +
+			"pull also writes your local .harness/config, which a task's harness-cli does not read, so in a task only ls and show work"
+	case protocol.Capability_WorkspaceEdit:
+		return "store, remove and rename the workspace copies kept on the server (workspace push, rm --server, rename --server); " +
+			"push --force overwrites a copy someone else pushed. Does not read one back (that is workspace_view). No scope: every copy or none. " +
+			"push reads your local .harness/config, which a task's harness-cli does not read, so in a task only rm and rename work"
 	case protocol.Capability_All:
 		return "full capability set (operator-equivalent)"
 	default:
@@ -588,6 +600,12 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	// parent gains reach over the moved task's subtree, with the caps it
 	// already held) and writes no authority.
 	protocol.Capability_Reparent: {tier: TierMid},
+	// Weak: it reads text the operator stored (task ids, addresses, paths) and
+	// acts on nothing.
+	protocol.Capability_WorkspaceView: {tier: TierWeak, scope: ScopeNone},
+	// Mid: it can replace or delete a stored workspace, which a later pull on
+	// another PC writes into that PC's file; it starts and stops nothing.
+	protocol.Capability_WorkspaceEdit: {tier: TierMid, scope: ScopeNone},
 }
 
 // CapTierOf is c's audit tier. A bit missing from the table reads as strong,

@@ -233,6 +233,13 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			Deferred: []authority.ClauseID{authority.ClauseIssueRead},
 			Handle:   h.serveIssue},
 		protocol.TaskControlKind_IssueStats: {Target: gate.Listing(), Handle: h.serveIssue},
+		// Workspace copies: no task is their target; the bit is the whole gate
+		// (workspace-server-copy spec W3).
+		protocol.TaskControlKind_WorkspacePush:   {Target: gate.Infra(), Handle: h.handleWorkspace},
+		protocol.TaskControlKind_WorkspacePull:   {Target: gate.Infra(), Handle: h.handleWorkspace},
+		protocol.TaskControlKind_WorkspaceList:   {Target: gate.Infra(), Handle: h.handleWorkspace},
+		protocol.TaskControlKind_WorkspaceRm:     {Target: gate.Infra(), Handle: h.handleWorkspace},
+		protocol.TaskControlKind_WorkspaceRename: {Target: gate.Infra(), Handle: h.handleWorkspace},
 		// Caps requests: a task's own entries, a listing filtered by D8, and a
 		// decision whose reach is the caps set's (RequireRegrant, in the handler).
 		protocol.TaskControlKind_CapsRequest:       {Target: gate.Own(), Handle: h.serveCapsRequest},

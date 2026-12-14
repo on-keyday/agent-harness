@@ -268,6 +268,15 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	// its own subtree -- a strict descendant of it in this bit's scope, moved
 	// under itself or one of its descendants.
 	protocol.TaskControlKind_SetParent: protocol.Capability_Reparent,
+	// Server-kept workspace copies (workspace-server-copy spec W3): listing,
+	// showing and pulling a copy read it; pushing, removing and renaming
+	// change it. No task scope: a copy has no owning task, so the bit is the
+	// whole gate.
+	protocol.TaskControlKind_WorkspaceList:   protocol.Capability_WorkspaceView,
+	protocol.TaskControlKind_WorkspacePull:   protocol.Capability_WorkspaceView,
+	protocol.TaskControlKind_WorkspacePush:   protocol.Capability_WorkspaceEdit,
+	protocol.TaskControlKind_WorkspaceRm:     protocol.Capability_WorkspaceEdit,
+	protocol.TaskControlKind_WorkspaceRename: protocol.Capability_WorkspaceEdit,
 }
 
 // CentralCap is the bit the server's central gate checks for kind before
