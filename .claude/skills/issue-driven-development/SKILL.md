@@ -92,8 +92,11 @@ agent needs its own equivalent, passed the same way.)
 - **`--caps` names what the worker holds, and naming none grants none.** A decision
   replaces the task's earlier authority, so a worker started without `--caps`
   cannot do the third ending in item 8 below (it cannot file a new issue). Give it
-  `issue_edit`, and no more than the work needs; what you grant is bounded by what
-  you hold.
+  `issue_edit`, and no more than the work needs. What you may grant is what you
+  hold AND may delegate: `whoami` shows `delegate=`, and a decider with
+  `delegate=none` is refused (`caps refused: … outside what you may delegate`) and
+  nothing starts. That bound is the operator's to set (`--delegate-caps`), so a
+  schedule that decides must be created with it.
 - **Reuse an ended task id** with `--task` instead of creating one per issue.
   Without `spawn` it is the only form open to you anyway. Add
   `--resume-conversation` only to continue the SAME issue (a pause, a send-back);
