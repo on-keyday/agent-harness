@@ -4,8 +4,14 @@
 CMDS := agent-runner harness-cli harness-server harness-tui harness-stream-adapter harness-transcript sandbox-connect-proxy
 GOEXE := $(shell go env GOEXE)
 BIN_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(CMDS)))
+# The small binaries a daemon starts per request or per session, never itself
+# (a subset of CMDS). `make helpers` rebuilds only these: replacing one needs
+# no runner restart, and on Windows it does not touch the agent-runner.exe a
+# running slot holds open, which a full `make build` cannot overwrite.
+HELPER_CMDS := harness-stream-adapter harness-transcript sandbox-connect-proxy
+HELPER_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(HELPER_CMDS)))
 
-.PHONY: all build release check webui-build wasm-check test test-remote scripts-test authz-test sandbox-upstream js-test webui-layout-check webui-smoke vet clean protoregen help $(BIN_TARGETS)
+.PHONY: all build helpers release check webui-build wasm-check test test-remote scripts-test authz-test sandbox-upstream js-test webui-layout-check webui-smoke vet clean protoregen help $(BIN_TARGETS)
 
 # Per-target flags appended to `go build` in the BIN_TARGETS recipe. Empty by
 # default so `make build` matches dev expectations (debug info preserved);
@@ -70,6 +76,9 @@ LINUX_STATIC_CMDS := sandbox-vm sandbox-vm-init
 LINUX_STATIC_TARGETS := $(addprefix bin/,$(LINUX_STATIC_CMDS))
 endif
 build: webui-build $(BIN_TARGETS) $(LINUX_STATIC_TARGETS)
+
+# No webui-build and no daemon: only HELPER_CMDS (see above).
+helpers: $(HELPER_TARGETS)
 
 # Static (no libc): the Firecracker runtime runs this copy jailed in the run's
 # network namespace with nothing else in its root (plan ruling R8).
@@ -268,6 +277,7 @@ help:
 	@echo "  webui-layout-check  390px layout check of the new UI in headless Chromium over CDP (needs a browser: fails without one)"
 	@echo "  webui-smoke   every new-UI view against a dummy harness: no console error, no rejected bridge call (local; needs a browser)"
 	@echo "  build         webui-build + emit bin/<cmd> for each cmd/*"
+	@echo "  helpers       rebuild only the per-request helper binaries (harness-transcript, harness-stream-adapter, sandbox-connect-proxy); no runner restart, no wasm"
 	@echo "  release       build with -trimpath -ldflags=\"-s -w\" (used by CI matrix)"
 	@echo "  check         webui-build + go build ./... (compile-check, no artifacts)"
 	@echo "  wasm-check    GOOS=js GOARCH=wasm go build (lint level)"
