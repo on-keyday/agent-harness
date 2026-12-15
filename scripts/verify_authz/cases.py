@@ -1100,6 +1100,55 @@ finally:
         assert r["code"] == 0, ("a child of the filer could not decide", r)
         decided_by("issue-decide/child-of-filer-decides", for_child, child)
 
+    if selected("issue-scope"):
+        # An issue is reached through the task that filed it. A scheduled
+        # dispatcher whose issue_decide is narrowed to its watcher's task
+        # reaches what that watcher filed and nothing an operator filed: the
+        # operator's issue has no filer, so it answers no_such_issue until the
+        # scope is global. issue_edit (reopen) and issue_decide (decide) are
+        # separate reaches: one being global does not widen the other. Each
+        # refusal sits beside the same call under the wider scope, which succeeds.
+        def started_by(issue):
+            return [t for t in json.loads(op("ls", "--json"))["tasks"] if t.get("issue_id") == issue]
+
+        watcher = c.new("issue-scope-watcher", "--caps", "issue_edit")
+        filed = json.loads(op("exec", watcher, "python3", "-c", c.inner, c.cli[0], "issue", "new",
+                              "--title", "authz watcher-filed", "--repo", c.args.repo,
+                              "--agent", "bash", "--proposal", "noop"))
+        assert filed["code"] == 0, filed
+        watcher_issue = re.search(r"[0-9a-f]{32}", filed["out"] + filed["err"]).group(0)
+        c.ids["issue-scope/watcher-issue"] = watcher_issue
+        operator_filed = op("issue", "new", "--title", "authz operator-filed", "--repo", c.args.repo,
+                            "--agent", "bash", "--proposal", "noop")
+        operator_issue = re.search(r"[0-9a-f]{32}", operator_filed).group(0)
+        c.ids["issue-scope/operator-issue"] = operator_issue
+        gone = "no_such_issue"
+
+        def narrow(edit_scope):
+            grant("issue_edit,issue_decide,spawn", "ids:" + actor,
+                  "--scope-for", "issue_decide=ids:" + watcher, "--scope-for", "issue_edit=" + edit_scope)
+
+        narrow("ids:" + watcher)
+        check("issue-scope/decide-operator-issue-refused",
+              ["issue", "decide", "--proposal", "0", operator_issue], contains=gone)
+        assert not started_by(operator_issue), "a refused decision started a task"
+        check("issue-scope/decide-watcher-issue-allowed",
+              ["issue", "decide", "--proposal", "0", watcher_issue], True, unchanged=False)
+        assert started_by(watcher_issue), "the watcher's issue was decided and started nothing"
+
+        op("issue", "close", operator_issue)
+        check("issue-scope/reopen-operator-issue-refused", ["issue", "reopen", operator_issue], contains=gone)
+        narrow("global")
+        check("issue-scope/reopen-operator-issue-allowed", ["issue", "reopen", operator_issue], True,
+              unchanged=False)
+        # issue_edit global reaches the reopen, not the decide.
+        check("issue-scope/decide-after-edit-global-still-refused",
+              ["issue", "decide", "--proposal", "0", operator_issue], contains=gone)
+        grant("issue_edit,issue_decide,spawn", "ids:" + actor, "--scope-for", "issue_edit,issue_decide=global")
+        check("issue-scope/decide-operator-issue-allowed-when-global",
+              ["issue", "decide", "--proposal", "0", operator_issue], True, unchanged=False)
+        assert started_by(operator_issue), "the global decision started nothing"
+
     if selected("bound-caps"):
         # caps set on a task bound to a schedule, and the two resumes that
         # used to replace a task's spawn limits (spawn-limits spec, amendments

@@ -63,7 +63,20 @@ partial/failed run do not mean that the whole suite passed.
   `created_by`. Without a delegation bound the child is started but cannot
   decide at all (the bit refuses it) and nothing starts. The
   baseline has no issues, so its run leaves this group out and the comparison
-  ignores it (`CURRENT_ONLY` in `run_all.py`).
+  ignores it (`CURRENT_ONLY` in `run_all.py`). **This group was found failing
+  on 2026-12-16**: its no-delegation child is now refused at `session new`
+  (the delegation-bound refusal of 2026-12-14), before the case it meant to
+  pin. It is not in the default groups, which is how it went unnoticed.
+- Issue reach (`issue-scope`, current revision only, in the default groups): an
+  issue is reached through the task that filed it. A dispatcher whose
+  `issue_decide` is narrowed with `--scope-for issue_decide=ids:<watcher>`
+  decides what that watcher filed and is refused (`no_such_issue`, nothing
+  starts) an issue the operator filed, which has no filer task. `reopen` is
+  `issue_edit`'s reach and `decide` is `issue_decide`'s: with `issue_edit`
+  global the reopen is allowed and the decide is still refused, and only a
+  global `issue_decide` reaches the operator's issue. Each refusal sits beside
+  the same call under the wider scope. This is what the
+  `scheduled-issue-rounds` skill's setup step relies on.
 - A task bound to a schedule (`bound-caps`, current revision only like
   `issue`): the actor's `caps set` on its own child naming no choice is
   refused naming the schedule, `--task-only` writes the task alone, and
@@ -146,7 +159,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,identity`) against ONE dummy harness built from the working
+(default `bound-caps,identity,issue-scope`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

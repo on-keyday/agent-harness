@@ -73,6 +73,8 @@ Everything above that applies, and in this order:
      `issue reopen` that issue, then `issue decide --task <that worker>
      --resume-conversation` before anything else. That worker is live again, so it
      counts against the live-worker cap, and against the round's cap on starts.
+     If the reopen answers `no_such_issue` the schedule was not given that reach
+     (below): report the branch and leave it; do not work around it.
    - other commits ahead of the trunk: waiting to be landed. Do not reuse it.
    - none ahead: free.
 3. **Dispatch**, at most the free workers and the round's cap, and an issue only
@@ -109,12 +111,18 @@ operator granted it); the schedule's own task never holds it. For a dispatcher:
      may grant only what it may delegate: without this every decide is refused
      (`caps refused … outside what you may delegate`) and nothing starts;
    - `--scope subtree --scope-for resume=ids:<the pool> --scope-for
-     issue_edit,issue_decide=global`. An issue the operator filed belongs to
-     nobody's subtree, so only a global scope reaches it: `issue_decide` for
-     `decide`, and `issue_edit` for `reopen` (a round that resumes unfinished work
-     reopens an issue it did not file; without it that step answers
-     `no_such_issue` and the work is never picked up). `resume` stays on the pool,
-     so the dispatcher cannot wake any other task;
+     issue_decide=ids:<the watcher's task>`. An issue is reached through the task
+     that filed it, so this lets the dispatcher decide what that watcher filed and
+     nothing else; `resume` stays on the pool, so it cannot wake any other task.
+     Two things widen this, each only if the owner wants it, and each a wider
+     authority for a run that reads text others wrote:
+     - **Issues a human filed** have no filer task and belong to nobody's subtree,
+       so only `issue_decide=global` reaches them (`no_such_issue` otherwise).
+     - **Resuming unfinished work** reopens an issue the dispatcher did not file;
+       `reopen` is `issue_edit`'s reach, not `issue_decide`'s, so it needs
+       `issue_edit=global` too (`--scope-for issue_edit,issue_decide=global`),
+       which also lets it edit, close and delete every issue. Without it, leave
+       the `WIP:` branch to a person;
    - `--agent` a profile that takes a prompt (claude, codex); the `bash` profile
      ends `prompt_unsupported`;
    - `--deadline` as the round needs, and the prompt (at most 16384 bytes) with
