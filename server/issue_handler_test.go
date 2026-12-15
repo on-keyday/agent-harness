@@ -169,6 +169,10 @@ func issueResp(t *testing.T, resp protocol.TaskControlResponse) protocol.IssueRe
 		r = resp.IssueReopen()
 	case protocol.TaskControlKind_IssueRm:
 		r = resp.IssueRm()
+	case protocol.TaskControlKind_IssueArchive:
+		r = resp.IssueArchive()
+	case protocol.TaskControlKind_IssueUnarchive:
+		r = resp.IssueUnarchive()
 	case protocol.TaskControlKind_IssueList:
 		r = resp.IssueList()
 	case protocol.TaskControlKind_IssueShow:
@@ -202,6 +206,10 @@ func (e *issueEnv) byID(t *testing.T, conn *fakeConn, kind protocol.TaskControlK
 			r.SetIssueReopen(req)
 		case protocol.TaskControlKind_IssueRm:
 			r.SetIssueRm(req)
+		case protocol.TaskControlKind_IssueArchive:
+			r.SetIssueArchive(req)
+		case protocol.TaskControlKind_IssueUnarchive:
+			r.SetIssueUnarchive(req)
 		case protocol.TaskControlKind_IssueShow:
 			r.SetIssueShow(req)
 		}

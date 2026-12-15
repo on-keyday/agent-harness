@@ -8,7 +8,7 @@ import { bridgeFor } from "../kernel/bridge.js";
 export const harness = bridgeFor("manage", [
   "actionFormCheck", "actionPutForm", "actionRemove", "actionTokenValid", "actionViews", "capList",
   "capsAudit", "capsRequestDecide", "capsRequestForget", "capsRequestList", "credentialList", "credentialNew", "credentialRekey", "credentialRevoke",
-  "issueDecide", "issueEdit", "issueList", "issueNew", "issuePropose", "issueReopen", "issueRm",
+  "issueArchive", "issueDecide", "issueEdit", "issueList", "issueNew", "issuePropose", "issueReopen", "issueRm", "issueUnarchive",
   "issueShow", "issueStatsCompute", "issueStatsRows", "parseAuthority", "parseCommand", "runnerDialAdd", "runnerDialRemove",
   "runnerDialViews", "runnerEnroll", "runnerKeyViews", "runnerKickOffer", "runnerLog",
   "runnerUnenrollOffer", "scheduleCreate", "scheduleDelete", "scheduleEdit", "scheduleEditArgs",

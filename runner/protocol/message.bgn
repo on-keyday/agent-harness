@@ -1041,6 +1041,10 @@ enum TaskControlKind:
     # The last entries of a session's conversation, as roles every agent
     # shares (issue b3f4bca4); as transcript_get, transcript_read on the task.
     transcript_messages     # appended: on a stream, like transcript_get
+    # Issue archive (docs/superpowers/specs/2026-12-16-issue-archive-design.md).
+    # Both need issue_edit and the issue within its act reach, as issue_rm.
+    issue_archive           # appended: move a closed issue out of the live list into the archive
+    issue_unarchive         # appended: move an archived issue back, closed
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -3642,6 +3646,8 @@ format TaskControlRequest:
         TaskControlKind.transcript_list          => transcript_list          :TranscriptListRequest
         TaskControlKind.transcript_get           => transcript_get           :TranscriptGetRequest
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptMessagesRequest
+        TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
+        TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
         TaskControlKind.schedule_edit            => schedule_edit            :ScheduleEditRequest
         TaskControlKind.schedule_delete          => schedule_delete          :ScheduleIDRequest
@@ -3883,6 +3889,8 @@ format TaskControlResponse:
         TaskControlKind.transcript_list          => transcript_list          :TranscriptResponse
         TaskControlKind.transcript_get           => transcript_get           :TranscriptResponse
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptResponse
+        TaskControlKind.issue_archive            => issue_archive            :IssueResponse
+        TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
         TaskControlKind.schedule_edit            => schedule_edit            :ScheduleResponse
         TaskControlKind.schedule_delete          => schedule_delete          :ScheduleResponse
@@ -7708,8 +7716,11 @@ format IssueDecideRequest:
 format IssueIDRequest:
     id :IssueID
 
+# archived = 1 lists the archive (closed issues moved out of the live list)
+# instead of the live issues; the rows are IssueRow as for the live list.
 format IssueListRequest:
-    reserved :u8
+    archived :u1
+    reserved :u7
 
 # message: why, for the statuses that have more to say. stream_id is non-zero
 # for list and show. task_id is the task a successful decide started (zero
@@ -7803,6 +7814,9 @@ format IssueDetail:
     # Appended: the issue's own agent args (IssueNewRequest.agent_args), empty
     # when it has none.
     agent_args :AgentArgs
+    # Appended: 1 = the issue is in the archive, not the live list.
+    archived :u1
+    reserved2 :u7
 
 # `issue stats` (Amendment 10): the request names nothing; the server answers
 # IssueResponse with stream_id set, and the stream carries an IssueStatsBody.

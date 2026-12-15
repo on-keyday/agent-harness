@@ -1120,6 +1120,7 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 	go s.runSchedules(ctx)
 	// Issues: settle a decision a crash cut short, then accept decides.
 	s.startIssues()
+	go s.runIssueArchive(ctx)
 
 	// PTY records (pillar A, A1): close the open segment of every run a
 	// crash or a non-held stop left open, then expire records by retention.

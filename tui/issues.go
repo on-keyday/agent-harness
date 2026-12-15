@@ -36,14 +36,19 @@ type IssuesModel struct {
 	// (which act on the full 32-hex id); a heading row is a zero IssueRow
 	// with header[i] its text, and the cursor never rests on one
 	// (skipHeader), so SelectedRow only ever sees an issue.
-	all     []protocol.IssueRow
-	filter  verb.IssueStateFilter
-	repo    string
-	grouped bool
-	rows    []protocol.IssueRow
-	header  []string
-	shown   int // issues among rows (headings not counted)
-	now     func() time.Time
+	all []protocol.IssueRow
+	// liveAll and archAll are the two list answers; all is the one the open
+	// view shows. archived is the A key: the archive view (issue ls
+	// --archived), where an issue is read, brought back (u) or deleted (x).
+	liveAll, archAll []protocol.IssueRow
+	archived         bool
+	filter           verb.IssueStateFilter
+	repo             string
+	grouped          bool
+	rows             []protocol.IssueRow
+	header           []string
+	shown            int // issues among rows (headings not counted)
+	now              func() time.Time
 }
 
 // issueWideMinWidth is the panel width from which Repo and Filed join the
@@ -95,6 +100,12 @@ func (m *IssuesModel) IsOpen() bool { return m.open }
 
 // Open shows the modal sized to a w x h screen.
 func (m *IssuesModel) Open(w, h int) {
+	// The modal always opens on the live list: the archive view is a mode the
+	// operator asked for with A, not one to find again later.
+	if m.archived {
+		m.archived, m.all = false, m.liveAll
+		m.applyFilter()
+	}
 	m.open = true
 	m.w, m.h = w, h
 	m.SetSize(modalTableWidth(w), modalTableHeight(h))
@@ -124,15 +135,26 @@ func modalTableHeight(h int) int {
 // delete awaits its answer, the question: the screen is the modal's, so the
 // question has no other place to be seen).
 func (m *IssuesModel) ModalView(rmID string) string {
-	foot := "N new · enter decide (starts a task) · E edit · p propose · c close · r reopen · x delete · d detail · S stats · esc close"
+	foot := "N new · enter decide (starts a task) · E edit · p propose · c close · r reopen · a archive · x delete · d detail · A archive view · S stats · esc close"
+	if m.archived {
+		foot = "u unarchive · x delete · d detail · N new · A back to the live list · esc close"
+	}
 	if rmID != "" {
 		foot = issueRmPrompt(rmID)
 	}
-	head := FocusedStyle.Render("Issues") + "  " + MutedStyle.Render(m.filterLine())
+	title := "Issues"
+	if m.archived {
+		title = "Issues — archive"
+	}
+	head := FocusedStyle.Render(title) + "  " + MutedStyle.Render(m.filterLine())
 	body := head + "\n" + m.headerLines(m.table.View()) + "\n" + MutedStyle.Render(foot)
 	switch {
 	case len(m.all) == 0:
-		body = head + "\n" + MutedStyle.Render("no issues — N files one") + "\n" + MutedStyle.Render(foot)
+		empty := "no issues — N files one"
+		if m.archived {
+			empty = "the archive is empty — a closed issue moves here with a, or by itself a week after it closed"
+		}
+		body = head + "\n" + MutedStyle.Render(empty) + "\n" + MutedStyle.Render(foot)
 	case m.shown == 0:
 		body = head + "\n" + MutedStyle.Render("none match state: "+m.filter.String()+" · repo: "+m.repoLabel()+" — s / R show the next") + "\n" + MutedStyle.Render(foot)
 	}
@@ -166,8 +188,34 @@ func (m *IssuesModel) SetSize(w, h int) {
 
 // SetRows takes the issues of a list answer. The order is the server's.
 func (m *IssuesModel) SetRows(rs []protocol.IssueRow) {
-	m.all = rs
+	m.liveAll = rs
+	if !m.archived {
+		m.all = rs
+		m.applyFilter()
+	}
+}
+
+// SetArchiveRows takes the archive's list answer.
+func (m *IssuesModel) SetArchiveRows(rs []protocol.IssueRow) {
+	m.archAll = rs
+	if m.archived {
+		m.all = rs
+		m.applyFilter()
+	}
+}
+
+// ToggleArchived is the A key: the archive view, or the live list again. The
+// archive's rows are whatever was last read; the caller asks for a fresh list.
+func (m *IssuesModel) ToggleArchived() {
+	m.archived = !m.archived
+	m.all = m.liveAll
+	if m.archived {
+		m.all = m.archAll
+	}
+	m.repo = ""
 	m.applyFilter()
+	m.table.SetCursor(0)
+	m.skipHeader(+1)
 }
 
 // filterLine is the modal's heading beside "Issues": the state and repo
@@ -191,7 +239,7 @@ func (m *IssuesModel) repoLabel() string {
 // action is the list the modal shows, as `issue ls` flags would name it: the
 // state filter and the repo filter (verb.IssueLsAction.Admits).
 func (m *IssuesModel) action() verb.IssueLsAction {
-	a := verb.IssueLsAction{State: m.filter}
+	a := verb.IssueLsAction{State: m.filter, Archived: m.archived}
 	if m.repo != "" {
 		a.Repos = []string{m.repo}
 	}
@@ -417,6 +465,51 @@ func DoIssueList(c *cli.Client) tea.Cmd {
 	}
 }
 
+// IssueArchiveListMsg is the answer of DoIssueArchiveList.
+type IssueArchiveListMsg struct {
+	Rows []protocol.IssueRow
+	Err  error
+}
+
+// DoIssueArchiveList fetches the archive's list (issue ls --archived) through
+// the long-lived client.
+func DoIssueArchiveList(c *cli.Client) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		rows, err := c.IssueListArchived(ctx)
+		return IssueArchiveListMsg{Rows: rows, Err: err}
+	}
+}
+
+// requestIssueArchiveList is requestIssueList for the archive's list, and only
+// while the archive view is the one open: nothing else shows those rows.
+func (a *App) requestIssueArchiveList() tea.Cmd {
+	if a.client == nil || !a.issues.IsOpen() || !a.issues.archived {
+		return nil
+	}
+	if a.issueArchInFlight {
+		a.issueArchPending = true
+		return nil
+	}
+	a.issueArchInFlight = true
+	return DoIssueArchiveList(a.client)
+}
+
+func (a *App) onIssueArchiveListMsg(msg IssueArchiveListMsg) tea.Cmd {
+	a.issueArchInFlight = false
+	if msg.Err != nil {
+		a.cmdresult.Append(WarnStyle.Render("issues: could not list the archive: " + msg.Err.Error()))
+	} else {
+		a.issues.SetArchiveRows(msg.Rows)
+	}
+	if a.issueArchPending {
+		a.issueArchPending = false
+		return a.requestIssueArchiveList()
+	}
+	return nil
+}
+
 // requestIssueList asks for a fresh list, one in flight at a time: a request
 // made while one is out only marks a follow-up, so a burst of events costs at
 // most two lists. nil when there is no client or a list is already out.
@@ -522,14 +615,34 @@ func (a *App) inIssuesModal(msg tea.KeyMsg) tea.Cmd {
 	case "esc", "q":
 		a.issues.Close()
 		return nil
+	case "A":
+		a.issues.ToggleArchived()
+		cmd = a.requestIssueArchiveList()
+	case "a":
+		cmd, _ = a.onIssueArchive(msg)
+	case "u":
+		cmd, _ = a.onIssueUnarchive(msg)
 	case "N":
 		cmd, _ = a.onIssueNew()
-	case "E":
-		cmd, _ = a.onIssueEdit(msg)
-	case "p":
-		cmd, _ = a.onIssuePropose(msg)
-	case "enter":
-		cmd, _ = a.onIssueDecide(msg)
+	case "E", "p", "enter", "c", "r":
+		if a.issues.archived {
+			// The server would answer no_such_issue (an acting verb reaches the
+			// live list); say what to do instead.
+			a.cmdresult.Append(WarnStyle.Render("an archived issue is read-only: u brings it back to the live list, x deletes it"))
+			return nil
+		}
+		switch msg.String() {
+		case "E":
+			cmd, _ = a.onIssueEdit(msg)
+		case "p":
+			cmd, _ = a.onIssuePropose(msg)
+		case "enter":
+			cmd, _ = a.onIssueDecide(msg)
+		case "c":
+			cmd, _ = a.onIssueClose(msg)
+		case "r":
+			cmd, _ = a.onIssueReopen(msg)
+		}
 	case "d":
 		cmd, _ = a.onIssueDetail()
 	case "s":
@@ -540,10 +653,6 @@ func (a *App) inIssuesModal(msg tea.KeyMsg) tea.Cmd {
 		a.issues.ToggleGroup()
 	case "S":
 		cmd = a.onIssueStatsKey()
-	case "c":
-		cmd, _ = a.onIssueClose(msg)
-	case "r":
-		cmd, _ = a.onIssueReopen(msg)
 	case "x":
 		cmd, _ = a.onIssueRm(msg)
 	default:
@@ -629,6 +738,34 @@ func (a *App) onIssueClose(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	return a.issueIDCmd(verb.SubClose, id), true
+}
+
+// onIssueArchive (a, live view) moves the selected closed issue into the
+// archive; the server refuses an issue that is not closed.
+func (a *App) onIssueArchive(msg tea.KeyMsg) (tea.Cmd, bool) {
+	if a.issues.archived {
+		a.cmdresult.Append(WarnStyle.Render("issue archive: this issue is already archived (u brings it back)"))
+		return nil, true
+	}
+	id, ok := a.issueNeedID("issue archive")
+	if !ok {
+		return nil, true
+	}
+	return a.issueIDCmd(verb.SubArchive, id), true
+}
+
+// onIssueUnarchive (u, archive view) moves the selected archived issue back
+// into the live list, closed.
+func (a *App) onIssueUnarchive(msg tea.KeyMsg) (tea.Cmd, bool) {
+	if !a.issues.archived {
+		a.cmdresult.Append(WarnStyle.Render("issue unarchive: open the archive view first (A)"))
+		return nil, true
+	}
+	id, ok := a.issueNeedID("issue unarchive")
+	if !ok {
+		return nil, true
+	}
+	return a.issueIDCmd(verb.SubUnarchive, id), true
 }
 
 func (a *App) onIssueReopen(msg tea.KeyMsg) (tea.Cmd, bool) {

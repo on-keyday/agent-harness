@@ -94,8 +94,12 @@ proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete aft
 (all, then each repo the list holds, `-` for an issue with no repo), and `g`
 lists the rows under a `== repo (n) ==` heading per repo, which the cursor
 skips; the line above the list names both filters and how many issues they
-show. These are `issue ls --state / --repo / --group repo`. A
-refusal keeps the form open with the reason. The task detail popup and the
+show. These are `issue ls --state / --repo / --group repo`. `A` switches the
+list to the archive (`issue ls --archived`; opening the modal always starts on
+the live list): there `u` unarchives the selected issue, `x` deletes it, and the
+keys that change an issue (`E`, `p`, `Enter`, `c`, `r`) say it is read-only;
+back on the live list `a` archives the selected closed issue (`issue archive`).
+A refusal keeps the form open with the reason. The task detail popup and the
 tasks table's `ls` row name the issue a task was started for. `S` in the
 modal draws `issue stats` under the list: filed, closed and open per bucket as
 three sparklines, each with its window total and its largest bucket (the
@@ -158,7 +162,7 @@ stale.
 
 The cmdline accepts `session {new,attach,ls,kill}
 / session await-idle [ls,kill] / await-progress [ls,kill] / session stream attach / file {ls,push,pull,delete} / git / exec
-/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,stats,edit,propose,decide,close,reopen,rm} / credential {new,rekey,ls,revoke} / transcript {ls,get}
+/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,stats,edit,propose,decide,close,reopen,archive,unarchive,rm} / credential {new,rekey,ls,revoke} / transcript {ls,get}
 / forward {ls,kill,tap} / conns
 / grid / overview / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}

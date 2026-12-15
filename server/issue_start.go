@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -750,3 +751,42 @@ func issueDeliverySection(d protocol.IssueDeliver) string {
 
 // issueMarkerRE matches the text of a fence marker for any issue id, in any case.
 var issueMarkerRE = regexp.MustCompile(`(?i)issue\s+[0-9a-f]{32}`)
+
+// issueArchiveSweepEvery is how often the server looks for closed issues past
+// their week (A2). An hour: the age it acts on is a week.
+const issueArchiveSweepEvery = time.Hour
+
+// sweepIssueArchive archives every closed issue past issueArchiveAfter and tells
+// the subscribers of each (a move out of the live list is told as a removal).
+func (s *Server) sweepIssueArchive() {
+	st := s.cfg.Issues
+	if st == nil {
+		return
+	}
+	moved, err := st.ArchiveDue(s.iss.now())
+	if err != nil {
+		slog.Error("issue archive: sweep failed; nothing was moved", "err", err)
+		return
+	}
+	for _, id := range moved {
+		s.issueChanged(id)
+	}
+	if len(moved) > 0 {
+		slog.Info("issue archive: archived closed issues", "n", len(moved))
+	}
+}
+
+// runIssueArchive sweeps once now and then every issueArchiveSweepEvery until ctx ends.
+func (s *Server) runIssueArchive(ctx context.Context) {
+	s.sweepIssueArchive()
+	t := time.NewTicker(issueArchiveSweepEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.sweepIssueArchive()
+		}
+	}
+}

@@ -104,6 +104,15 @@ func harnessIssueRm(this js.Value, args []js.Value) any {
 	return issueIDPromise(argString(args, 0), verb.SubRm)
 }
 
+// harnessIssueArchive / Unarchive (id) → Promise<string>: the line the verb prints.
+func harnessIssueArchive(this js.Value, args []js.Value) any {
+	return issueIDPromise(argString(args, 0), verb.SubArchive)
+}
+
+func harnessIssueUnarchive(this js.Value, args []js.Value) any {
+	return issueIDPromise(argString(args, 0), verb.SubUnarchive)
+}
+
 func issueIDPromise(id, sub string) any {
 	return issuePromise(func(c *cli.Client) (any, error) {
 		var out bytes.Buffer
@@ -142,7 +151,7 @@ func issueRowJS(r protocol.IssueRow, now time.Time) map[string]any {
 	}
 }
 
-// harnessIssueList({json, state, repo, group, query}) →
+// harnessIssueList({json, state, repo, group, query, archived}) →
 // Promise<{rows, text, chips, repoChips, groups, total}>.
 // state is `issue ls --state`'s word (verb.ParseIssueStateFilter; "" = all),
 // repo one `--repo` word (verb.IssueRepoWord: the registered string, "-" for
@@ -155,6 +164,7 @@ func issueRowJS(r protocol.IssueRow, now time.Time) map[string]any {
 // counted over the rows the query and the state admit: a chip's count is the
 // rows that chip would show. groups, with group, is one {repo, heading, rows}
 // per verb.GroupIssueRowsByRepo of rows. total is the whole list answer.
+// archived true lists the archive (`issue ls --archived`) instead of the live list.
 func harnessIssueList(this js.Value, args []js.Value) any {
 	var opts js.Value
 	if len(args) > 0 && args[0].Type() == js.TypeObject {
@@ -167,7 +177,7 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 		return opts.Get(k).String()
 	}
 	truthy := func(k string) bool { return !opts.IsUndefined() && opts.Get(k).Truthy() }
-	a := verb.IssueLsAction{JSON: truthy("json")}
+	a := verb.IssueLsAction{JSON: truthy("json"), Archived: truthy("archived")}
 	if truthy("group") {
 		a.Group = verb.IssueGroupRepo
 	}
@@ -183,7 +193,7 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 			}
 			a.State = f
 		}
-		rows, err := c.IssueList(rootCtx)
+		rows, err := c.IssueListArchivedOr(rootCtx, a.Archived)
 		if err != nil {
 			return nil, err
 		}
@@ -271,6 +281,7 @@ func harnessIssueShow(this js.Value, args []js.Value) any {
 			"row":       issueRowJS(d.Row, now),
 			"agent":     string(d.Agent),
 			"agentArgs": agentArgs, // the issue's own, raw: an edit form fills from them
+			"archived":  d.Archived(),
 			"body":      string(d.Body),
 			"proposals": props,
 			"decision":  cli.IssueDecisionLine(d, now),

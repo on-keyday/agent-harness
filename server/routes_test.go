@@ -110,9 +110,9 @@ func TestEveryRequestKindHasARoute(t *testing.T) {
 	}
 }
 
-// lastRequestKind is the highest kind the enum defines (issue_show); if the
+// lastRequestKind is the highest kind the enum defines (issue_unarchive); if the
 // enum grows past it the loop above stops short and covers nothing new.
-const lastRequestKind = protocol.TaskControlKind_TranscriptMessages
+const lastRequestKind = protocol.TaskControlKind_IssueUnarchive
 
 func TestLastRequestKindIsStillTheLastKind(t *testing.T) {
 	next := protocol.TaskControlKind(int(lastRequestKind) + 1)

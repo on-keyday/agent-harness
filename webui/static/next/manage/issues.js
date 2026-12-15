@@ -66,7 +66,7 @@ function useSettled(value, ms) {
 // The list's filters outlive the list: opening an issue remounts IssueList
 // (MasterDetail), and the chips, the grouping and the search words the
 // operator chose were reset to all / ungrouped / empty on every open.
-const kept = { state: "all", repo: "", grouped: false, text: "" };
+const kept = { state: "all", repo: "", grouped: false, text: "", archived: false };
 function useKept(key) {
   const [v, setV] = useState(kept[key]);
   return [v, (x) => { kept[key] = x; setV(x); }];
@@ -83,8 +83,9 @@ function IssueList({ current }) {
   const [repo, setRepo] = useKept("repo");
   const [grouped, setGrouped] = useKept("grouped");
   const [text, setText] = useKept("text");
+  const [archived, setArchived] = useKept("archived");
   const query = useSettled(text, 200);
-  const st = useLoad(() => harness.issueList({ state, repo, group: grouped, query }), [state, repo, grouped, query]);
+  const st = useLoad(() => harness.issueList({ state, repo, group: grouped, query, archived }), [state, repo, grouped, query, archived]);
   useReloadOn(st.reload);
   const { chips, repoChips, rows, groups, note } = issueListView(st.data, state, repo);
   const rowOf = (r) => {
@@ -97,10 +98,13 @@ function IssueList({ current }) {
       onOpen=${() => invoke("navigate", "issues", m.id)} />`;
   };
   return html`<div>
-    <${ListHead} title="Issues" count=${st.data ? rows.length : undefined}
+    <${ListHead} title=${archived ? "Issues (archive)" : "Issues"} count=${st.data ? rows.length : undefined}
       onNew=${() => invoke("navigate", "compose", "issue")} onReload=${st.reload} />
     <div class="manage-row-inline"><${Button} size="sm" title="起票・解決・残数の推移 (issue stats)"
-      onClick=${() => invoke("navigate", "issuestats", "")}>📈 統計<//></div>
+      onClick=${() => invoke("navigate", "issuestats", "")}>📈 統計<//>
+      <${Button} size="sm" pressed=${archived}
+        title="issue ls --archived: closed issues moved out of the live list (by issue archive, or by the server a week after they closed)"
+        onClick=${() => setArchived(!archived)}>📦 アーカイブ<//></div>
     <div class="manage-list-filter">
       <input class="manage-search" type="search" placeholder="検索 / id(空白区切りで AND)" value=${text}
         aria-label="issue を検索" onInput=${(e) => setText(e.currentTarget.value)} />
@@ -262,6 +266,17 @@ function IssueDetail({ id }) {
     try { report(await harness.issueReopen(id)); } catch (e) { report(fail("issue reopen", id, e), "error"); return; }
     issuesChanged();
   };
+  const archive = async () => {
+    try { report(await harness.issueArchive(id)); } catch (e) { report(fail("issue archive", id, e), "error"); return; }
+    issuesChanged();
+    await invoke("navigate", "issues", "");
+  };
+  const unarchive = async () => {
+    try { report(await harness.issueUnarchive(id)); } catch (e) { report(fail("issue unarchive", id, e), "error"); return; }
+    kept.archived = false;
+    issuesChanged();
+    await invoke("navigate", "issues", id);
+  };
   const rm = async () => {
     if (!await askConfirm({ title: "issue を削除", message: `Delete issue ${id}?`, danger: true, confirmLabel: "🗑 Delete" })) return;
     try { report(await harness.issueRm(id)); } catch (e) { report(fail("issue rm", id, e), "error"); return; }
@@ -272,7 +287,9 @@ function IssueDetail({ id }) {
     <h2 class="manage-h">issue <code>${id.slice(0, 8)}</code></h2>
     <${Loading} st=${st} />
     ${d ? html`
-      <div class="manage-row-inline"><${Badge} tone=${stateTone(d.row.stateKind)}>${d.row.state}<//> <strong>${d.row.title}</strong></div>
+      <div class="manage-row-inline"><${Badge} tone=${stateTone(d.row.stateKind)}>${d.row.state}<//>
+        ${d.archived ? html`<${Badge} tone="muted">archived<//>` : null} <strong>${d.row.title}</strong></div>
+      ${d.archived ? html`<p class="manage-note">archive にある issue は読むだけです。↩ Unarchive で live の一覧に戻す(closed のまま)、🗑 Delete で消します。</p>` : null}
       <p class="manage-note">repo: ${d.row.repo}  agent: ${d.agent || "-"}  agent args: ${d.agentArgs.length ? argsLine(d.agentArgs) : "none"}${d.row.key ? `  key: ${d.row.key}` : ""}  filed ${d.row.filed}</p>
       <h3 class="manage-h3">${d.bodyLabel}</h3>
       <pre class="manage-pre">${d.body}</pre>
@@ -284,6 +301,9 @@ function IssueDetail({ id }) {
       <div class="manage-actions">
         ${d.actions.includes("edit") ? html`<${Button} onClick=${() => invoke("navigate", "compose", `edit-issue:${id}`)}>✎ Edit<//>` : null}
         ${d.actions.includes("reopen") ? html`<${Button} onClick=${reopen}>↺ Reopen<//>` : null}
+        ${d.actions.includes("archive") ? html`<${Button} title="issue archive: out of the live list (and its 200 cap); issue ls --archived still lists it"
+          onClick=${archive}>📦 Archive<//>` : null}
+        ${d.actions.includes("unarchive") ? html`<${Button} title="issue unarchive: back in the live list, closed" onClick=${unarchive}>↩ Unarchive<//>` : null}
         <${Button} onClick=${st.reload}>↻ 更新<//>
         ${d.actions.includes("rm") ? html`<${Button} variant="danger" onClick=${rm}>🗑 Delete<//>` : null}
       </div>

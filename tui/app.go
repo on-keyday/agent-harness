@@ -63,6 +63,9 @@ type App struct {
 	// issueListInFlight / issueListPending: one `issue ls` out at a time, a
 	// burst of issues.status events costs at most a second (requestIssueList).
 	issueListInFlight, issueListPending, issueListWarned bool
+	// issueArchInFlight / issueArchPending are the same for the archive view's
+	// list (issue ls --archived), fetched only while that view is open.
+	issueArchInFlight, issueArchPending bool
 	// capsRequests is the caps-request modal (J); the capsReq* flags are its
 	// list's one-in-flight state (requestCapsRequestList), and capsReqKnown
 	// says a list has answered, so the header prints a count, 0 included.
@@ -1365,7 +1368,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// An issue verb changed the Issues table, and a decide started a task
 		// (its row carries issue=<id8>): the list and the snapshot both.
 		if strings.HasPrefix(msg.Verb, "issue ") && a.client != nil {
-			return a, tea.Batch(a.requestIssueList(), a.refreshSnapshot())
+			return a, tea.Batch(a.requestIssueList(), a.requestIssueArchiveList(), a.refreshSnapshot())
 		}
 		// An approval changed a task's caps (the snapshot) and the list.
 		if (msg.Verb == "caps approve" || msg.Verb == "caps reject" || msg.Verb == "caps forget" || msg.Verb == "caps requests") && a.client != nil {
@@ -1389,6 +1392,8 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.onAuditSchedules(msg)
 	case IssueListMsg:
 		return a, tea.Batch(a.onIssueListMsg(msg), a.issueStatsRefresh(msg))
+	case IssueArchiveListMsg:
+		return a, a.onIssueArchiveListMsg(msg)
 	case IssueStatsMsg:
 		a.issueStats.SetAnswer(msg)
 		return a, nil
@@ -1402,8 +1407,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.requestCapsRequestList()
 	case IssueEventMsg:
 		// Any issue event may change the list (a filing, an edit, a decision,
-		// a close, a removal): re-read it rather than patch rows from it.
-		return a, a.requestIssueList()
+		// a close, a removal): re-read it rather than patch rows from it. The
+		// archive's list too while its view is open (an archive moves a row).
+		return a, tea.Batch(a.requestIssueList(), a.requestIssueArchiveList())
 	case RestoreResultMsg:
 		if msg.Err != nil {
 			a.cmdresult.Append(ErrorStyle.Render("restore failed: " + msg.Err.Error()))

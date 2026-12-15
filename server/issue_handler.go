@@ -94,6 +94,10 @@ func (h *TaskHandler) handleIssue(c *call) {
 			resp.SetIssueReopen(r)
 		case protocol.TaskControlKind_IssueRm:
 			resp.SetIssueRm(r)
+		case protocol.TaskControlKind_IssueArchive:
+			resp.SetIssueArchive(r)
+		case protocol.TaskControlKind_IssueUnarchive:
+			resp.SetIssueUnarchive(r)
 		case protocol.TaskControlKind_IssueList:
 			resp.SetIssueList(r)
 		case protocol.TaskControlKind_IssueShow:
@@ -189,8 +193,24 @@ func (h *TaskHandler) handleIssue(c *call) {
 			return
 		}
 		empty()
+	case protocol.TaskControlKind_IssueArchive:
+		if r := req.IssueArchive(); r != nil {
+			send(h.issueArchive(who, r.Id))
+			return
+		}
+		empty()
+	case protocol.TaskControlKind_IssueUnarchive:
+		if r := req.IssueUnarchive(); r != nil {
+			send(h.issueUnarchive(who, r.Id))
+			return
+		}
+		empty()
 	case protocol.TaskControlKind_IssueList:
-		body := h.issueListBody(who)
+		archived := false
+		if r := req.IssueList(); r != nil {
+			archived = r.Archived()
+		}
+		body := h.issueListBody(who, archived)
 		respondWithBody(conn, "issue list", &body, func(streamID uint64) {
 			send(protocol.IssueResponse{Status: protocol.IssueStatus_Ok, StreamId: streamID})
 		})
@@ -433,13 +453,13 @@ func (h *TaskHandler) issueNew(who caller, repo, agent *string, args *[]string, 
 	case errors.As(err, &exists):
 		// A status, not an error; the id only when the caller may read that issue (D21).
 		r := issueRefusal(protocol.IssueStatus_Exists, "an issue with that key exists")
-		if ex, ok := ops.Store.Get(exists.ID); ok && h.issueReadReach(who, ex) {
+		if ex, _, ok := ops.Store.GetAny(exists.ID); ok && h.issueReadReach(who, ex) {
 			r.Id = issueIDFromHex(exists.ID)
 			r.IssueState = ex.State
 		}
 		return r
 	case errors.Is(err, ErrIssueFull):
-		return issueRefusal(protocol.IssueStatus_Full, "the server holds %d issues: remove a closed one with `issue rm`", issueMax)
+		return issueRefusal(protocol.IssueStatus_Full, "the server holds %d issues: archive a closed one with `issue archive`, or remove it with `issue rm` (a closed issue is archived by itself a week after it closed)", issueMax)
 	case err != nil:
 		return issueRefusal(protocol.IssueStatus_InternalError, "could not save the issue: %v", err)
 	}
@@ -603,8 +623,20 @@ func (h *TaskHandler) issueReopen(who caller, id protocol.IssueID) protocol.Issu
 
 // issueRm deletes a closed issue.
 func (h *TaskHandler) issueRm(who caller, id protocol.IssueID) protocol.IssueResponse {
-	cur, refusal := h.issueFor(id, h.issueActReacher(who, authority.IssueEditCap))
+	reach := h.issueActReacher(who, authority.IssueEditCap)
+	cur, refusal := h.issueFor(id, reach)
 	if refusal != nil {
+		// Not in the live list: an archived issue is removed the same way (A6),
+		// and is closed by construction.
+		if a, archived, ok := h.Issues.Store.GetAny(issueHexOf(id)); ok && archived && reach(a) {
+			switch err := h.Issues.Store.RemoveArchived(a.ID); {
+			case errors.Is(err, ErrIssueNotFound):
+				return issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
+			case err != nil:
+				return issueRefusal(protocol.IssueStatus_InternalError, "could not save the archive: %v", err)
+			}
+			return issueOK(a)
+		}
 		return *refusal
 	}
 	removed, err := h.Issues.Store.RemoveIf(cur.ID, func(i Issue) bool { return issueAllows(i.State, issueVerbRm) })
@@ -619,6 +651,49 @@ func (h *TaskHandler) issueRm(who caller, id protocol.IssueID) protocol.IssueRes
 	h.Issues.changed(cur.ID)
 	cur.State = protocol.IssueState_Closed
 	return issueOK(cur)
+}
+
+// issueArchive moves a closed issue out of the live list into the archive (A1).
+// It is issueRm's power and reach: issue_edit over the issue's filer.
+func (h *TaskHandler) issueArchive(who caller, id protocol.IssueID) protocol.IssueResponse {
+	reach := h.issueActReacher(who, authority.IssueEditCap)
+	cur, refusal := h.issueFor(id, reach)
+	if refusal != nil {
+		if a, archived, ok := h.Issues.Store.GetAny(issueHexOf(id)); ok && archived && reach(a) {
+			return issueRefusal(protocol.IssueStatus_NoSuchIssue, "that issue is already archived")
+		}
+		return *refusal
+	}
+	switch err := h.Issues.Store.Archive(cur.ID, func(i Issue) bool { return i.State == protocol.IssueState_Closed }); {
+	case errors.Is(err, ErrIssueNotFound):
+		return issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
+	case errors.Is(err, ErrIssueNotArchivable):
+		return issueRefusal(protocol.IssueStatus_NotClosed, "only a closed issue can be archived (the issue is %s)", issueStateNames[cur.State])
+	case errors.Is(err, ErrIssueArchiveFull):
+		return issueRefusal(protocol.IssueStatus_Full, "the archive holds %d issues: remove an archived one with `issue rm <id>`", issueArchiveMax)
+	case err != nil:
+		return issueRefusal(protocol.IssueStatus_InternalError, "could not save the issues: %v", err)
+	}
+	h.Issues.changed(cur.ID)
+	return issueOK(cur)
+}
+
+// issueUnarchive moves an archived issue back into the live list, closed (A6).
+func (h *TaskHandler) issueUnarchive(who caller, id protocol.IssueID) protocol.IssueResponse {
+	a, archived, ok := h.Issues.Store.GetAny(issueHexOf(id))
+	if !ok || !archived || !h.issueActReacher(who, authority.IssueEditCap)(a) {
+		return issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
+	}
+	switch err := h.Issues.Store.Unarchive(a.ID); {
+	case errors.Is(err, ErrIssueNotFound):
+		return issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
+	case errors.Is(err, ErrIssueFull):
+		return issueRefusal(protocol.IssueStatus_Full, "the live list holds %d issues: archive or remove one first", issueMax)
+	case err != nil:
+		return issueRefusal(protocol.IssueStatus_InternalError, "could not save the issues: %v", err)
+	}
+	h.Issues.changed(a.ID)
+	return issueOK(a)
 }
 
 // issueDecideGrantRequest reads a decide's authority block as a grant request. A half
@@ -933,10 +1008,14 @@ func issueRow(i Issue) protocol.IssueRow {
 	return row
 }
 
-func (h *TaskHandler) issueListBody(who caller) protocol.IssueListBody {
+func (h *TaskHandler) issueListBody(who caller, archived bool) protocol.IssueListBody {
 	reach := h.issueReadReacher(who)
 	var rows []protocol.IssueRow
-	for _, i := range h.Issues.Store.List() {
+	issues := h.Issues.Store.List()
+	if archived {
+		issues = h.Issues.Store.ListArchived()
+	}
+	for _, i := range issues {
 		if reach(i) {
 			rows = append(rows, issueRow(i))
 		}
@@ -953,11 +1032,14 @@ func (h *TaskHandler) issueDetail(who caller, id protocol.IssueID) (*protocol.Is
 // issueDetailIn is issueDetail through reach: the bit's (issueReadReacher), or
 // every issue for the one a task was started for (handleIssue's show).
 func (h *TaskHandler) issueDetailIn(reach func(Issue) bool, id protocol.IssueID) (*protocol.IssueDetail, *protocol.IssueResponse) {
-	i, refusal := h.issueFor(id, reach)
-	if refusal != nil {
-		return nil, refusal
+	// An archived issue is shown as a live one is (A4): same reach, same body.
+	i, archived, ok := h.Issues.Store.GetAny(issueHexOf(id))
+	if !ok || !reach(i) {
+		r := issueRefusal(protocol.IssueStatus_NoSuchIssue, "")
+		return nil, &r
 	}
 	d := &protocol.IssueDetail{Row: issueRow(i)}
+	d.SetArchived(archived)
 	d.SetAgent([]byte(i.Agent))
 	d.AgentArgs = protocol.AgentArgsFromStrings(i.AgentArgs)
 	d.SetBody([]byte(i.Body))

@@ -714,7 +714,7 @@ type IssueEditAction struct {
 	ID   string
 }
 
-// IssueIDAction is built by: issue close, issue reopen, issue rm.
+// IssueIDAction is built by: issue archive, issue close, issue reopen, issue rm, issue unarchive.
 type IssueIDAction struct {
 	ActionMarker
 	ID  string
@@ -732,6 +732,8 @@ type IssueLsAction struct {
 	Repos []string
 	// list only issues whose key (issue new --key) starts with this; an issue with no key never matches a …
 	KeyPrefix string
+	// list the archive instead of the live list: closed issues moved out by `issue archive` or by the serv…
+	Archived bool
 	// none, or repo: a heading per repo (in byte order, issues with no repo last under -) with its rows be…
 	Group IssueGroupBy
 }
@@ -6463,6 +6465,54 @@ func init() {
 			}
 			return a, nil
 		},
+		"issue archive\x00cli": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "archive"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue archive\x00tui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "archive"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue archive\x00webui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "archive"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue unarchive\x00cli": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "unarchive"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue unarchive\x00tui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "unarchive"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
+		"issue unarchive\x00webui": func(b Bound) (Action, error) {
+			a := IssueIDAction{}
+			a.Sub = "unarchive"
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
 		"issue ls\x00cli": func(b Bound) (Action, error) {
 			a := IssueLsAction{}
 			a.JSON = b.Bool("json")
@@ -6475,6 +6525,7 @@ func init() {
 			}
 			a.Repos = stringsOf(b.Custom["repo"])
 			a.KeyPrefix = b.Str("key-prefix")
+			a.Archived = b.Bool("archived")
 			if b.Set["group"] {
 				v, err := parseIssueGroupFlag(b.Str("group"))
 				if err != nil {
@@ -6496,6 +6547,7 @@ func init() {
 			}
 			a.Repos = stringsOf(b.Custom["repo"])
 			a.KeyPrefix = b.Str("key-prefix")
+			a.Archived = b.Bool("archived")
 			if b.Set["group"] {
 				v, err := parseIssueGroupFlag(b.Str("group"))
 				if err != nil {
@@ -6517,6 +6569,7 @@ func init() {
 			}
 			a.Repos = stringsOf(b.Custom["repo"])
 			a.KeyPrefix = b.Str("key-prefix")
+			a.Archived = b.Bool("archived")
 			if b.Set["group"] {
 				v, err := parseIssueGroupFlag(b.Str("group"))
 				if err != nil {
@@ -7568,6 +7621,8 @@ const (
 	CmdIssueClose             = "issue close"
 	CmdIssueReopen            = "issue reopen"
 	CmdIssueRm                = "issue rm"
+	CmdIssueArchive           = "issue archive"
+	CmdIssueUnarchive         = "issue unarchive"
 	CmdIssueLs                = "issue ls"
 	CmdIssueShow              = "issue show"
 	CmdIssueStats             = "issue stats"
@@ -7681,6 +7736,7 @@ const (
 	SubThread          = "thread"
 	SubTopics          = "topics"
 	SubTrsf            = "trsf"
+	SubUnarchive       = "unarchive"
 	SubUnsubscribe     = "unsubscribe"
 	SubVersion         = "version"
 	SubWait            = "wait"
@@ -10856,6 +10912,48 @@ func ParseCmdIssueRm(sf Surface, args []string, ctx map[string]string) (IssueIDA
 	return a, nil
 }
 
+func ParseCmdIssueArchive(sf Surface, args []string, ctx map[string]string) (IssueIDAction, error) {
+	var zero IssueIDAction
+	sp, ok := Lookup("issue", "archive")
+	if !ok {
+		return zero, fmt.Errorf("issue archive: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueIDAction)
+	return a, nil
+}
+
+func ParseCmdIssueUnarchive(sf Surface, args []string, ctx map[string]string) (IssueIDAction, error) {
+	var zero IssueIDAction
+	sp, ok := Lookup("issue", "unarchive")
+	if !ok {
+		return zero, fmt.Errorf("issue unarchive: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueIDAction)
+	return a, nil
+}
+
 func ParseCmdIssueLs(sf Surface, args []string, ctx map[string]string) (IssueLsAction, error) {
 	var zero IssueLsAction
 	sp, ok := Lookup("issue", "ls")
@@ -11752,6 +11850,10 @@ type CLIDispatch[R any] interface {
 	IssueReopen(IssueIDAction) R
 	// issue rm
 	IssueRm(IssueIDAction) R
+	// issue archive
+	IssueArchive(IssueIDAction) R
+	// issue unarchive
+	IssueUnarchive(IssueIDAction) R
 	// issue ls
 	IssueLs(IssueLsAction) R
 	// issue show
@@ -12599,6 +12701,18 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.IssueRm(a), true, nil
+	case CmdIssueArchive:
+		a, perr := ParseCmdIssueArchive(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueArchive(a), true, nil
+	case CmdIssueUnarchive:
+		a, perr := ParseCmdIssueUnarchive(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueUnarchive(a), true, nil
 	case CmdIssueLs:
 		a, perr := ParseCmdIssueLs(CLI, args, ctx)
 		if perr != nil {
@@ -13111,6 +13225,10 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 			return h.IssueReopen(a), true
 		case "rm":
 			return h.IssueRm(a), true
+		case "archive":
+			return h.IssueArchive(a), true
+		case "unarchive":
+			return h.IssueUnarchive(a), true
 		}
 	case IssueLsAction:
 		return h.IssueLs(a), true
@@ -13964,6 +14082,18 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdIssueArchive:
+			a, perr := ParseCmdIssueArchive(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueUnarchive:
+			a, perr := ParseCmdIssueUnarchive(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdIssueLs:
 			a, perr := ParseCmdIssueLs(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -14362,6 +14492,10 @@ type TUIDispatch[R any] interface {
 	IssueReopen(IssueIDAction) R
 	// issue rm
 	IssueRm(IssueIDAction) R
+	// issue archive
+	IssueArchive(IssueIDAction) R
+	// issue unarchive
+	IssueUnarchive(IssueIDAction) R
 	// issue ls
 	IssueLs(IssueLsAction) R
 	// issue show
@@ -15063,6 +15197,18 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.IssueRm(a), true, nil
+	case CmdIssueArchive:
+		a, perr := ParseCmdIssueArchive(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueArchive(a), true, nil
+	case CmdIssueUnarchive:
+		a, perr := ParseCmdIssueUnarchive(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueUnarchive(a), true, nil
 	case CmdIssueLs:
 		a, perr := ParseCmdIssueLs(TUI, args, ctx)
 		if perr != nil {
@@ -15433,6 +15579,10 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 			return h.IssueReopen(a), true
 		case "rm":
 			return h.IssueRm(a), true
+		case "archive":
+			return h.IssueArchive(a), true
+		case "unarchive":
+			return h.IssueUnarchive(a), true
 		}
 	case IssueLsAction:
 		return h.IssueLs(a), true
@@ -16135,6 +16285,18 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdIssueRm:
 			a, perr := ParseCmdIssueRm(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueArchive:
+			a, perr := ParseCmdIssueArchive(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueUnarchive:
+			a, perr := ParseCmdIssueUnarchive(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

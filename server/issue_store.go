@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -33,11 +34,25 @@ const (
 	issueMax = 200
 	// issueHistoryMax is how many history entries an issue keeps (D10).
 	issueHistoryMax = 50
+	// The archive (docs/superpowers/specs/2026-12-16-issue-archive-design.md):
+	// closed issues moved out of the live list into issues-archive.json, which
+	// the live cap does not count. issueArchiveMax bounds that file (A5), and
+	// issueArchiveAfter is how long an issue stays closed before the server
+	// archives it by itself (A2).
+	issueArchiveFileVersion = 1
+	issueArchiveMax         = 5000
+	issueArchiveAfter       = 7 * 24 * time.Hour
+	issueArchiveFileName    = "issues-archive.json"
 )
 
 var (
 	ErrIssueNotFound = errors.New("no such issue")
 	ErrIssueFull     = errors.New("the server holds its maximum number of issues")
+	// ErrIssueArchiveFull is Archive's answer when the archive holds
+	// issueArchiveMax issues.
+	ErrIssueArchiveFull = errors.New("the archive holds its maximum number of issues")
+	// ErrIssueNotArchivable is Archive's answer for an issue that is not closed.
+	ErrIssueNotArchivable = errors.New("only a closed issue can be archived")
 )
 
 // ErrIssueKeyExists is Add's answer for a key already taken (D9); ID is the
@@ -202,11 +217,16 @@ func newIssueID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// IssueStore is the set of issues, persisted as <data-dir>/issues.json.
+// IssueStore is the set of issues, persisted as <data-dir>/issues.json, and
+// beside it the archive <data-dir>/issues-archive.json (closed issues, see
+// Archive). An id is in one of the two sets; a key is unique across both.
 type IssueStore struct {
 	mu   sync.Mutex
 	path string // "" = memory only
 	m    map[string]Issue
+	// arch is the archive; archPath is its file, "" when path is.
+	arch     map[string]Issue
+	archPath string
 	// writeFn writes the file; tests replace it to inject a failed save.
 	writeFn func(path string, data []byte) error
 	now     func() time.Time
@@ -216,9 +236,13 @@ type IssueStore struct {
 // another version, or names a state it does not know is an error: starting empty
 // would drop every issue silently.
 func LoadIssueStore(path string) (*IssueStore, error) {
-	st := &IssueStore{path: path, m: map[string]Issue{}, writeFn: writeFileAtomic, now: time.Now}
+	st := &IssueStore{path: path, m: map[string]Issue{}, arch: map[string]Issue{}, writeFn: writeFileAtomic, now: time.Now}
 	if path == "" {
 		return st, nil
+	}
+	st.archPath = filepath.Join(filepath.Dir(path), issueArchiveFileName)
+	if err := st.loadArchive(); err != nil {
+		return nil, err
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -241,7 +265,41 @@ func LoadIssueStore(path string) (*IssueStore, error) {
 		}
 		st.m[i.ID] = i
 	}
+	// An id in both files is a move a crash cut between its two writes. The
+	// archive is written first on a move to it and the live file first on a move
+	// back, so the archived copy is always whole: keep it (a move back that was
+	// cut is lost and asked for again, nothing else).
+	for id := range st.arch {
+		delete(st.m, id)
+	}
 	return st, nil
+}
+
+// loadArchive reads the archive file (absent = empty), refusing one it cannot
+// read for the reason Load refuses issues.json.
+func (st *IssueStore) loadArchive() error {
+	data, err := os.ReadFile(st.archPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("issue archive %s: %w", st.archPath, err)
+	}
+	var f issueFileJSON
+	if err := json.Unmarshal(data, &f); err != nil {
+		return fmt.Errorf("issue archive %s: %w", st.archPath, err)
+	}
+	if f.Version != issueArchiveFileVersion {
+		return fmt.Errorf("issue archive %s: version %d is not supported (this server reads version %d)", st.archPath, f.Version, issueArchiveFileVersion)
+	}
+	for _, j := range f.Issues {
+		i, err := j.issue()
+		if err != nil {
+			return fmt.Errorf("issue archive %s: issue %q: %w", st.archPath, j.ID, err)
+		}
+		st.arch[i.ID] = i
+	}
+	return nil
 }
 
 func (st *IssueStore) Get(id string) (Issue, bool) {
@@ -258,9 +316,21 @@ func (st *IssueStore) ByKey(key string) (Issue, bool) {
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	for _, i := range st.m {
-		if i.Key == key {
-			return i.clone(), true
+	if i, ok := st.keyedLocked(key); ok {
+		return i.clone(), true
+	}
+	return Issue{}, false
+}
+
+// keyedLocked is the issue holding key in the live list or the archive: an
+// archived issue's key still answers `exists` (A7), or a watcher would file the
+// same finding again the day after it was archived.
+func (st *IssueStore) keyedLocked(key string) (Issue, bool) {
+	for _, set := range []map[string]Issue{st.m, st.arch} {
+		for _, i := range set {
+			if i.Key == key {
+				return i, true
+			}
 		}
 	}
 	return Issue{}, false
@@ -295,11 +365,14 @@ func (st *IssueStore) Add(i Issue) (Issue, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if i.Key != "" {
-		for _, o := range st.m {
-			if o.Key == i.Key {
-				return Issue{}, &ErrIssueKeyExists{ID: o.ID}
-			}
+		if o, ok := st.keyedLocked(i.Key); ok {
+			return Issue{}, &ErrIssueKeyExists{ID: o.ID}
 		}
+	}
+	if len(st.m) >= issueMax {
+		// Make room the way the sweep would, before refusing: closed issues
+		// already past their week.
+		st.archiveDueLocked(st.now())
 	}
 	if len(st.m) >= issueMax {
 		return Issue{}, ErrIssueFull
@@ -461,7 +534,7 @@ func (st *IssueStore) taskIssueIDsLocked() map[string]string {
 		at     time.Time
 	}
 	best := map[string]pick{}
-	for _, i := range st.listLocked() { // oldest created first: a later issue wins a tie
+	for _, i := range st.listAllLocked() { // oldest created first: a later issue wins a tie
 		for n, t := range i.TaskIDs {
 			c := pick{id: i.ID, newest: n == len(i.TaskIDs)-1, at: i.CreatedAt}
 			if c.newest {
@@ -503,6 +576,236 @@ func (st *IssueStore) Remove(id string) error {
 		return err
 	}
 	return nil
+}
+
+// listAllLocked is the live list and the archive together, oldest created first.
+func (st *IssueStore) listAllLocked() []Issue {
+	out := st.listLocked()
+	for _, i := range st.arch {
+		out = append(out, i.clone())
+	}
+	sort.Slice(out, func(a, b int) bool {
+		if !out[a].CreatedAt.Equal(out[b].CreatedAt) {
+			return out[a].CreatedAt.Before(out[b].CreatedAt)
+		}
+		return out[a].ID < out[b].ID
+	})
+	return out
+}
+
+// ListArchived returns every archived issue, oldest created first.
+func (st *IssueStore) ListArchived() []Issue {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	out := make([]Issue, 0, len(st.arch))
+	for _, i := range st.arch {
+		out = append(out, i.clone())
+	}
+	sort.Slice(out, func(a, b int) bool {
+		if !out[a].CreatedAt.Equal(out[b].CreatedAt) {
+			return out[a].CreatedAt.Before(out[b].CreatedAt)
+		}
+		return out[a].ID < out[b].ID
+	})
+	return out
+}
+
+// GetAny is the issue with this id, live or archived; archived says which.
+func (st *IssueStore) GetAny(id string) (i Issue, archived, ok bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if i, ok := st.m[id]; ok {
+		return i.clone(), false, true
+	}
+	i, ok = st.arch[id]
+	return i.clone(), true, ok
+}
+
+// Archive moves the closed issue id out of the live list into the archive
+// (A1). ok is asked under the lock with the issue as it stands, as RemoveIf's
+// is: false answers ErrIssueNotArchivable. A full archive answers
+// ErrIssueArchiveFull. The archive file is written first, so a crash between the
+// two writes leaves the issue in both and Load keeps the archived copy.
+func (st *IssueStore) Archive(id string, ok func(Issue) bool) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	i, found := st.m[id]
+	if !found {
+		return ErrIssueNotFound
+	}
+	if !ok(i.clone()) {
+		return ErrIssueNotArchivable
+	}
+	if len(st.arch) >= issueArchiveMax {
+		return ErrIssueArchiveFull
+	}
+	return st.moveToArchiveLocked([]string{id})
+}
+
+// archiveDueLocked archives every closed issue whose close is older than
+// issueArchiveAfter, oldest close first, while the archive has room. It
+// returns how many moved; a failed save moves none.
+func (st *IssueStore) archiveDueLocked(now time.Time) (int, error) {
+	type due struct {
+		id string
+		at time.Time
+	}
+	var ds []due
+	for id, i := range st.m {
+		if i.State == protocol.IssueState_Closed {
+			if at := issueClosedAt(i); now.Sub(at) >= issueArchiveAfter {
+				ds = append(ds, due{id, at})
+			}
+		}
+	}
+	sort.Slice(ds, func(a, b int) bool {
+		if !ds[a].at.Equal(ds[b].at) {
+			return ds[a].at.Before(ds[b].at)
+		}
+		return ds[a].id < ds[b].id
+	})
+	if room := issueArchiveMax - len(st.arch); len(ds) > room {
+		ds = ds[:max(room, 0)]
+	}
+	ids := make([]string, 0, len(ds))
+	for _, d := range ds {
+		ids = append(ids, d.id)
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	if err := st.moveToArchiveLocked(ids); err != nil {
+		return 0, err
+	}
+	return len(ids), nil
+}
+
+// ArchiveDue is the sweep: archive every closed issue past issueArchiveAfter
+// (A2). It returns the ids it moved so the caller can tell subscribers.
+func (st *IssueStore) ArchiveDue(now time.Time) ([]string, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	before := map[string]bool{}
+	for id := range st.m {
+		before[id] = true
+	}
+	if _, err := st.archiveDueLocked(now); err != nil {
+		return nil, err
+	}
+	var moved []string
+	for id := range before {
+		if _, still := st.m[id]; !still {
+			moved = append(moved, id)
+		}
+	}
+	sort.Strings(moved)
+	return moved, nil
+}
+
+// moveToArchiveLocked moves live issues ids to the archive: the archive file
+// first, then the live one; a failed write restores memory.
+func (st *IssueStore) moveToArchiveLocked(ids []string) error {
+	moved := make(map[string]Issue, len(ids))
+	for _, id := range ids {
+		moved[id] = st.m[id]
+	}
+	for id, i := range moved {
+		st.arch[id] = i
+		delete(st.m, id)
+	}
+	undo := func() {
+		for id, i := range moved {
+			st.m[id] = i
+			delete(st.arch, id)
+		}
+	}
+	if err := st.saveArchiveLocked(); err != nil {
+		undo()
+		return err
+	}
+	if err := st.saveLocked(); err != nil {
+		undo()
+		// The archive file already names them; rewrite it without, best effort:
+		// were it left, Load would keep the archived copies and the live list
+		// would lose them silently.
+		_ = st.saveArchiveLocked()
+		return err
+	}
+	return nil
+}
+
+// Unarchive moves an archived issue back into the live list, closed (A6). A
+// full live list answers ErrIssueFull. The live file is written first, so a
+// crash between the two writes leaves it in both and Load keeps the archived
+// copy: the move back is lost, never the issue.
+func (st *IssueStore) Unarchive(id string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	i, ok := st.arch[id]
+	if !ok {
+		return ErrIssueNotFound
+	}
+	if len(st.m) >= issueMax {
+		return ErrIssueFull
+	}
+	st.m[id] = i
+	delete(st.arch, id)
+	undo := func() {
+		st.arch[id] = i
+		delete(st.m, id)
+	}
+	if err := st.saveLocked(); err != nil {
+		undo()
+		return err
+	}
+	if err := st.saveArchiveLocked(); err != nil {
+		undo()
+		_ = st.saveLocked()
+		return err
+	}
+	return nil
+}
+
+// RemoveArchived deletes the archived issue id and saves; a failed save restores it.
+func (st *IssueStore) RemoveArchived(id string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	prev, ok := st.arch[id]
+	if !ok {
+		return ErrIssueNotFound
+	}
+	delete(st.arch, id)
+	if err := st.saveArchiveLocked(); err != nil {
+		st.arch[id] = prev
+		return err
+	}
+	return nil
+}
+
+func (st *IssueStore) saveArchiveLocked() error {
+	if st.archPath == "" {
+		return nil
+	}
+	f := issueFileJSON{Version: issueArchiveFileVersion, Issues: []issueJSON{}}
+	ids := make([]string, 0, len(st.arch))
+	for id := range st.arch {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(a, b int) bool {
+		x, y := st.arch[ids[a]], st.arch[ids[b]]
+		if !x.CreatedAt.Equal(y.CreatedAt) {
+			return x.CreatedAt.Before(y.CreatedAt)
+		}
+		return x.ID < y.ID
+	})
+	for _, id := range ids {
+		f.Issues = append(f.Issues, st.arch[id].toJSON())
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return fmt.Errorf("issue archive: %w", err)
+	}
+	return st.writeFn(st.archPath, append(data, '\n'))
 }
 
 func (st *IssueStore) saveLocked() error {
@@ -580,13 +883,13 @@ type issueHistoryJSON struct {
 }
 
 type issueJSON struct {
-	ID          string              `json:"id"`
-	Key         string              `json:"key"`
-	Title       string              `json:"title"`
-	Body        string              `json:"body"`
-	Filer       string              `json:"filer"`
-	Repo        string              `json:"repo"`
-	Agent       string              `json:"agent"`
+	ID    string `json:"id"`
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Filer string `json:"filer"`
+	Repo  string `json:"repo"`
+	Agent string `json:"agent"`
 	// AgentArgs: absent in a file written before issues had their own; none.
 	AgentArgs   []string            `json:"agent_args,omitempty"`
 	State       string              `json:"state"`

@@ -296,10 +296,10 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_Exists:             "an issue with that key exists",
 	protocol.IssueStatus_TooLong:            "a text is over its limit",
 	protocol.IssueStatus_BadBody:            "the text is missing or not valid (a title is required; a decision needs --proposal or --text)",
-	protocol.IssueStatus_Full:               "the server holds 200 issues: `issue rm` a closed one",
+	protocol.IssueStatus_Full:               "the list is full (the server holds 200 live issues, 5000 archived): `issue archive` or `issue rm` a closed one; `issue rm` an archived one when the archive is full",
 	protocol.IssueStatus_RepoRequired:       "the issue has no repo: `issue edit <id> --repo <path>` first",
 	protocol.IssueStatus_NotOpen:            "the issue is not open",
-	protocol.IssueStatus_NotClosed:          "only a closed issue can be reopened or removed (`issue close` it first)",
+	protocol.IssueStatus_NotClosed:          "only a closed issue can be reopened, archived or removed (`issue close` it first)",
 	protocol.IssueStatus_SpawnLimit:         "your spawn limits do not allow another task",
 	protocol.IssueStatus_NoCandidate:        "no connected runner serves that repo and runner selector right now",
 	protocol.IssueStatus_ScopeNotPermitted:  "the scope or delegation asked for is outside your reach or your delegation bound",
@@ -347,6 +347,10 @@ func issueResponseOf(resp *protocol.TaskControlResponse) *protocol.IssueResponse
 		return resp.IssueReopen()
 	case protocol.TaskControlKind_IssueRm:
 		return resp.IssueRm()
+	case protocol.TaskControlKind_IssueArchive:
+		return resp.IssueArchive()
+	case protocol.TaskControlKind_IssueUnarchive:
+		return resp.IssueUnarchive()
 	case protocol.TaskControlKind_IssueList:
 		return resp.IssueList()
 	case protocol.TaskControlKind_IssueShow:
@@ -763,6 +767,10 @@ func (c *Client) issueByID(ctx context.Context, verbName string, kind protocol.T
 		req.SetIssueReopen(body)
 	case protocol.TaskControlKind_IssueRm:
 		req.SetIssueRm(body)
+	case protocol.TaskControlKind_IssueArchive:
+		req.SetIssueArchive(body)
+	case protocol.TaskControlKind_IssueUnarchive:
+		req.SetIssueUnarchive(body)
 	case protocol.TaskControlKind_IssueShow:
 		req.SetIssueShow(body)
 	}
@@ -788,16 +796,45 @@ func (c *Client) IssueReopen(ctx context.Context, id string) error {
 	return err
 }
 
-// IssueRm deletes a closed issue.
+// IssueRm deletes a closed issue, or an archived one.
 func (c *Client) IssueRm(ctx context.Context, id string) error {
 	_, err := c.issueByID(ctx, "rm", protocol.TaskControlKind_IssueRm, id)
 	return err
 }
 
-// IssueList returns every issue the caller can reach.
+// IssueArchive moves a closed issue out of the live list into the archive.
+func (c *Client) IssueArchive(ctx context.Context, id string) error {
+	_, err := c.issueByID(ctx, "archive", protocol.TaskControlKind_IssueArchive, id)
+	return err
+}
+
+// IssueUnarchive moves an archived issue back into the live list, closed.
+func (c *Client) IssueUnarchive(ctx context.Context, id string) error {
+	_, err := c.issueByID(ctx, "unarchive", protocol.TaskControlKind_IssueUnarchive, id)
+	return err
+}
+
+// IssueList returns every live issue the caller can reach.
 func (c *Client) IssueList(ctx context.Context) ([]protocol.IssueRow, error) {
+	return c.issueList(ctx, false)
+}
+
+// IssueListArchived returns every archived issue the caller can reach.
+func (c *Client) IssueListArchived(ctx context.Context) ([]protocol.IssueRow, error) {
+	return c.issueList(ctx, true)
+}
+
+// IssueListArchivedOr is IssueListArchived when archived, IssueList otherwise:
+// the one call for a surface whose list view is a flag away from the other.
+func (c *Client) IssueListArchivedOr(ctx context.Context, archived bool) ([]protocol.IssueRow, error) {
+	return c.issueList(ctx, archived)
+}
+
+func (c *Client) issueList(ctx context.Context, archived bool) ([]protocol.IssueRow, error) {
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueList}}
-	req.SetIssueList(protocol.IssueListRequest{})
+	var body0 protocol.IssueListRequest
+	body0.SetArchived(archived)
+	req.SetIssueList(body0)
 	r, err := c.issueRoundTrip(ctx, "ls", req)
 	if err != nil {
 		return nil, err
@@ -921,7 +958,7 @@ func IssueDecideOptsWith(ctx context.Context, c *Client, id string, o IssueOpts,
 	return nil
 }
 
-// IssueIDWith runs issue close / reopen / rm.
+// IssueIDWith runs issue close / reopen / rm / archive / unarchive.
 func IssueIDWith(ctx context.Context, c *Client, a verb.IssueIDAction, out io.Writer) error {
 	switch a.Sub {
 	case verb.SubClose:
@@ -939,6 +976,16 @@ func IssueIDWith(ctx context.Context, c *Client, a verb.IssueIDAction, out io.Wr
 			return err
 		}
 		fmt.Fprintf(out, "issue rm %s: deleted\n", a.ID)
+	case verb.SubArchive:
+		if err := c.IssueArchive(ctx, a.ID); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "issue archive %s: archived (`issue ls --archived` lists it, `issue unarchive` brings it back)\n", a.ID)
+	case verb.SubUnarchive:
+		if err := c.IssueUnarchive(ctx, a.ID); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "issue unarchive %s: back in the live list, closed\n", a.ID)
 	default:
 		return fmt.Errorf("issue: unknown sub-verb %q", a.Sub)
 	}
@@ -948,7 +995,7 @@ func IssueIDWith(ctx context.Context, c *Client, a verb.IssueIDAction, out io.Wr
 // IssueLsWith runs issue ls: the rows a admits (every row when it names no
 // filter), as text or --json, grouped as a.Group says.
 func IssueLsWith(ctx context.Context, c *Client, a verb.IssueLsAction, out io.Writer) error {
-	rows, err := c.IssueList(ctx)
+	rows, err := c.issueList(ctx, a.Archived)
 	if err != nil {
 		return err
 	}
@@ -1220,7 +1267,11 @@ func issueWho(kind protocol.ClientKind, by protocol.TaskID) string {
 func IssueDetailText(d protocol.IssueDetail, now time.Time) string {
 	var b strings.Builder
 	r := d.Row
-	fmt.Fprintf(&b, "issue %s  %s\n", hex.EncodeToString(r.Id.Id[:]), IssueStateWord(r.IssueState, r.CloseReason))
+	archived := ""
+	if d.Archived() {
+		archived = "  (archived: `issue unarchive` brings it back)"
+	}
+	fmt.Fprintf(&b, "issue %s  %s%s\n", hex.EncodeToString(r.Id.Id[:]), IssueStateWord(r.IssueState, r.CloseReason), archived)
 	fmt.Fprintf(&b, "title: %s\n", oneLine(string(r.Title)))
 	fmt.Fprintf(&b, "repo: %s  agent: %s  agent-args: %s  key: %s\n", orDash(oneLine(string(r.Repo))), orDash(oneLine(string(d.Agent))),
 		oneLine(ExtraArgsLabel(d.AgentArgs.AsStrings())), orDash(oneLine(string(r.Key))))
@@ -1346,6 +1397,7 @@ type issueDetailJSON struct {
 	issueRowJSON
 	Agent     string              `json:"agent"`
 	AgentArgs []string            `json:"agent_args"` // the issue's own, [] when none
+	Archived  bool                `json:"archived"`
 	Body      string              `json:"body"`
 	Proposals []issueProposalJSON `json:"proposals"`
 	Decision  *issueDecisionJSON  `json:"decision"`
@@ -1355,7 +1407,7 @@ type issueDetailJSON struct {
 
 // IssueDetailJSON writes `issue show --json`: every field, none elided.
 func IssueDetailJSON(out io.Writer, d protocol.IssueDetail, _ time.Time) error {
-	j := issueDetailJSON{issueRowJSON: newIssueRowJSON(d.Row), Agent: string(d.Agent), AgentArgs: nonNilArgs(d.AgentArgs.AsStrings()), Body: string(d.Body),
+	j := issueDetailJSON{issueRowJSON: newIssueRowJSON(d.Row), Agent: string(d.Agent), AgentArgs: nonNilArgs(d.AgentArgs.AsStrings()), Archived: d.Archived(), Body: string(d.Body),
 		Proposals: []issueProposalJSON{}, Tasks: []string{}, History: []issueHistoryJSON{}}
 	for _, p := range d.Proposals {
 		j.Proposals = append(j.Proposals, issueProposalJSON{Text: string(p.Text), ByKind: originStr(p.ByKind), By: taskHexOrEmpty(p.By)})

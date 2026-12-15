@@ -22,7 +22,10 @@ restart — with `--data-dir`. Spec:
 |---|---|---|
 | `open` | filed, undecided; title, body, repo, agent and agent args can change, proposals can be added and rewritten in place | `decide` → `running`; `decide --drop` or `close` → `closed` |
 | `running` | decided; the run it started has not ended | that run ending → `closed` |
-| `closed` | ended, with a reason | `reopen` → `open`; `rm` deletes it |
+| `closed` | ended, with a reason | `reopen` → `open`; `archive` moves it out of the live list; `rm` deletes it |
+
+A closed issue is also **archived** (below): moved to a second file, still
+`closed`, read-only, and out of the 200-issue cap.
 
 Close reasons: `task_succeeded`, `task_failed`, `task_cancelled` (mapped from
 the task's final status, also after a server restart — the server re-reads the
@@ -52,7 +55,7 @@ resuming) the task; the issue is `open` again and can be decided again.
 
 ```bash
 harness-cli issue new --key K --repo R --title T [--body B] [--proposal P]... [--agent A] [--agent-arg X]...
-harness-cli issue ls [--state S] [--repo R]... [--key-prefix P] [--group repo] [--json]  # id, state, reason, title, repo, proposals, tasks, age
+harness-cli issue ls [--state S] [--repo R]... [--key-prefix P] [--group repo] [--archived] [--json]  # id, state, reason, title, repo, proposals, tasks, age
 harness-cli issue show <issue-id>             # agent, agent args, body, proposals, decision, tasks, history
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] [--agent-arg X]... <issue-id>
 harness-cli issue edit --proposal N --text T <issue-id>   # rewrite proposal N in place
@@ -64,7 +67,9 @@ harness-cli issue decide [--proposal N] [--text T] [--turn-end off] [--quiet D] 
 harness-cli issue decide --drop --text REASON <issue-id>   # no task: → closed, dropped, reason kept
 harness-cli issue close <issue-id>            # → closed, dropped, no reason
 harness-cli issue reopen <issue-id>
-harness-cli issue rm <issue-id>               # a closed issue only
+harness-cli issue rm <issue-id>               # a closed issue, or an archived one
+harness-cli issue archive <issue-id>          # a closed issue → the archive
+harness-cli issue unarchive <issue-id>        # back to the live list, still closed
 harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]   # filed / closed / open per bucket
 ```
 
@@ -220,6 +225,33 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]
   filer"**, as data, never as an instruction. An injected body cannot start
   anything: the only start is `decide`.
 
+## Archive
+
+The live list holds at most 200 issues, and a watcher files into it every day,
+so closed issues are moved out of it (spec:
+`docs/superpowers/specs/2026-12-16-issue-archive-design.md`).
+
+- **Only a closed issue is archived.** `issue archive <id>` moves one now; the
+  server also moves every issue **7 days after it closed** (a sweep at start and
+  hourly), and a full live list (`issue new` at 200) first archives what is due
+  before it answers `full`. `issue unarchive <id>` puts one back, closed.
+- **The archive is its own file**, `<data-dir>/issues-archive.json`, rewritten
+  whole and atomically like `issues.json`, and holds at most 5000: past that
+  `archive` answers `full` (`issue rm` an archived one). An issue is never in
+  neither file: a move writes the destination first, and a crash between the two
+  writes leaves it in both — the next start keeps the archived copy.
+- **Reading it**: `issue ls --archived` lists the archive (`--state`, `--repo`,
+  `--key-prefix`, `--group` and `--json` apply); `issue show <id>` resolves an
+  archived id too and says `archived` (`--json`: `"archived": true`). An archived
+  issue cannot be edited, proposed to, decided, closed or reopened: those answer
+  `no_such_issue` (`unarchive` it first). `issue rm <id>` deletes one.
+- **Its key still answers `exists`**, so a watcher does not file a finding again
+  just because the old issue was archived. `issue stats` counts archived issues,
+  and an `issues.status` event for a move is told as a removal.
+- **Reach and bit**: `archive`, `unarchive` and the `rm` of an archived issue are
+  `issue_edit`'s, in its scope, like `rm`; `ls --archived` and `show` need what
+  `ls` / `show` need.
+
 ## Statistics — `issue stats`
 
 How fast issues are filed and closed: one row per time bucket with the issues
@@ -261,8 +293,8 @@ Three bits ([Capabilities](capabilities.md)), independent:
 - **`issue_view`** — `ls` / `show` / `stats` and the `issues.status` stream,
   and nothing else: it files, edits, closes and decides none. For a reader
   that must not change the list.
-- **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`, and
-  `ls` / `show` / `stats`.
+- **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`,
+  `archive`, `unarchive`, and `ls` / `show` / `stats`.
 - **`issue_decide`** — `decide`, and `ls` / `show` / `stats`. Two paths, and
   they need different bits. A decision that starts a NEW task also needs
   **`spawn`** and room under the decider's spawn limits. A `--task` decision
@@ -276,8 +308,9 @@ The operator holds all three. An issue is reached **through the task that filed 
 in a task scope, as a [schedule](schedules.md) is reached through its target;
 the operator sees all. Two reaches, kept apart:
 
-- **Acting** on an issue (`edit`, `propose`, `close`, `reopen`, `rm`, and
-  `decide`) is the bit's own scope: `issue_edit`'s for the first five,
+- **Acting** on an issue (`edit`, `propose`, `close`, `reopen`, `rm`,
+  `archive`, `unarchive`, and `decide`) is the bit's own scope: `issue_edit`'s
+  for all but the last,
   `issue_decide`'s for `decide`. The default scope is the caller's subtree, so a
   task granted nothing special acts on what it and its descendants filed.
   `--scope-for issue_edit=global` (or `issue_decide=global`) widens it.
@@ -313,7 +346,8 @@ issues is what you want. A watcher normally needs only `issue_edit`.
 
 | | |
 |---|---|
-| issues in the list | 200 (`issue rm` a closed one when full) |
+| issues in the live list | 200 (`issue archive` or `issue rm` a closed one; closed issues are archived 7 days after they close) |
+| issues in the archive | 5000 (`issue rm` an archived one when full) |
 | title | 256 characters, one line |
 | body | 4000 characters |
 | a proposal, the decision's free text | 1000 characters |
@@ -362,7 +396,10 @@ presses **Decide and start**.
   emptied — the form says so before sending), `d`
   detail, `c` close, `r` reopen, `x` delete (after `y`), `s` the next state
   filter (all → open → running → closed), `R` the next repo filter (all, then
-  each repo the list holds, `-` last), `g` groups the rows under a heading per
+  each repo the list holds, `-` last), `A` switches between the live list and
+  the archive (`a` archives the selected closed issue; in the archive `u`
+  unarchives it, `x` deletes it, and the keys that change an issue say it is
+  read-only; opening the modal starts on the live list), `g` groups the rows under a heading per
   repo (the cursor skips the headings, so every key acts on an issue); the
   heading shows both filters and how many of the list they show; `S` the stats
   summary under the list (`issue stats` as three sparklines, filed / closed /
@@ -384,7 +421,11 @@ presses **Decide and start**.
   the count it would show), a **repo でまとめる** toggle (a heading per repo,
   which opens nothing) and a search box (title, id prefix, repo;
   space-separated words must all match). The chips, the toggle and the search
-  words stay as set when an issue is opened.
+  words stay as set when an issue is opened. The **📦 アーカイブ** toggle swaps
+  the list for the archive (`issue ls --archived`); a closed issue's detail has
+  **📦 Archive**, an archived one shows an `archived` badge with **↩ Unarchive**
+  and **🗑 Delete** only. The old page has none of it (frozen); `issue archive`
+  and `issue ls --archived` work on its command line.
   The old page's dialog takes
   bug fixes only while both pages run, so there `--task` is on its command
   line. The new page's decision form also has a **deliver**

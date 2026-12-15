@@ -1484,6 +1484,12 @@ func (h tuiVerbs) issueID(verbName string, v verb.IssueIDAction) tea.Cmd {
 func (h tuiVerbs) IssueClose(v verb.IssueIDAction) tea.Cmd  { return h.issueID("issue close", v) }
 func (h tuiVerbs) IssueReopen(v verb.IssueIDAction) tea.Cmd { return h.issueID("issue reopen", v) }
 func (h tuiVerbs) IssueRm(v verb.IssueIDAction) tea.Cmd     { return h.issueID("issue rm", v) }
+func (h tuiVerbs) IssueArchive(v verb.IssueIDAction) tea.Cmd {
+	return h.issueID("issue archive", v)
+}
+func (h tuiVerbs) IssueUnarchive(v verb.IssueIDAction) tea.Cmd {
+	return h.issueID("issue unarchive", v)
+}
 
 func (h tuiVerbs) IssueLs(v verb.IssueLsAction) tea.Cmd {
 	return h.recordCmd("issue ls", func(ctx context.Context, c *cli.Client, out io.Writer) error {

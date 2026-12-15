@@ -195,7 +195,11 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_IssueClose:   protocol.Capability_IssueEdit,
 	protocol.TaskControlKind_IssueReopen:  protocol.Capability_IssueEdit,
 	protocol.TaskControlKind_IssueRm:      protocol.Capability_IssueEdit,
-	protocol.TaskControlKind_IssueDecide:  protocol.Capability_IssueDecide,
+	// The archive (2026-12-16-issue-archive-design.md): moving a closed issue
+	// out of the live list and back is the same power as removing it.
+	protocol.TaskControlKind_IssueArchive:   protocol.Capability_IssueEdit,
+	protocol.TaskControlKind_IssueUnarchive: protocol.Capability_IssueEdit,
+	protocol.TaskControlKind_IssueDecide:    protocol.Capability_IssueDecide,
 	// Credential tasks (credential-tasks D13, D18): issuing and re-keying are
 	// one power; re-key is gated as issue, not as resume.
 	protocol.TaskControlKind_CredentialIssue: protocol.Capability_CredentialIssue,

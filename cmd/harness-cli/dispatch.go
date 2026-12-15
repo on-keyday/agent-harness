@@ -1557,6 +1557,14 @@ func (h cliVerbs) IssueRm(a verb.IssueIDAction) error {
 	return cli.IssueIDOut(h.ctx, h.cid(), a, h.stdout())
 }
 
+func (h cliVerbs) IssueArchive(a verb.IssueIDAction) error {
+	return cli.IssueIDOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) IssueUnarchive(a verb.IssueIDAction) error {
+	return cli.IssueIDOut(h.ctx, h.cid(), a, h.stdout())
+}
+
 func (h cliVerbs) IssueLs(a verb.IssueLsAction) error {
 	return cli.IssueLsOut(h.ctx, h.cid(), a, h.stdout())
 }

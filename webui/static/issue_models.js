@@ -17,7 +17,7 @@ function issueStateLabel(row) {
 function issueActions(row) {
   switch (row && row.stateKind) {
     case "open": return ["propose", "decide", "drop", "edit"];
-    case "closed": return ["reopen", "rm"];
+    case "closed": return ["reopen", "archive", "rm"];
     default: return [];
   }
 }
@@ -55,7 +55,10 @@ function issueDetailModel(d) {
     decision: d.decision || "",
     tasks: d.tasks || [],
     history: (d.history || []).map((text, n) => ({ n, text })),
-    actions: issueActions(d.row),
+    // An archived issue is read-only: it can be brought back or deleted, and
+    // reopening it would reach the live list, where it is not.
+    archived: !!d.archived,
+    actions: d.archived ? ["unarchive", "rm"] : issueActions(d.row),
   };
 }
 

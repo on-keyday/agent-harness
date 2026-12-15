@@ -1150,6 +1150,36 @@ finally:
               ["issue", "decide", "--proposal", "0", operator_issue], True, unchanged=False)
         assert started_by(operator_issue), "the global decision started nothing"
 
+        # The archive is issue rm's power and reach (archive spec, A3): issue_edit
+        # over the issue's filer. Each refusal sits beside the same call under the
+        # wider scope; issue_view alone moves nothing.
+        def closed_issue(title, by_watcher):
+            argv = ["issue", "new", "--title", title, "--repo", c.args.repo, "--agent", "bash", "--proposal", "noop"]
+            if by_watcher:
+                r = json.loads(op("exec", watcher, "python3", "-c", c.inner, c.cli[0], *argv))
+                assert r["code"] == 0, r
+                text = r["out"] + r["err"]
+            else:
+                text = op(*argv)
+            issue = re.search(r"[0-9a-f]{32}", text).group(0)
+            op("issue", "close", issue)
+            return issue
+
+        watcher_closed = closed_issue("authz archive watcher-filed", True)
+        operator_closed = closed_issue("authz archive operator-filed", False)
+        c.ids["issue-scope/archive-watcher-issue"] = watcher_closed
+        c.ids["issue-scope/archive-operator-issue"] = operator_closed
+        narrow("ids:" + watcher)
+        check("issue-scope/archive-operator-issue-refused", ["issue", "archive", operator_closed], contains=gone)
+        check("issue-scope/archive-watcher-issue-allowed", ["issue", "archive", watcher_closed], True, unchanged=False)
+        op("issue", "archive", operator_closed)
+        check("issue-scope/unarchive-operator-issue-refused", ["issue", "unarchive", operator_closed], contains=gone)
+        narrow("global")
+        check("issue-scope/unarchive-operator-issue-allowed", ["issue", "unarchive", operator_closed], True, unchanged=False)
+        grant("issue_view", "global")
+        check("issue-scope/archive-needs-issue-edit", ["issue", "archive", operator_closed],
+              contains="requires capability issue_edit")
+
     if selected("bound-caps"):
         # caps set on a task bound to a schedule, and the two resumes that
         # used to replace a task's spawn limits (spawn-limits spec, amendments

@@ -51,7 +51,9 @@ func issueStatsRow(i Issue) protocol.IssueStatsRow {
 func (h *TaskHandler) issueStatsBody(who caller) protocol.IssueStatsBody {
 	reach := h.issueReadReacher(who)
 	var rows []protocol.IssueStatsRow
-	for _, i := range h.Issues.Store.List() {
+	// The archive is counted too: archiving moves an issue, it does not unfile
+	// it, so a bucket's totals must not change when the sweep runs.
+	for _, i := range append(h.Issues.Store.List(), h.Issues.Store.ListArchived()...) {
 		if reach(i) {
 			rows = append(rows, issueStatsRow(i))
 		}

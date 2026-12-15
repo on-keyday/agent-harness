@@ -754,8 +754,8 @@ visibility rank shows no runner without it.
 `schedule_edit` creates, edits and deletes a server-kept cron schedule and
 unbinds a task from one. `schedule_run` independently authorizes explicit
 firing with `schedule run` (next section). `issue_view` only reads server-kept
-issues (`issue ls` / `show` / `stats`); `issue_edit` files, edits, closes and
-deletes them; `issue_decide` answers one, which starts a task (it
+issues (`issue ls` / `show` / `stats`); `issue_edit` files, edits, closes,
+archives and deletes them; `issue_decide` answers one, which starts a task (it
 also needs `spawn`, except `decide --drop`, which starts none, and `decide --task`,
 which resumes an ended task and needs `resume` instead; "Filing issues" below).
 `record_persist` keeps a session's PTY record (switches recording on, opens a
@@ -900,6 +900,7 @@ harness-cli issue edit --body "..." <issue-id>        # only while open
 harness-cli issue propose --text "..." <issue-id>     # at most 8
 harness-cli issue edit --proposal 1 --text "..." <issue-id>  # rewrite proposal 1 in place
 harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoes
+harness-cli issue archive <issue-id>     # a closed issue → the archive (read-only; unarchive undoes)
 harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
                                          # filed / closed / open per time bucket
 ```
@@ -948,7 +949,10 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
   what you saw, what you ruled out. It is shown to the decider as "written by
   the filer" and reaches the started task fenced as data, never as an
   instruction. Limits: title 256 characters on one line, body 4000, proposal
-  1000, 200 issues in the list (`issue rm` a closed one when it is full).
+  1000, 200 issues in the live list. A closed issue is archived by the server 7
+  days after it closed, and by hand with `issue archive <id>` (`issue ls
+  --archived` lists them; an archived issue's key still answers `exists`); when
+  the list is full, archive or `issue rm` a closed one.
 - **Give two or three concrete proposals**, each something a task can carry out
   as written; the operator picks by number.
 - **Correct a proposal in place, not with a new one.** `issue edit --proposal N

@@ -154,6 +154,8 @@ func main() {
 		"issueClose":            js.FuncOf(harnessIssueClose),
 		"issueReopen":           js.FuncOf(harnessIssueReopen),
 		"issueRm":               js.FuncOf(harnessIssueRm),
+		"issueArchive":          js.FuncOf(harnessIssueArchive),
+		"issueUnarchive":        js.FuncOf(harnessIssueUnarchive),
 		"issueList":             js.FuncOf(harnessIssueList),
 		"issueShow":             js.FuncOf(harnessIssueShow),
 		"issueStats":            js.FuncOf(harnessIssueStats),

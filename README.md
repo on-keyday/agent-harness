@@ -123,7 +123,7 @@ and `forward tap`, and notifications.
 | [docs/capabilities.md](docs/capabilities.md) | Per-task capabilities, target scopes, delegation bounds, spawn limits |
 | [docs/agentboard.md](docs/agentboard.md) | Board reach, reading/clearing conversations, writing to the board as operator |
 | [docs/schedules.md](docs/schedules.md) | Server-kept cron schedules (`schedule {new,ls,show,edit,run,rm}`) |
-| [docs/issues.md](docs/issues.md) | Server-kept issues an agent files and the operator answers — answering starts a task (`issue {new,ls,show,stats,edit,propose,decide,close,reopen,rm}`); `issue stats` counts filed / closed / open per time bucket |
+| [docs/issues.md](docs/issues.md) | Server-kept issues an agent files and the operator answers — answering starts a task (`issue {new,ls,show,stats,edit,propose,decide,close,reopen,archive,unarchive,rm}`); `issue stats` counts filed / closed / open per time bucket |
 | [docs/credentials.md](docs/credentials.md) | Credential tasks for external scripts (`credential {keygen,new,bind,rekey,ls,revoke}`) |
 | [docs/workspace-config.md](docs/workspace-config.md) | Per-workspace `.harness/config` (`workspace` commands & `--config`/`--workspace`; `workspace push`/`pull` to move one between PCs through the server) |
 | [docs/tui.md](docs/tui.md) | `harness-tui` keybindings, tables, commands, and workflows |

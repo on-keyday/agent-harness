@@ -36,7 +36,7 @@ test("the bridge exports the nine issue calls, each named by a dispatch entry", 
 test("issueActions: which buttons a state shows", () => {
   eq(page.issueActions({ stateKind: "open" }), ["propose", "decide", "drop", "edit"]);
   eq(page.issueActions({ stateKind: "running" }), []);
-  eq(page.issueActions({ stateKind: "closed" }), ["reopen", "rm"]);
+  eq(page.issueActions({ stateKind: "closed" }), ["reopen", "archive", "rm"]);
   eq(page.issueActions(undefined), []);
 });
 
@@ -298,4 +298,28 @@ test("issueDecideRequest carries session new's run options, only when named, and
   eq(drop.tokens, [ID, "--drop", "--text", "no"]);
   assert.throws(() => page.issueDecideRequest({ id: ID, proposal: 0, text: "", authority, kind: "stream", pty: "on" }, parse),
     "a PTY on a stream session is refused by session new's own rule");
+});
+
+// The archive (docs/superpowers/specs/2026-12-16-issue-archive-design.md): two
+// more calls, each named by a dispatch entry, and a detail model whose buttons
+// follow the archived flag.
+test("the bridge exports issueArchive and issueUnarchive, each named by a dispatch entry", () => {
+  for (const [sub, fn] of Object.entries({ archive: "issueArchive", unarchive: "issueUnarchive" })) {
+    assert.equal(typeof page.bridge[fn], "function", fn);
+    const how = page.bridge.dispatch()[`issue ${sub}`];
+    assert.ok(how && how.fn === fn, `issue ${sub}: dispatch names ${how && how.fn}, want ${fn}`);
+  }
+});
+
+test("issueDetailModel: an archived issue offers unarchive and rm, never reopen or archive", () => {
+  const row = { id: ID, stateKind: "closed", state: "closed:dropped" };
+  const live = page.issueDetailModel({ id: ID, row, proposals: [], history: [], tasks: [] });
+  eq(live.actions, ["reopen", "archive", "rm"]);
+  assert.equal(live.archived, false);
+  const archived = page.issueDetailModel({ id: ID, row, archived: true, proposals: [], history: [], tasks: [] });
+  eq(archived.actions, ["unarchive", "rm"]);
+  assert.equal(archived.archived, true);
+  // the control: an archived flag does not change what an open issue offers
+  const open = page.issueDetailModel({ id: ID, row: { id: ID, stateKind: "open", state: "open" }, proposals: [], history: [], tasks: [] });
+  eq(open.actions, ["propose", "decide", "drop", "edit"]);
 });

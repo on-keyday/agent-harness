@@ -5185,3 +5185,15 @@ missed:  none by the walk. Live on a dummy harness with Playwright: invalid
          made it stale; Save refused and revealed Overwrite; Overwrite `rev 3`;
          Rename and Delete confirmed and reported. The first screenshot showed
          the forward input too narrow (CSS fixed).
+
+## 2026-12-16 — issue archive (Amendment 15 of the issue tracker; `2026-12-16-issue-archive-design.md`)
+
+done:    1 (rows `issue archive` / `issue unarchive`, `ls --archived`), 3/4/5 (TUI `A` `a` `u`), 6 (`next/manage/issues.js`: 📦 toggle,
+         Archive, Unarchive; old page frozen), 7 (`WebUIDispatch` Fns), 8 (`issueArchive` / `issueUnarchive`, `issueList({archived})`,
+         `issueShow.archived`), 10/29/30, 15 (`issue_edit` description), 24/25/33 (per-path rules; wire bits for `ls`'s flag and
+         `show`'s answer), 27/28a (`IssueIDWith`, `issueList`), 28 (`issues-archive.json`, crash-between-writes rule),
+         31 (`archived` always in `--json`), 32, 35 (README, `docs/issues.md`, `docs/tui.md`), 36 (supervising-workers x3), 37 (spec +
+         pointer + D24 marked in place), 39 (the operator's table row by row).
+omitted: 6 on the old page (frozen, bug fixes only).
+n/a:     9/26, 11–14, 16–21, 18a, 22/23, 34, 38.
+missed:  none by the walk.
