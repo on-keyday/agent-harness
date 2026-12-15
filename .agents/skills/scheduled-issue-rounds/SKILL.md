@@ -115,7 +115,8 @@ operator granted it); the schedule's own task never holds it. For a dispatcher:
    - `--agent` a profile that takes a prompt (claude, codex); the `bash` profile
      ends `prompt_unsupported`;
    - `--deadline` as the round needs, and the prompt (at most 16384 bytes) with
-     the owner's rules.
+     the owner's rules: `references/dispatcher-prompt.md` is a template, its
+     `<...>` being the owner's choices.
 3. **Check before trusting it**: `whoami` shows what a run holds, `caps what-if`
    previews a grant, and one `schedule run` by hand, read in `schedule show`
    history, shows the first round before the cron does.
