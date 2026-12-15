@@ -1090,10 +1090,11 @@ finally:
         decided_by("issue-decide/filer-decides", own, actor)
 
         for_child = file("issue-decide/filer-files-for-child", "authz child decides")
-        # No delegation bound: the child is started but holds no issue_decide.
-        _, r = child_decides("issue-decide/no-delegation", for_child)
-        assert r["code"] != 0 and "requires capability issue_decide" in r["out"] + r["err"], r
-        assert not started_by(for_child), "a refused decision started a task"
+        # No delegation bound: since 2026-12-14 the spawn that would hand the child
+        # issue_decide is refused at the spawn (the bound is checked when caps are
+        # granted, not when the child later acts), so no child exists to decide.
+        check("issue-decide/no-delegation", spawn_child, False, "outside what you may delegate")
+        assert not started_by(for_child), "a refused spawn started a task"
         grant("issue_edit,issue_decide,spawn", "global",
               "--delegate-caps", "issue_decide,spawn", "--delegate-scope", "subtree")
         child, r = child_decides("issue-decide/delegated", for_child)

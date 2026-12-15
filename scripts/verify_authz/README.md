@@ -60,13 +60,15 @@ partial/failed run do not mean that the whole suite passed.
 - Issue decide (`issue`): the filer of an issue, and a child it started holding
   `issue_decide` through its delegation bound, can both decide it; `issue show`
   names the deciding task as `by`, and the task the decision started has it as
-  `created_by`. Without a delegation bound the child is started but cannot
-  decide at all (the bit refuses it) and nothing starts. The
-  baseline has no issues, so its run leaves this group out and the comparison
-  ignores it (`CURRENT_ONLY` in `run_all.py`). **This group was found failing
-  on 2026-12-16**: its no-delegation child is now refused at `session new`
-  (the delegation-bound refusal of 2026-12-14), before the case it meant to
-  pin. It is not in the default groups, which is how it went unnoticed.
+  `created_by`. Without a delegation bound the child cannot be given
+  `issue_decide` at all: `session new --caps issue_decide,spawn` is refused
+  "outside what you may delegate" (the delegation-bound refusal of 2026-12-14),
+  so no child exists and nothing starts. The baseline has no issues, so its run
+  leaves this group out and the comparison ignores it (`CURRENT_ONLY` in
+  `run_all.py`). It is in the default groups since 2026-12-16: it failed from
+  2026-12-14 on, outside the defaults, and nobody noticed; its no-delegation
+  case had expected the child to start and be refused later, which the
+  refusal at the spawn replaced.
 - Issue reach (`issue-scope`, current revision only, in the default groups): an
   issue is reached through the task that filed it. A dispatcher whose
   `issue_decide` is narrowed with `--scope-for issue_decide=ids:<watcher>`
@@ -159,7 +161,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,identity,issue-scope`) against ONE dummy harness built from the working
+(default `bound-caps,identity,issue,issue-scope`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

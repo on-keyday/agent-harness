@@ -18,7 +18,7 @@ the three-UI rule below is walked item by item with `surface-parity-checklist`.
 - **Rebase first.** A worker's branch is cut once from the trunk of that day.
   Rebase it onto the current `main` in a scratch worktree before reading the diff.
 - **Negative control for an authorization refusal:** `scripts/verify_authz`
-  (`make authz-test AUTHZ_SECTIONS=bound-caps,identity,issue-scope`; part of
+  (`make authz-test AUTHZ_SECTIONS=bound-caps,identity,issue,issue-scope`; part of
   `make test`; a new group is added to that default or it never gates anything).
   Disable the refusal, confirm the new cases go red and the controls stay green,
   restore. `run_current.py` buffers its output until the end, so toggling the
