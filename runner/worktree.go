@@ -21,6 +21,22 @@ import (
 type WorktreeManager struct {
 	Repo string // absolute path to the main repo (the runner's bound repo)
 	mu   sync.Mutex
+	// removeGate keeps a git query from reading a worktree while it is being
+	// deleted: `git worktree remove` takes the write side for its whole run and a
+	// query holds the read side (QueryGuard). Without it a `git status` started
+	// during the deletion answers with every file already gone as ' D', which the
+	// server's delivery check reads as uncommitted work. It is separate from mu so
+	// a long query never blocks Create.
+	removeGate sync.RWMutex
+}
+
+// QueryGuard holds off the removal of any worktree of this repository until the
+// returned function is called. Take it before deciding whether a task's
+// worktree exists, so the answer is either the whole tree or the branch the
+// runner keeps, never the half in between.
+func (wm *WorktreeManager) QueryGuard() (release func()) {
+	wm.removeGate.RLock()
+	return wm.removeGate.RUnlock
 }
 
 // Create creates (or re-attaches) a worktree at <Repo>/.harness-worktrees/<taskID>.
@@ -204,6 +220,8 @@ func (wm *WorktreeManager) Remove(taskID string) error {
 }
 
 func (wm *WorktreeManager) removeLocked(taskID string) error {
+	wm.removeGate.Lock()
+	defer wm.removeGate.Unlock()
 	dir := filepath.Join(wm.Repo, ".harness-worktrees", taskID)
 	cmd := hostcmd.Command("git", "worktree", "remove", "--force", dir)
 	cmd.Dir = wm.Repo

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
@@ -704,5 +705,116 @@ func TestGitFileWorktreeSideSpawnsNoGit(t *testing.T) {
 	})
 	if n != 0 {
 		t.Fatalf("reading the working-tree file spawned git %d times", n)
+	}
+}
+
+// statusOf asks buildGitResult for the status of the task whose id is idHex.
+func statusOf(s *Session, repo, idHex string) protocol.GitQueryResult {
+	req := &protocol.RunnerGitQueryRequest{Kind: protocol.GitQueryKind_Status}
+	req.SetRepoPath([]byte(repo))
+	raw, _ := hex.DecodeString(idHex)
+	copy(req.TaskId.Id[:], raw)
+	return s.buildGitResult(context.Background(), req)
+}
+
+// A deletion the task's worktree really holds is reported: the control for
+// the next test, which must not pass by the query always answering clean.
+func TestGitStatusReportsAFileDeletedInTheWorktree(t *testing.T) {
+	repo := newTestRepo(t)
+	const id = "00112233445566778899aabbccddeeff"
+	wm := &WorktreeManager{Repo: repo}
+	wt, err := wm.Create(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(wt, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{AllowedRoots: []string{repo}, wms: map[string]*WorktreeManager{repo: wm}}
+	res := statusOf(s, repo, id)
+	if res.Status != protocol.GitRunStatus_Ok || res.StatusBody() == nil || len(res.StatusBody().Entries) != 1 ||
+		string(res.StatusBody().Entries[0].Path) != "a.txt" || res.StatusBody().Entries[0].Xy[1] != 'D' {
+		t.Fatalf("want one ' D' entry for a.txt, got %+v (status %v)", res.StatusBody(), res.Status)
+	}
+}
+
+// A status asked while the runner is deleting the worktree waits for the
+// deletion and answers from the branch the runner keeps. Run before it took
+// the removal gate it returned ' D' for the files already gone, which the
+// server's delivery check read as uncommitted work and closed a finished issue
+// `unfinished`.
+func TestGitStatusDuringWorktreeRemovalWaitsAndReportsNothing(t *testing.T) {
+	repo := newTestRepo(t)
+	const id = "00112233445566778899aabbccddeeff"
+	wm := &WorktreeManager{Repo: repo}
+	wt, err := wm.Create(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{AllowedRoots: []string{repo}, wms: map[string]*WorktreeManager{repo: wm}}
+
+	// The removal is under way: it holds the gate, and a file is already gone.
+	wm.removeGate.Lock()
+	if err := os.Remove(filepath.Join(wt, "a.txt")); err != nil {
+		wm.removeGate.Unlock()
+		t.Fatal(err)
+	}
+	done := make(chan protocol.GitQueryResult, 1)
+	go func() { done <- statusOf(s, repo, id) }()
+	select {
+	case res := <-done:
+		wm.removeGate.Unlock()
+		t.Fatalf("the query answered during the removal: %+v", res.StatusBody())
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	// The removal finishes (git itself, as the runner does), then the gate opens.
+	cmd := exec.Command("git", "worktree", "remove", "--force", wt)
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		wm.removeGate.Unlock()
+		t.Fatalf("worktree remove: %v (%s)", err, out)
+	}
+	wm.removeGate.Unlock()
+
+	select {
+	case res := <-done:
+		if res.Status != protocol.GitRunStatus_Ok {
+			t.Fatalf("status = %v, stderr %q", res.Status, res.Stderr)
+		}
+		if b := res.StatusBody(); b == nil || len(b.Entries) != 0 {
+			t.Fatalf("a worktree removed as clean must report nothing, got %+v", b)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the query never answered after the removal")
+	}
+}
+
+// RemoveIfClean takes the gate for its deletion, so a query in progress is
+// finished before the files go.
+func TestRemoveIfCleanWaitsForARunningQuery(t *testing.T) {
+	repo := newTestRepo(t)
+	const id = "00112233445566778899aabbccddeeff"
+	wm := &WorktreeManager{Repo: repo}
+	if _, err := wm.Create(id); err != nil {
+		t.Fatal(err)
+	}
+	release := wm.QueryGuard()
+	removed := make(chan RemoveCleanResult, 1)
+	go func() { removed <- wm.RemoveIfClean(id, protocol.HarnessInjectedPaths) }()
+	select {
+	case <-removed:
+		release()
+		t.Fatal("the worktree was removed while a query held the guard")
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	select {
+	case r := <-removed:
+		if !r.Removed {
+			t.Fatalf("clean worktree not removed: %+v", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("removal never finished after the guard was released")
 	}
 }

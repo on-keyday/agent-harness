@@ -572,6 +572,11 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 	}
 
 	mode := s.modeFor(repoPath, req.ModePresent(), req.NoWorktree(), false)
+	if !mode.noWorktree {
+		// A worktree being removed answers as a tree with every file deleted;
+		// wait for the removal and read what is left (the branch) instead.
+		defer s.getWorktreeManager(repoPath).QueryGuard()()
+	}
 	cwd, tip, hasWorktree, st := gitSourceFor(repoPath, taskIDHex, mode.noWorktree)
 	if st != protocol.GitRunStatus_Ok {
 		return fail(st, "")
