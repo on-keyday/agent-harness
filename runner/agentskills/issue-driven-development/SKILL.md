@@ -20,6 +20,11 @@ the owner's decisions between them. Here the unit is one issue: a task that is
 started or resumed to answer it, ends, and is verified from its branch. The two
 can be combined; neither needs the other.
 
+When the loop is run by a schedule with nobody present (a watcher that files, a
+dispatcher that decides onto a pool of workers), the round's rules, the authority
+the schedule needs and a template for the worker's instructions file are in
+`scheduled-issue-rounds`.
+
 ## 1. File
 
 `issue new --key <source>:<slug> --repo <repo> --title … --body … --proposal …`
