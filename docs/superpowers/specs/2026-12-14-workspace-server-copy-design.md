@@ -51,7 +51,7 @@ OUT:
 | W7 | The server checks a pushed text with `wsconfig.Parse` (the file grammar, moved out of `cli/workspace`); the forward / grid / ssh-gateway value grammars are checked by the pushing client and again by the pulling client | proposed, not operator-decided |
 | W8 | `workspace show --server [NAME]` prints a stored copy without writing anything | proposed, not operator-decided |
 | W9 | Limits: name 1–64 bytes, text 64 KiB, 256 copies; refused, never cut | proposed, not operator-decided |
-| W10 | WebUI: nothing is built in this change. Push and pull cannot exist there (no local file); `ls / show / rm / rename --server` could, and are not built — see W10 below | proposed, not operator-decided — **revised during the build** (first draft offered the four server-only verbs on the WebUI command input) |
+| W10 | WebUI: nothing was built in this change. **Superseded by Amendment 1 (below): the WebUI gets a screen over the server copies, with an editor** | proposed, not operator-decided — **revised during the build**, then **superseded 2026-12-16** |
 | W11 | TUI: `workspace ls --server` opens a screen (`WorkspaceCopiesModal`) with push / pull / rename / rm on keys | proposed, not operator-decided (added during the build) |
 | W12 | A `--config PATH` that does not exist yet no longer stops `harness-cli` at start-up unless `--workspace` needs it; `workspace pull` creates the file | proposed, not operator-decided (found by the live check) |
 
@@ -188,7 +188,11 @@ is refused with the number, never cut. The text travels on a payload stream
 both ways (a control message is one datagram; over UDP an oversized one is
 dropped silently), so 64 KiB is a storage bound, not a datagram one.
 
-### W10 — the WebUI (revised during the build)
+### W10 — the WebUI (revised during the build; superseded by Amendment 1)
+
+**Superseded:** see "Amendment 1 — a WebUI screen with an editor" at the end. What
+follows is the original reasoning, kept because Amendment 1 overturns one claim
+in it (that push cannot exist in a browser).
 
 The workspace spec omitted the WebUI because a browser has no file. That still
 holds for push and pull, which move text between the server and a local file:
@@ -323,7 +327,8 @@ OLD is absent or NEW exists. The local file is not touched.
 | TUI command line | the same rows (`CmdlineSurfaces: CLI \| TUI`) |
 | TUI screen | `WorkspaceCopiesModal`, opened by `workspace ls --server` (W11); declared as the `ModalSurfaces` row of push, pull, rename and ls |
 | TUI keybinding on the main screen | omitted — the screen is opened from the command line, as the save picker is |
-| WebUI command input / wasm / buttons | omitted — not built (W10) |
+| WebUI command input | omitted — the verbs read or write a local file (push / pull) or are listed in the Workspaces screen (ls / show / rm / rename --server); none is typable there (`CmdlineSurfaces` unchanged) |
+| WebUI screen / wasm / buttons | built by Amendment 1: the Workspaces dialog, declared as a `ModalSurfaces` row on ls, show, push, rm and rename |
 | `caps` catalog | the two bits, with the verbs they authorize; audit tiers `workspace_view` weak, `workspace_edit` mid, both unscoped |
 | MCP | `workspace_push`, `workspace_pull`, `workspace_rename` tools; ls / show / rm gain `--server` |
 | server | `workspaces.json`, the handler, the central gate |
@@ -389,9 +394,9 @@ changes).
 | 3 | done — the screen's keys are items 4–5 |
 | 4 | n/a — no main-screen key (Surfaces table) |
 | 5 | done — `WorkspaceCopiesModal`; batched runes handled per rune and tested |
-| 6 | omitted — WebUI not built (W10) |
-| 7 | omitted — as 6: the rows carry no `WebUI` and no `WebUIDispatch` |
-| 8 | omitted — as 6 |
+| 6 | done by Amendment 1 — the `workspaces` view in `webui/static/next/` (`manage/workspaces.js`, listed in `kernel/views.js`'s 管理 group) |
+| 7 | n/a — no verb is typable on the WebUI command input, so no `WebUIDispatch` (the screen reaches the same client calls through the wasm bridge) |
+| 8 | done by Amendment 1 — `cmd/harness-webui-wasm/workspace.go`: the form is serialized and checked in Go (`cli/workspace.Form`), never in JS |
 | 9 | n/a — no spawn |
 | 10 | done — CLI stdout + exit code, TUI `RecordResultMsg` + the screen's status line |
 | 11–14 | n/a — no task / runner / session field |
@@ -414,4 +419,90 @@ changes).
 | 37 | done — this spec, and an Amendment in `2026-08-24-workspace-startup-config-design.md` |
 | 38 | n/a — no screen-rendering surface |
 | 39 | done — this spec's Surfaces table checked row by row against the code above |
+
+## Amendment 1 (2026-12-16) — a WebUI screen with an editor
+
+Decided by: operator, 2026-12-16 (asked to view the copies, then to edit them
+from the WebUI instead of the TUI picker, and approved this scope).
+
+**What it overturns.** W10 said push cannot exist in a browser because there is
+no local file. That is true of the verb as written (its source is the
+`.harness/config` block) and false of the act: a push stores a workspace's text,
+and the text can be built from a form. The browser edits the SERVER copy; it
+never reads or writes a `.harness/config`. The way a WebUI edit reaches a PC is
+unchanged: `workspace pull`, then `workspace apply`, on a client with a file.
+
+**Where.** The new WebUI (`webui/static/next/`) only. The old page (`main.js`)
+takes bug fixes only (operator, 2026-12-09; `kernel/ratchet_test.mjs` freezes
+it), so it gets no screen and no `ModalSurfaces` row of its own.
+
+**Scope.** IN: the **Workspaces** screen (view `workspaces`, in the 管理 group
+beside Schedules and Issues) —
+
+- a list of the copies (`workspace ls --server`, same row text);
+- an editor for one copy: `server-cid`, `ws-path`, `repo`, `grid` and
+  `ssh-gateway` (the last two with a "key is written" box, because an empty value
+  differs from no key), and per task `resume` and `runner` as selections,
+  `resume-prompt` and `forward` as inputs, tasks added from the snapshot's task
+  list and removed;
+- **Save** = `workspace push` with the rev the copy was opened at; a refusal
+  because the copy moved shows the CLI's sentence and reveals **Overwrite**
+  (`--force`), a separate button with its own confirmation;
+- **New** (a blank copy, pushed with expected rev 0, so a name already taken is
+  refused like any push), **Rename** and **Delete** (`rename|rm --server`;
+  Delete's confirmation says what happens: other PCs cannot pull it until it is
+  pushed again, local files are untouched).
+
+OUT: `apply` and `detach` (they bind local ports and resume tasks from a client
+that holds the workspace; TUI only), local files, merging.
+
+**Where the rules live.** The page holds a `workspace.Form` (`cli/workspace/form.go`)
+and asks Go for everything that is a rule: `Form.Text` renders the one block
+every writer uses (`Block`), `Form.Workspace` refuses what the file could not
+hold (bad name, id not 32 hex, a task listed twice, unknown resume / runner, and
+`Validate`'s forward / grid / ssh-gateway / resume-prompt rules), `FormOfText`
+opens a copy the way `pull` does. The page's per-keystroke check is
+`harness.workspaceFormCheck`, which is that same function. `PushForm` and the
+`RmServerLine` / `RenameServerLine` / `RenameServerRefusal` sentences are shared
+by the CLI, the TUI and the page, so a result reads the same on all three.
+
+**Verb table.** `ls`, `show`, `push`, `rm` and `rename` gain a `ModalSurfaces`
+row for the WebUI (`webui/static/next/manage/workspaces.js:WorkspacesView`). `CmdlineSurfaces` is
+unchanged: typed without `--server` they read a local file the browser does not
+have, and push / pull need one.
+
+**Caps.** Reading the list and opening a copy need `workspace_view`; Save, New,
+Rename and Delete need `workspace_edit`. A refusal is shown on the screen (list,
+open) or in the command output (the writes), as the server words it.
+
+**Tests.** `cli/workspace/form_test.go` (round trip; absent-versus-empty
+grid / ssh-gateway; every refusal beside a passing control, and the negative
+control — removing `Validate` from `Form.Workspace` turns four of them red; what
+`FormOfText` refuses that `pull` refuses); `webui/static/workspace_test.mjs`
+(the real wasm: a valid form passes, each broken rule answers Go's message,
+`workspaceBlank` checks the name). Live, on a dummy harness with Playwright:
+New → add task → an invalid forward disables Save with Go's message → Save
+(`rev 1`, `workspace show --server` prints the stored block) → the copy changed
+from the CLI → Save refused with Overwrite shown → Overwrite (`rev 3`) → Rename
+→ Delete, each result in the command output.
+
+**Surface walk (1–39) for this amendment.** 1 done — five `ModalSurfaces` rows,
+no new option; 2 n/a; 3 done (items 4–6, 9); 4 n/a — no TUI change beyond the
+shared result lines; 5 n/a; 6 done — `next/manage/workspaces.js`,
+`kernel/views.js`; 7 n/a — nothing typable, so no `WebUIDispatch`; 8 done —
+`cmd/harness-webui-wasm/workspace.go`; 9 n/a; 10 done — results go to
+`appendCmdOutput`; 11–14 n/a; 15 n/a — no new capability or verb; 16–19, 20–23
+n/a — no task / runner field; 24 done — Save's path (new versus existing)
+differs only in the expected rev; 25 done — expected rev 0 means "never synced",
+as in W1; 26 n/a; 27 done — `PushForm` is the one funnel for the page; 28 n/a —
+nothing persisted beyond the existing copies; 28a n/a; 29 done — every result
+names the workspace and the rev; 30 done — results to the command output, not
+the connection badge; 31 done — `0 task(s)` printed; 32 done — the form's text
+is Go's `Block`, never built in JS (34a: the controls are selections and
+per-row inputs, not a typed grammar, except `forward` / `grid`, which are
+free-form values the CLI also takes, checked live by Go); 33 done — a rule the
+form breaks disables Save and says why, it is not dropped; 34 / 34a see 32;
+35 done — `docs/workspace-config.md`; 36 n/a; 37 done — this amendment; 38 n/a;
+39 done — the Surfaces table's WebUI rows were updated and checked against the
+code above.
 

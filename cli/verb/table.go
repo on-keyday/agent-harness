@@ -1357,7 +1357,10 @@ var Verbs = []VerbSpec{
 	},
 	{
 		Path: []string{"workspace", "rm"},
-		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspaceRm},
+		ModalSurfaces: []ModalSurface{
+			{Surface: WebUI, At: "webui/static/next/manage/workspaces.js:WorkspacesView"},
+		},
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspaceRm},
 		SurfaceNotes: map[Surface][]string{TUI: {"delete one workspace from .harness/config"}},
 		Notes: []string{
 			"delete one workspace from .harness/config (other workspaces and comments kept)",
@@ -1379,6 +1382,7 @@ var Verbs = []VerbSpec{
 		MCP:  &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspaceList},
 		SurfaceNotes: map[Surface][]string{TUI: {"list the workspaces in .harness/config; --server opens the copies screen (push / pull / rename / rm on a key)"}},
 		ModalSurfaces: []ModalSurface{
+			{Surface: WebUI, At: "webui/static/next/manage/workspaces.js:WorkspacesView"},
 			{Surface: TUI, At: "tui/workspacepicker.go:WorkspacePickerModel"},
 			{Surface: TUI, At: "tui/workspacecopies.go:WorkspaceCopiesModal"},
 		},
@@ -1400,7 +1404,10 @@ var Verbs = []VerbSpec{
 	},
 	{
 		Path: []string{"workspace", "show"},
-		MCP:  &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspacePull, protocol.TaskControlKind_WorkspaceList},
+		ModalSurfaces: []ModalSurface{
+			{Surface: WebUI, At: "webui/static/next/manage/workspaces.js:WorkspacesView"},
+		},
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspacePull, protocol.TaskControlKind_WorkspaceList},
 		SurfaceNotes: map[Surface][]string{TUI: {"print one workspace"}},
 		Notes: []string{
 			"print one workspace, or all of them when no name is given;",
@@ -1455,6 +1462,7 @@ var Verbs = []VerbSpec{
 		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspacePush},
 		SurfaceNotes: map[Surface][]string{TUI: {"NAME defaults to the installed workspace"}},
 		ModalSurfaces: []ModalSurface{
+			{Surface: WebUI, At: "webui/static/next/manage/workspaces.js:WorkspacesView"},
 			{Surface: TUI, At: "tui/workspacecopies.go:WorkspaceCopiesModal"},
 		},
 		Notes: []string{
@@ -1503,6 +1511,7 @@ var Verbs = []VerbSpec{
 		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_WorkspaceRename},
 		SurfaceNotes: map[Surface][]string{TUI: {"renaming the installed workspace keeps it installed under NEW"}},
 		ModalSurfaces: []ModalSurface{
+			{Surface: WebUI, At: "webui/static/next/manage/workspaces.js:WorkspacesView"},
 			{Surface: TUI, At: "tui/workspacecopies.go:WorkspaceCopiesModal"},
 		},
 		Notes: []string{

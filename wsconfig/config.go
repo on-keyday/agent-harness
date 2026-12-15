@@ -325,3 +325,6 @@ func (ws *Workspace) GridArgs() ([]string, error) {
 	}
 	return shlex.Split(ws.Grid)
 }
+
+// IsTaskID reports whether s is a task id as a header writes it: 32 lowercase hex.
+func IsTaskID(s string) bool { return isHex32(s) }

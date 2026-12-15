@@ -239,7 +239,16 @@ pull, `n`/`N` rename locally / on the server, `x x` removes the server copy, `r`
 refreshes. Pulling the installed workspace does not re-apply it; `workspace
 apply` does.
 
-The WebUI has no workspace: a browser has no file to read, and it cannot listen,
-so `-L` has no equivalent there (its analogue is the preview pin, which binds
-nothing locally). The server copies are not shown there either (not built: see
-the spec's W10).
+The WebUI has no workspace file and no apply: a browser has no `.harness/config`
+to read, and it cannot listen, so `-L` has no equivalent there (its analogue is
+the preview pin, which binds nothing locally). What the new WebUI has is the
+**Workspaces** screen (管理 group), over the server copies only: a list (`workspace ls --server`),
+and for one copy an editor with the workspace's keys, each task's `resume` and
+`runner` as selections, `resume-prompt` and `forward` as inputs checked as you
+type by the rules above, and tasks added from the task list. Save is `workspace
+push` with the rev the copy was opened at; a refusal because another writer moved
+it is shown, and Overwrite (`--force`) is a separate button with its own
+confirmation. New creates a copy, Rename and Delete are `workspace rename|rm
+--server` (Delete confirms; the local files are never touched). The way to use it
+is: edit there, then on a PC with the TUI `workspace pull` and `workspace apply`
+(spec W10, as amended).

@@ -259,17 +259,17 @@ func runWorkspaceServerAction(ctx context.Context, a verb.WorkspaceAction, f *wo
 		if err != nil {
 			return true, err
 		}
-		fmt.Fprintf(out, "workspace rm --server %s: removed rev %d (%d task(s)); the local file is untouched\n", a.Name, row.Rev, row.TaskCount)
+		fmt.Fprintln(out, workspace.RmServerLine(a.Name, row))
 	case verb.SubRename:
 		row, err := c.WorkspaceRename(ctx, a.Name, a.NewName)
 		var ex *cli.ErrWorkspaceExists
 		if errors.As(err, &ex) {
-			return true, fmt.Errorf("workspace rename --server: refused — the server already keeps %s (%s)", a.NewName, ex.Cur.Summary(now))
+			return true, errors.New(workspace.RenameServerRefusal(a.NewName, ex, now))
 		}
 		if err != nil {
 			return true, err
 		}
-		fmt.Fprintf(out, "workspace rename --server %s %s: now rev %d; the local file is untouched\n", a.Name, a.NewName, row.Rev)
+		fmt.Fprintln(out, workspace.RenameServerLine(a.Name, a.NewName, row))
 	}
 	return true, nil
 }

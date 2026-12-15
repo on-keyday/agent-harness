@@ -5170,3 +5170,18 @@ missed:  none by the walk. Live on a dummy harness, keys sent one per
          `session send`: `p` → typed → Enter → Enter wrote the line; reopen
          showed it, Ctrl-U + Enter + Enter removed it; a hand-written value
          survived an untouched save.
+
+## 2026-12-16 — workspace server copies on the WebUI (Amendment 1)
+
+done:    1 (five `ModalSurfaces` WebUI rows), 6 (`next/manage/workspaces.js`; the old page is frozen), 8
+         (`cmd/harness-webui-wasm/workspace.go`), 10, 24, 25, 27 (`PushForm`),
+         29, 30, 31, 32/34a (the form's text is Go's `Block`; the page asks
+         `workspaceFormCheck` per keystroke), 33, 35, 37 (Amendment 1), 39
+         (the Surfaces table's WebUI rows).
+omitted: `apply` / `detach` on the WebUI (bind local ports; TUI only).
+n/a:     7 (nothing typable, no `WebUIDispatch`).
+missed:  none by the walk. Live on a dummy harness with Playwright: invalid
+         forward disabled Save with Go's message; Save `rev 1`; a CLI push
+         made it stale; Save refused and revealed Overwrite; Overwrite `rev 3`;
+         Rename and Delete confirmed and reported. The first screenshot showed
+         the forward input too narrow (CSS fixed).

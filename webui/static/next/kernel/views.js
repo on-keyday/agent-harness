@@ -30,6 +30,7 @@ export const VIEWS = {
   // Reached from the Issues screen's 📈 統計 (issue-tracker spec, Amendment 10);
   // in no nav of its own, so the nav keeps Issues lit (back).
   issuestats:  { title: "Issue 統計",  icon: "📈", owner: "manage", back: "issues" },
+  workspaces:  { title: "Workspaces",  icon: "🗂", owner: "manage" },
   credentials: { title: "Credentials", icon: "🔑", owner: "manage" },
   actions:     { title: "Actions",     icon: "⚙",  owner: "manage" },
   runners:     { title: "Runners",     icon: "🖥",  owner: "manage" },
@@ -41,7 +42,7 @@ export const VIEWS = {
 };
 
 // The groups both the wide nav and the hub show (IA §6.1, §9).
-const MANAGE = ["schedules", "issues", "credentials", "actions", "runners", "perms"];
+const MANAGE = ["schedules", "issues", "workspaces", "credentials", "actions", "runners", "perms"];
 const DATA = ["files", "git", "conns"];
 
 // Narrow screens: a bottom nav of five (IA N1, U3 = B, DECIDED). The terminal

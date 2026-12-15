@@ -17,6 +17,7 @@ import { ComposeView } from "./compose.js";
 import { SchedulesView, openSchedules, schedulesChanged } from "./schedules.js";
 import { IssuesView, openIssues, issuesChanged } from "./issues.js";
 import { IssueStatsView } from "./issue_stats.js";
+import { WorkspacesView } from "./workspaces.js";
 import { CredentialsView, openCredentials, revokeCredential, credentialsChanged } from "./credentials_view.js";
 import { registerCredentialIntents } from "./credentials.js";
 import { ActionsView, openActionRun } from "./actions.js";
@@ -53,6 +54,7 @@ export function register() {
   registerView("manage", "schedules", SchedulesView);
   registerView("manage", "issues", IssuesView);
   registerView("manage", "issuestats", IssueStatsView);
+  registerView("manage", "workspaces", WorkspacesView);
   registerView("manage", "credentials", CredentialsView);
   registerView("manage", "actions", ActionsView);
   registerView("manage", "runners", RunnersView);
