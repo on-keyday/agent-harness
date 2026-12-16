@@ -88,6 +88,23 @@ which is what `--max-tasks` is for.
 The next section is the older shape, one slot per agent, which is still the way
 to give two agents different roots or a different worktree mode.
 
+## The slot's roots and concurrency live in a file
+
+`runner up` writes `~/.config/harness/roots/<slot>.json` in the guest from
+`--roots` and `--max-tasks`, and starts the runner with `--roots-file`. The runner
+rereads that file while it runs, so changing the roots or the concurrency is an
+edit, not a restart, and no task is stopped:
+
+```sh
+kvm-runner.py ssh -- 'vi ~/.config/harness/roots/<slot>.json'   # "max_tasks": 4
+```
+
+A file that already exists is **kept** by `runner up` (it may have been edited
+since); `--rewrite-roots` replaces it from the flags. `--max-tasks` is a number
+for the whole runner, not per agent: a claude in the guest can take 2.5 GB, so
+with a few GB of RAM keep several slots for light agents (bash) and at most one
+claude at a time. Lowering `max_tasks` stops no running task; new work waits.
+
 ## Two slots, one hostname
 
 | slot | profile | worktree | root it serves |

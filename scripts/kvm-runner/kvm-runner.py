@@ -877,6 +877,27 @@ def guest_path_export() -> str:
     return f'export PATH="{GUEST_BIN}:$PATH"\n'
 
 
+def roots_file_text(roots: str, max_tasks: int, no_worktree: bool) -> str:
+    """The slot's roots file (docs/operations.md, "roots file"): the repos it serves
+    and its concurrency. agent-runner rereads it while it runs, so editing the file
+    changes the roots and `max_tasks` with no restart and no task stopped, which a
+    --roots / --max-tasks flag, fixed at start, cannot do."""
+    entries = []
+    for path in (r.strip() for r in roots.split(",")):
+        if not path:
+            continue
+        e: dict = {"path": path}
+        if no_worktree:
+            # Tasks then run in the root itself, as --no-worktree did.
+            e["worktree"] = False
+        entries.append(e)
+    return json.dumps({"max_tasks": max_tasks, "roots": entries}, indent=2) + "\n"
+
+
+def slot_roots_file(args) -> str:
+    return f"{GUEST_HOME}/.config/harness/roots/{slot_label(args)}.json"
+
+
 def cmd_runner_up(args) -> int:
     if domain_state(args.name) != "running":
         die(f"domain {args.name} is not running (try `up`)")
@@ -904,14 +925,15 @@ def cmd_runner_up(args) -> int:
             *runner_flags(args),
             "--server-cid", cid,
             "--hostname", args.name,
-            "--roots", lab,
-            # 1, not the 4-8 a host slot carries: a guest panic fails every
-            # task on the slot at once, and each one is resumed by hand.
-            "--max-tasks", str(args.max_tasks)]
-    if args.no_worktree:
-        # Tasks then run in the bound repo path itself. Concurrent tasks would
-        # share one working tree, which is the other reason --max-tasks is 1.
-        argv.append("--no-worktree")
+            # The roots and the concurrency live in a file the runner rereads, not in
+            # flags it cannot change after start. --roots-file refuses --roots and
+            # --no-worktree, which the file carries instead.
+            "--roots-file", slot_roots_file(args)]
+    # --max-tasks defaults to 1, not the 4-8 a host slot carries: a guest panic fails
+    # every task on the slot at once, and each one is resumed by hand. A no-worktree
+    # slot also shares one working tree between concurrent tasks.
+    roots_file = slot_roots_file(args)
+    text = roots_file_text(lab, args.max_tasks, args.no_worktree)
 
     token_env = next((TOKEN_ENV_BY_AGENT[n] for n in agent_names(args)
                       if n in TOKEN_ENV_BY_AGENT), None)
@@ -939,6 +961,14 @@ def cmd_runner_up(args) -> int:
     guest_sh(args, f"""set -e
 if [ -f {base}.pid ] && kill -0 "$(cat {base}.pid)" 2>/dev/null; then
   echo "slot already running (pid $(cat {base}.pid))"; exit 0
+fi
+mkdir -p {shlex.quote(str(Path(roots_file).parent))}
+if [ ! -f {shlex.quote(roots_file)} ] || [ -n {shlex.quote("1" if args.rewrite_roots else "")} ]; then
+  cat > {shlex.quote(roots_file)} <<'ROOTSFILE'
+{text}ROOTSFILE
+  echo "roots file written: {roots_file}"
+else
+  echo "roots file kept as it is (it is reread while the runner runs; --rewrite-roots to replace it from the flags): {roots_file}"
 fi
 cat > {base}.launch <<'LAUNCH'
 {launch}LAUNCH
@@ -1237,7 +1267,12 @@ def main() -> int:
     rnsub = rn.add_subparsers(dest="rcmd", required=True)
     rup = rnsub.add_parser("up")
     rup.add_argument("--server-cid", default="", help="default: $HARNESS_SERVER_CID")
-    rup.add_argument("--max-tasks", type=int, default=1)
+    rup.add_argument("--max-tasks", type=int, default=1,
+                     help="written to the roots file as max_tasks; edit the file later to change "
+                          "it without a restart")
+    rup.add_argument("--rewrite-roots", action="store_true",
+                     help="replace an existing roots file with one made from --roots / "
+                          "--max-tasks (default: keep it, since it may have been edited)")
     rup.add_argument("--no-worktree", action="store_true",
                      help="run tasks in the bound repo path instead of a per-task worktree")
     rup.add_argument("--term", default="xterm-256color",

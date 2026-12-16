@@ -236,5 +236,39 @@ class GuestPathTest(unittest.TestCase):
         self.assertEqual(kvm.guest_path_export().count("\n"), 1)
 
 
+class RootsFileTest(unittest.TestCase):
+    # A runner started with --roots / --max-tasks cannot change them without a restart,
+    # which ends its tasks. The roots file is reread while it runs (docs/operations.md),
+    # so the slot is started from one.
+
+    def test_the_file_carries_the_roots_and_the_concurrency(self):
+        import json
+        d = json.loads(kvm.roots_file_text("/a/one,/a/two", 4, False))
+        self.assertEqual(d, {"max_tasks": 4, "roots": [{"path": "/a/one"}, {"path": "/a/two"}]})
+
+    def test_a_no_worktree_slot_marks_every_root(self):
+        import json
+        d = json.loads(kvm.roots_file_text("/a/one", 1, True))
+        self.assertEqual(d["roots"], [{"path": "/a/one", "worktree": False}])
+
+    def test_blank_entries_are_dropped(self):
+        import json
+        d = json.loads(kvm.roots_file_text(" /a/one, ,/a/two,", 1, False))
+        self.assertEqual([r["path"] for r in d["roots"]], ["/a/one", "/a/two"])
+
+    def test_the_text_is_one_json_document_ending_in_a_newline(self):
+        import json
+        t = kvm.roots_file_text("/a/one", 2, False)
+        self.assertTrue(t.endswith("}\n"))
+        json.loads(t)
+
+    def test_the_file_is_per_slot_under_the_guest_config_dir(self):
+        class A:
+            agent = "claude,bash"
+            slot = ""
+        self.assertEqual(kvm.slot_roots_file(A()),
+                         f"{kvm.GUEST_HOME}/.config/harness/roots/claude-bash.json")
+
+
 if __name__ == "__main__":
     unittest.main()
