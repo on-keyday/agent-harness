@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   seqString, boardMinSeq, boardOlderCursor,
   mergeTopicsAndSubscribers, formatChainExport, topicMessageText, chainSections, chainMeta,
+  contactsLabel, contactsTotal,
 } from "./board_model.js";
 
 test("64-bit seq decimal string round-trips without precision loss (architecture spec §8 item 5)", () => {
@@ -69,4 +70,16 @@ test("chainMeta names reply links and keeps a 64-bit seq intact", () => {
     "#18446744073709551615 topic=chat.abcd1234 from=task abcd1234 size=5");
   assert.match(chainMeta({ seq: "2", inReplyTo: "1", replyToTopic: "chat.x", topic: "t", from: { senderParty: "operator", agentProfile: "claude" }, size: 0 }),
     /^#2 re=1 reply-to=chat\.x topic=t from=operator agent=claude size=0$/);
+});
+
+test("contactsLabel counts routes and says '-' for none, never hides the zero", () => {
+  assert.equal(contactsLabel(["chat.abcd1234", "chat.operator"]), "contacts=2");
+  assert.equal(contactsLabel([]), "contacts=-");
+  assert.equal(contactsLabel(undefined), "contacts=-");
+});
+
+test("contactsTotal sums the routes over every subscriber row", () => {
+  assert.equal(contactsTotal([{ contacts: ["a", "b"] }, { contacts: [] }, {}, { contacts: ["c"] }]), 3);
+  assert.equal(contactsTotal([]), 0);
+  assert.equal(contactsTotal(null), 0);
 });

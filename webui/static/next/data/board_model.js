@@ -39,6 +39,21 @@ export {
   boardSendDefaults,
 };
 
+// A subscriber row's reply routes (its "contacts"): what the operator reads
+// before granting board_peer. "-" is a measurement (none held), not missing
+// data, so a row with none still says so.
+export function contactsLabel(contacts) {
+  const n = (contacts || []).length;
+  return n ? `contacts=${n}` : "contacts=-";
+}
+
+// The routes held across every row, for the subscribers button.
+export function contactsTotal(rows) {
+  let n = 0;
+  for (const r of rows || []) n += (r.contacts || []).length;
+  return n;
+}
+
 // Preserves 64-bit decimal seq strings untouched.
 export function seqString(seq) {
   return seq === undefined || seq === null ? "" : String(seq);

@@ -33,6 +33,8 @@ import {
   topicMessageText,
   chainSections,
   chainMeta,
+  contactsLabel,
+  contactsTotal,
 } from "./board_model.js";
 
 // param: a topic name to open straight away (the task detail's 💬 Board).
@@ -305,7 +307,8 @@ export function BoardView({ param = "" } = {}) {
   };
 
   const clearContacts = async (taskId, topic = "") => {
-    const ok = await askConfirm({ title: "Contact 削除", message: `${taskId.slice(0, 8)} の contact を削除しますか?`, danger: true, confirmLabel: "削除" });
+    const what = topic ? `contact ${topic}` : "contact を全部";
+    const ok = await askConfirm({ title: "Contact 削除", message: `${taskId.slice(0, 8)} の ${what} を削除しますか? board_peer が無ければ、そこへ再び宛てられるまで publish できなくなります。`, danger: true, confirmLabel: "削除" });
     if (!ok) return;
     try {
       await harness.boardContactsClear(taskId, topic);
@@ -390,7 +393,7 @@ export function BoardView({ param = "" } = {}) {
         <div class="data-bar">
           <${Button} size="sm" onClick=${() => { setActiveTopic(""); loadTopics(); }}>← Topics<//>
           <strong class="data-topic-name">${activeTopic}</strong>
-          <${Button} size="sm" onClick=${() => setSubsOpen((v) => !v)}>購読者 (${subs.length})<//>
+          <${Button} size="sm" onClick=${() => setSubsOpen((v) => !v)}>購読者 (${subs.length}) · contacts ${contactsTotal(subs)}<//>
           <${Button} size="sm" onClick=${() => setOpsOpen(true)}>⋯ 運用<//>
         </div>
         ${subsOpen ? html`<${Card} title="購読者" actions=${joinable ? [
@@ -398,13 +401,17 @@ export function BoardView({ param = "" } = {}) {
         ] : []}>
           ${subs.length === 0 ? html`<p class="data-muted">購読者なし</p>` : subs.map((s) => html`<${Row} key=${s.taskId}
             title=${`${String(s.taskId || "").slice(0, 8)} ${s.hostname || ""} ${s.agentProfile || ""}`}
-            meta=${(s.patterns || []).map((p, idx) => html`<${Badge} key=${idx} tone="neutral">${boardPatternLabel(p)}<//>`)}
+            meta=${[
+              ...(s.patterns || []).map((p, idx) => html`<${Badge} key=${idx} tone="neutral">${boardPatternLabel(p)}<//>`),
+              html`<${Badge} key="ct" tone=${(s.contacts || []).length ? "info" : "neutral"}>${contactsLabel(s.contacts)}<//>`,
+              ...(s.contacts || []).map((ct) => html`<${Button} key=${`c-${ct}`} size="sm" variant="ghost" onClick=${() => clearContacts(s.taskId, ct)}>${ct} ×<//>`),
+            ]}
             actions=${[
               joinable ? html`<${Button} key="lv" size="sm" variant="ghost" onClick=${async () => {
                 await harness.boardMembership(s.taskId, activeTopic, "leave");
                 await loadTopic(activeTopic);
               }}>離脱<//>` : null,
-              (s.contacts && s.contacts.length) ? html`<${Button} key="cl" size="sm" variant="danger" onClick=${() => clearContacts(s.taskId, "")}>Contacts 削除<//>` : null,
+              (s.contacts && s.contacts.length) ? html`<${Button} key="cl" size="sm" variant="danger" onClick=${() => clearContacts(s.taskId, "")}>全消去 (${s.contacts.length})<//>` : null,
             ].filter(Boolean)} />`)}
         <//>` : null}
         <div class="data-bar">

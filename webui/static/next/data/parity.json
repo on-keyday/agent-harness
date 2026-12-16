@@ -183,7 +183,7 @@
   {
    "src": "D-016",
    "area": "data",
-   "what": "#16: Board: 購読者一覧・参加/離脱・Contact 削除",
+   "what": "#16: Board: 購読者一覧・参加/離脱・Contact の件数と経路の表示・1 件/全件の削除",
    "verdict": "redo",
    "status": "done",
    "at": "webui/static/next/data/board.js:BoardView",

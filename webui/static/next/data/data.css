@@ -408,3 +408,10 @@
 .data-chain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
 .data-chain-gutter { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; color: var(--muted, inherit); }
 .data-chain-meta { font-size: 0.8rem; color: var(--muted, inherit); overflow-wrap: anywhere; min-width: 0; }
+
+/* Board subscribers row: the meta line carries badges AND one button per contact,
+   so it centres them (a stretched badge turned into a tall oval) and the row's
+   action keeps its words on one line instead of one character per line. */
+.data-topic .kit-row-meta { align-items: center; }
+.data-topic .kit-row-actions { flex: 0 0 auto; }
+.data-topic .kit-row-actions .kit-btn { white-space: nowrap; }
