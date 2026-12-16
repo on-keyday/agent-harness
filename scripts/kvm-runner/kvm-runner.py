@@ -142,6 +142,25 @@ TOKEN_ENV_BY_AGENT = {"claude": "CLAUDE_CODE_OAUTH_TOKEN"}
 CONNECT = "qemu:///session"
 
 
+def agent_names(args) -> list[str]:
+    """--agent as a list: one runner carries every named preset as a profile, the
+    first being the default, which is how a host runner is started (--agents
+    claude,codex,bash). `all` names a set of presets by what is launchable on THIS
+    host, which says nothing about a guest, so it is refused."""
+    names = [n.strip() for n in args.agent.split(",") if n.strip()]
+    if not names:
+        die("--agent names no agent")
+    if any(n in agent_presets._SET_KEYWORDS for n in names):
+        die(f"--agent {args.agent}: a set keyword names what this HOST can launch; "
+            f"name the guest's agents (e.g. claude,bash)")
+    return names
+
+
+def slot_label(args) -> str:
+    """What a slot is called in its files and messages: --slot, else its agents."""
+    return args.slot or "-".join(agent_names(args))
+
+
 def die(msg: str) -> "NoReturn":  # type: ignore[valid-type]
     print(f"kvm-runner: {msg}", file=sys.stderr)
     raise SystemExit(1)
@@ -642,30 +661,34 @@ def cmd_provision(args) -> int:
     # not, because the running process keeps the old inode.
     scp_to(args, host_binaries(args), f"{stage}/")
 
-    if args.agent in BRIDGED_AGENTS:
-        agent_src = args.agent_bin or shutil.which(args.agent)
-        if not agent_src:
-            die(f"no {args.agent} binary on PATH; pass --agent-bin")
-        # The agent binary is usually a symlink into a versioned directory, and
-        # scp would copy the link, not the payload.
-        scp_to(args, [Path(agent_src).resolve()], f"{stage}/{args.agent}", preserve=True)
-    else:
-        # Copying the host's /usr/bin/bash into ~/.local/bin would shadow the
-        # guest's own on PATH with a binary built against a different libc.
-        print(f"{args.agent}: using the guest image's own binary, nothing bridged")
+    names = agent_names(args)
+    for i, name in enumerate(names):
+        if name in BRIDGED_AGENTS:
+            # --agent-bin names the DEFAULT agent's binary; the others come from PATH.
+            agent_src = (args.agent_bin if i == 0 else "") or shutil.which(name)
+            if not agent_src:
+                die(f"no {name} binary on PATH" + ("; pass --agent-bin" if i == 0 else ""))
+            # The agent binary is usually a symlink into a versioned directory, and
+            # scp would copy the link, not the payload.
+            scp_to(args, [Path(agent_src).resolve()], f"{stage}/{name}", preserve=True)
+        else:
+            # Copying the host's /usr/bin/bash into ~/.local/bin would shadow the
+            # guest's own on PATH with a binary built against a different libc.
+            print(f"{name}: using the guest image's own binary, nothing bridged")
+    token_agent = next((n for n in names if n in TOKEN_ENV_BY_AGENT), None)
 
     token = Path(args.token_file).expanduser() if args.token_file else None
-    if args.agent not in TOKEN_ENV_BY_AGENT or args.auth == "none":
+    if token_agent is None or args.auth == "none":
         # The guest logs itself in, and its home is persistent, so that login
         # and its session store survive every task and every slot restart.
         # Removing any token file left by an earlier `--auth token` keeps the
         # answer to "how does this slot authenticate" a single one: the launch
         # script exports the token only when that file exists.
         guest_sh(args, f"rm -f {GUEST_TOKEN}")
-        if args.agent in TOKEN_ENV_BY_AGENT:
+        if token_agent:
             print(f"auth=none: log in inside the guest once —\n"
-                  f"  scripts/kvm-runner/kvm-runner.py --name {args.name} ssh -- {args.agent}\n"
-                  f"  (or `{args.agent} setup-token`); it persists in the guest's ~/.claude")
+                  f"  scripts/kvm-runner/kvm-runner.py --name {args.name} ssh -- {token_agent}\n"
+                  f"  (or `{token_agent} setup-token`); it persists in the guest's ~/.claude")
     elif token and token.exists():
         # Passed straight to scp: the bytes never enter this process.
         scp_to(args, [token], GUEST_TOKEN)
@@ -678,6 +701,9 @@ def cmd_provision(args) -> int:
     email = run(["git", "config", "--get", "user.email"], capture=True, check=False).stdout.strip()
     who = run(["git", "config", "--get", "user.name"], capture=True, check=False).stdout.strip()
     lab = args.roots or f"{GUEST_HOME}/workspace/ebpf-lab"
+    versions = "\n".join(
+        f"{GUEST_BIN + '/' + n if n in BRIDGED_AGENTS else n} --version 2>&1 | head -1"
+        for n in names)
     guest_sh(args, f"""set -e
 for f in {stage}/*; do mv -f "$f" {GUEST_BIN}/"$(basename "$f")"; done
 rmdir {stage}
@@ -694,7 +720,7 @@ if [ ! -d {shlex.quote(lab)}/.git ]; then
 fi
 echo "--- guest ---"; uname -n; uname -r
 ls -l /sys/kernel/btf/vmlinux || echo "NO BTF: CO-RE will not work"
-{f'{GUEST_BIN}/{args.agent}' if args.agent in BRIDGED_AGENTS else args.agent} --version 2>&1 | head -1
+{versions}
 {GUEST_BIN}/harness-cli version 2>&1 | head -1
 """)
     return 0
@@ -704,7 +730,7 @@ ls -l /sys/kernel/btf/vmlinux || echo "NO BTF: CO-RE will not work"
 
 def slot_base(args) -> str:
     """Per-slot file prefix in the guest. One guest can carry several slots."""
-    return f"{GUEST_RUN}/agent-runner-{args.slot or args.agent}"
+    return f"{GUEST_RUN}/agent-runner-{slot_label(args)}"
 
 
 def domain_shares(args) -> list[tuple[str, str]]:
@@ -782,19 +808,36 @@ def runner_flags(args) -> list[str]:
     PATH then resolves it, and the runner names its default profile after the
     basename, which is what `session new --agent <name>` matches on.
     """
-    flags = agent_presets.expand_agents_preset(args.agent, [])
+    names = agent_names(args)
+    flags = agent_presets.expand_agents_preset(",".join(names), [])
     out: list[str] = []
     it = iter(flags)
     for flag in it:
         val = next(it)
-        if flag == "--agent-bin" and args.agent in BRIDGED_AGENTS:
-            val = f"{GUEST_BIN}/{args.agent}"
+        if flag == "--agent-bin" and names[0] in BRIDGED_AGENTS:
+            val = f"{GUEST_BIN}/{names[0]}"
         elif flag == "--agent-stream-adapter" and val:
             val = f"{GUEST_BIN}/harness-stream-adapter"
+        elif flag == "--agent-profiles" and val:
+            val = guest_profiles_json(val)
         elif flag == "--transcript-helper" and val:
             val = f"{GUEST_BIN}/harness-transcript"
         out += [flag, val]
     return out
+
+
+def guest_profiles_json(host_json: str) -> str:
+    """The --agent-profiles JSON (every agent after the default) with the paths a
+    host preset carries turned into the guest's, by the same two rules the default
+    profile gets above: a bridged agent's bin is where `provision` put it, and a
+    stream adapter is the guest's copy."""
+    profiles = json.loads(host_json)
+    for p in profiles:
+        if p.get("name") in BRIDGED_AGENTS:
+            p["bin"] = f"{GUEST_BIN}/{p['name']}"
+        if p.get("streamAdapter"):
+            p["streamAdapter"] = f"{GUEST_BIN}/harness-stream-adapter"
+    return json.dumps(profiles)
 
 
 def cmd_runner_up(args) -> int:
@@ -833,7 +876,8 @@ def cmd_runner_up(args) -> int:
         # share one working tree, which is the other reason --max-tasks is 1.
         argv.append("--no-worktree")
 
-    token_env = TOKEN_ENV_BY_AGENT.get(args.agent)
+    token_env = next((TOKEN_ENV_BY_AGENT[n] for n in agent_names(args)
+                      if n in TOKEN_ENV_BY_AGENT), None)
     # `-s`, and only then: exporting the variable EMPTY (which
     # `$(cat missing-file)` does) is worse than not exporting it, because the
     # agent sees its token env set and can take the token path with nothing in
@@ -865,13 +909,14 @@ setsid nohup {base}.launch >> {base}.log 2>&1 < /dev/null &
 echo $! > {base}.pid
 sleep 3
 kill -0 "$(cat {base}.pid)" 2>/dev/null || {{ echo "slot died on start:"; tail -20 {base}.log; exit 1; }}
-echo "slot {args.slot or args.agent}: pid $(cat {base}.pid)"
+echo "slot {slot_label(args)}: pid $(cat {base}.pid)"
 tail -6 {base}.log
 """)
-    print(f"\nhostname={args.name}, profile={args.agent}"
+    names = agent_names(args)
+    print(f"\nhostname={args.name}, profiles={','.join(names)} (default {names[0]})"
           f"{' (no-worktree)' if args.no_worktree else ''}; reach it with:\n"
           f"  harness-cli session new -d --oneshot --host {args.name} "
-          f"--agent {args.agent} --repo {lab} --prompt '...'")
+          f"--agent {names[0]} --repo {lab.split(',')[0]} --prompt '...'")
     return 0
 
 
@@ -881,7 +926,7 @@ def cmd_runner_down(args) -> int:
         return 0
     base = slot_base(args)
     guest_sh(args, f"""
-[ -f {base}.pid ] || {{ echo "no pid file for slot {args.slot or args.agent}"; exit 0; }}
+[ -f {base}.pid ] || {{ echo "no pid file for slot {slot_label(args)}"; exit 0; }}
 pid=$(cat {base}.pid)
 touch {base}.shutdown
 for _ in $(seq 1 20); do
@@ -1096,7 +1141,10 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=2222, help="host-side ssh forward port")
     ap.add_argument("--ssh-key", default="~/.ssh/id_ed25519_kvm_guest",
                     help="key for the guest; generated if absent")
-    ap.add_argument("--agent", default="claude", help="agent preset name (scripts/agent_presets.py)")
+    ap.add_argument("--agent", default="claude",
+                    help="agent preset name(s) (scripts/agent_presets.py), comma-separated: one "
+                         "runner carries them all, the first being the default profile "
+                         "(e.g. claude,bash)")
     ap.add_argument("--slot", default="",
                     help="slot label for this guest's pid/log files (default: the agent name). "
                          "Slots share the guest's hostname and are told apart by profile.")

@@ -67,6 +67,27 @@ scripts/kvm-runner/kvm-runner.py --agent bash runner up --no-worktree
 the guest's kernel and BTF, and every slot with its connect count and last log
 lines. `down` / `destroy` and `snapshot` / `revert` do what they say.
 
+## One runner, several agents
+
+`--agent` takes a comma-separated list, as a host runner's `--agents` does: one
+runner carries every named preset as a profile, the first being the default, so
+the agent picker offers them all and no open is ambiguous between slots.
+
+```sh
+scripts/kvm-runner/kvm-runner.py --roots <root>[,<root>...] provision --agent claude,bash ...
+scripts/kvm-runner/kvm-runner.py --agent claude,bash --roots <root>[,<root>...] runner up
+```
+
+`provision` ships the binary of every named agent that is bridged in (`claude`,
+`codex`, `agy`, `opencode`; `--agent-bin` names the first one's); `bash` is the
+guest image's own. The paths a host preset carries become the guest's for every
+profile, not only the default. `all` is refused: it names what the HOST can
+launch. A guest's RAM bounds how many agents run at once whatever the list is,
+which is what `--max-tasks` is for.
+
+The next section is the older shape, one slot per agent, which is still the way
+to give two agents different roots or a different worktree mode.
+
 ## Two slots, one hostname
 
 | slot | profile | worktree | root it serves |

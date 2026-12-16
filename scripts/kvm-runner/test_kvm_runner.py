@@ -128,5 +128,54 @@ class ShareTagTest(unittest.TestCase):
         self.assertNotEqual(kvm.share_tag(over), over)
 
 
+class MultiAgentTest(unittest.TestCase):
+    # One runner carries several agents, as a host runner does (--agents claude,bash):
+    # the first is the default profile, the rest ride in --agent-profiles. The paths a
+    # host preset carries must become the guest's for every one of them, not only the
+    # default, or the extra profile launches a binary that is not there.
+
+    class A:
+        agent = "claude,bash"
+        slot = ""
+
+    def flags(self, agent):
+        a = self.A()
+        a.agent = agent
+        out = kvm.runner_flags(a)
+        return dict(zip(out[::2], out[1::2]))
+
+    def test_the_default_agent_is_rewritten_to_the_guest_binary(self):
+        f = self.flags("claude,bash")
+        self.assertEqual(f["--agent-bin"], f"{kvm.GUEST_BIN}/claude")
+
+    def test_an_extra_unbridged_agent_keeps_its_bare_name(self):
+        import json
+        profiles = json.loads(self.flags("claude,bash")["--agent-profiles"])
+        self.assertEqual([p["name"] for p in profiles], ["bash"])
+        self.assertEqual(profiles[0]["bin"], "bash")
+
+    def test_an_extra_bridged_agent_is_rewritten_too(self):
+        import json
+        profiles = json.loads(self.flags("bash,claude")["--agent-profiles"])
+        self.assertEqual(profiles[0]["name"], "claude")
+        self.assertEqual(profiles[0]["bin"], f"{kvm.GUEST_BIN}/claude")
+        self.assertEqual(profiles[0]["streamAdapter"], f"{kvm.GUEST_BIN}/harness-stream-adapter")
+
+    def test_one_agent_has_no_profiles_flag(self):
+        self.assertNotIn("--agent-profiles", self.flags("claude"))
+
+    def test_the_slot_label_names_every_agent_unless_given(self):
+        a = self.A()
+        self.assertEqual(kvm.slot_label(a), "claude-bash")
+        a.slot = "lab"
+        self.assertEqual(kvm.slot_label(a), "lab")
+
+    def test_a_set_keyword_is_refused(self):
+        a = self.A()
+        a.agent = "all"
+        with self.assertRaises(SystemExit):
+            kvm.agent_names(a)
+
+
 if __name__ == "__main__":
     unittest.main()
