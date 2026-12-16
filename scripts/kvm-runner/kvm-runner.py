@@ -22,12 +22,13 @@ Read it before relying on this.
 Usage:
   kvm-runner.py [--name N] up          [--memory MB] [--vcpus N] [--disk GB]
                                        [--share HOSTDIR[,...]] [--image-url URL]
+                                       [--no-agent-sudo]
   kvm-runner.py [--name N] provision   [--auth none|token] [--agent-bin PATH]
   kvm-runner.py [--name N] runner up   [--server-cid CID] [--max-tasks N]
                                        [--slot S] [--no-worktree]
   kvm-runner.py [--name N] runner down [--slot S]
   kvm-runner.py [--name N] status
-  kvm-runner.py [--name N] ssh         [-- <cmd...>]
+  kvm-runner.py [--name N] ssh         [--admin] [-- <cmd...>]
   kvm-runner.py [--name N] snapshot    [--tag TAG]
   kvm-runner.py [--name N] revert      [--tag TAG]
   kvm-runner.py [--name N] down | destroy
@@ -94,6 +95,12 @@ DEFAULT_OSINFO = "archlinux"
 # filesystem, if one is ever added, needs no uid mapping.
 GUEST_USER = os.environ.get("USER") or "agent"
 GUEST_HOME = f"/home/{GUEST_USER}"
+# With `up --no-agent-sudo` the agent's own user holds no sudo; this second
+# account does, and only this script reaches it (the key is on the host, and the
+# guest holds only the matching public half). The choice is recorded per guest in
+# VM_DIR/<name>/admin-user so `provision` and a later `up --share` find it.
+GUEST_ADMIN = "hadmin"
+ADMIN_MARKER = "admin-user"
 GUEST_BIN = f"{GUEST_HOME}/.local/bin"
 GUEST_RUN = f"{GUEST_HOME}/.run"
 GUEST_TOKEN = f"{GUEST_HOME}/.config/harness/agent-token"
@@ -182,7 +189,16 @@ def ensure_ssh_key(args) -> Path:
     return key
 
 
-def ssh_argv(args, *, tty: bool = False) -> list[str]:
+def admin_user(args) -> str:
+    """The guest account this script runs privileged steps as: the agent's own
+    user unless the guest was made with --no-agent-sudo."""
+    marker = VM_DIR / args.name / ADMIN_MARKER
+    if marker.exists():
+        return marker.read_text().strip() or GUEST_USER
+    return GUEST_USER
+
+
+def ssh_argv(args, *, tty: bool = False, user: str | None = None) -> list[str]:
     key = ssh_key_path(args)
     argv = ["ssh", "-i", str(key),
             "-o", "StrictHostKeyChecking=no",
@@ -191,7 +207,7 @@ def ssh_argv(args, *, tty: bool = False) -> list[str]:
             "-p", str(args.port)]
     if tty:
         argv.append("-t")
-    argv.append(f"{GUEST_USER}@127.0.0.1")
+    argv.append(f"{user or GUEST_USER}@127.0.0.1")
     return argv
 
 
@@ -209,6 +225,15 @@ def guest_sh(args, script: str, *, capture: bool = False,
                capture=capture, check=check)
 
 
+def admin_sh(args, script: str, *, capture: bool = False,
+             check: bool = True) -> subprocess.CompletedProcess:
+    """guest_sh as the account that may sudo. Same user as guest_sh unless the
+    guest was made with --no-agent-sudo; the scripts it runs say `sudo` themselves."""
+    sys.stdout.flush()
+    return run([*ssh_argv(args, user=admin_user(args)), "bash", "-s"], stdin=script,
+               capture=capture, check=check)
+
+
 def scp_to(args, sources: list[Path], dst: str, *, preserve: bool = False) -> None:
     key = ssh_key_path(args)
     argv = ["scp", "-q", "-i", str(key),
@@ -222,10 +247,10 @@ def scp_to(args, sources: list[Path], dst: str, *, preserve: bool = False) -> No
     run(argv)
 
 
-def wait_for_ssh(args, timeout: int = 600) -> None:
+def wait_for_ssh(args, timeout: int = 600, user: str | None = None) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        p = run([*ssh_argv(args), "true"], check=False, capture=True)
+        p = run([*ssh_argv(args, user=user), "true"], check=False, capture=True)
         if p.returncode == 0:
             return
         time.sleep(5)
@@ -235,6 +260,29 @@ def wait_for_ssh(args, timeout: int = 600) -> None:
 
 # ------------------------------------------------------------------------- up
 
+def cloud_init_users(args, pubkey: str) -> str:
+    """The `users:` entries. By default the agent's user may sudo without a
+    password (eBPF work needs root). With --no-agent-sudo it may not, and a second
+    account, GUEST_ADMIN, may: the script's privileged steps (waiting on
+    cloud-init, the fstab entry for a share) run as that account, whose private
+    key never enters the guest."""
+    agent = f"""  - name: {GUEST_USER}
+    uid: 1000
+    shell: /bin/bash
+    ssh_authorized_keys:
+      - {pubkey}"""
+    sudo_line = '    sudo: ["ALL=(ALL) NOPASSWD:ALL"]'
+    if not getattr(args, "no_agent_sudo", False):
+        return agent.replace("    shell:", f"    groups: [wheel]\n{sudo_line}\n    shell:")
+    return agent + f"""
+  - name: {GUEST_ADMIN}
+    groups: [wheel]
+{sudo_line}
+    shell: /bin/bash
+    ssh_authorized_keys:
+      - {pubkey}"""
+
+
 def cloud_init_user_data(args, pubkey: str) -> str:
     names = args.packages.split(",") if args.packages else GUEST_PACKAGES
     packages = "\n".join(f"  - {p.strip()}" for p in names if p.strip())
@@ -242,13 +290,7 @@ def cloud_init_user_data(args, pubkey: str) -> str:
 hostname: {args.name}
 fqdn: {args.name}
 users:
-  - name: {GUEST_USER}
-    uid: 1000
-    groups: [wheel]
-    sudo: ["ALL=(ALL) NOPASSWD:ALL"]
-    shell: /bin/bash
-    ssh_authorized_keys:
-      - {pubkey}
+{cloud_init_users(args, pubkey)}
 ssh_pwauth: false
 disable_root: true
 package_update: true
@@ -404,6 +446,9 @@ def cmd_up(args) -> int:
             die(f"--share {src}: not a directory")
 
     state = domain_state(args.name)
+    if state and getattr(args, "no_agent_sudo", False) and admin_user(args) == GUEST_USER:
+        die(f"--no-agent-sudo only applies when the guest is created: {args.name} already "
+            f"exists with sudo on {GUEST_USER} (destroy it and `up` again)")
     if state:
         missing = missing_shares(args, shares) if shares else []
         if missing:
@@ -451,6 +496,8 @@ def cmd_up(args) -> int:
         run(["qemu-img", "resize", str(disk), f"{args.disk}G"])
 
     key = ensure_ssh_key(args)
+    if args.no_agent_sudo:
+        (vmd / ADMIN_MARKER).write_text(GUEST_ADMIN + "\n")
     user_data = vmd / "user-data"
     user_data.write_text(cloud_init_user_data(
         args, key.with_suffix(".pub").read_text().strip()))
@@ -500,7 +547,9 @@ def cmd_up(args) -> int:
 
     print("waiting for ssh (cloud-init installs the toolchain on first boot)")
     wait_for_ssh(args)
-    guest_sh(args, "sudo cloud-init status --wait >/dev/null 2>&1 || true")
+    if admin_user(args) != GUEST_USER:
+        wait_for_ssh(args, user=admin_user(args))
+    admin_sh(args, "sudo cloud-init status --wait >/dev/null 2>&1 || true")
 
     if fs_args:
         # The idmap goes in AFTER the first boot, and the guest is bounced once.
@@ -679,7 +728,7 @@ def mount_shares(args) -> None:
         f"sudo tee -a /etc/fstab >/dev/null"
         for t in tags)
     checks = "\n".join(f"sudo mkdir -p {shlex.quote(t)}" for t in tags)
-    guest_sh(args, f"""set -e
+    admin_sh(args, f"""set -e
 {checks}
 for t in {' '.join(shlex.quote(t) for t in tags)}; do
   grep -qF " $t virtiofs " /etc/fstab || NEED=1
@@ -950,7 +999,7 @@ done
 
 
 def cmd_ssh(args, extra: list[str]) -> int:
-    argv = ssh_argv(args, tty=True)
+    argv = ssh_argv(args, tty=True, user=admin_user(args) if getattr(args, "admin", False) else None)
     if extra:
         argv += extra
     return subprocess.run(argv).returncode
@@ -1047,6 +1096,11 @@ def main() -> int:
                          "point: nothing to transfer, just push from the host.")
     up.add_argument("--image-url", default=DEFAULT_IMAGE_URL,
                     help="cloud image to import; cached in ~/vm/ under its basename")
+    up.add_argument("--no-agent-sudo", action="store_true",
+                    help="the agent's user gets no sudo; a second account holds it and only "
+                         "this script reaches it. Chosen when the guest is created (not for "
+                         "eBPF work, which needs root); install packages with --packages, or "
+                         "`ssh --admin`")
     up.add_argument("--refresh-image", action="store_true",
                     help="re-fetch the image even when the cached copy exists "
                          "(a 'latest' URL is otherwise frozen at first use)")
@@ -1079,6 +1133,9 @@ def main() -> int:
 
     sub.add_parser("status")
     sh = sub.add_parser("ssh")
+    sh.add_argument("--admin", action="store_true",
+                    help="log in as the account that may sudo (the agent's own user, "
+                         "unless the guest was made with --no-agent-sudo)")
     sh.add_argument("rest", nargs=argparse.REMAINDER)
     sn = sub.add_parser("snapshot")
     sn.add_argument("--tag", default="")

@@ -116,6 +116,32 @@ scripts/kvm-runner/kvm-runner.py runner up --server-cid 'vsock:2:5000-*'
 - The guest keeps its passt NIC: vsock replaces the harness's path, not the
   agent's network.
 
+## Work that is not about the kernel: `up --no-agent-sudo`
+
+The guest's agent user has passwordless sudo by default, because loading BPF
+needs root. For work that does not, create the guest with `--no-agent-sudo`:
+
+```sh
+scripts/kvm-runner/kvm-runner.py --name work up --no-agent-sudo --packages git,python,ripgrep
+```
+
+The agent's own user then holds no sudo and is not in `wheel`. A second account,
+`hadmin`, holds it instead, and this script runs its privileged steps as that
+account: waiting on cloud-init, and the `fstab` entry and mount of a `--share`.
+`hadmin` is reached with the same host-side key; the guest only has the public
+half, so an agent in the guest has nothing to log in to it with.
+
+- **It is chosen when the guest is created.** The choice is recorded in
+  `~/vm/<name>/admin-user`, which `provision` and a later `up --share` read. `up
+  --no-agent-sudo` on a guest that already exists is refused rather than
+  half-applied: destroy it and `up` again.
+- **The agent can no longer install packages.** Put what the work needs in
+  `--packages` (pacman names) at creation, or install later from the host:
+  `kvm-runner.py --name work ssh --admin -- sudo pacman -S <package>`.
+- **It does not isolate the agent from the guest's own files.** It still owns its
+  home, its login and whatever it was given in a `--share`; only root in the guest
+  is taken away. Not measured: how the guest behaves for a tool that expects root.
+
 ## What this does NOT give you
 
 - **A fresh kernel per task.** The guest kernel outlives every task on the slot.
@@ -127,7 +153,8 @@ scripts/kvm-runner/kvm-runner.py runner up --server-cid 'vsock:2:5000-*'
   which a human then resumes. That is why `--max-tasks` defaults to 1 here
   instead of the 4–8 a busy slot carries. Keep unrelated work on another slot.
 - **Any isolation inside the guest.** BPF needs root, so the agent has
-  passwordless sudo: it can destroy its checkout and its credentials. Put
+  passwordless sudo (unless the guest was made with `--no-agent-sudo`, above): it
+  can destroy its checkout and its credentials. Put
   nothing in the guest you cannot re-create. The VM is the wall; inside it,
   everything is trusted.
 
