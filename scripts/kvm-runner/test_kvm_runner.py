@@ -223,5 +223,18 @@ class TimezoneTest(unittest.TestCase):
         self.assertFalse(kvm._TZ_NAME.match("../etc/passwd"))
 
 
+class GuestPathTest(unittest.TestCase):
+    # provision installs harness-cli and the agents in GUEST_BIN; no login shell of the
+    # guest image has it on PATH, and the runner passes its own environment to agents.
+
+    def test_the_launch_script_puts_the_guest_bin_first_on_path(self):
+        line = kvm.guest_path_export()
+        self.assertEqual(line, f'export PATH="{kvm.GUEST_BIN}:$PATH"\n')
+        self.assertTrue(line.startswith("export PATH="))
+
+    def test_it_is_a_single_shell_line(self):
+        self.assertEqual(kvm.guest_path_export().count("\n"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

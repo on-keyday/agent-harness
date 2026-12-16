@@ -868,6 +868,15 @@ def guest_profiles_json(host_json: str) -> str:
     return json.dumps(profiles)
 
 
+def guest_path_export() -> str:
+    """The launch script's PATH line. Where `provision` puts harness-cli and the
+    agent binaries is GUEST_BIN, which no login shell of the guest image puts on
+    PATH, and the runner hands its agents its own environment: without this an
+    agent cannot call harness-cli (or anything else installed there) by name. It
+    goes FIRST so a bridged agent is the one a task finds, not a stray copy."""
+    return f'export PATH="{GUEST_BIN}:$PATH"\n'
+
+
 def cmd_runner_up(args) -> int:
     if domain_state(args.name) != "running":
         die(f"domain {args.name} is not running (try `up`)")
@@ -920,6 +929,7 @@ def cmd_runner_up(args) -> int:
     # agent then renders monochrome. A host slot started from a terminal picks
     # up xterm-256color by accident; here it has to be said.
     export += f"export TERM={shlex.quote(args.term)}\n"
+    export += guest_path_export()
     # Written into the guest as a file rather than interpolated into an ssh
     # command line: the argv templates contain spaces and braces, and this
     # leaves the exact launch inspectable next to its log.
