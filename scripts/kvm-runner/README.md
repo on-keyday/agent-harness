@@ -159,6 +159,13 @@ half, so an agent in the guest has nothing to log in to it with.
 - **The agent can no longer install packages.** Put what the work needs in
   `--packages` (pacman names) at creation, or install later from the host:
   `kvm-runner.py --name work ssh --admin -- sudo pacman -S <package>`.
+- **claude may refuse to start for want of `bubblewrap` and `socat`** ("sandbox
+  required but unavailable … Refusing to start without a working sandbox"). The
+  default package list does not carry them (it is the eBPF set). Add them at
+  creation (`--packages …,bubblewrap,socat`, with the rest of the list, since
+  `--packages` replaces it) or later: `kvm-runner.py ssh --admin -- sudo pacman -S
+  bubblewrap socat`. Measured on a guest made with this flag: after that,
+  `bwrap` runs as the agent's user (unprivileged user namespaces are on).
 - **It does not isolate the agent from the guest's own files.** It still owns its
   home, its login and whatever it was given in a `--share`; only root in the guest
   is taken away. Not measured: how the guest behaves for a tool that expects root.
