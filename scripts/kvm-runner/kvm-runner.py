@@ -736,10 +736,10 @@ def cmd_runner_up(args) -> int:
     # and the worktree path never runs. A worktree slot keeps the lab repo,
     # which `git worktree add` requires.
     #
-    # The two are a super-set/sub-set pair on purpose. Registry.Candidates keeps
-    # only the entries tying for the LONGEST matching root, so `--repo <lab>`
-    # resolves to the worktree slot alone and `--repo <workspace>` to this one;
-    # they never make each other ambiguous. The corollary to know:
+    # The two roots differ on purpose. A root matches only a repo EQUAL to it
+    # (protocol.RootMatches; one that merely contains the repo does not), so
+    # `--repo <lab>` resolves to the worktree slot alone and `--repo <workspace>`
+    # to this one; they never make each other ambiguous. The corollary to know:
     # `--repo <lab> --agent bash` is then ProfileUnavailable, not a fallback.
     default_root = (f"{GUEST_HOME}/workspace" if args.no_worktree
                     else f"{GUEST_HOME}/workspace/ebpf-lab")

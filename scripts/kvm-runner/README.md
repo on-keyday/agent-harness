@@ -86,12 +86,12 @@ harness-cli session new -d --oneshot --host <name> --agent bash   --repo ~/works
 harness-cli session new -d --oneshot --host <name> --agent claude --repo ~/workspace/ebpf-lab --prompt '...'
 ```
 
-The roots are a deliberate super-set/sub-set pair: candidate matching keeps only
-the runners tying for the **longest** matching root, so each `--repo` resolves to
-exactly one slot. **The corollary is worth knowing before you meet it:**
-`--repo ~/workspace/ebpf-lab --agent bash` answers `ProfileUnavailable`, not a
-fallback to the broader slot — the lab path belongs to the worktree slot, which
-does not advertise `bash`.
+A task's repo must **equal** one of a runner's roots (`protocol.RootMatches`; a
+root that merely contains the repo does not match), so each `--repo` resolves to
+exactly one slot and the two never make each other ambiguous. **The corollary is
+worth knowing before you meet it:** `--repo ~/workspace/ebpf-lab --agent bash`
+answers `ProfileUnavailable`, not a fallback to the broader slot — the lab path
+belongs to the worktree slot, which does not advertise `bash`.
 
 ## Reaching a server on this host over vsock
 
