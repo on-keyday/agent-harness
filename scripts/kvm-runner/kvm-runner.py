@@ -61,6 +61,7 @@ ambiguous and the picker separates them.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -342,6 +343,22 @@ def keepid_idmap(indent: str) -> str:
     return f"{indent}<idmap>\n{body}{indent}</idmap>\n"
 
 
+# A virtiofs tag is at most 36 bytes (qemu: "tag property must be 36 bytes or
+# less"). The tag used to BE the share's absolute path, which a repo nested two
+# directories below the home overruns; such a path now gets a short hashed tag
+# and the guest mounts the tag at the path, so the guest path is unchanged. A
+# path that fits keeps itself as its tag, which is what guests made before this
+# carry in their domain XML.
+VIRTIOFS_TAG_MAX = 36
+
+
+def share_tag(src: "Path | str") -> str:
+    s = str(src)
+    if len(s.encode()) <= VIRTIOFS_TAG_MAX:
+        return s
+    return "hs-" + hashlib.sha1(s.encode()).hexdigest()[:16]
+
+
 def missing_shares(args, wanted: list[Path]) -> list[Path]:
     """Which of `wanted` the domain does not carry yet.
 
@@ -386,7 +403,7 @@ def attach_shares(args, missing: list[Path]) -> int:
                  f"{ind}  <driver type='virtiofs'/>\n"
                  f"{keepid_idmap(ind + '  ')}"
                  f"{ind}  <source dir='{src}'/>\n"
-                 f"{ind}  <target dir='{src}'/>\n"
+                 f"{ind}  <target dir='{share_tag(src)}'/>\n"
                  f"{ind}</filesystem>\n")
     lines = []
     for line in xml.splitlines(keepends=True):
@@ -517,7 +534,7 @@ def cmd_up(args) -> int:
     for src in shares:
         fs_args += ["--filesystem",
                     f"type=mount,accessmode=passthrough,driver.type=virtiofs,"
-                    f"source.dir={src},target.dir={src}"]
+                    f"source.dir={src},target.dir={share_tag(src)}"]
     if fs_args:
         fs_args += MEMORY_BACKING_ARGS
 
@@ -690,57 +707,65 @@ def slot_base(args) -> str:
     return f"{GUEST_RUN}/agent-runner-{args.slot or args.agent}"
 
 
-def domain_shares(args) -> list[str]:
-    """Guest paths of the domain's virtiofs filesystems, from libvirt.
+def domain_shares(args) -> list[tuple[str, str]]:
+    """(tag, guest path) of the domain's virtiofs filesystems, from libvirt.
 
     Read back from the domain rather than from a flag, so `provision` mounts
-    what the guest actually has however it was attached.
+    what the guest actually has however it was attached. The guest path is the
+    share's source dir (the same path on both sides); the tag is its target dir,
+    which is the path itself on a guest made before share_tag() and a short
+    hash on a path too long to be a tag.
     """
     p = virsh("dumpxml", args.name, capture=True, check=False)
     if p.returncode != 0:
         return []
-    out, in_fs = [], False
+    out: list[tuple[str, str]] = []
+    in_fs, src, tag = False, "", ""
     for line in p.stdout.splitlines():
         if "<filesystem" in line:
-            in_fs = True
+            in_fs, src, tag = True, "", ""
         elif "</filesystem>" in line:
+            if in_fs and src and tag:
+                out.append((tag, src))
             in_fs = False
-        elif in_fs and "<target" in line:
+        elif in_fs:
             m = re.search(r"dir='([^']+)'", line)
-            if m:
-                out.append(m.group(1))
+            if m and "<source" in line:
+                src = m.group(1)
+            elif m and "<target" in line:
+                tag = m.group(1)
     return out
 
 
 def mount_shares(args) -> None:
     """Mount the domain's virtiofs shares in the guest, persistently.
 
-    The target dir doubles as the mount TAG, which nothing mounts for you.
-    An fstab entry rather than a bare mount, so a guest reboot does not
-    silently come back with the share missing and the agent writing into an
-    empty directory that looks like the real one.
+    The tag is what the guest mounts; nothing mounts it for you. An fstab entry
+    rather than a bare mount, so a guest reboot does not silently come back with
+    the share missing and the agent writing into an empty directory that looks
+    like the real one. An entry already there is left alone.
     """
-    tags = domain_shares(args)
-    if not tags:
+    shares = domain_shares(args)
+    if not shares:
         return
-    lines = "\n".join(
-        f"echo {shlex.quote(f'{t} {t} virtiofs defaults,nofail 0 0')} | "
-        f"sudo tee -a /etc/fstab >/dev/null"
-        for t in tags)
-    checks = "\n".join(f"sudo mkdir -p {shlex.quote(t)}" for t in tags)
+    rows = "\n".join(f"{shlex.quote(t)} {shlex.quote(d)}" for t, d in shares)
     admin_sh(args, f"""set -e
-{checks}
-for t in {' '.join(shlex.quote(t) for t in tags)}; do
-  grep -qF " $t virtiofs " /etc/fstab || NEED=1
-done
-if [ -n "${{NEED:-}}" ]; then
-{lines}
-  sudo systemctl daemon-reload
-fi
+while read -r tag dir; do
+  sudo mkdir -p "$dir"
+  grep -qF " $dir virtiofs " /etc/fstab || {{
+    printf '%s %s virtiofs defaults,nofail 0 0\\n' "$tag" "$dir" | sudo tee -a /etc/fstab >/dev/null
+    NEED=1
+  }}
+done <<'ROWS'
+{rows}
+ROWS
+if [ -n "${{NEED:-}}" ]; then sudo systemctl daemon-reload; fi
 sudo mount -a
-for t in {' '.join(shlex.quote(t) for t in tags)}; do
-  findmnt -no FSTYPE,TARGET "$t" | sed 's/^/share     /'
-done
+while read -r tag dir; do
+  findmnt -no FSTYPE,TARGET "$dir" | sed 's/^/share     /'
+done <<'ROWS'
+{rows}
+ROWS
 """)
 
 

@@ -106,5 +106,27 @@ class AgentSudoTest(unittest.TestCase):
         self.assertTrue(kvm.ssh_argv(A(), user=kvm.GUEST_ADMIN)[-1].startswith(f"{kvm.GUEST_ADMIN}@"))
 
 
+class ShareTagTest(unittest.TestCase):
+    # qemu refuses a virtiofs tag over 36 bytes. The tag used to be the share's
+    # absolute path, so a repo two directories below the home was refused at boot.
+
+    def test_a_path_that_fits_is_its_own_tag(self):
+        self.assertEqual(kvm.share_tag("/home/u/workspace/repo"), "/home/u/workspace/repo")
+
+    def test_a_long_path_gets_a_short_stable_tag(self):
+        long = "/home/user/workspace/some-group/some-long-repository-name"
+        t = kvm.share_tag(long)
+        self.assertLessEqual(len(t.encode()), kvm.VIRTIOFS_TAG_MAX)
+        self.assertEqual(t, kvm.share_tag(long))
+        self.assertNotEqual(t, kvm.share_tag(long + "x"))
+
+    def test_the_boundary_is_36_bytes(self):
+        at = "/" + "a" * 35
+        over = "/" + "a" * 36
+        self.assertEqual(len(at.encode()), 36)
+        self.assertEqual(kvm.share_tag(at), at)
+        self.assertNotEqual(kvm.share_tag(over), over)
+
+
 if __name__ == "__main__":
     unittest.main()
