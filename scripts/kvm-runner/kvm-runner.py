@@ -280,6 +280,34 @@ def wait_for_ssh(args, timeout: int = 600, user: str | None = None) -> None:
 
 # ------------------------------------------------------------------------- up
 
+_TZ_NAME = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*$")
+
+
+def host_timezone() -> str:
+    """The host's time zone name (an Olson name such as Continent/City), or "" when
+    it cannot be read. The guest image is UTC, so without this a guest on a
+    non-UTC host shows every file time and `date` nine hours (or whatever the
+    offset is) from the host's."""
+    p = run(["timedatectl", "show", "-p", "Timezone", "--value"], capture=True, check=False)
+    name = p.stdout.strip() if p.returncode == 0 else ""
+    if not name:
+        try:
+            link = os.readlink("/etc/localtime")
+            name = link.split("zoneinfo/", 1)[1] if "zoneinfo/" in link else ""
+        except OSError:
+            name = ""
+    return name if _TZ_NAME.match(name) else ""
+
+
+def guest_timezone(args) -> str:
+    """--timezone, else the host's. A name that is not an Olson name is refused,
+    because it is written into the guest's cloud-config."""
+    tz = getattr(args, "timezone", "") or host_timezone()
+    if tz and not _TZ_NAME.match(tz):
+        die(f"--timezone {tz!r} is not a time zone name (e.g. UTC, Continent/City)")
+    return tz
+
+
 def cloud_init_users(args, pubkey: str) -> str:
     """The `users:` entries. By default the agent's user may sudo without a
     password (eBPF work needs root). With --no-agent-sudo it may not, and a second
@@ -309,7 +337,7 @@ def cloud_init_user_data(args, pubkey: str) -> str:
     return f"""#cloud-config
 hostname: {args.name}
 fqdn: {args.name}
-users:
+{f"timezone: {guest_timezone(args)}" + chr(10) if guest_timezone(args) else ""}users:
 {cloud_init_users(args, pubkey)}
 ssh_pwauth: false
 disable_root: true
@@ -1174,6 +1202,9 @@ def main() -> int:
                          "this script reaches it. Chosen when the guest is created (not for "
                          "eBPF work, which needs root); install packages with --packages, or "
                          "`ssh --admin`")
+    up.add_argument("--timezone", default="",
+                    help="the guest's time zone (e.g. UTC, Continent/City); default: the host's, "
+                         "since the image is UTC")
     up.add_argument("--refresh-image", action="store_true",
                     help="re-fetch the image even when the cached copy exists "
                          "(a 'latest' URL is otherwise frozen at first use)")

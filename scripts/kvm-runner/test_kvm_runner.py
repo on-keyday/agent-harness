@@ -80,8 +80,9 @@ class AgentSudoTest(unittest.TestCase):
     def test_user_data_carries_the_users_block(self):
         a = self.Args()
         a.no_agent_sudo = True
+        a.timezone = "UTC"  # explicit: the default reads the host, which a test must not
         ud = kvm.cloud_init_user_data(a, self.PUB)
-        self.assertTrue(ud.startswith("#cloud-config\nhostname: g\nfqdn: g\nusers:\n"))
+        self.assertTrue(ud.startswith("#cloud-config\nhostname: g\nfqdn: g\ntimezone: UTC\nusers:\n"))
         self.assertIn(f"name: {kvm.GUEST_ADMIN}", ud)
 
     def test_admin_user_follows_the_marker_and_defaults_to_the_agent_user(self):
@@ -175,6 +176,51 @@ class MultiAgentTest(unittest.TestCase):
         a.agent = "all"
         with self.assertRaises(SystemExit):
             kvm.agent_names(a)
+
+
+class TimezoneTest(unittest.TestCase):
+    # The guest image is UTC; a guest on a non-UTC host showed every time nine hours off.
+    # cloud-init's `timezone:` fixes that at creation, taken from the host unless given.
+
+    class A:
+        name = "g"
+        packages = "git"
+        no_agent_sudo = False
+        timezone = ""
+
+    def user_data(self, tz, host):
+        a = self.A()
+        a.timezone = tz
+        old = kvm.host_timezone
+        kvm.host_timezone = lambda: host
+        try:
+            return kvm.cloud_init_user_data(a, "ssh-ed25519 AAAA t")
+        finally:
+            kvm.host_timezone = old
+
+    def test_the_host_zone_is_used_when_none_is_given(self):
+        ud = self.user_data("", "Europe/Paris")
+        self.assertIn("\ntimezone: Europe/Paris\nusers:\n", ud)
+
+    def test_an_explicit_zone_wins_over_the_host_s(self):
+        ud = self.user_data("UTC", "Europe/Paris")
+        self.assertIn("\ntimezone: UTC\n", ud)
+        self.assertNotIn("Europe/Paris", ud)
+
+    def test_no_readable_host_zone_leaves_the_image_default(self):
+        ud = self.user_data("", "")
+        self.assertNotIn("timezone:", ud)
+        self.assertIn("\nfqdn: g\nusers:\n", ud)
+
+    def test_a_name_that_is_not_a_zone_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.user_data("UTC\nruncmd: x", "")
+
+    def test_host_timezone_accepts_only_olson_shaped_names(self):
+        self.assertTrue(kvm._TZ_NAME.match("America/Argentina/Buenos_Aires"))
+        self.assertTrue(kvm._TZ_NAME.match("Etc/GMT+9"))
+        self.assertFalse(kvm._TZ_NAME.match("a b"))
+        self.assertFalse(kvm._TZ_NAME.match("../etc/passwd"))
 
 
 if __name__ == "__main__":

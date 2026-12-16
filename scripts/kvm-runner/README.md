@@ -257,6 +257,17 @@ Copying the host's `~/.claude` in â€” the VM analogue of the kit's mount auth â€
 **not offered**: that directory is hundreds of MB of host transcripts, while the
 credential inside it is a single small file.
 
+## Time zone
+
+The image is UTC, so a guest on a non-UTC host would show every `date` and file
+time offset from the host's. `up` writes the host's time zone into the guest's
+cloud-config (`timedatectl show -p Timezone`, else `/etc/localtime`);
+`--timezone NAME` overrides it (`--timezone UTC` keeps the image's). It applies at
+creation. A guest that already exists is changed by hand:
+`kvm-runner.py ssh --admin -- sudo timedatectl set-timezone <name>`, which takes
+effect for new processes at once (a runner already running keeps the zone it
+started with, in its own log lines, until it is restarted).
+
 ## The image
 
 The default is the Arch cloud image, overridable with `--image-url`. Know what
