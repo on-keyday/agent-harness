@@ -1055,6 +1055,65 @@ def install_share_idmap(args) -> None:
           f"uid {os.getuid()} on the host")
 
 
+def parse_forward_runner(value: str) -> tuple[str, int]:
+    """--forward-runner ADDR:PORT: one IPv4 address of this machine and a port. Never an
+    unspecified address (every interface: the machine may carry a public address on its
+    loopback), a name, or an IPv6 address."""
+    addr, _, port = value.rpartition(":")
+    try:
+        ip = ipaddress.IPv4Address(addr)
+    except ValueError:
+        die(f"--forward-runner {value!r}: want ADDR:PORT with ADDR one IPv4 address")
+    if ip.is_unspecified:
+        die(f"--forward-runner {value!r}: name one address, not every interface")
+    if not port.isdigit() or not 1 <= int(port) <= 65535:
+        die(f"--forward-runner {value!r}: PORT must be 1-65535")
+    return str(ip), int(port)
+
+
+def net_arg(args) -> str:
+    """cmd_up's --network value. portForward needs the passt backend (libvirt does not
+    implement it for SLIRP). Forward 0 is our own ssh; forward 1, when asked for, is the
+    guest's runner port on one LAN address of this machine."""
+    net = ("user,model=virtio,backend.type=passt,"
+           "portForward0.proto=tcp,portForward0.address=127.0.0.1,"
+           f"portForward0.range0.start={args.port},portForward0.range0.to=22")
+    fr = getattr(args, "forward_runner", "")
+    if fr:
+        addr, port = parse_forward_runner(fr)
+        net += (f",portForward1.proto=tcp,portForward1.address={addr},"
+                f"portForward1.range0.start={port},portForward1.range0.to={port}")
+    return net
+
+
+def add_runner_forward(xml: str, addr: str, port: int) -> str:
+    """Domain XML with a passt forward of addr:port to the guest's port added to the
+    passt interface, after the forwards already there; unchanged if it is already there."""
+    want = f"<portForward proto='tcp' address='{addr}'>"
+    rng = f"<range start='{port}' to='{port}'/>"
+
+    def edit(m: "re.Match[str]") -> str:
+        body = m.group(0)
+        if "<backend type='passt'/>" not in body:
+            return body
+        for fwd in re.findall(r"<portForward .*?</portForward>", body, re.S):
+            if want in fwd and rng in fwd:
+                return body
+        last = body.rfind("</portForward>")
+        if last >= 0:
+            at = body.index("\n", last) + 1
+            first = body.index("<portForward")
+            ind = body[body.rfind("\n", 0, first) + 1:first]
+        else:
+            at = body.index("<model")
+            ind = body[body.rfind("\n", 0, at) + 1:at]
+            at = body.rfind("\n", 0, at) + 1
+        block = f"{ind}{want}\n{ind}  {rng}\n{ind}</portForward>\n"
+        return body[:at] + block + body[at:]
+
+    return re.sub(r"<interface type='user'>.*?</interface>", edit, xml, flags=re.S)
+
+
 def cmd_up(args) -> int:
     for tool in ("virt-install", "virsh", "qemu-img", "curl", "passt"):
         if not shutil.which(tool):
@@ -1069,6 +1128,8 @@ def cmd_up(args) -> int:
         if not src.is_dir():
             die(f"--share {src}: not a directory")
     block_lan_allow(args)  # refuse a bad --lan-allow before anything is created
+    if args.forward_runner:
+        parse_forward_runner(args.forward_runner)  # and a bad --forward-runner
 
     state = domain_state(args.name)
     if state and getattr(args, "no_agent_sudo", False) and admin_user(args) == GUEST_USER:
@@ -1076,13 +1137,30 @@ def cmd_up(args) -> int:
             f"exists with sudo on {GUEST_USER} (destroy it and `up` again)")
     if state:
         missing = missing_shares(args, shares) if shares else []
-        if missing:
+        fwd_xml = None
+        if args.forward_runner:
+            cur = virsh("dumpxml", "--inactive", args.name, capture=True).stdout
+            new = add_runner_forward(cur, *parse_forward_runner(args.forward_runner))
+            fwd_xml = new if new != cur else None
+        if missing or fwd_xml:
             # A filesystem device and the shared memory backing it needs are
-            # both boot-time, so the guest has to go around once — and that
-            # fails every task on it, hence the same guard `down` uses. Checked
-            # before the define, so a refusal leaves nothing half-applied.
-            guard_live_agents(args, f"attaching {len(missing)} share(s) to {args.name}")
+            # both boot-time, and so is a passt forward, so the guest has to go
+            # around once — and that fails every task on it, hence the same
+            # guard `down` uses. Checked before the define, so a refusal leaves
+            # nothing half-applied.
+            guard_live_agents(args, f"changing the devices of {args.name}")
         added = attach_shares(args, missing)
+        if fwd_xml:
+            # attach_shares redefined the domain from the inactive XML when it had
+            # something to add; read again so that is not undone.
+            cur = virsh("dumpxml", "--inactive", args.name, capture=True).stdout
+            fwd_xml = add_runner_forward(cur, *parse_forward_runner(args.forward_runner))
+            dom = VM_DIR / args.name / "domain-runner-forward.xml"
+            dom.parent.mkdir(parents=True, exist_ok=True)
+            dom.write_text(fwd_xml)
+            virsh("define", str(dom))
+            print(f"runner forward {args.forward_runner} added; takes effect at the restart")
+            added = added or 1
         if added:
             if state == "running":
                 stop_all_slots(args)
@@ -1132,9 +1210,7 @@ def cmd_up(args) -> int:
     # portForward needs the passt backend: libvirt does not implement it for
     # the SLIRP user backend. Outbound to the LAN — which is where the harness
     # server is — works either way, so the forward is only for our own ssh.
-    net = ("user,model=virtio,backend.type=passt,"
-           "portForward0.proto=tcp,portForward0.address=127.0.0.1,"
-           f"portForward0.range0.start={args.port},portForward0.range0.to=22")
+    net = net_arg(args)
 
     # Shares are mounted at the SAME absolute path in the guest, so a path
     # means the same thing on both sides — the podman kit's reason for
@@ -1838,6 +1914,12 @@ def main() -> int:
     up.add_argument("--lan-allow", default="",
                     help="with --block-lan: comma-separated addresses or CIDRs still reachable "
                          "(e.g. the harness server)")
+    up.add_argument("--forward-runner", default="", metavar="ADDR:PORT",
+                    help="forward ADDR:PORT on THIS machine to the guest's PORT, so a listening "
+                         "runner elsewhere on the LAN can reach the guest's runner "
+                         "(`runner up --listen PORT`). ADDR is one IPv4 address, never every "
+                         "interface. On an existing guest the domain is redefined and restarted, "
+                         "which is refused while a task runs")
     up.add_argument("--packages", default="",
                     help="comma-separated packages for cloud-init to install "
                          "(default: the Arch/pacman eBPF set; change it with a non-Arch image)")

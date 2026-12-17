@@ -884,5 +884,67 @@ class SandboxTest(unittest.TestCase):
         self.assertNotIn("kit: sent", out)
 
 
+class ForwardRunnerTest(unittest.TestCase):
+    # `up --forward-runner ADDR:PORT` puts a guest port on ONE LAN address of its host, so a
+    # listening runner elsewhere on that LAN can reach the guest's runner. Never all
+    # interfaces: the host may carry a public address on its loopback.
+
+    IFACE = """    <interface type='user'>
+      <mac address='52:54:00:00:00:01'/>
+      <portForward proto='tcp' address='127.0.0.1'>
+        <range start='2233' to='22'/>
+      </portForward>
+      <model type='virtio'/>
+      <backend type='passt'/>
+    </interface>
+"""
+
+    def xml(self, extra=""):
+        return f"<domain>\n  <devices>\n{self.IFACE}{extra}  </devices>\n</domain>\n"
+
+    def test_parse_accepts_one_ipv4_and_a_port(self):
+        self.assertEqual(kvm.parse_forward_runner("192.0.2.5:7541"), ("192.0.2.5", 7541))
+
+    def test_parse_refuses_unspecified_hostname_ipv6_and_bad_ports(self):
+        for bad in ("0.0.0.0:7541", "host:7541", "::1:7541", "192.0.2.5:0", "192.0.2.5:70000",
+                    "192.0.2.5", "192.0.2.5:x", ":7541"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                kvm.parse_forward_runner(bad)
+
+    def test_the_new_guest_network_argument_carries_the_forward(self):
+        class A:
+            port = 2233
+            forward_runner = "192.0.2.5:7541"
+        net = kvm.net_arg(A())
+        for part in ("portForward0.range0.start=2233", "portForward1.proto=tcp",
+                     "portForward1.address=192.0.2.5", "portForward1.range0.start=7541",
+                     "portForward1.range0.to=7541"):
+            self.assertIn(part, net)
+        A.forward_runner = ""
+        self.assertNotIn("portForward1", kvm.net_arg(A()))
+
+    def test_add_runner_forward_inserts_after_the_ssh_forward_and_is_idempotent(self):
+        out = kvm.add_runner_forward(self.xml(), "192.0.2.5", 7541)
+        self.assertIn("<portForward proto='tcp' address='192.0.2.5'>", out)
+        self.assertIn("<range start='7541' to='7541'/>", out)
+        self.assertLess(out.index("address='127.0.0.1'"), out.index("address='192.0.2.5'"))
+        self.assertLess(out.index("address='192.0.2.5'"), out.index("<model type='virtio'/>"))
+        self.assertEqual(kvm.add_runner_forward(out, "192.0.2.5", 7541), out)
+
+    def test_add_runner_forward_leaves_other_interfaces_alone(self):
+        other = ("    <interface type='network'>\n      <source network='default'/>\n"
+                 "      <model type='virtio'/>\n    </interface>\n")
+        out = kvm.add_runner_forward(self.xml(other), "192.0.2.5", 7541)
+        self.assertEqual(out.count("192.0.2.5"), 1)
+        self.assertTrue(out.endswith("</devices>\n</domain>\n"))
+        self.assertIn(other, out)
+
+    def test_add_runner_forward_asks_for_a_different_port_on_the_same_address(self):
+        a = kvm.add_runner_forward(self.xml(), "192.0.2.5", 7541)
+        b = kvm.add_runner_forward(a, "192.0.2.5", 7542)
+        self.assertIn("<range start='7541' to='7541'/>", b)
+        self.assertIn("<range start='7542' to='7542'/>", b)
+
+
 if __name__ == "__main__":
     unittest.main()
