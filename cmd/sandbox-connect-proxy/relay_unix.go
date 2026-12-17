@@ -171,21 +171,49 @@ func (c *claudeCreds) refresh() error {
 	}
 }
 
+// relayHealthPath is answered by the relay itself, before its injector: 200, without reading the
+// credential source and without contacting the upstream. It is what "the relay answers" means to
+// whoever checks it through the tunnel and the per-container link (a connect to the tunnel's socket
+// succeeds whenever sshd's listener exists, with the relay behind it dead).
+const relayHealthPath = "/__relay/health"
+
+// relayMux answers relayHealthPath and hands every other request to the injector.
+func relayMux(injector http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == relayHealthPath {
+			w.Header().Set("Content-Type", "text/plain")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok\n"))
+			return
+		}
+		injector.ServeHTTP(w, r)
+	})
+}
+
+// runRelay is the subcommand: it stops on SIGTERM or SIGINT when it has no parent to follow.
 func runRelay(args []string) int {
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+	return runRelayWith(args, stop)
+}
+
+// runRelayWith serves until the parent is gone (--parent-pid), a value arrives on stop, or the
+// listener fails. Without --parent-pid it is a service and serves until stopped.
+func runRelayWith(args []string, stop <-chan os.Signal) int {
 	fs := flag.NewFlagSet("relay", flag.ContinueOnError)
 	kind := fs.String("kind", "", "credential source: claude")
 	sock := fs.String("socket", "", "unix socket to serve on")
 	up := fs.String("upstream", "", "https origin to forward to")
 	creds := fs.String("credentials", "", "the agent's credential file")
 	bin := fs.String("agent-bin", "", "the host agent binary the source has refresh the credential")
-	ppid := fs.Int("parent-pid", 0, "exit once this pid is gone")
+	ppid := fs.Int("parent-pid", 0, "exit once this pid is gone (absent or 0: serve until stopped)")
 	lock := fs.String("lock", "", "flock file shared by every relay of this user")
 	before := fs.Duration("refresh-before", 5*time.Minute, "have the agent refresh this long before expiry")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *kind == "" || *sock == "" || *up == "" || *creds == "" || *bin == "" || *ppid == 0 || *lock == "" {
-		logf("FATAL relay: --kind, --socket, --upstream, --credentials, --agent-bin, --parent-pid and --lock are all required")
+	if *kind == "" || *sock == "" || *up == "" || *creds == "" || *bin == "" || *lock == "" {
+		logf("FATAL relay: --kind, --socket, --upstream, --credentials, --agent-bin and --lock are required")
 		return 2
 	}
 	newSource, ok := relayKinds[*kind]
@@ -207,8 +235,11 @@ func runRelay(args []string) int {
 	}
 	// The wrapper starts this as a plain background job of a shell that may
 	// sit on the agent's PTY; a ^C or a hangup meant for the agent must not
-	// end the relay under it. Its end is the parent's.
-	signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)
+	// end the relay under it. Its end is the parent's. (Ignore also undoes
+	// runRelay's Notify of SIGINT; SIGTERM still stops it cleanly.)
+	if *ppid != 0 {
+		signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)
+	}
 
 	_ = os.Remove(*sock)
 	ln, err := net.Listen("unix", *sock)
@@ -224,19 +255,32 @@ func runRelay(args []string) int {
 		logf("FATAL relay: chmod %s: %v", *sock, err)
 		return 1
 	}
-	go func() {
-		for syscall.Kill(*ppid, 0) == nil {
-			time.Sleep(time.Second)
-		}
-		logf("relay: parent %d gone; exiting", *ppid)
-		_ = os.Remove(*sock)
-		os.Exit(0)
-	}()
+	done := make(chan int, 2)
+	if *ppid != 0 {
+		go func() {
+			for syscall.Kill(*ppid, 0) == nil {
+				time.Sleep(time.Second)
+			}
+			logf("relay: parent %d gone; exiting", *ppid)
+			done <- 0
+		}()
+	}
 	logf("relay: serving %s -> %s, credentials %s", *sock, upstream, *creds)
 	srv := &http.Server{
-		Handler:           newInjector(upstream, c.key, injectTransport("")),
+		Handler:           relayMux(newInjector(upstream, c.key, injectTransport(""))),
 		ReadHeaderTimeout: headerTimeout,
 	}
-	logf("relay: stopped: %v", srv.Serve(ln))
-	return 1
+	go func() {
+		logf("relay: stopped: %v", srv.Serve(ln))
+		done <- 1
+	}()
+	rc := 0
+	select {
+	case rc = <-done:
+	case sig := <-stop:
+		logf("relay: %v; exiting", sig)
+	}
+	_ = ln.Close()
+	_ = os.Remove(*sock)
+	return rc
 }

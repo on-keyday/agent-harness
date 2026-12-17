@@ -3,12 +3,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -167,5 +174,137 @@ func TestRelayGivesUpOnAFileThatStaysTorn(t *testing.T) {
 	}
 	if waits != tornRereads {
 		t.Errorf("waited %d times, want %d", waits, tornRereads)
+	}
+}
+
+// The relay is a service on the operator's machine in the tunnel design: nothing starts it per
+// container, so it needs no parent to outlive, it answers a health check of its own that
+// "the relay is there" can mean, and it ends cleanly when it is stopped.
+
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "rl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
+}
+
+func unixClient(sock string) *http.Client {
+	return &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		}}}
+}
+
+// "The relay answers" must not depend on the provider or on the credential: a connect to the
+// tunnel's socket succeeds whenever sshd's listener is there, with the relay behind it dead,
+// and a health check that read the token or called the provider would say the opposite of
+// what it is for when the login is expired or the provider is down.
+func TestRelayHealthAnswersWithoutTouchingCredentialsOrUpstream(t *testing.T) {
+	var upstreamHits int
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits++
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("a proxied request reached the upstream with Authorization %q", r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(204)
+	}))
+	defer up.Close()
+	u, _ := url.Parse(up.URL)
+	keyCalls := 0
+	h := relayMux(newInjector(u, func() (string, error) { keyCalls++; return "tok", nil }, http.DefaultTransport))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", relayHealthPath, nil))
+	if rec.Code != 200 {
+		t.Fatalf("health = %d, want 200", rec.Code)
+	}
+	if upstreamHits != 0 || keyCalls != 0 {
+		t.Fatalf("health reached the upstream %d time(s) and read the credential %d time(s)", upstreamHits, keyCalls)
+	}
+
+	// The positive control: every other path still goes through the injector to the upstream.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", nil))
+	if rec.Code != 204 || upstreamHits != 1 || keyCalls != 1 {
+		t.Fatalf("a proxied request: status %d, upstream hits %d, key calls %d; want 204, 1, 1", rec.Code, upstreamHits, keyCalls)
+	}
+}
+
+func relayArgs(t *testing.T, sock string, extra ...string) []string {
+	t.Helper()
+	dir := shortTempDir(t)
+	creds := filepath.Join(dir, "c.json")
+	writeCreds(t, creds, "tok", time.Now().Add(2*time.Hour))
+	return append([]string{"--kind", "claude", "--socket", sock, "--upstream", "https://127.0.0.1:1",
+		"--credentials", creds, "--agent-bin", "/bin/true", "--lock", filepath.Join(dir, "lock")}, extra...)
+}
+
+func waitForSocket(t *testing.T, sock string) {
+	t.Helper()
+	for i := 0; i < 100; i++ {
+		if _, err := os.Stat(sock); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no socket at %s", sock)
+}
+
+func TestRelayWithoutParentPidKeepsServingUntilStopped(t *testing.T) {
+	sock := filepath.Join(shortTempDir(t), "s")
+	stop := make(chan os.Signal, 1)
+	done := make(chan int, 1)
+	go func() { done <- runRelayWith(relayArgs(t, sock), stop) }()
+	waitForSocket(t, sock)
+	time.Sleep(1200 * time.Millisecond) // the parent watcher polls every second: there is none to outlive
+	resp, err := unixClient(sock).Get("http://relay" + relayHealthPath)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("health after 1.2 s with no parent pid: %v %v", resp, err)
+	}
+	stop <- syscall.SIGTERM
+	select {
+	case rc := <-done:
+		if rc != 0 {
+			t.Errorf("exit code after a stop = %d, want 0", rc)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the relay did not stop on SIGTERM")
+	}
+	if _, err := os.Stat(sock); err == nil {
+		t.Error("the socket file was left behind")
+	}
+}
+
+// With --parent-pid the behaviour is the wrapper's: the relay ends with its parent.
+func TestRelayWithAParentPidStillExitsWithTheParent(t *testing.T) {
+	parent := exec.Command("sleep", "30")
+	if err := parent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reaped := make(chan struct{})
+	go func() { parent.Wait(); close(reaped) }()
+	sock := filepath.Join(shortTempDir(t), "s")
+	done := make(chan int, 1)
+	go func() {
+		done <- runRelayWith(relayArgs(t, sock, "--parent-pid", fmt.Sprint(parent.Process.Pid)), make(chan os.Signal))
+	}()
+	waitForSocket(t, sock)
+	select {
+	case <-done:
+		t.Fatal("the relay ended while its parent was alive")
+	case <-time.After(300 * time.Millisecond):
+	}
+	parent.Process.Kill()
+	<-reaped
+	select {
+	case rc := <-done:
+		if rc != 0 {
+			t.Errorf("exit code once the parent is gone = %d, want 0", rc)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("the relay outlived its parent")
 	}
 }
