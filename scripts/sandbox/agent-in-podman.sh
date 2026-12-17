@@ -46,6 +46,7 @@ sandbox_settings=(HARNESS_SANDBOX_CLAUDE_TOKEN_FILE HARNESS_SANDBOX_CPUS HARNESS
   HARNESS_SANDBOX_FC_SYNC_INTERVAL HARNESS_SANDBOX_FIRECRACKER HARNESS_SANDBOX_HOST_HTTP HARNESS_SANDBOX_IMAGE HARNESS_SANDBOX_ISOLATED_SEED
   HARNESS_SANDBOX_KVM HARNESS_SANDBOX_MEMORY HARNESS_SANDBOX_MEMORY_ROOTS HARNESS_SANDBOX_OPENCODE_BIN
   HARNESS_SANDBOX_PIDS HARNESS_SANDBOX_PI_PKG HARNESS_SANDBOX_REAPER_RM_SECONDS HARNESS_SANDBOX_RELAY_BIN
+  HARNESS_SANDBOX_RELAY_SOCKET
   HARNESS_SANDBOX_RUNSC HARNESS_SANDBOX_RUN_ARCHIVE HARNESS_SANDBOX_TOOLCHAINS HARNESS_SANDBOX_VM_BIN
   HARNESS_SANDBOX_VM_INIT SANDBOX_PROXY_ALLOW)
 sandbox_conf="$harness_config_dir/sandbox.conf"
@@ -1540,10 +1541,41 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
     inj_refuse() {
       if [ -n "$relay_pid" ]; then kill "$relay_pid" 2>/dev/null || true; fi
       if [ -n "$relay_dir" ]; then rm -rf -- "$relay_dir"; fi
-      echo "[agent-in-podman] --inject-auth: $1; pass --mount-auth to mount the credential instead" >&2
+      echo "[agent-in-podman] --inject-auth: $1${inj_hint-; pass --mount-auth to mount the credential instead}" >&2
       exit 2
     }
     [ -x "$relay_bin" ] || inj_refuse "no relay binary at $relay_bin (make build)"
+    if [ -n "${HARNESS_SANDBOX_RELAY_SOCKET:-}" ]; then
+      # A relay this wrapper did not start: it runs on the operator's machine and a tunnel puts a
+      # socket at HARNESS_SANDBOX_RELAY_SOCKET here (kvm-runner relay up). The login is not on this
+      # machine, so there is no file to read and nothing to fall back to: the container is not
+      # started unless that relay answers. The container is given a per-container LINK, not the
+      # tunnel's socket: a file bind mount pins the socket's inode and sshd makes a new one each
+      # time the tunnel is re-made, so a container started before a reconnect would keep a socket
+      # with no listener for the rest of its life; the link dials the target afresh per connection.
+      inj_hint=""
+      relay_env_file="$harness_config_dir/relay-claude.env"
+      [ -r "$relay_env_file" ] ||
+        inj_refuse "no $relay_env_file (kvm-runner relay up writes it): no relay is set up for this guest, and it holds no login"
+      declare -a relay_env=()
+      while IFS= read -r e; do
+        case "$e" in ""|"#"*) continue ;; esac
+        relay_env+=( "$e" )
+      done <"$relay_env_file"
+      relay_dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-sandbox-relay.XXXXXX")
+      relay_log="${TMPDIR:-/tmp}/sandbox-relay-${HARNESS_TASK_ID:-$$}.log"
+      "$relay_bin" relay-link --socket "$relay_dir/sock" --to "unix:$HARNESS_SANDBOX_RELAY_SOCKET" \
+        --parent-pid "$$" </dev/null >"$relay_log" 2>&1 &
+      relay_pid=$!
+      for _ in $(seq 1 50); do
+        [ -S "$relay_dir/sock" ] && break
+        kill -0 "$relay_pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      [ -S "$relay_dir/sock" ] || inj_refuse "the relay link did not start ($(tail -n 1 "$relay_log" 2>/dev/null))"
+      "$relay_bin" relay-health --socket "$relay_dir/sock" >>"$relay_log" 2>&1 ||
+        inj_refuse "the relay tunnel is down (nothing answers at $HARNESS_SANDBOX_RELAY_SOCKET; $(tail -n 1 "$relay_log" 2>/dev/null)): this guest holds no login, so the agent cannot reach the provider until the tunnel is back"
+    else
     relay_agent=$(readlink -f "$A_HOST_BIN" 2>/dev/null || true)
     [ -n "$relay_agent" ] && [ -x "$relay_agent" ] || inj_refuse "no host $AGENT at $A_HOST_BIN to refresh the credential with"
     # What the agent needs to know of its login besides the placeholder
@@ -1564,6 +1596,7 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
       sleep 0.1
     done
     [ -S "$relay_dir/sock" ] || inj_refuse "the credential relay did not start ($(tail -n 1 "$relay_log" 2>/dev/null))"
+    fi
   elif [ "$inject" = 1 ]; then
     inject_cfg=$(mktemp "${TMPDIR:-/tmp}/harness-sandbox-inject.XXXXXX")
     if ! inject_out=$(python3 "$(dirname "$(readlink -f "$0")")/inject_auth.py" "$A_INJECT" \
@@ -1740,6 +1773,8 @@ bridged_env_names() {
       # is not the agent's to know.
       HARNESS_MEMORY_DIR|HARNESS_SANDBOX_MEMORY_ROOTS|HARNESS_SANDBOX_TOOLCHAINS) ;;
       HARNESS_SANDBOX_ISOLATED_SEED|HARNESS_SANDBOX_RUN_ARCHIVE) ;;
+      # The external relay's socket is a path on this machine too (tunnel design).
+      HARNESS_SANDBOX_RELAY_SOCKET) ;;
       # Passed by value below, once the loopback forward has decided it.
       HARNESS_SERVER_CID) ;;
       HARNESS_*) printf '%s\n' "$name" ;;

@@ -249,7 +249,10 @@ class WrapperTests(unittest.TestCase):
         relay = executable(self.tmp / "fake-relay", f"#!{sys.executable}\n" + (
             "import json,os,socket,sys,time\n"
             "a = sys.argv[1:]\n"
-            f"open({str(self.relay_argv)!r}, 'w').write(json.dumps(a))\n"
+            "sub = a[0] if a else ''\n"
+            "name = {'relay-link': 'link-argv.json', 'relay-health': 'health-argv.json'}.get(sub, 'relay-argv.json')\n"
+            f"open({str(self.tmp)!r} + '/' + name, 'w').write(json.dumps(a))\n"
+            "if sub == 'relay-health': sys.exit(int(os.environ.get('FAKE_HEALTH_RC', '0')))\n"
             "if os.environ.get('FAKE_RELAY_FAIL'): print('FATAL relay: no token', file=sys.stderr); sys.exit(1)\n"
             "s = socket.socket(socket.AF_UNIX); s.bind(a[a.index('--socket') + 1])\n"
             "ppid = int(a[a.index('--parent-pid') + 1])\n"
@@ -621,6 +624,88 @@ class WrapperTests(unittest.TestCase):
         self.assertIsNone(argv)
         self.assertEqual(list(self.tmp.glob("harness-sandbox-relay.*")), [])
         self.assertEqual(list(self.tmp.glob("harness-sandbox-root.*")), [])
+
+    # The tunnel design (docs/superpowers/specs/2026-12-17-sandbox-relay-tunnel-design.md): with
+    # HARNESS_SANDBOX_RELAY_SOCKET the relay is one the wrapper did not start, reached through a
+    # per-container link, and the login is not on this machine at all.
+    def external_relay(self, health_rc=0, env_file=True, via_conf=False):
+        self.relay_sock = self.tmp / "G.sock"
+        if via_conf:
+            conf = self.home / ".config/harness/sandbox.conf"
+            conf.parent.mkdir(parents=True, exist_ok=True)
+            conf.write_text(f"HARNESS_SANDBOX_RELAY_SOCKET={self.relay_sock}\n")
+        else:
+            self.env["HARNESS_SANDBOX_RELAY_SOCKET"] = str(self.relay_sock)
+        self.env["FAKE_HEALTH_RC"] = str(health_rc)
+        # This machine holds no login: reading one would fail the run, which is the point.
+        (self.home / ".claude/.credentials.json").unlink()
+        if env_file:
+            f = self.home / ".config/harness/relay-claude.env"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("CLAUDE_CODE_SUBSCRIPTION_TYPE=max\nCLAUDE_CODE_RATE_LIMIT_TIER=tier-x\n")
+
+    def test_external_relay_starts_no_relay_and_never_reads_a_login(self):
+        self.external_relay()
+        err, argv = self.ok("claude")
+        self.assertFalse((self.tmp / "relay-argv.json").exists(), "the wrapper started a relay of its own")
+        link = json.loads((self.tmp / "link-argv.json").read_text())
+        flag = lambda name: link[link.index(name) + 1]
+        self.assertEqual(link[0], "relay-link")
+        self.assertEqual(flag("--to"), f"unix:{self.relay_sock}")
+        self.assertEqual(flag("--parent-pid").isdigit(), True)
+        health = json.loads((self.tmp / "health-argv.json").read_text())
+        self.assertEqual(health[0], "relay-health")
+        self.assertEqual(health[health.index("--socket") + 1], flag("--socket"), "asked another socket than the link's")
+        # What the container gets: the link's socket where a started relay's was, the two
+        # non-secret variables from the file, a placeholder and no login.
+        self.assertTrue(any(re.fullmatch(r".*/harness-sandbox-relay\.[^/]+/sock:/run/harness-relay/sock", a) for a in argv), argv)
+        self.assertIn("SANDBOX_INJECT_UPSTREAM=unix:/run/harness-relay/sock", argv)
+        self.assertIn("CLAUDE_CODE_SUBSCRIPTION_TYPE=max", argv)
+        self.assertIn("CLAUDE_CODE_RATE_LIMIT_TIER=tier-x", argv)
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-sandbox-placeholder", argv)
+        self.assertFalse(any(".credentials.json" in a for a in argv), argv)
+        # The setting names a path on this machine: it is not the container's to know.
+        self.assertFalse(any("HARNESS_SANDBOX_RELAY_SOCKET" in a for a in argv), argv)
+
+    def test_external_relay_socket_is_not_bridged_into_the_container(self):
+        # The HARNESS_* bridge forwards the runner's env by prefix, and wrap() turns it off, so
+        # exercise it here: the setting names a path on this machine, not a mount the container has.
+        self.external_relay()
+        executable(self.tools / "harness-cli", "#!/bin/sh\n")
+        self.capture.unlink(missing_ok=True)
+        result = subprocess.run(["bash", str(WRAPPER), "--sandbox-agent=claude"],
+                                env=self.env, cwd=self.wt, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = json.loads(self.capture.read_text())
+        self.assertTrue(any(a.startswith("HARNESS_") for a in argv) or "--env" in argv,
+                        "the bridge did not run, so this test would pass for any setting")
+        self.assertFalse(any("HARNESS_SANDBOX_RELAY_SOCKET" in a for a in argv), argv)
+
+    def test_the_relay_socket_is_a_sandbox_setting(self):
+        self.external_relay(via_conf=True)
+        err, argv = self.ok("claude")
+        self.assertNotIn("not a sandbox setting", err)
+        self.assertTrue((self.tmp / "link-argv.json").exists(), "sandbox.conf's HARNESS_SANDBOX_RELAY_SOCKET was not taken")
+
+    def test_external_relay_refuses_when_the_relay_does_not_answer(self):
+        self.external_relay(health_rc=1)
+        rc, err, argv = self.wrap("claude")
+        self.assertEqual(rc, 2, err)
+        self.assertIsNone(argv, "a container was started with no relay behind it")
+        self.assertIn("relay tunnel is down", err)
+        self.assertIn("holds no login", err)
+        # No way back to a login on this machine: the hint a started relay's refusal gives is wrong here.
+        self.assertNotIn("--mount-auth", err)
+        self.assertEqual(list(self.tmp.glob("harness-sandbox-relay.*")), [])
+        self.assertEqual(list(self.tmp.glob("harness-sandbox-root.*")), [])
+
+    def test_external_relay_refuses_without_the_env_file(self):
+        self.external_relay(env_file=False)
+        rc, err, argv = self.wrap("claude")
+        self.assertEqual(rc, 2, err)
+        self.assertIsNone(argv)
+        self.assertIn("relay-claude.env", err)
+        self.assertNotIn("--mount-auth", err)
 
     def domains(self, argv):
         v = next(a for a in argv if a.startswith("SANDBOX_AGENT_DOMAINS="))
