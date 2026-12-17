@@ -23,7 +23,7 @@ cid `ws:192.0.2.14:52826-39936` and hostname `host1` (a throwaway test in
 | --- | --- | --- | --- |
 | `/home/user/workspace/mimml` | 1 | 11 | 935 |
 | `/home/user/workspace/remote-agent-harness` | 1 | 11 | 1100 |
-| `/home/user/workspace/an-org-security/rule-review` | 1 | 11 | **1177** |
+| `/home/user/workspace/an-org-security/sample-repo` | 1 | 11 | **1177** |
 | same three roots | 2 | 22 | **1843–2327** |
 
 One runner is enough to lose the response. `inlineRowsAllowed`
