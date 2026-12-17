@@ -333,6 +333,9 @@ func TestRunnerDialAddViaRecord(t *testing.T) {
 		{"the via record has a via itself", via, "ws:192.0.2.6:1-*", protocol.RunnerDialStatus_ViaRecordHasVia},
 		{"a host name", relay, "ws:runner.example:1-*", protocol.RunnerDialStatus_ViaRecordInvalidCandidates},
 		{"a URL", relay, "wss://agent.example.com/ws", protocol.RunnerDialStatus_ViaRecordInvalidCandidates},
+		// The id of a relayed candidate is the slot it takes on the relay; a fixed one would
+		// give two records the same slot.
+		{"a fixed id", relay, "ws:192.0.2.7:7541-7", protocol.RunnerDialStatus_ViaRecordInvalidCandidates},
 		{"the same text under the same relay", relay, "ws:192.0.2.5:7541-*", protocol.RunnerDialStatus_DuplicateCandidate},
 	} {
 		if got, _ := dialAddVia(t, f, op, guestHex, "", c.via, c.cand); got != c.want {

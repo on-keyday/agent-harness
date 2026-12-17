@@ -131,7 +131,7 @@ func (m *dialManager) relayRunnerOf(id uint32) (protocol.RunnerID, bool) {
 }
 
 // dialViaRelay is one relayed dial, one at a time through a given relay.
-func (m *dialManager) dialViaRelay(ctx context.Context, via protocol.RunnerID, target objproto.ConnectionID, origin *DialOrigin) error {
+func (m *dialManager) dialViaRelay(ctx context.Context, l *dialLoop, via protocol.RunnerID, target objproto.ConnectionID, origin *DialOrigin) error {
 	if m.cfg.DialVia == nil {
 		return errors.New("this server cannot dial through a relay")
 	}
@@ -144,18 +144,37 @@ func (m *dialManager) dialViaRelay(ctx context.Context, via protocol.RunnerID, t
 	m.mu.Unlock()
 	mu.Lock()
 	defer mu.Unlock()
+	// The turn may have come after the record was removed (`runner dial rm`, kick): that
+	// stops the re-dialing, so it must not dial now.
+	if !m.current(l) {
+		return errors.New("the record was removed while it waited for its turn")
+	}
 	return m.cfg.DialVia(ctx, target, via, origin)
 }
 
 // entryAddrMatches: is entry e at the address candidate cand names? A direct record's
-// candidate is where the runner's connection came from (e.ID); a relayed one's is the
-// address it was dialed at through the relay (e.ViaDialAddr), since e.ID is the relay's
-// own address plus a slot.
-func entryAddrMatches(rec RunnerDialRecord, e RunnerEntry, cand objproto.ConnectionID) bool {
+// candidate is where the runner's connection came from (e.ID); a relayed entry's e.ID is
+// the RELAY's own address plus a slot, so a direct record must not take it for the runner
+// at that address (the relay's own record would adopt, or yield to, its guest's connection
+// whenever the two share a key). A relayed record's candidate is the address the runner
+// was dialed at through the relay (e.ViaDialAddr), and only a runner relayed by the relay
+// runner this record last used is its own: the same internal address behind another relay
+// is another runner. relay is that runner's identity, zero while the record has never seen
+// its relay connect.
+func entryAddrMatches(rec RunnerDialRecord, e RunnerEntry, cand objproto.ConnectionID, relay protocol.RunnerID) bool {
 	if rec.ViaRecord != 0 {
-		return e.Via != nil && sameAddr(e.ViaDialAddr, cand)
+		return e.Via != nil && !relay.IsZero() && e.Via.Identity == relay && sameAddr(e.ViaDialAddr, cand)
 	}
-	return sameAddr(e.ID, cand)
+	return e.Via == nil && sameAddr(e.ID, cand)
+}
+
+// lastRelayRunnerLocked is the runner last connected through record id (kept across a
+// drop), or zero. m.mu held.
+func (m *dialManager) lastRelayRunnerLocked(id uint32) protocol.RunnerID {
+	if l, ok := m.loops[id]; ok && id != 0 {
+		return l.runner
+	}
+	return protocol.RunnerID{}
 }
 
 // Start begins dialing every stored record. The server calls it once WAL
@@ -275,7 +294,7 @@ func (m *dialManager) RecordsPointingAt(e RunnerEntry) []uint32 {
 			}
 			// An address is shared by every runner behind one NAT or proxy;
 			// only the record's own key makes it this runner's (spec D11).
-			hit = entryAddrMatches(l.rec, e, a) && l.rec.Key.Equal(e.Key)
+			hit = entryAddrMatches(l.rec, e, a, m.lastRelayRunnerLocked(l.rec.ViaRecord)) && l.rec.Key.Equal(e.Key)
 		}
 		if hit {
 			out = append(out, id)
@@ -474,7 +493,7 @@ func (m *dialManager) attempt(rootCtx, ctx context.Context, l *dialLoop) (connec
 		}
 		var dialErr error
 		if rec.ViaRecord != 0 {
-			dialErr = m.dialViaRelay(rootCtx, relay, rc.cid, origin)
+			dialErr = m.dialViaRelay(rootCtx, l, relay, rc.cid, origin)
 		} else {
 			dialErr = m.cfg.Dial(rootCtx, rc.cid, origin)
 		}
@@ -514,12 +533,15 @@ func (m *dialManager) attempt(rootCtx, ctx context.Context, l *dialLoop) (connec
 // addresses on its key? Free → adopt it (D20); owned by another record → yield
 // to that record, without dialing a runner it holds.
 func (m *dialManager) adoptOrYield(l *dialLoop, resolved []resolvedCandidate) (adopted, yielded bool) {
+	m.mu.Lock()
+	relay := m.lastRelayRunnerLocked(l.rec.ViaRecord)
+	m.mu.Unlock()
 	for _, e := range m.cfg.Registry.List() {
 		if !e.Key.Equal(l.rec.Key) {
 			continue
 		}
 		for _, rc := range resolved {
-			if !entryAddrMatches(l.rec, e, rc.cid) {
+			if !entryAddrMatches(l.rec, e, rc.cid, relay) {
 				continue
 			}
 			m.mu.Lock()

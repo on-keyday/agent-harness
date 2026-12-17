@@ -36,7 +36,8 @@ type fakeNet struct {
 	sleeps   []time.Duration
 
 	// Dials through a relay runner (dialManagerConfig.DialVia).
-	viaKey         ed25519.PublicKey // the key a relayed runner signs with; default key
+	viaKey         ed25519.PublicKey                                                           // the key a relayed runner signs with; default key
+	viaIdentity    func(target objproto.ConnectionID, via protocol.RunnerID) protocol.RunnerID // optional
 	viaCalls       []viaCall
 	viaDelay       time.Duration
 	viaInFlight    int
@@ -153,6 +154,9 @@ func (n *fakeNet) dialVia(_ context.Context, target objproto.ConnectionID, via p
 		return nil
 	}
 	id := identity(target)
+	if n.viaIdentity != nil {
+		id = n.viaIdentity(target, via)
+	}
 	if old, ok := n.reg.GetByIdentity(id); ok {
 		n.drop(old.ID)
 	}
@@ -788,6 +792,11 @@ func TestViaRecordFollowsItsRelayToANewIdentity(t *testing.T) {
 		c := f.viaCalls()
 		return len(c) >= 2 && c[len(c)-1].via == runnerIDOf("relay-2") && f.connected(guest.ID)()
 	})
+	for _, c := range f.viaCalls()[1:] {
+		if c.via == runnerIDOf("relay-1") {
+			t.Fatal("a relayed dial named the relay's OLD identity after it was gone")
+		}
+	}
 }
 
 func TestTwoViaRecordsThroughOneRelayBothRegister(t *testing.T) {
@@ -837,18 +846,139 @@ func TestViaRecordAdoptsARelayedRunnerAlreadyRegistered(t *testing.T) {
 }
 
 func TestRecordsPointingAtFindsARelayedEntryByItsCandidateAddress(t *testing.T) {
-	f := newViaFixture(t) // the relay is never reachable: the via loop only resolves its candidates
+	f := newViaFixture(t)
+	close(f.gate)
 	f.n.m.Start(f.ctx)
 	relay := f.add(t, viaRelayCand)
 	guest := f.addVia(t, relay.ID, viaGuestCand)
-	eventually(t, "the loop has resolved its candidates", func() bool {
+	eventually(t, "connected", f.connected(guest.ID))
+	relayEntry, _ := f.n.reg.GetByIdentity(runnerIDOf("relay-1"))
+	// An entry the loop does not hold and whose identity it never saw, relayed through the
+	// relay this record uses, dialed at this record's address: only the ADDRESS can say it
+	// is this record's (its ID is the relay's address plus a slot).
+	e := RunnerEntry{ID: objproto.NewConnectionID(relayEntry.ID.Transport, relayEntry.ID.Addr, 4242),
+		Identity: runnerIDOf("someone-else"), Key: f.guestKey, Via: &relayEntry, ViaDialAddr: pcid(t, "ws:192.0.2.5:7541-9")}
+	if got := f.n.m.RecordsPointingAt(e); len(got) != 1 || got[0] != guest.ID {
+		t.Fatalf("RecordsPointingAt = %v, want [%d]: a relayed entry matches by the address it was dialed at, not its slot", got, guest.ID)
+	}
+	// The same address relayed through some OTHER runner is another runner.
+	other := e
+	other.Via = &RunnerEntry{ID: relayEntry.ID, Identity: runnerIDOf("a-different-relay")}
+	if got := f.n.m.RecordsPointingAt(other); len(got) != 0 {
+		t.Fatalf("RecordsPointingAt(behind another relay) = %v, want none", got)
+	}
+}
+
+// The relay and its guest may sign with the same key (one key serves every slot of a user on a
+// machine). Then the key tells them apart not at all, and an address match has to: a relayed
+// entry sits under the relay's own address plus a slot, which a record for the RELAY must not
+// take for its own runner.
+func TestRelaysRecordIsNotTakenInByItsOwnGuestWhenTheyShareAKey(t *testing.T) {
+	f := newViaFixture(t)
+	f.guestKey, f.n.viaKey = f.key, f.key
+	close(f.gate)
+	f.n.m.Start(f.ctx)
+	relay := f.add(t, viaRelayCand)
+	guest := f.addVia(t, relay.ID, viaGuestCand)
+	eventually(t, "both connected", func() bool { return f.connected(relay.ID)() && f.connected(guest.ID)() })
+	g, _ := f.n.reg.GetByIdentity(runnerIDOf("guest-1"))
+	if got := f.n.m.RecordsPointingAt(g); len(got) != 1 || got[0] != guest.ID {
+		t.Fatalf("RecordsPointingAt(guest) = %v, want only %d: the relay's record must not point at its guest", got, guest.ID)
+	}
+	// The relay's connection ends but its guest's entry lingers (a UDP relay's inactivity
+	// sweep, or a teardown race). The relay's record must dial its relay again, not decide
+	// the lingering guest is its runner and yield to the guest's record for good.
+	r, _ := f.n.reg.GetByIdentity(runnerIDOf("relay-1"))
+	f.n.drop(r.ID)
+	eventually(t, "the relay's record connects again", func() bool {
+		return f.connected(relay.ID)() && f.n.callCount() >= 2
+	})
+	if row := dialRow(f.n.m, relay.ID); row.DialState == protocol.RunnerDialState_Duplicate || row.DuplicateOf != 0 {
+		t.Fatalf("the relay's record yielded (state %v, duplicate_of %d) to its own guest's", row.DialState, row.DuplicateOf)
+	}
+}
+
+// Two guests at the same internal address behind two different relays are two runners; a
+// record for one must neither adopt nor yield to the other's connection.
+func TestTheSameGuestAddressBehindTwoRelaysIsTwoRunners(t *testing.T) {
+	f := newViaFixture(t)
+	f.guestKey, f.n.viaKey = f.key, f.key
+	close(f.gate)
+	relayB := pcid(t, "ws:127.0.0.1:9601-1")
+	relayA := pcid(t, "ws:127.0.0.1:9600-1")
+	f.n.identity = func(cid objproto.ConnectionID) protocol.RunnerID {
+		switch {
+		case sameAddr(cid, relayA):
+			return runnerIDOf("relay-a")
+		case sameAddr(cid, relayB):
+			return runnerIDOf("relay-b")
+		}
+		return runnerIDOf("direct")
+	}
+	f.n.viaIdentity = func(_ objproto.ConnectionID, via protocol.RunnerID) protocol.RunnerID {
+		return runnerIDOf("guest-behind-" + string(via.Id[:7]))
+	}
+	f.n.m.Start(f.ctx)
+	ra := f.add(t, viaRelayCand)
+	rb := f.add(t, "ws:127.0.0.1:9601-*")
+	ga := f.addVia(t, ra.ID, viaGuestCand)
+	eventually(t, "the first guest connects", f.connected(ga.ID))
+	gb := f.addVia(t, rb.ID, viaGuestCand) // the same candidate text, behind the other relay
+	eventually(t, "the second guest connects through ITS relay", f.connected(gb.ID))
+	if row := dialRow(f.n.m, gb.ID); row.DialState == protocol.RunnerDialState_Duplicate {
+		t.Fatalf("the second guest's record yielded to the first's")
+	}
+	calls := f.viaCalls()
+	if len(calls) != 2 || calls[0].via == calls[1].via {
+		t.Fatalf("via calls = %+v, want one through each relay", calls)
+	}
+}
+
+// A record removed while it waits its turn behind another setup through the same relay must
+// not dial afterwards: `runner dial rm` stops the re-dialing.
+func TestAViaRecordRemovedWhileQueuedBehindAnotherSetupDoesNotDial(t *testing.T) {
+	f := newViaFixture(t)
+	f.n.viaDelay = 150 * time.Millisecond
+	close(f.gate)
+	f.n.m.Start(f.ctx)
+	relay := f.add(t, viaRelayCand)
+	eventually(t, "the relay connects", f.connected(relay.ID))
+	a := f.addVia(t, relay.ID, viaGuestCand)
+	b := f.addVia(t, relay.ID, viaGuest2Cand)
+	eventually(t, "one setup is in flight", func() bool { return len(f.viaCalls()) == 1 })
+	queued := b.ID
+	if f.viaCalls()[0].target.Addr.Addr().String() == "192.0.2.6" {
+		queued = a.ID
+	}
+	f.n.m.Stop(queued)
+	time.Sleep(500 * time.Millisecond)
+	if n := len(f.viaCalls()); n != 1 {
+		t.Fatalf("%d relayed dials; the record removed while queued dialed after all", n)
+	}
+}
+
+// While a record waits for its relay record it looks again soon, not at the end of a doubled
+// backoff: waiting for another record is not failing.
+func TestViaRecordWaitsWithTheInitialBackoff(t *testing.T) {
+	f := newViaFixture(t) // the relay is never reachable
+	f.n.m.Start(f.ctx)
+	relay := f.add(t, viaRelayCand)
+	guest := f.addVia(t, relay.ID, viaGuestCand)
+	eventually(t, "waiting for the relay record", func() bool {
 		return strings.Contains(string(dialRow(f.n.m, guest.ID).LastError), "waiting for relay record")
 	})
-	slot := pcid(t, "ws:127.0.0.1:9600-77") // the relay's address plus a slot, as a relayed entry has
-	e := RunnerEntry{ID: slot, Identity: runnerIDOf("someone"), Key: f.guestKey,
-		Via: &RunnerEntry{ID: pcid(t, "ws:127.0.0.1:9600-1")}, ViaDialAddr: pcid(t, "ws:192.0.2.5:7541-9")}
-	got := f.n.m.RecordsPointingAt(e)
-	if len(got) != 1 || got[0] != guest.ID {
-		t.Fatalf("RecordsPointingAt = %v, want [%d]: a relayed entry matches by the address it was dialed at, not its slot", got, guest.ID)
+	time.Sleep(300 * time.Millisecond)
+	// The relay record itself backs off (it fails); the via record's waits must all be the
+	// initial one. Sleeps are recorded for every loop, so look at how many the via loop took.
+	f.n.mu.Lock()
+	defer f.n.mu.Unlock()
+	short := 0
+	for _, d := range f.n.sleeps {
+		if d == 20*time.Millisecond { // BackoffInitial in the fake
+			short++
+		}
+	}
+	if short < 5 {
+		t.Fatalf("only %d initial-length waits in 300 ms (sleeps %v): the via loop's backoff doubles", short, f.n.sleeps)
 	}
 }

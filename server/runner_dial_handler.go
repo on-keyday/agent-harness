@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/on-keyday/agent-harness/connauth"
@@ -54,7 +55,9 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 		if r.ViaRecord != 0 {
 			// Literal addresses only, and not tested against this server's own dial legs:
 			// the relay dials them, and the server cannot know which legs it has.
-			if !connauth.IsLiteralCandidate(text) {
+			// And with a random id (-*): the id is the slot it takes on the relay, which
+			// two records must not share.
+			if !connauth.IsLiteralCandidate(text) || !strings.HasSuffix(text, "-*") {
 				return protocol.RunnerDialStatus_ViaRecordInvalidCandidates, 0
 			}
 		} else if h.DialLegs == nil || !h.DialLegs(connauth.CandidateTransport(text)) {
