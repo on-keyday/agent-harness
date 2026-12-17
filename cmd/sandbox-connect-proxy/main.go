@@ -150,6 +150,14 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "relay" {
 		os.Exit(runRelay(os.Args[2:]))
 	}
+	// The guest-side half of the tunnel design: the per-container link and the health check the
+	// wrapper makes through it (relay_link_unix.go).
+	if len(os.Args) > 1 && os.Args[1] == "relay-link" {
+		os.Exit(runRelayLink(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "relay-health" {
+		os.Exit(runRelayHealth(os.Args[2:]))
+	}
 	// The wrapper's validation of HARNESS_SANDBOX_HOST_HTTP (hosthttp.go).
 	if len(os.Args) > 1 && os.Args[1] == "host-http-spec" {
 		os.Exit(runHostHTTPSpec(os.Args[2:]))
