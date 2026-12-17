@@ -55,6 +55,76 @@ class LocalIdentityTest(unittest.TestCase):
         self.assertEqual(ids, {"alice", "box1", "203.0.113.7", "203.0.113.9"})
 
 
+class PrivateWordsTest(unittest.TestCase):
+    """Project names no query of the machine can supply: the operator lists
+    them in a file of their own, and the repository never holds one. The word
+    below is invented."""
+
+    def words_file(self, text):
+        import os, tempfile
+        fd, path = tempfile.mkstemp()
+        self.addCleanup(os.unlink, path)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        return path
+
+    def test_comments_blank_lines_case_and_short_words(self):
+        path = self.words_file("# projects\nZebraFoo   # trailing\n\nab\n")
+        self.assertEqual(cli.private_words(path), {"zebrafoo"})
+
+    def test_no_file_means_no_words(self):
+        self.assertEqual(cli.private_words("/nonexistent/private-words"), set())
+
+    def test_a_word_matches_anywhere_in_a_line_in_any_case(self):
+        words = {"zebrafoo"}
+        self.assertTrue(cli.findings("cd ~/ws/ZebraFoo-security/x", set(), words))
+        self.assertTrue(cli.findings("the zebrafoolint repo", set(), words))
+        self.assertEqual(cli.findings("a line about nothing", set(), words), [])
+
+    def test_the_marker_lets_a_word_through(self):
+        self.assertEqual(
+            cli.findings("zebrafoo  # local-identifier-ok: fixture", set(), {"zebrafoo"}), [])
+
+    def test_the_file_is_read_from_the_environment_path(self):
+        import os
+        from unittest import mock
+        path = self.words_file("zebrafoo\n")
+        with mock.patch.dict(os.environ, {"HARNESS_PRIVATE_WORDS_FILE": path}):
+            self.assertEqual(cli.private_words(), {"zebrafoo"})
+
+    def test_an_added_line_and_a_commit_message_both_fail_through_main(self):
+        import os, subprocess, tempfile, io
+        from contextlib import redirect_stdout, redirect_stderr
+        from unittest import mock
+        path = self.words_file("zebrafoo\n")
+        g = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(g + ["init", "-q", d], check=True)
+            for msg, body in (("base", "x\n"), ("about zebrafoo", "see zebrafoo\n")):
+                open(os.path.join(d, "f"), "a").write(body)
+                subprocess.run(g + ["-C", d, "add", "f"], check=True)
+                subprocess.run(g + ["-C", d, "commit", "-q", "-m", msg], check=True)
+            cwd = os.getcwd()
+            os.chdir(d)
+            try:
+                out = io.StringIO()
+                with redirect_stdout(out), redirect_stderr(io.StringIO()), \
+                        mock.patch.object(cli, "local_identity", return_value=set()), \
+                        mock.patch.dict(os.environ, {"HARNESS_PRIVATE_WORDS_FILE": path}):
+                    rc = cli.main(["HEAD~1..HEAD"])
+                gone = io.StringIO()
+                with redirect_stdout(gone), redirect_stderr(io.StringIO()), \
+                        mock.patch.object(cli, "local_identity", return_value=set()), \
+                        mock.patch.dict(os.environ, {"HARNESS_PRIVATE_WORDS_FILE": "/nonexistent/w"}):
+                    rc_without = cli.main(["HEAD~1..HEAD"])
+            finally:
+                os.chdir(cwd)
+        self.assertEqual(rc, 1)
+        self.assertIn("f:2:", out.getvalue())
+        self.assertIn("message", out.getvalue())
+        self.assertEqual(rc_without, 0)
+
+
 class AddedLinesTest(unittest.TestCase):
     def test_only_added_lines_with_their_file_and_line(self):
         diff = ("diff --git a/x.md b/x.md\n+++ b/x.md\n@@ -1,0 +5,2 @@\n+kept one\n+second\n"
