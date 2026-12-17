@@ -35,8 +35,8 @@ that existed only in a transcript until the omission was caught.
 | project | nodes | edges | isolated | components | largest | max deg | median deg |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | remote-agent-harness | 168 | 373 | 6 | 7 | 162 | 24 | 4 |
-| sisaku-security-entrepreneurship | 59 | 61 | 14 | 18 | 31 | 7 | 2 |
-| sisaku-security-rule-review | 37 | 65 | 0 | 1 | 37 | 14 | 3 |
+| an-org-security-entrepreneurship | 59 | 61 | 14 | 18 | 31 | 7 | 2 |
+| an-org-security-rule-review | 37 | 65 | 0 | 1 | 37 | 14 | 3 |
 | kcdn-ansible-ksdk | 34 | 62 | 0 | 1 | 34 | 16 | 3 |
 | sdplane-sdplane-dev | 15 | 22 | 0 | 1 | 15 | 9 | 3 |
 | three others | ≤9 | ≤12 | 0 | 1–2 | ≤9 | ≤6 | 2 |
@@ -74,8 +74,8 @@ present. Colouring by community would paint 87% of the map one colour.
 | project | communities | sizes | Q |
 |---|---:|---|---:|
 | remote-agent-harness | 8 | 147, 15, 1×6 | 0.085 |
-| sisaku-security-entrepreneurship | 21 | 12, 11, 8, 5, 4, 3, 2… | 0.660 |
-| sisaku-security-rule-review | 4 | 25, 5, 4, 3 | 0.236 |
+| an-org-security-entrepreneurship | 21 | 12, 11, 8, 5, 4, 3, 2… | 0.660 |
+| an-org-security-rule-review | 4 | 25, 5, 4, 3 | 0.236 |
 | kcdn-ansible-ksdk | 2 | 29, 5 | 0.107 |
 | sdplane-sdplane-dev | 1 | 15 | 0.000 |
 
@@ -92,8 +92,8 @@ A `[[link]]` is directed, and an edge is either one-way or mutual:
 | project | edges | one-way | mutual | mutual % |
 |---|---:|---:|---:|---:|
 | remote-agent-harness | 373 | 354 | 19 | 5% |
-| sisaku-security-entrepreneurship | 61 | 49 | 12 | 19% |
-| sisaku-security-rule-review | 65 | 61 | 4 | 6% |
+| an-org-security-entrepreneurship | 61 | 49 | 12 | 19% |
+| an-org-security-rule-review | 65 | 61 | 4 | 6% |
 | kcdn-ansible-ksdk | 62 | 52 | 10 | 16% |
 
 Arrowheads on all 373 would be 354 marks in the dense core restating what is

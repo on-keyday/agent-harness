@@ -157,10 +157,10 @@ func TestRunColumnStillNeedsWidth(t *testing.T) {
 
 // The Repo cell is cut to the column's FITTED width. Cut to the declared width
 // instead, a column fitColumns has narrowed gets cut a second time by bubbles,
-// at the end — the repo name — leaving "…aku-security/sisakulint-…".
+// at the end — the repo name — leaving "…org-security/samplelint-…".
 func TestRepoCellFitsItsFittedColumn(t *testing.T) {
 	eastAsian(t)
-	const repo = "/home/someone/workspace/an-org-security/sisakulint-long-name"
+	const repo = "/home/someone/workspace/an-org-security/samplelint-long-name"
 	for _, w := range []int{80, 120, 160} {
 		a := oneTableApp(w, 40)
 		tk := liveTask(1, 0, 0)
@@ -189,7 +189,7 @@ func TestRepoCellFitsItsFittedColumn(t *testing.T) {
 // width, so the cells must follow it.
 func TestRepoCellFollowsAResize(t *testing.T) {
 	eastAsian(t)
-	const repo = "/home/someone/workspace/an-org-security/sisakulint-long-name"
+	const repo = "/home/someone/workspace/an-org-security/samplelint-long-name"
 	a := oneTableApp(160, 40)
 	tk := liveTask(1, 0, 0)
 	tk.RepoPath = []byte(repo)
@@ -222,7 +222,7 @@ func eastAsian(t *testing.T) {
 func TestTruncateLeftFitsUnderEastAsianWidth(t *testing.T) {
 	eastAsian(t)
 	for _, w := range []int{5, 14, 28} {
-		got := truncateLeft("/home/someone/workspace/an-org/sisakulint-long-name", w)
+		got := truncateLeft("/home/someone/workspace/an-org/samplelint-long-name", w)
 		if runewidth.StringWidth(got) > w || !strings.HasSuffix(got, "ame") || runewidth.StringWidth(got) < w-1 {
 			t.Errorf("w=%d: %q is %d wide", w, got, runewidth.StringWidth(got))
 		}

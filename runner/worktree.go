@@ -67,7 +67,7 @@ func (wm *WorktreeManager) QueryGuard() (release func()) {
 // uncommitted work without the RemoveIfClean dirty-guard) while its live
 // registration survived, so the same call's `git worktree add` died with
 // "missing but already registered" and only a second attempt — after the
-// wipe — succeeded (incident 2026-07-06, agent-runner-sisaku.log). HEAD is
+// wipe — succeeded (incident 2026-07-06, agent-runner-<slot>.log). HEAD is
 // left wherever the user put it.
 //
 // Concurrent calls on the same WorktreeManager are serialized by an internal mutex.

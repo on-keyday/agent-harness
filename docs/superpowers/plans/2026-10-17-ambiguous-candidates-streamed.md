@@ -106,7 +106,7 @@ func candidateFixture(host string, id byte, profiles ...string) RunnerCandidate 
 	c.RunnerId.Id[0] = id
 	c.SetCid([]byte("ws:192.0.2.14:52826-39936"))
 	c.SetHostname([]byte(host))
-	c.SetMatchedRoot([]byte("/home/user/workspace/sisaku-security/rule-review"))
+	c.SetMatchedRoot([]byte("/home/user/workspace/an-org-security/rule-review"))
 	c.ActiveTasks, c.MaxTasks = 2, 8
 	names := make([]AgentProfileName, len(profiles))
 	for i, p := range profiles {

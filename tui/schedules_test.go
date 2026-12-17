@@ -44,7 +44,7 @@ func schedFixRow(b byte, state protocol.ScheduleTaskState) protocol.ScheduleRow 
 	r.SetCron([]byte("0 9 * * 1-5"))
 	r.SetTz([]byte("Asia/Tokyo"))
 	r.SetAgent([]byte("claude"))
-	r.SetRepo([]byte("/home/someone/workspace/an-org-security/sisakulint-long-name"))
+	r.SetRepo([]byte("/home/someone/workspace/an-org-security/samplelint-long-name"))
 	r.SetPromptHead([]byte("triage new issues"))
 	return r
 }
