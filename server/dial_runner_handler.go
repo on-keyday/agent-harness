@@ -197,6 +197,19 @@ func (h *DialRunnerHandler) HandleWithVia(ctx context.Context, target protocol.C
 		// "via not specified" — fall through to direct-dial path.
 		return h.Handle(ctx, target)
 	}
+	return h.HandleWithViaOrigin(ctx, target, via, nil)
+}
+
+// HandleWithViaOrigin is HandleWithVia for a caller that has its own DialOrigin: a dial
+// record's loop passes the record's id, key and callbacks, so the relayed registration is
+// held to the record's key and reports its identity, its refusal and its close exactly as
+// a direct one does (the Hello handler honours an origin whatever its Link). origin.Via is
+// set here. A nil origin is the one-shot's: Link Via and nothing else. via must be a
+// registered runner's identity; the zero one is not "direct" here.
+func (h *DialRunnerHandler) HandleWithViaOrigin(ctx context.Context, target protocol.ConnID, via protocol.RunnerID, origin *DialOrigin) protocol.DialRunnerResponse {
+	if via.IsZero() {
+		return protocol.DialRunnerResponse{Status: protocol.DialRunnerStatus_ViaNotFound}
+	}
 
 	// Step 1: target validation, before any registry / network work.
 	if len(target.Transport) == 0 {
@@ -376,8 +389,12 @@ func (h *DialRunnerHandler) HandleWithVia(ctx context.Context, target protocol.C
 		Via:         entry,
 		ViaDialAddr: target.ToObjproto(),
 	}
+	if origin == nil {
+		origin = &DialOrigin{Link: protocol.RunnerLink_Via}
+	}
+	origin.Via = viaInfo
 	if h.OnDialed != nil {
-		h.OnDialed(ctx, endToEndConn, &DialOrigin{Link: protocol.RunnerLink_Via, Via: viaInfo})
+		h.OnDialed(ctx, endToEndConn, origin)
 	} else {
 		// Tests / callers without OnDialed see a clean close — matches Handle.
 		_ = endToEndConn.Close()

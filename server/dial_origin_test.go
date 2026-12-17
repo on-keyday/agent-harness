@@ -208,3 +208,81 @@ func TestRecordOriginWrongKeyRefusedBeforeRegistry(t *testing.T) {
 		t.Fatalf("registry = %+v, want only the first connection %v", list, first.ID)
 	}
 }
+
+// A dial record that reaches its runner through a relay is held to the record's key and
+// reports through the record's callbacks exactly as a direct one is: the relayed
+// registration goes through the same Hello handler, which honours the origin it is given
+// (docs/superpowers/specs/2026-12-17-dial-record-via-record-design.md).
+func TestRelayedRecordOriginIsHonouredThroughTheRelay(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := newOriginFixture(t, ctx, "18740", "18741") // the server and the relay runner (key A)
+	go func() {
+		_ = runner.ListenAndServe(ctx, runner.ListenConfig{
+			Config: runner.Config{RunnerKey: f.keyB, RunnerID: runner.NewRunnerID(),
+				AllowedRoots: []string{t.TempDir()}, MaxTasks: 1, Hostname: "relayed-target"},
+			WSListen: "127.0.0.1:18742",
+		})
+	}()
+	time.Sleep(300 * time.Millisecond)
+
+	// The relay is registered the plain way.
+	if resp, err := cli.ServerDialRunner(ctx, f.serverCID, f.runnerCID, protocol.RunnerID{}); err != nil || resp.Status != protocol.DialRunnerStatus_Ok {
+		t.Fatalf("dial-runner (the relay): %v %v", resp.Status, err)
+	}
+	relay := f.waitRunner(t, "origin-runner")
+	target := func() objproto.ConnectionID {
+		// A fresh parse each time: the `-*` id is drawn once per parse.
+		cid, err := objproto.ParseConnectionID("ws:127.0.0.1:18742-*",
+			objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cid
+	}
+
+	// A record bound to the relay's own key (A) reaching a runner that signs with B: refused,
+	// and the record hears why. HandleWithVia, before, never carried a key to enforce.
+	wrong := newOriginProbe()
+	if err := f.s.dialViaWithOrigin(ctx, target(), relay.Identity, wrong.origin(42, f.keyA.Public().(ed25519.PublicKey))); err != nil {
+		t.Fatalf("relayed dial: %v", err)
+	}
+	select {
+	case <-wrong.closed:
+	case <-time.After(8 * time.Second):
+		t.Fatal("the mismatched relayed connection was not closed")
+	}
+	wrong.mu.Lock()
+	refused, registered := append([]string(nil), wrong.refused...), len(wrong.registered)
+	wrong.mu.Unlock()
+	if len(refused) != 1 || !strings.HasPrefix(refused[0], "key mismatch: ") || registered != 0 {
+		t.Fatalf("refused %q, registered %d; want one key mismatch and no registration", refused, registered)
+	}
+	for _, e := range f.s.registry.List() {
+		if e.Hostname == "relayed-target" {
+			t.Fatal("a runner on the wrong key was registered through the relay")
+		}
+	}
+
+	// The right key: registered, reported, and the entry says whose it is and through whom.
+	right := newOriginProbe()
+	if err := f.s.dialViaWithOrigin(ctx, target(), relay.Identity, right.origin(42, f.keyB.Public().(ed25519.PublicKey))); err != nil {
+		t.Fatalf("relayed dial: %v", err)
+	}
+	e := f.waitRunner(t, "relayed-target")
+	if e.Link != protocol.RunnerLink_DialRecord || e.LinkRecord != 42 || e.Via == nil || e.LinkVia != relay.Identity {
+		t.Fatalf("link = %v record %d via %s (Via set: %v), want dial_record 42 via the relay", e.Link, e.LinkRecord, e.LinkVia.Hex(), e.Via != nil)
+	}
+	right.mu.Lock()
+	got := append([]protocol.RunnerID(nil), right.registered...)
+	right.mu.Unlock()
+	if len(got) != 1 || got[0] != e.Identity {
+		t.Fatalf("OnRegistered got %v, want [%s]", got, e.Identity.Hex())
+	}
+	f.s.kickConn(e.ID)
+	select {
+	case <-right.closed:
+	case <-time.After(8 * time.Second):
+		t.Fatal("OnClosed did not fire after the relayed connection was closed")
+	}
+}

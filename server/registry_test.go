@@ -411,3 +411,34 @@ func TestHasProfileAcrossExeSuffix(t *testing.T) {
 		t.Error("legacy AgentBin claude.exe must match claude")
 	}
 }
+
+// SetLink says how a connection is held now. A connection relayed through another runner
+// stays relayed whoever holds it: its record, or nobody once the record is gone.
+func TestSetLinkKeepsAndClearsTheRelay(t *testing.T) {
+	reg := NewRegistry()
+	relay := &RunnerEntry{ID: tcid("relay"), Identity: runnerIDOf("relay-runner"), ActiveTasks: map[string]struct{}{}}
+	direct := &RunnerEntry{ID: tcid("direct"), Identity: runnerIDOf("direct-runner"), ActiveTasks: map[string]struct{}{},
+		Link: protocol.RunnerLink_DialedOut, LinkVia: runnerIDOf("stale")}
+	relayed := &RunnerEntry{ID: tcid("relayed"), Identity: runnerIDOf("relayed-runner"), ActiveTasks: map[string]struct{}{},
+		Via: relay, ViaDialAddr: tcid("target"), Link: protocol.RunnerLink_Via, LinkVia: runnerIDOf("relay-runner")}
+	for _, e := range []*RunnerEntry{relay, direct, relayed} {
+		if _, err := reg.Add(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A record adopts a relayed connection: it is the record's now, and still relayed.
+	reg.SetLink(relayed.ID, protocol.RunnerLink_DialRecord, 7, "ws:192.0.2.5:1-*")
+	if got, _ := reg.Get(relayed.ID); got.Link != protocol.RunnerLink_DialRecord || got.LinkVia != runnerIDOf("relay-runner") {
+		t.Fatalf("adopted: link %v via %s, want dial_record via the relay", got.Link, got.LinkVia.Hex())
+	}
+	// The record is removed: the connection is what a one-shot relayed dial makes.
+	reg.SetLink(relayed.ID, protocol.RunnerLink_DialedOut, 0, "")
+	if got, _ := reg.Get(relayed.ID); got.Link != protocol.RunnerLink_Via || got.LinkVia != runnerIDOf("relay-runner") || got.LinkRecord != 0 {
+		t.Fatalf("released: link %v via %s record %d, want via the relay, no record", got.Link, got.LinkVia.Hex(), got.LinkRecord)
+	}
+	// A direct connection never carries a relay, and a stale one is dropped.
+	reg.SetLink(direct.ID, protocol.RunnerLink_DialRecord, 9, "ws:a:1-*")
+	if got, _ := reg.Get(direct.ID); !got.LinkVia.IsZero() {
+		t.Fatalf("a direct connection kept LinkVia %s", got.LinkVia.Hex())
+	}
+}

@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +35,10 @@ type dialManager struct {
 	loops   map[uint32]*dialLoop
 	owner   map[objproto.ConnectionID]uint32 // live connection → the record holding it
 	started bool
+
+	// relayMu serialises relay setups through one relay runner: the server keeps one
+	// response waiter per relay connection, and a second request supersedes the first.
+	relayMu map[protocol.RunnerID]*sync.Mutex
 }
 
 type dialManagerConfig struct {
@@ -42,6 +48,9 @@ type dialManagerConfig struct {
 	// Dial makes one connection (Server.dialWithOrigin): ECDH + greeting, then
 	// the ordinary connection path, which reports through origin.
 	Dial func(ctx context.Context, cid objproto.ConnectionID, origin *DialOrigin) error
+	// DialVia is Dial through a registered relay runner (Server.dialViaWithOrigin): the
+	// path of a record that names another record's runner as its relay. nil = unsupported.
+	DialVia func(ctx context.Context, target objproto.ConnectionID, via protocol.RunnerID, origin *DialOrigin) error
 	// SetLink marks an ADOPTED connection's registry entry as this record's.
 	SetLink func(cid objproto.ConnectionID, link protocol.RunnerLink, record uint32, target string)
 	Logger  *slog.Logger
@@ -103,7 +112,50 @@ func newDialManager(cfg dialManagerConfig) *dialManager {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &dialManager{cfg: cfg, loops: map[uint32]*dialLoop{}, owner: map[objproto.ConnectionID]uint32{}}
+	return &dialManager{cfg: cfg, loops: map[uint32]*dialLoop{}, owner: map[objproto.ConnectionID]uint32{},
+		relayMu: map[protocol.RunnerID]*sync.Mutex{}}
+}
+
+// relayWaitPrefix starts the state text of a record waiting for its relay record's runner.
+const relayWaitPrefix = "waiting for relay record "
+
+// relayRunnerOf is the runner connected through record id, when there is one.
+func (m *dialManager) relayRunnerOf(id uint32) (protocol.RunnerID, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, ok := m.loops[id]
+	if !ok || l.state != protocol.RunnerDialState_Connected || !l.hasConn {
+		return protocol.RunnerID{}, false
+	}
+	return l.runner, true
+}
+
+// dialViaRelay is one relayed dial, one at a time through a given relay.
+func (m *dialManager) dialViaRelay(ctx context.Context, via protocol.RunnerID, target objproto.ConnectionID, origin *DialOrigin) error {
+	if m.cfg.DialVia == nil {
+		return errors.New("this server cannot dial through a relay")
+	}
+	m.mu.Lock()
+	mu, ok := m.relayMu[via]
+	if !ok {
+		mu = &sync.Mutex{}
+		m.relayMu[via] = mu
+	}
+	m.mu.Unlock()
+	mu.Lock()
+	defer mu.Unlock()
+	return m.cfg.DialVia(ctx, target, via, origin)
+}
+
+// entryAddrMatches: is entry e at the address candidate cand names? A direct record's
+// candidate is where the runner's connection came from (e.ID); a relayed one's is the
+// address it was dialed at through the relay (e.ViaDialAddr), since e.ID is the relay's
+// own address plus a slot.
+func entryAddrMatches(rec RunnerDialRecord, e RunnerEntry, cand objproto.ConnectionID) bool {
+	if rec.ViaRecord != 0 {
+		return e.Via != nil && sameAddr(e.ViaDialAddr, cand)
+	}
+	return sameAddr(e.ID, cand)
 }
 
 // Start begins dialing every stored record. The server calls it once WAL
@@ -223,7 +275,7 @@ func (m *dialManager) RecordsPointingAt(e RunnerEntry) []uint32 {
 			}
 			// An address is shared by every runner behind one NAT or proxy;
 			// only the record's own key makes it this runner's (spec D11).
-			hit = sameAddr(a, e.ID) && l.rec.Key.Equal(e.Key)
+			hit = entryAddrMatches(l.rec, e, a) && l.rec.Key.Equal(e.Key)
 		}
 		if hit {
 			out = append(out, id)
@@ -267,6 +319,7 @@ func (m *dialManager) States() []protocol.RunnerDialRow {
 		r.AddedAtUnixMs = uint64(rec.AddedAt.UnixMilli())
 		r.SetAddedBy([]byte(rec.AddedBy))
 		r.DuplicateOf = l.dupOf
+		r.ViaRecord = rec.ViaRecord
 		rows = append(rows, r)
 	}
 	return rows
@@ -312,6 +365,11 @@ func (m *dialManager) run(ctx context.Context, l *dialLoop) {
 			m.waitGone(sleepCtx, l)
 			backoff = m.cfg.BackoffInitial
 			errText = "connection ended"
+		}
+		if strings.HasPrefix(errText, relayWaitPrefix) {
+			// Not a failure of this record: it is waiting for another to connect, so
+			// it looks again soon rather than at the end of a doubled backoff.
+			backoff = m.cfg.BackoffInitial
 		}
 		if !m.alive(ctx, l) {
 			return
@@ -384,6 +442,14 @@ func (m *dialManager) attempt(rootCtx, ctx context.Context, l *dialLoop) (connec
 		return true, ""
 	}
 
+	var relay protocol.RunnerID
+	if rec.ViaRecord != 0 {
+		var ok bool
+		if relay, ok = m.relayRunnerOf(rec.ViaRecord); !ok {
+			return false, relayWaitPrefix + FormatDialRecordID(rec.ViaRecord)
+		}
+	}
+
 	m.set(l, func() { l.state = protocol.RunnerDialState_Dialing })
 	for _, rc := range resolved {
 		att := newDialAttempt()
@@ -406,8 +472,14 @@ func (m *dialManager) attempt(rootCtx, ctx context.Context, l *dialLoop) (connec
 				m.onConnRemoved(rc.cid)
 			},
 		}
-		if err := m.cfg.Dial(rootCtx, rc.cid, origin); err != nil {
-			lastErr = err.Error()
+		var dialErr error
+		if rec.ViaRecord != 0 {
+			dialErr = m.dialViaRelay(rootCtx, relay, rc.cid, origin)
+		} else {
+			dialErr = m.cfg.Dial(rootCtx, rc.cid, origin)
+		}
+		if dialErr != nil {
+			lastErr = dialErr.Error()
 			continue
 		}
 		// ECDH done: the walk ends here, whatever registration says.
@@ -447,7 +519,7 @@ func (m *dialManager) adoptOrYield(l *dialLoop, resolved []resolvedCandidate) (a
 			continue
 		}
 		for _, rc := range resolved {
-			if !sameAddr(e.ID, rc.cid) {
+			if !entryAddrMatches(l.rec, e, rc.cid) {
 				continue
 			}
 			m.mu.Lock()

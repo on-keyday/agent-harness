@@ -499,6 +499,15 @@ func (r *Registry) SetLink(id objproto.ConnectionID, link protocol.RunnerLink, r
 	defer r.mu.Unlock()
 	if e, ok := r.runners[id]; ok {
 		e.Link, e.LinkRecord, e.LinkTarget = link, record, target
+		switch {
+		case e.Via != nil && link == protocol.RunnerLink_DialedOut:
+			// A record let go of it, and it is still a connection made through a relay.
+			e.Link, e.LinkVia = protocol.RunnerLink_Via, e.Via.Identity
+		case e.Via != nil:
+			e.LinkVia = e.Via.Identity
+		default:
+			e.LinkVia = protocol.RunnerID{}
+		}
 	}
 }
 

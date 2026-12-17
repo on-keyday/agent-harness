@@ -354,7 +354,7 @@ func New(cfg Config) *Server {
 	stamp := buildinfo.Read()
 	s.dials = newDialManager(dialManagerConfig{
 		Store: cfg.RunnerDials, Keys: cfg.RunnerKeys, Registry: s.registry,
-		Dial: s.dialWithOrigin, SetLink: s.registry.SetLink, Logger: cfg.Logger,
+		Dial: s.dialWithOrigin, DialVia: s.dialViaWithOrigin, SetLink: s.registry.SetLink, Logger: cfg.Logger,
 		Resolve: resolveDialCandidate(s.wsTargets),
 	})
 	s.taskHandler = &TaskHandler{
@@ -1961,6 +1961,23 @@ func (s *Server) dialWithOrigin(ctx context.Context, cid objproto.ConnectionID, 
 	}
 	h := &DialRunnerHandler{Logger: s.cfg.Logger, Endpoint: *ep, OnDialed: s.onDialed}
 	return h.DialCandidate(ctx, cid, origin)
+}
+
+// dialViaWithOrigin dials target THROUGH the registered runner via, with the given origin: a
+// dial record's relayed dial. The relay setup is the one `server dial-runner --via` does;
+// what differs is that the record's origin (key, callbacks) rides along. Fails until Run has
+// built the endpoint; a non-Ok relay status is an error naming it.
+func (s *Server) dialViaWithOrigin(ctx context.Context, target objproto.ConnectionID, via protocol.RunnerID, origin *DialOrigin) error {
+	ep := s.dataPlaneEndpoint.Load()
+	if ep == nil {
+		return errors.New("server endpoint not up yet")
+	}
+	h := &DialRunnerHandler{Logger: s.cfg.Logger, Endpoint: *ep, OnDialed: s.onDialed,
+		ResolveVia: s.resolveVia, ViaSendEstablishRelay: s.sendEstablishRelayRequest}
+	if resp := h.HandleWithViaOrigin(ctx, protocol.ConnIDFromObjproto(target), via, origin); resp.Status != protocol.DialRunnerStatus_Ok {
+		return fmt.Errorf("relay dial: %v", resp.Status)
+	}
+	return nil
 }
 
 // noteDialRefusal tells the dialer that made cid why it was refused before its
