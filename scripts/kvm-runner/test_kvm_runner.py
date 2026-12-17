@@ -498,12 +498,33 @@ class RemoteOnTest(unittest.TestCase):
         plan = kvm.plan_transfer([(same, "a/same"), (changed, "a/changed"), (new, "a/new")], sums)
         self.assertEqual(self.rels(plan), ["a/changed", "a/new"])
 
-    def test_a_symlink_is_always_sent(self):
+    def test_a_symlink_is_sent_only_when_its_target_text_differs(self):
+        # The kit's per-agent wrappers are symlinks (the wrapper picks its agent from the
+        # name it is run by), so a second run must not resend them every time.
         import hashlib
         link = self.tmp / "link"
         link.symlink_to("agent-in-podman.sh")
-        sums = {"k/link": hashlib.sha256(b"agent-in-podman.sh").hexdigest()}
-        self.assertEqual(self.rels(kvm.plan_transfer([(link, "k/link")], sums)), ["k/link"])
+        same = {"k/link": "link:agent-in-podman.sh"}
+        self.assertEqual(kvm.plan_transfer([(link, "k/link")], same), [])
+        for other in ({}, {"k/link": "link:other.sh"},
+                      {"k/link": hashlib.sha256(b"agent-in-podman.sh").hexdigest()}):
+            self.assertEqual(self.rels(kvm.plan_transfer([(link, "k/link")], other)), ["k/link"])
+
+    def test_parse_sums_reads_sha256sum_lines_and_link_lines_and_ignores_noise(self):
+        h = "a" * 64
+        text = (f"Warning: Permanently added x\n{h}  bin/a b\nLINK\tk/link\tagent.sh\n"
+                f"sha256sum: nope: No such file\n")
+        self.assertEqual(kvm.parse_sums(text),
+                         {"bin/a b": h, "k/link": "link:agent.sh"})
+
+    def test_a_link_line_wins_over_the_sum_sha256sum_gave_for_its_target(self):
+        h = "b" * 64
+        self.assertEqual(kvm.parse_sums(f"{h}  k/link\nLINK\tk/link\tt.sh\n"),
+                         {"k/link": "link:t.sh"})
+
+    def test_the_remote_probe_asks_for_link_targets_too(self):
+        self.assertIn("readlink", kvm.sums_probe("~/vm/.ship", ["a", "b c"]))
+        self.assertIn("'b c'", kvm.sums_probe("~/vm/.ship", ["a", "b c"]))
 
     def test_ssh_agent_without_on_is_refused_unless_this_is_the_shipped_run(self):
         a = self.args(on="", ssh_agent=True)
@@ -660,6 +681,48 @@ class SandboxTest(unittest.TestCase):
                                         capture_output=True).returncode, 0)
         for needle in ("--omit-harness-cli", "id -u", "wrote", "net=000"):
             self.assertIn(needle, s)
+
+    def test_the_smoke_script_survives_a_wrapper_that_reads_stdin(self):
+        # guest_sh feeds the script to `bash -s` on stdin, so anything it starts that reads
+        # stdin eats the rest of the script: the checks after it never run and the step
+        # exits 0 having verified nothing (seen live: rc=0 with no `smoke:` line at all).
+        import subprocess
+        kit = self.tmp / "harness"
+        wrapper = kit / "scripts" / "sandbox" / "bash-in-podman.sh"
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text("#!/bin/sh\ncat > /dev/null\necho 1000\necho wrote\necho net=000\n")
+        wrapper.chmod(0o755)
+        old = kvm.GUEST_KIT
+        kvm.GUEST_KIT = str(kit)
+        try:
+            script = kvm.sandbox_smoke_script()
+        finally:
+            kvm.GUEST_KIT = old
+        p = subprocess.run(["bash", "-s"], input=script, text=True, capture_output=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("smoke: passed", p.stdout)
+
+    def test_the_smoke_script_fails_when_a_public_name_is_reachable(self):
+        import subprocess
+        kit = self.tmp / "harness"
+        wrapper = kit / "scripts" / "sandbox" / "bash-in-podman.sh"
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text("#!/bin/sh\ncat > /dev/null\necho 1000\necho wrote\necho net=200\n")
+        wrapper.chmod(0o755)
+        old = kvm.GUEST_KIT
+        kvm.GUEST_KIT = str(kit)
+        try:
+            script = kvm.sandbox_smoke_script()
+        finally:
+            kvm.GUEST_KIT = old
+        p = subprocess.run(["bash", "-s"], input=script, text=True, capture_output=True, timeout=60)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("a public name was reachable", p.stdout)
+
+    def test_the_build_script_gives_the_build_no_stdin(self):
+        s = kvm.sandbox_build_script()
+        line = next(l for l in s.splitlines() if "scripts/sandbox/build.sh" in l)
+        self.assertIn("< /dev/null", s[s.index(line):])
 
     def test_no_generated_script_mentions_a_credential(self):
         for s in (kvm.sandbox_install_script(), kvm.sandbox_build_script(),

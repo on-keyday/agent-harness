@@ -367,11 +367,43 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def parse_sums(text: str) -> dict[str, str]:
+    """What sums_probe printed: `<sha256>  <path>` for a file, and `LINK<TAB>path<TAB>target`
+    for a symlink, kept as "link:<target>" (it replaces the sum sha256sum gave for what the
+    link points at). Anything else — ssh's own warnings, a missing file — is ignored."""
+    sums: dict[str, str] = {}
+    for line in (text or "").splitlines():
+        m = re.match(r"^([0-9a-f]{64})  (.+)$", line)
+        if m:
+            sums[m.group(2)] = m.group(1)
+            continue
+        m = re.match(r"^LINK\t([^\t]+)\t(.*)$", line)
+        if m:
+            sums[m.group(1)] = "link:" + m.group(2)
+    return sums
+
+
+def sums_probe(dest: str, rels: list[str]) -> str:
+    """Shell text that prints, for `rels` under `dest`, what parse_sums reads."""
+    q = " ".join(shlex.quote(r) for r in rels)
+    return (f"cd {dest} 2>/dev/null || exit 0\n"
+            f"sha256sum -- {q} 2>/dev/null\n"
+            f"for f in {q}; do if [ -L \"$f\" ]; then "
+            f"printf 'LINK\\t%s\\t%s\\n' \"$f\" \"$(readlink \"$f\")\"; fi; done\n")
+
+
 def plan_transfer(files: list[tuple[Path, str]], remote_sums: dict[str, str]) -> list[tuple[Path, str]]:
-    """The files HOST does not already hold byte for byte. A symlink is always sent:
-    it is a few bytes, and `sha256sum` would hash its target, not the link."""
-    return [(p, rel) for p, rel in files
-            if p.is_symlink() or not p.is_file() or remote_sums.get(rel) != _sha256(p)]
+    """The files HOST does not already hold: a file whose sha256 differs, a symlink whose
+    target text differs, anything absent."""
+    todo = []
+    for p, rel in files:
+        have = remote_sums.get(rel)
+        if p.is_symlink():
+            if have != "link:" + os.readlink(p):
+                todo.append((p, rel))
+        elif not p.is_file() or have != _sha256(p):
+            todo.append((p, rel))
+    return todo
 
 
 def remote_args(args, argv: list[str]) -> list[str]:
@@ -425,15 +457,8 @@ def on_ssh_argv(args, cmd: str) -> list[str]:
 
 
 def remote_sums(host: str, rels: list[str]) -> dict[str, str]:
-    quoted = " ".join(shlex.quote(r) for r in rels)
-    p = run(["ssh", host, f"cd {SHIP_DIR} 2>/dev/null && sha256sum -- {quoted} 2>/dev/null"],
-            capture=True, check=False)
-    sums = {}
-    for line in (p.stdout or "").splitlines():
-        m = re.match(r"^([0-9a-f]{64})  (.+)$", line)
-        if m:
-            sums[m.group(2)] = m.group(1)
-    return sums
+    p = run(["ssh", host, sums_probe(SHIP_DIR, rels)], capture=True, check=False)
+    return parse_sums(p.stdout)
 
 
 def send_files(host: str, todo: list[tuple[Path, str]]) -> None:
@@ -554,7 +579,7 @@ want=$(cat bin/sandbox-connect-proxy scripts/sandbox/Containerfile scripts/sandb
 have=$(podman image inspect {SANDBOX_IMAGE} --format '{{{{index .Labels "harness.kit-sha256"}}}}' 2>/dev/null || true)
 if [ "$want" = "$have" ]; then echo "build: skipped (the image was built from this kit)"; exit 0; fi
 if ! HARNESS_SANDBOX_PROXY_BIN="$PWD/bin/sandbox-connect-proxy" scripts/sandbox/build.sh \
-     --label "harness.kit-sha256=$want" > /tmp/sandbox-build.log 2>&1; then
+     --label "harness.kit-sha256=$want" < /dev/null > /tmp/sandbox-build.log 2>&1; then
   tail -20 /tmp/sandbox-build.log
   echo "build: FAILED"
   exit 1
@@ -565,11 +590,15 @@ echo "build: done ({SANDBOX_IMAGE})"
 
 def sandbox_smoke_script() -> str:
     """Agent-user script: a bash task in the sandbox must run as a non-root user, write
-    its worktree, and be refused a public name (the allow-list is empty by default)."""
+    its worktree, and be refused a public name (the allow-list is empty by default).
+
+    The wrapper gets `< /dev/null`: guest_sh feeds this script to `bash -s` on stdin, and a
+    child that reads stdin eats the rest of it, so the checks below would never run and the
+    step would exit 0 having verified nothing (seen live)."""
     return f"""set -u
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; cd "$d"
 git init -q && git -c user.email=smoke@example.invalid -c user.name=smoke commit -q --allow-empty -m init
-out=$({GUEST_KIT}/scripts/sandbox/bash-in-podman.sh --omit-harness-cli -c 'id -u; touch smoke-file && echo wrote; curl -sS -m5 -o /dev/null -w "net=%{{http_code}}\\n" https://example.com 2>&1 | tail -1' 2>&1)
+out=$({GUEST_KIT}/scripts/sandbox/bash-in-podman.sh --omit-harness-cli -c 'id -u; touch smoke-file && echo wrote; curl -sS -m5 -o /dev/null -w "net=%{{http_code}}\\n" https://example.com 2>&1 | tail -1' < /dev/null 2>&1)
 echo "$out" | sed 's/^/  smoke: /'
 uid=$(echo "$out" | grep -E '^[0-9]+$' | head -1)
 ok=1
@@ -581,16 +610,9 @@ echo "$out" | grep -q 'net=000' || {{ echo "smoke: FAILED - a public name was re
 
 
 def guest_sums(args, dest: str, rels: list[str]) -> dict[str, str]:
-    """sha256 of files already under `dest` in the guest, by path relative to it."""
-    quoted = " ".join(shlex.quote(r) for r in rels)
-    p = guest_sh(args, f"cd {dest} 2>/dev/null && sha256sum -- {quoted} 2>/dev/null || true",
-                 capture=True, check=False)
-    sums = {}
-    for line in (p.stdout or "").splitlines():
-        m = re.match(r"^([0-9a-f]{64})  (.+)$", line)
-        if m:
-            sums[m.group(2)] = m.group(1)
-    return sums
+    """What is already under `dest` in the guest, by path relative to it (see parse_sums)."""
+    p = guest_sh(args, sums_probe(dest, rels), capture=True, check=False)
+    return parse_sums(p.stdout)
 
 
 def guest_tar(args, dest: str, todo: list[tuple[Path, str]]) -> None:
