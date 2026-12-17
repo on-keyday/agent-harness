@@ -110,9 +110,13 @@ alias from `~/.ssh/config`.
 
 ## 5. LAN isolation: `up --block-lan`
 
-A guest-side `nftables` output hook, written by cloud-init at creation (the
-package list gains `nftables`) and enabled as the distribution's own
-`nftables.service`, loading `/etc/nftables.conf`:
+A guest-side `nftables` output hook. cloud-init installs the package at
+creation (the package list gains `nftables`); the script writes the rules and
+enables the distribution's own `nftables.service` (which loads
+`/etc/nftables.conf`) right after the first boot, through the admin account —
+the gateway and resolvers it must name are known only inside the running guest.
+The guest is open only between cloud-init and that step, while nothing of ours
+runs in it. The rules:
 
 - accept loopback and `ct state established,related` (so replies to the ssh
   forward and to a server that dials in still pass);
