@@ -362,10 +362,9 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	}
 	fmt.Fprintf(&sb, "binding:       %s\n", binding)
 	// How it is connected, at every width (the table shows it from 120 cells).
-	switch r.Link {
-	case protocol.RunnerLink_Via:
-		fmt.Fprintf(&sb, "link:          %s (relay %s)\n", cli.RunnerLinkStr(r), r.LinkVia.Hex())
-	default:
+	if relay, ok := cli.RunnerRelay(r); ok {
+		fmt.Fprintf(&sb, "link:          %s (relay %s)\n", cli.RunnerLinkStr(r), relay.Hex())
+	} else {
 		fmt.Fprintf(&sb, "link:          %s\n", cli.RunnerLinkStr(r))
 	}
 	if len(r.LinkTarget) > 0 {

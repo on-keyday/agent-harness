@@ -34,6 +34,8 @@ type RunnerDialRow struct {
 	AddedAt     time.Time
 	AddedBy     string
 	DuplicateOf uint32
+	// ViaRecord is the record whose runner relays for this one; 0 for a direct record.
+	ViaRecord uint32
 }
 
 // RunnerKickResult is what a kick answered about.
@@ -81,11 +83,31 @@ func runnerLinkRecordJSON(r protocol.RunnerInfo) string {
 	return FormatDialID(r.LinkRecord)
 }
 
-func runnerLinkViaJSON(r protocol.RunnerInfo) string {
-	if r.Link != protocol.RunnerLink_Via {
-		return ""
+// RunnerRelay is the identity of the runner this one is reached through, and whether it has
+// one: a one-shot `--via` runner (link=via) and a record's runner behind another record's
+// (link=dial:<record>) both do; a direct one does not.
+func RunnerRelay(r protocol.RunnerInfo) (protocol.RunnerID, bool) {
+	var zero protocol.RunnerID
+	return r.LinkVia, r.LinkVia != zero
+}
+
+// RunnerLinkRelaySuffix is the "  relay=<8 hex>" a runner row carries after link= when the
+// runner is reached through another runner but its link does not already say so (link=via:
+// names it): a dial record's runner behind another record's.
+func RunnerLinkRelaySuffix(r protocol.RunnerInfo) string {
+	if relay, ok := RunnerRelay(r); ok && r.Link != protocol.RunnerLink_Via {
+		return "  relay=" + shortRunner(relay)
 	}
-	return r.LinkVia.Hex()
+	return ""
+}
+
+// RunnerLinkViaHex is the relay's full identity in hex, "" when the runner has none: what
+// `ls --json` calls link_via and the WebUI snapshot linkVia.
+func RunnerLinkViaHex(r protocol.RunnerInfo) string {
+	if relay, ok := RunnerRelay(r); ok {
+		return relay.Hex()
+	}
+	return ""
 }
 
 func RunnerDialAddWith(ctx context.Context, c taskControlClient, candidates []string, keyPrefix, label string) (protocol.RunnerDialStatus, uint32, error) {
@@ -146,6 +168,7 @@ func RunnerDialListWith(ctx context.Context, c *Client) ([]RunnerDialRow, error)
 			ID: r.Id, Label: string(r.Label), Key: append(ed25519.PublicKey(nil), r.Key[:]...),
 			State: r.DialState, Runner: r.Runner, Answered: -1, LastError: string(r.LastError),
 			AddedAt: time.UnixMilli(int64(r.AddedAtUnixMs)).UTC(), AddedBy: string(r.AddedBy), DuplicateOf: r.DuplicateOf,
+			ViaRecord: r.ViaRecord,
 		}
 		for _, c := range r.Candidates {
 			row.Candidates = append(row.Candidates, string(c.Text))
@@ -307,6 +330,9 @@ func FormatRunnerDialList(rows []RunnerDialRow) string {
 		if r.State == protocol.RunnerDialState_Duplicate {
 			fmt.Fprintf(&sb, " duplicate_of=%s", FormatDialID(r.DuplicateOf))
 		}
+		if r.ViaRecord != 0 {
+			fmt.Fprintf(&sb, " via_record=%s", FormatDialID(r.ViaRecord))
+		}
 		// Kept until the record connects, so a dialing or duplicate row still
 		// says why the previous attempt failed. A wait always has a reason.
 		if r.State == protocol.RunnerDialState_Waiting || r.LastError != "" {
@@ -332,6 +358,7 @@ type runnerDialJSON struct {
 	AddedAt     string   `json:"added_at"`
 	AddedBy     string   `json:"added_by"`
 	DuplicateOf string   `json:"duplicate_of"` // "" unless duplicate
+	ViaRecord   string   `json:"via_record"`   // "" for a direct record
 }
 
 // FormatRunnerDialListJSON renders `runner dial ls --json`: JSON Lines, every
@@ -351,6 +378,9 @@ func FormatRunnerDialListJSON(rows []RunnerDialRow) string {
 		}
 		if r.DuplicateOf != 0 {
 			j.DuplicateOf = FormatDialID(r.DuplicateOf)
+		}
+		if r.ViaRecord != 0 {
+			j.ViaRecord = FormatDialID(r.ViaRecord)
 		}
 		b, _ := json.Marshal(j)
 		sb.Write(b)

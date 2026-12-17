@@ -225,5 +225,7 @@ function runnerDialRowModel(d, keys) {
     stateKind,
     candidates: ((d && d.candidates) || []).map((c) => String(c)),
     lastError: (d && d.lastError) || "",
+    // The record whose runner relays for this one ("" for a direct record).
+    viaRecord: (d && d.viaRecord) || "",
   };
 }

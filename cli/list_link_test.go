@@ -102,3 +102,55 @@ func TestListRunnerRowShowsLinkTarget(t *testing.T) {
 		t.Errorf("plain runner link_target = %v (present %v), want an empty string, not absent", v, ok)
 	}
 }
+
+// A runner a dial record reached through another record's runner reads link=dial:<record>
+// and names the relay; a one-shot via runner still reads link=via:<relay>, once.
+func TestListRunnerShowsTheRelayOfARelayedRecordRunner(t *testing.T) {
+	relayed := linkedRunner(protocol.RunnerLink_DialRecord, 0x3fa9c012)
+	relayed.LinkVia.Id[0] = 0xab
+	oneShot := linkedRunner(protocol.RunnerLink_Via, 0)
+	oneShot.LinkVia.Id[0] = 0xcd
+	direct := linkedRunner(protocol.RunnerLink_DialRecord, 0x00000007)
+	lr := &protocol.ListResultBody{Runners: []protocol.RunnerInfo{relayed, oneShot, direct}}
+	for name, render := range map[string]func(*strings.Builder){
+		"list": func(o *strings.Builder) { renderList(lr, listWanted{}, o) },
+		"tree": func(o *strings.Builder) { renderListTree(lr, listWanted{}, o) },
+	} {
+		var out strings.Builder
+		render(&out)
+		var relayedRow, oneShotRow, directRow string
+		for _, l := range strings.Split(out.String(), "\n") {
+			switch {
+			case strings.Contains(l, "link=dial:3fa9c012"):
+				relayedRow = l
+			case strings.Contains(l, "link=via:"):
+				oneShotRow = l
+			case strings.Contains(l, "link=dial:00000007"):
+				directRow = l
+			}
+		}
+		if !strings.Contains(relayedRow, "relay=ab000000") {
+			t.Errorf("%s: relayed record runner does not name its relay: %q", name, relayedRow)
+		}
+		if strings.Contains(oneShotRow, "relay=") || !strings.Contains(oneShotRow, "link=via:cd000000") {
+			t.Errorf("%s: a one-shot via row changed: %q", name, oneShotRow)
+		}
+		if strings.Contains(directRow, "relay=") {
+			t.Errorf("%s: a direct record runner shows a relay: %q", name, directRow)
+		}
+	}
+	var js strings.Builder
+	renderListJSON(lr, listWanted{}, &js)
+	var doc struct {
+		Runners []map[string]any `json:"runners"`
+	}
+	if err := json.Unmarshal([]byte(js.String()), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := doc.Runners[0]["link_via"].(string); !strings.HasPrefix(v, "ab") || len(v) != 32 || doc.Runners[0]["link_record"] != "3fa9c012" {
+		t.Errorf("relayed record runner json: %v", doc.Runners[0])
+	}
+	if doc.Runners[2]["link_via"] != "" {
+		t.Errorf("direct record runner json: %v", doc.Runners[2])
+	}
+}

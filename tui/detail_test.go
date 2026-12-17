@@ -176,3 +176,22 @@ func TestFormatTaskDetailActionOverlap(t *testing.T) {
 		t.Fatalf("a grant with no overlap warns:\n%s", got)
 	}
 }
+
+// The runner detail names the relay of any runner that has one, not only a one-shot via
+// link: a dial record's runner behind another record's runner has link dial:<record>.
+func TestFormatRunnerDetailNamesTheRelayOfARelayedRecordRunner(t *testing.T) {
+	r := protocol.RunnerInfo{Link: protocol.RunnerLink_DialRecord, LinkRecord: 0x3fa9c012}
+	r.LinkVia.Id[0] = 0xab
+	if got := formatRunnerDetail(r); !strings.Contains(got, "link:          dial:3fa9c012 (relay ab000000") {
+		t.Errorf("relayed record runner:\n%s", got)
+	}
+	direct := protocol.RunnerInfo{Link: protocol.RunnerLink_DialRecord, LinkRecord: 7}
+	if got := formatRunnerDetail(direct); strings.Contains(got, "relay") {
+		t.Errorf("direct record runner names a relay:\n%s", got)
+	}
+	one := protocol.RunnerInfo{Link: protocol.RunnerLink_Via}
+	one.LinkVia.Id[0] = 0xcd
+	if got := formatRunnerDetail(one); !strings.Contains(got, "(relay cd000000") {
+		t.Errorf("one-shot via runner lost its relay:\n%s", got)
+	}
+}

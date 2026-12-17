@@ -311,6 +311,10 @@ function runnerRowModel(r) {
     // The dial-record URL a named cid (@<hex>) stands for, as `ls` prints
     // target=; "" when the runner has none.
     target: r.linkTarget || "",
+    // The runner this one is reached through, as `ls` prints relay= (8 hex): a dial
+    // record's runner behind another record's. A one-shot via runner says so in link
+    // (via:<id>) and the bridge leaves linkVia empty for a direct one.
+    relay: r.linkVia && r.link && !r.link.startsWith("via:") ? r.linkVia.slice(0, 8) : "",
     // Why the runner's last reread of its roots file failed; "" when it read
     // well (roots-reload spec R4). Its roots above are then the ones in use.
     rootsFileError: r.rootsFileError || "",

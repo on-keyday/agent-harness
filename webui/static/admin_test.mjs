@@ -204,6 +204,7 @@ test("runnerDialRowModel resolves key label from enrolled keys and maps state ki
     stateKind: "ok",
     candidates: ["ws:a:7001", "ws:b:7001"],
     lastError: "",
+    viaRecord: "",
   });
 
   const waiting = page.runnerDialRowModel({
@@ -226,4 +227,13 @@ test("runnerDialRowModel resolves key label from enrolled keys and maps state ki
   }, keys);
   assert.equal(dup.keyDisplay, "deadbeef00000000");
   assert.equal(dup.stateKind, "muted");
+
+  // A record that reaches its runner through another record names that record; a direct one
+  // names none.
+  const relayed = page.runnerDialRowModel({
+    id: "0000000b", keyPrefix: "5555666677778888", state: "waiting", viaRecord: "0000000a",
+    lastError: "waiting for relay record 0000000a", candidates: ["ws:c:7001-*"],
+  }, keys);
+  assert.equal(relayed.viaRecord, "0000000a");
+  assert.equal(dup.viaRecord, "");
 });

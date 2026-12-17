@@ -887,8 +887,17 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     load: "8/8", full: true,
     agents: ["claude", "codex"], skills: true, roots: ["/a", "/b"],
     id: "01234567", cid: "ws:h:1-2", key: "gmk", link: "dial:3fa9c012",
-    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "",
+    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", relay: "",
   });
+});
+
+// A runner a dial record reached through another record's runner names that relay on its row
+// (the 8 hex ls prints as relay=); a direct runner, or the bridge's empty linkVia, names none.
+test("a runner row names the relay of a relayed record's runner", () => {
+  const base = { status: "Idle", tasks: 0, maxTasks: 1, link: "dial:3fa9c012" };
+  eq(page.runnerRowModel({ ...base, linkVia: "ab000000000000000000000000000000" }).relay, "ab000000");
+  eq(page.runnerRowModel({ ...base, linkVia: "" }).relay, "");
+  eq(page.runnerRowModel(base).relay, "");
 });
 
 // Roots-reload spec R4: a runner whose last reread of its roots file failed

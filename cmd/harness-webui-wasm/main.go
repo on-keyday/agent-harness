@@ -1969,7 +1969,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"link":       cli.RunnerLinkStr(r),
 					"linkKind":   r.Link.String(),
 					"linkRecord": float64(r.LinkRecord),
-					"linkVia":    r.LinkVia.Hex(),
+					"linkVia":    cli.RunnerLinkViaHex(r),
 					// linkTarget: the dial-record URL a named cid stands for.
 					"linkTarget": string(r.LinkTarget),
 				})

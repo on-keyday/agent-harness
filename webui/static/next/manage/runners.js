@@ -82,7 +82,7 @@ function RunnerCard({ r, tasks, onLog }) {
       <dt>build</dt><dd><code>${m.revDetail}</code></dd>
       <dt>key</dt><dd>${m.key}</dd>
       <dt>binding</dt><dd>${m.binding}</dd>
-      <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}</dd>
+      <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}</dd>
       <dt>cid</dt><dd><code>${m.cid}</code></dd>
     </dl>
     ${runnerTasks(tasks, r.id).map((t) => html`<button key=${t.id} type="button" class="manage-link" onClick=${() => invoke("navigate", "task", t.id)}>
@@ -128,6 +128,7 @@ function DialCard({ d, keys, onChanged }) {
   return html`<${Card} title=${m.label || m.id} badges=${[html`<${Badge} key="s" tone=${tone}>● ${m.state}<//>`, ...(m.label ? [html`<code key="i">${m.id}</code>`] : [])]}
       actions=${[html`<${Button} key="r" size="sm" variant="danger" onClick=${remove}>✕ Remove<//>`]}>
     <p class="manage-note">Key: <code title=${m.keyPrefix}>${m.keyDisplay}</code></p>
+    ${m.viaRecord ? html`<p class="manage-note">Via record: <code>${m.viaRecord}</code></p>` : null}
     ${m.candidates.length ? html`<p class="manage-note">Candidates: ${m.candidates.map((c) => html`<code key=${c}>${c} </code>`)}</p>` : null}
     ${m.lastError ? html`<p class="manage-warn">${m.lastError}</p>` : null}
   <//>`;

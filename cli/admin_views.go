@@ -214,14 +214,20 @@ type RunnerDialView struct {
 	State      string   `json:"state"`
 	LastError  string   `json:"lastError"`
 	Candidates []string `json:"candidates"`
+	// ViaRecord is the 8-hex id of the record whose runner relays for this one, "" when direct.
+	ViaRecord string `json:"viaRecord"`
 }
 
 // RunnerDialViews is `runner dial ls` as screens show it.
 func RunnerDialViews(rows []RunnerDialRow) []RunnerDialView {
 	out := make([]RunnerDialView, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, RunnerDialView{ID: FormatDialID(r.ID), Label: r.Label, KeyPrefix: KeyPrefix16(r.Key),
-			State: EnumWireName(r.State.String()), LastError: r.LastError, Candidates: append([]string{}, r.Candidates...)})
+		v := RunnerDialView{ID: FormatDialID(r.ID), Label: r.Label, KeyPrefix: KeyPrefix16(r.Key),
+			State: EnumWireName(r.State.String()), LastError: r.LastError, Candidates: append([]string{}, r.Candidates...)}
+		if r.ViaRecord != 0 {
+			v.ViaRecord = FormatDialID(r.ViaRecord)
+		}
+		out = append(out, v)
 	}
 	return out
 }

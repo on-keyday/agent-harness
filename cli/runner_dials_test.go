@@ -2,6 +2,7 @@ package cli
 
 import (
 	"crypto/ed25519"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -184,5 +185,40 @@ func TestFormatRunnerDialAddShowsStoredURL(t *testing.T) {
 	s, _ = FormatRunnerDialAdd(protocol.RunnerDialStatus_InvalidCandidates, 0, nil)
 	if !strings.Contains(s, "ws(s)://host[:port]/path") {
 		t.Fatalf("invalid_candidates text does not name the URL form: %q", s)
+	}
+}
+
+func TestFormatRunnerDialListShowsTheRelayRecord(t *testing.T) {
+	key := ed25519.PublicKey(make([]byte, 32))
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	rows := []RunnerDialRow{
+		{ID: 0x0000000b, Key: key, Candidates: []string{"ws:192.0.2.5:7541-*"}, ViaRecord: 0x0000000a,
+			State: protocol.RunnerDialState_Waiting, Answered: -1, NextAttempt: at.Add(time.Second),
+			LastError: "waiting for relay record 0000000a", AddedAt: at, AddedBy: "operator"},
+		{ID: 0x0000000a, Key: key, Candidates: []string{"ws:192.0.2.4:7541-*"},
+			State: protocol.RunnerDialState_Connected, Runner: dialTestRunnerID(0x11), Answered: 0, AddedAt: at, AddedBy: "operator"},
+	}
+	out := FormatRunnerDialList(rows)
+	lines := strings.Split(out, "\n")
+	if !strings.Contains(lines[0], " via_record=0000000a") || !strings.Contains(lines[0], `err="waiting for relay record 0000000a"`) {
+		t.Errorf("a relayed record's row: %q", lines[0])
+	}
+	if strings.Contains(lines[2], "via_record=") {
+		t.Errorf("a direct record's row names a relay record: %q", lines[2])
+	}
+	var js []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(FormatRunnerDialListJSON(rows)), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatal(err)
+		}
+		js = append(js, m)
+	}
+	if js[0]["via_record"] != "0000000a" || js[1]["via_record"] != "" {
+		t.Errorf("json via_record: %v / %v", js[0]["via_record"], js[1]["via_record"])
+	}
+	v := RunnerDialViews(rows)
+	if v[0].ViaRecord != "0000000a" || v[1].ViaRecord != "" {
+		t.Errorf("views: %+v", v)
 	}
 }
