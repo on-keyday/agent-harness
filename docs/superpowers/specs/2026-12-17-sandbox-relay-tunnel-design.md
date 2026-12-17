@@ -79,7 +79,7 @@ Anti-goals — each would make the change a failure even if it "works"
 ```
 operator's machine                                guest
   relay (systemd user unit) -- unix sock H          unix sock G  <-- bind-mounted by the wrapper
-  tunnel (systemd user unit) ssh -N -J HOST -R G:H ----------------> into the container's
+  tunnel (systemd user unit) ssh -N -R G:H via HOST ---------------> into the container's
                                                                       proxy, as today
 ```
 
@@ -92,9 +92,14 @@ operator's machine                                guest
   the unit creates. `Restart=always`. The relay also answers `GET /__relay/health`
   itself with 200, before its injector, without contacting the provider or using the
   token: that is what "the relay answers" means below.
-- `kvm-runner-tunnel-<guest>.service` (user unit): `ssh -N -T -J HOST -p PORT -i
-  <relay key> -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o
+- `kvm-runner-tunnel-<guest>.service` (user unit): `ssh -N -T -p PORT -i
+  <relay key> -o ProxyCommand='ssh -i <relay key> ... -W %h:%p HOST' -o
+  ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o
   ServerAliveCountMax=3 -R G:H <guest user>@127.0.0.1`. `Restart=always`, short delay.
+  The hop to HOST is an explicit `ProxyCommand` and not `-J`: measured 2026-12-18
+  (`ssh -vv -J`, OpenSSH 10.x) `-J` builds its own `ssh -l <user> -W ... <host>` and passes
+  on none of `-i` / `-o`, so the dedicated key would never have reached the first hop
+  (decision 17).
   The key is a dedicated one made for this; the guest key is not used. The unit has
   no ssh-agent (nothing is there to ask), so the key is a file, and the host keys of
   HOST and the guest are checked against a known_hosts of its own with a
@@ -113,10 +118,10 @@ operator's machine                                guest
   (sshd(8): the command supplied by the user is ignored). **`restrict` alone does not stop
   a command** (found 2026-12-18 in sshd(8): it disables forwarding, PTY and `~/.ssh/rc`
   only), so the forced command is what makes "this key cannot run anything" true. It is
-  also in HOST's `authorized_keys` for the `-J` hop, as
+  also in HOST's `authorized_keys` for the hop through HOST, as
   `restrict,port-forwarding,command="false",permitopen="127.0.0.1:<the guest's ssh port>"`:
-  that one destination and nothing else. (The builder measures that `ssh -N -R` and `-J`
-  still work with the forced command, and that a command run with this key is refused.
+  that one destination and nothing else. (The builder measures that `ssh -N -R` and the
+  `-W` hop still work with the forced command, and that a command run with this key is refused.
   Whether
   `permitlisten` can pin it to `G` for a unix socket is **not measured**; the builder
   measures it and uses it only if it works.)
@@ -251,8 +256,8 @@ without code: a stand-in TCP server on the operator's machine in place of the re
   `G`, takes the two variables from the `.env` file, and **refuses** (exit 2, no
   container) when `G` is missing or does not answer; a negative control removes the
   refusal and the test fails.
-- `test_kvm_runner.py`: the unit text and ssh argv (`-N -T -J -R`, the key, the
-  options), the `authorized_keys` lines (exactly `restrict,port-forwarding,command="false"`, and with
+- `test_kvm_runner.py`: the unit text and ssh argv (`-N -T -R`, the key, the
+  `ProxyCommand` hop with the same key, the options), the `authorized_keys` lines (exactly `restrict,port-forwarding,command="false"`, and with
   `permitopen` on HOST), the
   sshd drop-in, `relay down` removing what `up` added, nothing in any generated
   text or argv carrying a token or the login file's contents.
@@ -286,9 +291,12 @@ Unit and key file names and directories; the exact socket paths `H` and `G`; whe
 | 8 | A per-container link re-dials `G` per connection, instead of mounting `G` | author, after the builder check: a file mount pins the inode and a re-made tunnel leaves a running container with a dead socket |
 | 9 | The relay answers `/__relay/health` itself | author: a connect to `G` succeeds whenever sshd's listener exists, with the relay behind it dead |
 | 10 | One dedicated key authorizes both hops, each line restricted (`permitopen` to the guest's port on HOST) | author |
-| 11 | `relay up` adds a restricted line to HOST's `authorized_keys`; `relay down` removes it | **operator to confirm** (a change to the operator's account on HOST) |
+| 11 | `relay up` adds a restricted line to HOST's `authorized_keys`; `relay down` removes it | operator, 2026-12-18 (a change to the operator's account on HOST) |
 | 12 | The tunnel unit has no ssh-agent; `--ssh-agent` serves only the one-time guest steps | author |
 | 13 | `.claude.json` is not seeded in the guest (it carries the account's email and id) | author; the live check notes whether an interactive session needs it |
 | 14 | Start with A (ssh); keep the carrier a replaceable layer (§4 "The seam"); try B afterwards, by the experiment in §6 | operator, 2026-12-18 |
 | 15 | `relay-link --to` is spelled `unix:<path>` so that a `tcp:` target can be added without touching the wrapper | author |
 | 16 | The key's lines carry a forced command (`command="false"`) as well as `restrict`: `restrict` does not stop a command, and the anti-goal is a key that can run one. Corrects an earlier line of this design that said it did | author, found 2026-12-18 while explaining the line to the operator (sshd(8)) |
+| 17 | The hop to HOST is an explicit `ProxyCommand` carrying the relay key, not `-J`. Reverses this design's earlier `-J`: measured that `-J` passes none of `-i` / `-o` to its own hop, so decision 10's one-key-two-hops would not have worked | author, found 2026-12-18 while writing `relay up` (`ssh -vv -J`: "Setting implicit ProxyCommand from ProxyJump: ssh -l <user> -vv -W ... <host>") |
+| 18 | `relay` needs `--on HOST`: the login is on this machine and the guest is on HOST. Run on the machine that holds both, it refuses with that sentence | author (a local mode has no hop and no HOST line to edit; not asked for) |
+| 19 | The guest half writes the key line, `.env` and setting into the AGENT's home (the tunnel logs in as it and the wrapper runs as it), through `sudo -u` when the admin account is another one (`--no-agent-sudo`); the sshd drop-in is root's | author |

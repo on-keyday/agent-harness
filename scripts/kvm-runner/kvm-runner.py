@@ -2066,13 +2066,22 @@ def tunnel_ssh_argv(*, host: str, port: int, relay_key: str, known_hosts: str, a
     (the unit has no agent to ask); the host keys of HOST and the guest are checked against a
     known_hosts of the tunnel's own, under an alias per guest because two guests behind
     different HOSTs can both be 127.0.0.1:<port>. accept-new records a first key and refuses a
-    changed one: a unit cannot answer the first-use prompt."""
-    return ["ssh", "-N", "-T", "-J", _plain("host", host), "-p", str(int(port)),
-            "-i", _plain("relay key", relay_key),
+    changed one: a unit cannot answer the first-use prompt.
+
+    The hop to HOST is an explicit ProxyCommand and not `-J`: measured 2026-12-18 (OpenSSH
+    10.x, `ssh -vv -J`), -J builds its own `ssh -l <user> -W ... <host>` and passes on none of
+    -i / -o, so the dedicated key would never reach the first hop."""
+    key = _plain("relay key", relay_key)
+    kh = _plain("known_hosts", known_hosts)
+    hop = shlex.join(["ssh", "-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+                      "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={kh}",
+                      "-o", "ServerAliveInterval=15", "-W", "%h:%p", _plain("host", host)])
+    return ["ssh", "-N", "-T", "-p", str(int(port)), "-i", key,
+            "-o", f"ProxyCommand={hop}",
             "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3", "-o", "IdentitiesOnly=yes",
             "-o", "StrictHostKeyChecking=accept-new",
-            "-o", f"UserKnownHostsFile={_plain('known_hosts', known_hosts)}",
+            "-o", f"UserKnownHostsFile={kh}",
             "-o", f"HostKeyAlias={_plain('alias', alias)}",
             "-R", f"{_abs_path('guest socket', guest_sock)}:{_abs_path('home socket', home_sock)}",
             f"{_plain('guest user', guest_user)}@127.0.0.1"]
@@ -2126,6 +2135,28 @@ def relay_env_text(text: str) -> str:
     return "".join(l.strip() + "\n" for l in lines)
 
 
+# Shell helpers shared by the guest script and the HOST script: line editing that keeps a file's
+# inode and mode, deletes it when nothing is left, and never touches a line it did not add.
+_SH_LINE_HELPERS = (
+    # drop_exact FILE LINE: delete the lines that are exactly LINE, in place, and delete the file
+    # when nothing is left of it.
+    'drop_exact() {\n'
+    '  [ -f "$1" ] && grep -qxF -- "$2" "$1" || return 0\n'
+    '  t=$(mktemp); { grep -vxF -- "$2" "$1" || true; } > "$t"; cat "$t" > "$1"; rm -f "$t"\n'
+    '  [ -s "$1" ] || rm -f "$1"\n'
+    '}\n'
+    # drop_prefix FILE PREFIX: delete the lines that start with PREFIX (a plain name here).
+    'drop_prefix() {\n'
+    '  [ -f "$1" ] || return 0\n'
+    '  t=$(mktemp); { grep -v -- "^$2" "$1" || true; } > "$t"; cat "$t" > "$1"; rm -f "$t"\n'
+    '}\n'
+    # append_line FILE LINE: add LINE as a line of its own, even to a file with no final newline.
+    'append_line() {\n'
+    '  { [ ! -s "$1" ] || [ -z "$(tail -c1 "$1")" ]; } || echo >> "$1"\n'
+    "  printf '%s\\n' \"$2\" >> \"$1\"\n"
+    '}\n')
+
+
 def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: str = "",
                        agent_user: str = "") -> str:
     """The guest half of `relay up|down`, run in the guest by the internal `relay-guest`
@@ -2151,35 +2182,23 @@ def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: 
         'AK=$HOME/.ssh/authorized_keys\n'
         'CONF=$HOME/.config/harness/sandbox.conf\n'
         'ENVF=$HOME/.config/harness/relay-claude.env\n'
-        # drop_exact FILE LINE: delete the lines that are exactly LINE, in place (the file keeps
-        # its inode and mode), and delete the file when nothing is left of it.
-        'drop_exact() {\n'
-        '  [ -f "$1" ] && grep -qxF -- "$2" "$1" || return 0\n'
-        '  t=$(mktemp); { grep -vxF -- "$2" "$1" || true; } > "$t"; cat "$t" > "$1"; rm -f "$t"\n'
-        '  [ -s "$1" ] || rm -f "$1"\n'
-        '}\n'
-        # drop_prefix FILE PREFIX: delete the lines that start with PREFIX (a plain name here).
-        'drop_prefix() {\n'
-        '  [ -f "$1" ] || return 0\n'
-        '  t=$(mktemp); { grep -v -- "^$2" "$1" || true; } > "$t"; cat "$t" > "$1"; rm -f "$t"\n'
-        '}\n')
+        + _SH_LINE_HELPERS)
     if action == "install":
         user_body = (
             f"ENV_TEXT={q(relay_env_text(env_text))}\n"
             '[ -d "$HOME/.ssh" ] || { mkdir "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; }\n'
             '[ -e "$AK" ] || { : > "$AK"; chmod 600 "$AK"; }\n'
-            'if ! grep -qxF -- "$LINE" "$AK"; then\n'
-            '  { [ ! -s "$AK" ] || [ -z "$(tail -c1 "$AK")" ]; } || echo >> "$AK"\n'
-            '  printf \'%s\\n\' "$LINE" >> "$AK"\n'
-            'fi\n'
+            'grep -qxF -- "$LINE" "$AK" || append_line "$AK" "$LINE"\n'
             'mkdir -p "$HOME/.config/harness"\n'
             '( umask 077; printf %s "$ENV_TEXT" > "$ENVF" ); chmod 600 "$ENVF"\n'
             '[ -f "$CONF" ] || : > "$CONF"\n'
             'if ! grep -qxF -- "$SETTING" "$CONF"; then\n'
             f'  drop_prefix "$CONF" {RELAY_SETTING}=\n'
-            '  { [ ! -s "$CONF" ] || [ -z "$(tail -c1 "$CONF")" ]; } || echo >> "$CONF"\n'
-            '  printf \'%s\\n\' "$SETTING" >> "$CONF"\n'
-            'fi\n')
+            '  append_line "$CONF" "$SETTING"\n'
+            'fi\n'
+            # sshd creates the socket but not the directory it lives in.
+            'SOCKP=${SETTING#*=}; case "$SOCKP" in "~/"*) SOCKP=$HOME/${SOCKP#\\~/} ;; esac\n'
+            'mkdir -p "$(dirname "$SOCKP")"\n')
         root_part = (
             'if [ ! -f "$DROPIN" ] || [ "$(cat "$DROPIN")" != "$(printf %s "$DROPIN_TEXT")" ]; then\n'
             '  printf %s "$DROPIN_TEXT" | $SUDO tee "$DROPIN" > /dev/null\n'
@@ -2205,13 +2224,276 @@ def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: 
         + root_part)
 
 
+def relay_host_script(action: str, *, pub: str, tag: str, guest_port: int) -> str:
+    """HOST's half: the one line (restricted, pinned to the guest's ssh port) in the operator's
+    account's authorized_keys. Idempotent; `remove` deletes exactly the line `install` added,
+    and the file too when nothing is left of it, so up then down leaves HOST as it was."""
+    if action not in ("install", "remove"):
+        die(f"relay: unknown HOST action {action!r}")
+    head = ("set -eu\n"
+            f"LINE={shlex.quote(relay_authorized_line(pub, tag=tag, guest_port=guest_port))}\n"
+            'AK=$HOME/.ssh/authorized_keys\n' + _SH_LINE_HELPERS)
+    if action == "install":
+        return head + ('[ -d "$HOME/.ssh" ] || { mkdir "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; }\n'
+                       '[ -e "$AK" ] || { : > "$AK"; chmod 600 "$AK"; }\n'
+                       'grep -qxF -- "$LINE" "$AK" || append_line "$AK" "$LINE"\n')
+    return head + 'drop_exact "$AK" "$LINE"\n'
+
+
+def relay_probe_script(sock: str) -> str:
+    """Does the tunnel's socket in the guest lead to a relay that answers? Run as the agent
+    user, who owns the socket. 0 = a 200 from /__relay/health."""
+    if not re.fullmatch(r"(/|~/)[A-Za-z0-9_@%+=,./-]+", sock or ""):
+        die(f"relay: the guest socket {sock!r} must be absolute or ~/..., with plain characters")
+    return (f"S={shlex.quote(sock)}\n"
+            'case "$S" in "~/"*) S=$HOME/${S#\\~/} ;; esac\n'
+            'if command -v curl >/dev/null 2>&1; then\n'
+            '  exec curl -fsS --max-time 5 --unix-socket "$S" http://relay/__relay/health >/dev/null\n'
+            'fi\n'
+            "exec python3 -c 'import socket,sys\n"
+            "s=socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(sys.argv[1])\n"
+            's.sendall(b"GET /__relay/health HTTP/1.0\\r\\nHost: relay\\r\\n\\r\\n")\n'
+            's.settimeout(5); d=s.recv(64)\n'
+            "sys.exit(0 if d.startswith(b\"HTTP/1.\") and b\" 200 \" in d.split(b\"\\r\\n\")[0] else 1)' \"$S\"\n")
+
+
 def cmd_relay_guest(args) -> int:
-    """Internal (run on HOST by `relay up|down` through --on): the guest half, as the guest's
-    admin account. --env is the two plain variables as NAME=VALUE,NAME=VALUE."""
+    """Internal (run on HOST by `relay up|down|status` through --on): the guest half. install and
+    remove run as the guest's admin account; check asks as the agent. --env is the two plain
+    variables as NAME=VALUE,NAME=VALUE."""
+    if args.action == "check":
+        return guest_sh(args, relay_probe_script(args.sock), check=False).returncode
     env_text = "".join(f"{item}\n" for item in args.env.split(",") if item)
     admin_sh(args, relay_guest_script(args.action, pub=args.pub, env_text=env_text,
                                       sock=args.sock, agent_user=GUEST_USER))
     return 0
+
+
+# --- relay up | down | status: on the operator's machine --------------------------------
+RELAY_UNIT = "kvm-runner-relay.service"
+RELAY_GUEST_SOCK = f"{GUEST_HOME}/.run/relay-claude.sock"
+
+
+class RelayFx:
+    """What `relay` does to the world, in one place: --dry-run prints these instead of doing
+    them, and a test replaces them. A read-only command still runs under --dry-run."""
+
+    def __init__(self, dry: bool = False):
+        self.dry = dry
+
+    def say(self, text: str) -> None:
+        print(text, flush=True)
+
+    def run(self, argv: list[str], *, stdin: str | None = None, check: bool = True,
+            capture: bool = False, read_only: bool = False) -> subprocess.CompletedProcess:
+        if self.dry and not read_only:
+            self.say("would run: " + shlex.join(argv))
+            if stdin:
+                self.say("".join(f"    | {l}\n" for l in stdin.splitlines()).rstrip("\n"))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return run(argv, stdin=stdin, check=check, capture=capture)
+
+    def write(self, path: Path, text: str) -> bool:
+        """Write path when it differs; True if it did (or would)."""
+        if path.exists() and path.read_text() == text:
+            return False
+        if self.dry:
+            self.say(f"would write {path}:\n" + "".join(f"    | {l}\n" for l in text.splitlines()).rstrip("\n"))
+            return True
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return True
+
+    def remove(self, path: Path) -> None:
+        if not path.exists():
+            return
+        if self.dry:
+            self.say(f"would remove {path}")
+        else:
+            path.unlink()
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+
+class RelayPaths:
+    """Where each piece lives on the operator's machine, and the tunnel's socket in the guest."""
+
+    def __init__(self, args):
+        state = Path("~/.config/harness/kvm-runner").expanduser()
+        self.key = Path(args.relay_key).expanduser() if args.relay_key else state / "relay_ed25519"
+        self.known_hosts = state / "relay_known_hosts"
+        runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+        self.home_sock = runtime / "kvm-runner-relay" / "relay.sock"
+        self.lock = runtime / "kvm-runner-relay.lock"
+        self.unit_dir = Path("~/.config/systemd/user").expanduser()
+        self.relay_unit = self.unit_dir / RELAY_UNIT
+        self.tunnel_unit = self.unit_dir / f"kvm-runner-tunnel-{args.name}.service"
+        self.guest_sock = RELAY_GUEST_SOCK
+
+    @property
+    def tunnel_name(self) -> str:
+        return self.tunnel_unit.name
+
+    def other_tunnels(self) -> list[Path]:
+        return [p for p in sorted(self.unit_dir.glob("kvm-runner-tunnel-*.service")) if p != self.tunnel_unit]
+
+
+def relay_need_on(args) -> str:
+    if not args.on:
+        die("relay needs --on HOST: the login stays on THIS machine and the guest is on HOST "
+            "(run on the machine that holds both, there is no hop to make and nothing to add to HOST)")
+    return _plain("--on", args.on)
+
+
+def relay_guest_run(args, fx: RelayFx, action: str, paths: RelayPaths, *, pub: str = "",
+                    env: str = "", check: bool = True) -> subprocess.CompletedProcess:
+    """The guest half, on HOST by the ordinary --on mechanism (this script is shipped and run
+    there as `relay-guest`)."""
+    argv = [sys.executable, str(Path(__file__).resolve()), "--on", args.on, "--name", args.name,
+            "--port", str(args.port), "--ssh-key", args.ssh_key]
+    if args.ssh_agent:
+        argv.append("--ssh-agent")
+    argv += ["relay-guest", action, "--sock", paths.guest_sock]
+    if pub:
+        argv += ["--pub", pub]
+    if env:
+        argv += ["--env", env]
+    return fx.run(argv, check=check, read_only=(action == "check"))
+
+
+def relay_host_run(args, fx: RelayFx, action: str, pub: str) -> None:
+    """HOST's half, through the operator's usual ssh to HOST (a change to their account there)."""
+    fx.run(["ssh", relay_need_on(args), "sh", "-s"],
+           stdin=relay_host_script(action, pub=pub, tag=args.name, guest_port=args.port))
+
+
+def relay_ensure_key(fx: RelayFx, paths: RelayPaths) -> str:
+    pub_file = Path(str(paths.key) + ".pub")
+    if not paths.key.exists():
+        if not fx.dry:
+            paths.key.parent.mkdir(parents=True, exist_ok=True)
+        fx.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "kvm-runner-relay", "-f", str(paths.key)])
+        if fx.dry:
+            # Only so the HOST and guest texts can be shown: a real run makes the key first.
+            return "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5THEKEYISMADEONAREALRUN00"
+        fx.say(f"generated {paths.key}")
+    return relay_pub(pub_file.read_text())
+
+
+def relay_login_env(fx: RelayFx, creds: Path) -> str:
+    """NAME=VALUE,NAME=VALUE of the two plain variables, from the login file on THIS machine
+    (inject_auth.py prints only those); the file's contents go nowhere else."""
+    r = fx.run([sys.executable, str(_SCRIPTS / "sandbox" / "inject_auth.py"), "claude",
+                "--credentials", str(creds)], check=False, capture=True, read_only=True)
+    if r.returncode != 0:
+        die("relay: cannot read the login's plan: " + (r.stdout or "").strip())
+    return ",".join(relay_env_text(r.stdout).splitlines())
+
+
+def relay_unit_texts(args, paths: RelayPaths, claude: str, relay_bin: str, creds: Path) -> tuple[str, str]:
+    relay = relay_unit_text(relay_bin=relay_bin, claude_bin=claude, sock=str(paths.home_sock),
+                            creds=str(creds), lock=str(paths.lock))
+    tunnel = tunnel_unit_text(name=args.name, argv=tunnel_ssh_argv(
+        host=relay_need_on(args), port=args.port, relay_key=str(paths.key),
+        known_hosts=str(paths.known_hosts), alias=f"kvm-runner-{args.name}", guest_user=GUEST_USER,
+        guest_sock=paths.guest_sock, home_sock=str(paths.home_sock)))
+    return relay, tunnel
+
+
+def relay_systemctl(fx: RelayFx, *argv: str, check: bool = True) -> subprocess.CompletedProcess:
+    return fx.run(["systemctl", "--user", *argv], check=check)
+
+
+def relay_up(args, fx: RelayFx) -> int:
+    relay_need_on(args)
+    paths = RelayPaths(args)
+    creds = Path("~/.claude/.credentials.json").expanduser()
+    if not creds.exists():
+        die(f"relay: no login at {creds}: the relay serves THIS machine's login")
+    claude = shutil.which("claude")
+    if not claude:
+        die("relay: no claude on PATH: the relay refreshes the login through it")
+    relay_bin = _bin_dir(args) / "sandbox-connect-proxy"
+    if not relay_bin.exists():
+        die(f"relay: no {relay_bin} — run `make build` in {relay_bin.parent.parent}")
+    env = relay_login_env(fx, creds)
+    pub = relay_ensure_key(fx, paths)
+    relay_host_run(args, fx, "install", pub)
+    relay_guest_run(args, fx, "install", paths, pub=pub, env=env)
+    relay_text, tunnel_text = relay_unit_texts(args, paths, str(Path(claude).resolve()),
+                                               str(relay_bin.resolve()), creds)
+    changed = {RELAY_UNIT: fx.write(paths.relay_unit, relay_text),
+               paths.tunnel_name: fx.write(paths.tunnel_unit, tunnel_text)}
+    if any(changed.values()):
+        relay_systemctl(fx, "daemon-reload")
+    for unit in (RELAY_UNIT, paths.tunnel_name):
+        relay_systemctl(fx, "enable", "--now", unit)
+        if changed[unit]:
+            relay_systemctl(fx, "restart", unit)  # enable --now does not restart a running unit
+    if fx.dry:
+        fx.say("would check that the tunnel's socket answers in the guest")
+        return 0
+    for _ in range(20):
+        if relay_guest_run(args, fx, "check", paths, check=False).returncode == 0:
+            fx.say(f"relay: {paths.guest_sock} in the guest reaches the relay")
+            return 0
+        fx.sleep(1)
+    die(f"relay: {paths.guest_sock} in the guest does not answer: `relay status`, and "
+        f"`journalctl --user -u {paths.tunnel_name}`")
+
+
+def relay_down(args, fx: RelayFx) -> int:
+    relay_need_on(args)
+    paths = RelayPaths(args)
+    failed: list[str] = []
+
+    def step(what: str, fn) -> None:
+        try:
+            fn()
+        except (subprocess.CalledProcessError, SystemExit) as exc:
+            failed.append(what)
+            print(f"relay: {what} failed ({exc}); going on", file=sys.stderr)
+
+    step("stop the tunnel", lambda: relay_systemctl(fx, "disable", "--now", paths.tunnel_name, check=False))
+    fx.remove(paths.tunnel_unit)
+    if not paths.other_tunnels():
+        step("stop the relay", lambda: relay_systemctl(fx, "disable", "--now", RELAY_UNIT, check=False))
+        fx.remove(paths.relay_unit)
+    relay_systemctl(fx, "daemon-reload", check=False)
+    if Path(str(paths.key) + ".pub").exists():
+        pub = relay_pub(Path(str(paths.key) + ".pub").read_text())
+        step("remove the guest's side", lambda: relay_guest_run(args, fx, "remove", paths, pub=pub))
+        step("remove the line from HOST", lambda: relay_host_run(args, fx, "remove", pub))
+    else:
+        print(f"relay: no key at {paths.key}: nothing was added to HOST or the guest by it", file=sys.stderr)
+    if failed:
+        die("relay down: " + ", ".join(failed) + " did not complete; run it again once they can")
+    return 0
+
+
+def relay_status(args, fx: RelayFx) -> int:
+    relay_need_on(args)
+    paths = RelayPaths(args)
+    for unit in (RELAY_UNIT, paths.tunnel_name):
+        r = fx.run(["systemctl", "--user", "is-active", unit], check=False, capture=True, read_only=True)
+        fx.say(f"{unit}: {(r.stdout or '').strip() or 'unknown'}")
+    relay_bin = _bin_dir(args) / "sandbox-connect-proxy"
+    h = fx.run([str(relay_bin), "relay-health", "--socket", str(paths.home_sock)],
+               check=False, capture=True, read_only=True)
+    fx.say(f"relay answers here ({paths.home_sock}): {'yes' if h.returncode == 0 else 'NO'}")
+    g = relay_guest_run(args, fx, "check", paths, check=False)
+    fx.say(f"the guest's {paths.guest_sock} reaches the relay: {'yes' if g.returncode == 0 else 'NO'}")
+    j = fx.run(["journalctl", "--user", "-u", RELAY_UNIT, "-n", "300", "-o", "cat", "--no-pager"],
+               check=False, capture=True, read_only=True)
+    ran = [l for l in (j.stdout or "").splitlines() if "auth status" in l]
+    fx.say("the login was last refreshed: " + (ran[-1] if ran else "not in the last 300 log lines"))
+    return 0
+
+
+def cmd_relay(args, fx: RelayFx | None = None) -> int:
+    fx = fx or RelayFx(dry=args.dry_run)
+    return {"up": relay_up, "down": relay_down, "status": relay_status}[args.rcmd](args, fx)
 
 
 def main() -> int:
@@ -2339,11 +2621,20 @@ def main() -> int:
 
     # Internal: `relay up|down` runs it on HOST through --on. Not in the subcommand list.
     rg = sub.add_parser("relay-guest", allow_abbrev=False)
-    rg.add_argument("action", choices=("install", "remove"))
-    rg.add_argument("--pub", required=True, help="the tunnel key's public half")
+    rg.add_argument("action", choices=("install", "remove", "check"))
+    rg.add_argument("--pub", default="", help="the tunnel key's public half (install, remove)")
     rg.add_argument("--env", default="", help="NAME=VALUE,NAME=VALUE: the two plain variables")
     rg.add_argument("--sock", required=True, help="the tunnel's socket in the guest (absolute or ~/...)")
 
+    rl = sub.add_parser("relay", allow_abbrev=False,
+                        help="keep the agent's login on THIS machine: serve it to the guest's sandbox "
+                             "through an ssh tunnel (needs --on HOST)")
+    rl.add_argument("rcmd", choices=("up", "down", "status"))
+    rl.add_argument("--relay-key", default="",
+                    help="the tunnel's own ssh key on THIS machine, made if absent "
+                         "(default ~/.config/harness/kvm-runner/relay_ed25519)")
+    rl.add_argument("--dry-run", action="store_true",
+                    help="print every command and file `up`/`down` would run or write; change nothing")
     sub.add_parser("status", allow_abbrev=False)
     sh = sub.add_parser("ssh", allow_abbrev=False)
     sh.add_argument("--admin", action="store_true",
@@ -2364,6 +2655,10 @@ def main() -> int:
 
     args = ap.parse_args()
     check_on_flags(args)
+    if args.cmd == "relay":
+        # Not shipped and re-run on HOST as a whole: it runs where the login is. Its guest half
+        # goes through --on as the internal relay-guest.
+        return cmd_relay(args)
     if args.on:
         return cmd_on(args, sys.argv[1:])
     if args.cmd == "up":
