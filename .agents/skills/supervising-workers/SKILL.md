@@ -907,9 +907,9 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
 
 - **Needs `issue_edit`** (`whoami` first); `ls` / `show` / `stats` alone need
   only `issue_view`, which grants a reader nothing else. `issue decide` needs `issue_decide`
-  and `spawn` (`decide --drop --text REASON` closes without a task and needs
-  `issue_decide` only; `decide --task <ended task>` resumes that task instead of
-  creating one and needs `resume`). The started task holds only what you grant with
+  plus the bit for what it does to a task: `spawn` to create one (no `--task`),
+  `resume` to resume an ended one (`--task <ended task>`; `spawn` is not asked),
+  nothing more for `--drop --text REASON`, which closes the issue and starts no task. The started task holds only what you grant with
   `session new`'s authority flags, bounded by your own (a bit outside it refuses
   the decide with `caps refused: …`), and the decision
   records you as its decider. It needs no issue bit to read its own issue:

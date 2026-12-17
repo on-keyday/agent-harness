@@ -19,7 +19,8 @@ import (
 // is issue_start.go; this file is what a caller may ask of the tracker.
 //
 // The central gate (authority.RequestNeed) has already checked the bits: the
-// filer's verbs need issue_edit, decide needs issue_decide and spawn, ls and
+// filer's verbs need issue_edit, decide needs issue_decide and spawn (resume
+// instead when it names an ended task; neither for a drop), ls and
 // stats need any issue bit (issue_view, which does nothing else, included).
 // Show's bit is checked here (the route defers ClauseIssueRead), because a task
 // started or resumed by a decision shows the issue it was started for with no
