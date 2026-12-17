@@ -778,6 +778,10 @@ def apply_block_lan(args) -> None:
         elif line.startswith("KVMR|DNS="):
             dns = line.split("=", 1)[1]
     rules = lan_block_ruleset(gw, dns.split(), allow)
+    # The rules are installed here but LOADED by a timer 3 s later, after this ssh
+    # session has ended. Loading them inside it cuts it off (it began before
+    # connection tracking did, so its replies read as new connections to a private
+    # range) and the command hangs until ssh gives up. A fresh connection checks.
     admin_sh(args, f"""set -e
 cat > /tmp/lanblock.nft <<'KVMR_RULES'
 {rules}KVMR_RULES
@@ -785,11 +789,20 @@ sudo nft -c -f /tmp/lanblock.nft
 sudo cp -n /etc/nftables.conf /etc/nftables.conf.orig 2>/dev/null || true
 sudo install -m 0644 /tmp/lanblock.nft /etc/nftables.conf
 rm -f /tmp/lanblock.nft
-sudo systemctl enable --now nftables
-sudo nft -f /etc/nftables.conf
-sudo nft list table inet lanblock >/dev/null
-echo "lan block on: new connections to private ranges are dropped"
+sudo systemctl enable nftables
+sudo systemctl reset-failed kvmr-lanblock.service 2>/dev/null || true
+sudo systemd-run --quiet --unit kvmr-lanblock --on-active=3s /usr/bin/systemctl restart nftables
+echo "lan block: rules installed; they load in 3 s, after this session ends"
 """)
+    for _ in range(30):
+        time.sleep(2)
+        p = admin_sh(args, 'sudo nft list table inet lanblock >/dev/null 2>&1 && echo "KVMR|LOADED"',
+                     capture=True, check=False)
+        if "KVMR|LOADED" in (p.stdout or ""):
+            print("lan block on: new connections to private ranges are dropped")
+            return
+    die("the rules were installed but did not load; the guest may be OPEN "
+        "(see: systemctl status nftables kvmr-lanblock in the guest)")
 
 
 # ------------------------------------------------------------------------- up

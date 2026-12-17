@@ -434,6 +434,13 @@ types available.
   **main checkout's** `bin/` on purpose (`--bin-dir` to override): a worktree
   build is refreshed by nothing, so the guest would drift into the one slot
   running a private build.
+- **Firewall rules loaded by the ssh session that is running them cut that session
+  off.** The session began before connection tracking did, so its replies read as new
+  connections to a private range and are dropped; the command hangs. `--block-lan`
+  therefore installs the rules and lets a timer load them 3 s later, then checks over
+  a fresh connection. A script that feeds a program to `bash -s` on stdin has a cousin
+  of this trap: anything it starts that reads stdin eats the rest of the script
+  (`sandbox` runs its wrapper with `< /dev/null` for that reason).
 - **The Arch cloud image has no `hostname` binary.** Under `set -e` that aborts a
   provisioning script with 127; `uname -n` is always there.
 - **`virsh domstate` is translated.** On a non-English host it answers something

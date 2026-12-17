@@ -372,7 +372,7 @@ class LanBlockTest(unittest.TestCase):
         block_lan = True
         lan_allow = ""
 
-    def fake_admin(self, probe_rc, probe_out):
+    def fake_admin(self, probe_rc, probe_out, loaded=True):
         import subprocess
         calls = []
 
@@ -380,6 +380,8 @@ class LanBlockTest(unittest.TestCase):
             calls.append(script)
             if len(calls) == 1:
                 return subprocess.CompletedProcess([], probe_rc, stdout=probe_out)
+            if len(calls) >= 3 and loaded:
+                return subprocess.CompletedProcess([], 0, stdout="KVMR|LOADED\n")
             return subprocess.CompletedProcess([], 0, stdout="")
         return calls, admin_sh
 
@@ -391,11 +393,39 @@ class LanBlockTest(unittest.TestCase):
             kvm.apply_block_lan(self.Args())
         finally:
             kvm.admin_sh = old
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3, "probe, install, then a check that the rules loaded")
         apply_script = calls[1]
         self.assertLess(apply_script.index("nft -c -f"), apply_script.index("systemctl enable"))
         self.assertIn("ip daddr 198.51.100.1 udp dport 67 accept", apply_script)
         self.assertIn("ip daddr 10.9.9.9 udp dport 53 accept", apply_script)
+
+    def test_apply_never_loads_the_rules_inside_the_session_that_writes_them(self):
+        # Seen live: rules loaded by the ssh session that is running them cut that very
+        # session off (it started before connection tracking did, so its replies read as
+        # new connections to a private range). The load is deferred to a timer, after the
+        # session has ended, and a fresh connection checks it.
+        calls, fake = self.fake_admin(0, "KVMR|GW=198.51.100.1\nKVMR|DNS=\n")
+        old = kvm.admin_sh
+        kvm.admin_sh = fake
+        try:
+            kvm.apply_block_lan(self.Args())
+        finally:
+            kvm.admin_sh = old
+        script = calls[1]
+        self.assertIn("systemd-run", script)
+        self.assertIn("--on-active", script)
+        self.assertNotIn("sudo nft -f", script)
+        self.assertNotIn("enable --now", script)
+
+    def test_apply_dies_when_the_rules_never_show_up(self):
+        calls, fake = self.fake_admin(0, "KVMR|GW=198.51.100.1\nKVMR|DNS=\n", loaded=False)
+        old_admin, old_sleep = kvm.admin_sh, kvm.time.sleep
+        kvm.admin_sh, kvm.time.sleep = fake, lambda s: None
+        try:
+            with self.assertRaises(SystemExit):
+                kvm.apply_block_lan(self.Args())
+        finally:
+            kvm.admin_sh, kvm.time.sleep = old_admin, old_sleep
 
     def test_apply_without_a_sudo_capable_account_dies_and_changes_nothing(self):
         calls, fake = self.fake_admin(3, "KVMR|NOSUDO\n")
