@@ -170,7 +170,7 @@ account: waiting on cloud-init, and the `fstab` entry and mount of a `--share`.
 half, so an agent in the guest has nothing to log in to it with.
 
 - **It is chosen when the guest is created.** The choice is recorded in
-  `~/vm/<name>/admin-user`, which `provision` and a later `up --share` read. `up
+  `<state>/harness/kvm-runner/<name>/admin-user`, which `provision` and a later `up --share` read. `up
   --no-agent-sudo` on a guest that already exists is refused rather than
   half-applied: destroy it and `up` again.
 - **The agent can no longer install packages.** Put what the work needs in
@@ -194,19 +194,20 @@ reach over ssh, put `--on HOST` first (`HOST` is anything `ssh` takes, so an ali
 from `~/.ssh/config` works):
 
 ```sh
-scripts/kvm-runner/kvm-runner.py --on host-b --name lab --port 2233 --ssh-key '~/vm/key' up --block-lan
+scripts/kvm-runner/kvm-runner.py --on host-b --name lab --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' up --block-lan
 ```
 
 The script, `agent_presets.py` and `harness_dirs.sh` (and, for `provision` and
-`sandbox`, the binaries and the kit) are sent to `~/vm/.ship` on HOST as one tar
+`sandbox`, the binaries and the kit) are sent to `<state>/harness/kvm-runner/.ship` on HOST
+(HOST's own `<state>`, see "Where the guest's files are") as one tar
 stream, a file HOST already holds byte for byte is skipped, and the same script
-runs there with `--on` removed. Nothing is installed on HOST beyond `~/vm/` and the
+runs there with `--on` removed. Nothing is installed on HOST beyond `<state>/harness/kvm-runner/` and the
 guest-access key `--ssh-key` names (`~/.ssh/id_ed25519_kvm_guest` by default, made
 there if absent; see `--ssh-agent` below), and `python3` plus what `up` already needs
 (`virt-install`, `virsh`, `qemu-img`, `curl`, `passt`, `/dev/kvm`) is enough. Flags
 are matched by their full spelling (an abbreviation such as `--o` is refused: the
 paths below are rewritten by name). Quote a `~` you mean for HOST (`--ssh-key
-'~/vm/key'`), or your own shell expands it first. Which machine a path means:
+'~/.ssh/id_ed25519_lab'`), or your own shell expands it first. Which machine a path means:
 
 - `--ssh-key` and `--share` name paths **on HOST**: the guest is reached from there;
 - `--bin-dir` and `--agent-bin` name files on the machine you ran from: they are
@@ -295,7 +296,7 @@ Run these once after a change here; they need a machine with libvirt:
 1. `up --block-lan`, then in the guest `curl -m5 https://example.com` answers and
    `timeout 3 bash -c 'echo > /dev/tcp/<a LAN address>/22'` fails.
 2. `--on HOST --ssh-agent` with a key loaded only in your agent: `status` works and
-   `ls ~/vm/.ship/keys` on HOST shows a `.pub` and nothing else.
+   `ls <state>/harness/kvm-runner/.ship/keys` on HOST shows a `.pub` and nothing else.
 3. `sandbox` ends with `smoke: passed`.
 4. `sandbox` again: every step says `skipped`.
 
@@ -317,7 +318,7 @@ scripts/kvm-runner/kvm-runner.py runner up --listen 7541 --server-pubkey-file se
 - `--listen PORT` replaces `--server-cid`; the two are exclusive. The runner refuses
   `--listen` without the server's **public** key, so the file is required: the flag,
   else `$HARNESS_SERVER_PUBKEY_FILE`, else `$HARNESS_SERVER_PUBKEY` (a value, written
-  to a file under `~/vm/<name>/`). It is copied into the guest and, under `--on`,
+  to a file under `<state>/harness/kvm-runner/<name>/`). It is copied into the guest and, under `--on`,
   shipped.
 - The tool then prints what the operator runs, and runs none of it (they need
   `runner_enroll` and `runner_admin`):
@@ -442,11 +443,50 @@ creation. A guest that already exists is changed by hand:
 effect for new processes at once (a runner already running keeps the zone it
 started with, in its own log lines, until it is restarted).
 
+## Where the guest's files are
+
+Everything this script keeps on the machine that owns libvirt is under
+`<state>/harness/kvm-runner/`, `<state>` being `$XDG_STATE_HOME`, else
+`~/.local/state` (`scripts/harness_dirs.sh` decides; on HOST under `--on`, HOST's
+own): the downloaded images, `<name>/` per guest (its disk, `admin-user`,
+`known_hosts`, the domain XML this script defined) and, on a HOST used with
+`--on`, `.ship/`.
+
+These lived in `~/vm/` before. Nothing moves them: a guest made then keeps
+booting, because its libvirt domain names the old disk path, but this script looks
+for its files in the new place. A guest made with `--no-agent-sudo` then loses its
+`admin-user` marker, and every privileged step runs as the agent's user and fails.
+To move one guest (on HOST, for a guest there):
+
+```sh
+export LIBVIRT_DEFAULT_URI=qemu:///session
+old=~/vm new=~/.local/state/harness/kvm-runner      # or $XDG_STATE_HOME/harness/kvm-runner
+n=<name>
+scripts/kvm-runner/kvm-runner.py --name $n down     # refused while a task runs
+mkdir -p "$new" && mv "$old/$n" "$new/"             # and the images: mv "$old"/*.qcow2 "$new/"
+virsh dumpxml --inactive $n | sed "s#$old/#$new/#g" > "$new/$n/domain-moved.xml"
+virsh define "$new/$n/domain-moved.xml"
+virsh domblklist $n                                 # the disk is under $new now
+```
+
+- **Snapshots carry the old path too.** Each one keeps a copy of the domain XML,
+  and `revert` restores it, disk path included. Redefine each the same way:
+  `virsh snapshot-dumpxml $n <tag> | sed "s#$old/#$new/#g" > f.xml`, then
+  `virsh snapshot-create $n f.xml --redefine`; `snapshot-dumpxml` shows the new
+  path afterwards.
+- **`<state>` follows `XDG_STATE_HOME` in the environment the script runs in.**
+  `ssh HOST cmd`, which `--on` uses, reads no login profile, so if HOST exports
+  the variable only there, `--on HOST` and the same command typed on HOST look
+  in two directories. Set it in both or in neither.
+- `~/vm/.ship` on a HOST used with `--on` is not needed: the next run ships again.
+- Not run here: these steps were written without a guest to move. Check
+  `domblklist` and `snapshot-dumpxml` before deleting anything under `~/vm`.
+
 ## The image
 
 The default is the Arch cloud image, overridable with `--image-url`. Know what
 the default URL's `/latest/` means for the cache: the file it downloads to is
-named from the URL and carries **no version**, so once `~/vm/<basename>` exists
+named from the URL and carries **no version**, so once `<state>/harness/kvm-runner/<basename>` exists
 nothing re-fetches it and the guest is pinned to whenever `up` first ran,
 silently, while the URL keeps claiming to be current. `up` prints the cached
 image's fetch date for that reason; `--refresh-image` re-fetches.

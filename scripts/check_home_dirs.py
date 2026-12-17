@@ -9,7 +9,7 @@ lives under a directory named `harness` in each: <cache>/harness,
 siblings beside them (harness-sandbox, harness-transcripts, agent-harness on
 Windows, running-parallel-workers), each named where it was added.
 
-Three rules over the tracked files (dated records under docs/superpowers/ are
+Four rules over the tracked files (dated records under docs/superpowers/ are
 history and are not read):
 
 - a directory named under .cache, .config, .local/state or .local/share is
@@ -20,7 +20,21 @@ history and are not read):
   name cannot be joined onto a root somewhere else (tests may set them);
 - code does not spell <cache>/harness or <state>/harness as a literal path,
   which skips XDG_CACHE_HOME / XDG_STATE_HOME: it asks the helper instead.
-  ~/.config/harness is literal on purpose (harnessdirs.Config says why).
+  ~/.config/harness is literal on purpose (harnessdirs.Config says why);
+- code does not name a new entry directly under the home (~/x, $HOME/x,
+  ${HOME}/x, {HOME}/x, $HOME_DIR/x, Path.home() / "x"): only the three roots
+  above and HOME_ROOT, each listed with why. ~/vm and ~/hcheck were made this
+  way and the rules above passed them. Go's filepath.Join(home, "x") is not
+  read: there `home` is not always the user's (runner/transcript passes an
+  agent's own directory), so the form names nothing.
+
+The fourth rule is about the user's home on a machine the harness runs on, and
+reads code only: docs also name the user's own directories (~/workspace/<repo>).
+A kvm-runner guest's home (GUEST_HOME in scripts/kvm-runner/kvm-runner.py:
+~/harness, ~/.run, ~/workspace there) is not the user's: kvm-runner made that
+machine and owns it whole, and running slots keep their pid files there, so
+moving them would strand the slots of every existing guest. It is spelled
+GUEST_HOME, which the rule does not match.
 """
 from __future__ import annotations
 
@@ -40,6 +54,25 @@ FOREIGN = {
     "ms-playwright": "Playwright's browser downloads, read as a fallback by scripts/webui_layout_check.mjs when no Chrome is on PATH",
 }
 
+# What code may name directly under a home besides the three roots, and why.
+# The harness's own files go under the roots (scripts/harness_dirs.sh); every
+# entry here is another program's, or a home that is not the user's.
+HOME_ROOT = {
+    ".ssh": "ssh's own directory: its config, and the key kvm-runner makes for a guest (--ssh-key)",
+    ".claude": "the claude agent's config and transcripts (sandbox mounts, memviewer reads)",
+    ".claude.json": "the claude agent's settings file (sandbox mounts)",
+    ".codex": "the codex agent's home (sandbox mounts, history window)",
+    ".gemini": "the agy agent's home (sandbox mounts)",
+    ".pi": "the pi agent's home (sandbox mounts, credential injection)",
+    ".kiro": "the kiro agent's home (sandbox mounts; its skill path in runner/settings.go)",
+    ".agents": "the user-level skill directory runner/settings.go points kiro at",
+    "go": "Go's GOPATH, where scripts/dlv-tui.sh finds dlv",
+    ".cargo": "rustup's CARGO_HOME default, which the sandbox's rust toolchain probe reads",
+    ".nvm": "nvm's node installs, where the sandbox wrapper looks for the pi package",
+    "codex_storage_probe.py": "not the user's home: check_codex_release.py runs the probe under a "
+                              "disposable HOME of its own",
+}
+
 # Files that may resolve a user directory root, and why each needs to.
 ROOTS = {
     "harnessdirs/harnessdirs.go": "the Go side's helper",
@@ -56,7 +89,7 @@ ROOTS = {
 SKIP_PREFIXES = ("docs/superpowers/", "vtgrid/testdata/")
 # This check and its tests spell the shapes they refuse.
 SKIP_FILES = ("scripts/check_home_dirs.py", "scripts/test_check_home_dirs.py")
-# The last two rules read only what runs, and skip whole-line comments there.
+# The last three rules read only what runs, and skip whole-line comments there.
 CODE_SUFFIXES = (".go", ".py", ".sh", ".json", ".js", ".mjs", ".ts")
 CODE_NAMES = ("Makefile",)
 COMMENT = re.compile(r"^\s*(?://|#|/\*|\*)")
@@ -71,6 +104,13 @@ RESOLVER = re.compile(r"\b(?:os\.UserCacheDir|os\.UserConfigDir|XDG_(?:CACHE|STA
                       r"|(?:LOCAL)?APPDATA)\b")
 LITERAL_ROOT = re.compile(r"(?<![A-Za-z0-9_])\.(cache|local" + _SEP + r"state)" + _SEP
                           + r"harness(?=[/\\\\\"'`\s)]|$)")
+
+# `~` after a word character or a backslash is not a home (a~/b, "${v#\~/}");
+# `"?`: "$HOME"/x quotes the variable and not the name.
+HOME_NAME = re.compile(r"(?:(?<![A-Za-z0-9_\\~])~|\$\{?HOME(?:_DIR)?\}?\"?|(?<![A-Za-z0-9_$])\{HOME\})/"
+                       r"([A-Za-z0-9_.-]+)"
+                       r"""|Path\.home\(\)\s*(?:/\s*|\.joinpath\(\s*)[fr]?["']([^"']+)["']""")
+ROOT_NAMES = (".cache", ".config", ".local")
 
 
 def is_test(path: str) -> bool:
@@ -107,6 +147,13 @@ def violations(path: str, text: str) -> list[str]:
             for m in LITERAL_ROOT.finditer(line):
                 found.append(f"{where}: .{m.group(1)}/harness spelled out skips XDG_CACHE_HOME / "
                              "XDG_STATE_HOME: take the directory from the helper")
+            for m in HOME_NAME.finditer(line):
+                # Path.home() / ".local/share/x" names .local; a full stop ends a sentence.
+                name = (m.group(1) or m.group(2)).split("/")[0].rstrip(".")
+                if name and name not in ROOT_NAMES and name not in HOME_ROOT:
+                    found.append(f"{where}: ~/{name}: the harness keeps its files under <cache>/harness, "
+                                 "<state>/harness or ~/.config/harness (scripts/harness_dirs.sh); "
+                                 "name another program's own entry in HOME_ROOT with why")
     return found
 
 

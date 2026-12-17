@@ -11,6 +11,16 @@ sys.modules["kvm_runner"] = kvm
 _spec.loader.exec_module(kvm)
 
 
+def remote_words(shell):
+    """The words of what a command sent to HOST runs after the helper prelude. It is
+    `exec sh -c '<script>'`, so HOST's login shell only has to parse one quoted word."""
+    import shlex
+    outer = shlex.split(shell)
+    assert outer[:3] == ["exec", "sh", "-c"] and len(outer) == 4, outer
+    assert outer[3].startswith(kvm.ship_prelude()), outer[3]
+    return shlex.split(outer[3][len(kvm.ship_prelude()):])
+
+
 class MemoryBackingTest(unittest.TestCase):
     # virtiofs needs access mode=shared; without source type=memfd libvirt backs
     # the guest's RAM with a file under ~/.config/libvirt/qemu/ram, and every
@@ -563,16 +573,15 @@ class RemoteOnTest(unittest.TestCase):
     def test_an_argument_with_spaces_stays_one_argument(self):
         import shlex
         shell = kvm.remote_shell(self.args(), ["--on", "h", "--roots", "a b", "runner", "up"])
-        words = shlex.split(shell)
+        words = remote_words(shell)
         self.assertIn("a b", words)
         self.assertNotIn("--on", words)
 
     def test_the_remote_shell_runs_the_shipped_script_from_the_ship_dir(self):
-        import shlex
-        shell = kvm.remote_shell(self.args(), ["--on", "h", "status"])
-        self.assertTrue(shell.startswith("cd ~/vm/.ship && "), shell)
-        self.assertIn("scripts/kvm-runner/kvm-runner.py", shlex.split(shell))
-        self.assertIn("KVM_RUNNER_SHIPPED=1", shell)
+        words = remote_words(kvm.remote_shell(self.args(), ["--on", "h", "status"]))
+        self.assertEqual(words[:3], ["cd", "$ship", "&&"])
+        self.assertIn("scripts/kvm-runner/kvm-runner.py", words)
+        self.assertIn("KVM_RUNNER_SHIPPED=1", words)
 
     def test_ship_files_for_up_is_the_three_scripts_only(self):
         self.assertEqual(sorted(self.rels(kvm.ship_files(self.args(), "up"))),
@@ -631,8 +640,8 @@ class RemoteOnTest(unittest.TestCase):
                          {"k/link": "link:t.sh"})
 
     def test_the_remote_probe_asks_for_link_targets_too(self):
-        self.assertIn("readlink", kvm.sums_probe("~/vm/.ship", ["a", "b c"]))
-        self.assertIn("'b c'", kvm.sums_probe("~/vm/.ship", ["a", "b c"]))
+        self.assertIn("readlink", kvm.sums_probe('"$ship"', ["a", "b c"]))
+        self.assertIn("'b c'", kvm.sums_probe('"$ship"', ["a", "b c"]))
 
     def test_strip_on_stops_at_a_double_dash(self):
         self.assertEqual(kvm.strip_on(["--on", "h", "ssh", "--", "grep", "--on", "x"]),
@@ -682,7 +691,7 @@ class RemoteOnTest(unittest.TestCase):
         self.assertEqual([r for _, r in keys], ["keys/id_test.pub"])
         self.assertTrue(str(keys[0][0]).endswith("id_test.pub"))
         import shlex
-        words = shlex.split(kvm.remote_shell(a, ["--on", "h", "--ssh-key", "~/.ssh/id_test",
+        words = remote_words(kvm.remote_shell(a, ["--on", "h", "--ssh-key", "~/.ssh/id_test",
                                                  "--ssh-agent", "up"]))
         self.assertEqual(words[words.index("--ssh-key") + 1], "keys/id_test.pub")
 
@@ -1028,7 +1037,7 @@ class RunnerListenTest(unittest.TestCase):
         files = kvm.ship_files(a, "runner")
         self.assertIn((self.key, "keys/server-pubkey"), files)
         import shlex
-        words = shlex.split(kvm.remote_shell(a, ["--on", "h", "runner", "up", "--listen", "7541",
+        words = remote_words(kvm.remote_shell(a, ["--on", "h", "runner", "up", "--listen", "7541",
                                                  "--server-pubkey-file", str(self.key)]))
         self.assertEqual(words[words.index("--server-pubkey-file") + 1], "keys/server-pubkey")
 
@@ -1036,7 +1045,7 @@ class RunnerListenTest(unittest.TestCase):
         kvm.os.environ["HARNESS_SERVER_PUBKEY_FILE"] = str(self.key)
         a = self.args(listen=7541)
         import shlex
-        words = shlex.split(kvm.remote_shell(a, ["--on", "h", "runner", "up", "--listen", "7541"]))
+        words = remote_words(kvm.remote_shell(a, ["--on", "h", "runner", "up", "--listen", "7541"]))
         self.assertEqual(words[words.index("--server-pubkey-file") + 1], "keys/server-pubkey")
 
     def test_a_dial_out_runner_ships_no_key(self):
@@ -1122,6 +1131,86 @@ class ProvisionSeedTest(unittest.TestCase):
         self.assertFalse(self.head())
         self.assertEqual(self.seed().returncode, 0)
         self.assertTrue(self.head())
+
+
+class HostDirsTest(unittest.TestCase):
+    # VM_DIR (disks, base images, per-guest files) and the --on ship dir are under
+    # <state>/harness/kvm-runner as scripts/harness_dirs.sh resolves it, on this machine
+    # and on HOST. Each command runs here in `sh` under a throwaway HOME: no ssh, no
+    # libvirt, and nothing in the real home is read or written.
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name) / "home"
+        self.home.mkdir()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def env(self, **kw):
+        base = {k: v for k, v in kvm.os.environ.items() if not k.startswith("XDG_")}
+        return {**base, "HOME": str(self.home), **kw}
+
+    def sh(self, script, env, stdin=None):
+        import subprocess
+        p = subprocess.run(["sh", "-c", script], env=env, input=stdin,
+                           capture_output=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout.decode()
+
+    def test_vm_dir_is_under_the_state_root_the_helper_names(self):
+        self.assertEqual(kvm.default_vm_dir(self.env()),
+                         self.home / ".local" / "state" / "harness" / "kvm-runner")
+        xs = Path(self._tmp.name) / "xs"
+        self.assertEqual(kvm.default_vm_dir(self.env(XDG_STATE_HOME=str(xs))),
+                         xs / "harness" / "kvm-runner")
+
+    def test_without_home_the_passwd_home_is_used_not_the_root(self):
+        import pwd
+        env = {k: v for k, v in self.env().items() if k != "HOME"}
+        self.assertEqual(kvm.default_vm_dir(env),
+                         Path(pwd.getpwuid(kvm.os.getuid()).pw_dir) / ".local/state/harness/kvm-runner")
+
+    def test_no_bash_is_a_refusal_not_a_traceback(self):
+        import contextlib, io
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            kvm.default_vm_dir(self.env(PATH=str(self.home)))
+        self.assertIn("no state directory", err.getvalue())
+
+    def test_every_command_sent_to_host_is_one_quoted_sh_script(self):
+        # HOST's login shell may be fish or csh, which cannot parse the helper's
+        # function; all it has to read is `exec sh -c '<one word>'`.
+        import shlex
+        for cmd in (kvm.ship_probe_command(["a"]), kvm.ship_extract_command()):
+            self.assertEqual(shlex.split(cmd)[:3], ["exec", "sh", "-c"])
+
+    def test_the_module_default_is_not_a_home_root_entry(self):
+        # What ab652be7 had: Path.home() / "vm".
+        self.assertEqual(kvm.VM_DIR, kvm.default_vm_dir())
+        self.assertNotEqual(kvm.VM_DIR.parent, Path.home())
+
+    def test_the_ship_dir_on_host_is_resolved_by_hosts_own_helper(self):
+        show = kvm.ship_prelude() + 'printf %s "$ship"'
+        self.assertEqual(self.sh(show, self.env()),
+                         str(self.home / ".local/state/harness/kvm-runner/.ship"))
+        xs = Path(self._tmp.name) / "xs"
+        self.assertEqual(self.sh(show, self.env(XDG_STATE_HOME=str(xs))),
+                         str(xs / "harness/kvm-runner/.ship"))
+
+    def test_files_sent_land_in_the_ship_dir_and_the_probe_reads_them_back(self):
+        import hashlib, io, tarfile
+        src = Path(self._tmp.name) / "f"
+        src.write_bytes(b"payload")
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            tf.add(str(src), arcname="scripts/x.py")
+        self.sh(kvm.ship_extract_command(), self.env(), stdin=buf.getvalue())
+        ship = self.home / ".local/state/harness/kvm-runner/.ship"
+        self.assertEqual((ship / "scripts/x.py").read_bytes(), b"payload")
+        self.assertFalse((self.home / "vm").exists())
+        sums = kvm.parse_sums(self.sh(kvm.ship_probe_command(["scripts/x.py"]), self.env()))
+        self.assertEqual(sums, {"scripts/x.py": hashlib.sha256(b"payload").hexdigest()})
 
 
 class ServerKeyFromEnvTest(unittest.TestCase):

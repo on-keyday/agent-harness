@@ -65,6 +65,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import pwd
 import re
 import shlex
 import shutil
@@ -82,13 +83,41 @@ sys.path.insert(0, str(_SCRIPTS))
 
 import agent_presets  # noqa: E402  (path set above; stdlib-only, no venv needed)
 
-# Where the pristine download and the per-guest disk live. Outside the repo:
-# these are multi-hundred-MB artifacts, not source.
-VM_DIR = Path.home() / "vm"
+# The shell side's helper for the harness's directories in a home. This script asks
+# it (here, and on HOST under --on) rather than resolving XDG_STATE_HOME itself, so
+# it and the sandbox wrapper cannot disagree on where <state> is.
+HARNESS_DIRS = _SCRIPTS / "harness_dirs.sh"
+VM_SUBDIR = "kvm-runner"
+
+
+def default_vm_dir(env: dict[str, str] | None = None) -> Path:
+    """<state>/harness/kvm-runner on this machine, as scripts/harness_dirs.sh resolves it
+    under `env` (default: this process's). Without HOME there the passwd entry's home is
+    used, as Path.home() did, not the filesystem root."""
+    env = dict(os.environ if env is None else env)
+    home = env.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir
+    try:
+        p = subprocess.run(["bash", "-c", '. "$1"; harness_dirs "$2"; printf %s "$harness_state_dir"',
+                            "kvm-runner", str(HARNESS_DIRS), home],
+                           capture_output=True, text=True, env=env)
+        out, why = (p.stdout, p.stderr.strip()) if p.returncode == 0 else ("", p.stderr.strip())
+    except OSError as e:
+        out, why = "", str(e)
+    if not out.startswith("/"):
+        print(f"kvm-runner: no state directory from {HARNESS_DIRS}: {why}", file=sys.stderr)
+        raise SystemExit(1)
+    return Path(out) / VM_SUBDIR
+
+
+# Where the pristine download, the per-guest disk and the per-guest files live.
+# Outside the repo: these are multi-hundred-MB artifacts, not source. A running
+# guest's libvirt domain holds its disk's absolute path, so moving this directory
+# under an existing guest is a manual step (README.md, "Where the guest's files are").
+VM_DIR = default_vm_dir()
 
 # Default image, overridable with --image-url. Note what `latest` means for the
 # cache: the file it downloads to is named from the URL, which carries no
-# version, so once ~/vm/<basename> exists nothing ever re-fetches it. The guest
+# version, so once VM_DIR/<basename> exists nothing ever re-fetches it. The guest
 # is then pinned to whenever `up` first ran, silently, while the URL keeps
 # claiming to be current. `up` prints the cached file's date for that reason,
 # and --refresh-image re-fetches.
@@ -291,11 +320,39 @@ def wait_for_ssh(args, timeout: int = 600, user: str | None = None) -> None:
 # ------------------------------------------------------- remote VM host (--on)
 
 # `--on HOST` runs this script on another machine: it ships what the subcommand
-# reads into ~/vm/.ship there and re-runs the SAME script with `--on` removed, so
+# reads into VM_DIR/.ship there and re-runs the SAME script with `--on` removed, so
 # libvirt, the disks and the ssh forward are all on HOST, where they have to be.
-SHIP_DIR = "~/vm/.ship"
+# HOST's VM_DIR is HOST's own <state>: every command sent there starts with
+# ship_prelude(), which sets $ship from the helper's text, so HOST needs nothing of
+# ours beforehand.
+SHIP_DIR_SHOWN = f"<state>/harness/{VM_SUBDIR}/.ship"
 # Set by the remote shell line so the shipped run knows --ssh-agent was resolved.
 SHIPPED_ENV = "KVM_RUNNER_SHIPPED"
+
+
+def ship_prelude() -> str:
+    """Shell text that sets $ship to HOST's ship dir: scripts/harness_dirs.sh (its
+    comment lines dropped), then a call to it."""
+    helper = "".join(line for line in HARNESS_DIRS.read_text().splitlines(keepends=True)
+                     if not line.lstrip().startswith("#"))
+    return (helper + 'harness_dirs "$HOME"\n'
+            f'ship="$harness_state_dir/{VM_SUBDIR}/.ship"\n')
+
+
+def on_host(script: str) -> str:
+    """A command for HOST: ship_prelude() and `script`, run by sh. HOST's login shell
+    parses only `exec sh -c '<one word>'`, so a fish or csh login can run it too."""
+    return "exec sh -c " + shlex.quote(ship_prelude() + script)
+
+
+def ship_probe_command(rels: list[str]) -> str:
+    """The remote command that prints what HOST's ship dir holds of `rels` (parse_sums)."""
+    return on_host(sums_probe('"$ship"', rels))
+
+
+def ship_extract_command() -> str:
+    """The remote command that unpacks a tar stream on stdin into HOST's ship dir."""
+    return on_host('mkdir -p "$ship" && flock "$ship/.lock" tar -xf - -C "$ship"')
 
 
 def strip_on(argv: list[str]) -> list[str]:
@@ -460,8 +517,8 @@ def remote_shell(args, argv: list[str]) -> str:
     """The one shell line run on HOST. A line, not an argv, because it has to `cd` into
     the ship dir and put the shipped agent binaries on PATH ($PWD is HOST's)."""
     words = ["python3", "scripts/kvm-runner/kvm-runner.py", *remote_args(args, argv)]
-    return (f"cd {SHIP_DIR} && exec env {SHIPPED_ENV}=1 PATH=\"$PWD/agents:$PATH\" "
-            + shlex.join(words))
+    return on_host(f'cd "$ship" && exec env {SHIPPED_ENV}=1 PATH="$PWD/agents:$PATH" '
+                   + shlex.join(words))
 
 
 def on_ssh_argv(args, cmd: str) -> list[str]:
@@ -475,7 +532,7 @@ def on_ssh_argv(args, cmd: str) -> list[str]:
 
 
 def remote_sums(host: str, rels: list[str]) -> dict[str, str]:
-    p = run(["ssh", host, sums_probe(SHIP_DIR, rels)], capture=True, check=False)
+    p = run(["ssh", host, ship_probe_command(rels)], capture=True, check=False)
     return parse_sums(p.stdout)
 
 
@@ -484,15 +541,13 @@ def send_files(host: str, todo: list[tuple[Path, str]]) -> None:
     not interleave. tar unlinks before it writes, so replacing a binary a running
     process holds open is not ETXTBSY."""
     sys.stdout.flush()
-    proc = subprocess.Popen(
-        ["ssh", host, f"mkdir -p {SHIP_DIR} && flock {SHIP_DIR}/.lock tar -xf - -C {SHIP_DIR}"],
-        stdin=subprocess.PIPE)
+    proc = subprocess.Popen(["ssh", host, ship_extract_command()], stdin=subprocess.PIPE)
     with tarfile.open(fileobj=proc.stdin, mode="w|") as tf:
         for p, rel in todo:
             tf.add(str(p), arcname=rel, recursive=False)
     proc.stdin.close()
     if proc.wait() != 0:
-        die(f"could not ship files to {host}:{SHIP_DIR}")
+        die(f"could not ship files to {host}:{SHIP_DIR_SHOWN}")
 
 
 def cmd_on(args, argv: list[str]) -> int:
@@ -505,7 +560,7 @@ def cmd_on(args, argv: list[str]) -> int:
     todo = plan_transfer(files, remote_sums(args.on, [rel for _, rel in files]))
     if todo:
         send_files(args.on, todo)
-    print(f"shipped {len(todo)} of {len(files)} file(s) to {args.on}:{SHIP_DIR}", flush=True)
+    print(f"shipped {len(todo)} of {len(files)} file(s) to {args.on}:{SHIP_DIR_SHOWN}", flush=True)
     return subprocess.run([*on_ssh_argv(args, args.cmd), remote_shell(args, argv)]).returncode
 
 
@@ -1957,7 +2012,7 @@ def main() -> int:
     ap.add_argument("--roots", default="", help="guest-side repo root the slot serves")
     ap.add_argument("--on", default="", metavar="HOST",
                     help="run this subcommand on HOST (anything ssh takes): the script and what "
-                         "it reads are shipped to ~/vm/.ship there and run there. --ssh-key and "
+                         f"it reads are shipped to {SHIP_DIR_SHOWN} there and run there. --ssh-key and "
                          "--share then name paths ON HOST; --bin-dir and --agent-bin name files "
                          "on THIS machine, which are shipped")
     ap.add_argument("--ssh-agent", action="store_true",
@@ -1984,7 +2039,8 @@ def main() -> int:
                          "Commits made there land in the host's own .git, which is the "
                          "point: nothing to transfer, just push from the host.")
     up.add_argument("--image-url", default=DEFAULT_IMAGE_URL,
-                    help="cloud image to import; cached in ~/vm/ under its basename")
+                    help=f"cloud image to import; cached in <state>/harness/{VM_SUBDIR}/ "
+                         "under its basename (HOST's under --on)")
     up.add_argument("--no-agent-sudo", action="store_true",
                     help="the agent's user gets no sudo; a second account holds it and only "
                          "this script reaches it. Chosen when the guest is created (not for "

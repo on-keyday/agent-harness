@@ -168,6 +168,7 @@ scripts-test:
 	python3 scripts/test_check_local_identifiers.py
 	python3 scripts/test_check_home_dirs.py
 	python3 scripts/test_harness_dirs.py
+	python3 scripts/test_remote_test.py
 	python3 scripts/test_parallel_common.py
 	python3 -m unittest discover -s scripts/sandbox -p 'test_*.py'
 	python3 scripts/kvm-runner/test_kvm_runner.py

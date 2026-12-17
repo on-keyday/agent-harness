@@ -82,6 +82,62 @@ class LiteralRuleTests(unittest.TestCase):
         self.assertEqual(chd.violations("scripts/x.sh", 'f="$HOME/.config/harness/token"'), [])
 
 
+class HomeRootRuleTests(unittest.TestCase):
+    def test_the_line_that_made_vm_is_refused(self):
+        # kvm-runner.py before this rule: VM disks, the admin-user marker and the
+        # --on ship dir all went to ~/vm, and the first three rules passed it.
+        found = chd.violations("scripts/kvm-runner/kvm-runner.py", 'VM_DIR = Path.home() / "vm"')
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("~/vm", found[0])
+
+    def test_every_spelling_of_a_new_home_root_name_is_refused(self):
+        for path, text in (("scripts/x.py", 'SHIP_DIR = "~/foo/.ship"'),
+                           ("scripts/remote-test.sh", 'ssh "$host" "mkdir -p ~/foo/$name"'),
+                           ("scripts/x.sh", 'd="$HOME/foo"'),
+                           ("scripts/x.sh", 'd="${HOME}/foo/bar"'),
+                           ("scripts/sandbox/x.sh", 'mkdir -p "$HOME_DIR/foo"'),
+                           ("scripts/sandbox/x.json", '"path": "{HOME}/foo"'),
+                           ("scripts/x.py", "p = Path.home() / 'foo' / 'x'"),
+                           ("scripts/x.sh", 'mkdir -p "$HOME"/foo'),
+                           ("scripts/x.sh", 'mkdir -p "${HOME}"/foo'),
+                           ("scripts/x.py", 'p = Path.home() / f"foo-{n}"'),
+                           ("scripts/x.py", 'p = Path.home().joinpath("foo")'),
+                           ("runner/x.go", 'p := "~/foo"')):
+            with self.subTest(text=text):
+                found = chd.violations(path, text)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("~/foo", found[0])
+
+    def test_the_roots_and_listed_names_pass(self):
+        # Negative control: the same spellings with a name the rule allows.
+        for text in ('PROJECTS = Path.home() / ".claude" / "projects"',
+                     'default="~/.ssh/id_ed25519_kvm_guest"',
+                     '"$HOME_DIR/.codex"',
+                     'DLV="${DLV_BIN:-$HOME/go/bin/dlv}"',
+                     'f="$HOME/.config/harness/token"',
+                     '"$HOME_DIR/.local/share/opencode"',
+                     'p = Path.home() / ".local/share/opencode"',
+                     'p = Path.home() / "go/bin/dlv"'):
+            with self.subTest(text=text):
+                self.assertEqual(chd.violations("scripts/x.py", text), [])
+
+    def test_a_tilde_that_is_not_a_home_path_passes(self):
+        for text in ("took ~5 s", 'case "$v" in "~/"*) v="$HOME/${v#\\~/}" ;; esac',
+                     "x = a~/b"):
+            with self.subTest(text=text):
+                self.assertEqual(chd.violations("scripts/x.sh", text), [])
+
+    def test_comments_tests_and_docs_are_not_read(self):
+        self.assertEqual(chd.violations("scripts/x.py", "# kept in ~/vm/<name>"), [])
+        self.assertEqual(chd.violations("scripts/kvm-runner/test_x.py", 'kvm.sums_probe("~/vm/.ship", [])'), [])
+        self.assertEqual(chd.violations("scripts/kvm-runner/README.md", "`~/vm/<name>/admin-user`"), [])
+
+    def test_every_listed_name_says_why(self):
+        for name, why in chd.HOME_ROOT.items():
+            with self.subTest(name=name):
+                self.assertTrue(why.strip())
+
+
 class TreeTests(unittest.TestCase):
     def test_the_tree_is_clean(self):
         found = chd.tree_violations(chd.repo_root())
