@@ -1325,6 +1325,25 @@ def host_binaries(args) -> list[Path]:
     return found
 
 
+def seed_lab_script(lab: str, email: str, who: str, name: str = "kvm") -> str:
+    """Guest shell that makes `lab` a git repo with one commit, for `git worktree add` to
+    branch from. The commit carries an identity of its own when the machine the script
+    runs on has none: a remote VM host (--on) often has no git config, and a failed
+    commit AFTER `git init` used to leave a repo the next run took for done."""
+    q = shlex.quote
+    return f"""set -e
+mkdir -p {q(lab)}
+cd {q(lab)}
+[ -d .git ] || git init -q
+if ! git rev-parse -q --verify HEAD >/dev/null 2>&1; then
+  [ -f README.md ] || printf '# %s\\n\\nBPF experiments run in the {name} guest.\\nA bad program wedges THIS kernel, not the host.\\n' "$(basename {q(lab)})" > README.md
+  git add README.md
+  git -c user.name={q(who or "kvm-runner")} -c user.email={q(email or "kvm-runner@localhost")} \\
+      commit -q -m 'chore: seed the runner worktree root'
+fi
+"""
+
+
 def cmd_provision(args) -> int:
     if domain_state(args.name) != "running":
         die(f"domain {args.name} is not running (try `up`)")
@@ -1389,11 +1408,9 @@ git config --global init.defaultBranch main
 {f'git config --global user.email {shlex.quote(email)}' if email else ':'}
 {f'git config --global user.name {shlex.quote(who)}' if who else ':'}
 # --roots wants a repo, and `git worktree add` wants a commit to branch from.
-if [ ! -d {shlex.quote(lab)}/.git ]; then
-  mkdir -p {shlex.quote(lab)} && cd {shlex.quote(lab)} && git init -q
-  printf '# %s\\n\\nBPF experiments run in the {args.name} guest.\\nA bad program wedges THIS kernel, not the host.\\n' "$(basename {shlex.quote(lab)})" > README.md
-  git add README.md && git commit -q -m 'chore: seed the runner worktree root'
-fi
+(
+{seed_lab_script(lab, email, who, args.name)}
+)
 echo "--- guest ---"; uname -n; uname -r
 ls -l /sys/kernel/btf/vmlinux || echo "NO BTF: CO-RE will not work"
 {versions}
@@ -1553,9 +1570,16 @@ GUEST_SERVER_KEY = f"{GUEST_HOME}/.config/harness/server-pubkey"
 
 def resolve_server_key_file(args) -> Path:
     """The server's public key for `runner up --listen`: --server-pubkey-file, else
-    $HARNESS_SERVER_PUBKEY_FILE (the same variable the harness hands every task). A path on
-    the machine this runs on."""
+    $HARNESS_SERVER_PUBKEY_FILE, else $HARNESS_SERVER_PUBKEY (a value, written to a file
+    under the guest's directory). A path on the machine this runs on."""
     raw = getattr(args, "server_pubkey_file", "") or os.environ.get("HARNESS_SERVER_PUBKEY_FILE", "")
+    value = os.environ.get("HARNESS_SERVER_PUBKEY", "").strip()
+    if not raw and value:
+        # A task's environment carries the key as a value; the guest wants a file.
+        out = VM_DIR / args.name / "server-pubkey"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(value + "\n")
+        return out
     if not raw:
         die("--listen needs the server's public key: --server-pubkey-file FILE "
             "(or HARNESS_SERVER_PUBKEY_FILE); without it the runner would take any dialer "
@@ -1583,15 +1607,21 @@ def runner_link_flags(args, cid: str, guest_key: str) -> list[str]:
 
 def registration_text(args) -> str:
     """What the operator runs after `runner up --listen`: this tool cannot, the commands
-    need the operator's authority over the server."""
+    need the operator's authority over the server (runner_enroll, runner_admin)."""
     port = args.listen
     return (f"\nthe slot listens on port {port} of the guest; the server must dial it. With "
             f"that port forwarded on a LAN address of the guest's host\n"
             f"(`up --forward-runner ADDR:{port}`), run, with the operator's authority:\n"
-            f"  harness-cli runner enroll <the key from `kvm-runner.py --name {args.name} ssh -- "
-            f".local/bin/agent-runner --print-pubkey`> --label {args.name}\n"
+            f"  harness-cli runner enroll --label {args.name} <the key from "
+            f"`kvm-runner.py --name {args.name} ssh -- .local/bin/agent-runner --print-pubkey`>\n"
             f"  harness-cli server dial-runner --via <id of a registered listening runner> "
-            f"ws:<ADDR>:{port}-*\n")
+            f"ws:<ADDR>:{port}-*      (runner_admin)\n"
+            f"`server dial-runner` is ONCE: run it again whenever the guest or the relaying "
+            f"runner reconnects. A lasting registration is a dial record,\n"
+            f"  harness-cli runner dial add --key <the enrolled key's prefix> --label {args.name} "
+            f"ws:<an address the server itself reaches>:{port}-*\n"
+            f"which has no --via: the server must reach that address, so it needs the port "
+            f"forwarded there (a router rule) as well.\n")
 
 
 def cmd_runner_up(args) -> int:

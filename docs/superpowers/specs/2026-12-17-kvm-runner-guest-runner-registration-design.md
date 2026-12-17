@@ -22,8 +22,13 @@ tooling lacks is a guest that listens and a path to its port.
 Measured 2026-12-17, on the machines this was designed for: an already-registered
 listening runner on the same LAN as the guest's host reaches that host's LAN address,
 including a port newly bound there; the host has no firewall of its own in the way.
-Not measured: that `--via` accepts this target, and that the server keeps the
-registration and redials after a drop.
+From the harness's own help and `docs/operations.md` (read, not run here):
+`server dial-runner` is **one-shot** — it must be run again when the connection ends —
+and the lasting form is a dial record, `runner dial add`, which takes no `--via`: the
+server itself must reach the candidate address, so a record needs a route the server
+can use (a router rule, as for the already-registered listening runner), not only the
+LAN. Both `server dial-runner` and `runner dial` need `runner_admin`; `runner enroll`
+needs `runner_enroll`. Not measured: that `--via` accepts this target.
 
 ## Goals, non-goals
 
@@ -51,7 +56,10 @@ runner refuses that without the server's key, and so does this tool).
    script runs on, copied to the guest; under `--on` it is shipped like `--bin-dir`.
 3. After a successful start it prints the enrolment command and
    `harness-cli server dial-runner --via <id of a registered listening runner>
-   ws:ADDR:PORT-*`.
+   ws:ADDR:PORT-*` (once; run again after a reconnect), and the lasting form,
+   `harness-cli runner dial add --key <prefix> --label NAME ws:<an address the server
+   itself reaches>:PORT-*`, with the note that it needs a route for the server (a
+   router rule) that this change does not make.
 
 ## Testing
 
@@ -60,8 +68,9 @@ domain's XML (idempotent, refusing an unspecified address), the argv with `--lis
 and with `--server-cid`, their exclusion, the key file required with `--listen`, the
 file shipped and rewritten under `--on`. Live, on the trial guest: the forward
 accepts a connection from the listening runner's machine; the two commands are run by
-the operator; `harness-cli ls` lists the guest's runner; the registration survives a
-drop of the runner and of the guest.
+the operator; `harness-cli ls` lists the guest's runner; after a drop of the guest's
+runner the one-shot registration is gone until `server dial-runner` is run again (what
+the docs say; it is checked, not assumed).
 
 ## Decisions
 

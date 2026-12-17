@@ -299,6 +299,39 @@ Run these once after a change here; they need a machine with libvirt:
 3. `sandbox` ends with `smoke: passed`.
 4. `sandbox` again: every step says `skipped`.
 
+## A guest the server dials into: `up --forward-runner`, `runner up --listen`
+
+`runner up` dials the server (`--server-cid`). A site that lets nothing back out to the
+server, a guest-LAN rule from `--block-lan` aside, cannot do that, so the guest's runner
+can instead **listen** and the server dial it (`agent-runner --listen`).
+
+```sh
+scripts/kvm-runner/kvm-runner.py up --forward-runner 192.0.2.5:7541     # one LAN address of the guest's host -> the guest's 7541
+scripts/kvm-runner/kvm-runner.py runner up --listen 7541 --server-pubkey-file server.pub
+```
+
+- `--forward-runner ADDR:PORT` is a passt forward from **one** address of the guest's
+  host (never every interface: a host can carry a public address on its loopback) to
+  the guest's port. On an existing guest the domain is redefined and the guest
+  restarted, which is refused while a task runs.
+- `--listen PORT` replaces `--server-cid`; the two are exclusive. The runner refuses
+  `--listen` without the server's **public** key, so the file is required: the flag,
+  else `$HARNESS_SERVER_PUBKEY_FILE`, else `$HARNESS_SERVER_PUBKEY` (a value, written
+  to a file under `~/vm/<name>/`). It is copied into the guest and, under `--on`,
+  shipped.
+- The tool then prints what the operator runs, and runs none of it (they need
+  `runner_enroll` and `runner_admin`):
+  `harness-cli runner enroll --label NAME <pubkey>` and `harness-cli server dial-runner
+  --via <a registered listening runner's id> ws:ADDR:PORT-*`.
+- **`server dial-runner` is one-shot**: run it again whenever the guest or the relaying
+  runner reconnects (`docs/operations.md`). The lasting form is a dial record,
+  `harness-cli runner dial add --key <prefix> --label NAME ws:<address>:PORT-*`, which has
+  **no `--via`**: the server itself has to reach `<address>`, so it needs a route to the
+  forwarded port (a router rule, as for any listening runner), which this script does not
+  make.
+- Measured here: a registered listening runner on the same LAN as the guest's host
+  reached the forwarded port. Not measured here: that `--via` accepts a guest target.
+
 ## What this does NOT give you
 
 - **Isolation from the host's LAN, unless you ask for it** (`up --block-lan`
@@ -453,6 +486,11 @@ types available.
   a fresh connection. A script that feeds a program to `bash -s` on stdin has a cousin
   of this trap: anything it starts that reads stdin eats the rest of the script
   (`sandbox` runs its wrapper with `< /dev/null` for that reason).
+- **`provision`'s seed commit needs a git identity, and a machine you run it from
+  (any remote VM host under `--on`) may have none.** The commit used to fail after
+  `git init` and the next run saw a repository and did nothing, leaving one with no commit
+  for `git worktree` to branch from. It now carries an identity of its own when there is
+  none, and a repository with no commit is repaired.
 - **The Arch cloud image has no `hostname` binary.** Under `set -e` that aborts a
   provisioning script with 127; `uname -n` is always there.
 - **`virsh domstate` is translated.** On a non-English host it answers something

@@ -956,13 +956,15 @@ class RunnerListenTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.key = Path(self._tmp.name) / "server.pub"
         self.key.write_text("ed25519:abcd\n")
-        self._env = kvm.os.environ.pop("HARNESS_SERVER_PUBKEY_FILE", None)
+        self._env = {k: kvm.os.environ.pop(k, None)
+                     for k in ("HARNESS_SERVER_PUBKEY_FILE", "HARNESS_SERVER_PUBKEY")}
 
     def tearDown(self):
         self._tmp.cleanup()
-        kvm.os.environ.pop("HARNESS_SERVER_PUBKEY_FILE", None)
-        if self._env is not None:
-            kvm.os.environ["HARNESS_SERVER_PUBKEY_FILE"] = self._env
+        for k, v in self._env.items():
+            kvm.os.environ.pop(k, None)
+            if v is not None:
+                kvm.os.environ[k] = v
 
     def args(self, **kw):
         class A:
@@ -1045,6 +1047,116 @@ class RunnerListenTest(unittest.TestCase):
         self.assertIn("harness-cli runner enroll", t)
         self.assertIn("harness-cli server dial-runner --via", t)
         self.assertIn(":7541-*", t)
+
+    def test_the_registration_text_says_dial_runner_is_once_and_names_the_lasting_form(self):
+        # `server dial-runner` is one-shot (docs/operations.md): it must be run again when
+        # the guest or the relaying runner reconnects. The lasting form is a dial record,
+        # `runner dial add`, which has no --via: the server itself must reach the address.
+        t = kvm.registration_text(self.args(listen=7541))
+        self.assertIn("again", t)
+        self.assertIn("runner dial add --key", t)
+        self.assertIn("runner_admin", t)
+
+
+class ProvisionSeedTest(unittest.TestCase):
+    # `provision` seeds a repo for the worktree slot to branch from. It ran `git commit` with
+    # the identity of the machine the script runs on, so on a machine with none (any
+    # remote VM host under --on) the commit failed AFTER `git init`, and the next run saw
+    # a repo and did nothing: a guest with a repo that has no commit, which git worktree
+    # cannot branch from. Seen live.
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.lab = self.tmp / "ws" / "lab"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def seed(self, email="", who=""):
+        import subprocess
+        env = {**kvm.os.environ, "HOME": str(self.tmp), "GIT_CONFIG_GLOBAL": "/dev/null",
+               "GIT_CONFIG_SYSTEM": "/dev/null"}
+        for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+            env.pop(k, None)
+        return subprocess.run(["bash", "-s"], input=kvm.seed_lab_script(str(self.lab), email, who),
+                              env=env, text=True, capture_output=True, timeout=60)
+
+    def head(self):
+        import subprocess
+        return subprocess.run(["git", "-C", str(self.lab), "rev-parse", "-q", "--verify", "HEAD"],
+                              capture_output=True, text=True).returncode == 0
+
+    def test_a_machine_with_no_git_identity_still_gets_a_commit(self):
+        p = self.seed()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(self.head())
+        self.assertTrue((self.lab / "README.md").exists())
+
+    def test_the_machines_identity_is_used_when_there_is_one(self):
+        import subprocess
+        self.assertEqual(self.seed("me@example.invalid", "Me").returncode, 0)
+        who = subprocess.run(["git", "-C", str(self.lab), "log", "-1", "--format=%an <%ae>"],
+                             capture_output=True, text=True).stdout.strip()
+        self.assertEqual(who, "Me <me@example.invalid>")
+
+    def test_a_second_run_changes_nothing(self):
+        import subprocess
+        self.seed()
+        first = subprocess.run(["git", "-C", str(self.lab), "rev-parse", "HEAD"],
+                               capture_output=True, text=True).stdout
+        self.assertEqual(self.seed().returncode, 0)
+        second = subprocess.run(["git", "-C", str(self.lab), "rev-parse", "HEAD"],
+                                capture_output=True, text=True).stdout
+        self.assertEqual(first, second)
+
+    def test_a_repo_left_without_a_commit_by_an_earlier_failure_is_repaired(self):
+        import subprocess
+        self.lab.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(self.lab)], check=True)
+        self.assertFalse(self.head())
+        self.assertEqual(self.seed().returncode, 0)
+        self.assertTrue(self.head())
+
+
+class ServerKeyFromEnvTest(unittest.TestCase):
+    # A task's environment carries the server's public key as a VALUE
+    # (HARNESS_SERVER_PUBKEY); only some setups also set the _FILE form. `runner up --listen`
+    # takes either.
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.saved = {k: kvm.os.environ.pop(k, None)
+                      for k in ("HARNESS_SERVER_PUBKEY", "HARNESS_SERVER_PUBKEY_FILE")}
+        self.old_vm = kvm.VM_DIR
+        kvm.VM_DIR = Path(self._tmp.name)
+
+    def tearDown(self):
+        kvm.VM_DIR = self.old_vm
+        for k, v in self.saved.items():
+            kvm.os.environ.pop(k, None)
+            if v is not None:
+                kvm.os.environ[k] = v
+        self._tmp.cleanup()
+
+    class A:
+        server_pubkey_file = ""
+        name = "g"
+
+    def test_the_value_form_is_written_to_a_file_for_the_guest(self):
+        kvm.os.environ["HARNESS_SERVER_PUBKEY"] = "ed25519:abcdef"
+        p = kvm.resolve_server_key_file(self.A())
+        self.assertEqual(p.read_text(), "ed25519:abcdef\n")
+        self.assertEqual(p.parent, Path(self._tmp.name) / "g")
+
+    def test_the_file_form_wins_over_the_value_form(self):
+        f = Path(self._tmp.name) / "k.pub"
+        f.write_text("from-file\n")
+        kvm.os.environ["HARNESS_SERVER_PUBKEY"] = "from-value"
+        kvm.os.environ["HARNESS_SERVER_PUBKEY_FILE"] = str(f)
+        self.assertEqual(kvm.resolve_server_key_file(self.A()), f)
 
 
 if __name__ == "__main__":
