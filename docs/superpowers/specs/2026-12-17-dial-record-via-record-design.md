@@ -87,8 +87,9 @@ relay does; a relayed registration that skips the record's key.
 2. **Add.** `RunnerDialAddRequest` gains the via record id. The server refuses, with new
    `RunnerDialStatus` values, an id that is not a record (`ViaRecordNotFound`) and a via
    record that itself has a via (`ViaRecordHasVia`, policy: two hops). A via record's
-   candidates must be literal `ws`/`udp`/`vsock` addresses (`InvalidCandidates` otherwise,
-   with the reason in the CLI text) and are **not** checked against the server's legs, which
+   candidates must be literal `ws`/`udp`/`vsock` addresses with a random id, `-*`
+   (`ViaRecordInvalidCandidates` otherwise, with the reason in the CLI text: the id is the
+   slot the target takes on the relay, which two records must not share) and are **not** checked against the server's legs, which
    are the wrong endpoint; the CLI says a transport the relay lacks shows up as a timeout.
    The duplicate-candidate rule keys on (via record, text): the same internal address behind
    two relays is allowed.
@@ -101,17 +102,23 @@ relay does; a relayed registration that skips the record's key.
 4. **The loop.** In `attempt`, a record with `ViaRecord != 0` takes the runner connected
    through that record (the manager already records `l.runner` per loop; resolve it with
    `GetLiveByIdentity`). None: the attempt fails with a state text "waiting for relay record
-   <id>" and backs off as any failed attempt (500 ms doubling to 30 s). Present: it dials with
+   <id>" and looks again after the INITIAL backoff (500 ms) each time: waiting for another
+   record is not failing, so the wait does not double to 30 s. Present: it dials with
    the entry point of step 3. After a server restart the first attempts answer `ViaNotFound`
    until the relay has registered, which is this backoff.
 5. **One setup at a time per relay.** The dial manager serialises relay setups through the
    same relay (a mutex per relay identity) so several via records do not supersede each other
    into `ViaRelayFailed`. No wire change.
-6. **Adoption by the candidate's address.** For an entry with `Via != nil`, `adoptOrYield`
-   and `RecordsPointingAt` compare the candidate with `entry.ViaDialAddr` (and the key)
-   instead of `entry.ID`. Without it a loop re-entering `attempt` — after a server restart,
-   or when a one-shot connection to the same target already exists — dials again and
-   displaces the live target, ending its tasks.
+6. **Adoption by the candidate's address.** A relayed entry's `ID` is the relay's address
+   plus a slot, so `adoptOrYield` and `RecordsPointingAt` match by what kind of entry it is. A
+   direct record matches only an entry with no `Via` (by `ID`, as before): the relay's own
+   record must not take its guest for its own runner, which with a shared key it did (and
+   yielded for good). A via record matches only an entry relayed through **the runner it last
+   used as its relay**, by `entry.ViaDialAddr` (and the key): the same internal address
+   behind another relay is another runner. A via record that has never seen its relay
+   connect matches nothing. Without this a loop re-entering `attempt` — after a server
+   restart, or when a one-shot connection to the same target already exists — dials again
+   and displaces the live target, ending its tasks.
 7. **Remove.** `runner dial rm <id>` is refused while records name `<id>` as their via,
    listing them. `runner unenroll` removes the records bound to the key as today **and, in
    cascade, the records that name any of them as their via**, and lists them: with the relay
