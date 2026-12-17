@@ -4027,6 +4027,11 @@ enum RunnerDialStatus:
     not_found           = "not_found"            # remove: no record has the id
     duplicate_candidate = "duplicate_candidate"  # add: a candidate's text is already another record's
     store_failed        = "store_failed"         # add / remove: runner-dials.json could not be written; nothing changed
+    # A record may name another record whose runner relays for it (2026-12-17-dial-record-via-record-design.md).
+    via_record_not_found          = "via_record_not_found"          # add: no record has the via id
+    via_record_has_via            = "via_record_has_via"            # add: the via record itself has a via (two hops only)
+    via_record_invalid_candidates = "via_record_invalid_candidates" # add: a candidate is not a literal transport:host:port-id address
+    via_record_in_use             = "via_record_in_use"             # remove: other records name this one as their via
 
 enum RunnerDialState:
     :u8
@@ -4046,6 +4051,7 @@ format RunnerDialAddRequest:
     label :[label_len]u8             # at most 64 bytes
     candidates_len :u8
     candidates :[candidates_len]RunnerDialCandidate   # 1 to 8, at most 512 bytes of text in total
+    via_record :u32   # the record whose runner relays for this one; 0 = dial directly
 
 format RunnerDialAddResponse:
     status :RunnerDialStatus
@@ -4079,6 +4085,7 @@ format RunnerDialRow:
     added_by_len :u8
     added_by :[added_by_len]u8
     duplicate_of :u32         # duplicate: the record whose connection displaced this one's; else 0
+    via_record :u32           # the record whose runner relays for this one; 0 = dials directly
 
 format RunnerDialRemoveRequest:
     id :u32
