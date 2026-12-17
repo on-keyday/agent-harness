@@ -93,6 +93,10 @@ type Config struct {
 	// RootsWatcher, when set, rereads the roots file; each connection tells
 	// it once its hello has registered the runner (OnConnected).
 	RootsWatcher *RootsWatcher
+	// HostStats, when set, reports this runner's machine; each connection
+	// tells it once its hello is answered (OnConnected), so the server has a
+	// reading at once rather than up to HostStatsInterval later.
+	HostStats *HostStatsReporter
 	AllowedRoots []string // absolute repo paths this runner serves; a task's repo must equal one
 	MaxTasks     int      // maximum concurrent tasks (0 → defaults to 1)
 	Hostname     string   // hostname reported in Hello (empty → no hostname sent)
@@ -626,6 +630,9 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		cfg.Tasks.markHelloSeen(sender)
 		if cfg.RootsWatcher != nil {
 			cfg.RootsWatcher.OnConnected()
+		}
+		if cfg.HostStats != nil {
+			cfg.HostStats.OnConnected()
 		}
 	}()
 	return h, nil

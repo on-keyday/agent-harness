@@ -44,6 +44,9 @@ type TaskHandler struct {
 	Tasks    *TaskStore
 	Registry *Registry
 	OnChange func() // called after mutations that can free or queue work (Cancel, a background open, a run's end, ...)
+	// ServerHostStats is the server's reading of its own machine, listed with
+	// the runners; nil (test wiring) lists none.
+	ServerHostStats *ServerHostStats
 
 	// OnSessionActivity fires when a live detachable session's PTY output
 	// crosses the busy/idle edge (SessionHooks.OnActivity, forwarded per
@@ -2717,6 +2720,11 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 	body.SetTasks(taskInfos)
 	body.FinishedOmitted = omitted
 	body.SetRunnersWithheld(!one && !rv.Sees())
+	// The server's own machine goes with the runners: to the same callers,
+	// and not on a list naming one task, which carries no runners.
+	if !one && rv.Sees() {
+		setServerHostStats(&body, h.ServerHostStats, time.Now())
+	}
 
 	bodyBytes, err := body.EncodeCopy(nil)
 	if err != nil {
@@ -2818,6 +2826,12 @@ func writeStreamAll(s trsf.SendStream, p []byte) error {
 // → protocol.RunnerID round-trip is deferred to a later task (CLI-side display will not show
 // the runner identity precisely, but server-internal logic uses RunnerEntry.ID directly).
 func toRunnerInfo(r RunnerEntry) protocol.RunnerInfo {
+	return toRunnerInfoAt(r, time.Now())
+}
+
+// toRunnerInfoAt is toRunnerInfo with the clock the host-stats age is
+// measured against.
+func toRunnerInfoAt(r RunnerEntry, now time.Time) protocol.RunnerInfo {
 	info := protocol.RunnerInfo{
 		Status:           r.Status(),
 		MaxTasks:         uint16(r.MaxTasks),
@@ -2867,6 +2881,11 @@ func toRunnerInfo(r RunnerEntry) protocol.RunnerInfo {
 	if r.Build != nil {
 		info.SetBuildReported(true)
 		info.SetBuild(*r.Build)
+	}
+	if r.HostStats != nil {
+		info.SetHostStatsPresent(true)
+		info.SetHostStats(*r.HostStats)
+		info.SetHostStatsAgeMs(ageMs(now, r.HostStatsAt))
 	}
 
 	// Populate ActiveTasks.

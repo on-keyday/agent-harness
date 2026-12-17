@@ -135,6 +135,13 @@ type RunnerEntry struct {
 	LinkRecord uint32
 	LinkVia    protocol.RunnerID
 	LinkTarget string
+
+	// HostStats is the latest reading of the runner's machine
+	// (RunnerMessageType.host_stats), received at HostStatsAt on the server's
+	// clock; nil until the first. Replaced whole on each reading, never
+	// mutated, so snapshot shares it.
+	HostStats   *protocol.HostStats
+	HostStatsAt time.Time
 }
 
 // snapshot copies e for a caller outside r.mu. ActiveTasks is cloned: a plain

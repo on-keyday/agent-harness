@@ -273,6 +273,12 @@ func (r *TaskRegistry) sendControl(data []byte) error {
 	if sender == nil {
 		return ErrNoConnection
 	}
+	return sendControlOn(sender, data)
+}
+
+// sendControlOn sends one control message on sender, checked as one datagram
+// where the connection says what fits.
+func sendControlOn(sender TaskSender, data []byte) error {
 	if sz, ok := sender.(interface {
 		ID() objproto.ConnectionID
 		MaxDatagramSize() int

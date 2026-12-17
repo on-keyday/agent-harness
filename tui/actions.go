@@ -575,7 +575,9 @@ func (a *App) onProgressClear(msg tea.KeyMsg) (tea.Cmd, bool) {
 func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 	switch a.focus {
 	case focusRunners:
-		if r := a.runners.SelectedRunner(); r != nil {
+		if a.runners.SelectedServer() {
+			a.detail.Open("Server machine", formatServerHostDetail(a.runners.ServerReading()))
+		} else if r := a.runners.SelectedRunner(); r != nil {
 			a.detail.Open("Runner detail", formatRunnerDetail(*r))
 		} else {
 			a.cmdresult.Append(WarnStyle.Render("no runner selected"))

@@ -1972,6 +1972,9 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"linkVia":    cli.RunnerLinkViaHex(r),
 					// linkTarget: the dial-record URL a named cid stands for.
 					"linkTarget": string(r.LinkTarget),
+					// The runner's machine (cli.HostReading); null when it
+					// has reported none.
+					"host": hostReadingJS(cli.RunnerHostReading(r), cli.RunnerDiskWhat),
 				})
 			}
 			tasks := make([]any, 0, len(lr.Tasks))
@@ -2272,12 +2275,45 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				"runnersWithheld": lr.RunnersWithheld(),
 				// The words a surface shows for it, so the page does not restate them.
 				"runnersWithheldNote": cli.RunnersWithheldNote,
+				// The server's own machine, carried with the runners; null
+				// when the listing has none.
+				"serverHost": hostReadingJS(cli.ServerHostReading(lr), cli.ServerDiskWhat),
 			}))
 		}()
 		return nil
 	})
 	defer executor.Release()
 	return js.Global().Get("Promise").New(executor)
+}
+
+// hostReadingJS is a machine reading for the page, every string made by the
+// cli functions `ls` and the TUI print with, so the page computes no number
+// and judges no threshold itself: fields is the ls form, cell the TUI's,
+// detail the label/value lines, gauges the bars. nil (JS null) when there is
+// no reading.
+func hostReadingJS(h cli.HostReading, diskWhat string) any {
+	if !h.Reported() {
+		return nil
+	}
+	gauges := make([]any, 0, 3)
+	for _, g := range h.Gauges() {
+		gauges = append(gauges, map[string]any{
+			"name": g.Name, "text": g.Text, "fill": float64(g.Fill), "warn": g.Warn, "present": g.Present,
+		})
+	}
+	detail := make([]any, 0, 5)
+	for _, l := range h.DetailLines(diskWhat) {
+		detail = append(detail, []any{l[0], l[1]})
+	}
+	return map[string]any{
+		"fields": h.Fields(),
+		"cell":   h.Cell(),
+		"detail": detail,
+		"gauges": gauges,
+		"stale":  h.Stale(),
+		"warn":   h.LoadHigh() || h.MemLow() || h.DiskLow(),
+		"ageMs":  float64(h.Age.Milliseconds()),
+	}
 }
 
 // harnessOverview builds cli.BuildOverview over the last snapshot poll plus a

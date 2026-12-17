@@ -318,6 +318,12 @@ function runnerRowModel(r) {
     // Why the runner's last reread of its roots file failed; "" when it read
     // well (roots-reload spec R4). Its roots above are then the ones in use.
     rootsFileError: r.rootsFileError || "",
+    // The runner's machine as the bridge rendered it (cli.HostReading: the
+    // gauges, the ls fields, the detail lines, stale); null when it has
+    // reported none, which the next page's runners screen shows as
+    // "unreported", never as nothing. The old page draws none of it: it takes
+    // bug fixes only (next/kernel/ratchet_test.mjs).
+    machine: r.host || null,
   };
 }
 

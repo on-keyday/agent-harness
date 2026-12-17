@@ -28,6 +28,7 @@ import (
 	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/hostlog"
+	"github.com/on-keyday/agent-harness/hoststats"
 	"github.com/on-keyday/agent-harness/runner"
 	"github.com/on-keyday/agent-harness/runner/agentskills"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -578,6 +579,22 @@ func main() {
 		rootsWatcher.Prime()
 		go rootsWatcher.Run(ctx, runner.RootsWatchInterval)
 	}
+	// The machine this runner runs on, every HostStatsInterval (issue
+	// 9907147f). The disk is read where its worktrees are made: the roots in
+	// use now, which a roots-file reread changes.
+	hostStats := &runner.HostStatsReporter{
+		Sample: func() protocol.HostStats {
+			cur := rootsState.Load()
+			paths := make([]string, len(cur.Roots))
+			for i, r := range cur.Roots {
+				paths[i] = r.Path
+			}
+			return hoststats.Sample(paths)
+		},
+		Send:   tasks.SendHostStats,
+		Logger: slog.Default(),
+	}
+	go hostStats.Run(ctx, runner.HostStatsInterval)
 	runCfg := runner.Config{
 		RunnerID:         runnerID,
 		Tasks:            tasks,
@@ -586,6 +603,7 @@ func main() {
 		MaxTasks:         runner.EffectiveMaxTasks(rootsCfg, cfg.MaxTasks),
 		RootsState:       rootsState,
 		RootsWatcher:     rootsWatcher,
+		HostStats:        hostStats,
 		Hostname:         hostname,
 		Profiles:         cfg.Profiles,
 		TranscriptHelper: cfg.TranscriptHelper,

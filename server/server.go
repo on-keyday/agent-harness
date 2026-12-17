@@ -358,11 +358,12 @@ func New(cfg Config) *Server {
 		Resolve: resolveDialCandidate(s.wsTargets),
 	})
 	s.taskHandler = &TaskHandler{
-		RunnerKeys:  cfg.RunnerKeys,
-		Actions:     cfg.Actions,
-		RunnerDials: cfg.RunnerDials,
-		Dials:       s.dials,
-		HostLog:     cfg.HostLog,
+		ServerHostStats: &ServerHostStats{},
+		RunnerKeys:      cfg.RunnerKeys,
+		Actions:         cfg.Actions,
+		RunnerDials:     cfg.RunnerDials,
+		Dials:           s.dials,
+		HostLog:         cfg.HostLog,
 		DialLegs: func(transport string) bool {
 			switch transport {
 			case "ws", "wss":
@@ -1105,6 +1106,15 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 			}()
 		}
 	}
+
+	// The server's own machine, listed with the runners (issue 9907147f).
+	// After the data dir exists, whose filesystem it reads; without one, the
+	// working directory's.
+	hostDisk := s.cfg.DataDir
+	if hostDisk == "" {
+		hostDisk = "."
+	}
+	go s.taskHandler.ServerHostStats.Run(ctx, hostDisk, serverHostStatsInterval)
 
 	// Held tasks: drop captures nothing will read any more, then arm ONE timer
 	// for the earliest outstanding deadline. Every task held by a given

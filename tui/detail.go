@@ -335,6 +335,23 @@ func (d *DetailPopup) View() string {
 	return box.Render(header + "\n\n" + d.vp.View() + "\n\n" + footer)
 }
 
+// writeHostDetail is a machine reading in the detail popups' label column
+// (cli.HostReading.DetailLines): the runner detail and the server row's.
+func writeHostDetail(sb *strings.Builder, h cli.HostReading, diskWhat string) {
+	for _, l := range h.DetailLines(diskWhat) {
+		fmt.Fprintf(sb, "%-15s%s\n", l[0]+":", l[1])
+	}
+}
+
+// formatServerHostDetail is the detail popup of the runners table's server
+// row: the server's reading of its own machine.
+func formatServerHostDetail(h cli.HostReading) string {
+	var sb strings.Builder
+	sb.WriteString("the machine the harness server runs on\n")
+	writeHostDetail(&sb, h, cli.ServerDiskWhat)
+	return sb.String()
+}
+
 // formatRunnerDetail renders a multi-line, label:value description of a
 // RunnerInfo for the detail popup.
 func formatRunnerDetail(r protocol.RunnerInfo) string {
@@ -361,7 +378,7 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 		binding = cli.BindingIDs(r.Bound)
 	}
 	fmt.Fprintf(&sb, "binding:       %s\n", binding)
-	// How it is connected, at every width (the table shows it from 120 cells).
+	// How it is connected, at every width (the table shows it from linkColumnMinWidth).
 	if relay, ok := cli.RunnerRelay(r); ok {
 		fmt.Fprintf(&sb, "link:          %s (relay %s)\n", cli.RunnerLinkStr(r), relay.Hex())
 	} else {
@@ -372,6 +389,7 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	}
 	fmt.Fprintf(&sb, "agent:         %s\n", agentProfilesDescriptor(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()))
 	fmt.Fprintf(&sb, "tasks:         %d active / %d max\n", r.ActiveTasksLen, r.MaxTasks)
+	writeHostDetail(&sb, cli.RunnerHostReading(r), cli.RunnerDiskWhat)
 	for i, root := range cli.RunnerRootLabels(r) {
 		fmt.Fprintf(&sb, "root[%d]:       %s\n", i, root)
 	}

@@ -24,6 +24,9 @@ type RunnersModel struct {
 	// the bubbles/table rows so the detail popup can show fields the row
 	// truncates (full repo path, full current task id, timestamps).
 	rowRunners []protocol.RunnerInfo
+	// server is the server's reading of its own machine; when reported it is
+	// the table's FIRST row, ahead of rowRunners (see serverRows).
+	server cli.HostReading
 }
 
 // idColumnMinWidth is the PANEL width at which the runners table can afford the
@@ -45,28 +48,42 @@ const idColumnMinWidth = 72
 // keyColumnMinWidth is where the Key column joins: the enrolled key's label,
 // or its prefix. It sits before Roots, the flex column, so Roots
 // keeps absorbing the slack. Below it the key is in the detail popup.
-const keyColumnMinWidth = 100
+// 116 since the machine column (hostColumnMinWidth) joined ahead of it: where
+// every column gets at least what it had at the old 100.
+const keyColumnMinWidth = 116
 
 // linkColumnMinWidth is where the Link column joins: how the runner is
 // connected (cli.RunnerLinkStr — in / out / dial:<id> / via:<id>). Before
 // Roots, like Key, so Roots keeps absorbing the slack. Below it the link is in
 // the detail popup.
 //
-// 129 is where fitColumns first hands the column its 13 cells — measured, the
-// widest value being dial:<8 hex>. Below that it cut the record id, which then
+// 147 is where fitColumns first hands the column its 13 cells (129 before the
+// machine column joined ahead of it) — measured, the widest value being
+// dial:<8 hex>. Below that it cut the record id, which then
 // could not be typed into `runner dial rm` (seen live at 12). Pinned by
 // TestRunnerTableLinkColumnAtItsThreshold. The panel is the terminal's full
 // width (one table at a time), so this is a terminal of about 131 cells.
-const linkColumnMinWidth = 129
+const linkColumnMinWidth = 147
 
 // revColumnMinWidth is where the Rev column joins: the commit the runner
 // process was built from (cli.RunnerRevisionStr, 8 hex), the question being
 // which slots still need a restart for a landed change. Before Roots, after
-// Link. Its widest value is <8 hex>+dirty (14 cells). 145 is where
-// fitColumns first hands it 14 while Link keeps its 13 — measured, pinned by
+// Link. Its widest value is <8 hex>+dirty (14 cells). 163 is where
+// fitColumns first hands it 14 while Link keeps its 13 (145 before the
+// machine column joined ahead of it) — measured, pinned by
 // TestRunnerTableRevColumnAtItsThreshold. Below it the full commit is in the
 // detail popup.
-const revColumnMinWidth = 145
+const revColumnMinWidth = 163
+
+// hostColumnMinWidth is where the machine column joins (cli.HostCellTitle:
+// load1/CPUs, memory and disk used percent, cli.HostReading.Cell), after
+// Tasks. Its header is as wide as its common value ("1.20/8 87% 74%", 14),
+// and fitColumns never cuts a column below its header. It joins after ID and
+// ahead of Key, Link and Rev: 84 is where ID first keeps the 6 cells it has
+// at idColumnMinWidth with this column beside it — measured, pinned by
+// TestRunnerTableHostColumnAtItsThreshold. Below it the reading is in the
+// detail popup (d), the server's on its row's.
+const hostColumnMinWidth = 84
 
 // runnerColsFor is the column set for a panel of the given width. One function
 // so NewRunners, SetSize and the row builder cannot disagree about how many
@@ -92,6 +109,12 @@ func runnerColsFor(width int) []table.Column {
 		roots := cols[len(cols)-1]
 		cols = append(cols[:len(cols)-1:len(cols)-1], table.Column{Title: "Rev", Width: 14}, roots)
 	}
+	if width >= hostColumnMinWidth {
+		// After Tasks (index 2 before ID joins): what the machine carries
+		// beside what the harness put on it.
+		rest := append([]table.Column{{Title: cli.HostCellTitle, Width: 16}}, cols[3:]...)
+		cols = append(cols[:3:3], rest...)
+	}
 	if width < idColumnMinWidth {
 		return cols
 	}
@@ -116,6 +139,34 @@ func (m *RunnersModel) showsLink() bool { return m.width >= linkColumnMinWidth }
 
 // showsRev reports whether the current column set includes Rev.
 func (m *RunnersModel) showsRev() bool { return m.width >= revColumnMinWidth }
+
+// showsHost reports whether the current column set includes the machine
+// column.
+func (m *RunnersModel) showsHost() bool { return m.width >= hostColumnMinWidth }
+
+// serverRows is how many rows precede the runners: 1 when the snapshot carried
+// the server's reading, which is then row 0.
+func (m *RunnersModel) serverRows() int {
+	if m.server.Reported() {
+		return 1
+	}
+	return 0
+}
+
+// SetServer sets the server's reading (cli.ServerHostReading); one not
+// reported removes the server row.
+func (m *RunnersModel) SetServer(h cli.HostReading) {
+	m.server = h
+	m.rebuild()
+}
+
+// SelectedServer reports whether the cursor is on the server row.
+func (m *RunnersModel) SelectedServer() bool {
+	return m.serverRows() == 1 && m.table.Cursor() == 0
+}
+
+// ServerReading is the server row's reading.
+func (m *RunnersModel) ServerReading() cli.HostReading { return m.server }
 
 func NewRunners() RunnersModel {
 	cols := runnerColsFor(0)
@@ -164,7 +215,7 @@ func (m *RunnersModel) swapColumnsAndRebuild(cols []table.Column) {
 	m.table.SetRows(nil)
 	m.table.SetColumns(cols)
 	m.rebuild()
-	if cursor >= 0 && cursor < len(m.rowRunners) {
+	if cursor >= 0 && cursor < m.serverRows()+len(m.rowRunners) {
 		m.table.SetCursor(cursor)
 	}
 }
@@ -191,7 +242,32 @@ func (m *RunnersModel) SetRows(rs []protocol.RunnerInfo) {
 // rebuild is the ONLY place runner cells are produced, so the cell count cannot
 // disagree with runnerColsFor's column count.
 func (m *RunnersModel) rebuild() {
-	rows := make([]table.Row, 0, len(m.rowRunners))
+	rows := make([]table.Row, 0, m.serverRows()+len(m.rowRunners))
+	if m.serverRows() == 1 {
+		// The server is not a runner: its row carries the machine reading and
+		// a dash in every runner-only cell. Host says "(server)" because the
+		// snapshot names no server hostname.
+		row := table.Row{"server"}
+		if m.showsID() {
+			row = append(row, "-")
+		}
+		row = append(row, "(server)", "-")
+		if m.showsHost() {
+			row = append(row, m.server.Cell())
+		}
+		row = append(row, "-")
+		if m.showsKey() {
+			row = append(row, "-")
+		}
+		if m.showsLink() {
+			row = append(row, "-")
+		}
+		if m.showsRev() {
+			row = append(row, "-")
+		}
+		row = append(row, "-")
+		rows = append(rows, row)
+	}
 	for _, r := range m.rowRunners {
 		row := table.Row{cli.RunnerStatusWord(r.Status)}
 		if m.showsID() {
@@ -200,8 +276,11 @@ func (m *RunnersModel) rebuild() {
 		row = append(row,
 			string(r.Hostname),
 			runnerTasksCell(r),
-			runnerAgentCell(r),
 		)
+		if m.showsHost() {
+			row = append(row, cli.RunnerHostReading(r).Cell())
+		}
+		row = append(row, runnerAgentCell(r))
 		if m.showsKey() {
 			row = append(row, cli.RunnerKeyStr(r))
 		}
@@ -223,7 +302,7 @@ func (m *RunnersModel) SelectedRunner() *protocol.RunnerInfo {
 	if len(m.rowRunners) == 0 {
 		return nil
 	}
-	idx := m.table.Cursor()
+	idx := m.table.Cursor() - m.serverRows()
 	if idx < 0 || idx >= len(m.rowRunners) {
 		return nil
 	}

@@ -58,6 +58,28 @@ function LogDialog({ target, onClose }) {
   <//>`;
 }
 
+// MachineGauges is one machine reading (runnerRowModel's machine, or the
+// snapshot's serverHost): load / mem / disk bars with their numbers, a crossed
+// threshold in the warn colour, how old the reading is, then every detail
+// line. Every number and judgement is the bridge's (cli.HostReading); null is
+// "machine: unreported", never nothing.
+function MachineGauges({ machine }) {
+  if (!machine) return html`<p class="manage-note">machine: unreported</p>`;
+  const detail = machine.detail || [];
+  return html`<div class=${"manage-host-gauges" + (machine.stale ? " is-stale" : "")}>
+      ${(machine.gauges || []).map((g) => html`<span key=${g.name} class=${"manage-host-gauge" + (g.warn ? " is-warn" : "") + (g.present ? "" : " is-absent")}>
+        <span class="manage-host-gauge-name">${g.name}</span>
+        <span class="manage-host-gauge-bar"><span class="manage-host-gauge-fill" style=${`width:${g.fill}%`}></span></span>
+        <span class="manage-host-gauge-text">${g.text}</span>
+      </span>`)}
+    </div>
+    <dl class="manage-kv">${detail.map((l) => html`<dt key=${`t${l[0]}`}>${l[0]}</dt><dd key=${`d${l[0]}`}>${l[1]}</dd>`)}</dl>`;
+}
+
+// machineAccent is a card's edge for its reading: warn when stale or past a
+// threshold.
+const machineAccent = (machine) => (machine && (machine.stale || machine.warn) ? "warn" : undefined);
+
 function RunnerCard({ r, tasks, onLog }) {
   const m = runnerRowModel(r);
   const kick = async () => {
@@ -66,7 +88,7 @@ function RunnerCard({ r, tasks, onLog }) {
     await runForceFlow((force) => harness.runnerKickOffer(r.id, force));
     invoke("refreshSnapshot").catch(() => {});
   };
-  return html`<${Card} title=${m.host} badges=${[
+  return html`<${Card} title=${m.host} accent=${machineAccent(m.machine)} badges=${[
       html`<${Badge} key="s" tone=${statusTone(m.status)}>${m.status}<//>`,
       html`<${Badge} key="l" tone=${m.full ? "warn" : "neutral"}>${m.load}<//>`,
       html`<${Badge} key="o">${m.os}<//>`,
@@ -74,6 +96,7 @@ function RunnerCard({ r, tasks, onLog }) {
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
       html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
     ]}>
+    <${MachineGauges} machine=${m.machine} />
     <div class="manage-chips-static">${m.agents.map((a) => html`<${Badge} key=${a} tone="info">${a}<//>`)}${m.skills ? html`<${Badge} tone="ok">+skills<//>` : null}</div>
     <div class="manage-mono">${m.roots.map((x) => html`<div key=${x}>${x}</div>`)}</div>
     ${m.rootsFileError ? html`<p class="manage-warn">roots file: not reread — ${m.rootsFileError}</p>` : null}
@@ -215,6 +238,7 @@ export function RunnersView() {
   const runners = runnersInOrder(useStore(snapRunners));
   const empty = useStore((s) => runnersEmptyText(s.snap));
   const tasks = useStore(snapTasks);
+  const serverHost = useStore((s) => (s.snap && s.snap.serverHost) || null);
   const keys = useLoad(() => harness.runnerKeyViews(), []);
   const dials = useLoad(() => harness.runnerDialViews(), []);
   const [log, setLog] = useState(null);
@@ -227,6 +251,10 @@ export function RunnersView() {
       <span class="manage-label">接続中 (${runners.length})</span>
       <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
     </div>
+    ${serverHost ? html`<div class="manage-cards"><${Card} title="server" accent=${machineAccent(serverHost)}
+        badges=${[html`<span key="w" class="manage-note">the machine the harness server runs on</span>`]}>
+      <${MachineGauges} machine=${serverHost} />
+    <//></div>` : null}
     ${runners.length ? null : html`<p class="manage-note">${empty}</p>`}
     <div class="manage-cards">${runners.map((r) => html`<${RunnerCard} key=${r.id || r.cid} r=${r} tasks=${tasks} onLog=${setLog} />`)}</div>
 

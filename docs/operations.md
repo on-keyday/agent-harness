@@ -46,7 +46,7 @@ runner's agents, so check before restarting one: `ls` prints `rev=<12 hex>`
 binary built without VCS stamping; `unreported` for a runner older than the
 report, which therefore runs an older build than any that has it). `ls --json`:
 `build_reported`, `build_revision`, `build_dirty`. TUI: `build:` in the runner
-detail and a `Rev` column once the runner pane is 145 cells wide; WebUI:
+detail and a `Rev` column once the runner pane is 163 cells wide; WebUI:
 `rev=` on the runner row, `build` on the Runners card. On the host:
 `bin/agent-runner --version`. `scripts/land.py` says to restart the runner
 slots whenever a package `agent-runner` builds changed, including a
@@ -406,8 +406,8 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
 - Every runner row says how the runner is connected: `link=in` (it dialed),
   `out` (`server dial-runner`), `dial:<id>` (a record), `via:<id>` (through a
   relay runner, once: `server dial-runner --via`) — in `ls` and `ls --json`,
-  the TUI runner detail (and a `Link` column once the runner pane is 129 cells
-  wide, a terminal of about 260), and the WebUI runner row. A runner a URL
+  the TUI runner detail (and a `Link` column once the runner pane is 147 cells
+  wide), and the WebUI runner row. A runner a URL
   candidate reached also shows `target=<url>` (TUI detail: `target:`). A
   record's runner behind another record's reads `dial:<id>` and names its
   relay: `relay=<8 hex>` (`ls --json`: `link_via`; the TUI detail: `(relay …)`;
@@ -436,6 +436,36 @@ MCP (`server_log` / `runner_log`), TUI (`l` on the runners panel or cmdline),
 and WebUI (`📜 Server log` / runner row `📜 Log` buttons or cmdline). Design:
 `docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md`.
 
+## Machine load, memory and disk (`ls` runners)
+
+Each runner reads its machine every 30 s and sends the reading to the server;
+the server reads its own machine on the same period. Nothing is persisted: a
+runner's reading goes with its connection. Shown to whoever sees the runners
+(`runner_view`):
+
+- `ls`: a `server` line first in RUNNERS, and on every runner row
+  `load=1.20,0.98,0.75(8cpu) mem=87%(13.6G/15.6G) disk=74%(348G/468G) up=3d4h stats_age=12s`
+  — memory and disk as the USED share (used/total). `ls --json`:
+  `server_host_stats` and `runners[].host_stats`, exact bytes, `null` for a
+  value not reported and for no reading at all.
+- TUI runners table: a `server` row first, and a `Load Mem% Disk%` column
+  (load1/CPUs, used %) once the pane is 84 cells wide; `d` on any row gives
+  the whole reading. The table refetches every 30 s while it is shown.
+- WebUI (next page) Runners: a `server` card and bars on every runner card.
+- Marks: `!` / the warn colour past load1 > 2 x CPUs, under 10% memory
+  available, under 10% disk free. `n/a` is a value this OS does not report —
+  Windows has no load average. `stats=unreported` (TUI `unreported`) is a runner
+  older than the reading.
+- `stale`: no reading for over 90 s, while the runner is still connected (its
+  reader is stuck). A runner that stops answering altogether is dropped by the
+  server about 60 s after its last packet, before its reading turns stale, so
+  its row disappears instead.
+- The runner's disk is the fullest filesystem among its roots (where its
+  worktrees are made); the server's, the one holding `--data-dir` (or its
+  working directory without one).
+
+A server from before the reading logs `failed to decode RunnerMessage` once per
+reading from a newer runner and keeps the connection.
 
 ## Reading a connection's transport state
 

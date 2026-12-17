@@ -887,7 +887,7 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     load: "8/8", full: true,
     agents: ["claude", "codex"], skills: true, roots: ["/a", "/b"],
     id: "01234567", cid: "ws:h:1-2", key: "gmk", link: "dial:3fa9c012",
-    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", relay: "",
+    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", relay: "", machine: null,
   });
 });
 
@@ -898,6 +898,16 @@ test("a runner row names the relay of a relayed record's runner", () => {
   eq(page.runnerRowModel({ ...base, linkVia: "ab000000000000000000000000000000" }).relay, "ab000000");
   eq(page.runnerRowModel({ ...base, linkVia: "" }).relay, "");
   eq(page.runnerRowModel(base).relay, "");
+});
+
+// Issue 9907147f: a runner row carries its machine reading as the bridge
+// rendered it (cli.HostReading) and judges nothing itself; none is null, which
+// the next page's MachineGauges draws as "machine: unreported".
+test("a runner row carries its machine reading untouched, null without one", () => {
+  const host = { gauges: [{ name: "mem", text: "95% of 15.6G", fill: 95, warn: true, present: true }],
+    detail: [["machine", "read 12s ago"]], stale: false, warn: true, fields: "x", cell: "y", ageMs: 12000 };
+  eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1, host }).machine, host);
+  eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1 }).machine, null);
 });
 
 // Roots-reload spec R4: a runner whose last reread of its roots file failed

@@ -143,3 +143,14 @@
 .manage-stats-grid { border-collapse: collapse; font-size: 0.85em; font-variant-numeric: tabular-nums; }
 .manage-stats-grid th, .manage-stats-grid td { padding: 0.1rem 0.6rem; text-align: right; border-bottom: 1px solid var(--border-soft); }
 .manage-stats-grid th:first-child, .manage-stats-grid td:first-child { text-align: left; }
+
+/* A machine reading (runners.js MachineGauges): three bars with numbers. */
+.manage-host-gauges { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; align-items: center; margin: 0.3rem 0; font-size: 0.85em; }
+.manage-host-gauge { display: inline-flex; align-items: center; gap: 0.35rem; }
+.manage-host-gauge-name { color: var(--muted); min-width: 2.2em; }
+.manage-host-gauge-bar { display: inline-block; width: 5rem; height: 0.55rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2px; overflow: hidden; }
+.manage-host-gauge-fill { display: block; height: 100%; background: var(--info); }
+.manage-host-gauge.is-warn .manage-host-gauge-fill { background: var(--status-detached); }
+.manage-host-gauge.is-warn .manage-host-gauge-text { color: var(--status-detached); }
+.manage-host-gauge.is-absent .manage-host-gauge-text { color: var(--muted); }
+.manage-host-gauges.is-stale .manage-host-gauge-fill { background: var(--muted); }

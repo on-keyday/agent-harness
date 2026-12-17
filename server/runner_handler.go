@@ -228,6 +228,8 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		}),
 		// The runner's own configuration (roots-reload spec §5.4).
 		protocol.RunnerMessageType_RunnerConfig: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RunnerConfig() != nil) }),
+		// A reading of the runner's own machine.
+		protocol.RunnerMessageType_HostStats: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
 		protocol.RunnerMessageType_RemoteForwardConn: route(func(m *protocol.RunnerMessage) gate.Owned {
 			v := m.RemoteForwardConn()
 			return forward(func() uint64 {
@@ -656,6 +658,16 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		if h.OnRunnerUpdated != nil {
 			h.OnRunnerUpdated(entry)
 		}
+
+	case protocol.RunnerMessageType_HostStats:
+		// Kept for the listing only: it changes nothing schedulable, so no
+		// OnChange, and no event -- the TUI refreshes its runners view on its
+		// own timer and the WebUI polls (an event per reading would be one
+		// full snapshot per runner every 30 s in every TUI).
+		if hs := msg.HostStats(); hs != nil {
+			h.Registry.SetHostStats(runnerID, *hs, now)
+		}
+		return
 
 	default:
 		slog.Error("RunnerHandler: unhandled message kind", "runnerID", runnerID, "kind", msg.Kind)

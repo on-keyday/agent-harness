@@ -27,7 +27,11 @@ type SnapshotMsg struct {
 	// RunnersWithheld is ListResultBody.runners_withheld: Runners is empty
 	// because this connection lacks runner_view.
 	RunnersWithheld bool
-	Err             error
+	// ServerHost is the server's reading of its own machine
+	// (ListResultBody.server_host_stats); not Reported when the list carried
+	// none.
+	ServerHost cli.HostReading
+	Err        error
 }
 
 // AuditSchedulesMsg is the answer of DoAuditSchedules: the details of the

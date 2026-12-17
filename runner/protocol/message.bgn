@@ -33,6 +33,8 @@ enum RunnerMessageType:
     hold_tasks_ack_streamed        # appended: a hold ack whose ids are on a stream
                                    # (roots-reload spec R6); replaces what the
                                    # hello registered
+    host_stats                     # appended: a reading of the runner's machine,
+                                   # every HostStatsInterval (runner/hoststats.go)
 
 enum RunnerRequestType:
     :u8
@@ -641,7 +643,41 @@ format RunnerMessage:
         RunnerMessageType.forward_ended => forward_ended :ForwardEnded
         RunnerMessageType.runner_config => runner_config :RunnerConfig
         RunnerMessageType.hold_tasks_ack_streamed => hold_tasks_ack_streamed :HoldTasksAckStreamed
+        RunnerMessageType.host_stats => host_stats :HostStats
         .. => error("Unexpected message")
+
+# HostStats is one reading of the machine a runner, or the server, runs on:
+# what an operator otherwise reads off ps/free/df by hand to tell whether a
+# slow terminal is the harness's tasks or something else on that host. A
+# runner sends one as RunnerMessageType.host_stats right after its hello is
+# answered and then every 30 s; the server keeps the latest per runner, in
+# memory only, and takes the same reading of its own machine. A field this
+# machine's OS cannot give is absent behind its bit, never a zero: zero load
+# and zero free bytes are measurements. No timestamp: a reading's age is
+# measured on the SERVER's clock from when it arrived (RunnerInfo.
+# host_stats_age_ms), so a skewed runner clock cannot make it look fresh.
+format HostStats:
+    cpu_count :u16            # logical CPUs the sampling process may use
+    load_present :u1          # 1 = the load averages follow (Linux; never Windows)
+    mem_present :u1
+    disk_present :u1
+    uptime_present :u1
+    reserved :u4
+    if load_present == 1:
+        load1_milli :u32      # 1-minute load average x 1000
+        load5_milli :u32
+        load15_milli :u32
+    if mem_present == 1:
+        mem_total :u64        # bytes
+        mem_available :u64    # bytes a new process could get without swapping
+    if disk_present == 1:
+        # The filesystem a runner's worktrees are made on: of the filesystems
+        # holding its roots, the one with the smallest free fraction. For the
+        # server, the filesystem holding its data dir.
+        disk_total :u64       # bytes
+        disk_free :u64        # bytes available to an unprivileged user
+    if uptime_present == 1:
+        uptime_s :u64         # seconds since the machine booted
 
 # RunnerConfig is a runner's configuration after it reread its roots file
 # (docs/superpowers/specs/2026-12-04-runner-roots-reload-design.md §5.3): the
@@ -1388,7 +1424,10 @@ format RunnerInfo:
     # which a client shows as unreported -- not the same answer as an empty
     # revision, which is a runner built without VCS stamping.
     build_reported :u1
-    reserved :u4
+    # 1 = host_stats follows build: the latest HostStats this runner sent on
+    # this connection. 0 = none yet, or a runner that predates host_stats.
+    host_stats_present :u1
+    reserved :u3
     # named agent profiles this runner can launch a session under (mirrors
     # RunnerHello.agent_profiles). Echoed by the server.
     agent_profiles_len :u8
@@ -1420,6 +1459,12 @@ format RunnerInfo:
         roots_file_error :[roots_file_error_len]u8
     if build_reported == 1:
         build :RunnerBuild
+    if host_stats_present == 1:
+        host_stats :HostStats
+        # now - when the server received host_stats, on the server's clock.
+        # A client reads a reading older than 90 s as stale
+        # (cli.HostStatsStaleAfter).
+        host_stats_age_ms :u64
 
 enum RunnerLink:
     :u8
@@ -1716,7 +1761,15 @@ format ListResultBody:
     # spec D7), not because no runner is connected. 0 for a list naming one
     # task, which carries no runners for anyone. Appended.
     runners_withheld :u1
-    reserved :u7
+    # 1 = server_host_stats follows: the server's reading of its own machine
+    # (HostStats). Carried to whoever is shown the runners -- the same
+    # runner_view gate -- so 0 also when runners_withheld is 1, and for a list
+    # naming one task. Appended.
+    server_host_stats_present :u1
+    reserved :u6
+    if server_host_stats_present == 1:
+        server_host_stats :HostStats
+        server_host_stats_age_ms :u64   # as RunnerInfo.host_stats_age_ms
 
 # RunnerSelectorKind tags which selector variant is active.
 enum RunnerSelectorKind:

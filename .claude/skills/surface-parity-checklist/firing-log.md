@@ -5197,3 +5197,24 @@ done:    1 (rows `issue archive` / `issue unarchive`, `ls --archived`), 3/4/5 (T
 omitted: 6 on the old page (frozen, bug fixes only).
 n/a:     9/26, 11–14, 16–21, 18a, 22/23, 34, 38.
 missed:  none by the walk.
+
+## 2026-12-18 — machine readings on the runners list (issue 9907147f)
+
+done:    4 (`d` on the TUI's new server row, `tui/actions.go` onDetail), 6 (`next/manage/runners.js`
+         MachineGauges + server card), 11/12 (`cli/list.go`: both RUNNERS renderers, a `server` line,
+         `host_stats` / `server_host_stats` in `--json`), 15 (`runner_view`'s description), 18
+         (`formatRunnerDetail` + `formatServerHostDetail`), 18a (a `Load Mem% Disk%` column at 84 cells,
+         Key / Link / Rev re-measured to 116 / 147 / 163, the server as row 0), 23 (`host` / `serverHost`,
+         every string from `cli.HostReading`), 24 (a one-task list and a caller without runner_view carry
+         no server reading), 25 (a present bit per value and per reading), 31 (`n/a`, `unreported`, stale
+         shown, zero printed), 32 (one formatter: `cli/hoststats.go`), 34 (one `rebuild`, cells per
+         column pinned across every threshold), 35 (`docs/operations.md`, README table), 39 (the issue's
+         design list row by row).
+omitted: 6 on the old page (frozen: the row model carries `machine`, nothing draws it); 37 (no spec
+         file: the issue body is the design; deviations are in the commit message); 28 (in memory by
+         the issue's design).
+n/a:     1–3, 5, 7–10, 13, 14, 16, 17, 19–22, 26, 27, 28a, 29, 30, 33, 34a, 36, 38.
+missed:  none by the walk. Live on a dummy harness: CLI `ls` / `--json`, TUI at 170 cells (server row,
+         column, both `d` popups, a 30 s self-refresh seen as changed load), WebUI next at 1280 and 390.
+         The issue's "stop the runner -> stale" is NOT observable: a SIGSTOPped runner's row was dropped
+         by the server's GC with its reading 76-86 s old, under the 90 s stale line.

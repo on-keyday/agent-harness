@@ -1,0 +1,176 @@
+package cli
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/on-keyday/agent-harness/runner/protocol"
+)
+
+// hs builds a reading; a negative argument leaves that value absent.
+func hs(cpus uint16, load1 float64, memTotal, memAvail, diskTotal, diskFree int64) *protocol.HostStats {
+	var s protocol.HostStats
+	s.CpuCount = cpus
+	if load1 >= 0 {
+		s.SetLoadPresent(true)
+		s.SetLoad1Milli(uint32(load1 * 1000))
+		s.SetLoad5Milli(500)
+		s.SetLoad15Milli(250)
+	}
+	if memTotal >= 0 {
+		s.SetMemPresent(true)
+		s.SetMemTotal(uint64(memTotal))
+		s.SetMemAvailable(uint64(memAvail))
+	}
+	if diskTotal >= 0 {
+		s.SetDiskPresent(true)
+		s.SetDiskTotal(uint64(diskTotal))
+		s.SetDiskFree(uint64(diskFree))
+	}
+	s.SetUptimePresent(true)
+	s.SetUptimeS(3*86400 + 4*3600)
+	return &s
+}
+
+const gib = int64(1 << 30)
+
+// Each threshold fires past its line and not on it (the negative control is
+// the value just inside).
+func TestHostThresholds(t *testing.T) {
+	cases := []struct {
+		name string
+		h    HostReading
+		load bool
+		mem  bool
+		disk bool
+	}{
+		{"all fine", HostReading{Stats: hs(4, 8.0, 100, 10, 100, 10)}, false, false, false},
+		{"load past 2x cpus", HostReading{Stats: hs(4, 8.01, 100, 50, 100, 50)}, true, false, false},
+		{"memory under 10% available", HostReading{Stats: hs(4, 1, 100, 9, 100, 50)}, false, true, false},
+		{"disk under 10% free", HostReading{Stats: hs(4, 1, 100, 50, 100, 9)}, false, false, true},
+		// A value not reported warns of nothing.
+		{"nothing reported", HostReading{Stats: hs(4, -1, -1, 0, -1, 0)}, false, false, false},
+	}
+	for _, c := range cases {
+		if got := c.h.LoadHigh(); got != c.load {
+			t.Errorf("%s: LoadHigh=%v want %v", c.name, got, c.load)
+		}
+		if got := c.h.MemLow(); got != c.mem {
+			t.Errorf("%s: MemLow=%v want %v", c.name, got, c.mem)
+		}
+		if got := c.h.DiskLow(); got != c.disk {
+			t.Errorf("%s: DiskLow=%v want %v", c.name, got, c.disk)
+		}
+	}
+}
+
+// Stale is strictly past HostStatsStaleAfter, measured on the age the server
+// computed; no reading is never stale (it is unreported).
+func TestHostStaleRule(t *testing.T) {
+	r := HostReading{Stats: hs(4, 1, 100, 50, 100, 50)}
+	r.Age = HostStatsStaleAfter
+	if r.Stale() {
+		t.Error("a reading exactly HostStatsStaleAfter old is stale")
+	}
+	r.Age = HostStatsStaleAfter + time.Millisecond
+	if !r.Stale() {
+		t.Error("a reading past HostStatsStaleAfter is not stale")
+	}
+	if !strings.Contains(r.Fields(), "(stale)") || !strings.HasPrefix(r.Cell(), "stale ") {
+		t.Errorf("stale not shown: fields %q cell %q", r.Fields(), r.Cell())
+	}
+	if !strings.Contains(r.DetailLines(RunnerDiskWhat)[0][1], "STALE") {
+		t.Errorf("detail does not say stale: %v", r.DetailLines(RunnerDiskWhat)[0])
+	}
+	if (HostReading{Age: time.Hour}).Stale() {
+		t.Error("no reading reads as stale")
+	}
+}
+
+func TestHostFieldsAndCell(t *testing.T) {
+	r := HostReading{Stats: hs(8, 1.2, 16*gib, 2*gib, 500*gib, 100*gib), Age: 12 * time.Second}
+	want := "load=1.20,0.50,0.25(8cpu) mem=87%(14.0G/16.0G) disk=80%(400G/500G) up=3d4h stats_age=12s"
+	if got := r.Fields(); got != want {
+		t.Errorf("Fields\n got %q\nwant %q", got, want)
+	}
+	if got := r.Cell(); got != "1.20/8 87% 80%" {
+		t.Errorf("Cell %q", got)
+	}
+	// Windows: no load average. Absent, never 0.
+	w := HostReading{Stats: hs(8, -1, 16*gib, 1*gib, -1, 0)}
+	if got := w.Fields(); !strings.HasPrefix(got, "load=n/a(8cpu) mem=93%!(") || !strings.Contains(got, " disk=n/a ") {
+		t.Errorf("absent values: %q", got)
+	}
+	if got := w.Cell(); got != "-/8 93%! -" {
+		t.Errorf("absent cell %q", got)
+	}
+	if got := (HostReading{}).Fields(); got != "stats=unreported" {
+		t.Errorf("no reading: %q", got)
+	}
+	if got := (HostReading{}).Cell(); got != "unreported" {
+		t.Errorf("no reading cell: %q", got)
+	}
+	if got := len(HostCellTitle); got < len("1.20/8 87% 74%") {
+		t.Errorf("the TUI header (%d) is narrower than the common cell: the column would be cut", got)
+	}
+}
+
+func TestHostJSON(t *testing.T) {
+	if (HostReading{}).JSON() != nil {
+		t.Fatal("no reading must be JSON null")
+	}
+	r := HostReading{Stats: hs(8, -1, 16*gib, 1*gib, 100, 5), Age: 1500 * time.Millisecond}
+	b, err := json.Marshal(r.JSON())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	if m["load1"] != nil || m["mem_total"] != float64(16*gib) || m["disk_free"] != float64(5) || m["age_ms"] != float64(1500) {
+		t.Errorf("JSON %s", b)
+	}
+	if m["mem_low"] != true || m["disk_low"] != true || m["load_high"] != false || m["stale"] != false {
+		t.Errorf("JSON judgements %s", b)
+	}
+}
+
+func TestHostGauges(t *testing.T) {
+	g := HostReading{Stats: hs(4, 10, 100, 50, 100, 5)}.Gauges()
+	if len(g) != 3 || g[0].Fill != 100 || !g[0].Warn || g[1].Fill != 50 || g[1].Warn || g[2].Fill != 95 || !g[2].Warn {
+		t.Errorf("gauges %+v", g)
+	}
+	a := HostReading{Stats: hs(4, -1, -1, 0, -1, 0)}.Gauges()
+	for _, x := range a {
+		if x.Present || x.Fill != 0 || !strings.HasPrefix(x.Text, "n/a") {
+			t.Errorf("absent gauge %+v", x)
+		}
+	}
+}
+
+// RunnerHostReading / ServerHostReading read what the wire carried, and
+// nothing when its bit is clear.
+func TestHostReadingFromWire(t *testing.T) {
+	var r protocol.RunnerInfo
+	if RunnerHostReading(r).Reported() {
+		t.Fatal("a row with no reading reported one")
+	}
+	r.SetHostStatsPresent(true)
+	r.SetHostStats(*hs(2, 1, 10, 5, 10, 5))
+	r.SetHostStatsAgeMs(91_000)
+	got := RunnerHostReading(r)
+	if !got.Reported() || got.Age != 91*time.Second || !got.Stale() {
+		t.Fatalf("runner reading %+v", got)
+	}
+	var lr protocol.ListResultBody
+	if ServerHostReading(&lr).Reported() || ServerHostReading(nil).Reported() {
+		t.Fatal("a body with no server reading reported one")
+	}
+	lr.SetServerHostStatsPresent(true)
+	lr.SetServerHostStats(*hs(2, 1, 10, 5, 10, 5))
+	lr.SetServerHostStatsAgeMs(1000)
+	if s := ServerHostReading(&lr); !s.Reported() || s.Age != time.Second {
+		t.Fatalf("server reading %+v", s)
+	}
+}

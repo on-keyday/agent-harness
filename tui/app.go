@@ -194,6 +194,9 @@ type App struct {
 	// runnersWithheld is the last snapshot's runners_withheld: the runner list
 	// is empty because this connection lacks runner_view (runner-view spec D7).
 	runnersWithheld bool
+	// snapshotAt is when the last snapshot arrived (or a refresh for the
+	// runners table's machine readings was asked); see needsRunnerStatsRefresh.
+	snapshotAt time.Time
 
 	// live session viewer grid (full-screen overlay, `g` key)
 	grid GridModel
@@ -573,6 +576,18 @@ func actAgeTick() tea.Cmd {
 	return tea.Tick(actAgeTickInterval, func(time.Time) tea.Msg { return actAgeTickMsg{} })
 }
 
+// runnerStatsRefresh is how old the snapshot may get while the runners table
+// is shown: the interval runners report their machines at
+// (runner.HostStatsInterval).
+const runnerStatsRefresh = 30 * time.Second
+
+// needsRunnerStatsRefresh reports whether the runners table is shown on a
+// live connection and the snapshot is older than runnerStatsRefresh.
+func (a *App) needsRunnerStatsRefresh(now time.Time) bool {
+	return a.shownTable() == focusRunners && a.client != nil && a.connected &&
+		now.Sub(a.snapshotAt) >= runnerStatsRefresh
+}
+
 // hasAgingActRow reports whether any known task currently shows an idle
 // badge — the only rows whose rendering changes with wall time. Gates the
 // per-tick table rebuild so an all-busy/no-session table costs nothing.
@@ -620,6 +635,14 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.execsModal.IsOpen() {
 			a.execsModal.Reage()
 		}
+		// Machine readings publish no event (the server keeps them for the
+		// listing only), and a reading's age, which says stale, moves with
+		// the clock: while the runners table is shown, refetch the snapshot
+		// as often as readings arrive.
+		if a.needsRunnerStatsRefresh(time.Now()) {
+			a.snapshotAt = time.Now()
+			return a, tea.Batch(actAgeTick(), a.refreshSnapshot())
+		}
 		return a, actAgeTick()
 
 	case gridTickMsg:
@@ -664,7 +687,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.runnersSnapshot = msg.Runners
 		a.runnersWithheld = msg.RunnersWithheld
+		a.runners.SetServer(msg.ServerHost)
 		a.runners.SetRows(msg.Runners)
+		a.snapshotAt = time.Now()
 		a.snapshotOmitted = msg.FinishedOmitted
 		a.tasksByID = make(map[string]protocol.TaskInfo, len(msg.Tasks))
 		now := time.Now()

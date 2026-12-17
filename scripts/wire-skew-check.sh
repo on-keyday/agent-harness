@@ -239,6 +239,17 @@ elif grep -q "persist: connected" "$TMP/runner.log"; then
   # runner to actually be alive, and still fail on any fatal-exit log line.
   runner_alive || fail "runner connected to the OLD server, then EXITED — investigate before landing (a fatal path was apparently taken after a successful handshake)."
   grep -q "runner exit" "$TMP/runner.log" && fail "runner logged 'runner exit' despite being connected (fatal path taken on a supposedly compatible skew)"
+  # Registered is not the end of it: once the hello is answered the runner
+  # sends messages of its own unasked (a host_stats reading at once, a
+  # runner_config), and a kind the OLD server cannot decode must cost that
+  # message, not the connection. The runner logs "persist: reconnecting" the
+  # moment a connection ends, before any backoff, so one after the first
+  # "persist: connected" means the old server dropped it.
+  sleep 5
+  drops="$(awk '/persist: connected/{c=1; next} c && /persist: reconnecting/{n++} END{print n+0}' "$TMP/runner.log")"
+  [ "$drops" = 0 ] || fail "the OLD server dropped the connection after registering the runner ($drops drop(s)): a runner message it cannot decode is costing the connection"
+  undecoded="$(grep -c "failed to decode RunnerMessage" "$TMP/server.log")"
+  echo "        connection held after registration; the old server dropped ${undecoded} undecodable runner message(s)"
   echo "  [1/3] PASS — no rejection: OLD server accepted the new hello (handshake-compatible skew); runner registered and stays alive"
 elif grep -qiE "ecdh: message receive timeout|ecdh: message channel closed" "$TMP/runner.log"; then
   # Outcome 4: the wire change is BELOW the handshake application layer -- the

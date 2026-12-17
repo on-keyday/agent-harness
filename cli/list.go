@@ -297,6 +297,16 @@ func FinishedLine(lr *protocol.ListResultBody) string {
 // (runner-view spec D7).
 const RunnersWithheldNote = "not shown: needs runner_view"
 
+// writeServerHostLine is the server's own machine, first in the RUNNERS
+// section, in the runner rows' form (HostReading.Fields). Printed when the
+// listing carries the reading: a server older than host_stats, a caller
+// without runner_view and a list naming one task carry none.
+func writeServerHostLine(lr *protocol.ListResultBody, out io.Writer) {
+	if h := ServerHostReading(lr); h.Reported() {
+		fmt.Fprintf(out, "  server  %s\n", h.Fields())
+	}
+}
+
 // RunnersEmptyLabel is the line a runner section shows when it has no rows.
 func RunnersEmptyLabel(withheld bool) string {
 	if withheld {
@@ -309,18 +319,20 @@ func RunnersEmptyLabel(withheld bool) string {
 // which the task rows use to show each task's runner.
 func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]protocol.RunnerInfo {
 	fmt.Fprintln(out, "RUNNERS")
+	writeServerHostLine(lr, out)
 	if len(lr.Runners) == 0 {
 		fmt.Fprintln(out, "  "+RunnersEmptyLabel(lr.RunnersWithheld()))
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
 			RunnerRevisionStr(r, 12),
 			len(r.ActiveTasks),
 			r.MaxTasks,
+			RunnerHostReading(r).Fields(),
 			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
@@ -587,18 +599,20 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 // tree view instead of the flat one.
 func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	fmt.Fprintln(out, "RUNNERS")
+	writeServerHostLine(lr, out)
 	if len(lr.Runners) == 0 {
 		fmt.Fprintln(out, "  "+RunnersEmptyLabel(lr.RunnersWithheld()))
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
 			RunnerRevisionStr(r, 12),
 			len(r.ActiveTasks),
 			r.MaxTasks,
+			RunnerHostReading(r).Fields(),
 			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
@@ -658,14 +672,17 @@ type runnerJSON struct {
 	// (false: a runner older than the field). BuildRevision is the full
 	// commit, "" for a runner built without VCS stamping; BuildDirty is
 	// whether that tree had modified tracked files. Always present.
-	BuildReported  bool     `json:"build_reported"`
-	BuildRevision  string   `json:"build_revision"`
-	BuildDirty     bool     `json:"build_dirty"`
-	ActiveTasks    int      `json:"active_tasks"`
-	MaxTasks       uint16   `json:"max_tasks"`
-	Agents         []string `json:"agents"`
-	SkillsInjected bool     `json:"skills_injected"`
-	Roots          []string `json:"roots"`
+	BuildReported bool   `json:"build_reported"`
+	BuildRevision string `json:"build_revision"`
+	BuildDirty    bool   `json:"build_dirty"`
+	// HostStats is the runner's machine (HostReading.JSON); null when it has
+	// reported none.
+	HostStats      *HostStatsJSON `json:"host_stats"`
+	ActiveTasks    int            `json:"active_tasks"`
+	MaxTasks       uint16         `json:"max_tasks"`
+	Agents         []string       `json:"agents"`
+	SkillsInjected bool           `json:"skills_injected"`
+	Roots          []string       `json:"roots"`
 	// RootsFileError is why the runner's last reread of its roots file
 	// failed; omitted when it read well (roots-reload spec R4).
 	RootsFileError string `json:"roots_file_error,omitempty"`
@@ -962,6 +979,9 @@ type listJSON struct {
 	// RunnersWithheld is ListResultBody.runners_withheld: runners is empty
 	// because the caller lacks runner_view. Always present, false included.
 	RunnersWithheld bool `json:"runners_withheld"`
+	// ServerHostStats is the server's own machine, carried with the runners;
+	// null when the listing has none (see writeServerHostLine).
+	ServerHostStats *HostStatsJSON `json:"server_host_stats"`
 	// CapsRequestsErr is why every row's wanted is null; absent when the
 	// caps-request list was read.
 	CapsRequestsErr string `json:"caps_requests_err,omitempty"`
@@ -979,7 +999,7 @@ func renderListJSON(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 // (nil: no group key on any row).
 func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writer, groups []string) {
 	// Non-nil zero-length slices so empty sections encode as [] not null.
-	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld()}
+	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld(), ServerHostStats: ServerHostReading(lr).JSON()}
 	if w.err != nil {
 		doc.CapsRequestsErr = w.err.Error()
 	}
@@ -1000,6 +1020,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			BuildReported:  r.BuildReported(),
 			BuildRevision:  runnerBuildRevision(r),
 			BuildDirty:     runnerBuildDirty(r),
+			HostStats:      RunnerHostReading(r).JSON(),
 			ActiveTasks:    len(r.ActiveTasks),
 			MaxTasks:       r.MaxTasks,
 			Agents:         agentProfileNames(r.AgentProfiles, string(r.AgentBin)),

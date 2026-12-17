@@ -254,7 +254,7 @@ func CapDescription(c protocol.Capability) string {
 			"(a subtree moved into a full one leaves it over its limit, and a task keeps its own spawn_depth). " +
 			"The move is recorded on the task (reparent= in ls): who moved it and when. The operator holds it through all and may move any task anywhere"
 	case protocol.Capability_RunnerView:
-		return "see the runners: ls's RUNNERS, watch's runner rows, the runners' rows of conns and their trsf state, " +
+		return "see the runners: ls's RUNNERS (with each runner's machine load, memory and disk, and the server's), watch's runner rows, the runners' rows of conns and their trsf state, " +
 			"the candidates of an ambiguous open (without it: profile_required or runner_choice_hidden), a queued task's wait reason, " +
 			"and, with host_log, a runner's process log. No scope: every runner or none. " +
 			"A global view of tasks shows no runner without it"
