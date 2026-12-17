@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -193,5 +194,41 @@ func TestRunnerDialStoreRemoveByKeyCascadesToDependents(t *testing.T) {
 	}
 	if l := st.List(); len(l) != 1 || l[0].ID != keep.ID {
 		t.Fatalf("left %+v", l)
+	}
+}
+
+// The file is read at startup and a record there is trusted afterwards: kick walks the records
+// that go through another, so a relay that is missing, is the record itself or closes a loop
+// has to fail the load (as a bad key does), not reach that walk.
+func TestRunnerDialStoreRefusesABrokenRelayInTheFile(t *testing.T) {
+	key := strings.Repeat("00", 32)
+	row := func(id, via uint32) string {
+		v := ""
+		if via != 0 {
+			v = fmt.Sprintf(`,"via_record":%d`, via)
+		}
+		return fmt.Sprintf(`{"id":%d,"candidates":["ws:a:%d-*"],"key":"%s","label":"","added_at":"2026-12-18T00:00:00Z","added_by":"operator"%s}`, id, id, key, v)
+	}
+	load := func(rows ...string) error {
+		path := filepath.Join(t.TempDir(), "runner-dials.json")
+		if err := os.WriteFile(path, []byte("["+strings.Join(rows, ",")+"]"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadRunnerDialStore(path)
+		return err
+	}
+	if err := load(row(1, 0), row(2, 1)); err != nil {
+		t.Fatalf("a valid relay chain must load: %v", err)
+	}
+	for name, rows := range map[string][]string{
+		"a relay that is not in the file": {row(2, 9)},
+		"a record that is its own relay":  {row(2, 2)},
+		"two records each the other's":    {row(2, 3), row(3, 2)},
+		"a loop of three":                 {row(2, 3), row(3, 4), row(4, 2)},
+	} {
+		err := load(rows...)
+		if err == nil || !strings.Contains(err.Error(), "via_record") {
+			t.Errorf("%s: load = %v, want an error naming via_record", name, err)
+		}
 	}
 }

@@ -1370,3 +1370,13 @@ test("server log and runner log pass tail and byte-range options to the bridge",
     assert.equal(out, "# runner 83e97d9c log (ring, bytes 10..15 of 15)\nworld");
   }
 });
+
+// The classic Runners list prints one meta line per runner from the model, and a runner behind
+// another record's runner names its relay there (the next UI's card does too).
+test("a runner row's meta line names the relay of a relayed record's runner", () => {
+  const meta = (r) => page.runnerMetaLine(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1, id: "0123456789abcdef", cid: "ws:h:1-2", keyLabel: "k", binding: "unbound", ...r }));
+  assert.match(meta({ link: "dial:3fa9c012", linkVia: "ab000000000000000000000000000000" }), /link=dial:3fa9c012  relay=ab000000/);
+  assert.doesNotMatch(meta({ link: "dial:3fa9c012", linkVia: "" }), /relay=/);
+  assert.doesNotMatch(meta({ link: "via:cd000000", linkVia: "cd000000000000000000000000000000" }), /relay=/);
+  assert.match(meta({ link: "dial:3fa9c012", linkTarget: "wss://h/ws" }), /target=wss:\/\/h\/ws/);
+});

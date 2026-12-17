@@ -82,6 +82,22 @@ func LoadRunnerDialStore(path string) (*RunnerDialStore, error) {
 		st.recs[r.ID] = RunnerDialRecord{ID: r.ID, Candidates: r.Candidates, Key: k,
 			Label: r.Label, AddedAt: r.AddedAt, AddedBy: r.AddedBy, ViaRecord: r.ViaRecord}
 	}
+	// A record's relay has to be in the file, and a chain of relays has to end: what walks the
+	// records that go through another (kick, unenroll) would otherwise never come back.
+	for id, rec := range st.recs {
+		seen := map[uint32]bool{id: true}
+		for cur := rec; cur.ViaRecord != 0; {
+			next, ok := st.recs[cur.ViaRecord]
+			if !ok {
+				return nil, fmt.Errorf("runner dials %s: record %08x: via_record %08x is not a record in the file", path, id, cur.ViaRecord)
+			}
+			if seen[next.ID] {
+				return nil, fmt.Errorf("runner dials %s: record %08x: via_record %08x closes a loop of relays", path, id, cur.ViaRecord)
+			}
+			seen[next.ID] = true
+			cur = next
+		}
+	}
 	return st, nil
 }
 

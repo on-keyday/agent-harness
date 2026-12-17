@@ -341,6 +341,12 @@ function runnerStatusColor(status) {
   }
 }
 
+// runnerMetaLine is the line under a runner's row: its id, key, binding, how it is connected
+// (link=, a URL's target=, and relay= for a record's runner behind another record's) and its cid.
+function runnerMetaLine(m) {
+  return `${m.id}…  key=${m.key}  binding=${m.binding}  link=${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}  ${m.cid}`;
+}
+
 // renderRunnerRows draws the Runners list into container, one row per runner:
 // status and host, then the agents it offers as chips, then its roots one per
 // line, then its id and connection, then the live tasks it holds. The runner
@@ -410,7 +416,7 @@ function renderRunnerRows(container, runners, via) {
 
     const meta = document.createElement("div");
     meta.className = "task-row-meta";
-    meta.textContent = `${m.id}…  key=${m.key}  binding=${m.binding}  link=${m.link}${m.target ? `  target=${m.target}` : ""}  ${m.cid}`;
+    meta.textContent = runnerMetaLine(m);
 
     row.append(line1, agents, roots, meta);
     // Nothing for a runner holding no task: its load already reads 0/N.

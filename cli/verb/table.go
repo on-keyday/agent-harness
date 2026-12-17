@@ -1118,7 +1118,7 @@ var Verbs = []VerbSpec{
 			"--via-record ID makes the record reach its runner through the runner of",
 			"another dial record (ID, as runner dial ls prints it), so the runner",
 			"stays registered across restarts of the relay, of the runner and of the",
-			"server: the relay record must be direct and connected, CANDIDATES must be",
+			"server: the relay record must be a direct record, CANDIDATES must be",
 			"literal host:port-* addresses the relay runner can reach, and the key must",
 			"be the runner's own; while the relay record has no runner the record waits",
 			"(waiting for relay record ID); runner dial rm of the relay record is",
