@@ -321,9 +321,9 @@ repeat. What it puts where:
 
 | where | what |
 |---|---|
-| your machine | a key made for this and nothing else (`~/.config/harness/kvm-runner/relay_ed25519`, or `--relay-key`); two user units, `kvm-runner-relay.service` (the existing credential relay, serving a socket in a `0700` directory under `$XDG_RUNTIME_DIR`) and `kvm-runner-tunnel-<name>.service` (an `ssh -N -R`, one per guest). The login stays in `~/.claude/.credentials.json`; the unit names its path and nothing of its content. |
-| HOST | one line in `~/.ssh/authorized_keys`: `restrict,port-forwarding,command="false",permitopen="127.0.0.1:<the guest's ssh port>"` and the key. HOST is only a hop. |
-| the guest | the same key with `restrict,port-forwarding,command="false",permitopen="127.0.0.1:1"`; an sshd drop-in `StreamLocalBindUnlink yes` (so a socket a killed tunnel left does not block the next one); `~/.config/harness/relay-claude.env` (the two non-secret variables `CLAUDE_CODE_SUBSCRIPTION_TYPE` and `CLAUDE_CODE_RATE_LIMIT_TIER`); and `HARNESS_SANDBOX_RELAY_SOCKET=<socket>` in `~/.config/harness/sandbox.conf`. |
+| your machine | a key per guest, made for this and nothing else (`~/.config/harness/kvm-runner/relay_ed25519-<name>`, or `--relay-key`; one key per guest because sshd applies the first `authorized_keys` line a key matches, so two guests sharing one key would share the first line's `permitopen`); two user units, `kvm-runner-relay.service` (the existing credential relay, serving a socket in a `0700` directory under `$XDG_RUNTIME_DIR`) and `kvm-runner-tunnel-<name>.service` (an `ssh -N -R`, one per guest). The login stays in `~/.claude/.credentials.json`; the unit names its path and nothing of its content. |
+| HOST | one line in `~/.ssh/authorized_keys`: `restrict,port-forwarding,command="false",permitopen="127.0.0.1:<the guest's ssh port>",permitlisten="127.0.0.1:1"` and the key. A later `up` with another port replaces that guest's line (the marker comment `kvm-runner-relay:<name>`). HOST is only a hop. |
+| the guest | the same key with `restrict,port-forwarding,command="false",permitopen="127.0.0.1:1",permitlisten="127.0.0.1:1"`; an sshd drop-in `StreamLocalBindUnlink yes` (so a socket a killed tunnel left does not block the next one); `~/.config/harness/relay-claude.env` (the two non-secret variables `CLAUDE_CODE_SUBSCRIPTION_TYPE` and `CLAUDE_CODE_RATE_LIMIT_TIER`); and `HARNESS_SANDBOX_RELAY_SOCKET=<socket>` in `~/.config/harness/sandbox.conf`. |
 
 With that setting the sandbox wrapper starts no relay and reads no login. It asks
 the tunnel's socket for `/__relay/health` through a link it makes per container,
@@ -335,9 +335,11 @@ container started before a tunnel restart answers again after it.
 - **The tunnel key opens nothing else.** A command run with it prints nothing and
   exits 1; a terminal is refused; neither line allows a connection to anything
   but the one port named above (the guest's own loopback services are out of
-  reach even with the key). What the key *can* do is listen on a socket path in
-  the agent user's reach: `permitlisten` cannot restrict a unix socket (measured:
-  sshd refuses the whole key line). A key that leaks therefore lets someone listen on
+  reach even with the key). A TCP listen (`-R` on a port) is refused on both
+  lines (measured). What the key *can* still do is listen on a unix socket: sshd's
+  `permitlisten` cannot pin one (measured: a path makes it refuse the whole key
+  line), so on the guest that is any path the agent user may write and on HOST any
+  path the HOST account may write. A key that leaks therefore lets someone listen on
   the relay's socket path in the guest and answer the health check, which
   hands them the requests the sandbox sends (prompts, not your login: the
   sandbox holds only a placeholder). Keep the key on your machine only;
@@ -345,9 +347,17 @@ container started before a tunnel restart answers again after it.
 - **No `-A` and no agent** anywhere: the tunnel unit's command line carries no
   agent forwarding and `--ssh-agent` serves only the steps that already used it.
 - **`relay down`** stops and disables the tunnel (and the relay when no other guest's
-  tunnel is left), removes the line it added on HOST and the guest's files, and puts
-  every file back to what it was before `up`; a step that fails is reported and the
+  tunnel is left), removes the lines it added on HOST and the guest's files and puts
+  each file back to what it was before `up`, with two exceptions: a file with no
+  final newline gains one, and an earlier `HARNESS_SANDBOX_RELAY_SOCKET=` line of
+  your own in the guest's `sandbox.conf` is replaced by `up` and not restored; a step that fails is reported and the
   rest still run (exit non-zero). The guest then refuses, as above.
+- **The units live as long as your login session.** User units stop at logout and
+  after a reboot unless `loginctl enable-linger` is on for your account; the guest then
+  refuses (the safe side) until the tunnel is back.
+- **A re-created guest has a new host key**, and the tunnel keeps its first one
+  (`accept-new`, per guest): it then fails with "host key changed" every few seconds.
+  Remove that guest's entry from `~/.config/harness/kvm-runner/relay_known_hosts`.
 - **What the guest can still spend.** The relay adds your credential to every request
   that reaches it, so an agent in a sandbox in the guest can spend your subscription
   while the tunnel is up, on the one provider; it cannot take it away.

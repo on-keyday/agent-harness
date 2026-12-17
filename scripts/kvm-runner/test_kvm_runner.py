@@ -1264,12 +1264,12 @@ class RelayBuildersTest(unittest.TestCase):
         # `restrict` alone does not stop a command (sshd(8)): the forced command is what makes
         # "this key can run nothing" true.
         self.assertEqual(kvm.relay_authorized_line(self.PUB, tag="guest-1"),
-                         'restrict,port-forwarding,command="false",permitopen="127.0.0.1:1" '
+                         'restrict,port-forwarding,command="false",permitopen="127.0.0.1:1",permitlisten="127.0.0.1:1" '
                          f'{self.PUB} kvm-runner-relay:guest-1')
 
     def test_the_host_line_adds_only_the_one_destination(self):
         self.assertEqual(kvm.relay_authorized_line(self.PUB, tag="guest-1", guest_port=2222),
-                         'restrict,port-forwarding,command="false",permitopen="127.0.0.1:2222" '
+                         'restrict,port-forwarding,command="false",permitopen="127.0.0.1:2222",permitlisten="127.0.0.1:1" '
                          f'{self.PUB} kvm-runner-relay:guest-1')
 
     def test_a_key_comment_is_dropped_not_carried(self):
@@ -1434,6 +1434,19 @@ class RelayGuestScriptTest(unittest.TestCase):
     def line(self):
         return kvm.relay_authorized_line(self.PUB, tag="guest")
 
+    def test_install_with_a_new_key_replaces_the_old_line_not_adds_beside_it(self):
+        import os
+        import subprocess
+        self.sh("install")
+        other = self.PUB[:-1] + "1"
+        script = kvm.relay_guest_script("install", pub=other, env_text=self.ENV, sock=self.SOCK)
+        env = {"HOME": str(self.home), "PATH": os.environ["PATH"], "KVM_RUNNER_RELAY_SUDO": "",
+               "KVM_RUNNER_RELAY_DROPIN_DIR": str(self.dropins), "KVM_RUNNER_RELAY_RELOAD": "true"}
+        r = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.home / ".ssh/authorized_keys").read_text().splitlines(),
+                         [kvm.relay_authorized_line(other, tag="guest")])
+
     def test_install_twice_leaves_one_of_everything(self):
         self.sh("install")
         once = self.snapshot()
@@ -1581,9 +1594,11 @@ class RelayCommandTest(unittest.TestCase):
             d.mkdir(parents=True)
         (self.me / ".claude/.credentials.json").write_text('{"claudeAiOauth":{"accessToken":"%s"}}' % self.LOGIN)
         (self.bin / "sandbox-connect-proxy").write_text("#!/bin/sh\n")
-        claude = self.me / "tools" / "claude"
-        claude.write_text("#!/bin/sh\n")
-        claude.chmod(0o755)
+        real = self.me / "tools" / "claude-9.9.9"
+        real.write_text("#!/bin/sh\n")
+        real.chmod(0o755)
+        (self.me / "tools" / "claude").symlink_to(real)
+        self.host_user = "bob"
         env = {"HOME": str(self.me), "XDG_RUNTIME_DIR": str(root / "run"),
                "PATH": f"{self.me / 'tools'}{os.pathsep}{os.environ['PATH']}"}
         p = mock.patch.dict(os.environ, env)
@@ -1617,8 +1632,12 @@ class RelayCommandTest(unittest.TestCase):
             if argv[0] == "ssh-keygen":
                 key = Path(argv[argv.index("-f") + 1])
                 key.write_text(self.t.PRIVATE)
-                Path(str(key) + ".pub").write_text(RelayBuildersTest.PUB + " kvm-runner-relay\n")
+                pub = RelayBuildersTest.PUB if key.name.endswith("guest-1") or "guest-" not in key.name \
+                    else RelayBuildersTest.PUB[:-1] + "1"
+                Path(str(key) + ".pub").write_text(pub + " kvm-runner-relay\n")
                 return done()
+            if argv[0] == "ssh" and argv[-2:] == ["id", "-un"]:
+                return done(0, self.t.host_user + "\n")
             if argv[0] == "ssh":
                 r = subprocess.run(["sh", "-s"], input=stdin, text=True, capture_output=True,
                                    env={"HOME": str(self.t.host_home), "PATH": os.environ["PATH"]})
@@ -1657,12 +1676,13 @@ class RelayCommandTest(unittest.TestCase):
                                           "kvm-runner-relay.service:", "kvm-runner-tunnel-guest-1.service:",
                                           "enable --now kvm-runner-relay.service")]
         self.assertEqual(order, sorted(order))
-        self.assertIn('restrict,port-forwarding,command="false",permitopen="127.0.0.1:2233"', text)
+        self.assertIn('restrict,port-forwarding,command="false",permitopen="127.0.0.1:2233",permitlisten="127.0.0.1:1"', text)
         self.assertEqual(self.unit_files(), [])
         self.assertFalse(self.host_ak().exists())
         self.assertFalse((self.me / ".config/harness/kvm-runner").exists())
-        # Only the read-only run happened for real (the login's plan).
-        self.assertEqual([a[0] for a, _ in fx.calls], [sys.executable])
+        # Only the two read-only runs happened for real: HOST's account name and the login's plan.
+        self.assertEqual([a for a, _ in fx.calls][0], ["ssh", "host-b", "id", "-un"])
+        self.assertEqual([a[0] for a, _ in fx.calls][1:], [sys.executable])
 
     def test_up_installs_both_halves_and_starts_the_units(self):
         self.assertEqual(kvm.relay_up(self.args, self.fx), 0)
@@ -1699,6 +1719,50 @@ class RelayCommandTest(unittest.TestCase):
         kvm.relay_up(self.args, self.fx)
         restarts = [a[-1] for a, _ in self.fx.calls if a[0] == "systemctl" and "restart" in a]
         self.assertIn("kvm-runner-tunnel-guest-1.service", restarts)
+
+    def test_each_guest_gets_its_own_key_and_a_changed_port_replaces_its_line(self):
+        import types
+        kvm.relay_up(self.args, self.fx)
+        other = types.SimpleNamespace(**{**vars(self.args), "name": "guest-2", "port": 2244})
+        kvm.relay_up(other, self.fx)
+        keys = sorted(p.name for p in (self.me / ".config/harness/kvm-runner").glob("relay_ed25519-*")
+                      if not p.name.endswith(".pub"))
+        self.assertEqual(keys, ["relay_ed25519-guest-1", "relay_ed25519-guest-2"])
+        lines = self.host_ak().read_text().splitlines()
+        self.assertEqual(len(lines), 2)
+        # sshd stops at the first line a key matches, so two guests on one key would share the
+        # first line's permitopen: the keys in the two lines must differ.
+        self.assertEqual(len({l.split()[-2] for l in lines}), 2, lines)
+        moved = types.SimpleNamespace(**{**vars(self.args), "port": 2255})
+        kvm.relay_up(moved, self.fx)
+        lines = self.host_ak().read_text().splitlines()
+        self.assertEqual(len(lines), 2, lines)
+        self.assertEqual([l for l in lines if "guest-1" in l],
+                         [kvm.relay_authorized_line(RelayBuildersTest.PUB, tag="guest-1", guest_port=2255)])
+
+    def test_the_guest_account_is_hosts_not_the_operators(self):
+        kvm.relay_up(self.args, self.fx)
+        tunnel = (self.me / ".config/systemd/user/kvm-runner-tunnel-guest-1.service").read_text()
+        self.assertIn("bob@127.0.0.1", tunnel)
+        self.assertIn("/home/bob/.run/relay-claude.sock", tunnel)
+        self.assertEqual(self.guest_calls("install")[0][self.guest_calls("install")[0].index("--sock") + 1],
+                         "/home/bob/.run/relay-claude.sock")
+
+    def test_the_relay_unit_names_claude_as_found_and_shares_the_wrappers_lock(self):
+        import os
+        kvm.relay_up(self.args, self.fx)
+        unit = (self.me / ".config/systemd/user/kvm-runner-relay.service").read_text()
+        self.assertIn(f"--agent-bin {self.me / 'tools' / 'claude'} ", unit + " ")
+        self.assertNotIn("claude-9.9.9", unit)
+        run = os.environ["XDG_RUNTIME_DIR"]
+        self.assertIn(f"--lock {run}/harness-sandbox-relay-{os.getuid()}.lock", unit)
+
+    def test_down_removes_the_line_up_added_even_after_the_port_changed(self):
+        import types
+        kvm.relay_up(self.args, self.fx)
+        moved = types.SimpleNamespace(**{**vars(self.args), "port": 2255, "rcmd": "down"})
+        kvm.relay_down(moved, self.fx)
+        self.assertFalse(self.host_ak().exists())
 
     def test_down_restores_host_byte_for_byte(self):
         (self.host_home / ".ssh").mkdir(mode=0o700)

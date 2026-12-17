@@ -2058,6 +2058,9 @@ def relay_authorized_line(pub: str, *, tag: str, guest_port: int | None = None) 
     # accepted by permitopen there (the line is refused whole), and permitlisten cannot pin a
     # unix socket (a path is refused whole, a TCP address does not govern it).
     opts += f',permitopen="127.0.0.1:{int(guest_port) if guest_port is not None else RELAY_NO_DESTINATION}"'
+    # Nor may the key listen on a TCP port: -R of a unix socket is what the tunnel does, and a TCP
+    # permitlisten leaves it alone (measured). A unix socket cannot be pinned, so that listen stays.
+    opts += f',permitlisten="127.0.0.1:{RELAY_NO_DESTINATION}"'
     return f"{opts} {relay_pub(pub)} kvm-runner-relay:{tag}"
 
 
@@ -2157,6 +2160,15 @@ _SH_LINE_HELPERS = (
     '  [ -f "$1" ] || return 0\n'
     '  t=$(mktemp); { grep -v -- "^$2" "$1" || true; } > "$t"; cat "$t" > "$1"; rm -f "$t"\n'
     '}\n'
+    # drop_tagged FILE TAG: delete the lines this tool wrote for TAG (they end in the marker
+    # comment), whatever key options they carried, and the file when nothing is left of it.
+    'drop_tagged() {\n'
+    '  [ -f "$1" ] || return 0\n'
+    '  t=$(mktemp); awk -v s=" kvm-runner-relay:$2" \'substr($0, length($0) - length(s) + 1) != s\' "$1" > "$t" || true\n'
+    '  if cmp -s "$t" "$1"; then rm -f "$t"; return 0; fi\n'
+    '  cat "$t" > "$1"; rm -f "$t"\n'
+    '  [ -s "$1" ] || rm -f "$1"\n'
+    '}\n'
     # append_line FILE LINE: add LINE as a line of its own, even to a file with no final newline.
     'append_line() {\n'
     '  { [ ! -s "$1" ] || [ -z "$(tail -c1 "$1")" ]; } || echo >> "$1"\n'
@@ -2185,6 +2197,7 @@ def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: 
     user_head = (
         "set -eu\n"
         f"LINE={q(relay_authorized_line(pub, tag='guest'))}\n"
+        "TAG=guest\n"
         f"SETTING={q(RELAY_SETTING + '=' + sock)}\n"
         'AK=$HOME/.ssh/authorized_keys\n'
         'CONF=$HOME/.config/harness/sandbox.conf\n'
@@ -2195,7 +2208,7 @@ def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: 
             f"ENV_TEXT={q(relay_env_text(env_text))}\n"
             '[ -d "$HOME/.ssh" ] || { mkdir "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; }\n'
             '[ -e "$AK" ] || { : > "$AK"; chmod 600 "$AK"; }\n'
-            'grep -qxF -- "$LINE" "$AK" || append_line "$AK" "$LINE"\n'
+            'grep -qxF -- "$LINE" "$AK" || { drop_tagged "$AK" "$TAG"; [ -e "$AK" ] || { : > "$AK"; chmod 600 "$AK"; }; append_line "$AK" "$LINE"; }\n'
             'mkdir -p "$HOME/.config/harness"\n'
             '( umask 077; printf %s "$ENV_TEXT" > "$ENVF" ); chmod 600 "$ENVF"\n'
             '[ -f "$CONF" ] || : > "$CONF"\n'
@@ -2213,7 +2226,7 @@ def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: 
             'fi\n')
     else:
         user_body = (
-            'drop_exact "$AK" "$LINE"\n'
+            'drop_tagged "$AK" "$TAG"\n'
             'drop_exact "$CONF" "$SETTING"\n'
             'rm -f "$ENVF"\n')
         root_part = 'if [ -f "$DROPIN" ]; then $SUDO rm -f "$DROPIN"; eval "$RELOAD"; fi\n'
@@ -2239,12 +2252,13 @@ def relay_host_script(action: str, *, pub: str, tag: str, guest_port: int) -> st
         die(f"relay: unknown HOST action {action!r}")
     head = ("set -eu\n"
             f"LINE={shlex.quote(relay_authorized_line(pub, tag=tag, guest_port=guest_port))}\n"
+            f"TAG={shlex.quote(tag)}\n"
             'AK=$HOME/.ssh/authorized_keys\n' + _SH_LINE_HELPERS)
     if action == "install":
         return head + ('[ -d "$HOME/.ssh" ] || { mkdir "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; }\n'
                        '[ -e "$AK" ] || { : > "$AK"; chmod 600 "$AK"; }\n'
-                       'grep -qxF -- "$LINE" "$AK" || append_line "$AK" "$LINE"\n')
-    return head + 'drop_exact "$AK" "$LINE"\n'
+                       'grep -qxF -- "$LINE" "$AK" || { drop_tagged "$AK" "$TAG"; [ -e "$AK" ] || { : > "$AK"; chmod 600 "$AK"; }; append_line "$AK" "$LINE"; }\n')
+    return head + 'drop_tagged "$AK" "$TAG"\n'
 
 
 def relay_probe_script(sock: str) -> str:
@@ -2278,7 +2292,6 @@ def cmd_relay_guest(args) -> int:
 
 # --- relay up | down | status: on the operator's machine --------------------------------
 RELAY_UNIT = "kvm-runner-relay.service"
-RELAY_GUEST_SOCK = f"{GUEST_HOME}/.run/relay-claude.sock"
 
 
 class RelayFx:
@@ -2326,17 +2339,26 @@ class RelayFx:
 class RelayPaths:
     """Where each piece lives on the operator's machine, and the tunnel's socket in the guest."""
 
-    def __init__(self, args):
+    def __init__(self, args, fx: "RelayFx"):
         state = Path("~/.config/harness/kvm-runner").expanduser()
-        self.key = Path(args.relay_key).expanduser() if args.relay_key else state / "relay_ed25519"
+        # One key per guest: sshd stops at the FIRST line a key matches, so two guests behind one
+        # HOST sharing a key would both be held to the first line's permitopen.
+        self.key = Path(args.relay_key).expanduser() if args.relay_key else state / f"relay_ed25519-{args.name}"
         self.known_hosts = state / "relay_known_hosts"
         runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
         self.home_sock = runtime / "kvm-runner-relay" / "relay.sock"
-        self.lock = runtime / "kvm-runner-relay.lock"
+        # The lock the wrapper's own per-container relays take: the refresh token rotates on every
+        # use, so every relay that may run `claude auth status` must serialise on one file.
+        self.lock = runtime / f"harness-sandbox-relay-{os.getuid()}.lock"
         self.unit_dir = Path("~/.config/systemd/user").expanduser()
         self.relay_unit = self.unit_dir / RELAY_UNIT
         self.tunnel_unit = self.unit_dir / f"kvm-runner-tunnel-{args.name}.service"
-        self.guest_sock = RELAY_GUEST_SOCK
+        # The guest's account is the one HOST's login made it with, not this machine's.
+        r = fx.run(["ssh", relay_need_on(args), "id", "-un"], capture=True, read_only=True)
+        self.guest_user = (r.stdout or "").strip()
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]*", self.guest_user):
+            die(f"relay: HOST did not name its account ({self.guest_user!r})")
+        self.guest_sock = f"/home/{self.guest_user}/.run/relay-claude.sock"
 
     @property
     def tunnel_name(self) -> str:
@@ -2403,7 +2425,7 @@ def relay_unit_texts(args, paths: RelayPaths, claude: str, relay_bin: str, creds
                             creds=str(creds), lock=str(paths.lock))
     tunnel = tunnel_unit_text(name=args.name, argv=tunnel_ssh_argv(
         host=relay_need_on(args), port=args.port, relay_key=str(paths.key),
-        known_hosts=str(paths.known_hosts), alias=f"kvm-runner-{args.name}", guest_user=GUEST_USER,
+        known_hosts=str(paths.known_hosts), alias=f"kvm-runner-{args.name}", guest_user=paths.guest_user,
         guest_sock=paths.guest_sock, home_sock=str(paths.home_sock)))
     return relay, tunnel
 
@@ -2414,7 +2436,7 @@ def relay_systemctl(fx: RelayFx, *argv: str, check: bool = True) -> subprocess.C
 
 def relay_up(args, fx: RelayFx) -> int:
     relay_need_on(args)
-    paths = RelayPaths(args)
+    paths = RelayPaths(args, fx)
     creds = Path("~/.claude/.credentials.json").expanduser()
     if not creds.exists():
         die(f"relay: no login at {creds}: the relay serves THIS machine's login")
@@ -2428,7 +2450,7 @@ def relay_up(args, fx: RelayFx) -> int:
     pub = relay_ensure_key(fx, paths)
     relay_host_run(args, fx, "install", pub)
     relay_guest_run(args, fx, "install", paths, pub=pub, env=env)
-    relay_text, tunnel_text = relay_unit_texts(args, paths, str(Path(claude).resolve()),
+    relay_text, tunnel_text = relay_unit_texts(args, paths, os.path.abspath(claude),
                                                str(relay_bin.resolve()), creds)
     changed = {RELAY_UNIT: fx.write(paths.relay_unit, relay_text),
                paths.tunnel_name: fx.write(paths.tunnel_unit, tunnel_text)}
@@ -2452,7 +2474,7 @@ def relay_up(args, fx: RelayFx) -> int:
 
 def relay_down(args, fx: RelayFx) -> int:
     relay_need_on(args)
-    paths = RelayPaths(args)
+    paths = RelayPaths(args, fx)
     failed: list[str] = []
 
     def step(what: str, fn) -> None:
@@ -2473,7 +2495,8 @@ def relay_down(args, fx: RelayFx) -> int:
         step("remove the guest's side", lambda: relay_guest_run(args, fx, "remove", paths, pub=pub))
         step("remove the line from HOST", lambda: relay_host_run(args, fx, "remove", pub))
     else:
-        print(f"relay: no key at {paths.key}: nothing was added to HOST or the guest by it", file=sys.stderr)
+        print(f"relay: no key at {paths.key}: nothing was added to HOST or the guest by it "
+              "(`--relay-key` names it when `up` was given one)", file=sys.stderr)
     if failed:
         die("relay down: " + ", ".join(failed) + " did not complete; run it again once they can")
     return 0
@@ -2481,7 +2504,7 @@ def relay_down(args, fx: RelayFx) -> int:
 
 def relay_status(args, fx: RelayFx) -> int:
     relay_need_on(args)
-    paths = RelayPaths(args)
+    paths = RelayPaths(args, fx)
     for unit in (RELAY_UNIT, paths.tunnel_name):
         r = fx.run(["systemctl", "--user", "is-active", unit], check=False, capture=True, read_only=True)
         fx.say(f"{unit}: {(r.stdout or '').strip() or 'unknown'}")
