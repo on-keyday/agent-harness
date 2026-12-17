@@ -200,16 +200,22 @@ scripts/kvm-runner/kvm-runner.py --on host-b --name lab --port 2233 --ssh-key '~
 The script, `agent_presets.py` and `harness_dirs.sh` (and, for `provision` and
 `sandbox`, the binaries and the kit) are sent to `~/vm/.ship` on HOST as one tar
 stream, a file HOST already holds byte for byte is skipped, and the same script
-runs there with `--on` removed. Nothing is installed on HOST beyond `~/vm/`, and
-`python3` plus what `up` already needs (`virt-install`, `virsh`, `qemu-img`,
-`curl`, `passt`, `/dev/kvm`) is enough. Which machine a path means:
+runs there with `--on` removed. Nothing is installed on HOST beyond `~/vm/` and the
+guest-access key `--ssh-key` names (`~/.ssh/id_ed25519_kvm_guest` by default, made
+there if absent; see `--ssh-agent` below), and `python3` plus what `up` already needs
+(`virt-install`, `virsh`, `qemu-img`, `curl`, `passt`, `/dev/kvm`) is enough. Flags
+are matched by their full spelling (an abbreviation such as `--o` is refused: the
+paths below are rewritten by name). Quote a `~` you mean for HOST (`--ssh-key
+'~/vm/key'`), or your own shell expands it first. Which machine a path means:
 
 - `--ssh-key` and `--share` name paths **on HOST**: the guest is reached from there;
 - `--bin-dir` and `--agent-bin` name files on the machine you ran from: they are
   what gets shipped (and a bridged agent's binary is found on your `PATH` as usual).
 
 `ssh` allocates a terminal as it does locally; stdout, stderr and the exit code
-are the remote run's own.
+are the remote run's own. Anything the script reads from its environment or git
+config is **HOST's** under `--on`, not yours: `HARNESS_SERVER_CID` (so `runner up`
+there needs `--server-cid`), `--token-file`, and `git config user.*` for `provision`.
 
 **Where the guest's ssh key lives.** By default `--ssh-key` is created on HOST
 and stays there. That key opens the guest (and `hadmin`, which can sudo in it),
@@ -218,7 +224,9 @@ To keep it off HOST anyway, add `--ssh-agent`: the key is made on your machine,
 `ssh-add` it (`ssh-add -c` asks on every use), only the `.pub` is shipped, and
 the run is made with `ssh -A` so HOST signs through your agent. Afterwards HOST
 holds the public half only. **While the run lasts, root on HOST can ask your
-agent to sign**; that window is the price. `--ssh-agent` without `--on` is refused.
+agent to sign — for **every key in that agent**, not only this one, so run it from an
+agent that holds nothing else you care about (`ssh-agent` started for the purpose);
+that window is the price. `--ssh-agent` without `--on` is refused.
 
 ## Keeping the guest off its LAN: `up --block-lan`
 
@@ -242,6 +250,10 @@ DHCP to the gateway and DNS to a resolver that sits in one of those ranges are l
 through, and nothing else to them. The original file is kept as
 `/etc/nftables.conf.orig`.
 
+- **The default gateway is dropped too** (after its DHCP, and DNS when it is the
+  resolver): passt can map the gateway's address to HOST's own loopback, and on a host
+  whose gateway is a public address the ranges above would not have covered it. That
+  mapping is passt's documented default and was **not measured here**.
 - **Opt-in**, because the default use of this script is a runner that dials a
   server on the LAN: add that server with `--lan-allow` (addresses or CIDRs).
 - **It stops the agent's own user, not root.** Root in the guest can delete the

@@ -301,7 +301,9 @@ class LanBlockTest(unittest.TestCase):
         ls = self.lines(self.rules())
         dhcp = [l for l in ls if "dport 67" in l]
         self.assertEqual(dhcp, [f"ip daddr {self.GW} udp dport 67 accept"])
-        self.assertFalse(any(self.GW in l and "dport 67" not in l for l in ls))
+        # the only other thing said about the gateway is to drop the rest of it
+        self.assertEqual([l for l in ls if self.GW in l and "dport 67" not in l],
+                         [f"ip daddr {self.GW} drop"])
 
     def test_a_private_resolver_gets_port_53_both_protocols_and_a_public_one_none(self):
         t = self.rules(resolvers=["192.0.2.53", "1.1.1.1", "127.0.0.53"])
@@ -416,6 +418,82 @@ class LanBlockTest(unittest.TestCase):
         self.assertIn("--on-active", script)
         self.assertNotIn("sudo nft -f", script)
         self.assertNotIn("enable --now", script)
+
+    def test_parse_lan_allow_refuses_an_ipv6_scope_id(self):
+        # python's ipaddress keeps any text after % as a scope id, so these used to
+        # come back as strings that carry a second nft statement.
+        for bad in ("fe80::1%x; flush ruleset", "::1%z\nflush ruleset", "fe80::1%eth0"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                kvm.parse_lan_allow(bad)
+
+    def test_a_public_gateway_is_dropped_after_what_the_guest_needs_from_it(self):
+        ls = self.lines(kvm.lan_block_ruleset("203.0.113.1", [], []))
+        dhcp = ls.index("ip daddr 203.0.113.1 udp dport 67 accept")
+        gwdrop = ls.index("ip daddr 203.0.113.1 drop")
+        self.assertLess(dhcp, gwdrop)
+        self.assertLess(gwdrop, next(i for i, l in enumerate(ls) if l.endswith("counter drop")))
+
+    def test_dns_to_a_public_gateway_that_is_the_resolver_still_works(self):
+        ls = self.lines(kvm.lan_block_ruleset("203.0.113.1", ["203.0.113.1"], []))
+        self.assertIn("ip daddr 203.0.113.1 udp dport 53 accept", ls)
+        self.assertIn("ip daddr 203.0.113.1 tcp dport 53 accept", ls)
+        self.assertLess(ls.index("ip daddr 203.0.113.1 tcp dport 53 accept"),
+                        ls.index("ip daddr 203.0.113.1 drop"))
+
+    def run_apply(self, loaded=True):
+        calls, fake = self.fake_admin(0, "KVMR|GW=198.51.100.1\nKVMR|DNS=\n", loaded=loaded)
+        old = kvm.admin_sh
+        old_sleep = kvm.time.sleep
+        kvm.admin_sh, kvm.time.sleep = fake, lambda s: None
+        try:
+            kvm.apply_block_lan(self.Args())
+        finally:
+            kvm.admin_sh, kvm.time.sleep = old, old_sleep
+        return calls
+
+    def test_the_rules_are_staged_in_a_root_owned_place_not_in_tmp(self):
+        # The agent's own user is the one this guards against and can write /tmp: a file
+        # there could be swapped between the syntax check and the install.
+        script = self.run_apply()[1]
+        self.assertNotIn("/tmp/", script)
+        self.assertIn("/etc/nftables.conf.new", script)
+        self.assertLess(script.index("nft -c -f /etc/nftables.conf.new"),
+                        script.index("mv -f /etc/nftables.conf.new /etc/nftables.conf"))
+
+    def test_the_timer_is_precise_and_replaces_an_earlier_one(self):
+        script = self.run_apply()[1]
+        self.assertIn("AccuracySec=100ms", script)
+        self.assertIn("systemctl stop kvmr-lanblock.timer kvmr-lanblock.service", script)
+
+    def test_the_transient_unit_loads_only_our_table_and_leaves_a_marker(self):
+        # `systemctl restart nftables` would run the unit's ExecStop (flush ruleset) and
+        # take other software's rules with ours; nft -f replaces our own table only.
+        script = self.run_apply()[1]
+        self.assertIn("nft -f /etc/nftables.conf", script)
+        self.assertNotIn("restart nftables", script)
+        self.assertIn("touch /run/kvmr-lanblock-", script)
+
+    def test_loaded_means_this_runs_marker_exists_not_that_a_table_exists(self):
+        # A table left by an earlier run must not read as "loaded" before the timer fires.
+        import re
+        calls = self.run_apply()
+        marker = re.search(r"touch (/run/kvmr-lanblock-[0-9a-f]+)", calls[1]).group(1)
+        self.assertIn(marker, calls[2])
+        self.assertIn("-e " + marker, calls[2])
+
+    def test_a_guest_without_nft_gets_it_installed_or_the_run_stops(self):
+        script = self.run_apply()[1]
+        self.assertIn("command -v nft", script)
+        self.assertIn("pacman -S --needed --noconfirm nftables", script)
+
+    def test_every_guest_ssh_session_notices_a_dead_connection(self):
+        class A:
+            ssh_key = "~/.ssh/k"
+            name = "g"
+            port = 2222
+        argv = kvm.ssh_argv(A())
+        self.assertIn("ServerAliveInterval=2", argv)
+        self.assertIn("ServerAliveCountMax=2", argv)
 
     def test_apply_dies_when_the_rules_never_show_up(self):
         calls, fake = self.fake_admin(0, "KVMR|GW=198.51.100.1\nKVMR|DNS=\n", loaded=False)
@@ -555,6 +633,34 @@ class RemoteOnTest(unittest.TestCase):
     def test_the_remote_probe_asks_for_link_targets_too(self):
         self.assertIn("readlink", kvm.sums_probe("~/vm/.ship", ["a", "b c"]))
         self.assertIn("'b c'", kvm.sums_probe("~/vm/.ship", ["a", "b c"]))
+
+    def test_strip_on_stops_at_a_double_dash(self):
+        self.assertEqual(kvm.strip_on(["--on", "h", "ssh", "--", "grep", "--on", "x"]),
+                         ["ssh", "--", "grep", "--on", "x"])
+
+    def test_an_abbreviated_flag_is_refused_rather_than_half_rewritten(self):
+        # argparse used to accept --o for --on and --bin for --bin-dir; the rewriting above
+        # only knows the full spellings, so an abbreviation reached HOST unrewritten.
+        import contextlib, io
+        for argv in (["--o", "h", "status"], ["--bin", "/b", "status"], ["--ssh-k", "/k", "status"]):
+            old = kvm.sys.argv
+            kvm.sys.argv = ["kvm-runner.py", *argv]
+            try:
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+                    kvm.main()
+            finally:
+                kvm.sys.argv = old
+            self.assertEqual(cm.exception.code, 2, argv)
+
+    def test_a_bare_provision_or_sandbox_still_points_the_remote_at_the_shipped_bin(self):
+        # Without it the remote falls back to `git worktree list` in the ship dir, and on a
+        # HOST whose home is inside a work tree that finds some other repo's bin/.
+        for cmd in ("provision", "sandbox"):
+            a = self.args(cmd=cmd)
+            out = kvm.remote_args(a, ["--on", "h", "--name", "g", cmd])
+            self.assertEqual(out[out.index("--bin-dir") + 1], "bin", cmd)
+        a = self.args(cmd="up")
+        self.assertNotIn("--bin-dir", kvm.remote_args(a, ["--on", "h", "up"]))
 
     def test_ssh_agent_without_on_is_refused_unless_this_is_the_shipped_run(self):
         a = self.args(on="", ssh_agent=True)

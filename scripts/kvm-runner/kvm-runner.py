@@ -227,6 +227,8 @@ def ssh_argv(args, *, tty: bool = False, user: str | None = None) -> list[str]:
             "-o", "StrictHostKeyChecking=no",
             "-o", f"UserKnownHostsFile={VM_DIR / args.name / 'known_hosts'}",
             "-o", "ConnectTimeout=5",
+            # A session the guest's own firewall cuts off would otherwise wait for ever.
+            "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2",
             "-p", str(args.port)]
     if getattr(args, "ssh_agent", False):
         # --ssh-agent: `key` is the PUBLIC half; ssh asks the forwarded agent to sign.
@@ -299,6 +301,10 @@ SHIPPED_ENV = "KVM_RUNNER_SHIPPED"
 def strip_on(argv: list[str]) -> list[str]:
     out, it = [], iter(argv)
     for tok in it:
+        if tok == "--":
+            out.append(tok)
+            out.extend(it)  # what follows is the guest command, not ours
+            break
         if tok == "--on":
             next(it, None)
         elif not tok.startswith("--on="):
@@ -412,7 +418,7 @@ def remote_args(args, argv: list[str]) -> list[str]:
     pub_rel = f"keys/{_pub_of(args).name}"
     first_agent = next((n for n in agent_names(args) if n in BRIDGED_AGENTS), "")
     out: list[str] = []
-    seen_key = False
+    seen_key = seen_bin = False
     it = iter(strip_on(argv))
     for tok in it:
         if tok == "--":
@@ -424,6 +430,7 @@ def remote_args(args, argv: list[str]) -> list[str]:
             val = next(it, "")
         if name == "--bin-dir":
             out += ["--bin-dir", "bin"]
+            seen_bin = True
         elif name == "--agent-bin" and first_agent:
             out += ["--agent-bin", f"agents/{first_agent}"]
         elif name == "--ssh-key" and getattr(args, "ssh_agent", False):
@@ -435,6 +442,10 @@ def remote_args(args, argv: list[str]) -> list[str]:
             out.append(tok)
     if getattr(args, "ssh_agent", False) and not seen_key:
         out = ["--ssh-key", pub_rel, *out]
+    if args.cmd in ("provision", "sandbox") and not seen_bin:
+        # Without it the remote run asks `git worktree list` in the ship dir, and on a HOST
+        # whose home sits inside a work tree that finds some other repository's bin/.
+        out = ["--bin-dir", "bin", *out]
     return out
 
 
@@ -681,7 +692,11 @@ def parse_lan_allow(value: str) -> list[str]:
         item = raw.strip()
         if not item:
             continue
+        # A whitelist first: ipaddress accepts any text after a % as an IPv6 scope id and
+        # str() keeps it, which would carry a second nft statement into the rules.
         try:
+            if not re.fullmatch(r"[0-9A-Fa-f:.]+(/[0-9]{1,3})?", item):
+                raise ValueError(item)
             out.append(str(ipaddress.ip_network(item, strict=False)))
         except ValueError:
             die(f"--lan-allow {item!r} is not an address or a CIDR")
@@ -722,8 +737,8 @@ def lan_block_ruleset(gateway: str, resolvers: list[str], allow: list[str]) -> s
         a = _address(r)
         # Only a resolver inside a dropped range needs a rule: a public one is
         # reached anyway, and a loopback stub never leaves the guest.
-        if a is None or str(a) in seen or not any(
-                a in n for n in _PRIVATE_NETS if n.version == a.version):
+        if a is None or str(a) in seen or not (a == gw or any(
+                a in n for n in _PRIVATE_NETS if n.version == a.version)):
             continue
         seen.add(str(a))
         fam = "ip" if a.version == 4 else "ip6"
@@ -732,6 +747,10 @@ def lan_block_ruleset(gateway: str, resolvers: list[str], allow: list[str]) -> s
     for item in allow:
         net = ipaddress.ip_network(item, strict=False)
         rows.append(f"{'ip' if net.version == 4 else 'ip6'} daddr {net} accept")
+    # passt can map the gateway's address to the HOST's own loopback; a public gateway
+    # is outside the ranges below, so it is dropped by name once the guest has what it
+    # needs from it (a private one is dropped again by its range, harmlessly).
+    rows.append(f"ip daddr {gw} drop")
     rows.append(f"ip daddr {{ {', '.join(PRIVATE_V4)} }} counter drop")
     rows.append(f"ip6 daddr {{ {', '.join(PRIVATE_V6)} }} counter drop")
     body = "".join(f"    {r}\n" for r in rows)
@@ -778,26 +797,38 @@ def apply_block_lan(args) -> None:
         elif line.startswith("KVMR|DNS="):
             dns = line.split("=", 1)[1]
     rules = lan_block_ruleset(gw, dns.split(), allow)
+    tag = hashlib.sha256(rules.encode()).hexdigest()[:12]
+    marker = f"/run/kvmr-lanblock-{tag}"
     # The rules are installed here but LOADED by a timer 3 s later, after this ssh
     # session has ended. Loading them inside it cuts it off (it began before
     # connection tracking did, so its replies read as new connections to a private
-    # range) and the command hangs until ssh gives up. A fresh connection checks.
-    admin_sh(args, f"""set -e
-cat > /tmp/lanblock.nft <<'KVMR_RULES'
+    # range) and the command hangs until ssh gives up. A fresh connection checks, and
+    # what it checks is a marker THIS run's unit leaves after loading: a table left by an
+    # earlier run says nothing about whether these rules arrived. The file is staged under
+    # /etc, not /tmp: the agent's own user, whom this guards against, can write /tmp and
+    # could swap the content between the syntax check and the install. The unit runs
+    # `nft -f` (which replaces only our table) rather than restarting the service, whose
+    # ExecStop flushes the whole ruleset.
+    p = admin_sh(args, f"""set -e
+command -v nft >/dev/null || sudo pacman -S --needed --noconfirm nftables < /dev/null
+sudo tee /etc/nftables.conf.new >/dev/null <<'KVMR_RULES'
 {rules}KVMR_RULES
-sudo nft -c -f /tmp/lanblock.nft
+sudo nft -c -f /etc/nftables.conf.new
 sudo cp -n /etc/nftables.conf /etc/nftables.conf.orig 2>/dev/null || true
-sudo install -m 0644 /tmp/lanblock.nft /etc/nftables.conf
-rm -f /tmp/lanblock.nft
+sudo mv -f /etc/nftables.conf.new /etc/nftables.conf
 sudo systemctl enable nftables
+sudo systemctl stop kvmr-lanblock.timer kvmr-lanblock.service 2>/dev/null || true
 sudo systemctl reset-failed kvmr-lanblock.service 2>/dev/null || true
-sudo systemd-run --quiet --unit kvmr-lanblock --on-active=3s /usr/bin/systemctl restart nftables
+sudo rm -f /run/kvmr-lanblock-*
+sudo systemd-run --quiet --unit kvmr-lanblock --on-active=3s --timer-property=AccuracySec=100ms /bin/sh -c 'nft -f /etc/nftables.conf && touch {marker}'
 echo "lan block: rules installed; they load in 3 s, after this session ends"
-""")
+""", check=False)
+    if p.returncode != 0:
+        die("installing the --block-lan rules in the guest failed; the guest is NOT isolated")
     for _ in range(30):
         time.sleep(2)
-        p = admin_sh(args, 'sudo nft list table inet lanblock >/dev/null 2>&1 && echo "KVMR|LOADED"',
-                     capture=True, check=False)
+        p = admin_sh(args, f'[ -e {marker} ] && sudo nft list table inet lanblock >/dev/null 2>&1 '
+                           f'&& echo "KVMR|LOADED"', capture=True, check=False)
         if "KVMR|LOADED" in (p.stdout or ""):
             print("lan block on: new connections to private ranges are dropped")
             return
@@ -1738,7 +1769,10 @@ def cmd_destroy(args) -> int:
 # ----------------------------------------------------------------------- main
 
 def main() -> int:
-    ap = argparse.ArgumentParser(prog="kvm-runner.py", add_help=True)
+    ap = argparse.ArgumentParser(prog="kvm-runner.py", add_help=True,
+                                 # --on, --bin-dir and --ssh-key are rewritten by their full
+                                 # spelling for the remote run; an abbreviation would not be
+                                 allow_abbrev=False)
     ap.add_argument("--name", default="kvm-ebpf", help="guest name; also the runner's --hostname")
     ap.add_argument("--port", type=int, default=2222, help="host-side ssh forward port")
     ap.add_argument("--ssh-key", default="~/.ssh/id_ed25519_kvm_guest",
@@ -1766,7 +1800,7 @@ def main() -> int:
                          "(default: the MAIN checkout's, i.e. the build the rest of the fleet runs)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    up = sub.add_parser("up", help="create (or start) the guest and wait for ssh")
+    up = sub.add_parser("up", allow_abbrev=False, help="create (or start) the guest and wait for ssh")
     up.add_argument("--memory", type=int, default=4096)
     up.add_argument("--vcpus", type=int, default=2)
     up.add_argument("--disk", type=int, default=40, help="disk size in GiB")
@@ -1808,7 +1842,7 @@ def main() -> int:
                     help="comma-separated packages for cloud-init to install "
                          "(default: the Arch/pacman eBPF set; change it with a non-Arch image)")
 
-    pv = sub.add_parser("provision", help="push binaries, settle auth, seed the lab repo")
+    pv = sub.add_parser("provision", allow_abbrev=False, help="push binaries, settle auth, seed the lab repo")
     pv.add_argument("--agent-bin", default="", help="host path to the agent binary (default: from PATH)")
     pv.add_argument("--auth", choices=("none", "token"), default="none",
                     help="none (default): the guest holds its own login, done once "
@@ -1817,14 +1851,14 @@ def main() -> int:
     pv.add_argument("--token-file", default="~/.config/harness/sandbox-claude-token",
                     help="the token --auth token installs")
 
-    sb = sub.add_parser("sandbox", help="make the guest able to run the podman sandbox "
+    sb = sub.add_parser("sandbox", allow_abbrev=False, help="make the guest able to run the podman sandbox "
                                         "(packages, kit, image, agent binary; no login)")
     sb.add_argument("--agent-bin", default="",
                     help="path to the default agent's binary (default: from PATH)")
 
-    rn = sub.add_parser("runner", help="start/stop the agent-runner in the guest")
+    rn = sub.add_parser("runner", allow_abbrev=False, help="start/stop the agent-runner in the guest")
     rnsub = rn.add_subparsers(dest="rcmd", required=True)
-    rup = rnsub.add_parser("up")
+    rup = rnsub.add_parser("up", allow_abbrev=False)
     rup.add_argument("--server-cid", default="", help="default: $HARNESS_SERVER_CID")
     rup.add_argument("--max-tasks", type=int, default=1,
                      help="written to the roots file as max_tasks; edit the file later to change "
@@ -1837,24 +1871,24 @@ def main() -> int:
     rup.add_argument("--term", default="xterm-256color",
                      help="TERM for the slot, inherited by every agent it spawns "
                           "(without one the agent renders monochrome)")
-    rnsub.add_parser("down")
+    rnsub.add_parser("down", allow_abbrev=False)
 
-    sub.add_parser("status")
-    sh = sub.add_parser("ssh")
+    sub.add_parser("status", allow_abbrev=False)
+    sh = sub.add_parser("ssh", allow_abbrev=False)
     sh.add_argument("--admin", action="store_true",
                     help="log in as the account that may sudo (the agent's own user, "
                          "unless the guest was made with --no-agent-sudo)")
     sh.add_argument("rest", nargs=argparse.REMAINDER)
-    sn = sub.add_parser("snapshot")
+    sn = sub.add_parser("snapshot", allow_abbrev=False)
     sn.add_argument("--tag", default="")
-    rv = sub.add_parser("revert")
+    rv = sub.add_parser("revert", allow_abbrev=False)
     rv.add_argument("--tag", default="")
     rv.add_argument("--force", action="store_true",
                     help="revert even while a task is running on the guest")
-    dn = sub.add_parser("down")
+    dn = sub.add_parser("down", allow_abbrev=False)
     dn.add_argument("--force", action="store_true",
                     help="take the guest down even while a task is running on it")
-    ds = sub.add_parser("destroy")
+    ds = sub.add_parser("destroy", allow_abbrev=False)
     ds.add_argument("--force", action="store_true")
 
     args = ap.parse_args()
