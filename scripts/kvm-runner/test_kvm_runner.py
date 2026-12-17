@@ -1293,7 +1293,7 @@ class RelayBuildersTest(unittest.TestCase):
 
     TUNNEL = dict(host="host-b", port=2233, relay_key="/k/relay", known_hosts="/k/known_hosts",
                   alias="kvm-runner-guest-1", guest_user="agent",
-                  guest_sock="/home/agent/.run/relay-claude.sock", home_sock="/run/user/1000/relay/s")
+                  guest_sock="/home/user/.run/relay-claude.sock", home_sock="/run/user/1000/relay/s")
 
     def test_the_tunnel_is_a_bare_forward_with_its_own_key(self):
         argv = kvm.tunnel_ssh_argv(**self.TUNNEL)
@@ -1313,7 +1313,7 @@ class RelayBuildersTest(unittest.TestCase):
         self.assertNotIn("-A", words)
         self.assertEqual(argv[argv.index("-p") + 1], "2233")
         self.assertEqual(argv[argv.index("-i") + 1], "/k/relay")
-        self.assertEqual(argv[argv.index("-R") + 1], "/home/agent/.run/relay-claude.sock:/run/user/1000/relay/s")
+        self.assertEqual(argv[argv.index("-R") + 1], "/home/user/.run/relay-claude.sock:/run/user/1000/relay/s")
         self.assertEqual(argv[-1], "agent@127.0.0.1")
         opts = {argv[i + 1] for i, a in enumerate(argv) if a == "-o"}
         self.assertGreaterEqual(opts, {"ExitOnForwardFailure=yes", "ServerAliveInterval=15",
@@ -1598,7 +1598,7 @@ class RelayCommandTest(unittest.TestCase):
         real.write_text("#!/bin/sh\n")
         real.chmod(0o755)
         (self.me / "tools" / "claude").symlink_to(real)
-        self.host_user = "bob"
+        self.host_user = "user"
         env = {"HOME": str(self.me), "XDG_RUNTIME_DIR": str(root / "run"),
                "PATH": f"{self.me / 'tools'}{os.pathsep}{os.environ['PATH']}"}
         p = mock.patch.dict(os.environ, env)
@@ -1743,10 +1743,10 @@ class RelayCommandTest(unittest.TestCase):
     def test_the_guest_account_is_hosts_not_the_operators(self):
         kvm.relay_up(self.args, self.fx)
         tunnel = (self.me / ".config/systemd/user/kvm-runner-tunnel-guest-1.service").read_text()
-        self.assertIn("bob@127.0.0.1", tunnel)
-        self.assertIn("/home/bob/.run/relay-claude.sock", tunnel)
+        self.assertIn("user@127.0.0.1", tunnel)
+        self.assertIn("/home/user/.run/relay-claude.sock", tunnel)
         self.assertEqual(self.guest_calls("install")[0][self.guest_calls("install")[0].index("--sock") + 1],
-                         "/home/bob/.run/relay-claude.sock")
+                         "/home/user/.run/relay-claude.sock")
 
     def test_the_relay_unit_names_claude_as_found_and_shares_the_wrappers_lock(self):
         import os
