@@ -1241,9 +1241,12 @@ var Verbs = []VerbSpec{
 	// flags, while the TUI starts and stops a background one. Declared as
 	// separate paths because they are separate operations wearing one name.
 	{
-		Path:           []string{"ssh-gateway"},
-		MCPNotATool:    "it serves until interrupted: it serves ssh connections until stopped, so there is no single answer to return",
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		Path:        []string{"ssh-gateway"},
+		MCPNotATool: "it serves until interrupted: it serves ssh connections until stopped, so there is no single answer to return",
+		NoModalSurface: []NoScreen{
+			{Surface: TUI, Kind: OtherForm, At: "tui/sshgateway.go:DoStartSSHGateway", Why: "the TUI starts and stops a background gateway (`ssh-gateway start` / `stop`); this verb runs the same gateway in the foreground"},
+			{Surface: WebUI, Kind: Impossible, Why: "it listens on a TCP port of the machine it runs on, and a browser page can open no listening socket"},
+		},
 		Notes: []string{
 			"serve ssh: `ssh -p 2222 <32-hex-task-id>@127.0.0.1` attaches to that session,",
 			"so ssh config aliases, tmux and mosh reach a task with no harness binary there",
@@ -2111,7 +2114,10 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"session", "send"},
 		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AttachSession},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{
+			{Surface: TUI, Kind: OtherForm, At: "tui/grid.go:GridModel", Why: "a grid tile attaches cowrite, the mode this verb attaches in, and keys typed into the focused tile reach the PTY"},
+			{Surface: WebUI, Kind: OtherForm, At: "webui/index.html#session-grid-body", Why: "a grid tile attaches cowrite, the mode this verb attaches in, and keys typed into the focused tile reach the PTY"},
+		},
 		Notes: []string{
 			"inject input into a session (co-writer attach, no takeover); pair with snapshot to drive it statelessly",
 			"flags must precede <task-id>; everything after it is joined with spaces and sent literally",
@@ -2190,7 +2196,6 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"session", "exec"},
 		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AttachSession},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
 		Notes: []string{
 			"run one shell command line in the session's foreground shell and block until it finishes",
 			"exits with the command's own code (124 timeout, 125 error, 126 foreground shell exited); needs a POSIX shell",
@@ -2286,7 +2291,7 @@ var Verbs = []VerbSpec{
 	{
 		Path:           []string{"lifecycle"},
 		MCPNotATool:    "it is a hook: it reads its event JSON from stdin, which inside the MCP server is the JSON-RPC stream",
-		NoModalSurface: "written by the Claude Code, Codex, Antigravity and Kiro hooks the runner injects; an operator connection has no principal and is refused (spec 2026-10-27-task-lifecycle D12)",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: "it reports the CALLING task's own state, and is written by the Claude Code, Codex, Antigravity and Kiro hooks the runner injects; a TUI or WebUI connection is the operator, which has no task, and the server refuses it (spec 2026-10-27-task-lifecycle D12)"}},
 		Notes: []string{
 			"report THIS task's lifecycle state; written by hooks, not called by hand or by the agent",
 			"silent on stdout (or returns expected JSON for agy) and exits 0 even on failure, so a hook never disturbs the agent; failures go to stderr",
@@ -2304,7 +2309,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "send"},
 		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentSend},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"publish a message. The body is the trailing words, or --data STRING, or --data - to read it from stdin.",
 			"A bare \"-\" is a VALUE OF --data, never a positional: `send --topic T -` publishes the one-byte body \"-\".",
@@ -2325,7 +2330,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "dispatch"},
 		MCP:  &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentSend, protocol.TaskControlKind_AgentWait},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"send, then block for the reply to THAT message. --reply-to R declares R as the destination AND waits there;",
 			"default is your own chat.<short-id>. --timeout bounds the WHOLE call, publish ack included",
@@ -2561,7 +2566,6 @@ var Verbs = []VerbSpec{
 		// body through two methods, not one.
 		Path: []string{"skill", "ls"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
 		Notes: []string{
 			"name every embedded skill; the same as `skill --list`",
 		},
@@ -2574,7 +2578,6 @@ var Verbs = []VerbSpec{
 		// List: the caller's own row, for the bodies of its grant conditions,
 		// which the whoami answer carries only as markers (grant conditions C6).
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_Whoami, protocol.TaskControlKind_List},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
 		Notes: []string{
 			"show THIS connection's own principal + server-enforced caps and scope (no cap required)",
 			"also reports which commit the SERVER is running -- the one thing nothing else on any wire carries, and the check the fleet's server-first deploy rule needs. `version` answers for the LOCAL binary, which is a different process",
@@ -2590,7 +2593,6 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"skill"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead, WriteFlags: []string{"extract", "force"}}, Sends: []protocol.TaskControlKind{},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
 		Notes: []string{
 			"print the embedded agent skill (default: harness-cli)",
 			"a skill's other files (references/, scripts/) are what a no-worktree task cannot open on disk: --files names them, `skill <name> <file>` prints one, --extract <dir> writes the whole skill as <dir>/<name>/",
@@ -2622,8 +2624,11 @@ var Verbs = []VerbSpec{
 	},
 	{
 		Path: []string{"watch"}, CmdlineSurfaces: CLI,
-		MCPNotATool:    "it streams until interrupted; a tool is one request and one reply",
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		MCPNotATool: "it streams until interrupted; a tool is one request and one reply",
+		NoModalSurface: []NoScreen{
+			{Surface: TUI, Kind: OtherForm, At: "tui/tasks.go:TasksModel", Why: "the task list applies the same task status events as they arrive (SubscribeTaskStatus); runners, issues and caps requests do the same on their own screens"},
+			{Surface: WebUI, Kind: OtherForm, At: "webui/index.html#task-list", Why: "the page runs the same cli.Watch (harness.watch) and applies each event to the task list and the runner list"},
+		},
 		Notes: []string{
 			"stream task and runner status events",
 		},
@@ -2633,8 +2638,11 @@ var Verbs = []VerbSpec{
 	},
 	{
 		Path: []string{"notify-watch"}, CmdlineSurfaces: CLI,
-		MCPNotATool:    "it streams until interrupted; a tool is one request and one reply",
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		MCPNotATool: "it streams until interrupted; a tool is one request and one reply",
+		NoModalSurface: []NoScreen{
+			{Surface: TUI, Kind: OtherForm, At: "tui/notify.go:NotifyModel", Why: "the notification pane shows the backlog and then each one as it arrives"},
+			{Surface: WebUI, Kind: OtherForm, At: "webui/index.html#notify-feed", Why: "the notification feed shows the backlog and then each one as it arrives"},
+		},
 		Notes: []string{
 			"stream notifications (backlog + live); one human-readable line each",
 		},
@@ -2645,7 +2653,6 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"version"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
 		Notes: []string{
 			"the commit this binary \u2014 and the skills embedded in it \u2014 was built from",
 			"only this binary: the server's build is the server= line of `harness-cli whoami`",
@@ -2661,7 +2668,7 @@ var Verbs = []VerbSpec{
 	// cannot be reached from inside the server it serves).
 	{
 		Path: []string{"mcp"}, CmdlineSurfaces: CLI,
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; an MCP server owns stdout and blocks in a foreground loop, which no modal can do",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: "it is an MCP server on its own stdin and stdout, which an MCP client starts as a child process; a TUI screen or a browser page is no process a client can start"}},
 		MCPNotATool:    "it is the MCP server: a tool call cannot start the server it is served by",
 		Notes: []string{
 			"serve the control plane as MCP tools on stdio (one JSON-RPC message per line)",
@@ -2682,7 +2689,6 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"prune-local"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
 		Notes: []string{
 			"remove worktrees in <repo>/.harness-worktrees/",
 			"with no ids: time-based, removes entries older than --before",
@@ -2949,7 +2955,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"caps", "request"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CapsRequest, protocol.TaskControlKind_CapsRequestDecide},
-		NoModalSurface: "a task asks for itself: the TUI and the WebUI speak as the operator, who holds every bit and is answered `operator`",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: "a task asks for itself: the TUI and the WebUI speak as the operator, who holds every bit and is answered `operator`"}},
 		Notes: []string{
 			"from inside a task: ask the operator for capability bits this task lacks, with a reason. Recorded as pending, one entry per bit; nothing is granted until the operator (or a task that could `caps set` you) approves. Bits you hold are dropped",
 			"every permission_denied this task receives is already on the same list, as the weakest bit that would have let it through; use this to add a reason, or to ask before trying",
@@ -3592,7 +3598,6 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"session", "resize"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AttachSession},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
 		Notes: []string{
 			"set a live session's PTY size; the server echoing the new size back IS the acknowledgement",
 		},
@@ -4193,7 +4198,6 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"credential", "keygen"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{},
-		NoModalSurface: "looked for: keygen writes a private key file on the host that will use it; TUI and WebUI run elsewhere, so it stays CLI only",
 		Notes: []string{
 			"on the host that will use the credential: generate an Ed25519 key pair, write the seed to --out (mode 0600, never overwritten) and print the public key (64 hex) for `credential new --pubkey`; the seed never leaves this host",
 			"the file holds the seed alone: once `credential new --pubkey` has printed the task id, the credential is `<task-id>:<seed>`",
@@ -4208,7 +4212,6 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"credential", "bind"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{},
-		NoModalSurface: "looked for: bind rewrites the seed file `credential keygen` wrote, on the host that will use it; TUI and WebUI run elsewhere, so it stays CLI only",
 		Notes: []string{
 			"on the host that will use the credential, after `credential new --pubkey` / `credential rekey --pubkey` printed the task id: turn the seed file `credential keygen` wrote into the credential file `<task-id>:<seed>` (mode 0600, replaced atomically; the seed is never printed)",
 			"refuses a file that already holds `<id>:<seed>`, one that is not a bare 64-hex seed, and one readable by group or other",
@@ -4318,7 +4321,10 @@ var Verbs = []VerbSpec{
 		// advertise a line its cmdline refuses.
 		Path: []string{"session", "snapshot"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AttachSession},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{
+			{Surface: TUI, Kind: OtherForm, At: "tui/actions.go:onViewOnly", Why: "a view-only attach shows the live screen; the text render and its --json / --style / --detect forms are not offered"},
+			{Surface: WebUI, Kind: OtherForm, At: "webui/index.html#session-preview-modal", Why: "the preview renders the session's screen; the text render and its --json / --style / --detect forms are not offered"},
+		},
 		Notes: []string{
 			"print the session's current PTY screen as text (view attach; non-intrusive, works without a TTY)",
 			"--raw writes the verbatim PTY bytes instead of the VT render (not combinable with --style/--color/--json/--detect)",
@@ -4492,7 +4498,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "inbox"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentInbox, protocol.TaskControlKind_AgentInboxAdvance},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"idempotent dump of subscribed topics; --since 0 (default) = the whole ring",
 		},
@@ -4514,7 +4520,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "wait"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentWait},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"take everything after --since, blocking only if there is nothing;",
 			"omitting --since means cursor 0, so a non-empty ring returns AT ONCE with old messages",
@@ -4535,7 +4541,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "subscribe"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentSubscribe},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"register a subscription",
 		},
@@ -4550,7 +4556,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "unsubscribe"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentUnsubscribe},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"remove a subscription",
 		},
@@ -4565,7 +4571,10 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "topics"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_BoardTopics},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{
+			{Surface: TUI, Kind: OtherForm, At: "tui/board.go:BoardModal", Why: "the board screen sends the same board_topics request `board topics` does, which is this verb's whole request"},
+			{Surface: WebUI, Kind: OtherForm, At: "webui/index.html#board-topics", Why: "the board tab sends the same board_topics request `board topics` does, which is this verb's whole request"},
+		},
 		Notes: []string{
 			"list every topic on the board (JSON Lines) (cap: board_observe)",
 		},
@@ -4577,7 +4586,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "archives"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentArchives},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the operator's board archives is the modal path",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"list the archives of one topic this task may read (JSON Lines; no cap). Read one with agent read --archive <id>.",
 			"Every archive, of any topic: board archives (cap: board_observe)",
@@ -4592,7 +4601,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "subscriptions"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentListSubscriptions},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"list this agent's registered patterns (JSON Lines)",
 		},
@@ -4604,7 +4613,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "contacts"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentListContacts},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in (the operator reads the same list on board subscribers)",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"list this agent's contacts, newest first (JSON Lines): reply routes it may publish to without board_peer because someone addressed it from there; at most 64, forgotten on server restart (no cap)",
 		},
@@ -4616,7 +4625,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "retained"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentListRetained},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"list a topic's retained ring as metadata only, no payload (no cap)",
 		},
@@ -4631,7 +4640,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "thread"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentListRetained, protocol.TaskControlKind_AgentListSubscriptions, protocol.TaskControlKind_AgentReadSeq},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"print the calling task's side of the reply chain, across its subscribed topics (no cap).",
 			"Only what this task can see: a reply whose parent sat on a peer's topic renders as an",
@@ -4657,7 +4666,10 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "purge"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_BoardPurge, protocol.TaskControlKind_BoardArchivePurge},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{
+			{Surface: TUI, Kind: OtherForm, At: "tui/board.go:BoardModal", Why: "the board screen sends the same board_purge request `board purge` does; --self is the task's own chat topic, which the operator names"},
+			{Surface: WebUI, Kind: OtherForm, At: "webui/index.html#board-purge-topic-btn", Why: "the board tab sends the same board_purge request `board purge` does; --self is the task's own chat topic, which the operator names"},
+		},
 		Notes: []string{
 			"drop a topic's retained buffer, or one message by seq (cap: board_purge)",
 		},
@@ -4677,7 +4689,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "read"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentReadSeq, protocol.TaskControlKind_AgentReadPage, protocol.TaskControlKind_AgentArchiveRead},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"fetch one retained message, whole; the hooks name it when they decline to inline a large body.",
 			"With --topic/--self instead of <seq>: one page of that topic, newest first; on a retained topic",
@@ -4711,7 +4723,7 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"agent", "retract"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_AgentRetract},
-		NoModalSurface: "surveyed: no TUI action and no WebUI element reach this; the command line is the only way in",
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: agentAsTask}},
 		Notes: []string{
 			"withdraw a message YOU sent: gone from every agent path, still visible to the operator as retracted",
 			"(no cap; authorship-checked). A reply to a message addressed to you retracts it automatically;",
@@ -4829,6 +4841,17 @@ func agentSendFlags(withTimeout bool) []Flag {
 			Help: "do not deliver this message back to yourself: no wake, no inbox row (for a topic you both send to and read)"},
 	)
 }
+
+// agentAsTask is the agent family's Impossible on TUI and WebUI. The server
+// gives a board identity to an agent hello carrying a task ticket
+// (server/agent_handler.go establishAgentIdentity) or to a credential
+// handshake, and records a TUI or WebUI hello as the operator
+// (server/gate_facts.go), so each of these requests is refused or answered
+// empty there. `agent topics` and `agent purge` are not on it: they send the
+// operator face's own requests.
+const agentAsTask = "it acts as the calling task on the board, and a TUI or WebUI connection is the operator, " +
+	"which has no task: the server gives a board identity only to an agent hello carrying a task ticket " +
+	"or to a credential handshake"
 
 // agentCommonFlags is the one flag every agent verb carries. --server-cid is
 // env-primary (HARNESS_SERVER_CID); the auth ticket is env-ONLY and has no

@@ -11,6 +11,7 @@ package verb
 
 import (
 	"flag"
+	"fmt"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
@@ -378,6 +379,42 @@ type ModalSurface struct {
 	At      string
 }
 
+// NoScreenKind is why a surface has no screen of a verb's own.
+type NoScreenKind uint8
+
+const (
+	// Impossible: that surface cannot perform the verb's operation. Why says
+	// what stops it, in terms of the surface (its connection, its process),
+	// never the verb's audience or how often it is used.
+	Impossible NoScreenKind = iota + 1
+	// OtherForm: the surface performs it, in another shape, on a screen that
+	// is there for something else. At names that screen.
+	OtherForm
+)
+
+func (k NoScreenKind) String() string {
+	switch k {
+	case Impossible:
+		return "Impossible"
+	case OtherForm:
+		return "OtherForm"
+	}
+	return fmt.Sprintf("NoScreenKind(%d)", uint8(k))
+}
+
+// NoScreen is one NoModalSurface answer (TestNoModalSurfaceAnswersAreWellFormed).
+type NoScreen struct {
+	// Surface is TUI, WebUI, or both for an Impossible that holds for both.
+	Surface Surface
+	Kind    NoScreenKind
+	// Why is required for Impossible. For OtherForm it is optional: how the
+	// form differs from the verb.
+	Why string
+	// At is required for OtherForm and refused for Impossible. It is spelled
+	// and checked as ModalSurface.At is.
+	At string
+}
+
 // MCPEffect is a tool's declared side effect. It fills the MCP
 // readOnlyHint/destructiveHint annotations and is what `--read-only` filters
 // on: the table already knows which verbs take something away, so the answer
@@ -446,18 +483,21 @@ type VerbSpec struct {
 	// keeping: it is what stops the next reader repeating the search, and what
 	// stops them concluding a surface exists merely because the row is blank.
 	//
-	// Non-empty means SURVEYED and none found, and the string says why. Empty
-	// alongside an empty ModalSurfaces means nobody has checked yet — which
-	// TestEveryVerbHasASurfaceVerdict refuses, so that state cannot survive a
-	// commit.
-	NoModalSurface string
+	// It answers for TUI and WebUI one by one, each as Impossible (what stops
+	// it) or OtherForm (where that surface does it); a surface where a screen
+	// could be built and is not is listed in the test's screenGaps instead.
+	// Empty alongside an empty ModalSurfaces means nobody has checked yet —
+	// which TestEveryVerbHasASurfaceVerdict refuses, so that state cannot
+	// survive a commit. It was one free sentence, and 27 rows carried the same
+	// one, which said that no screen existed and not why.
+	NoModalSurface []NoScreen
 
 	// LineCommand marks a command of the command line itself (quit, help,
 	// refresh, …): it acts on the line or the program hosting it, so there is
 	// no capability to put on a screen. It is the only exception to "typable
 	// on a UI's command line ⇒ a ModalSurfaces row for that UI"
-	// (TestTypableOnAUIMeansAScreenThere); NoModalSurface is a note for verbs
-	// typable on no UI's command line, where that rule does not apply.
+	// (TestTypableOnAUIMeansAScreenThere); NoModalSurface answers only for
+	// verbs typable on no UI's command line, where that rule does not apply.
 	LineCommand bool
 
 	// MCP, when non-nil, is this verb's tool declaration. Every verb with a CLI
