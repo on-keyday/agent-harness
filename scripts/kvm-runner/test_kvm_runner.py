@@ -270,5 +270,145 @@ class RootsFileTest(unittest.TestCase):
                          f"{kvm.GUEST_HOME}/.config/harness/roots/claude-bash.json")
 
 
+class LanBlockTest(unittest.TestCase):
+    # `up --block-lan`: the guest, which shares its host's LAN through passt, may not open
+    # NEW connections into private ranges. Replies to what came in (the ssh forward, a
+    # server that dials the runner) are established and pass. The rules are text built here
+    # and written into the guest, so every piece of that text is checked as text.
+
+    GW = "198.51.100.1"
+
+    def rules(self, resolvers=(), allow=()):
+        return kvm.lan_block_ruleset(self.GW, list(resolvers), list(allow))
+
+    def lines(self, text):
+        return [l.strip() for l in text.splitlines()]
+
+    def test_every_private_range_is_dropped(self):
+        t = self.rules()
+        drops = [l for l in self.lines(t) if l.endswith("drop")]
+        for rng in kvm.PRIVATE_V4 + kvm.PRIVATE_V6:
+            self.assertTrue(any(rng in l for l in drops), f"{rng} has no drop line")
+
+    def test_established_and_dhcp_precede_the_drops(self):
+        ls = self.lines(self.rules())
+        first_drop = next(i for i, l in enumerate(ls) if l.endswith("drop"))
+        self.assertLess(ls.index("ct state established,related accept"), first_drop)
+        dhcp = [i for i, l in enumerate(ls) if "udp dport 67 accept" in l]
+        self.assertTrue(dhcp and dhcp[0] < first_drop)
+
+    def test_dhcp_rule_names_the_given_gateway_and_only_it(self):
+        ls = self.lines(self.rules())
+        dhcp = [l for l in ls if "dport 67" in l]
+        self.assertEqual(dhcp, [f"ip daddr {self.GW} udp dport 67 accept"])
+        self.assertFalse(any(self.GW in l and "dport 67" not in l for l in ls))
+
+    def test_a_private_resolver_gets_port_53_both_protocols_and_a_public_one_none(self):
+        t = self.rules(resolvers=["192.0.2.53", "1.1.1.1", "127.0.0.53"])
+        ls = self.lines(t)
+        # 192.0.2.53 is a documentation address, outside every dropped range: no rule.
+        self.assertFalse(any("192.0.2.53" in l for l in ls))
+        t = self.rules(resolvers=["10.9.9.9", "1.1.1.1", "127.0.0.53"])
+        ls = self.lines(t)
+        self.assertIn("ip daddr 10.9.9.9 udp dport 53 accept", ls)
+        self.assertIn("ip daddr 10.9.9.9 tcp dport 53 accept", ls)
+        self.assertFalse(any("1.1.1.1" in l or "127.0.0.53" in l for l in ls))
+
+    def test_an_ipv6_private_resolver_is_accepted_in_the_v6_form(self):
+        ls = self.lines(self.rules(resolvers=["fd00::53"]))
+        self.assertIn("ip6 daddr fd00::53 udp dport 53 accept", ls)
+        self.assertIn("ip6 daddr fd00::53 tcp dport 53 accept", ls)
+
+    def test_allow_entries_precede_the_drops(self):
+        ls = self.lines(self.rules(allow=["10.1.2.3/32", "fd00::/64"]))
+        first_drop = next(i for i, l in enumerate(ls) if l.endswith("drop"))
+        self.assertLess(ls.index("ip daddr 10.1.2.3/32 accept"), first_drop)
+        self.assertLess(ls.index("ip6 daddr fd00::/64 accept"), first_drop)
+
+    def test_the_table_is_replaced_not_the_whole_ruleset(self):
+        t = self.rules()
+        self.assertNotIn("flush ruleset", t)
+        self.assertIn("delete table inet lanblock", t)
+
+    def test_a_gateway_that_is_not_an_address_is_refused(self):
+        with self.assertRaises(SystemExit):
+            kvm.lan_block_ruleset("1.2.3.4; flush ruleset", [], [])
+
+    def test_parse_lan_allow_normalises_and_drops_blanks(self):
+        self.assertEqual(kvm.parse_lan_allow("10.1.2.3, ,fd00::/64,"), ["10.1.2.3/32", "fd00::/64"])
+        self.assertEqual(kvm.parse_lan_allow(""), [])
+
+    def test_parse_lan_allow_refuses_anything_that_is_not_an_address(self):
+        for bad in ("1.2.3.4; flush ruleset", "a b", "1.2.3.4\nflush ruleset", "example.com", "1.2.3"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                kvm.parse_lan_allow(bad)
+
+    def test_cloud_init_installs_nftables_only_with_the_flag(self):
+        class A:
+            name = "g"
+            packages = "git"
+            no_agent_sudo = False
+            block_lan = False
+            timezone = "UTC"
+        self.assertNotIn("nftables", kvm.cloud_init_user_data(A(), "ssh-ed25519 AAAA t"))
+        a = A()
+        a.block_lan = True
+        self.assertIn("  - nftables", kvm.cloud_init_user_data(a, "ssh-ed25519 AAAA t"))
+
+    def test_lan_allow_needs_block_lan(self):
+        class A:
+            block_lan = False
+            lan_allow = "10.1.2.3"
+        with self.assertRaises(SystemExit):
+            kvm.block_lan_allow(A())
+        A.block_lan = True
+        self.assertEqual(kvm.block_lan_allow(A()), ["10.1.2.3/32"])
+
+    # apply_block_lan reads the gateway and resolvers in the guest, so it talks to the
+    # guest through admin_sh; the guest is faked here.
+
+    class Args:
+        name = "g"
+        block_lan = True
+        lan_allow = ""
+
+    def fake_admin(self, probe_rc, probe_out):
+        import subprocess
+        calls = []
+
+        def admin_sh(args, script, *, capture=False, check=True):
+            calls.append(script)
+            if len(calls) == 1:
+                return subprocess.CompletedProcess([], probe_rc, stdout=probe_out)
+            return subprocess.CompletedProcess([], 0, stdout="")
+        return calls, admin_sh
+
+    def test_apply_checks_syntax_before_enabling(self):
+        calls, fake = self.fake_admin(0, "noise\nKVMR|GW=198.51.100.1\nKVMR|DNS=10.9.9.9 127.0.0.53\n")
+        old = kvm.admin_sh
+        kvm.admin_sh = fake
+        try:
+            kvm.apply_block_lan(self.Args())
+        finally:
+            kvm.admin_sh = old
+        self.assertEqual(len(calls), 2)
+        apply_script = calls[1]
+        self.assertLess(apply_script.index("nft -c -f"), apply_script.index("systemctl enable"))
+        self.assertIn("ip daddr 198.51.100.1 udp dport 67 accept", apply_script)
+        self.assertIn("ip daddr 10.9.9.9 udp dport 53 accept", apply_script)
+
+    def test_apply_without_a_sudo_capable_account_dies_and_changes_nothing(self):
+        calls, fake = self.fake_admin(3, "KVMR|NOSUDO\n")
+        old = kvm.admin_sh
+        kvm.admin_sh = fake
+        try:
+            with self.assertRaises(SystemExit):
+                kvm.apply_block_lan(self.Args())
+        finally:
+            kvm.admin_sh = old
+        self.assertEqual(len(calls), 1, "a script ran after the sudo probe failed")
+        self.assertNotIn("systemctl enable", calls[0])
+
+
 if __name__ == "__main__":
     unittest.main()

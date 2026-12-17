@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -278,6 +279,136 @@ def wait_for_ssh(args, timeout: int = 600, user: str | None = None) -> None:
         f"(try: virsh -c {CONNECT} console {args.name})")
 
 
+# ------------------------------------------------------------ LAN isolation
+
+# What a guest on the host's network (passt shares the host's own address) must
+# not open NEW connections to: the host's LAN and every other private or shared
+# range, a VPN's peers included. Replies to connections that came in stay open.
+PRIVATE_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+              "100.64.0.0/10", "169.254.0.0/16"]
+PRIVATE_V6 = ["fc00::/7", "fe80::/10"]
+_PRIVATE_NETS = [ipaddress.ip_network(n) for n in PRIVATE_V4 + PRIVATE_V6]
+
+
+def parse_lan_allow(value: str) -> list[str]:
+    """--lan-allow as normalised networks; anything that is not an address or a
+    CIDR is refused, because these strings are written into nftables rules."""
+    out = []
+    for raw in value.split(","):
+        item = raw.strip()
+        if not item:
+            continue
+        try:
+            out.append(str(ipaddress.ip_network(item, strict=False)))
+        except ValueError:
+            die(f"--lan-allow {item!r} is not an address or a CIDR")
+    return out
+
+
+def block_lan_allow(args) -> list[str]:
+    allow = parse_lan_allow(getattr(args, "lan_allow", "") or "")
+    if allow and not getattr(args, "block_lan", False):
+        die("--lan-allow only means something with --block-lan")
+    return allow
+
+
+def _address(text: str):
+    """An ip_address from a resolver or gateway string (a %zone is dropped), or None."""
+    try:
+        return ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        return None
+
+
+def lan_block_ruleset(gateway: str, resolvers: list[str], allow: list[str]) -> str:
+    """The guest's /etc/nftables.conf: an output hook that drops new connections into
+    PRIVATE_V4/PRIVATE_V6, after the few things the guest still needs.
+
+    Replaces its own table, not the whole ruleset, so it is safe to load again and
+    does not take away rules something else installed.
+    """
+    gw = _address(gateway)
+    if gw is None or gw.version != 4:
+        die(f"the guest's default gateway {gateway!r} is not an IPv4 address")
+    rows = ["oif lo accept",
+            "ct state established,related accept",
+            # The lease renewal; the address is read from the running guest.
+            f"ip daddr {gw} udp dport 67 accept"]
+    seen: set[str] = set()
+    for r in resolvers:
+        a = _address(r)
+        # Only a resolver inside a dropped range needs a rule: a public one is
+        # reached anyway, and a loopback stub never leaves the guest.
+        if a is None or str(a) in seen or not any(
+                a in n for n in _PRIVATE_NETS if n.version == a.version):
+            continue
+        seen.add(str(a))
+        fam = "ip" if a.version == 4 else "ip6"
+        rows += [f"{fam} daddr {a} udp dport 53 accept",
+                 f"{fam} daddr {a} tcp dport 53 accept"]
+    for item in allow:
+        net = ipaddress.ip_network(item, strict=False)
+        rows.append(f"{'ip' if net.version == 4 else 'ip6'} daddr {net} accept")
+    rows.append(f"ip daddr {{ {', '.join(PRIVATE_V4)} }} counter drop")
+    rows.append(f"ip6 daddr {{ {', '.join(PRIVATE_V6)} }} counter drop")
+    body = "".join(f"    {r}\n" for r in rows)
+    return ("#!/usr/sbin/nft -f\n"
+            "# Written by kvm-runner.py up --block-lan.\n"
+            "table inet lanblock\n"
+            "delete table inet lanblock\n"
+            "table inet lanblock {\n"
+            "  chain out {\n"
+            "    type filter hook output priority 0; policy accept;\n"
+            f"{body}"
+            "  }\n"
+            "}\n")
+
+
+# Run as the admin account. `KVMR|` marks our lines: ssh's own warnings share the
+# stream. The resolvers are what resolvectl reports plus /etc/resolv.conf.
+_LAN_PROBE = r"""
+sudo -n true 2>/dev/null || { echo "KVMR|NOSUDO"; exit 3; }
+echo "KVMR|GW=$(ip -4 route show default | awk '{print $3; exit}')"
+dns=$( { resolvectl dns 2>/dev/null | sed 's/^[^:]*: *//'; awk '$1=="nameserver"{print $2}' /etc/resolv.conf; } \
+       | tr ' ' '\n' | sed '/^$/d' | sort -u | tr '\n' ' ')
+echo "KVMR|DNS=$dns"
+"""
+
+
+def apply_block_lan(args) -> None:
+    """Write the rules into the guest and enable the distribution's nftables service.
+
+    Needs an account that can sudo (the admin account under --no-agent-sudo, else the
+    agent's own user). With none it stops with a non-zero exit: reporting success for
+    a guest that was left open is the failure this exists to prevent.
+    """
+    allow = block_lan_allow(args)
+    p = admin_sh(args, _LAN_PROBE, capture=True, check=False)
+    out = p.stdout or ""
+    if p.returncode != 0 or "KVMR|NOSUDO" in out:
+        die("--block-lan needs an account in the guest that can sudo and none answered; "
+            "the guest is NOT isolated")
+    gw = dns = ""
+    for line in out.splitlines():
+        if line.startswith("KVMR|GW="):
+            gw = line.split("=", 1)[1].strip()
+        elif line.startswith("KVMR|DNS="):
+            dns = line.split("=", 1)[1]
+    rules = lan_block_ruleset(gw, dns.split(), allow)
+    admin_sh(args, f"""set -e
+cat > /tmp/lanblock.nft <<'KVMR_RULES'
+{rules}KVMR_RULES
+sudo nft -c -f /tmp/lanblock.nft
+sudo cp -n /etc/nftables.conf /etc/nftables.conf.orig 2>/dev/null || true
+sudo install -m 0644 /tmp/lanblock.nft /etc/nftables.conf
+rm -f /tmp/lanblock.nft
+sudo systemctl enable --now nftables
+sudo nft -f /etc/nftables.conf
+sudo nft list table inet lanblock >/dev/null
+echo "lan block on: new connections to private ranges are dropped"
+""")
+
+
 # ------------------------------------------------------------------------- up
 
 _TZ_NAME = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*$")
@@ -332,7 +463,9 @@ def cloud_init_users(args, pubkey: str) -> str:
 
 
 def cloud_init_user_data(args, pubkey: str) -> str:
-    names = args.packages.split(",") if args.packages else GUEST_PACKAGES
+    names = list(args.packages.split(",") if args.packages else GUEST_PACKAGES)
+    if getattr(args, "block_lan", False):
+        names.append("nftables")  # the rules are written after first boot (apply_block_lan)
     packages = "\n".join(f"  - {p.strip()}" for p in names if p.strip())
     return f"""#cloud-config
 hostname: {args.name}
@@ -508,6 +641,7 @@ def cmd_up(args) -> int:
     for src in shares:
         if not src.is_dir():
             die(f"--share {src}: not a directory")
+    block_lan_allow(args)  # refuse a bad --lan-allow before anything is created
 
     state = domain_state(args.name)
     if state and getattr(args, "no_agent_sudo", False) and admin_user(args) == GUEST_USER:
@@ -539,6 +673,8 @@ def cmd_up(args) -> int:
         wait_for_ssh(args)
         if added:
             mount_shares(args)
+        if args.block_lan:
+            apply_block_lan(args)
         return cmd_status(args)
 
     vmd = VM_DIR / args.name
@@ -614,6 +750,8 @@ def cmd_up(args) -> int:
     if admin_user(args) != GUEST_USER:
         wait_for_ssh(args, user=admin_user(args))
     admin_sh(args, "sudo cloud-init status --wait >/dev/null 2>&1 || true")
+    if args.block_lan:
+        apply_block_lan(args)
 
     if fs_args:
         # The idmap goes in AFTER the first boot, and the guest is bounced once.
@@ -1250,6 +1388,16 @@ def main() -> int:
                          "(a 'latest' URL is otherwise frozen at first use)")
     up.add_argument("--osinfo", default=DEFAULT_OSINFO,
                     help="virt-install --osinfo; must match --image-url")
+    up.add_argument("--block-lan", action="store_true",
+                    help="the guest may not open NEW connections into private, shared (CGNAT) or "
+                         "link-local ranges: the host's LAN and a VPN's peers are out of reach. "
+                         "Opt-in, because a guest whose runner dials a server on the LAN needs "
+                         "that route (see --lan-allow). It stops the agent's own user; root in "
+                         "the guest can remove the rules (--no-agent-sudo keeps root out). "
+                         "Applied to an existing guest too.")
+    up.add_argument("--lan-allow", default="",
+                    help="with --block-lan: comma-separated addresses or CIDRs still reachable "
+                         "(e.g. the harness server)")
     up.add_argument("--packages", default="",
                     help="comma-separated packages for cloud-init to install "
                          "(default: the Arch/pacman eBPF set; change it with a non-Arch image)")
