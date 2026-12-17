@@ -69,8 +69,9 @@ def local_identity(user: str | None = None, host: str | None = None,
 def private_words(path: str | None = None) -> set[str]:
     """Lower-cased words from the operator's private-words file; none if it is absent."""
     if path is None:
-        path = os.environ.get("HARNESS_PRIVATE_WORDS_FILE") or os.path.join(
-            os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "harness", "private-words")
+        # ~/.config/harness is literal on purpose (harnessdirs.Config says why).
+        path = os.environ.get("HARNESS_PRIVATE_WORDS_FILE") or os.path.expanduser(
+            "~/.config/harness/private-words")
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
