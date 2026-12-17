@@ -13,7 +13,15 @@ What makes it ordinary rather than a dummy (scripts/dummy-harness.py):
   - the runner is enrolled through `harness-cli runner enroll` with this host's
     own runner key, and pins the server's key with --server-pubkey-file;
   - worktrees on (no --no-worktree), no model override, agents from the preset
-    table (`--agents`, default claude).
+    table (`--agents`, default claude);
+  - the runner reads its roots and max_tasks from <data dir>/roots.json
+    (`--roots-file` only), so an edit there applies within seconds, no
+    restart. The first `up` writes it from --roots (default this checkout) and
+    --max-tasks (default 4), plus any `-- --no-worktree` /
+    `--force-inject-harness-settings`; a later `up` keeps it, and refuses those
+    flags unless they say what it says, rather than ignore them;
+    --rewrite-roots writes it from them again. The runner also gets
+    `--max-tasks 4`, which applies only if the file has no max_tasks.
 
 It still drops every HARNESS_* and claude session marker from its own
 environment first (task_env): run from inside a harness task, the inherited
@@ -23,7 +31,7 @@ here fail BadTicket.
 
 Usage:
   scripts/local-harness.py up   [--as TAG] [--port N] [--data-dir DIR] [--roots P[,P...]]
-                                [--agents NAME,...] [--max-tasks N] [--no-build]
+                                [--agents NAME,...] [--max-tasks N] [--rewrite-roots] [--no-build]
                                 [--server-arg=--flag ...] [-- <extra agent-runner flags>]
   scripts/local-harness.py env  [--as TAG]   # print `unset` / `export` lines to eval
   scripts/local-harness.py down [--as TAG]   # stop both; the data dir is kept
@@ -112,6 +120,87 @@ def cid_for(port: int) -> str:
     return f"ws:127.0.0.1:{port}-*"
 
 
+def has_flag(args: list[str], name: str) -> bool:
+    """Whether NAME appears in *args* as Go's flag package reads it: one dash
+    or two, bare or as =V."""
+    return any(a.startswith("-") and a.lstrip("-").split("=", 1)[0] == name for a in args)
+
+
+ROOTS_FILE = "roots.json"
+# The runner's concurrency when the roots file has no max_tasks, not the
+# runner's default 1: an interactive session holds a slot for its whole life,
+# so with one slot every follow-up task sits Queued and the symptom is
+# silence, not an error.
+DEFAULT_MAX_TASKS = 4
+# What the roots file holds, so given to the runner beside --roots-file they
+# would be refused (--roots) or lose to it (--max-tasks).
+FILE_FLAGS = ("roots", "roots-file", "max-tasks", "write-roots-file")
+# The per-runner root modes: --write-roots-file writes them into the file; the
+# runner refuses them beside --roots-file.
+MODE_FLAGS = ("no-worktree", "force-inject-harness-settings")
+
+
+def split_runner_extra(extra: list[str]) -> tuple[list[str], list[str]]:
+    """(root-mode flags, the rest) of the extra agent-runner flags. A flag the
+    roots file owns is refused: local-harness's own --roots / --max-tasks
+    write it, and an edit changes it."""
+    for name in FILE_FLAGS:
+        if has_flag(extra, name):
+            die(f"--{name} after '--': give --roots / --max-tasks to local-harness, "
+                f"or edit <data dir>/{ROOTS_FILE}", 2)
+    mode = [a for a in extra if any(has_flag([a], n) for n in MODE_FLAGS)]
+    return mode, [a for a in extra if a not in mode]
+
+
+def settle_roots_file(path: Path, roots: str, max_tasks: int, mode: list[str], *,
+                      rewrite: bool, given: list[str]) -> None:
+    """Leave *path* as the runner should read it. Absent, or with
+    --rewrite-roots: written from the flags. Present: kept, edits and all.
+    *given* names the roots flags this `up` was given; against a kept file
+    they refuse unless they say what it already says, since otherwise they
+    would change nothing.
+
+    `agent-runner --write-roots-file` writes the flags' file — the format's
+    one writer — into a name beside *path*, which then replaces it: the
+    writer refuses a path that exists, and a running runner rereads *path*.
+    Comparing that rendering byte for byte is how "says what it already
+    says" is decided without reading the format here."""
+    exists = path.exists()
+    if exists and not rewrite and not given:
+        return
+    tmp = path.with_name(path.name + ".new")
+    tmp.unlink(missing_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    argv = [str(daemon.bin_path("agent-runner")), "--roots", roots,
+            "--max-tasks", str(max_tasks), *mode, "--write-roots-file", str(tmp)]
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    except OSError as exc:
+        die(f"writing {path}: {exc}", 2)
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        die(f"writing {path}: {r.stderr.strip()}", 2)
+    if exists and not rewrite:
+        same = tmp.read_bytes() == path.read_bytes()
+        tmp.unlink()
+        if same:
+            return
+        die(f"{path} exists and the runner reads only it, so {', '.join(given)} would "
+            f"change nothing: edit it (a running runner rereads it within seconds), "
+            f"or pass --rewrite-roots to write it from the flags", 2)
+    os.replace(tmp, path)
+    print(f"local-harness: wrote {path}")
+
+
+def runner_argv(cid: str, pub_file: Path, roots_file: Path, rest: list[str]) -> list[str]:
+    """The runner slot's flags: its roots and concurrency come from the file,
+    so restart.py replays them unchanged and an edit is never overridden.
+    --max-tasks is only the fallback for a file without max_tasks (the
+    file's wins)."""
+    return ["--server-cid", cid, "--server-pubkey-file", str(pub_file),
+            "--roots-file", str(roots_file), "--max-tasks", str(DEFAULT_MAX_TASKS), *rest]
+
+
 def alive(slot: str, bin_name: str) -> bool:
     try:
         pid = int(daemon.pid_file(slot).read_text().strip())
@@ -160,22 +249,32 @@ def log_tail(slot: str) -> str:
 
 
 def cmd_up(tag: str, port: int, data: Path, roots: str, agents: str, max_tasks: int,
-           build: bool, server_extra: list[str], runner_extra: list[str]) -> int:
+           build: bool, server_extra: list[str], runner_extra: list[str], *,
+           rewrite_roots: bool, given: list[str]) -> int:
     server_slot, runner_slot = slots(tag)
     # Refuse a bad --agents / runner flag set before anything starts, rather
     # than after the server is up and the key enrolled.
+    mode, runner_extra = split_runner_extra(runner_extra)
+    given = given + mode
     try:
         apply_agents_preset(agents, list(runner_extra))
     except AgentsPresetError as exc:
         die(str(exc), 2)
+
+    server_running = alive(server_slot, "harness-server")
+    if server_running:
+        port, data = recorded_server(tag)
+        server_args = []
+    else:
+        server_args = ["--listen", f"127.0.0.1:{port}", "--data-dir", str(data), *server_extra]
+        port = listen_port(flag_value(server_args, "listen") or "")
+    cid = cid_for(port)
+    roots_file = data / ROOTS_FILE
     if build:
         dh.build()
+    settle_roots_file(roots_file, roots, max_tasks, mode, rewrite=rewrite_roots, given=given)
 
-    server_args = ["--listen", f"127.0.0.1:{port}", "--data-dir", str(data), *server_extra]
-    port = listen_port(flag_value(server_args, "listen") or "")
-    cid = cid_for(port)
-
-    if not alive(server_slot, "harness-server"):
+    if not server_running:
         if dh.listening(port):
             die(f"127.0.0.1:{port} is already in use by something other than slot {server_slot}; pass --port")
         data.mkdir(parents=True, exist_ok=True)
@@ -185,8 +284,6 @@ def cmd_up(tag: str, port: int, data: Path, roots: str, agents: str, max_tasks: 
             return 1
     else:
         print(f"[{server_slot}] already running; its recorded flags stand (down first to change them)")
-        port, data = recorded_server(tag)
-        cid = cid_for(port)
 
     psk_file, pub_file = data / "operator-psk", data / "server-key.pub"
     if not wait_for(lambda: dh.listening(port) and psk_file.is_file() and pub_file.is_file(), 20):
@@ -212,8 +309,7 @@ def cmd_up(tag: str, port: int, data: Path, roots: str, agents: str, max_tasks: 
         die("runner enroll failed", 2)
 
     if not alive(runner_slot, "agent-runner"):
-        runner_args = ["--server-cid", cid, "--server-pubkey-file", str(pub_file),
-                       "--roots", roots, "--max-tasks", str(max_tasks), *runner_extra]
+        runner_args = runner_argv(cid, pub_file, roots_file, runner_extra)
         try:
             runner_args = apply_agents_preset(agents, runner_args)
         except AgentsPresetError as exc:
@@ -224,6 +320,12 @@ def cmd_up(tag: str, port: int, data: Path, roots: str, agents: str, max_tasks: 
             return 1
     else:
         print(f"[{runner_slot}] already running; its recorded flags stand (down first to change them)")
+        rec = daemon.recorded_argv(runner_slot)
+        if rec is None or flag_value(rec[2], "roots-file") != str(roots_file):
+            serves = flag_value(rec[2], "roots") if rec else None
+            print(f"[{runner_slot}] note: it does not read {roots_file}"
+                  + (f" (it serves --roots {serves})" if serves else "")
+                  + "; down and up to switch it")
 
     def registered() -> bool:
         out = subprocess.run([str(daemon.bin_path("harness-cli")), "--server-cid", cid, "ls"],
@@ -238,7 +340,7 @@ def cmd_up(tag: str, port: int, data: Path, roots: str, agents: str, max_tasks: 
 
     me = f"scripts/{Path(__file__).name}"
     tag_flag = "" if tag == DEFAULT_TAG else f" --as {tag}"
-    print(f"local-harness: up  cid={cid}  data={data}  roots={roots}  agents={agents}")
+    print(f"local-harness: up  cid={cid}  data={data}  roots={roots_file} (edit to change)  agents={agents}")
     print(f"local-harness: webui http://127.0.0.1:{port}/ (operator secret: {psk_file})")
     print(f"local-harness: eval \"$({me} env{tag_flag})\" to drive it; '{me} down{tag_flag}' to stop")
     return 0
@@ -276,9 +378,12 @@ def main(argv: list[str]) -> int:
     p.add_argument("--as", dest="tag", default=DEFAULT_TAG)
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     p.add_argument("--data-dir", default="")
-    p.add_argument("--roots", default=str(REPO_ROOT))
+    # None = not given: --roots / --max-tasks only write the roots file, so
+    # one given while the file is kept is checked against it (settle_roots_file).
+    p.add_argument("--roots")
     p.add_argument("--agents", default="claude")
-    p.add_argument("--max-tasks", type=int, default=4)
+    p.add_argument("--max-tasks", type=int)
+    p.add_argument("--rewrite-roots", action="store_true")
     p.add_argument("--no-build", action="store_true")
     # Repeatable; the "=" form is required for a value starting with a dash
     # (same shape as dummy-harness's).
@@ -294,11 +399,12 @@ def main(argv: list[str]) -> int:
 
     if args.sub == "up":
         data = Path(args.data_dir).resolve() if args.data_dir else REPO_ROOT / ".harness-local" / args.tag
-        # --max-tasks 4, not the runner's default 1: an interactive session
-        # holds a slot for its whole life, so with one slot every follow-up
-        # task sits Queued and the symptom is silence, not an error.
-        return cmd_up(args.tag, args.port, data, args.roots, args.agents, args.max_tasks,
-                      not args.no_build, args.server_arg, runner_extra)
+        given = [f"--{n}" for n, v in (("roots", args.roots), ("max-tasks", args.max_tasks))
+                 if v is not None]
+        max_tasks = DEFAULT_MAX_TASKS if args.max_tasks is None else args.max_tasks
+        return cmd_up(args.tag, args.port, data, args.roots or str(REPO_ROOT), args.agents,
+                      max_tasks, not args.no_build, args.server_arg, runner_extra,
+                      rewrite_roots=args.rewrite_roots, given=given)
     if args.sub == "env":
         return cmd_env(args.tag)
     if args.sub == "down":

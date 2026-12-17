@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/on-keyday/agent-harness/runner"
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 // writeRootsFileUsage is how a roots file is made; a missing --roots-file
@@ -97,6 +98,11 @@ func writeRootsFileAction(c *mainConfig, explicit map[string]bool) error {
 	// An explicit --max-tasks moves into the file, so the converted runner
 	// needs no flag (roots-reload spec R8).
 	if explicit["max-tasks"] {
+		// This action exits before validate(): check here what the file's
+		// reader would refuse, so no file is left that the runner will not start on.
+		if c.MaxTasks < 1 || c.MaxTasks > protocol.MaxRunnerTasks {
+			return fmt.Errorf("--max-tasks must be 1..%d, got %d", protocol.MaxRunnerTasks, c.MaxTasks)
+		}
 		rc.MaxTasks = c.MaxTasks
 	}
 	data := runner.MarshalRootsConfig(rc)

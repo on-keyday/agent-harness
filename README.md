@@ -78,7 +78,9 @@ and design notes (no auto-commit, task hold across restart, argv templates).
 
 For a single machine, `scripts/local-harness.py up` builds, starts a loopback
 server and runner as `--as local` slots, enrolls this host's runner key, and
-stores state under `.harness-local/`:
+stores state under `.harness-local/`. The runner's roots and concurrency are
+in `.harness-local/local/roots.json`; edit it and the running runner rereads it
+within seconds ([Runner roots](docs/operations.md#runner-roots)):
 
 ```bash
 scripts/local-harness.py up

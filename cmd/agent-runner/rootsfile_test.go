@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner"
+	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 func rootsCfg(roots, file string, noWorktree, force bool) *mainConfig {
@@ -109,5 +110,22 @@ func TestWriteRootsFileWritesMaxTasks(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(without); strings.Contains(string(b), "max_tasks") {
 		t.Fatalf("--max-tasks not given, yet written: %s", b)
+	}
+}
+
+// The writer refuses a max_tasks its own reader would refuse, rather than
+// leave a file the runner will not start on.
+func TestWriteRootsFileRefusesMaxTasksOutOfRange(t *testing.T) {
+	for _, n := range []int{0, protocol.MaxRunnerTasks + 1} {
+		out := filepath.Join(t.TempDir(), "roots.json")
+		c := rootsCfg("/a", "", false, false)
+		c.WriteRootsFile, c.MaxTasks = out, n
+		err := writeRootsFileAction(c, map[string]bool{"roots": true, "max-tasks": true})
+		if err == nil || !strings.Contains(err.Error(), "--max-tasks") {
+			t.Fatalf("max-tasks %d: err = %v", n, err)
+		}
+		if _, err := os.Stat(out); !os.IsNotExist(err) {
+			t.Fatalf("max-tasks %d: a file was written (%v)", n, err)
+		}
 	}
 }

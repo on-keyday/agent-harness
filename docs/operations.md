@@ -172,6 +172,17 @@ each root its own:
 - Keep the file at `<home>/.config/harness/roots/<slot>.json`, beside
   `runner-key`: the same rule on every OS (the home directory, not
   `XDG_CONFIG_HOME` or `%APPDATA%`), one file per slot.
+  `scripts/local-harness.py` keeps its runner's in its data dir instead
+  (`.harness-local/<TAG>/roots.json` by default), so a checkout's pair leaves
+  the home directory alone. Its first `up` writes the file with
+  `--write-roots-file` from `--roots` (default: the checkout) and
+  `--max-tasks` (default 4), plus `-- --no-worktree` /
+  `--force-inject-harness-settings` if given; the runner starts with
+  `--roots-file` and a fallback `--max-tasks 4` (for a file without
+  `max_tasks`). A later `up` keeps the file, and refuses those flags unless
+  they say what the file says, since they would change nothing;
+  `up --rewrite-roots` writes it from them again, and a running runner
+  rereads it like any edit.
 - A worktree root must be the top of a git work tree, or a bare repository
   (`git clone --bare`), with a commit. That is
   checked when a task opens, not at startup, so `git init` plus a first commit

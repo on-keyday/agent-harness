@@ -5,7 +5,9 @@ binaries under `bin/`; the examples below assume that.
 
 Steps 1 and 2 for one machine are `scripts/local-harness.py up`: it builds,
 starts a loopback server and a runner as `--as local` slots, enrolls this
-host's runner key, and keeps its data under `.harness-local/`. Then
+host's runner key, and keeps its data under `.harness-local/`, the runner's
+roots file included (`.harness-local/local/roots.json`, reread while the runner
+runs; see [Runner roots](operations.md#runner-roots)). Then
 `eval "$(scripts/local-harness.py env)"` points `harness-cli` at it, and
 `scripts/local-harness.py down` stops both.
 
