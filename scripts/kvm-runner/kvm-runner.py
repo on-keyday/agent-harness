@@ -2005,6 +2005,7 @@ RELAY_SETTING = "HARNESS_SANDBOX_RELAY_SOCKET"
 # claude label itself with the right plan and pick that plan's default model).
 RELAY_ENV_NAMES = ("CLAUDE_CODE_SUBSCRIPTION_TYPE", "CLAUDE_CODE_RATE_LIMIT_TIER")
 RELAY_DROPIN_NAME = "50-kvm-runner-relay.conf"
+RELAY_NO_DESTINATION = 1  # a port nothing listens on: see relay_authorized_line
 _RELAY_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # An ed25519 public key's base64 always opens with the key type's own name ("ssh-ed25519").
 _RELAY_PUB = re.compile(r"ssh-ed25519 (AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{20,}={0,2})(?: [^\r\n]*)?")
@@ -2049,8 +2050,14 @@ def relay_authorized_line(pub: str, *, tag: str, guest_port: int | None = None) 
     if not _RELAY_TAG.fullmatch(tag):
         die(f"relay: tag {tag!r} must be letters, digits, '.', '_' or '-'")
     opts = 'restrict,port-forwarding,command="false"'
-    if guest_port is not None:
-        opts += f',permitopen="127.0.0.1:{int(guest_port)}"'
+    # `port-forwarding` allows both directions. The tunnel only listens (-R), which permitopen
+    # does not govern, so permitopen is spent on what the key must NOT do: on the guest it names
+    # a port nothing listens on (measured 2026-12-18, OpenSSH 10.6: -R of a unix socket still
+    # works, and -W / -L through the key is refused: the guest's loopback services stay out of
+    # reach of a leaked key), and on HOST the one destination the hop needs. `none` is not
+    # accepted by permitopen there (the line is refused whole), and permitlisten cannot pin a
+    # unix socket (a path is refused whole, a TCP address does not govern it).
+    opts += f',permitopen="127.0.0.1:{int(guest_port) if guest_port is not None else RELAY_NO_DESTINATION}"'
     return f"{opts} {relay_pub(pub)} kvm-runner-relay:{tag}"
 
 

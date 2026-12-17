@@ -1264,7 +1264,8 @@ class RelayBuildersTest(unittest.TestCase):
         # `restrict` alone does not stop a command (sshd(8)): the forced command is what makes
         # "this key can run nothing" true.
         self.assertEqual(kvm.relay_authorized_line(self.PUB, tag="guest-1"),
-                         f'restrict,port-forwarding,command="false" {self.PUB} kvm-runner-relay:guest-1')
+                         'restrict,port-forwarding,command="false",permitopen="127.0.0.1:1" '
+                         f'{self.PUB} kvm-runner-relay:guest-1')
 
     def test_the_host_line_adds_only_the_one_destination(self):
         self.assertEqual(kvm.relay_authorized_line(self.PUB, tag="guest-1", guest_port=2222),
