@@ -187,8 +187,110 @@ half, so an agent in the guest has nothing to log in to it with.
   home, its login and whatever it was given in a `--share`; only root in the guest
   is taken away. Not measured: how the guest behaves for a tool that expects root.
 
+## A VM host that is not this machine: `--on HOST`
+
+`kvm-runner.py` runs on the machine that owns libvirt. For a machine you only
+reach over ssh, put `--on HOST` first (`HOST` is anything `ssh` takes, so an alias
+from `~/.ssh/config` works):
+
+```sh
+scripts/kvm-runner/kvm-runner.py --on host-b --name lab --port 2233 --ssh-key '~/vm/key' up --block-lan
+```
+
+The script, `agent_presets.py` and `harness_dirs.sh` (and, for `provision` and
+`sandbox`, the binaries and the kit) are sent to `~/vm/.ship` on HOST as one tar
+stream, a file HOST already holds byte for byte is skipped, and the same script
+runs there with `--on` removed. Nothing is installed on HOST beyond `~/vm/`, and
+`python3` plus what `up` already needs (`virt-install`, `virsh`, `qemu-img`,
+`curl`, `passt`, `/dev/kvm`) is enough. Which machine a path means:
+
+- `--ssh-key` and `--share` name paths **on HOST**: the guest is reached from there;
+- `--bin-dir` and `--agent-bin` name files on the machine you ran from: they are
+  what gets shipped (and a bridged agent's binary is found on your `PATH` as usual).
+
+`ssh` allocates a terminal as it does locally; stdout, stderr and the exit code
+are the remote run's own.
+
+**Where the guest's ssh key lives.** By default `--ssh-key` is created on HOST
+and stays there. That key opens the guest (and `hadmin`, which can sudo in it),
+not an agent's account, and HOST already reaches the guest through qemu itself.
+To keep it off HOST anyway, add `--ssh-agent`: the key is made on your machine,
+`ssh-add` it (`ssh-add -c` asks on every use), only the `.pub` is shipped, and
+the run is made with `ssh -A` so HOST signs through your agent. Afterwards HOST
+holds the public half only. **While the run lasts, root on HOST can ask your
+agent to sign**; that window is the price. `--ssh-agent` without `--on` is refused.
+
+## Keeping the guest off its LAN: `up --block-lan`
+
+passt gives the guest **its host's own address**, so by default the guest can open
+connections to whatever the host can: the LAN's routers and servers, and the peers
+of a VPN the host is on. Measured on a host in a server rack: a guest user reached
+the ssh port of three LAN machines. `up --block-lan` closes that:
+
+```sh
+scripts/kvm-runner/kvm-runner.py up --block-lan                       # new guest, or an existing one
+scripts/kvm-runner/kvm-runner.py up --block-lan --lan-allow 192.0.2.7 # still reach the harness server
+```
+
+It installs `nftables` in the guest and writes `/etc/nftables.conf` right after
+the first boot (the gateway and resolvers it names are known only inside the
+running guest), enabled as the distribution's own service so it survives reboots.
+Replies to connections that came in (the ssh forward, a server that dials the
+runner) pass; new connections to `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+`100.64.0.0/10`, `169.254.0.0/16` and IPv6 `fc00::/7`, `fe80::/10` are dropped.
+DHCP to the gateway and DNS to a resolver that sits in one of those ranges are let
+through, and nothing else to them. The original file is kept as
+`/etc/nftables.conf.orig`.
+
+- **Opt-in**, because the default use of this script is a runner that dials a
+  server on the LAN: add that server with `--lan-allow` (addresses or CIDRs).
+- **It stops the agent's own user, not root.** Root in the guest can delete the
+  rules. `--no-agent-sudo` is what keeps root out; without it the agent has
+  passwordless sudo and these rules are a speed bump.
+- On a guest with no account that can `sudo` the command **fails**; it never
+  reports success for a guest it left open.
+
+## The podman sandbox inside the guest: `sandbox`
+
+```sh
+scripts/kvm-runner/kvm-runner.py --name lab sandbox        # on HOST, or with --on HOST
+```
+
+Makes the guest able to run the podman kit (`scripts/sandbox/`), step by step,
+each safe to repeat and each reporting what it did or why it skipped:
+
+1. refuses first if the guest's machine type differs from the shipped binaries'
+   (no cross-build) or the guest has no `pacman` (the default image's);
+2. as the admin account: `podman` and `catatonit`, and a subordinate id range for
+   the agent's user;
+3. sends the kit (`scripts/sandbox/`, the helper scripts, `bin/`) to `~/harness/`;
+4. builds the image from the shipped, **prebuilt** `sandbox-connect-proxy` (the guest
+   needs no Go toolchain: `build.sh` takes `HARNESS_SANDBOX_PROXY_BIN`);
+5. copies the agent binary the wrapper bind-mounts (`--agent`, default `claude`;
+   `bash` needs none);
+6. a smoke run: a `bash` task in the sandbox must run as a non-root user, write its
+   worktree and be **refused** a public name (the allow-list is empty by default).
+
+**No login, token or credential is created or copied.** An agent in the sandbox still
+needs its own way to a credential; that is a separate design. Together with
+`--block-lan` the guest is a place whose neighbours cannot be reached and whose
+tasks run confined, which is the point of both.
+
+### Checking it on a real VM host
+
+Run these once after a change here; they need a machine with libvirt:
+
+1. `up --block-lan`, then in the guest `curl -m5 https://example.com` answers and
+   `timeout 3 bash -c 'echo > /dev/tcp/<a LAN address>/22'` fails.
+2. `--on HOST --ssh-agent` with a key loaded only in your agent: `status` works and
+   `ls ~/vm/.ship/keys` on HOST shows a `.pub` and nothing else.
+3. `sandbox` ends with `smoke: passed`.
+4. `sandbox` again: every step says `skipped`.
+
 ## What this does NOT give you
 
+- **Isolation from the host's LAN, unless you ask for it** (`up --block-lan`
+  above): the guest shares its host's address and reaches whatever the host does.
 - **A fresh kernel per task.** The guest kernel outlives every task on the slot.
   Pinned programs in bpffs, attached tc/XDP/kprobe hooks and changed sysctls
   carry into the next one. `snapshot` / `revert` is the cleanup — and a revert
