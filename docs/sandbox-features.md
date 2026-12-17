@@ -785,6 +785,27 @@ settings).
   binary and the key and relay-socket handling in `entrypoint.sh`. A new
   wrapper on an old image fails closed: the entrypoint finds no injector and
   refuses to start the agent.
+- **A relay the wrapper did not start (`HARNESS_SANDBOX_RELAY_SOCKET`, claude).**
+  Set to an absolute socket path in the [settings file](#settings-file-configharnesssandboxconf),
+  it makes the wrapper use a relay somewhere else: it starts no `relay` and
+  does not read `~/.claude/.credentials.json`, takes the two non-secret
+  variables (`CLAUDE_CODE_SUBSCRIPTION_TYPE`, `CLAUDE_CODE_RATE_LIMIT_TIER`) from
+  `~/.config/harness/relay-claude.env`, and puts a `sandbox-connect-proxy
+  relay-link` in front of the socket, which opens it afresh for every
+  connection (a bind mount of the socket itself would keep pointing at the
+  inode that existed at start, so a container started before a tunnel restart
+  would stay dead after it). Before the container starts it runs
+  `sandbox-connect-proxy relay-health` through the link, a `GET
+  /__relay/health` the relay answers before touching the credential or the
+  provider. **No answer exits 2 with no container**, saying the relay tunnel is
+  down and the guest holds no login; the message does not suggest
+  `--mount-auth`, and the wrapper never falls back to mounting the credential.
+  The variable names a host path, so it is excluded from what the container's
+  environment receives. The log line reads `auth=inject` as before. This is
+  what `scripts/kvm-runner/kvm-runner.py relay up` sets up for a guest (see its
+  README, "Keeping the login on your machine"). Measured through the wrapper
+  in the test suite against a stand-in relay; **not yet measured against a
+  real guest**.
 
 Measured 2026-10-29 through the wrapper. pi (1.4.0, openrouter): a one-shot,
 `--continue` in a second container, and the host's own pi resuming the

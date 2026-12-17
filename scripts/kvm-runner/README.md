@@ -300,6 +300,71 @@ Run these once after a change here; they need a machine with libvirt:
 3. `sandbox` ends with `smoke: passed`.
 4. `sandbox` again: every step says `skipped`.
 
+## Keeping the login on your machine: `relay`
+
+The sandbox in the guest needs a way to the model API. `--auth none` leaves that to
+a login in the guest, and a guest on a lab machine is not where the login should be.
+`relay` makes the guest answer through the **operator's own** machine instead, so
+the login (and the refresh token) never leaves it:
+
+```sh
+scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' sandbox
+scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' relay up
+scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' relay status
+scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' relay down
+```
+
+`relay` runs on **your** machine, the one that holds the login, and is not re-run on
+HOST (so `--on HOST` is required: a guest on this machine has no hop to make).
+`--dry-run` prints every command and file and changes nothing. `up` is safe to
+repeat. What it puts where:
+
+| where | what |
+|---|---|
+| your machine | a key made for this and nothing else (`~/.config/harness/kvm-runner/relay_ed25519`, or `--relay-key`); two user units, `kvm-runner-relay.service` (the existing credential relay, serving a socket in a `0700` directory under `$XDG_RUNTIME_DIR`) and `kvm-runner-tunnel-<name>.service` (an `ssh -N -R`, one per guest). The login stays in `~/.claude/.credentials.json`; the unit names its path and nothing of its content. |
+| HOST | one line in `~/.ssh/authorized_keys`: `restrict,port-forwarding,command="false",permitopen="127.0.0.1:<the guest's ssh port>"` and the key. HOST is only a hop. |
+| the guest | the same key with `restrict,port-forwarding,command="false",permitopen="127.0.0.1:1"`; an sshd drop-in `StreamLocalBindUnlink yes` (so a socket a killed tunnel left does not block the next one); `~/.config/harness/relay-claude.env` (the two non-secret variables `CLAUDE_CODE_SUBSCRIPTION_TYPE` and `CLAUDE_CODE_RATE_LIMIT_TIER`); and `HARNESS_SANDBOX_RELAY_SOCKET=<socket>` in `~/.config/harness/sandbox.conf`. |
+
+With that setting the sandbox wrapper starts no relay and reads no login. It asks
+the tunnel's socket for `/__relay/health` through a link it makes per container,
+and **refuses to start the container (exit 2) when nothing answers**, saying the
+tunnel is down and that the guest holds no login. It never offers `--mount-auth` in
+that case. The link opens the tunnel's socket afresh for every connection, so a
+container started before a tunnel restart answers again after it.
+
+- **The tunnel key opens nothing else.** A command run with it prints nothing and
+  exits 1; a terminal is refused; neither line allows a connection to anything
+  but the one port named above (the guest's own loopback services are out of
+  reach even with the key). What the key *can* do is listen on a socket path in
+  the agent user's reach: `permitlisten` cannot restrict a unix socket (measured:
+  sshd refuses the whole key line). A key that leaks therefore lets someone listen on
+  the relay's socket path in the guest and answer the health check, which
+  hands them the requests the sandbox sends (prompts, not your login: the
+  sandbox holds only a placeholder). Keep the key on your machine only;
+  `relay down` removes the lines.
+- **No `-A` and no agent** anywhere: the tunnel unit's command line carries no
+  agent forwarding and `--ssh-agent` serves only the steps that already used it.
+- **`relay down`** stops and disables the tunnel (and the relay when no other guest's
+  tunnel is left), removes the line it added on HOST and the guest's files, and puts
+  every file back to what it was before `up`; a step that fails is reported and the
+  rest still run (exit non-zero). The guest then refuses, as above.
+- **What the guest can still spend.** The relay adds your credential to every request
+  that reaches it, so an agent in a sandbox in the guest can spend your subscription
+  while the tunnel is up, on the one provider; it cannot take it away.
+
+Measured 2026-12-18 on two throwaway `sshd` (OpenSSH 10.6) standing in for HOST and
+the guest, with the unit's own command line: the tunnel comes up and answers
+`/__relay/health`; a killed tunnel (`kill -9`) leaves its socket and the next one
+replaces it; a `relay-link` started before that answers again after it; a command
+or a terminal with the key is refused; a connection to any port but the named one
+is refused on HOST's line (and a port nothing listens on is the only one the
+guest's line names). `ssh -J` is not used: `ssh -vv -J` builds its own hop command
+and passes on none of `-i` or `-o`, so the tunnel's hop is an explicit
+`ProxyCommand` carrying the key. **Not measured here:** `relay up` against a real HOST and guest (the live
+check is run with the operator present because it edits HOST's `authorized_keys`),
+a sandboxed claude answering through it, and an interactive claude's first screen
+with the two variables from the `.env` file.
+
 ## A guest the server dials into: `up --forward-runner`, `runner up --listen`
 
 `runner up` dials the server (`--server-cid`). A site that lets nothing back out to the
