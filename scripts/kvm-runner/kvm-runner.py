@@ -1993,6 +1993,227 @@ def cmd_destroy(args) -> int:
 
 # ----------------------------------------------------------------------- main
 
+# --- relay: keeping the agent's login on the operator's machine ------------------------
+# docs/superpowers/specs/2026-12-17-sandbox-relay-tunnel-design.md. What follows is text and
+# argv only (no I/O, no ssh): the lines a key may carry, the two user units, the tunnel's ssh
+# command and the script the guest half runs. Every one is checked by the tests, among other
+# things for carrying nothing of the login.
+
+RELAY_UPSTREAM = "https://api.anthropic.com"
+RELAY_SETTING = "HARNESS_SANDBOX_RELAY_SOCKET"
+# The only variables the guest is given from the login: neither is a credential (they make
+# claude label itself with the right plan and pick that plan's default model).
+RELAY_ENV_NAMES = ("CLAUDE_CODE_SUBSCRIPTION_TYPE", "CLAUDE_CODE_RATE_LIMIT_TIER")
+RELAY_DROPIN_NAME = "50-kvm-runner-relay.conf"
+_RELAY_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# An ed25519 public key's base64 always opens with the key type's own name ("ssh-ed25519").
+_RELAY_PUB = re.compile(r"ssh-ed25519 (AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{20,}={0,2})(?: [^\r\n]*)?")
+_RELAY_ENV_VALUE = re.compile(r"[A-Za-z0-9_.:-]+")
+
+
+def _no_control(what: str, value: str) -> str:
+    """Never empty and no control character: a newline in a unit would start another directive."""
+    if not value or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        die(f"relay: {what} {value!r} is empty or holds a control character")
+    return value
+
+
+def _plain(what: str, value: str) -> str:
+    """A value handed to ssh or a unit as an operand: _no_control, and not an option."""
+    if _no_control(what, value).startswith("-"):
+        die(f"relay: {what} {value!r} starts with '-'")
+    return value
+
+
+def _abs_path(what: str, value: str) -> str:
+    if not _plain(what, value).startswith("/") or ":" in value:
+        die(f"relay: {what} {value!r} must be an absolute path without ':'")
+    return value
+
+
+def relay_pub(pub: str) -> str:
+    """The one `ssh-ed25519 <base64>` of a public-key line; its comment is dropped, so
+    nothing a file's author wrote travels into an authorized_keys option position."""
+    m = _RELAY_PUB.fullmatch(pub.strip())
+    if not m:
+        die("relay: the key must be one 'ssh-ed25519 <base64>' public key line")
+    return f"ssh-ed25519 {m.group(1)}"
+
+
+def relay_authorized_line(pub: str, *, tag: str, guest_port: int | None = None) -> str:
+    """The authorized_keys line for the relay's tunnel key. `restrict` turns off the terminal,
+    agent and X11 forwarding and ~/.ssh/rc and `port-forwarding` turns port forwarding back on;
+    it does NOT stop a command (sshd(8)), so the forced command makes whatever a holder of the
+    key asks to run into `false`. On HOST (guest_port given) it is also pinned to the one
+    destination the jump may open."""
+    if not _RELAY_TAG.fullmatch(tag):
+        die(f"relay: tag {tag!r} must be letters, digits, '.', '_' or '-'")
+    opts = 'restrict,port-forwarding,command="false"'
+    if guest_port is not None:
+        opts += f',permitopen="127.0.0.1:{int(guest_port)}"'
+    return f"{opts} {relay_pub(pub)} kvm-runner-relay:{tag}"
+
+
+def relay_sshd_dropin() -> str:
+    """A socket left behind by a dropped tunnel would refuse the next `-R` to its path."""
+    return "StreamLocalBindUnlink yes\n"
+
+
+def tunnel_ssh_argv(*, host: str, port: int, relay_key: str, known_hosts: str, alias: str,
+                    guest_user: str, guest_sock: str, home_sock: str) -> list[str]:
+    """The tunnel's ssh: no terminal, no command, one reverse forward of a unix socket, through
+    HOST to the guest's forwarded ssh port. The key is a file and ssh-agent is never involved
+    (the unit has no agent to ask); the host keys of HOST and the guest are checked against a
+    known_hosts of the tunnel's own, under an alias per guest because two guests behind
+    different HOSTs can both be 127.0.0.1:<port>. accept-new records a first key and refuses a
+    changed one: a unit cannot answer the first-use prompt."""
+    return ["ssh", "-N", "-T", "-J", _plain("host", host), "-p", str(int(port)),
+            "-i", _plain("relay key", relay_key),
+            "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=3", "-o", "IdentitiesOnly=yes",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", f"UserKnownHostsFile={_plain('known_hosts', known_hosts)}",
+            "-o", f"HostKeyAlias={_plain('alias', alias)}",
+            "-R", f"{_abs_path('guest socket', guest_sock)}:{_abs_path('home socket', home_sock)}",
+            f"{_plain('guest user', guest_user)}@127.0.0.1"]
+
+
+def _unit_word(word: str) -> str:
+    """One word of an ExecStart= line: systemd splits on spaces and expands % and $."""
+    t = _no_control("unit word", word).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+    return t if re.fullmatch(r"[A-Za-z0-9_@%+=:,./$-]+", t) else f'"{t}"'
+
+
+def _unit_line(*words: str) -> str:
+    return " ".join(_unit_word(w) for w in words)
+
+
+def relay_unit_text(*, relay_bin: str, claude_bin: str, sock: str, creds: str, lock: str) -> str:
+    """The relay as a service on the operator's machine (spec §4): no --parent-pid, so it
+    serves until stopped, on a socket under a directory only the operator can enter."""
+    sock_dir = os.path.dirname(_abs_path("relay socket", sock))
+    if sock_dir in ("", "/"):
+        die(f"relay: socket {sock!r} needs a directory of its own")
+    return ("[Unit]\n"
+            "Description=kvm-runner relay: the agent login's relay, on a private unix socket\n"
+            "\n[Service]\n"
+            f"ExecStartPre={_unit_line('/usr/bin/install', '-d', '-m', '0700', sock_dir)}\n"
+            f"ExecStart={_unit_line(relay_bin, 'relay', '--kind', 'claude', '--socket', sock, '--upstream', RELAY_UPSTREAM, '--credentials', creds, '--agent-bin', claude_bin, '--lock', lock)}\n"
+            "Restart=always\nRestartSec=3\n"
+            "\n[Install]\nWantedBy=default.target\n")
+
+
+def tunnel_unit_text(*, name: str, argv: list[str]) -> str:
+    if not _RELAY_TAG.fullmatch(name):
+        die(f"relay: guest name {name!r} must be letters, digits, '.', '_' or '-'")
+    return ("[Unit]\n"
+            f"Description=kvm-runner relay tunnel to {name}: a reverse unix-socket forward\n"
+            "\n[Service]\n"
+            f"ExecStart={_unit_line(*argv)}\n"
+            "Restart=always\nRestartSec=5\n"
+            "\n[Install]\nWantedBy=default.target\n")
+
+
+def relay_env_text(text: str) -> str:
+    """The `.env` file the guest is given: exactly the two plain variables, and nothing else
+    can pass, so a token handed to this by mistake is refused rather than written."""
+    lines = [l for l in text.splitlines() if l.strip()]
+    for l in lines:
+        name, eq, value = l.partition("=")
+        if name not in RELAY_ENV_NAMES or not eq or not _RELAY_ENV_VALUE.fullmatch(value):
+            die(f"relay: {l.split('=')[0]!r} cannot go into the guest's relay env "
+                f"(only {', '.join(RELAY_ENV_NAMES)}, with plain values)")
+    return "".join(l.strip() + "\n" for l in lines)
+
+
+def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: str = "",
+                       agent_user: str = "") -> str:
+    """The guest half of `relay up|down`, run in the guest by the internal `relay-guest`
+    subcommand as the admin account. install: the key's line in authorized_keys (once),
+    ~/.config/harness/relay-claude.env (0600) and the setting that names the tunnel's socket in
+    sandbox.conf, all in the AGENT's home and owned by the agent (the tunnel logs in as it and
+    the wrapper runs as it; that is `agent_user` when the admin account is another one, as
+    with --no-agent-sudo), then the sshd drop-in, which needs root, and a reload. remove:
+    exactly those; a line it did not add is not touched. Both are idempotent. The
+    KVM_RUNNER_RELAY_* variables let a test run it without sudo and a real sshd; they are not
+    set in the guest."""
+    if action not in ("install", "remove"):
+        die(f"relay: unknown guest action {action!r}")
+    if not re.fullmatch(r"(/|~/)[A-Za-z0-9_@%+=,./-]+", sock or ""):
+        die(f"relay: the guest socket {sock!r} must be absolute or ~/..., with plain characters")
+    if agent_user and not re.fullmatch(r"[a-z_][a-z0-9_-]*", agent_user):
+        die(f"relay: the agent user {agent_user!r} is not a plain account name")
+    q = shlex.quote
+    user_head = (
+        "set -eu\n"
+        f"LINE={q(relay_authorized_line(pub, tag='guest'))}\n"
+        f"SETTING={q(RELAY_SETTING + '=' + sock)}\n"
+        'AK=$HOME/.ssh/authorized_keys\n'
+        'CONF=$HOME/.config/harness/sandbox.conf\n'
+        'ENVF=$HOME/.config/harness/relay-claude.env\n'
+        # drop_exact FILE LINE: delete the lines that are exactly LINE, in place (the file keeps
+        # its inode and mode), and delete the file when nothing is left of it.
+        'drop_exact() {\n'
+        '  [ -f "$1" ] && grep -qxF -- "$2" "$1" || return 0\n'
+        '  t=$(mktemp); { grep -vxF -- "$2" "$1" || true; } > "$t"; cat "$t" > "$1"; rm -f "$t"\n'
+        '  [ -s "$1" ] || rm -f "$1"\n'
+        '}\n'
+        # drop_prefix FILE PREFIX: delete the lines that start with PREFIX (a plain name here).
+        'drop_prefix() {\n'
+        '  [ -f "$1" ] || return 0\n'
+        '  t=$(mktemp); { grep -v -- "^$2" "$1" || true; } > "$t"; cat "$t" > "$1"; rm -f "$t"\n'
+        '}\n')
+    if action == "install":
+        user_body = (
+            f"ENV_TEXT={q(relay_env_text(env_text))}\n"
+            '[ -d "$HOME/.ssh" ] || { mkdir "$HOME/.ssh"; chmod 700 "$HOME/.ssh"; }\n'
+            '[ -e "$AK" ] || { : > "$AK"; chmod 600 "$AK"; }\n'
+            'if ! grep -qxF -- "$LINE" "$AK"; then\n'
+            '  { [ ! -s "$AK" ] || [ -z "$(tail -c1 "$AK")" ]; } || echo >> "$AK"\n'
+            '  printf \'%s\\n\' "$LINE" >> "$AK"\n'
+            'fi\n'
+            'mkdir -p "$HOME/.config/harness"\n'
+            '( umask 077; printf %s "$ENV_TEXT" > "$ENVF" ); chmod 600 "$ENVF"\n'
+            '[ -f "$CONF" ] || : > "$CONF"\n'
+            'if ! grep -qxF -- "$SETTING" "$CONF"; then\n'
+            f'  drop_prefix "$CONF" {RELAY_SETTING}=\n'
+            '  { [ ! -s "$CONF" ] || [ -z "$(tail -c1 "$CONF")" ]; } || echo >> "$CONF"\n'
+            '  printf \'%s\\n\' "$SETTING" >> "$CONF"\n'
+            'fi\n')
+        root_part = (
+            'if [ ! -f "$DROPIN" ] || [ "$(cat "$DROPIN")" != "$(printf %s "$DROPIN_TEXT")" ]; then\n'
+            '  printf %s "$DROPIN_TEXT" | $SUDO tee "$DROPIN" > /dev/null\n'
+            '  eval "$RELOAD"\n'
+            'fi\n')
+    else:
+        user_body = (
+            'drop_exact "$AK" "$LINE"\n'
+            'drop_exact "$CONF" "$SETTING"\n'
+            'rm -f "$ENVF"\n')
+        root_part = 'if [ -f "$DROPIN" ]; then $SUDO rm -f "$DROPIN"; eval "$RELOAD"; fi\n'
+    return (
+        "set -eu\n"
+        'SUDO=${KVM_RUNNER_RELAY_SUDO-sudo}\n'
+        'DROPIN_DIR=${KVM_RUNNER_RELAY_DROPIN_DIR:-/etc/ssh/sshd_config.d}\n'
+        'RELOAD=${KVM_RUNNER_RELAY_RELOAD:-"$SUDO systemctl reload ssh || $SUDO systemctl reload sshd"}\n'
+        f"AGENT={q(agent_user)}\n"
+        f"DROPIN_TEXT={q(relay_sshd_dropin())}\n"
+        f'DROPIN=$DROPIN_DIR/{RELAY_DROPIN_NAME}\n'
+        f"USER_PART={q(user_head + user_body)}\n"
+        'if [ -z "$AGENT" ] || [ "$(id -un)" = "$AGENT" ]; then sh -c "$USER_PART"\n'
+        'else $SUDO -H -u "$AGENT" sh -c "$USER_PART"; fi\n'
+        + root_part)
+
+
+def cmd_relay_guest(args) -> int:
+    """Internal (run on HOST by `relay up|down` through --on): the guest half, as the guest's
+    admin account. --env is the two plain variables as NAME=VALUE,NAME=VALUE."""
+    env_text = "".join(f"{item}\n" for item in args.env.split(",") if item)
+    admin_sh(args, relay_guest_script(args.action, pub=args.pub, env_text=env_text,
+                                      sock=args.sock, agent_user=GUEST_USER))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="kvm-runner.py", add_help=True,
                                  # --on, --bin-dir and --ssh-key are rewritten by their full
@@ -2116,6 +2337,13 @@ def main() -> int:
                           "(without one the agent renders monochrome)")
     rnsub.add_parser("down", allow_abbrev=False)
 
+    # Internal: `relay up|down` runs it on HOST through --on. Not in the subcommand list.
+    rg = sub.add_parser("relay-guest", allow_abbrev=False)
+    rg.add_argument("action", choices=("install", "remove"))
+    rg.add_argument("--pub", required=True, help="the tunnel key's public half")
+    rg.add_argument("--env", default="", help="NAME=VALUE,NAME=VALUE: the two plain variables")
+    rg.add_argument("--sock", required=True, help="the tunnel's socket in the guest (absolute or ~/...)")
+
     sub.add_parser("status", allow_abbrev=False)
     sh = sub.add_parser("ssh", allow_abbrev=False)
     sh.add_argument("--admin", action="store_true",
@@ -2146,6 +2374,8 @@ def main() -> int:
         return cmd_sandbox(args)
     if args.cmd == "runner":
         return cmd_runner_up(args) if args.rcmd == "up" else cmd_runner_down(args)
+    if args.cmd == "relay-guest":
+        return cmd_relay_guest(args)
     if args.cmd == "status":
         return cmd_status(args)
     if args.cmd == "ssh":

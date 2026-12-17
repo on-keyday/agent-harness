@@ -1252,5 +1252,298 @@ class ServerKeyFromEnvTest(unittest.TestCase):
         self.assertEqual(kvm.resolve_server_key_file(self.A()), f)
 
 
+class RelayBuildersTest(unittest.TestCase):
+    # The tunnel design (docs/superpowers/specs/2026-12-17-sandbox-relay-tunnel-design.md):
+    # the pieces `relay up` writes, as pure text, so what a key may do and what no file may
+    # carry can be checked without a guest.
+
+    PUB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE0"
+    LOGIN = "sk-ant-oat01-REAL-LOGIN-TOKEN"
+
+    def test_the_guest_line_is_exactly_restricted_and_forced_to_false(self):
+        # `restrict` alone does not stop a command (sshd(8)): the forced command is what makes
+        # "this key can run nothing" true.
+        self.assertEqual(kvm.relay_authorized_line(self.PUB, tag="guest-1"),
+                         f'restrict,port-forwarding,command="false" {self.PUB} kvm-runner-relay:guest-1')
+
+    def test_the_host_line_adds_only_the_one_destination(self):
+        self.assertEqual(kvm.relay_authorized_line(self.PUB, tag="guest-1", guest_port=2222),
+                         'restrict,port-forwarding,command="false",permitopen="127.0.0.1:2222" '
+                         f'{self.PUB} kvm-runner-relay:guest-1')
+
+    def test_a_key_comment_is_dropped_not_carried(self):
+        self.assertEqual(kvm.relay_authorized_line(self.PUB + " me@laptop", tag="t"),
+                         kvm.relay_authorized_line(self.PUB, tag="t"))
+
+    def test_only_one_ed25519_public_key_line_is_accepted(self):
+        for bad in ("", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ", "ssh-ed25519", "ssh-ed25519 not base64!",
+                    self.PUB + "\n" + self.PUB, self.PUB + "\nssh-ed25519 AAAAAA",
+                    "-----BEGIN OPENSSH PRIVATE KEY-----", 'x" ' + self.PUB):
+            with self.subTest(pub=bad), self.assertRaises(SystemExit):
+                kvm.relay_authorized_line(bad, tag="t")
+
+    def test_the_tag_cannot_add_an_option_or_a_line(self):
+        for bad in ("", "a b", 'a"b', "a\nb", "a,b", "../x"):
+            with self.subTest(tag=bad), self.assertRaises(SystemExit):
+                kvm.relay_authorized_line(self.PUB, tag=bad)
+
+    def test_the_sshd_dropin_only_unlinks_a_stale_socket(self):
+        self.assertEqual(kvm.relay_sshd_dropin(), "StreamLocalBindUnlink yes\n")
+
+    TUNNEL = dict(host="host-b", port=2233, relay_key="/k/relay", known_hosts="/k/known_hosts",
+                  alias="kvm-runner-guest-1", guest_user="agent",
+                  guest_sock="/home/agent/.run/relay-claude.sock", home_sock="/run/user/1000/relay/s")
+
+    def test_the_tunnel_is_a_bare_forward_with_its_own_key(self):
+        argv = kvm.tunnel_ssh_argv(**self.TUNNEL)
+        self.assertEqual(argv[0], "ssh")
+        for flag in ("-N", "-T"):
+            self.assertIn(flag, argv)
+        self.assertEqual(argv[argv.index("-J") + 1], "host-b")
+        self.assertEqual(argv[argv.index("-p") + 1], "2233")
+        self.assertEqual(argv[argv.index("-i") + 1], "/k/relay")
+        self.assertEqual(argv[argv.index("-R") + 1], "/home/agent/.run/relay-claude.sock:/run/user/1000/relay/s")
+        self.assertEqual(argv[-1], "agent@127.0.0.1")
+        opts = {argv[i + 1] for i, a in enumerate(argv) if a == "-o"}
+        self.assertGreaterEqual(opts, {"ExitOnForwardFailure=yes", "ServerAliveInterval=15",
+                                       "ServerAliveCountMax=3", "IdentitiesOnly=yes",
+                                       "UserKnownHostsFile=/k/known_hosts",
+                                       "HostKeyAlias=kvm-runner-guest-1"})
+        # No agent: nothing in the unit is there to answer one, and the key must be the only way in.
+        self.assertNotIn("-A", argv)
+        self.assertFalse([o for o in opts if o.lower().startswith(("forwardagent", "identityagent"))])
+
+    def test_the_tunnel_refuses_a_relative_or_odd_socket_path(self):
+        for key, bad in (("guest_sock", "relative.sock"), ("home_sock", "a:b"), ("guest_sock", "/a\nb")):
+            with self.subTest(key=key, bad=bad), self.assertRaises(SystemExit):
+                kvm.tunnel_ssh_argv(**{**self.TUNNEL, key: bad})
+
+    RELAY = dict(relay_bin="/opt/h/bin/sandbox-connect-proxy", claude_bin="/home/op/.local/bin/claude",
+                 sock="/run/user/1000/kvm-runner-relay/relay.sock",
+                 creds="/home/op/.claude/.credentials.json", lock="/run/user/1000/kvm-runner-relay.lock")
+
+    def test_the_relay_unit_is_the_specs_argv_with_no_parent_and_a_private_directory(self):
+        unit = kvm.relay_unit_text(**self.RELAY)
+        exec_start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
+        self.assertEqual(exec_start,
+                         "ExecStart=/opt/h/bin/sandbox-connect-proxy relay --kind claude "
+                         "--socket /run/user/1000/kvm-runner-relay/relay.sock "
+                         "--upstream https://api.anthropic.com "
+                         "--credentials /home/op/.claude/.credentials.json "
+                         "--agent-bin /home/op/.local/bin/claude --lock /run/user/1000/kvm-runner-relay.lock")
+        self.assertNotIn("--parent-pid", unit)
+        self.assertIn("ExecStartPre=/usr/bin/install -d -m 0700 /run/user/1000/kvm-runner-relay", unit)
+        self.assertIn("Restart=always", unit)
+
+    def test_a_unit_quotes_what_systemd_would_split_or_expand(self):
+        unit = kvm.relay_unit_text(**{**self.RELAY, "sock": "/run/u 1/100%/s"})
+        self.assertIn('--socket "/run/u 1/100%%/s"', unit)
+        self.assertIn('install -d -m 0700 "/run/u 1/100%%"', unit)
+        with self.assertRaises(SystemExit):
+            kvm.relay_unit_text(**{**self.RELAY, "sock": "/run/a\nExecStart=/bin/evil"})
+
+    def test_the_tunnel_unit_runs_the_argv_and_restarts(self):
+        argv = kvm.tunnel_ssh_argv(**self.TUNNEL)
+        unit = kvm.tunnel_unit_text(name="guest-1", argv=argv)
+        self.assertIn("ExecStart=" + " ".join(argv), unit)
+        self.assertIn("Restart=always", unit)
+        self.assertIn("guest-1", unit)
+
+    def test_no_generated_text_carries_the_login(self):
+        # The only credentials path anywhere is the relay's own --credentials, on the operator's machine.
+        texts = [kvm.relay_unit_text(**self.RELAY),
+                 kvm.tunnel_unit_text(name="guest-1", argv=kvm.tunnel_ssh_argv(**self.TUNNEL)),
+                 kvm.relay_guest_script("install", pub=self.PUB, sock="~/.run/relay-claude.sock",
+                                        env_text="CLAUDE_CODE_SUBSCRIPTION_TYPE=max\nCLAUDE_CODE_RATE_LIMIT_TIER=tier-x\n"),
+                 kvm.relay_guest_script("remove", pub=self.PUB, sock="~/.run/relay-claude.sock")]
+        for t in texts:
+            for needle in (self.LOGIN, "refreshToken", "accessToken", "oat01"):
+                self.assertNotIn(needle, t)
+        self.assertEqual([t.count(".credentials.json") for t in texts], [1, 0, 0, 0])
+
+    def test_the_guest_script_takes_only_the_two_plain_variables(self):
+        ok = "CLAUDE_CODE_SUBSCRIPTION_TYPE=max\nCLAUDE_CODE_RATE_LIMIT_TIER=default_claude_max_5x\n"
+        kvm.relay_guest_script("install", pub=self.PUB, env_text=ok, sock="~/.run/s")
+        for bad in (f"CLAUDE_CODE_OAUTH_TOKEN={self.LOGIN}\n", "CLAUDE_CODE_SUBSCRIPTION_TYPE=a b\n",
+                    "CLAUDE_CODE_SUBSCRIPTION_TYPE=$(id)\n", "PATH=/x\n", "CLAUDE_CODE_SUBSCRIPTION_TYPE\n"):
+            with self.subTest(env=bad), self.assertRaises(SystemExit):
+                kvm.relay_guest_script("install", pub=self.PUB, env_text=bad, sock="~/.run/s")
+        for bad_args in ({"pub": "", "sock": "~/.run/s"}, {"pub": self.PUB, "sock": ""},
+                         {"pub": self.PUB, "sock": "relative"}, {"pub": self.PUB, "sock": "~/a b"}):
+            with self.subTest(args=bad_args), self.assertRaises(SystemExit):
+                kvm.relay_guest_script("install", env_text=ok, **bad_args)
+        with self.assertRaises(SystemExit):
+            kvm.relay_guest_script("explode", pub=self.PUB)
+
+
+class RelayGuestScriptTest(unittest.TestCase):
+    # The guest half, run for real in sh against a throwaway HOME: the contract is what it
+    # leaves behind, twice over, and that `remove` puts back what was there.
+
+    PUB = RelayBuildersTest.PUB
+    ENV = "CLAUDE_CODE_SUBSCRIPTION_TYPE=max\nCLAUDE_CODE_RATE_LIMIT_TIER=tier-x\n"
+    SOCK = "~/.run/relay-claude.sock"
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.home = self.root / "home"
+        self.dropins = self.root / "sshd_config.d"
+        self.home.mkdir()
+        self.dropins.mkdir()
+        self.reloads = self.root / "reloads"
+
+    def sh(self, action, **kw):
+        import os
+        import subprocess
+        script = kvm.relay_guest_script(action, pub=self.PUB, env_text=self.ENV, sock=self.SOCK, **kw)
+        env = {"HOME": str(self.home), "PATH": os.environ["PATH"],
+               # No sudo and no real sshd in the test: the drop-in goes to a throwaway directory
+               # and the reload is recorded.
+               "KVM_RUNNER_RELAY_SUDO": "", "KVM_RUNNER_RELAY_DROPIN_DIR": str(self.dropins),
+               "KVM_RUNNER_RELAY_RELOAD": f"echo reload >> {self.reloads}"}
+        r = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def snapshot(self):
+        out = {}
+        for p in sorted(self.root.rglob("*")):
+            if p.is_file() and p != self.reloads:
+                out[str(p.relative_to(self.root))] = (p.read_text(), oct(p.stat().st_mode & 0o777))
+        return out
+
+    def line(self):
+        return kvm.relay_authorized_line(self.PUB, tag="guest")
+
+    def test_install_twice_leaves_one_of_everything(self):
+        self.sh("install")
+        once = self.snapshot()
+        self.sh("install")
+        self.assertEqual(self.snapshot(), once)
+        ak = (self.home / ".ssh/authorized_keys").read_text()
+        self.assertEqual(ak.splitlines(), [self.line()])
+        conf = (self.home / ".config/harness/sandbox.conf").read_text()
+        self.assertEqual(conf.splitlines(), [f"HARNESS_SANDBOX_RELAY_SOCKET={self.SOCK}"])
+        env = self.home / ".config/harness/relay-claude.env"
+        self.assertEqual(env.read_text(), self.ENV)
+        self.assertEqual(oct(env.stat().st_mode & 0o777), "0o600")
+        self.assertEqual((self.dropins / "50-kvm-runner-relay.conf").read_text(), kvm.relay_sshd_dropin())
+        self.assertEqual(oct((self.home / ".ssh/authorized_keys").stat().st_mode & 0o777), "0o600")
+
+    def test_remove_puts_back_what_was_there(self):
+        (self.home / ".ssh").mkdir(mode=0o700)
+        (self.home / ".ssh/authorized_keys").write_text("ssh-ed25519 AAAAMINE me@laptop\n")
+        (self.home / ".ssh/authorized_keys").chmod(0o600)
+        (self.home / ".config/harness").mkdir(parents=True)
+        (self.home / ".config/harness/sandbox.conf").write_text("# mine\nHARNESS_SANDBOX_MEMORY=4g\n")
+        before = self.snapshot()
+        self.sh("install")
+        self.assertNotEqual(self.snapshot(), before)
+        self.sh("remove")
+        self.assertEqual(self.snapshot(), before)
+        self.sh("remove")  # idempotent
+        self.assertEqual(self.snapshot(), before)
+
+    def test_remove_on_a_guest_that_never_had_it_changes_nothing(self):
+        before = self.snapshot()
+        self.sh("remove")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_remove_leaves_a_line_it_did_not_add(self):
+        # The same key under another restriction is not ours to remove.
+        (self.home / ".ssh").mkdir(mode=0o700)
+        theirs = f"{self.PUB} someone-elses"
+        (self.home / ".ssh/authorized_keys").write_text(theirs + "\n")
+        self.sh("install")
+        self.sh("remove")
+        self.assertEqual((self.home / ".ssh/authorized_keys").read_text(), theirs + "\n")
+
+    def test_install_after_a_changed_socket_setting_replaces_it_not_adds(self):
+        self.sh("install")
+        script = kvm.relay_guest_script("install", pub=self.PUB, env_text=self.ENV, sock="~/.run/other.sock")
+        import os
+        import subprocess
+        subprocess.run(["sh", "-c", script], check=True, capture_output=True, timeout=30,
+                       env={"HOME": str(self.home), "PATH": os.environ["PATH"], "KVM_RUNNER_RELAY_SUDO": "",
+                            "KVM_RUNNER_RELAY_DROPIN_DIR": str(self.dropins), "KVM_RUNNER_RELAY_RELOAD": "true"})
+        conf = (self.home / ".config/harness/sandbox.conf").read_text()
+        self.assertEqual(conf.splitlines(), ["HARNESS_SANDBOX_RELAY_SOCKET=~/.run/other.sock"])
+
+    def test_install_reloads_sshd_and_remove_does_too(self):
+        self.sh("install")
+        self.sh("remove")
+        self.assertEqual(self.reloads.read_text().splitlines(), ["reload", "reload"])
+
+
+    def test_files_are_the_agents_when_the_admin_account_is_another_one(self):
+        # --no-agent-sudo: the admin account is not the agent. The tunnel logs in as the agent
+        # and the wrapper runs as it, so the files must be its own, not the admin's.
+        import os
+        import subprocess
+        shim = self.root / "sudo"
+        log = self.root / "sudo.log"
+        shim.write_text(f'#!/bin/sh\necho "$@" >> {log}\nshift 3\nexec "$@"\n')
+        shim.chmod(0o755)
+        script = kvm.relay_guest_script("install", pub=self.PUB, env_text=self.ENV, sock=self.SOCK,
+                                        agent_user="someone-else")
+        subprocess.run(["sh", "-c", script], check=True, capture_output=True, timeout=30,
+                       env={"HOME": str(self.home), "PATH": os.environ["PATH"],
+                            "KVM_RUNNER_RELAY_SUDO": str(shim),
+                            "KVM_RUNNER_RELAY_DROPIN_DIR": str(self.dropins),
+                            "KVM_RUNNER_RELAY_RELOAD": "true"})
+        calls = log.read_text().splitlines()
+        # The user files through `sudo -H -u <agent> sh -c`, then the root part's own sudo calls.
+        self.assertTrue(calls[0].startswith("-H -u someone-else sh -c "), calls)
+        self.assertIn(self.line(), (self.home / ".ssh/authorized_keys").read_text())
+
+    def test_the_agent_user_is_a_plain_account_name(self):
+        for bad in ("a b", "a;b", "-x", "A", "a\nb"):
+            with self.subTest(user=bad), self.assertRaises(SystemExit):
+                kvm.relay_guest_script("install", pub=self.PUB, env_text=self.ENV, sock=self.SOCK, agent_user=bad)
+
+
+class RelayGuestCommandTest(unittest.TestCase):
+    # The internal subcommand `relay up|down` runs on HOST through --on.
+
+    PUB = RelayBuildersTest.PUB
+
+    def test_it_runs_the_script_as_the_admin_account_and_nothing_else(self):
+        calls = []
+        real = kvm.admin_sh
+        kvm.admin_sh = lambda args, script, **kw: calls.append(script)
+        self.addCleanup(setattr, kvm, "admin_sh", real)
+        ns = type("A", (), dict(action="install", pub=self.PUB, sock="~/.run/s",
+                                env="CLAUDE_CODE_SUBSCRIPTION_TYPE=max,CLAUDE_CODE_RATE_LIMIT_TIER=tier-x"))
+        self.assertEqual(kvm.cmd_relay_guest(ns), 0)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("CLAUDE_CODE_RATE_LIMIT_TIER=tier-x\n", calls[0])
+        self.assertIn(f'AGENT={kvm.GUEST_USER}', calls[0])
+
+    def test_a_token_in_env_is_refused_before_anything_runs(self):
+        calls = []
+        real = kvm.admin_sh
+        kvm.admin_sh = lambda *a, **kw: calls.append(1)
+        self.addCleanup(setattr, kvm, "admin_sh", real)
+        ns = type("A", (), dict(action="install", pub=self.PUB, sock="~/.run/s",
+                                env="CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x"))
+        with self.assertRaises(SystemExit):
+            kvm.cmd_relay_guest(ns)
+        self.assertEqual(calls, [])
+
+    def test_the_parser_knows_it_and_the_help_does_not_list_it(self):
+        import subprocess
+        out = subprocess.run([sys.executable, str(HERE / "kvm-runner.py"), "--help"],
+                             capture_output=True, text=True, timeout=30).stdout
+        self.assertNotIn("SUPPRESS", out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("    relay-guest")], [])
+        r = subprocess.run([sys.executable, str(HERE / "kvm-runner.py"), "relay-guest", "install"],
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--pub", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
