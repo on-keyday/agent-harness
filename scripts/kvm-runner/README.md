@@ -323,14 +323,24 @@ scripts/kvm-runner/kvm-runner.py runner up --listen 7541 --server-pubkey-file se
   `runner_enroll` and `runner_admin`):
   `harness-cli runner enroll --label NAME <pubkey>` and `harness-cli server dial-runner
   --via <a registered listening runner's id> ws:ADDR:PORT-*`.
-- **`server dial-runner` is one-shot**: run it again whenever the guest or the relaying
-  runner reconnects (`docs/operations.md`). The lasting form is a dial record,
-  `harness-cli runner dial add --key <prefix> --label NAME ws:<address>:PORT-*`, which has
-  **no `--via`**: the server itself has to reach `<address>`, so it needs a route to the
-  forwarded port (a router rule, as for any listening runner), which this script does not
-  make.
+- **`server dial-runner` is one-shot**: it is not repeated when the guest, the relaying
+  runner or the server restarts, and a runner's id changes when it restarts, so run it
+  again each time (`docs/operations.md`). The lasting form is a dial record that goes
+  through the relay runner's own record:
+  `harness-cli runner dial add ws:ADDR:PORT-* --key <the guest's key prefix> --label NAME
+  --via-record <the relay runner's record id>`. The relay runner is registered by a
+  direct dial record itself (`runner dial ls` prints its id), `ADDR:PORT` is the
+  forwarded address as the relay runner reaches it (a literal address ending in `-*`,
+  not a host name), and the guest's key is the one enrolled above. The server then needs
+  no route to the forwarded port, so no router rule: it asks the relay runner to open
+  the connection, and does so again after any restart. While the relay's record has no
+  runner the guest's record waits (`runner dial ls`: `waiting for relay record <id>`).
 - Measured here: a registered listening runner on the same LAN as the guest's host
-  reached the forwarded port. Not measured here: that `--via` accepts a guest target.
+  reached the forwarded port, and a one-shot `--via` registered a guest through it
+  (`link=via:<relay>` in `ls`). The lasting form was measured on a dummy harness with
+  three runners on one machine: the target returned by itself after the relay runner was
+  restarted (its new identity) and after the server was restarted. Not measured here:
+  the lasting form on a real VM host.
 
 ## What this does NOT give you
 

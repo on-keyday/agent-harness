@@ -85,7 +85,7 @@ worth a second look.
 | D15 | A runner too old to know the `leave` request decodes it as an error and ignores it (`runner/connect.go` `dispatchRunnerRequest`: `req.Decode` failure is logged and returns). The server therefore waits 10 s for the connection to end. If it has not ended, the server closes it with `kickConn` and reports `closed_without_leaving`. A dial-mode runner treated this way reconnects; the result says so | this spec |
 | D16 | Registrations are stored in `<data-dir>/runner-dials.json`, beside `runner-keys.json` and in the same way (`server/runnerkeys.go`): JSON, written to a temporary file then renamed, mode 0600, and a file that does not parse fails startup. Nothing in a task record refers to a registration, so it does not go in the WAL, and using JSON keeps it off the `.bgn` disk axis | this spec |
 | D17 | `runner dial rm` stops re-dialing and does **not** close a live connection. To disconnect now, use `runner kick`, which also removes the registration (D9) | this spec |
-| D18 | `server dial-runner` (one dial) and `--via` stay as they are. A persistent registration through a relay runner is out of scope | this spec |
+| D18 | (Second sentence reversed by A11.) `server dial-runner` (one dial) and `--via` stay as they are. A persistent registration through a relay runner is out of scope | this spec |
 | D19 | Kick and dial-registration verbs are reached from the command line on all three surfaces (CLI, TUI cmdline, WebUI command input). No buttons or keybindings: like `runner enroll` and `server dial-runner`, these are administrative verbs run a handful of times (`NoModalSurface` with that reason) | this spec |
 | D21 | Runner rows show how the runner is connected, as a new `RunnerInfo.link`: `dialed_in` (the runner dialed the server), `dialed_out` (one-shot `server dial-runner`), `dial_record` with the record id, or `via` with the relay runner's identity. Today nothing on any surface says which direction a runner's connection runs: `RunnerInfo` has no such field (`runner/protocol/message.bgn:901-950`), and `RunnerEntry.Via` never leaves the server. The only clue is the port in `cid=`. This field also answers "will kicking this runner remove a record" before the kick | operator (2026-11-04) |
 | D22 | (Threshold and width amended by A4: 129 and 13.) The TUI runner table shows `Link` as a width-conditional column from 120 columns up, placed before Roots (the flex column), 12 cells wide. Below 120 it appears in the detail popup only, like Key below 100 (`tui/runners.go:42-47`). Values in the cell: `in`, `out`, `dial:<8 hex>`, `via:<8 hex>` | this spec (operator delegated it) |
@@ -95,7 +95,7 @@ worth a second look.
 
 - Keeping tasks alive across an unplanned disconnect (D2).
 - Keeping a kicked runner out after its host restarts (D8).
-- Persistent dials through a relay runner (D18).
+- Persistent dials through a relay runner (D18; taken up by A11).
 - Keeping an in-task agent's proxied connection alive across a restart. That
   connection rides the runner's connection and is re-dialed by the agent (hold
   spec §6a.4). Unchanged.
@@ -449,6 +449,44 @@ moved it.
   `runner dial add` now accepts `ws:ec2-1-2-3-4…:8540-*`. A binary built before
   the bump still refuses such a name — runner (`--server-cid`), server (dial
   records) and CLI each parse it themselves.
+
+- **A11 — D18's second sentence reversed: a dial record may go through another
+  record's runner (operator, 2026-12-17; the `kick` cascade, operator,
+  2026-12-18).** D18 left a persistent registration through a relay runner out
+  of scope, so a runner only another runner can reach (a guest VM behind a
+  listening runner on its host) could not stay registered across a restart of
+  the relay, of the guest or of the server: the one-shot `server dial-runner
+  --via` is not re-issued and a runner's id changes when it restarts. Built:
+  `runner dial add --via-record <id>`. The record names a direct record whose
+  runner relays for it; the manager asks that runner to open the connection
+  (the same relay setup the one-shot uses) on every attempt, and waits at the
+  initial backoff while the relay record has no connected runner. What the
+  original decisions mean now:
+  - **D5, D9:** `runner unenroll` removes the records that go through the
+    records it removes, and `runner kick` removes those that go through its
+    runner (transitively; the answer lists them), because the relayed
+    connection ends with the relay's. The tasks of the runners relayed through
+    a kicked runner count as its own for D14.
+  - **D17:** `runner dial rm` of a record other records go through is refused
+    (`via_record_in_use`): it removes one record and nothing else.
+  - **D20:** the adopt rule matches a via record's entry by the relay's
+    identity and the address the relay dialed (`ViaDialAddr`), never by the
+    relay's own address; a record's relay is looked up by its record, so two
+    records on one key do not take each other's runner.
+  - **D21:** a record's runner behind another record's keeps `link=dial:<id>`
+    and names the relay (`relay=<8 hex>`, `link_via`); `via` stays the
+    one-shot's value.
+  - **§4:** `RunnerDialAddRequest.via_record :u32` and
+    `RunnerDialRow.via_record :u32` are appended, and `RunnerDialStatus`
+    gains `via_record_not_found`, `via_record_has_via`,
+    `via_record_invalid_candidates`, `via_record_in_use`. A client–server
+    format only; runners are not touched.
+  - **Depth:** one level (`maxViaDepth`, this spec's policy: the relay record is
+    direct). The relay mechanism itself walks any number of hops; widening the
+    limit is the one number plus a lock per hop, tests and a live check at that
+    depth.
+
+  Design and plan: `2026-12-17-dial-record-via-record-design.md`.
 
 Verified on a dummy harness (2026-11-04), against this branch's binaries:
 - refusal without a key, exit 1;

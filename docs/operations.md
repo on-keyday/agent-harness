@@ -225,8 +225,9 @@ a dial record (`runner dial add`, below) keeps re-dialing it until its key is
 enrolled; one reached by a one-shot `server dial-runner` needs that command run
 again. `server dial-runner` answers `ok` once the connection is made, before
 the runner's key is checked, so `ls` is where a refused one shows — it is
-absent. Unenrolling a key also removes the dial records bound to it, and says
-how many. The three verbs need the
+absent. Unenrolling a key also removes the dial records bound to it, and the
+records that reach their runners through those (`--via-record`, below), and
+lists them. The three verbs need the
 `runner_enroll` capability (an operator holds it); an agent that brings runners
 up for you needs it granted. `runner_admin` is a different power — `server
 dial-runner`, the server's own network reach — and implies nothing here. The
@@ -348,6 +349,8 @@ bin/harness-cli runner dial add 'ws:runner.example:8540-*' --key <8+ hex> --labe
 bin/harness-cli runner dial ls [--json]   # connected / dialing / waiting (next attempt, last error) / duplicate
 bin/harness-cli runner dial rm <8-hex id> # stops re-dialing; the live connection stays
 bin/harness-cli runner kick <8+ hex of id=> [--force]
+# a runner only another runner can reach: the record goes through that runner's record
+bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest --via-record <8-hex id>
 ```
 
 - **A listening runner needs the server's key.** `--listen` / `--udp-listen`
@@ -374,18 +377,42 @@ bin/harness-cli runner kick <8+ hex of id=> [--force]
 - **One runner, one connection.** A record finding the runner already
   connected at its address adopts that connection instead of dialing, and one
   that would take a runner another record holds yields as `duplicate`.
+- **A record may go through another record's runner** (`--via-record ID`, the
+  id `runner dial ls` prints). For a runner the server cannot reach but another
+  connected runner can — a guest VM whose host runs a listening runner — the
+  server asks that runner to open the connection, as `server dial-runner
+  --via` does once, and keeps doing it: the guest stays registered across
+  restarts of the relay runner (its new identity is picked up by itself), of
+  the guest and of the server, which the one-shot does not survive. The rules:
+  the relay record is a **direct** record (no chain: `via_record_has_via`); the
+  candidates are literal `transport:host:port-*` addresses the relay runner can
+  reach, not URLs, host names or fixed ids (`via_record_invalid_candidates`);
+  the key is the guest's own, and a runner on another key is refused; while
+  the relay record has no connected runner the record waits and says so
+  (`err="waiting for relay record <id>"`), retrying at the initial backoff.
+  `runner dial rm` of the relay record is refused (`via_record_in_use`) while
+  records go through it; `runner kick` of its runner and `runner unenroll` of
+  its key remove those records too and list them, because the relayed
+  connection ends with the relay's. Setups through one relay runner are done
+  one at a time.
 - **`runner kick`** asks one runner to leave: it ends its tasks and the
   process exits 0, without reconnecting. A record that would bring it back is
-  removed first. Refused while it runs tasks unless `--force`. A runner too old
+  removed first, and so are the records that go through it; the tasks of the
+  runners relayed through it count as its own. Refused while any runs tasks
+  unless `--force`. A runner too old
   to know the request is closed after 10 s and reported
   `closed_without_leaving` — a dialing one reconnects. Nothing keeps a kicked
   runner out after its host restarts; unenroll its key for that.
 - Every runner row says how the runner is connected: `link=in` (it dialed),
   `out` (`server dial-runner`), `dial:<id>` (a record), `via:<id>` (through a
-  relay runner) — in `ls` and `ls --json`, the TUI runner detail (and a `Link`
-  column once the runner pane is 129 cells wide, a terminal of about 260), and
-  the WebUI runner row. A runner a URL candidate reached also shows
-  `target=<url>` (TUI detail: `target:`).
+  relay runner, once: `server dial-runner --via`) — in `ls` and `ls --json`,
+  the TUI runner detail (and a `Link` column once the runner pane is 129 cells
+  wide, a terminal of about 260), and the WebUI runner row. A runner a URL
+  candidate reached also shows `target=<url>` (TUI detail: `target:`). A
+  record's runner behind another record's reads `dial:<id>` and names its
+  relay: `relay=<8 hex>` (`ls --json`: `link_via`; the TUI detail: `(relay …)`;
+  the WebUI runner card), and `runner dial ls` shows `via_record=<id>` on the
+  record.
 
 `runner dial add/ls/rm` need `runner_admin` (the server's network reach);
 `runner kick` needs `runner_enroll`. All four are on the CLI, the TUI command

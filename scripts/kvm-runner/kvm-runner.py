@@ -1616,12 +1616,14 @@ def registration_text(args) -> str:
             f"`kvm-runner.py --name {args.name} ssh -- .local/bin/agent-runner --print-pubkey`>\n"
             f"  harness-cli server dial-runner --via <id of a registered listening runner> "
             f"ws:<ADDR>:{port}-*      (runner_admin)\n"
-            f"`server dial-runner` is ONCE: run it again whenever the guest or the relaying "
-            f"runner reconnects. A lasting registration is a dial record,\n"
+            f"`server dial-runner` is ONCE: run it again whenever the guest, the relaying "
+            f"runner or the server restarts. A lasting registration is a dial record that "
+            f"goes through the relay runner's own record (`harness-cli runner dial ls` prints "
+            f"its id; the relay runner is registered by a direct record),\n"
             f"  harness-cli runner dial add --key <the enrolled key's prefix> --label {args.name} "
-            f"ws:<an address the server itself reaches>:{port}-*\n"
-            f"which has no --via: the server must reach that address, so it needs the port "
-            f"forwarded there (a router rule) as well.\n")
+            f"--via-record <the relay's record id> ws:<ADDR>:{port}-*      (runner_admin)\n"
+            f"so the server needs no route to the forwarded port: it asks the relay runner to "
+            f"open the connection, again after any restart.\n")
 
 
 def cmd_runner_up(args) -> int:
@@ -2038,7 +2040,8 @@ def main() -> int:
                      help="instead of dialing out, listen on PORT in the guest for the SERVER to "
                           "dial (it needs --server-pubkey-file; reach the port with `up "
                           "--forward-runner`, register with `harness-cli server dial-runner "
-                          "--via <a registered listening runner>`). For a guest whose site lets "
+                          "--via <a registered listening runner>` once, or `runner dial add "
+                          "--via-record <its record id>` to keep it). For a guest whose site lets "
                           "nothing back out")
     rup.add_argument("--server-pubkey-file", default="", metavar="FILE",
                      help="with --listen: the server's PUBLIC key (default: "

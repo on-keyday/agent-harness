@@ -1050,11 +1050,15 @@ class RunnerListenTest(unittest.TestCase):
 
     def test_the_registration_text_says_dial_runner_is_once_and_names_the_lasting_form(self):
         # `server dial-runner` is one-shot (docs/operations.md): it must be run again when
-        # the guest or the relaying runner reconnects. The lasting form is a dial record,
-        # `runner dial add`, which has no --via: the server itself must reach the address.
+        # the guest, the relaying runner or the server restarts. The lasting form is a dial
+        # record that goes through the relay runner's own record (`--via-record`), so the
+        # server needs no route to the forwarded port.
         t = kvm.registration_text(self.args(listen=7541))
         self.assertIn("again", t)
-        self.assertIn("runner dial add --key", t)
+        self.assertIn("runner dial add", t)
+        self.assertIn("--via-record <", t)
+        self.assertNotIn("which has no --via", t)
+        self.assertNotIn("router rule", t)
         self.assertIn("runner_admin", t)
 
 
