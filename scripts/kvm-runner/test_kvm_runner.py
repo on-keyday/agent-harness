@@ -946,5 +946,106 @@ class ForwardRunnerTest(unittest.TestCase):
         self.assertIn("<range start='7542' to='7542'/>", b)
 
 
+class RunnerListenTest(unittest.TestCase):
+    # `runner up --listen PORT` starts the slot so that the SERVER dials it (through a
+    # registered listening runner), for a guest whose site lets nothing back out. The
+    # server's public key is required, or the runner would take any dialer as its server.
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.key = Path(self._tmp.name) / "server.pub"
+        self.key.write_text("ed25519:abcd\n")
+        self._env = kvm.os.environ.pop("HARNESS_SERVER_PUBKEY_FILE", None)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+        kvm.os.environ.pop("HARNESS_SERVER_PUBKEY_FILE", None)
+        if self._env is not None:
+            kvm.os.environ["HARNESS_SERVER_PUBKEY_FILE"] = self._env
+
+    def args(self, **kw):
+        class A:
+            listen = 0
+            server_cid = ""
+            server_pubkey_file = ""
+            cmd = "runner"
+            rcmd = "up"
+            agent = "bash"
+            name = "g"
+            on = "host-b"
+            ssh_agent = False
+            ssh_key = "~/.ssh/k"
+            bin_dir = ""
+        a = A()
+        for k, v in kw.items():
+            setattr(a, k, v)
+        return a
+
+    def test_link_flags_dial_out_by_default(self):
+        self.assertEqual(kvm.runner_link_flags(self.args(), "ws:server:8539-*", kvm.GUEST_SERVER_KEY),
+                         ["--server-cid", "ws:server:8539-*"])
+
+    def test_link_flags_listen_with_the_guest_key_path(self):
+        self.assertEqual(kvm.runner_link_flags(self.args(listen=7541), "", kvm.GUEST_SERVER_KEY),
+                         ["--listen", "0.0.0.0:7541", "--server-pubkey-file", kvm.GUEST_SERVER_KEY])
+
+    def test_listen_and_server_cid_together_are_refused(self):
+        with self.assertRaises(SystemExit):
+            kvm.runner_link_flags(self.args(listen=7541, server_cid="ws:x:1-*"), "ws:x:1-*",
+                                  kvm.GUEST_SERVER_KEY)
+
+    def test_a_listen_port_out_of_range_is_refused(self):
+        for bad in (-1, 70000):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                kvm.runner_link_flags(self.args(listen=bad), "", kvm.GUEST_SERVER_KEY)
+
+    def test_the_key_file_comes_from_the_flag(self):
+        self.assertEqual(kvm.resolve_server_key_file(self.args(server_pubkey_file=str(self.key))), self.key)
+
+    def test_the_env_key_file_is_the_default(self):
+        kvm.os.environ["HARNESS_SERVER_PUBKEY_FILE"] = str(self.key)
+        self.assertEqual(kvm.resolve_server_key_file(self.args()), self.key)
+
+    def test_the_flag_beats_the_env(self):
+        other = Path(self._tmp.name) / "other.pub"
+        other.write_text("x\n")
+        kvm.os.environ["HARNESS_SERVER_PUBKEY_FILE"] = str(other)
+        self.assertEqual(kvm.resolve_server_key_file(self.args(server_pubkey_file=str(self.key))), self.key)
+
+    def test_no_key_a_missing_key_and_an_empty_key_are_refused(self):
+        empty = Path(self._tmp.name) / "empty.pub"
+        empty.write_text("")
+        for a in (self.args(), self.args(server_pubkey_file=str(Path(self._tmp.name) / "nope")),
+                  self.args(server_pubkey_file=str(empty))):
+            with self.subTest(a=a.server_pubkey_file), self.assertRaises(SystemExit):
+                kvm.resolve_server_key_file(a)
+
+    def test_under_on_the_key_file_is_shipped_and_the_flag_rewritten(self):
+        a = self.args(listen=7541, server_pubkey_file=str(self.key))
+        files = kvm.ship_files(a, "runner")
+        self.assertIn((self.key, "keys/server-pubkey"), files)
+        import shlex
+        words = shlex.split(kvm.remote_shell(a, ["--on", "h", "runner", "up", "--listen", "7541",
+                                                 "--server-pubkey-file", str(self.key)]))
+        self.assertEqual(words[words.index("--server-pubkey-file") + 1], "keys/server-pubkey")
+
+    def test_under_on_the_env_default_is_made_explicit_for_the_remote_run(self):
+        kvm.os.environ["HARNESS_SERVER_PUBKEY_FILE"] = str(self.key)
+        a = self.args(listen=7541)
+        import shlex
+        words = shlex.split(kvm.remote_shell(a, ["--on", "h", "runner", "up", "--listen", "7541"]))
+        self.assertEqual(words[words.index("--server-pubkey-file") + 1], "keys/server-pubkey")
+
+    def test_a_dial_out_runner_ships_no_key(self):
+        self.assertNotIn("keys/server-pubkey", [r for _, r in kvm.ship_files(self.args(), "runner")])
+
+    def test_the_registration_text_names_both_commands_and_the_port(self):
+        t = kvm.registration_text(self.args(listen=7541))
+        self.assertIn("harness-cli runner enroll", t)
+        self.assertIn("harness-cli server dial-runner --via", t)
+        self.assertIn(":7541-*", t)
+
+
 if __name__ == "__main__":
     unittest.main()

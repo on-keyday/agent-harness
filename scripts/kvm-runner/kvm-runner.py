@@ -359,6 +359,8 @@ def ship_files(args, cmd: str) -> list[tuple[Path, str]]:
             if p.is_dir() or "__pycache__" in p.parts or p.name.startswith("test_"):
                 continue
             files.append((p, str(p.relative_to(_ROOT))))
+    if cmd == "runner" and getattr(args, "listen", 0):
+        files.append((resolve_server_key_file(args), "keys/server-pubkey"))
     if getattr(args, "ssh_agent", False):
         pub = _pub_of(args)
         files.append((pub, f"keys/{pub.name}"))
@@ -418,7 +420,7 @@ def remote_args(args, argv: list[str]) -> list[str]:
     pub_rel = f"keys/{_pub_of(args).name}"
     first_agent = next((n for n in agent_names(args) if n in BRIDGED_AGENTS), "")
     out: list[str] = []
-    seen_key = seen_bin = False
+    seen_key = seen_bin = seen_srvkey = False
     it = iter(strip_on(argv))
     for tok in it:
         if tok == "--":
@@ -426,7 +428,7 @@ def remote_args(args, argv: list[str]) -> list[str]:
             out.extend(it)
             break
         name, eq, val = tok.partition("=") if tok.startswith("--") else (tok, "", "")
-        if name in ("--bin-dir", "--agent-bin", "--ssh-key") and not eq:
+        if name in ("--bin-dir", "--agent-bin", "--ssh-key", "--server-pubkey-file") and not eq:
             val = next(it, "")
         if name == "--bin-dir":
             out += ["--bin-dir", "bin"]
@@ -436,12 +438,17 @@ def remote_args(args, argv: list[str]) -> list[str]:
         elif name == "--ssh-key" and getattr(args, "ssh_agent", False):
             out += ["--ssh-key", pub_rel]
             seen_key = True
+        elif name == "--server-pubkey-file":
+            out += ["--server-pubkey-file", "keys/server-pubkey"]
+            seen_srvkey = True
         elif name in ("--agent-bin", "--ssh-key"):
             out += [name, val]  # nothing shipped for it: the path means HOST's own file
         else:
             out.append(tok)
     if getattr(args, "ssh_agent", False) and not seen_key:
         out = ["--ssh-key", pub_rel, *out]
+    if args.cmd == "runner" and getattr(args, "listen", 0) and not seen_srvkey:
+        out = [*out, "--server-pubkey-file", "keys/server-pubkey"]  # the env default is HOST's
     if args.cmd in ("provision", "sandbox") and not seen_bin:
         # Without it the remote run asks `git worktree list` in the ship dir, and on a HOST
         # whose home sits inside a work tree that finds some other repository's bin/.
@@ -1539,12 +1546,62 @@ def slot_roots_file(args) -> str:
     return f"{GUEST_HOME}/.config/harness/roots/{slot_label(args)}.json"
 
 
+# A listening runner takes the server's public key from this file, so it does not take any
+# dialer for its server (agent-runner refuses --listen without it). Public, not a secret.
+GUEST_SERVER_KEY = f"{GUEST_HOME}/.config/harness/server-pubkey"
+
+
+def resolve_server_key_file(args) -> Path:
+    """The server's public key for `runner up --listen`: --server-pubkey-file, else
+    $HARNESS_SERVER_PUBKEY_FILE (the same variable the harness hands every task). A path on
+    the machine this runs on."""
+    raw = getattr(args, "server_pubkey_file", "") or os.environ.get("HARNESS_SERVER_PUBKEY_FILE", "")
+    if not raw:
+        die("--listen needs the server's public key: --server-pubkey-file FILE "
+            "(or HARNESS_SERVER_PUBKEY_FILE); without it the runner would take any dialer "
+            "for its server")
+    path = Path(raw).expanduser()
+    if not path.is_file() or path.stat().st_size == 0:
+        die(f"the server's public key file {path} is missing or empty")
+    return path
+
+
+def runner_link_flags(args, cid: str, guest_key: str) -> list[str]:
+    """How the slot meets the server: dial out to `cid`, or listen for the server to dial
+    it (--listen). The explicit flag wins over HARNESS_SERVER_CID in the environment; both
+    flags together are refused."""
+    listen = getattr(args, "listen", 0)
+    if listen and args.server_cid:
+        die("--listen and --server-cid are exclusive: a runner either dials the server "
+            "or is dialed by it")
+    if not listen:
+        return ["--server-cid", cid]
+    if not 1 <= listen <= 65535:
+        die(f"--listen {listen}: a port is 1-65535")
+    return ["--listen", f"0.0.0.0:{listen}", "--server-pubkey-file", guest_key]
+
+
+def registration_text(args) -> str:
+    """What the operator runs after `runner up --listen`: this tool cannot, the commands
+    need the operator's authority over the server."""
+    port = args.listen
+    return (f"\nthe slot listens on port {port} of the guest; the server must dial it. With "
+            f"that port forwarded on a LAN address of the guest's host\n"
+            f"(`up --forward-runner ADDR:{port}`), run, with the operator's authority:\n"
+            f"  harness-cli runner enroll <the key from `kvm-runner.py --name {args.name} ssh -- "
+            f".local/bin/agent-runner --print-pubkey`> --label {args.name}\n"
+            f"  harness-cli server dial-runner --via <id of a registered listening runner> "
+            f"ws:<ADDR>:{port}-*\n")
+
+
 def cmd_runner_up(args) -> int:
     if domain_state(args.name) != "running":
         die(f"domain {args.name} is not running (try `up`)")
-    cid = args.server_cid or os.environ.get("HARNESS_SERVER_CID", "")
-    if not cid:
+    keyfile = resolve_server_key_file(args) if args.listen else None
+    cid = "" if args.listen else (args.server_cid or os.environ.get("HARNESS_SERVER_CID", ""))
+    if not args.listen and not cid:
         die("no --server-cid and no HARNESS_SERVER_CID in the environment")
+    link = runner_link_flags(args, cid, GUEST_SERVER_KEY)
 
     # A no-worktree slot runs tasks IN its root, so the useful root is the
     # whole workspace rather than one repo inside it — and it needs no git repo
@@ -1564,7 +1621,7 @@ def cmd_runner_up(args) -> int:
     argv = [f"{GUEST_BIN}/agent-runner",
             "--shutdown-file", f"{base}.shutdown",
             *runner_flags(args),
-            "--server-cid", cid,
+            *link,
             "--hostname", args.name,
             # The roots and the concurrency live in a file the runner rereads, not in
             # flags it cannot change after start. --roots-file refuses --roots and
@@ -1599,6 +1656,9 @@ def cmd_runner_up(args) -> int:
     launch = ("#!/bin/bash\nset -e\n" + export +
               f"rm -f {base}.shutdown\n" +
               "exec " + " ".join(shlex.quote(a) for a in argv) + "\n")
+    if keyfile:
+        guest_sh(args, f"mkdir -p {shlex.quote(str(Path(GUEST_SERVER_KEY).parent))}")
+        scp_to(args, [keyfile], GUEST_SERVER_KEY)
     guest_sh(args, f"""set -e
 if [ -f {base}.pid ] && kill -0 "$(cat {base}.pid)" 2>/dev/null; then
   echo "slot already running (pid $(cat {base}.pid))"; exit 0
@@ -1626,6 +1686,8 @@ tail -6 {base}.log
           f"{' (no-worktree)' if args.no_worktree else ''}; reach it with:\n"
           f"  harness-cli session new -d --oneshot --host {args.name} "
           f"--agent {names[0]} --repo {lab.split(',')[0]} --prompt '...'")
+    if args.listen:
+        print(registration_text(args))
     return 0
 
 
@@ -1941,7 +2003,17 @@ def main() -> int:
     rn = sub.add_parser("runner", allow_abbrev=False, help="start/stop the agent-runner in the guest")
     rnsub = rn.add_subparsers(dest="rcmd", required=True)
     rup = rnsub.add_parser("up", allow_abbrev=False)
-    rup.add_argument("--server-cid", default="", help="default: $HARNESS_SERVER_CID")
+    rup.add_argument("--server-cid", default="", help="dial this server (default: $HARNESS_SERVER_CID)")
+    rup.add_argument("--listen", type=int, default=0, metavar="PORT",
+                     help="instead of dialing out, listen on PORT in the guest for the SERVER to "
+                          "dial (it needs --server-pubkey-file; reach the port with `up "
+                          "--forward-runner`, register with `harness-cli server dial-runner "
+                          "--via <a registered listening runner>`). For a guest whose site lets "
+                          "nothing back out")
+    rup.add_argument("--server-pubkey-file", default="", metavar="FILE",
+                     help="with --listen: the server's PUBLIC key (default: "
+                          "$HARNESS_SERVER_PUBKEY_FILE); a path on the machine the script runs on, "
+                          "copied to the guest")
     rup.add_argument("--max-tasks", type=int, default=1,
                      help="written to the roots file as max_tasks; edit the file later to change "
                           "it without a restart")
