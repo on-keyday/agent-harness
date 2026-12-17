@@ -1,6 +1,7 @@
 package tui
 
 import (
+	tea "github.com/charmbracelet/bubbletea"
 	"strings"
 	"testing"
 	"time"
@@ -113,5 +114,66 @@ func TestRunnerKickAsksForceOnlyAfterInUse(t *testing.T) {
 	a.applyKickOffer(RunnerOfferMsg{Kind: "kick", Offer: cli.ForceOffer{Text: "left", OK: true}})
 	if a.kickAsk != nil {
 		t.Fatalf("an answer that needs no force ends the question: %+v", a.kickAsk)
+	}
+}
+
+// The dial form chooses the relay from the records that exist, as the dial-once form chooses a
+// route from the runners: nothing to type, and only a direct record is offered (a relayed
+// record cannot be a relay, which the server would refuse).
+func TestRunnerKeysModalDialFormChoosesTheRelayRecord(t *testing.T) {
+	m := NewRunnerKeysModal()
+	m.SetSize(120, 30)
+	m.Open(nil, nil)
+	keys, _ := rkViews()
+	dials := []cli.RunnerDialView{
+		{ID: "0000000a", Label: "lab-host", KeyPrefix: "0a0a0a0a0a0a0a0a", State: "connected", Candidates: []string{"h:7001"}},
+		{ID: "0000000b", KeyPrefix: "0a0a0a0a0a0a0a0a", State: "waiting", Candidates: []string{"g:7541"}, ViaRecord: "0000000a"},
+		{ID: "0000000c", Label: "other", KeyPrefix: "0a0a0a0a0a0a0a0a", State: "connected", Candidates: []string{"o:7001"}},
+	}
+	m.SetViews(keys, dials)
+	m.OpenDialForm()
+	m.cands.SetValue("192.0.2.5:7541")
+	if r := m.formRequest(); r.viaRecord != "" {
+		t.Fatalf("default is direct, got relay %q", r.viaRecord)
+	}
+	if !strings.Contains(m.View(), "relay") || !strings.Contains(m.View(), "direct") {
+		t.Fatalf("the form does not show the relay row:\n%s", m.View())
+	}
+	m.row = 3 // the relay row
+	var seen []string
+	for i := 0; i < 3; i++ {
+		m.UpdateForm(tea.KeyMsg{Type: tea.KeyRight})
+		seen = append(seen, m.formRequest().viaRecord)
+	}
+	if strings.Join(seen, ",") != "0000000a,0000000c," {
+		t.Fatalf("right cycles %v, want the two direct records then back to direct (the relayed 0000000b is never offered)", seen)
+	}
+	m.UpdateForm(tea.KeyMsg{Type: tea.KeyRight})
+	if v := m.View(); !strings.Contains(v, "lab-host") {
+		t.Fatalf("the chosen relay is not named:\n%s", v)
+	}
+	if m.formRows() != 5 {
+		t.Fatalf("rows = %d, want candidates, key, label, relay, send", m.formRows())
+	}
+}
+
+// A record through another record's runner names that record in the list, under its key; a
+// direct record has no such line.
+func TestRunnerKeysModalListShowsTheRelayRecord(t *testing.T) {
+	m := NewRunnerKeysModal()
+	m.SetSize(120, 40)
+	m.Open(nil, nil)
+	keys, _ := rkViews()
+	m.SetViews(keys, []cli.RunnerDialView{
+		{ID: "0000000a", KeyPrefix: "0a0a0a0a0a0a0a0a", State: "connected", Candidates: []string{"h:7001"}},
+		{ID: "0000000b", KeyPrefix: "0a0a0a0a0a0a0a0a", State: "waiting", Candidates: []string{"g:7541"}, ViaRecord: "0000000a",
+			LastError: "waiting for relay record 0000000a"},
+	})
+	v := m.View()
+	if !strings.Contains(v, "via record: 0000000a") {
+		t.Errorf("the relayed record does not name its relay record:\n%s", v)
+	}
+	if strings.Count(v, "via record:") != 1 {
+		t.Errorf("a direct record shows a relay line:\n%s", v)
 	}
 }

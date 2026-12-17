@@ -2064,6 +2064,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     .map((id) => document.getElementById(id));
   let rkView = "list";
   let rkKeys = [];
+  let rkDials = [];
   const rkLatest = latestLoad();
   const setRkView = (view, title) => {
     rkView = view;
@@ -2204,6 +2205,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     card.append(head);
 
     card.append(rkField("Key", rkSpan("rk-chip is-mono", m.keyDisplay, m.keyPrefix)));
+    if (m.viaRecord) card.append(rkField("Via record", rkSpan("rk-chip is-mono", m.viaRecord)));
     if (m.candidates.length) {
       card.append(rkField("Candidates", m.candidates.map((c) => rkSpan("rk-chip is-mono", c))));
     }
@@ -2223,6 +2225,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       const [keys, dials] = await Promise.all([window.harness.runnerKeyViews(), window.harness.runnerDialViews()]);
       if (!rkLatest.current(tok) || rkView !== "list") return;
       rkKeys = keys.views;
+      rkDials = dials.views;
       const out = [];
       out.push(rkSectionHead("Enrolled keys", keys.views.length));
       if (!keys.views.length) {
@@ -2309,11 +2312,15 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     const key = document.createElement("select");
     for (const k of rkKeys) key.add(new Option(`${k.prefix}${k.label ? ` (${k.label})` : ""}`, k.key));
     const label = rkText("optional");
-    const fields = [["candidates", cands], ["key", key], ["label", label]];
+    // The relay is chosen from the records that exist (the direct ones), not typed.
+    const relay = document.createElement("select");
+    relay.add(new Option("direct (the server dials it)", ""));
+    for (const c of relayChoices(rkDials)) relay.add(new Option(`through the runner of ${c.label}`, c.value));
+    const fields = [["candidates", cands], ["key", key], ["label", label], ["relay", relay]];
     if (!rkKeys.length) fields.splice(1, 1, ["key", credentialNote("schedule-note", "no enrolled key — ＋ Enroll one first")]);
     rkForm("runner dial add", fields,
       () => dialFormErrors({ candidates: cands.value, keyPrefix: rkKeys.length ? key.value : "" }),
-      () => window.harness.runnerDialAdd(cands.value, key.value, label.value));
+      () => window.harness.runnerDialAdd(cands.value, key.value, label.value, relay.value));
   };
   const openDialOnceForm = () => {
     const cid = rkText("the listening runner's address, e.g. udp:host:7001 (not registered yet, so typed)");

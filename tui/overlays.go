@@ -307,7 +307,7 @@ func (a *App) sendRunnerKeyRequest(r rkRequest) tea.Cmd {
 	case "enroll":
 		return DoRunnerEnroll(a.client, r.pubkey, r.label, r.bound)
 	case "dial add":
-		return DoRunnerDialAdd(a.client, r.cands, r.ref, r.label)
+		return DoRunnerDialAdd(a.client, r.cands, r.ref, r.label, r.viaRecord)
 	case "dial once":
 		return DoServerDialRunner(a.client, r.ref, r.via)
 	}

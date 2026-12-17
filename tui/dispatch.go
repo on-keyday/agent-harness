@@ -174,7 +174,7 @@ func (h tuiVerbs) RunnerDialAdd(v verb.RunnerDialAddAction) tea.Cmd {
 		h.a.cmdresult.Append(ErrorStyle.Render("runner dial add: not connected to server"))
 		return nil
 	}
-	return DoRunnerDialAdd(h.a.client, v.Candidates, v.Key, v.Label)
+	return DoRunnerDialAdd(h.a.client, v.Candidates, v.Key, v.Label, v.ViaRecord)
 }
 
 func (h tuiVerbs) RunnerDialLs(verb.RunnerDialListAction) tea.Cmd {

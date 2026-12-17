@@ -730,7 +730,7 @@ func (h cliVerbs) RunnerDialAdd(a verb.RunnerDialAddAction) error {
 	if err != nil {
 		return fmt.Errorf("runner dial add: %w", err)
 	}
-	st, id, err := cli.RunnerDialAdd(h.ctx, h.cid(), cands, a.Key, a.Label)
+	st, id, err := cli.RunnerDialAdd(h.ctx, h.cid(), cands, a.Key, a.Label, a.ViaRecord)
 	if err != nil {
 		return err
 	}

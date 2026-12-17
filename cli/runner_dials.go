@@ -110,8 +110,18 @@ func RunnerLinkViaHex(r protocol.RunnerInfo) string {
 	return ""
 }
 
-func RunnerDialAddWith(ctx context.Context, c taskControlClient, candidates []string, keyPrefix, label string) (protocol.RunnerDialStatus, uint32, error) {
+// RunnerDialAddWith asks the server to store a dial record. viaRecord is the 8-hex id of the
+// record whose runner relays for the new one, "" for a direct record; a malformed id is
+// refused here, before the request leaves, as a bad candidate is.
+func RunnerDialAddWith(ctx context.Context, c taskControlClient, candidates []string, keyPrefix, label, viaRecord string) (protocol.RunnerDialStatus, uint32, error) {
 	r := protocol.RunnerDialAddRequest{}
+	if viaRecord != "" {
+		via, err := ParseDialID(viaRecord)
+		if err != nil || via == 0 {
+			return 0, 0, fmt.Errorf("runner dial add: --via-record: a dial record id is 8 hex characters other than 00000000, got %q", viaRecord)
+		}
+		r.ViaRecord = via
+	}
 	if !r.SetKeyPrefix([]byte(keyPrefix)) {
 		return 0, 0, fmt.Errorf("runner dial add: --key too long")
 	}
@@ -229,13 +239,13 @@ func RunnerKickWith(ctx context.Context, c *Client, prefix string, force bool) (
 }
 
 // Short-lived forms for the harness-cli binary: dial, ask, close.
-func RunnerDialAdd(ctx context.Context, server objproto.ConnectionID, candidates []string, keyPrefix, label string) (protocol.RunnerDialStatus, uint32, error) {
+func RunnerDialAdd(ctx context.Context, server objproto.ConnectionID, candidates []string, keyPrefix, label, viaRecord string) (protocol.RunnerDialStatus, uint32, error) {
 	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
 	if err != nil {
 		return 0, 0, fmt.Errorf("dial server: %w", err)
 	}
 	defer c.Close()
-	return RunnerDialAddWith(ctx, c, candidates, keyPrefix, label)
+	return RunnerDialAddWith(ctx, c, candidates, keyPrefix, label, viaRecord)
 }
 
 func RunnerDialList(ctx context.Context, server objproto.ConnectionID) ([]RunnerDialRow, error) {
@@ -291,6 +301,12 @@ func FormatRunnerDialAdd(st protocol.RunnerDialStatus, id uint32, candidates []s
 		return "runner dial add: a candidate is already another record's (see runner dial ls)", false
 	case protocol.RunnerDialStatus_StoreFailed:
 		return "runner dial add: the server could not write runner-dials.json; nothing was added", false
+	case protocol.RunnerDialStatus_ViaRecordNotFound:
+		return "runner dial add: no dial record has that id (see runner dial ls)", false
+	case protocol.RunnerDialStatus_ViaRecordHasVia:
+		return "runner dial add: that record is itself relayed; a record's relay has to be a direct record", false
+	case protocol.RunnerDialStatus_ViaRecordInvalidCandidates:
+		return "runner dial add: a record through a relay takes host:port-* addresses (a literal address ending in -*), not URLs, host names or fixed ids", false
 	}
 	return fmt.Sprintf("runner dial add: %v", st), false
 }
@@ -304,6 +320,9 @@ func FormatRunnerDialRemove(st protocol.RunnerDialStatus, id uint32) (string, bo
 	}
 	if st == protocol.RunnerDialStatus_StoreFailed {
 		return "runner dial rm: the server could not write runner-dials.json; record " + FormatDialID(id) + " stays", false
+	}
+	if st == protocol.RunnerDialStatus_ViaRecordInUse {
+		return "runner dial rm: other records reach their runners through dial " + FormatDialID(id) + " (see runner dial ls, via_record=); remove those first", false
 	}
 	return fmt.Sprintf("runner dial rm %s: %v", FormatDialID(id), st), false
 }

@@ -49,6 +49,7 @@ type RunnerKeysModal struct {
 	bind    map[string]bool
 	keyIx   int
 	viaIx   int
+	relayIx int // the dial form's relay choice: 0 direct, i = the i-th direct record
 	formErr string
 	w, h    int
 }
@@ -65,14 +66,16 @@ const (
 
 // rkRequest is what the modal asks the App to send.
 type rkRequest struct {
-	kind   string // "unenroll", "dial rm", "enroll", "dial add", "dial once", or ""
-	ref    string // the key (hex), the dial record id, or the runner cid
-	force  bool
-	label  string
-	cands  string
-	via    string
-	bound  []protocol.TaskID
-	pubkey string
+	kind  string // "unenroll", "dial rm", "enroll", "dial add", "dial once", or ""
+	ref   string // the key (hex), the dial record id, or the runner cid
+	force bool
+	label string
+	cands string
+	via   string
+	// viaRecord is the relay record's id for a "dial add", "" for a direct one.
+	viaRecord string
+	bound     []protocol.TaskID
+	pubkey    string
 }
 
 // RunnerKeyViewsMsg carries the two lists.
@@ -211,7 +214,7 @@ func (m *RunnerKeysModal) openForm(mode rkMode) {
 	m.label.SetValue("")
 	m.cands.SetValue("")
 	m.cid.SetValue("")
-	m.bind, m.keyIx, m.viaIx = map[string]bool{}, 0, 0
+	m.bind, m.keyIx, m.viaIx, m.relayIx = map[string]bool{}, 0, 0, 0
 	m.focusRow()
 }
 
@@ -225,7 +228,7 @@ func (m *RunnerKeysModal) formRows() int {
 	case rkEnroll:
 		return 2 + len(m.tasks) + 1
 	case rkDialAdd:
-		return 4
+		return 5
 	case rkDialOnce:
 		return 3
 	}
@@ -288,6 +291,27 @@ func (m *RunnerKeysModal) formProblem() string {
 	return ""
 }
 
+// directDials are the records that can be a relay: a record through another record's runner
+// cannot itself be one (the server refuses it), so it is not offered.
+func (m *RunnerKeysModal) directDials() []cli.RunnerDialView {
+	var out []cli.RunnerDialView
+	for _, d := range m.dials {
+		if d.ViaRecord == "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// relayChoice is the record the dial form's relay row has chosen, false for "direct".
+func (m *RunnerKeysModal) relayChoice() (cli.RunnerDialView, bool) {
+	ds := m.directDials()
+	if m.relayIx > 0 && m.relayIx-1 < len(ds) {
+		return ds[m.relayIx-1], true
+	}
+	return cli.RunnerDialView{}, false
+}
+
 // formRequest is the open form as a request.
 func (m *RunnerKeysModal) formRequest() rkRequest {
 	switch m.mode {
@@ -303,6 +327,9 @@ func (m *RunnerKeysModal) formRequest() rkRequest {
 		r := rkRequest{kind: "dial add", cands: m.cands.Value(), label: m.label.Value()}
 		if m.keyIx < len(m.keys) {
 			r.ref = m.keys[m.keyIx].Key
+		}
+		if d, ok := m.relayChoice(); ok {
+			r.viaRecord = d.ID
 		}
 		return r
 	case rkDialOnce:
@@ -366,8 +393,11 @@ func (m *RunnerKeysModal) UpdateForm(msg tea.KeyMsg) rkRequest {
 			m.bind[h] = !m.bind[h]
 		}
 	case rkDialAdd:
-		if m.row == 1 {
+		switch m.row {
+		case 1:
 			m.keyIx = cycle(m.keyIx, len(m.keys))
+		case 3:
+			m.relayIx = cycle(m.relayIx, len(m.directDials())+1)
 		}
 	case rkDialOnce:
 		if m.row == 1 {
@@ -415,6 +445,14 @@ func (m *RunnerKeysModal) View() string {
 			b.WriteString(mark(m.row == 0) + "candidates  " + m.cands.View() + "\n")
 			b.WriteString(mark(m.row == 1) + "key         ◂ " + key + " ▸\n")
 			b.WriteString(mark(m.row == 2) + "label       " + m.label.View() + "\n")
+			relay := "direct (the server dials it)"
+			if d, ok := m.relayChoice(); ok {
+				relay = "through the runner of " + d.ID
+				if lbl := strings.TrimSpace(d.Label); lbl != "" {
+					relay += " (" + lbl + ")"
+				}
+			}
+			b.WriteString(mark(m.row == 3) + "relay       ◂ " + relay + " ▸\n")
 		case rkDialOnce:
 			via := "direct (the server dials it)"
 			if m.viaIx > 0 && m.viaIx-1 < len(m.runners) {
@@ -523,6 +561,9 @@ func (m *RunnerKeysModal) View() string {
 				keyDisplay = kl + " (" + d.KeyPrefix + ")"
 			}
 			b.WriteString("    " + MutedStyle.Render("key:        ") + keyDisplay + "\n")
+			if d.ViaRecord != "" {
+				b.WriteString("    " + MutedStyle.Render("via record: ") + d.ViaRecord + "\n")
+			}
 			if len(d.Candidates) > 0 {
 				b.WriteString("    " + MutedStyle.Render("candidates: ") + strings.Join(d.Candidates, ", ") + "\n")
 			}

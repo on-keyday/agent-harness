@@ -35,3 +35,17 @@ func TestCapDescriptionNamesDialAndKick(t *testing.T) {
 		t.Errorf("runner_enroll description %q does not name runner kick", enroll)
 	}
 }
+
+// --via-record is one declaration: the same flag parses on the CLI, the TUI command line and
+// the WebUI command input, and a record without it parses as before (no relay).
+func TestRunnerDialAddTakesViaRecordOnEverySurface(t *testing.T) {
+	for _, sf := range []Surface{CLI, TUI, WebUI} {
+		a, err := ParseCmdRunnerDialAdd(sf, []string{"ws:192.0.2.5:7541-*", "--key", "3f9c01ab", "--via-record", "0000000a"}, nil)
+		if err != nil || a.ViaRecord != "0000000a" || a.Candidates != "ws:192.0.2.5:7541-*" {
+			t.Errorf("%v: parsed %+v %v", sf, a, err)
+		}
+		if a, err := ParseCmdRunnerDialAdd(sf, []string{"ws:192.0.2.5:7541-*", "--key", "3f9c01ab"}, nil); err != nil || a.ViaRecord != "" {
+			t.Errorf("%v without it: %+v %v", sf, a, err)
+		}
+	}
+}

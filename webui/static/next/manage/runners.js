@@ -18,7 +18,7 @@ import { writeText } from "../kit/clipboard.js";
 import { invoke } from "../kernel/intents.js";
 import { useStore } from "../kernel/use_store.js";
 import {
-  runnerRowModel, runnerTasks, runnerKeyRowModel, runnerDialRowModel, forceStep, enrollFormErrors, dialFormErrors, } from "../kernel/classic.js";
+  runnerRowModel, runnerTasks, runnerKeyRowModel, runnerDialRowModel, forceStep, enrollFormErrors, dialFormErrors, relayChoices, } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { report, errorText } from "./state.js";
 import { runnersInOrder, runnersEmptyText } from "./runners_model.js";
@@ -170,13 +170,15 @@ function EnrollForm({ onClose, onDone }) {
   <//>`;
 }
 
-function DialForm({ keys, onClose, onDone }) {
+function DialForm({ keys, dials, onClose, onDone }) {
   const [cands, setCands] = useState("");
   const [key, setKey] = useState(keys.length ? keys[0].key : "");
   const [label, setLabel] = useState("");
+  const [relay, setRelay] = useState("");
+  const relays = relayChoices(dials);
   return html`<${FormDialog} title="runner dial add" onClose=${onClose} onDone=${onDone}
       errsOf=${() => dialFormErrors({ candidates: cands, keyPrefix: keys.length ? key : "" })}
-      send=${() => harness.runnerDialAdd(cands, key, label)}>
+      send=${() => harness.runnerDialAdd(cands, key, label, relay)}>
     <${Field} label="candidates" hint="ws:host:port-*[,…] (transport:host:port-id), tried in order; ws:// and wss:// URLs too">
       <input type="text" value=${cands} autocomplete="off" spellcheck="false" onInput=${(e) => setCands(e.currentTarget.value)} /><//>
     <${Field} label="key">
@@ -185,6 +187,11 @@ function DialForm({ keys, onClose, onDone }) {
         : html`<p class="manage-warn">no enrolled key — ＋ Enroll one first</p>`}
     <//>
     <${Field} label="label (optional)"><input type="text" value=${label} onInput=${(e) => setLabel(e.currentTarget.value)} /><//>
+    <${Field} label="relay" hint="reach the runner through the runner of one of these records (it stays registered across restarts); candidates must then be literal host:port-* addresses">
+      <select value=${relay} onChange=${(e) => setRelay(e.currentTarget.value)}>
+        <option value="">direct (the server dials it)</option>
+        ${relays.map((c) => html`<option key=${c.value} value=${c.value}>through the runner of ${c.label}</option>`)}
+      </select><//>
   <//>`;
 }
 
@@ -247,7 +254,7 @@ export function RunnersView() {
 
     ${log ? html`<${LogDialog} target=${log} onClose=${() => setLog(null)} />` : null}
     ${form === "enroll" ? html`<${EnrollForm} onClose=${() => setForm("")} onDone=${() => { reload(); invoke("refreshSnapshot").catch(() => {}); }} />` : null}
-    ${form === "dial" ? html`<${DialForm} keys=${keyViews} onClose=${() => setForm("")} onDone=${reload} />` : null}
+    ${form === "dial" ? html`<${DialForm} keys=${keyViews} dials=${dialViews} onClose=${() => setForm("")} onDone=${reload} />` : null}
     ${form === "once" ? html`<${DialOnceForm} runners=${runners} onClose=${() => setForm("")} onDone=${reload} />` : null}
   </div>`;
 }

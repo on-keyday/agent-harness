@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"strings"
@@ -220,5 +221,52 @@ func TestFormatRunnerDialListShowsTheRelayRecord(t *testing.T) {
 	v := RunnerDialViews(rows)
 	if v[0].ViaRecord != "0000000a" || v[1].ViaRecord != "" {
 		t.Errorf("views: %+v", v)
+	}
+}
+
+func TestRunnerDialAddWithCarriesTheRelayRecord(t *testing.T) {
+	f := &fakeTaskControlClient{}
+	// The fake answers with another kind; only the request matters here.
+	_, _, _ = RunnerDialAddWith(context.Background(), f, []string{"ws:192.0.2.5:7541-*"}, "abcd1234", "guest", "0000000a")
+	if f.lastRequest == nil {
+		t.Fatal("the request was not sent")
+	}
+	if got := f.lastRequest.RunnerDialAdd().ViaRecord; got != 0x0a {
+		t.Fatalf("ViaRecord on the wire = %d, want 10", got)
+	}
+	g := &fakeTaskControlClient{}
+	_, _, _ = RunnerDialAddWith(context.Background(), g, []string{"ws:192.0.2.5:7541-*"}, "abcd1234", "", "")
+	if got := g.lastRequest.RunnerDialAdd().ViaRecord; got != 0 {
+		t.Fatalf("no relay: ViaRecord = %d, want 0", got)
+	}
+}
+
+// A malformed relay id is refused before the request leaves, naming the flag; and 0 is not
+// an id a record can have, so "00000000" is refused rather than read as "no relay".
+func TestRunnerDialAddWithRefusesABadRelayIDLocally(t *testing.T) {
+	for _, bad := range []string{"zz", "0000000", "000000000a", "0000000g", "00000000"} {
+		f := &fakeTaskControlClient{}
+		_, _, err := RunnerDialAddWith(context.Background(), f, []string{"ws:192.0.2.5:7541-*"}, "abcd1234", "", bad)
+		if err == nil || !strings.Contains(err.Error(), "--via-record") {
+			t.Errorf("%q: err = %v, want one naming --via-record", bad, err)
+		}
+		if f.lastRequest != nil {
+			t.Errorf("%q: the request was sent", bad)
+		}
+	}
+}
+
+func TestFormatRunnerDialAddAndRemoveNameTheRelayRefusals(t *testing.T) {
+	for st, want := range map[protocol.RunnerDialStatus]string{
+		protocol.RunnerDialStatus_ViaRecordNotFound:          "runner dial add: no dial record has that id (see runner dial ls)",
+		protocol.RunnerDialStatus_ViaRecordHasVia:            "runner dial add: that record is itself relayed",
+		protocol.RunnerDialStatus_ViaRecordInvalidCandidates: "runner dial add: a record through a relay takes host:port-* addresses",
+	} {
+		if s, ok := FormatRunnerDialAdd(st, 0, nil); ok || !strings.HasPrefix(s, want) {
+			t.Errorf("%v: %q %v, want prefix %q", st, s, ok, want)
+		}
+	}
+	if s, ok := FormatRunnerDialRemove(protocol.RunnerDialStatus_ViaRecordInUse, 0x0a); ok || !strings.HasPrefix(s, "runner dial rm: other records reach their runners through dial 0000000a") {
+		t.Errorf("rm in use: %q %v", s, ok)
 	}
 }

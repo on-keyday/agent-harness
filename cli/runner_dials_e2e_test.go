@@ -29,7 +29,7 @@ func TestRunnerDialAndKickRoundTrip(t *testing.T) {
 	}
 	// Port 1 on loopback: nothing answers, so the record stays waiting.
 	cands := []string{"ws:127.0.0.1:1-*"}
-	st, id, err := cli.RunnerDialAddWith(ctx, c, cands, hex.EncodeToString(pub)[:8], "aws-a")
+	st, id, err := cli.RunnerDialAddWith(ctx, c, cands, hex.EncodeToString(pub)[:8], "aws-a", "")
 	if err != nil || st != protocol.RunnerDialStatus_Ok || id == 0 {
 		t.Fatalf("add: %v id=%d %v", st, id, err)
 	}

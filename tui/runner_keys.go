@@ -73,7 +73,7 @@ func DoRunnerUnenroll(c *cli.Client, prefix string, force bool) tea.Cmd {
 // The dial-record and kick verbs answer through the same message: the text is
 // cli.FormatRunner*'s, as the CLI prints it.
 
-func DoRunnerDialAdd(c *cli.Client, candidates, keyPrefix, label string) tea.Cmd {
+func DoRunnerDialAdd(c *cli.Client, candidates, keyPrefix, label, viaRecord string) tea.Cmd {
 	return func() tea.Msg {
 		cands, err := connauth.SplitCandidates(candidates)
 		if err != nil {
@@ -81,7 +81,7 @@ func DoRunnerDialAdd(c *cli.Client, candidates, keyPrefix, label string) tea.Cmd
 		}
 		ctx, cancel := runnerKeyCtx()
 		defer cancel()
-		st, id, err := cli.RunnerDialAddWith(ctx, c, cands, keyPrefix, label)
+		st, id, err := cli.RunnerDialAddWith(ctx, c, cands, keyPrefix, label, viaRecord)
 		if err != nil {
 			return RunnerKeyResultMsg{Verb: "runner dial add", Err: err}
 		}

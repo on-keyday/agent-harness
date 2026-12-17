@@ -10,7 +10,7 @@ import (
 // the server answers only invalid_candidates.
 func TestRunnerDialAddWithRefusesBadURLLocally(t *testing.T) {
 	f := &fakeTaskControlClient{}
-	_, _, err := RunnerDialAddWith(context.Background(), f, []string{"wss://h/ws?token=x"}, "abcd1234", "")
+	_, _, err := RunnerDialAddWith(context.Background(), f, []string{"wss://h/ws?token=x"}, "abcd1234", "", "")
 	if err == nil || !strings.Contains(err.Error(), "query is not supported") {
 		t.Fatalf("err = %v, want one naming the query rule", err)
 	}
@@ -27,7 +27,7 @@ func TestRunnerDialAddWithNamesEveryRefusal(t *testing.T) {
 		"not-a-cid":               "not-a-cid",
 	} {
 		f := &fakeTaskControlClient{}
-		_, _, err := RunnerDialAddWith(context.Background(), f, []string{raw}, "abcd1234", "")
+		_, _, err := RunnerDialAddWith(context.Background(), f, []string{raw}, "abcd1234", "", "")
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want it to contain %q", raw, err, want)
 		}

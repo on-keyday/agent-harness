@@ -3805,16 +3805,17 @@ func jsArgString(args []js.Value, i int) string {
 	return ""
 }
 
-// harness.runnerDialAdd(candidates, keyPrefix, label) -> Promise<{text, ok}>
-// candidates is the comma-separated list, as typed.
+// harness.runnerDialAdd(candidates, keyPrefix, label, viaRecord) -> Promise<{text, ok}>
+// candidates is the comma-separated list, as typed; viaRecord is the relay record's 8-hex id
+// or "" (absent or "" are the same).
 func harnessRunnerDialAdd(this js.Value, args []js.Value) any {
-	candidates, keyPrefix, label := jsArgString(args, 0), jsArgString(args, 1), jsArgString(args, 2)
+	candidates, keyPrefix, label, viaRecord := jsArgString(args, 0), jsArgString(args, 1), jsArgString(args, 2), jsArgString(args, 3)
 	return runnerKeyPromise(func(c *cli.Client) (string, bool, error) {
 		cands, err := connauth.SplitCandidates(candidates)
 		if err != nil {
 			return "", false, fmt.Errorf("runner dial add: %w", err)
 		}
-		st, id, err := cli.RunnerDialAddWith(rootCtx, c, cands, keyPrefix, label)
+		st, id, err := cli.RunnerDialAddWith(rootCtx, c, cands, keyPrefix, label, viaRecord)
 		if err != nil {
 			return "", false, err
 		}

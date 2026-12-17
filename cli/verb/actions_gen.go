@@ -934,7 +934,9 @@ type RunnerDialAddAction struct {
 	// the enrolled key the runner signs with: a unique prefix of at least 8 hex (see runner keys)
 	Key string
 	// a name for the record, shown by runner dial ls (at most 64 bytes)
-	Label      string
+	Label string
+	// reach the runner through the runner of this dial record (8 hex, see runner dial ls); without it the …
+	ViaRecord  string
 	Candidates string
 }
 
@@ -2724,6 +2726,7 @@ func init() {
 			a := RunnerDialAddAction{}
 			a.Key = b.Str("key")
 			a.Label = b.Str("label")
+			a.ViaRecord = b.Str("via-record")
 			if len(b.Args) > 0 {
 				a.Candidates = b.Args[0]
 			}
@@ -2733,6 +2736,7 @@ func init() {
 			a := RunnerDialAddAction{}
 			a.Key = b.Str("key")
 			a.Label = b.Str("label")
+			a.ViaRecord = b.Str("via-record")
 			if len(b.Args) > 0 {
 				a.Candidates = b.Args[0]
 			}
@@ -2742,6 +2746,7 @@ func init() {
 			a := RunnerDialAddAction{}
 			a.Key = b.Str("key")
 			a.Label = b.Str("label")
+			a.ViaRecord = b.Str("via-record")
 			if len(b.Args) > 0 {
 				a.Candidates = b.Args[0]
 			}

@@ -168,6 +168,16 @@ function dialFormErrors(f) {
   return errs;
 }
 
+// relayChoices are the dial records the dial form may name as its relay: the direct ones,
+// as {value: id, label}. A record that itself goes through another record's runner is not a
+// choice: the server refuses it (via_record_has_via), so the form does not build it.
+function relayChoices(dialViews) {
+  return (dialViews || []).filter((d) => d && !d.viaRecord).map((d) => ({
+    value: d.id,
+    label: `${d.id}${d.label ? ` (${d.label})` : ""} · ${d.state}`,
+  }));
+}
+
 // formatUtcMinute formats a unix-ms timestamp as "YYYY-MM-DD HH:MM UTC" for
 // compact metadata lines, or "" when absent/invalid.
 function formatUtcMinute(ms) {

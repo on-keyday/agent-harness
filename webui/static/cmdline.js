@@ -696,7 +696,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         }
         case "dial":
           switch (b.path[2]) {
-            case "add": r = await ctx.harness.runnerDialAdd(b.args[0], b.flags.key || "", b.flags.label || ""); break;
+            case "add": r = await ctx.harness.runnerDialAdd(b.args[0], b.flags.key || "", b.flags.label || "", b.flags["via-record"] || ""); break;
             case "ls": r = await ctx.harness.runnerDialList(); break;
             case "rm": r = await ctx.harness.runnerDialRemove(b.args[0]); break;
             default: throw new Error(`runner dial: unknown sub-verb ${b.path[2]}`);

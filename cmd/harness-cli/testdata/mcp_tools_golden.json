@@ -790,6 +790,10 @@
         "label": {
           "default": "",
           "type": "string"
+        },
+        "via-record": {
+          "default": "",
+          "type": "string"
         }
       },
       "required": [
