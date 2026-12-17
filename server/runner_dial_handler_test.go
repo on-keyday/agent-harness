@@ -36,7 +36,12 @@ func newDialVerbFixture(t *testing.T) *keyVerbFixture {
 
 func dialAdd(t *testing.T, f *keyVerbFixture, conn *fakeConn, keyPrefix, label string, cands ...string) (protocol.RunnerDialStatus, uint32) {
 	t.Helper()
-	r := protocol.RunnerDialAddRequest{}
+	return dialAddVia(t, f, conn, keyPrefix, label, 0, cands...)
+}
+
+func dialAddVia(t *testing.T, f *keyVerbFixture, conn *fakeConn, keyPrefix, label string, via uint32, cands ...string) (protocol.RunnerDialStatus, uint32) {
+	t.Helper()
+	r := protocol.RunnerDialAddRequest{ViaRecord: via}
 	r.SetKeyPrefix([]byte(keyPrefix))
 	r.SetLabel([]byte(label))
 	cs := make([]protocol.RunnerDialCandidate, len(cands))
@@ -278,5 +283,111 @@ func TestDialLegsWSS(t *testing.T) {
 		if (s.wsTargets != nil) != c.want {
 			t.Errorf("Addr=%q: wsTargets = %v, want present=%v", c.cfg.Addr, s.wsTargets, c.want)
 		}
+	}
+}
+
+func dialRemove(t *testing.T, f *keyVerbFixture, conn *fakeConn, id uint32) protocol.RunnerDialStatus {
+	t.Helper()
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RunnerDialRemove, RequestId: 5}}
+	req.SetRunnerDialRemove(protocol.RunnerDialRemoveRequest{Id: id})
+	f.h.Handle(conn, encodeTaskControlRequest(t, req))
+	resp := lastTaskControlResponse(t, conn)
+	r := resp.RunnerDialRemove()
+	if r == nil {
+		t.Fatal("no runner_dial_remove answer")
+	}
+	return r.Status
+}
+
+// A record may name another record whose runner relays for it
+// (docs/superpowers/specs/2026-12-17-dial-record-via-record-design.md).
+func TestRunnerDialAddViaRecord(t *testing.T) {
+	f := newDialVerbFixture(t)
+	op := keyVerbConn(f.h)
+	relayKey, _, _ := ed25519.GenerateKey(nil)
+	guestKey, _, _ := ed25519.GenerateKey(nil)
+	f.enroll(t, op, relayKey, "")
+	f.enroll(t, op, guestKey, "")
+	relayHex, guestHex := hex.EncodeToString(relayKey), hex.EncodeToString(guestKey)
+	_, relay := dialAdd(t, f, op, relayHex, "relay", "ws:127.0.0.1:9000-*")
+
+	// The server's own dial legs are the wrong endpoint for a relayed candidate: with none
+	// at all the add still succeeds.
+	f.h.DialLegs = func(string) bool { return false }
+	st, via := dialAddVia(t, f, op, guestHex, "guest", relay, "ws:192.0.2.5:7541-*")
+	if st != protocol.RunnerDialStatus_Ok {
+		t.Fatalf("add via a record: %v", st)
+	}
+	if rec, _ := f.h.RunnerDials.Get(via); rec.ViaRecord != relay {
+		t.Fatalf("stored ViaRecord = %d, want %d", rec.ViaRecord, relay)
+	}
+	f.h.DialLegs = func(tr string) bool { return tr == "ws" }
+
+	for _, c := range []struct {
+		name string
+		via  uint32
+		cand string
+		want protocol.RunnerDialStatus
+	}{
+		{"no such record", 0xdeadbeef, "ws:192.0.2.6:1-*", protocol.RunnerDialStatus_ViaRecordNotFound},
+		{"the via record has a via itself", via, "ws:192.0.2.6:1-*", protocol.RunnerDialStatus_ViaRecordHasVia},
+		{"a host name", relay, "ws:runner.example:1-*", protocol.RunnerDialStatus_ViaRecordInvalidCandidates},
+		{"a URL", relay, "wss://agent.example.com/ws", protocol.RunnerDialStatus_ViaRecordInvalidCandidates},
+		{"the same text under the same relay", relay, "ws:192.0.2.5:7541-*", protocol.RunnerDialStatus_DuplicateCandidate},
+	} {
+		if got, _ := dialAddVia(t, f, op, guestHex, "", c.via, c.cand); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	// The same text dialled directly, or behind another relay, is another candidate.
+	if got, _ := dialAdd(t, f, op, guestHex, "", "ws:192.0.2.5:7541-*"); got != protocol.RunnerDialStatus_Ok {
+		t.Errorf("the same text dialled directly: %v, want ok", got)
+	}
+}
+
+func TestRunnerDialRemoveRefusedWhileOthersNameItAsTheirRelay(t *testing.T) {
+	f := newDialVerbFixture(t)
+	op := keyVerbConn(f.h)
+	k, _, _ := ed25519.GenerateKey(nil)
+	f.enroll(t, op, k, "")
+	hexk := hex.EncodeToString(k)
+	_, relay := dialAdd(t, f, op, hexk, "relay", "ws:127.0.0.1:9000-*")
+	_, dep := dialAddVia(t, f, op, hexk, "dep", relay, "ws:192.0.2.5:7541-*")
+	if st := dialRemove(t, f, op, relay); st != protocol.RunnerDialStatus_ViaRecordInUse {
+		t.Fatalf("remove a depended-on record: %v, want via_record_in_use", st)
+	}
+	if _, ok := f.h.RunnerDials.Get(relay); !ok {
+		t.Fatal("the relay record was removed despite the refusal")
+	}
+	if st := dialRemove(t, f, op, dep); st != protocol.RunnerDialStatus_Ok {
+		t.Fatalf("remove the dependent: %v", st)
+	}
+	if st := dialRemove(t, f, op, relay); st != protocol.RunnerDialStatus_Ok {
+		t.Fatalf("remove the relay once nothing names it: %v", st)
+	}
+}
+
+func TestUnenrollOfTheRelaysKeyRemovesItsDependentsAndListsThem(t *testing.T) {
+	f := newDialVerbFixture(t)
+	op := keyVerbConn(f.h)
+	relayKey, _, _ := ed25519.GenerateKey(nil)
+	guestKey, _, _ := ed25519.GenerateKey(nil)
+	f.enroll(t, op, relayKey, "")
+	f.enroll(t, op, guestKey, "")
+	_, relay := dialAdd(t, f, op, hex.EncodeToString(relayKey), "", "ws:127.0.0.1:9000-*")
+	_, dep := dialAddVia(t, f, op, hex.EncodeToString(guestKey), "", relay, "ws:192.0.2.5:7541-*")
+	st, body := f.unenroll(t, op, hex.EncodeToString(relayKey)[:8], false)
+	if st != protocol.RunnerKeyStatus_Ok || body == nil {
+		t.Fatalf("unenroll: %v", st)
+	}
+	got := map[uint32]bool{}
+	for _, id := range body.RemovedDials {
+		got[id] = true
+	}
+	if len(got) != 2 || !got[relay] || !got[dep] {
+		t.Fatalf("removed_dials = %v, want the relay %d and its dependent %d", body.RemovedDials, relay, dep)
+	}
+	if f.h.Dials.running(dep) {
+		t.Fatal("the dependent's loop still runs")
 	}
 }

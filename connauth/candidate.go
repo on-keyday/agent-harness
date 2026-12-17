@@ -100,6 +100,18 @@ const maxStoredCandidateBytes = 255
 // it (objproto.NamedAddrPort), so it is never handed to anyone else to dial.
 func IsURLCandidate(text string) bool { return strings.Contains(text, "://") }
 
+// IsLiteralCandidate reports whether a candidate is a transport:ip:port-id with a literal
+// address. A record that reaches its runner through a relay takes only these: the relay
+// path refuses a named (URL) address, and a host name would be resolved on the server,
+// which is not where the relay that dials it sits.
+func IsLiteralCandidate(text string) bool {
+	if text == "" || IsURLCandidate(text) {
+		return false
+	}
+	cid, err := objproto.ParseConnectionID(text, objproto.ParseOption_AllowRandomID)
+	return err == nil && !cid.IsNamed()
+}
+
 // CanonicalDialRecordCandidate checks one dial-record candidate and returns
 // the text to store: a URL in canonical form (transport.ParseWebSocketTarget,
 // which names the rule a refused URL broke), anything else as given once

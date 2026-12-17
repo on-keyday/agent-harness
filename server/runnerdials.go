@@ -26,6 +26,10 @@ type RunnerDialRecord struct {
 	Label      string
 	AddedAt    time.Time
 	AddedBy    string // "operator" or "task:<32 hex>"
+	// ViaRecord, when not 0, is the record whose runner relays for this one: the loop
+	// reaches its candidates through the runner connected through that record instead of
+	// dialing them itself (docs/superpowers/specs/2026-12-17-dial-record-via-record-design.md).
+	ViaRecord uint32
 }
 
 type runnerDialJSON struct {
@@ -35,6 +39,7 @@ type runnerDialJSON struct {
 	Label      string    `json:"label"`
 	AddedAt    time.Time `json:"added_at"`
 	AddedBy    string    `json:"added_by"`
+	ViaRecord  uint32    `json:"via_record,omitempty"`
 }
 
 var ErrDialNotFound = errors.New("no dial record has that id")
@@ -75,7 +80,7 @@ func LoadRunnerDialStore(path string) (*RunnerDialStore, error) {
 			return nil, fmt.Errorf("runner dials %s: a record has id 0", path)
 		}
 		st.recs[r.ID] = RunnerDialRecord{ID: r.ID, Candidates: r.Candidates, Key: k,
-			Label: r.Label, AddedAt: r.AddedAt, AddedBy: r.AddedBy}
+			Label: r.Label, AddedAt: r.AddedAt, AddedBy: r.AddedBy, ViaRecord: r.ViaRecord}
 	}
 	return st, nil
 }
@@ -129,7 +134,8 @@ func (st *RunnerDialStore) Remove(id uint32) (RunnerDialRecord, error) {
 }
 
 // RemoveByKey removes every record bound to key (runner unenroll's cascade)
-// and returns them, oldest first.
+// and returns them, oldest first — and, with them, the records that reach their runner
+// through any of them: with the relay record gone those could never connect.
 func (st *RunnerDialStore) RemoveByKey(key ed25519.PublicKey) []RunnerDialRecord {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -138,6 +144,22 @@ func (st *RunnerDialStore) RemoveByKey(key ed25519.PublicKey) []RunnerDialRecord
 		if r.Key.Equal(key) {
 			out = append(out, r)
 			delete(st.recs, id)
+		}
+	}
+	// A record's relay is always a direct record, so one pass finds the dependents, but a
+	// loop costs nothing and does not depend on that policy.
+	for grew := len(out) > 0; grew; {
+		grew = false
+		gone := map[uint32]bool{}
+		for _, r := range out {
+			gone[r.ID] = true
+		}
+		for id, r := range st.recs {
+			if r.ViaRecord != 0 && gone[r.ViaRecord] {
+				out = append(out, r)
+				delete(st.recs, id)
+				grew = true
+			}
 		}
 	}
 	if len(out) > 0 {
@@ -165,11 +187,16 @@ func (st *RunnerDialStore) List() []RunnerDialRecord {
 	return out
 }
 
-// OwnerOfCandidate names the record whose candidates include text exactly.
-func (st *RunnerDialStore) OwnerOfCandidate(text string) (uint32, bool) {
+// OwnerOfCandidate names the record whose candidates include text exactly and that reaches
+// its runner through the same relay record (0 = directly): the same internal address
+// behind two relays, or one dialed directly, is another candidate.
+func (st *RunnerDialStore) OwnerOfCandidate(text string, via uint32) (uint32, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for id, r := range st.recs {
+		if r.ViaRecord != via {
+			continue
+		}
 		for _, c := range r.Candidates {
 			if c == text {
 				return id, true
@@ -177,6 +204,24 @@ func (st *RunnerDialStore) OwnerOfCandidate(text string) (uint32, bool) {
 		}
 	}
 	return 0, false
+}
+
+// DependentsOf lists the records that reach their runner through record id, oldest first.
+func (st *RunnerDialStore) DependentsOf(id uint32) []uint32 {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var recs []RunnerDialRecord
+	for _, r := range st.recs {
+		if r.ViaRecord == id {
+			recs = append(recs, r)
+		}
+	}
+	sortDialRecords(recs)
+	out := make([]uint32, len(recs))
+	for i, r := range recs {
+		out[i] = r.ID
+	}
+	return out
 }
 
 func sortDialRecords(rs []RunnerDialRecord) {
@@ -195,7 +240,7 @@ func (st *RunnerDialStore) saveLocked() error {
 	rows := make([]runnerDialJSON, 0, len(st.recs))
 	for _, r := range st.recs {
 		rows = append(rows, runnerDialJSON{ID: r.ID, Candidates: r.Candidates, Key: hex.EncodeToString(r.Key),
-			Label: r.Label, AddedAt: r.AddedAt, AddedBy: r.AddedBy})
+			Label: r.Label, AddedAt: r.AddedAt, AddedBy: r.AddedBy, ViaRecord: r.ViaRecord})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
 	data, err := json.MarshalIndent(rows, "", "  ")

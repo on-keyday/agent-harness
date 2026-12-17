@@ -33,6 +33,16 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 	if len(r.Label) > dialMaxLabel || len(r.Candidates) == 0 || len(r.Candidates) > dialMaxCandidates {
 		return protocol.RunnerDialStatus_InvalidCandidates, 0
 	}
+	if r.ViaRecord != 0 {
+		// The relay's record must exist and be a direct one (two hops, as a policy).
+		relay, ok := h.RunnerDials.Get(r.ViaRecord)
+		if !ok {
+			return protocol.RunnerDialStatus_ViaRecordNotFound, 0
+		}
+		if relay.ViaRecord != 0 {
+			return protocol.RunnerDialStatus_ViaRecordHasVia, 0
+		}
+	}
 	cands := make([]string, 0, len(r.Candidates))
 	total := 0
 	for _, c := range r.Candidates {
@@ -41,7 +51,13 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 			return protocol.RunnerDialStatus_InvalidCandidates, 0
 		}
 		total += len(text)
-		if h.DialLegs == nil || !h.DialLegs(connauth.CandidateTransport(text)) {
+		if r.ViaRecord != 0 {
+			// Literal addresses only, and not tested against this server's own dial legs:
+			// the relay dials them, and the server cannot know which legs it has.
+			if !connauth.IsLiteralCandidate(text) {
+				return protocol.RunnerDialStatus_ViaRecordInvalidCandidates, 0
+			}
+		} else if h.DialLegs == nil || !h.DialLegs(connauth.CandidateTransport(text)) {
 			return protocol.RunnerDialStatus_InvalidCandidates, 0
 		}
 		cands = append(cands, text)
@@ -57,13 +73,13 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 		return protocol.RunnerDialStatus_KeyNotFound, 0
 	}
 	for _, c := range cands {
-		if _, taken := h.RunnerDials.OwnerOfCandidate(c); taken {
+		if _, taken := h.RunnerDials.OwnerOfCandidate(c, r.ViaRecord); taken {
 			return protocol.RunnerDialStatus_DuplicateCandidate, 0
 		}
 	}
 	by := h.enrolledBy(conn.ConnectionID())
 	rec, err := h.RunnerDials.Add(RunnerDialRecord{Candidates: cands, Key: key.Key,
-		Label: string(r.Label), AddedAt: time.Now().UTC(), AddedBy: by})
+		Label: string(r.Label), AddedAt: time.Now().UTC(), AddedBy: by, ViaRecord: r.ViaRecord})
 	if err != nil {
 		slog.Error("runner dial add: store write failed", "err", err)
 		return protocol.RunnerDialStatus_StoreFailed, 0
@@ -90,6 +106,12 @@ func (h *TaskHandler) handleRunnerDialRemove(conn ConnHandle, requestID uint32, 
 	status := protocol.RunnerDialStatus_Ok
 	if h.RunnerDials == nil {
 		status = protocol.RunnerDialStatus_NotFound
+	} else if deps := h.RunnerDials.DependentsOf(r.Id); len(deps) > 0 {
+		// Removing it would strand them (they could never connect); the operator removes
+		// them first. Not a cascade: removing one record does not silently remove others.
+		slog.Warn("runner dial rm refused: other records reach their runner through it",
+			"record", FormatDialRecordID(r.Id), "dependents", formatDialRecordIDs(deps))
+		status = protocol.RunnerDialStatus_ViaRecordInUse
 	} else if _, err := h.RunnerDials.Remove(r.Id); errors.Is(err, ErrDialNotFound) {
 		status = protocol.RunnerDialStatus_NotFound
 	} else if err != nil {
@@ -122,4 +144,13 @@ func (h *TaskHandler) removeDialsOfKey(rec RunnerKeyRecord) []uint32 {
 		ids = append(ids, d.ID)
 	}
 	return ids
+}
+
+// formatDialRecordIDs shows record ids as `runner dial ls` prints them.
+func formatDialRecordIDs(ids []uint32) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = FormatDialRecordID(id)
+	}
+	return out
 }

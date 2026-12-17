@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -100,10 +101,97 @@ func TestRunnerDialStoreRemove(t *testing.T) {
 func TestRunnerDialStoreOwnerOfCandidate(t *testing.T) {
 	st, _ := LoadRunnerDialStore("")
 	r, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:a:1-*", "udp:a:2-*"}, Key: dialTestKey(1)})
-	if id, ok := st.OwnerOfCandidate("udp:a:2-*"); !ok || id != r.ID {
+	if id, ok := st.OwnerOfCandidate("udp:a:2-*", 0); !ok || id != r.ID {
 		t.Fatalf("owner: %d %v", id, ok)
 	}
-	if _, ok := st.OwnerOfCandidate("udp:a:3-*"); ok {
+	if _, ok := st.OwnerOfCandidate("udp:a:3-*", 0); ok {
 		t.Fatal("no record has that text")
+	}
+}
+
+// The same internal address can sit behind two different relays, so a candidate is owned
+// by (via record, text), not by text alone.
+func TestRunnerDialStoreOwnerOfCandidateKeysOnTheViaRecord(t *testing.T) {
+	st, _ := LoadRunnerDialStore("")
+	relayA, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
+	relayB, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.2:1-*"}, Key: dialTestKey(1)})
+	via, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:7541-*"}, Key: dialTestKey(2), ViaRecord: relayA.ID})
+	if id, ok := st.OwnerOfCandidate("ws:192.0.2.5:7541-*", relayA.ID); !ok || id != via.ID {
+		t.Fatalf("same text, same via: %d %v", id, ok)
+	}
+	if _, ok := st.OwnerOfCandidate("ws:192.0.2.5:7541-*", relayB.ID); ok {
+		t.Fatal("the same text behind another relay is another candidate")
+	}
+	if _, ok := st.OwnerOfCandidate("ws:192.0.2.5:7541-*", 0); ok {
+		t.Fatal("the same text dialled directly is another candidate")
+	}
+}
+
+func TestRunnerDialStoreViaRecordPersistsAndAnOldFileReadsAsNone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runner-dials.json")
+	st, _ := LoadRunnerDialStore(path)
+	relay, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
+	via, err := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:7541-*"}, Key: dialTestKey(2), ViaRecord: relay.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := LoadRunnerDialStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := again.Get(via.ID); got.ViaRecord != relay.ID {
+		t.Fatalf("ViaRecord after reload = %d, want %d", got.ViaRecord, relay.ID)
+	}
+	if got, _ := again.Get(relay.ID); got.ViaRecord != 0 {
+		t.Fatalf("a direct record reloaded with via %d", got.ViaRecord)
+	}
+	raw, _ := os.ReadFile(path)
+	if n := strings.Count(string(raw), "via_record"); n != 1 {
+		t.Fatalf("via_record appears %d times in the file, want once (omitted when 0):\n%s", n, raw)
+	}
+	// A file written before the field existed.
+	old := filepath.Join(t.TempDir(), "old.json")
+	os.WriteFile(old, []byte(`[{"id":7,"candidates":["ws:a:1-*"],"key":"`+strings.Repeat("01", 32)+`","label":"","added_at":"2026-01-01T00:00:00Z","added_by":"operator"}]`), 0o600)
+	st2, err := LoadRunnerDialStore(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st2.Get(7); got.ViaRecord != 0 {
+		t.Fatalf("an old record reads with via %d", got.ViaRecord)
+	}
+}
+
+func TestRunnerDialStoreDependentsOf(t *testing.T) {
+	st, _ := LoadRunnerDialStore("")
+	relay, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
+	a, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: relay.ID})
+	b, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.6:1-*"}, Key: dialTestKey(3), ViaRecord: relay.ID})
+	st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.7:1-*"}, Key: dialTestKey(4)})
+	got := st.DependentsOf(relay.ID)
+	if len(got) != 2 || !((got[0] == a.ID && got[1] == b.ID) || (got[0] == b.ID && got[1] == a.ID)) {
+		t.Fatalf("dependents = %v, want %d and %d", got, a.ID, b.ID)
+	}
+	if len(st.DependentsOf(a.ID)) != 0 {
+		t.Fatal("a via record has no dependents")
+	}
+}
+
+// Unenrolling the relay record's key removes the records that reach their runner through it:
+// with the relay record gone they could never connect.
+func TestRunnerDialStoreRemoveByKeyCascadesToDependents(t *testing.T) {
+	st, _ := LoadRunnerDialStore("")
+	relay, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
+	dep, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: relay.ID})
+	keep, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.9:1-*"}, Key: dialTestKey(3)})
+	removed := st.RemoveByKey(dialTestKey(1))
+	ids := map[uint32]bool{}
+	for _, r := range removed {
+		ids[r.ID] = true
+	}
+	if len(ids) != 2 || !ids[relay.ID] || !ids[dep.ID] {
+		t.Fatalf("removed %v, want the relay %d and its dependent %d", ids, relay.ID, dep.ID)
+	}
+	if l := st.List(); len(l) != 1 || l[0].ID != keep.ID {
+		t.Fatalf("left %+v", l)
 	}
 }
