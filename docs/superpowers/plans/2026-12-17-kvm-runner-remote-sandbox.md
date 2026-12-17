@@ -54,7 +54,7 @@
 
 **Interfaces:**
 - Produces (module level):
-  - `PRIVATE_V4 = ["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","169.254.0.0/16"]`, `PRIVATE_V6 = ["fc00::/7","fe80::/10"]`
+  - `PRIVATE_V4 = ["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","169.254.0.0/16"]`, `PRIVATE_V6 = ["fc00::/7","fe80::/10"]` <!-- local-identifier-ok: RFC 1918 -->
   - `parse_lan_allow(value: str) -> list[str]` — comma-separated; each item must satisfy `ipaddress.ip_network(item, strict=False)`; blank items dropped; anything else `die()`s.
   - `lan_block_ruleset(gateway: str, resolvers: list[str], allow: list[str]) -> str` — the §5 nft text. `resolvers` holds only addresses the caller found in the guest; the function emits a `udp dport 53`/`tcp dport 53` accept for each one that falls in a dropped range (v4 or v6) and nothing for the rest. Order: `oif lo accept`, `ct state established,related accept`, DHCP to `gateway`, resolver accepts, allow accepts, then the drops.
   - `apply_block_lan(args) -> None` — reads gateway and resolvers in the guest through `admin_sh(capture=True)`, builds the text, writes `/etc/nftables.conf` via `sudo tee`, runs `sudo nft -c -f` before `sudo systemctl enable --now nftables`; `die()`s (non-zero) when `sudo -n true` fails.

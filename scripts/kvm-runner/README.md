@@ -244,7 +244,7 @@ It installs `nftables` in the guest and writes `/etc/nftables.conf` right after
 the first boot (the gateway and resolvers it names are known only inside the
 running guest), enabled as the distribution's own service so it survives reboots.
 Replies to connections that came in (the ssh forward, a server that dials the
-runner) pass; new connections to `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+runner) pass; new connections to `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, <!-- local-identifier-ok: RFC 1918 -->  
 `100.64.0.0/10`, `169.254.0.0/16` and IPv6 `fc00::/7`, `fe80::/10` are dropped.
 DHCP to the gateway and DNS to a resolver that sits in one of those ranges are let
 through, and nothing else to them. The original file is kept as

@@ -130,7 +130,7 @@ runs in it. The rules:
   dropped like any other private address;
 - accept each `--lan-allow ADDR[,ADDR…]` (an address or CIDR, e.g. the harness
   server a dialing-out runner must reach);
-- drop new connections to `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+- drop new connections to `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, <!-- local-identifier-ok: RFC 1918 -->  
   `100.64.0.0/10`, `169.254.0.0/16`, and IPv6 `fc00::/7`, `fe80::/10`.
 
 On an existing guest, `up --block-lan` applies the same rules through the admin

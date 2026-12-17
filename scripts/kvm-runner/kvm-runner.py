@@ -678,7 +678,7 @@ def cmd_sandbox(args) -> int:
 # What a guest on the host's network (passt shares the host's own address) must
 # not open NEW connections to: the host's LAN and every other private or shared
 # range, a VPN's peers included. Replies to connections that came in stay open.
-PRIVATE_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+PRIVATE_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",  # local-identifier-ok: the RFC 1918 ranges
               "100.64.0.0/10", "169.254.0.0/16"]
 PRIVATE_V6 = ["fc00::/7", "fe80::/10"]
 _PRIVATE_NETS = [ipaddress.ip_network(n) for n in PRIVATE_V4 + PRIVATE_V6]
