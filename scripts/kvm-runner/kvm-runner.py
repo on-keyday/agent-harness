@@ -68,6 +68,7 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -463,6 +464,180 @@ def cmd_on(args, argv: list[str]) -> int:
         send_files(args.on, todo)
     print(f"shipped {len(todo)} of {len(files)} file(s) to {args.on}:{SHIP_DIR}", flush=True)
     return subprocess.run([*on_ssh_argv(args, args.cmd), remote_shell(args, argv)]).returncode
+
+
+# ------------------------------------------------------------------- sandbox
+
+# `sandbox` makes a guest able to run the podman sandbox (scripts/sandbox/): the
+# packages, the kit, the image and the agent binary the wrapper bind-mounts. It
+# creates no agent login and copies none; an agent in the sandbox gets its
+# credential some other way (docs/superpowers/specs/2026-12-17-kvm-runner-remote-sandbox-design.md, 8).
+GUEST_KIT = f"{GUEST_HOME}/harness"
+SANDBOX_IMAGE = "harness-agent-sandbox:latest"
+ELF_MACHINE = {0x3E: "x86_64", 0xB7: "aarch64"}
+
+
+def _is_elf(path: Path) -> bool:
+    with open(path, "rb") as f:
+        return f.read(4) == b"\x7fELF"
+
+
+def elf_machine(path: Path) -> str:
+    """The machine type (`uname -m` spelling) in an ELF header, read from its first 20
+    bytes: the binaries shipped here run on the guest, so they have to match it."""
+    with open(path, "rb") as f:
+        head = f.read(20)
+    if len(head) < 20 or head[:4] != b"\x7fELF":
+        die(f"{path} is not an ELF binary")
+    (m,) = struct.unpack_from("<H" if head[5] == 1 else ">H", head, 18)
+    return ELF_MACHINE.get(m, f"machine-{m:#x}")
+
+
+def _kvmr(text: str, key: str) -> str:
+    """`KVMR|KEY=value` from a guest's output, whose other lines (ssh's own warnings)
+    are ignored."""
+    for line in (text or "").splitlines():
+        if line.startswith(f"KVMR|{key}="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
+_SANDBOX_PROBE = ('echo "KVMR|ARCH=$(uname -m)"\n'
+                  'echo "KVMR|PACMAN=$(command -v pacman >/dev/null && echo yes || echo no)"\n')
+
+
+def sandbox_precheck(args, binaries: list[Path]) -> None:
+    """Refuse, before the guest is touched, a guest the shipped binaries cannot run on
+    or that this script cannot install packages in. No cross-build, and `pacman` only
+    (the script's default image): both are refusals with a reason, not silent failures."""
+    p = guest_sh(args, _SANDBOX_PROBE, capture=True, check=False)
+    arch, pacman = _kvmr(p.stdout, "ARCH"), _kvmr(p.stdout, "PACMAN")
+    if not arch:
+        die("could not read the guest's machine type over ssh")
+    for b in binaries:
+        if b.is_file() and _is_elf(b) and elf_machine(b) != arch:
+            die(f"{b} is {elf_machine(b)} and the guest is {arch}; build for the guest "
+                f"(there is no cross-build here)")
+    if pacman != "yes":
+        die("the guest has no pacman; `sandbox` installs packages with pacman only "
+            "(the default image's package manager)")
+
+
+def sandbox_install_script() -> str:
+    """Admin script: podman and catatonit, and a subordinate id range for the agent's
+    user (rootless podman cannot map ids without one)."""
+    return f"""set -e
+if pacman -Q podman catatonit >/dev/null 2>&1; then
+  echo "install: skipped (podman and catatonit are already installed)"
+else
+  sudo pacman -S --needed --noconfirm podman catatonit
+  echo "install: done (podman, catatonit)"
+fi
+for f in /etc/subuid /etc/subgid; do
+  grep -q '^{GUEST_USER}:' "$f" || {{
+    sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 {GUEST_USER}
+    echo "install: gave {GUEST_USER} a subordinate id range"
+    break
+  }}
+done
+"""
+
+
+def sandbox_build_script() -> str:
+    """Agent-user script: build the image from the shipped kit and the prebuilt proxy
+    (the guest has no Go toolchain). The image carries a label with the hash of what it
+    was built from, so a second run on an unchanged kit builds nothing."""
+    return f"""set -e
+cd {GUEST_KIT}
+chmod +x bin/* scripts/sandbox/*.sh
+want=$(cat bin/sandbox-connect-proxy scripts/sandbox/Containerfile scripts/sandbox/*.sh | sha256sum | cut -d' ' -f1)
+have=$(podman image inspect {SANDBOX_IMAGE} --format '{{{{index .Labels "harness.kit-sha256"}}}}' 2>/dev/null || true)
+if [ "$want" = "$have" ]; then echo "build: skipped (the image was built from this kit)"; exit 0; fi
+if ! HARNESS_SANDBOX_PROXY_BIN="$PWD/bin/sandbox-connect-proxy" scripts/sandbox/build.sh \
+     --label "harness.kit-sha256=$want" > /tmp/sandbox-build.log 2>&1; then
+  tail -20 /tmp/sandbox-build.log
+  echo "build: FAILED"
+  exit 1
+fi
+echo "build: done ({SANDBOX_IMAGE})"
+"""
+
+
+def sandbox_smoke_script() -> str:
+    """Agent-user script: a bash task in the sandbox must run as a non-root user, write
+    its worktree, and be refused a public name (the allow-list is empty by default)."""
+    return f"""set -u
+d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; cd "$d"
+git init -q && git -c user.email=smoke@example.invalid -c user.name=smoke commit -q --allow-empty -m init
+out=$({GUEST_KIT}/scripts/sandbox/bash-in-podman.sh --omit-harness-cli -c 'id -u; touch smoke-file && echo wrote; curl -sS -m5 -o /dev/null -w "net=%{{http_code}}\\n" https://example.com 2>&1 | tail -1' 2>&1)
+echo "$out" | sed 's/^/  smoke: /'
+uid=$(echo "$out" | grep -E '^[0-9]+$' | head -1)
+ok=1
+[ -n "$uid" ] && [ "$uid" != 0 ] || {{ echo "smoke: FAILED - the task did not run as a non-root user"; ok=0; }}
+echo "$out" | grep -qx wrote || {{ echo "smoke: FAILED - the task could not write its worktree"; ok=0; }}
+echo "$out" | grep -q 'net=000' || {{ echo "smoke: FAILED - a public name was reachable (the allow-list should be empty)"; ok=0; }}
+[ "$ok" = 1 ] && echo "smoke: passed" || exit 1
+"""
+
+
+def guest_sums(args, dest: str, rels: list[str]) -> dict[str, str]:
+    """sha256 of files already under `dest` in the guest, by path relative to it."""
+    quoted = " ".join(shlex.quote(r) for r in rels)
+    p = guest_sh(args, f"cd {dest} 2>/dev/null && sha256sum -- {quoted} 2>/dev/null || true",
+                 capture=True, check=False)
+    sums = {}
+    for line in (p.stdout or "").splitlines():
+        m = re.match(r"^([0-9a-f]{64})  (.+)$", line)
+        if m:
+            sums[m.group(2)] = m.group(1)
+    return sums
+
+
+def guest_tar(args, dest: str, todo: list[tuple[Path, str]]) -> None:
+    """Send files into `dest` in the guest as one tar stream, symlinks kept as links
+    (the wrapper picks its agent from the name it was invoked by)."""
+    sys.stdout.flush()
+    proc = subprocess.Popen([*ssh_argv(args), f"mkdir -p {dest} && tar -xf - -C {dest}"],
+                            stdin=subprocess.PIPE)
+    with tarfile.open(fileobj=proc.stdin, mode="w|") as tf:
+        for p, rel in todo:
+            tf.add(str(p), arcname=rel, recursive=False)
+    proc.stdin.close()
+    if proc.wait() != 0:
+        die(f"could not send files to {args.name}:{dest}")
+
+
+def _sync(args, label: str, dest: str, files: list[tuple[Path, str]]) -> None:
+    todo = plan_transfer(files, guest_sums(args, dest, [rel for _, rel in files]))
+    if todo:
+        guest_tar(args, dest, todo)
+        print(f"{label}: sent {len(todo)} of {len(files)} file(s) to {dest}")
+    else:
+        print(f"{label}: skipped (all {len(files)} file(s) are already in {dest})")
+
+
+def cmd_sandbox(args) -> int:
+    if domain_state(args.name) != "running":
+        die(f"domain {args.name} is not running (try `up`)")
+    files = ship_files(args, "sandbox")
+    kit = [(p, rel) for p, rel in files
+           if rel.startswith(("bin/", "scripts/sandbox/"))
+           or rel in ("scripts/harness_dirs.sh", "scripts/agent_presets.py")]
+    agents = [(p, rel.split("/", 1)[1]) for p, rel in files if rel.startswith("agents/")]
+    sandbox_precheck(args, [p for p, rel in files if rel.startswith(("bin/", "agents/"))])
+
+    if admin_sh(args, sandbox_install_script(), check=False).returncode != 0:
+        die("installing podman in the guest failed")
+    _sync(args, "kit", GUEST_KIT, kit)
+    if agents:
+        _sync(args, "agent", GUEST_BIN, agents)
+    else:
+        print("agent: skipped (no bridged agent named: nothing to copy; no login is created)")
+    if guest_sh(args, sandbox_build_script(), check=False).returncode != 0:
+        die("building the sandbox image in the guest failed")
+    if guest_sh(args, sandbox_smoke_script(), check=False).returncode != 0:
+        die("the sandbox smoke run failed")
+    return 0
 
 
 # ------------------------------------------------------------ LAN isolation
@@ -1607,6 +1782,11 @@ def main() -> int:
     pv.add_argument("--token-file", default="~/.config/harness/sandbox-claude-token",
                     help="the token --auth token installs")
 
+    sb = sub.add_parser("sandbox", help="make the guest able to run the podman sandbox "
+                                        "(packages, kit, image, agent binary; no login)")
+    sb.add_argument("--agent-bin", default="",
+                    help="path to the default agent's binary (default: from PATH)")
+
     rn = sub.add_parser("runner", help="start/stop the agent-runner in the guest")
     rnsub = rn.add_subparsers(dest="rcmd", required=True)
     rup = rnsub.add_parser("up")
@@ -1650,6 +1830,8 @@ def main() -> int:
         return cmd_up(args)
     if args.cmd == "provision":
         return cmd_provision(args)
+    if args.cmd == "sandbox":
+        return cmd_sandbox(args)
     if args.cmd == "runner":
         return cmd_runner_up(args) if args.rcmd == "up" else cmd_runner_down(args)
     if args.cmd == "status":

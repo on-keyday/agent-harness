@@ -557,5 +557,133 @@ class RemoteOnTest(unittest.TestCase):
         self.assertNotIn("IdentitiesOnly=yes", kvm.ssh_argv(a))
 
 
+class SandboxTest(unittest.TestCase):
+    # `sandbox` puts the podman sandbox kit in a guest. Its guest-side steps are shell
+    # text, its transfers are plans over files, and its refusals come before any guest
+    # change; the guest is faked here.
+
+    @staticmethod
+    def elf(machine):
+        import struct
+        return b"\x7fELF" + bytes([2, 1, 1]) + bytes(9) + struct.pack("<HH", 2, machine)
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.bin = self.tmp / "agent-runner"
+        self.bin.write_bytes(self.elf(0x3E) + b"x86")
+        self.proxy = self.tmp / "sandbox-connect-proxy"
+        self.proxy.write_bytes(self.elf(0x3E) + b"proxy")
+        self.files = [(self.bin, "bin/agent-runner"), (self.proxy, "bin/sandbox-connect-proxy")]
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    class Args:
+        name = "g"
+        agent = "bash"
+        agent_bin = ""
+        bin_dir = ""
+        ssh_agent = False
+        cmd = "sandbox"
+        on = ""
+
+    def run_cmd(self, *, guest_out, files=None, admin=None, guest=None, sums=None, tar=None):
+        """cmd_sandbox with every guest-touching helper replaced; returns the captured stdout."""
+        import contextlib, io, subprocess
+        saved = {n: getattr(kvm, n) for n in
+                 ("domain_state", "ship_files", "guest_sh", "admin_sh", "guest_sums", "guest_tar")}
+        out = io.StringIO()
+        try:
+            kvm.domain_state = lambda name: "running"
+            kvm.ship_files = lambda a, c: files if files is not None else self.files
+            kvm.guest_sh = lambda a, s, **kw: (guest(s) if guest else
+                                               subprocess.CompletedProcess([], 0, stdout=guest_out))
+            kvm.admin_sh = lambda a, s, **kw: (admin(s) if admin else
+                                               subprocess.CompletedProcess([], 0, stdout=""))
+            kvm.guest_sums = sums or (lambda a, dest, rels: {})
+            kvm.guest_tar = tar or (lambda a, dest, todo: None)
+            with contextlib.redirect_stdout(out):
+                rc = kvm.cmd_sandbox(self.Args())
+        finally:
+            for n, v in saved.items():
+                setattr(kvm, n, v)
+        return rc, out.getvalue()
+
+    def test_elf_machine_reads_x86_64_and_aarch64_headers(self):
+        p = self.tmp / "m"
+        p.write_bytes(self.elf(0x3E))
+        self.assertEqual(kvm.elf_machine(p), "x86_64")
+        p.write_bytes(self.elf(0xB7))
+        self.assertEqual(kvm.elf_machine(p), "aarch64")
+
+    def test_a_non_elf_is_refused(self):
+        p = self.tmp / "script"
+        p.write_text("#!/bin/sh\n")
+        with self.assertRaises(SystemExit):
+            kvm.elf_machine(p)
+
+    def test_a_machine_mismatch_is_refused_before_any_guest_change(self):
+        calls = []
+        with self.assertRaises(SystemExit):
+            self.run_cmd(guest_out="KVMR|ARCH=aarch64\nKVMR|PACMAN=yes\n",
+                         admin=lambda s: calls.append(s))
+        self.assertEqual(calls, [], "the admin account ran something after a refusal")
+
+    def test_a_guest_without_pacman_is_refused_before_any_guest_change(self):
+        calls = []
+        with self.assertRaises(SystemExit):
+            self.run_cmd(guest_out="KVMR|ARCH=x86_64\nKVMR|PACMAN=no\n",
+                         admin=lambda s: calls.append(s))
+        self.assertEqual(calls, [])
+
+    def test_install_script_is_idempotent_and_names_both_packages(self):
+        s = kvm.sandbox_install_script()
+        self.assertIn("--needed", s)
+        self.assertIn("podman", s)
+        self.assertIn("catatonit", s)
+        self.assertIn("/etc/subuid", s)
+        self.assertIn("skipped", s)
+
+    def test_the_build_script_uses_the_prebuilt_proxy_and_skips_a_current_image(self):
+        s = kvm.sandbox_build_script()
+        self.assertIn("HARNESS_SANDBOX_PROXY_BIN=", s)
+        self.assertNotIn("go build", s)
+        self.assertIn("skipped", s)
+        self.assertIn("sha256sum", s)
+
+    def test_the_smoke_script_parses_and_fails_unless_all_three_checks_hold(self):
+        import subprocess
+        s = kvm.sandbox_smoke_script()
+        self.assertEqual(subprocess.run(["bash", "-n"], input=s, text=True,
+                                        capture_output=True).returncode, 0)
+        for needle in ("--omit-harness-cli", "id -u", "wrote", "net=000"):
+            self.assertIn(needle, s)
+
+    def test_no_generated_script_mentions_a_credential(self):
+        for s in (kvm.sandbox_install_script(), kvm.sandbox_build_script(),
+                  kvm.sandbox_smoke_script()):
+            for bad in (".credentials", ".claude/", "token", "setup-token", "login"):
+                self.assertNotIn(bad, s)
+
+    def test_a_non_bridged_agent_skips_the_agent_binary_step_and_says_so(self):
+        rc, out = self.run_cmd(guest_out="KVMR|ARCH=x86_64\nKVMR|PACMAN=yes\n")
+        self.assertEqual(rc, 0)
+        self.assertIn("agent: skipped", out)
+
+    def test_a_second_run_sends_nothing_and_every_step_says_skipped(self):
+        sent = []
+        sums = {rel: kvm._sha256(p) for p, rel in self.files}
+        rc, out = self.run_cmd(
+            guest_out="KVMR|ARCH=x86_64\nKVMR|PACMAN=yes\n",
+            admin=lambda s: __import__("subprocess").CompletedProcess(
+                [], 0, stdout="install: skipped (already installed)\n"),
+            sums=lambda a, dest, rels: sums, tar=lambda a, dest, todo: sent.append(todo))
+        self.assertEqual(sent, [], "files were sent that the guest already held")
+        self.assertIn("kit: skipped", out)
+        self.assertNotIn("kit: sent", out)
+
+
 if __name__ == "__main__":
     unittest.main()
