@@ -206,6 +206,19 @@ func (st *RunnerDialStore) OwnerOfCandidate(text string, via uint32) (uint32, bo
 	return 0, false
 }
 
+// ViaDepth is how many relay records record id reaches its runner through: 0 for a direct
+// record (or an unknown id), 1 for one through a direct record, and so on. A chain cannot
+// loop: a record's relay has to exist when it is added and cannot be changed after.
+func (st *RunnerDialStore) ViaDepth(id uint32) int {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	depth := 0
+	for r, ok := st.recs[id]; ok && r.ViaRecord != 0 && depth <= len(st.recs); r, ok = st.recs[r.ViaRecord] {
+		depth++
+	}
+	return depth
+}
+
 // DependentsOf lists the records that reach their runner through record id, oldest first.
 func (st *RunnerDialStore) DependentsOf(id uint32) []uint32 {
 	st.mu.Lock()

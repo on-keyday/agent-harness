@@ -59,7 +59,15 @@ func (h *TaskHandler) handleRunnerKick(conn ConnHandle, requestID uint32, p gate
 	user := protocol.RunnerKeyUser{Id: e.Identity}
 	user.SetHostname([]byte(e.Hostname))
 	body.Runner = user
-	body.SetTasks(activeTaskIDs(e))
+	// The runners relayed through this one end with its connection, and their tasks with
+	// them: they are this kick's tasks too, and need --force like its own.
+	tasks := activeTaskIDs(e)
+	for _, x := range h.reachableRunners(reach) { // through the read accessor, as the match above
+		if x.Via != nil && x.Via.Identity == e.Identity {
+			tasks = append(tasks, activeTaskIDs(x)...)
+		}
+	}
+	body.SetTasks(tasks)
 
 	// D14: a runner with live tasks needs --force, and the answer names them.
 	if len(body.Tasks) > 0 && !r.Force() {
@@ -72,10 +80,7 @@ func (h *TaskHandler) handleRunnerKick(conn ConnHandle, requestID uint32, p gate
 	var removed []uint32
 	if h.Dials != nil && h.RunnerDials != nil {
 		for _, id := range h.Dials.RecordsPointingAt(e) {
-			if _, err := h.RunnerDials.Remove(id); err == nil {
-				removed = append(removed, id)
-			}
-			h.Dials.Stop(id)
+			removed = append(removed, h.removeDialWithDependents(id)...)
 		}
 	}
 	body.SetRemovedDials(removed)
@@ -129,4 +134,20 @@ func activeTaskIDs(e RunnerEntry) []protocol.TaskID {
 		}
 	}
 	return out
+}
+
+// removeDialWithDependents removes record id and, after it, every record that reaches its
+// runner through it (and theirs, if a deeper chain is ever allowed): a kick removes the
+// records that would bring a runner back, and the ones behind it could not come back without
+// it. The ids removed are returned, id first, for the operator to see.
+func (h *TaskHandler) removeDialWithDependents(id uint32) []uint32 {
+	var removed []uint32
+	for _, dep := range h.RunnerDials.DependentsOf(id) {
+		removed = append(removed, h.removeDialWithDependents(dep)...)
+	}
+	if _, err := h.RunnerDials.Remove(id); err == nil {
+		removed = append(removed, id)
+	}
+	h.Dials.Stop(id)
+	return removed
 }

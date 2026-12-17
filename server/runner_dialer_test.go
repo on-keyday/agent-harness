@@ -149,8 +149,14 @@ func (n *fakeNet) dialVia(_ context.Context, target objproto.ConnectionID, via p
 		key = n.key
 	}
 	if o.ExpectKey != nil && !o.ExpectKey.Equal(key) {
-		go o.OnRefused("key mismatch: the runner signs with another key")
-		go o.OnClosed()
+		// In that order and apart, as the server does it: the refusal is reported while the
+		// handler still has the connection, its close only once the handler has returned. Two
+		// goroutines at once would let the loop's select take either first.
+		go func() {
+			o.OnRefused("key mismatch: the runner signs with another key")
+			time.Sleep(20 * time.Millisecond)
+			o.OnClosed()
+		}()
 		return nil
 	}
 	id := identity(target)

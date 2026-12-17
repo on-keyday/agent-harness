@@ -394,3 +394,29 @@ func TestUnenrollOfTheRelaysKeyRemovesItsDependentsAndListsThem(t *testing.T) {
 		t.Fatal("the dependent's loop still runs")
 	}
 }
+
+// How deep a chain of relay records may go is one number, not a shape the code assumes: the
+// relay mechanism itself walks any number of hops, and the limit is policy
+// (docs/superpowers/specs/2026-12-17-dial-record-via-record-design.md, decision 3).
+func TestTheDepthOfARelayChainIsOneNumber(t *testing.T) {
+	f := newDialVerbFixture(t)
+	op := keyVerbConn(f.h)
+	k, _, _ := ed25519.GenerateKey(nil)
+	f.enroll(t, op, k, "")
+	hexk := hex.EncodeToString(k)
+	_, a := dialAdd(t, f, op, hexk, "a", "ws:127.0.0.1:9000-*")
+	_, b := dialAddVia(t, f, op, hexk, "b", a, "ws:192.0.2.5:7541-*")
+	if st, _ := dialAddVia(t, f, op, hexk, "c", b, "ws:192.0.2.6:7541-*"); st != protocol.RunnerDialStatus_ViaRecordHasVia {
+		t.Fatalf("a record through a relayed record at depth limit %d: %v, want via_record_has_via", maxViaDepth, st)
+	}
+	old := maxViaDepth
+	maxViaDepth = 2
+	defer func() { maxViaDepth = old }()
+	st, c := dialAddVia(t, f, op, hexk, "c", b, "ws:192.0.2.6:7541-*")
+	if st != protocol.RunnerDialStatus_Ok {
+		t.Fatalf("with the limit raised to 2: %v, want ok", st)
+	}
+	if st, _ := dialAddVia(t, f, op, hexk, "d", c, "ws:192.0.2.7:7541-*"); st != protocol.RunnerDialStatus_ViaRecordHasVia {
+		t.Fatalf("a third level with the limit at 2: %v, want via_record_has_via", st)
+	}
+}

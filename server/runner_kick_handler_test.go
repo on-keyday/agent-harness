@@ -227,6 +227,108 @@ func TestKickRemovesRecordByAddressAfterRunnerRestart(t *testing.T) {
 	}
 }
 
+// A relay runner and the runner behind it, on one key (one key serves every slot of a user on a
+// machine, so this is the case that cannot be told apart by the key).
+func (f *kickFixture) relayAndGuest(t *testing.T, guestTasks ...string) (relay, guest RunnerDialRecord) {
+	t.Helper()
+	relayAddr := pcid(t, "ws:127.0.0.1:9620-1")
+	f.n.viaKey = f.key
+	f.n.identity = func(cid objproto.ConnectionID) protocol.RunnerID {
+		if sameAddr(cid, relayAddr) {
+			return runnerIDOf("relay-runner")
+		}
+		return runnerIDOf("guest-runner")
+	}
+	relay = f.add(t, "ws:127.0.0.1:9620-*")
+	eventually(t, "the relay connects", func() bool { return dialRow(f.n.m, relay.ID).DialState == protocol.RunnerDialState_Connected })
+	if len(guestTasks) > 0 {
+		// A relayed runner already registered with work on it: the record adopts it.
+		re, _ := f.n.reg.GetByIdentity(runnerIDOf("relay-runner"))
+		slot := objproto.NewConnectionID(re.ID.Transport, re.ID.Addr, 55)
+		active := map[string]struct{}{}
+		for _, task := range guestTasks {
+			active[task] = struct{}{}
+		}
+		if _, err := f.n.reg.Add(&RunnerEntry{ID: slot, Identity: runnerIDOf("guest-runner"), Hostname: "h-guest", Key: f.key,
+			Conn: &fakeConn{id: slot}, ActiveTasks: active, MaxTasks: 4, Via: &re, ViaDialAddr: pcid(t, "ws:192.0.2.5:7541-9")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec, err := f.store.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:7541-*"}, Key: f.key, ViaRecord: relay.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.n.m.Add(rec)
+	eventually(t, "the guest connects", func() bool { return dialRow(f.n.m, rec.ID).DialState == protocol.RunnerDialState_Connected })
+	return relay, rec
+}
+
+func removedSet(body *protocol.RunnerKickBody) map[uint32]bool {
+	got := map[uint32]bool{}
+	if body != nil {
+		for _, id := range body.RemovedDials {
+			got[id] = true
+		}
+	}
+	return got
+}
+
+// Kicking a runner removes the records that would bring it back (D9). The records that reach
+// THEIR runners through it go with it: with the relay gone they could never connect, and
+// the operator is told which.
+func TestKickingARelayRunnerTakesItsRelayedRecordsAlong(t *testing.T) {
+	f := newKickFixture(t)
+	relay, guest := f.relayAndGuest(t)
+	st, body := f.kick(t, keyVerbConn(f.h), runnerIDOf("relay-runner").Hex(), false)
+	if st == protocol.RunnerKickStatus_NotFound || st == protocol.RunnerKickStatus_InUse {
+		t.Fatalf("kick: %v", st)
+	}
+	got := removedSet(body)
+	if len(got) != 2 || !got[relay.ID] || !got[guest.ID] {
+		t.Fatalf("removed_dials = %v, want the relay record %d and the guest's %d", body.RemovedDials, relay.ID, guest.ID)
+	}
+	if _, ok := f.store.Get(guest.ID); ok || f.n.m.running(guest.ID) {
+		t.Fatal("the guest's record survived its relay's kick")
+	}
+}
+
+// The relay's connection ending ends every connection through it, and their tasks with them:
+// they count as the kick's tasks and need --force.
+func TestKickingARelayRunnerCountsTheTasksOfTheRunnersBehindIt(t *testing.T) {
+	f := newKickFixture(t)
+	relay, guest := f.relayAndGuest(t, "00112233445566778899aabbccddeeff")
+	conn := keyVerbConn(f.h)
+	st, body := f.kick(t, conn, runnerIDOf("relay-runner").Hex(), false)
+	if st != protocol.RunnerKickStatus_InUse || body == nil || len(body.Tasks) != 1 {
+		t.Fatalf("without force: %v %+v, want in_use naming the guest's task", st, body)
+	}
+	if _, ok := f.store.Get(relay.ID); !ok {
+		t.Fatal("a refused kick removed the relay's record")
+	}
+	if _, ok := f.store.Get(guest.ID); !ok {
+		t.Fatal("a refused kick removed the guest's record")
+	}
+	// A new connection: the helper reads the LAST answer on one, which would be the refusal.
+	_, body = f.kick(t, keyVerbConn(f.h), runnerIDOf("relay-runner").Hex(), true)
+	if got := removedSet(body); len(got) != 2 || !got[relay.ID] || !got[guest.ID] {
+		t.Fatalf("with force removed_dials = %v, want both records", body.RemovedDials)
+	}
+}
+
+// And the other way: kicking the runner BEHIND a relay removes its own record and not the
+// relay's, though they share a key and the relay's address is the relayed entry's.
+func TestKickingTheRunnerBehindARelayLeavesTheRelaysRecord(t *testing.T) {
+	f := newKickFixture(t)
+	relay, guest := f.relayAndGuest(t)
+	_, body := f.kick(t, keyVerbConn(f.h), runnerIDOf("guest-runner").Hex(), false)
+	if got := removedSet(body); len(got) != 1 || !got[guest.ID] {
+		t.Fatalf("removed_dials = %v, want only the guest's record %d", body.RemovedDials, guest.ID)
+	}
+	if _, ok := f.store.Get(relay.ID); !ok || !f.n.m.running(relay.ID) {
+		t.Fatal("the relay's record was removed by kicking its guest")
+	}
+}
+
 var errTestRefused = errorString("refused")
 
 type errorString string

@@ -14,6 +14,13 @@ import (
 // runner dial add / ls / rm — gated on runner_admin by authority.CentralCap
 // (docs/superpowers/specs/2026-11-04-persistent-reverse-dial-and-runner-kick-design.md).
 
+// maxViaDepth is how many relay records a chain may go through: 1 = a record may name a
+// direct record as its relay and no more (the runner of a relayed record is not itself a
+// relay). The relay mechanism walks any number of hops; this is policy, one number, so
+// widening it is that number plus what the issue "via-record-depth" lists (a lock per hop,
+// tests and a live check at depth), not a rewrite. A var so a test can show it governs.
+var maxViaDepth = 1
+
 const (
 	dialMaxCandidates     = 8
 	dialMaxCandidateBytes = 512
@@ -35,12 +42,11 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 		return protocol.RunnerDialStatus_InvalidCandidates, 0
 	}
 	if r.ViaRecord != 0 {
-		// The relay's record must exist and be a direct one (two hops, as a policy).
-		relay, ok := h.RunnerDials.Get(r.ViaRecord)
-		if !ok {
+		// The relay's record must exist, and a chain may not pass maxViaDepth.
+		if _, ok := h.RunnerDials.Get(r.ViaRecord); !ok {
 			return protocol.RunnerDialStatus_ViaRecordNotFound, 0
 		}
-		if relay.ViaRecord != 0 {
+		if h.RunnerDials.ViaDepth(r.ViaRecord)+1 > maxViaDepth {
 			return protocol.RunnerDialStatus_ViaRecordHasVia, 0
 		}
 	}

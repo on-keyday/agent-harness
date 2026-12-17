@@ -123,7 +123,12 @@ relay does; a relayed registration that skips the record's key.
    listing them. `runner unenroll` removes the records bound to the key as today **and, in
    cascade, the records that name any of them as their via**, and lists them: with the relay
    record gone they could never connect. (An orphan that waits for ever was considered and not
-   taken.)
+   taken.) **`runner kick` of a relay runner takes the dependents along too** (decided by the
+   operator): it removes the records that would bring the runner back as before, and with them,
+   in cascade, the records that reach their runners through those; they are all listed in
+   `removed_dials`. The runners relayed through the kicked one end with its connection, so
+   their live tasks count as the kick's own and need `--force` (D14). `rm` of one record stays
+   refused while others depend on it: it removes one record and nothing else.
 8. **Display.** `link=dial:<record>` stays what a record's runner reads. A relayed one
    also shows its via: the clients' rule that `link_via` is shown only when `Link == Via` is
    relaxed to "when set", and `Registry.SetLink` is made to rewrite `LinkVia` with the rest
@@ -183,8 +188,8 @@ reports "waiting"; the mutex's key.
 |---|---|---|
 | 1 | A record may name another record as its relay (reverses D18) | operator, 2026-12-17 |
 | 2 | Named by record id, not by key | operator, 2026-12-17, after the question of what a key identifies |
-| 3 | Two hops only; the via record must be direct | author, policy |
-| 4 | `rm` of a depended-on record is refused; `unenroll` cascades to dependents | author |
+| 3 | Two hops only (one number, `maxViaDepth`; widening it is tracked in an issue); the via record must be direct | author, policy; deferral by the operator |
+| 4 | `rm` of a depended-on record is refused; `unenroll` and `kick` cascade to dependents | author for `rm`/`unenroll`; operator for `kick` ("take the dependents along") |
 | 5 | Literal `transport:host:port-id` candidates only | author: names would resolve on the server, URLs are refused by the relay path |
 | 6 | Relay setups are serialised per relay in the manager | author: a second request overwrites the first waiter |
 | 7 | Display shows the via whenever set; no new `Link` value | author: avoids a wire change |
