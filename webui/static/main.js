@@ -2283,6 +2283,12 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     form.append(errLine, go);
     rkBody.replaceChildren(form);
   };
+  // rkSelect: a form's select, from [value, text] pairs; the one place the forms build one.
+  const rkSelect = (options) => {
+    const sel = document.createElement("select");
+    for (const [value, text] of options) sel.add(new Option(text, value));
+    return sel;
+  };
   const rkText = (placeholder) => {
     const i = document.createElement("input");
     i.type = "text";
@@ -2309,13 +2315,11 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   };
   const openDialForm = () => {
     const cands = rkText("ws:host:port-*[,…] (transport:host:port-id), tried in order; ws:// and wss:// URLs too");
-    const key = document.createElement("select");
-    for (const k of rkKeys) key.add(new Option(`${k.prefix}${k.label ? ` (${k.label})` : ""}`, k.key));
+    const key = rkSelect(rkKeys.map((k) => [k.key, `${k.prefix}${k.label ? ` (${k.label})` : ""}`]));
     const label = rkText("optional");
     // The relay is chosen from the records that exist (the direct ones), not typed.
-    const relay = document.createElement("select");
-    relay.add(new Option("direct (the server dials it)", ""));
-    for (const c of relayChoices(rkDials)) relay.add(new Option(`through the runner of ${c.label}`, c.value));
+    const relay = rkSelect([["", "direct (the server dials it)"],
+      ...relayChoices(rkDials).map((c) => [c.value, `through the runner of ${c.label}`])]);
     const fields = [["candidates", cands], ["key", key], ["label", label], ["relay", relay]];
     if (!rkKeys.length) fields.splice(1, 1, ["key", credentialNote("schedule-note", "no enrolled key — ＋ Enroll one first")]);
     rkForm("runner dial add", fields,
@@ -2324,9 +2328,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   };
   const openDialOnceForm = () => {
     const cid = rkText("the listening runner's address, e.g. udp:host:7001 (not registered yet, so typed)");
-    const via = document.createElement("select");
-    via.add(new Option("direct (the server dials it)", ""));
-    for (const r of lastRunnerRows || []) via.add(new Option(`via ${runnerRowModel(r).host} (${String(r.id).slice(0, 8)})`, r.id));
+    const via = rkSelect([["", "direct (the server dials it)"],
+      ...(lastRunnerRows || []).map((r) => [r.id, `via ${runnerRowModel(r).host} (${String(r.id).slice(0, 8)})`])]);
     rkForm("server dial-runner", [["runner", cid], ["route", via]],
       () => (cid.value.trim() ? [] : ["the runner's address"]),
       () => window.harness.serverDialRunner(cid.value.trim(), via.value || undefined));
