@@ -86,7 +86,7 @@ worth a second look.
 | D16 | Registrations are stored in `<data-dir>/runner-dials.json`, beside `runner-keys.json` and in the same way (`server/runnerkeys.go`): JSON, written to a temporary file then renamed, mode 0600, and a file that does not parse fails startup. Nothing in a task record refers to a registration, so it does not go in the WAL, and using JSON keeps it off the `.bgn` disk axis | this spec |
 | D17 | `runner dial rm` stops re-dialing and does **not** close a live connection. To disconnect now, use `runner kick`, which also removes the registration (D9) | this spec |
 | D18 | (Second sentence reversed by A11.) `server dial-runner` (one dial) and `--via` stay as they are. A persistent registration through a relay runner is out of scope | this spec |
-| D19 | Kick and dial-registration verbs are reached from the command line on all three surfaces (CLI, TUI cmdline, WebUI command input). No buttons or keybindings: like `runner enroll` and `server dial-runner`, these are administrative verbs run a handful of times (`NoModalSurface` with that reason) | this spec |
+| D19 | (Reversed by A12: they have screens.) Kick and dial-registration verbs are reached from the command line on all three surfaces (CLI, TUI cmdline, WebUI command input). No buttons or keybindings: like `runner enroll` and `server dial-runner`, these are administrative verbs run a handful of times (`NoModalSurface` with that reason) | this spec |
 | D21 | Runner rows show how the runner is connected, as a new `RunnerInfo.link`: `dialed_in` (the runner dialed the server), `dialed_out` (one-shot `server dial-runner`), `dial_record` with the record id, or `via` with the relay runner's identity. Today nothing on any surface says which direction a runner's connection runs: `RunnerInfo` has no such field (`runner/protocol/message.bgn:901-950`), and `RunnerEntry.Via` never leaves the server. The only clue is the port in `cid=`. This field also answers "will kicking this runner remove a record" before the kick | operator (2026-11-04) |
 | D22 | (Threshold and width amended by A4: 129 and 13.) The TUI runner table shows `Link` as a width-conditional column from 120 columns up, placed before Roots (the flex column), 12 cells wide. Below 120 it appears in the detail popup only, like Key below 100 (`tui/runners.go:42-47`). Values in the cell: `in`, `out`, `dial:<8 hex>`, `via:<8 hex>` | this spec (operator delegated it) |
 | D20 | (Runtime duplicate amended by A2.) One runner, one connection, whoever dialed it. A second registration of the same identity on the same key displaces the first (`server/registry.go:185-213`, `displaced`), so two dialers aimed at one runner would replace each other forever, killing tasks on every switch. Three rules prevent that. **Adopt:** before an attempt, if the registry already holds a runner on the bound key whose ConnectionID has the transport and address of one of the record's resolved candidates, the record takes that connection as its live one and does not dial. Only transport and address are compared; the ID part is random per dial, as with `ViaDialAddr`. This covers moving a runner from a one-shot `server dial-runner` to a record without touching its tasks. **Exact duplicate:** `runner dial add` refuses a candidate whose text equals a candidate of an existing record (`duplicate_candidate`). **Runtime duplicate:** if a record's connection displaces another record's live connection, the displaced record goes to state `duplicate` (naming the other record's id) and stops dialing until it is removed. The tasks on the displaced connection end once; there is no loop. A one-shot `server dial-runner` that displaces a record's connection ends it once as well; the record then adopts the new connection by the adopt rule | this spec (builder check, 2026-11-04) |
@@ -297,7 +297,7 @@ format: an old runner logs a decode error, and kick falls back to D15.
 | --- | --- |
 | `cli/verb/table.go` | Rows `runner dial add` / `runner dial ls` / `runner dial rm` / `runner kick`, each with `WebUIDispatch` and `NoModalSurface` (D19). These reach the CLI, TUI cmdline and WebUI command input |
 | WASM bridge | One function per verb, beside `runnerEnroll` / `runnerKeys` |
-| TUI / WebUI buttons, keys | omitted (D19) |
+| TUI / WebUI buttons, keys | omitted (D19) — reversed by A12: the TUI `K` screen and `x` on the runners table, the WebUI Runner keys dialog and ⏏ Kick |
 | `runner dial ls` | Human rows and `--json`. Every field is printed, a zero value is not hidden (checklist 31) |
 | `ls` runner rows and `ls --json` (`cli/list.go`) | `link=in` / `link=out` / `link=dial:<8 hex>` / `link=via:<8 hex>` on every row; JSON carries `link`, `link_record`, `link_via` (D21). The value is always printed, never elided (checklist 31) |
 | TUI runner table (`tui/runners.go` `runnerColsFor`) | `Link` column, 13 wide, from a 129-cell runner pane (D22 as amended by A4). It goes through `swapColumnsAndRebuild`, because the column set varies with width (checklist 34) |
@@ -487,6 +487,28 @@ moved it.
     depth.
 
   Design and plan: `2026-12-17-dial-record-via-record-design.md`.
+
+- **A12 — D19 reversed: the dial-record and kick verbs have screens (operator's
+  rule, 2026-11-27; recorded 2026-12-18 on the operator's instruction).** D19
+  (this spec's own decision, not the operator's) said these verbs are reached
+  from the command line only, with no buttons or keybindings, because they are
+  "administrative verbs run a handful of times", and gave `NoModalSurface` that
+  reason. What happened: on 2026-11-27 the operator's rule — a verb typed into a
+  UI's command line is the CLI inside another window, so it is not "on that UI",
+  and `NoModalSurface` is valid only for what is functionally impossible there,
+  never for "administrative", "rarely used" or "like a sibling" — was applied to
+  the twelve action and runner verbs, and the screens were built the same day:
+  the TUI's Runner keys screen (`K`: keys and dial records in one list, `x`
+  removes after a y/n, `n` enrolls, `a` adds a record with its key chosen from
+  the enrolled ones, `o` dials once, `r` reloads; `x` on the runners table
+  kicks) in `8dff76cf`, and the WebUI's 🔐 Runner keys dialog and ⏏ Kick on a
+  runner row in `b42777f0`. The table rows for `runner dial add/ls/rm` and
+  `runner kick` therefore carry `ModalSurfaces`, not `NoModalSurface`
+  (`cli/verb/table.go`), and the check that a verb has one or the other is
+  `cli/verb/modal_surface_test.go`. This spec was not amended then, so D19 and
+  §5's "TUI / WebUI buttons, keys | omitted (D19)" kept reading as in force
+  for three weeks; both are now marked reversed. A11's `--via-record` is chosen
+  from a select of the direct records in those same forms, not typed.
 
 Verified on a dummy harness (2026-11-04), against this branch's binaries:
 - refusal without a key, exit 1;
