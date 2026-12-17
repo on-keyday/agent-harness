@@ -410,5 +410,152 @@ class LanBlockTest(unittest.TestCase):
         self.assertNotIn("systemctl enable", calls[0])
 
 
+class RemoteOnTest(unittest.TestCase):
+    # `--on HOST` ships the script and what a subcommand reads, then runs the same
+    # script on HOST with `--on` removed. Every piece of that is text or a list, so it is
+    # checked as one. The files named here are throwaway ones in a temp directory.
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.bindir = self.tmp / "bin"
+        self.bindir.mkdir()
+        for n in ("agent-runner", "harness-cli", "harness-stream-adapter",
+                  "harness-transcript", "sandbox-connect-proxy"):
+            (self.bindir / n).write_bytes(b"\x7fELF" + n.encode())
+        self.agent = self.tmp / "claude-payload"
+        self.agent.write_bytes(b"agent")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def args(self, **kw):
+        class A:
+            on = "host-b"
+            ssh_agent = False
+            ssh_key = "~/.ssh/id_test"
+            bin_dir = ""
+            agent = "claude"
+            agent_bin = ""
+            name = "g"
+            cmd = "up"
+        a = A()
+        for k, v in kw.items():
+            setattr(a, k, v)
+        return a
+
+    def rels(self, files):
+        return [rel for _, rel in files]
+
+    def test_strip_on_removes_both_spellings(self):
+        self.assertEqual(kvm.strip_on(["--on", "h", "--name", "g", "up"]), ["--name", "g", "up"])
+        self.assertEqual(kvm.strip_on(["--name", "g", "--on=h", "up"]), ["--name", "g", "up"])
+
+    def test_an_argument_with_spaces_stays_one_argument(self):
+        import shlex
+        shell = kvm.remote_shell(self.args(), ["--on", "h", "--roots", "a b", "runner", "up"])
+        words = shlex.split(shell)
+        self.assertIn("a b", words)
+        self.assertNotIn("--on", words)
+
+    def test_the_remote_shell_runs_the_shipped_script_from_the_ship_dir(self):
+        import shlex
+        shell = kvm.remote_shell(self.args(), ["--on", "h", "status"])
+        self.assertTrue(shell.startswith("cd ~/vm/.ship && "), shell)
+        self.assertIn("scripts/kvm-runner/kvm-runner.py", shlex.split(shell))
+        self.assertIn("KVM_RUNNER_SHIPPED=1", shell)
+
+    def test_ship_files_for_up_is_the_three_scripts_only(self):
+        self.assertEqual(sorted(self.rels(kvm.ship_files(self.args(), "up"))),
+                         ["scripts/agent_presets.py", "scripts/harness_dirs.sh",
+                          "scripts/kvm-runner/kvm-runner.py"])
+
+    def test_ship_files_for_provision_includes_the_four_binaries_and_the_agent(self):
+        a = self.args(cmd="provision", bin_dir=str(self.bindir), agent_bin=str(self.agent))
+        rels = self.rels(kvm.ship_files(a, "provision"))
+        for n in ("agent-runner", "harness-cli", "harness-stream-adapter", "harness-transcript"):
+            self.assertIn(f"bin/{n}", rels)
+        self.assertNotIn("bin/sandbox-connect-proxy", rels)
+        self.assertIn("agents/claude", rels)
+
+    def test_ship_files_for_sandbox_adds_the_kit_and_the_proxy_and_skips_pycache(self):
+        a = self.args(cmd="sandbox", bin_dir=str(self.bindir), agent_bin=str(self.agent))
+        rels = self.rels(kvm.ship_files(a, "sandbox"))
+        self.assertIn("bin/sandbox-connect-proxy", rels)
+        self.assertIn("scripts/sandbox/agent-in-podman.sh", rels)
+        self.assertIn("scripts/sandbox/Containerfile", rels)
+        self.assertFalse([r for r in rels if "__pycache__" in r])
+
+    def test_plan_transfer_skips_a_matching_sum_and_sends_a_changed_or_new_file(self):
+        import hashlib
+        same, changed, new = self.tmp / "same", self.tmp / "changed", self.tmp / "new"
+        same.write_bytes(b"1")
+        changed.write_bytes(b"2")
+        new.write_bytes(b"3")
+        sums = {"a/same": hashlib.sha256(b"1").hexdigest(),
+                "a/changed": hashlib.sha256(b"old").hexdigest()}
+        plan = kvm.plan_transfer([(same, "a/same"), (changed, "a/changed"), (new, "a/new")], sums)
+        self.assertEqual(self.rels(plan), ["a/changed", "a/new"])
+
+    def test_a_symlink_is_always_sent(self):
+        import hashlib
+        link = self.tmp / "link"
+        link.symlink_to("agent-in-podman.sh")
+        sums = {"k/link": hashlib.sha256(b"agent-in-podman.sh").hexdigest()}
+        self.assertEqual(self.rels(kvm.plan_transfer([(link, "k/link")], sums)), ["k/link"])
+
+    def test_ssh_agent_without_on_is_refused_unless_this_is_the_shipped_run(self):
+        a = self.args(on="", ssh_agent=True)
+        old = kvm.os.environ.pop("KVM_RUNNER_SHIPPED", None)
+        try:
+            with self.assertRaises(SystemExit):
+                kvm.check_on_flags(a)
+            kvm.os.environ["KVM_RUNNER_SHIPPED"] = "1"
+            kvm.check_on_flags(a)
+        finally:
+            kvm.os.environ.pop("KVM_RUNNER_SHIPPED", None)
+            if old is not None:
+                kvm.os.environ["KVM_RUNNER_SHIPPED"] = old
+
+    def test_ssh_agent_stages_only_the_pub_and_rewrites_the_key_to_it(self):
+        a = self.args(ssh_agent=True)
+        files = kvm.ship_files(a, "up")
+        keys = [(p, r) for p, r in files if r.startswith("keys/")]
+        self.assertEqual([r for _, r in keys], ["keys/id_test.pub"])
+        self.assertTrue(str(keys[0][0]).endswith("id_test.pub"))
+        import shlex
+        words = shlex.split(kvm.remote_shell(a, ["--on", "h", "--ssh-key", "~/.ssh/id_test",
+                                                 "--ssh-agent", "up"]))
+        self.assertEqual(words[words.index("--ssh-key") + 1], "keys/id_test.pub")
+
+    def test_the_run_uses_A_only_with_ssh_agent_and_t_only_for_the_ssh_subcommand(self):
+        plain = kvm.on_ssh_argv(self.args(), "status")
+        self.assertNotIn("-A", plain)
+        self.assertNotIn("-t", plain)
+        self.assertIn("-A", kvm.on_ssh_argv(self.args(ssh_agent=True), "status"))
+        self.assertIn("-t", kvm.on_ssh_argv(self.args(), "ssh"))
+
+    def test_every_guest_ssh_argv_carries_the_pub_and_identitiesonly_under_ssh_agent(self):
+        a = self.args(ssh_agent=True, ssh_key="keys/id_test.pub", port=2222)
+        for user in (None, "hadmin"):
+            argv = kvm.ssh_argv(a, user=user)
+            self.assertEqual(argv[argv.index("-i") + 1], "keys/id_test.pub")
+            self.assertIn("IdentitiesOnly=yes", argv)
+        seen = []
+        old = kvm.run
+        kvm.run = lambda argv, **kw: seen.append(argv)
+        try:
+            kvm.scp_to(a, [Path("f")], "/dst")
+        finally:
+            kvm.run = old
+        self.assertIn("IdentitiesOnly=yes", seen[0])
+        self.assertEqual(seen[0][seen[0].index("-i") + 1], "keys/id_test.pub")
+
+    def test_without_ssh_agent_the_ssh_argv_is_unchanged(self):
+        a = self.args(ssh_key="~/.ssh/id_test", port=2222)
+        self.assertNotIn("IdentitiesOnly=yes", kvm.ssh_argv(a))
+
+
 if __name__ == "__main__":
     unittest.main()

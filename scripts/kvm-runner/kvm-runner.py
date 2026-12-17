@@ -70,6 +70,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -226,6 +227,9 @@ def ssh_argv(args, *, tty: bool = False, user: str | None = None) -> list[str]:
             "-o", f"UserKnownHostsFile={VM_DIR / args.name / 'known_hosts'}",
             "-o", "ConnectTimeout=5",
             "-p", str(args.port)]
+    if getattr(args, "ssh_agent", False):
+        # --ssh-agent: `key` is the PUBLIC half; ssh asks the forwarded agent to sign.
+        argv += ["-o", "IdentitiesOnly=yes"]
     if tty:
         argv.append("-t")
     argv.append(f"{user or GUEST_USER}@127.0.0.1")
@@ -261,6 +265,8 @@ def scp_to(args, sources: list[Path], dst: str, *, preserve: bool = False) -> No
             "-o", "StrictHostKeyChecking=no",
             "-o", f"UserKnownHostsFile={VM_DIR / args.name / 'known_hosts'}",
             "-P", str(args.port)]
+    if getattr(args, "ssh_agent", False):
+        argv += ["-o", "IdentitiesOnly=yes"]
     if preserve:
         argv.append("-p")
     argv += [str(s) for s in sources]
@@ -277,6 +283,186 @@ def wait_for_ssh(args, timeout: int = 600, user: str | None = None) -> None:
         time.sleep(5)
     die(f"guest did not accept ssh on 127.0.0.1:{args.port} within {timeout}s "
         f"(try: virsh -c {CONNECT} console {args.name})")
+
+
+# ------------------------------------------------------- remote VM host (--on)
+
+# `--on HOST` runs this script on another machine: it ships what the subcommand
+# reads into ~/vm/.ship there and re-runs the SAME script with `--on` removed, so
+# libvirt, the disks and the ssh forward are all on HOST, where they have to be.
+SHIP_DIR = "~/vm/.ship"
+# Set by the remote shell line so the shipped run knows --ssh-agent was resolved.
+SHIPPED_ENV = "KVM_RUNNER_SHIPPED"
+
+
+def strip_on(argv: list[str]) -> list[str]:
+    out, it = [], iter(argv)
+    for tok in it:
+        if tok == "--on":
+            next(it, None)
+        elif not tok.startswith("--on="):
+            out.append(tok)
+    return out
+
+
+def check_on_flags(args) -> None:
+    if (getattr(args, "ssh_agent", False) and not getattr(args, "on", "")
+            and not os.environ.get(SHIPPED_ENV)):
+        die("--ssh-agent only means something with --on (a local run needs no agent forwarding)")
+
+
+def _bin_dir(args) -> Path:
+    return Path(args.bin_dir).expanduser() if args.bin_dir else default_bin_dir()
+
+
+def _pub_of(args) -> Path:
+    return Path(str(ssh_key_path(args)) + ".pub")
+
+
+def ship_files(args, cmd: str) -> list[tuple[Path, str]]:
+    """(local file, path under the ship dir) for everything `cmd` reads on HOST.
+
+    The layout under the ship dir is the repo's own, so the script's `_HERE` /
+    `_SCRIPTS` and the sandbox wrapper's `$sandbox_dir/..` resolve unchanged.
+    """
+    files: list[tuple[Path, str]] = [
+        (_ROOT / rel, rel) for rel in ("scripts/kvm-runner/kvm-runner.py",
+                                       "scripts/agent_presets.py", "scripts/harness_dirs.sh")]
+    if cmd in ("provision", "sandbox"):
+        bindir = _bin_dir(args)
+        names = ["agent-runner", "harness-cli", "harness-stream-adapter", "harness-transcript"]
+        if cmd == "sandbox":
+            names.append("sandbox-connect-proxy")
+        missing = [str(bindir / n) for n in names if not (bindir / n).exists()]
+        if missing:
+            die("missing " + ", ".join(missing) + f" — run `make build` in {bindir.parent}")
+        files += [(bindir / n, f"bin/{n}") for n in names]
+        for i, name in enumerate(agent_names(args)):
+            if name not in BRIDGED_AGENTS:
+                continue
+            src = (getattr(args, "agent_bin", "") if i == 0 else "") or shutil.which(name)
+            if not src:
+                die(f"no {name} binary on PATH" + ("; pass --agent-bin" if i == 0 else ""))
+            # The payload the (usually symlinked) binary points at, named for the agent
+            # so `shutil.which(name)` finds it on HOST (see remote_shell's PATH).
+            files.append((Path(src).resolve(), f"agents/{name}"))
+    if cmd == "sandbox":
+        kit = _ROOT / "scripts" / "sandbox"
+        for p in sorted(kit.rglob("*")):
+            if p.is_dir() or "__pycache__" in p.parts or p.name.startswith("test_"):
+                continue
+            files.append((p, str(p.relative_to(_ROOT))))
+    if getattr(args, "ssh_agent", False):
+        pub = _pub_of(args)
+        files.append((pub, f"keys/{pub.name}"))
+    return files
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def plan_transfer(files: list[tuple[Path, str]], remote_sums: dict[str, str]) -> list[tuple[Path, str]]:
+    """The files HOST does not already hold byte for byte. A symlink is always sent:
+    it is a few bytes, and `sha256sum` would hash its target, not the link."""
+    return [(p, rel) for p, rel in files
+            if p.is_symlink() or not p.is_file() or remote_sums.get(rel) != _sha256(p)]
+
+
+def remote_args(args, argv: list[str]) -> list[str]:
+    """argv for the shipped run: `--on` gone, and each path that named something on the
+    machine you ran from pointed at where it was shipped."""
+    pub_rel = f"keys/{_pub_of(args).name}"
+    first_agent = next((n for n in agent_names(args) if n in BRIDGED_AGENTS), "")
+    out: list[str] = []
+    seen_key = False
+    it = iter(strip_on(argv))
+    for tok in it:
+        if tok == "--":
+            out.append(tok)
+            out.extend(it)
+            break
+        name, eq, val = tok.partition("=") if tok.startswith("--") else (tok, "", "")
+        if name in ("--bin-dir", "--agent-bin", "--ssh-key") and not eq:
+            val = next(it, "")
+        if name == "--bin-dir":
+            out += ["--bin-dir", "bin"]
+        elif name == "--agent-bin" and first_agent:
+            out += ["--agent-bin", f"agents/{first_agent}"]
+        elif name == "--ssh-key" and getattr(args, "ssh_agent", False):
+            out += ["--ssh-key", pub_rel]
+            seen_key = True
+        elif name in ("--agent-bin", "--ssh-key"):
+            out += [name, val]  # nothing shipped for it: the path means HOST's own file
+        else:
+            out.append(tok)
+    if getattr(args, "ssh_agent", False) and not seen_key:
+        out = ["--ssh-key", pub_rel, *out]
+    return out
+
+
+def remote_shell(args, argv: list[str]) -> str:
+    """The one shell line run on HOST. A line, not an argv, because it has to `cd` into
+    the ship dir and put the shipped agent binaries on PATH ($PWD is HOST's)."""
+    words = ["python3", "scripts/kvm-runner/kvm-runner.py", *remote_args(args, argv)]
+    return (f"cd {SHIP_DIR} && exec env {SHIPPED_ENV}=1 PATH=\"$PWD/agents:$PATH\" "
+            + shlex.join(words))
+
+
+def on_ssh_argv(args, cmd: str) -> list[str]:
+    argv = ["ssh"]
+    if getattr(args, "ssh_agent", False):
+        argv.append("-A")
+    if cmd == "ssh":
+        argv.append("-t")
+    argv.append(args.on)
+    return argv
+
+
+def remote_sums(host: str, rels: list[str]) -> dict[str, str]:
+    quoted = " ".join(shlex.quote(r) for r in rels)
+    p = run(["ssh", host, f"cd {SHIP_DIR} 2>/dev/null && sha256sum -- {quoted} 2>/dev/null"],
+            capture=True, check=False)
+    sums = {}
+    for line in (p.stdout or "").splitlines():
+        m = re.match(r"^([0-9a-f]{64})  (.+)$", line)
+        if m:
+            sums[m.group(2)] = m.group(1)
+    return sums
+
+
+def send_files(host: str, todo: list[tuple[Path, str]]) -> None:
+    """One tar stream over one ssh connection, extracted under a lock so two runs do
+    not interleave. tar unlinks before it writes, so replacing a binary a running
+    process holds open is not ETXTBSY."""
+    sys.stdout.flush()
+    proc = subprocess.Popen(
+        ["ssh", host, f"mkdir -p {SHIP_DIR} && flock {SHIP_DIR}/.lock tar -xf - -C {SHIP_DIR}"],
+        stdin=subprocess.PIPE)
+    with tarfile.open(fileobj=proc.stdin, mode="w|") as tf:
+        for p, rel in todo:
+            tf.add(str(p), arcname=rel, recursive=False)
+    proc.stdin.close()
+    if proc.wait() != 0:
+        die(f"could not ship files to {host}:{SHIP_DIR}")
+
+
+def cmd_on(args, argv: list[str]) -> int:
+    if args.ssh_agent:
+        key = ensure_ssh_key(args)  # made HERE if absent: the private half never leaves
+        blob = _pub_of(args).read_text().split()[1]
+        if blob not in (run(["ssh-add", "-L"], capture=True, check=False).stdout or ""):
+            die(f"{key} is not loaded in your ssh-agent: ssh-add {key}")
+    files = ship_files(args, args.cmd)
+    todo = plan_transfer(files, remote_sums(args.on, [rel for _, rel in files]))
+    if todo:
+        send_files(args.on, todo)
+    print(f"shipped {len(todo)} of {len(files)} file(s) to {args.on}:{SHIP_DIR}", flush=True)
+    return subprocess.run([*on_ssh_argv(args, args.cmd), remote_shell(args, argv)]).returncode
 
 
 # ------------------------------------------------------------ LAN isolation
@@ -1355,6 +1541,16 @@ def main() -> int:
                     help="slot label for this guest's pid/log files (default: the agent name). "
                          "Slots share the guest's hostname and are told apart by profile.")
     ap.add_argument("--roots", default="", help="guest-side repo root the slot serves")
+    ap.add_argument("--on", default="", metavar="HOST",
+                    help="run this subcommand on HOST (anything ssh takes): the script and what "
+                         "it reads are shipped to ~/vm/.ship there and run there. --ssh-key and "
+                         "--share then name paths ON HOST; --bin-dir and --agent-bin name files "
+                         "on THIS machine, which are shipped")
+    ap.add_argument("--ssh-agent", action="store_true",
+                    help="with --on: keep the guest's ssh key on THIS machine. Only the .pub is "
+                         "shipped and the run is made with `ssh -A`, so HOST signs through your "
+                         "ssh-agent (load the key with ssh-add; ssh-add -c asks on every use). "
+                         "While the run lasts, root on HOST can use the agent")
     ap.add_argument("--bin-dir", default="",
                     help="harness bin/ to ship into the guest "
                          "(default: the MAIN checkout's, i.e. the build the rest of the fleet runs)")
@@ -1447,6 +1643,9 @@ def main() -> int:
     ds.add_argument("--force", action="store_true")
 
     args = ap.parse_args()
+    check_on_flags(args)
+    if args.on:
+        return cmd_on(args, sys.argv[1:])
     if args.cmd == "up":
         return cmd_up(args)
     if args.cmd == "provision":
