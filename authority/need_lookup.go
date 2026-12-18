@@ -102,6 +102,20 @@ const WorktreeModeCap = protocol.Capability_WorktreeMode
 // shown; not held, none, whatever the caller's visibility of tasks.
 const RunnerViewCap = protocol.Capability_RunnerView
 
+// ExecListRunCap and ExecListTapCap are the bits whose scope a row of `exec ls`
+// is read through: a row carries the argv and the origin of an exec, so seeing
+// the task is not enough. The first is what kills an exec (ClauseExecRunKill),
+// the second what taps one.
+const (
+	ExecListRunCap = protocol.Capability_ExecRun
+	ExecListTapCap = protocol.Capability_ExecTap
+)
+
+// NotificationsCap is the bit that joins the notifications topic: the text a
+// task sent to the operator, which board_observe also reads on the board
+// (`chat.operator`). A visibility rank does not.
+const NotificationsCap = protocol.Capability_BoardObserve
+
 // UnbindCap is the bit that unbinding a task from its schedule needs (S-D15):
 // a foreground resume or a mode switch of a bound task.
 const UnbindCap = protocol.Capability_ScheduleEdit

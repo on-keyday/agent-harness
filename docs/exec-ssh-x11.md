@@ -23,7 +23,7 @@ needs no tap. A
 tap reads the exec's payload at the server, from any client — including an exec
 the ssh gateway started for a remote editor. It needs the `exec_tap` capability
 (a task's `exec_run` does not imply it), shows only what crosses after it opens,
-and is visible to everyone as `taps=N` on `exec ls`. It ends by itself when the
+and is visible as `taps=N` on `exec ls` to whoever may list that exec (below). It ends by itself when the
 exec does, with a last line saying how.
 
 What it gives you that `session exec` does not:
@@ -67,7 +67,7 @@ need ever comes back it has to keep the group killable rather than skip it.
 walking its own ancestry and comparing process names. Wired on Windows only —
 elsewhere the runner refuses rather than running the command without the
 property and reporting success. A long one is
-visible to every client in `exec ls` and stoppable from any of them, and each
+listed by `exec ls` to a caller whose `exec_run` or `exec_tap` scope reaches its task (a row carries the argv, so seeing the task is not enough; the count `execs=N` needs no bit) and stoppable with `exec_run`, and each
 task's row shows how many are running: `execs=N` in `ls` and the WebUI, `Nx` in
 the TUI Obs column, `execs: N running` in the TUI `d` popup, `exec_count` in
 `ls --json`.

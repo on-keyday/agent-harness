@@ -3,6 +3,7 @@ package server
 import (
 	"strings"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/pubsub"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/agent-harness/topics"
@@ -20,15 +21,15 @@ import (
 //
 // A credential connection joins under the client's rules (credential-tasks
 // D10): it has a principal task, so the visibility helpers answer for that
-// task — notifications only with a global visibility rank, and task events
-// filtered per publish to the tasks its `ls` shows.
+// task — notifications only with board_observe, and task events filtered per
+// publish to the tasks its `ls` shows.
 func (s *Server) authorizeJoin(id gate.Identity, topic string) pubsub.JoinGrant {
 	if !id.Client() {
 		return pubsub.JoinGrant{}
 	}
 	if topic == topics.Notifications() {
 		// No snapshot verb to mirror, so refused rather than left silent.
-		return pubsub.JoinGrant{Allow: s.seesEverythingAs(id)}
+		return pubsub.JoinGrant{Allow: s.readsNotificationsAs(id)}
 	}
 	if strings.HasPrefix(topic, "task.") && strings.HasSuffix(topic, ".log") {
 		// The retired task log (A3). Nothing publishes it; refusing the JOIN
@@ -52,15 +53,17 @@ func (s *Server) seesRunnersAs(id gate.Identity) bool {
 	return gate.Resolve(gateFacts{s.taskHandler}, id).RunnerView().Sees()
 }
 
-// seesEverything is the notifications test: an operator, or a caller whose
-// visibility rank is global.
-func (s *Server) seesEverything(cid objproto.ConnectionID) bool {
-	return s.seesEverythingAs(s.taskHandler.identityOf(cid))
+// readsNotifications is the notifications test: an operator, or a holder of
+// board_observe — the bit that reads another task's direct messages and the
+// operator's own chat, which is what a notification is: text a task sent to
+// the operator. A visibility rank is not it: seeing every task's row is not a
+// grant to read what each of them wrote to the operator.
+func (s *Server) readsNotifications(cid objproto.ConnectionID) bool {
+	return s.readsNotificationsAs(s.taskHandler.identityOf(cid))
 }
 
-func (s *Server) seesEverythingAs(id gate.Identity) bool {
-	all, _ := gate.Resolve(gateFacts{s.taskHandler}, id).VisibleSet()
-	return all
+func (s *Server) readsNotificationsAs(id gate.Identity) bool {
+	return gate.Resolve(gateFacts{s.taskHandler}, id).Has(authority.NotificationsCap)
 }
 
 // The per-publish filters of the status topics: whether the subscriber on

@@ -150,7 +150,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_ExecResize:
 		return "resize a session's PTY as a viewer or cowriter, while no control client is attached, on the sessions inside this bit's own scope (--scope-for exec_resize narrows it; orthogonal to the three above; control owns the size whenever it holds the seat)"
 	case protocol.Capability_ExecRun:
-		return "run a command in a task's worktree as its own process (exec), separate from the session's PTY; also stops one (exec kill)"
+		return "run a command in a task's worktree as its own process (exec), separate from the session's PTY; also stops one (exec kill) and lists the execs in its scope (exec ls rows carry the argv)"
 	case protocol.Capability_FileRead:
 		return "read files from task worktrees (file pull / ls)"
 	case protocol.Capability_FileWrite:
@@ -170,7 +170,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_ExecTap:
 		return "read the payload crossing an out-of-band exec (exec tap) — its stdin as well as its output, " +
 			"which through the ssh gateway is whatever the remote tool speaks, typed passwords included; " +
-			"NOT implied by exec_run or exec_view, and not needed for the byte counts on `exec ls`"
+			"NOT implied by exec_run or exec_view, and not needed for the byte counts on `exec ls`; it also lists the execs in its scope"
 	case protocol.Capability_Notify:
 		return "send operator notifications"
 	case protocol.Capability_Prune:
@@ -185,6 +185,7 @@ func CapDescription(c protocol.Capability) string {
 		return "list board topics, read a topic's retained messages, list its subscribers, list and read archives (board archives, board read --archive) -- " +
 			"the overview's board section (overview) reads topics and each one's newest message this way; " +
 			"and read another task's direct messages (its chat.<id>, chat.operator, a tree.<id> you are not in) by any agent verb. " +
+			"and subscribe to the notifications topic (the text tasks send the operator). " +
 			"NOT required to send, to read your own inbox, or to read a group topic"
 	case protocol.Capability_BoardPurge:
 		return "destroy an agentboard topic's retained-message buffer (agent purge / board purge) " +

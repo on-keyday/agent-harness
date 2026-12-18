@@ -391,7 +391,7 @@ absence of a further check was established by search, not a full read.
 | SetCaps / TaskRename | IDENTITY | operator, or `regrantReaches` (resume over a strict descendant) | set_caps_handler.go:50-56, 167-175; task_rename.go:66-71 | all refusals NotFound |
 | SetParent | IDENTITY | operator only | set_parent_handler.go:45-48 | |
 | OpenExecRun | MAP | exec_run | cap.go:113; th.go:798 | |
-| ExecRunList | NONE | — | th.go:809-817 | visibility |
+| ExecRunList | NONE | — | th.go:809-817 | the request needs no bit; each ROW is read through `exec_run` or `exec_tap` scope (`gate.ExecListed`), not visibility (amended 2026-12-18) |
 | ExecRunKill | LOOKUP | exec_run on the exec's task via authorize | th.go:819-830; exec_run.go:415-422 | never PermissionDenied |
 | OpenForwardTap | MAP | forward_tap | cap.go:119; forward_tap_handler.go:39-45 | |
 | OpenExecTap | MAP | exec_tap | cap.go:123; exec_tap_handler.go:27-33 | |

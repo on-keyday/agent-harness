@@ -404,12 +404,8 @@ func writeExecEvent(e *execRun, kind protocol.ExecEventKind, code int32, detail 
 	}
 }
 
-// handleExecRunList reports the running execs the caller may see.
-//
-// No capability is required and the bound is task VISIBILITY, following
-// ListPortForwards — and for the reason await_idle needs no cap either: gating
-// a fact `ls` already hands out would make the direct path cost more authority
-// than polling for the same thing.
+// handleExecRunList reports the running execs the caller may be told about
+// (visibleExecRuns: the reach of exec_run or exec_tap, not task visibility).
 // The rows travel on their own send stream rather than inline, as
 // ListPortForwards' and ls' do: a listing whose rows carry whole argvs has no
 // bound that fits a UDP path MTU.
@@ -450,12 +446,14 @@ func (h *TaskHandler) handleExecRunList(conn ConnHandle, requestID uint32, p gat
 	respond(uint64(stream.ID()))
 }
 
-// visibleExecRuns returns the registrations connID may see.
+// visibleExecRuns returns the registrations p may be told about.
 //
-// No capability is required and the bound is task VISIBILITY, following
-// visiblePortForwards — and for the reason await_idle needs no cap either:
-// gating a fact `ls` already hands out would make the direct path cost more
-// authority than polling for the same thing.
+// The request needs no bit of its own, but a row is bounded by gate's
+// ExecListed — the scope of exec_run or exec_tap — not by task visibility: a
+// row carries the argv (a value passed on the command line, a token among
+// them) and the origin of the exec, and seeing a task is not a grant to read
+// what it runs. What `ls` shows of an exec is its count (execs=N), which needs
+// neither.
 func (h *TaskHandler) visibleExecRuns(p gate.Principal, filter protocol.TaskID) []protocol.ExecRunInfo {
 	taskFilter := ""
 	if filter.Id != ([16]byte{}) {
@@ -471,12 +469,12 @@ func (h *TaskHandler) visibleExecRuns(p gate.Principal, filter protocol.TaskID) 
 	return out
 }
 
-// execVisibleTo reports whether connID may see e. Factored out of the listing
-// so execs.status gates delivery with the SAME predicate — a subscriber must
-// not be told about an exec the listing would deny, which is the rule
-// publishConnEvent already states for conns.
+// execVisibleTo reports whether p may be told about e. Factored out of the
+// listing so execs.status gates delivery with the SAME predicate — a
+// subscriber must not be told about an exec the listing would deny, which is
+// the rule publishConnEvent already states for conns.
 func (h *TaskHandler) execVisibleTo(p gate.Principal, e *execRun) bool {
-	return p.Visibility().Has(e.taskIDHex)
+	return p.ExecListed(execFacts(e))
 }
 
 // execRunInfo renders one registration for the listing.

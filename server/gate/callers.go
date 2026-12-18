@@ -23,7 +23,7 @@ var ResolveCallers = []string{
 	"agent_taskcontrol.go:boardStateOf",
 	// pubsub: the notifications JOIN, and the per-publish filters of the
 	// runners / conns / forwards / execs status topics.
-	"pubsub_authz.go:seesEverythingAs",
+	"pubsub_authz.go:readsNotificationsAs",
 	// runners.status: told only to holders of runner_view, as `ls`'s RUNNERS.
 	"pubsub_authz.go:seesRunnersAs",
 	"pubsub_authz.go:connEventVisibleTo",

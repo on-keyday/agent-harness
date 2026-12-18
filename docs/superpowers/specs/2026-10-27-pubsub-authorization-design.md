@@ -251,3 +251,14 @@ runner becomes a subscriber.
 Delete the backlog entry "Pubsub topics: anyone authenticated can read and
 write them", and in "Multi-tenancy" drop the "pubsub status topics (previous
 entry)" row from the outside-the-tree column.
+
+## Amendment (2026-12-18): notifications follow `board_observe`, not visibility
+
+D7 changes for `notifications`: JOIN and delivery need the operator or
+`board_observe` (`authority.NotificationsCap`), not a global visibility rank.
+A notification is text a task sent to the operator, which `board_observe`
+already reads on the board (`chat.operator`); seeing every task's row is not a
+grant to read it. `runners.status` is unchanged. Decided by: the operator
+(2026-12-18, "it is fixed with the current mechanism"); the bit choice is an
+agent's — not yet confirmed by the operator. Pinned by
+`server/read_is_not_visibility_test.go`.
