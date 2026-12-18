@@ -1971,6 +1971,9 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 						}
 						return ""
 					}(),
+					// The last runner update of this machine, as ls prints
+					// last_update= ("" when none since the server started).
+					"lastUpdate": cli.RunnerLastUpdateStr(r),
 					"updaterId": func() string {
 						if u := r.Updater(); u != nil {
 							return u.Id.Hex()

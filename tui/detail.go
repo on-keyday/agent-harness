@@ -403,6 +403,11 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	fmt.Fprintf(&sb, "key:           %s (%s)\n", string(r.KeyLabel), cli.KeyPrefix16(r.Key[:]))
 	// Who can update its machine (runner update); "none" is a reading.
 	fmt.Fprintf(&sb, "update:        %s\n", cli.RunnerUpdaterStr(r))
+	if s := cli.RunnerLastUpdateStr(r); s != "" {
+		fmt.Fprintf(&sb, "last update:   %s\n", s)
+	} else {
+		fmt.Fprintf(&sb, "last update:   none since the server started\n")
+	}
 	// The tasks the key binds this runner to, in full (bound enrollment, C2);
 	// "unbound" is printed too: it is the widest answer, not an absence.
 	binding := "unbound"

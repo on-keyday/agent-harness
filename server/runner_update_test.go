@@ -274,19 +274,30 @@ func TestRunnerUpdateReturnNotifies(t *testing.T) {
 	back := RunnerEntry{ID: pcid(t, "ws:127.0.0.1:9742-1"), Key: labKey, Build: &protocol.RunnerBuild{}}
 	back.Build.SetRevision([]byte(strings.Repeat("ab", 20)))
 	f.h.updateRunnerAdded(back)
-	if got := f.texts(); len(got) != 1 || !strings.Contains(got[0], "runner update lab: back on abababab") {
-		t.Fatalf("notifications %q", got)
+	rec, ok := f.h.lastUpdate(labKey)
+	if !ok || rec.Returned != protocol.UpdateReturnState_Back || string(rec.Rev) != strings.Repeat("ab", 20) || rec.SameBuild() {
+		t.Fatalf("record %+v %v", rec, ok)
+	}
+	if got := f.texts(); len(got) != 0 {
+		t.Fatalf("notified %q: the outcome is on the row, not in the feed", got)
 	}
 
 	// Not back within the window.
 	g := newUpdateFixture(t)
-	gl := g.add(t, "ws:127.0.0.1:9743-1", "lab", g.newKey(t, "lab"), nil)
+	glKey := g.newKey(t, "lab")
+	gl := g.add(t, "ws:127.0.0.1:9743-1", "lab", glKey, nil)
 	g.add(t, "ws:127.0.0.1:9744-1", "gmk", g.newKey(t, "gmk"), []string{"lab"})
 	g.update(t, gl.Identity.Hex(), false)
+	if rec, ok := g.h.lastUpdate(glKey); !ok || rec.Returned != protocol.UpdateReturnState_Waiting || rec.Command != protocol.UpdateCommandState_Pending {
+		t.Fatalf("a started update's record %+v %v", rec, ok)
+	}
 	eventually(t, "not back", func() bool {
-		got := g.texts()
-		return len(got) == 1 && strings.Contains(got[0], "runner update lab: not back after")
+		rec, ok := g.h.lastUpdate(glKey)
+		return ok && rec.Returned == protocol.UpdateReturnState_NotBack
 	})
+	if got := g.texts(); len(got) != 0 {
+		t.Fatalf("notified %q", got)
+	}
 }
 
 func TestRunnerUpdateSameBuildIsSaid(t *testing.T) {
@@ -303,26 +314,39 @@ func TestRunnerUpdateSameBuildIsSaid(t *testing.T) {
 	back := RunnerEntry{ID: pcid(t, "ws:127.0.0.1:9747-1"), Key: labKey, Build: &protocol.RunnerBuild{}}
 	back.Build.SetRevision([]byte(rev))
 	f.h.updateRunnerAdded(back)
-	if got := f.texts(); len(got) != 1 || !strings.Contains(got[0], "the same build as before") {
-		t.Fatalf("notifications %q", got)
+	if rec, ok := f.h.lastUpdate(labKey); !ok || !rec.SameBuild() {
+		t.Fatalf("record %+v %v", rec, ok)
 	}
 }
 
-func TestUpdateEndedNotifies(t *testing.T) {
+func TestUpdateEndedIsRecorded(t *testing.T) {
 	f := newUpdateFixture(t)
-	lab := f.add(t, "ws:127.0.0.1:9750-1", "lab", f.newKey(t, "lab"), nil)
+	labKey := f.newKey(t, "lab")
+	lab := f.add(t, "ws:127.0.0.1:9750-1", "lab", labKey, nil)
 	up := f.add(t, "ws:127.0.0.1:9751-1", "gmk", f.newKey(t, "gmk"), []string{"lab"})
 	f.update(t, lab.Identity.Hex(), false)
 	ue := protocol.UpdateEnded{Outcome: protocol.UpdateOutcome_Exited, ExitCode: 3}
 	ue.Target.SetName([]byte("lab"))
 	ue.SetLogPath([]byte("/s/harness/runner-update/lab.log"))
 	f.h.updateEnded(up, ue)
-	f.notifyMu.Lock()
-	defer f.notifyMu.Unlock()
-	if len(f.notified) != 1 || f.notified[0].Level != protocol.NotifyLevel_Warn ||
-		!strings.Contains(string(f.notified[0].Text), "runner update lab: command exited 3 (log: gmk:/s/harness/runner-update/lab.log)") {
-		t.Fatalf("notified %+v", f.notified)
+	rec, ok := f.h.lastUpdate(labKey)
+	if !ok || rec.Command != protocol.UpdateCommandState_Exited || rec.ExitCode != 3 || rec.Returned != protocol.UpdateReturnState_Waiting {
+		t.Fatalf("record %+v %v", rec, ok)
 	}
+	if got := f.texts(); len(got) != 0 {
+		t.Fatalf("notified %q", got)
+	}
+	// It rides the row of every runner of the key.
+	list := f.h.runnersFor(pOf(f.h, operatorConn(f.h, "9752").ConnectionID()).RunnerView())
+	for i := range list {
+		if list[i].Id == lab.Identity {
+			if lu := list[i].LastUpdate(); lu == nil || lu.ExitCode != 3 {
+				t.Fatalf("row's last update %+v", lu)
+			}
+			return
+		}
+	}
+	t.Fatal("no row for the target")
 }
 
 func TestRunnersForSetsTheUpdater(t *testing.T) {

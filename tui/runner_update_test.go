@@ -111,6 +111,18 @@ func TestRunnerDetailNamesTheUpdater(t *testing.T) {
 	}
 }
 
+func TestRunnerDetailShowsTheLastUpdate(t *testing.T) {
+	r := updRunner(0xaa, "lab", 7, "gmk")
+	if s := formatRunnerDetail(r); !strings.Contains(s, "last update:   none since the server started") {
+		t.Fatalf("detail:\n%s", s)
+	}
+	r.SetLastUpdatePresent(true)
+	r.SetLastUpdate(protocol.RunnerUpdateRecord{Command: protocol.UpdateCommandState_Exited, ExitCode: 3, Returned: protocol.UpdateReturnState_NotBack})
+	if s := formatRunnerDetail(r); !strings.Contains(s, "exit 3, not back after 30m") {
+		t.Fatalf("detail:\n%s", s)
+	}
+}
+
 func TestCmdlineRunnerUpdateForce(t *testing.T) {
 	got := recordUpdates(t)
 	a := New(Config{})

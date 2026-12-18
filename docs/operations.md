@@ -462,15 +462,20 @@ file (above), on the machine that runs it; the server only names the target.
   with any, the CLI needs `--force`. The TUI's `u` on the runners table and the
   WebUI's ⟳ Update on a runner card ask once, listing those tasks, and send it
   forced.
-- **How it ends** arrives as operator notifications. When the command exits
-  while its runner lives: `runner update <label>: command exited <n> (log:
-  <updater>:<path>)` — the command's exit, not the update's
-  (`build_and_restart_all.py` exits 0 before its detached build or its
-  self-restart timer has run). When a runner of the key registers within 30
-  minutes: `back on <rev8>`, or `back on <rev8>, the same build as before`;
-  else `not back after 30m`. A second update of the same machine is refused
-  `already_running` until the first's command exits, its runner returns, the
-  updater disconnects, or 30 minutes pass.
+- **How it ends** is read on the rows of the machine's runners, not notified:
+  `last_update="<started> <command>, <return>"` in `ls` (`--json`:
+  `last_update`, null when none), `last update:` in the TUI runner detail, and
+  on the WebUI runner card. The command part is `running`, `exit <n>` — the
+  command's exit, not the update's (`build_and_restart_all.py` exits 0 before
+  its detached build or its self-restart timer has run) —, `not configured on
+  the updater` or `could not start`; the return part is `not back yet`, `back
+  on <rev8>` (`(the same build)` when the revision did not change) once a
+  runner of the key registers, or `not back after 30m`. The server keeps the
+  last update per machine in memory: a server restart forgets it. The
+  command's output is in its log on the updater's machine (below), and the
+  updater's own log (`runner log`) says where. A second update of the same
+  machine is refused `already_running` until the first's command exits, its
+  runner returns, the updater disconnects, or 30 minutes pass.
 - **The command outlives its runner**, which a `self` update restarts: on Linux
   with a reachable user manager it runs as a transient unit
   (`systemd-run --user`), outside the cgroup a restart of the runner's own unit

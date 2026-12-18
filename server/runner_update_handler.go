@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
@@ -123,7 +122,7 @@ func updateTargetNames(ss []string) []protocol.UpdateTargetName {
 	return out
 }
 
-// labelIn names a runner in a notification: its key's label among keys,
+// labelIn names a runner in the log: its key's label among keys,
 // else its hostname.
 func labelIn(keys []RunnerKeyRecord, key ed25519.PublicKey, hostname string) string {
 	for _, k := range keys {
@@ -242,19 +241,35 @@ func (h *TaskHandler) handleRunnerUpdate(conn ConnHandle, requestID uint32, p ga
 }
 
 // updateRun is one update the server started: the double-press lock (locked)
-// and the watch for the key's return, which outlives the lock.
+// and the watch for the key's return, which outlives the lock. rec is the
+// key's last-update record it fills in.
 type updateRun struct {
 	label   string
 	updater objproto.ConnectionID
 	prevRev string
 	locked  bool
 	timer   *time.Timer
+	rec     *protocol.RunnerUpdateRecord
 }
 
-// updateWatch holds the runs per key (hex). The zero value is ready.
+// updateWatch holds the runs per key (hex), and the last update of each key
+// since the server started: the outcome is read on the key's runner rows, not
+// notified (operator, 2026-12-19). The zero value is ready.
 type updateWatch struct {
 	mu   sync.Mutex
 	runs map[string]*updateRun
+	last map[string]*protocol.RunnerUpdateRecord
+}
+
+// lastUpdate is the last update of key's machine, if one was started since
+// the server started.
+func (h *TaskHandler) lastUpdate(key ed25519.PublicKey) (protocol.RunnerUpdateRecord, bool) {
+	h.updates.mu.Lock()
+	defer h.updates.mu.Unlock()
+	if rec, ok := h.updates.last[hex.EncodeToString(key)]; ok {
+		return *rec, true
+	}
+	return protocol.RunnerUpdateRecord{}, false
 }
 
 // start opens a run for key unless one holds the lock.
@@ -274,32 +289,28 @@ func (w *updateWatch) start(h *TaskHandler, key, label string, updater objproto.
 	if window == 0 {
 		window = defaultUpdateReturnWindow
 	}
-	run := &updateRun{label: label, updater: updater, prevRev: prevRev, locked: true}
+	if w.last == nil {
+		w.last = map[string]*protocol.RunnerUpdateRecord{}
+	}
+	rec := &protocol.RunnerUpdateRecord{StartedMs: uint64(time.Now().UnixMilli()),
+		Command: protocol.UpdateCommandState_Pending, Returned: protocol.UpdateReturnState_Waiting}
+	w.last[key] = rec
+	run := &updateRun{label: label, updater: updater, prevRev: prevRev, locked: true, rec: rec}
 	run.timer = time.AfterFunc(window, func() {
 		w.mu.Lock()
-		cur, ok := w.runs[key]
-		if ok && cur == run {
+		defer w.mu.Unlock()
+		if cur, ok := w.runs[key]; ok && cur == run {
 			delete(w.runs, key)
-		}
-		w.mu.Unlock()
-		if ok && cur == run {
-			h.notifyRunnerUpdate(protocol.NotifyLevel_Warn,
-				fmt.Sprintf("runner update %s: not back after %s", label, compactWindow(window)))
+			run.rec.Returned = protocol.UpdateReturnState_NotBack
+			slog.Warn("runner update: not back", "label", label, "window", window)
 		}
 	})
 	w.runs[key] = run
 	return true
 }
 
-func compactWindow(d time.Duration) string {
-	if d >= time.Minute && d%time.Minute == 0 {
-		return fmt.Sprintf("%dm", int(d/time.Minute))
-	}
-	return d.String()
-}
-
-// updateEnded is an updater's report: it releases the lock and is notified.
-// The watch for the return goes on.
+// updateEnded is an updater's report: it releases the lock and goes on the
+// key's record. The watch for the return goes on.
 func (h *TaskHandler) updateEnded(updater RunnerEntry, ue protocol.UpdateEnded) {
 	target := string(ue.Target.Name)
 	var keys []RunnerKeyRecord
@@ -307,35 +318,29 @@ func (h *TaskHandler) updateEnded(updater RunnerEntry, ue protocol.UpdateEnded) 
 		keys = h.RunnerKeys.List()
 	}
 	key, ok := resolveUpdateTarget(target, updater.Key, keys)
-	label := target
-	if ok {
-		label = labelIn(keys, key, target)
-		h.updates.mu.Lock()
-		if run, ok := h.updates.runs[hex.EncodeToString(key)]; ok && run.updater == updater.ID {
-			run.locked = false
-		}
-		h.updates.mu.Unlock()
+	slog.Info("runner update: the command ended", "target", target, "updater", updater.Identity.Hex(),
+		"outcome", ue.Outcome.String(), "exit", ue.ExitCode, "log", string(ue.LogPath))
+	if !ok {
+		return
 	}
-	updaterLabel := labelIn(keys, updater.Key, updater.Hostname)
-	level := protocol.NotifyLevel_Info
-	var text string
+	kh := hex.EncodeToString(key)
+	h.updates.mu.Lock()
+	defer h.updates.mu.Unlock()
+	if run, ok := h.updates.runs[kh]; ok && run.updater == updater.ID {
+		run.locked = false
+	}
+	rec, ok := h.updates.last[kh]
+	if !ok || rec.Command != protocol.UpdateCommandState_Pending {
+		return
+	}
 	switch ue.Outcome {
 	case protocol.UpdateOutcome_Exited:
-		text = fmt.Sprintf("runner update %s: command exited %d", label, ue.ExitCode)
-		if ue.ExitCode != 0 {
-			level = protocol.NotifyLevel_Warn
-		}
+		rec.Command, rec.ExitCode = protocol.UpdateCommandState_Exited, ue.ExitCode
 	case protocol.UpdateOutcome_NotConfigured:
-		text = fmt.Sprintf("runner update %s: %s's roots file names no such target now", label, updaterLabel)
-		level = protocol.NotifyLevel_Warn
+		rec.Command = protocol.UpdateCommandState_NotConfigured
 	default:
-		text = fmt.Sprintf("runner update %s: the command could not be started", label)
-		level = protocol.NotifyLevel_Error
+		rec.Command = protocol.UpdateCommandState_SpawnFailed
 	}
-	if len(ue.LogPath) > 0 {
-		text += fmt.Sprintf(" (log: %s:%s)", updaterLabel, ue.LogPath)
-	}
-	h.notifyRunnerUpdate(level, text)
 }
 
 // updateRunnerAdded is the registry's OnAdd: a runner of a watched key came
@@ -346,31 +351,21 @@ func (h *TaskHandler) updateRunnerAdded(e RunnerEntry) {
 	}
 	key := hex.EncodeToString(e.Key)
 	h.updates.mu.Lock()
+	defer h.updates.mu.Unlock()
 	run, ok := h.updates.runs[key]
-	if ok {
-		run.timer.Stop()
-		delete(h.updates.runs, key)
-	}
-	h.updates.mu.Unlock()
 	if !ok {
 		return
 	}
+	run.timer.Stop()
+	delete(h.updates.runs, key)
 	rev := ""
 	if e.Build != nil {
 		rev = string(e.Build.Revision)
 	}
-	short := rev
-	if len(short) > 8 {
-		short = short[:8]
-	}
-	if short == "" {
-		short = "an unknown build"
-	}
-	text := fmt.Sprintf("runner update %s: back on %s", run.label, short)
-	if rev != "" && rev == run.prevRev {
-		text += ", the same build as before"
-	}
-	h.notifyRunnerUpdate(protocol.NotifyLevel_Info, text)
+	run.rec.Returned = protocol.UpdateReturnState_Back
+	run.rec.SetRev([]byte(rev))
+	run.rec.SetSameBuild(rev != "" && rev == run.prevRev)
+	slog.Info("runner update: back", "label", run.label, "rev", rev)
 }
 
 // updateRunnerRemoved is the registry's OnRemove: an updater that went away
@@ -383,24 +378,6 @@ func (h *TaskHandler) updateRunnerRemoved(id objproto.ConnectionID) {
 			run.locked = false
 		}
 	}
-}
-
-// notifyRunnerUpdate emits an operator notification, as fireIdleNotify does.
-func (h *TaskHandler) notifyRunnerUpdate(level protocol.NotifyLevel, text string) {
-	ts := time.Now().Unix()
-	ev := protocol.NotifyEvent{Ts: uint64(ts), Level: level, Origin: protocol.NotifyOrigin_External}
-	ev.SetTitle([]byte("runner update"))
-	ev.SetText([]byte(text))
-	if h.OnNotify != nil {
-		ev = h.OnNotify(ev)
-	}
-	runNotifyHook(h.NotifyHook, notifyHookPayload{
-		Level:  level.String(),
-		Origin: protocol.NotifyOrigin_External.String(),
-		Title:  "runner update",
-		Text:   text,
-		Ts:     ts,
-	}.withIdentity(ev))
 }
 
 // updaterRows is, per runner key (hex), the one connected runner that can

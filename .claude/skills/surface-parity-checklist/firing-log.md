@@ -5255,3 +5255,14 @@ done:    1 (`cli/verb/table.go` row beside kick), 3/4 (`tui/keys.go` `u` in scop
 omitted: 18a (no runner-table column: the detail and ls carry it, the table's width is spent).
 n/a:     2, 8–10, 13, 14, 16, 17, 19–22, 25–28, 32, 34, 34a, 36, 38.
 missed:  the WebUI parity ledger was planned as a surface and is not one (fixed 219-row audit).
+
+## 2026-12-19 — runner update, continuation: the outcome on the row, not notified
+
+done:    11/12 (`ls` last_update="…" when one exists; `--json` last_update, null when none), 18 (TUI
+         runner detail `last update:`, "none since the server started" when none), 23 (wasm snapshot
+         lastUpdate, one formatter `cli.RunnerLastUpdateStr`), 31 (absence printed in the detail and the
+         card; the ls row gates on the record existing, not its value), 37 (spec decision 10, G4, §7).
+n/a:     the rest, as the first walk.
+missed:  the first walk did not ask who may READ a notification the server emits for a request whose
+         caller holds no `notify` (operator caught it): a server-originated notification is a send
+         path too.

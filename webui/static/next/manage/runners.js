@@ -124,6 +124,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       <dt>build</dt><dd><code>${m.revDetail}</code></dd>
       <dt>key</dt><dd>${m.key}</dd>
       <dt>update</dt><dd>${m.updater}</dd>
+      <dt>last update</dt><dd>${m.lastUpdate}</dd>
       <dt>binding</dt><dd>${m.binding}</dd>
       <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}</dd>
       <dt>cid</dt><dd><code>${m.cid}</code></dd>

@@ -119,3 +119,23 @@ func TestRunnerInfoWithoutUpdaterAddsNoBytes(t *testing.T) {
 	}
 	_ = bytes.Equal
 }
+
+// The last update of a runner's machine rides its row (runner update: the
+// outcome is read there, not notified).
+func TestRunnerInfoCarriesTheLastUpdate(t *testing.T) {
+	var r RunnerInfo
+	r.SetHostname([]byte("h"))
+	rec := RunnerUpdateRecord{StartedMs: 1_800_000_000_000, Command: UpdateCommandState_Exited, ExitCode: 3, Returned: UpdateReturnState_Back}
+	rec.SetRev([]byte("abcdef0123456789abcdef0123456789abcdef01"))
+	rec.SetSameBuild(true)
+	r.SetLastUpdatePresent(true)
+	r.SetLastUpdate(rec)
+	var back RunnerInfo
+	if err := back.DecodeExact(r.MustAppend(nil)); err != nil {
+		t.Fatal(err)
+	}
+	got := back.LastUpdate()
+	if got == nil || got.ExitCode != 3 || got.Returned != UpdateReturnState_Back || !got.SameBuild() || len(got.Rev) != 40 {
+		t.Fatalf("last update %+v", got)
+	}
+}

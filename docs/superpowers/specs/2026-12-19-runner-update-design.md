@@ -73,8 +73,10 @@ Goals
 - G5. The unit of an update is a runner key: a machine, with every slot on it.
   The commands above update a whole machine, so a narrower unit would promise
   something they do not do.
-- G4. The operator sees how the update ended: in the notification feed when the
-  command ends while its runner lives, and in `ls` as the target's new `rev=`.
+- G4. The operator sees how the update ended on the rows of the machine's
+  runners (`last_update`): the command's outcome and whether the machine came
+  back, and on which build. Not in the notification feed (amended, operator,
+  2026-12-19: see decision 10).
 
 Non-goals
 - Automatic or scheduled updates (operator, 2026-12-19).
@@ -212,6 +214,10 @@ caller's enrollment reach, over the target. The server:
   `updater_id` and `updater_host`): the row carries the updater as a runner
   identity and hostname.
 - The TUI key is `u` on the runners table.
+- **No notifications** (decision 10, amended): `update_ended`, the key's
+  return and the 30-minute end fill the key's last-update record
+  (`RunnerUpdateRecord`, on `RunnerInfo` behind a bit from reserved) instead
+  of emitting operator notifications.
 
 ## 5. Approaches
 
@@ -254,7 +260,7 @@ runners.
 | WebUI (old page) | n/a: frozen |
 | MCP | a write tool, as kick is |
 | `ls`, `ls --json`, TUI runner detail, WebUI runner card | `update=<updater label>` or `update=none` |
-| notification feed | `update_ended`, one line per run |
+| ~~notification feed~~ | ~~`update_ended`, one line per run~~ — dropped (operator, 2026-12-19): the outcome is `last_update` on the machine's rows (`ls`, `--json`, the TUI runner detail, the WebUI card) |
 | `caps` catalog | `runner_enroll` names `runner update` |
 
 As built (surface-parity walk, 2026-12-19): every row above is in place. The
@@ -307,7 +313,7 @@ live: an update that restarts its own runner, and Windows.
 | 7 | `target` is `self`, a label, or a key prefix; ambiguity is refused | author (labels are not unique, ids change per process) |
 | 8 | argv only, no shell, absolute `argv[0]` | author |
 | 9 | The server keeps no command and does not send one | author (anti-goal 1) |
-| 10 | Outcome by notification and `rev=`, not by waiting in the request | author (a build takes minutes; a self-update ends the runner) |
+| 10 | Outcome on the machine's runner rows (`last_update`, kept in memory per key), not by waiting in the request and not by notification | operator, 2026-12-19 (the first build notified: a notification went to every reader of the feed and out through the notify hook, for an action whose caller held no `notify`); not waiting: author (a build takes minutes; a self-update ends the runner) |
 | 11 | The roots file keeps its name and flag | author (renaming would touch every runner's start line for no behaviour) |
 | 12 | Rollout: binaries first, entries after (§6) | author (the parser's strictness) |
 | 13 | The unit of an update is a runner key (a machine); `in_use` counts every runner with it | author, after the builder check (keys are shared per home; the commands update a whole machine) |

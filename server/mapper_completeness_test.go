@@ -200,7 +200,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp10431": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp10473": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",
@@ -301,20 +301,23 @@ func TestToRunnerInfoMapsEveryField(t *testing.T) {
 	assertNoZeroFields(t, info, skip)
 }
 
-// updaterArmSkip names RunnerInfo's generated storage for the updater arm,
-// which runnersFor fills from every connected runner's update targets (no
-// single RunnerEntry holds it; TestRunnersForSetsTheUpdater covers it): the
-// unexported fields that are zero in info and set once an updater is.
+// updaterArmSkip names RunnerInfo's generated storage for the updater and
+// last-update arms, which runnersFor fills from every connected runner's
+// update targets and the server's update records (no single RunnerEntry holds
+// them; TestRunnersForSetsTheUpdater and TestUpdateEndedIsRecorded cover
+// them): the unexported fields that are zero in info and set once they are.
 func updaterArmSkip(info protocol.RunnerInfo) map[string]string {
 	probe := info
 	probe.SetUpdaterPresent(true)
 	probe.SetUpdater(protocol.RunnerKeyUser{})
+	probe.SetLastUpdatePresent(true)
+	probe.SetLastUpdate(protocol.RunnerUpdateRecord{})
 	skip := map[string]string{}
 	a, b := reflect.ValueOf(info), reflect.ValueOf(probe)
 	for i := 0; i < a.NumField(); i++ {
 		f := a.Type().Field(i)
 		if !f.IsExported() && a.Field(i).IsZero() && !b.Field(i).IsZero() {
-			skip[f.Name] = "the updater arm: filled by runnersFor from every runner's update targets"
+			skip[f.Name] = "the updater / last-update arms: filled by runnersFor, not from one RunnerEntry"
 		}
 	}
 	return skip

@@ -187,6 +187,10 @@ func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
 				out[i].SetUpdaterPresent(true)
 				out[i].SetUpdater(keyUser(u))
 			}
+			if rec, ok := h.lastUpdate(r.Key); ok {
+				out[i].SetLastUpdatePresent(true)
+				out[i].SetLastUpdate(rec)
+			}
 		}
 	}
 	return out

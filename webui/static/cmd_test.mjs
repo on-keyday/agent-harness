@@ -886,7 +886,7 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     revDetail: "0123456789abcdef0123456789abcdef01234567 DIRTY (the revision does not describe this binary)",
     load: "8/8", full: true,
     agents: ["claude", "codex"], skills: true, roots: ["/a", "/b"],
-    id: "01234567", cid: "ws:h:1-2", key: "gmk", updater: "none", link: "dial:3fa9c012",
+    id: "01234567", cid: "ws:h:1-2", key: "gmk", updater: "none", lastUpdate: "none since the server started", link: "dial:3fa9c012",
     target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", relay: "", machine: null,
   });
 });
@@ -897,6 +897,14 @@ test("a runner row names its updater, or none", () => {
   const base = { status: "Idle", tasks: 0, maxTasks: 1 };
   eq(page.runnerRowModel({ ...base, updaterHost: "gmk" }).updater, "gmk");
   eq(page.runnerRowModel({ ...base, updaterHost: "" }).updater, "none");
+});
+
+// The last runner update of the machine, the string ls prints as last_update=
+// (rendered by the bridge), or none since the server started.
+test("a runner row carries its last update", () => {
+  const base = { status: "Idle", tasks: 0, maxTasks: 1 };
+  eq(page.runnerRowModel({ ...base, lastUpdate: "12-19 06:20 exit 0, back on ac9841d6" }).lastUpdate, "12-19 06:20 exit 0, back on ac9841d6");
+  eq(page.runnerRowModel(base).lastUpdate, "none since the server started");
 });
 
 // A runner a dial record reached through another record's runner names that relay on its row

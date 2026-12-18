@@ -341,7 +341,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			runnerRootsFileErrorSuffix(r),
+			runnerRootsFileErrorSuffix(r)+runnerLastUpdateSuffix(r),
 		)
 	}
 
@@ -622,7 +622,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			runnerRootsFileErrorSuffix(r),
+			runnerRootsFileErrorSuffix(r)+runnerLastUpdateSuffix(r),
 		)
 	}
 
@@ -699,6 +699,9 @@ type runnerJSON struct {
 	// this runner's machine (runner update); "" when none. Always present.
 	UpdaterID   string `json:"updater_id"`
 	UpdaterHost string `json:"updater_host"`
+	// LastUpdate is the last runner update of this runner's machine since the
+	// server started; null when none.
+	LastUpdate *runnerUpdateJSON `json:"last_update"`
 	// Link is how the runner is connected (dialed_in / dialed_out /
 	// dial_record / via); LinkRecord the dial record's 8-hex id and LinkVia
 	// the relay runner's identity, "" when the link has none.
@@ -723,6 +726,26 @@ func RunnerUpdaterStr(r protocol.RunnerInfo) string {
 	return "none"
 }
 
+type runnerUpdateJSON struct {
+	StartedMs uint64 `json:"started_ms"`
+	Command   string `json:"command"`
+	ExitCode  int32  `json:"exit_code"`
+	Returned  string `json:"returned"`
+	Rev       string `json:"rev"`
+	SameBuild bool   `json:"same_build"`
+	Text      string `json:"text"`
+}
+
+func runnerLastUpdateJSON(r protocol.RunnerInfo) *runnerUpdateJSON {
+	rec := r.LastUpdate()
+	if rec == nil {
+		return nil
+	}
+	return &runnerUpdateJSON{StartedMs: rec.StartedMs, Command: EnumWireName(rec.Command.String()),
+		ExitCode: rec.ExitCode, Returned: EnumWireName(rec.Returned.String()), Rev: string(rec.Rev),
+		SameBuild: rec.SameBuild(), Text: RunnerLastUpdateStr(r)}
+}
+
 func runnerUpdaterHost(r protocol.RunnerInfo) string {
 	if u := r.Updater(); u != nil {
 		return string(u.Hostname)
@@ -733,6 +756,56 @@ func runnerUpdaterHost(r protocol.RunnerInfo) string {
 func runnerUpdaterID(r protocol.RunnerInfo) string {
 	if u := r.Updater(); u != nil {
 		return u.Id.Hex()
+	}
+	return ""
+}
+
+// RunnerLastUpdateStr is the last runner update of r's machine since the
+// server started, as every surface shows it ("" when none): when it started,
+// the command's outcome, and whether a runner of the machine came back
+// (runner update: read here, not notified).
+func RunnerLastUpdateStr(r protocol.RunnerInfo) string {
+	rec := r.LastUpdate()
+	if rec == nil {
+		return ""
+	}
+	at := time.UnixMilli(int64(rec.StartedMs)).Local().Format("01-02 15:04")
+	var cmd string
+	switch rec.Command {
+	case protocol.UpdateCommandState_Pending:
+		cmd = "running"
+	case protocol.UpdateCommandState_Exited:
+		cmd = fmt.Sprintf("exit %d", rec.ExitCode)
+	case protocol.UpdateCommandState_NotConfigured:
+		cmd = "not configured on the updater"
+	default:
+		cmd = "could not start"
+	}
+	var ret string
+	switch rec.Returned {
+	case protocol.UpdateReturnState_Back:
+		rev := string(rec.Rev)
+		if len(rev) > 8 {
+			rev = rev[:8]
+		}
+		if rev == "" {
+			rev = "an unknown build"
+		}
+		ret = "back on " + rev
+		if rec.SameBuild() {
+			ret += " (the same build)"
+		}
+	case protocol.UpdateReturnState_NotBack:
+		ret = "not back after 30m"
+	default:
+		ret = "not back yet"
+	}
+	return at + " " + cmd + ", " + ret
+}
+
+func runnerLastUpdateSuffix(r protocol.RunnerInfo) string {
+	if s := RunnerLastUpdateStr(r); s != "" {
+		return fmt.Sprintf("  last_update=%q", s)
 	}
 	return ""
 }
@@ -1062,6 +1135,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			KeyLabel:       string(r.KeyLabel),
 			UpdaterID:      runnerUpdaterID(r),
 			UpdaterHost:    runnerUpdaterHost(r),
+			LastUpdate:     runnerLastUpdateJSON(r),
 			Link:           r.Link.String(),
 			LinkRecord:     runnerLinkRecordJSON(r),
 			LinkVia:        RunnerLinkViaHex(r),

@@ -1499,7 +1499,10 @@ format RunnerInfo:
     # 1 = updater follows: the runner that can update this runner's machine
     # (runner update). 0 = none connected.
     updater_present :u1
-    reserved :u2
+    # 1 = last_update follows: the last runner update of this runner's machine
+    # (its key) since the server started. 0 = none.
+    last_update_present :u1
+    reserved :u1
     # named agent profiles this runner can launch a session under (mirrors
     # RunnerHello.agent_profiles). Echoed by the server.
     agent_profiles_len :u8
@@ -1539,6 +1542,8 @@ format RunnerInfo:
         host_stats_age_ms :u64
     if updater_present == 1:
         updater :RunnerKeyUser
+    if last_update_present == 1:
+        last_update :RunnerUpdateRecord
 
 enum RunnerLink:
     :u8
@@ -4249,6 +4254,32 @@ format RunnerKickBody:
     tasks :[tasks_len]TaskID        # in_use: the live tasks in the way; else the tasks the kick ended
     removed_dials_len :u8
     removed_dials :[removed_dials_len]u32
+
+enum UpdateCommandState:
+    :u8
+    pending        = "pending"          # the updater was asked; no report yet
+    exited         = "exited"           # the command exited; exit_code is its
+    not_configured = "not_configured"   # the updater's roots file names no such target now
+    spawn_failed   = "spawn_failed"     # the command could not be started
+
+enum UpdateReturnState:
+    :u8
+    waiting  = "waiting"    # no runner of the key has registered since
+    back     = "back"       # one did; rev is its build
+    not_back = "not_back"   # none did within 30 minutes
+
+# The last runner update of a machine (a runner key), as the server keeps it in
+# memory and shows it on the rows of that key's runners. The outcome is read
+# here rather than notified (operator, 2026-12-19).
+format RunnerUpdateRecord:
+    started_ms :u64   # unix ms, the server's clock
+    command :UpdateCommandState
+    exit_code :i32
+    returned :UpdateReturnState
+    rev_len :u8
+    rev :[rev_len]u8   # back: the revision the runner came back on
+    same_build :u1     # back: the same revision as before the update
+    reserved :u7
 
 enum RunnerUpdateStatus:
     :u8

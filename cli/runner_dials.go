@@ -491,8 +491,9 @@ func FormatRunnerUpdate(st protocol.RunnerUpdateStatus, res RunnerUpdateResult) 
 			}
 			ends = "these tasks end when its runners restart: " + strings.Join(ids, " ")
 		}
-		return fmt.Sprintf("runner update %s: started on %s; %s. How it ends arrives as notifications "+
-			"(the command's exit, then the runner coming back on its new build)", who, users(res.Updaters), ends), true
+		return fmt.Sprintf("runner update %s: started on %s; %s. How it ends shows on its row as last_update "+
+			"(ls; the TUI runner detail; the WebUI runner card): the command's exit, then the runner back on its new build",
+			who, users(res.Updaters), ends), true
 	case protocol.RunnerUpdateStatus_InUse:
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "refused: the machine of %s has %d live task(s) (pass --force to end them):\n", who, len(res.Tasks))
