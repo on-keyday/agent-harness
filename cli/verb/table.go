@@ -3387,8 +3387,10 @@ var Verbs = []VerbSpec{
 		Flags: []Flag{
 			{Name: "view", Type: FlagBool, Default: false, Field: "View", Help: "attach in view-only mode"},
 			{Name: "no-scrollback", Type: FlagBool, Default: false, Field: "NoScrollback", Help: "send the current screen without the scrollback (for a slow link)"},
+			{Name: "render", Type: FlagBool, Default: false, Field: "Render", Help: RenderHelp,
+				CmdlineSurfaces: CLI | TUI, SurfaceReason: RenderSurfaceReason},
 		},
-		Examples: []string{"session attach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "session attach --no-scrollback aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		Examples: []string{"session attach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "session attach --no-scrollback aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "session attach --render aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	},
 	{
 		Path: []string{"session", "ls"}, CmdlineSurfaces: CLI | TUI,

@@ -130,6 +130,7 @@ var issueDecideOff = map[string]string{
 	"background":  "every decision's run is a background run",
 	"foreground":  "every decision's run is a background run",
 	"prompt":      "the prompt is the issue and the decision (--proposal, --text)",
+	"render":      "a background run has no client terminal to draw on",
 }
 
 // issueDecideOffNote is the help line listing issueDecideOff, in the order

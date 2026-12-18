@@ -416,7 +416,7 @@ func runSessionNewWith(ctx context.Context, cid objproto.ConnectionID, a verb.Sp
 	}
 
 	if x11 {
-		id, err := c.RunInteractiveX11(ctx, repoVal, sopts, x11Display)
+		id, err := c.RunInteractiveX11(ctx, repoVal, sopts, x11Display, a.Render)
 		if err != nil {
 			return exitOnAmbiguous(err)
 		}
@@ -438,7 +438,7 @@ func runSessionNewWith(ctx context.Context, cid objproto.ConnectionID, a verb.Sp
 		return c.SessionStreamAttach(ctx, taskIDHex, cli.FullReplay, out, errOut)
 	}
 
-	id, err := c.Interactive(ctx, repoVal, sopts)
+	id, err := c.Interactive(ctx, repoVal, sopts, a.Render)
 	if err != nil {
 		return exitOnAmbiguous(err)
 	}
@@ -461,7 +461,7 @@ func runSessionAttachWith(ctx context.Context, cid objproto.ConnectionID, a verb
 	}
 	defer c.Close()
 
-	if _, err := c.SessionAttach(ctx, taskIDHex, mode, cli.ReplayFor(a.NoScrollback, 0)); err != nil {
+	if _, err := c.SessionAttach(ctx, taskIDHex, mode, cli.ReplayFor(a.NoScrollback, 0), a.Render); err != nil {
 		return err
 	}
 	return nil

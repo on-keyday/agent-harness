@@ -213,7 +213,7 @@ func rawSafeStderr(prefix string) func(string) {
 // the client and a running, authorized local X server (via $DISPLAY).
 // resumeCapsOverride is forwarded to OpenInteractiveX11 unchanged.
 // agentProfile is forwarded to OpenInteractiveX11 unchanged.
-func (c *Client) RunInteractiveX11(ctx context.Context, repo string, opts SessionOpts, displayN int) (string, error) {
+func (c *Client) RunInteractiveX11(ctx context.Context, repo string, opts SessionOpts, displayN int, render bool) (string, error) {
 	stream, taskIDHex, sp, warn, err := c.OpenInteractiveX11(ctx, repo, opts, displayN)
 	if err != nil {
 		return taskIDHex, err
@@ -237,5 +237,5 @@ func (c *Client) RunInteractiveX11(ctx context.Context, repo string, opts Sessio
 	// RemoteShell returns with the local terminal already back in cooked mode
 	// and its screen and input modes reset — it does that on the way out
 	// whether it is returning cleanly or not (objtrsf exec.WriteTerminalReset).
-	return taskIDHex, finishAttach(stream, stream.RemoteShell(), os.Stderr)
+	return taskIDHex, finishAttach(stream, RemoteShell(stream, render), os.Stderr)
 }

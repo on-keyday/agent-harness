@@ -1228,6 +1228,8 @@ type SessionAction struct {
 	View bool
 	// send the current screen without the scrollback (for a slow link)
 	NoScrollback bool
+	// draw the session through a local terminal model (for a terminal that mis-draws it); the default is t…
+	Render bool
 	// accepted for symmetry with the other listings; this one is JSON Lines either way
 	JSON bool
 	// quiescence threshold in ms (0 = server default)
@@ -1430,6 +1432,8 @@ type SpawnAction struct {
 	X11 bool
 	// with --x11: the local display number (0..99)
 	X11Display uint
+	// draw the session through a local terminal model (for a terminal that mis-draws it); the default is t…
+	Render bool
 	// start the session and exit immediately (don't attach the terminal)
 	Detach bool
 	// open an event-stream session (structured events, no PTY)
@@ -3338,6 +3342,7 @@ func init() {
 			a.IP = b.Str("ip")
 			a.X11 = b.Bool("x11")
 			a.X11Display = uintOf(b.Flags["x11-display"])
+			a.Render = b.Bool("render")
 			a.Detach = b.Bool("detach")
 			a.Stream = b.Bool("stream")
 			a.Rows = uintOf(b.Flags["rows"])
@@ -3437,6 +3442,7 @@ func init() {
 			a.IP = b.Str("ip")
 			a.X11 = b.Bool("x11")
 			a.X11Display = uintOf(b.Flags["x11-display"])
+			a.Render = b.Bool("render")
 			a.Detach = b.Bool("detach")
 			a.Stream = b.Bool("stream")
 			a.Rows = uintOf(b.Flags["rows"])
@@ -4802,6 +4808,7 @@ func init() {
 			a.Sub = "attach"
 			a.View = b.Bool("view")
 			a.NoScrollback = b.Bool("no-scrollback")
+			a.Render = b.Bool("render")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -4812,6 +4819,7 @@ func init() {
 			a.Sub = "attach"
 			a.View = b.Bool("view")
 			a.NoScrollback = b.Bool("no-scrollback")
+			a.Render = b.Bool("render")
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}

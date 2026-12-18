@@ -119,6 +119,8 @@ func spawnFlags(k spawnKind) []Flag {
 		Flag{Name: "x11-display", Type: FlagUint, Default: uint(10), Field: "X11Display",
 			Help:            "with --x11: the local display number (0..99)",
 			CmdlineSurfaces: CLI | TUI, SurfaceReason: x11SurfaceReason},
+		Flag{Name: "render", Type: FlagBool, Default: false, Field: "Render", Help: RenderHelp,
+			CmdlineSurfaces: CLI | TUI, SurfaceReason: RenderSurfaceReason},
 		Flag{Name: "detach", Aliases: []string{"d"}, Type: FlagBool, Default: false, Field: "Detach",
 			Help: "start the session and exit immediately (don't attach the terminal)"},
 		Flag{Name: "stream", Type: FlagBool, Default: false, Field: "Stream",
@@ -193,6 +195,7 @@ var scheduleOff = map[string]string{
 	"detach":      "every firing is a background run, which is detached",
 	"foreground":  "every firing is a background run",
 	"background":  "every firing is a background run",
+	"render":      "a firing has no client terminal to draw on",
 }
 
 // SchedulePresenceFlags are the rows that gain a PresenceField on a schedule:
@@ -319,6 +322,18 @@ func scheduleVerbFlags(isNew bool) []Flag {
 // no way to reach one.
 const x11SurfaceReason = "a browser has no local X server for the tunnel to end at"
 
+// RenderHelp is --render's help on `session attach` and `session new`
+// (docs/superpowers/specs/2026-12-19-rendered-attach-design.md).
+const RenderHelp = "draw the session through a local terminal model (for a terminal that mis-draws it); the default is the raw terminal"
+
+// RenderSurfaceReason is why --render stops at the WebUI: a page has no raw
+// splice to replace, xterm.js already models the terminal it draws.
+const RenderSurfaceReason = "a browser has no raw terminal splice: xterm.js already draws the session from its own model"
+
+// renderNeedsAttach is the reason a rule gives for --render beside a flag
+// that leaves no terminal attached.
+const renderNeedsAttach = "--render needs an attached terminal session"
+
 // spawnRules are the cross-flag constraints of one spawn verb. They were
 // enforced in cmd/harness-cli/session.go alone before the migration, so the
 // TUI accepted lines the CLI refused.
@@ -358,6 +373,10 @@ func spawnRules(k spawnKind) ([]Rule, []Requirement) {
 			Reason: "they are the two answers to one question"},
 		Rule{Flags: []string{"pty", "stream"},
 			Reason: "an event-stream session has no PTY; the server refuses the pair too"},
+		Rule{Flags: []string{"render", "detach"}, Reason: renderNeedsAttach},
+		Rule{Flags: []string{"render", "background"}, Reason: renderNeedsAttach},
+		Rule{Flags: []string{"render", "stream"}, Reason: renderNeedsAttach},
+		Rule{Flags: []string{"render", "oneshot"}, Reason: renderNeedsAttach + " (a one-shot's output is not a screen)"},
 	)
 	// A stream session needs --detach or --background (which implies it):
 	// checked in spawnValidate, since a Requirement names one flag.

@@ -26,6 +26,7 @@ func TestIssueDecideFlagsAreSessionNewFlags(t *testing.T) {
 		"background":  "background",
 		"foreground":  "background",
 		"prompt":      "the issue and the decision",
+		"render":      "background: no client terminal to draw",
 	}
 	differs := map[string]string{
 		"agent":               "help: replaces the issue's agent for this decision",

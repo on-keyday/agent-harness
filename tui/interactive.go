@@ -471,7 +471,7 @@ func (e *interactiveExec) Run() error {
 	// reporting or bracketed paste on, bubbletea re-establishes its own modes
 	// on resume and cannot fight that, and leaving them set would feed the
 	// resumed UI events it never asked for.
-	err := e.stream.RemoteShell()
+	err := cli.RemoteShell(e.stream, false)
 	if reason, ok := cli.AttachEndReason(e.stream, err); ok {
 		// The reason replaces the send error the closed stream caused.
 		e.endReason, err = reason, nil

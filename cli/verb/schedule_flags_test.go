@@ -37,7 +37,7 @@ func TestScheduleFlagsAreSpawnFlags(t *testing.T) {
 	// Removed: they name a resume target, a terminal or a foreground run.
 	// (--stream was here under R16 until schedules gained a task kind,
 	// 2026-11-17-schedule-stream-kind-design.md, K1.)
-	removed := []string{"resume", "exact", "x11", "x11-display", "detach", "foreground", "background"}
+	removed := []string{"resume", "exact", "x11", "x11-display", "detach", "foreground", "background", "render"}
 	// Same name, same row except for these attributes (see scheduleFlags).
 	differs := map[string]string{
 		"repo":                "no HARNESS_REPO_PATH ladder: it would make --task conflict and a bare edit change the repo",

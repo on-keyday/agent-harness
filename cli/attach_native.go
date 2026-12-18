@@ -45,7 +45,7 @@ func (c *Client) AttachSessionWithReplay(ctx context.Context, taskIDHex string, 
 // It refuses an event-stream task: RemoteShell puts the local terminal in raw
 // mode and paints the frames as terminal bytes, which for that kind is raw
 // NDJSON. The stream verb renders it instead.
-func (c *Client) SessionAttach(ctx context.Context, taskIDHex string, mode protocol.AttachMode, r Replay) (string, error) {
+func (c *Client) SessionAttach(ctx context.Context, taskIDHex string, mode protocol.AttachMode, r Replay, render bool) (string, error) {
 	stream, replayBytes, kind, err := c.AttachSessionWithReplay(ctx, taskIDHex, mode, r)
 	if err != nil {
 		return taskIDHex, err
@@ -67,5 +67,5 @@ func (c *Client) SessionAttach(ctx context.Context, taskIDHex string, mode proto
 	// ends, with the local terminal already back in cooked mode and its screen
 	// and input modes reset — it writes both reset groups on the way out,
 	// whether it is returning cleanly or not (objtrsf exec.WriteTerminalReset).
-	return taskIDHex, finishAttach(stream, stream.RemoteShell(), os.Stderr)
+	return taskIDHex, finishAttach(stream, RemoteShell(stream, render), os.Stderr)
 }

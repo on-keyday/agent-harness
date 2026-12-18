@@ -198,7 +198,8 @@ func openInteractiveStatusError(repo, agentProfile string, status protocol.OpenI
 // callable on an existing *Client without re-dialing. The caller's terminal
 // must be a real tty (RemoteShell flips it into raw mode). Returns the new
 // task's hex id even on error so the caller can surface it for cleanup.
-func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts) (string, error) {
+// render: RemoteShell's, drawing the session through a local terminal model.
+func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts, render bool) (string, error) {
 	stream, taskIDHex, err := c.OpenInteractive(ctx, repo, opts)
 	if err != nil {
 		return taskIDHex, err
@@ -213,5 +214,5 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 	// RemoteShell returns with the local terminal already back in cooked mode
 	// and its screen and input modes reset — it does that on the way out
 	// whether it is returning cleanly or not (objtrsf exec.WriteTerminalReset).
-	return taskIDHex, finishAttach(stream, stream.RemoteShell(), os.Stderr)
+	return taskIDHex, finishAttach(stream, RemoteShell(stream, render), os.Stderr)
 }
