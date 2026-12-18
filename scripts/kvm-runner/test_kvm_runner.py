@@ -1880,5 +1880,77 @@ class RelayCommandTest(unittest.TestCase):
         self.assertEqual(seen, ["relay"])
 
 
+class GuestKeyLocationTest(unittest.TestCase):
+    """The key kvm-runner makes for a guest lives where the harness keeps its own files
+    (~/.config/harness), not in ~/.ssh, which is ssh's. A key it generates is a file of ours."""
+
+    def test_the_default_key_is_under_the_harness_config_directory(self):
+        key = Path(kvm.DEFAULT_SSH_KEY).expanduser()
+        self.assertEqual(key.parent, Path("~/.config/harness/kvm-runner").expanduser())
+        self.assertNotIn(".ssh", key.parts)
+
+    def test_the_parser_defaults_to_that_key_and_prints_it(self):
+        import contextlib, io, os
+        old, cols = kvm.sys.argv, os.environ.get("COLUMNS")
+        kvm.sys.argv = ["kvm-runner.py", "--help"]
+        os.environ["COLUMNS"] = "400"
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+                kvm.main()
+        finally:
+            kvm.sys.argv = old
+            if cols is None:
+                os.environ.pop("COLUMNS", None)
+            else:
+                os.environ["COLUMNS"] = cols
+        self.assertEqual(cm.exception.code, 0)
+        self.assertIn(f"(default: {kvm.DEFAULT_SSH_KEY})", out.getvalue())
+
+    def _generate(self, key):
+        import types
+        made = []
+
+        def fake_run(argv, **kw):
+            made.append(argv)
+            Path(argv[argv.index("-f") + 1]).write_text("private")
+
+        real = kvm.run
+        kvm.run = fake_run
+        try:
+            kvm.ensure_ssh_key(types.SimpleNamespace(ssh_key=str(key), name="g"))
+        finally:
+            kvm.run = real
+        return made
+
+    def test_a_new_key_directory_is_private(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / ".config" / "harness"
+            base.mkdir(parents=True)
+            base.chmod(0o755)
+            key = base / "kvm-runner" / "guest_ed25519"
+            self.assertEqual(len(self._generate(key)), 1)
+            self.assertEqual(oct(key.parent.stat().st_mode & 0o777), "0o700")
+
+    def test_an_existing_key_directory_is_left_as_it_is(self):
+        # Positive control for the one above: only a directory this call made is tightened.
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "kvm-runner"
+            d.mkdir()
+            d.chmod(0o755)
+            self._generate(d / "guest_ed25519")
+            self.assertEqual(oct(d.stat().st_mode & 0o777), "0o755")
+
+    def test_a_key_that_exists_is_not_regenerated(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / "k"
+            key.write_text("mine")
+            self.assertEqual(self._generate(key), [])
+            self.assertEqual(key.read_text(), "mine")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -222,6 +222,11 @@ def domain_state(name: str) -> str:
 
 # ---------------------------------------------------------------- ssh plumbing
 
+# The key this script makes for a guest. It is a file of the harness's own, so it lives with the
+# harness's other config (the relay keys are beside it), not in ~/.ssh, which is ssh's.
+DEFAULT_SSH_KEY = "~/.config/harness/kvm-runner/guest_ed25519"
+
+
 def ssh_key_path(args) -> Path:
     return Path(args.ssh_key).expanduser()
 
@@ -234,7 +239,8 @@ def ensure_ssh_key(args) -> Path:
     """
     key = ssh_key_path(args)
     if not key.exists():
-        key.parent.mkdir(parents=True, exist_ok=True)
+        if not key.parent.exists():
+            key.parent.mkdir(parents=True, mode=0o700)  # the leaf only: a private key's directory
         run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C",
              f"kvm-runner:{args.name}", "-f", str(key)])
         print(f"generated {key}")
@@ -2533,8 +2539,8 @@ def main() -> int:
                                  allow_abbrev=False)
     ap.add_argument("--name", default="kvm-ebpf", help="guest name; also the runner's --hostname")
     ap.add_argument("--port", type=int, default=2222, help="host-side ssh forward port")
-    ap.add_argument("--ssh-key", default="~/.ssh/id_ed25519_kvm_guest",
-                    help="key for the guest; generated if absent")
+    ap.add_argument("--ssh-key", default=DEFAULT_SSH_KEY,
+                    help="key for the guest; generated if absent (default: %(default)s)")
     ap.add_argument("--agent", default="claude",
                     help="agent preset name(s) (scripts/agent_presets.py), comma-separated: one "
                          "runner carries them all, the first being the default profile "

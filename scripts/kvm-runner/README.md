@@ -194,7 +194,7 @@ reach over ssh, put `--on HOST` first (`HOST` is anything `ssh` takes, so an ali
 from `~/.ssh/config` works):
 
 ```sh
-scripts/kvm-runner/kvm-runner.py --on host-b --name lab --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' up --block-lan
+scripts/kvm-runner/kvm-runner.py --on host-b --name lab --port 2233 --ssh-key '~/.config/harness/kvm-runner/lab_ed25519' up --block-lan
 ```
 
 The script, `agent_presets.py` and `harness_dirs.sh` (and, for `provision` and
@@ -202,12 +202,13 @@ The script, `agent_presets.py` and `harness_dirs.sh` (and, for `provision` and
 (HOST's own `<state>`, see "Where the guest's files are") as one tar
 stream, a file HOST already holds byte for byte is skipped, and the same script
 runs there with `--on` removed. Nothing is installed on HOST beyond `<state>/harness/kvm-runner/` and the
-guest-access key `--ssh-key` names (`~/.ssh/id_ed25519_kvm_guest` by default, made
-there if absent; see `--ssh-agent` below), and `python3` plus what `up` already needs
+guest-access key `--ssh-key` names (`~/.config/harness/kvm-runner/guest_ed25519` by
+default, made there if absent, its directory `0700`; see `--ssh-agent` below and "The
+key's old place" under it), and `python3` plus what `up` already needs
 (`virt-install`, `virsh`, `qemu-img`, `curl`, `passt`, `/dev/kvm`) is enough. Flags
 are matched by their full spelling (an abbreviation such as `--o` is refused: the
 paths below are rewritten by name). Quote a `~` you mean for HOST (`--ssh-key
-'~/.ssh/id_ed25519_lab'`), or your own shell expands it first. Which machine a path means:
+'~/.config/harness/kvm-runner/lab_ed25519'`), or your own shell expands it first. Which machine a path means:
 
 - `--ssh-key` and `--share` name paths **on HOST**: the guest is reached from there;
 - `--bin-dir` and `--agent-bin` name files on the machine you ran from: they are
@@ -228,6 +229,19 @@ holds the public half only. **While the run lasts, root on HOST can ask your
 agent to sign — for **every key in that agent**, not only this one, so run it from an
 agent that holds nothing else you care about (`ssh-agent` started for the purpose);
 that window is the price. `--ssh-agent` without `--on` is refused.
+
+**The key's old place.** Until 2026-12-18 the default was `~/.ssh/id_ed25519_kvm_guest`,
+beside the user's own ssh keys. A guest made then trusts that key, and nothing looks for
+it there now: a command without `--ssh-key` makes a new key and fails to log in. Move the
+pair once, on the machine that holds it (HOST under `--on`), keeping the mode:
+
+```sh
+d=~/.config/harness/kvm-runner; mkdir -p -m 700 "$d"
+mv -n ~/.ssh/id_ed25519_kvm_guest "$d/guest_ed25519" && mv -n ~/.ssh/id_ed25519_kvm_guest.pub "$d/guest_ed25519.pub"
+```
+
+or keep passing `--ssh-key` with the path it has. `~/.ssh/config` entries with an
+`IdentityFile` for the guest (see "Getting work out") name the key too.
 
 ## Keeping the guest off its LAN: `up --block-lan`
 
@@ -308,10 +322,10 @@ a login in the guest, and a guest on a lab machine is not where the login should
 the login (and the refresh token) never leaves it:
 
 ```sh
-scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' sandbox
-scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' relay up
-scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' relay status
-scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.ssh/id_ed25519_lab' relay down
+scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.config/harness/kvm-runner/lab_ed25519' sandbox
+scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.config/harness/kvm-runner/lab_ed25519' relay up
+scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.config/harness/kvm-runner/lab_ed25519' relay status
+scripts/kvm-runner/kvm-runner.py --on host-b --name guest-1 --port 2233 --ssh-key '~/.config/harness/kvm-runner/lab_ed25519' relay down
 ```
 
 `relay` runs on **your** machine, the one that holds the login, and is not re-run on

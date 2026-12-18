@@ -58,7 +58,8 @@ FOREIGN = {
 # The harness's own files go under the roots (scripts/harness_dirs.sh); every
 # entry here is another program's, or a home that is not the user's.
 HOME_ROOT = {
-    ".ssh": "ssh's own directory: its config, and the key kvm-runner makes for a guest (--ssh-key)",
+    ".ssh": "ssh's own directory: its config and authorized_keys (kvm-runner adds tagged lines to the latter). "
+            "A key the harness MAKES is its own file and goes under ~/.config/harness",
     ".claude": "the claude agent's config and transcripts (sandbox mounts, memviewer reads)",
     ".claude.json": "the claude agent's settings file (sandbox mounts)",
     ".codex": "the codex agent's home (sandbox mounts, history window)",

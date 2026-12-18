@@ -111,7 +111,9 @@ class HomeRootRuleTests(unittest.TestCase):
     def test_the_roots_and_listed_names_pass(self):
         # Negative control: the same spellings with a name the rule allows.
         for text in ('PROJECTS = Path.home() / ".claude" / "projects"',
-                     'default="~/.ssh/id_ed25519_kvm_guest"',
+                     # ssh's own file, which kvm-runner adds a tagged line to; the key it MAKES is ours
+                     "AK=$HOME/.ssh/authorized_keys",
+                     'DEFAULT_SSH_KEY = "~/.config/harness/kvm-runner/guest_ed25519"',
                      '"$HOME_DIR/.codex"',
                      'DLV="${DLV_BIN:-$HOME/go/bin/dlv}"',
                      'f="$HOME/.config/harness/token"',
