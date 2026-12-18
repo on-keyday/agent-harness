@@ -5239,3 +5239,19 @@ missed:  the MCP tool surface (no item names it): `session_new` advertised `rend
          `--detach` always refuses. Caught before landing by `TestMCPToolsGolden`; now in its Omit, held
          by `TestMCPSessionNewIsDetached`. Found by the walk: the grid's key line got 21 cells longer
          and pushed `v:view` out below 147 cells — `a` moved after `v`.
+
+## 2026-12-19 — runner update (`runner update <id> [--force]`, TUI `u`, WebUI ⟳ Update)
+
+done:    1 (`cli/verb/table.go` row beside kick), 3/4 (`tui/keys.go` `u` in scopeRunners),
+         5 (one confirmation, `tui/runner_keys_modal.go` startRunnerUpdate), 6 (`runners.js` RunnerCard
+         ⟳ Update + update line), 7 (WebUIDispatch runnerUpdate, `cmdline.js` case), 11/12 (`ls`
+         update=<host>|none; `--json` updater_id / updater_host always present), 15 (`caps.go`
+         runner_enroll text), 18 (`formatRunnerDetail` update:), 23 (wasm snapshot updaterHost /
+         updaterId), 24 (one verb; CLI needs --force with tasks, TUI/WebUI confirmation = force, MCP
+         tool takes force), 28a (one request builder `RunnerUpdateWith`; CLI, TUI, wasm call it), 29/30
+         (answer names target and updater, goes to the result surface; outcome as notifications),
+         31 (update=none printed), 33 (refused, not ignored), 35 (README docs row), 37 (spec
+         amendments), 39 (spec §7 row by row, live).
+omitted: 18a (no runner-table column: the detail and ls carry it, the table's width is spent).
+n/a:     2, 8–10, 13, 14, 16, 17, 19–22, 25–28, 32, 34, 34a, 36, 38.
+missed:  the WebUI parity ledger was planned as a surface and is not one (fixed 219-row audit).

@@ -430,6 +430,63 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
 line and the WebUI command input. Design:
 `docs/superpowers/specs/2026-11-04-persistent-reverse-dial-and-runner-kick-design.md`.
 
+## Updating a runner's machine (`runner update`)
+
+`runner update <8+ hex of id=> [--force]` updates the machine a runner runs on
+by the procedure that machine already uses. The command is written in a roots
+file (above), on the machine that runs it; the server only names the target.
+
+```json
+{"roots": [{"path": "/abs/repo"}],
+ "update": [
+   {"target": "self",   "argv": ["/usr/bin/python3", "/abs/checkout/scripts/build_and_restart_all.py"]},
+   {"target": "guest1", "argv": ["/abs/bin/update-guest1.sh"]}
+ ]}
+```
+
+- **`target`** is `self` (this runner's own machine), an enrolled key's label
+  (`runner enroll --label`), or 8-64 hex of a key. A label two keys hold, a
+  prefix two keys share, and a string that names no key resolve to nothing.
+  `argv` is run as it is: no shell, no template, `argv[0]` absolute; a
+  procedure of several steps is a script. At most 8 entries, targets of at most
+  64 bytes.
+- **Who runs it.** The connected runner whose file has an entry resolving to
+  the target's key; `ls` prints it as `update=<host>` on the target's row
+  (`update=none` when nobody does; `--json`: `updater_id`, `updater_host`). Two
+  runners claiming one machine are refused `ambiguous_updater`: keep the entry
+  in one file per machine. A `no_updater` answer lists the entries that name no
+  enrolled key, which is how a mistyped target shows. The updater is looked for
+  among the runners the caller's `runner_enroll` reaches, as the target is.
+- **The machine is the unit.** Every runner of the target's key restarts with
+  it, so the tasks of all of them (and of runners relayed through them) count:
+  with any, the CLI needs `--force`. The TUI's `u` on the runners table and the
+  WebUI's ⟳ Update on a runner card ask once, listing those tasks, and send it
+  forced.
+- **How it ends** arrives as operator notifications. When the command exits
+  while its runner lives: `runner update <label>: command exited <n> (log:
+  <updater>:<path>)` — the command's exit, not the update's
+  (`build_and_restart_all.py` exits 0 before its detached build or its
+  self-restart timer has run). When a runner of the key registers within 30
+  minutes: `back on <rev8>`, or `back on <rev8>, the same build as before`;
+  else `not back after 30m`. A second update of the same machine is refused
+  `already_running` until the first's command exits, its runner returns, the
+  updater disconnects, or 30 minutes pass.
+- **The command outlives its runner**, which a `self` update restarts: on Linux
+  with a reachable user manager it runs as a transient unit
+  (`systemd-run --user`), outside the cgroup a restart of the runner's own unit
+  kills; otherwise in a session of its own; on Windows, detached and out of the
+  runner's job where the job allows it. Its output is appended to
+  `<state>/harness/runner-update/<target>.log` on the updater's machine
+  (`<state>`: `$XDG_STATE_HOME`, else `~/.local/state`), and the start and the
+  exit are in the updater's own log (`runner log`).
+- **Rollout order.** A runner refuses to start on a roots file holding a key it
+  does not know. Update every runner by today's procedure first, and only then
+  add `update` entries. A runner or server older than the feature shows
+  `update=none`; neither sends the other anything new.
+
+Needs `runner_enroll`, as kick. Design:
+`docs/superpowers/specs/2026-12-19-runner-update-design.md`.
+
 ## Process logs (`server log` / `runner log`)
 
 ```bash

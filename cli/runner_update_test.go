@@ -32,7 +32,7 @@ func TestFormatRunnerUpdate(t *testing.T) {
 		ok   bool
 		want []string
 	}{
-		{protocol.RunnerUpdateStatus_Started, true, []string{"lab-s2", "gmk", "notification"}},
+		{protocol.RunnerUpdateStatus_Started, true, []string{"lab-s2", "gmk", "notification", "end when", "ab000000"}},
 		{protocol.RunnerUpdateStatus_InUse, false, []string{"--force", "ab00"}},
 		{protocol.RunnerUpdateStatus_NoUpdater, false, []string{"no connected runner", "lab-s3"}},
 		{protocol.RunnerUpdateStatus_AmbiguousUpdater, false, []string{"gmk"}},
@@ -49,6 +49,19 @@ func TestFormatRunnerUpdate(t *testing.T) {
 				t.Errorf("%v: %q lacks %q", tc.st, got, w)
 			}
 		}
+	}
+}
+
+// started is said before anything ended: the tasks are the ones that will.
+func TestFormatRunnerUpdateStartedDoesNotSayEnded(t *testing.T) {
+	got, _ := FormatRunnerUpdate(protocol.RunnerUpdateStatus_Started, updateResult())
+	if strings.Contains(got, "ended") {
+		t.Fatalf("%q says the tasks ended", got)
+	}
+	none := updateResult()
+	none.Tasks = nil
+	if got, _ := FormatRunnerUpdate(protocol.RunnerUpdateStatus_Started, none); !strings.Contains(got, "no task runs on its machine") {
+		t.Fatalf("%q", got)
 	}
 }
 

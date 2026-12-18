@@ -79,6 +79,10 @@ as on any runner restart):
 scripts/kvm-runner/kvm-runner.py ssh -- systemctl --user restart agent-runner-<slot>.service
 ```
 
+To do both from the TUI or the WebUI (`runner update`, docs/operations.md), give
+the VM host's runner an `update` entry naming the guest's key, whose script runs
+`provision` and then that restart.
+
 A slot started before units existed (with `setsid nohup`, until 2026-12-19) moves
 under one with `runner down`, then `runner up`. `runner up` refuses while an
 `agent-runner` that no slot's pid file names runs in the guest, for example one

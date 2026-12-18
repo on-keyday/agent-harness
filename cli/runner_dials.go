@@ -483,8 +483,16 @@ func FormatRunnerUpdate(st protocol.RunnerUpdateStatus, res RunnerUpdateResult) 
 	}
 	switch st {
 	case protocol.RunnerUpdateStatus_Started:
-		return fmt.Sprintf("runner update %s: started on %s; ended %d task(s). How it ends arrives as notifications "+
-			"(the command's exit, then the runner coming back on its new build)", who, users(res.Updaters), len(res.Tasks)), true
+		ends := "no task runs on its machine"
+		if len(res.Tasks) > 0 {
+			ids := make([]string, len(res.Tasks))
+			for i, t := range res.Tasks {
+				ids[i] = hex.EncodeToString(t.Id[:])[:8]
+			}
+			ends = "these tasks end when its runners restart: " + strings.Join(ids, " ")
+		}
+		return fmt.Sprintf("runner update %s: started on %s; %s. How it ends arrives as notifications "+
+			"(the command's exit, then the runner coming back on its new build)", who, users(res.Updaters), ends), true
 	case protocol.RunnerUpdateStatus_InUse:
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "refused: the machine of %s has %d live task(s) (pass --force to end them):\n", who, len(res.Tasks))

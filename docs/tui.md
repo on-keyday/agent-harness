@@ -166,7 +166,10 @@ The cmdline accepts `session {new,attach,ls,kill}
 / forward {ls,kill,tap} / conns
 / grid / overview / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
-/ server {dial-runner,log} / runner {enroll,keys,unenroll,kick,log} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
+/ server {dial-runner,log} / runner {enroll,keys,unenroll,kick,update,log} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
+`u` on the runners table updates the selected runner's machine (`runner update`,
+see [Operations](operations.md)): one y/n naming the runner that runs it and
+the tasks that end.
 `exec <task-id> [--] <cmd>...` runs a command in that task's worktree and prints
 its output into the cmdresult pane, stdout marked `1|` and stderr `2|`;
 `exec ls` / `exec kill <exec-id>` / `exec tap <exec-id>` list, stop and watch

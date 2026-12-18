@@ -2,7 +2,8 @@
 
 Date: 2026-12-19
 
-Status: DRAFT, builder check done (2026-12-19). Issue 0fed5262.
+Status: IMPLEMENTED (2026-12-19). Issue 0fed5262. §4 is amended where the code
+had to differ: see "Amendments" at its end.
 
 ## 1. Intent
 
@@ -190,6 +191,28 @@ caller's enrollment reach, over the target. The server:
   answers `no_updater` with the reason. It is not hidden, so the operator
   learns why it does not work.
 
+### Amendments (as built)
+
+- **How the targets travel.** Not in the hello and `RunnerConfig`: the hello's
+  flag byte has no reserved bit left, and `RunnerHelloBody` is decoded with no
+  version, so a field there needs a hello version step and a second copy in
+  the streamed body. `RunnerHelloResponse` takes `reads_update_targets` from
+  `reserved2`, and the runner sends a `RunnerMessage` of its own,
+  `update_targets`, only after an answer carrying it: after the answer and
+  after every reread (with the configuration report). The list is bounded
+  (8 x 64 bytes) to fit one datagram. An old server never sets the bit; an old
+  runner never sends the message.
+- **The updater is looked for within the caller's reach.** Request paths read
+  the registry through accessors that take the caller's `runner_enroll` reach
+  (`server/gate/storeaccess.go`), and a bound enrollment should not make a
+  runner it does not reach act. The operator's reach is global.
+- **Order of the refusals.** `no_updater` and `ambiguous_updater` come before
+  `in_use`: a `--force` cannot help an update nobody can run.
+- **`ls` names the updater by hostname** (`update=<host>`, `--json`
+  `updater_id` and `updater_host`): the row carries the updater as a runner
+  identity and hostname.
+- The TUI key is `u` on the runners table.
+
 ## 5. Approaches
 
 | | A. command in the runner's roots file (chosen) | B. command kept by the server | C. a server-defined action run in a task |
@@ -233,6 +256,17 @@ runners.
 | `ls`, `ls --json`, TUI runner detail, WebUI runner card | `update=<updater label>` or `update=none` |
 | notification feed | `update_ended`, one line per run |
 | `caps` catalog | `runner_enroll` names `runner update` |
+
+As built (surface-parity walk, 2026-12-19): every row above is in place. The
+TUI key is `u`, and the TUI runner table gets no column (the detail and `ls`
+carry the updater; the table's width is spent). Checked live on a dummy harness
+with two runners, one updating the other: the CLI (started, the command's exit
+3 and its log, `in_use` naming the task, `already_running`), the TUI (`u`, one
+question listing the task, `y`, the notifications in the notify pane), the
+WebUI card (`update: boxb` / `none`, the confirmation, the result and the
+notification). The return notification (`back on <rev8>, the same build as
+before`) was seen when a second runner of the target's key registered. Not run
+live: an update that restarts its own runner, and Windows.
 
 ## 8. Testing
 
