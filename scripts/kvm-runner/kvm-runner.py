@@ -1537,7 +1537,8 @@ def runner_up_script(base: str, label: str, roots_file: str, roots_text: str, la
     """What `runner up` runs in the guest: the roots file, the launch file, the
     unit, and the start. A slot runs under its user unit, never setsid nohup: a
     nohup'd slot lives in the ssh login's scope and does not come back after the
-    guest reboots. Linger keeps the unit past the login and starts it at boot."""
+    guest reboots. Linger, which keeps the unit past the login and starts it at
+    boot, is linger_script's, run by the account that may sudo."""
     unit_path = f"{GUEST_HOME}/.config/systemd/user/{unit}"
     return f"""set -e
 if [ -f {base}.pid ] && kill -0 "$(cat {base}.pid)" 2>/dev/null; then
@@ -1559,10 +1560,6 @@ cat > {shlex.quote(unit_path)} <<'UNIT'
 {unit_text}UNIT
 systemctl --user daemon-reload
 systemctl --user enable {unit}
-if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
-  sudo -n loginctl enable-linger "$(id -un)" 2>/dev/null || loginctl enable-linger "$(id -un)" 2>/dev/null || \
-    echo "WARNING: linger is off and could not be turned on: the slot stops at logout and does not start at boot (sudo loginctl enable-linger $(id -un))"
-fi
 rm -f {base}.pid
 systemctl --user start {unit}
 sleep 3
@@ -1572,6 +1569,16 @@ fi
 echo "slot {label}: pid $(cat {base}.pid), unit {unit}"
 tail -6 {base}.log
 """
+
+
+def linger_script(user: str) -> str:
+    """Turn linger on for the agent's user, so its slot units outlive the ssh
+    login and start at boot. Run with admin_sh: on a guest made with
+    --no-agent-sudo the agent's user cannot (measured)."""
+    return (f'if [ "$(loginctl show-user {user} -p Linger --value 2>/dev/null)" != yes ]; then\n'
+            f'  sudo -n loginctl enable-linger {user} || echo "WARNING: linger is off and could not be '
+            f'turned on: the slot stops at logout and does not start at boot (sudo loginctl enable-linger {user})"\n'
+            'fi\n')
 
 
 def runner_down_script(base: str, label: str, unit: str) -> str:
@@ -1868,6 +1875,7 @@ def cmd_runner_up(args) -> int:
         scp_to(args, [keyfile], GUEST_SERVER_KEY)
     label = slot_label(args)
     unit = slot_unit_name(args)
+    admin_sh(args, linger_script(GUEST_USER), check=False)
     guest_sh(args, runner_up_script(base, label, roots_file, text, launch, unit,
                                     slot_unit_text(base, label), rewrite_roots=args.rewrite_roots))
     names = agent_names(args)

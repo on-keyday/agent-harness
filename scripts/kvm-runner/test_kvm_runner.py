@@ -332,10 +332,17 @@ class SlotUnitTest(unittest.TestCase):
         self.assertLess(script.index(kvm.foreign_runner_guard(kvm.GUEST_RUN)),
                         script.index("systemctl --user start"))
 
-    def test_up_keeps_the_unit_alive_past_the_login(self):
-        script = kvm.runner_up_script(self.BASE, "bash", "/r.json", "{}\n", "LAUNCH\n",
-                                      "agent-runner-bash.service", "UNIT\n", rewrite_roots=False)
-        self.assertIn("enable-linger", script)
+    def test_linger_is_turned_on_for_the_agent_user_with_sudo(self):
+        # Run by the account that may sudo (admin_sh): on a guest made with
+        # --no-agent-sudo the agent user cannot turn it on (measured on one).
+        script = kvm.linger_script("labkf")
+        self.assertIn("sudo -n loginctl enable-linger labkf", script)
+        self.assertIn("loginctl show-user labkf -p Linger", script)
+
+    def test_cmd_runner_up_turns_linger_on_as_the_admin(self):
+        import inspect
+        src = inspect.getsource(kvm.cmd_runner_up)
+        self.assertIn("admin_sh(args, linger_script(GUEST_USER)", src)
 
     def test_down_disables_the_unit_before_it_stops_the_slot(self):
         script = kvm.runner_down_script(self.BASE, "bash", "agent-runner-bash.service")
