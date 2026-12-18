@@ -822,6 +822,8 @@ finally:
         matrix("transcript-files", ["transcript", "ls", target, sid], "transcript_read,exec_run", contains=sid)
         matrix("transcript-get", ["transcript", "get", target, sid, session.name],
                "transcript_read,exec_run", contains="artificial-transcript-marker")
+        matrix("transcript-time", ["transcript", "time", target, sid],
+               "transcript_read,exec_run", contains=sid)
         grant("transcript_read", "ids:" + target)
         r = check("transcript-shared/hidden-without-exec-run", ["transcript", "ls", target], True)
         assert sid not in r["out"]
