@@ -50,6 +50,13 @@ func TestSessionNewRenderNeedsAnAttachedTerminal(t *testing.T) {
 		"--background --agent a --prompt p --deadline 1h",
 		"--stream --detach",
 		"--oneshot --prompt p",
+		// A conditions block makes the open background, hence detached
+		// (cli.RunModeFlags.Apply), with no -d typed.
+		"--resume aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --prompt p --deadline 1h",
+		"--resume aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --turn-end any",
+		"--resume aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --quiet 5m",
+		"--resume aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --blocked 5m",
+		"--resume aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --queue-timeout 5m",
 	} {
 		line := "session new --repo /r --render " + extra
 		_, _, err := ParseCLICommand(strings.Fields(line), nil)

@@ -212,8 +212,11 @@ As built (surface-parity walk, 2026-12-19):
   reach `cli.RemoteShell(stream, true)`. Checked live on a dummy harness:
   Japanese in and out, `stty size`, `top`, Ctrl+] detach, the shell usable
   after.
-- `session new --render` with `-d`, `--background`, `--stream` or `--oneshot` is
-  refused by name (`--render needs an attached terminal session`).
+- `session new --render` with `-d`, `--background`, `--stream` or `--oneshot`
+  is refused by name (`--render needs an attached terminal session`). So is
+  `--render` with a background condition (`--deadline`, `--turn-end`,
+  `--quiet`, `--blocked`, `--queue-timeout`), because the condition makes the
+  open detached without a `-d` (found in review).
   `schedule new/edit` and `issue decide` do not take the flag: they start
   nothing attached.
 - The TUI command line parses from the same declaration (`TestRenderFlagSurfaces`).

@@ -94,6 +94,7 @@ func (m *Mirror) Write(p []byte) (int, error) {
 	if m.closed {
 		return len(p), nil
 	}
+	m.fitLocked()
 	start := 0
 	for i, b := range p {
 		pass, paintFirst := m.scan.step(b)
@@ -139,11 +140,8 @@ func (m *Mirror) paint() {
 // last painted, then the cursor, then the title and program status if they
 // changed.
 func (m *Mirror) paintLocked() {
-	gc, gr := m.gridSize(m.t.Size())
-	if c, r := m.t.Size(); c != gc || r != gr {
-		m.t.Resize(gc, gr)
-		m.painted = nil
-	}
+	m.fitLocked()
+	gc, gr := m.t.Size()
 	tc, tr := m.termSize(gc, gr)
 	var f strings.Builder
 	f.WriteString("\x1b[?2026h\x1b[?7l\x1b[?25l")
@@ -187,6 +185,21 @@ func (m *Mirror) paintLocked() {
 		}
 	}
 	_, _ = io.WriteString(m.out, f.String())
+}
+
+// fitLocked gives the grid the session's current size. Write calls it before
+// feeding: the app's redraw for a new size follows the resize at once, often in
+// the same Write, and fed to the old size it would stay wrong until the app
+// next repaints those rows. A grid resize also clears the operator's screen at
+// the next frame, so rows a smaller grid no longer covers do not keep the old
+// screen.
+func (m *Mirror) fitLocked() {
+	gc, gr := m.gridSize(m.t.Size())
+	if c, r := m.t.Size(); c != gc || r != gr {
+		m.t.Resize(gc, gr)
+		m.painted = nil
+		m.termCols, m.termRows = -1, -1 // the next frame clears and repaints all
+	}
 }
 
 // rowString is row y's first cols cells as terminal output: the cells with

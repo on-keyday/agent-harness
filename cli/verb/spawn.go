@@ -378,6 +378,11 @@ func spawnRules(k spawnKind) ([]Rule, []Requirement) {
 		Rule{Flags: []string{"render", "stream"}, Reason: renderNeedsAttach},
 		Rule{Flags: []string{"render", "oneshot"}, Reason: renderNeedsAttach + " (a one-shot's output is not a screen)"},
 	)
+	// A background condition makes the open background, hence detached, with
+	// no -d typed (cli.RunModeFlags.Apply).
+	for _, f := range []string{"deadline", "turn-end", "quiet", "blocked", "queue-timeout"} {
+		excl = append(excl, Rule{Flags: []string{"render", f}, Reason: renderNeedsAttach + " (a background condition detaches the open)"})
+	}
 	// A stream session needs --detach or --background (which implies it):
 	// checked in spawnValidate, since a Requirement names one flag.
 	return excl, []Requirement{exactNeeds, condNeeds}

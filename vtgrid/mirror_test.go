@@ -288,3 +288,50 @@ func TestMirrorFollowsSessionSize(t *testing.T) {
 }
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
+
+// The app's redraw for a new size arrives right after the resize, in the same
+// Write as often as not: the grid takes the new size BEFORE that output is fed,
+// or the redraw is drawn into the old size and stays wrong until the app next
+// repaints those rows (review finding, 2026-12-19).
+func TestMirrorResizesBeforeFeedingTheRedraw(t *testing.T) {
+	var out bytes.Buffer
+	cols, rows := 80, 24
+	m := NewMirror(&out, MirrorOptions{TermSize: func() (int, int, bool) { return cols, rows, true }, Frame: time.Hour})
+	m.Write([]byte("hello"))
+	m.paint()
+	cols, rows = 100, 30
+	m.Write([]byte("\x1b[30;1Hstatus\x1b[1;90Hright"))
+	m.paint()
+	ref := New(100, 30)
+	ref.Write(out.Bytes())
+	v := mirrorVisual(ref)
+	if !strings.HasPrefix(v[29], "status") {
+		t.Fatalf("row 30 = %q, want the redraw's status line", v[29])
+	}
+	if !strings.HasSuffix(strings.TrimRight(v[0], " "), "right") || len([]rune(strings.TrimRight(v[0], " "))) != 94 {
+		t.Fatalf("row 1 = %q, want right at column 90", strings.TrimRight(v[0], " "))
+	}
+}
+
+// A view attach whose session shrinks under a terminal that does not: the rows
+// below the session's screen are blanked, not left holding the old screen.
+func TestMirrorSessionShrinkClearsBelow(t *testing.T) {
+	var out bytes.Buffer
+	srows := 24
+	m := NewMirror(&out, MirrorOptions{TermSize: fixedSize(80, 24),
+		SessionSize: func() (int, int, bool) { return 80, srows, true }, Frame: time.Hour})
+	m.Write([]byte("\x1b[24;1Hbottom-old"))
+	m.paint()
+	srows = 20
+	m.Write([]byte("\x1b[20;1Hbottom-new"))
+	m.paint()
+	ref := New(80, 24)
+	ref.Write(out.Bytes())
+	v := mirrorVisual(ref)
+	if strings.TrimSpace(v[23]) != "" {
+		t.Fatalf("row 24 = %q after the session shrank to 20 rows, want blank", v[23])
+	}
+	if !strings.HasPrefix(v[19], "bottom-new") {
+		t.Fatalf("row 20 = %q, want bottom-new", v[19])
+	}
+}

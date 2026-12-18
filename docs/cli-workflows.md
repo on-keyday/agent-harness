@@ -164,8 +164,10 @@ bin/harness-cli session attach <task-id>
 # than the model counts (an emoji with VS16) shows as a blank instead of pushing
 # the rest of the row; attached at a size other than the last controller's, the
 # first screen is wrong until the app redraws for the new size. Also on an
-# attached `session new`; refused with -d, --background, --stream and
-# --oneshot. TUI: the command line, and `a` on a grid pane (g).
+# attached `session new`; refused with -d, --background, --stream, --oneshot
+# and a background condition (--deadline, --turn-end, --quiet, --blocked,
+# --queue-timeout), which detaches the open. TUI: the command line, and `a` on
+# a grid pane (g).
 bin/harness-cli session attach --render <task-id>
 bin/harness-cli session kill   <task-id>
 # Hear when a session goes quiet. The default long-polls; --topic / --notify
