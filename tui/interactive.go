@@ -26,6 +26,10 @@ type InteractiveReadyMsg struct {
 	TaskID string
 	Err    error
 
+	// Render: the splice draws the session through a local terminal model
+	// (cli.RemoteShell, --render / the grid's a) instead of passing it raw.
+	Render bool
+
 	// X11Display is the display number an X11 open used (0 for any other
 	// open), set on success and on failure alike: the Ready handler releases
 	// its reservation (pickX11Display) either way. The forward itself is in
@@ -89,9 +93,12 @@ type InteractiveDoneMsg struct {
 var (
 	openAttachedSession = DoOpenDetachableSession
 	openX11Session      = DoOpenX11Session
+	// attachSession is every attach of an existing session (the grid, the
+	// command line), for the same reason.
+	attachSession = DoAttachSession
 )
 
-func DoOpenDetachableSession(c *cli.Client, repo string, selOpts cli.SelectorOpts, extraArgs []string, resumeTaskID string, auth Authority, resumeCapsOverride bool, resumeConversation bool, exact bool, agentProfile string, runMode cli.RunModeFlags) tea.Cmd {
+func DoOpenDetachableSession(c *cli.Client, repo string, selOpts cli.SelectorOpts, extraArgs []string, resumeTaskID string, auth Authority, resumeCapsOverride bool, resumeConversation bool, exact bool, agentProfile string, runMode cli.RunModeFlags, render bool) tea.Cmd {
 	return func() tea.Msg {
 		sel, err := cli.BuildSelector(selOpts)
 		if err != nil {
@@ -104,7 +111,7 @@ func DoOpenDetachableSession(c *cli.Client, repo string, selOpts cli.SelectorOpt
 			ResumeExact: exact,
 			RunMode:     runMode,
 		}))
-		return InteractiveReadyMsg{Stream: stream, TaskID: taskID, Err: err}
+		return InteractiveReadyMsg{Stream: stream, TaskID: taskID, Err: err, Render: render}
 	}
 }
 
@@ -301,7 +308,7 @@ func workspaceResumeRequest(info *protocol.TaskInfo, decl workspace.Task, size T
 // never widened and a typed open answers at once. The retry happens inside
 // this cmd, off the UI loop, so the display reservation lasts until the one
 // InteractiveReadyMsg that ends it.
-func DoOpenX11Session(c *cli.Client, repo string, selOpts cli.SelectorOpts, retryResume bool, extraArgs []string, resumeTaskID string, displayN int, forwardID int, program *tea.Program, auth Authority, resumeCapsOverride bool, resumeConversation bool, exact bool, agentProfile string, runMode cli.RunModeFlags) tea.Cmd {
+func DoOpenX11Session(c *cli.Client, repo string, selOpts cli.SelectorOpts, retryResume bool, extraArgs []string, resumeTaskID string, displayN int, forwardID int, program *tea.Program, auth Authority, resumeCapsOverride bool, resumeConversation bool, exact bool, agentProfile string, runMode cli.RunModeFlags, render bool) tea.Cmd {
 	return func() tea.Msg {
 		var (
 			stream *agentexec.CommandExecutionStream
@@ -340,7 +347,7 @@ func DoOpenX11Session(c *cli.Client, repo string, selOpts cli.SelectorOpts, retr
 				program.Send(PortForwardStoppedMsg{ID: forwardID, TaskID: taskID})
 			}()
 		}
-		return InteractiveReadyMsg{Stream: stream, TaskID: taskID, X11Display: displayN, X11Warn: warn}
+		return InteractiveReadyMsg{Stream: stream, TaskID: taskID, X11Display: displayN, X11Warn: warn, Render: render}
 	}
 }
 
@@ -353,7 +360,8 @@ func DoOpenX11Session(c *cli.Client, repo string, selOpts cli.SelectorOpts, retr
 //
 // r is the replay asked for (App.replayFor, or the command line's
 // --no-scrollback).
-func DoAttachSession(c *cli.Client, taskIDHex string, mode protocol.AttachMode, r cli.Replay) tea.Cmd {
+// render draws the session through a local terminal model (cli.RemoteShell).
+func DoAttachSession(c *cli.Client, taskIDHex string, mode protocol.AttachMode, r cli.Replay, render bool) tea.Cmd {
 	return func() tea.Msg {
 		stream, _, kind, err := c.AttachSessionWithReplay(context.Background(), taskIDHex, mode, r)
 		if err != nil {
@@ -368,7 +376,7 @@ func DoAttachSession(c *cli.Client, taskIDHex string, mode protocol.AttachMode, 
 			_ = stream.Close()
 			return InteractiveReadyMsg{Err: fmt.Errorf("attach session: task %s is an event-stream session (no terminal): open its chat (r on the task, or `session stream attach`)", taskIDHex)}
 		}
-		return InteractiveReadyMsg{Stream: stream, TaskID: taskIDHex}
+		return InteractiveReadyMsg{Stream: stream, TaskID: taskIDHex, Render: render}
 	}
 }
 
@@ -454,6 +462,7 @@ func DoStartDetachedSession(c *cli.Client, repo string, selOpts cli.SelectorOpts
 // been released by the time Run is called; see suspend.go).
 type interactiveExec struct {
 	stream *agentexec.CommandExecutionStream
+	render bool // cli.RemoteShell's
 	// endReason is why the far side ended the session (cli.AttachEndReason),
 	// read in Run before the stream is closed — closing it cuts off the read
 	// side the End frame may still be waiting on.
@@ -471,7 +480,7 @@ func (e *interactiveExec) Run() error {
 	// reporting or bracketed paste on, bubbletea re-establishes its own modes
 	// on resume and cannot fight that, and leaving them set would feed the
 	// resumed UI events it never asked for.
-	err := cli.RemoteShell(e.stream, false)
+	err := cli.RemoteShell(e.stream, e.render)
 	if reason, ok := cli.AttachEndReason(e.stream, err); ok {
 		// The reason replaces the send error the closed stream caused.
 		e.endReason, err = reason, nil

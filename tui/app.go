@@ -1927,7 +1927,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.cmdresult.Append(OKStyle.Render("attaching ") + short + " — Ctrl+] to detach client; Ctrl+D / `exit` ends the session")
 		a.termReleased = true
-		ex := &interactiveExec{stream: msg.Stream}
+		ex := a.interactiveExecFor(msg)
 		return a, execWithoutSuspend(a.program, ex, func(err error) tea.Msg {
 			return InteractiveDoneMsg{TaskID: msg.TaskID, Err: err, EndReason: ex.endReason}
 		})
@@ -3359,4 +3359,9 @@ func (a *App) pickX11Display(preferred int) (int, bool) {
 func (a *App) allocForwardID() int {
 	a.nextForwardID++
 	return a.nextForwardID
+}
+
+// interactiveExecFor is the splice a Ready message asks for.
+func (a *App) interactiveExecFor(msg InteractiveReadyMsg) *interactiveExec {
+	return &interactiveExec{stream: msg.Stream, render: msg.Render}
 }

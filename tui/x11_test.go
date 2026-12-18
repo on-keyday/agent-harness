@@ -107,7 +107,7 @@ func TestTuiSessionNewX11UsesAFreeDisplay(t *testing.T) {
 	var got []int
 	old := openX11Session
 	defer func() { openX11Session = old }()
-	openX11Session = func(c *cli.Client, repo string, sel cli.SelectorOpts, retryUnpinned bool, extraArgs []string, resumeTaskID string, displayN int, forwardID int, program *tea.Program, auth Authority, capsOverride, conv, exact bool, agent string, rm cli.RunModeFlags) tea.Cmd {
+	openX11Session = func(c *cli.Client, repo string, sel cli.SelectorOpts, retryUnpinned bool, extraArgs []string, resumeTaskID string, displayN int, forwardID int, program *tea.Program, auth Authority, capsOverride, conv, exact bool, agent string, rm cli.RunModeFlags, render bool) tea.Cmd {
 		got = append(got, displayN)
 		return nil
 	}
@@ -133,7 +133,7 @@ func stubX11Open(t *testing.T) *[]x11Open {
 	var got []x11Open
 	old := openX11Session
 	t.Cleanup(func() { openX11Session = old })
-	openX11Session = func(c *cli.Client, repo string, sel cli.SelectorOpts, retryUnpinned bool, extraArgs []string, resumeTaskID string, displayN int, forwardID int, program *tea.Program, auth Authority, capsOverride, conv, exact bool, agent string, rm cli.RunModeFlags) tea.Cmd {
+	openX11Session = func(c *cli.Client, repo string, sel cli.SelectorOpts, retryUnpinned bool, extraArgs []string, resumeTaskID string, displayN int, forwardID int, program *tea.Program, auth Authority, capsOverride, conv, exact bool, agent string, rm cli.RunModeFlags, render bool) tea.Cmd {
 		got = append(got, x11Open{resume: resumeTaskID, display: displayN, conv: conv, sel: sel, fwdID: forwardID, retry: retryUnpinned})
 		return nil
 	}

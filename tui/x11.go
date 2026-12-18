@@ -57,7 +57,7 @@ func (a *App) onX11Open(msg tea.KeyMsg) (tea.Cmd, bool) {
 	act := x11OpenAction(t, a.heldX11(id))
 	switch act.Kind {
 	case actionReattach:
-		return DoAttachSession(a.client, id, protocol.AttachMode_Control, a.replayFor(0)), true
+		return DoAttachSession(a.client, id, protocol.AttachMode_Control, a.replayFor(0), false), true
 	case actionNone:
 		a.cmdresult.Append(WarnStyle.Render(act.Hint))
 		return nil, true
@@ -92,7 +92,7 @@ func (a *App) onX11Probed(msg x11ProbedMsg) tea.Cmd {
 	}
 	switch act := x11OpenAction(&t, a.heldX11(msg.TaskID)); act.Kind {
 	case actionReattach:
-		return DoAttachSession(a.client, msg.TaskID, protocol.AttachMode_Control, a.replayFor(0))
+		return DoAttachSession(a.client, msg.TaskID, protocol.AttachMode_Control, a.replayFor(0), false)
 	case actionResume:
 		return a.openX11Resume(t)
 	case actionX11Restart:
@@ -157,5 +157,5 @@ func (a *App) openX11Resume(t protocol.TaskInfo) tea.Cmd {
 	}
 	fid := a.allocForwardID()
 	return openX11Session(a.client, "", resumeSelectorOpts(t.AssignedTo), true, resumeArgs(&t, string(t.AgentProfile)), FormatTaskID(t.Id), n, fid, a.program,
-		a.authority(), false, true, false, string(t.AgentProfile), cli.RunModeFlags{})
+		a.authority(), false, true, false, string(t.AgentProfile), cli.RunModeFlags{}, false)
 }

@@ -264,10 +264,11 @@ func (m *GridModel) Close() {
 }
 
 // attachFocused closes the grid and returns a cmd that attaches the focused
-// session in the given mode (Control = takeover, View = read-only). No-op if
+// session in the given mode (Control = takeover, View = read-only), drawn
+// through a local terminal model when render (the a key). No-op if
 // no pane is focused or there is no client. An event-stream pane has no
 // terminal to attach: both modes open its chat instead.
-func (m GridModel) attachFocused(mode protocol.AttachMode) (GridModel, tea.Cmd) {
+func (m GridModel) attachFocused(mode protocol.AttachMode, render bool) (GridModel, tea.Cmd) {
 	id := m.FocusedTaskID()
 	if id == "" || m.client == nil {
 		return m, nil
@@ -276,7 +277,7 @@ func (m GridModel) attachFocused(mode protocol.AttachMode) (GridModel, tea.Cmd) 
 		m.Close()
 		return m, func() tea.Msg { return GridOpenChatMsg{TaskID: id} }
 	}
-	cmd := DoAttachSession(m.client, id, mode, cli.ReplayFor(m.lowBandwidth, 0))
+	cmd := attachSession(m.client, id, mode, cli.ReplayFor(m.lowBandwidth, 0), render)
 	m.Close()
 	return m, cmd
 }
@@ -398,10 +399,14 @@ func (m GridModel) Update(msg tea.Msg) (GridModel, tea.Cmd) {
 		case "enter":
 			// Enter = control (takeover) attach: go from monitoring straight to
 			// interacting, mirroring the task list's r/R. Use v for read-only.
-			return m.attachFocused(protocol.AttachMode_Control)
+			return m.attachFocused(protocol.AttachMode_Control, false)
+		case "a":
+			// a = Enter's control attach, drawn through a local terminal model
+			// (rendered-attach spec): for a terminal that mis-draws the session.
+			return m.attachFocused(protocol.AttachMode_Control, true)
 		case "v":
 			// v = read-only view attach (mirrors the task list's v key).
-			return m.attachFocused(protocol.AttachMode_View)
+			return m.attachFocused(protocol.AttachMode_View, false)
 		case "x":
 			m.dismissFocused()
 			return m, nil
@@ -570,7 +575,7 @@ func (m GridModel) scopeLabel() string {
 // go to the pane, not the grid.
 func (m GridModel) statusLine() string {
 	bg, fg := lipgloss.Color("236"), lipgloss.Color("252")
-	txt := fmt.Sprintf(" grid  scope:%s · page %d/%d · %d sessions   [ ]:page  ⇧HJKL:move  hjkl:focus  ⇧↑↓←→:scroll  0:reset  i:input  ⏎:attach  v:view  E:run mode  x:close  q:quit ",
+	txt := fmt.Sprintf(" grid  scope:%s · page %d/%d · %d sessions   [ ]:page  ⇧HJKL:move  hjkl:focus  ⇧↑↓←→:scroll  0:reset  i:input  ⏎:attach  a:attach (rendered)  v:view  E:run mode  x:close  q:quit ",
 		m.scopeLabel(), m.page+1, m.pageCount(), len(m.panes))
 	if m.input {
 		bg, fg = lipgloss.Color("22"), lipgloss.Color("231") // green bar

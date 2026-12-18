@@ -113,11 +113,11 @@ func TestAttachedSessionNewCarriesTheRecordSwitch(t *testing.T) {
 	var got []cli.RunModeFlags
 	oldA, oldX := openAttachedSession, openX11Session
 	defer func() { openAttachedSession, openX11Session = oldA, oldX }()
-	openAttachedSession = func(c *cli.Client, repo string, sel cli.SelectorOpts, extraArgs []string, resumeTaskID string, auth Authority, capsOverride, conv, exact bool, agent string, rm cli.RunModeFlags) tea.Cmd {
+	openAttachedSession = func(c *cli.Client, repo string, sel cli.SelectorOpts, extraArgs []string, resumeTaskID string, auth Authority, capsOverride, conv, exact bool, agent string, rm cli.RunModeFlags, render bool) tea.Cmd {
 		got = append(got, rm)
 		return nil
 	}
-	openX11Session = func(c *cli.Client, repo string, sel cli.SelectorOpts, retryUnpinned bool, extraArgs []string, resumeTaskID string, displayN int, forwardID int, program *tea.Program, auth Authority, capsOverride, conv, exact bool, agent string, rm cli.RunModeFlags) tea.Cmd {
+	openX11Session = func(c *cli.Client, repo string, sel cli.SelectorOpts, retryUnpinned bool, extraArgs []string, resumeTaskID string, displayN int, forwardID int, program *tea.Program, auth Authority, capsOverride, conv, exact bool, agent string, rm cli.RunModeFlags, render bool) tea.Cmd {
 		got = append(got, rm)
 		return nil
 	}

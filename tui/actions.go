@@ -463,9 +463,9 @@ func (a *App) onOrder(msg tea.KeyMsg) (tea.Cmd, bool) {
 // default repo (equivalent to `harness-cli session new`).
 func (a *App) onSession(msg tea.KeyMsg) (tea.Cmd, bool) {
 	repo, auth := a.defaultRepo, a.authority()
-	return withRetry(DoOpenDetachableSession(a.client, repo, cli.SelectorOpts{}, nil, "", auth, false, false, false, "", cli.RunModeFlags{}),
+	return withRetry(DoOpenDetachableSession(a.client, repo, cli.SelectorOpts{}, nil, "", auth, false, false, false, "", cli.RunModeFlags{}, false),
 		func(c *cli.Client, sel cli.SelectorOpts, agent string) tea.Cmd {
-			return DoOpenDetachableSession(c, repo, sel, nil, "", auth, false, false, false, agent, cli.RunModeFlags{})
+			return DoOpenDetachableSession(c, repo, sel, nil, "", auth, false, false, false, agent, cli.RunModeFlags{}, false)
 		}), true
 }
 
@@ -703,7 +703,7 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 			a.cmdresult.Append(WarnStyle.Render("u/U: pick a finished task to resume without assigned runner"))
 			return nil, true
 		}
-		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_Control, a.replayFor(0)), true
+		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_Control, a.replayFor(0), false), true
 	case actionChat:
 		// The event-stream kind's take-over-equivalent. Pinning is
 		// meaningless here: the task is already RUNNING on a runner and
@@ -736,14 +736,14 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 		// use Any instead, which can reopen the ambiguous runner picker.
 		c, id, auth, conv := a.client, a.tasks.SelectedID(), a.authority(), act.ResumeConversation
 		retry := func(c *cli.Client, sel cli.SelectorOpts, agent string) tea.Cmd {
-			return DoOpenDetachableSession(c, "", sel, resumeArgs(t, agent), id, auth, false, conv, false, agent, cli.RunModeFlags{})
+			return DoOpenDetachableSession(c, "", sel, resumeArgs(t, agent), id, auth, false, conv, false, agent, cli.RunModeFlags{}, false)
 		}
 		if unpinnedResume {
 			// Unpinned (u/U): leave agentProfile unresolved — the
 			// (runner, profile) picker (§4a) supplies both when the
 			// combo set is ambiguous, exactly like the Any-selector
 			// runner pin above.
-			return withRetry(DoOpenDetachableSession(c, "", cli.SelectorOpts{}, resumeArgs(t, ""), id, auth, false, conv, false, "", cli.RunModeFlags{}), retry), true
+			return withRetry(DoOpenDetachableSession(c, "", cli.SelectorOpts{}, resumeArgs(t, ""), id, auth, false, conv, false, "", cli.RunModeFlags{}, false), retry), true
 		}
 		// Pinned (r/R): default to the task's own recorded profile
 		// (§4b) so the pinned path stays one keypress — no picker.
@@ -806,7 +806,7 @@ func resumeEditLine(t *protocol.TaskInfo, id string, pin protocol.RunnerID) stri
 func (a *App) onViewOnly(msg tea.KeyMsg) (tea.Cmd, bool) {
 	act := resumeReattachAction(a.tasks.SelectedTask(), true)
 	if act.Kind == actionReattach {
-		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_View, a.replayFor(0)), true
+		return DoAttachSession(a.client, a.tasks.SelectedID(), protocol.AttachMode_View, a.replayFor(0), false), true
 	}
 	return nil, false
 }

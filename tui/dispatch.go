@@ -575,13 +575,13 @@ func (h tuiVerbs) SessionNew(v verb.SpawnAction) tea.Cmd {
 			return nil
 		}
 		fid := a.allocForwardID()
-		return openX11Session(a.client, repo, sel, false, v.ExtraArgs, v.ResumeTaskID, n, fid, a.program, auth, capsOverride, v.ResumeConversation, v.Exact, v.Agent, spawnRunMode(v))
+		return openX11Session(a.client, repo, sel, false, v.ExtraArgs, v.ResumeTaskID, n, fid, a.program, auth, capsOverride, v.ResumeConversation, v.Exact, v.Agent, spawnRunMode(v), v.Render)
 	}
 	if v.Detach || v.Background {
 		return startDetachedWithRetry(a.client, repo, sel, v.ExtraArgs, v.ResumeTaskID, auth, capsOverride, v.ResumeConversation, v.Exact, v.Agent, TermSize{Rows: uint16(a.height), Cols: uint16(a.width)}, v.Stream, spawnRunMode(v))
 	}
 	// Stream without Detach cannot reach here: the declaration refuses it.
-	return openAttachedSession(a.client, repo, sel, v.ExtraArgs, v.ResumeTaskID, auth, capsOverride, v.ResumeConversation, v.Exact, v.Agent, spawnRunMode(v))
+	return openAttachedSession(a.client, repo, sel, v.ExtraArgs, v.ResumeTaskID, auth, capsOverride, v.ResumeConversation, v.Exact, v.Agent, spawnRunMode(v), v.Render)
 }
 
 // --- session -----------------------------------------------------------
@@ -612,7 +612,7 @@ func (h tuiVerbs) SessionAttach(v verb.SessionAction) tea.Cmd {
 	if v.View {
 		mode = protocol.AttachMode_View
 	}
-	return DoAttachSession(h.a.client, full, mode, cli.ReplayFor(v.NoScrollback || h.a.lowBandwidthNow(), 0))
+	return attachSession(h.a.client, full, mode, cli.ReplayFor(v.NoScrollback || h.a.lowBandwidthNow(), 0), v.Render)
 }
 
 func (h tuiVerbs) SessionMode(v verb.SessionAction) tea.Cmd {
