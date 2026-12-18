@@ -4123,7 +4123,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueList"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
-			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_view, issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a global visibility rank or a wider scope for the issue bit it holds",
+			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_view, issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a wider scope for the issue bit it holds",
 		},
 		Action: "IssueLsAction",
 		Flags: []Flag{

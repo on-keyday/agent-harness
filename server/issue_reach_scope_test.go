@@ -23,10 +23,16 @@ func issueTitles(t *testing.T, e *issueEnv, c *fakeConn) string {
 	return strings.Join(out, ",")
 }
 
-// A global visibility rank over a subtree action rank (`--scope global/subtree`):
-// the task reads every issue, the operator's included, and acts on none but
-// its own subtree's. Reading is what the rank widens, never doing.
-func TestIssueGlobalVisibilityReadsEverythingActsOnOwn(t *testing.T) {
+// What a task may read of the issue tracker is the scope of the issue bits it
+// holds (issue_view, issue_edit, issue_decide) over the issue's filer, and
+// nothing else. The visibility half of a scope says which TASKS it may see; an
+// id named in a grant for another bit (board_peer's, a view-only extra) is a
+// task it may see or message. None of those is a grant to read that task's
+// issues. (Until this was changed, `--scope global/subtree` read every issue.)
+
+// A global visibility rank over a subtree action rank sees every task and
+// reads the issues of its own subtree only: issue_edit's scope is subtree.
+func TestIssueGlobalVisibilityRankDoesNotOpenIssues(t *testing.T) {
 	e := newIssueEnv(t)
 	other, _ := e.agent(t, issueEditBit, "")
 	idOther := issueHex(e.newIssue(t, other, "other's", "b", "").Id)
@@ -36,24 +42,61 @@ func TestIssueGlobalVisibilityReadsEverythingActsOnOwn(t *testing.T) {
 	watcher, _ := e.agentScoped(t, issueAgentCaps, scope, "")
 	idMine := issueHex(e.newIssue(t, watcher, "mine", "b", "").Id)
 
-	if got := issueTitles(t, e, watcher); got != "mine,operator's,other's" {
-		t.Errorf("a global visibility rank lists %q, want every issue", got)
+	if got := issueTitles(t, e, watcher); got != "mine" {
+		t.Errorf("a global visibility rank lists %q, want only its own subtree's issue", got)
 	}
 	for _, id := range []string{idOther, idOp} {
-		if r := issueResp(t, e.byID(t, watcher, protocol.TaskControlKind_IssueShow, id)); r.Status != protocol.IssueStatus_Ok {
-			t.Errorf("show of an issue it can see: %v", r.Status)
-		}
-		for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_IssueClose, protocol.TaskControlKind_IssueRm} {
-			if r := issueResp(t, e.byID(t, watcher, k, id)); r.Status != protocol.IssueStatus_NoSuchIssue {
-				t.Errorf("%v of an issue it only sees: %v, want no_such_issue (visibility widens reading, not acting)", k, r.Status)
-			}
-		}
-		if r := issueResp(t, e.decide(t, watcher, id, -1, "go")); r.Status != protocol.IssueStatus_NoSuchIssue {
-			t.Errorf("decide of an issue it only sees: %v, want no_such_issue", r.Status)
+		if r := issueResp(t, e.byID(t, watcher, protocol.TaskControlKind_IssueShow, id)); r.Status != protocol.IssueStatus_NoSuchIssue {
+			t.Errorf("show of an issue only the visibility rank reaches: %v, want no_such_issue", r.Status)
 		}
 	}
-	if r := issueResp(t, e.byID(t, watcher, protocol.TaskControlKind_IssueClose, idMine)); r.Status != protocol.IssueStatus_Ok {
-		t.Errorf("close of its own issue: %v", r.Status)
+	if r := issueResp(t, e.byID(t, watcher, protocol.TaskControlKind_IssueShow, idMine)); r.Status != protocol.IssueStatus_Ok {
+		t.Errorf("show of its own issue: %v", r.Status)
+	}
+}
+
+// An id a grant names for ANOTHER bit, or as a view-only extra, makes that task
+// visible. It does not make the task's issues readable. The board_peer case is
+// the one met in use: a task given board_peer over one peer to report to it
+// could then read that peer's issues.
+func TestIssueTaskIDsInAGrantDoNotOpenThatTasksIssues(t *testing.T) {
+	e := newIssueEnv(t)
+	other, idOtherTask := e.agent(t, issueEditBit, "")
+	idOther := issueHex(e.newIssue(t, other, "other's", "b", "").Id)
+
+	for name, scope := range map[string]authority.Scope{
+		"board_peer override ids": {Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{
+			{Caps: protocol.Capability_BoardPeer, Base: protocol.ScopeBase_Subtree, IDs: []string{idOtherTask}}}},
+		"view-only ids": {Base: protocol.ScopeBase_Subtree, VisIDs: []string{idOtherTask}},
+		"action ids of another bit": {Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{
+			{Caps: protocol.Capability_Cancel, Base: protocol.ScopeBase_Subtree, IDs: []string{idOtherTask}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			caps := issueAgentCaps | protocol.Capability_BoardPeer | protocol.Capability_Cancel
+			c, _ := e.agentScoped(t, caps, scope, "")
+			if got := issueTitles(t, e, c); got != "" {
+				t.Errorf("lists %q, want nothing: naming the task is not a grant to read its issues", got)
+			}
+			if r := issueResp(t, e.byID(t, c, protocol.TaskControlKind_IssueShow, idOther)); r.Status != protocol.IssueStatus_NoSuchIssue {
+				t.Errorf("show: %v, want no_such_issue", r.Status)
+			}
+		})
+	}
+}
+
+// Control for the two above: the same task id written into an ISSUE bit's own
+// scope does open that task's issues, so the refusals are about which grant
+// names it, not about the task.
+func TestIssueTaskIDInAnIssueBitsScopeOpensThatTasksIssues(t *testing.T) {
+	e := newIssueEnv(t)
+	other, idOtherTask := e.agent(t, issueEditBit, "")
+	e.newIssue(t, other, "other's", "b", "")
+
+	scope := authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{
+		{Caps: authority.IssueViewCap, Base: protocol.ScopeBase_Subtree, IDs: []string{idOtherTask}}}}
+	c, _ := e.agentScoped(t, protocol.Capability_IssueView, scope, "")
+	if got := issueTitles(t, e, c); got != "other's" {
+		t.Errorf("lists %q, want other's: issue_view's scope names that task", got)
 	}
 }
 

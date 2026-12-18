@@ -185,9 +185,9 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// hand-built subtree map that no scope override could widen.
 	protocol.Capability_IssueEdit:   {kind: capResolvedVia, via: ".IssueActReach("},
 	protocol.Capability_IssueDecide: {kind: capResolvedVia, via: ".IssueActReach("},
-	// issue_view only reads: its scope joins the visibility rank in the read
-	// reach (gate.Principal.IssueReadReach over the issue's filer).
-	protocol.Capability_IssueView: {kind: capResolvedVia, via: "authority.IssueViewCap"},
+	// issue_view only reads: its scope is, with the other issue bits', the whole
+	// read reach (gate.Principal.IssueReadReach over the issue's filer).
+	protocol.Capability_IssueView:   {kind: capResolvedVia, via: "authority.IssueViewCap"},
 	protocol.Capability_ScheduleRun: {kind: capResolvedVia, via: ".ScheduleRunReached("},
 }
 

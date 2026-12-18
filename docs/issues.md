@@ -305,8 +305,8 @@ Three bits ([Capabilities](capabilities.md)), independent:
   A `--drop` creates none and needs `issue_decide` alone.
 
 The operator holds all three. An issue is reached **through the task that filed it**,
-in a task scope, as a [schedule](schedules.md) is reached through its target;
-the operator sees all. Two reaches, kept apart:
+in the task scope of an issue bit; the operator sees all. Two reaches, kept apart,
+and neither is the caller's visibility:
 
 - **Acting** on an issue (`edit`, `propose`, `close`, `reopen`, `rm`,
   `archive`, `unarchive`, and `decide`) is the bit's own scope: `issue_edit`'s
@@ -314,14 +314,15 @@ the operator sees all. Two reaches, kept apart:
   `issue_decide`'s for `decide`. The default scope is the caller's subtree, so a
   task granted nothing special acts on what it and its descendants filed.
   `--scope-for issue_edit=global` (or `issue_decide=global`) widens it.
-- **Seeing** an issue (`ls`, `show`, `stats`, the `issues.status` stream) is the caller's
-  visibility rank, or the scope of any issue bit it holds (`--scope-for
-  issue_view=global` reads every issue and acts on none). So
-  `--scope global/subtree` lets a task read every issue and still act only on
-  its own subtree's, as it lets it read every task.
+- **Reading** an issue (`ls`, `show`, `stats`, the `issues.status` stream) is the scope
+  of any issue bit the caller holds (`--scope-for issue_view=global` reads every
+  issue and acts on none), and nothing else. The visibility half of a scope
+  (`--scope global/subtree`) and an id a grant names for another bit
+  (`board_peer`, a view-only extra) say which *tasks* the caller sees; they do
+  not open those tasks' issues. Before 2026-12-18 they did.
 
-An operator-filed issue has no filer task, so it is in nobody's subtree: only a
-global rank reaches it. A scope written for a bit the task does not hold
+An operator-filed issue has no filer task, so it is in nobody's subtree: only an
+issue bit whose scope is global reaches it. A scope written for a bit the task does not hold
 reaches nothing. An issue out of reach answers `no_such_issue`, never a denial.
 
 **A task a decision started or resumed may `issue show` that issue** — the one

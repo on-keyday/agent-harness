@@ -240,13 +240,13 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_WorktreeMode:
 		return "choose a task's worktree mode and skill injection when opening or resuming it, or when an issue decision starts or resumes it (--worktree / --no-worktree, --inject / --no-inject) instead of its root's. No scope: creating names no task; a resume is bounded by your resume scope"
 	case protocol.Capability_IssueEdit:
-		return "file, edit, propose approaches for, drop, reopen, archive and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm / archive / unarchive), and list, show and count issues (issue ls / show / stats). Starts nothing. Scoped by the issue's filer: by default you act on, and see, only issues filed by you and your descendants; a wider scope for this bit (or a global visibility rank, for ls / show / stats) reaches more. A task started or resumed by an issue decision shows that one issue (issue show) without this bit or any other"
+		return "file, edit, propose approaches for, drop, reopen, archive and remove issues in the server's issue list (issue new / edit / propose / close / reopen / rm / archive / unarchive), and list, show and count issues (issue ls / show / stats). Starts nothing. Scoped by the issue's filer: by default you act on, and see, only issues filed by you and your descendants; a wider scope for this bit reaches more (your visibility, and ids you were given for other bits, do not widen what you read). A task started or resumed by an issue decision shows that one issue (issue show) without this bit or any other"
 	case protocol.Capability_IssueDecide:
 		return "answer an issue with a decision, which starts a task for it (issue decide); also needs spawn (or resume, for decide --task, which resumes an ended task in your resume scope instead), and the started task is bounded by your own grant. Also lists, shows and counts issues (issue ls / show / stats), as issue_edit does. Scoped by the issue's filer: by default you decide only issues filed by you and your descendants; a wider scope for this bit reaches more"
 	case protocol.Capability_IssueView:
 		return "list, show and count issues (issue ls / show / stats) and follow their changes on watch, and nothing else: files, edits, closes and decides none. " +
 			"issue_edit and issue_decide read the same. Scoped by the issue's filer: by default you see the issues filed by you and your descendants; " +
-			"a wider scope for this bit, or a global visibility rank, reaches more"
+			"a wider scope for this bit reaches more (your visibility, and ids you were given for other bits, do not widen what you read)"
 	case protocol.Capability_Reparent:
 		return "move a task's parent link (caps set-parent, or --swap with its parent) inside your own subtree: the task a strict descendant of yours in this bit's scope, " +
 			"moved under you or under one of your descendants. Both ends stay in your subtree, so the tasks you reach are the same afterwards; " +

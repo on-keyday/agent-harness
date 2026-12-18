@@ -114,7 +114,7 @@ reverse. The operator has not yet seen the rows marked Claude.
 | D18 | Closing from the task. `closed` is derived from the task's status: `Succeeded` → `task_succeeded`, `Failed` → `task_failed`, `Cancelled` → `task_cancelled` (the three terminal statuses `scheduleTerminal` names, `schedule_fire.go:113-119`). `Detached` is alive, so the issue stays `running`. Only the run the issue started (run 1 of the task it created) closes the issue; a later human resume of that task is not tracked. How the task ended (deadline, runner death, …) is kept in the `ended` history entry as the end reason string. **Reconcile at start**, after the settle of step 4: a `running` issue whose task is already terminal becomes `closed` with the mapped reason and an `ended` entry saying it was found at start. A deliberate server restart holds and re-adopts live tasks, so those issues stay `running`, which is correct. | Claude |
 | D19 | The runner is chosen as `session new` chooses it: `decide` carries a `RunnerSelector` (default any, the same flags `--runner / --host / --ip` take); the issue stores no selector and no extra args (extra args are not offered, D13). No candidate or an ambiguous one is a refusal and the issue stays `open` with `start_refused` and the message. | Claude |
 | D20 | Authority plumbing. `CreateWithinLimitsID` (F9) must accept the new issue-start permit as well as `ScheduleFire`: its permit parameter becomes a sealed interface both satisfy, and the permit's minting is registered in the `gate` callers registry with `TestOnlyCreateWithinLimitsInProduction` and the registry test updated. The grant is computed at decide time and **held in memory only**, not stored in `issues.json`: a crash between step 1 and step 2 yields `start_lost` and the operator decides again, getting a fresh grant. The `creator` passed is the **decider's** task id (zero for the operator), so spawn depth and descendant limits apply to the new task. | Claude |
-| D21 | Visibility and the decider. **Revised 2026-12-09 (see the second Amendment; the first draft said "an agent sees only issues filed by its own subtree, whatever its scope").** An issue is reached through the task that filed it, in a task scope, as a schedule is through its target (`server/gate/schedule_read.go`): *acting* (edit, propose, close, reopen, rm → `issue_edit`'s scope; decide → `issue_decide`'s scope) and *seeing* (ls, show, events → the visibility rank, or either held bit's scope). The default scope is the subtree, so an unwidened agent still sees only its own subtree's issues; an operator-filed issue (no filer task) is in no subtree and is reached by a global rank only. `issue new --key K` when `K` exists but is not visible to the caller answers status `exists` with **no id**; it is a status, not an error. ~~`decide` is refused to the filing task **and its descendants** (a schedule's firings are the same task, so they are covered).~~ Withdrawn by Amendment 4 (operator, 2026-12-10): the filer and its descendants decide under the same reach and bits as any caller. `issue_decide` stays an ordinary grantable bit bounded by reach, not operator-only: nothing in it re-grants authority (D15 bounds the new task by the decider). | Claude |
+| D21 | Visibility and the decider. **Revised 2026-12-09 (see the second Amendment; the first draft said "an agent sees only issues filed by its own subtree, whatever its scope").** An issue is reached through the task that filed it, in a task scope, as a schedule is through its target (`server/gate/schedule_read.go`): *acting* (edit, propose, close, reopen, rm → `issue_edit`'s scope; decide → `issue_decide`'s scope) and *reading* (ls, show, events → the scope of any held issue bit; **the visibility rank no longer reads issues, Amendment 16**). The default scope is the subtree, so an unwidened agent still sees only its own subtree's issues; an operator-filed issue (no filer task) is in no subtree and is reached only by an issue bit whose scope is global. `issue new --key K` when `K` exists but is not visible to the caller answers status `exists` with **no id**; it is a status, not an error. ~~`decide` is refused to the filing task **and its descendants** (a schedule's firings are the same task, so they are covered).~~ Withdrawn by Amendment 4 (operator, 2026-12-10): the filer and its descendants decide under the same reach and bits as any caller. `issue_decide` stays an ordinary grantable bit bounded by reach, not operator-only: nothing in it re-grants authority (D15 bounds the new task by the decider). | Claude |
 | D22 | Responses. `issue ls` and `issue show` respond **on a stream** (F10); an `ls` row is a summary (id, state, title, filer kind, proposal count, time), `show` is the whole issue. The mutating verbs answer with small fixed-size responses (status, id, state). | Claude |
 | D23 | The decision form's authority default on each surface is that surface's existing new-session default; the form exposes the same authority controls the new-session form has. The WebUI and TUI refresh from an `issue` event on the `watch` stream, published when an issue changes, as `task_schedule` is for a schedule's binding (`docs/schedules.md:120`). | Claude |
 | D24 | Retention. At most **200** issues are kept *in the live list* (`issues.json`); filing past that is refused with a message naming `issue rm`. `issue rm` (needs `issue_edit`, `closed` issues only) deletes one. 200 is a bound, not a measurement: the worst case under D11 is about 50 KB per issue, so a full rewrite is about 10 MB; typical issues are far smaller. **Amended 2026-12-16 (Amendment 15, a separate spec):** closed issues move to a second file (`issues-archive.json`, up to 5000) by `issue archive` or 7 days after they close, and a full live list archives what is due before it refuses; `issue rm` also deletes an archived issue. | Claude; the archive, operator 2026-12-16 |
@@ -330,8 +330,9 @@ bit); the shape below is Claude's, and each choice can be reversed cheaply.
   `new --key` carries) is the visibility rank, or the
   action scope of a held issue bit: `gate.Principal.IssueReadReach`. So
   `--scope global/subtree` reads everything and acts on the subtree, as for tasks.
+  *(The visibility half is withdrawn by Amendment 16.)*
 - An operator-filed issue (filer `""`) is in no subtree, so only a global rank
-  reaches it. **Claude's inference, not a precedent:** a schedule with no target
+  reaches it. *(Now: only an issue bit whose scope is global, Amendment 16.)* **Claude's inference, not a precedent:** a schedule with no target
   is the operator's alone (`ScheduleManaged`), whereas here a global rank is read
   as "the whole server". If operator-filed issues should stay operator-only,
   `IssueReadReach` / `IssueActReach` need a filer-`""` exclusion.
@@ -1479,6 +1480,62 @@ does not contradict the shipped behaviour.
 
 **Why:** the 200 cap was reached within a week of the tracker's use, and the
 only way to file again was to delete closed issues, which loses the record.
+
+## Amendment — 2026-12-18 (16): reading an issue follows the issue bits' scope only — the visibility half of Amendment 2 is withdrawn
+
+**Replaces:** Amendment 2's "*Seeing* … is the visibility rank, or the action
+scope of a held issue bit", D21's "*seeing* (ls, show, events → the visibility
+rank, or either held bit's scope)", and "an operator-filed issue … is reached by
+a global rank only". Built as `Principal.IssueReadReach` OR-ing the caller's
+visible set (`authority.VisibleSet`: the visibility rank, every `vis-ids:` id,
+and every id any per-bit override names) with the issue bits' scopes.
+
+**The fact that moved it:** operator, 2026-12-18. A task that already held an
+issue bit was given `board_peer` over one other task (`--scope-for
+board_peer=ids:<X>`) so it could report to X, and could then list and show X's
+issues. The grant said nothing about issues. The same hole opened for a global
+visibility rank, a view-only id, and an id named for any other bit. The task
+being visible says it may be looked up; it does not say its issues may be read.
+
+**Decided by:** operator, 2026-12-18: issue reading follows the scope of the
+issue bits (`issue_view`, `issue_edit`, `issue_decide`) and nothing else. The
+visible set must not grant it. (Amendment 2's visibility half was Claude's
+shape under an operator-decided direction; D21 itself is `Claude`. The schedule
+path it was said to mirror reads through the action scope of `schedule_edit` /
+`schedule_run` only, so the "as a schedule is" reason did not hold for this
+half.)
+
+- `IssueReadReach(bits…)` is the OR of `IssueActReach(bit)` over the held issue
+  bits and nothing more. `--scope-for issue_view=global` is how a task reads
+  every issue and acts on none. A scope written for a bit the task does not
+  hold reaches nothing, as before.
+- `--scope global/subtree` still lets a task see every task; it no longer lets
+  it read every issue. Operator-filed issues are reached only by an issue bit
+  whose scope is global.
+- Unchanged: acting (`IssueActReach`), `OwnIssue` (a decision's task shows its
+  own issue with no bit), the bit gate (`IssueReadCaps`), default scope
+  (subtree), and "out of reach answers `no_such_issue`".
+- Not an `n/a` for schedules: the same four paths (global visibility rank,
+  view-only ids, `board_peer` override ids, another bit's action ids) were run
+  against `schedule ls` / `show` and read nothing
+  (`server/schedule_reach_visibility_test.go`).
+
+**Tests:** `server/issue_reach_scope_test.go` replaces
+`TestIssueGlobalVisibilityReadsEverythingActsOnOwn` (which pinned the withdrawn
+behaviour: a global visibility rank listed every issue) with
+`TestIssueGlobalVisibilityRankDoesNotOpenIssues`, and adds
+`TestIssueTaskIDsInAGrantDoNotOpenThatTasksIssues` (board_peer override ids,
+view-only ids, another bit's action ids) with the control
+`TestIssueTaskIDInAnIssueBitsScopeOpensThatTasksIssues`. Run against the code
+before this change, the replaced and the new refusal tests fail (the global rank
+listed three issues, each id path listed the other task's issue).
+
+Surface walk: no wire, flag or field changes; the three UIs read through the
+same server path, so the change reaches CLI, TUI and WebUI together. Help and
+docs that stated the old rule are corrected: `cli/verb/caps.go` (`issue_edit`,
+`issue_view`), the `issue ls` help in `cli/verb/table.go`, `docs/issues.md`.
+Effect on a running server: none until the server restarts (a deliberate
+restart holds and re-adopts live tasks).
 
 ## Surface audit
 

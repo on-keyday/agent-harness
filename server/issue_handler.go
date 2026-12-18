@@ -25,8 +25,8 @@ import (
 // Show's bit is checked here (the route defers ClauseIssueRead), because a task
 // started or resumed by a decision shows the issue it was started for with no
 // bit (gate.Principal.OwnIssue); any other issue needs an issue bit. What is left here is reach (D21, revised): an
-// issue is reached through its filer in the bit's task scope, and seen through
-// the visibility rank too (gate/issue_reach.go). The default scope is the
+// issue is reached through its filer in the bit's task scope, for reading as for
+// acting; the caller's visibility is not consulted (gate/issue_reach.go). The default scope is the
 // caller's subtree; the operator reaches every issue. An issue out of reach
 // answers no_such_issue, never a denial.
 
@@ -374,8 +374,8 @@ func (h *TaskHandler) issueActReacher(who caller, bit protocol.Capability) func(
 	return func(i Issue) bool { return reach(i.Filer) }
 }
 
-// issueReadReacher is who's reach for seeing an issue: its visibility rank, or
-// the scope of each issue bit it holds (issue_view's included). Computed once.
+// issueReadReacher is who's reach for reading an issue: the scope of each issue
+// bit it holds (issue_view's included), not its visibility. Computed once.
 func (h *TaskHandler) issueReadReacher(who caller) func(Issue) bool {
 	reach := who.IssueReadReach(authority.IssueViewCap, authority.IssueEditCap, authority.IssueDecideCap)
 	return func(i Issue) bool { return reach(i.Filer) }
