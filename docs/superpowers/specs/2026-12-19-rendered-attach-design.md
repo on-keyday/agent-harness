@@ -6,7 +6,11 @@ Status: DECIDED (operator, 2026-12-19): approach B of §5 (the splice's output
 goes through a client-side vtgrid; input stays raw), opt-in per attach, default
 the raw terminal, no per-agent default, and one key in the TUI grid to enter it.
 APPROVED (operator, 2026-12-19) as written, after the spike of §7 removed the
-breakage on Windows Terminal with agy.
+breakage on Windows Terminal with agy. IMPLEMENTED (2026-12-19): objtrsf
+`RemoteShellWith(ShellOptions{Output})`, `vtgrid.Mirror` (`vtgrid/mirror.go`,
+`vtgrid/mirror_pass.go`), `cli.RemoteShell(stream, render)`, the grid's `a`.
+§4 items 1 and 4 are amended below: the input modes are found by a scanner, not
+by `termmode.Tracker`.
 
 ## 1. Intent
 
@@ -111,7 +115,8 @@ harness bumps go.mod (landing-policy-objtrsf).
 
 **harness: a renderer in vtgrid.** A new exported type in `vtgrid` (name left to
 the builder, e.g. `Mirror`) is the `io.Writer` the hook returns. It:
-1. feeds every byte to a `vtgrid.Terminal` and to a `termmode.Tracker`;
+1. feeds every byte to a `vtgrid.Terminal` and to a passthrough scanner
+   (amended: the design said a `termmode.Tracker`; see item 4);
 2. on a frame (below), compares each visible row with the row it last painted and
    repaints only rows that differ: absolute position (CUP) to the row start, the
    row's cells with their SGR (the logic of `appendANSIRow`), erase to end of
@@ -124,8 +129,15 @@ the builder, e.g. `Mirror`) is the `io.Writer` the hook returns. It:
 3. then the cursor position and visibility, the title when it changed, and the
    program status when it changed;
 4. writes, unchanged and in order with the frames, every sequence that changes
-   what the terminal SENDS (G3): the set/reset sequences the Tracker reports as
-   changed since the last frame. Screen-affecting modes (alternate screen, origin,
+   what the terminal SENDS (G3). Amended: the scanner (`passScanner` in
+   `vtgrid/mirror_pass.go`) writes each such sequence as the app wrote it, at
+   the point it occurs, rather than a Tracker's diff at the next frame. The
+   sequences then stay in the app's order relative to the frames, and no second
+   parser follows the stream. The cost is that a mode set in a sequence the
+   scanner does not recognise is not forwarded: the operator's terminal then
+   encodes input as it did before the app asked. A DEC mode sequence that mixes
+   input and screen modes is cut down to its input modes. Screen-affecting
+   modes (alternate screen, origin,
    autowrap, scroll region) are NOT forwarded: the renderer owns the operator's
    screen and draws the alternate screen's cells as cells. The renderer enters
    the operator's alternate screen once at start and leaves it in Close, so the
@@ -194,6 +206,29 @@ client's terminal.
 | TUI grid | `a`: a rendered control attach of the focused pane (Enter and v unchanged); the grid's help line names it |
 | WebUI / wasm | n/a: no raw splice exists there (xterm.js draws the page) |
 | `exec -t`, ssh gateway | not in this change (non-goal) |
+
+As built (surface-parity walk, 2026-12-19):
+- CLI `session attach --render` and `session new --render` (plain and `--x11`)
+  reach `cli.RemoteShell(stream, true)`. Checked live on a dummy harness:
+  Japanese in and out, `stty size`, `top`, Ctrl+] detach, the shell usable
+  after.
+- `session new --render` with `-d`, `--background`, `--stream` or `--oneshot` is
+  refused by name (`--render needs an attached terminal session`).
+  `schedule new/edit` and `issue decide` do not take the flag: they start
+  nothing attached.
+- The TUI command line parses from the same declaration (`TestRenderFlagSurfaces`).
+  Its session attach and attached session new (and `--x11`) carry the flag to
+  the splice (`TestCmdlineCarriesRender`).
+- In the TUI grid, `a` hands Control + render and `⏎` / `v` hand the raw attach;
+  an event-stream pane's `a` opens its chat (`TestGridAKeyAttachesRendered`). It
+  was checked live. The key line puts `a` after `v`, so on a terminal narrower
+  than the line the new key is cut before the old ones are.
+- The TUI task list's keys, resumes and X11 resumes pass `false`, as the table
+  above says.
+- The WebUI's command input refuses `--render`; the declaration names the
+  reason (`RenderSurfaceReason`).
+- The attach message stays `attaching <id> — …` (§8 left it to the builder). It
+  is drawn behind the session, which itself shows whether it is rendered.
 
 ## 7. Testing
 

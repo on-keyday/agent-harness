@@ -203,7 +203,11 @@ bare for every live session (the `g` key), `grid <id>...` for exactly
 those, `grid --under <id>` for one task's working set — its subtree plus
 whatever its own scope names individually (`z`) — and `--descendants` to
 leave that task itself out, for when it is already on screen in another
-terminal (`Z`). Use `harness-cli prune-local` for local-only worktree
+terminal (`Z`). In the grid, `⏎` attaches the focused session, `a` attaches it
+drawn through a terminal model in the TUI (`--render`, for a terminal that
+mis-draws it; see [CLI workflows](cli-workflows.md) step 5) and `v` views it;
+`session attach --render` / `session new --render` do the same on the command
+line. Use `harness-cli prune-local` for local-only worktree
 cleanup; the TUI's `prune` command is server-only. slog output
 (transport / pubsub / etc.) is folded into the cmdresult pane with a
 `[log]` prefix so it never scribbles over the alt screen.

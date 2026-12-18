@@ -58,3 +58,21 @@ func TestSessionNewRenderNeedsAnAttachedTerminal(t *testing.T) {
 		}
 	}
 }
+
+// The TUI command line takes the flag from the same declaration; the WebUI has
+// no raw splice to draw (RenderSurfaceReason), so typing it there is refused.
+func TestRenderFlagSurfaces(t *testing.T) {
+	const id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if a, err := ParseCmdSessionAttach(TUI, []string{"--render", id}, nil); err != nil || !a.Render {
+		t.Fatalf("TUI session attach --render: %+v, %v", a, err)
+	}
+	if a, err := ParseCmdSessionNew(TUI, []string{"--render", "--repo", "/r"}, nil); err != nil || !a.Render {
+		t.Fatalf("TUI session new --render: %+v, %v", a, err)
+	}
+	if _, err := ParseCmdSessionAttach(WebUI, []string{"--render", id}, nil); err == nil {
+		t.Fatal("WebUI session attach accepted --render")
+	}
+	if _, err := ParseCmdSessionNew(WebUI, []string{"--render", "--repo", "/r"}, nil); err == nil {
+		t.Fatal("WebUI session new accepted --render")
+	}
+}

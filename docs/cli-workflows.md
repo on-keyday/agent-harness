@@ -153,6 +153,20 @@ bin/harness-cli session resize --size 40x150 <task-id>   # size a live session
                                                  #  while no control attach)
 bin/harness-cli session ls                       # interactive sessions
 bin/harness-cli session attach <task-id>
+# --render draws the session through a terminal model in this client (vtgrid)
+# instead of passing its bytes on: only the rows that changed, each at an
+# absolute position, the position set again after every non-ASCII character. It
+# is for a terminal that mis-draws an app's relative updates: an agent TUI with
+# full-width text, attached from Windows Terminal, lost characters, left gaps and
+# kept stale text, and drew correctly rendered. Input is raw as before (the same
+# keys, the same Ctrl+] detach). Costs: your terminal's scrollback receives
+# nothing (only the screen is painted); a character your terminal draws wider
+# than the model counts (an emoji with VS16) shows as a blank instead of pushing
+# the rest of the row; attached at a size other than the last controller's, the
+# first screen is wrong until the app redraws for the new size. Also on an
+# attached `session new`; refused with -d, --background, --stream and
+# --oneshot. TUI: the command line, and `a` on a grid pane (g).
+bin/harness-cli session attach --render <task-id>
 bin/harness-cli session kill   <task-id>
 # Hear when a session goes quiet. The default long-polls; --topic / --notify
 # arm a server-side watcher and return its watcher_id at once. An armed watcher

@@ -575,7 +575,7 @@ func (m GridModel) scopeLabel() string {
 // go to the pane, not the grid.
 func (m GridModel) statusLine() string {
 	bg, fg := lipgloss.Color("236"), lipgloss.Color("252")
-	txt := fmt.Sprintf(" grid  scope:%s · page %d/%d · %d sessions   [ ]:page  ⇧HJKL:move  hjkl:focus  ⇧↑↓←→:scroll  0:reset  i:input  ⏎:attach  a:attach (rendered)  v:view  E:run mode  x:close  q:quit ",
+	txt := fmt.Sprintf(" grid  scope:%s · page %d/%d · %d sessions   [ ]:page  ⇧HJKL:move  hjkl:focus  ⇧↑↓←→:scroll  0:reset  i:input  ⏎:attach  v:view  a:attach (rendered)  E:run mode  x:close  q:quit ",
 		m.scopeLabel(), m.page+1, m.pageCount(), len(m.panes))
 	if m.input {
 		bg, fg = lipgloss.Color("22"), lipgloss.Color("231") // green bar

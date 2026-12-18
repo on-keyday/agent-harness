@@ -5218,3 +5218,22 @@ missed:  none by the walk. Live on a dummy harness: CLI `ls` / `--json`, TUI at 
          column, both `d` popups, a 30 s self-refresh seen as changed load), WebUI next at 1280 and 390.
          The issue's "stop the runner -> stale" is NOT observable: a SIGSTOPped runner's row was dropped
          by the server's GC with its reading 76-86 s old, under the 90 s stale line.
+
+## 2026-12-19 — rendered attach (`--render` on session attach / session new, the grid's `a`)
+
+done:    1 (`cli/verb/table.go` session attach, `cli/verb/spawn.go`: one `render` flag, CmdlineSurfaces
+         CLI|TUI with RenderSurfaceReason), 2 (four Exclusive rules: -d / --background / --stream /
+         --oneshot), 4 (`tui/grid.go` `a` + its key line; the grid's keys are not in `tui/keys.go`),
+         7 (the WebUI refuses the flag — `TestRenderFlagSurfaces`, red when WebUI is declared), 24 (per
+         path: attach / attached new / --x11 render; detached forms refused; schedule and issue decide
+         drop the flag — they start nothing attached), 28a (the value followed to every splice: CLI
+         SessionAttach / Interactive / RunInteractiveX11, TUI DoAttachSession / DoOpenDetachableSession
+         / DoOpenX11Session, one splice builder `App.interactiveExecFor`; one objtrsf caller
+         `cli.RemoteShell`, test-held), 33 (refused, never ignored), 37 (spec status + §4 items 1/4 +
+         §6 as built), 38 (the mirror is itself a screen surface: cursor, title, program status drawn),
+         39 (spec §6 row by row).
+omitted: 5 (the task list's keys keep the raw attach — spec §6, operator), 29 (the attach message
+         does not say "rendered": drawn behind the session, spec §8 left it to the builder).
+n/a:     3, 6, 8–23, 25–28, 30–32, 34, 34a, 35, 36.
+missed:  none by the walk. Found by it: the grid's key line got 21 cells longer and pushed `v:view` out
+         below 147 cells — `a` moved after `v`.
