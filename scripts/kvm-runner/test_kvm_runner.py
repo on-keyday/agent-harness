@@ -350,6 +350,24 @@ class SlotUnitTest(unittest.TestCase):
                         script.index(f"touch {self.BASE}.shutdown"))
 
 
+class RunnerUpdateTest(unittest.TestCase):
+    # `runner update` = provision, then restart the slot's unit: the one argv a
+    # roots file's update entry runs for a guest (runner update, docs/operations.md).
+
+    def test_it_ships_what_provision_ships(self):
+        ns = type("A", (), {"cmd": "runner", "rcmd": "update"})()
+        self.assertEqual(kvm.ship_cmd(ns), "provision")
+        self.assertEqual(kvm.ship_cmd(type("A", (), {"cmd": "runner", "rcmd": "up"})()), "runner")
+        self.assertEqual(kvm.ship_cmd(type("A", (), {"cmd": "sandbox"})()), "sandbox")
+
+    def test_the_restart_refuses_a_slot_with_no_unit_and_checks_it_came_back(self):
+        script = kvm.runner_restart_script("agent-runner-bash.service")
+        self.assertIn("systemctl --user cat agent-runner-bash.service", script)
+        self.assertLess(script.index("systemctl --user cat"), script.index("systemctl --user restart agent-runner-bash.service"))
+        self.assertIn("systemctl --user is-active", script)
+        self.assertTrue(script.startswith("set -e"))
+
+
 class RootsFileTest(unittest.TestCase):
     # A runner started with --roots / --max-tasks cannot change them without a restart,
     # which ends its tasks. The roots file is reread while it runs (docs/operations.md),

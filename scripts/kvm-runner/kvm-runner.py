@@ -389,6 +389,14 @@ def _pub_of(args) -> Path:
     return Path(str(ssh_key_path(args)) + ".pub")
 
 
+def ship_cmd(args) -> str:
+    """The command whose files --on ships: `runner update` provisions first, so
+    it ships what provision does."""
+    if args.cmd == "runner" and getattr(args, "rcmd", "") == "update":
+        return "provision"
+    return args.cmd
+
+
 def ship_files(args, cmd: str) -> list[tuple[Path, str]]:
     """(local file, path under the ship dir) for everything `cmd` reads on HOST.
 
@@ -562,7 +570,7 @@ def cmd_on(args, argv: list[str]) -> int:
         blob = _pub_of(args).read_text().split()[1]
         if blob not in (run(["ssh-add", "-L"], capture=True, check=False).stdout or ""):
             die(f"{key} is not loaded in your ssh-agent: ssh-add {key}")
-    files = ship_files(args, args.cmd)
+    files = ship_files(args, ship_cmd(args))
     todo = plan_transfer(files, remote_sums(args.on, [rel for _, rel in files]))
     if todo:
         send_files(args.on, todo)
@@ -1579,6 +1587,33 @@ def linger_script(user: str) -> str:
             f'  sudo -n loginctl enable-linger {user} || echo "WARNING: linger is off and could not be '
             f'turned on: the slot stops at logout and does not start at boot (sudo loginctl enable-linger {user})"\n'
             'fi\n')
+
+
+def runner_restart_script(unit: str) -> str:
+    """What `runner update` runs in the guest after provision: restart the
+    slot's unit, so the slot runs the binaries just staged. A slot with no unit
+    (started before units, or never) is refused rather than left on the old
+    build: `runner down`, then `runner up`, moves it under one."""
+    return f"""set -e
+if ! systemctl --user cat {unit} >/dev/null 2>&1; then
+  echo "no unit {unit}: the slot was not started by runner up (runner down, then runner up)"; exit 1
+fi
+systemctl --user restart {unit}
+sleep 3
+systemctl --user is-active {unit}
+"""
+
+
+def cmd_runner_update(args) -> int:
+    """provision, then restart the slot's unit: the one command a roots file's
+    `update` entry runs to update a guest (runner update, docs/operations.md).
+    The slot's tasks end, as on any runner restart; the server asked for
+    --force before sending the update."""
+    rc = cmd_provision(args)
+    if rc:
+        return rc
+    guest_sh(args, runner_restart_script(slot_unit_name(args)))
+    return 0
 
 
 def runner_down_script(base: str, label: str, unit: str) -> str:
@@ -2750,6 +2785,11 @@ def main() -> int:
                      help="TERM for the slot, inherited by every agent it spawns "
                           "(without one the agent renders monochrome)")
     rnsub.add_parser("down", allow_abbrev=False)
+    rupd = rnsub.add_parser("update", allow_abbrev=False,
+                            help="provision, then restart the slot's unit (a roots file's runner-update entry)")
+    rupd.add_argument("--agent-bin", default="", help="as provision's")
+    rupd.add_argument("--auth", choices=("none", "token"), default="none", help="as provision's")
+    rupd.add_argument("--token-file", default="~/.config/harness/sandbox-claude-token", help="as provision's")
 
     # Internal: `relay up|down` runs it on HOST through --on. Not in the subcommand list.
     rg = sub.add_parser("relay-guest", allow_abbrev=False)
@@ -2800,6 +2840,8 @@ def main() -> int:
     if args.cmd == "sandbox":
         return cmd_sandbox(args)
     if args.cmd == "runner":
+        if args.rcmd == "update":
+            return cmd_runner_update(args)
         return cmd_runner_up(args) if args.rcmd == "up" else cmd_runner_down(args)
     if args.cmd == "relay-guest":
         return cmd_relay_guest(args)
