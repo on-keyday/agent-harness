@@ -365,7 +365,12 @@ container started before a tunnel restart answers again after it.
   each file back to what it was before `up`, with two exceptions: a file with no
   final newline gains one, and an earlier `HARNESS_SANDBOX_RELAY_SOCKET=` line of
   your own in the guest's `sandbox.conf` is replaced by `up` and not restored; a step that fails is reported and the
-  rest still run (exit non-zero). The guest then refuses, as above.
+  rest still run (exit non-zero). It also removes the socket the tunnel left in the guest
+  (sshd does not unlink it when the tunnel closes), and only if it is a socket. Your
+  machine keeps the relay key (`relay_ed25519-<name>` and its `.pub`) and
+  `relay_known_hosts`, which a later `up` reuses; delete them by hand to forget the guest.
+  With the setting gone the guest refuses as any guest without a login does
+  (`cannot read claude's login`, with the usual `--mount-auth` hint).
 - **The units live as long as your login session.** User units stop at logout and
   after a reboot unless `loginctl enable-linger` is on for your account; the guest then
   refuses (the safe side) until the tunnel is back.
@@ -384,10 +389,24 @@ or a terminal with the key is refused; a connection to any port but the named on
 is refused on HOST's line (and a port nothing listens on is the only one the
 guest's line names). `ssh -J` is not used: `ssh -vv -J` builds its own hop command
 and passes on none of `-i` or `-o`, so the tunnel's hop is an explicit
-`ProxyCommand` carrying the key. **Not measured here:** `relay up` against a real HOST and guest (the live
-check is run with the operator present because it edits HOST's `authorized_keys`),
-a sandboxed claude answering through it, and an interactive claude's first screen
-with the two variables from the `.env` file.
+`ProxyCommand` carrying the key.
+
+Measured 2026-12-18 against a real HOST and an Arch guest (OpenSSH 10.6, claude
+2.1.352), with the operator present: after `sandbox` (the guest's kit predated the
+relay and had to be sent again), `relay up` exited 0 and `status` showed both units
+active and both sockets answering. The guest held no `~/.claude*`. A sandboxed claude
+one-shot answered, and the relay's journal on the operator's machine logged its `INJECT
+POST api.anthropic.com /v1/messages -> 200`. With the tunnel stopped the same one-shot
+exited 2 with the tunnel-down message and no `--mount-auth`, though the old socket file
+was still in the guest. Started again, it answered. A `kill -9` of the tunnel's ssh was
+followed by one restart of the unit and an answer. **A claude whose first request went
+before a tunnel restart made its second request after it, in the same container, and
+answered.** On HOST's line and on the guest's, a command exits 1, a terminal is refused,
+a TCP `-R` is refused (port 18080 as well as 1), and a `-W` to any port but the named
+one is `administratively prohibited`. An interactive claude opened at the prompt as
+`Opus 5.5 · Claude Max` with no login, trust or onboarding screen, and answered a typed
+prompt. `relay down` left HOST's `authorized_keys`, the guest's `authorized_keys` and
+its (absent) `sandbox.conf` byte for byte as before `up`.
 
 ## A guest the server dials into: `up --forward-runner`, `runner up --listen`
 

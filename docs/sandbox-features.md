@@ -804,8 +804,10 @@ settings).
   environment receives. The log line reads `auth=inject` as before. This is
   what `scripts/kvm-runner/kvm-runner.py relay up` sets up for a guest (see its
   README, "Keeping the login on your machine"). Measured through the wrapper
-  in the test suite against a stand-in relay; **not yet measured against a
-  real guest**.
+  in the test suite against a stand-in relay, and on 2026-12-18 in a real guest
+  through `relay up` (one-shot and interactive claude answered, the refusal with
+  the tunnel stopped, a container answering across a tunnel restart; the
+  README has the list).
 
 Measured 2026-10-29 through the wrapper. pi (1.4.0, openrouter): a one-shot,
 `--continue` in a second container, and the host's own pi resuming the

@@ -1476,6 +1476,27 @@ class RelayGuestScriptTest(unittest.TestCase):
         self.sh("remove")  # idempotent
         self.assertEqual(self.snapshot(), before)
 
+    def test_remove_deletes_the_socket_the_tunnel_left_but_not_a_plain_file(self):
+        # sshd does not unlink a -R socket when the tunnel closes (seen on a real guest), so
+        # after `down` it was left as a file nothing listens on.
+        import socket
+        self.sh("install")
+        sock = self.home / ".run/relay-claude.sock"
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(str(sock))
+        s.close()
+        self.sh("remove")
+        self.assertFalse(sock.exists() or sock.is_symlink())
+        sock.write_text("not a socket\n")  # control: a file that is not a socket stays
+        self.sh("remove")
+        self.assertEqual(sock.read_text(), "not a socket\n")
+
+    def test_reload_tries_sshd_first(self):
+        # Arch has only sshd.service, and Debian's sshd.service is an alias of ssh.service.
+        # With `ssh` first, every up and down on Arch printed "Unit ssh.service not found".
+        script = kvm.relay_guest_script("install", pub=self.PUB, env_text=self.ENV, sock=self.SOCK)
+        self.assertIn('"$SUDO systemctl reload sshd || $SUDO systemctl reload ssh"', script)
+
     def test_remove_on_a_guest_that_never_had_it_changes_nothing(self):
         before = self.snapshot()
         self.sh("remove")

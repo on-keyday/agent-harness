@@ -281,7 +281,10 @@ without code: a stand-in TCP server on the operator's machine in place of the re
   bind mount of `G` fails); an interactive claude session is opened once and its first
   screen noted (the guest has no `~/.claude.json`; whether that matters is not
   measured, and the account's email and id are not copied to seed one); `relay down`
-  leaves the guest refusing and HOST's `authorized_keys` as it was.
+  leaves the guest refusing and HOST's `authorized_keys` as it was. Run 2026-12-18 with
+  the operator present, every item as described (the results are in the README). Two
+  more were found and fixed: `relay down` left the tunnel's socket in the guest, and the
+  reload tried `ssh.service` first, which printed an error on every up and down on Arch.
 
 ## 8. Left to the builder
 
@@ -305,7 +308,7 @@ Unit and key file names and directories; the exact socket paths `H` and `G`; whe
 | 10 | One dedicated key authorizes both hops, each line restricted (`permitopen` to the guest's port on HOST) | author |
 | 11 | `relay up` adds a restricted line to HOST's `authorized_keys`; `relay down` removes it | operator, 2026-12-18 (a change to the operator's account on HOST) |
 | 12 | The tunnel unit has no ssh-agent; `--ssh-agent` serves only the one-time guest steps | author |
-| 13 | `.claude.json` is not seeded in the guest (it carries the account's email and id) | author; the live check notes whether an interactive session needs it |
+| 13 | `.claude.json` is not seeded in the guest (it carries the account's email and id) | author; the live check notes whether an interactive session needs it. Live check of 2026-12-18 (claude 2.1.352): it does not. The session opened at the prompt and answered |
 | 14 | Start with A (ssh); keep the carrier a replaceable layer (§4 "The seam"); try B afterwards, by the experiment in §6 | operator, 2026-12-18 |
 | 15 | `relay-link --to` is spelled `unix:<path>` so that a `tcp:` target can be added without touching the wrapper | author |
 | 16 | The key's lines carry a forced command (`command="false"`) as well as `restrict`: `restrict` does not stop a command, and the anti-goal is a key that can run one. Corrects an earlier line of this design that said it did | author, found 2026-12-18 while explaining the line to the operator (sshd(8)) |

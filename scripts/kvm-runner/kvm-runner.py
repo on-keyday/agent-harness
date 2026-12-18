@@ -2208,6 +2208,7 @@ def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: 
         'AK=$HOME/.ssh/authorized_keys\n'
         'CONF=$HOME/.config/harness/sandbox.conf\n'
         'ENVF=$HOME/.config/harness/relay-claude.env\n'
+        'SOCKP=${SETTING#*=}; case "$SOCKP" in "~/"*) SOCKP=$HOME/${SOCKP#\\~/} ;; esac\n'
         + _SH_LINE_HELPERS)
     if action == "install":
         user_body = (
@@ -2223,7 +2224,6 @@ def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: 
             '  append_line "$CONF" "$SETTING"\n'
             'fi\n'
             # sshd creates the socket but not the directory it lives in.
-            'SOCKP=${SETTING#*=}; case "$SOCKP" in "~/"*) SOCKP=$HOME/${SOCKP#\\~/} ;; esac\n'
             'mkdir -p "$(dirname "$SOCKP")"\n')
         root_part = (
             'if [ ! -f "$DROPIN" ] || [ "$(cat "$DROPIN")" != "$(printf %s "$DROPIN_TEXT")" ]; then\n'
@@ -2234,13 +2234,15 @@ def relay_guest_script(action: str, *, pub: str = "", env_text: str = "", sock: 
         user_body = (
             'drop_tagged "$AK" "$TAG"\n'
             'drop_exact "$CONF" "$SETTING"\n'
-            'rm -f "$ENVF"\n')
+            'rm -f "$ENVF"\n'
+            # sshd leaves the -R socket behind when the tunnel closes; only a socket is ours.
+            'if [ -S "$SOCKP" ]; then rm -f "$SOCKP"; fi\n')
         root_part = 'if [ -f "$DROPIN" ]; then $SUDO rm -f "$DROPIN"; eval "$RELOAD"; fi\n'
     return (
         "set -eu\n"
         'SUDO=${KVM_RUNNER_RELAY_SUDO-sudo}\n'
         'DROPIN_DIR=${KVM_RUNNER_RELAY_DROPIN_DIR:-/etc/ssh/sshd_config.d}\n'
-        'RELOAD=${KVM_RUNNER_RELAY_RELOAD:-"$SUDO systemctl reload ssh || $SUDO systemctl reload sshd"}\n'
+        'RELOAD=${KVM_RUNNER_RELAY_RELOAD:-"$SUDO systemctl reload sshd || $SUDO systemctl reload ssh"}\n'
         f"AGENT={q(agent_user)}\n"
         f"DROPIN_TEXT={q(relay_sshd_dropin())}\n"
         f'DROPIN=$DROPIN_DIR/{RELAY_DROPIN_NAME}\n'
