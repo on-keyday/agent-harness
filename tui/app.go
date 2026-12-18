@@ -178,6 +178,7 @@ type App struct {
 	// hostLogModal shows server or runner process logs (`l` on runners, `server log`, `runner log`).
 	hostLogModal HostLogModal
 	kickAsk      *kickQuestion
+	updateAsk    *updateQuestion // u on the runners table (runner update)
 	// idleWatchersModal lists armed await-idle watchers; opened with `I`.
 	idleWatchersModal IdleWatchersModal
 	// capsAuditModal lists, per capability, the tasks holding it; opened with `i`.
@@ -2530,6 +2531,9 @@ func (a *App) View() string {
 	}
 	if a.credRevokeID != "" {
 		footer = WarnStyle.Render(clipLine(credRevokePrompt(a.credRevokeID), 0, a.width))
+	}
+	if a.updateAsk != nil {
+		footer = WarnStyle.Render(clipLine(a.updateAsk.prompt, 0, a.width))
 	}
 	if a.kickAsk != nil {
 		footer = WarnStyle.Render(clipLine(a.kickAsk.prompt, 0, a.width))

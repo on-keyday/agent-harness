@@ -143,6 +143,17 @@ func (a *App) onRunnerKick(msg tea.KeyMsg) (tea.Cmd, bool) {
 	return nil, true
 }
 
+// `u` on the runners table updates the selected runner's machine (runner
+// update), after one question that lists the tasks that end.
+func (a *App) onRunnerUpdate(msg tea.KeyMsg) (tea.Cmd, bool) {
+	r := a.runners.SelectedRunner()
+	if r == nil {
+		a.cmdresult.Append(WarnStyle.Render("no runner selected"))
+		return nil, true
+	}
+	return a.startRunnerUpdate(*r, a.runners.rowRunners), true
+}
+
 // `l` on the runners table opens the selected runner's process log.
 func (a *App) onRunnerLog(msg tea.KeyMsg) (tea.Cmd, bool) {
 	if a.client == nil {
