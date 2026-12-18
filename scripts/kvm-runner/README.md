@@ -298,8 +298,13 @@ each safe to repeat and each reporting what it did or why it skipped:
 6. a smoke run: a `bash` task in the sandbox must run as a non-root user, write its
    worktree and be **refused** a public name (the allow-list is empty by default).
 
+To run a slot's tasks in the sandbox, name a `sandbox-*` preset in `--agent`, e.g.
+`--agent bash,sandbox-claude --slot bash runner up`: the profile's bin is the wrapper
+`sandbox` put in `~/harness/scripts/sandbox/`, so run `sandbox` first, and again after
+the kit changes.
+
 **No login, token or credential is created or copied.** An agent in the sandbox still
-needs its own way to a credential; that is a separate design. Together with
+needs its own way to a credential (`relay` below). Together with
 `--block-lan` the guest is a place whose neighbours cannot be reached and whose
 tasks run confined, which is the point of both.
 

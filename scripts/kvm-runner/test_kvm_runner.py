@@ -172,6 +172,22 @@ class MultiAgentTest(unittest.TestCase):
         self.assertEqual(profiles[0]["bin"], f"{kvm.GUEST_BIN}/claude")
         self.assertEqual(profiles[0]["streamAdapter"], f"{kvm.GUEST_BIN}/harness-stream-adapter")
 
+    def test_a_sandbox_profile_runs_the_wrapper_sandbox_put_in_the_guest(self):
+        # The preset's bin is the wrapper in THIS checkout; in the guest the wrapper is the
+        # copy `sandbox` shipped to GUEST_KIT. Left as is, the slot advertised a profile whose
+        # bin does not exist in the guest.
+        import json
+        profiles = json.loads(self.flags("bash,sandbox-claude")["--agent-profiles"])
+        self.assertEqual(profiles[0]["name"], "sandbox-claude")
+        self.assertEqual(profiles[0]["bin"], f"{kvm.GUEST_KIT}/scripts/sandbox/claude-in-podman.sh")
+        self.assertEqual(profiles[0]["streamAdapter"], f"{kvm.GUEST_BIN}/harness-stream-adapter")
+        self.assertEqual(profiles[0]["agentArgs"], ["--permission-mode", "auto"])
+
+    def test_a_sandbox_default_runs_the_wrapper_sandbox_put_in_the_guest(self):
+        f = self.flags("sandbox-claude,bash")
+        self.assertEqual(f["--agent-bin"], f"{kvm.GUEST_KIT}/scripts/sandbox/claude-in-podman.sh")
+        self.assertEqual(f["--transcript-helper"], f"{kvm.GUEST_BIN}/harness-transcript")
+
     def test_one_agent_has_no_profiles_flag(self):
         self.assertNotIn("--agent-profiles", self.flags("claude"))
 

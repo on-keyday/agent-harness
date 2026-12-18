@@ -1557,10 +1557,11 @@ def runner_flags(args) -> list[str]:
     is hardest to see — the agent runs, and only its streamed progress is
     wrong (one final blob instead of events).
 
-    --agent-bin is rewritten only for a bridged agent. Leaving a non-bridged
-    one as the preset's bare name is load-bearing twice over: the guest's own
-    PATH then resolves it, and the runner names its default profile after the
-    basename, which is what `session new --agent <name>` matches on.
+    --agent-bin is rewritten for a bridged agent and a sandbox-* wrapper
+    (guest_agent_bin). Leaving any other one as the preset's bare name is
+    load-bearing twice over: the guest's own PATH then resolves it, and the
+    runner names its default profile after the basename, which is what
+    `session new --agent <name>` matches on.
     """
     names = agent_names(args)
     flags = agent_presets.expand_agents_preset(",".join(names), [])
@@ -1568,8 +1569,8 @@ def runner_flags(args) -> list[str]:
     it = iter(flags)
     for flag in it:
         val = next(it)
-        if flag == "--agent-bin" and names[0] in BRIDGED_AGENTS:
-            val = f"{GUEST_BIN}/{names[0]}"
+        if flag == "--agent-bin":
+            val = guest_agent_bin(names[0], val)
         elif flag == "--agent-stream-adapter" and val:
             val = f"{GUEST_BIN}/harness-stream-adapter"
         elif flag == "--agent-profiles" and val:
@@ -1580,15 +1581,25 @@ def runner_flags(args) -> list[str]:
     return out
 
 
+def guest_agent_bin(name: str, host_bin: str) -> str:
+    """A preset's bin as the guest has it. A bridged agent is where `provision` put it; a
+    sandbox-* preset's bin is its podman wrapper in this checkout, and the guest's copy is
+    the one `sandbox` shipped under GUEST_KIT, at the same name; anything else (bash) is
+    left to the guest's PATH."""
+    if name in BRIDGED_AGENTS:
+        return f"{GUEST_BIN}/{name}"
+    if name == "sandbox" or name.startswith("sandbox-"):
+        return f"{GUEST_KIT}/scripts/sandbox/{Path(host_bin).name}"
+    return host_bin
+
+
 def guest_profiles_json(host_json: str) -> str:
     """The --agent-profiles JSON (every agent after the default) with the paths a
-    host preset carries turned into the guest's, by the same two rules the default
-    profile gets above: a bridged agent's bin is where `provision` put it, and a
-    stream adapter is the guest's copy."""
+    host preset carries turned into the guest's, by the rules the default profile
+    gets above: the bin by guest_agent_bin, and a stream adapter is the guest's copy."""
     profiles = json.loads(host_json)
     for p in profiles:
-        if p.get("name") in BRIDGED_AGENTS:
-            p["bin"] = f"{GUEST_BIN}/{p['name']}"
+        p["bin"] = guest_agent_bin(p.get("name", ""), p["bin"])
         if p.get("streamAdapter"):
             p["streamAdapter"] = f"{GUEST_BIN}/harness-stream-adapter"
     return json.dumps(profiles)
