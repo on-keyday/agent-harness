@@ -656,6 +656,60 @@ class RuntimeTests(unittest.TestCase):
                     self.assertIn(self.env_value(argv, "SANDBOX_SERVER_IP"), (None, ""))
                     self.assertIn(self.env_value(argv, "SANDBOX_SERVER_PORT"), (None, ""))
 
+    # --- a runner that listens: harness-cli dials the runner, not the server --
+    # A runner started with --listen gives its agents HARNESS_PROXY_VIA_RUNNER, its
+    # own port on the host's loopback, and harness-cli then dials that and the
+    # runner relays to the server (cli/client.go DialPeerConn). The forward and the
+    # carve-out follow what harness-cli dials. Seen live on a guest runner: without
+    # this every harness-cli in the sandbox was refused at the container's own
+    # 127.0.0.1:<the runner's port>.
+
+    VIA = "ws:127.0.0.1:7541-*"
+    FAR = "ws:192.0.2.10:8539-27252"
+
+    def run_via(self, *args):
+        if self.log.exists():
+            self.log.unlink()
+        result, calls = self.run_wrapper(*args, env_extra={
+            "HARNESS_PROXY_VIA_RUNNER": self.VIA, "HARNESS_SERVER_CID": self.FAR,
+            "HARNESS_SANDBOX_MEMORY": "none"})
+        return result, self.podman_run(calls)
+
+    @staticmethod
+    def env_names_only(argv, name):
+        """`--env NAME` (the value taken from the wrapper's environment) occurrences."""
+        return [i for i, a in enumerate(argv) if a == name and i and argv[i - 1] == "--env"]
+
+    def test_runc_forwards_the_runners_port_and_hands_both_over(self):
+        result, argv = self.run_via()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.network(argv), ["pasta:-T,7541"])
+        self.assertEqual(self.env_value(argv, "HARNESS_PROXY_VIA_RUNNER"), self.VIA)
+        self.assertEqual(self.env_names_only(argv, "HARNESS_PROXY_VIA_RUNNER"), [],
+                         "passed by value once, not also by name")
+        self.assertEqual(self.env_value(argv, "HARNESS_SERVER_CID"), self.FAR)
+        # The carve-out is the runner's port: nothing in the container dials the server.
+        self.assertEqual(self.env_value(argv, "SANDBOX_SERVER_IP"), "127.0.0.1")
+        self.assertEqual(self.env_value(argv, "SANDBOX_SERVER_PORT"), "7541")
+        self.assertIn(" server-forward=tcp/7541", self.summary(result.stderr))
+
+    def test_gvisor_maps_the_runners_port(self):
+        result, argv = self.run_via("--runtime=gvisor")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.network(argv), ["pasta:--map-host-loopback,169.254.1.3"])
+        self.assertEqual(self.env_value(argv, "HARNESS_PROXY_VIA_RUNNER"), "ws:169.254.1.3:7541-*")
+        self.assertEqual(self.env_value(argv, "HARNESS_SERVER_CID"), self.FAR)
+        self.assertEqual(self.env_value(argv, "SANDBOX_SERVER_IP"), "169.254.1.3")
+        self.assertEqual(self.env_value(argv, "SANDBOX_SERVER_PORT"), "7541")
+
+    def test_omit_harness_cli_hands_over_neither_with_a_listening_runner(self):
+        result, argv = self.run_via("--omit-harness-cli")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.network(argv), [])
+        self.assertIsNone(self.env_value(argv, "HARNESS_PROXY_VIA_RUNNER"))
+        self.assertEqual(self.env_names_only(argv, "HARNESS_PROXY_VIA_RUNNER"), [])
+        self.assertIn(self.env_value(argv, "SANDBOX_SERVER_PORT"), (None, ""))
+
 
 if __name__ == "__main__":
     unittest.main()

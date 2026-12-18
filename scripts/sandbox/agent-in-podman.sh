@@ -701,15 +701,24 @@ case "$runtime" in
     ;;
 esac
 
-# The harness server the bridged harness-cli dials, split from HARNESS_SERVER_CID
-# into the fields the firewall carve-out and the loopback forward below need.
+# What the bridged harness-cli dials, split into the fields the firewall
+# carve-out and the loopback forward below need. That is the harness server
+# (HARNESS_SERVER_CID), except under a runner that listens: the runner gives its
+# agents HARNESS_PROXY_VIA_RUNNER, its own port on this host's loopback, and
+# harness-cli dials that and is relayed to the server (cli/client.go
+# DialPeerConn), so the server's address is never dialed from in here. Not under
+# firecracker, whose VM forward still knows the server only.
 # Format is objproto ConnectionID.String(): "<transport>:<host>:<port>-<id>" (the
 # id may be a literal "*"). Both firewall modes used to pass only the IP and
 # allow the whole host: measured 2026-08-18 from inside a --firewall-proxy
 # container, every port on the server machine was reachable, its sshd included.
 # The server is an ordinary LAN box, not a single-purpose appliance, so the
 # carve-out has to name the one port harness-cli actually dials.
-cid="${HARNESS_SERVER_CID:-}"
+via=""
+if [ "$runtime" != firecracker ]; then via="${HARNESS_PROXY_VIA_RUNNER:-}"; fi
+dial_what="the harness server"
+[ -n "$via" ] && dial_what="the runner's proxy port (HARNESS_PROXY_VIA_RUNNER)"
+cid="${via:-${HARNESS_SERVER_CID:-}}"
 server_hostport="${cid#*:}"; server_hostport="${server_hostport%-*}"
 server_ip="${server_hostport%:*}"
 server_port="${server_hostport##*:}"
@@ -757,7 +766,7 @@ if [[ "${HARNESS_SANDBOX_HOST_HTTP:-}" =~ [^[:space:]] ]]; then
     esac
     case "$server_ip" in
       127.*|localhost|'[::1]')
-        [ "$p" = "$server_port" ] && hh_refuse "port $p is the harness server's, on the host's loopback" ;;
+        [ "$p" = "$server_port" ] && hh_refuse "port $p is $dial_what, on the host's loopback" ;;
     esac
   done
 fi
@@ -1737,9 +1746,9 @@ declare -a TTY=()
 
 # harness control plane (default ON; --omit-harness-cli disables). The runner
 # already set HARNESS_* in OUR env and put harness-cli on PATH — forward both in
-# so the confined agent can still open sessions / agentboard / file-transfer. Works when
-# the server is directly reachable; behind HARNESS_PROXY_VIA_RUNNER a
-# --network=host shim would be needed (left for later).
+# so the confined agent can still open sessions / agentboard / file-transfer. What it
+# dials (the server, or a listening runner's proxy port) is reached as the loopback
+# forward below arranges.
 #
 # Control-plane authority is server-enforced via capabilities, not by what's
 # in the container: use `session new --caps none` (or other restricted sets) when
@@ -1777,6 +1786,7 @@ bridged_env_names() {
       HARNESS_SANDBOX_RELAY_SOCKET) ;;
       # Passed by value below, once the loopback forward has decided it.
       HARNESS_SERVER_CID) ;;
+      HARNESS_PROXY_VIA_RUNNER) [ -n "$via" ] || printf '%s\n' "$name" ;;
       HARNESS_*) printf '%s\n' "$name" ;;
     esac
   done < <(env)
@@ -1856,16 +1866,16 @@ if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ] && [ "$runtime" != firecracker
       [ "$inject" = 1 ] && [ "$server_port" = "$inject_port" ] && reserved="the credential injector"
       if [ "$runtime" = gvisor ]; then
         if [ "$fw_mode" = none ]; then
-          echo "[agent-in-podman] warning: the harness server is on the host's loopback ($server_ip:$server_port); under --runtime=gvisor it is reachable only through a firewall that limits the host's loopback to that port, and --no-firewall has none, so harness-cli in this task will not connect" >&2
+          echo "[agent-in-podman] warning: $dial_what is on the host's loopback ($server_ip:$server_port); under --runtime=gvisor it is reachable only through a firewall that limits the host's loopback to that port, and --no-firewall has none, so harness-cli in this task will not connect" >&2
         elif [ "$server_ip" = '[::1]' ]; then
-          echo "[agent-in-podman] warning: the harness server is on the host's IPv6 loopback, which --runtime=gvisor's loopback mapping (IPv4) does not reach; harness-cli in this task will not connect" >&2
+          echo "[agent-in-podman] warning: $dial_what is on the host's IPv6 loopback, which --runtime=gvisor's loopback mapping (IPv4) does not reach; harness-cli in this task will not connect" >&2
         else
           NET=( --network "pasta:--map-host-loopback,$loopback_map_addr" )
           container_cid="${cid%%:*}:$loopback_map_addr:$server_port-${cid##*-}"
           server_ip="$loopback_map_addr"
         fi
       elif [ -n "$reserved" ]; then
-        echo "[agent-in-podman] the harness server's loopback port $server_port is the one $reserved listens on inside the container; run the server on another port" >&2
+        echo "[agent-in-podman] the loopback port $server_port of $dial_what is the one $reserved listens on inside the container; use another port" >&2
         exit 2
       else
         case "$server_proto" in
@@ -1876,7 +1886,14 @@ if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ] && [ "$runtime" != firecracker
   esac
 fi
 
-[ "$bridge_cli" = 1 ] && [ -n "$cid" ] && CLI+=( --env "HARNESS_SERVER_CID=$container_cid" )
+if [ "$bridge_cli" = 1 ] && [ -n "$cid" ]; then
+  if [ -n "$via" ]; then
+    CLI+=( --env "HARNESS_PROXY_VIA_RUNNER=$container_cid" )
+    if [ -n "${HARNESS_SERVER_CID:-}" ]; then CLI+=( --env "HARNESS_SERVER_CID=$HARNESS_SERVER_CID" ); fi
+  else
+    CLI+=( --env "HARNESS_SERVER_CID=$container_cid" )
+  fi
+fi
 
 # Firecracker: the guest reaches the server through one forward rule of the
 # run's netns (sandbox-vm), at the server's IPv4 or, for a server on the

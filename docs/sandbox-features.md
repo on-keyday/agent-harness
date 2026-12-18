@@ -380,7 +380,8 @@ DNS), IPv6, a loopback address other than `127.0.0.1`, and an address of the
 host itself, which pasta copies into the namespace, so traffic to it never
 leaves (measured). A server at the host's default gateway address is not
 forwarded either (`sandbox-vm` warns): pasta maps that address to the host's
-loopback. `HARNESS_PROXY_VIA_RUNNER` is not supported, as under podman.
+loopback. `HARNESS_PROXY_VIA_RUNNER` (a runner that listens) is not supported
+here; under podman it is (`sandbox-security.md`, "Under a runner that listens").
 
 **Agents and their state.** The agent's program is the host's (claude's
 binary, opencode's, pi's whole package), on the same program disk as

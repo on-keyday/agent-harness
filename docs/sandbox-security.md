@@ -181,7 +181,16 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   both modes: with nothing inside that dials the server, its port is not
   reachable from the container either. Until 2026-12-05 the port stayed open
   under this flag.
-  (Behind `HARNESS_PROXY_VIA_RUNNER` the bridge does not work yet.)
+
+  **Under a runner that listens** (`agent-runner --listen`, dialed by the
+  server) the runner gives its agents `HARNESS_PROXY_VIA_RUNNER`, its own port
+  on the host's loopback, and harness-cli dials that instead of the server,
+  which the runner relays to. The loopback forward and the firewall carve-out
+  below then name that port, the server's own address is not opened, and the
+  variable is passed by value (rewritten under gVisor as the server CID is).
+  Not under `--runtime=firecracker`. Until 2026-12-18 the variable went in
+  unchanged, and every harness-cli in the container was refused at the
+  container's own loopback.
 
   **A server on the host's loopback** (`scripts/local-harness.py`,
   dummy-harness: `HARNESS_SERVER_CID` names `127.*`, `localhost` or `[::1]`)
