@@ -25,15 +25,58 @@ type Root struct {
 const maxRoots = 255
 
 type rootsFileJSON struct {
-	MaxTasks *int             `json:"max_tasks,omitempty"`
-	Roots    *[]rootEntryJSON `json:"roots"`
+	MaxTasks *int               `json:"max_tasks,omitempty"`
+	Roots    *[]rootEntryJSON   `json:"roots"`
+	Update   *[]updateEntryJSON `json:"update,omitempty"`
+}
+
+type updateEntryJSON struct {
+	Target *string   `json:"target"`
+	Argv   *[]string `json:"argv"`
 }
 
 // RootsConfig is what a roots file says: the roots and, when the file has
-// the key, max_tasks (0 = the file has none; roots-reload spec R5).
+// the key, max_tasks (0 = the file has none; roots-reload spec R5), and the
+// update entries (runner-update spec §4).
 type RootsConfig struct {
 	Roots    []Root
 	MaxTasks int
+	Update   []UpdateEntry
+}
+
+// UpdateEntry is one `update` entry of a roots file: the command this runner
+// runs when the operator updates Target, which is "self", an enrolled key's
+// label, or a key's hex prefix (resolved by the server). Argv is run as it is,
+// with no shell; argv[0] is absolute.
+type UpdateEntry struct {
+	Target string
+	Argv   []string
+}
+
+// MaxUpdateEntries and MaxUpdateTargetLen bound the targets a runner
+// advertises, so the list fits one control datagram (runner-update plan, Task 2).
+const (
+	MaxUpdateEntries   = 8
+	MaxUpdateTargetLen = 64
+)
+
+// UpdateTargets is the entries' targets, in the file's order.
+func (c RootsConfig) UpdateTargets() []string {
+	out := make([]string, 0, len(c.Update))
+	for _, e := range c.Update {
+		out = append(out, e.Target)
+	}
+	return out
+}
+
+// UpdateArgv is the command the file names for target.
+func (c RootsConfig) UpdateArgv(target string) ([]string, bool) {
+	for _, e := range c.Update {
+		if e.Target == target {
+			return append([]string(nil), e.Argv...), true
+		}
+	}
+	return nil, false
 }
 
 // maxMaxTasks is the most tasks one runner may run: the answer to its hello
@@ -112,7 +155,48 @@ func ParseRootsConfig(data []byte) (RootsConfig, error) {
 		}
 		c.MaxTasks = *f.MaxTasks
 	}
+	if f.Update != nil {
+		u, err := parseUpdateEntries(*f.Update)
+		if err != nil {
+			return RootsConfig{}, err
+		}
+		c.Update = u
+	}
 	return c, nil
+}
+
+func parseUpdateEntries(in []updateEntryJSON) ([]UpdateEntry, error) {
+	if len(in) > MaxUpdateEntries {
+		return nil, fmt.Errorf("roots file: %d update entries, at most %d", len(in), MaxUpdateEntries)
+	}
+	seen := map[string]bool{}
+	out := make([]UpdateEntry, 0, len(in))
+	for i, e := range in {
+		if e.Target == nil || *e.Target == "" {
+			return nil, fmt.Errorf("roots file: update entry %d has no \"target\"", i)
+		}
+		t := *e.Target
+		if len(t) > MaxUpdateTargetLen {
+			return nil, fmt.Errorf("roots file: update target %q is %d bytes, at most %d", t, len(t), MaxUpdateTargetLen)
+		}
+		for _, r := range t {
+			if r < 0x20 || r == 0x7f {
+				return nil, fmt.Errorf("roots file: update target %q holds a control character", t)
+			}
+		}
+		if seen[t] {
+			return nil, fmt.Errorf("roots file: update target %q is listed twice", t)
+		}
+		seen[t] = true
+		if e.Argv == nil || len(*e.Argv) == 0 || (*e.Argv)[0] == "" {
+			return nil, fmt.Errorf("roots file: update target %q has no \"argv\"", t)
+		}
+		if !filepath.IsAbs((*e.Argv)[0]) {
+			return nil, fmt.Errorf("roots file: update target %q: argv[0] %q is not an absolute path", t, (*e.Argv)[0])
+		}
+		out = append(out, UpdateEntry{Target: t, Argv: append([]string(nil), (*e.Argv)...)})
+	}
+	return out, nil
 }
 
 // cleanRoot is what --roots does to an entry once it is absolute: the wire
@@ -159,6 +243,14 @@ func MarshalRootsConfig(c RootsConfig) []byte {
 	if c.MaxTasks > 0 {
 		n := c.MaxTasks
 		f.MaxTasks = &n
+	}
+	if len(c.Update) > 0 {
+		entries := make([]updateEntryJSON, len(c.Update))
+		for i, e := range c.Update {
+			t, argv := e.Target, append([]string(nil), e.Argv...)
+			entries[i] = updateEntryJSON{Target: &t, Argv: &argv}
+		}
+		f.Update = &entries
 	}
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
