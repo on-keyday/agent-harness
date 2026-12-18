@@ -18,9 +18,9 @@ accidental were removed first (7b46dec0). Three kinds remain:
 
 | kind | runners | update |
 |---|---|---|
-| (a) runs from a checkout | gmkhost, a Windows host | `scripts/build_and_restart_all.py` on that host (`--pull` where main does not land) |
-| (b) KVM guest | lab-s2, sisaku | on the VM host: `kvm-runner.py ... provision`, then `systemctl --user restart agent-runner-<slot>.service` in the guest |
-| (c) ansible | g1 | the playbook, run from gmkhost |
+| (a) runs from a checkout | the landing host, a Windows host | `scripts/build_and_restart_all.py` on that host (`--pull` where main does not land) |
+| (b) KVM guest | two guests | on the VM host: `kvm-runner.py ... provision`, then `systemctl --user restart agent-runner-<slot>.service` in the guest |
+| (c) ansible | one remote host | the playbook, run from the landing host |
 
 Kinds (b) and (c) are not updated by the runner being updated. Another machine
 runs the update.
@@ -154,7 +154,7 @@ caller's enrollment reach, over the target. The server:
 **The updater.**
 - It looks the string up in its current roots file and starts `argv` detached
   from its own lifetime. The command must survive the runner's exit and the
-  restart or stop of the unit the runner runs in: a gmkhost runner restarted
+  restart or stop of the unit the runner runs in: a VM host's runner restarted
   during a long `provision` of a guest must not take the provision with it.
   On Linux with a reachable user manager, it runs as a transient unit
   (`systemd-run --user --collect --unit=harness-runner-update-<n>`), outside
@@ -291,8 +291,8 @@ live: an update that restarts its own runner, and Windows.
   `self`, where the script restarts the runner, and `back on <rev>` follows.
   On a host whose runner is a user unit: the unit restarted during a long
   update script, and the script still finishes.
-- Live, by the operator: Update on lab-s2 from the TUI, the updater being
-  gmkhost.
+- Live, by the operator: Update on a guest from the TUI, the updater being
+  its VM host's runner.
 
 ## 9. Decisions
 

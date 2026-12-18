@@ -174,7 +174,7 @@ An old server never sets the bit, so it is never sent the message. An old runner
 - [ ] **Step 1: Write the failing tests:**
   - `TestFormatRunnerUpdate`: one line per status. `started` names the updater and says the outcome comes as notifications. `in_use` lists the tasks and says `--force`. `no_updater` names the unresolved strings.
   - `TestUpdateOfferNeedsForceOnInUse`.
-  - `TestListRunnerRowPrintsUpdate`: `update=gmkhost` and `update=none`, in both renderers.
+  - `TestListRunnerRowPrintsUpdate`: `update=gmk` and `update=none`, in both renderers.
   - `TestListJSONCarriesUpdater`.
   - `cli/verb`'s existing invariants (`TestEverySurfaceReadsEveryActionField` and others) go red until Tasks 6 and 7 read the action. Record that in the ledger, as the rendered-attach plan did.
 - [ ] **Step 2:** `go test ./cli/ ./cli/verb/ ./cmd/harness-cli/ -run 'RunnerUpdate|UpdateOffer|ListRunner|ListJSON|MCP'`. Expected: FAIL.
