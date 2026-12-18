@@ -126,6 +126,11 @@ def _find_self_slot(pid_to_slot: dict[int, str]) -> str | None:
     return None
 
 
+def _run_git_pull() -> None:
+    print("==> git pull --ff-only")
+    subprocess.check_call(["git", "pull", "--ff-only"], cwd=str(_ROOT))
+
+
 def _run_make_build() -> None:
     print("==> make build")
     subprocess.check_call(["make", "build"], cwd=str(_ROOT))
@@ -230,6 +235,15 @@ def main(argv: list[str]) -> int:
         help="skip 'make build' (use the binaries already in bin/)",
     )
     parser.add_argument(
+        "--pull",
+        action="store_true",
+        help=(
+            "git pull --ff-only in this checkout before the build, for a host "
+            "main does not land on (a Windows runner); a failed pull stops "
+            "the run before anything is built or stopped"
+        ),
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="print the plan; do not build or restart anything",
@@ -265,6 +279,8 @@ def main(argv: list[str]) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    if args.pull and args.skip_build:
+        parser.error("--pull brings new sources, which only a build turns into binaries")
     if args.stop_first and args.skip_build:
         parser.error("--stop-first stops the slots so the build can replace them; "
                      "with --skip-build use the ordinary restart")
@@ -281,6 +297,8 @@ def main(argv: list[str]) -> int:
     print(f"==> alive slots:    {sorted(pid_to_slot.values())}")
     print(f"==> self slot:      {self_slot or '(none -- running outside a runner)'}")
     print(f"==> restart order:  {order}")
+    if args.pull:
+        print("==> pull:           git pull --ff-only first")
     if args.stop_first:
         print("==> mode:           stop all -> make build -> start all (detached)")
 
@@ -307,6 +325,13 @@ def main(argv: list[str]) -> int:
                     "(fresh connection IDs).\n    Pass --force to restart anyway."
                 )
                 return 0
+
+    if args.pull:
+        try:
+            _run_git_pull()
+        except subprocess.CalledProcessError as e:
+            print(f"==> git pull failed (exit {e.returncode}); nothing was built or restarted")
+            return 1
 
     if args.stop_first:
         _sbs.write_plan(_PLAN, _capture_slots(pid_to_slot, order))

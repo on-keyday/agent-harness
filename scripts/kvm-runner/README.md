@@ -67,6 +67,23 @@ scripts/kvm-runner/kvm-runner.py --agent bash runner up --no-worktree
 the guest's kernel and BTF, and every slot with its connect count and last log
 lines. `down` / `destroy` and `snapshot` / `revert` do what they say.
 
+`runner up` starts the slot under a user unit in the guest,
+`agent-runner-<slot>.service`. The unit restarts the slot after a crash, logs to
+the slot's `~/.run/agent-runner-<slot>.log`, and is kept alive past the login by
+linger, which `runner up` turns on, so the slot comes back after the guest
+reboots. `runner down` disables the unit before it stops the slot. After a
+`provision` that shipped a new build, restart the slot to run it (its tasks end,
+as on any runner restart):
+
+```sh
+scripts/kvm-runner/kvm-runner.py ssh -- systemctl --user restart agent-runner-<slot>.service
+```
+
+A slot started before units existed (with `setsid nohup`, until 2026-12-19) moves
+under one with `runner down`, then `runner up`. `runner up` refuses while an
+`agent-runner` that no slot's pid file names runs in the guest, for example one
+started by a unit written by hand: stop that one first.
+
 ## One runner, several agents
 
 `--agent` takes a comma-separated list, as a host runner's `--agents` does: one
@@ -637,7 +654,7 @@ types available.
 - **Re-provisioning a live guest hits `ETXTBSY`**: you cannot write over a binary
   a running slot is executing. `provision` stages and renames instead — the
   running process keeps the old inode, so restart the slot to pick up the new
-  one.
+  one (`systemctl --user restart agent-runner-<slot>.service` in the guest).
 - **`bin/` in a task worktree is not the fleet's build.** `provision` ships the
   **main checkout's** `bin/` on purpose (`--bin-dir` to override): a worktree
   build is refreshed by nothing, so the guest would drift into the one slot

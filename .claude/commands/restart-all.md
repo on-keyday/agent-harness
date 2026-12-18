@@ -75,6 +75,11 @@ them tears down the slot running this session before the others are back.
    confirm from; a failed build still brings every slot back, on the binaries
    already in `bin/`. The debounce below applies the same way.
 
+   **On a host that main does not land on** (a Windows runner's own checkout:
+   `scripts/land.py` fast-forwards only the landing host's), add `--pull`. It
+   runs `git pull --ff-only` before the build, with or without `--stop-first`;
+   a pull that fails stops the run before anything is built or stopped.
+
    A slot registered as a systemd user unit is restarted **through its unit**
    (`systemctl --user restart`), so a change to `scripts/agent_presets.py`
    reaches it; an unregistered slot (and every slot under `--stop-first` or on

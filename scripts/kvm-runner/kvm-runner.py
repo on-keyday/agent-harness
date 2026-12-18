@@ -1487,6 +1487,111 @@ def slot_base(args) -> str:
     return f"{GUEST_RUN}/agent-runner-{slot_label(args)}"
 
 
+def slot_unit_name(args) -> str:
+    """The user unit a slot runs under in the guest."""
+    return f"agent-runner-{slot_label(args)}.service"
+
+
+def slot_unit_text(base: str, label: str) -> str:
+    """A slot's user unit. It runs the launch file, so the unit and a hand start
+    run the same thing; it logs where `status` reads; and a crash brings it back
+    while a stop by the shutdown file (exit 0) or TERM does not."""
+    return (f"[Unit]\nDescription=harness agent-runner (kvm-runner slot {label})\n\n"
+            f"[Service]\nExecStart={base}.launch\n"
+            "Restart=on-failure\nRestartSec=5\n"
+            f"StandardOutput=append:{base}.log\nStandardError=append:{base}.log\n\n"
+            "[Install]\nWantedBy=default.target\n")
+
+
+def launch_text(export: str, base: str, argv: list[str]) -> str:
+    """The slot's launch file. It records its own pid, which the exec makes the
+    runner's, so `status`, `down` and the snapshot stop find the runner however
+    the file was started."""
+    return ("#!/bin/bash\nset -e\n" + export +
+            f"rm -f {base}.shutdown\n" +
+            f"echo $$ > {base}.pid\n" +
+            "exec " + " ".join(shlex.quote(a) for a in argv) + "\n")
+
+
+def foreign_runner_guard(run_dir: str) -> str:
+    """Shell that exits 1 when an agent-runner runs in the guest that no slot's
+    pid file records: one started some other way (a unit written by hand) would
+    otherwise run next to the new slot under the same key. Another slot's runner
+    is fine: one guest can carry several slots."""
+    return f"""known=""
+for pf in {run_dir}/agent-runner-*.pid; do [ -f "$pf" ] && known="$known $(cat "$pf")"; done
+foreign=""
+for p in $(pgrep -x agent-runner -u "$(id -u)" || true); do
+  case " $known " in *" $p "*) ;; *) foreign="$foreign $p";; esac
+done
+if [ -n "$foreign" ]; then
+  echo "an agent-runner no slot started already runs in this guest (pid$foreign):"
+  echo "stop it first (one started by a unit: systemctl --user list-units 'agent-runner*')"
+  exit 1
+fi
+"""
+
+
+def runner_up_script(base: str, label: str, roots_file: str, roots_text: str, launch: str,
+                     unit: str, unit_text: str, *, rewrite_roots: bool) -> str:
+    """What `runner up` runs in the guest: the roots file, the launch file, the
+    unit, and the start. A slot runs under its user unit, never setsid nohup: a
+    nohup'd slot lives in the ssh login's scope and does not come back after the
+    guest reboots. Linger keeps the unit past the login and starts it at boot."""
+    unit_path = f"{GUEST_HOME}/.config/systemd/user/{unit}"
+    return f"""set -e
+if [ -f {base}.pid ] && kill -0 "$(cat {base}.pid)" 2>/dev/null; then
+  echo "slot already running (pid $(cat {base}.pid))"; exit 0
+fi
+{foreign_runner_guard(GUEST_RUN)}mkdir -p {shlex.quote(str(Path(roots_file).parent))}
+if [ ! -f {shlex.quote(roots_file)} ] || [ -n {shlex.quote("1" if rewrite_roots else "")} ]; then
+  cat > {shlex.quote(roots_file)} <<'ROOTSFILE'
+{roots_text}ROOTSFILE
+  echo "roots file written: {roots_file}"
+else
+  echo "roots file kept as it is (it is reread while the runner runs; --rewrite-roots to replace it from the flags): {roots_file}"
+fi
+cat > {base}.launch <<'LAUNCH'
+{launch}LAUNCH
+chmod 700 {base}.launch
+mkdir -p {shlex.quote(str(Path(unit_path).parent))}
+cat > {shlex.quote(unit_path)} <<'UNIT'
+{unit_text}UNIT
+systemctl --user daemon-reload
+systemctl --user enable {unit}
+if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
+  sudo -n loginctl enable-linger "$(id -un)" 2>/dev/null || loginctl enable-linger "$(id -un)" 2>/dev/null || \
+    echo "WARNING: linger is off and could not be turned on: the slot stops at logout and does not start at boot (sudo loginctl enable-linger $(id -un))"
+fi
+rm -f {base}.pid
+systemctl --user start {unit}
+sleep 3
+if ! systemctl --user is-active --quiet {unit} || ! [ -f {base}.pid ] || ! kill -0 "$(cat {base}.pid)" 2>/dev/null; then
+  echo "slot died on start:"; tail -20 {base}.log; exit 1
+fi
+echo "slot {label}: pid $(cat {base}.pid), unit {unit}"
+tail -6 {base}.log
+"""
+
+
+def runner_down_script(base: str, label: str, unit: str) -> str:
+    """What `runner down` runs in the guest. The unit is disabled first, so the
+    slot stays down past a guest reboot; a slot started before units (no unit)
+    stops the same way."""
+    return f"""
+systemctl --user disable {unit} 2>/dev/null || true
+[ -f {base}.pid ] || {{ echo "no pid file for slot {label}"; exit 0; }}
+pid=$(cat {base}.pid)
+touch {base}.shutdown
+for _ in $(seq 1 20); do
+  kill -0 "$pid" 2>/dev/null || {{ echo "slot $pid exited via shutdown-file"; rm -f {base}.pid; exit 0; }}
+  sleep 1
+done
+echo "shutdown-file did not take after 20s; sending TERM to $pid"
+kill -TERM "$pid" 2>/dev/null || true
+"""
+
+
 def domain_shares(args) -> list[tuple[str, str]]:
     """(tag, guest path) of the domain's virtiofs filesystems, from libvirt.
 
@@ -1757,34 +1862,14 @@ def cmd_runner_up(args) -> int:
     # Written into the guest as a file rather than interpolated into an ssh
     # command line: the argv templates contain spaces and braces, and this
     # leaves the exact launch inspectable next to its log.
-    launch = ("#!/bin/bash\nset -e\n" + export +
-              f"rm -f {base}.shutdown\n" +
-              "exec " + " ".join(shlex.quote(a) for a in argv) + "\n")
+    launch = launch_text(export, base, argv)
     if keyfile:
         guest_sh(args, f"mkdir -p {shlex.quote(str(Path(GUEST_SERVER_KEY).parent))}")
         scp_to(args, [keyfile], GUEST_SERVER_KEY)
-    guest_sh(args, f"""set -e
-if [ -f {base}.pid ] && kill -0 "$(cat {base}.pid)" 2>/dev/null; then
-  echo "slot already running (pid $(cat {base}.pid))"; exit 0
-fi
-mkdir -p {shlex.quote(str(Path(roots_file).parent))}
-if [ ! -f {shlex.quote(roots_file)} ] || [ -n {shlex.quote("1" if args.rewrite_roots else "")} ]; then
-  cat > {shlex.quote(roots_file)} <<'ROOTSFILE'
-{text}ROOTSFILE
-  echo "roots file written: {roots_file}"
-else
-  echo "roots file kept as it is (it is reread while the runner runs; --rewrite-roots to replace it from the flags): {roots_file}"
-fi
-cat > {base}.launch <<'LAUNCH'
-{launch}LAUNCH
-chmod 700 {base}.launch
-setsid nohup {base}.launch >> {base}.log 2>&1 < /dev/null &
-echo $! > {base}.pid
-sleep 3
-kill -0 "$(cat {base}.pid)" 2>/dev/null || {{ echo "slot died on start:"; tail -20 {base}.log; exit 1; }}
-echo "slot {slot_label(args)}: pid $(cat {base}.pid)"
-tail -6 {base}.log
-""")
+    label = slot_label(args)
+    unit = slot_unit_name(args)
+    guest_sh(args, runner_up_script(base, label, roots_file, text, launch, unit,
+                                    slot_unit_text(base, label), rewrite_roots=args.rewrite_roots))
     names = agent_names(args)
     print(f"\nhostname={args.name}, profiles={','.join(names)} (default {names[0]})"
           f"{' (no-worktree)' if args.no_worktree else ''}; reach it with:\n"
@@ -1799,18 +1884,8 @@ def cmd_runner_down(args) -> int:
     if domain_state(args.name) != "running":
         print(f"domain {args.name} is not running; nothing to stop")
         return 0
-    base = slot_base(args)
-    guest_sh(args, f"""
-[ -f {base}.pid ] || {{ echo "no pid file for slot {slot_label(args)}"; exit 0; }}
-pid=$(cat {base}.pid)
-touch {base}.shutdown
-for _ in $(seq 1 20); do
-  kill -0 "$pid" 2>/dev/null || {{ echo "slot $pid exited via shutdown-file"; rm -f {base}.pid; exit 0; }}
-  sleep 1
-done
-echo "shutdown-file did not take after 20s; sending TERM to $pid"
-kill -TERM "$pid" 2>/dev/null || true
-""", check=False)
+    guest_sh(args, runner_down_script(slot_base(args), slot_label(args), slot_unit_name(args)),
+             check=False)
     return 0
 
 

@@ -159,6 +159,7 @@ scripts-test:
 	python3 scripts/test_tour_draw.py
 	python3 scripts/test_daemon.py
 	python3 scripts/test_restart.py
+	python3 scripts/test_build_and_restart_all.py
 	python3 scripts/test_server_update.py
 	python3 scripts/test_cgroup_adopt.py
 	python3 scripts/test_dummy_harness.py

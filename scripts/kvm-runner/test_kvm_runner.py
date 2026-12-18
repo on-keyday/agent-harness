@@ -262,6 +262,87 @@ class GuestPathTest(unittest.TestCase):
         self.assertEqual(kvm.guest_path_export().count("\n"), 1)
 
 
+class SlotUnitTest(unittest.TestCase):
+    # A slot runs under a user unit, not setsid nohup: a nohup'd slot lives in the
+    # ssh login's scope, so nothing brings it back after the guest reboots, and
+    # one guest was started that way while another had a unit written by hand.
+    # Every slot is now started the one way, so restarting a slot after an update
+    # is `systemctl --user restart` on every guest.
+    BASE = "/home/u/.run/agent-runner-bash"
+
+    def test_the_unit_runs_the_launch_file_restarts_on_failure_and_logs_where_status_reads(self):
+        text = kvm.slot_unit_text(self.BASE, "bash")
+        self.assertIn(f"ExecStart={self.BASE}.launch\n", text)
+        self.assertIn("Restart=on-failure\n", text)
+        self.assertIn(f"StandardOutput=append:{self.BASE}.log\n", text)
+        self.assertIn(f"StandardError=append:{self.BASE}.log\n", text)
+        self.assertIn("WantedBy=default.target\n", text)
+
+    def test_the_unit_is_named_after_the_slot(self):
+        args = type("A", (), {"slot": "bash", "agent": "bash"})()
+        self.assertEqual(kvm.slot_unit_name(args), "agent-runner-bash.service")
+
+    def test_the_launch_file_records_its_own_pid_before_it_becomes_the_runner(self):
+        text = kvm.launch_text("export TERM=x\n", self.BASE, ["/b/agent-runner", "--x"])
+        pid = text.index(f"echo $$ > {self.BASE}.pid")
+        self.assertLess(pid, text.index("exec /b/agent-runner --x"))
+
+    def test_up_starts_the_unit_and_never_nohup(self):
+        script = kvm.runner_up_script(self.BASE, "bash", "/r.json", "{}\n", "LAUNCH\n",
+                                      "agent-runner-bash.service", "UNIT\n", rewrite_roots=False)
+        self.assertNotIn("nohup", script)
+        self.assertIn("systemctl --user daemon-reload", script)
+        self.assertIn("systemctl --user enable agent-runner-bash.service", script)
+        self.assertIn("systemctl --user start agent-runner-bash.service", script)
+
+    def guard(self, slot_pids, running):
+        """Run the foreign-runner guard in bash: slot_pids are the pids recorded in
+        slot pid files, running what pgrep reports."""
+        import os, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d) / "run"
+            run.mkdir()
+            for i, pid in enumerate(slot_pids):
+                (run / f"agent-runner-s{i}.pid").write_text(f"{pid}\n")
+            fake = Path(d) / "bin"
+            fake.mkdir()
+            (fake / "pgrep").write_text("#!/bin/sh\n" + "".join(f"echo {p}\n" for p in running)
+                                        + ("exit 0\n" if running else "exit 1\n"))
+            (fake / "pgrep").chmod(0o755)
+            env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}")
+            return subprocess.run(["bash", "-c", kvm.foreign_runner_guard(str(run))],
+                                  env=env, capture_output=True, text=True)
+
+    def test_up_refuses_a_runner_no_slot_started(self):
+        # A runner started some other way (a hand-made unit) would otherwise run
+        # next to this one under the same key.
+        r = self.guard([111], [111, 222])
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("222", r.stdout)
+        self.assertNotIn("111", r.stdout)
+
+    def test_up_lets_a_second_slot_start_beside_a_slot_s_runner(self):
+        # Several slots in one guest are a supported shape (README "A second slot").
+        self.assertEqual(self.guard([111], [111]).returncode, 0)
+        self.assertEqual(self.guard([], []).returncode, 0)
+
+    def test_up_checks_for_a_foreign_runner_before_it_starts_the_unit(self):
+        script = kvm.runner_up_script(self.BASE, "bash", "/r.json", "{}\n", "LAUNCH\n",
+                                      "agent-runner-bash.service", "UNIT\n", rewrite_roots=False)
+        self.assertLess(script.index(kvm.foreign_runner_guard(kvm.GUEST_RUN)),
+                        script.index("systemctl --user start"))
+
+    def test_up_keeps_the_unit_alive_past_the_login(self):
+        script = kvm.runner_up_script(self.BASE, "bash", "/r.json", "{}\n", "LAUNCH\n",
+                                      "agent-runner-bash.service", "UNIT\n", rewrite_roots=False)
+        self.assertIn("enable-linger", script)
+
+    def test_down_disables_the_unit_before_it_stops_the_slot(self):
+        script = kvm.runner_down_script(self.BASE, "bash", "agent-runner-bash.service")
+        self.assertLess(script.index("systemctl --user disable agent-runner-bash.service"),
+                        script.index(f"touch {self.BASE}.shutdown"))
+
+
 class RootsFileTest(unittest.TestCase):
     # A runner started with --roots / --max-tasks cannot change them without a restart,
     # which ends its tasks. The roots file is reread while it runs (docs/operations.md),
