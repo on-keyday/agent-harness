@@ -129,6 +129,9 @@ type RunnerHandler struct {
 	// OnRunnerUpdated, when non-nil, is called after a runner_config put a
 	// reread roots-file configuration in place (roots-reload spec R9).
 	OnRunnerUpdated func(RunnerEntry)
+	// OnUpdateEnded, when set, receives a runner's report of an update it
+	// started (runner update).
+	OnUpdateEnded func(RunnerEntry, protocol.UpdateEnded)
 
 	// OnConnIdentified, when non-nil, is called after a runner has been
 	// registered via RunnerHello so the server can emit a conn_identified event
@@ -231,7 +234,9 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		// The runner's own configuration (roots-reload spec §5.4).
 		protocol.RunnerMessageType_RunnerConfig: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RunnerConfig() != nil) }),
 		// A reading of the runner's own machine.
-		protocol.RunnerMessageType_HostStats: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
+		protocol.RunnerMessageType_HostStats:     route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
+		protocol.RunnerMessageType_UpdateTargets: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateTargets() != nil) }),
+		protocol.RunnerMessageType_UpdateEnded:   route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateEnded() != nil) }),
 		protocol.RunnerMessageType_RemoteForwardConn: route(func(m *protocol.RunnerMessage) gate.Owned {
 			v := m.RemoteForwardConn()
 			return forward(func() uint64 {
@@ -417,6 +422,9 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 
 		rhResp := &protocol.RunnerRequest{Kind: protocol.RunnerRequestType_RunnerHelloResponse}
 		resp := protocol.RunnerHelloResponse{YourRunnerId: hello.RunnerId}
+		// This server reads update_targets and update_ended (runner update);
+		// a runner sends neither before it has seen this.
+		resp.SetReadsUpdateTargets(true)
 		// The ACCEPTED ids, not the refused ones: the runner kills every held
 		// child absent from this list, so a set the server forgets to fill
 		// kills children (loud, recoverable) instead of stranding them
@@ -671,6 +679,25 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		}
 		return
 
+	case protocol.RunnerMessageType_UpdateTargets:
+		// Listing-only, like host_stats: nothing schedulable changes.
+		if ut := msg.UpdateTargets(); ut != nil {
+			targets := make([]string, len(ut.Targets))
+			for i, t := range ut.Targets {
+				targets[i] = string(t.Name)
+			}
+			h.Registry.SetUpdateTargets(runnerID, targets)
+		}
+		return
+
+	case protocol.RunnerMessageType_UpdateEnded:
+		if ue := msg.UpdateEnded(); ue != nil && h.OnUpdateEnded != nil {
+			if entry, ok := h.Registry.Get(runnerID); ok {
+				h.OnUpdateEnded(entry, *ue)
+			}
+		}
+		return
+
 	default:
 		slog.Error("RunnerHandler: unhandled message kind", "runnerID", runnerID, "kind", msg.Kind)
 		return
@@ -726,6 +753,10 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		TranscriptTiming: func() bool {
 			f := hello.Features()
 			return f != nil && f.TranscriptTiming()
+		}(),
+		RunnerUpdate: func() bool {
+			f := hello.Features()
+			return f != nil && f.RunnerUpdate()
 		}(),
 		OneshotSessions:  hello.OneshotSessions(),
 		HostLogs:         hello.HostLogs(),

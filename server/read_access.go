@@ -169,12 +169,23 @@ func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
 		return nil
 	}
 	runners := h.Registry.List()
+	var keys []RunnerKeyRecord
+	if h.RunnerKeys != nil {
+		keys = h.RunnerKeys.List() // the labels it looks up below, whole, for the updaters
+	}
+	updaters := updaterRows(runners, keys)
 	out := make([]protocol.RunnerInfo, len(runners))
 	for i, r := range runners {
 		out[i] = toRunnerInfo(r)
 		if r.Key != nil && h.RunnerKeys != nil {
 			if rec, ok := h.RunnerKeys.Lookup(r.Key); ok {
 				out[i].SetKeyLabel([]byte(rec.Label))
+			}
+		}
+		if r.Key != nil {
+			if u, ok := updaters[hex.EncodeToString(r.Key)]; ok {
+				out[i].SetUpdaterPresent(true)
+				out[i].SetUpdater(keyUser(u))
 			}
 		}
 	}

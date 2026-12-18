@@ -41,6 +41,11 @@ type TaskHandler struct {
 	// the local close), so the peer notices at once instead of at its GC.
 	// runner unenroll --force uses it on the runners of the removed key.
 	KickConn func(cid objproto.ConnectionID)
+	// UpdateReturnWindow is how long runner update watches for its target to
+	// come back; 0 = defaultUpdateReturnWindow.
+	UpdateReturnWindow time.Duration
+	// updates is runner update's per-key lock and return watch.
+	updates  updateWatch
 	Tasks    *TaskStore
 	Registry *Registry
 	OnChange func() // called after mutations that can free or queue work (Cancel, a background open, a run's end, ...)
@@ -1469,6 +1474,15 @@ func (h *TaskHandler) serveRunnerKick(c *call) {
 	conn := c.Conn()
 	if r := req.RunnerKick(); r != nil {
 		h.handleRunnerKick(conn, req.Header.RequestId, c.Principal, r)
+	}
+}
+
+// serveRunnerUpdate serves RunnerUpdate.
+func (h *TaskHandler) serveRunnerUpdate(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.RunnerUpdate(); r != nil {
+		h.handleRunnerUpdate(conn, req.Header.RequestId, c.Principal, r)
 	}
 }
 

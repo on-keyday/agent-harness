@@ -231,6 +231,7 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_RunnerDialList:   protocol.Capability_RunnerAdmin,
 	protocol.TaskControlKind_RunnerDialRemove: protocol.Capability_RunnerAdmin,
 	protocol.TaskControlKind_RunnerKick:       protocol.Capability_RunnerEnroll,
+	protocol.TaskControlKind_RunnerUpdate:     protocol.Capability_RunnerEnroll,
 	protocol.TaskControlKind_BoardTopics:      protocol.Capability_BoardObserve,
 	protocol.TaskControlKind_BoardRead:        protocol.Capability_BoardObserve,
 	protocol.TaskControlKind_BoardPurge:       protocol.Capability_BoardPurge,

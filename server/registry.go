@@ -86,6 +86,12 @@ type RunnerEntry struct {
 	TranscriptMessages bool
 	// TranscriptTiming: the same for TranscriptOp.timing.
 	TranscriptTiming bool
+	// RunnerUpdate: the runner answers run_update (RunnerHello.features); one
+	// without it is never sent one, whatever it advertised.
+	RunnerUpdate bool
+	// UpdateTargets: the targets its roots file can update, as it last sent
+	// them (update_targets); replaced whole, never mutated in place.
+	UpdateTargets []string
 	// OneshotSessions: the runner honours OpenExec's oneshot bit (A3, A-D29).
 	// A --oneshot task is never placed on one without it: it would ignore the
 	// bit and start the interactive argv.

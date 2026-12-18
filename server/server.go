@@ -500,6 +500,8 @@ func New(cfg Config) *Server {
 	s.runnerHandler.OnRemoteForwardConn = s.taskHandler.handleRemoteForwardConn
 	// A runner the registry accepted holds a runner identity (authz gate P4).
 	s.runnerHandler.OnRunnerRegistered = s.taskHandler.RecordRunnerIdentity
+	// A runner's report of an update it started (runner update).
+	s.runnerHandler.OnUpdateEnded = s.taskHandler.updateEnded
 	// The runner routes check ownership against the server's facts; the
 	// grant and answer tables they read live on the Server.
 	s.runnerHandler.Facts = gateFacts{s.taskHandler}
@@ -897,8 +899,10 @@ func New(cfg Config) *Server {
 	}
 	s.registry.OnAdd = func(entry RunnerEntry) {
 		publishRunnerEvent(entry.Identity, protocol.StatusEventKind_RunnerRegistered, protocol.RunnerStatus_Idle)
+		s.taskHandler.updateRunnerAdded(entry)
 	}
 	s.registry.OnRemove = func(id objproto.ConnectionID, snap RunnerEntry) {
+		s.taskHandler.updateRunnerRemoved(id)
 		s.dials.onConnRemoved(id)
 		s.failAndRevokeTasksOf(id, snap)
 		publishRunnerEvent(snap.Identity, protocol.StatusEventKind_RunnerOffline, protocol.RunnerStatus_Offline)
