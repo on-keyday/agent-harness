@@ -4,6 +4,7 @@ import json
 import re
 import shlex
 import subprocess
+import sys
 import time
 import socket
 import threading
@@ -742,9 +743,17 @@ finally:
         c.ids["dial-record"] = rid
         matrix("runner-dial-rm", ["runner", "dial", "rm", rid], "runner_admin", scoped=False,
                observe=lambda: re.findall(r"(?m)^([0-9a-f]{8})\b", op("runner", "dial", "ls")))
+        # A roots file with an update entry for itself, so `runner update` of
+        # this runner has an updater and an allowed request answers started
+        # (exit 0); the entry runs a Python that does nothing.
+        aux_roots = fixture / "aux-roots.json"
+        aux_roots.write_text(json.dumps({
+            "roots": [{"path": c.args.repo, "worktree": False}],
+            "update": [{"target": "self", "argv": [sys.executable, "-c", "pass"]}],
+        }) + "\n")
         slave = subprocess.Popen([runner_bin, "--runner-key-file", str(keyfile),
-                                  "--server-cid", c.args.server_cid, "--roots", c.args.repo,
-                                  "--no-worktree", "--agent-bin", "bash"],
+                                  "--server-cid", c.args.server_cid, "--roots-file", str(aux_roots),
+                                  "--agent-bin", "bash"],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             end = time.monotonic() + 10
@@ -756,6 +765,15 @@ finally:
                 time.sleep(.1)
             slave_id = matches[0]["id"]
             c.ids["auxiliary-runner"] = slave_id
+            grant("none", "global")
+            check("runner-update/missing-bit", ["runner", "update", slave_id])
+            grant("runner_enroll", "global")
+            end = time.monotonic() + 10
+            while not next((r for r in json.loads(op("ls", "--json"))["runners"]
+                            if r["id"] == slave_id), {}).get("updater_id"):
+                assert time.monotonic() < end, "auxiliary runner's update targets did not arrive"
+                time.sleep(.1)
+            check("runner-update/allowed", ["runner", "update", slave_id], True)
             grant("none", "global")
             check("runner-kick/missing-bit", ["runner", "kick", slave_id])
             assert any(r["id"] == slave_id for r in json.loads(op("ls", "--json"))["runners"])
