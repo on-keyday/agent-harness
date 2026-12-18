@@ -262,3 +262,8 @@ grant to read it. `runners.status` is unchanged. Decided by: the operator
 (2026-12-18, "it is fixed with the current mechanism"); the bit choice is an
 agent's — not yet confirmed by the operator. Pinned by
 `server/read_is_not_visibility_test.go`.
+
+`forwards.status` and `execs.status` follow their listings the same day:
+`gate.ForwardListed` (the bit of the forward's direction, or `forward_tap`, over
+the forward's task) and `gate.ExecListed` (`exec_run` or `exec_tap`), not task
+visibility. Operator-accepted 2026-12-18 ("recommended" for forward: B).

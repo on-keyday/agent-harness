@@ -156,9 +156,9 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_FileWrite:
 		return "write or delete files in task worktrees (file push / delete)"
 	case protocol.Capability_ForwardLocal:
-		return "open local port forwards (-L)"
+		return "open local port forwards (-L); also lists and stops them (forward ls rows name the target)"
 	case protocol.Capability_ForwardRemote:
-		return "open remote port forwards (-R)"
+		return "open remote port forwards (-R); also lists and stops them"
 	case protocol.Capability_ForwardLink:
 		return "put a network interface at each end of a forward (forward --ip): every service bound to all addresses " +
 			"on either host becomes reachable from the other, over any IP protocol; " +
@@ -166,7 +166,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_ForwardTap:
 		return "read the payload crossing a port forward (forward tap) — cleartext, " +
 			"so routinely Authorization headers, git credentials and database passwords; " +
-			"NOT implied by forward_local or forward_remote, and not needed for the byte counts on `forward ls`"
+			"NOT implied by forward_local or forward_remote, and not needed for the byte counts on `forward ls`; it also lists the forwards in its scope"
 	case protocol.Capability_ExecTap:
 		return "read the payload crossing an out-of-band exec (exec tap) — its stdin as well as its output, " +
 			"which through the ssh gateway is whatever the remote tool speaks, typed passwords included; " +

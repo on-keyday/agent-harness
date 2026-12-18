@@ -111,6 +111,11 @@ const (
 	ExecListTapCap = protocol.Capability_ExecTap
 )
 
+// ForwardListTapCap is the second bit whose scope a row of `forward ls` is read
+// through, beside ForwardCap of the forward's direction (the bit `forward kill`
+// needs): a row names the target host and port and who opened the forward.
+const ForwardListTapCap = protocol.Capability_ForwardTap
+
 // NotificationsCap is the bit that joins the notifications topic: the text a
 // task sent to the operator, which board_observe also reads on the board
 // (`chat.operator`). A visibility rank does not.

@@ -126,3 +126,65 @@ func TestNotificationsJoinNeedsBoardObserveNotVisibility(t *testing.T) {
 		t.Error("the operator did not join notifications")
 	}
 }
+
+// A forward row names where the forward goes (target host and port), who
+// opened it and how much crossed it; seeing the task is not a grant to read
+// that. `forward ls` is read through the scope of the bit that holds the
+// forward (forward_local / forward_remote / forward_link, by its direction —
+// the bit `forward kill` needs) or of forward_tap.
+func forwardRows(e *schedEnv, conn *fakeConn) []protocol.PortForwardInfo {
+	return e.h.visiblePortForwards(pOf(e.h, e.connIDOf(conn)), protocol.TaskID{})
+}
+
+func TestForwardLsIsNotOpenedByVisibility(t *testing.T) {
+	e := newSchedEnv(t)
+	other := e.running(t, protocol.RunMode_Background, "") // a forward of an ended task is reaped by the listing
+	pf := &portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: other,
+		bindAddr: "127.0.0.1", bindPort: 8080, targetHost: "internal-db", targetPort: 5432}
+	e.h.pforwards().add(pf)
+
+	for name, c := range visibilityOnlyScopes(other) {
+		t.Run(name, func(t *testing.T) {
+			conn, _ := e.agent(t, authority.Grant{Caps: c.caps, Scope: c.scope})
+			if !pOf(e.h, e.connIDOf(conn)).Visibility().Has(other) {
+				t.Fatalf("test setup: the task is not visible to the caller")
+			}
+			if rows := forwardRows(e, conn); len(rows) != 0 {
+				t.Errorf("forward ls returned %d row(s) (target %q) to a caller holding no forward bit over the task", len(rows), rows[0].TargetHost)
+			}
+			if e.h.forwardVisibleTo(pOf(e.h, e.connIDOf(conn)), pf) {
+				t.Errorf("forwards.status would tell this caller about the forward")
+			}
+		})
+	}
+}
+
+// Control: the bit of the forward's direction, or forward_tap, with the task in
+// its scope, lists it; the bit of another direction does not.
+func TestForwardLsIsOpenedByTheDirectionsBitOrTap(t *testing.T) {
+	e := newSchedEnv(t)
+	other := e.running(t, protocol.RunMode_Background, "") // a forward of an ended task is reaped by the listing
+	e.h.pforwards().add(&portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: other,
+		bindAddr: "127.0.0.1", bindPort: 8080, targetHost: "internal-db", targetPort: 5432})
+
+	over := func(bit protocol.Capability) authority.Scope {
+		return authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{
+			{Caps: bit, Base: protocol.ScopeBase_Subtree, IDs: []string{other}}}}
+	}
+	for _, c := range []struct {
+		bit  protocol.Capability
+		want int
+	}{
+		{protocol.Capability_ForwardLocal, 1},
+		{protocol.Capability_ForwardTap, 1},
+		{protocol.Capability_ForwardRemote, 0}, // not this forward's direction
+		{protocol.Capability_ForwardLink, 0},
+	} {
+		t.Run(c.bit.String(), func(t *testing.T) {
+			conn, _ := e.agent(t, authority.Grant{Caps: c.bit, Scope: over(c.bit)})
+			if rows := forwardRows(e, conn); len(rows) != c.want {
+				t.Errorf("rows = %d, want %d", len(rows), c.want)
+			}
+		})
+	}
+}

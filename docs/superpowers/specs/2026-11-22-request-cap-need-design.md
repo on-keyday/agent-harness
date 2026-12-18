@@ -385,7 +385,7 @@ absence of a further check was established by search, not a full read.
 | Whoami | NONE | — | th.go:1110-1169 | |
 | AwaitIdle / AwaitProgress | LOOKUP | reply → —; notify → notify (req); board → reach (lookup) | await_idle_handler.go:73-108; await_progress_handler.go:43-65 | visibility first |
 | RegisterPortForward | REQ | `forwardCapFor(direction)` | th.go:882-889; port_forward.go:335 | |
-| ListPortForwards | NONE | — | th.go:897-903 | visibility |
+| ListPortForwards | NONE | — | th.go:897-903 | the request needs no bit; each ROW is read through the scope of the forward direction's bit or `forward_tap` (`gate.ForwardListed`), not visibility (amended 2026-12-18) |
 | KillPortForward | LOOKUP | `forwardCapFor(pf.direction)` via authorize | th.go:911-926 | visibility first |
 | GitQuery | MAP | file_read | cap.go:112; th.go:772 | |
 | SetCaps / TaskRename | IDENTITY | operator, or `regrantReaches` (resume over a strict descendant) | set_caps_handler.go:50-56, 167-175; task_rename.go:66-71 | all refusals NotFound |

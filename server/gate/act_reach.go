@@ -29,3 +29,22 @@ func (p Principal) ExecListed(e ExecFacts) bool {
 	}
 	return p.Authorize(authority.ExecListTapCap, e.TaskHex)
 }
+
+// ForwardListed reports whether the caller's `forward ls` (and the
+// forwards.status stream) may describe f. A row names the target host and port
+// and who opened the forward, so it is read through the bit that acts on the
+// forward, not through task visibility:
+//
+//   - the bit of the forward's direction, as `forward kill` checks it: the task
+//     in its scope and the registration's port inside its condition;
+//   - forward_tap, over the forward's task: a tap needs the id.
+//
+// A visibility rank, a view-only id and an id another bit's grant names are
+// none of these.
+func (p Principal) ForwardListed(f ForwardFacts) bool {
+	need := authority.ForwardCap(f.Direction)
+	if p.AuthorizeObject(need, f.TaskHex, ForwardObject(RegistrationPort(f.Direction, f.TargetPort, f.BindPort))) {
+		return true
+	}
+	return p.Authorize(authority.ForwardListTapCap, f.TaskHex)
+}

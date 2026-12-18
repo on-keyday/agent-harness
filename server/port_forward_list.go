@@ -74,16 +74,14 @@ func (h *TaskHandler) listPortForwards(conn ConnHandle, requestID uint32, p gate
 }
 
 // visiblePortForwards returns the registrations connID may see, reaping any whose
-// task has left Running/Detached on the way past. Visibility mirrors
-// handleListConns: an operator (zero principal) or a caller whose visibility
-// rank is global sees
-// everything; anyone else sees only forwards for tasks in its own subtree.
+// task has left Running/Detached on the way past. A row is listed through
+// forwardVisibleTo: the scope of the forward's direction bit or of forward_tap,
+// not task visibility (a row names the target host and port).
 //
 // This reap is now the backstop: a task's end reaps its forwards eagerly
 // (reapTaskPortForwards, from the task_ended publication). It still catches a
 // registration that raced the end, at the cost of one status read per row.
 func (h *TaskHandler) visiblePortForwards(p gate.Principal, filter protocol.TaskID) []protocol.PortForwardInfo {
-	v := p.Visibility()
 	filterHex := ""
 	if filter.Id != ([16]byte{}) {
 		filterHex = hex.EncodeToString(filter.Id[:])
@@ -94,7 +92,7 @@ func (h *TaskHandler) visiblePortForwards(p gate.Principal, filter protocol.Task
 			h.closePortForward(ended, pf, protocol.PortForwardCloseReason_TaskGone, "")
 			continue
 		}
-		if !v.Has(pf.taskIDHex) {
+		if !h.forwardVisibleTo(p, pf) {
 			continue
 		}
 		if filterHex != "" && pf.taskIDHex != filterHex {

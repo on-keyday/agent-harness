@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -435,6 +436,12 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 
 	callerCID := tcid("confined-conn-subtree")
 	h.recordIdentity(callerCID, h.connGenOf(callerCID), gate.TaskIdentity(ownTID, [32]byte{}))
+	// A row is listed through the scope of the forward's bit (forward ls is not
+	// read through visibility), so the caller holds forward_local over its subtree.
+	h.Tasks.mu.Lock()
+	h.Tasks.tasks[ownHex].Capabilities = protocol.Capability_ForwardLocal
+	h.Tasks.tasks[ownHex].Scope = authority.DefaultScope()
+	h.Tasks.mu.Unlock()
 
 	conn := &fakeConn{nextStreamID: 400}
 	mk := func(taskHex string, bindPort uint16) *portForward {

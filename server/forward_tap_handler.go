@@ -7,11 +7,14 @@ import (
 	"github.com/on-keyday/agent-harness/server/gate"
 )
 
-// forwardVisibleTo reports whether connID may see pf at all. Factored out of
-// visiblePortForwards so the listing and the tap decide visibility with one
-// predicate rather than two that can drift apart.
+// forwardVisibleTo reports whether p may be told about pf: gate's
+// ForwardListed, the scope of the forward's direction bit or of forward_tap,
+// not task visibility. Factored out of visiblePortForwards so the listing and
+// the forwards.status stream decide with one predicate rather than two that
+// can drift apart. (The tap itself checks forward_tap's scope below, which is
+// narrower than this.)
 func (h *TaskHandler) forwardVisibleTo(p gate.Principal, pf *portForward) bool {
-	return p.Visibility().Has(pf.taskIDHex)
+	return p.ForwardListed(forwardFacts(pf))
 }
 
 // handleOpenForwardTap attaches a tap to one forward and answers with the
