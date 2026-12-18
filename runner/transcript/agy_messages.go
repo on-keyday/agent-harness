@@ -29,9 +29,26 @@ import (
 //	every step                     5.1   when: 1 seconds, 2 nanoseconds
 //
 // Other step types (101 system reminders, 23 a compaction summary) are not
-// turns. A result step names no tool and no call id, so its entry has no
-// name. When agy changes these numbers the entries go missing, not wrong:
-// a field that is not where it was reads as absent.
+// turns. A result step's payload names no tool, so its entry has no name.
+// When agy changes these numbers the entries go missing, not wrong: a field
+// that is not where it was reads as absent.
+//
+// The step's metadata (field 5) has more times, each {1 seconds, 2 nanos}
+// (agy 1.6.0, 2026-12-19, over the 7004 results of 241 conversations on a
+// runner host):
+//
+//	5.1  the step was created: a user turn when sent; a response when its
+//	     request started; a result when the model emitted the call
+//	5.6  a response's output began; a result's call started
+//	5.8  the step ended: a response's output ended; a result's call ended
+//	     (`sleep 7` read 7.12 s from the response's 5.8 to the result's)
+//	5.4  on a result, its call: 1 the call id (20.7.1 of the response), 2 name
+//
+// So a user turn is stamped 5.1, a response's entries 5.8 and a result 5.8,
+// paired with its call by 5.4.1. A result with no 5.8 (4 of the 7004: its
+// call did not end) has no time and is not paired, so its call counts as
+// open. A result's call started (5.6) before its response's 5.8 in a third of
+// them, by a median of 2 ms (once 4 s): that time counts as the model's.
 const (
 	agyStepUser     = 14
 	agyStepResponse = 15
@@ -95,24 +112,33 @@ func agyStep(row string, emit func(Message)) {
 	if err != nil {
 		return
 	}
-	at := agyStepTime(pbField(b, 5))
+	meta := pbField(b, 5)
+	created, ended := agyStepTime(pbField(meta, 1)), agyStepTime(pbField(meta, 8))
 	switch n {
 	case agyStepUser:
-		emit(Message{Role: RoleUser, Text: string(pbField(pbField(b, 19), 2)), Time: at})
+		emit(Message{Role: RoleUser, Text: string(pbField(pbField(b, 19), 2)), Time: created})
 	case agyStepResponse:
+		at := ended
+		if at.IsZero() {
+			at = created
+		}
 		r := pbField(b, 20)
 		emit(Message{Role: RoleThinking, Text: string(pbField(r, 3)), Time: at})
 		emit(Message{Role: RoleAssistant, Text: string(pbField(r, 1)), Time: at})
 		for _, call := range pbFields(r, 7) {
-			emit(Message{Role: RoleToolUse, Name: string(pbField(call, 2)), Text: string(pbField(call, 3)), Time: at})
+			emit(Message{Role: RoleToolUse, Name: string(pbField(call, 2)), Text: string(pbField(call, 3)), Time: at, ID: string(pbField(call, 1))})
 		}
 	case agyStepResult:
-		emit(Message{Role: RoleToolResult, Text: string(pbField(pbField(pbField(b, 140), 2), 1)), Time: at})
+		m := Message{Role: RoleToolResult, Text: string(pbField(pbField(pbField(b, 140), 2), 1)), Time: ended}
+		if !m.Time.IsZero() {
+			m.ID = string(pbField(pbField(meta, 4), 1))
+		}
+		emit(m)
 	}
 }
 
-func agyStepTime(meta []byte) time.Time {
-	ts := pbField(meta, 1)
+// agyStepTime reads a {1 seconds, 2 nanoseconds} time; zero when absent.
+func agyStepTime(ts []byte) time.Time {
 	sec, ok := pbVarint(ts, 1)
 	if !ok {
 		return time.Time{}

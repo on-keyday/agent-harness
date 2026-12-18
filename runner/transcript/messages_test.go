@@ -87,9 +87,6 @@ var conversationFixtures = map[string]conversationFixture{
 		return map[string]string{"PI_CODING_AGENT_SESSION_DIR": root}, nil, "p1"
 	},
 	"kiro": func(t *testing.T, dir string) (map[string]string, []string, string) {
-		root := t.TempDir()
-		d := filepath.Join(root, "sessions", "1dc903fcb6065588", "k1")
-		write(t, filepath.Join(d, "session.json"), kiroMeta("k1", dir))
 		p := func(x string) string { return `{"id":"i","timestamp":"2026-12-01T20:42:13.143Z","payload":` + x + `}` }
 		lines := []string{
 			p(`{"type":"user","content":"U1"}`),
@@ -100,60 +97,99 @@ var conversationFixtures = map[string]conversationFixture{
 			p(`{"type":"tool_result","toolCallId":"c","content":"R1"}`),
 			p(`{"type":"assistant","content":"A2","operationType":"Say"}`),
 		}
-		write(t, filepath.Join(d, "messages.jsonl"), strings.Join(lines, "\n")+"\n")
-		return map[string]string{"KIRO_HOME": root}, nil, "k1"
+		return kiroSession(t, dir, lines), nil, "k1"
 	},
 	"agy": func(t *testing.T, dir string) (map[string]string, []string, string) {
-		needSqlite3(t)
-		home := t.TempDir()
-		root := filepath.Join(home, ".gemini", "antigravity-cli")
-		write(t, filepath.Join(root, "conversations", ".keep"), "")
-		sqlExec(t, filepath.Join(root, "conversation_summaries.db"), agySchema+
-			`INSERT INTO conversation_summaries (conversation_id, last_modified_time, workspace_uris, last_user_input_time) VALUES `+
-			`('G', '2026-11-13 00:00:00+00:00', '["`+fileURI(dir)+`"]', '2026-11-13 00:00:00+00:00');`)
-		when := pbMsg(5, pbMsg(1, pbVarintField(1, 1795772400), pbVarintField(2, 5)))
-		steps := []struct {
-			typ     int
-			payload []byte
-		}{
+		// agy 1.6.0's shape: a result's metadata names its call (5.4.1)
+		// and when the call ended (5.8).
+		when := agyMeta(1795772400e9+5, 0)
+		return agyConversation(t, dir, []agyTestStep{
 			{14, cat(pbVarintField(1, 14), when, pbMsg(19, pbStr(2, "U1")))},
 			{101, cat(pbVarintField(1, 101), when, pbMsg(114, pbStr(1, "a reminder")))},
 			{15, cat(pbVarintField(1, 15), when, pbMsg(20, pbStr(1, "A1"), pbStr(3, "T1"),
 				pbMsg(7, pbStr(1, "call_1"), pbStr(2, "bash"), pbStr(3, `{"command":"ls"}`))))},
-			{132, cat(pbVarintField(1, 132), when, pbMsg(140, pbMsg(2, pbStr(1, "R1"))))},
+			{132, cat(pbVarintField(1, 132), agyMeta(1795772400e9+5, 1795772401e9, pbMsg(4, pbStr(1, "call_1"), pbStr(2, "bash"))),
+				pbMsg(140, pbMsg(2, pbStr(1, "R1"))))},
 			{15, cat(pbVarintField(1, 15), when, pbMsg(20, pbStr(1, "A2")))},
-		}
-		var sql strings.Builder
-		sql.WriteString("CREATE TABLE `steps` (`idx` integer,`step_type` integer NOT NULL DEFAULT 0,`status` integer NOT NULL DEFAULT 0,`step_payload` blob,PRIMARY KEY (`idx`));")
-		for i, s := range steps {
-			fmt.Fprintf(&sql, "INSERT INTO steps (idx, step_type, step_payload) VALUES (%d, %d, X'%s');", i, s.typ, hex.EncodeToString(s.payload))
-		}
-		sqlExec(t, filepath.Join(root, "conversations", "G.db"), sql.String())
-		return map[string]string{"HOME": home, "USERPROFILE": home}, nil, "G"
+		}), nil, "G"
 	},
 	"opencode": func(t *testing.T, dir string) (map[string]string, []string, string) {
-		if runtime.GOOS == "windows" {
-			t.Skip("shell-script fake")
-		}
-		d := t.TempDir()
-		list := `[{"id":"ses_o","directory":"` + dir + `","created":1,"updated":2}]`
+		// 2.4.2's shape: a tool part has its own time.
 		export := `{"info":{"id":"ses_o"},"messages":[` +
 			`{"type":"user","text":"U1","time":{"created":1787143409768}},` +
-			`{"type":"assistant","time":{"created":1787143409803},"content":[{"type":"reasoning","text":"T1"},{"type":"text","text":"A1"},` +
-			`{"type":"tool","name":"bash","state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"R1"}]}}]},` +
+			`{"type":"assistant","time":{"created":1787143409803,"completed":1787143409890},"content":[{"type":"reasoning","text":"T1"},{"type":"text","text":"A1"},` +
+			`{"type":"tool","id":"call_x","name":"bash","time":{"created":1787143409850,"completed":1787143409880},"state":{"status":"completed","input":{"command":"ls"},"content":[{"type":"text","text":"R1"}]}}]},` +
 			`{"type":"system","text":"tools changed"},` +
 			`{"type":"assistant","time":{"created":1787143409900},"content":[{"type":"text","text":"A2"}]}]}`
-		write(t, filepath.Join(d, "list.json"), list)
-		write(t, filepath.Join(d, "export.json"), export)
-		bin := filepath.Join(d, "opencode")
-		script := "#!/bin/sh\n" +
-			"if [ \"$1 $2\" = \"session list\" ]; then cat '" + filepath.Join(d, "list.json") + "'; exit 0; fi\n" +
-			"if [ \"$1 $2\" = \"session export\" ]; then cat '" + filepath.Join(d, "export.json") + "'; exit 0; fi\nexit 9\n"
-		if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		return nil, []string{bin}, "ses_o"
+		return nil, opencodeExporting(t, dir, export), "ses_o"
 	},
+}
+
+// kiroSession writes a kiro session k1 for workspace dir holding lines as its
+// messages.jsonl, and returns the environment that finds it.
+func kiroSession(t *testing.T, dir string, lines []string) map[string]string {
+	root := t.TempDir()
+	d := filepath.Join(root, "sessions", "1dc903fcb6065588", "k1")
+	write(t, filepath.Join(d, "session.json"), kiroMeta("k1", dir))
+	write(t, filepath.Join(d, "messages.jsonl"), strings.Join(lines, "\n")+"\n")
+	return map[string]string{"KIRO_HOME": root}
+}
+
+type agyTestStep struct {
+	typ     int
+	payload []byte
+}
+
+// agyConversation writes agy conversation G for workspace dir holding steps,
+// and returns the environment that finds it.
+func agyConversation(t *testing.T, dir string, steps []agyTestStep) map[string]string {
+	needSqlite3(t)
+	home := t.TempDir()
+	root := filepath.Join(home, ".gemini", "antigravity-cli")
+	write(t, filepath.Join(root, "conversations", ".keep"), "")
+	sqlExec(t, filepath.Join(root, "conversation_summaries.db"), agySchema+
+		`INSERT INTO conversation_summaries (conversation_id, last_modified_time, workspace_uris, last_user_input_time) VALUES `+
+		`('G', '2026-11-13 00:00:00+00:00', '["`+fileURI(dir)+`"]', '2026-11-13 00:00:00+00:00');`)
+	var sql strings.Builder
+	sql.WriteString("CREATE TABLE `steps` (`idx` integer,`step_type` integer NOT NULL DEFAULT 0,`status` integer NOT NULL DEFAULT 0,`step_payload` blob,PRIMARY KEY (`idx`));")
+	for i, s := range steps {
+		fmt.Fprintf(&sql, "INSERT INTO steps (idx, step_type, step_payload) VALUES (%d, %d, X'%s');", i, s.typ, hex.EncodeToString(s.payload))
+	}
+	sqlExec(t, filepath.Join(root, "conversations", "G.db"), sql.String())
+	return map[string]string{"HOME": home, "USERPROFILE": home}
+}
+
+// agyMeta is a step's metadata (field 5): created (5.1), ended (5.8) when
+// not 0, and more fields as they are.
+func agyMeta(created, ended int64, more ...[]byte) []byte {
+	ts := func(field int, ns int64) []byte {
+		return pbMsg(field, pbVarintField(1, uint64(ns/1e9)), pbVarintField(2, uint64(ns%1e9)))
+	}
+	parts := append([][]byte{ts(1, created)}, more...)
+	if ended != 0 {
+		parts = append(parts, ts(8, ended))
+	}
+	return pbMsg(5, parts...)
+}
+
+// opencodeExporting is an opencode that lists one session, ses_o, in dir and
+// exports it as export; it returns the store's Bins.
+func opencodeExporting(t *testing.T, dir, export string) []string {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script fake")
+	}
+	d := t.TempDir()
+	list := `[{"id":"ses_o","directory":"` + dir + `","created":1,"updated":2}]`
+	write(t, filepath.Join(d, "list.json"), list)
+	write(t, filepath.Join(d, "export.json"), export)
+	bin := filepath.Join(d, "opencode")
+	script := "#!/bin/sh\n" +
+		"if [ \"$1 $2\" = \"session list\" ]; then cat '" + filepath.Join(d, "list.json") + "'; exit 0; fi\n" +
+		"if [ \"$1 $2\" = \"session export\" ]; then cat '" + filepath.Join(d, "export.json") + "'; exit 0; fi\nexit 9\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return []string{bin}
 }
 
 func messageRows(ms []transcriptproto.Message) []string {

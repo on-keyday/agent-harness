@@ -3,6 +3,7 @@ package transcript
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -358,6 +359,11 @@ func piMessages(r io.Reader, emit func(Message)) error {
 // user turn, an assistant entry — operationType Say is text to the user,
 // Reasoning its reasoning — a tool_call or a tool_result (named after its
 // call). The rest (hooks, notes, usage, turn bounds) is bookkeeping.
+//
+// Every record has a timestamp (RFC 3339, ms); a call and its result carry
+// the same toolCallId. A result is written when the call ended (3.8.2,
+// 2026-12-19: `sleep 7` read 7.14 s call to result; a call a human was asked
+// to approve ends when they answered).
 func kiroMessages(r io.Reader, emit func(Message)) error {
 	names := map[string]string{}
 	return eachJSONLine(r, func(o map[string]json.RawMessage) {
@@ -384,9 +390,9 @@ func kiroMessages(r io.Reader, emit func(Message)) error {
 			emit(Message{Role: role, Text: textParts(p.Content), Time: at})
 		case "tool_call":
 			names[p.ToolCallID] = p.ToolName
-			emit(Message{Role: RoleToolUse, Name: p.ToolName, Text: jsonText(p.Args), Time: at})
+			emit(Message{Role: RoleToolUse, Name: p.ToolName, Text: jsonText(p.Args), Time: at, ID: p.ToolCallID})
 		case "tool_result":
-			emit(Message{Role: RoleToolResult, Name: names[p.ToolCallID], Text: textParts(p.Content), Time: at})
+			emit(Message{Role: RoleToolResult, Name: names[p.ToolCallID], Text: textParts(p.Content), Time: at, ID: p.ToolCallID})
 		}
 	})
 }
@@ -398,16 +404,29 @@ func kiroMessages(r io.Reader, emit func(Message)) error {
 // {info: {role}, parts: [...]}. A part is text, reasoning or a tool (name or
 // tool, and a state holding its input and output). System messages (opencode
 // telling the model its tools changed) are not turns.
+//
+// Times, in ms (2.4.2, read off real exports on a runner host 2026-12-19): a
+// message has time.created (a user turn: when sent; an answer: when the
+// request started), and an answer time.completed and, in newer sessions,
+// time.streamed (the model's output ended; completed comes after the answer's
+// tool calls ran). A reasoning or tool part has its own time.created and
+// time.completed; a tool's are when the call was made and when it ended
+// (`sleep 7` read 7.18 s), so its call is stamped created and its result
+// completed. Text parts have no time: text is stamped when the answer's
+// next timed part was created (the text was written before it), else when
+// the answer's output ended (streamed, else completed). A tool part whose
+// call has not ended has no completed time; its result then has no time and
+// is not paired, so the call counts as open.
 func opencodeMessages(r io.Reader, emit func(Message)) error {
 	var exp struct {
 		Messages []struct {
-			Type    string                  `json:"type"`
-			Text    string                  `json:"text"`
-			Time    struct{ Created int64 } `json:"time"`
-			Content []opencodePart          `json:"content"`
+			Type    string         `json:"type"`
+			Text    string         `json:"text"`
+			Time    opencodeTime   `json:"time"`
+			Content []opencodePart `json:"content"`
 			Info    *struct {
-				Role string                  `json:"role"`
-				Time struct{ Created int64 } `json:"time"`
+				Role string       `json:"role"`
+				Time opencodeTime `json:"time"`
 			} `json:"info"`
 			Parts []opencodePart `json:"parts"`
 		} `json:"messages"`
@@ -415,15 +434,13 @@ func opencodeMessages(r io.Reader, emit func(Message)) error {
 	if err := json.NewDecoder(r).Decode(&exp); err != nil {
 		return err
 	}
-	for _, m := range exp.Messages {
-		role, created, parts := m.Type, m.Time.Created, m.Content
+	for i, m := range exp.Messages {
+		role, mt, parts := m.Type, m.Time, m.Content
 		if m.Info != nil {
-			role, created, parts = m.Info.Role, m.Info.Time.Created, m.Parts
+			role, mt, parts = m.Info.Role, m.Info.Time, m.Parts
 		}
-		var at time.Time
-		if created > 0 {
-			at = time.UnixMilli(created)
-		}
+		at := opencodeAt(mt.Created)
+		said := opencodeAt(mt.Streamed, mt.Completed, mt.Created)
 		switch role {
 		case "user":
 			if m.Text != "" {
@@ -435,18 +452,30 @@ func opencodeMessages(r io.Reader, emit func(Message)) error {
 				}
 			}
 		case "assistant":
-			for _, p := range parts {
+			// next[j]: the first part after j with a time of its own.
+			next := make([]time.Time, len(parts))
+			for j, after := len(parts)-1, said; j >= 0; j-- {
+				next[j] = after
+				if t := opencodeAt(parts[j].Time.Created); !t.IsZero() {
+					after = t
+				}
+			}
+			for j, p := range parts {
 				switch p.Type {
 				case "text":
-					emit(Message{Role: RoleAssistant, Text: p.Text, Time: at})
+					emit(Message{Role: RoleAssistant, Text: p.Text, Time: next[j]})
 				case "reasoning":
-					emit(Message{Role: RoleThinking, Text: p.Text, Time: at})
+					emit(Message{Role: RoleThinking, Text: p.Text, Time: opencodeAt(p.Time.Completed, mt.Streamed, mt.Completed, mt.Created)})
 				case "tool":
 					name := p.Name
 					if name == "" {
 						name = p.Tool
 					}
-					emit(Message{Role: RoleToolUse, Name: name, Text: jsonText(p.State.Input), Time: at})
+					// The call and its result are one part, so the part's
+					// place pairs them; its id is the provider's call id,
+					// which nothing says is unique in a session.
+					id := fmt.Sprintf("%d.%d", i, j)
+					emit(Message{Role: RoleToolUse, Name: name, Text: jsonText(p.State.Input), Time: opencodeAt(p.Time.Created, mt.Created), ID: id})
 					out := textParts(p.State.Content)
 					if out == "" {
 						out = jsonText(p.State.Output)
@@ -454,7 +483,11 @@ func opencodeMessages(r io.Reader, emit func(Message)) error {
 					if out == "" {
 						out = jsonText(p.State.Error)
 					}
-					emit(Message{Role: RoleToolResult, Name: name, Text: out, Time: at})
+					res := Message{Role: RoleToolResult, Name: name, Text: out, Time: opencodeAt(p.Time.Completed)}
+					if !res.Time.IsZero() {
+						res.ID = id
+					}
+					emit(res)
 				}
 			}
 		}
@@ -462,11 +495,28 @@ func opencodeMessages(r io.Reader, emit func(Message)) error {
 	return nil
 }
 
+type opencodeTime struct {
+	Created   int64 `json:"created"`
+	Completed int64 `json:"completed"`
+	Streamed  int64 `json:"streamed"`
+}
+
+// opencodeAt is the first of ms that is set, as a time; zero when none is.
+func opencodeAt(ms ...int64) time.Time {
+	for _, v := range ms {
+		if v > 0 {
+			return time.UnixMilli(v)
+		}
+	}
+	return time.Time{}
+}
+
 type opencodePart struct {
-	Type  string `json:"type"`
-	Text  string `json:"text"`
-	Name  string `json:"name"`
-	Tool  string `json:"tool"`
+	Type  string       `json:"type"`
+	Text  string       `json:"text"`
+	Name  string       `json:"name"`
+	Tool  string       `json:"tool"`
+	Time  opencodeTime `json:"time"`
 	State struct {
 		Input   json.RawMessage `json:"input"`
 		Output  json.RawMessage `json:"output"`

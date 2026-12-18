@@ -18,12 +18,15 @@ import (
 
 // timingKinds are the stores timing measures: each one's reader pairs a call
 // with its result (Message.ID), and its times were read against real
-// sessions on a runner host. claude's were checked against a command of
-// known length (a 7 s sleep: call entry to result 7.25 s); codex's and pi's
-// were read for the same shape (a time on every entry, the result written
-// after the call) without such a check. kiro (no session with a tool call to
-// read), opencode and agy are not measured: the answer says so.
-var timingKinds = map[string]bool{"claude": true, "codex": true, "pi": true}
+// sessions on a runner host. claude's, kiro's, opencode's and agy's were
+// checked against a command of known length (a 7 s sleep, call entry to
+// result: claude 7.25 s; kiro 7.14 s, its records' timestamp; opencode
+// 7.18 s, a tool part's time.created to time.completed; agy 7.12 s, its
+// steps' metadata 5.8), so a result's time is when the call ended. Which of
+// a store's times each entry takes is in its reader (messages.go,
+// agy_messages.go). codex's and pi's were read for the same shape (a time on
+// every entry, the result written after the call) without such a check.
+var timingKinds = map[string]bool{"claude": true, "codex": true, "pi": true, "kiro": true, "opencode": true, "agy": true}
 
 // timingNow is the read time; a test pins it.
 var timingNow = time.Now
@@ -209,10 +212,11 @@ func spanOverlap(a, b []span) int64 {
 }
 
 // callGroup is the row a call is summed in, and the text that shows what it
-// was given. A call whose arguments carry a shell command (claude's and pi's
-// {"command": "..."}, codex's {"cmd": ...} or {"command": [argv]}) is the
-// tool's name and the command's first word, and shows the command; any other
-// is its tool's name and shows its arguments.
+// was given. A call whose arguments carry a shell command (claude's, pi's,
+// kiro's and opencode's {"command": "..."}, codex's {"cmd": ...} or
+// {"command": [argv]}, agy's {"CommandLine": "..."}) is the tool's name and
+// the command's first word, and shows the command; any other is its tool's
+// name and shows its arguments.
 func callGroup(name, input string) (group, args string) {
 	defer func() { group = timingName(group) }()
 	cmd := shellCommand(input)
@@ -240,7 +244,7 @@ func shellCommand(input string) string {
 	if json.Unmarshal([]byte(input), &o) != nil {
 		return ""
 	}
-	for _, k := range []string{"command", "cmd"} {
+	for _, k := range []string{"command", "cmd", "CommandLine"} {
 		raw, ok := o[k]
 		if !ok {
 			continue

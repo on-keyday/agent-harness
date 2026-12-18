@@ -80,9 +80,9 @@ time is assigned once, in this order:
 | claude | yes | every entry has `timestamp`; `tool_use.id` / `tool_result.tool_use_id`. A `sleep 7` call read 7.25 s from call to result, so a result's time is when the call ENDED (the issue's open question). |
 | codex | yes | every rollout line has `timestamp`; `call_id` on the call and its `*_output`. Deltas read off a real rollout (web fetches, ~2 s) match a result written after the call; not checked against a call of known length. |
 | pi | yes | every message has `timestamp`; `toolCall.id` / `toolResult.toolCallId`. Same caveat as codex. |
-| kiro | no | its format has `toolCallId` and times, but the only session on the host had no tool call, so nothing could be checked |
-| opencode | no | not checked |
-| agy | no | protobuf steps, schema unpublished; not checked |
+| kiro | yes (issue e27798e3) | every record has `timestamp` (ms); `toolCallId` on `tool_call` and `tool_result`. `sleep 7` read 7.14 s (kiro-cli 3.8.2). A call waiting on a human's approval ends when they answer, as it does for claude. |
+| opencode | yes (issue e27798e3) | `session export` (2.4.2): a tool part has `time.created` / `time.completed` (ms), `sleep 7` read 7.18 s; a call and its result are one part, paired by its place. A message has `time.created`, `completed` (after its tool calls ran) and, in newer sessions, `streamed` (its output ended): text, which has no time of its own, is stamped `streamed`, else `completed`. |
+| agy | yes (issue e27798e3) | a step's metadata (field 5, agy 1.6.0): 5.1 created, 5.8 ended; a result's 5.4.1 is its call's id. Responses and results are stamped 5.8 (`sleep 7` read 7.12 s); a result with no 5.8 (4 of 7004 on the host) leaves its call open. |
 
 An unmeasured agent answers `ok` with `support = agent_unsupported`, the
 agent and the session, and every count 0; every surface prints "not
@@ -160,7 +160,7 @@ then "… N more lines (`transcript time --json` has them)".
 
 ## Not done
 
-- kiro, opencode, agy: unmeasured, said so on every surface.
+- kiro, opencode, agy: measured since issue e27798e3 (see the table).
 - Inside a subagent: one call of the parent.
 - A task's per-run split (resumes): the gap between runs is visible, the run
   boundaries are not named.

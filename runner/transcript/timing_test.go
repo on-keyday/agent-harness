@@ -198,6 +198,7 @@ func TestCommandWord(t *testing.T) {
 		{`{"cmd":"ls -la"}`, "Bash ls", "ls -la"},
 		{`{"command":["bash","-lc","make build"]}`, "Bash make", "make build"},
 		{`{"command":["rg","x"]}`, "Bash rg", "rg x"},
+		{`{"CommandLine":"cd /r && git status","WaitMsBeforeAsync":10000}`, "Bash git", "cd /r && git status"},
 		{`{"file_path":"/a"}`, "Bash", `{"file_path":"/a"}`},
 		{`not json`, "Bash", `not json`},
 	} {
@@ -249,5 +250,134 @@ func TestSpanArithmetic(t *testing.T) {
 	}
 	if o := spanOverlap(m, []span{{3, 6}, {10, 30}}); o != 1+1+2 {
 		t.Fatalf("overlap %d", o)
+	}
+}
+
+// kiro, opencode and agy on one clock, each in the shape its real sessions
+// have (read 2026-12-19; see each reader): every store keeps several times
+// and only one of them is where its call or answer ended.
+//
+//	 0 user               20 user
+//	 2 the model calls sleep 7 (its output ended; agy's result step is
+//	   created at 1, before that)   22 the model calls x, which never ends
+//	 9 the call ended
+//	11 the model's text
+//
+// tool [2,9] = 7 s; model [0,2] + [9,11] + [20,22] = 6 s; gap [11,20] = 9 s.
+// A reader that stamps an answer when it started, or a result when its call
+// started, measures something else.
+func TestTimingReadsEachStoresEndTimes(t *testing.T) {
+	t0 := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	ms := func(s float64) int64 { return t0.Add(time.Duration(s * float64(time.Second))).UnixMilli() }
+	ns := func(s float64) int64 { return t0.Add(time.Duration(s * float64(time.Second))).UnixNano() }
+	stores := map[string]func(t *testing.T, dir string) (map[string]string, []string, string){
+		"kiro": func(t *testing.T, dir string) (map[string]string, []string, string) {
+			p := func(s float64, x string) string {
+				return `{"id":"i","timestamp":"` + t0.Add(time.Duration(s*float64(time.Second))).Format("2006-01-02T15:04:05.000Z") + `","payload":` + x + `}`
+			}
+			return kiroSession(t, dir, []string{
+				p(0, `{"type":"user","content":"go"}`),
+				p(1, `{"type":"assistant","content":"r","operationType":"Reasoning"}`),
+				p(2, `{"type":"tool_call","toolCallId":"c","toolName":"bash","status":"pending","args":{"command":"sleep 7"}}`),
+				p(9, `{"type":"tool_result","toolCallId":"c","status":"completed","content":"ok"}`),
+				p(11, `{"type":"assistant","content":"done","operationType":"Say"}`),
+				p(11.1, `{"type":"turn_end"}`),
+				p(20, `{"type":"user","content":"more"}`),
+				p(22, `{"type":"tool_call","toolCallId":"d","toolName":"x","status":"pending","args":{}}`),
+			}), nil, "k1"
+		},
+		"opencode": func(t *testing.T, dir string) (map[string]string, []string, string) {
+			export := fmt.Sprintf(`{"info":{"id":"ses_o"},"messages":[
+			 {"type":"user","text":"go","time":{"created":%d}},
+			 {"type":"assistant","time":{"created":%d,"firstToken":%d,"streamed":%d,"completed":%d},"content":[
+			  {"type":"reasoning","text":"r","time":{"created":%d,"completed":%d}},
+			  {"type":"tool","id":"call_1","name":"bash","time":{"created":%d,"ran":%d,"completed":%d},"state":{"status":"completed","input":{"command":"sleep 7"},"content":"ok"}}]},
+			 {"type":"assistant","time":{"created":%d,"streamed":%d,"completed":%d},"content":[{"type":"text","text":"done"}]},
+			 {"type":"idle","time":{"created":%d}},
+			 {"type":"user","text":"more","time":{"created":%d}},
+			 {"type":"assistant","time":{"created":%d},"content":[
+			  {"type":"tool","id":"call_1","name":"x","time":{"created":%d},"state":{"status":"running","input":{}}}]}]}`,
+				// The second call reuses the first's provider id: paired by
+				// that id, it would be a duplicate and not counted.
+				ms(0), ms(0.1), ms(0.5), ms(2), ms(9.1), ms(0.5), ms(1.5), ms(2), ms(2.01), ms(9),
+				ms(9.1), ms(11), ms(11.1), ms(11.2), ms(20), ms(20.1), ms(22))
+			return nil, opencodeExporting(t, dir, export), "ses_o"
+		},
+		"agy": func(t *testing.T, dir string) (map[string]string, []string, string) {
+			return agyConversation(t, dir, []agyTestStep{
+				{14, cat(pbVarintField(1, 14), agyMeta(ns(0), 0), pbMsg(19, pbStr(2, "go")))},
+				{15, cat(pbVarintField(1, 15), agyMeta(ns(0.2), ns(2)), pbMsg(20, pbStr(3, "r"),
+					pbMsg(7, pbStr(1, "call_7"), pbStr(2, "bash"), pbStr(3, `{"command":"sleep 7"}`))))},
+				{132, cat(pbVarintField(1, 132), agyMeta(ns(1), ns(9), pbMsg(4, pbStr(1, "call_7"), pbStr(2, "bash"))),
+					pbMsg(140, pbMsg(2, pbStr(1, "ok"))))},
+				{15, cat(pbVarintField(1, 15), agyMeta(ns(9.1), ns(11)), pbMsg(20, pbStr(1, "done")))},
+				{14, cat(pbVarintField(1, 14), agyMeta(ns(20), 0), pbMsg(19, pbStr(2, "more")))},
+				{15, cat(pbVarintField(1, 15), agyMeta(ns(20.1), ns(22)), pbMsg(20,
+					pbMsg(7, pbStr(1, "call_8"), pbStr(2, "x"), pbStr(3, `{}`))))},
+				// Its call did not end: no 5.8.
+				{132, cat(pbVarintField(1, 132), agyMeta(ns(21), 0, pbMsg(4, pbStr(1, "call_8"), pbStr(2, "x"))))},
+			}), nil, "G"
+		},
+	}
+	s := int64(time.Second)
+	for kind, fx := range stores {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			vars, bins, id := fx(t, dir)
+			resp, _ := serve(t, transcriptproto.Request{Op: transcriptproto.OpTiming, Dir: dir, Session: id, Top: 2,
+				Stores: []transcriptproto.Store{{Kind: kind, Bins: bins}}}, vars)
+			tm := resp.Timing
+			if resp.Status != transcriptproto.StatusOK || tm == nil {
+				t.Fatalf("%+v", resp)
+			}
+			got := fmt.Sprintf("first %d last %d tool %d model %d gap %d calls %d open %d",
+				tm.FirstNs-t0.UnixNano(), tm.LastNs-t0.UnixNano(), tm.ToolNs, tm.ModelNs, tm.GapNs, tm.Calls, tm.OpenCalls)
+			want := fmt.Sprintf("first %d last %d tool %d model %d gap %d calls %d open %d", 0, 22*s, 7*s, 6*s, 9*s, 2, 1)
+			if got != want {
+				t.Fatalf("\n got %s\nwant %s", got, want)
+			}
+			if len(tm.Top) != 2 || tm.Top[0].DurationNs != 7*s || tm.Top[0].Args != "sleep 7" || tm.Top[0].Open || !tm.Top[1].Open {
+				t.Fatalf("top %+v", tm.Top)
+			}
+		})
+	}
+}
+
+// A store timing does not measure says so instead of answering zeros. Every
+// store is measured today, so one is taken out to keep the answer proven for
+// the next store added.
+func TestTimingUnmeasuredStoreSaysSo(t *testing.T) {
+	delete(timingKinds, "kiro")
+	t.Cleanup(func() { timingKinds["kiro"] = true })
+	dir := t.TempDir()
+	vars, bins, id := conversationFixtures["kiro"](t, dir)
+	resp, _ := serve(t, transcriptproto.Request{Op: transcriptproto.OpTiming, Dir: dir, Top: 5,
+		Stores: []transcriptproto.Store{{Kind: "kiro", Bins: bins}}}, vars)
+	tm := resp.Timing
+	if resp.Status != transcriptproto.StatusOK || resp.Agent != "kiro" || resp.Session != id || tm == nil ||
+		!tm.Unsupported || tm.Calls != 0 || tm.FirstNs != 0 || len(tm.Top) != 0 {
+		t.Fatalf("%+v / %+v", resp, tm)
+	}
+}
+
+// opencode keeps no time on a text part, and an older answer has no
+// time.streamed, only time.completed, which comes after the answer's calls
+// ran: text written before a call is stamped when the call was made, so the
+// entries stay in order.
+func TestOpencodeTextBeforeACallStaysBeforeIt(t *testing.T) {
+	exp := `{"messages":[
+	 {"type":"user","text":"go","time":{"created":1000}},
+	 {"type":"assistant","time":{"created":1100,"completed":9100},"content":[
+	  {"type":"text","text":"A"},
+	  {"type":"tool","name":"bash","time":{"created":2000,"completed":9000},"state":{"input":{"command":"ls"},"output":"ok"}},
+	  {"type":"text","text":"B"}]}]}`
+	var got []string
+	if err := opencodeMessages(strings.NewReader(exp), func(m Message) {
+		got = append(got, fmt.Sprintf("%s@%d", m.Role, m.Time.UnixMilli()))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if g := strings.Join(got, " "); g != "user@1000 assistant@2000 tool_use@2000 tool_result@9000 assistant@9100" {
+		t.Fatalf("%s", g)
 	}
 }
