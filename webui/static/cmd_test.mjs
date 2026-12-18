@@ -886,9 +886,17 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     revDetail: "0123456789abcdef0123456789abcdef01234567 DIRTY (the revision does not describe this binary)",
     load: "8/8", full: true,
     agents: ["claude", "codex"], skills: true, roots: ["/a", "/b"],
-    id: "01234567", cid: "ws:h:1-2", key: "gmk", link: "dial:3fa9c012",
+    id: "01234567", cid: "ws:h:1-2", key: "gmk", updater: "none", link: "dial:3fa9c012",
     target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", relay: "", machine: null,
   });
+});
+
+// Who can update the runner's machine, as ls prints update= (runner update):
+// that runner's hostname, or "none" -- a reading, never blank.
+test("a runner row names its updater, or none", () => {
+  const base = { status: "Idle", tasks: 0, maxTasks: 1 };
+  eq(page.runnerRowModel({ ...base, updaterHost: "gmk" }).updater, "gmk");
+  eq(page.runnerRowModel({ ...base, updaterHost: "" }).updater, "none");
 });
 
 // A runner a dial record reached through another record's runner names that relay on its row

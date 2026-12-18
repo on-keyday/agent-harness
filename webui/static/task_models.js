@@ -301,6 +301,9 @@ function runnerRowModel(r) {
     // The enrolled key's label or its prefix — the same string `ls` prints
     // as key=, rendered by the bridge (cli.RunnerKeyStr).
     key: r.keyLabel || "-",
+    // The runner that can update this runner's machine — the string `ls`
+    // prints as update= (runner update); "none" is a reading, not an absence.
+    updater: r.updaterHost || "none",
     // The tasks the runner's key binds it to — the string `ls` prints as
     // binding=, rendered by the bridge (cli.BindingLabel). "unbound" is an
     // answer, so it is shown, never left out.

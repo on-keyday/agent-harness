@@ -687,6 +687,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "keys": r = await ctx.harness.runnerKeys(); break;
         case "unenroll": r = await ctx.harness.runnerUnenroll(b.args[0], !!b.flags.force); break;
         case "kick": r = await ctx.harness.runnerKick(b.args[0], !!b.flags.force); break;
+        case "update": r = await ctx.harness.runnerUpdate(b.args[0], !!b.flags.force); break;
         case "log": {
           const opts = { maxBytes: b.flags["max-bytes"] || 0 };
           if ((b.set || {}).offset) opts.offset = b.flags.offset;

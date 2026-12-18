@@ -205,12 +205,14 @@ func main() {
 		"runnerDialList":        js.FuncOf(harnessRunnerDialList),
 		"runnerDialRemove":      js.FuncOf(harnessRunnerDialRemove),
 		"runnerKick":            js.FuncOf(harnessRunnerKick),
+		"runnerUpdate":          js.FuncOf(harnessRunnerUpdate),
 		"actionViews":           js.FuncOf(harnessActionViews),
 		"actionPutForm":         js.FuncOf(harnessActionPutForm),
 		"runnerKeyViews":        js.FuncOf(harnessRunnerKeyViews),
 		"runnerDialViews":       js.FuncOf(harnessRunnerDialViews),
 		"runnerUnenrollOffer":   js.FuncOf(harnessRunnerUnenrollOffer),
 		"runnerKickOffer":       js.FuncOf(harnessRunnerKickOffer),
+		"runnerUpdateOffer":     js.FuncOf(harnessRunnerUpdateOffer),
 		"actionFormCheck":       js.FuncOf(harnessActionFormCheck),
 		"scheduleForm":          js.FuncOf(harnessScheduleForm),
 		"scheduleEditArgs":      js.FuncOf(harnessScheduleEditArgs),
@@ -1961,6 +1963,20 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// (label, or key prefix); key is raw.
 					"keyLabel": cli.RunnerKeyStr(r),
 					"key":      hex.EncodeToString(r.Key[:]),
+					// The runner that can update this runner's machine (runner
+					// update), as ls prints update=; "" when none.
+					"updaterHost": func() string {
+						if u := r.Updater(); u != nil {
+							return string(u.Hostname)
+						}
+						return ""
+					}(),
+					"updaterId": func() string {
+						if u := r.Updater(); u != nil {
+							return u.Id.Hex()
+						}
+						return ""
+					}(),
 					// binding is the display string ls prints as binding=
 					// (bound enrollment, C2); boundTasks the full ids.
 					"binding":    cli.BindingLabel(r.Bound),
@@ -3750,6 +3766,18 @@ func harnessRunnerKickOffer(this js.Value, args []js.Value) any {
 	})
 }
 
+// harness.runnerUpdateOffer(runnerIDPrefix, force) -> Promise<ForceOffer>
+func harnessRunnerUpdateOffer(this js.Value, args []js.Value) any {
+	prefix, force := jsArgString(args, 0), len(args) > 1 && args[1].Truthy()
+	return jsonPromise(func(c *cli.Client) (any, error) {
+		st, res, err := cli.RunnerUpdateWith(rootCtx, c, prefix, force)
+		if err != nil {
+			return nil, err
+		}
+		return cli.UpdateOffer(st, res), nil
+	})
+}
+
 // harness.actionFormCheck(form) -> "" or the first rule the form breaks, by
 // the server's own check (actiondef.Validate through cli.ActionPutInputFromForm),
 // so a screen refuses what the server would without restating the rules.
@@ -3899,6 +3927,20 @@ func harnessRunnerKick(this js.Value, args []js.Value) any {
 			return "", false, err
 		}
 		text, ok := cli.FormatRunnerKick(st, res)
+		return text, ok, nil
+	})
+}
+
+// harness.runnerUpdate(runnerIDPrefix, force) -> Promise<{text, ok}>
+func harnessRunnerUpdate(this js.Value, args []js.Value) any {
+	prefix := jsArgString(args, 0)
+	force := len(args) > 1 && args[1].Truthy()
+	return runnerKeyPromise(func(c *cli.Client) (string, bool, error) {
+		st, res, err := cli.RunnerUpdateWith(rootCtx, c, prefix, force)
+		if err != nil {
+			return "", false, err
+		}
+		text, ok := cli.FormatRunnerUpdate(st, res)
 		return text, ok, nil
 	})
 }

@@ -24,6 +24,7 @@ import { report, errorText } from "./state.js";
 import { runnersInOrder, runnersEmptyText } from "./runners_model.js";
 import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
+import { updateQuestion } from "./runner_update_model.js";
 
 const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" ? "warn" : s === "Offline" ? "muted" : "info");
 const snapRunners = (s) => (s.snap && s.snap.runners) || [];
@@ -80,8 +81,25 @@ function MachineGauges({ machine }) {
 // threshold.
 const machineAccent = (machine) => (machine && (machine.stale || machine.warn) ? "warn" : undefined);
 
-function RunnerCard({ r, tasks, onLog }) {
+function RunnerCard({ r, tasks, runners, onLog }) {
   const m = runnerRowModel(r);
+  // runner update: one confirmation listing the machine's tasks, then forced
+  // (spec §7); with no updater the server is asked and says why.
+  const update = async () => {
+    const q = updateQuestion(r, runners, tasks);
+    try {
+      if (q.updater) {
+        if (!await askConfirm({ title: "runner を更新する", danger: true, confirmLabel: "⟳ Update", message: q.message })) return;
+        report((await harness.runnerUpdateOffer(r.id, true)).text.trimEnd());
+      } else {
+        const o = await harness.runnerUpdateOffer(r.id, false);
+        report(o.text.trimEnd(), o.ok ? undefined : "error");
+      }
+    } catch (e) {
+      report(errorText(e), "error");
+    }
+    invoke("refreshSnapshot").catch(() => {});
+  };
   const kick = async () => {
     if (!await askConfirm({ title: "runner を退出させる", danger: true, confirmLabel: "⏏ Kick",
       message: `Kick runner ${String(r.id).slice(0, 8)} (${m.host})?\nIt ends its tasks and exits; it comes back after its host restarts unless its key is unenrolled.` })) return;
@@ -94,6 +112,7 @@ function RunnerCard({ r, tasks, onLog }) {
       html`<${Badge} key="o">${m.os}<//>`,
     ]} actions=${[
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
+      html`<${Button} key="update" size="sm" title="update this runner's machine (runner update): the runner named by update= runs the command its roots file names" onClick=${update}>⟳ Update<//>`,
       html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
     ]}>
     <${MachineGauges} machine=${m.machine} />
@@ -104,6 +123,7 @@ function RunnerCard({ r, tasks, onLog }) {
       <dt>id</dt><dd><code>${m.id}…</code></dd>
       <dt>build</dt><dd><code>${m.revDetail}</code></dd>
       <dt>key</dt><dd>${m.key}</dd>
+      <dt>update</dt><dd>${m.updater}</dd>
       <dt>binding</dt><dd>${m.binding}</dd>
       <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}</dd>
       <dt>cid</dt><dd><code>${m.cid}</code></dd>
@@ -256,7 +276,7 @@ export function RunnersView() {
       <${MachineGauges} machine=${serverHost} />
     <//></div>` : null}
     ${runners.length ? null : html`<p class="manage-note">${empty}</p>`}
-    <div class="manage-cards">${runners.map((r) => html`<${RunnerCard} key=${r.id || r.cid} r=${r} tasks=${tasks} onLog=${setLog} />`)}</div>
+    <div class="manage-cards">${runners.map((r) => html`<${RunnerCard} key=${r.id || r.cid} r=${r} tasks=${tasks} runners=${runners} onLog=${setLog} />`)}</div>
 
     <div class="manage-listhead">
       <span class="manage-label">登録鍵 (${keyViews.length})</span>
