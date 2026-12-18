@@ -231,6 +231,9 @@ func (h *RunHandle) noteHello(kind appwire.AppKind, payload []byte) {
 	if r := req.RunnerHelloResponse(); r != nil && r.ReadsStreamedBodies() {
 		h.cfg.Tasks.setServerReadsStreamed(h.sender)
 	}
+	if r := req.RunnerHelloResponse(); r != nil && r.ReadsUpdateTargets() {
+		h.cfg.Tasks.setServerReadsUpdateTargets(h.sender)
+	}
 	h.helloSeenOnce.Do(func() { close(h.helloSeen) })
 }
 
@@ -657,6 +660,7 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	var features protocol.RunnerFeatures
 	features.SetTranscriptMessages(true)
 	features.SetTranscriptTiming(true)
+	features.SetRunnerUpdate(true)
 	hh.SetFeatures(features)
 	// What this process is still holding from a previous server's shutdown.
 	// Empty for every ordinary reconnect. It rides the hello so the server can
@@ -1029,6 +1033,12 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 			return
 		}
 		go session.handleHostLog(ctx, hl)
+	case protocol.RunnerRequestType_RunUpdate:
+		ru := req.RunUpdate()
+		if ru == nil {
+			return
+		}
+		go session.handleRunUpdate(ru)
 	case protocol.RunnerRequestType_OpenExecRun:
 		er := req.OpenExecRun()
 		if er == nil {

@@ -576,6 +576,7 @@ func main() {
 	var rootsWatcher *runner.RootsWatcher
 	if cfg.RootsFile != "" {
 		rootsWatcher = runner.NewRootsWatcher(cfg.RootsFile, rootsState, tasks.SendRunnerConfig, slog.Default())
+		rootsWatcher.SendTargets = tasks.SendUpdateTargets
 		rootsWatcher.Prime()
 		go rootsWatcher.Run(ctx, runner.RootsWatchInterval)
 	}

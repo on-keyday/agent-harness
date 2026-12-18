@@ -70,6 +70,9 @@ type TaskRegistry struct {
 	// a new connection starts unknown.
 	sink          controlSink
 	readsStreamed bool
+	// readsUpdateTargets: the current connection's server answered with
+	// reads_update_targets (runner update); cleared by setSender as above.
+	readsUpdateTargets bool
 
 	// hold is the hold currently armed, if any. Set by a HoldTasksRequest and
 	// cleared when it expires, when the children are killed, or when the
@@ -165,7 +168,7 @@ func (r *TaskRegistry) setSender(s TaskSender) {
 	}
 	r.mu.Lock()
 	r.sender, r.senderGone = s, false
-	r.sink, r.readsStreamed = controlSink{}, false
+	r.sink, r.readsStreamed, r.readsUpdateTargets = controlSink{}, false, false
 	r.mu.Unlock()
 }
 

@@ -38,8 +38,11 @@ type RootsWatcher struct {
 	Stat  func(string) (os.FileInfo, error)
 	Read  func(string) ([]byte, error)
 	// Send reports a configuration to the server on the current connection.
-	Send   func(protocol.RunnerConfig) error
-	Logger *slog.Logger
+	Send func(protocol.RunnerConfig) error
+	// SendTargets, when set, reports the roots file's update targets beside
+	// every configuration (runner update); nil sends none.
+	SendTargets func([]string) error
+	Logger      *slog.Logger
 
 	mu      sync.Mutex
 	applied fileStamp // the stamp the state was last read at (or failed at)
@@ -167,6 +170,11 @@ func (w *RootsWatcher) report() {
 		return
 	}
 	w.sentErr = w.lastErr
+	if w.SendTargets != nil {
+		if err := w.SendTargets(w.State.Load().UpdateTargets()); err != nil {
+			w.Logger.Info("roots file: update targets not sent", "err", err)
+		}
+	}
 }
 
 // OnConnected runs once the server answered a connection's hello. It sends

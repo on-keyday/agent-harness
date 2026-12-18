@@ -28,3 +28,22 @@ func TestConfigIgnoresXDGConfigHome(t *testing.T) {
 		t.Fatalf("Config() = %q, %v; want %q", got, err, want)
 	}
 }
+
+// State mirrors scripts/harness_dirs.sh: an absolute XDG_STATE_HOME, else
+// <home>/.local/state (a relative value is ignored, as the XDG spec says).
+func TestStateFollowsXDGStateHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	abs := filepath.Join(home, "st")
+	for _, tc := range []struct{ xdg, want string }{
+		{abs, filepath.Join(abs, "harness")},
+		{"relative/st", filepath.Join(home, ".local", "state", "harness")},
+		{"", filepath.Join(home, ".local", "state", "harness")},
+	} {
+		t.Setenv("XDG_STATE_HOME", tc.xdg)
+		if got, err := State(); err != nil || got != tc.want {
+			t.Errorf("XDG_STATE_HOME=%q: State() = %q, %v; want %q", tc.xdg, got, err, tc.want)
+		}
+	}
+}

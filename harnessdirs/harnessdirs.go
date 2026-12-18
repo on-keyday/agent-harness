@@ -1,7 +1,7 @@
 // Package harnessdirs names the directories the harness keeps in the user's
 // home. Everything it keeps there is under a directory named harness: the
-// user cache directory's harness/ and ~/.config/harness/ (the shell side's
-// twin is scripts/harness_dirs.sh, which adds the state directory's).
+// user cache directory's harness/, the state directory's and
+// ~/.config/harness/ (the shell side's twin is scripts/harness_dirs.sh).
 // scripts/check_home_dirs.py refuses resolving those roots anywhere else, so
 // a new file cannot land beside harness/ under a name of its own.
 package harnessdirs
@@ -35,4 +35,19 @@ func Config() (string, error) {
 		return "", fmt.Errorf("no home directory: %w", err)
 	}
 	return filepath.Join(home, ".config", "harness"), nil
+}
+
+// State is <state>/harness, <state> being an absolute $XDG_STATE_HOME, else
+// <home>/.local/state (a relative value is ignored, as the XDG spec says),
+// on every OS, as scripts/harness_dirs.sh decides it. What is kept there is
+// kept across runs (an update's log, runner-update spec §4).
+func State() (string, error) {
+	if x := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(x) {
+		return filepath.Join(x, "harness"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("no home directory: %w", err)
+	}
+	return filepath.Join(home, ".local", "state", "harness"), nil
 }
