@@ -209,18 +209,12 @@ type Server struct {
 
 	// relayRespChMu / relayRespCh correlate inbound
 	// RunnerMessageType_EstablishRelayResponse messages back to the goroutine
-	// that sent the original EstablishRelayRequest. Keyed by the proxy_runner's
-	// ConnectionID — at individual-dogfood scale we treat this as
-	// at-most-one outstanding relay setup per proxy_runner; concurrent admin
-	// dial-runner --via against the SAME proxy_runner would race and the
-	// later request would replace the earlier waiter (the earlier blocks
-	// until timeout).
-	//
-	// This is the simplest correlation that lines up with the wire schema:
-	// EstablishRelayResponse carries no request_id, so we cannot multiplex
-	// without extending the protocol.
+	// that sent the original EstablishRelayRequest, by the proxy_runner's
+	// ConnectionID and the slot_id the response echoes. Several can be in flight
+	// to one proxy_runner: every agent dial through a relayed runner sets up its
+	// own slot, and an agent's hooks start two harness-cli in the same second.
 	relayRespChMu sync.Mutex
-	relayRespCh   map[objproto.ConnectionID]chan protocol.EstablishRelayResponse
+	relayRespCh   map[relayWaitKey]chan protocol.EstablishRelayResponse
 
 	// dpRespChMu / dpRespCh do the same for AuthorizeDataPlaneResponse. A
 	// separate map rather than a shared one because the two requests can be in
@@ -311,7 +305,7 @@ func New(cfg Config) *Server {
 		tasks:             NewTaskStore(),
 		sessions:          NewSessionRegistry(),
 		pubsub:            pubsub.NewPubSub(cfg.Logger),
-		relayRespCh:       make(map[objproto.ConnectionID]chan protocol.EstablishRelayResponse),
+		relayRespCh:       make(map[relayWaitKey]chan protocol.EstablishRelayResponse),
 		pendingDialOrigin: make(map[objproto.ConnectionID]*DialOrigin),
 		activeConns:       make(map[objproto.ConnectionID]streamingConn),
 	}
@@ -2022,11 +2016,11 @@ func (s *Server) takePendingDialOrigin(cid objproto.ConnectionID) *DialOrigin {
 func (s *Server) deliverEstablishRelayResponse(conn ConnHandle, resp protocol.EstablishRelayResponse) {
 	cid := conn.ConnectionID()
 	s.relayRespChMu.Lock()
-	ch, ok := s.relayRespCh[cid]
+	ch, ok := s.relayRespCh[relayWaitKey{conn: cid, slot: resp.SlotId}]
 	s.relayRespChMu.Unlock()
 	if !ok {
 		s.cfg.Logger.Warn("server: EstablishRelayResponse without waiter",
-			"runner", cid.String(), "status", resp.Status)
+			"runner", cid.String(), "slot_id", resp.SlotId, "status", resp.Status)
 		return
 	}
 	select {
@@ -2046,38 +2040,44 @@ func (s *Server) deliverEstablishRelayResponse(conn ConnHandle, resp protocol.Es
 // for the matching EstablishRelayResponse, routed to the per-entry response
 // channel by RunnerHandler.Handle (case EstablishRelayResponse).
 //
-// Concurrency note: only one outstanding EstablishRelay per proxy_runner is
-// supported (see relayRespCh field comment). A second concurrent dial-runner
-// --via against the same proxy_runner will overwrite the first waiter; the
-// first ends up blocking until ctx times out. Acceptable for individual
-// dogfood; revisit if the protocol grows a request_id.
+// Waiters are per (proxy_runner, slot_id), so requests for different slots run
+// side by side. A second request for the SAME slot on the same proxy_runner
+// replaces the first waiter, which then fails at once ("superseded").
+// relayWaitKey names one EstablishRelay waiter: the proxy_runner's connection
+// and the slot the request set up, which the response echoes.
+type relayWaitKey struct {
+	conn objproto.ConnectionID
+	slot uint16
+}
+
 func (s *Server) sendEstablishRelayRequest(ctx context.Context, entry *RunnerEntry, req protocol.EstablishRelayRequest) (protocol.EstablishRelayResponse, error) {
 	if entry == nil || entry.Conn == nil {
 		return protocol.EstablishRelayResponse{}, fmt.Errorf("nil entry / Conn")
 	}
 	connCID := entry.Conn.ConnectionID()
+	key := relayWaitKey{conn: connCID, slot: req.SlotId}
 
-	// Register the per-conn response channel BEFORE sending so we cannot miss
+	// Register the per-(conn, slot) response channel BEFORE sending so we cannot miss
 	// a fast reply that arrives between SendMessage return and the select below.
 	respCh := make(chan protocol.EstablishRelayResponse, 1)
 	s.relayRespChMu.Lock()
-	prev, hadPrev := s.relayRespCh[connCID]
-	s.relayRespCh[connCID] = respCh
+	prev, hadPrev := s.relayRespCh[key]
+	s.relayRespCh[key] = respCh
 	s.relayRespChMu.Unlock()
 	if hadPrev {
 		// Earlier waiter is shadowed; signal it via close so its select unblocks
 		// (it'll see the zero-value status and surface as ViaRelayFailed).
 		// This is a defensive path — at dogfood scale we expect no overlap.
 		close(prev)
-		s.cfg.Logger.Warn("server: replacing in-flight relay waiter (concurrent dial-runner --via)",
-			"via", connCID.String())
+		s.cfg.Logger.Warn("server: replacing in-flight relay waiter for the same slot",
+			"via", connCID.String(), "slot_id", req.SlotId)
 	}
 	defer func() {
 		s.relayRespChMu.Lock()
 		// Only delete if our own channel is still the registered one; a later
 		// call may have already replaced it.
-		if cur, ok := s.relayRespCh[connCID]; ok && cur == respCh {
-			delete(s.relayRespCh, connCID)
+		if cur, ok := s.relayRespCh[key]; ok && cur == respCh {
+			delete(s.relayRespCh, key)
 		}
 		s.relayRespChMu.Unlock()
 	}()

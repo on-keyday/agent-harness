@@ -1186,7 +1186,11 @@ enum EstablishRelayStatus:
     invalid_target           = "invalid_target"
 
 format EstablishRelayResponse:
-    status :EstablishRelayStatus
+    status  :EstablishRelayStatus
+    # The request's slot_id, echoed: the server matches an answer to its request
+    # by (relay runner connection, slot_id), because two agent dials through one
+    # relay runner can be in flight at once.
+    slot_id :u16
 
 # runner → server: "before I install my local SetProxy for an agent Phase B
 # ceremony, walk my chain on your side and make sure every upstream hop

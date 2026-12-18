@@ -116,6 +116,11 @@ func TestHandleEstablishRelay_EagerSetProxy_Ok(t *testing.T) {
 	if gotResp.Status != protocol.EstablishRelayStatus_Ok {
 		t.Fatalf("response status: got %v want Ok", gotResp.Status)
 	}
+	// The server matches an answer to its request by the slot: two requests to
+	// one relay runner can be in flight at once.
+	if gotResp.SlotId != slot {
+		t.Errorf("response slot_id: got %#x want %#x", gotResp.SlotId, slot)
+	}
 
 	// Verify proxySettings entry was installed eagerly.
 	proxies := ep.ListProxies()
@@ -161,6 +166,9 @@ func TestHandleEstablishRelay_SlotCollision_NoProxy(t *testing.T) {
 
 	if gotResp.Status != protocol.EstablishRelayStatus_SlotCollision {
 		t.Fatalf("response status: got %v want SlotCollision", gotResp.Status)
+	}
+	if gotResp.SlotId != slot {
+		t.Errorf("a refusal names its slot too: got %#x want %#x", gotResp.SlotId, slot)
 	}
 
 	proxies := ep.ListProxies()

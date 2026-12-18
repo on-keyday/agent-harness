@@ -87,6 +87,9 @@ func handleEstablishRelay(
 			}
 		}
 	}
+	// Every answer names its request: the server matches it by slot, as several
+	// may be in flight to this runner at once.
+	resp.SlotId = req.SlotId
 	if err := sendResponse(resp); err != nil && logger != nil {
 		logger.Warn("relay: send response failed", "err", err)
 	}

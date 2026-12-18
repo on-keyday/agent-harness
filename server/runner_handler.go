@@ -202,10 +202,12 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		protocol.RunnerMessageType_Heartbeat:         route(func(*protocol.RunnerMessage) gate.Owned { return gate.Dead() }),
 		protocol.RunnerMessageType_TrsfStateResponse: route(func(*protocol.RunnerMessage) gate.Owned { return gate.Dead() }),
 		protocol.RunnerMessageType_EstablishRelayResponse: route(func(m *protocol.RunnerMessage) gate.Owned {
-			if m.EstablishRelayResponse() == nil {
+			r := m.EstablishRelayResponse()
+			if r == nil {
 				return gate.Owned{}
 			}
-			return gate.AnswersRequest(gate.AnswerEstablishRelay, 0)
+			// The answer to the slot it names (relayWaitKey).
+			return gate.AnswersRequest(gate.AnswerEstablishRelay, uint32(r.SlotId))
 		}),
 		protocol.RunnerMessageType_AuthorizeDataPlaneResponse: route(func(m *protocol.RunnerMessage) gate.Owned {
 			if m.AuthorizeDataPlaneResponse() == nil {

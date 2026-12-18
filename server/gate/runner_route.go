@@ -22,9 +22,11 @@ const (
 	// AnswerTelemetry: a telemetry question, matched by request id and the
 	// connection it was put on.
 	AnswerTelemetry
-	// AnswerEstablishRelay / AnswerAuthorizeDataPlane: a runner request whose
-	// waiter is keyed by the connection it was sent on.
+	// AnswerEstablishRelay: a relay setup, matched by the connection it was
+	// sent on and the slot_id the answer names (the request id here).
 	AnswerEstablishRelay
+	// AnswerAuthorizeDataPlane: a runner request whose waiter is keyed by the
+	// connection it was sent on.
 	AnswerAuthorizeDataPlane
 )
 
