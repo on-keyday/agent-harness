@@ -45,6 +45,14 @@ type RunnerKickResult struct {
 	RemovedDials []uint32
 }
 
+// RunnerUpdateResult is what a runner update answered about.
+type RunnerUpdateResult struct {
+	Runner     RunnerKeyUser
+	Tasks      []protocol.TaskID
+	Updaters   []RunnerKeyUser
+	Unresolved []string
+}
+
 // FormatDialID is how a dial record id is shown and typed: 8 lower hex.
 func FormatDialID(id uint32) string { return fmt.Sprintf("%08x", id) }
 
@@ -238,6 +246,44 @@ func RunnerKickWith(ctx context.Context, c *Client, prefix string, force bool) (
 	}, nil
 }
 
+// RunnerUpdateWith asks the server to have the runner that can update the
+// machine of the runner prefix names run its update (runner update).
+func RunnerUpdateWith(ctx context.Context, c *Client, prefix string, force bool) (protocol.RunnerUpdateStatus, RunnerUpdateResult, error) {
+	r := protocol.RunnerUpdateRequest{}
+	if !r.SetPrefix([]byte(prefix)) {
+		return 0, RunnerUpdateResult{}, fmt.Errorf("runner update: id prefix too long")
+	}
+	r.SetForce(force)
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RunnerUpdate}}
+	req.SetRunnerUpdate(r)
+	resp, err := c.RoundTripTaskControl(ctx, req)
+	if err != nil {
+		return 0, RunnerUpdateResult{}, err
+	}
+	u := resp.RunnerUpdate()
+	if resp.Kind != protocol.TaskControlKind_RunnerUpdate || u == nil {
+		return 0, RunnerUpdateResult{}, fmt.Errorf("runner update: unexpected response kind=%v", resp.Kind)
+	}
+	if u.StreamId == 0 {
+		return u.Status, RunnerUpdateResult{}, nil
+	}
+	var body protocol.RunnerUpdateBody
+	if err := ReadResponseBody(ctx, c.Transport(), u.StreamId, &body); err != nil {
+		return u.Status, RunnerUpdateResult{}, fmt.Errorf("runner update: %w", err)
+	}
+	res := RunnerUpdateResult{
+		Runner: RunnerKeyUser{ID: body.Runner.Id, Hostname: string(body.Runner.Hostname)},
+		Tasks:  body.Tasks,
+	}
+	for _, x := range body.Updaters {
+		res.Updaters = append(res.Updaters, RunnerKeyUser{ID: x.Id, Hostname: string(x.Hostname)})
+	}
+	for _, s := range body.Unresolved {
+		res.Unresolved = append(res.Unresolved, string(s.Name))
+	}
+	return u.Status, res, nil
+}
+
 // Short-lived forms for the harness-cli binary: dial, ask, close.
 func RunnerDialAdd(ctx context.Context, server objproto.ConnectionID, candidates []string, keyPrefix, label, viaRecord string) (protocol.RunnerDialStatus, uint32, error) {
 	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
@@ -264,6 +310,15 @@ func RunnerDialRemove(ctx context.Context, server objproto.ConnectionID, id uint
 	}
 	defer c.Close()
 	return RunnerDialRemoveWith(ctx, c, id)
+}
+
+func RunnerUpdate(ctx context.Context, server objproto.ConnectionID, prefix string, force bool) (protocol.RunnerUpdateStatus, RunnerUpdateResult, error) {
+	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	if err != nil {
+		return 0, RunnerUpdateResult{}, fmt.Errorf("dial server: %w", err)
+	}
+	defer c.Close()
+	return RunnerUpdateWith(ctx, c, prefix, force)
 }
 
 func RunnerKick(ctx context.Context, server objproto.ConnectionID, prefix string, force bool) (protocol.RunnerKickStatus, RunnerKickResult, error) {
@@ -414,6 +469,45 @@ func dialIDList(ids []uint32) string {
 		parts[i] = FormatDialID(id)
 	}
 	return strings.Join(parts, " ")
+}
+
+// FormatRunnerUpdate renders `runner update`; ok is false for a refusal.
+func FormatRunnerUpdate(st protocol.RunnerUpdateStatus, res RunnerUpdateResult) (string, bool) {
+	who := shortRunner(res.Runner.ID) + " " + res.Runner.Hostname
+	users := func(us []RunnerKeyUser) string {
+		parts := make([]string, len(us))
+		for i, u := range us {
+			parts[i] = shortRunner(u.ID) + " " + u.Hostname
+		}
+		return strings.Join(parts, ", ")
+	}
+	switch st {
+	case protocol.RunnerUpdateStatus_Started:
+		return fmt.Sprintf("runner update %s: started on %s; ended %d task(s). How it ends arrives as notifications "+
+			"(the command's exit, then the runner coming back on its new build)", who, users(res.Updaters), len(res.Tasks)), true
+	case protocol.RunnerUpdateStatus_InUse:
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "refused: the machine of %s has %d live task(s) (pass --force to end them):\n", who, len(res.Tasks))
+		for _, t := range res.Tasks {
+			fmt.Fprintf(&sb, "  %s\n", hex.EncodeToString(t.Id[:]))
+		}
+		return strings.TrimSuffix(sb.String(), "\n"), false
+	case protocol.RunnerUpdateStatus_NoUpdater:
+		msg := fmt.Sprintf("runner update %s: no connected runner names its machine in the update entries of its roots file", who)
+		if len(res.Unresolved) > 0 {
+			msg += "; entries that name no enrolled key: " + strings.Join(res.Unresolved, ", ")
+		}
+		return msg, false
+	case protocol.RunnerUpdateStatus_AmbiguousUpdater:
+		return fmt.Sprintf("runner update %s: more than one runner can update its machine (%s); keep the entry in one roots file", who, users(res.Updaters)), false
+	case protocol.RunnerUpdateStatus_AlreadyRunning:
+		return fmt.Sprintf("runner update %s: an update of its machine is already running", who), false
+	case protocol.RunnerUpdateStatus_NotFound:
+		return "runner update: no registered runner has that id prefix (8-32 hex of the id= column)", false
+	case protocol.RunnerUpdateStatus_AmbiguousPrefix:
+		return "runner update: more than one runner has that id prefix; give more of it", false
+	}
+	return fmt.Sprintf("runner update: %v", st), false
 }
 
 // FormatRunnerKick renders `runner kick`; ok is false for a refusal.

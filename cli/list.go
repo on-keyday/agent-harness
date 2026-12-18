@@ -325,7 +325,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  update=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
@@ -336,6 +336,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
+			RunnerUpdaterStr(r),
 			BindingLabel(r.Bound),
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
@@ -605,7 +606,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  update=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
@@ -616,6 +617,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
+			RunnerUpdaterStr(r),
 			BindingLabel(r.Bound),
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
@@ -693,6 +695,10 @@ type runnerJSON struct {
 	// enrollment store.
 	Key      string `json:"key"`
 	KeyLabel string `json:"key_label"`
+	// UpdaterID and UpdaterHost name the connected runner that can update
+	// this runner's machine (runner update); "" when none. Always present.
+	UpdaterID   string `json:"updater_id"`
+	UpdaterHost string `json:"updater_host"`
 	// Link is how the runner is connected (dialed_in / dialed_out /
 	// dial_record / via); LinkRecord the dial record's 8-hex id and LinkVia
 	// the relay runner's identity, "" when the link has none.
@@ -705,6 +711,30 @@ type runnerJSON struct {
 	// BoundTasks is the binding of the key the runner authenticated with
 	// (bound enrollment, C2): full ids, [] when unbound.
 	BoundTasks []string `json:"bound_tasks"`
+}
+
+// RunnerUpdaterStr is what a runner row shows for who can update its
+// machine (runner update): that runner's hostname, or "none". Never empty:
+// no updater is a reading, not an absence.
+func RunnerUpdaterStr(r protocol.RunnerInfo) string {
+	if h := runnerUpdaterHost(r); h != "" {
+		return h
+	}
+	return "none"
+}
+
+func runnerUpdaterHost(r protocol.RunnerInfo) string {
+	if u := r.Updater(); u != nil {
+		return string(u.Hostname)
+	}
+	return ""
+}
+
+func runnerUpdaterID(r protocol.RunnerInfo) string {
+	if u := r.Updater(); u != nil {
+		return u.Id.Hex()
+	}
+	return ""
 }
 
 // RunnerKeyStr is what a runner row shows for the key it authenticated with:
@@ -1030,6 +1060,8 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			RootsFileError: runnerRootsFileError(r),
 			Key:            hex.EncodeToString(r.Key[:]),
 			KeyLabel:       string(r.KeyLabel),
+			UpdaterID:      runnerUpdaterID(r),
+			UpdaterHost:    runnerUpdaterHost(r),
 			Link:           r.Link.String(),
 			LinkRecord:     runnerLinkRecordJSON(r),
 			LinkVia:        RunnerLinkViaHex(r),

@@ -132,6 +132,24 @@ func DoRunnerKick(c *cli.Client, prefix string, force bool) tea.Cmd {
 	}
 }
 
+// DoRunnerUpdate is `runner update` from the command line.
+func DoRunnerUpdate(c *cli.Client, prefix string, force bool) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := runnerKeyCtx()
+		defer cancel()
+		st, res, err := cli.RunnerUpdateWith(ctx, c, prefix, force)
+		if err != nil {
+			return RunnerKeyResultMsg{Verb: "runner update", Err: err}
+		}
+		text, ok := cli.FormatRunnerUpdate(st, res)
+		return RunnerKeyResultMsg{Verb: "runner update", Text: text, OK: ok, Refresh: ok}
+	}
+}
+
+// runnerUpdateCmd is the command line's runner update, a variable so a test
+// sees what a typed line hands it.
+var runnerUpdateCmd = DoRunnerUpdate
+
 // appendRunnerKeyResult writes a RunnerKeyResultMsg to the command result
 // pane, one line per line of the rendered text.
 func (a *App) appendRunnerKeyResult(msg RunnerKeyResultMsg) {

@@ -864,6 +864,29 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "update the machine of one runner, named by 8-32 hex of its identity (the id= column):",
+    "inputSchema": {
+      "properties": {
+        "force": {
+          "default": false,
+          "type": "boolean"
+        },
+        "runner-id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner-id"
+      ],
+      "type": "object"
+    },
+    "name": "runner_update"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "readOnlyHint": true
     },

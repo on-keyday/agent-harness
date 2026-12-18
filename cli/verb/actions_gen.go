@@ -998,6 +998,14 @@ type RunnerUnenrollAction struct {
 	Prefix string
 }
 
+// RunnerUpdateAction is built by: runner update.
+type RunnerUpdateAction struct {
+	ActionMarker
+	// update it even though runners of its machine run tasks, which end as on any runner restart
+	Force    bool
+	RunnerID string
+}
+
 // SSHGatewayAction is built by: ssh-gateway, ssh-gateway start, ssh-gateway status, ssh-gateway stop.
 type SSHGatewayAction struct {
 	ActionMarker
@@ -2819,6 +2827,30 @@ func init() {
 		},
 		"runner kick\x00webui": func(b Bound) (Action, error) {
 			a := RunnerKickAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			return a, nil
+		},
+		"runner update\x00cli": func(b Bound) (Action, error) {
+			a := RunnerUpdateAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			return a, nil
+		},
+		"runner update\x00tui": func(b Bound) (Action, error) {
+			a := RunnerUpdateAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			return a, nil
+		},
+		"runner update\x00webui": func(b Bound) (Action, error) {
+			a := RunnerUpdateAction{}
 			a.Force = b.Bool("force")
 			if len(b.Args) > 0 {
 				a.RunnerID = b.Args[0]
@@ -7553,6 +7585,7 @@ const (
 	CmdRunnerDialLs           = "runner dial ls"
 	CmdRunnerDialRm           = "runner dial rm"
 	CmdRunnerKick             = "runner kick"
+	CmdRunnerUpdate           = "runner update"
 	CmdRunnerLog              = "runner log"
 	CmdSshGateway             = "ssh-gateway"
 	CmdSshGatewayStart        = "ssh-gateway start"
@@ -8533,6 +8566,27 @@ func ParseCmdRunnerKick(sf Surface, args []string, ctx map[string]string) (Runne
 		return zero, err
 	}
 	a := act.(RunnerKickAction)
+	return a, nil
+}
+
+func ParseCmdRunnerUpdate(sf Surface, args []string, ctx map[string]string) (RunnerUpdateAction, error) {
+	var zero RunnerUpdateAction
+	sp, ok := Lookup("runner", "update")
+	if !ok {
+		return zero, fmt.Errorf("runner update: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerUpdateAction)
 	return a, nil
 }
 
@@ -11729,6 +11783,8 @@ type CLIDispatch[R any] interface {
 	RunnerDialRm(RunnerDialRemoveAction) R
 	// runner kick
 	RunnerKick(RunnerKickAction) R
+	// runner update
+	RunnerUpdate(RunnerUpdateAction) R
 	// runner log
 	RunnerLog(RunnerLogAction) R
 	// ssh-gateway
@@ -12202,6 +12258,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerKick(a), true, nil
+	case CmdRunnerUpdate:
+		a, perr := ParseCmdRunnerUpdate(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerUpdate(a), true, nil
 	case CmdRunnerLog:
 		a, perr := ParseCmdRunnerLog(CLI, args, ctx)
 		if perr != nil {
@@ -13065,6 +13127,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerDialRm(a), true
 	case RunnerKickAction:
 		return h.RunnerKick(a), true
+	case RunnerUpdateAction:
+		return h.RunnerUpdate(a), true
 	case RunnerLogAction:
 		return h.RunnerLog(a), true
 	case SSHGatewayAction:
@@ -13587,6 +13651,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerKick:
 			a, perr := ParseCmdRunnerKick(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerUpdate:
+			a, perr := ParseCmdRunnerUpdate(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -14429,6 +14499,8 @@ type TUIDispatch[R any] interface {
 	RunnerDialRm(RunnerDialRemoveAction) R
 	// runner kick
 	RunnerKick(RunnerKickAction) R
+	// runner update
+	RunnerUpdate(RunnerUpdateAction) R
 	// runner log
 	RunnerLog(RunnerLogAction) R
 	// ssh-gateway start
@@ -14822,6 +14894,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerKick(a), true, nil
+	case CmdRunnerUpdate:
+		a, perr := ParseCmdRunnerUpdate(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerUpdate(a), true, nil
 	case CmdRunnerLog:
 		a, perr := ParseCmdRunnerLog(TUI, args, ctx)
 		if perr != nil {
@@ -15479,6 +15557,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerDialRm(a), true
 	case RunnerKickAction:
 		return h.RunnerKick(a), true
+	case RunnerUpdateAction:
+		return h.RunnerUpdate(a), true
 	case RunnerLogAction:
 		return h.RunnerLog(a), true
 	case SSHGatewayAction:
@@ -15918,6 +15998,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerKick:
 			a, perr := ParseCmdRunnerKick(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerUpdate:
+			a, perr := ParseCmdRunnerUpdate(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

@@ -785,6 +785,19 @@ func (h cliVerbs) RunnerKick(a verb.RunnerKickAction) error {
 	return nil
 }
 
+func (h cliVerbs) RunnerUpdate(a verb.RunnerUpdateAction) error {
+	st, res, err := cli.RunnerUpdate(h.ctx, h.cid(), a.RunnerID, a.Force)
+	if err != nil {
+		return err
+	}
+	out, ok := cli.FormatRunnerUpdate(st, res)
+	fmt.Fprintln(h.stdout(), out)
+	if !ok {
+		return exitCodeError{code: 1}
+	}
+	return nil
+}
+
 func (h cliVerbs) RunnerLog(a verb.RunnerLogAction) error {
 	snap, err := cli.HostLogRunner(h.ctx, h.cid(), a.RunnerID, cli.HostLogOpts{
 		HasOffset: a.HasOffset, Offset: a.Offset, MaxBytes: a.MaxBytes,
