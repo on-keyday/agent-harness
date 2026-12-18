@@ -78,8 +78,9 @@ Goals
 Non-goals
 - Automatic or scheduled updates (operator, 2026-12-19).
 - The server shipping binaries (issue 0fed5262 proposal [0]).
-- Draining a runner before the update (issue dc91affd). A runner with tasks is
-  refused unless `--force`, as kick does.
+- Draining a runner before the update (issue dc91affd). Tasks do not hold an
+  update back: the operator updates with tasks running, as `ra` does today
+  (operator, 2026-12-19). They are named before they end (§4 step 2, §7).
 - The sudo password of the ansible kind. That host's entry runs what can run
   without one, which is the operator's to arrange in the playbook.
 - Any rollback.
@@ -132,14 +133,19 @@ caller's enrollment reach, over the target. The server:
 1. finds the target as kick does (`not_found`, `ambiguous_prefix`);
 2. collects the live tasks of every connected runner with the target's key,
    and of runners relayed through any of them. With any and no `force`, it
-   answers `in_use` naming them;
+   answers `in_use` naming them. The CLI then needs `--force`, the same rule as
+   kick. The TUI and the WebUI ask once, in a confirmation that lists those
+   tasks, and that confirmation sends `force`: no refusal followed by a second
+   offer;
 3. finds the updater: the connected runner(s) with `runner_update` whose
    advertised list resolves to the target's key. None: `no_updater`. More than
    one: `ambiguous_updater`, naming them;
-4. refuses `already_running` while an update of the target's key it started
-   has not ended. Kept in memory per key. It ends at the first of: the
+4. refuses `already_running` while an earlier update of the same key holds the
+   double-press lock, so that two provisions of one guest never run at once.
+   The lock is kept in memory per key and is released at the first of: the
    updater's `update_ended`, the target key's return (below), the updater's
-   disconnect, 30 minutes. A server restart forgets it;
+   disconnect, 30 minutes. A server restart forgets it. The lock says nothing
+   about whether the update worked; that is the return below;
 5. sends the updater `RunnerRequest{Kind: run_update}` with the target string
    as the updater advertised it;
 6. answers `started`, naming the updater.
@@ -217,10 +223,10 @@ runners.
 
 | surface | verdict |
 |---|---|
-| CLI | `runner update <runner-id> [--force]`; the `in_use` answer offers `--force` as kick's does |
-| TUI runner table | a key beside `x` kick and `l` log, with the same confirm-and-force flow as kick |
+| CLI | `runner update <runner-id> [--force]`; with live tasks, `--force` is required and the `in_use` answer names them, as kick's does |
+| TUI runner table | a key beside `x` kick and `l` log; one confirmation that lists the tasks that will end, and sends `force` |
 | TUI command line | the same verb, one parser |
-| WebUI (new) runner card | `⟳ Update` beside `📜 Log` and `⏏ Kick`, with kick's confirm-and-force flow |
+| WebUI (new) runner card | `⟳ Update` beside `📜 Log` and `⏏ Kick`; one confirmation that lists the tasks that will end, and sends `force` |
 | WebUI command line | the same verb |
 | WebUI (old page) | n/a: frozen |
 | MCP | a write tool, as kick is |
@@ -263,7 +269,7 @@ runners.
 | 3 | The command lives in the existing roots file | operator, 2026-12-19 |
 | 4 | The accidental differences between kinds were removed first (7b46dec0) | operator, 2026-12-19 |
 | 5 | Gate and reach as kick: `runner_enroll` within the enrollment reach | author (the sibling action that ends a runner's tasks) |
-| 6 | `in_use` unless `--force`, counting relayed runners' tasks | author (kick's rule, D14 of its spec) |
+| 6 | Tasks do not hold an update back. The CLI needs `--force` with live tasks, as kick does; the TUI and the WebUI ask once, listing them | operator, 2026-12-19 (a zero-task rule does not match how the fleet is run; `--force` keeps the CLI's rule the same as kick's) |
 | 7 | `target` is `self`, a label, or a key prefix; ambiguity is refused | author (labels are not unique, ids change per process) |
 | 8 | argv only, no shell, absolute `argv[0]` | author |
 | 9 | The server keeps no command and does not send one | author (anti-goal 1) |
