@@ -55,6 +55,11 @@ const (
 	// newest session when Session is empty. Their text is capped at
 	// MessagesMaxBytes in all: past it Response.Truncated says so.
 	OpMessages Op = "messages"
+	// OpTiming sums where the time of session Session in Dir went
+	// (Response.Timing), the newest session when Session is empty: tool
+	// calls, waiting on the model, neither; per tool; and the Top longest
+	// calls with what they were given.
+	OpTiming Op = "timing"
 )
 
 // Store is one store the request may read: a kind a runner profile names,
@@ -79,6 +84,8 @@ type Request struct {
 	// client shows by default can change with no helper or runner change.
 	Last  int      `json:"last,omitempty"`
 	Roles []string `json:"roles,omitempty"`
+	// Top is OpTiming's: how many of the longest calls to list.
+	Top int `json:"top,omitempty"`
 }
 
 // Status is a Response's outcome.
@@ -154,7 +161,61 @@ type Response struct {
 	Messages  []Message `json:"messages,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
 	TotalSize int64     `json:"total_size,omitempty"`
+	// A timing answer, with Agent and Session.
+	Timing *Timing `json:"timing,omitempty"`
 }
+
+// Timing is a timing answer. Times are Unix nanoseconds of the store's
+// clock. Between FirstNs and LastNs every instant is counted once: ToolNs
+// while any call ran (call entry to result; calls side by side count once),
+// ModelNs from the entry the model answered (a user turn or a tool result)
+// to the model's last entry of that answer, GapNs the rest. Unsupported: the
+// helper does not read this agent's store for times, and nothing else is set.
+type Timing struct {
+	Unsupported bool         `json:"unsupported,omitempty"`
+	FirstNs     int64        `json:"first_ns"`
+	LastNs      int64        `json:"last_ns"`
+	ReadNs      int64        `json:"read_ns"`
+	ToolNs      int64        `json:"tool_ns"`
+	ModelNs     int64        `json:"model_ns"`
+	GapNs       int64        `json:"gap_ns"`
+	Calls       int          `json:"calls"`
+	OpenCalls   int          `json:"open_calls"`
+	Tools       []TimingTool `json:"tools,omitempty"`
+	// ToolsOmitted counts the tools past TimingMaxTools, the shortest.
+	ToolsOmitted int          `json:"tools_omitted,omitempty"`
+	Top          []TimingCall `json:"top,omitempty"`
+}
+
+// TimingTool is one tool's calls: Name is the tool, and for a shell tool the
+// command's first word after it ("Bash git"). TotalNs sums each call's own
+// span, so it can add up to more than ToolNs.
+type TimingTool struct {
+	Name    string `json:"name"`
+	Count   int    `json:"count"`
+	TotalNs int64  `json:"total_ns"`
+}
+
+// TimingCall is one call: Args is a shell command's text, else the call's
+// arguments as JSON, cut to TimingArgsMaxBytes; ArgsSize is its size before
+// the cut. Open: no result in the session; DurationNs runs to the next user
+// turn, else to LastNs.
+type TimingCall struct {
+	Name       string `json:"name"`
+	StartNs    int64  `json:"start_ns"`
+	DurationNs int64  `json:"duration_ns"`
+	Open       bool   `json:"open,omitempty"`
+	Args       string `json:"args"`
+	ArgsSize   int    `json:"args_size"`
+}
+
+// The bounds of a timing answer: rows per tool, the longest calls a request
+// may ask for, and the bytes of one call's Args.
+const (
+	TimingMaxTools     = 64
+	TimingMaxTop       = 100
+	TimingArgsMaxBytes = 512
+)
 
 // MaxLine bounds one JSON line in either direction. A sessions answer is the
 // long one; at about 200 bytes a row this is some 300 000 sessions.

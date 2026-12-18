@@ -84,6 +84,8 @@ type RunnerEntry struct {
 	// (RunnerHello.features, version 3). One without it answers that op with
 	// a header a client cannot tell from a cut stream, so it is never sent one.
 	TranscriptMessages bool
+	// TranscriptTiming: the same for TranscriptOp.timing.
+	TranscriptTiming bool
 	// OneshotSessions: the runner honours OpenExec's oneshot bit (A3, A-D29).
 	// A --oneshot task is never placed on one without it: it would ignore the
 	// bit and start the interactive argv.

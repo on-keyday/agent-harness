@@ -70,8 +70,67 @@ func transcriptFail(op protocol.TranscriptOp, st protocol.TranscriptStatus, msg 
 		res.SetGet(protocol.TranscriptGetBody{})
 	case protocol.TranscriptOp_Messages:
 		res.SetMessages(protocol.TranscriptMessagesBody{})
+	case protocol.TranscriptOp_Timing:
+		res.SetTiming(protocol.TranscriptTimingBody{})
 	}
 	return res
+}
+
+// transcriptTimingBody is a helper's timing answer as the wire carries it.
+// The helper bounds every list (transcriptproto's Timing* constants); a
+// longer one is a helper this runner does not match, not something to cut.
+func transcriptTimingBody(resp transcriptproto.Response) (protocol.TranscriptTimingBody, error) {
+	var b protocol.TranscriptTimingBody
+	b.SetAgent([]byte(resp.Agent))
+	b.SetSession([]byte(resp.Session))
+	t := resp.Timing
+	if t == nil {
+		return b, fmt.Errorf("the transcript helper answered a timing request without its timing")
+	}
+	if t.Unsupported {
+		b.Support = protocol.TranscriptTimingSupport_AgentUnsupported
+		b.ReadNs = uint64(max(t.ReadNs, 0))
+		b.SetTools(nil)
+		b.SetTop(nil)
+		return b, nil
+	}
+	if len(t.Tools) > transcriptproto.TimingMaxTools || len(t.Top) > transcriptproto.TimingMaxTop {
+		return b, fmt.Errorf("the transcript helper answered %d tools and %d calls, past this runner's bounds (%d, %d)",
+			len(t.Tools), len(t.Top), transcriptproto.TimingMaxTools, transcriptproto.TimingMaxTop)
+	}
+	ns := func(v int64) uint64 { return uint64(max(v, 0)) }
+	b.Support = protocol.TranscriptTimingSupport_Measured
+	b.FirstNs, b.LastNs, b.ReadNs = ns(t.FirstNs), ns(t.LastNs), ns(t.ReadNs)
+	b.ToolNs, b.ModelNs, b.GapNs = ns(t.ToolNs), ns(t.ModelNs), ns(t.GapNs)
+	b.Calls, b.OpenCalls = uint32(t.Calls), uint32(t.OpenCalls)
+	b.ToolsOmitted = uint32(t.ToolsOmitted)
+	tools := make([]protocol.TranscriptTimingTool, 0, len(t.Tools))
+	for _, x := range t.Tools {
+		var row protocol.TranscriptTimingTool
+		if !row.SetName([]byte(x.Name)) {
+			return b, fmt.Errorf("the transcript helper answered a tool name of %d bytes, past the wire's bound", len(x.Name))
+		}
+		row.Count = uint32(x.Count)
+		row.TotalNs = ns(x.TotalNs)
+		tools = append(tools, row)
+	}
+	b.SetTools(tools)
+	top := make([]protocol.TranscriptTimingCall, 0, len(t.Top))
+	for _, c := range t.Top {
+		var row protocol.TranscriptTimingCall
+		if !row.SetName([]byte(c.Name)) {
+			return b, fmt.Errorf("the transcript helper answered a tool name of %d bytes, past the wire's bound", len(c.Name))
+		}
+		row.StartNs, row.DurationNs = ns(c.StartNs), ns(c.DurationNs)
+		row.SetOpen(c.Open)
+		row.ArgsSize = uint32(c.ArgsSize)
+		if !row.SetArgs([]byte(c.Args)) {
+			return b, fmt.Errorf("the transcript helper answered a call's arguments of %d bytes, past the wire's bound", len(c.Args))
+		}
+		top = append(top, row)
+	}
+	b.SetTop(top)
+	return b, nil
 }
 
 // transcriptMessagesBody is a helper's messages answer as the wire carries it.
@@ -112,6 +171,7 @@ var helperOps = map[protocol.TranscriptOp]transcriptproto.Op{
 	protocol.TranscriptOp_Files:    transcriptproto.OpFiles,
 	protocol.TranscriptOp_Get:      transcriptproto.OpGet,
 	protocol.TranscriptOp_Messages: transcriptproto.OpMessages,
+	protocol.TranscriptOp_Timing:   transcriptproto.OpTiming,
 }
 
 // transcriptRoles pairs each wire role with the helper's name for it, in the
@@ -178,8 +238,8 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 	if len(stores) == 0 {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, noTranscriptStoreMsg), nil
 	}
-	// A messages request without a session reads the newest one.
-	if op != protocol.TranscriptOp_Sessions && op != protocol.TranscriptOp_Messages && session == "" {
+	// A messages or timing request without a session reads the newest one.
+	if op != protocol.TranscriptOp_Sessions && op != protocol.TranscriptOp_Messages && op != protocol.TranscriptOp_Timing && session == "" {
 		return transcriptFail(op, protocol.TranscriptStatus_NoSuchSession, "no session named"), nil
 	}
 	hop, ok := helperOps[op]
@@ -201,6 +261,9 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 			}
 		}
 	}
+	if p := req.Timing(); p != nil {
+		hreq.Top = int(p.Top)
+	}
 	resp, body, err := askTranscriptHelper(ctx, helper, s.transcriptEnv, hreq)
 	if err != nil {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, err.Error()), nil
@@ -211,6 +274,10 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 	if hop == transcriptproto.OpMessages && resp.Status == transcriptproto.StatusBadRequest && resp.Message == `unknown op "messages"` {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError,
 			"the transcript helper "+helper+" predates `transcript get --last` (rebuild it: `make build`; the runner needs no restart)"), nil
+	}
+	if hop == transcriptproto.OpTiming && resp.Status == transcriptproto.StatusBadRequest && resp.Message == `unknown op "timing"` {
+		return transcriptFail(op, protocol.TranscriptStatus_StoreError,
+			"the transcript helper "+helper+" predates `transcript time` (rebuild it: `make build`; the runner needs no restart)"), nil
 	}
 	st, ok := helperStatuses[resp.Status]
 	if !ok {
@@ -258,6 +325,17 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 			return transcriptFail(op, protocol.TranscriptStatus_InternalError, err.Error()), nil
 		}
 		res.SetMessages(b)
+	case protocol.TranscriptOp_Timing:
+		// A failure carries no timing: its arm stays the empty one
+		// transcriptFail set, as every other op's does.
+		if st != protocol.TranscriptStatus_Ok {
+			break
+		}
+		b, err := transcriptTimingBody(resp)
+		if err != nil {
+			return transcriptFail(op, protocol.TranscriptStatus_InternalError, err.Error()), nil
+		}
+		res.SetTiming(b)
 	}
 	return res, body
 }

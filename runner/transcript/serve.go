@@ -88,7 +88,7 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 	switch req.Op {
 	case transcriptproto.OpKinds:
 		return transcriptproto.Response{Status: transcriptproto.StatusOK, Kinds: slices.Clone(Kinds)}, nil
-	case transcriptproto.OpSessions, transcriptproto.OpFiles, transcriptproto.OpGet, transcriptproto.OpMessages:
+	case transcriptproto.OpSessions, transcriptproto.OpFiles, transcriptproto.OpGet, transcriptproto.OpMessages, transcriptproto.OpTiming:
 	default:
 		return fail(transcriptproto.StatusBadRequest, fmt.Sprintf("unknown op %q", req.Op)), nil
 	}
@@ -117,10 +117,13 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 	switch {
 	case req.Op == transcriptproto.OpSessions:
 		return listSessions(stores, failures, dir), nil
-	case req.Op == transcriptproto.OpMessages && session == "":
+	case (req.Op == transcriptproto.OpMessages || req.Op == transcriptproto.OpTiming) && session == "":
 		newest, owner, resp := newestSession(stores, failures, dir)
 		if owner == nil {
 			return resp, nil
+		}
+		if req.Op == transcriptproto.OpTiming {
+			return timingAnswer(owner, dir, newest, req), nil
 		}
 		return messagesAnswer(owner, dir, newest, req), nil
 	}
@@ -135,8 +138,11 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 		}
 		return fail(transcriptproto.StatusNoSuchSession, msg), nil
 	}
-	if req.Op == transcriptproto.OpMessages {
+	switch req.Op {
+	case transcriptproto.OpMessages:
 		return messagesAnswer(owner, dir, session, req), nil
+	case transcriptproto.OpTiming:
+		return timingAnswer(owner, dir, session, req), nil
 	}
 	if req.Op == transcriptproto.OpFiles {
 		rows := make([]transcriptproto.File, 0, len(files))

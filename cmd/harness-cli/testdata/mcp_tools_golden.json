@@ -3217,6 +3217,38 @@
   },
   {
     "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "where a session's time went, summed on the task's runner from the time the agent's store keeps on each entry (transcript_read); no session = the session last written in the task's directory",
+    "inputSchema": {
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        },
+        "session": {
+          "type": "string"
+        },
+        "task-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "top": {
+          "default": 10,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "task-id"
+      ],
+      "type": "object"
+    },
+    "name": "transcript_time"
+  },
+  {
+    "annotations": {
       "destructiveHint": true,
       "readOnlyHint": false
     },

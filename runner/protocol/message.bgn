@@ -213,7 +213,9 @@ format RunnerHello:
 format RunnerFeatures:
     # TranscriptOp.messages (issue b3f4bca4).
     transcript_messages :u1
-    reserved :u7
+    # TranscriptOp.timing (issue 8e590833).
+    transcript_timing :u1
+    reserved :u6
 
 # RunnerBuild is which commit a runner PROCESS was built from, as
 # buildinfo.Read() reports it (the same reader as WhoAmIResponse's
@@ -1081,6 +1083,10 @@ enum TaskControlKind:
     # Both need issue_edit and the issue within its act reach, as issue_rm.
     issue_archive           # appended: move a closed issue out of the live list into the archive
     issue_unarchive         # appended: move an archived issue back, closed
+    # Where a session's time went -- tool calls, waiting on the model, neither
+    # -- summed by the runner's transcript helper (issue 8e590833); as
+    # transcript_get, transcript_read on the task.
+    transcript_timing       # appended: on a stream, like transcript_messages
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -3703,6 +3709,7 @@ format TaskControlRequest:
         TaskControlKind.transcript_list          => transcript_list          :TranscriptListRequest
         TaskControlKind.transcript_get           => transcript_get           :TranscriptGetRequest
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptMessagesRequest
+        TaskControlKind.transcript_timing        => transcript_timing        :TranscriptTimingRequest
         TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
@@ -3946,6 +3953,7 @@ format TaskControlResponse:
         TaskControlKind.transcript_list          => transcript_list          :TranscriptResponse
         TaskControlKind.transcript_get           => transcript_get           :TranscriptResponse
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptResponse
+        TaskControlKind.transcript_timing        => transcript_timing        :TranscriptResponse
         TaskControlKind.issue_archive            => issue_archive            :IssueResponse
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
@@ -6697,6 +6705,19 @@ format TranscriptMessagesRequest:
     session :[session_len]u8
     params :TranscriptMessagesParams
 
+# TranscriptTimingRequest: where the time of a session went (the session
+# last written in the task's directory when session is empty), summed on the
+# runner from the times the agent's store keeps for each entry
+# (docs/superpowers/specs/2026-12-19-transcript-timing-design.md).
+format TranscriptTimingRequest:
+    task_id :TaskID
+    session_len :u16
+    session :[session_len]u8
+    params :TranscriptTimingParams
+
+format TranscriptTimingParams:
+    top :u16              # how many of the longest calls to list; 0 = none
+
 format TranscriptMessagesParams:
     last :u16             # 0 is taken as 1
     roles :TranscriptRoles
@@ -6745,6 +6766,7 @@ enum TranscriptOp:
     files
     get
     messages              # sent only to a runner whose hello says it answers it (RunnerFeatures)
+    timing                # the same (RunnerFeatures.transcript_timing)
 
 # Server -> runner. include_shared: the caller also holds exec_run on the
 # task, so sessions recorded in a shared directory (the repo itself) may be
@@ -6770,6 +6792,9 @@ format RunnerTranscriptRequest:
     # sent that op, so it never meets these bytes.
     if op == TranscriptOp.messages:
         messages :TranscriptMessagesParams
+    # The same for op timing.
+    if op == TranscriptOp.timing:
+        timing :TranscriptTimingParams
 
 # One session: the agent whose store holds it, the agent's id for it, when it
 # was created and last written (unix ns), the bytes of all its files, and
@@ -6840,6 +6865,71 @@ format TranscriptMessagesBody:
     count :u32
     messages :[count]TranscriptMessage
 
+# Whether the helper measured the session. agent_unsupported: the helper does
+# not read this agent's store for times (its format is unchecked, or it keeps
+# no time per tool call and result); the body names the agent and the session
+# and every count is 0.
+enum TranscriptTimingSupport:
+    :u8
+    measured
+    agent_unsupported
+
+# The answer to op timing. Times are unix ns of the runner host's clock, as
+# the agent's store wrote them; read_ns is when the helper read the session.
+# Between first_ns and last_ns every instant is assigned once, in this order:
+# tool_ns while any tool call was running (from its call entry to its result;
+# calls running side by side count once), model_ns from the conversation
+# entry the model answered (a user turn or a tool result) to the model's last
+# entry of that answer, gap_ns the rest (waiting for a human, between runs).
+# calls counts tool calls with an id; open_calls those with no result in the
+# session, each counted as running up to the next user turn (a cut-off call:
+# an interrupt, or a run that ended and was resumed), else up to last_ns.
+format TranscriptTimingBody:
+    agent_len :u8
+    agent :[agent_len]u8
+    session_len :u16
+    session :[session_len]u8
+    support :TranscriptTimingSupport
+    first_ns :u64
+    last_ns :u64
+    read_ns :u64
+    tool_ns :u64
+    model_ns :u64
+    gap_ns :u64
+    calls :u32
+    open_calls :u32
+    # Per tool, the longest total first; at most 64 rows, tools_omitted the
+    # rest. A shell tool's calls are split by the command's first word.
+    tools_len :u8
+    tools :[tools_len]TranscriptTimingTool
+    tools_omitted :u32
+    # The longest calls, longest first: at most the request's top.
+    top_len :u16
+    top :[top_len]TranscriptTimingCall
+
+# One tool's calls. total_ns sums each call's own span, so calls that ran side
+# by side are each counted: the column can add up to more than tool_ns.
+format TranscriptTimingTool:
+    name_len :u16
+    name :[name_len]u8
+    count :u32
+    total_ns :u64
+
+# One call. args is what the call was given -- a shell command's text, else
+# its arguments as JSON -- cut to the helper's cap; args_size is its size
+# before the cut. open: no result in the session; duration_ns runs to the next
+# user turn, else to last_ns.
+format TranscriptTimingCall:
+    name_len :u16
+    name :[name_len]u8
+    start_ns :u64
+    duration_ns :u64
+    open :u1
+    reserved :u7
+    args_size :u32
+    args_len :u16
+    args :[args_len]u8
+
 # What follows a get's header: exactly size bytes, the file as it was when
 # opened, or a tar of the session. A reader that sees the stream end sooner
 # was cut and must not report the file as complete.
@@ -6859,6 +6949,7 @@ format TranscriptResult:
         TranscriptOp.files    => files    :TranscriptFilesBody
         TranscriptOp.get      => get      :TranscriptGetBody
         TranscriptOp.messages => messages :TranscriptMessagesBody
+        TranscriptOp.timing   => timing   :TranscriptTimingBody
 
 # ---------------------------------------------------------------------------
 # Out-of-band exec: run one argv in a task's worktree as its own process.

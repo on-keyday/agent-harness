@@ -18,6 +18,33 @@ import { harness } from "./bridge.js";
 import { latestLoad } from "../kernel/classic.js";
 
 const lastMessageLatest = latestLoad();
+const timingLatest = latestLoad();
+
+// TimingRow: 情報's 時間 row (issue 8e590833) — where the newest session's
+// time went, as `transcript time` prints it: tool / model / gap, per tool,
+// the longest calls with what they were given. Summed on the task's runner
+// when the row is shown and when 更新 is pressed, never on a timer.
+function TimingRow({ taskId }) {
+  const [t, setT] = useState(null);
+  const [error, setError] = useState("");
+  const load = async () => {
+    const tok = timingLatest.begin();
+    setError("");
+    try {
+      const r = await harness.transcriptTiming(taskId);
+      if (timingLatest.current(tok)) setT(r);
+    } catch (e) {
+      if (timingLatest.current(tok)) { setT(null); setError(e.message); }
+    }
+  };
+  useEffect(() => { setT(null); load(); }, [taskId]);
+  return html`
+    <dt key="tmk" class="tasks-info-key" title="transcript time">時間</dt>
+    <dd key="tmv" class=${`tasks-info-val${error ? " tasks-err" : ""}`}>
+      <div class="tasks-last-message-head">${t ? t.header : ""} <${RefreshButton} onRefresh=${load} /></div>
+      <pre class="tasks-timing">${error || (!t ? "読み込み中…" : t.text)}</pre>
+    </dd>`;
+}
 
 // LastMessageRow: 情報's "last message" row (issue b3f4bca4) — the agent's
 // last text, in full and in the prompt's shape (no height cap, nothing to
@@ -121,6 +148,7 @@ function Info({ t }) {
       ${rows.map((r, i) => html`<dt key=${`k${i}`} class="tasks-info-key" title=${r.help || null}>${r.label}</dt>
         <dd key=${`v${i}`} class=${`tasks-info-val${r.tone ? ` tasks-${r.tone === "danger" ? "err" : "warn"}` : ""}`} title=${r.help || null}>${r.value}</dd>`)}
       <${LastMessageRow} taskId=${t.id} />
+      <${TimingRow} taskId=${t.id} />
     </dl>` : null}
   </section>`;
 }

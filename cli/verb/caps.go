@@ -217,7 +217,7 @@ func CapDescription(c protocol.Capability) string {
 		return "delete PTY records (record rm), switch recording off (record off), or shorten a record's retention, " +
 			"for tasks in the bit's scope; an override with exclude_self keeps a task from doing it to its own record. NOT prune"
 	case protocol.Capability_TranscriptRead:
-		return "list and read the agents' transcripts of a task's working directory (transcript ls / get), " +
+		return "list and read the agents' transcripts of a task's working directory (transcript ls / get / time), " +
 			"for tasks in the bit's scope; a session recorded in a shared directory (the repo itself) also needs exec_run. " +
 			"NOT exec_view: a transcript holds what never reached a screen — files the agent read, subagents, past runs"
 	case protocol.Capability_ScheduleEdit:

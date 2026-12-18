@@ -187,6 +187,8 @@ func transcriptFailResult(op protocol.TranscriptOp, st protocol.TranscriptStatus
 		res.SetGet(protocol.TranscriptGetBody{})
 	case protocol.TranscriptOp_Messages:
 		res.SetMessages(protocol.TranscriptMessagesBody{})
+	case protocol.TranscriptOp_Timing:
+		res.SetTiming(protocol.TranscriptTimingBody{})
 	default:
 		res.SetSessions(protocol.TranscriptSessionsBody{})
 	}

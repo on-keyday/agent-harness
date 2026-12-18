@@ -142,3 +142,38 @@ func TestDetailShowsTheLastMessageUnderThePrompt(t *testing.T) {
 		t.Fatalf("the error is not shown:\n%s", m.(*App).detail.body)
 	}
 }
+
+// The d popup shows where the task's time went after the last message, read
+// when the popup opens (no client here, so it says so), and only for the
+// task it shows.
+func TestDetailShowsTheTimingAfterTheLastMessage(t *testing.T) {
+	a := bgTaskApp(t, protocol.TaskStatus_Detached, protocol.RunMode_Background)
+	a.focus = focusTasks
+	id := a.tasks.SelectedID()
+	if _, ok := a.onDetail(keyRune('d')); !ok || !a.detail.IsOpen() {
+		t.Fatal("d did not open the detail popup")
+	}
+	if !strings.Contains(a.detail.body, "time spent:    (not connected)") {
+		t.Fatalf("no timing line on open:\n%s", a.detail.body)
+	}
+	at := time.Date(2026, 12, 19, 1, 0, 5, 0, time.Local)
+	m, _ := a.Update(LastMessageMsg{TaskID: id, Message: cli.LastMessage{Text: "DONE", Session: "s1", At: at}})
+	m, _ = m.(*App).Update(TimingMsg{TaskID: id, Timing: cli.TimingText{Text: "session claude s1\n  tool 34.0s", At: at}})
+	a = m.(*App)
+	body := a.detail.body
+	want := "time spent (fetched 01:00:05, transcript time):\nsession claude s1\n  tool 34.0s"
+	if !strings.Contains(body, want) {
+		t.Fatalf("popup lacks %q:\n%s", want, body)
+	}
+	if strings.Index(body, "time spent (") < strings.Index(body, "last message (") || strings.Index(body, "time spent (") > strings.Index(body, "records:") {
+		t.Fatalf("the timing is not between the last message and the records:\n%s", body)
+	}
+	m, _ = a.Update(TimingMsg{TaskID: "other", Timing: cli.TimingText{Text: "WRONG", At: at}})
+	if strings.Contains(m.(*App).detail.body, "WRONG") {
+		t.Fatal("another task's timing was shown")
+	}
+	m, _ = a.Update(TimingMsg{TaskID: id, Err: errors.New("transcript time: runner_unsupported")})
+	if !strings.Contains(m.(*App).detail.body, "time spent:    (transcript time: runner_unsupported)") {
+		t.Fatalf("the error is not shown:\n%s", m.(*App).detail.body)
+	}
+}

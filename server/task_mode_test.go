@@ -141,7 +141,7 @@ func TestRequestsCarryMode(t *testing.T) {
 	if g2 := runnerGitRequest(&protocol.GitQueryRequest{}, "/r", 1, nil); g2.ModePresent() {
 		t.Fatal("git query request claims a mode the task has none of")
 	}
-	tr := runnerTranscriptRequest(protocol.TaskID{}, protocol.TranscriptOp_Get, nil, nil, nil, "/r", false, 1, m)
+	tr := runnerTranscriptRequest(protocol.TaskID{}, protocol.TranscriptOp_Get, nil, nil, transcriptParams{}, "/r", false, 1, m)
 	if !tr.ModePresent() || !tr.NoWorktree() {
 		t.Fatal("transcript request lost the mode")
 	}

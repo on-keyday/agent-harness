@@ -1439,6 +1439,11 @@ func (h cliVerbs) TranscriptLs(a verb.TranscriptLsAction) error {
 	return cli.TranscriptLs(h.ctx, h.cid(), a.TaskID, a.Session, h.stdout())
 }
 
+// TranscriptTime prints where a session's time went (issue 8e590833).
+func (h cliVerbs) TranscriptTime(a verb.TranscriptTimeAction) error {
+	return cli.TranscriptTime(h.ctx, h.cid(), a.TaskID, a.Session, a.Top, a.JSON, h.stdout())
+}
+
 // TranscriptGet writes to stdout, or to -o through cli.TranscriptToFile. With
 // --last, or no session, it prints the conversation's last entries instead.
 func (h cliVerbs) TranscriptGet(a verb.TranscriptGetAction) error {

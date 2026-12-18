@@ -11,9 +11,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/runner/transcript"
+	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 )
 
 // transcriptHelperSelf, set in a child's environment, makes this test binary
@@ -216,5 +218,87 @@ func TestTranscriptRolesMatchTheHelper(t *testing.T) {
 				t.Fatalf("setting %s's bit reads as %s: %v", r.name, o.name, o.in(&bits))
 			}
 		}
+	}
+}
+
+// timingReq is a timing request for the fixture's task.
+func (f *transcriptFixture) timingReq(session string, top uint16) *protocol.RunnerTranscriptRequest {
+	r := f.req(protocol.TranscriptOp_Timing, session, "", false)
+	r.SetTiming(protocol.TranscriptTimingParams{Top: top})
+	return r
+}
+
+// A timing request goes through the helper and comes back as the wire's
+// timing body: the newest session when none is named, the calls the helper
+// measured with what they were given, and the top the caller asked for.
+func TestTranscriptTimingThroughTheHelper(t *testing.T) {
+	f := newTranscriptFixture(t)
+	f.claudeSession(t, f.worktree(), "s1",
+		`{"type":"user","timestamp":"2026-11-14T00:00:00Z","message":{"role":"user","content":"hi"}}`+"\n"+
+			`{"type":"assistant","timestamp":"2026-11-14T00:00:02Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"u1","name":"Bash","input":{"command":"git fetch"}}]}}`+"\n"+
+			`{"type":"user","timestamp":"2026-11-14T00:00:09Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"u1","content":"ok"}]}}`+"\n"+
+			`{"type":"assistant","timestamp":"2026-11-14T00:00:10Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}`+"\n")
+	res, rest := f.answer(t, f.timingReq("", 5))
+	b := res.Timing()
+	if res.Status != protocol.TranscriptStatus_Ok || b == nil || len(rest) != 0 {
+		t.Fatalf("status %v %q, %d bytes after", res.Status, res.Message, len(rest))
+	}
+	sec := uint64(time.Second)
+	if string(b.Session) != "s1" || string(b.Agent) != "claude" || b.Support != protocol.TranscriptTimingSupport_Measured ||
+		b.ToolNs != 7*sec || b.ModelNs != 3*sec || b.GapNs != 0 || b.LastNs-b.FirstNs != 10*sec || b.Calls != 1 || b.ReadNs == 0 {
+		t.Fatalf("body %+v", b)
+	}
+	if len(b.Tools) != 1 || string(b.Tools[0].Name) != "Bash git" || b.Tools[0].TotalNs != 7*sec ||
+		len(b.Top) != 1 || string(b.Top[0].Args) != "git fetch" || b.Top[0].DurationNs != 7*sec || b.Top[0].Open() {
+		t.Fatalf("rows %+v / %+v", b.Tools, b.Top)
+	}
+	// It encodes, and decodes back the same (the stream carries it).
+	enc, err := res.Append(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back protocol.TranscriptResult
+	if err := back.DecodeExact(enc); err != nil || back.Timing() == nil || back.Timing().ToolNs != 7*sec {
+		t.Fatalf("decoded %+v, %v", back, err)
+	}
+	if res, _ := f.answer(t, f.timingReq("s1", 0)); res.Timing() == nil || len(res.Timing().Top) != 0 || res.Timing().Calls != 1 {
+		t.Fatalf("top 0: %+v", res)
+	}
+	// An unknown session is the helper's no_such_session, with the empty
+	// timing arm, not an internal error (found live on a dummy harness).
+	res, _ = f.answer(t, f.timingReq("no-such", 1))
+	if res.Status != protocol.TranscriptStatus_NoSuchSession || res.Timing() == nil {
+		t.Fatalf("unknown session: %v %q", res.Status, res.Message)
+	}
+}
+
+// A helper built before the timing op answers it bad_request; the runner
+// says the helper needs rebuilding, and no runner restart.
+func TestTranscriptTimingFromAnOldHelper(t *testing.T) {
+	f := newTranscriptFixture(t)
+	f.s.TranscriptHelper = fakeHelper(t, `echo '{"v":1,"status":"bad_request","message":"unknown op \"timing\""}'`+"\n")
+	res, _ := f.answer(t, f.timingReq("", 1))
+	if res.Status != protocol.TranscriptStatus_StoreError || !strings.Contains(string(res.Message), "predates `transcript time`") || res.Timing() == nil {
+		t.Fatalf("status %v %q", res.Status, res.Message)
+	}
+}
+
+// The runner refuses a helper answer past the wire's bounds rather than
+// cutting it, and passes an unmeasured agent through as such.
+func TestTranscriptTimingBodyBounds(t *testing.T) {
+	big := &transcriptproto.Timing{Tools: make([]transcriptproto.TimingTool, transcriptproto.TimingMaxTools+1)}
+	if _, err := transcriptTimingBody(transcriptproto.Response{Timing: big}); err == nil {
+		t.Fatal("65 tool rows passed")
+	}
+	if _, err := transcriptTimingBody(transcriptproto.Response{}); err == nil {
+		t.Fatal("a timing answer without its timing passed")
+	}
+	b, err := transcriptTimingBody(transcriptproto.Response{Agent: "kiro", Session: "k", Timing: &transcriptproto.Timing{Unsupported: true, ReadNs: 5}})
+	if err != nil || b.Support != protocol.TranscriptTimingSupport_AgentUnsupported || string(b.Agent) != "kiro" || b.ReadNs != 5 {
+		t.Fatalf("%+v %v", b, err)
+	}
+	ok, err := transcriptTimingBody(transcriptproto.Response{Timing: &transcriptproto.Timing{Top: []transcriptproto.TimingCall{{Name: "x", Args: "a"}}}})
+	if err != nil || len(ok.Top) != 1 {
+		t.Fatalf("one call: %+v %v", ok, err)
 	}
 }

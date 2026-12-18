@@ -723,6 +723,10 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 			f := hello.Features()
 			return f != nil && f.TranscriptMessages()
 		}(),
+		TranscriptTiming: func() bool {
+			f := hello.Features()
+			return f != nil && f.TranscriptTiming()
+		}(),
 		OneshotSessions:  hello.OneshotSessions(),
 		HostLogs:         hello.HostLogs(),
 		IsolatedState:    hello.IsolatedState(),

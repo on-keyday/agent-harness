@@ -90,7 +90,7 @@ func (f *transcriptFixture) sentTranscriptRequests(t *testing.T) []protocol.Runn
 }
 
 func TestTranscriptKindsRequireTranscriptRead(t *testing.T) {
-	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptList, protocol.TaskControlKind_TranscriptGet, protocol.TaskControlKind_TranscriptMessages} {
+	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptList, protocol.TaskControlKind_TranscriptGet, protocol.TaskControlKind_TranscriptMessages, protocol.TaskControlKind_TranscriptTiming} {
 		if got, ok := authority.CentralCap(k); !ok || got != protocol.Capability_TranscriptRead {
 			t.Fatalf("%v requires %v (gated %v), want transcript_read", k, got, ok)
 		}
@@ -173,19 +173,90 @@ func TestRunnerEntryRecordsTranscriptsFromHello(t *testing.T) {
 // Every field the server relays reaches the runner.
 func TestRunnerTranscriptRequestCopiesEveryField(t *testing.T) {
 	tid := protocol.TaskID{Id: [16]byte{1, 2, 3}}
-	r := runnerTranscriptRequest(tid, protocol.TranscriptOp_Get, []byte("sess"), []byte("file"), nil, "/repo", true, 77, nil)
+	r := runnerTranscriptRequest(tid, protocol.TranscriptOp_Get, []byte("sess"), []byte("file"), transcriptParams{}, "/repo", true, 77, nil)
 	if r.TaskId != tid || r.Op != protocol.TranscriptOp_Get || string(r.Session) != "sess" || string(r.File) != "file" ||
-		string(r.RepoPath) != "/repo" || !r.IncludeShared() || r.StreamId != 77 || r.Messages() != nil {
+		string(r.RepoPath) != "/repo" || !r.IncludeShared() || r.StreamId != 77 || r.Messages() != nil || r.Timing() != nil {
 		t.Fatalf("relayed %+v", r)
 	}
 	var p protocol.TranscriptMessagesParams
 	p.Last = 7
 	p.Roles.SetAssistant(true)
 	p.Roles.SetToolUse(true)
-	m := runnerTranscriptRequest(tid, protocol.TranscriptOp_Messages, nil, nil, &p, "/repo", false, 78, nil)
+	m := runnerTranscriptRequest(tid, protocol.TranscriptOp_Messages, nil, nil, transcriptParams{messages: &p}, "/repo", false, 78, nil)
 	if got := m.Messages(); m.Op != protocol.TranscriptOp_Messages || got == nil || got.Last != 7 ||
 		!got.Roles.Assistant() || !got.Roles.ToolUse() || got.Roles.User() || got.Roles.Thinking() {
 		t.Fatalf("messages relayed %+v", m)
+	}
+	tp := protocol.TranscriptTimingParams{Top: 13}
+	tm := runnerTranscriptRequest(tid, protocol.TranscriptOp_Timing, []byte("s"), nil, transcriptParams{timing: &tp}, "/repo", false, 79, nil)
+	if got := tm.Timing(); tm.Op != protocol.TranscriptOp_Timing || got == nil || got.Top != 13 || tm.Messages() != nil || string(tm.Session) != "s" {
+		t.Fatalf("timing relayed %+v", tm)
+	}
+	// It survives the encoding the runner decodes.
+	enc, err := tm.Append(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back protocol.RunnerTranscriptRequest
+	if err := back.DecodeExact(enc); err != nil || back.Timing() == nil || back.Timing().Top != 13 {
+		t.Fatalf("decoded %+v, %v", back, err)
+	}
+}
+
+// The registry learns from the hello whether a runner answers timing, apart
+// from messages.
+func TestRunnerEntryRecordsTranscriptTimingFromHello(t *testing.T) {
+	hello := protocol.RunnerHello{Version: 3}
+	hello.SetTranscripts(true)
+	var f protocol.RunnerFeatures
+	f.SetTranscriptMessages(true)
+	hello.SetFeatures(f)
+	if e := runnerEntryFromHello(tcid("R"), hello, 1, time.Now()); e.TranscriptTiming || !e.TranscriptMessages {
+		t.Fatalf("messages alone: %+v", e)
+	}
+	f.SetTranscriptTiming(true)
+	hello.SetFeatures(f)
+	if e := runnerEntryFromHello(tcid("R"), hello, 1, time.Now()); !e.TranscriptTiming {
+		t.Fatal("RunnerEntry.TranscriptTiming not set from the hello")
+	}
+}
+
+// A runner that answers messages but not timing (built before it) is never
+// sent a timing request, and the caller is told the runner predates it; a
+// newer runner is sent the caller's top and session.
+func TestTranscriptTimingOnlyToARunnerThatSaysSo(t *testing.T) {
+	ask := func(f *transcriptFixture) protocol.TranscriptStatus {
+		var body protocol.TranscriptTimingRequest
+		body.TaskId = hexToTaskID(t, f.taskHex)
+		body.SetSession([]byte("sess-1"))
+		body.Params.Top = 4
+		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_TranscriptTiming, RequestId: 7}}
+		req.SetTranscriptTiming(body)
+		conn := f.operator(t)
+		f.runner.nextStreamID, conn.nextStreamID = 100, 200
+		f.h.Handle(conn, encodeTaskControlRequest(t, req))
+		r := lastTaskControlResponse(t, conn)
+		m := r.TranscriptTiming()
+		if m == nil {
+			t.Fatalf("response kind %v, want transcript_timing", r.Kind)
+		}
+		return m.Status
+	}
+	old := newTranscriptServerFixture(t, true, func(e *RunnerEntry) { e.TranscriptMessages = true })
+	if st := ask(old); st != protocol.TranscriptStatus_RunnerUnsupported {
+		t.Fatalf("a runner without the feature: %v, want runner_unsupported", st)
+	}
+	if n := len(old.sentTranscriptRequests(t)); n != 0 {
+		t.Fatalf("%d requests reached it", n)
+	}
+	f := newTranscriptServerFixture(t, true, func(e *RunnerEntry) { e.TranscriptTiming = true })
+	if st := ask(f); st != protocol.TranscriptStatus_Ok {
+		t.Fatalf("a runner with it: %v", st)
+	}
+	sent := f.sentTranscriptRequests(t)
+	if len(sent) != 1 || sent[0].Op != protocol.TranscriptOp_Timing || sent[0].Timing() == nil ||
+		sent[0].Timing().Top != 4 || string(sent[0].Session) != "sess-1" {
+		t.Fatalf("sent %+v", sent)
 	}
 }
 

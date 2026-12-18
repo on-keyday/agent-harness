@@ -1272,6 +1272,19 @@ func (h tuiVerbs) TranscriptLs(v verb.TranscriptLsAction) tea.Cmd {
 	})
 }
 
+// TranscriptTime prints where a session's time went into the results pane
+// (issue 8e590833); its text is the CLI's, control characters dropped.
+func (h tuiVerbs) TranscriptTime(v verb.TranscriptTimeAction) tea.Cmd {
+	full, errStr := h.a.resolveTaskIDPrefix(v.TaskID)
+	if errStr != "" {
+		h.a.cmdresult.Append(ErrorStyle.Render(errStr))
+		return nil
+	}
+	return h.recordCmd("transcript time", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.TranscriptTimeWith(ctx, c, full, v.Session, v.Top, false, out)
+	})
+}
+
 // TranscriptGet needs -o here: a transcript's bytes (or a tar) written into
 // the results pane would draw into the TUI itself. -o is written through
 // cli.TranscriptToFile, as on the CLI. The last entries (--last, or no

@@ -562,6 +562,24 @@ func DoTranscriptLastMessage(c *cli.Client, taskID string) tea.Cmd {
 	}
 }
 
+// DoTranscriptTiming reads where a task's newest session spent its time,
+// for the detail popup (issue 8e590833).
+func DoTranscriptTiming(c *cli.Client, taskID string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		t, err := cli.TranscriptTimingText(ctx, c, taskID)
+		return TimingMsg{TaskID: taskID, Timing: t, Err: err}
+	}
+}
+
+// TimingMsg carries a task's timing to the detail popup.
+type TimingMsg struct {
+	TaskID string
+	Timing cli.TimingText
+	Err    error
+}
+
 // LastMessageMsg carries a task's last assistant text to the detail popup.
 type LastMessageMsg struct {
 	TaskID  string

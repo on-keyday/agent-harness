@@ -13,9 +13,10 @@
 //   restore         復元 (the ids come from restorable)
 //   prune           🧹 整理: forget the finished tasks picked in the list
 //   transcriptLastMessage  情報's "last message" row: the agent's last text (issue b3f4bca4)
+//   transcriptTiming       情報's 時間 row: where the newest session's time went (issue 8e590833)
 import { bridgeFor } from "../kernel/bridge.js";
 
 export const harness = bridgeFor("tasks", [
   "orderTasks", "reachOf", "capsAuditOrder", "cancel", "progressClear", "sessionMode",
-  "restorable", "restore", "prune", "transcriptLastMessage",
+  "restorable", "restore", "prune", "transcriptLastMessage", "transcriptTiming",
 ]);

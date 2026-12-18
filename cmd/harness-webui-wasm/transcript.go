@@ -116,3 +116,18 @@ func harnessTranscriptLastMessage(this js.Value, args []js.Value) any {
 		}, nil
 	})
 }
+
+// harnessTranscriptTiming(taskId) → Promise<{text, header}>: where the task's
+// newest session spent its time, for the task detail's 時間 row (issue
+// 8e590833) — the lines `transcript time` prints. Asked when the row is shown
+// and when it is refreshed, never on a timer; header carries the fetch time.
+func harnessTranscriptTiming(this js.Value, args []js.Value) any {
+	task := argString(args, 0)
+	return recordPromise("transcript time", func(c *cli.Client) (any, error) {
+		t, err := cli.TranscriptTimingText(rootCtx, c, task)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"text": t.Text, "header": t.TimingHeader()}, nil
+	})
+}

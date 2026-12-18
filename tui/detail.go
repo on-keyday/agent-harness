@@ -60,6 +60,9 @@ type DetailPopup struct {
 	// the prompt's shape (issue b3f4bca4). It is read when the popup opens
 	// and again on s, never polled; its header says when it was fetched.
 	lastMessageBlock string
+	// timingBlock is where the newest session's time went (issue
+	// 8e590833), after the last message: read with it, never polled.
+	timingBlock string
 	// wrap soft-wraps the body to the viewport width (OpenWrapped). Bodies
 	// whose lines are long by nature (a schedule's history entries carry
 	// seven times and a message) would otherwise run off the edge, taking
@@ -132,6 +135,7 @@ func (d *DetailPopup) Open(title, body string) {
 	d.body = body
 	d.base, d.recordsFor, d.records = body, "", nil
 	d.recordsBlock, d.transcriptsBlock, d.transcriptsFor, d.lastMessageBlock = "", "", "", ""
+	d.timingBlock = ""
 	d.vp.SetContent(body)
 	d.vp.GotoTop()
 }
@@ -221,9 +225,35 @@ func formatLastMessageBlock(m cli.LastMessage, err error) string {
 	return s
 }
 
+// WatchTiming shows block as the timing section until the answer arrives
+// (SetTiming).
+func (d *DetailPopup) WatchTiming(block string) {
+	d.timingBlock = block
+	d.render()
+}
+
+// SetTiming shows where a task's time went when the popup still shows
+// taskID.
+func (d *DetailPopup) SetTiming(taskID string, t cli.TimingText, err error) {
+	if !d.open || d.transcriptsFor != taskID {
+		return
+	}
+	d.timingBlock = formatTimingBlock(t, err)
+	d.render()
+}
+
+// formatTimingBlock is the popup's timing section: a label line, then the
+// lines `transcript time` prints, in full.
+func formatTimingBlock(t cli.TimingText, err error) string {
+	if err != nil {
+		return "\ntime spent:    (" + cli.TerminalSafe(err.Error()) + ")"
+	}
+	return "\n" + t.TimingHeader() + ":\n" + t.Text
+}
+
 func (d *DetailPopup) render() {
 	body := strings.TrimRight(d.base, "\n")
-	for _, b := range []string{d.lastMessageBlock, d.recordsBlock, d.transcriptsBlock} {
+	for _, b := range []string{d.lastMessageBlock, d.timingBlock, d.recordsBlock, d.transcriptsBlock} {
 		if b != "" {
 			body += "\n" + b
 		}
@@ -323,7 +353,7 @@ func (d *DetailPopup) View() string {
 	header := HeaderStyle.Render(d.title)
 	hint := "Esc: close"
 	if d.transcriptsFor != "" {
-		hint = modalKeys.DetailTranscripts + ": transcripts + last message · " + hint
+		hint = modalKeys.DetailTranscripts + ": transcripts + last message + time · " + hint
 	}
 	if len(d.records) > 0 {
 		hint = modalKeys.DetailRecordKeep + ": keep · " + hint

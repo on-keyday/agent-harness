@@ -1276,6 +1276,7 @@ candidates are on more than one host answers `runner_ambiguous`. It needs
 harness-cli transcript get "$TASK_ID"                     # the newest session's last entry, as text
 harness-cli transcript get --last 10 "$TASK_ID"           # its last 10 entries
 harness-cli transcript get --last 5 --roles assistant "$TASK_ID" <SESSION>   # one session, its last 5 replies
+harness-cli transcript time "$TASK_ID"                    # where its newest session's time went: tool / model / gap, per tool, the longest calls
 harness-cli transcript ls  "$TASK_ID"                     # agent, session, created/updated, size
 harness-cli transcript ls  "$TASK_ID" <SESSION>           # the files that session is made of
 harness-cli transcript get "$TASK_ID" <SESSION> <FILE> > f.jsonl   # one file, as stored
@@ -1290,6 +1291,12 @@ harness-cli transcript get -o s.tar "$TASK_ID" <SESSION>           # the whole s
   `assistant` entry is the last text written before them. One answer's text is
   capped at 1 MiB, newest first; a cut says so with the full size. A runner
   built before this answers `runner_unsupported`.
+- `time` sums where a session's time went from the time on each entry: tool
+  (a call running, call to result), model (from what it answered to its last
+  entry), gap (neither), then per tool — a shell tool by its command's first
+  word — and the `--top N` longest calls with their command. A worker that
+  looks stuck while `working` is usually one long call: this names it.
+  Measured for claude, codex and pi; for another agent it says so.
 - `ls` lists the sessions **every** agent recorded in the task's working
   directory, so a worker resumed under another agent lists both. To find one
   run's session, read the `created` times against when the run started.

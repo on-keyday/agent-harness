@@ -9,7 +9,8 @@ import (
 	"github.com/on-keyday/agent-harness/server/gate"
 )
 
-// handleTranscript answers transcript_list and transcript_get (pillar B,
+// handleTranscript answers transcript_list, transcript_get,
+// transcript_messages and transcript_timing (pillar B,
 // docs/superpowers/specs/2026-11-14-pillar-b-transcripts-design.md).
 //
 // The bit (transcript_read) is enforced centrally via authority.CentralCap; the TARGET
@@ -25,7 +26,7 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 		taskID        protocol.TaskID
 		op            protocol.TranscriptOp
 		session, file []byte
-		params        *protocol.TranscriptMessagesParams
+		params        transcriptParams
 	)
 	switch req.Header.Kind {
 	case protocol.TaskControlKind_TranscriptList:
@@ -51,7 +52,14 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 			slog.Error("TaskHandler: TranscriptMessages variant is nil")
 			return
 		}
-		taskID, session, op, params = r.TaskId, r.Session, protocol.TranscriptOp_Messages, &r.Params
+		taskID, session, op, params.messages = r.TaskId, r.Session, protocol.TranscriptOp_Messages, &r.Params
+	case protocol.TaskControlKind_TranscriptTiming:
+		r := req.TranscriptTiming()
+		if r == nil {
+			slog.Error("TaskHandler: TranscriptTiming variant is nil")
+			return
+		}
+		taskID, session, op, params.timing = r.TaskId, r.Session, protocol.TranscriptOp_Timing, &r.Params
 	default:
 		return
 	}
@@ -78,6 +86,8 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 		resp.SetTranscriptList(out)
 	case protocol.TaskControlKind_TranscriptMessages:
 		resp.SetTranscriptMessages(out)
+	case protocol.TaskControlKind_TranscriptTiming:
+		resp.SetTranscriptTiming(out)
 	default:
 		resp.SetTranscriptGet(out)
 	}
@@ -90,7 +100,7 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 //
 // sees: the caller holds runner_view, so a merged row may carry its runner's
 // identity (withholdAsked does the same for the response).
-func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params *protocol.TranscriptMessagesParams, includeShared, sees bool) protocol.TranscriptResponse {
+func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, includeShared, sees bool) protocol.TranscriptResponse {
 	fail := func(s protocol.TranscriptStatus) protocol.TranscriptResponse {
 		return protocol.TranscriptResponse{Status: s}
 	}
@@ -113,12 +123,13 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	// A runner from before pillar B would drop the connection over an
 	// unknown request type: never send it one.
 	//
-	// A runner from before TranscriptOp.messages answers it with a header a
-	// client cannot tell from a cut stream: it is asked only by one that says
-	// it answers it, and runner_unsupported names the skew otherwise.
+	// A runner from before TranscriptOp.messages (or .timing) answers it
+	// with a header a client cannot tell from a cut stream: it is asked only
+	// by one that says it answers it, and runner_unsupported names the skew
+	// otherwise.
 	var asked []RunnerEntry
 	for _, r := range runners {
-		if r.Transcripts && (op != protocol.TranscriptOp_Messages || r.TranscriptMessages) {
+		if r.Transcripts && runnerAnswersTranscriptOp(r, op) {
 			asked = append(asked, r)
 		}
 	}
@@ -159,9 +170,28 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	return okResp
 }
 
+// runnerAnswersTranscriptOp: r's hello says it answers op. Every runner with
+// transcripts answers sessions, files and get.
+func runnerAnswersTranscriptOp(r RunnerEntry, op protocol.TranscriptOp) bool {
+	switch op {
+	case protocol.TranscriptOp_Messages:
+		return r.TranscriptMessages
+	case protocol.TranscriptOp_Timing:
+		return r.TranscriptTiming
+	}
+	return true
+}
+
+// transcriptParams are the op's own parameters, at most one set: messages'
+// for op messages, timing's for op timing.
+type transcriptParams struct {
+	messages *protocol.TranscriptMessagesParams
+	timing   *protocol.TranscriptTimingParams
+}
+
 // runnerTranscriptRequest builds the runner's request: one relay site for a
 // struct that may grow, so a test asserts every field reaches it.
-func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params *protocol.TranscriptMessagesParams, repoPath string, includeShared bool, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
+func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, repoPath string, includeShared bool, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
 	r := protocol.RunnerTranscriptRequest{TaskId: taskID, StreamId: streamID, Op: op}
 	r.SetIncludeShared(includeShared)
 	present, noWorktree, _ := modeBits(mode)
@@ -170,8 +200,11 @@ func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, s
 	r.SetRepoPath([]byte(repoPath))
 	r.SetSession(session)
 	r.SetFile(file)
-	if params != nil {
-		r.SetMessages(*params)
+	if params.messages != nil {
+		r.SetMessages(*params.messages)
+	}
+	if params.timing != nil {
+		r.SetTiming(*params.timing)
 	}
 	return r
 }

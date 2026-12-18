@@ -3830,6 +3830,45 @@ var Verbs = []VerbSpec{
 			"transcript get -o session.tar aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
 		},
 	},
+	// Not typable on the WebUI's command line, as transcript get: the WebUI
+	// has no transcript verb, and the task detail's 時間 row is where it
+	// reads this (issue 8e590833).
+	{
+		Path: []string{"transcript", "time"}, CmdlineSurfaces: CLI | TUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptTiming},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/detail.go:formatTimingBlock"},
+			{Surface: WebUI, At: "webui/static/next/tasks/detail.js:TimingRow"},
+		},
+		Notes: []string{
+			"where a session's time went, summed on the task's runner from the time the agent's store keeps on each entry (transcript_read); no session = the session last written in the task's directory",
+			"its span split three ways, each instant counted once: tool (any call running, from the call to its result; calls side by side count once), model (from the entry the model answered -- a user turn or a tool result -- to its last entry of that answer), gap (neither: waiting for a human, between runs)",
+			"then per tool the calls and their summed spans (a shell tool split by the command's first word: Bash git, Bash make), and the --top longest calls with what each was given (a shell command's text; cut at 512 bytes)",
+			"measured for claude, codex and pi; for another agent the answer names it and says it is not measured",
+		},
+		Action: "TranscriptTimeAction",
+		Args: []Arg{
+			{Name: "task-id", Type: ArgTaskID, Field: "TaskID"},
+			{Name: "session", Type: ArgString, Optional: true, Field: "Session"},
+		},
+		Flags: []Flag{
+			{Name: "top", Type: FlagUint, Default: uint(10), Field: "Top", FieldType: "uint16", Help: "how many of the longest calls to list (at most 100; 0 lists none)"},
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "print the answer as JSON: every number exact, times as unix ns",
+				CmdlineSurfaces: CLI,
+				SurfaceReason:   "the TUI renders into a results pane, not a pipe, so there is nothing for JSON to be read by"},
+		},
+		Validate: func(b Bound) error {
+			if n := uintOf(b.Flags["top"]); n > 100 {
+				return fmt.Errorf("transcript time: --top is at most 100, got %d", n)
+			}
+			return nil
+		},
+		Examples: []string{
+			"transcript time aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"transcript time --top 30 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+			"transcript time --json aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+	},
 	// --- schedules (pillar S, docs/superpowers/specs/2026-11-15-pillar-s-schedules-design.md) ---
 	//
 	// The run and authority flags are the spawn rows (spawnFlags with

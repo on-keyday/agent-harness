@@ -341,6 +341,20 @@ bin/harness-cli transcript get --last 5 --roles assistant,thinking <task-id> <se
 # a helper older than it, store_error naming `make build`. The TUI `d` popup and
 # the WebUI task detail's 情報 show the last assistant text as "last message",
 # read when shown and on s / 更新, never polled.
+bin/harness-cli transcript time <task-id>            # where the newest session's time went
+bin/harness-cli transcript time --top 30 <task-id> <session>   # one session, its 30 longest calls
+# The session's span split three ways, each instant counted once: tool (any
+# call running, from its call entry to its result; calls side by side count
+# once), model (from the entry the model answered -- a user turn or a tool
+# result -- to its last entry of that answer), gap (neither: waiting for a
+# human, between runs). Then per tool (a shell tool by the command's first
+# word: Bash git, Bash make) and the longest calls with what each was given
+# (a shell command's text, cut at 512 bytes); a call with no result is marked
+# and counted to the session's last entry. Summed on the runner by its
+# transcript helper -- only the sums travel. --json prints every number exact.
+# Measured for claude, codex and pi; another agent's answer says it is not.
+# The TUI `d` popup and the WebUI task detail's 情報 (時間) show the same text,
+# read when shown and on s / 更新.
 bin/harness-cli transcript ls <task-id>              # agent, session, created/updated, size
 bin/harness-cli transcript ls <task-id> <session>    # the files that session is made of
 bin/harness-cli transcript get <task-id> <session> <file> > s.jsonl   # one file, as stored

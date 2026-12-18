@@ -34,6 +34,10 @@ type Message struct {
 	Name string // tool name for tool_use / tool_result; "" when the store has none
 	Text string
 	Time time.Time // zero when the store keeps none for the entry
+	// ID pairs a call with its result: on tool_use the call's own id, on
+	// tool_result the id of the call it answers. "" where the reader does not
+	// pair them (only the stores timing.go measures do).
+	ID string
 }
 
 // messageRing keeps the last n messages whose role keep admits.
@@ -211,9 +215,9 @@ func claudeMessages(r io.Reader, emit func(Message)) error {
 			case "thinking":
 				emit(Message{Role: RoleThinking, Text: b.Thinking, Time: at})
 			case "tool_use":
-				emit(Message{Role: RoleToolUse, Name: b.Name, Text: jsonText(b.Input), Time: at})
+				emit(Message{Role: RoleToolUse, Name: b.Name, Text: jsonText(b.Input), Time: at, ID: b.ID})
 			case "tool_result":
-				emit(Message{Role: RoleToolResult, Text: textParts(b.Content), Time: at})
+				emit(Message{Role: RoleToolResult, Text: textParts(b.Content), Time: at, ID: b.UseID})
 			}
 		}
 	})
@@ -266,14 +270,14 @@ func codexMessages(r io.Reader, emit func(Message)) error {
 			if len(in) == 0 {
 				in = p.Input
 			}
-			emit(Message{Role: RoleToolUse, Name: p.Name, Text: jsonText(in), Time: at})
+			emit(Message{Role: RoleToolUse, Name: p.Name, Text: jsonText(in), Time: at, ID: p.CallID})
 		case "local_shell_call":
 			names[p.CallID] = "shell"
-			emit(Message{Role: RoleToolUse, Name: "shell", Text: jsonText(p.Action), Time: at})
+			emit(Message{Role: RoleToolUse, Name: "shell", Text: jsonText(p.Action), Time: at, ID: p.CallID})
 		case "web_search_call":
 			emit(Message{Role: RoleToolUse, Name: "web_search", Text: jsonText(p.Action), Time: at})
 		case "function_call_output", "custom_tool_call_output", "local_shell_call_output":
-			emit(Message{Role: RoleToolResult, Name: names[p.CallID], Text: codexOutput(p.Output), Time: at})
+			emit(Message{Role: RoleToolResult, Name: names[p.CallID], Text: codexOutput(p.Output), Time: at, ID: p.CallID})
 		}
 	})
 }
@@ -307,9 +311,10 @@ func piMessages(r io.Reader, emit func(Message)) error {
 			return
 		}
 		var m struct {
-			Role     string          `json:"role"`
-			Content  json.RawMessage `json:"content"`
-			ToolName string          `json:"toolName"`
+			Role       string          `json:"role"`
+			Content    json.RawMessage `json:"content"`
+			ToolName   string          `json:"toolName"`
+			ToolCallID string          `json:"toolCallId"`
 		}
 		if json.Unmarshal(o["message"], &m) != nil {
 			return
@@ -319,12 +324,13 @@ func piMessages(r io.Reader, emit func(Message)) error {
 		case "user":
 			emit(Message{Role: RoleUser, Text: textParts(m.Content), Time: at})
 		case "toolResult":
-			emit(Message{Role: RoleToolResult, Name: m.ToolName, Text: textParts(m.Content), Time: at})
+			emit(Message{Role: RoleToolResult, Name: m.ToolName, Text: textParts(m.Content), Time: at, ID: m.ToolCallID})
 		case "assistant":
 			var blocks []struct {
 				Type      string          `json:"type"`
 				Text      string          `json:"text"`
 				Thinking  string          `json:"thinking"`
+				ID        string          `json:"id"`
 				Name      string          `json:"name"`
 				Arguments json.RawMessage `json:"arguments"`
 			}
@@ -339,7 +345,7 @@ func piMessages(r io.Reader, emit func(Message)) error {
 				case "thinking":
 					emit(Message{Role: RoleThinking, Text: b.Thinking, Time: at})
 				case "toolCall":
-					emit(Message{Role: RoleToolUse, Name: b.Name, Text: jsonText(b.Arguments), Time: at})
+					emit(Message{Role: RoleToolUse, Name: b.Name, Text: jsonText(b.Arguments), Time: at, ID: b.ID})
 				}
 			}
 		}
