@@ -4,16 +4,18 @@ package runner
 
 import (
 	"os"
-	"os/exec"
 	"syscall"
+
+	"github.com/on-keyday/agent-harness/runner/hostcmd"
 )
 
 // spawnUpdateDefault runs the update as a transient user unit when a user
 // manager answers (outside the runner's cgroup: a restart of the runner's own
 // unit kills its cgroup), else in a session of its own.
 func spawnUpdateDefault(argv []string, logPath, unit string) (func() (int, error), error) {
-	if exec.Command("systemctl", "--user", "show-environment").Run() == nil {
-		cmd := exec.Command(systemdRunArgv(argv, logPath, unit)[0], systemdRunArgv(argv, logPath, unit)[1:]...)
+	if hostcmd.Command("systemctl", "--user", "show-environment").Run() == nil {
+		sr := systemdRunArgv(argv, logPath, unit)
+		cmd := hostcmd.Command(sr[0], sr[1:]...)
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
@@ -25,8 +27,11 @@ func spawnUpdateDefault(argv []string, logPath, unit string) (func() (int, error
 // spawnUpdateSession runs argv in a new session, its output appended to
 // logPath, so it outlives the process that started it.
 func spawnUpdateSession(argv []string, logPath, _ string) (func() (int, error), error) {
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd := hostcmd.Command(argv[0], argv[1:]...)
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Setsid = true
 	if logPath != "" {
 		f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 		if err != nil {

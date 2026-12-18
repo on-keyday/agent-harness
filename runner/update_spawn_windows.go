@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"github.com/on-keyday/agent-harness/runner/hostcmd"
 )
 
 const (
@@ -22,8 +24,11 @@ func spawnUpdateDefault(argv []string, logPath, unit string) (func() (int, error
 // the runner (build_and_restart_all.py --stop-first stops it).
 func spawnUpdateSession(argv []string, logPath, _ string) (func() (int, error), error) {
 	start := func(flags uint32) (*exec.Cmd, error) {
-		cmd := exec.Command(argv[0], argv[1:]...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
+		cmd := hostcmd.Command(argv[0], argv[1:]...) // CREATE_NO_WINDOW, as every runner spawn
+		if cmd.SysProcAttr == nil {
+			cmd.SysProcAttr = &syscall.SysProcAttr{}
+		}
+		cmd.SysProcAttr.CreationFlags |= flags
 		if logPath != "" {
 			f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 			if err != nil {
