@@ -35,6 +35,10 @@ enum RunnerMessageType:
                                    # hello registered
     host_stats                     # appended: a reading of the runner's machine,
                                    # every HostStatsInterval (runner/hoststats.go)
+    update_targets                 # appended: the targets this runner's roots file
+                                   # can update (runner update); only toward a server
+                                   # whose hello answer set reads_update_targets
+    update_ended                   # appended: an update this runner started ended
 
 enum RunnerRequestType:
     :u8
@@ -72,6 +76,9 @@ enum RunnerRequestType:
     host_log              # read the runner's process log (pillar C).
                           # Sent only to a runner whose RunnerHello sets
                           # host_logs: an older one would be dropped as above.
+    run_update            # run the command your roots file names for this
+                          # target (runner update). Sent only to a runner whose
+                          # RunnerFeatures set runner_update.
 
 # AllowedRoot is a single repository root path the runner is willing to accept tasks for.
 format AllowedRoot:
@@ -215,7 +222,10 @@ format RunnerFeatures:
     transcript_messages :u1
     # TranscriptOp.timing (issue 8e590833).
     transcript_timing :u1
-    reserved :u6
+    # RunnerRequestType.run_update, and update_targets / update_ended
+    # (runner update).
+    runner_update :u1
+    reserved :u5
 
 # RunnerBuild is which commit a runner PROCESS was built from, as
 # buildinfo.Read() reports it (the same reader as WhoAmIResponse's
@@ -606,7 +616,10 @@ format RunnerHelloResponse:
     # 1 = this server reads hold_tasks_ack_streamed and a RunnerConfig with
     # roots_streamed; a runner streams neither before it has seen this (B6).
     reads_streamed_bodies :u1
-    reserved2 :u5
+    # 1 = this server reads RunnerMessageType.update_targets and update_ended; a
+    # runner sends neither before it has seen this (runner update).
+    reads_update_targets :u1
+    reserved2 :u4
     if accepted_bitmap_present == 1:
         accepted_bitmap_len :u16
         accepted_bitmap :[accepted_bitmap_len]u8
@@ -646,6 +659,8 @@ format RunnerMessage:
         RunnerMessageType.runner_config => runner_config :RunnerConfig
         RunnerMessageType.hold_tasks_ack_streamed => hold_tasks_ack_streamed :HoldTasksAckStreamed
         RunnerMessageType.host_stats => host_stats :HostStats
+        RunnerMessageType.update_targets => update_targets :UpdateTargets
+        RunnerMessageType.update_ended => update_ended :UpdateEnded
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -750,11 +765,51 @@ format RunnerRequest:
         RunnerRequestType.leave => leave :LeaveRequest
         RunnerRequestType.transcript => transcript :RunnerTranscriptRequest
         RunnerRequestType.host_log => host_log :RunnerHostLogRequest
+        RunnerRequestType.run_update => run_update :RunUpdateRequest
 
 # Server -> runner, RunnerRequestType.leave: `runner kick` asked this runner to
 # go. It ends its tasks and the process exits 0. by names who kicked it, as the
 # enrollment store records who enrolled a key: "operator" or "task:<32 hex>".
 format LeaveRequest:
+    by_len :u8
+    by :[by_len]u8   # at most 64 bytes
+
+# runner update (docs/superpowers/specs/2026-12-19-runner-update-design.md).
+# A target as a roots file's `update` entry names it: "self", an enrolled key's
+# label, or a key's hex prefix. At most 64 bytes.
+format UpdateTargetName:
+    name_len :u8
+    name :[name_len]u8
+
+# Runner -> server, RunnerMessageType.update_targets: every target this
+# runner's roots file can update, in the file's order; at most 8. Sent after a
+# hello answer with reads_update_targets and after every reread, replacing the
+# last list. No command travels: the runner keeps its argv.
+format UpdateTargets:
+    targets_len :u8
+    targets :[targets_len]UpdateTargetName
+
+enum UpdateOutcome:
+    :u8
+    exited         = "exited"           # the command ran and exited; exit_code is its
+    not_configured = "not_configured"   # the roots file names no such target now
+    spawn_failed   = "spawn_failed"     # the command could not be started
+
+# Runner -> server, RunnerMessageType.update_ended: an update this runner
+# started (RunUpdateRequest) ended while the runner lived. log_path is the file
+# on the runner's machine the command's output went to ("" when none).
+format UpdateEnded:
+    target :UpdateTargetName
+    outcome :UpdateOutcome
+    exit_code :i32
+    log_path_len :u16
+    log_path :[log_path_len]u8
+
+# Server -> runner, RunnerRequestType.run_update: run the command your roots
+# file names for target, as it advertised the string. by names who asked, as
+# LeaveRequest.by does.
+format RunUpdateRequest:
+    target :UpdateTargetName
     by_len :u8
     by :[by_len]u8   # at most 64 bytes
 
@@ -1087,6 +1142,10 @@ enum TaskControlKind:
     # -- summed by the runner's transcript helper (issue 8e590833); as
     # transcript_get, transcript_read on the task.
     transcript_timing       # appended: on a stream, like transcript_messages
+    # Run the update the roots file of the runner that can update this runner's
+    # machine names (docs/superpowers/specs/2026-12-19-runner-update-design.md).
+    # Gated on runner_enroll, as runner_kick.
+    runner_update           # appended: RunnerUpdateBody on a stream
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -1437,7 +1496,10 @@ format RunnerInfo:
     # 1 = host_stats follows build: the latest HostStats this runner sent on
     # this connection. 0 = none yet, or a runner that predates host_stats.
     host_stats_present :u1
-    reserved :u3
+    # 1 = updater follows: the runner that can update this runner's machine
+    # (runner update). 0 = none connected.
+    updater_present :u1
+    reserved :u2
     # named agent profiles this runner can launch a session under (mirrors
     # RunnerHello.agent_profiles). Echoed by the server.
     agent_profiles_len :u8
@@ -1475,6 +1537,8 @@ format RunnerInfo:
         # A client reads a reading older than 90 s as stale
         # (cli.HostStatsStaleAfter).
         host_stats_age_ms :u64
+    if updater_present == 1:
+        updater :RunnerKeyUser
 
 enum RunnerLink:
     :u8
@@ -3710,6 +3774,7 @@ format TaskControlRequest:
         TaskControlKind.transcript_get           => transcript_get           :TranscriptGetRequest
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptMessagesRequest
         TaskControlKind.transcript_timing        => transcript_timing        :TranscriptTimingRequest
+        TaskControlKind.runner_update            => runner_update            :RunnerUpdateRequest
         TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
@@ -3954,6 +4019,7 @@ format TaskControlResponse:
         TaskControlKind.transcript_get           => transcript_get           :TranscriptResponse
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptResponse
         TaskControlKind.transcript_timing        => transcript_timing        :TranscriptResponse
+        TaskControlKind.runner_update            => runner_update            :RunnerUpdateResponse
         TaskControlKind.issue_archive            => issue_archive            :IssueResponse
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
@@ -4183,6 +4249,38 @@ format RunnerKickBody:
     tasks :[tasks_len]TaskID        # in_use: the live tasks in the way; else the tasks the kick ended
     removed_dials_len :u8
     removed_dials :[removed_dials_len]u32
+
+enum RunnerUpdateStatus:
+    :u8
+    started           = "started"            # the updater was asked; the outcome comes as notifications
+    not_found         = "not_found"
+    ambiguous_prefix  = "ambiguous_prefix"
+    in_use            = "in_use"             # runners of the target's key have live tasks and force is unset
+    no_updater        = "no_updater"         # no connected runner advertises the target's key
+    ambiguous_updater = "ambiguous_updater"  # more than one does; updaters names them
+    already_running   = "already_running"    # an earlier update of the key holds the double-press lock
+
+format RunnerUpdateRequest:
+    prefix_len :u8
+    prefix :[prefix_len]u8   # hex text of the runner identity, 8 to 32 characters
+    force :u1
+    reserved :u7
+
+format RunnerUpdateResponse:
+    request_id :u32
+    status :RunnerUpdateStatus
+    stream_id :u64   # RunnerUpdateBody; 0 for not_found / ambiguous_prefix
+
+format RunnerUpdateBody:
+    runner :RunnerKeyUser
+    tasks_len :u16
+    tasks :[tasks_len]TaskID        # the live tasks of every runner of the key (in_use: in the way)
+    updaters_len :u8
+    updaters :[updaters_len]RunnerKeyUser   # started: the one asked; ambiguous_updater: all
+    # Strings connected runners advertise that resolve to no enrolled key: a
+    # mistyped entry is how a target ends up with no updater.
+    unresolved_len :u8
+    unresolved :[unresolved_len]UpdateTargetName
 
 enum SetCapsStatus:
     :u8
