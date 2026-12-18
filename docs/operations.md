@@ -474,7 +474,8 @@ file (above), on the machine that runs it; the server only names the target.
 - **The command outlives its runner**, which a `self` update restarts: on Linux
   with a reachable user manager it runs as a transient unit
   (`systemd-run --user`), outside the cgroup a restart of the runner's own unit
-  kills; otherwise in a session of its own; on Windows, detached and out of the
+  kills, with the runner's `PATH`, and what it starts detached keeps running
+  after it exits (`KillMode=process`); otherwise in a session of its own; on Windows, detached and out of the
   runner's job where the job allows it. Its output is appended to
   `<state>/harness/runner-update/<target>.log` on the updater's machine
   (`<state>`: `$XDG_STATE_HOME`, else `~/.local/state`), and the start and the

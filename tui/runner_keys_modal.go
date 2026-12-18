@@ -625,9 +625,18 @@ func (a *App) startRunnerUpdate(r protocol.RunnerInfo, rows []protocol.RunnerInf
 		a.cmdresult.Append(WarnStyle.Render(fmt.Sprintf("runner update %s: no connected runner names its machine (update=none); asking the server", id[:8])))
 		return runnerUpdateCmd(a.client, id, false)
 	}
+	// The machine's runners (the target's key), and the runners reached
+	// through one of them: the server counts both (runner_update_handler.go).
+	machine := map[protocol.RunnerID]bool{}
+	for _, x := range rows {
+		if x.Key == r.Key {
+			machine[x.Id] = true
+		}
+	}
 	var tasks []string
 	for _, x := range rows {
-		if x.Key != r.Key {
+		relay, relayed := cli.RunnerRelay(x)
+		if x.Key != r.Key && !(relayed && machine[relay]) {
 			continue
 		}
 		for _, t := range x.ActiveTasks {

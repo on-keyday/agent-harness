@@ -12,10 +12,13 @@ const runners = [
   { id: "aa000000000000000000000000000000", hostname: "lab", key: "07", updaterHost: "gmk" },
   { id: "ab000000000000000000000000000000", hostname: "lab", key: "07", updaterHost: "gmk" },
   { id: "ac000000000000000000000000000000", hostname: "gmk", key: "08", updaterHost: "" },
+  // reached through a runner of key 07: its tasks end with that machine's runners
+  { id: "ad000000000000000000000000000000", hostname: "guest", key: "09", updaterHost: "", linkVia: "ab000000000000000000000000000000" },
 ];
 const tasks = [
   { id: "cd000000000000000000000000000000", assignedTo: "ab000000000000000000000000000000", status: "Running" },
   { id: "ee000000000000000000000000000000", assignedTo: "ac000000000000000000000000000000", status: "Running" },
+  { id: "dd000000000000000000000000000000", assignedTo: "ad000000000000000000000000000000", status: "Running" },
 ];
 
 test("the question lists the machine's tasks and names the updater", () => {
@@ -23,6 +26,7 @@ test("the question lists the machine's tasks and names the updater", () => {
   assert.equal(q.updater, "gmk");
   assert.match(q.message, /gmk/);
   assert.match(q.message, /cd000000/);
+  assert.match(q.message, /dd000000/);
   assert.doesNotMatch(q.message, /ee000000/);
 });
 

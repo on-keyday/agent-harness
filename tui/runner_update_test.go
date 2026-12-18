@@ -55,10 +55,13 @@ func TestRunnerUpdateKeyConfirmsOnceWithTheTasks(t *testing.T) {
 	target := updRunner(0xaa, "lab", 7, "gmk")
 	sibling := updRunner(0xab, "lab", 7, "gmk", 0xcd) // the same key: the same machine
 	other := updRunner(0xac, "gmk", 8, "", 0xee)
-	if cmd := a.startRunnerUpdate(target, []protocol.RunnerInfo{target, sibling, other}); cmd != nil {
+	relayed := updRunner(0xad, "guest", 9, "", 0xdd) // reached through the sibling: ends with it
+	relayed.LinkVia = sibling.Id
+	if cmd := a.startRunnerUpdate(target, []protocol.RunnerInfo{target, sibling, other, relayed}); cmd != nil {
 		t.Fatal("a runner with an updater was asked before the confirmation")
 	}
-	if a.updateAsk == nil || !strings.Contains(a.updateAsk.prompt, "cd000000") || strings.Contains(a.updateAsk.prompt, "ee000000") ||
+	if a.updateAsk == nil || !strings.Contains(a.updateAsk.prompt, "cd000000") || !strings.Contains(a.updateAsk.prompt, "dd000000") ||
+		strings.Contains(a.updateAsk.prompt, "ee000000") ||
 		!strings.Contains(a.updateAsk.prompt, "gmk") {
 		t.Fatalf("question %+v", a.updateAsk)
 	}

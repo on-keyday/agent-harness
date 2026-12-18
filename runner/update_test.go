@@ -112,8 +112,11 @@ func TestUpdateCommandOutlivesTheRunner(t *testing.T) {
 
 func TestSystemdRunArgv(t *testing.T) {
 	got := systemdRunArgv([]string{"/bin/x", "a b"}, "/s/lab-s2.log", "harness-runner-update-lab-s2-7")
+	// KillMode=process: what the command detaches (build_and_restart_all.py
+	// --stop-first, restart.py's detached restart) outlives its exit; PATH is
+	// the runner's, not the user manager's (review findings, 2026-12-19).
 	want := []string{"systemd-run", "--user", "--collect", "--quiet", "--wait",
-		"--unit=harness-runner-update-lab-s2-7",
+		"--unit=harness-runner-update-lab-s2-7", "--property=KillMode=process", "--setenv=PATH",
 		"--property=StandardOutput=append:/s/lab-s2.log",
 		"--property=StandardError=append:/s/lab-s2.log",
 		"--", "/bin/x", "a b"}

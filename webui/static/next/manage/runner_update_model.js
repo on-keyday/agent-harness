@@ -10,9 +10,12 @@ import { runnerTasks } from "../kernel/classic.js";
 export function updateQuestion(r, runners, tasks) {
   const updater = (r && r.updaterHost) || "";
   if (!updater) return { updater: "", message: "" };
+  // The machine's runners (the target's key), and the runners reached through
+  // one of them (linkVia): the server counts both.
+  const machine = new Set((runners || []).filter((x) => x.key === r.key).map((x) => x.id));
   const ids = [];
   for (const x of runners || []) {
-    if (x.key !== r.key) continue;
+    if (x.key !== r.key && !(x.linkVia && machine.has(x.linkVia))) continue;
     for (const t of runnerTasks(tasks, x.id)) ids.push(t.id.slice(0, 8));
   }
   const ends = ids.length > 0 ? `These tasks end: ${ids.join(" ")}` : "No task runs on its machine.";

@@ -161,9 +161,14 @@ func safeUnitPart(s string) string {
 
 // systemdRunArgv runs argv as a transient user unit outside this process's
 // cgroup, so a restart of the unit the runner runs in does not end it;
-// --wait makes systemd-run's exit status the command's.
+// --wait makes systemd-run's exit status the command's. KillMode=process
+// leaves what the command detaches running after it exits (the default kills
+// the unit's whole cgroup: build_and_restart_all.py --stop-first and
+// restart.py's detached restart would die with it), and --setenv=PATH gives
+// it the runner's PATH, not the user manager's.
 func systemdRunArgv(argv []string, logPath, unit string) []string {
-	out := []string{"systemd-run", "--user", "--collect", "--quiet", "--wait", "--unit=" + unit}
+	out := []string{"systemd-run", "--user", "--collect", "--quiet", "--wait", "--unit=" + unit,
+		"--property=KillMode=process", "--setenv=PATH"}
 	if logPath != "" {
 		out = append(out, "--property=StandardOutput=append:"+logPath, "--property=StandardError=append:"+logPath)
 	}
