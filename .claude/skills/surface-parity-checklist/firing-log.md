@@ -5235,5 +5235,7 @@ done:    1 (`cli/verb/table.go` session attach, `cli/verb/spawn.go`: one `render
 omitted: 5 (the task list's keys keep the raw attach — spec §6, operator), 29 (the attach message
          does not say "rendered": drawn behind the session, spec §8 left it to the builder).
 n/a:     3, 6, 8–23, 25–28, 30–32, 34, 34a, 35, 36.
-missed:  none by the walk. Found by it: the grid's key line got 21 cells longer and pushed `v:view` out
-         below 147 cells — `a` moved after `v`.
+missed:  the MCP tool surface (no item names it): `session_new` advertised `render`, which its fixed
+         `--detach` always refuses. Caught before landing by `TestMCPToolsGolden`; now in its Omit, held
+         by `TestMCPSessionNewIsDetached`. Found by the walk: the grid's key line got 21 cells longer
+         and pushed `v:view` out below 147 cells — `a` moved after `v`.

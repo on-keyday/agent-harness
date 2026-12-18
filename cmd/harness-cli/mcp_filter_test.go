@@ -168,14 +168,16 @@ func TestMCPSessionNewIsDetached(t *testing.T) {
 	if len(argv) == 0 || argv[0] != "--detach" {
 		t.Errorf("session_new argv %v does not start with --detach", argv)
 	}
-	for _, omitted := range []string{"x11", "detach", "x11-display"} {
+	for _, omitted := range []string{"x11", "detach", "x11-display", "render"} {
 		if _, err := buildArgv(sp, map[string]any{"repo": "/r", omitted: true}, false); err == nil {
 			t.Errorf("session_new accepted %s, which its tool omits", omitted)
 		}
 	}
 	props := toolFromSpec(sp, false)["inputSchema"].(map[string]any)["properties"].(map[string]any)
-	if _, ok := props["x11"]; ok {
-		t.Error("session_new's schema advertises x11")
+	for _, omitted := range []string{"x11", "render"} {
+		if _, ok := props[omitted]; ok {
+			t.Errorf("session_new's schema advertises %s", omitted)
+		}
 	}
 }
 

@@ -2063,7 +2063,7 @@ var Verbs = []VerbSpec{
 	// oneshot kind; `session new --oneshot` replaces it.
 	{
 		Path: []string{"session", "new"},
-		MCP:  &MCPTool{SideEffect: MCPWrite, Fixed: []string{"--detach"}, Omit: []string{"detach", "x11", "x11-display"}, Why: "without -d the new session takes over this process's terminal, which inside the MCP server is the JSON-RPC stream"}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_OpenInteractive},
+		MCP:  &MCPTool{SideEffect: MCPWrite, Fixed: []string{"--detach"}, Omit: []string{"detach", "x11", "x11-display", "render"}, Why: "without -d the new session takes over this process's terminal, which inside the MCP server is the JSON-RPC stream"}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_OpenInteractive},
 		// The WebUI's command line had no spawn verb from A3, which retired
 		// `submit`, until this row reached it (operator, 2026-11-15).
 		// openSession is the page's own: it routes the request the way
