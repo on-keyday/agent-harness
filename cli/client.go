@@ -195,14 +195,7 @@ func dialOn(ctx context.Context, pc *peer.Conn, kind protocol.ClientKind, server
 	})
 	pc.Start(ctx)
 
-	pskCtx, pskCancel := context.WithCancel(ctx)
-	go func() {
-		defer pskCancel()
-		select {
-		case <-pc.Done():
-		case <-pskCtx.Done():
-		}
-	}()
+	pskCtx, pskCancel := connauth.HandshakeContext(ctx, pc.Done())
 	sendFn := func(b []byte) error {
 		_, _, err := pc.Connection().SendMessage(b)
 		return err

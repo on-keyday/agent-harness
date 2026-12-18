@@ -105,6 +105,6 @@ func SendCredentialHandshake(ctx context.Context, sendFn func([]byte) error, tra
 		// rejection must not turn a retry into a fatal one.
 		return CheckPskAuthReply(reply, serverKey, transcript)
 	case <-ctx.Done():
-		return ctx.Err()
+		return context.Cause(ctx) // no answer in time (HandshakeContext) or a drop
 	}
 }

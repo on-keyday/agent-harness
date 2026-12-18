@@ -578,14 +578,7 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	// runner in one round-trip and reply with both PskAuthResponse{ok} AND
 	// RunnerHelloResponse (carrying YourRunnerId). Do NOT use SendMergedHandshake
 	// — that is role=client only.
-	pskCtx, pskCancel := context.WithCancel(ctx)
-	go func() {
-		defer pskCancel()
-		select {
-		case <-pc.Done():
-		case <-pskCtx.Done():
-		}
-	}()
+	pskCtx, pskCancel := connauth.HandshakeContext(ctx, pc.Done())
 	sentHeld, pskErr := sendRunnerMergedHandshake(pskCtx, sink, pc.Connection().GetTranscript(), cfg, h.pskRespCh)
 	// Before anything can dispatch the answer: OnConnect replays it, and
 	// OnConnect runs after this returns.
@@ -805,7 +798,8 @@ func sendRunnerMergedHandshake(ctx context.Context, sink controlSink, transcript
 	case <-ctx.Done():
 		// Transport drop / cancellation mid-handshake — RETRYABLE: a server
 		// restart that interrupts the handshake must trigger reconnect, not exit.
-		return nil, ctx.Err()
+		// So must an answer that never came (connauth.HandshakeContext).
+		return nil, context.Cause(ctx)
 	}
 }
 

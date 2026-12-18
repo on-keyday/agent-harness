@@ -137,7 +137,8 @@ func SendMergedHandshake(ctx context.Context, sendFn func([]byte) error, psk, tr
 	case <-ctx.Done():
 		// Transport drop / cancellation mid-handshake — RETRYABLE (e.g. a server
 		// restart interrupting the in-flight handshake). NOT a PskRejectedError,
-		// so callers must treat it as a normal disconnect and reconnect.
-		return ctx.Err()
+		// so callers must treat it as a normal disconnect and reconnect. The
+		// cause says which: no answer in time (HandshakeContext) or a drop.
+		return context.Cause(ctx)
 	}
 }

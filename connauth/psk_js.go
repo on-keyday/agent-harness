@@ -68,7 +68,8 @@ func SendMergedHandshake(ctx context.Context, sendFn func([]byte) error, psk, tr
 		// Signature first, then status: see CheckPskAuthReply.
 		return CheckPskAuthReply(reply, serverKey, transcript)
 	case <-ctx.Done():
-		// Transport drop / cancellation mid-handshake — RETRYABLE.
-		return ctx.Err()
+		// Transport drop / cancellation mid-handshake — RETRYABLE; the cause
+		// says which (HandshakeContext).
+		return context.Cause(ctx)
 	}
 }
