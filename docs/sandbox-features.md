@@ -752,18 +752,23 @@ settings).
   line, without the credential being read or the provider contacted. Before
   2026-12-20 every path went out with it: `/cdn-cgi/trace` on the provider's
   CDN answered with the egress address, and a pi agent read openrouter.ai's
-  `/docs` and `/api/v1/models` through the injector; a path on that host
-  that echoed request headers would have handed the agent the credential.
+  `/docs` through the injector; a path on that host that echoed request
+  headers would have handed the agent the credential.
   - **claude** (the relay, on the host): `POST /v1/messages`, which covers
     `/v1/messages/count_tokens`. Measured 2026-12-20 (claude 2.1.353): a
     one-shot, the same with `--nonessential-traffic`, and an interactive
     session with `/model`, `/context`, `/compact` and a WebFetch sent nothing
     else through the relay. claude's telemetry and WebFetch's preflight
     do not use the base URL; they go to the CONNECT proxy.
-  - **pi** (the injector in the container): `POST <base path>/chat/completions`
-    when the provider's API is `openai-completions`, which is openrouter's
-    (`POST /api/v1/chat/completions`, the only request pi made in the proxy
-    logs of 2026-12-20). For a provider whose `models.json` names another API,
+  - **pi** (the injector in the container): `POST <base path>/chat/completions`,
+    `POST <base path>/responses` and `GET <base path>/models` when the
+    provider's API is `openai-completions`, which is openrouter's
+    (`/api/v1/...`). The proxy logs of 2026-12-20 held one pi session: 125
+    `chat/completions`, 9 `responses` and 2 `models` requests beside the
+    agent's own browsing. One session cannot tell pi's requests from the
+    agent's, and pi is expected to fetch the model list (operator,
+    2026-12-20), so the two are allowed: neither returns the egress address,
+    and `responses` spends the key as `chat/completions` does. For a provider whose `models.json` names another API,
     no path is known and the wrapper exits 2 unless the setting below names one.
     A model whose own API differs from its provider's (openrouter's
     `anthropic/*` models speak `anthropic-messages` in pi 1.4.0) is not

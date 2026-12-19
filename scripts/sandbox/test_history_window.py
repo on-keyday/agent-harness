@@ -526,20 +526,20 @@ class WrapperTests(unittest.TestCase):
     # pi's default comes from inject_auth.py, the setting adds to it.
     def test_pi_injector_gets_its_default_rule(self):
         _, argv = self.ok("pi")
-        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions")
+        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions,POST /api/v1/responses,GET /api/v1/models")
 
     def test_pi_inject_allow_setting_adds_a_rule(self):
-        self.env["HARNESS_SANDBOX_INJECT_ALLOW_PI"] = "GET /api/v1/models"
+        self.env["HARNESS_SANDBOX_INJECT_ALLOW_PI"] = "GET /api/v1/key"
         _, argv = self.ok("pi")
-        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions,GET /api/v1/models")
+        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions,POST /api/v1/responses,GET /api/v1/models,GET /api/v1/key")
 
     def test_pi_inject_allow_from_the_settings_file(self):
         conf = self.home / ".config/harness/sandbox.conf"
         conf.parent.mkdir(parents=True, exist_ok=True)
-        conf.write_text("HARNESS_SANDBOX_INJECT_ALLOW_PI=GET /api/v1/models\n")
+        conf.write_text("HARNESS_SANDBOX_INJECT_ALLOW_PI=GET /api/v1/key\n")
         err, argv = self.ok("pi")
         self.assertNotIn("not a sandbox setting", err)
-        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions,GET /api/v1/models")
+        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions,POST /api/v1/responses,GET /api/v1/models,GET /api/v1/key")
 
     def test_pi_with_no_known_api_path_needs_the_setting(self):
         (self.home / ".pi/agent/models.json").write_text(json.dumps({"providers": {"openrouter": {

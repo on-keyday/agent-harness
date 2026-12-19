@@ -463,14 +463,14 @@ class FirecrackerTests(unittest.TestCase):
         self.assertFalse((self.staged() / ".pi/agent/sessions/s").exists(), "a session was copied")
         self.assertIn("SANDBOX_INJECT_UPSTREAM=https://openrouter.ai", c["proxy_env"])
         # The injector's rules reach the VM's proxy with the upstream.
-        self.assertIn("SANDBOX_INJECT_ALLOW=POST /api/v1/chat/completions", c["proxy_env"])
+        self.assertIn("SANDBOX_INJECT_ALLOW=POST /api/v1/chat/completions,POST /api/v1/responses,GET /api/v1/models", c["proxy_env"])
 
     def test_pi_injects_on_an_image_without_the_label(self):
         # The VM's injector is the host's binary (proxy_bin), which the wrapper has checked
         # with inject-allow-spec; the image's own proxy is not run, so its label says nothing.
         r = self.run_agent("pi", "-p", "hi", env={"STUB_LABEL": ""})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("SANDBOX_INJECT_ALLOW=POST /api/v1/chat/completions", self.config()["proxy_env"])
+        self.assertIn("SANDBOX_INJECT_ALLOW=POST /api/v1/chat/completions,POST /api/v1/responses,GET /api/v1/models", self.config()["proxy_env"])
 
     def test_opencode_default_copy(self):
         r = self.run_agent("opencode", "run", "hi")

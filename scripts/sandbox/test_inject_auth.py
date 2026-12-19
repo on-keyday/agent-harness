@@ -31,7 +31,7 @@ class PiTests(unittest.TestCase):
     def test_builtin_provider(self):
         rc, out, err = self.run_main()
         self.assertEqual(rc, 0, err)
-        self.assertEqual(out, "https://openrouter.ai\nPOST /api/v1/chat/completions\nk-1\n")
+        self.assertEqual(out, "https://openrouter.ai\nPOST /api/v1/chat/completions,POST /api/v1/responses,GET /api/v1/models\nk-1\n")
         self.assertEqual(json.loads(self.out.read_text()),
                          {"providers": {"openrouter": {"baseUrl": "http://127.0.0.1:18081/api/v1",
                                                        "apiKey": "sandbox-placeholder"}}})
@@ -53,7 +53,7 @@ class PiTests(unittest.TestCase):
             "local": {"baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions"}}})
         rc, out, err = self.run_main()
         self.assertEqual(rc, 0, err)
-        self.assertEqual(out.splitlines()[:2], ["https://gw.example", "POST /or/v1/chat/completions"])
+        self.assertEqual(out.splitlines()[:2], ["https://gw.example", "POST /or/v1/chat/completions,POST /or/v1/responses,GET /or/v1/models"])
         cfg = json.loads(self.out.read_text())
         self.assertEqual(cfg["providers"]["openrouter"]["baseUrl"], "http://127.0.0.1:18081/or/v1")
         self.assertEqual(cfg["providers"]["openrouter"]["models"], [{"id": "m"}])
@@ -65,7 +65,7 @@ class PiTests(unittest.TestCase):
         self.write("models.json", {"providers": {"gw": {"baseUrl": "https://gw.example/v1/", "api": "openai-completions"}}})
         rc, out, err = self.run_main()
         self.assertEqual(rc, 0, err)
-        self.assertEqual(out, "https://gw.example\nPOST /v1/chat/completions\nk-2\n")
+        self.assertEqual(out, "https://gw.example\nPOST /v1/chat/completions,POST /v1/responses,GET /v1/models\nk-2\n")
 
     def test_unknown_api_leaves_the_allow_line_empty(self):
         # No path is known for it: the wrapper refuses unless

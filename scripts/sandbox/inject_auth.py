@@ -41,14 +41,19 @@ PI_BUILTIN_BASE = {
 # models on openai-completions (and 15 on anthropic-messages, never measured
 # through the injector: a rule for them is HARNESS_SANDBOX_INJECT_ALLOW_PI's), and
 # the container proxy logs on 2026-12-20 held 122 pi requests through the
-# injector, all POST /api/v1/chat/completions. Everything else in those logs
-# (GET /docs/..., /llms.txt, /api/v1/models, POST /api/v1/responses) was the
-# agent itself browsing through the injector, which is what the rules stop.
+# injector, all POST /api/v1/chat/completions. The same single session's log
+# also held GET /api/v1/models and POST /api/v1/responses beside the agent's
+# browsing (GET /docs/..., /llms.txt, which the rules stop). One session cannot
+# tell pi's own requests from the agent's there, and the operator expects pi
+# to fetch the model list from openrouter (operator, 2026-12-20), so both are
+# allowed: neither returns the egress address, and responses spends the key as
+# chat/completions does.
 PI_BUILTIN_API = {
     "openrouter": "openai-completions",
 }
-PI_API_PATH = {
-    "openai-completions": "/chat/completions",
+# Each API's rules, METHOD and path below the provider's base path.
+PI_API_RULES = {
+    "openai-completions": [("POST", "/chat/completions"), ("POST", "/responses"), ("GET", "/models")],
 }
 
 
@@ -103,8 +108,8 @@ def pi(agent_dir, port, host="127.0.0.1"):
         raise Refusal(f"{provider} base URL {base} is not https")
     path = u.path.rstrip("/")
     api = prov.get("api") if isinstance(prov.get("api"), str) else None
-    api_path = PI_API_PATH.get(api or PI_BUILTIN_API.get(provider))
-    allow = f"POST {path}{api_path}" if api_path else ""
+    rules = PI_API_RULES.get(api or PI_BUILTIN_API.get(provider), [])
+    allow = ",".join(f"{method} {path}{sub}" for method, sub in rules)
     prov["baseUrl"] = f"http://{host}:{port}{path}"
     prov["apiKey"] = PLACEHOLDER
     return config, f"https://{u.netloc}", allow, key
