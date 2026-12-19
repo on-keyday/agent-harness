@@ -19,8 +19,9 @@ import (
 // `caps requests`, pending first (docs/superpowers/specs/2026-12-10-caps-request-design.md).
 // Pending entries only unless v shows the decided ones too (`caps requests
 // --all`). a approves the selected bit, A every pending bit of the selected
-// task, x rejects the selected bit, f forgets it (any state: the next refusal
-// asks again), d shows the row with the task's reason. The approval is the
+// task, x rejects the selected bit, X every pending bit of the task, f forgets
+// it (any state: the next refusal asks again), F every entry of the task, d
+// shows the row with the task's reason. The approval is the
 // server's caps set: it adds the bit and changes nothing else.
 type CapsRequestsModel struct {
 	table table.Model
@@ -139,7 +140,7 @@ func (m *CapsRequestsModel) ModalView() string {
 	if m.showAll {
 		view = "v pending only"
 	}
-	foot := "a approve bit · A approve task's pending · x reject bit · f forget bit · " + view + " · d detail · esc close"
+	foot := "a/A approve bit/task · x/X reject bit/task · f/F forget bit/task · " + view + " · d detail · esc close"
 	counts := strings.Replace(cli.CapsRequestCountsLine(m.all, m.dropped, m.showAll), "--all lists them", "v lists them", 1)
 	head := FocusedStyle.Render("Caps requests") + MutedStyle.Render("  "+counts)
 	body := head + "\n" + m.table.View() + "\n" + MutedStyle.Render(foot)
@@ -253,42 +254,57 @@ func (a *App) onCapsRequests(msg tea.KeyMsg) (tea.Cmd, bool) {
 	return a.requestCapsRequestList(), true
 }
 
+// capsRequestKeyAction is what a decide or forget key does to the selected row r:
+// a lower-case key acts on r's bit, its upper-case form on the whole task (A
+// approves every pending bit, X rejects every pending bit, F forgets every entry
+// in any state), as `caps approve` / `caps reject` without --caps and `caps
+// requests --forget` without --need do. Exactly one result is non-nil.
+func capsRequestKeyAction(key string, r protocol.CapsRequestRow) (*verb.CapsDecideAction, *verb.CapsRequestsAction) {
+	task := hex.EncodeToString(r.TaskId.Id[:])
+	bit := r.Bit
+	one := key == "a" || key == "x" || key == "f"
+	switch key {
+	case "f", "F":
+		f := verb.CapsRequestsAction{Forget: task}
+		if one {
+			f.Need = &bit
+		}
+		return nil, &f
+	}
+	d := verb.CapsDecideAction{Sub: verb.SubApprove, TaskID: task}
+	if key == "x" || key == "X" {
+		d.Sub = verb.SubReject
+	}
+	if one {
+		d.Caps = &bit
+	}
+	return &d, nil
+}
+
 // inCapsRequestsModal owns every key while the modal is open.
 func (a *App) inCapsRequestsModal(msg tea.KeyMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc", "q":
 		a.capsRequests.Close()
 		return nil
-	case "a", "A", "x":
+	case "a", "A", "x", "X", "f", "F":
 		r := a.capsRequests.Selected()
 		if r == nil {
 			a.cmdresult.Append(WarnStyle.Render("caps requests: no row selected"))
 			return nil
 		}
-		v := verb.CapsDecideAction{Sub: verb.SubApprove, TaskID: hex.EncodeToString(r.TaskId.Id[:])}
-		bit := r.Bit
-		switch msg.String() {
-		case "a":
-			v.Caps = &bit
-		case "x":
-			v.Sub = verb.SubReject
-			v.Caps = &bit
+		decide, forget := capsRequestKeyAction(msg.String(), *r)
+		switch {
+		case forget != nil:
+			return tuiVerbs{a}.capsForget(*forget)
+		case decide.Sub == verb.SubApprove:
+			return tuiVerbs{a}.CapsApprove(*decide)
+		default:
+			return tuiVerbs{a}.CapsReject(*decide)
 		}
-		if v.Sub == verb.SubApprove {
-			return tuiVerbs{a}.CapsApprove(v)
-		}
-		return tuiVerbs{a}.CapsReject(v)
 	case "v":
 		a.capsRequests.ToggleAll()
 		return nil
-	case "f":
-		r := a.capsRequests.Selected()
-		if r == nil {
-			a.cmdresult.Append(WarnStyle.Render("caps requests: no row selected"))
-			return nil
-		}
-		bit := r.Bit
-		return tuiVerbs{a}.capsForget(verb.CapsRequestsAction{Forget: hex.EncodeToString(r.TaskId.Id[:]), Need: &bit})
 	case "d":
 		if r := a.capsRequests.Selected(); r != nil {
 			a.detail.OpenWrapped("Caps request", strings.TrimRight(capsRequestDetail(*r, time.Now()), "\n"))

@@ -157,6 +157,8 @@ function CapsRequests() {
           <strong title=${g.task}>${g.short}</strong>
           <span class="manage-note">pending=${g.pending.join(",") || "none"}</span>
           ${g.pending.length ? html`<${Button} size="sm" onClick=${() => decide(g.task, "", true)}>✓ 全部承認<//>` : null}
+          ${g.pending.length ? html`<${Button} size="sm" title="この task の承認待ちを全部却下する。却下した bit は次に拒否されても承認待ちにならない" onClick=${() => decide(g.task, "", false)}>✕ 全部却下<//>` : null}
+          <${Button} size="sm" title="この task の記録を状態によらず全部消す。次に拒否されたら改めて承認待ちになる" onClick=${() => forget(g.task, "")}>全部忘れる<//>
         </div>
         ${g.rows.map((r) => html`<div key=${r.bit} class="manage-row-inline">
           <span><strong>${r.bit}</strong> <${Badge} tone=${r.state === "pending" ? "warn" : r.state === "rejected" ? "danger" : "ok"}>${r.state}<//>

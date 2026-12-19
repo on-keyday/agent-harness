@@ -111,8 +111,9 @@ prints the table with any `--bucket` / `--since` / `--repo`.
 / `caps reject`) open a modal list of the pending bits tasks asked for or were
 refused ([Caps requests](capabilities.md#caps-requests)), under every state's
 count: `a` approves the selected bit (a `caps set` adding it, nothing else),
-`A` every pending bit of that task, `x` rejects the bit, `f` forgets it in any
-state (`caps requests --forget`: the next refusal asks again), `v` adds the
+`A` every pending bit of that task, `x` rejects the bit (`X` every pending bit
+of that task), `f` forgets it in any state (`caps requests --forget`: the next
+refusal asks again; `F` every entry of that task), `v` adds the
 approved and rejected entries (`--all`), `d` shows the row with the task's
 reason under a label saying whose words they are and, for a decided one, when
 it expires, `Esc` / `q` close. The header carries `caps-req N (J)`, the pending
