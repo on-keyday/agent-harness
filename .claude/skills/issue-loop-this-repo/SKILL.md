@@ -15,6 +15,14 @@ the three-UI rule below is walked item by item with `surface-parity-checklist`.
 - **Full test target:** `make test`, about 8–10 minutes. Run it in the
   background and wait for the exit line; `scripts/land.py` does NOT run it (its
   checks take 30–60 s). Do it for anything larger than a docs change.
+  **On the operator's workstation, never run it whole:** its `go test ./...`
+  makes the operator's terminal unresponsive, and parallel workers there run
+  short of memory. Run the Go part on the remote test host — `make
+  test-remote`, the host taken from `HARNESS_REMOTE_TEST_HOST`, which is set
+  outside the repository — and locally only `make js-test scripts-test
+  authz-test` (the remote host has no node) plus the cgo-free `sandbox-vm`
+  line of the `test` target. A single touched package's `go test` stays
+  local. Put the same in a worker's `--text`.
 - **Rebase first.** A worker's branch is cut once from the trunk of that day.
   Rebase it onto the current `main` in a scratch worktree before reading the diff.
 - **Negative control for an authorization refusal:** `scripts/verify_authz`
