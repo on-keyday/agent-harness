@@ -11,7 +11,7 @@ require (
 	github.com/charmbracelet/x/vt v0.0.0-20260622092256-25656177ba8e
 	github.com/creack/pty v1.1.24
 	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510
-	github.com/mattn/go-runewidth v0.0.23
+	github.com/mattn/go-runewidth v0.0.33
 	github.com/on-keyday/objtrsf v0.0.0-20261218172336-2f386a92fcc0
 	golang.org/x/crypto v0.58.0
 	golang.org/x/sys v0.49.0
