@@ -240,8 +240,10 @@ func TestServerMaintStartupReconcile(t *testing.T) {
 	if s := got["same"]; s.Returned != protocol.UpdateReturnState_Back || !s.SameBuild() {
 		t.Fatalf("same %+v", s)
 	}
-	if o := got["old"]; o.Returned != protocol.UpdateReturnState_Waiting {
-		t.Fatalf("a run older than 30 minutes was credited: %+v", o)
+	// Older than 30 minutes: never credited as back; it ends as not back
+	// rather than reading "not back yet" forever (review finding).
+	if o := got["old"]; o.Returned != protocol.UpdateReturnState_NotBack {
+		t.Fatalf("a run older than 30 minutes: %+v", o)
 	}
 	if l := got["logs"]; l.Command != protocol.UpdateCommandState_Lost {
 		t.Fatalf("logs %+v", l)
@@ -356,5 +358,56 @@ func TestServerMaintListsOnlyTasksTheCallerSees(t *testing.T) {
 	// The control: the operator sees the id.
 	if st, body := r.maint(t, "update", false); st != protocol.MaintStatus_InUse || body == nil || len(body.Tasks) != 1 {
 		t.Fatalf("operator: %v %+v", st, body)
+	}
+}
+
+// Review finding: the lock is the run, not its name. A restarting `update`
+// that exited without restarting leaves its 30-minute timer armed; when it
+// fires during a second `update`, it must not release the second one's lock.
+func TestServerMaintStaleTimerKeepsALaterRunsLock(t *testing.T) {
+	r := newServerMaintRig(t, "rev1")
+	r.config(t, serverOps)
+	r.h.ServerMaint.window = 150 * time.Millisecond
+	if st, _ := r.maint(t, "update", true); st != protocol.MaintStatus_Started {
+		t.Fatalf("first: %v", st)
+	}
+	r.exit <- 1 // the build failed: no restart
+	eventually(t, "the first exited", func() bool {
+		return r.record(t, "update").Command == protocol.UpdateCommandState_Exited
+	})
+	r.h.ServerMaint.window = time.Hour // the second run's own window does not end in the test
+	if st, _ := r.maint(t, "update", true); st != protocol.MaintStatus_Started {
+		t.Fatalf("second: %v", st)
+	}
+	time.Sleep(300 * time.Millisecond) // the first run's timer fires; the second still runs
+	if st, _ := r.maint(t, "logs", false); st != protocol.MaintStatus_AlreadyRunning {
+		t.Fatalf("a third while the second runs: %v, want already_running", st)
+	}
+}
+
+// Review finding: an old restarting record the next server cannot credit
+// (started over 30 minutes ago) ends as not back, not "not back yet" forever.
+func TestServerMaintOldRestartingRecordEnds(t *testing.T) {
+	dir := t.TempDir()
+	writeRecords(t, dir, serverMaintRecord{Name: "update", Restarts: true,
+		StartedMs: uint64(time.Now().Add(-time.Hour).UnixMilli()), Command: "pending", Returned: "waiting", PrevRev: "r"})
+	sm := newServerMaint(dir, "r2", time.Now())
+	if rec := sm.info().Records[0]; rec.Returned != protocol.UpdateReturnState_NotBack {
+		t.Fatalf("%+v", rec)
+	}
+}
+
+// Review finding: the data dir's path stays out of what a caller reads.
+func TestServerMaintErrorsNameNoPath(t *testing.T) {
+	r := newServerMaintRig(t, "rev1")
+	if _, body := r.maint(t, "update", false); body == nil || strings.Contains(string(body.Error), r.dir) {
+		t.Fatalf("not_configured names the data dir: %+v", body)
+	}
+	if err := os.Mkdir(filepath.Join(r.dir, "maintenance.json"), 0o700); err != nil { // reads fail, not ENOENT
+		t.Fatal(err)
+	}
+	info := r.h.ServerMaint.info()
+	if !info.ErrorPresent() || strings.Contains(string(*info.Error()), r.dir) {
+		t.Fatalf("maintenance_error names the data dir: %q", *info.Error())
 	}
 }

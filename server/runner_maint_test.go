@@ -256,3 +256,29 @@ func TestRunnersForCarriesMaintenance(t *testing.T) {
 		}
 	}
 }
+
+// Review finding: another operation of the machine started while a
+// restarting one waits for its return must not drop that watch.
+func TestRunnerMaintReturnWatchSurvivesAnotherOperation(t *testing.T) {
+	f := newUpdateFixture(t)
+	f.h.UpdateReturnWindow = time.Hour
+	labKey := f.newKey(t, "lab")
+	lab := f.add(t, "ws:127.0.0.1:9880-1", "lab", labKey, nil)
+	up := f.addMaint(t, "ws:127.0.0.1:9881-1", "gmk", f.newKey(t, "gmk"), labOps)
+	if st, _ := f.maint(t, lab.Identity.Hex(), "update", false); st != protocol.MaintStatus_Started {
+		t.Fatalf("update: %v", st)
+	}
+	var me protocol.MaintenanceEnded
+	me.Target.SetName([]byte("lab"))
+	me.Name.SetName([]byte("update"))
+	f.h.maintEnded(up, me)
+	if st, _ := f.maint(t, lab.Identity.Hex(), "helpers", false); st != protocol.MaintStatus_Started {
+		t.Fatalf("helpers after update's command ended: %v", st)
+	}
+	f.n.reg.Remove(lab.ID)
+	lab = f.add(t, "ws:127.0.0.1:9882-1", "lab2", labKey, nil)
+	f.h.updateRunnerAdded(lab)
+	if rec, _ := f.recordOf(t, lab, "update"); rec.Returned != protocol.UpdateReturnState_Back {
+		t.Fatalf("update's record after the machine came back: %+v", rec)
+	}
+}

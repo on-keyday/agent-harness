@@ -358,28 +358,32 @@ func (h *TaskHandler) runnerMaint(conn ConnHandle, p gate.Principal, prefix, nam
 	return protocol.MaintStatus_Started, body
 }
 
-// updateRun is one operation the server started on a machine: the machine's
-// lock (locked) and, for a restarting one, the watch for the key's return,
-// which outlives the lock. rec is the record it fills in.
+// updateRun is one operation the server started on a machine. It holds the
+// machine's lock while it is in runs and, for a restarting one, watches for
+// the key's return while it is in waiting; the two end apart (the command's
+// exit ends the lock, the return or the window ends the watch). rec is the
+// record it fills in.
 type updateRun struct {
 	label    string
 	name     string
 	restarts bool
 	updater  objproto.ConnectionID
 	prevRev  string
-	locked   bool
 	timer    *time.Timer
 	rec      *protocol.MaintenanceRecord
 }
 
-// updateWatch holds the runs per key (hex) -- one at a time per machine,
-// whatever its name (spec D6) -- and the last record of each (key, name)
-// since the server started: the outcome is read on the key's runner rows,
-// not notified (operator, 2026-12-19). The zero value is ready.
+// updateWatch holds, per key (hex), the run holding the machine's lock -- one
+// at a time per machine, whatever its name (spec D6) -- the restarting runs
+// waiting for the key's return, per name, so starting another operation does
+// not drop a watch, and the last record of each (key, name) since the server
+// started: the outcome is read on the key's runner rows, not notified
+// (operator, 2026-12-19). The zero value is ready.
 type updateWatch struct {
-	mu   sync.Mutex
-	runs map[string]*updateRun
-	last map[string]map[string]*protocol.MaintenanceRecord
+	mu      sync.Mutex
+	runs    map[string]*updateRun
+	waiting map[string]map[string]*updateRun
+	last    map[string]map[string]*protocol.MaintenanceRecord
 }
 
 // maintRecords is the records of key's machine, by name.
@@ -420,12 +424,14 @@ func (w *updateWatch) start(h *TaskHandler, key, name string, restarts bool, lab
 	defer w.mu.Unlock()
 	if w.runs == nil {
 		w.runs = map[string]*updateRun{}
+		w.waiting = map[string]map[string]*updateRun{}
 	}
-	if old, ok := w.runs[key]; ok {
-		if old.locked {
-			return false
-		}
+	if _, ok := w.runs[key]; ok {
+		return false
+	}
+	if old := w.waiting[key][name]; old != nil { // a new run of the name replaces its record and its watch
 		old.timer.Stop()
+		delete(w.waiting[key], name)
 	}
 	window := h.UpdateReturnWindow
 	if window == 0 {
@@ -442,19 +448,26 @@ func (w *updateWatch) start(h *TaskHandler, key, name string, restarts bool, lab
 	rec.Name.SetName([]byte(name))
 	rec.SetRestarts(restarts)
 	w.last[key][name] = rec
-	run := &updateRun{label: label, name: name, restarts: restarts, updater: updater, prevRev: prevRev, locked: true, rec: rec}
+	run := &updateRun{label: label, name: name, restarts: restarts, updater: updater, prevRev: prevRev, rec: rec}
 	run.timer = time.AfterFunc(window, func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		if cur, ok := w.runs[key]; ok && cur == run {
+		if w.runs[key] == run {
 			delete(w.runs, key)
-			if run.restarts {
-				run.rec.Returned = protocol.UpdateReturnState_NotBack
-				slog.Warn("runner maintenance: not back", "label", label, "name", name, "window", window)
-			}
+		}
+		if w.waiting[key][name] == run {
+			delete(w.waiting[key], name)
+			run.rec.Returned = protocol.UpdateReturnState_NotBack
+			slog.Warn("runner maintenance: not back", "label", label, "name", name, "window", window)
 		}
 	})
 	w.runs[key] = run
+	if restarts {
+		if w.waiting[key] == nil {
+			w.waiting[key] = map[string]*updateRun{}
+		}
+		w.waiting[key][name] = run
+	}
 	return true
 }
 
@@ -486,11 +499,9 @@ func (h *TaskHandler) opEnded(updater RunnerEntry, target, name string, outcome 
 	h.updates.mu.Lock()
 	defer h.updates.mu.Unlock()
 	if run, ok := h.updates.runs[kh]; ok && run.updater == updater.ID && run.name == name {
-		if run.restarts {
-			run.locked = false
-		} else {
+		delete(h.updates.runs, kh)
+		if !run.restarts { // a restarting run's timer is its watch's
 			run.timer.Stop()
-			delete(h.updates.runs, kh)
 		}
 	}
 	rec, ok := h.updates.last[kh][name]
@@ -507,8 +518,9 @@ func (h *TaskHandler) opEnded(updater RunnerEntry, target, name string, outcome 
 	}
 }
 
-// updateRunnerAdded is the registry's OnAdd: a runner of a key a restarting
-// run watches came back, which ends the run.
+// updateRunnerAdded is the registry's OnAdd: a runner of a key that
+// restarting runs watch came back, which ends each of them (and the lock,
+// when one of them still holds it: its exit was not seen).
 func (h *TaskHandler) updateRunnerAdded(e RunnerEntry) {
 	if e.Key == nil {
 		return
@@ -516,20 +528,21 @@ func (h *TaskHandler) updateRunnerAdded(e RunnerEntry) {
 	key := hex.EncodeToString(e.Key)
 	h.updates.mu.Lock()
 	defer h.updates.mu.Unlock()
-	run, ok := h.updates.runs[key]
-	if !ok || !run.restarts {
-		return
-	}
-	run.timer.Stop()
-	delete(h.updates.runs, key)
 	rev := ""
 	if e.Build != nil {
 		rev = string(e.Build.Revision)
 	}
-	run.rec.Returned = protocol.UpdateReturnState_Back
-	run.rec.SetRev([]byte(rev))
-	run.rec.SetSameBuild(rev != "" && rev == run.prevRev)
-	slog.Info("runner maintenance: back", "label", run.label, "name", run.name, "rev", rev)
+	for name, run := range h.updates.waiting[key] {
+		run.timer.Stop()
+		delete(h.updates.waiting[key], name)
+		if h.updates.runs[key] == run {
+			delete(h.updates.runs, key)
+		}
+		run.rec.Returned = protocol.UpdateReturnState_Back
+		run.rec.SetRev([]byte(rev))
+		run.rec.SetSameBuild(rev != "" && rev == run.prevRev)
+		slog.Info("runner maintenance: back", "label", run.label, "name", run.name, "rev", rev)
+	}
 }
 
 // updateRunnerRemoved is the registry's OnRemove: an updater that went away
@@ -542,12 +555,11 @@ func (h *TaskHandler) updateRunnerRemoved(id objproto.ConnectionID) {
 		if run.updater != id {
 			continue
 		}
-		if run.restarts {
-			run.locked = false
+		delete(h.updates.runs, key)
+		if run.restarts { // its watch goes on
 			continue
 		}
 		run.timer.Stop()
-		delete(h.updates.runs, key)
 		if run.rec.Command == protocol.UpdateCommandState_Pending {
 			run.rec.Command = protocol.UpdateCommandState_Lost
 		}

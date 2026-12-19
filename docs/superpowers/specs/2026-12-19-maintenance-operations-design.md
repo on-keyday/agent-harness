@@ -311,6 +311,17 @@ One record per `(machine, name)`: when it started, the command's state
   the listing carries either that reading or the server's maintenance.
 - **A restarting operation asks even when no task runs**, saying so: the
   question is about the restart, not only the tasks.
+- **A restarting server record the next server finds older than 30 minutes
+  ends as `not back after 30m`**, where §8 said it "gets nothing": left
+  `waiting`, it read "not back yet" with no end (final review).
+- **The lock and the return watch are held apart.** The server's lock is the
+  run, not its name, so a past run's timer or exit cannot free a later run of
+  the same name; on a runner machine a restarting run waits for the key's
+  return per (key, name), so starting `helpers` meanwhile does not drop
+  `update`'s watch (final review).
+- **The data dir's path stays out of answers and the server row**: an
+  agent with `runner_view` reads `maintenance_error`; the file's name is
+  enough.
 
 ## 5. Approaches
 

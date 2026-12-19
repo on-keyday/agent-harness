@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -58,7 +59,14 @@ func LoadServerMaintConfig(path string) ([]ServerMaintEntry, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		// The file's name only: this text reaches the server row, which an
+		// agent holding runner_view reads, and the data dir's path is not
+		// something it needs.
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		return nil, fmt.Errorf("%s: %w", serverMaintConfigName, err)
 	}
 	var f serverMaintConfigJSON
 	dec := json.NewDecoder(bytes.NewReader(b))
@@ -145,14 +153,15 @@ type serverMaint struct {
 	window time.Duration
 
 	mu      sync.Mutex
-	running string // the name holding the lock, "" = none
+	running *serverMaintRecord // the run holding the lock, nil = none; compared by identity, so a past run's timer or exit cannot release a later run of the same name
 	records map[string]*serverMaintRecord
 }
 
 // newServerMaint is the server's operations over dir, reconciling the records
 // a previous server left (spec §4.6): a restarting run started under the
-// window ago came back on rev, its exit unseen (still pending); a
-// non-restarting one still pending never reported and is lost. A record file
+// window ago came back on rev, its exit unseen (still pending); one started
+// longer ago is not credited and ends as not back; a non-restarting one still
+// pending never reported and is lost. A record file
 // that does not read is logged and treated as empty: it never stops a server.
 func newServerMaint(dir, rev string, now time.Time) *serverMaint {
 	sm := &serverMaint{dir: dir, rev: rev, spawn: hostspawn.Default, records: map[string]*serverMaintRecord{}}
@@ -175,6 +184,9 @@ func newServerMaint(dir, rev string, now time.Time) *serverMaint {
 		switch {
 		case r.Restarts && r.Returned == protocol.UpdateReturnState_Waiting.String() && age < sm.windowLen():
 			r.Returned, r.Rev, r.SameBuild = protocol.UpdateReturnState_Back.String(), rev, rev != "" && rev == r.PrevRev
+			changed = true
+		case r.Restarts && r.Returned == protocol.UpdateReturnState_Waiting.String():
+			r.Returned = protocol.UpdateReturnState_NotBack.String()
 			changed = true
 		case !r.Restarts && r.Command == protocol.UpdateCommandState_Pending.String():
 			r.Command = protocol.UpdateCommandState_Lost.String()
@@ -308,7 +320,7 @@ func (h *TaskHandler) serverMaintRun(p gate.Principal, name string, force bool) 
 		return protocol.MaintStatus_NotConfigured, body
 	}
 	if entries == nil {
-		body.SetError([]byte("no " + sm.path(serverMaintConfigName)))
+		body.SetError([]byte("no " + serverMaintConfigName + " in the server's data dir"))
 		return protocol.MaintStatus_NotConfigured, body
 	}
 	body.SetOffered(serverMaintOps(entries))
@@ -341,13 +353,13 @@ func (h *TaskHandler) serverMaintRun(p gate.Principal, name string, force bool) 
 // detached; false when an operation already holds the lock.
 func (sm *serverMaint) begin(e ServerMaintEntry) bool {
 	sm.mu.Lock()
-	if sm.running != "" {
+	if sm.running != nil {
 		sm.mu.Unlock()
 		return false
 	}
-	sm.running = e.Name
 	rec := &serverMaintRecord{Name: e.Name, Restarts: e.Restarts, StartedMs: uint64(time.Now().UnixMilli()),
 		Command: protocol.UpdateCommandState_Pending.String(), Returned: protocol.UpdateReturnState_Waiting.String(), PrevRev: sm.rev}
+	sm.running = rec
 	sm.records[e.Name] = rec
 	sm.saveLocked()
 	sm.mu.Unlock()
@@ -383,8 +395,8 @@ func (sm *serverMaint) begin(e ServerMaintEntry) bool {
 			rec.Returned = protocol.UpdateReturnState_NotBack.String()
 			sm.saveLocked()
 		}
-		if sm.running == e.Name {
-			sm.running = ""
+		if sm.running == rec {
+			sm.running = nil
 		}
 	})
 	go func() {
@@ -406,8 +418,8 @@ func (sm *serverMaint) finish(rec *serverMaintRecord, st protocol.UpdateCommandS
 		rec.Command, rec.ExitCode = st.String(), code
 		sm.saveLocked()
 	}
-	if sm.running == rec.Name {
-		sm.running = ""
+	if sm.running == rec {
+		sm.running = nil
 	}
 }
 
