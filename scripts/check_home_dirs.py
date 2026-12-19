@@ -48,7 +48,7 @@ FOREIGN = {
     "opencode": "the opencode agent's config, data, cache and state (sandbox mounts)",
     "kiro-cli": "the kiro agent's login database (sandbox mounts)",
     "libvirt": "libvirt's own qemu directory (kvm-runner reads it)",
-    "systemd": "systemd's user unit directory (runner-autostart.py writes a unit there)",
+    "systemd": "systemd's user unit directory (user_unit.py writes the runner and server units there)",
     "go-build": "Go's own build cache, which the sandbox's is kept apart from",
     "brgen-kit": "the brgen server kit, shared with other projects that use brgen (protoregen.sh)",
     "ms-playwright": "Playwright's browser downloads, read as a fallback by scripts/webui_layout_check.mjs when no Chrome is on PATH",
@@ -78,7 +78,7 @@ HOME_ROOT = {
 ROOTS = {
     "harnessdirs/harnessdirs.go": "the Go side's helper",
     "scripts/harness_dirs.sh": "the shell side's helper",
-    "scripts/runner-autostart.py": "systemd's user unit directory, which is systemd's, not the harness's",
+    "scripts/user_unit.py": "systemd's user unit directory, which is systemd's, not the harness's",
     # A shipped skill's script runs in other repositories with nothing of this
     # one beside it, so it cannot source a helper.
     "runner/agentskills/running-parallel-workers/scripts/parallel_common.py": "a shipped skill (standalone)",
