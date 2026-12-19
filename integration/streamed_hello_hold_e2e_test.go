@@ -41,6 +41,20 @@ func (s *syncBuffer) count(sub string) int {
 	return strings.Count(s.b.String(), sub)
 }
 
+// awaitSlowAgentStarted waits for fake-claude-slow.sh's first line on the
+// task's screen. Detached is the server's view and can land before the runner
+// has started the process, and a hold covers only tasks whose child is live
+// (runner taskEntry.childLive), so a hold sent on Detached alone holds 0..N of
+// them depending on how fast the host spawns — every CI failure of the hold
+// tests had that shape, and pinning the test to one CPU made it fail 10 of 10.
+func awaitSlowAgentStarted(t *testing.T, c *cli.Client, id string) {
+	t.Helper()
+	eventually(t, func() bool {
+		screen, err := c.SessionSnapshot(context.Background(), id, 40, 120, 200*time.Millisecond, false, os.Stderr)
+		return err == nil && strings.Contains(screen, "slow claude starting")
+	}, 20*time.Second, 100*time.Millisecond, "the agent is running before the hold")
+}
+
 // docs/superpowers/specs/2026-12-04-runner-control-bodies-streamed-design.md:
 // a runner whose hello does not fit one datagram still registers, holds its
 // tasks across a deliberate server restart, and is re-adopted by the next
@@ -134,6 +148,7 @@ func TestStreamedHelloReadoptsHeldTasksAcrossDeliberateRestart(t *testing.T) {
 		eventually(t, func() bool {
 			return getTask(t, c1, id).Status == protocol.TaskStatus_Detached
 		}, 10*time.Second, 100*time.Millisecond, "the session runs, detached")
+		awaitSlowAgentStarted(t, c1, id)
 	}
 	c1.Close()
 

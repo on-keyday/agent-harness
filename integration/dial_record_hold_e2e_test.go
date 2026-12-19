@@ -95,6 +95,7 @@ func TestDialRecordReadoptsHeldTaskAcrossDeliberateRestart(t *testing.T) {
 	eventually(t, func() bool {
 		return getTask(t, c1, taskID).Status == protocol.TaskStatus_Detached
 	}, 10*time.Second, 100*time.Millisecond, "the session runs, detached")
+	awaitSlowAgentStarted(t, c1, taskID)
 	c1.Close()
 
 	// Deliberate stop: hold first, then cancel — the order harness-server's
