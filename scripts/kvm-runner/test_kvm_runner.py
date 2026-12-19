@@ -1657,7 +1657,10 @@ class RelayGuestScriptTest(unittest.TestCase):
         import subprocess
         shim = self.root / "sudo"
         log = self.root / "sudo.log"
-        shim.write_text(f'#!/bin/sh\necho "$@" >> {log}\nshift 3\nexec "$@"\n')
+        # Only the `-H -u <agent>` call carries three options to drop; the root part's
+        # `sudo tee <path>` has one argument, and `shift 3` there exits dash (CI's sh)
+        # while bash merely fails the shift and carries on.
+        shim.write_text(f'#!/bin/sh\necho "$@" >> {log}\n[ "$1" = -H ] && shift 3\nexec "$@"\n')
         shim.chmod(0o755)
         script = kvm.relay_guest_script("install", pub=self.PUB, env_text=self.ENV, sock=self.SOCK,
                                         agent_user="someone-else")
@@ -1670,6 +1673,8 @@ class RelayGuestScriptTest(unittest.TestCase):
         # The user files through `sudo -H -u <agent> sh -c`, then the root part's own sudo calls.
         self.assertTrue(calls[0].startswith("-H -u someone-else sh -c "), calls)
         self.assertIn(self.line(), (self.home / ".ssh/authorized_keys").read_text())
+        self.assertIn(f"tee {self.dropins}/50-kvm-runner-relay.conf", calls)
+        self.assertTrue((self.dropins / "50-kvm-runner-relay.conf").is_file())
 
     def test_the_agent_user_is_a_plain_account_name(self):
         for bad in ("a b", "a;b", "-x", "A", "a\nb"):
