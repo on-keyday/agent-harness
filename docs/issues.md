@@ -25,7 +25,7 @@ restart — with `--data-dir`. Spec:
 | `closed` | ended, with a reason | `reopen` → `open`; `archive` moves it out of the live list; `rm` deletes it |
 
 A closed issue is also **archived** (below): moved to a second file, still
-`closed`, read-only, and out of the 200-issue cap.
+`closed`, read-only, and out of the 1000-issue cap.
 
 Close reasons: `task_succeeded`, `task_failed`, `task_cancelled` (mapped from
 the task's final status, also after a server restart — the server re-reads the
@@ -227,13 +227,13 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]
 
 ## Archive
 
-The live list holds at most 200 issues, and a watcher files into it every day,
+The live list holds at most 1000 issues, and a watcher files into it every day,
 so closed issues are moved out of it (spec:
 `docs/superpowers/specs/2026-12-16-issue-archive-design.md`).
 
 - **Only a closed issue is archived.** `issue archive <id>` moves one now; the
   server also moves every issue **7 days after it closed** (a sweep at start and
-  hourly), and a full live list (`issue new` at 200) first archives what is due
+  hourly), and a full live list (`issue new` at 1000) first archives what is due
   before it answers `full`. `issue unarchive <id>` puts one back, closed.
 - **The archive is its own file**, `<data-dir>/issues-archive.json`, rewritten
   whole and atomically like `issues.json`, and holds at most 5000: past that
@@ -347,7 +347,7 @@ issues is what you want. A watcher normally needs only `issue_edit`.
 
 | | |
 |---|---|
-| issues in the live list | 200 (`issue archive` or `issue rm` a closed one; closed issues are archived 7 days after they close) |
+| issues in the live list | 1000 (`issue archive` or `issue rm` a closed one; closed issues are archived 7 days after they close) |
 | issues in the archive | 5000 (`issue rm` an archived one when full) |
 | title | 256 characters, one line |
 | body | 4000 characters |

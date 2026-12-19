@@ -949,7 +949,7 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
   what you saw, what you ruled out. It is shown to the decider as "written by
   the filer" and reaches the started task fenced as data, never as an
   instruction. Limits: title 256 characters on one line, body 4000, proposal
-  1000, 200 issues in the live list. A closed issue is archived by the server 7
+  1000, 1000 issues in the live list. A closed issue is archived by the server 7
   days after it closed, and by hand with `issue archive <id>` (`issue ls
   --archived` lists them; an archived issue's key still answers `exists`); when
   the list is full, archive or `issue rm` a closed one.

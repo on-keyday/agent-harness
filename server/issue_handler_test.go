@@ -515,7 +515,7 @@ func TestIssueAgentCannotSeeOperatorIssue(t *testing.T) {
 	}
 }
 
-// 200 issues of the largest size: the response is a small fixed frame (one
+// issueMax issues of the largest size: the response is a small fixed frame (one
 // datagram) and the rows arrive on the stream.
 func TestIssueListStreamsAtCap(t *testing.T) {
 	e := newIssueEnv(t)

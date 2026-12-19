@@ -156,7 +156,7 @@ func TestIssueStoreAddKeyRace(t *testing.T) {
 	}
 }
 
-func TestIssueStoreFullAt200(t *testing.T) {
+func TestIssueStoreFullAtTheCap(t *testing.T) {
 	st, _ := LoadIssueStore("")
 	for n := 0; n < issueMax; n++ {
 		if _, err := st.Add(testIssue(fmt.Sprint("t", n), "")); err != nil {
@@ -164,7 +164,7 @@ func TestIssueStoreFullAt200(t *testing.T) {
 		}
 	}
 	if _, err := st.Add(testIssue("one too many", "")); !errors.Is(err, ErrIssueFull) {
-		t.Fatalf("the 201st issue: %v, want ErrIssueFull", err)
+		t.Fatalf("issue %d: %v, want ErrIssueFull", issueMax+1, err)
 	}
 	first := st.List()[0]
 	if err := st.Remove(first.ID); err != nil {

@@ -301,7 +301,7 @@ function IssueDetail({ id }) {
       <div class="manage-actions">
         ${d.actions.includes("edit") ? html`<${Button} onClick=${() => invoke("navigate", "compose", `edit-issue:${id}`)}>✎ Edit<//>` : null}
         ${d.actions.includes("reopen") ? html`<${Button} onClick=${reopen}>↺ Reopen<//>` : null}
-        ${d.actions.includes("archive") ? html`<${Button} title="issue archive: out of the live list (and its 200 cap); issue ls --archived still lists it"
+        ${d.actions.includes("archive") ? html`<${Button} title="issue archive: out of the live list (and its 1000 cap); issue ls --archived still lists it"
           onClick=${archive}>📦 Archive<//>` : null}
         ${d.actions.includes("unarchive") ? html`<${Button} title="issue unarchive: back in the live list, closed" onClick=${unarchive}>↩ Unarchive<//>` : null}
         <${Button} onClick=${st.reload}>↻ 更新<//>

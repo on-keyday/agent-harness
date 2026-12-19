@@ -296,7 +296,7 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_Exists:             "an issue with that key exists",
 	protocol.IssueStatus_TooLong:            "a text is over its limit",
 	protocol.IssueStatus_BadBody:            "the text is missing or not valid (a title is required; a decision needs --proposal or --text)",
-	protocol.IssueStatus_Full:               "the list is full (the server holds 200 live issues, 5000 archived): `issue archive` or `issue rm` a closed one; `issue rm` an archived one when the archive is full",
+	protocol.IssueStatus_Full:               "the list is full (the server holds 1000 live issues, 5000 archived): `issue archive` or `issue rm` a closed one; `issue rm` an archived one when the archive is full",
 	protocol.IssueStatus_RepoRequired:       "the issue has no repo: `issue edit <id> --repo <path>` first",
 	protocol.IssueStatus_NotOpen:            "the issue is not open",
 	protocol.IssueStatus_NotClosed:          "only a closed issue can be reopened, archived or removed (`issue close` it first)",

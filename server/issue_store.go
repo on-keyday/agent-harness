@@ -28,10 +28,14 @@ import (
 
 const (
 	issueFileVersion = 1
-	// issueMax is how many issues the store keeps (D24). A bound, not a
-	// measurement: the worst case under D11 is about 50 KB an issue, so a full
-	// rewrite is about 10 MB.
-	issueMax = 200
+	// issueMax is how many issues the live list keeps (D24). A bound on the
+	// whole-file rewrite each change makes, counted in issues: the worst case
+	// under D11 is about 50 KB an issue (50 MB at the cap), while the issues a
+	// watcher and its workers filed measured about 4 KB each as `issue show`
+	// prints them (about 4 MB at the cap). It was 200 until 2026-12-20: a list
+	// full of OPEN issues, which the archive cannot move, refused every filer,
+	// not the one that filled it (operator, 2026-12-20).
+	issueMax = 1000
 	// issueHistoryMax is how many history entries an issue keeps (D10).
 	issueHistoryMax = 50
 	// The archive (docs/superpowers/specs/2026-12-16-issue-archive-design.md):

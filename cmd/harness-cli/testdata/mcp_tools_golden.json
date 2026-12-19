@@ -3747,7 +3747,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "file an issue into the server's list (at most 200; `issue rm` a closed one when it is full). Needs the issue_edit capability. Filing starts nothing: an operator or a task holding issue_decide and spawn answers it with `issue decide`",
+    "description": "file an issue into the server's list (at most 1000; `issue rm` a closed one when it is full). Needs the issue_edit capability. Filing starts nothing: an operator or a task holding issue_decide and spawn answers it with `issue decide`",
     "inputSchema": {
       "properties": {
         "agent": {
@@ -4110,7 +4110,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "move a closed issue out of the live list into the archive: `issue ls` stops showing it and the live list's 200-issue cap stops counting it, but `issue ls --archived` and `issue show` still read it and its --key still answers `exists`. A closed issue is archived by itself a week after it closed; this does it now. An open or running one is refused. Needs issue_edit",
+    "description": "move a closed issue out of the live list into the archive: `issue ls` stops showing it and the live list's 1000-issue cap stops counting it, but `issue ls --archived` and `issue show` still read it and its --key still answers `exists`. A closed issue is archived by itself a week after it closed; this does it now. An open or running one is refused. Needs issue_edit",
     "inputSchema": {
       "properties": {
         "issue-id": {
@@ -4130,7 +4130,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "move an archived issue back into the live list, closed (reopen it to decide it). Refused when the live list already holds 200 issues. Needs issue_edit",
+    "description": "move an archived issue back into the live list, closed (reopen it to decide it). Refused when the live list already holds 1000 issues. Needs issue_edit",
     "inputSchema": {
       "properties": {
         "issue-id": {

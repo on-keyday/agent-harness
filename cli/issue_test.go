@@ -293,8 +293,8 @@ func TestIssueHelpMatchesTable(t *testing.T) {
 			t.Errorf("issue %s help does not name issue_edit:\n%s", v, b)
 		}
 	}
-	if b := block("issue", "new"); !strings.Contains(b, "200") {
-		t.Errorf("issue new help does not name the 200-issue cap:\n%s", b)
+	if b := block("issue", "new"); !strings.Contains(b, "1000") {
+		t.Errorf("issue new help does not name the 1000-issue cap:\n%s", b)
 	}
 	dec := block("issue", "decide")
 	for _, want := range []string{"issue_decide", "spawn", "starts a task", "--proposal", "--text", "--deadline", "--caps"} {

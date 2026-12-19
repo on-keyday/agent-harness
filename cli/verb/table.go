@@ -4089,7 +4089,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueNew"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issueform.go:IssueFormModel"}, {Surface: WebUI, At: "webui/index.html#compose-issue"}},
 		Notes: []string{
-			"file an issue into the server's list (at most 200; `issue rm` a closed one when it is full). Needs the issue_edit capability. Filing starts nothing: an operator or a task holding issue_decide and spawn answers it with `issue decide`",
+			"file an issue into the server's list (at most 1000; `issue rm` a closed one when it is full). Needs the issue_edit capability. Filing starts nothing: an operator or a task holding issue_decide and spawn answers it with `issue decide`",
 			"--key makes filing idempotent: a key the list already holds answers `exists` with that issue's id (or none, when the issue is outside your reach) and files nothing",
 			"--repo is where the decision's task will work (required before it is decided; `issue edit` can add it); --agent names the profile, empty = the runner default; each --agent-arg is kept with the issue and given to its agent when a decision runs it and names no args of its own",
 		},
@@ -4209,7 +4209,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueArchive"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/static/next/manage/issues.js:IssuesView"}},
 		Notes: []string{
-			"move a closed issue out of the live list into the archive: `issue ls` stops showing it and the live list's 200-issue cap stops counting it, but `issue ls --archived` and `issue show` still read it and its --key still answers `exists`. A closed issue is archived by itself a week after it closed; this does it now. An open or running one is refused. Needs issue_edit",
+			"move a closed issue out of the live list into the archive: `issue ls` stops showing it and the live list's 1000-issue cap stops counting it, but `issue ls --archived` and `issue show` still read it and its --key still answers `exists`. A closed issue is archived by itself a week after it closed; this does it now. An open or running one is refused. Needs issue_edit",
 		},
 		Action:   "IssueIDAction",
 		Const:    map[string]string{"Sub": "archive"},
@@ -4222,7 +4222,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueUnarchive"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/static/next/manage/issues.js:IssuesView"}},
 		Notes: []string{
-			"move an archived issue back into the live list, closed (reopen it to decide it). Refused when the live list already holds 200 issues. Needs issue_edit",
+			"move an archived issue back into the live list, closed (reopen it to decide it). Refused when the live list already holds 1000 issues. Needs issue_edit",
 		},
 		Action:   "IssueIDAction",
 		Const:    map[string]string{"Sub": "unarchive"},
