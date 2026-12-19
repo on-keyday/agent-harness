@@ -102,6 +102,13 @@ func TestConnectRefusals(t *testing.T) {
 	if _, status := connectVia(t, addr, "evil.test:443"); !strings.Contains(status, "403") {
 		t.Errorf("non-allowlisted host: status = %q, want 403", status)
 	}
+	// An allowlisted host on a port its entry does not name: refused at the
+	// CONNECT, before any dial. Loopback, so a proxy that ignored the port would
+	// answer 502 from a refused dial here instead of reaching out anywhere.
+	only := startProxy(t, config{allow: loadAllow("127.0.0.1:1"), idle: time.Second, maxTunnels: 4})
+	if _, status := connectVia(t, only, "127.0.0.1:2"); !strings.Contains(status, "403") {
+		t.Errorf("allowlisted host, other port: status = %q, want 403", status)
+	}
 
 	c, err := net.Dial("tcp", addr)
 	if err != nil {
