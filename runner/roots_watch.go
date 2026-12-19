@@ -41,7 +41,7 @@ type RootsWatcher struct {
 	Send func(protocol.RunnerConfig) error
 	// SendTargets, when set, reports the roots file's update targets beside
 	// every configuration (runner update); nil sends none.
-	SendTargets func([]string) error
+	SendTargets func([]UpdateEntry) error
 	Logger      *slog.Logger
 
 	mu      sync.Mutex
@@ -171,8 +171,8 @@ func (w *RootsWatcher) report() {
 	}
 	w.sentErr = w.lastErr
 	if w.SendTargets != nil {
-		if err := w.SendTargets(w.State.Load().UpdateTargets()); err != nil {
-			w.Logger.Info("roots file: update targets not sent", "err", err)
+		if err := w.SendTargets(w.State.Load().MaintenanceEntries()); err != nil {
+			w.Logger.Info("roots file: maintenance entries not sent", "err", err)
 		}
 	}
 }

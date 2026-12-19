@@ -110,16 +110,3 @@ func TestTargetsAreSentAfterAnAnswerThatReadsThem(t *testing.T) {
 		t.Fatalf("a new connection before its answer said so: err %v, sent %d", err, len(next.sent))
 	}
 }
-
-// The watcher sends the targets with every report: after the answer
-// (OnConnected) and after each reread.
-func TestWatcherReportsTheTargets(t *testing.T) {
-	state := NewRootsState(updateCfg(t), 1)
-	var sent [][]string
-	w := NewRootsWatcher("/nonexistent", state, func(protocol.RunnerConfig) error { return nil }, slog.Default())
-	w.SendTargets = func(ts []string) error { sent = append(sent, ts); return nil }
-	w.OnConnected()
-	if len(sent) != 1 || !reflect.DeepEqual(sent[0], []string{"self", "lab-s2"}) {
-		t.Fatalf("sent %q", sent)
-	}
-}

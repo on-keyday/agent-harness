@@ -73,6 +73,9 @@ type TaskRegistry struct {
 	// readsUpdateTargets: the current connection's server answered with
 	// reads_update_targets (runner update); cleared by setSender as above.
 	readsUpdateTargets bool
+	// readsMaintenanceTargets: the current connection's server answered with
+	// reads_maintenance_targets (maintenance operations); cleared likewise.
+	readsMaintenanceTargets bool
 
 	// hold is the hold currently armed, if any. Set by a HoldTasksRequest and
 	// cleared when it expires, when the children are killed, or when the
@@ -168,7 +171,7 @@ func (r *TaskRegistry) setSender(s TaskSender) {
 	}
 	r.mu.Lock()
 	r.sender, r.senderGone = s, false
-	r.sink, r.readsStreamed, r.readsUpdateTargets = controlSink{}, false, false
+	r.sink, r.readsStreamed, r.readsUpdateTargets, r.readsMaintenanceTargets = controlSink{}, false, false, false
 	r.mu.Unlock()
 }
 
