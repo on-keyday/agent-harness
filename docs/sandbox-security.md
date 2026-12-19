@@ -282,14 +282,19 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   an agent whose credential is injected: its API is reached by the injector,
   not the agent); the shared dev hosts are off unless the task passes
   `--default-domains` (below). Extend it for one task with
-  `--agent-arg --allow-domain=docs.example.com[,…]` (repeatable; a domain
-  covers its subdomains; also honoured by `--firewall`, which resolves each
-  name; ignored with a warning under `--no-firewall`; a value that is not a
-  host name exits 2; like every `--agent-arg`, a resume from the TUI or WebUI
+  `--agent-arg --allow-domain=docs.example.com[:port][,…]` (repeatable; a
+  domain covers its subdomains; a bare host means 443 and `host:port` names the
+  ONE port the proxy will tunnel to — until 2026-12-19 the port was taken from
+  the CONNECT request and never checked, so allowlisting a host opened every
+  port on it; also honoured by `--firewall`, which resolves each name but is
+  address-only, so a port there exits 2 rather than silently widening to all
+  ports; ignored with a warning under `--no-firewall`; a value that is not a
+  host or `host:port` exits 2; like every `--agent-arg`, a resume from the TUI
+  or WebUI
   sends it again, while the CLI's plain `session new --resume` does not and
   `--exact` does — see "Resuming keeps the args" below), or for every task of
   a runner with
-  `SANDBOX_PROXY_ALLOW=domain1,domain2` in the runner env (proxy mode only).
+  `SANDBOX_PROXY_ALLOW=host[:port][,…]` in the runner env (proxy mode only).
   The runner log line shows a task's additions as `allow+=…`, and
   `probe.sh`'s `config_firewall` line the agent's whole list.
   **The shared dev hosts are off by default** (since 2026-11-29; before, every

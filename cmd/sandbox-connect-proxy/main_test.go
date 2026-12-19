@@ -13,46 +13,52 @@ func TestPermitted(t *testing.T) {
 	// api.anthropic.com is no longer a built-in default: it is claude's entry in
 	// the wrapper's agent table, delivered through SANDBOX_AGENT_DOMAINS, which
 	// this merged string stands in for.
-	allow := loadAllow("api.anthropic.com,Example.COM, .research.example.org. , ")
+	allow := loadAllow("api.anthropic.com,Example.COM, .research.example.org. , ,api.x.com:8443")
 	cases := []struct {
-		host string
-		want bool
+		host, port string
+		want       bool
 	}{
-		{"api.anthropic.com", true},
-		{"API.Anthropic.COM", true},  // case-insensitive
-		{"api.anthropic.com.", true}, // trailing root dot
-		{"raw.githubusercontent.com", true},
-		{"codeload.github.com", true},
-		{"example.com", true}, // from the env list
-		{"deep.research.example.org", true},
-		{"notgithub.com", false}, // suffix must land on a label boundary
-		{"github.com.evil.test", false},
-		{"anthropic.com", false}, // parent of an entry is not an entry
-		{"", false},
+		{"api.anthropic.com", "443", true},
+		{"API.Anthropic.COM", "443", true},  // case-insensitive
+		{"api.anthropic.com.", "443", true}, // trailing root dot
+		{"raw.githubusercontent.com", "443", true},
+		{"codeload.github.com", "443", true},
+		{"example.com", "443", true}, // from the env list
+		{"deep.research.example.org", "443", true},
+		{"api.x.com", "8443", true},       // an entry that names a port
+		{"deep.api.x.com", "8443", true},  // a subdomain inherits it
+		{"api.x.com", "443", false},       // the entry names 8443 only
+		{"x.com", "8443", false},          // parent of an entry is not an entry
+		{"api.anthropic.com", "80", false}, // a bare host means 443, not every port
+		{"notgithub.com", "443", false},    // suffix must land on a label boundary
+		{"github.com.evil.test", "443", false},
+		{"anthropic.com", "443", false}, // parent of an entry is not an entry
+		{"", "443", false},
+		{"example.com", "notaport", false}, // a non-numeric port never matches
 	}
 	for _, c := range cases {
-		if got := permitted(allow, c.host); got != c.want {
-			t.Errorf("permitted(%q) = %v, want %v", c.host, got, c.want)
+		if got := permitted(allow, c.host, c.port); got != c.want {
+			t.Errorf("permitted(%q, %q) = %v, want %v", c.host, c.port, got, c.want)
 		}
 	}
 }
 
 func TestLoadAllowDedupesAndKeepsDefaults(t *testing.T) {
 	allow := loadAllow("github.com,,  pypi.org  ")
-	seen := map[string]int{}
+	seen := map[allowEntry]int{}
 	for _, d := range allow {
 		seen[d]++
 	}
 	for d, n := range seen {
 		if n != 1 {
-			t.Errorf("%q appears %d times, want 1", d, n)
+			t.Errorf("%v appears %d times, want 1", d, n)
 		}
 	}
 	// A shared default the env list did NOT name must survive it. (This used to
 	// check api.anthropic.com, which is no longer a default — it is claude's
 	// agent-table entry now, so it could not tell "extends the defaults" from
 	// "the env happened to carry it".)
-	if !permitted(allow, "files.pythonhosted.org") {
+	if !permitted(allow, "files.pythonhosted.org", "443") {
 		t.Error("env list must extend the defaults, not replace them")
 	}
 }
@@ -140,7 +146,7 @@ func TestHalfCloseKeepsResponseFlowing(t *testing.T) {
 
 	_, port, _ := net.SplitHostPort(upstream.Addr().String())
 	addr := startProxy(t, config{
-		allow:      loadAllow("127.0.0.1"),
+		allow:      loadAllow("127.0.0.1:" + port),
 		idle:       5 * time.Second,
 		maxTunnels: 4,
 	})
@@ -191,7 +197,7 @@ func TestIdleTimeoutReclaimsSilentTunnel(t *testing.T) {
 
 	_, port, _ := net.SplitHostPort(upstream.Addr().String())
 	addr := startProxy(t, config{
-		allow:      loadAllow("127.0.0.1"),
+		allow:      loadAllow("127.0.0.1:" + port),
 		idle:       200 * time.Millisecond,
 		maxTunnels: 4,
 	})
@@ -274,7 +280,7 @@ func TestIdleDoesNotKillStreamingResponse(t *testing.T) {
 
 	_, port, _ := net.SplitHostPort(upstream.Addr().String())
 	addr := startProxy(t, config{
-		allow:      loadAllow("127.0.0.1"),
+		allow:      loadAllow("127.0.0.1:" + port),
 		idle:       idle,
 		maxTunnels: 4,
 	})
@@ -322,7 +328,7 @@ func TestMaxTunnelsRefusesWithoutBlocking(t *testing.T) {
 	_, port, _ := net.SplitHostPort(upstream.Addr().String())
 	target := "127.0.0.1:" + port
 	addr := startProxy(t, config{
-		allow:      loadAllow("127.0.0.1"),
+		allow:      loadAllow("127.0.0.1:" + port),
 		idle:       10 * time.Second,
 		maxTunnels: 1,
 	})
@@ -343,7 +349,7 @@ func TestMaxTunnelsRefusesWithoutBlocking(t *testing.T) {
 func TestLoadAllowMergesAgentAndTaskDomains(t *testing.T) {
 	allow := loadAllow("api.anthropic.com" + "," + "research.example.org")
 	for _, want := range []string{"api.anthropic.com", "research.example.org", "github.com"} {
-		if !permitted(allow, want) {
+		if !permitted(allow, want, "443") {
 			t.Errorf("loadAllow dropped %q; got %v", want, allow)
 		}
 	}
@@ -353,10 +359,43 @@ func TestLoadAllowMergesAgentAndTaskDomains(t *testing.T) {
 // the shared dev hosts.
 func TestLoadAllowFromWithoutDefaults(t *testing.T) {
 	allow := loadAllowFrom(nil, ",docs.example.com,")
-	if len(allow) != 1 || allow[0] != "docs.example.com" {
-		t.Errorf("got %v, want only docs.example.com", allow)
+	if len(allow) != 1 || allow[0].host != "docs.example.com" || allow[0].port != "443" {
+		t.Errorf("got %v, want only docs.example.com:443", allow)
 	}
-	if permitted(allow, "github.com") || permitted(allow, "registry.npmjs.org") {
+	if permitted(allow, "github.com", "443") || permitted(allow, "registry.npmjs.org", "443") {
 		t.Error("a shared default survived")
+	}
+}
+
+// TestAllowEntryPort pins host[:port]: a bare host means 443, an explicit port
+// is honoured and normalized, and the two are distinct entries.
+func TestAllowEntryPort(t *testing.T) {
+	allow := loadAllow("a.example.com, b.example.com:8443, c.example.com:0443")
+	present := func(e allowEntry) bool {
+		for _, got := range allow {
+			if got == e {
+				return true
+			}
+		}
+		return false
+	}
+	for _, e := range []allowEntry{
+		{"a.example.com", "443"},
+		{"b.example.com", "8443"},
+		{"c.example.com", "443"}, // 0443 is 443
+	} {
+		if !present(e) {
+			t.Errorf("missing entry %v; got %v", e, allow)
+		}
+	}
+	// A malformed entry is dropped, never turned into a host (fail-closed).
+	for _, bad := range []string{"bad.example.com:notaport", "bad.example.com:", ":8443"} {
+		if got := loadAllow(bad); permitted(got, "bad.example.com", "443") {
+			t.Errorf("loadAllow(%q) accepted a host it should not have: %v", bad, got)
+		}
+	}
+	// A bare host is not reachable on another port.
+	if permitted(loadAllow("only.example.com"), "only.example.com", "8443") {
+		t.Error("a bare host matched a non-443 port")
 	}
 }

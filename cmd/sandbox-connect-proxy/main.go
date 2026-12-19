@@ -64,7 +64,7 @@ var defaultAllow = []string{
 }
 
 type config struct {
-	allow []string
+	allow []allowEntry
 	// idle bounds a tunnel by SILENCE, not by age: any byte in either
 	// direction resets it, so a long-lived streaming response stays up while a
 	// tunnel whose peer vanished is reclaimed.
@@ -82,18 +82,81 @@ func normalizeDomain(d string) string {
 	return strings.Trim(strings.ToLower(strings.TrimSpace(d)), ".")
 }
 
-func loadAllow(env string) []string { return loadAllowFrom(defaultAllow, env) }
+// defaultPort is the port a bare allowlist entry means. An entry names a host
+// AND the single port it may be reached on: "example.com" is HTTPS, and another
+// port is named "example.com:8443". Until 2026-12-19 the port was taken from the
+// CONNECT request and never checked, so allowlisting a host opened EVERY port on
+// it (github.com:22 included), not only the one the task meant.
+const defaultPort = "443"
+
+type allowEntry struct {
+	host string
+	port string
+}
+
+// String renders an entry for the startup log and a probe report; the default
+// port is omitted so the common case reads as the host it always did.
+func (e allowEntry) String() string {
+	if e.port == defaultPort {
+		return e.host
+	}
+	return e.host + ":" + e.port
+}
+
+// normalizePort accepts a decimal TCP port 1..65535 and returns it without
+// leading zeros, so "0443" and "443" are the same entry.
+func normalizePort(p string) (string, bool) {
+	n, err := strconv.Atoi(strings.TrimSpace(p))
+	if err != nil || n < 1 || n > 65535 {
+		return "", false
+	}
+	return strconv.Itoa(n), true
+}
+
+// parseAllowEntry parses one allowlist item: a host name, optionally with a
+// port ("host:port"). A bare host means defaultPort. ok is false for an empty
+// or malformed item; the caller drops it, which can only ever remove egress.
+func parseAllowEntry(s string) (allowEntry, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return allowEntry{}, false
+	}
+	host, port := s, defaultPort
+	if i := strings.LastIndex(s, ":"); i >= 0 {
+		p, ok := normalizePort(s[i+1:])
+		if !ok {
+			return allowEntry{}, false
+		}
+		host, port = s[:i], p
+	}
+	host = normalizeDomain(host)
+	if host == "" || strings.Contains(host, ":") {
+		return allowEntry{}, false
+	}
+	return allowEntry{host: host, port: port}, true
+}
+
+func loadAllow(env string) []allowEntry { return loadAllowFrom(defaultAllow, env) }
 
 // loadAllowFrom is loadAllow with the shared defaults chosen by the caller:
 // none under SANDBOX_NO_DEFAULT_DOMAINS, which the wrapper sets unless the task
 // passed --default-domains, so a task reaches nothing it did not name.
-func loadAllowFrom(defaults []string, env string) []string {
-	seen := map[string]bool{}
-	var out []string
-	add := func(d string) {
-		if d = normalizeDomain(d); d != "" && !seen[d] {
-			seen[d] = true
-			out = append(out, d)
+func loadAllowFrom(defaults []string, env string) []allowEntry {
+	seen := map[allowEntry]bool{}
+	var out []allowEntry
+	add := func(s string) {
+		e, ok := parseAllowEntry(s)
+		if !ok {
+			// A stray comma (empty item) is normal; anything else is a typo and is
+			// dropped. Both only narrow the allowlist, never widen it.
+			if strings.TrimSpace(s) != "" {
+				logf("WARN allowlist entry %q is not a host or host:port — dropped", s)
+			}
+			return
+		}
+		if !seen[e] {
+			seen[e] = true
+			out = append(out, e)
 		}
 	}
 	for _, d := range defaults {
@@ -105,13 +168,29 @@ func loadAllowFrom(defaults []string, env string) []string {
 	return out
 }
 
-// permitted reports whether host is an allowlisted domain or a subdomain of
-// one. Suffix matching is on label boundaries: "notgithub.com" does not match
+// joinAllow renders the allowlist for the startup log line.
+func joinAllow(allow []allowEntry) string {
+	parts := make([]string, 0, len(allow))
+	for _, e := range allow {
+		parts = append(parts, e.String())
+	}
+	return strings.Join(parts, ",")
+}
+
+// permitted reports whether host:port is covered by an allowlist entry: the
+// host matches exactly or as a subdomain on a label boundary, AND the port
+// equals the entry's. A subdomain inherits its entry's port, so
+// "example.com:8443" covers "api.example.com:8443" and not "api.example.com:443".
+// Suffix matching is on label boundaries: "notgithub.com" does not match
 // "github.com".
-func permitted(allow []string, host string) bool {
+func permitted(allow []allowEntry, host, port string) bool {
 	h := normalizeDomain(host)
-	for _, d := range allow {
-		if h == d || strings.HasSuffix(h, "."+d) {
+	p, ok := normalizePort(port)
+	if !ok {
+		return false
+	}
+	for _, e := range allow {
+		if p == e.port && (h == e.host || strings.HasSuffix(h, "."+e.host)) {
 			return true
 		}
 	}
@@ -192,7 +271,7 @@ func main() {
 		os.Exit(1)
 	}
 	logf("listening on %s:%s; idle=%s max=%d; allow=%s",
-		bind, port, cfg.idle, cfg.maxTunnels, strings.Join(cfg.allow, ","))
+		bind, port, cfg.idle, cfg.maxTunnels, joinAllow(cfg.allow))
 
 	// The credential injector (inject.go), when the wrapper configured one.
 	// Any fault in its setup is fatal: the entrypoint refuses to start the
@@ -274,7 +353,7 @@ func handle(client net.Conn, cfg config, slots chan struct{}) {
 		return
 	}
 	host, port := splitHostPort(parts[1])
-	if !permitted(cfg.allow, host) {
+	if !permitted(cfg.allow, host, port) {
 		logf("DENY  %s:%s", host, port)
 		_, _ = client.Write([]byte("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"))
 		return

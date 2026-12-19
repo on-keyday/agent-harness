@@ -844,6 +844,14 @@ unix socket per port, no route to the host's loopback) and left this gap,
 which predates it, to a change of its own. Reaching it needs the operator's
 own `--allow-domain` naming the address.
 
+**Narrowed 2026-12-19.** The allowlist entry now carries a port
+(`host[:port]`, default 443; `cmd/sandbox-connect-proxy`), so
+`--allow-domain=169.254.1.3` opens only `169.254.1.3:443`, not every port on
+the host's loopback — reaching another port needs the operator to name it
+(`169.254.1.3:8090`), which is the explicit grant this entry already
+describes. The address check this entry asks for is still owed: an explicit
+`169.254.1.3:8090` still reaches the host's loopback.
+
 ---
 
 ## The Firecracker rescue keeps no file over 256 MiB

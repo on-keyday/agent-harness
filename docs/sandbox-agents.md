@@ -33,7 +33,7 @@ or run it under `--image-agent`; both were removed 2026-12-04.)
 **Each agent's own egress domains** (the agent table's `A_DOMAINS`: its API,
 login and telemetry hosts, reached under `--firewall-proxy` and `--firewall`)
 can be replaced per agent from the runner's environment:
-`HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=host[,host…]`, `<AGENT>` upper-case
+`HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=host[:port][,host[:port]…]`, `<AGENT>` upper-case
 (`…_OPENCODE`, `…_PI`). Set but empty means **none**: opencode with a provider
 on the host's loopback (see [Host HTTP services](sandbox-features.md#host-http-services-harness_sandbox_host_http-opt-in-per-slot))
 runs without `opencode.ai` and `models.opencode.ai`. It still tries them —
@@ -42,7 +42,9 @@ so the proxy log shows their `DENY`s; measured 2026-12-04 (opencode 2.4.2,
 gVisor): a one-shot answered through the host service, and the TUI started
 with the local model selected. Per agent because one
 runner carries several sandboxed agents. Unset keeps the table's list; a value
-that is not a host name exits 2; credential injection still empties the list,
+that is not a host or `host:port` exits 2 (and a `:port` under `--firewall`,
+whose ip allowlist is address-only, exits 2 too); credential injection still
+empties the list,
 and `--allow-domain` still adds to it. The runner log's line reads
 `agent-domains=<list>` or `agent-domains=none` when it is set.
 
@@ -77,7 +79,7 @@ this was measured on, not pi's**, and it matters only under `--mount-auth`:
 by default (credential injection) the provider is reached by the injector and
 taken from `settings.json`, and pi's domain list is not used. Under
 `--mount-auth`, on a host whose `~/.pi/agent` uses another provider, set
-`HARNESS_SANDBOX_AGENT_DOMAINS_PI=<host>[,<host>…]` in the runner's
+`HARNESS_SANDBOX_AGENT_DOMAINS_PI=<host>[:port][,<host>[:port]…]` in the runner's
 environment (above; it replaced `HARNESS_SANDBOX_PI_DOMAINS` on 2026-12-04,
 which is no longer read). To find the name, run once and read the
 `DENY` lines in the proxy log (the runner log's `[agent-in-podman]` line names

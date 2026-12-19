@@ -302,7 +302,20 @@ class ToolchainTests(unittest.TestCase):
 
     def test_bad_domain_is_refused(self):
         config = self.write({"go": self.entry(allow_domains=["not a host"])})
-        self.refused("go", config=config, extra=("--domains",), reason="not a host name")
+        self.refused("go", config=config, extra=("--domains",), reason="not a host")
+
+    def test_domain_port_is_printed(self):
+        # host:port joins the allowlist like --allow-domain; a bare host is 443.
+        config = self.write({"go": self.entry(allow_domains=["proxy.golang.org:8443"])})
+        result = self.invoke("go", config=config, extra=("--domains",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "proxy.golang.org:8443")
+
+    def test_bad_domain_port_is_refused(self):
+        for bad in ("a.example:notaport", "a.example:", "a.example:0", "a.example:99999"):
+            with self.subTest(bad=bad):
+                config = self.write({"go": self.entry(allow_domains=[bad])})
+                self.refused("go", config=config, extra=("--domains",), reason="not a host")
 
     def test_domains_mode_does_not_run_the_probe(self):
         bad = self.tmp / "fail.py"

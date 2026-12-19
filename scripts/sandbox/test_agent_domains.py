@@ -113,6 +113,25 @@ class AgentDomainsTests(unittest.TestCase):
         self.assertIn("HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE", result.stderr)
         self.assertIn("'-x'", result.stderr)
 
+    def test_ports_accepted(self):
+        _, argv = self.ok("opencode", env_extra={"HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE": "a.example.com:8443,b.example.com"})
+        self.assertEqual(self.domains(argv), "a.example.com:8443,b.example.com")
+
+    def test_bad_port_refused(self):
+        for bad in ("a.example.com:notaport", "a.example.com:", "a.example.com:0", "a.example.com:99999"):
+            with self.subTest(bad=bad):
+                result, argv = self.run_agent("opencode", env_extra={"HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE": bad})
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIsNone(argv)
+                self.assertIn("HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE", result.stderr)
+
+    def test_port_under_ip_firewall_refused(self):
+        result, argv = self.run_agent("opencode", "--firewall",
+                                      env_extra={"HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE": "a.example.com:8443"})
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIsNone(argv)
+        self.assertIn("cannot enforce", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

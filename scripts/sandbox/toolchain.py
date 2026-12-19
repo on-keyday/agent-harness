@@ -37,10 +37,20 @@ import sys
 
 # The image's PATH when the wrapper cannot read it from `podman image inspect`.
 DEFAULT_BASE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-# The same host-name shape agent-in-podman.sh enforces for --allow-domain.
-HOST_NAME = re.compile(
-    r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$"
+# The same host[:port] shape agent-in-podman.sh enforces for --allow-domain: a
+# host name, optionally with the one port it may be reached on (1-65535).
+ALLOW_ENTRY = re.compile(
+    r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+(:[0-9]{1,5})?$"
 )
+
+
+def valid_allow_entry(value: str) -> bool:
+    if not ALLOW_ENTRY.match(value):
+        return False
+    _, sep, port = value.rpartition(":")
+    return not sep or (port.isdigit() and 1 <= int(port) <= 65535)
+
+
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 PROBE_TIMEOUT = 120
 
@@ -293,8 +303,8 @@ def resolve_domains(chosen: list[tuple[str, dict]]) -> list[str]:
         for value in declared:
             if not isinstance(value, str):
                 refuse(f"toolchain {name}: allow_domains entries must be strings")
-            if not HOST_NAME.match(value):
-                refuse(f"toolchain {name}: allow_domains entry is not a host name: {value}")
+            if not valid_allow_entry(value):
+                refuse(f"toolchain {name}: allow_domains entry is not a host or host:port: {value}")
             if value not in domains:
                 domains.append(value)
     return domains

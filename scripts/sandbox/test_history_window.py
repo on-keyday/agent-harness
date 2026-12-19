@@ -730,9 +730,27 @@ class WrapperTests(unittest.TestCase):
         self.assertIn("SANDBOX_FIREWALL=1", argv)
         self.assertEqual(self.domains(argv), "docs.example.com")
 
+    def test_allow_domain_accepts_a_port(self):
+        # A bare host means 443; host:port names the one port the proxy firewall
+        # will tunnel to. Until 2026-12-19 the proxy checked the host only.
+        err, argv = self.ok("pi", "--allow-domain=docs.example.com:8443")
+        self.assertEqual(self.domains(argv), "docs.example.com:8443")
+        self.assertIn("allow+=docs.example.com:8443", err)
+
+    def test_allow_domain_port_under_ip_firewall_refused(self):
+        # The ip allowlist is address-only, so a port cannot be enforced there.
+        # Refuse rather than silently widen to every port on the host.
+        rc, err, argv = self.wrap("bash", "--firewall", "--allow-domain=docs.example.com:8443")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("cannot enforce", err)
+        self.assertIsNone(argv)
+
     def test_allow_domain_refusals(self):
         for value in ("--allow-domain=bad_name.example", "--allow-domain=", "--allow-domain",
-                      "--allow-domain=a.example.com;rm", "--allow-domain=localhost", "--allow-domain=a b.example"):
+                      "--allow-domain=a.example.com;rm", "--allow-domain=localhost", "--allow-domain=a b.example",
+                      "--allow-domain=docs.example.com:notaport", "--allow-domain=docs.example.com:",
+                      "--allow-domain=docs.example.com:0", "--allow-domain=docs.example.com:99999",
+                      "--allow-domain=:8443"):
             with self.subTest(value=value):
                 rc, err, argv = self.wrap("bash", value)
                 self.assertEqual(rc, 2, err)

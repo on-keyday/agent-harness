@@ -150,11 +150,14 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #                       in the runner's env; anything else exits 2.
 #   --allow-domain=D[,D...]  let this task reach more hosts, in both firewall
 #                       modes, on top of the agent's own (repeatable; a domain
-#                       also covers its subdomains in proxy mode). Pass it per
-#                       task with --agent-arg; a slot-wide list is
+#                       also covers its subdomains in proxy mode). D is a host
+#                       or host:port; a bare host means 443, and the port is
+#                       enforced in proxy mode only (under --firewall the ip
+#                       allowlist is address-only, so a port there exits 2).
+#                       Pass it per task with --agent-arg; a slot-wide list is
 #                       SANDBOX_PROXY_ALLOW in the runner's env. Grants nothing
 #                       --no-firewall would not, and is ignored (with a warning)
-#                       there. A value that is not a host name exits 2.
+#                       there. A value that is not a host or host:port exits 2.
 #   --nonessential-traffic  claude only: leave CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
 #                       out of the container, which a firewall mode otherwise
 #                       sets (A_FW_ENV), so claude's feature flags, telemetry
@@ -231,7 +234,7 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 # services" below and docs/sandbox-features.md.
 #
 # An agent's own egress domains (the table's A_DOMAINS) are replaced from the
-# runner's env with HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=host[,host...]
+# runner's env with HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=host[:port][,host[:port]...]
 # (<AGENT> upper-case); set but empty = none. See docs/sandbox-agents.md.
 #
 # --isolated-state gives any agent empty per-run state in place of its host
@@ -492,11 +495,32 @@ if [ -n "$toolchain_names" ]; then
     allow_domains+=( "${_tc[@]}" )
   fi
 fi
-# Host names only: the list lands in an env var both firewall scripts split on
-# commas and whitespace, and in dig's argv.
+# An allowlist entry is a host name, optionally with the one port it may be
+# reached on ("host:port"; a bare host means 443). The proxy firewall honours
+# the port (cmd/sandbox-connect-proxy); the ip firewall's allowlist is
+# address-only, so an explicit port under --firewall is refused rather than
+# silently widened to every port. $1 = entry, $2 = the flag or env var to name
+# in the message.
+check_allow_entry() {
+  local d="$1" what="$2" host="$1" port="" has_port=0
+  [[ "$d" == *:* ]] && { host="${d%:*}"; port="${d##*:}"; has_port=1; }
+  [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] ||
+    { echo "[agent-in-podman] $what: '$d' is not a host or host:port" >&2; return 1; }
+  if [ "$has_port" = 1 ]; then
+    if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || [ "$((10#$port))" -lt 1 ] || [ "$((10#$port))" -gt 65535 ]; then
+      echo "[agent-in-podman] $what: '$d' has no port 1-65535" >&2; return 1
+    fi
+    if [ "$fw_mode" = ip ]; then
+      echo "[agent-in-podman] $what: '$d' names a port, which --firewall cannot enforce (its ip allowlist is address-only); use the default --firewall-proxy, or name the host without a port" >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+# The list lands in an env var both firewall scripts split on commas and
+# whitespace, and in dig's argv.
 for d in "${allow_domains[@]}"; do
-  [[ "$d" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] ||
-    { echo "[agent-in-podman] --allow-domain: '$d' is not a host name" >&2; exit 2; }
+  check_allow_entry "$d" "--allow-domain" || exit 2
 done
 if [ "${#allow_domains[@]}" -gt 0 ] && [ "$fw_mode" = none ]; then
   echo "[agent-in-podman] --allow-domain ignored: --no-firewall allows every host" >&2
@@ -1817,8 +1841,7 @@ if [ "$fw_mode" != none ] && [ -n "${!agent_domains_var+x}" ]; then
   for d in "${_ad[@]}"; do
     d="${d//[[:space:]]/}"
     [ -n "$d" ] || continue
-    [[ "$d" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] ||
-      { echo "[agent-in-podman] $agent_domains_var: '$d' is not a host name" >&2; exit 2; }
+    check_allow_entry "$d" "$agent_domains_var" || exit 2
     A_DOMAINS="${A_DOMAINS:+$A_DOMAINS,}$d"
   done
 fi
