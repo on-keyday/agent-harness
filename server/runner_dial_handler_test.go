@@ -19,8 +19,14 @@ import (
 // the network.
 func newDialVerbFixture(t *testing.T) *keyVerbFixture {
 	t.Helper()
+	st, _ := LoadRunnerDialStore("")
+	return newDialVerbFixtureWithStore(t, st)
+}
+
+func newDialVerbFixtureWithStore(t *testing.T, st *RunnerDialStore) *keyVerbFixture {
+	t.Helper()
 	f := newKeyVerbFixture(t)
-	f.h.RunnerDials, _ = LoadRunnerDialStore("")
+	f.h.RunnerDials = st
 	f.h.DialLegs = func(transport string) bool { return transport == "ws" }
 	f.h.Dials = newDialManager(dialManagerConfig{
 		Store: f.h.RunnerDials, Keys: f.keys, Registry: f.h.Registry,

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"sort"
 	"strings"
@@ -136,18 +137,23 @@ func activeTaskIDs(e RunnerEntry) []protocol.TaskID {
 	return out
 }
 
-// removeDialWithDependents removes record id and, after it, every record that reaches its
-// runner through it (and theirs, if a deeper chain is ever allowed): a kick removes the
-// records that would bring a runner back, and the ones behind it could not come back without
-// it. The ids removed are returned, id first, for the operator to see.
+// removeDialWithDependents removes record id and every record that reaches its runner
+// through it (and theirs, if a deeper chain is ever allowed), in one store call so a
+// concurrent `runner dial add --via` cannot slip a new dependent in between: a kick removes
+// the records that would bring a runner back, and the ones behind it could not come back
+// without it. The ids removed are returned, id first, for the operator to see.
 func (h *TaskHandler) removeDialWithDependents(id uint32) []uint32 {
-	var removed []uint32
-	for _, dep := range h.RunnerDials.DependentsOf(id) {
-		removed = append(removed, h.removeDialWithDependents(dep)...)
-	}
-	if _, err := h.RunnerDials.Remove(id); err == nil {
-		removed = append(removed, id)
+	recs, err := h.RunnerDials.RemoveWithDependents(id)
+	if err != nil && !errors.Is(err, ErrDialNotFound) {
+		slog.Error("runner kick: removing a dial record failed; it stays", "record", FormatDialRecordID(id), "err", err)
 	}
 	h.Dials.Stop(id)
+	removed := make([]uint32, 0, len(recs))
+	for _, r := range recs {
+		if r.ID != id {
+			h.Dials.Stop(r.ID)
+		}
+		removed = append(removed, r.ID)
+	}
 	return removed
 }

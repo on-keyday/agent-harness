@@ -41,15 +41,6 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 	if len(r.Label) > dialMaxLabel || len(r.Candidates) == 0 || len(r.Candidates) > dialMaxCandidates {
 		return protocol.RunnerDialStatus_InvalidCandidates, 0
 	}
-	if r.ViaRecord != 0 {
-		// The relay's record must exist, and a chain may not pass maxViaDepth.
-		if _, ok := h.RunnerDials.Get(r.ViaRecord); !ok {
-			return protocol.RunnerDialStatus_ViaRecordNotFound, 0
-		}
-		if h.RunnerDials.ViaDepth(r.ViaRecord)+1 > maxViaDepth {
-			return protocol.RunnerDialStatus_ViaRecordHasVia, 0
-		}
-	}
 	cands := make([]string, 0, len(r.Candidates))
 	total := 0
 	for _, c := range r.Candidates {
@@ -81,21 +72,31 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 	case err != nil:
 		return protocol.RunnerDialStatus_KeyNotFound, 0
 	}
-	for _, c := range cands {
-		if _, taken := h.RunnerDials.OwnerOfCandidate(c, r.ViaRecord); taken {
-			return protocol.RunnerDialStatus_DuplicateCandidate, 0
-		}
-	}
+	// The relay's record must exist, a chain may not pass maxViaDepth, and no candidate may
+	// already be a record's through the same relay: the store checks all three under the
+	// lock it adds under, so a `runner dial rm` or unenroll of the relay cannot slip between.
 	by := h.enrolledBy(conn.ConnectionID())
-	rec, err := h.RunnerDials.Add(RunnerDialRecord{Candidates: cands, Key: key.Key,
-		Label: string(r.Label), AddedAt: time.Now().UTC(), AddedBy: by, ViaRecord: r.ViaRecord})
-	if err != nil {
+	rec, err := h.RunnerDials.AddChecked(RunnerDialRecord{Candidates: cands, Key: key.Key,
+		Label: string(r.Label), AddedAt: time.Now().UTC(), AddedBy: by, ViaRecord: r.ViaRecord}, maxViaDepth)
+	switch {
+	case errors.Is(err, ErrViaRecordNotFound):
+		return protocol.RunnerDialStatus_ViaRecordNotFound, 0
+	case errors.Is(err, ErrViaRecordTooDeep):
+		return protocol.RunnerDialStatus_ViaRecordHasVia, 0
+	case errors.Is(err, ErrDuplicateCandidate):
+		return protocol.RunnerDialStatus_DuplicateCandidate, 0
+	case err != nil:
 		slog.Error("runner dial add: store write failed", "err", err)
 		return protocol.RunnerDialStatus_StoreFailed, 0
 	}
 	slog.Info("dial record added", "record", FormatDialRecordID(rec.ID), "candidates", cands,
 		"key", keyPrefix(key.Key), "by", by)
 	h.Dials.Add(rec)
+	// A removal that ran between AddChecked and here stopped a loop that did not exist yet;
+	// the loop just started would then dial a record the store no longer has.
+	if _, ok := h.RunnerDials.Get(rec.ID); !ok {
+		h.Dials.Stop(rec.ID)
+	}
 	return protocol.RunnerDialStatus_Ok, rec.ID
 }
 
@@ -115,13 +116,13 @@ func (h *TaskHandler) handleRunnerDialRemove(conn ConnHandle, requestID uint32, 
 	status := protocol.RunnerDialStatus_Ok
 	if h.RunnerDials == nil {
 		status = protocol.RunnerDialStatus_NotFound
-	} else if deps := h.RunnerDials.DependentsOf(r.Id); len(deps) > 0 {
+	} else if _, deps, err := h.RunnerDials.RemoveIfNoDependents(r.Id); errors.Is(err, ErrDialHasDependents) {
 		// Removing it would strand them (they could never connect); the operator removes
 		// them first. Not a cascade: removing one record does not silently remove others.
 		slog.Warn("runner dial rm refused: other records reach their runner through it",
 			"record", FormatDialRecordID(r.Id), "dependents", formatDialRecordIDs(deps))
 		status = protocol.RunnerDialStatus_ViaRecordInUse
-	} else if _, err := h.RunnerDials.Remove(r.Id); errors.Is(err, ErrDialNotFound) {
+	} else if errors.Is(err, ErrDialNotFound) {
 		status = protocol.RunnerDialStatus_NotFound
 	} else if err != nil {
 		slog.Error("runner dial rm: store write failed; the record stays", "record", FormatDialRecordID(r.Id), "err", err)

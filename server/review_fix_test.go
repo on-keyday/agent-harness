@@ -47,7 +47,7 @@ func TestDialRecordRemoveKeepsRealConnection(t *testing.T) {
 	rec, _ := dials.Add(RunnerDialRecord{Candidates: []string{"ws:127.0.0.1:18691-*"}, Key: ka.Public().(ed25519.PublicKey)})
 	f := newOriginFixtureWith(t, ctx, "18690", "18691", ka, Config{RunnerKeys: keys, RunnerDials: dials, DataDir: t.TempDir()})
 	e := f.waitRunner(t, "origin-runner")
-	if _, err := dials.Remove(rec.ID); err != nil {
+	if _, _, err := dials.RemoveIfNoDependents(rec.ID); err != nil {
 		t.Fatal(err)
 	}
 	f.s.dials.Stop(rec.ID)
@@ -93,7 +93,7 @@ func TestRunnerDialStoreRemoveRestoresOnWriteFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(dir, 0o700)
-	if _, err := st.Remove(rec.ID); err == nil || errors.Is(err, ErrDialNotFound) {
+	if _, _, err := st.RemoveIfNoDependents(rec.ID); err == nil || errors.Is(err, ErrDialNotFound) {
 		t.Fatalf("remove with an unwritable store: %v, want a write error", err)
 	}
 	if _, ok := st.Get(rec.ID); !ok {
@@ -199,7 +199,7 @@ func TestDialRecordRemoveRelinksRealConnection(t *testing.T) {
 	if e.Link != protocol.RunnerLink_DialRecord || e.LinkRecord != rec.ID {
 		t.Fatalf("before: link %v record %d", e.Link, e.LinkRecord)
 	}
-	dials.Remove(rec.ID)
+	dials.RemoveIfNoDependents(rec.ID)
 	f.s.dials.Stop(rec.ID)
 	after, ok := f.s.registry.Get(e.ID)
 	if !ok || after.Link != protocol.RunnerLink_DialedOut || after.LinkRecord != 0 {
@@ -234,7 +234,7 @@ func TestDialRecordStoppedMidDialRegistersUnlinked(t *testing.T) {
 	rec, _ := store.Add(RunnerDialRecord{Candidates: []string{"ws:127.0.0.1:9640-*"}, Key: key})
 	m.Add(rec)
 	<-dialed
-	store.Remove(rec.ID)
+	store.RemoveIfNoDependents(rec.ID)
 	m.Stop(rec.ID)
 	close(release)
 	eventually(t, "the late registration is relinked", func() bool {

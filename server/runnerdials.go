@@ -42,7 +42,17 @@ type runnerDialJSON struct {
 	ViaRecord  uint32    `json:"via_record,omitempty"`
 }
 
-var ErrDialNotFound = errors.New("no dial record has that id")
+var (
+	ErrDialNotFound = errors.New("no dial record has that id")
+	// ErrViaRecordNotFound: the record named as the relay is not in the store.
+	ErrViaRecordNotFound = errors.New("the via record is not a dial record")
+	// ErrViaRecordTooDeep: going through the via record would pass the chain's depth limit.
+	ErrViaRecordTooDeep = errors.New("the via record's chain is at the depth limit")
+	// ErrDuplicateCandidate: a record reached through the same relay already holds a candidate.
+	ErrDuplicateCandidate = errors.New("another record through the same relay holds that candidate")
+	// ErrDialHasDependents: other records reach their runner through this one.
+	ErrDialHasDependents = errors.New("other records reach their runner through this one")
+)
 
 // RunnerDialStore is the set of dial records, persisted as
 // <data-dir>/runner-dials.json beside runner-keys.json and the same way. It is
@@ -101,11 +111,47 @@ func LoadRunnerDialStore(path string) (*RunnerDialStore, error) {
 	return st, nil
 }
 
-// Add stores rec under a fresh random non-zero id, which it returns in the
-// stored record.
+// Every method that changes the store checks what the change depends on under the same hold
+// of mu as the change: a check made under one hold and a change under another lets a
+// concurrent request slip between them, and the file LoadRunnerDialStore then refuses —
+// a record whose relay is gone — stops the server from starting.
+
+// Add stores rec under a fresh random non-zero id, which it returns in the stored record.
+// A relay (ViaRecord) that is not in the store is refused with ErrViaRecordNotFound: the
+// file would not load. The operator's verb uses AddChecked, which also applies its policy.
 func (st *RunnerDialStore) Add(rec RunnerDialRecord) (RunnerDialRecord, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	if _, ok := st.recs[rec.ViaRecord]; rec.ViaRecord != 0 && !ok {
+		return RunnerDialRecord{}, ErrViaRecordNotFound
+	}
+	return st.addLocked(rec)
+}
+
+// AddChecked is `runner dial add`: it stores rec as Add does if, at that moment, its relay
+// record exists (ErrViaRecordNotFound), the chain through the relay stays within maxViaDepth
+// relay records (ErrViaRecordTooDeep), and no record reached through the same relay holds one
+// of its candidates (ErrDuplicateCandidate).
+func (st *RunnerDialStore) AddChecked(rec RunnerDialRecord, maxViaDepth int) (RunnerDialRecord, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if rec.ViaRecord != 0 {
+		if _, ok := st.recs[rec.ViaRecord]; !ok {
+			return RunnerDialRecord{}, ErrViaRecordNotFound
+		}
+		if st.viaDepthLocked(rec.ViaRecord)+1 > maxViaDepth {
+			return RunnerDialRecord{}, ErrViaRecordTooDeep
+		}
+	}
+	for _, c := range rec.Candidates {
+		if _, taken := st.ownerOfCandidateLocked(c, rec.ViaRecord); taken {
+			return RunnerDialRecord{}, ErrDuplicateCandidate
+		}
+	}
+	return st.addLocked(rec)
+}
+
+func (st *RunnerDialStore) addLocked(rec RunnerDialRecord) (RunnerDialRecord, error) {
 	for {
 		var b [4]byte
 		if _, err := rand.Read(b[:]); err != nil {
@@ -134,19 +180,65 @@ func (st *RunnerDialStore) Get(id uint32) (RunnerDialRecord, bool) {
 	return r, ok
 }
 
-func (st *RunnerDialStore) Remove(id uint32) (RunnerDialRecord, error) {
+// RemoveIfNoDependents is `runner dial rm`: it removes record id unless other records reach
+// their runner through it, in which case nothing changes and their ids (oldest first) come
+// back with ErrDialHasDependents.
+func (st *RunnerDialStore) RemoveIfNoDependents(id uint32) (RunnerDialRecord, []uint32, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	r, ok := st.recs[id]
 	if !ok {
-		return RunnerDialRecord{}, ErrDialNotFound
+		return RunnerDialRecord{}, nil, ErrDialNotFound
+	}
+	if deps := st.dependentsOfLocked(id); len(deps) > 0 {
+		ids := make([]uint32, len(deps))
+		for i, d := range deps {
+			ids[i] = d.ID
+		}
+		return RunnerDialRecord{}, ids, ErrDialHasDependents
 	}
 	delete(st.recs, id)
 	if err := st.saveLocked(); err != nil {
 		st.recs[id] = r // the disk still has it: so must memory
-		return RunnerDialRecord{}, err
+		return RunnerDialRecord{}, nil, err
 	}
-	return r, nil
+	return r, nil, nil
+}
+
+// RemoveWithDependents is runner kick's removal: record id and every record that reaches its
+// runner through it (and theirs), in one write. The removed records come back, id first and
+// then the rest oldest first; none (and nothing changed) when id is not a record or the write
+// fails.
+func (st *RunnerDialStore) RemoveWithDependents(id uint32) ([]RunnerDialRecord, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	r, ok := st.recs[id]
+	if !ok {
+		return nil, ErrDialNotFound
+	}
+	out := []RunnerDialRecord{r}
+	delete(st.recs, id)
+	var deps []RunnerDialRecord
+	for front := []uint32{id}; len(front) > 0; {
+		var next []uint32
+		for _, via := range front {
+			for _, d := range st.dependentsOfLocked(via) {
+				deps = append(deps, d)
+				delete(st.recs, d.ID)
+				next = append(next, d.ID)
+			}
+		}
+		front = next
+	}
+	sortDialRecords(deps)
+	out = append(out, deps...)
+	if err := st.saveLocked(); err != nil {
+		for _, r := range out { // the disk still has them: so must memory
+			st.recs[r.ID] = r
+		}
+		return nil, err
+	}
+	return out, nil
 }
 
 // RemoveByKey removes every record bound to key (runner unenroll's cascade)
@@ -203,12 +295,10 @@ func (st *RunnerDialStore) List() []RunnerDialRecord {
 	return out
 }
 
-// OwnerOfCandidate names the record whose candidates include text exactly and that reaches
-// its runner through the same relay record (0 = directly): the same internal address
+// ownerOfCandidateLocked names the record whose candidates include text exactly and that
+// reaches its runner through the same relay record (0 = directly): the same internal address
 // behind two relays, or one dialed directly, is another candidate.
-func (st *RunnerDialStore) OwnerOfCandidate(text string, via uint32) (uint32, bool) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
+func (st *RunnerDialStore) ownerOfCandidateLocked(text string, via uint32) (uint32, bool) {
 	for id, r := range st.recs {
 		if r.ViaRecord != via {
 			continue
@@ -222,12 +312,10 @@ func (st *RunnerDialStore) OwnerOfCandidate(text string, via uint32) (uint32, bo
 	return 0, false
 }
 
-// ViaDepth is how many relay records record id reaches its runner through: 0 for a direct
-// record (or an unknown id), 1 for one through a direct record, and so on. A chain cannot
-// loop: a record's relay has to exist when it is added and cannot be changed after.
-func (st *RunnerDialStore) ViaDepth(id uint32) int {
-	st.mu.Lock()
-	defer st.mu.Unlock()
+// viaDepthLocked is how many relay records record id reaches its runner through: 0 for a
+// direct record (or an unknown id), 1 for one through a direct record, and so on. A chain
+// cannot loop: a record's relay has to exist when it is added and cannot be changed after.
+func (st *RunnerDialStore) viaDepthLocked(id uint32) int {
 	depth := 0
 	for r, ok := st.recs[id]; ok && r.ViaRecord != 0 && depth <= len(st.recs); r, ok = st.recs[r.ViaRecord] {
 		depth++
@@ -235,10 +323,8 @@ func (st *RunnerDialStore) ViaDepth(id uint32) int {
 	return depth
 }
 
-// DependentsOf lists the records that reach their runner through record id, oldest first.
-func (st *RunnerDialStore) DependentsOf(id uint32) []uint32 {
-	st.mu.Lock()
-	defer st.mu.Unlock()
+// dependentsOfLocked lists the records that reach their runner through record id, oldest first.
+func (st *RunnerDialStore) dependentsOfLocked(id uint32) []RunnerDialRecord {
 	var recs []RunnerDialRecord
 	for _, r := range st.recs {
 		if r.ViaRecord == id {
@@ -246,11 +332,7 @@ func (st *RunnerDialStore) DependentsOf(id uint32) []uint32 {
 		}
 	}
 	sortDialRecords(recs)
-	out := make([]uint32, len(recs))
-	for i, r := range recs {
-		out[i] = r.ID
-	}
-	return out
+	return recs
 }
 
 func sortDialRecords(rs []RunnerDialRecord) {
