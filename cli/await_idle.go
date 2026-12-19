@@ -46,6 +46,23 @@ func (c *Client) AwaitIdle(ctx context.Context, taskIDHex string, thresholdMs ui
 	return ai, nil
 }
 
+// AwaitConnectionLost is the error an await verb prints when its connection
+// ended before the answer: ErrConnectionLost, plus what it means for the
+// watcher. A reply-sink watcher delivers only to the connection that armed it,
+// so it is gone either way (the server drops it with the connection, and a
+// restarted server remembers none). A notify or board watcher outlives its
+// connection on a server that stayed up, and its arm may or may not have
+// landed, so arming again blind could leave two: the error says to look first.
+func AwaitConnectionLost(err error, sink protocol.AwaitSink, lsVerb string) error {
+	if !errors.Is(err, ErrConnectionLost) {
+		return err
+	}
+	if sink == protocol.AwaitSink_Reply {
+		return fmt.Errorf("%w: the watcher ended with it; arm it again once the server is back", err)
+	}
+	return fmt.Errorf("%w: whether the watcher was armed is unknown (a server that stayed up keeps it, a restarted one does not); check `%s` before arming again", err, lsVerb)
+}
+
 // AwaitIdleListWith reports the armed watchers this caller can see: its own on
 // tasks still visible to it, or every one for the operator.
 func (c *Client) AwaitIdleListWith(ctx context.Context, taskFilter string) ([]protocol.AwaitIdleWatcherInfo, error) {

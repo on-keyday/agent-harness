@@ -1164,7 +1164,7 @@ func (h cliVerbs) AwaitProgress(a verb.AwaitProgressAction) error {
 		resp, err = c.AwaitProgress(h.ctx, a.TaskID, uint64(a.Since), sink, a.Topic)
 		return err
 	}); err != nil {
-		return err
+		return cli.AwaitConnectionLost(err, sink, "harness-cli await-progress ls")
 	}
 	_ = json.NewEncoder(h.stdout()).Encode(map[string]any{
 		"status":      cli.AwaitProgressStatusString(resp.Status),

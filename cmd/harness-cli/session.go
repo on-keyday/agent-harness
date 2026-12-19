@@ -711,7 +711,7 @@ func runSessionAwaitIdleWith(ctx context.Context, cid objproto.ConnectionID, a v
 
 	resp, err := c.AwaitIdle(ctx, taskIDHex, uint32(*thresholdMs), sink, *topic, signal)
 	if err != nil {
-		return err
+		return cli.AwaitConnectionLost(err, sink, "harness-cli session await-idle ls")
 	}
 	// fired_by names the leg that fired; the three readings are what the
 	// session showed at decision time, whatever the signal.

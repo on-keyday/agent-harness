@@ -51,6 +51,10 @@ type Client struct {
 	mu      sync.Mutex
 	nextReq uint32
 	pending map[uint32]chan taskControlResult
+	// lost is set, under mu, once the connection has ended (connectionLost):
+	// a request registered after that is refused at once instead of waiting
+	// on an answer no connection can carry.
+	lost error
 }
 
 // taskControlResult is what dispatchControl delivers to a waiting
@@ -70,6 +74,14 @@ type taskControlResult struct {
 // field this build reads, or carries an arm it cannot parse). Retrying on the
 // same connection cannot help; the fix is upgrading/restarting the SERVER.
 var ErrResponseUndecodable = errors.New("task control response undecodable (version-skewed server? restart/upgrade the server)")
+
+// ErrConnectionLost is what a waiting task-control call returns when its
+// connection ends before the answer: a server restart, a dropped link, or this
+// client's own Close (or the end of the ctx it was dialed with). Whether the
+// request took effect on the server is unknown, so the call is not retried
+// here; what that means for a given request is its caller's to say (see
+// AwaitConnectionLost).
+var ErrConnectionLost = errors.New("the connection to the server ended before the answer arrived (server restart or dropped link)")
 
 // Dial establishes the underlying peer.Conn and starts the receive loop
 // with this Client's TaskControl-aware handler. The peerCID identifies
@@ -225,6 +237,13 @@ func dialOn(ctx context.Context, pc *peer.Conn, kind protocol.ClientKind, server
 
 	// Merged handshake complete — switch to the pure app handler.
 	pc.SetOnControl(c.dispatchControl)
+	// A waiting call's only other exits are its answer and its context, and
+	// most CLI paths pass context.Background(): without this, a server restart
+	// under a long poll (`session await-idle`) left the command silent forever.
+	go func() {
+		<-pc.Done()
+		c.connectionLost(ErrConnectionLost)
+	}()
 	// The datagram seam needs no handshake staging the way the control one
 	// does: a forward's datagrams cannot arrive before the forward is
 	// registered, and registration is a control RPC over this same connection.
@@ -291,6 +310,36 @@ func (c *Client) deliver(requestID uint32, r taskControlResult) {
 	}
 }
 
+// connectionLost fails every waiting call with err and refuses later ones.
+// Each pending entry is removed under mu before its channel (buffered, 1) is
+// sent to, so deliver cannot also send to it.
+func (c *Client) connectionLost(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lost == nil {
+		c.lost = err
+	}
+	for id, ch := range c.pending {
+		delete(c.pending, id)
+		ch <- taskControlResult{err: err}
+	}
+}
+
+// register reserves a request id and its answer channel, or refuses when the
+// connection has already ended.
+func (c *Client) register() (uint32, chan taskControlResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lost != nil {
+		return 0, nil, c.lost
+	}
+	id := c.nextReq
+	c.nextReq++
+	ch := make(chan taskControlResult, 1)
+	c.pending[id] = ch
+	return id, ch, nil
+}
+
 // Conn exposes the underlying objproto.Connection for callers that need to
 // SendMessage directly (e.g. raw JOIN bytes from pubsub.Client.JoinTopic).
 func (c *Client) Conn() objproto.Connection { return c.conn.Connection() }
@@ -315,12 +364,10 @@ func (c *Client) RoundTripTaskControl(ctx context.Context, req *protocol.TaskCon
 	if err := c.expect.check(req.Header.Kind); err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	id := c.nextReq
-	c.nextReq++
-	ch := make(chan taskControlResult, 1)
-	c.pending[id] = ch
-	c.mu.Unlock()
+	id, ch, err := c.register()
+	if err != nil {
+		return nil, err
+	}
 
 	req.Header.RequestId = id
 	data := req.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
@@ -401,12 +448,10 @@ func (c *Client) BeginTaskControl(req *protocol.TaskControlRequest) (<-chan Task
 	if err := c.expect.check(req.Header.Kind); err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	id := c.nextReq
-	c.nextReq++
-	ch := make(chan taskControlResult, 1)
-	c.pending[id] = ch
-	c.mu.Unlock()
+	id, ch, err := c.register()
+	if err != nil {
+		return nil, err
+	}
 
 	req.Header.RequestId = id
 	data := req.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})

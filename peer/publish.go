@@ -2,12 +2,17 @@ package peer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	pubsubproto "github.com/on-keyday/agent-harness/pubsub/protocol"
 	"github.com/on-keyday/objtrsf/trsf"
 )
+
+// ErrConnectionEnded is JoinAndGetStream's answer when the connection ends
+// while it waits for the JOIN's answer or its stream.
+var ErrConnectionEnded = errors.New("peer: the connection ended before the subscription was set up")
 
 // JoinAndGetStream issues a JOIN for topic, awaits the broker's response,
 // and returns the server-initiated bidi stream resolved by stream_id.
@@ -17,6 +22,19 @@ import (
 // nick is the JOIN nickname the broker logs (e.g. "cli", "runner",
 // "watch"); semantically opaque.
 func (c *Conn) JoinAndGetStream(ctx context.Context, nick, topic string) (trsf.BidirectionalStream, error) {
+	// Both waits below (the JOIN answer, then the stream) end on ctx alone, and
+	// a CLI subscriber (`watch`, board subscribe) passes a background ctx: the
+	// connection ending under them must end them too, or a server restart in
+	// that window parks the command forever.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		select {
+		case <-c.done:
+			cancel(ErrConnectionEnded)
+		case <-ctx.Done():
+		}
+	}()
 	respCh := make(chan *pubsubproto.PubSubResponse, 1)
 	joinBytes := c.pub.JoinTopic(nick, topic, func(r *pubsubproto.PubSubResponse) { respCh <- r })
 	if joinBytes == nil {
@@ -29,7 +47,7 @@ func (c *Conn) JoinAndGetStream(ctx context.Context, nick, topic string) (trsf.B
 	var resp *pubsubproto.PubSubResponse
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, context.Cause(ctx)
 	case resp = <-respCh:
 	}
 	if resp.Status != pubsubproto.Status_Ok && resp.Status != pubsubproto.Status_AlreadySubscribed {
@@ -38,6 +56,9 @@ func (c *Conn) JoinAndGetStream(ctx context.Context, nick, topic string) (trsf.B
 
 	st := WaitForBidirectionalStream(ctx, c.trans, trsf.StreamID(resp.StreamId))
 	if st == nil {
+		if cause := context.Cause(ctx); errors.Is(cause, ErrConnectionEnded) {
+			return nil, cause
+		}
 		return nil, fmt.Errorf("peer: stream %d not visible after JOIN %q", resp.StreamId, topic)
 	}
 	return st, nil
