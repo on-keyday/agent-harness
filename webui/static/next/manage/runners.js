@@ -83,8 +83,10 @@ function MachineGauges({ machine }) {
 const machineAccent = (machine) => (machine && (machine.stale || machine.warn) ? "warn" : undefined);
 
 // MaintMenu is a machine's maintenance operations (runner maint / server
-// maint; maintenance-operations spec §4.7): ⟳ Maintenance… lists what the
-// machine offers. One that restarts asks once, listing the tasks that end, and
+// maint; maintenance-operations spec §4.7): ⟳ Maintenance…, in the card's
+// header beside Log and Kick, lists what the machine offers in a dialog (the
+// header has no room for a list opening under the button; the operator asked
+// for it back there, 2026-12-20). One that restarts asks once, listing the tasks that end, and
 // is sent forced; one that does not restart is sent on the click. One
 // operation goes straight to it. None: a runner machine asks the server what
 // it offers (the snapshot can be stale); the server's maintenance.json that
@@ -116,13 +118,18 @@ function MaintMenu({ machine, runners, tasks }) {
       report(errorText(e), "error");
     }
   };
-  return html`<div class="manage-maint">
+  const who = machine.server ? "server" : (machine.runner.hostname || String(machine.runner.id || "").slice(0, 8));
+  return html`<span class="manage-maint">
     <${Button} size="sm" title="this machine's maintenance operations (runner maint / server maint)" onClick=${click}>⟳ Maintenance…<//>
-    ${open ? html`<div class="manage-maint-list">${c.ops.map((op) => html`<${Button} key=${op.name} size="sm"
-        variant=${op.restarts ? "danger" : undefined}
-        title=${op.restarts ? "restarts the machine's daemon: asks first, listing the tasks that end" : "does not restart: runs on the click"}
-        onClick=${() => run(op)}>${op.name} — ${op.restarts ? "restarts" : "no restart"}<//>`)}</div>` : null}
-  </div>`;
+    <${Dialog} open=${open} onClose=${() => setOpen(false)} title=${`maintenance — ${who}`} size="sm">
+      <div class="manage-list">${c.ops.map((op) => html`<div key=${op.name} class="manage-row-inline">
+        <${Button} size="sm" variant=${op.restarts ? "danger" : undefined}
+          title=${op.restarts ? "restarts the machine's daemon: asks first, listing the tasks that end" : "does not restart: runs on the click"}
+          onClick=${() => run(op)}>⟳ ${op.name}<//>
+        <span class="manage-note">${op.restarts ? "restarts the daemon: asks first, listing the tasks that end" : "no restart: runs on the click"}</span>
+      </div>`)}</div>
+    <//>
+  </span>`;
 }
 
 // MaintRecords is a machine's maintenance lines: what it offers and each
@@ -147,11 +154,11 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       html`<${Badge} key="o">${m.os}<//>`,
       ((b) => html`<${Badge} key="b" tone=${b.tone} title=${b.title}>${b.text}<//>`)(buildBadge(r.revShort, r.revVsServer)),
     ]} actions=${[
+      html`<${MaintMenu} key="maint" machine=${{ runner: r }} runners=${runners} tasks=${tasks} />`,
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
       html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
     ]}>
     <${MachineGauges} machine=${m.machine} />
-    <${MaintMenu} machine=${{ runner: r }} runners=${runners} tasks=${tasks} />
     <div class="manage-chips-static">${m.agents.map((a) => html`<${Badge} key=${a} tone="info">${a}<//>`)}</div>
     <div class="manage-mono">${m.roots.map((x) => html`<div key=${x}>${x}</div>`)}</div>
     ${m.rootsFileError ? html`<p class="manage-warn">roots file: not reread — ${m.rootsFileError}</p>` : null}
@@ -317,9 +324,9 @@ export function RunnersView() {
     </div>` : null}
     ${serverHost || serverMaint ? html`<div class="manage-cards"><${Card} title="server" accent=${machineAccent(serverHost)}
         badges=${[html`<span key="w" class="manage-note">the machine the harness server runs on</span>`,
-          html`<${Badge} key="b" tone=${serverBuild.tone} title=${serverBuild.title}>${serverBuild.text}<//>`]}>
+          html`<${Badge} key="b" tone=${serverBuild.tone} title=${serverBuild.title}>${serverBuild.text}<//>`]}
+        actions=${serverMaint ? [html`<${MaintMenu} key="maint" machine=${{ server: serverMaint }} runners=${runners} tasks=${tasks} />`] : []}>
       <${MachineGauges} machine=${serverHost} />
-      ${serverMaint ? html`<${MaintMenu} machine=${{ server: serverMaint }} runners=${runners} tasks=${tasks} />` : null}
       <dl class="manage-kv">
         <dt>build</dt><dd><code>${serverRevDetail}</code></dd>
         ${serverMaint ? html`<${MaintRecords} text=${serverMaint.text} records=${serverMaint.records || []} />` : null}
