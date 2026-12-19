@@ -24,7 +24,7 @@ import { report, errorText } from "./state.js";
 import { runnersInOrder, runnersEmptyText } from "./runners_model.js";
 import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
-import { updateQuestion } from "./runner_update_model.js";
+import { maintChoices } from "./maint_model.js";
 
 const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" ? "warn" : s === "Offline" ? "muted" : "info");
 const snapRunners = (s) => (s.snap && s.snap.runners) || [];
@@ -81,25 +81,59 @@ function MachineGauges({ machine }) {
 // threshold.
 const machineAccent = (machine) => (machine && (machine.stale || machine.warn) ? "warn" : undefined);
 
-function RunnerCard({ r, tasks, runners, onLog }) {
-  const m = runnerRowModel(r);
-  // runner update: one confirmation listing the machine's tasks, then forced
-  // (spec §7); with no updater the server is asked and says why.
-  const update = async () => {
-    const q = updateQuestion(r, runners, tasks);
+// MaintMenu is a machine's maintenance operations (runner maint / server
+// maint; maintenance-operations spec §4.7): ⟳ Maintenance… lists what the
+// machine offers. One that restarts asks once, listing the tasks that end, and
+// is sent forced; one that does not restart is sent on the click. One
+// operation goes straight to it. None: a runner machine asks the server what
+// it offers (the snapshot can be stale); the server's maintenance.json that
+// does not read is said and nothing is sent.
+function MaintMenu({ machine, runners, tasks }) {
+  const [open, setOpen] = useState(false);
+  const c = maintChoices(machine, runners, tasks);
+  const offer = (name, force) => (machine.server ? harness.serverMaintOffer(name, force)
+    : harness.runnerMaintOffer(machine.runner.id, name, force));
+  const run = async (op) => {
+    setOpen(false);
     try {
-      if (q.updater) {
-        if (!await askConfirm({ title: "runner を更新する", danger: true, confirmLabel: "⟳ Update", message: q.message })) return;
-        report((await harness.runnerUpdateOffer(r.id, true)).text.trimEnd());
-      } else {
-        const o = await harness.runnerUpdateOffer(r.id, false);
-        report(o.text.trimEnd(), o.ok ? undefined : "error");
-      }
+      if (op.question && !await askConfirm({ title: "maintenance", danger: true, confirmLabel: `⟳ ${op.name}`, message: op.question })) return;
+      const o = await offer(op.name, !!op.question);
+      report(o.text.trimEnd(), o.ok ? undefined : "error");
     } catch (e) {
       report(errorText(e), "error");
     }
     invoke("refreshSnapshot").catch(() => {});
   };
+  const click = async () => {
+    if (c.ops.length === 1) return run(c.ops[0]);
+    if (c.ops.length > 1) return setOpen(!open);
+    if (machine.server && machine.server.error) return report(c.reason, "error");
+    try {
+      const o = await offer("", false);
+      report(o.text.trimEnd(), o.ok ? undefined : "error");
+    } catch (e) {
+      report(errorText(e), "error");
+    }
+  };
+  return html`<div class="manage-maint">
+    <${Button} size="sm" title="this machine's maintenance operations (runner maint / server maint)" onClick=${click}>⟳ Maintenance…<//>
+    ${open ? html`<div class="manage-maint-list">${c.ops.map((op) => html`<${Button} key=${op.name} size="sm"
+        variant=${op.restarts ? "danger" : undefined}
+        title=${op.restarts ? "restarts the machine's daemon: asks first, listing the tasks that end" : "does not restart: runs on the click"}
+        onClick=${() => run(op)}>${op.name} — ${op.restarts ? "restarts" : "no restart"}<//>`)}</div>` : null}
+  </div>`;
+}
+
+// MaintRecords is a machine's maintenance lines: what it offers and each
+// operation's last record (ls maint= / last_<name>=).
+function MaintRecords({ text, records }) {
+  return html`<dt>maint</dt><dd>${text}</dd>
+    ${records.length ? records.map((x) => html`<dt key=${`t${x.name}`}>last ${x.name}</dt><dd key=${`d${x.name}`}>${x.text}</dd>`)
+      : html`<dt>last</dt><dd>none since the server started</dd>`}`;
+}
+
+function RunnerCard({ r, tasks, runners, onLog }) {
+  const m = runnerRowModel(r);
   const kick = async () => {
     if (!await askConfirm({ title: "runner を退出させる", danger: true, confirmLabel: "⏏ Kick",
       message: `Kick runner ${String(r.id).slice(0, 8)} (${m.host})?\nIt ends its tasks and exits; it comes back after its host restarts unless its key is unenrolled.` })) return;
@@ -112,10 +146,10 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       html`<${Badge} key="o">${m.os}<//>`,
     ]} actions=${[
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
-      html`<${Button} key="update" size="sm" title="update this runner's machine (runner update): the runner named by update= runs the command its roots file names" onClick=${update}>⟳ Update<//>`,
       html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
     ]}>
     <${MachineGauges} machine=${m.machine} />
+    <${MaintMenu} machine=${{ runner: r }} runners=${runners} tasks=${tasks} />
     <div class="manage-chips-static">${m.agents.map((a) => html`<${Badge} key=${a} tone="info">${a}<//>`)}${m.skills ? html`<${Badge} tone="ok">+skills<//>` : null}</div>
     <div class="manage-mono">${m.roots.map((x) => html`<div key=${x}>${x}</div>`)}</div>
     ${m.rootsFileError ? html`<p class="manage-warn">roots file: not reread — ${m.rootsFileError}</p>` : null}
@@ -123,8 +157,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       <dt>id</dt><dd><code>${m.id}…</code></dd>
       <dt>build</dt><dd><code>${m.revDetail}</code></dd>
       <dt>key</dt><dd>${m.key}</dd>
-      <dt>update</dt><dd>${m.updater}</dd>
-      <dt>last update</dt><dd>${m.lastUpdate}</dd>
+      <${MaintRecords} text=${m.maint} records=${m.lastMaint} />
       <dt>binding</dt><dd>${m.binding}</dd>
       <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}</dd>
       <dt>cid</dt><dd><code>${m.cid}</code></dd>
@@ -260,6 +293,7 @@ export function RunnersView() {
   const empty = useStore((s) => runnersEmptyText(s.snap));
   const tasks = useStore(snapTasks);
   const serverHost = useStore((s) => (s.snap && s.snap.serverHost) || null);
+  const serverMaint = useStore((s) => (s.snap && s.snap.serverMaint) || null);
   const keys = useLoad(() => harness.runnerKeyViews(), []);
   const dials = useLoad(() => harness.runnerDialViews(), []);
   const [log, setLog] = useState(null);
@@ -272,9 +306,11 @@ export function RunnersView() {
       <span class="manage-label">接続中 (${runners.length})</span>
       <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
     </div>
-    ${serverHost ? html`<div class="manage-cards"><${Card} title="server" accent=${machineAccent(serverHost)}
+    ${serverHost || serverMaint ? html`<div class="manage-cards"><${Card} title="server" accent=${machineAccent(serverHost)}
         badges=${[html`<span key="w" class="manage-note">the machine the harness server runs on</span>`]}>
       <${MachineGauges} machine=${serverHost} />
+      ${serverMaint ? html`<${MaintMenu} machine=${{ server: serverMaint }} runners=${runners} tasks=${tasks} />
+        <dl class="manage-kv"><${MaintRecords} text=${serverMaint.text} records=${serverMaint.records || []} /></dl>` : null}
     <//></div>` : null}
     ${runners.length ? null : html`<p class="manage-note">${empty}</p>`}
     <div class="manage-cards">${runners.map((r) => html`<${RunnerCard} key=${r.id || r.cid} r=${r} tasks=${tasks} runners=${runners} onLog=${setLog} />`)}</div>

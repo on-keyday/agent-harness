@@ -301,12 +301,13 @@ function runnerRowModel(r) {
     // The enrolled key's label or its prefix — the same string `ls` prints
     // as key=, rendered by the bridge (cli.RunnerKeyStr).
     key: r.keyLabel || "-",
-    // The runner that can update this runner's machine — the string `ls`
-    // prints as update= (runner update); "none" is a reading, not an absence.
-    updater: r.updaterHost || "none",
-    // The last runner update of this machine (ls last_update=), or none since
-    // the server started.
-    lastUpdate: r.lastUpdate || "none since the server started",
+    // What this runner's machine offers — the string `ls` prints as maint=
+    // (maintenance operations, cli.MaintOpsStr); "none" is a reading, not an
+    // absence.
+    maint: (r.maint && r.maint.text) || "none",
+    // Each operation's last record ({name, text}, ls last_<name>=); empty
+    // when none since the server started.
+    lastMaint: (r.maint && r.maint.records) ? r.maint.records.slice() : [],
     // The tasks the runner's key binds it to — the string `ls` prints as
     // binding=, rendered by the bridge (cli.BindingLabel). "unbound" is an
     // answer, so it is shown, never left out.

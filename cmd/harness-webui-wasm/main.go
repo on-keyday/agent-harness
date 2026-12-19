@@ -212,7 +212,10 @@ func main() {
 		"runnerDialViews":       js.FuncOf(harnessRunnerDialViews),
 		"runnerUnenrollOffer":   js.FuncOf(harnessRunnerUnenrollOffer),
 		"runnerKickOffer":       js.FuncOf(harnessRunnerKickOffer),
-		"runnerUpdateOffer":     js.FuncOf(harnessRunnerUpdateOffer),
+		"runnerMaintOffer":      js.FuncOf(harnessRunnerMaintOffer),
+		"serverMaintOffer":      js.FuncOf(harnessServerMaintOffer),
+		"runnerMaint":           js.FuncOf(harnessRunnerMaint),
+		"serverMaint":           js.FuncOf(harnessServerMaint),
 		"actionFormCheck":       js.FuncOf(harnessActionFormCheck),
 		"scheduleForm":          js.FuncOf(harnessScheduleForm),
 		"scheduleEditArgs":      js.FuncOf(harnessScheduleEditArgs),
@@ -1963,23 +1966,10 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// (label, or key prefix); key is raw.
 					"keyLabel": cli.RunnerKeyStr(r),
 					"key":      hex.EncodeToString(r.Key[:]),
-					// The runner that can update this runner's machine (runner
-					// update), as ls prints update=; "" when none.
-					"updaterHost": func() string {
-						if u := r.Updater(); u != nil {
-							return string(u.Hostname)
-						}
-						return ""
-					}(),
-					// The last runner update of this machine, as ls prints
-					// last_update= ("" when none since the server started).
-					"lastUpdate": cli.RunnerLastUpdateStr(r),
-					"updaterId": func() string {
-						if u := r.Updater(); u != nil {
-							return u.Id.Hex()
-						}
-						return ""
-					}(),
+					// What this runner's machine offers and each operation's
+					// last record, in ls's words (maint= / last_<name>=); null
+					// when the row carries none.
+					"maint": maintJS(r.Maintenance(), false),
 					// binding is the display string ls prints as binding=
 					// (bound enrollment, C2); boundTasks the full ids.
 					"binding":    cli.BindingLabel(r.Bound),
@@ -2298,6 +2288,9 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				// The server's own machine, carried with the runners; null
 				// when the listing has none.
 				"serverHost": hostReadingJS(cli.ServerHostReading(lr), cli.ServerDiskWhat),
+				// The server's own maintenance operations and records, under
+				// the same gate; null when the listing has none.
+				"serverMaint": maintJS(lr.ServerMaintenance(), true),
 			}))
 		}()
 		return nil
@@ -3769,15 +3762,73 @@ func harnessRunnerKickOffer(this js.Value, args []js.Value) any {
 	})
 }
 
-// harness.runnerUpdateOffer(runnerIDPrefix, force) -> Promise<ForceOffer>
-func harnessRunnerUpdateOffer(this js.Value, args []js.Value) any {
-	prefix, force := jsArgString(args, 0), len(args) > 1 && args[1].Truthy()
+// maintJS is a machine's maintenance object for the page: ls's maint= text,
+// the operations, each record in ls's words, and the server's file error;
+// nil when the row carries none.
+func maintJS(info *protocol.MaintenanceInfo, server bool) any {
+	if info == nil {
+		return nil
+	}
+	ops := make([]any, 0, len(info.Ops))
+	for _, o := range info.Ops {
+		ops = append(ops, map[string]any{"name": string(o.Name.Name), "restarts": o.Restarts()})
+	}
+	recs := make([]any, 0, len(info.Records))
+	for _, rec := range info.Records {
+		recs = append(recs, map[string]any{"name": string(rec.Name.Name), "text": cli.MaintRecordStr(rec, server)})
+	}
+	return map[string]any{"text": cli.MaintOpsStr(info), "ops": ops, "records": recs, "error": cli.MaintErrorStr(info)}
+}
+
+// harness.runnerMaintOffer(runnerIDPrefix, name, force) -> Promise<ForceOffer>
+func harnessRunnerMaintOffer(this js.Value, args []js.Value) any {
+	prefix, name, force := jsArgString(args, 0), jsArgString(args, 1), len(args) > 2 && args[2].Truthy()
 	return jsonPromise(func(c *cli.Client) (any, error) {
-		st, res, err := cli.RunnerUpdateWith(rootCtx, c, prefix, force)
+		st, res, err := cli.RunnerMaintWith(rootCtx, c, prefix, name, force)
 		if err != nil {
 			return nil, err
 		}
-		return cli.UpdateOffer(st, res), nil
+		return cli.MaintOffer(false, name, st, res), nil
+	})
+}
+
+// harness.serverMaintOffer(name, force) -> Promise<ForceOffer>
+func harnessServerMaintOffer(this js.Value, args []js.Value) any {
+	name, force := jsArgString(args, 0), len(args) > 1 && args[1].Truthy()
+	return jsonPromise(func(c *cli.Client) (any, error) {
+		st, res, err := cli.ServerMaintWith(rootCtx, c, name, force)
+		if err != nil {
+			return nil, err
+		}
+		return cli.MaintOffer(true, name, st, res), nil
+	})
+}
+
+// harness.runnerMaint(runnerIDPrefix, name, force) -> Promise<{text, ok}>: the
+// command line's runner maint.
+func harnessRunnerMaint(this js.Value, args []js.Value) any {
+	prefix, name, force := jsArgString(args, 0), jsArgString(args, 1), len(args) > 2 && args[2].Truthy()
+	return runnerKeyPromise(func(c *cli.Client) (string, bool, error) {
+		st, res, err := cli.RunnerMaintWith(rootCtx, c, prefix, name, force)
+		if err != nil {
+			return "", false, err
+		}
+		text, ok := cli.FormatMaint(false, name, st, res)
+		return text, ok, nil
+	})
+}
+
+// harness.serverMaint(name, force) -> Promise<{text, ok}>: the command line's
+// server maint.
+func harnessServerMaint(this js.Value, args []js.Value) any {
+	name, force := jsArgString(args, 0), len(args) > 1 && args[1].Truthy()
+	return runnerKeyPromise(func(c *cli.Client) (string, bool, error) {
+		st, res, err := cli.ServerMaintWith(rootCtx, c, name, force)
+		if err != nil {
+			return "", false, err
+		}
+		text, ok := cli.FormatMaint(true, name, st, res)
+		return text, ok, nil
 	})
 }
 

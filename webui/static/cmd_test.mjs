@@ -886,25 +886,27 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     revDetail: "0123456789abcdef0123456789abcdef01234567 DIRTY (the revision does not describe this binary)",
     load: "8/8", full: true,
     agents: ["claude", "codex"], skills: true, roots: ["/a", "/b"],
-    id: "01234567", cid: "ws:h:1-2", key: "gmk", updater: "none", lastUpdate: "none since the server started", link: "dial:3fa9c012",
+    id: "01234567", cid: "ws:h:1-2", key: "gmk", maint: "none", lastMaint: [], link: "dial:3fa9c012",
     target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", relay: "", machine: null,
   });
 });
 
-// Who can update the runner's machine, as ls prints update= (runner update):
-// that runner's hostname, or "none" -- a reading, never blank.
-test("a runner row names its updater, or none", () => {
+// What the runner's machine offers, as ls prints maint= (maintenance
+// operations, rendered by the bridge): "update,helpers@<updater>", or "none" --
+// a reading, never blank.
+test("a runner row names its machine's operations, or none", () => {
   const base = { status: "Idle", tasks: 0, maxTasks: 1 };
-  eq(page.runnerRowModel({ ...base, updaterHost: "gmk" }).updater, "gmk");
-  eq(page.runnerRowModel({ ...base, updaterHost: "" }).updater, "none");
+  eq(page.runnerRowModel({ ...base, maint: { text: "update,helpers@gmk", ops: [], records: [] } }).maint, "update,helpers@gmk");
+  eq(page.runnerRowModel(base).maint, "none");
 });
 
-// The last runner update of the machine, the string ls prints as last_update=
-// (rendered by the bridge), or none since the server started.
-test("a runner row carries its last update", () => {
+// Each operation's last record, the strings ls prints as last_<name>=
+// (rendered by the bridge); none since the server started is an empty list.
+test("a runner row carries its operations' last records", () => {
   const base = { status: "Idle", tasks: 0, maxTasks: 1 };
-  eq(page.runnerRowModel({ ...base, lastUpdate: "12-19 06:20 exit 0, back on ac9841d6" }).lastUpdate, "12-19 06:20 exit 0, back on ac9841d6");
-  eq(page.runnerRowModel(base).lastUpdate, "none since the server started");
+  const records = [{ name: "helpers", text: "12-19 06:20 exit 0" }];
+  eq(page.runnerRowModel({ ...base, maint: { text: "helpers@gmk", ops: [], records } }).lastMaint, records);
+  eq(page.runnerRowModel(base).lastMaint, []);
 });
 
 // A runner a dial record reached through another record's runner names that relay on its row

@@ -255,20 +255,6 @@ func UnenrollOffer(st protocol.RunnerKeyStatus, res RunnerUnenrollResult) ForceO
 	return o
 }
 
-// UpdateOffer is a runner update's answer; in the way are the tasks of the
-// target's machine.
-func UpdateOffer(st protocol.RunnerUpdateStatus, res RunnerUpdateResult) ForceOffer {
-	text, ok := FormatRunnerUpdate(st, res)
-	o := ForceOffer{Text: text, OK: ok, InTheWay: []string{}}
-	if st == protocol.RunnerUpdateStatus_InUse {
-		o.NeedsForce = true
-		for _, id := range res.Tasks {
-			o.InTheWay = append(o.InTheWay, hex.EncodeToString(id.Id[:]))
-		}
-	}
-	return o
-}
-
 // KickOffer is a kick's answer; in the way are the runner's tasks.
 func KickOffer(st protocol.RunnerKickStatus, res RunnerKickResult) ForceOffer {
 	text, ok := FormatRunnerKick(st, res)

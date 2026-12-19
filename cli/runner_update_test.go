@@ -63,30 +63,3 @@ func TestFormatRunnerUpdateStartedDoesNotSayEnded(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
-
-func TestUpdateOfferNeedsForceOnInUse(t *testing.T) {
-	o := UpdateOffer(protocol.RunnerUpdateStatus_InUse, updateResult())
-	if !o.NeedsForce || len(o.InTheWay) != 1 {
-		t.Fatalf("offer %+v", o)
-	}
-	if o := UpdateOffer(protocol.RunnerUpdateStatus_Started, updateResult()); o.NeedsForce || !o.OK {
-		t.Fatalf("started offer %+v", o)
-	}
-}
-
-func runnerWithUpdater(host string) protocol.RunnerInfo {
-	r := makeRunnerInfo("lab", protocol.RunnerStatus_Idle, 1, []string{"/r"}, 0)
-	if host != "" {
-		var u protocol.RunnerKeyUser
-		u.SetHostname([]byte(host))
-		r.SetUpdaterPresent(true)
-		r.SetUpdater(u)
-	}
-	return r
-}
-
-func withLastUpdate(r protocol.RunnerInfo, rec protocol.RunnerUpdateRecord) protocol.RunnerInfo {
-	r.SetLastUpdatePresent(true)
-	r.SetLastUpdate(rec)
-	return r
-}

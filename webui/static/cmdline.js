@@ -688,6 +688,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "unenroll": r = await ctx.harness.runnerUnenroll(b.args[0], !!b.flags.force); break;
         case "kick": r = await ctx.harness.runnerKick(b.args[0], !!b.flags.force); break;
         case "update": r = await ctx.harness.runnerUpdate(b.args[0], !!b.flags.force); break;
+        case "maint": r = await ctx.harness.runnerMaint(b.args[0], b.args[1] || "", !!b.flags.force); break;
         case "log": {
           const opts = { maxBytes: b.flags["max-bytes"] || 0 };
           if ((b.set || {}).offset) opts.offset = b.flags.offset;
@@ -716,6 +717,10 @@ async function runVerbCommandDispatch(tokens, ctx) {
         if ((b.set || {}).offset) opts.offset = b.flags.offset;
         const lr = await ctx.harness.serverLog(opts);
         out = `# ${lr.header}\n${lr.text}`.trimEnd();
+      } else if (b.path[1] === "maint") {
+        const r = await ctx.harness.serverMaint(b.args[0] || "", !!b.flags.force);
+        if (!r.ok) throw new Error(r.text.trimEnd());
+        out = r.text.trimEnd();
       } else {
         out = (await ctx.harness.serverDialRunner(b.args[0], b.flags.via || undefined)).text;
       }
