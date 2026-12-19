@@ -255,12 +255,19 @@ func TestHandleAwaitIdle_BoardKilledPublishesNothing(t *testing.T) {
 }
 
 // Fire and kill racing at the threshold edge: exactly one of them wins.
+//
+// The race is normally decided before the first tick (the watcher's first
+// check runs as it starts, the kill right after the arm), so the tick mostly
+// sets how long a second response has to show up. raceTick shortens it from
+// idleWatchTick's 500ms, which made this test 50 × 1s.
 func TestIdleWatcher_FireKillRaceHasOneWinner(t *testing.T) {
+	const raceTick = 10 * time.Millisecond
 	for i := 0; i < 50; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		runner := newFakeStream(t)
 		reg := NewSessionRegistry()
 		mux := NewSessionMux(ctx, "task", protocol.TaskKind_Interactive, runner, NewRingBuffer(256), SessionHooks{})
+		mux.idleTick = raceTick
 		var tid protocol.TaskID
 		tid.Id[0] = 0xBB
 		reg.Add("bb000000000000000000000000000000", mux)
@@ -276,7 +283,7 @@ func TestIdleWatcher_FireKillRaceHasOneWinner(t *testing.T) {
 		// id is 1: a fresh handler per iteration.
 		kr := h.handleAwaitIdleKill(pOf(h, objproto.ConnectionID{}), &protocol.AwaitIdleKillRequest{WatcherId: 1})
 		waitFor(t, func() bool { return len(conn.Sent()) >= 1 })
-		time.Sleep(2 * idleWatchTick)
+		time.Sleep(2 * raceTick)
 		if n := len(conn.Sent()); n != 1 {
 			t.Fatalf("iter %d: %d responses, want 1", i, n)
 		}

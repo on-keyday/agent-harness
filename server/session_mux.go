@@ -277,6 +277,11 @@ type SessionMux struct {
 	altTransitions  []altTransition
 	altBeforeOldest bool
 
+	// idleTick is ArmIdleWatcher's poll interval: idleWatchTick, set by
+	// newSessionMux. A field so a test can shorten it on its own mux before
+	// arming; nothing in production changes it.
+	idleTick time.Duration
+
 	mu        sync.Mutex
 	tui       trsf.BidirectionalStream
 	tuiCancel context.CancelFunc
@@ -338,6 +343,7 @@ func newSessionMux(parentCtx context.Context, taskID string, kind protocol.TaskK
 		// "what does this session believe it is" in that window.
 		screen:      vtgrid.New(80, 24),
 		muxStart:    time.Now().UnixNano(),
+		idleTick:    idleWatchTick,
 		stopped:     make(chan struct{}),
 		viewers:     make(map[*viewerConn]struct{}),
 		onAttach:    hooks.OnAttach,
@@ -1463,7 +1469,7 @@ const idleWatchTick = 500 * time.Millisecond
 // A closed stop ends the watcher without calling fn; a nil stop never fires.
 func (m *SessionMux) ArmIdleWatcher(spec IdleWatchSpec, stop <-chan struct{}, fn func(IdleFire)) {
 	go func() {
-		t := time.NewTicker(idleWatchTick)
+		t := time.NewTicker(m.idleTick)
 		defer t.Stop()
 		stopped := func() {
 			f := m.idleReadings(spec)
