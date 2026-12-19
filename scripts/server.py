@@ -9,6 +9,9 @@ Usage::
     python scripts/server.py up [--as TAG] [harness-server flags...]
     python scripts/server.py down [--as TAG] [--no-hold]
     python scripts/server.py update [--as TAG] [--no-pull] [--no-build] [--restart] [--force]
+    python scripts/server.py register [--as TAG] [--no-start] [harness-server flags...]
+    python scripts/server.py unregister [--as TAG] [--no-stop]
+    python scripts/server.py status [--as TAG]
 
 ``--as`` is supported for symmetry with ``runner.py``, in case you want
 to run multiple servers on the same host (e.g. listening on different
@@ -45,6 +48,19 @@ brought: for a checkout that was pulled by hand first, so the diff the pull
 reports is empty although the running server is older than HEAD. The restart runs detached; its progress is in
 ``bin/.run/<slot>.restart.log``.
 
+``register`` (Linux) makes the server come back after a reboot: a systemd user
+unit whose ExecStart is ``server.py up`` with the flags and ExecStop is
+``server.py down`` (so a shutdown holds the tasks, as a deliberate restart
+does). With no flags it takes those of the slot's last successful start
+(``bin/.run/<slot>.argv.json``), so a server already running from ``up`` is
+registered as it runs. The unit is ``harness-<slot>.service``, the name
+``restart.py`` looks a slot's unit up by: once it exists, ``update`` restarts
+the server through ``systemctl --user restart``. ``--no-start`` registers
+without starting; a server already running from ``up`` stays outside the unit
+until its next restart. Needs ``sudo loginctl enable-linger $USER`` once on a
+host nobody logs in to, or the unit waits for a login. ``unregister`` stops the
+server through the unit (``--no-stop`` leaves it running) and removes it.
+
 State: ``bin/.run/<slot>.{pid,log}``. Build with ``make build`` before
 first ``up``.
 """
@@ -60,8 +76,10 @@ from bootstrap import ensure_venv
 
 ensure_venv()
 
+import cgroup_adopt
 import land
-from daemon import _ROOT, daemon_down, daemon_up
+import user_unit
+from daemon import _ROOT, _strip_flag, daemon_down, daemon_up, pid_file, recorded_argv
 
 _BIN = "harness-server"
 _DEFAULT_SLOT = "harness-server"
@@ -172,9 +190,90 @@ def _update(slot: str, rest: list[str]) -> int:
     return 0
 
 
+def _not_linux() -> bool:
+    if sys.platform.startswith("linux"):
+        return False
+    sys.stderr.write("server.py register/unregister/status: Linux only (a systemd user unit)\n")
+    return True
+
+
+def _tag_flags(slot: str) -> list[str]:
+    return ["--as", slot[len(_DEFAULT_SLOT) + 1:]] if slot != _DEFAULT_SLOT else []
+
+
+def _running_outside(slot: str, unit: str) -> int | None:
+    """The pid of the slot's server when it runs outside *unit*'s cgroup."""
+    try:
+        pid = int(pid_file(slot).read_text().strip())
+    except (OSError, ValueError):
+        return None
+    cg = cgroup_adopt.current_cgroup(pid)
+    return pid if cg and cg != unit else None
+
+
+def _register(slot: str, rest: list[str]) -> int:
+    if _not_linux():
+        return 2
+    start_now = True
+    while rest and rest[0] == "--no-start":
+        start_now, rest = False, rest[1:]
+    flags = rest
+    if not flags:
+        rec = recorded_argv(slot)
+        if rec is None or rec[0] != _BIN:
+            sys.stderr.write(
+                f"[{slot}] no flags given and no recorded start to take them from; start it once "
+                f"with `server.py up [flags...]`, or pass its flags here\n")
+            return 2
+        flags = rec[2]
+        print(f"[{slot}] flags from its last start: {len(flags)} argument(s)")
+    flags = _strip_flag(_strip_flag(list(flags), "shutdown-file"), "log-file")
+    unit = cgroup_adopt.systemd_unit_name(slot)
+    me = str(Path(__file__).resolve())
+    body = (
+        f"[Unit]\n"
+        f"Description=harness server ({slot})\n"
+        f"After=network-online.target\n"
+        f"Wants=network-online.target\n"
+        f"\n"
+        f"[Service]\n"
+        # server.py up spawns the server detached and exits; RemainAfterExit keeps
+        # the unit active so a stop runs ExecStop = server.py down, which holds
+        # the tasks for the next server as a deliberate restart does.
+        f"Type=oneshot\n"
+        f"RemainAfterExit=yes\n"
+        f"WorkingDirectory={_ROOT}\n"
+        f"Environment=PATH={user_unit.registering_path().replace('%', '%%')}\n"
+        f"ExecStart={user_unit.exec_line([me, 'up', *_tag_flags(slot), *flags])}\n"
+        f"ExecStop={user_unit.exec_line([me, 'down', *_tag_flags(slot)])}\n"
+        f"\n"
+        f"[Install]\n"
+        f"WantedBy=default.target\n"
+    )
+    rc = user_unit.install(unit, body, start_now, directory=user_unit.unit_dir(),
+                           meanwhile="scripts/server.py up")
+    if rc == 0 and (pid := _running_outside(slot, unit)) is not None:
+        print(f"[{slot}] the running server (pid={pid}) was started outside {unit} and stays there "
+              f"until its next restart; `systemctl --user restart {unit}` moves it now "
+              f"(its tasks are held, as with `server.py update`)")
+    return rc
+
+
+def _status(slot: str) -> int:
+    if _not_linux():
+        return 2
+    try:
+        return subprocess.run(["systemctl", "--user", "status", cgroup_adopt.systemd_unit_name(slot),
+                               "--no-pager"], timeout=30).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        sys.stderr.write(f"[{slot}] systemctl --user status: {e}\n")
+        return 1
+
+
 def _usage_and_exit() -> None:
     sys.stderr.write(
-        "usage: server.py {up [--as TAG] [flags...]|down [--as TAG] [--no-hold]|update [--as TAG] [--no-pull] [--no-build] [--restart] [--force]}\n"
+        "usage: server.py {up [--as TAG] [flags...]|down [--as TAG] [--no-hold]|update [--as TAG] [--no-pull] [--no-build] [--restart] [--force]"
+        "|register [--as TAG] [--no-start] [flags...]|unregister [--as TAG] [--no-stop]|status [--as TAG]}\n"
     )
     sys.exit(2)
 
@@ -205,6 +304,19 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "update":
         return _update(slot, rest)
+    if cmd == "register":
+        return _register(slot, rest)
+    if cmd == "unregister":
+        if _not_linux():
+            return 2
+        unknown = [a for a in rest if a != "--no-stop"]
+        if unknown:
+            sys.stderr.write(f"server.py unregister: unexpected argument(s): {' '.join(unknown)}\n")
+            _usage_and_exit()
+        return user_unit.remove(cgroup_adopt.systemd_unit_name(slot), "--no-stop" not in rest,
+                                directory=user_unit.unit_dir())
+    if cmd == "status":
+        return _status(slot)
     _usage_and_exit()
     return 2
 

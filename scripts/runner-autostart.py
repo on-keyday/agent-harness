@@ -70,7 +70,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -78,6 +77,10 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parent
+sys.path.insert(0, str(_HERE))
+
+import user_unit  # noqa: E402
+
 _PREFIX = "harness-agent-runner"
 
 
@@ -224,27 +227,11 @@ def _status_windows(tag: str | None) -> int:
 # --------------------------------------------------------------- Linux
 
 def _systemd_unit_dir() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    d = base / "systemd" / "user"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    return user_unit.unit_dir()
 
 
 def _systemd_unit_name(tag: str) -> str:
     return f"{_slot_name(tag)}.service"
-
-
-def _systemctl_user(*args: str, timeout: float = 30) -> subprocess.CompletedProcess | None:
-    """`systemctl --user ...` with a timeout; None when it hung or could not run.
-
-    A broken user bus ("Transport endpoint is not connected") makes systemctl
-    hang rather than fail, so every call here is bounded.
-    """
-    try:
-        return subprocess.run(["systemctl", "--user", *args], capture_output=True,
-                              text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
 
 
 def _register_linux(tag: str, args: list[str], start_now: bool) -> int:
@@ -262,37 +249,17 @@ def _register_linux(tag: str, args: list[str], start_now: bool) -> int:
     command rather than running it (root + system state change).
     """
     unit_name = _systemd_unit_name(tag)
-    # Reach the user manager BEFORE writing anything. Writing first and then
-    # failing to enable left a unit that was never enabled, so it did not start
-    # at the next boot either, with nothing saying so.
-    probe = _systemctl_user("show", "-p", "Version", "--value", timeout=10)
-    if probe is None or probe.returncode != 0:
-        why = "timed out" if probe is None else (probe.stderr.strip() or f"exit {probe.returncode}")
-        sys.stderr.write(
-            f"the systemd user manager is not reachable ({why}); nothing was written.\n"
-            "  For a runner now, without systemd: scripts/runner.sh up (same flags; it does\n"
-            "  not survive a reboot). Register once `systemctl --user show` answers.\n")
-        return 1
-    unit_path = _systemd_unit_dir() / unit_name
     up_args = ["up", *_runner_tag_flags(tag), *args]
     down_args = ["down", *_runner_tag_flags(tag)]
-    exec_start = shlex.join([str(_runner_py()), *up_args])
-    exec_stop = shlex.join([str(_runner_py()), *down_args])
+    exec_start = user_unit.exec_line([str(_runner_py()), *up_args])
+    exec_stop = user_unit.exec_line([str(_runner_py()), *down_args])
 
     # systemd --user starts with a minimal PATH that omits ~/.local/bin
     # and nvm/asdf-style per-user bin dirs, so `claude` (typically
     # installed under one of those) fails to resolve when agent-runner
     # tries to spawn it. Snapshot the registering shell's PATH into the
     # unit so the spawned runner sees the same lookup the user does.
-    env_path = os.environ.get("PATH", "")
-    # Dedupe entries (keep first occurrence). Registering from inside an
-    # agent session inherits a PATH with runner-injected duplicates; baking
-    # them into the unit re-amplifies them for every process the runner
-    # spawns. First-occurrence order preserves lookup semantics exactly.
-    seen: set[str] = set()
-    env_path = os.pathsep.join(
-        p for p in env_path.split(os.pathsep) if not (p in seen or seen.add(p))
-    )
+    env_path = user_unit.registering_path().replace("%", "%%")
     # Same reason for TERM: systemd doesn't pass it through, so PTY
     # children agent-runner spawns (claude / bash / etc.) see TERM unset
     # and strip ANSI colour. Snapshot the registering terminal's TERM;
@@ -322,36 +289,8 @@ def _register_linux(tag: str, args: list[str], start_now: bool) -> int:
         f"[Install]\n"
         f"WantedBy=default.target\n"
     )
-    unit_path.write_text(body)
-    print(f"wrote {unit_path}")
-
-    reload = _systemctl_user("daemon-reload")
-    if reload is None or reload.returncode != 0:
-        sys.stderr.write(f"systemctl --user daemon-reload failed: "
-                         f"{'timed out' if reload is None else reload.stderr.strip()}\n")
-        return 1
-    enable = _systemctl_user("enable", *(["--now"] if start_now else []), unit_name, timeout=120)
-    if enable is None or enable.returncode != 0:
-        sys.stderr.write(f"systemctl --user enable {unit_name} failed: "
-                         f"{'timed out' if enable is None else enable.stderr.strip()}\n")
-    # What matters at the next boot is the unit file state, whatever enable said.
-    state = _systemctl_user("is-enabled", unit_name, timeout=10)
-    enabled = state.stdout.strip() if state is not None else "unknown (timed out)"
-    if enabled != "enabled":
-        sys.stderr.write(
-            f"{unit_name} is {enabled}, so it will NOT start at the next boot.\n"
-            f"  Once the user manager answers: systemctl --user enable --now {unit_name}\n")
-        return 1
-
-    state = "registered + started" if start_now else "registered (not started)"
-    print(f"{state}: {unit_name}")
-    print(
-        "note: if this host has no persistent login session "
-        "(headless / laptop closed at boot), run\n"
-        "      sudo loginctl enable-linger $USER\n"
-        "      so the user manager starts at boot, not at first login."
-    )
-    return 0
+    return user_unit.install(unit_name, body, start_now, directory=_systemd_unit_dir(),
+                             meanwhile="scripts/runner.sh up")
 
 
 def _unregister_linux(tag: str, stop_first: bool) -> int:
@@ -363,22 +302,7 @@ def _unregister_linux(tag: str, stop_first: bool) -> int:
     from auto-start triggers but the running runner is untouched
     (use ``runner.py down`` later if you want it gone).
     """
-    unit_name = _systemd_unit_name(tag)
-    disable_cmd = ["systemctl", "--user", "disable"]
-    if stop_first:
-        disable_cmd.append("--now")
-    disable_cmd.append(unit_name)
-    subprocess.run(disable_cmd, stderr=subprocess.DEVNULL)
-    unit_path = _systemd_unit_dir() / unit_name
-    try:
-        unit_path.unlink()
-        print(f"removed {unit_path}")
-    except FileNotFoundError:
-        pass
-    subprocess.run(["systemctl", "--user", "daemon-reload"])
-    state = "unregistered + stopped" if stop_first else "unregistered (left running)"
-    print(f"{state}: {unit_name}")
-    return 0
+    return user_unit.remove(_systemd_unit_name(tag), stop_first, directory=_systemd_unit_dir())
 
 
 def path_drift(unit_path: str, shell_path: str, names: list[str]) -> list[str]:

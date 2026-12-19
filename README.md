@@ -221,7 +221,8 @@ scripts/              {runner,server,restart}.{py,sh} daemon lifecycle helpers (
                       the cross-platform up/down/respawn primitives via psutil.
                       runner-autostart.py wraps register/unregister of systemd
                       user units (Linux) / Task Scheduler tasks (Windows) for
-                      boot/login persistence. build_and_restart_all.py rebuilds
+                      boot/login persistence (`server.py register` does the
+                      same for the server). build_and_restart_all.py rebuilds
                       and restarts every alive runner, self last.
 scripts/sandbox/      opt-in rootless-podman confinement kit for spawned agents
                       (Containerfile + agent-in-podman.sh wrapper + egress

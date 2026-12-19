@@ -105,7 +105,8 @@ def adopt_into_unit_cgroup(pid: int, slot: str) -> None:
                 f"        A restart/stop of that unit will also kill this "
                 f"process (KillMode=control-group).\n"
                 f"        Give the slot its own kill domain with: "
-                f"scripts/runner-autostart.py register --as <tag> ...\n"
+                f"scripts/runner-autostart.py register --tag <tag> ... "
+                f"(a server: scripts/server.py register)\n"
             )
         return
     if current_cgroup(pid) == cg.name:

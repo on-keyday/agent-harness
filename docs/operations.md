@@ -90,6 +90,28 @@ the runner starts: an address that does not resolve yet is simply the
 candidate that fails this attempt, and the reconnect backoff tries the list
 again.
 
+The server's equivalent (Linux) is part of `server.py`:
+
+```bash
+python3 scripts/server.py register [--as TAG] [--no-start] [harness-server flags...]
+python3 scripts/server.py status [--as TAG]
+python3 scripts/server.py unregister [--as TAG] [--no-stop]
+```
+
+With no flags, `register` takes those of the slot's last successful start
+(`bin/.run/<slot>.argv.json`), so a server already running from `server.py up`
+is registered as it runs. The unit is
+`~/.config/systemd/user/harness-<slot>.service` (`harness-harness-server` for
+the untagged slot), mode 0600 because the flags may carry `--operator-psk`;
+`ExecStart` is `server.py up`, `ExecStop` is `server.py down`, so stopping the
+unit — a shutdown included — holds the tasks for the next server as a
+deliberate restart does. Once it exists, `restart.py` and so `server.py update`
+restart the server through `systemctl --user restart`. A server already running
+from `up` stays outside the unit until its next restart; `register` says so and
+gives the command. A power cut is still a crash: the server comes back, its
+running tasks do not. On a host nobody logs in to, run `sudo loginctl
+enable-linger $USER` once, or the unit waits for a login.
+
 ## A runner on a host that cannot reach the server
 
 Two cases look alike. If the **server can reach the runner** (a cloud host on a
