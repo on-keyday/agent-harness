@@ -127,6 +127,10 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 		kind:   capNoTargetResolution,
 		reason: "as workspace_view: pushing, removing or renaming a copy names no task (workspace-server-copy spec W3)",
 	},
+	protocol.Capability_ServerMaint: {
+		kind:   capNoTargetResolution,
+		reason: "it acts on the server, which no task scope contains: there is one server (maintenance-operations spec D9)",
+	},
 	protocol.Capability_HostLog: {
 		kind:   capNoTargetResolution,
 		reason: "a host's process log mixes every task on that host and cannot be scoped to a subset of tasks (pillar C, G19)",

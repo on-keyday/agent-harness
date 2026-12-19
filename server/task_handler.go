@@ -235,6 +235,9 @@ type TaskHandler struct {
 	// Server.New wires both; a test can set them.
 	ServerRevision string
 	ServerDirty    bool
+	// ServerMaint is the server's own maintenance operations
+	// (<data-dir>/maintenance.json); nil without a data dir.
+	ServerMaint *serverMaint
 
 	// Endpoint is the server's objproto Endpoint, used by the DialRunner
 	// handler to initiate outbound ECDH handshakes. Required only when
@@ -1483,6 +1486,15 @@ func (h *TaskHandler) serveRunnerUpdate(c *call) {
 	conn := c.Conn()
 	if r := req.RunnerUpdate(); r != nil {
 		h.handleRunnerUpdate(conn, req.Header.RequestId, c.Principal, r)
+	}
+}
+
+// serveServerMaint serves ServerMaint.
+func (h *TaskHandler) serveServerMaint(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.ServerMaint(); r != nil {
+		h.handleServerMaint(conn, req.Header.RequestId, c.Principal, r)
 	}
 }
 
@@ -2748,6 +2760,11 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 	// and not on a list naming one task, which carries no runners.
 	if !one && rv.Sees() {
 		setServerHostStats(&body, h.ServerHostStats, time.Now())
+		// Its maintenance operations and their records, to the same callers.
+		if h.ServerMaint != nil {
+			body.SetServerMaintenancePresent(true)
+			body.SetServerMaintenance(h.ServerMaint.info())
+		}
 	}
 
 	bodyBytes, err := body.EncodeCopy(nil)

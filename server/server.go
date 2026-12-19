@@ -391,6 +391,7 @@ func New(cfg Config) *Server {
 		// the fleet's server-first deploy rule needs to be answerable at all.
 		ServerRevision: stamp.Revision,
 		ServerDirty:    stamp.Modified,
+		ServerMaint:    newServerMaintIn(cfg.DataDir, stamp.Revision),
 		OnAgentHello:   s.establishAgentIdentity,
 		// A credential's board identity, attached at its handshake with no
 		// ticket (credential-tasks D10).

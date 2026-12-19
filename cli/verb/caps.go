@@ -111,6 +111,9 @@ func GrantableCaps() []protocol.Capability {
 		// copies of client workspaces (workspace-server-copy spec W3). No scope.
 		protocol.Capability_WorkspaceView,
 		protocol.Capability_WorkspaceEdit,
+		// server_maint after the workspace bits: the server's own maintenance
+		// operations (maintenance-operations spec D9). No scope.
+		protocol.Capability_ServerMaint,
 		protocol.Capability_All,
 	}
 }
@@ -179,7 +182,7 @@ func CapDescription(c protocol.Capability) string {
 		return "runner administration: server dial-runner, and the dial records the server keeps dialing (runner dial add, runner dial ls, runner dial rm)"
 	case protocol.Capability_RunnerEnroll:
 		return "decide which runner keys may register: runner enroll, runner keys, runner unenroll; " +
-			"and make one runner leave (runner kick) or update its machine (runner update); NOT implied by runner_admin. " +
+			"and make one runner leave (runner kick) or run its machine's maintenance operations (runner maint; runner update is its \"update\"); NOT implied by runner_admin. " +
 			"Its scope is the tasks a key may be bound to (runner enroll --bind): an unbound key, and a runner on one, need it global"
 	case protocol.Capability_BoardObserve:
 		return "list board topics, read a topic's retained messages, list its subscribers, list and read archives (board archives, board read --archive) -- " +
@@ -267,6 +270,10 @@ func CapDescription(c protocol.Capability) string {
 		return "store, remove and rename the workspace copies kept on the server (workspace push, rm --server, rename --server); " +
 			"push --force overwrites a copy someone else pushed. Does not read one back (that is workspace_view). No scope: every copy or none. " +
 			"push reads your local .harness/config, which a task's harness-cli does not read, so in a task only rm and rename work"
+	case protocol.Capability_ServerMaint:
+		return "run one of the server's own maintenance operations (server maint): the commands written in the server's " +
+			"<data-dir>/maintenance.json on its host, which may restart the server (its live tasks are held and re-adopted). " +
+			"Names an operation, never a command. Not implied by runner_enroll or runner_admin. No scope: there is one server"
 	case protocol.Capability_All:
 		return "full capability set (operator-equivalent)"
 	default:
@@ -611,6 +618,9 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	// Mid: it can replace or delete a stored workspace, which a later pull on
 	// another PC writes into that PC's file; it starts and stops nothing.
 	protocol.Capability_WorkspaceEdit: {tier: TierMid, scope: ScopeNone},
+	// Strong: it runs commands on the server's host and may restart the
+	// server, which pauses every live session.
+	protocol.Capability_ServerMaint: {tier: TierStrong, scope: ScopeNone},
 }
 
 // CapTierOf is c's audit tier. A bit missing from the table reads as strong,
