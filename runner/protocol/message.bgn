@@ -39,6 +39,10 @@ enum RunnerMessageType:
                                    # can update (runner update); only toward a server
                                    # whose hello answer set reads_update_targets
     update_ended                   # appended: an update this runner started ended
+    maintenance_targets            # appended: the (target, name, restarts) entries of this
+                                   # runner's roots file (maintenance operations); only
+                                   # toward a server whose answer set reads_maintenance_targets
+    maintenance_ended              # appended: a maintenance operation this runner started ended
 
 enum RunnerRequestType:
     :u8
@@ -79,6 +83,10 @@ enum RunnerRequestType:
     run_update            # run the command your roots file names for this
                           # target (runner update). Sent only to a runner whose
                           # RunnerFeatures set runner_update.
+    run_maintenance       # run the command your roots file names for this
+                          # target and operation name (maintenance operations).
+                          # Sent only to a runner whose RunnerFeatures set
+                          # runner_maintenance.
 
 # AllowedRoot is a single repository root path the runner is willing to accept tasks for.
 format AllowedRoot:
@@ -225,7 +233,10 @@ format RunnerFeatures:
     # RunnerRequestType.run_update, and update_targets / update_ended
     # (runner update).
     runner_update :u1
-    reserved :u5
+    # RunnerRequestType.run_maintenance, and maintenance_targets /
+    # maintenance_ended (maintenance operations).
+    runner_maintenance :u1
+    reserved :u4
 
 # RunnerBuild is which commit a runner PROCESS was built from, as
 # buildinfo.Read() reports it (the same reader as WhoAmIResponse's
@@ -619,7 +630,11 @@ format RunnerHelloResponse:
     # 1 = this server reads RunnerMessageType.update_targets and update_ended; a
     # runner sends neither before it has seen this (runner update).
     reads_update_targets :u1
-    reserved2 :u4
+    # 1 = this server reads maintenance_targets and maintenance_ended; a runner
+    # sends neither before it has seen this, and sends update_targets instead
+    # (maintenance operations).
+    reads_maintenance_targets :u1
+    reserved2 :u3
     if accepted_bitmap_present == 1:
         accepted_bitmap_len :u16
         accepted_bitmap :[accepted_bitmap_len]u8
@@ -661,6 +676,8 @@ format RunnerMessage:
         RunnerMessageType.host_stats => host_stats :HostStats
         RunnerMessageType.update_targets => update_targets :UpdateTargets
         RunnerMessageType.update_ended => update_ended :UpdateEnded
+        RunnerMessageType.maintenance_targets => maintenance_targets :MaintenanceTargets
+        RunnerMessageType.maintenance_ended => maintenance_ended :MaintenanceEnded
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -766,6 +783,7 @@ format RunnerRequest:
         RunnerRequestType.transcript => transcript :RunnerTranscriptRequest
         RunnerRequestType.host_log => host_log :RunnerHostLogRequest
         RunnerRequestType.run_update => run_update :RunUpdateRequest
+        RunnerRequestType.run_maintenance => run_maintenance :RunMaintenanceRequest
 
 # Server -> runner, RunnerRequestType.leave: `runner kick` asked this runner to
 # go. It ends its tasks and the process exits 0. by names who kicked it, as the
@@ -810,6 +828,54 @@ format UpdateEnded:
 # LeaveRequest.by does.
 format RunUpdateRequest:
     target :UpdateTargetName
+    by_len :u8
+    by :[by_len]u8   # at most 64 bytes
+
+# Maintenance operations (docs/superpowers/specs/2026-12-19-maintenance-operations-design.md):
+# a machine offers named operations, each a command written on the machine
+# that runs it, each saying whether it restarts that machine's daemon.
+# A name is 1-32 bytes of [a-z0-9-] starting with a letter
+# (protocol.ValidMaintenanceName); "update" is runner update's.
+format MaintenanceName:
+    name_len :u8
+    name :[name_len]u8
+
+# One operation a machine offers: its name and whether running it restarts
+# the machine's runners (or the server). Only a restarting one is gated on
+# the tasks it would end.
+format MaintenanceOp:
+    name :MaintenanceName
+    restarts :u1
+    reserved :u7
+
+format MaintenanceTarget:
+    target :UpdateTargetName
+    op :MaintenanceOp
+
+# Runner -> server, RunnerMessageType.maintenance_targets: every entry of this
+# runner's roots file, in the file's order; at most 16, their strings bounded
+# so the message fits one datagram (protocol.MaxMaintenanceListBytes). Sent
+# after a hello answer with reads_maintenance_targets and after every reread,
+# replacing the last list. No command travels.
+format MaintenanceTargets:
+    entries_len :u8
+    entries :[entries_len]MaintenanceTarget
+
+# Runner -> server, RunnerMessageType.maintenance_ended: an operation this
+# runner started (RunMaintenanceRequest) ended while the runner lived.
+format MaintenanceEnded:
+    target :UpdateTargetName
+    name :MaintenanceName
+    outcome :UpdateOutcome
+    exit_code :i32
+    log_path_len :u16
+    log_path :[log_path_len]u8
+
+# Server -> runner, RunnerRequestType.run_maintenance: run the command your
+# roots file names for (target, name), as advertised. by as LeaveRequest.by.
+format RunMaintenanceRequest:
+    target :UpdateTargetName
+    name :MaintenanceName
     by_len :u8
     by :[by_len]u8   # at most 64 bytes
 
@@ -1146,6 +1212,12 @@ enum TaskControlKind:
     # machine names (docs/superpowers/specs/2026-12-19-runner-update-design.md).
     # Gated on runner_enroll, as runner_kick.
     runner_update           # appended: RunnerUpdateBody on a stream
+    # Run a named maintenance operation of a runner's machine (maintenance
+    # operations spec §4.4). Gated on runner_enroll, as runner_update.
+    runner_maint            # appended: RunnerMaintBody on a stream
+    # Run one of the server's own maintenance operations
+    # (<data-dir>/maintenance.json). Gated on server_maint.
+    server_maint            # appended: ServerMaintBody on a stream
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -1502,7 +1574,10 @@ format RunnerInfo:
     # 1 = last_update follows: the last runner update of this runner's machine
     # (its key) since the server started. 0 = none.
     last_update_present :u1
-    reserved :u1
+    # 1 = maintenance follows: the operations this runner's machine offers,
+    # its updater and their records (maintenance operations). Takes the last
+    # reserved bit: a later field needs a flag byte of its own.
+    maintenance_present :u1
     # named agent profiles this runner can launch a session under (mirrors
     # RunnerHello.agent_profiles). Echoed by the server.
     agent_profiles_len :u8
@@ -1544,6 +1619,8 @@ format RunnerInfo:
         updater :RunnerKeyUser
     if last_update_present == 1:
         last_update :RunnerUpdateRecord
+    if maintenance_present == 1:
+        maintenance :MaintenanceInfo
 
 enum RunnerLink:
     :u8
@@ -1845,10 +1922,15 @@ format ListResultBody:
     # runner_view gate -- so 0 also when runners_withheld is 1, and for a list
     # naming one task. Appended.
     server_host_stats_present :u1
-    reserved :u6
+    # 1 = server_maintenance follows: the server's own maintenance operations
+    # and their records, under the same runner_view gate. Appended.
+    server_maintenance_present :u1
+    reserved :u5
     if server_host_stats_present == 1:
         server_host_stats :HostStats
         server_host_stats_age_ms :u64   # as RunnerInfo.host_stats_age_ms
+    if server_maintenance_present == 1:
+        server_maintenance :MaintenanceInfo
 
 # RunnerSelectorKind tags which selector variant is active.
 enum RunnerSelectorKind:
@@ -3780,6 +3862,8 @@ format TaskControlRequest:
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptMessagesRequest
         TaskControlKind.transcript_timing        => transcript_timing        :TranscriptTimingRequest
         TaskControlKind.runner_update            => runner_update            :RunnerUpdateRequest
+        TaskControlKind.runner_maint             => runner_maint             :RunnerMaintRequest
+        TaskControlKind.server_maint             => server_maint             :ServerMaintRequest
         TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
@@ -4025,6 +4109,8 @@ format TaskControlResponse:
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptResponse
         TaskControlKind.transcript_timing        => transcript_timing        :TranscriptResponse
         TaskControlKind.runner_update            => runner_update            :RunnerUpdateResponse
+        TaskControlKind.runner_maint             => runner_maint             :MaintResponse
+        TaskControlKind.server_maint             => server_maint             :MaintResponse
         TaskControlKind.issue_archive            => issue_archive            :IssueResponse
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
@@ -4261,6 +4347,10 @@ enum UpdateCommandState:
     exited         = "exited"           # the command exited; exit_code is its
     not_configured = "not_configured"   # the updater's roots file names no such target now
     spawn_failed   = "spawn_failed"     # the command could not be started
+    # appended (maintenance operations): a NON-restarting operation whose
+    # updater, or the server, went away before its exit was seen. A restarting
+    # one stays pending -- its exit is not expected to be seen.
+    lost           = "lost"
 
 enum UpdateReturnState:
     :u8
@@ -4312,6 +4402,88 @@ format RunnerUpdateBody:
     # mistyped entry is how a target ends up with no updater.
     unresolved_len :u8
     unresolved :[unresolved_len]UpdateTargetName
+
+# Maintenance operations: the record of one operation of a machine, as
+# RunnerUpdateRecord is of its update. restarts says whether returned and rev
+# mean anything.
+format MaintenanceRecord:
+    name :MaintenanceName
+    restarts :u1
+    reserved :u7
+    started_ms :u64   # unix ms, the server's clock
+    command :UpdateCommandState
+    exit_code :i32
+    returned :UpdateReturnState
+    rev_len :u8
+    rev :[rev_len]u8   # back: the revision the daemon came back on
+    same_build :u1     # back: the same revision as before
+    reserved2 :u7
+
+# What a machine offers and how its operations ended, on its row: a runner's
+# (RunnerInfo.maintenance, its updater named) or the server's
+# (ListResultBody.server_maintenance, no updater; error when its
+# maintenance.json does not read).
+format MaintenanceInfo:
+    updater_present :u1
+    error_present :u1
+    reserved :u6
+    if updater_present == 1:
+        updater :RunnerKeyUser
+    ops_len :u8
+    ops :[ops_len]MaintenanceOp
+    records_len :u8
+    records :[records_len]MaintenanceRecord
+    if error_present == 1:
+        error_len :u16
+        error :[error_len]u8
+
+enum MaintStatus:
+    :u8
+    started           = "started"            # asked; the outcome is read on the machine's row
+    not_found         = "not_found"
+    ambiguous_prefix  = "ambiguous_prefix"
+    in_use            = "in_use"             # a restarting operation, live tasks, force unset
+    no_updater        = "no_updater"         # no connected runner offers the machine's operations
+    ambiguous_updater = "ambiguous_updater"  # more than one runner does; updaters names them
+    already_running   = "already_running"    # an operation of the machine holds its lock
+    unknown_operation = "unknown_operation"  # the machine offers no such name; offered lists what it does
+    not_configured    = "not_configured"     # the server: no maintenance.json, or one that does not read
+
+format RunnerMaintRequest:
+    prefix_len :u8
+    prefix :[prefix_len]u8   # hex text of the runner identity, 8 to 32 characters
+    name :MaintenanceName
+    force :u1
+    reserved :u7
+
+format ServerMaintRequest:
+    name :MaintenanceName
+    force :u1
+    reserved :u7
+
+format MaintResponse:
+    request_id :u32
+    status :MaintStatus
+    stream_id :u64   # RunnerMaintBody / ServerMaintBody; 0 when there is none
+
+format RunnerMaintBody:
+    runner :RunnerKeyUser
+    tasks_len :u16
+    tasks :[tasks_len]TaskID        # the live tasks of every runner of the key
+    updaters_len :u8
+    updaters :[updaters_len]RunnerKeyUser
+    unresolved_len :u8
+    unresolved :[unresolved_len]UpdateTargetName
+    offered_len :u8
+    offered :[offered_len]MaintenanceOp   # what the machine's updater offers
+
+format ServerMaintBody:
+    tasks_len :u16
+    tasks :[tasks_len]TaskID        # the live tasks the server holds
+    offered_len :u8
+    offered :[offered_len]MaintenanceOp
+    error_len :u16
+    error :[error_len]u8            # not_configured: why maintenance.json does not read
 
 enum SetCapsStatus:
     :u8
@@ -5883,6 +6055,13 @@ enum Capability:
     # Default-off, appended.
     workspace_view = 0x10000000000, "workspace_view"
     workspace_edit = 0x20000000000, "workspace_edit"
+    # server_maint runs one of the server's own maintenance operations
+    # (`server maint`; <data-dir>/maintenance.json): commands written on the
+    # server's host, which may restart the server. Its own bit, not
+    # runner_enroll or runner_admin, so a holder granted either for its own
+    # purpose does not also gain "restart the server" (maintenance-operations
+    # spec D9, operator 2026-12-19). No scope. Default-off, appended.
+    server_maint   = 0x40000000000, "server_maint"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -5895,14 +6074,14 @@ enum Capability:
     # 0x3ffffffff, worktree_mode; nor, at 0x7ffffffff, issue_edit and
     # issue_decide; nor, at 0x1fffffffff, runner_view; nor, at 0x3fffffffff,
     # issue_view; nor, at 0x7fffffffff, reparent; nor, at 0xffffffffff,
-    # workspace_view and workspace_edit).
+    # workspace_view and workspace_edit; nor, at 0x3ffffffffff, server_maint).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x3ffffffffff, "all"
+    all            = 0x7ffffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,
