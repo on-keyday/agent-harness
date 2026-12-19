@@ -2,7 +2,8 @@
 
 Date: 2026-12-19
 
-Status: DRAFT — every decision taken (§9); awaiting the operator's read. Generalizes `runner update`
+Status: IMPLEMENTED (2026-12-19). §4 is amended where the code had to differ:
+see "Amendments (as built)" at its end. Generalizes `runner update`
 (`2026-12-19-runner-update-design.md`, IMPLEMENTED the same day) and answers
 issue bc2d5a04 (server update from the TUI / WebUI), proposals [3] and [4].
 
@@ -287,6 +288,30 @@ One record per `(machine, name)`: when it started, the command's state
   server), §9 D9. Not operator-only: a grantable bit, as every action but
   re-granting is. 42 bits are in use; the WebUI's 53-bit budget leaves room.
 
+### Amendments (as built)
+
+- **The list's bound is a sum, not a count.** At most 16 entries, and their
+  targets and names together at most 1100 bytes
+  (`protocol.MaxMaintenanceListBytes`): 16 entries at the field maxima would
+  not fit one datagram. A file past it is refused at parse, saying so.
+- **The shared spawn package is `runner/hostspawn`**, under `runner/` so the
+  guard that every runner spawn goes through `runner/hostcmd` keeps scanning it.
+- **`runner update` keeps its own request kind.** The server answers it as
+  `runner_maint` of `update`, in the old words; the screens send `runner_maint`.
+- **No name asks what a machine offers.** The request carries an empty name
+  and `unknown_operation`'s list is the answer (`ok`): no further kind.
+- **The server counts every runner's live tasks**, not those of the runners
+  the caller's runner reach covers: with that reach, a holder of `server_maint`
+  with a narrower scope counted none and restarted past them (a test found
+  it). The caller is shown the ids of the tasks it can see.
+- **`ls --json`'s `updater_id` / `updater_host` / `last_update` are replaced**
+  by `maintenance` (and `server_maintenance`), as D10 replaced the text fields.
+- **The TUI's server row exists while the listing carries the server's host
+  reading** (which it reads every 30 s); the WebUI's server card shows when
+  the listing carries either that reading or the server's maintenance.
+- **A restarting operation asks even when no task runs**, saying so: the
+  question is about the restart, not only the tasks.
+
 ## 5. Approaches
 
 | | A. named operations on the existing entries (chosen) | B. a second special case per need | C. a server-held catalog of commands |
@@ -334,6 +359,29 @@ runner update's anti-goal 1 and its decision 9.
 | `caps` catalog | `runner_enroll` names `runner maint`; the new `server_maint` bit, its own entry, names `server maint` |
 | capability pickers (TUI / WebUI re-grant, Compose) | the new bit appears as every bit does |
 | docs | `docs/operations.md` (the runner update section becomes the maintenance section), `docs/tui.md`, README row |
+
+As built (surface-parity walk, 2026-12-19): every row above is in place.
+Checked live on a dummy harness whose runner's roots file offers `update`
+(a script exiting 3) and `helpers` (`restarts: false`, touching a file) for
+itself, with a task live on it, and whose data dir holds a `maintenance.json`
+offering `logs` (`restarts: false`) and `update` (a script that stops the
+server with SIGTERM and starts it again with the same argv):
+- CLI: `runner maint <id>` lists both; `helpers` started with no `--force` and
+  ran; `update` refused `in_use` naming the task, then started with `--force`,
+  its record `exit 3, not back yet`. `server maint` lists both; `logs` ran;
+  `update` refused `in_use`, then with `--force` the server restarted under the
+  command and the next server's record read `restarted before it exited, back
+  on <rev8> (the same build)`, the live task re-adopted.
+- TUI (tmux, 200x50): `u` on the server row listed `logs` / `update` with what
+  each does to tasks; choosing `update` asked one y/n listing the task; `n`
+  sent nothing. On the runner row, `helpers` ran on Enter with no question;
+  `d` showed `maint:` and `last helpers:`.
+- WebUI (Playwright): both cards' `⟳ Maintenance…` listed their operations;
+  `update` on the runner card asked once listing the task and, confirmed, its
+  record appeared on the card.
+Not run live: a server registered as a unit restarted by a server operation
+(the unit path itself was checked when `server.py register` landed), Windows,
+and a guest's `helpers` entry through `kvm-runner.py provision`.
 
 ## 8. Testing
 

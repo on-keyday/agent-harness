@@ -242,3 +242,13 @@ func TestServerDetailShowsMaint(t *testing.T) {
 		t.Fatalf("detail without:\n%s", s)
 	}
 }
+
+// The server's tasks pause and are re-adopted; a runner machine's end.
+func TestMaintListSaysPauseForTheServer(t *testing.T) {
+	if s := maintEffect(cli.MaintOpView{Name: "update", Restarts: true}, []string{"a"}, true); s != "restarts — 1 task pauses" {
+		t.Fatalf("%q", s)
+	}
+	if s := maintEffect(cli.MaintOpView{Name: "update", Restarts: true}, []string{"a", "b"}, false); s != "restarts — 2 tasks end" {
+		t.Fatalf("%q", s)
+	}
+}

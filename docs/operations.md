@@ -460,16 +460,28 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
 line and the WebUI command input. Design:
 `docs/superpowers/specs/2026-11-04-persistent-reverse-dial-and-runner-kick-design.md`.
 
-## Updating a runner's machine (`runner update`)
+## Maintenance operations (`runner maint` / `server maint`)
 
-`runner update <8+ hex of id=> [--force]` updates the machine a runner runs on
-by the procedure that machine already uses. The command is written in a roots
-file (above), on the machine that runs it; the server only names the target.
+A machine offers named **maintenance operations**: commands written on the
+machine that runs them, each saying whether it restarts that machine's daemon.
+The server only names the machine and the operation; it never sends a command.
+
+```bash
+bin/harness-cli runner maint <8+ hex of id=>                   # what its machine offers
+bin/harness-cli runner maint <8+ hex of id=> helpers           # run one
+bin/harness-cli runner maint <8+ hex of id=> update --force    # a restarting one, tasks or not
+bin/harness-cli runner update <8+ hex of id=> [--force]        # = runner maint ... update
+bin/harness-cli server maint [<name>] [--force]                # the server's own
+```
+
+**A runner's machine.** The entries are the `update` list of a roots file
+(above), on the runner that can reach the machine:
 
 ```json
 {"roots": [{"path": "/abs/repo"}],
  "update": [
    {"target": "self",   "argv": ["/usr/bin/python3", "/abs/checkout/scripts/build_and_restart_all.py"]},
+   {"target": "self",   "name": "helpers", "restarts": false, "argv": ["/usr/bin/make", "-C", "/abs/checkout", "helpers"]},
    {"target": "guest1", "argv": ["/abs/bin/update-guest1.sh"]}
  ]}
 ```
@@ -477,51 +489,91 @@ file (above), on the machine that runs it; the server only names the target.
 - **`target`** is `self` (this runner's own machine), an enrolled key's label
   (`runner enroll --label`), or 8-64 hex of a key. A label two keys hold, a
   prefix two keys share, and a string that names no key resolve to nothing.
-  `argv` is run as it is: no shell, no template, `argv[0]` absolute; a
-  procedure of several steps is a script. At most 8 entries, targets of at most
-  64 bytes.
-- **Who runs it.** The connected runner whose file has an entry resolving to
-  the target's key; `ls` prints it as `update=<host>` on the target's row
-  (`update=none` when nobody does; `--json`: `updater_id`, `updater_host`). Two
-  runners claiming one machine are refused `ambiguous_updater`: keep the entry
-  in one file per machine. A `no_updater` answer lists the entries that name no
-  enrolled key, which is how a mistyped target shows. The updater is looked for
-  among the runners the caller's `runner_enroll` reaches, as the target is.
-- **The machine is the unit.** Every runner of the target's key restarts with
-  it, so the tasks of all of them (and of runners relayed through them) count:
-  with any, the CLI needs `--force`. The TUI's `u` on the runners table and the
-  WebUI's ⟳ Update on a runner card ask once, listing those tasks, and send it
-  forced.
-- **How it ends** is read on the rows of the machine's runners, not notified:
-  `last_update="<started> <command>, <return>"` in `ls` (`--json`:
-  `last_update`, null when none), `last update:` in the TUI runner detail, and
-  on the WebUI runner card. The command part is `running`, `exit <n>` — the
-  command's exit, not the update's (`build_and_restart_all.py` exits 0 before
-  its detached build or its self-restart timer has run) —, `not configured on
-  the updater` or `could not start`; the return part is `not back yet`, `back
-  on <rev8>` (`(the same build)` when the revision did not change) once a
-  runner of the key registers, or `not back after 30m`. The server keeps the
-  last update per machine in memory: a server restart forgets it. The
-  command's output is in its log on the updater's machine (below), and the
-  updater's own log (`runner log`) says where. A second update of the same
-  machine is refused `already_running` until the first's command exits, its
-  runner returns, the updater disconnects, or 30 minutes pass.
-- **The command outlives its runner**, which a `self` update restarts: on Linux
-  with a reachable user manager it runs as a transient unit
-  (`systemd-run --user`), outside the cgroup a restart of the runner's own unit
-  kills, with the runner's `PATH`, and what it starts detached keeps running
-  after it exits (`KillMode=process`); otherwise in a session of its own; on Windows, detached and out of the
-  runner's job where the job allows it. Its output is appended to
-  `<state>/harness/runner-update/<target>.log` on the updater's machine
-  (`<state>`: `$XDG_STATE_HOME`, else `~/.local/state`), and the start and the
-  exit are in the updater's own log (`runner log`).
-- **Rollout order.** A runner refuses to start on a roots file holding a key it
-  does not know. Update every runner by today's procedure first, and only then
-  add `update` entries. A runner or server older than the feature shows
-  `update=none`; neither sends the other anything new.
+- **`name`** is the operation, 1-32 bytes of `[a-z0-9-]` starting with a
+  letter; omitted, it is `update`. **`restarts`** says whether running it
+  restarts the machine's runners; omitted, `true`. It is the operator's word
+  about the command, which nothing checks. `(target, name)` is unique.
+- `argv` is run as it is: no shell, no template, `argv[0]` absolute; a
+  procedure of several steps is a script. At most 16 entries, and their targets
+  and names together at most 1100 bytes (they travel in one message).
+- **Who runs it.** One runner per machine: the connected runner whose file
+  has entries resolving to the target's key. `ls` prints its operations and
+  host as `maint=update,helpers@<host>` on the target's row (`maint=none` when
+  nobody offers any; `--json`: `maintenance`, null when none). Two runners
+  with entries for one machine, whatever the names, are refused
+  `ambiguous_updater`: keep a machine's entries in one file. A `no_updater`
+  answer lists the entries that name no enrolled key, which is how a mistyped
+  target shows. The updater is looked for among the runners the caller's
+  `runner_enroll` reaches, as the target is.
+- **Only a restarting operation asks about tasks.** Every runner of the
+  target's key restarts with it, so the tasks of all of them (and of runners
+  relayed through them) count: with any, the CLI needs `--force`. One that does
+  not restart runs whatever runs there. One operation of a machine at a time,
+  whatever its name (`already_running`).
 
-Needs `runner_enroll`, as kick. Design:
-`docs/superpowers/specs/2026-12-19-runner-update-design.md`.
+**The server.** Its operations are in `<data-dir>/maintenance.json`, beside
+the other files the operator writes there; it is read at every use, so an edit
+applies without a restart:
+
+```json
+{"maintenance": [
+  {"name": "update", "argv": ["/usr/bin/python3", "/abs/checkout/scripts/server.py", "update"]},
+  {"name": "rotate-logs", "restarts": false, "argv": ["/abs/bin/rotate.sh"]}
+]}
+```
+
+The rules are an entry's above, without `target`. A missing file offers
+nothing; one that does not read offers nothing and says why
+(`maintenance_error=` on the server line, `not_configured` with the reason).
+A restarting operation is refused while any task is live on any runner unless
+`--force`: a deliberate restart holds them and the next server re-adopts them,
+but their sessions pause. A caller is shown the ids of those it can see.
+Needs `server_maint`, its own bit: neither `runner_enroll` nor `runner_admin`
+reaches it.
+
+**How it ends** is read on the machine's row, not notified:
+`last_<name>="<started> <command>, <return>"` in `ls` (`--json`:
+`maintenance.last`), the TUI detail and the WebUI card. The command part is
+`running`, `exit <n>` (the command's exit, not the update's:
+`build_and_restart_all.py` exits 0 before its detached build or its
+self-restart timer has run), `not configured on the updater`, `could not
+start`, or `lost` (an operation that does not restart whose runner, or the
+server, went away before it ended). For a restarting one the return part is
+`not back yet`, `back on <rev8>` (`(the same build)` when the revision did not
+change) or `not back after 30m` (the server: `not restarted`). A restarting
+operation's exit is often never seen, because the daemon restarted under the
+command; it then reads `restarted before it exited, back on <rev8>`, which is
+how it worked. A runner machine's records live in the server's memory, so a
+server restart forgets them; the server's own are in
+`<data-dir>/maintenance-last.json`, which the next server reads, crediting a
+return only within 30 minutes of the start.
+
+**The command outlives what started it**, the runner a `self` operation
+restarts and the server a server operation restarts: on Linux with a reachable
+user manager it runs as a transient unit (`systemd-run --user`), outside the
+cgroup a restart of the daemon's own unit kills, with the daemon's `PATH`, and
+what it starts detached keeps running after it exits (`KillMode=process`);
+otherwise in a session of its own; on Windows, detached and out of the
+runner's job where the job allows it. Its output is appended to
+`<state>/harness/runner-update/<target>.log` (`<target>-<name>.log` for a
+name other than `update`) on the updater's machine, and to
+`<data-dir>/maintenance/<name>.log` on the server's.
+
+**On the TUI and the WebUI.** `u` on the runners table, the server row
+included, and ⟳ Maintenance… on a runner card and the server card, list the
+machine's operations. One that does not restart runs on the choice; one that
+restarts asks once, listing the tasks that end (the server's: that pause and
+are re-adopted), and is sent forced. A single operation goes straight to it.
+
+**Rollout order.** A runner refuses to start on a roots file holding a key it
+does not know. Restart the server first, then update every runner by today's
+procedure, and only then add `name` / `restarts` to entries. A runner from
+before offers its `update` entries as `update`, restarting; a server from
+before is sent only those.
+
+`runner maint` needs `runner_enroll`, as kick. Design:
+`docs/superpowers/specs/2026-12-19-maintenance-operations-design.md` (it
+generalizes `docs/superpowers/specs/2026-12-19-runner-update-design.md`).
 
 ## Process logs (`server log` / `runner log`)
 

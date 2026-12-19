@@ -170,14 +170,28 @@ func FormatMaint(server bool, name string, st protocol.MaintStatus, res MaintRes
 			where = "on " + users(res.Updaters)
 		}
 		msg := fmt.Sprintf("%s %s: started %s", verb, name, where)
-		if len(res.Tasks) > 0 {
-			msg += "; these tasks pause or end when it restarts: " + ids()
+		restarts := true
+		for _, o := range res.Offered {
+			if o.Name == name {
+				restarts = o.Restarts
+			}
+		}
+		switch {
+		case !restarts:
+			msg += "; it does not restart, so no task ends"
+		case len(res.Tasks) > 0 && server:
+			msg += "; these tasks pause and are re-adopted when it restarts: " + ids()
+		case len(res.Tasks) > 0:
+			msg += "; these tasks end when its runners restart: " + ids()
 		}
 		return msg + ". How it ends shows on its row (ls: last_" + name + "; the TUI detail; the WebUI card)", true
 	case protocol.MaintStatus_InUse:
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "refused: %s %s restarts %s, which has %d live task(s) you can see of the ones in the way (pass --force):\n",
-			verb, name, who, len(res.Tasks))
+		what := "its machine"
+		if server {
+			what = "the server"
+		}
+		fmt.Fprintf(&sb, "refused: %s %s restarts %s, which has live tasks (pass --force to run it anyway):\n", verb, name, what)
 		for _, t := range res.Tasks {
 			fmt.Fprintf(&sb, "  %s\n", hex.EncodeToString(t.Id[:]))
 		}

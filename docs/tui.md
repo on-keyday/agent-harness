@@ -166,10 +166,14 @@ The cmdline accepts `session {new,attach,ls,kill}
 / forward {ls,kill,tap} / conns
 / grid / overview / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
-/ server {dial-runner,log} / runner {enroll,keys,unenroll,kick,update,log} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
-`u` on the runners table updates the selected runner's machine (`runner update`,
-see [Operations](operations.md)): one y/n naming the runner that runs it and
-the tasks that end.
+/ server {dial-runner,log,maint} / runner {enroll,keys,unenroll,kick,update,maint,log} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
+`u` on the runners table lists the selected machine's maintenance operations
+(`runner maint`; on the server row, `server maint`; see
+[Operations](operations.md#maintenance-operations-runner-maint--server-maint)),
+each saying what it does to tasks: `Enter` on one that does not restart runs
+it; on one that restarts it asks one y/n listing the tasks that end (the
+server's: that pause and are re-adopted). A single operation goes straight to
+it. `d` on either row shows `maint:` and each operation's last record.
 `exec <task-id> [--] <cmd>...` runs a command in that task's worktree and prints
 its output into the cmdresult pane, stdout marked `1|` and stderr `2|`;
 `exec ls` / `exec kill <exec-id>` / `exec tap <exec-id>` list, stop and watch

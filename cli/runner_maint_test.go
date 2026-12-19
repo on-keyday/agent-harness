@@ -202,3 +202,29 @@ func TestMaintWithoutNameListsOperations(t *testing.T) {
 		t.Errorf("%q ok=%v", got, ok)
 	}
 }
+
+// A started operation that does not restart says so, and lists no task as
+// ending; one that restarts lists them (found live, 2026-12-19: helpers
+// claimed its machine's task would pause).
+func TestFormatMaintStartedSaysWhatEnds(t *testing.T) {
+	res := maintResult()
+	got, _ := FormatMaint(false, "helpers", protocol.MaintStatus_Started, res)
+	if strings.Contains(got, "ab000000") || !strings.Contains(got, "does not restart") {
+		t.Errorf("helpers: %q", got)
+	}
+	got, _ = FormatMaint(false, "update", protocol.MaintStatus_Started, res)
+	if !strings.Contains(got, "these tasks end when its runners restart: ab000000") {
+		t.Errorf("update: %q", got)
+	}
+	got, _ = FormatMaint(true, "update", protocol.MaintStatus_Started, MaintResult{Tasks: res.Tasks, Offered: []MaintOpView{{Name: "update", Restarts: true}}})
+	if !strings.Contains(got, "these tasks pause and are re-adopted when it restarts: ab000000") {
+		t.Errorf("server update: %q", got)
+	}
+}
+
+func TestFormatMaintInUseWording(t *testing.T) {
+	got, ok := FormatMaint(false, "update", protocol.MaintStatus_InUse, maintResult())
+	if ok || !strings.Contains(got, "refused: runner maint 01000000 lab update restarts its machine, which has live tasks (pass --force to run it anyway):") {
+		t.Errorf("%q", got)
+	}
+}

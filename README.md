@@ -121,7 +121,7 @@ and `forward tap`, and notifications.
 | [docs/architecture.md](docs/architecture.md) | System architecture, transport & auth, operating modes (`--no-worktree`, `--agentskills-dir`), key behaviors |
 | [docs/cli-workflows.md](docs/cli-workflows.md) | Full CLI walkthrough: server/runner setup, oneshot & interactive sessions, background/stream, progress, file transfer, port forwarding & tap, notifications |
 | [docs/exec-ssh-x11.md](docs/exec-ssh-x11.md) | Running commands in worktrees (`exec` / `exec tap`), SSH gateway, X11 forwarding |
-| [docs/operations.md](docs/operations.md) | Daemon lifecycle helpers (`scripts/{server,runner,restart}`), runner enrollment, actions, dial records & kick, runner update, process logs, machine load/memory/disk on the runners list, transport state (`conns --trsf`) |
+| [docs/operations.md](docs/operations.md) | Daemon lifecycle helpers (`scripts/{server,runner,restart}`), runner enrollment, actions, dial records & kick, maintenance operations (`runner maint` / `server maint`), process logs, machine load/memory/disk on the runners list, transport state (`conns --trsf`) |
 | [docs/capabilities.md](docs/capabilities.md) | Per-task capabilities, target scopes, delegation bounds, spawn limits |
 | [docs/agentboard.md](docs/agentboard.md) | Board reach, reading/clearing conversations, writing to the board as operator |
 | [docs/schedules.md](docs/schedules.md) | Server-kept cron schedules (`schedule {new,ls,show,edit,run,rm}`) |

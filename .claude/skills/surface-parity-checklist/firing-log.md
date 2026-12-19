@@ -5266,3 +5266,24 @@ n/a:     the rest, as the first walk.
 missed:  the first walk did not ask who may READ a notification the server emits for a request whose
          caller holds no `notify` (operator caught it): a server-originated notification is a send
          path too.
+
+## 2026-12-19 — maintenance operations (runner maint / server maint, the server_maint bit)
+
+done:    1 (`cli/verb/table.go` rows runner maint / server maint; runner update kept), 3/4 (`tui/keys.go`
+         `u` → maint, server row too), 5 (`tui/maint_modal.go` MaintModal list + one y/n for a restarting
+         operation only), 6 (`runners.js` MaintMenu on runner and server cards), 7 (WebUIDispatch
+         runnerMaint / serverMaint, `cmdline.js` cases), 11/12 (`ls` maint= / last_<name>= on runner rows
+         and the server line, maintenance_error=; `--json` maintenance / server_maintenance, null when
+         none), 15 (`caps.go` server_maint entry; runner_enroll names runner maint), 17/18 (runner and
+         server detail popups: maint: and records), 23 (wasm snapshot maint / serverMaint, the bridge's
+         own strings), 24 (no name = list on every path; only a restarting operation needs --force /
+         the confirmation; runner update = runner maint … update), 28a (one builder each:
+         RunnerMaintWith / ServerMaintWith; CLI, TUI, wasm call them), 29/30 (answers name the machine,
+         the operation and what ends), 31 (maint=none printed; records gated on existence), 33 (unknown
+         name refused with the list, not ignored), 35 (README row, operations.md, tui.md), 37 (spec
+         amendments), 39 (spec §7 row by row, live: CLI, TUI in tmux, WebUI in Playwright).
+omitted: 18a (no runner-table column: detail and ls carry it).
+n/a:     2, 8–10, 13, 14, 16, 19–22, 25–28, 32, 34, 34a, 36, 38.
+missed:  none found yet. Found live and fixed before landing: a non-restarting operation's answer said
+         its machine's tasks would pause or end, and the server's list said its tasks "end" where they
+         pause and are re-adopted.

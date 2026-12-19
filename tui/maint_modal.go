@@ -38,17 +38,23 @@ func (m *MaintModal) openFor(server bool, ref, label string, ops []cli.MaintOpVi
 }
 
 // effect is what choosing op does to tasks, as a line of the list says it.
-func maintEffect(op cli.MaintOpView, tasks []string) string {
+// The server's tasks are held and re-adopted, so they pause; a runner
+// machine's end.
+func maintEffect(op cli.MaintOpView, tasks []string, server bool) string {
 	if !op.Restarts {
 		return "no restart"
+	}
+	one, many := "1 task ends", "%d tasks end"
+	if server {
+		one, many = "1 task pauses", "%d tasks pause"
 	}
 	switch len(tasks) {
 	case 0:
 		return "restarts — no task runs"
 	case 1:
-		return "restarts — 1 task ends"
+		return "restarts — " + one
 	}
-	return fmt.Sprintf("restarts — %d tasks end", len(tasks))
+	return "restarts — " + fmt.Sprintf(many, len(tasks))
 }
 
 // View draws the list. Its width follows the names, within a fixed frame.
@@ -56,7 +62,7 @@ func (m *MaintModal) View() string {
 	var sb strings.Builder
 	sb.WriteString(HeaderStyle.Render(m.label+": maintenance") + "\n\n")
 	for i, op := range m.ops {
-		line := fmt.Sprintf("%-16s %s", op.Name, maintEffect(op, m.tasks))
+		line := fmt.Sprintf("%-16s %s", op.Name, maintEffect(op, m.tasks, m.server))
 		if i == m.cursor {
 			sb.WriteString(CursorStyle.Render("▸ "+line) + "\n")
 		} else {
