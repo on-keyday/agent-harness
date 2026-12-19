@@ -34,13 +34,21 @@ class Register(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.unit_dir = Path(self._tmp.name)
         self.calls: list[list[str]] = []
+        self.timeouts: list = []
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def run_main(self, argv, recorded=None, responder=None, platform="linux", outside=None):
+    def run_main(self, argv, recorded=None, responder=None, platform="linux", outside=None, linger="yes"):
+        """*linger* is what `loginctl show-user -p Linger` answers; None makes
+        loginctl fail, as it does for a user with no session and no linger."""
         def fake_run(cmd, **kw):
             self.calls.append(list(cmd))
+            self.timeouts.append(kw.get("timeout"))
+            if cmd[0] == "loginctl":
+                if linger is None:
+                    return mock.Mock(returncode=1, stdout="", stderr="User 1000 is not logged in or lingering.\n")
+                return ok(linger + "\n")
             if responder is not None:
                 return responder(cmd, kw)
             if "is-enabled" in cmd:
@@ -173,15 +181,39 @@ class Register(unittest.TestCase):
         self.run_main(["unregister", "--no-stop"])
         self.assertIn(["systemctl", "--user", "disable", self.unit().name], self.calls)
 
-    def test_every_systemctl_call_has_a_timeout(self):
-        timeouts = []
-
-        def resp(cmd, kw):
-            timeouts.append(kw.get("timeout"))
-            return ok("enabled\n" if "is-enabled" in cmd else "255\n")
-        rc, _, err = self.run_main(["register", "--listen", ":8539"], responder=resp)
+    def test_every_systemctl_and_loginctl_call_has_a_timeout(self):
+        rc, _, err = self.run_main(["register", "--listen", ":8539"])
         self.assertEqual(rc, 0, err)
-        self.assertTrue(timeouts and all(timeouts), timeouts)
+        self.assertTrue(any(c[0] == "loginctl" for c in self.calls), self.calls)
+        self.assertTrue(self.timeouts and all(self.timeouts), list(zip(self.calls, self.timeouts)))
+
+    # Without linger the user manager starts at a login and stops at the last
+    # logout, taking the unit with it: a server registered over ssh would stop
+    # (ExecStop = server.py down) when that ssh session ends, which a server
+    # started by `up` survives. So register refuses until linger is on.
+    def test_no_linger_refuses_and_writes_nothing(self):
+        rc, _, err = self.run_main(["register", "--listen", ":8539"], linger="no")
+        self.assertEqual(rc, 2)
+        self.assertIn("loginctl enable-linger", err)
+        self.assertFalse(self.unit().exists())
+        self.assertFalse(any("enable" in c for c in self.calls if c[0] == "systemctl"))
+
+    def test_linger_that_cannot_be_read_counts_as_off(self):
+        rc, _, err = self.run_main(["register", "--listen", ":8539"], linger=None)
+        self.assertEqual(rc, 2)
+        self.assertFalse(self.unit().exists())
+
+    def test_no_linger_with_no_start_registers_and_warns(self):
+        rc, out, err = self.run_main(["register", "--no-start", "--listen", ":8539"], linger="no")
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(self.unit().is_file())
+        self.assertNotIn("--now", next(c for c in self.calls if "enable" in c))
+        self.assertIn("loginctl enable-linger", err)
+
+    def test_linger_on_says_nothing_about_it(self):
+        rc, out, err = self.run_main(["register", "--listen", ":8539"], linger="yes")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("linger", out + err)
 
 
 if __name__ == "__main__":

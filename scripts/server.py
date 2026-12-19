@@ -57,8 +57,10 @@ registered as it runs. The unit is ``harness-<slot>.service``, the name
 ``restart.py`` looks a slot's unit up by: once it exists, ``update`` restarts
 the server through ``systemctl --user restart``. ``--no-start`` registers
 without starting; a server already running from ``up`` stays outside the unit
-until its next restart. Needs ``sudo loginctl enable-linger $USER`` once on a
-host nobody logs in to, or the unit waits for a login. ``unregister`` stops the
+until its next restart. Needs linger (``sudo loginctl enable-linger $USER``,
+once): without it ``register`` refuses (``--no-start`` registers anyway),
+because the user manager would not start the unit at boot and would stop it,
+and so the server, at the last logout. ``unregister`` stops the
 server through the unit (``--no-stop`` leaves it running) and removes it.
 
 State: ``bin/.run/<slot>.{pid,log}``. Build with ``make build`` before
@@ -229,6 +231,18 @@ def _register(slot: str, rest: list[str]) -> int:
         print(f"[{slot}] flags from its last start: {len(flags)} argument(s)")
     flags = _strip_flag(_strip_flag(list(flags), "shutdown-file"), "log-file")
     unit = cgroup_adopt.systemd_unit_name(slot)
+    # Without linger the user manager stops at the last logout and takes the
+    # unit with it (ExecStop = server.py down): registered over ssh, the server
+    # would stop when that session ends, which one started by `up` survives.
+    if not user_unit.linger_enabled():
+        msg = (f"[{slot}] linger is off for this user (or loginctl could not say): the user manager "
+               f"starts at a login and stops at the last logout, so {unit} would not start at boot "
+               f"and would stop the server when your session ends. Run once: {user_unit.LINGER_HOW}\n")
+        if start_now:
+            sys.stderr.write(msg + f"[{slot}] nothing was registered (--no-start registers the unit "
+                             "without starting it, for enabling linger afterwards)\n")
+            return 2
+        sys.stderr.write(msg)
     me = str(Path(__file__).resolve())
     body = (
         f"[Unit]\n"
@@ -251,7 +265,7 @@ def _register(slot: str, rest: list[str]) -> int:
         f"WantedBy=default.target\n"
     )
     rc = user_unit.install(unit, body, start_now, directory=user_unit.unit_dir(),
-                           meanwhile="scripts/server.py up")
+                           meanwhile="scripts/server.py up", linger_note=False)
     if rc == 0 and (pid := _running_outside(slot, unit)) is not None:
         print(f"[{slot}] the running server (pid={pid}) was started outside {unit} and stays there "
               f"until its next restart; `systemctl --user restart {unit}` moves it now "

@@ -109,8 +109,16 @@ deliberate restart does. Once it exists, `restart.py` and so `server.py update`
 restart the server through `systemctl --user restart`. A server already running
 from `up` stays outside the unit until its next restart; `register` says so and
 gives the command. A power cut is still a crash: the server comes back, its
-running tasks do not. On a host nobody logs in to, run `sudo loginctl
-enable-linger $USER` once, or the unit waits for a login.
+running tasks do not.
+
+`register` needs linger (`sudo loginctl enable-linger $USER`, once; `loginctl
+show-user $USER -p Linger` says `yes`). Without it the user manager starts at
+the first login and stops at the last logout, taking the unit with it: the
+server would not start at boot, and one registered over ssh would be stopped
+when that session ends — which a server started by `up` survives. So
+`register` refuses while linger is off (or `loginctl` cannot say), and
+`--no-start` registers the unit without starting it, for enabling linger
+afterwards.
 
 ## A runner on a host that cannot reach the server
 

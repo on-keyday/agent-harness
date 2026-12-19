@@ -38,6 +38,22 @@ def systemctl_user(*args: str, timeout: float = 30) -> subprocess.CompletedProce
         return None
 
 
+def linger_enabled() -> bool:
+    """Whether this user's manager runs without a login session (``loginctl
+    enable-linger``). Without it the manager starts at the first login and stops
+    at the last logout, taking every user unit with it. False when loginctl
+    cannot say: it fails for a user with neither a session nor linger."""
+    try:
+        r = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError, AttributeError):  # AttributeError: no getuid
+        return False
+    return r.returncode == 0 and r.stdout.strip() == "yes"
+
+
+LINGER_HOW = "sudo loginctl enable-linger $USER"
+
+
 def exec_line(argv: list[str]) -> str:
     """*argv* as an ExecStart=/ExecStop= value that systemd runs unchanged.
 
@@ -61,11 +77,13 @@ def registering_path() -> str:
                            if not (p in seen or seen.add(p)))
 
 
-def install(unit_name: str, body: str, start_now: bool, *, directory: Path, meanwhile: str) -> int:
+def install(unit_name: str, body: str, start_now: bool, *, directory: Path, meanwhile: str,
+            linger_note: bool = True) -> int:
     """Write *body* as *unit_name* in *directory* and enable it (``--now`` when
     *start_now*). *meanwhile* says how to run the daemon without systemd, for
     the message when the user manager does not answer. The file is 0600: the
-    flags in it may carry a secret (``--operator-psk VALUE``)."""
+    flags in it may carry a secret (``--operator-psk VALUE``). *linger_note*
+    False: the caller has dealt with linger itself."""
     probe = systemctl_user("show", "-p", "Version", "--value", timeout=10)
     if probe is None or probe.returncode != 0:
         why = "timed out" if probe is None else (probe.stderr.strip() or f"exit {probe.returncode}")
@@ -100,12 +118,13 @@ def install(unit_name: str, body: str, start_now: bool, *, directory: Path, mean
         return 1
 
     print(f"{'registered + started' if start_now else 'registered (not started)'}: {unit_name}")
-    print(
-        "note: if this host has no persistent login session "
-        "(headless / laptop closed at boot), run\n"
-        "      sudo loginctl enable-linger $USER\n"
-        "      so the user manager starts at boot, not at first login."
-    )
+    if linger_note and not linger_enabled():
+        print(
+            "note: if this host has no persistent login session "
+            "(headless / laptop closed at boot), run\n"
+            f"      {LINGER_HOW}\n"
+            "      so the user manager starts at boot, not at first login."
+        )
     return 0
 
 
