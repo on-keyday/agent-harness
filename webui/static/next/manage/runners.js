@@ -25,6 +25,7 @@ import { runnersInOrder, runnersEmptyText } from "./runners_model.js";
 import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
 import { maintChoices } from "./maint_model.js";
+import { buildBadge, buildGroupLines } from "./build_model.js";
 
 const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" ? "warn" : s === "Offline" ? "muted" : "info");
 const snapRunners = (s) => (s.snap && s.snap.runners) || [];
@@ -144,6 +145,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       html`<${Badge} key="s" tone=${statusTone(m.status)}>${m.status}<//>`,
       html`<${Badge} key="l" tone=${m.full ? "warn" : "neutral"}>${m.load}<//>`,
       html`<${Badge} key="o">${m.os}<//>`,
+      ((b) => html`<${Badge} key="b" tone=${b.tone} title=${b.title}>${b.text}<//>`)(buildBadge(r.revShort, r.revVsServer)),
     ]} actions=${[
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
       html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
@@ -295,6 +297,9 @@ export function RunnersView() {
   const serverHost = useStore((s) => (s.snap && s.snap.serverHost) || null);
   const serverMaint = useStore((s) => (s.snap && s.snap.serverMaint) || null);
   const serverRevDetail = useStore((s) => (s.snap && s.snap.serverRevDetail) || "");
+  const serverRevShort = useStore((s) => (s.snap && s.snap.serverRevShort) || "");
+  const builds = buildGroupLines(useStore((s) => (s.snap && s.snap.buildGroups) || null));
+  const serverBuild = buildBadge(serverRevShort, builds.some((g) => g.tone === "ok") ? "same" : "unknown");
   const keys = useLoad(() => harness.runnerKeyViews(), []);
   const dials = useLoad(() => harness.runnerDialViews(), []);
   const [log, setLog] = useState(null);
@@ -307,8 +312,12 @@ export function RunnersView() {
       <span class="manage-label">接続中 (${runners.length})</span>
       <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
     </div>
+    ${builds.length ? html`<div class="manage-builds" title="the builds the machines run; the server is taken as the newest, so another build is one still to update">
+      ${builds.map((g) => html`<div key=${g.rev}><${Badge} tone=${g.tone}>${g.rev}<//> <span class="manage-note">${g.members}</span></div>`)}
+    </div>` : null}
     ${serverHost || serverMaint ? html`<div class="manage-cards"><${Card} title="server" accent=${machineAccent(serverHost)}
-        badges=${[html`<span key="w" class="manage-note">the machine the harness server runs on</span>`]}>
+        badges=${[html`<span key="w" class="manage-note">the machine the harness server runs on</span>`,
+          html`<${Badge} key="b" tone=${serverBuild.tone} title=${serverBuild.title}>${serverBuild.text}<//>`]}>
       <${MachineGauges} machine=${serverHost} />
       ${serverMaint ? html`<${MaintMenu} machine=${{ server: serverMaint }} runners=${runners} tasks=${tasks} />` : null}
       <dl class="manage-kv">

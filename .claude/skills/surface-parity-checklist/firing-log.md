@@ -5296,3 +5296,14 @@ done:    11/12 (`ls` server line rev=<12>, never elided: unreported / unstamped;
          31 (rev= printed on the server line whenever the line is; gated on the listing carrying any
          server fact, not on the value), 35 (operations.md "Which build the server runs").
 n/a:     1–10 (no input), 13 (whoami already prints it), 14–17, 19–22, 24–30, 32–34a, 36–39.
+
+## 2026-12-19 — which machines run the server's build (cli.RunnerBuildVsServer / BuildGroups)
+
+done:    6/20 (WebUI Runners: a build summary, one line per build, and a build badge on every card,
+         the server's included), 18a (TUI runner table: the Rev cell leads with ≠ for a build not the
+         server's), 23 (wasm snapshot revShort / revVsServer per runner, serverRevShort, buildGroups;
+         the comparison is Go's, not restated in JS), 31 (an uncomparable build is said, never
+         called same or differs), 35 (operations.md).
+omitted: 11/12 (`ls`: rev= already prints on every row and the server line side by side; a marker
+         there would change a field scripts read), 18 (TUI detail: the Rev cell carries it).
+n/a:     the rest (no input, no option, no new wire).

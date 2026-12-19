@@ -27,8 +27,10 @@ type RunnersModel struct {
 	// server is the server's reading of its own machine; when reported it is
 	// the table's FIRST row, ahead of rowRunners (see serverRows).
 	server cli.HostReading
-	// serverRev / serverRevDetail are the server's build (SetServerBuild).
+	// serverRev / serverRevDetail are the server's build (SetServerBuild);
+	// serverBuild its value, nil when the listing carried none.
 	serverRev, serverRevDetail string
+	serverBuild                *protocol.RunnerBuild
 }
 
 // idColumnMinWidth is the PANEL width at which the runners table can afford the
@@ -162,11 +164,23 @@ func (m *RunnersModel) SetServer(h cli.HostReading) {
 	m.rebuild()
 }
 
-// SetServerBuild sets the server row's Rev cell (cli.ServerRevisionStr) and
-// the detail popup's long form (cli.ServerRevisionDetail).
-func (m *RunnersModel) SetServerBuild(rev, detail string) {
-	m.serverRev, m.serverRevDetail = rev, detail
+// SetServerBuild sets the server row's Rev cell (cli.ServerRevisionStr), the
+// detail popup's long form (cli.ServerRevisionDetail) and the build the
+// runner rows' Rev cells are compared with (nil: none to compare with).
+func (m *RunnersModel) SetServerBuild(rev, detail string, b *protocol.RunnerBuild) {
+	m.serverRev, m.serverRevDetail, m.serverBuild = rev, detail, b
 	m.rebuild()
+}
+
+// runnerRevCell is a runner's Rev cell: its build, led by "≠" when it is not
+// the server's -- the server is taken as the newest, so a runner still to
+// update. In front, so a cut cell keeps it.
+func (m *RunnersModel) runnerRevCell(r protocol.RunnerInfo) string {
+	rev := cli.RunnerRevisionStr(r, 8)
+	if cli.RunnerBuildVs(r, m.serverBuild != nil, m.serverBuild) == cli.BuildDiffersFromServer {
+		return "≠" + rev
+	}
+	return rev
 }
 
 // ServerBuildDetail is the server's build in the detail popup's form.
@@ -300,7 +314,7 @@ func (m *RunnersModel) rebuild() {
 			row = append(row, cli.RunnerLinkStr(r))
 		}
 		if m.showsRev() {
-			row = append(row, cli.RunnerRevisionStr(r, 8))
+			row = append(row, m.runnerRevCell(r))
 		}
 		row = append(row, runnerRootsCell(r))
 		rows = append(rows, row)

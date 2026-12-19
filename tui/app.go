@@ -694,7 +694,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.runnersSnapshot = msg.Runners
 		a.runnersWithheld = msg.RunnersWithheld
 		a.runners.SetServer(msg.ServerHost)
-		a.runners.SetServerBuild(msg.ServerRev, msg.ServerRevDetail)
+		a.runners.SetServerBuild(msg.ServerRev, msg.ServerRevDetail, msg.ServerBuild)
 		a.serverMaint = msg.ServerMaint
 		a.runners.SetRows(msg.Runners)
 		a.snapshotAt = time.Now()

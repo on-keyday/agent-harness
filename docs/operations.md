@@ -63,6 +63,17 @@ whoever sees the runners (`runner_view`): `ls` prints `rev=<12 hex>` on the
 `build:` in its detail, the WebUI's server card `build`. `whoami` prints it
 too, to any caller.
 
+**Which machines still need updating.** The server is updated first, so its
+build is taken as the newest, and a runner on any other build is one still to
+update. Only equality is known: a revision carries no order, so a runner newer
+than the server reads the same. The WebUI's Runners screen opens with one line
+per build in use, the server's first (green), every other one amber with the
+machines on it, and each card carries its build as a badge (`<8 hex> ≠ server`
+in amber when it differs). The TUI's `Rev` cell leads with `≠` for a runner
+not on the server's build. A side that reported no build, or was built without
+VCS stamping, is compared with nothing. `ls` prints `rev=` on every row and on
+the server line, side by side.
+
 Implementation notes: the `.sh` entry points are thin shims over the
 canonical cross-platform Python (`scripts/{runner,server,restart}.py`);
 `bootstrap.py` provisions `scripts/.venv` (psutil) on first call. pid /

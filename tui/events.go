@@ -37,7 +37,9 @@ type SnapshotMsg struct {
 	// ServerRev / ServerRevDetail are the server's build, short (the Rev
 	// cell) and long (the detail popup): cli.ServerRevisionStr / Detail.
 	ServerRev, ServerRevDetail string
-	Err                        error
+	// ServerBuild is the server's build, nil when the list carried none.
+	ServerBuild *protocol.RunnerBuild
+	Err         error
 }
 
 // AuditSchedulesMsg is the answer of DoAuditSchedules: the details of the

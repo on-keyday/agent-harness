@@ -1947,13 +1947,17 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// The commit the runner process runs: rev is what ls
 					// prints as rev=, revDetail the full commit with what an
 					// unknown or dirty value means (cli.RunnerRevisionDetail).
-					"rev":        cli.RunnerRevisionStr(r, 12),
-					"revDetail":  cli.RunnerRevisionDetail(r),
-					"status":     r.Status.String(),
-					"tasks":      float64(r.ActiveTasksLen),
-					"maxTasks":   float64(r.MaxTasks),
-					"roots":      roots,
-					"rootLabels": rootLabels,
+					"rev":       cli.RunnerRevisionStr(r, 12),
+					"revDetail": cli.RunnerRevisionDetail(r),
+					// revShort is the card's badge (8 hex); revVsServer is
+					// cli.RunnerBuildVsServer: "same" / "differs" / "unknown".
+					"revShort":    cli.RunnerRevisionStr(r, 8),
+					"revVsServer": cli.RunnerBuildVsServer(r, lr),
+					"status":      r.Status.String(),
+					"tasks":       float64(r.ActiveTasksLen),
+					"maxTasks":    float64(r.MaxTasks),
+					"roots":       roots,
+					"rootLabels":  rootLabels,
 					// Why the last reread of its roots file failed, "" when
 					// it read well (roots-reload spec R4).
 					"rootsFileError":   runnerRootsFileError(r),
@@ -2294,6 +2298,10 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				// The server's build, as a runner's revDetail; shown only
 				// with the server card (serverHost or serverMaint).
 				"serverRevDetail": cli.ServerRevisionDetail(lr),
+				"serverRevShort":  cli.ServerRevisionStr(lr, 8),
+				// The builds the machines run, one group per build, the
+				// server's first (cli.BuildGroups).
+				"buildGroups": buildGroupsJS(cli.BuildGroups(lr)),
 			}))
 		}()
 		return nil
@@ -7003,4 +7011,18 @@ func runnerRootsFileError(r protocol.RunnerInfo) string {
 		return string(*e)
 	}
 	return ""
+}
+
+// buildGroupsJS is cli.BuildGroups for the page: [{rev, server,
+// uncomparable, members}].
+func buildGroupsJS(gs []cli.BuildGroup) []any {
+	out := make([]any, 0, len(gs))
+	for _, g := range gs {
+		members := make([]any, 0, len(g.Members))
+		for _, m := range g.Members {
+			members = append(members, m)
+		}
+		out = append(out, map[string]any{"rev": g.Rev, "server": g.Server, "uncomparable": g.Uncomparable, "members": members})
+	}
+	return out
 }
