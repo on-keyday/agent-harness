@@ -70,40 +70,92 @@ func resolveUpdateTarget(s string, self ed25519.PublicKey, keys []RunnerKeyRecor
 	return hit, n == 1
 }
 
-// updaterChoice is who can update key among the connected runners: the
-// runners with the feature whose advertised list resolves to it (with the
-// string they advertised), and the advertised strings that resolve to no key.
-type updaterChoice struct {
+// MaintTarget is one entry a runner advertises: a machine (target, as its
+// roots file names it), an operation of it, and whether that operation
+// restarts the machine's runners (maintenance-operations spec §4.3).
+type MaintTarget struct {
+	Target   string
+	Name     string
+	Restarts bool
+}
+
+// SetMaintenanceTargets records the entries a runner sent in
+// maintenance_targets, replacing the last list. Reports whether id is a
+// registered runner.
+func (r *Registry) SetMaintenanceTargets(id objproto.ConnectionID, entries []MaintTarget) (RunnerEntry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.runners[id]
+	if !ok {
+		return RunnerEntry{}, false
+	}
+	e.Maintenance = append([]MaintTarget{}, entries...)
+	return e.snapshot(), true
+}
+
+// maintTargets is what e offers to run: the entries it sent, or, for a runner
+// from before maintenance operations (or one that has not sent them yet), its
+// update targets as the operation "update", restarting. Only what e can be
+// sent: run_maintenance needs RunnerMaintenance, run_update RunnerUpdate.
+func maintTargets(e RunnerEntry) []MaintTarget {
+	if e.RunnerMaintenance && e.Maintenance != nil {
+		return e.Maintenance
+	}
+	if !e.RunnerUpdate {
+		return nil
+	}
+	out := make([]MaintTarget, 0, len(e.UpdateTargets))
+	for _, t := range e.UpdateTargets {
+		out = append(out, MaintTarget{Target: t, Name: protocol.DefaultMaintenanceName, Restarts: true})
+	}
+	return out
+}
+
+// maintChoice is who offers key's operations among the connected runners:
+// each runner with an entry resolving to key, with those entries, and the
+// advertised strings that resolve to no key.
+type maintChoice struct {
 	updaters   []RunnerEntry
-	strings    []string
+	entries    [][]MaintTarget
 	unresolved []string
 }
 
-func updatersOf(key ed25519.PublicKey, runners []RunnerEntry, keys []RunnerKeyRecord) updaterChoice {
-	var c updaterChoice
+func maintUpdatersOf(key ed25519.PublicKey, runners []RunnerEntry, keys []RunnerKeyRecord) maintChoice {
+	var c maintChoice
 	seenUnresolved := map[string]bool{}
 	for _, r := range runners {
-		if !r.RunnerUpdate {
-			continue
-		}
-		for _, s := range r.UpdateTargets {
-			k, ok := resolveUpdateTarget(s, r.Key, keys)
+		var mine []MaintTarget
+		for _, mt := range maintTargets(r) {
+			k, ok := resolveUpdateTarget(mt.Target, r.Key, keys)
 			if !ok {
-				if !seenUnresolved[s] {
-					seenUnresolved[s] = true
-					c.unresolved = append(c.unresolved, s)
+				if !seenUnresolved[mt.Target] {
+					seenUnresolved[mt.Target] = true
+					c.unresolved = append(c.unresolved, mt.Target)
 				}
 				continue
 			}
 			if key != nil && bytes.Equal(k, key) {
-				c.updaters = append(c.updaters, r)
-				c.strings = append(c.strings, s)
-				break
+				mine = append(mine, mt)
 			}
+		}
+		if len(mine) > 0 {
+			c.updaters = append(c.updaters, r)
+			c.entries = append(c.entries, mine)
 		}
 	}
 	sort.Strings(c.unresolved)
 	return c
+}
+
+func maintOps(entries []MaintTarget) []protocol.MaintenanceOp {
+	out := make([]protocol.MaintenanceOp, 0, len(entries))
+	for _, e := range entries {
+		var op protocol.MaintenanceOp
+		op.Name.SetName([]byte(e.Name))
+		op.SetRestarts(e.Restarts)
+		out = append(out, op)
+	}
+	return out
 }
 
 func keyUser(e RunnerEntry) protocol.RunnerKeyUser {
@@ -133,21 +185,67 @@ func labelIn(keys []RunnerKeyRecord, key ed25519.PublicKey, hostname string) str
 	return hostname
 }
 
+// handleRunnerUpdate answers a client from before maintenance operations:
+// runner_maint of the operation "update", in runner_update's words.
 func (h *TaskHandler) handleRunnerUpdate(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.RunnerUpdateRequest) {
-	reply := func(status protocol.RunnerUpdateStatus, body *protocol.RunnerUpdateBody) {
-		send := func(streamID uint64) {
-			resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerUpdate, RequestId: requestID}
-			resp.SetRunnerUpdate(protocol.RunnerUpdateResponse{RequestId: requestID, Status: status, StreamId: streamID})
-			respondAgent(conn, resp)
-		}
-		if body == nil {
-			send(0)
-			return
-		}
-		respondWithBody(conn, "runner_update", body, send)
+	st, mb := h.runnerMaint(conn, p, string(r.Prefix), protocol.DefaultMaintenanceName, r.Force())
+	var status protocol.RunnerUpdateStatus
+	switch st {
+	case protocol.MaintStatus_Started:
+		status = protocol.RunnerUpdateStatus_Started
+	case protocol.MaintStatus_NotFound:
+		status = protocol.RunnerUpdateStatus_NotFound
+	case protocol.MaintStatus_AmbiguousPrefix:
+		status = protocol.RunnerUpdateStatus_AmbiguousPrefix
+	case protocol.MaintStatus_InUse:
+		status = protocol.RunnerUpdateStatus_InUse
+	case protocol.MaintStatus_AmbiguousUpdater:
+		status = protocol.RunnerUpdateStatus_AmbiguousUpdater
+	case protocol.MaintStatus_AlreadyRunning:
+		status = protocol.RunnerUpdateStatus_AlreadyRunning
+	default: // unknown_operation: the machine's updater offers no "update"
+		status = protocol.RunnerUpdateStatus_NoUpdater
 	}
+	var body *protocol.RunnerUpdateBody
+	if mb != nil {
+		body = &protocol.RunnerUpdateBody{Runner: mb.Runner}
+		body.SetTasks(mb.Tasks)
+		body.SetUpdaters(mb.Updaters)
+		body.SetUnresolved(mb.Unresolved)
+	}
+	send := func(streamID uint64) {
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerUpdate, RequestId: requestID}
+		resp.SetRunnerUpdate(protocol.RunnerUpdateResponse{RequestId: requestID, Status: status, StreamId: streamID})
+		respondAgent(conn, resp)
+	}
+	if body == nil {
+		send(0)
+		return
+	}
+	respondWithBody(conn, "runner_update", body, send)
+}
 
-	prefix := strings.ToLower(string(r.Prefix))
+// handleRunnerMaint answers runner_maint.
+func (h *TaskHandler) handleRunnerMaint(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.RunnerMaintRequest) {
+	st, body := h.runnerMaint(conn, p, string(r.Prefix), string(r.Name.Name), r.Force())
+	send := func(streamID uint64) {
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerMaint, RequestId: requestID}
+		resp.SetRunnerMaint(protocol.MaintResponse{RequestId: requestID, Status: st, StreamId: streamID})
+		respondAgent(conn, resp)
+	}
+	if body == nil {
+		send(0)
+		return
+	}
+	respondWithBody(conn, "runner_maint", body, send)
+}
+
+// runnerMaint runs the operation name of the machine the runner prefix names
+// (maintenance-operations spec §4.4), as runner update did its update: the
+// server names a target and a name to the runner whose roots file offers
+// them; that runner runs the argv its own file names.
+func (h *TaskHandler) runnerMaint(conn ConnHandle, p gate.Principal, prefix, name string, force bool) (protocol.MaintStatus, *protocol.RunnerMaintBody) {
+	prefix = strings.ToLower(prefix)
 	reach := h.enrollReach(p)
 	var matches []RunnerEntry
 	if len(prefix) >= 8 && len(prefix) <= 32 {
@@ -159,22 +257,19 @@ func (h *TaskHandler) handleRunnerUpdate(conn ConnHandle, requestID uint32, p ga
 	}
 	switch len(matches) {
 	case 0:
-		reply(protocol.RunnerUpdateStatus_NotFound, nil)
-		return
+		return protocol.MaintStatus_NotFound, nil
 	case 1:
 	default:
-		reply(protocol.RunnerUpdateStatus_AmbiguousPrefix, nil)
-		return
+		return protocol.MaintStatus_AmbiguousPrefix, nil
 	}
 	e := matches[0]
-	body := &protocol.RunnerUpdateBody{Runner: keyUser(e)}
+	body := &protocol.RunnerMaintBody{Runner: keyUser(e)}
 
-	// The unit of an update is the key: every runner of it is on the machine
-	// the command updates (spec decision 13), and so are the runners relayed
-	// through any of them.
-	// The updater is chosen among the runners the caller's runner_enroll
-	// reaches, as the target is: a bound enrollment cannot make a runner it
-	// does not reach act.
+	// The unit is the key: every runner of it is on the machine the command
+	// acts on (runner update D13), and so are the runners relayed through any
+	// of them. The updater is chosen among the runners the caller's
+	// runner_enroll reaches, as the target is: a bound enrollment cannot make
+	// a runner it does not reach act.
 	var tasks []protocol.TaskID
 	reachable := h.reachableRunners(reach)
 	keys := h.reachableRunnerKeys(reach)
@@ -194,7 +289,9 @@ func (h *TaskHandler) handleRunnerUpdate(conn ConnHandle, requestID uint32, p ga
 	}
 	body.SetTasks(tasks)
 
-	choice := updatersOf(e.Key, reachable, keys)
+	// One updater per machine (spec D12): every runner advertising an entry
+	// for the key counts, whatever the name.
+	choice := maintUpdatersOf(e.Key, reachable, keys)
 	body.SetUnresolved(updateTargetNames(choice.unresolved))
 	users := make([]protocol.RunnerKeyUser, 0, len(choice.updaters))
 	for _, u := range choice.updaters {
@@ -202,78 +299,123 @@ func (h *TaskHandler) handleRunnerUpdate(conn ConnHandle, requestID uint32, p ga
 	}
 	switch {
 	case e.Key == nil || len(choice.updaters) == 0:
-		reply(protocol.RunnerUpdateStatus_NoUpdater, body)
-		return
+		return protocol.MaintStatus_NoUpdater, body
 	case len(choice.updaters) > 1:
 		body.SetUpdaters(users)
-		reply(protocol.RunnerUpdateStatus_AmbiguousUpdater, body)
-		return
+		return protocol.MaintStatus_AmbiguousUpdater, body
 	}
-	updater, target := choice.updaters[0], choice.strings[0]
+	updater, entries := choice.updaters[0], choice.entries[0]
 	body.SetUpdaters(users)
+	body.SetOffered(maintOps(entries))
+	var entry MaintTarget
+	found := false
+	for _, x := range entries {
+		if x.Name == name {
+			entry, found = x, true
+			break
+		}
+	}
+	if !found {
+		return protocol.MaintStatus_UnknownOperation, body
+	}
 
-	if len(tasks) > 0 && !r.Force() {
-		reply(protocol.RunnerUpdateStatus_InUse, body)
-		return
+	// Only an operation that restarts ends the machine's tasks (spec G3).
+	if entry.Restarts && len(tasks) > 0 && !force {
+		return protocol.MaintStatus_InUse, body
 	}
 	label := labelIn(keys, e.Key, e.Hostname)
 	prevRev := ""
 	if e.Build != nil {
 		prevRev = string(e.Build.Revision)
 	}
-	if !h.updates.start(h, hex.EncodeToString(e.Key), label, updater.ID, prevRev) {
-		reply(protocol.RunnerUpdateStatus_AlreadyRunning, body)
-		return
+	if !h.updates.start(h, hex.EncodeToString(e.Key), name, entry.Restarts, label, updater.ID, prevRev) {
+		return protocol.MaintStatus_AlreadyRunning, body
 	}
 
 	by := h.enrolledBy(conn.ConnectionID())
-	ru := protocol.RunUpdateRequest{}
-	ru.Target.SetName([]byte(target))
-	ru.SetBy([]byte(by))
-	req := &protocol.RunnerRequest{Kind: protocol.RunnerRequestType_RunUpdate}
-	req.SetRunUpdate(ru)
-	if err := sendRunnerRequest(updater.Conn, req); err != nil {
-		slog.Warn("runner update: send run_update failed", "updater", updater.Identity.Hex(), "err", err)
+	var req *protocol.RunnerRequest
+	if updater.RunnerMaintenance {
+		rm := protocol.RunMaintenanceRequest{}
+		rm.Target.SetName([]byte(entry.Target))
+		rm.Name.SetName([]byte(name))
+		rm.SetBy([]byte(by))
+		req = &protocol.RunnerRequest{Kind: protocol.RunnerRequestType_RunMaintenance}
+		req.SetRunMaintenance(rm)
+	} else {
+		// A runner from before maintenance operations: maintTargets offered
+		// it "update" only.
+		ru := protocol.RunUpdateRequest{}
+		ru.Target.SetName([]byte(entry.Target))
+		ru.SetBy([]byte(by))
+		req = &protocol.RunnerRequest{Kind: protocol.RunnerRequestType_RunUpdate}
+		req.SetRunUpdate(ru)
 	}
-	slog.Warn("runner update started", "runner", e.Identity.Hex(), "label", label,
-		"updater", updater.Identity.Hex(), "target", target, "by", by, "tasks", len(tasks))
-	reply(protocol.RunnerUpdateStatus_Started, body)
+	if err := sendRunnerRequest(updater.Conn, req); err != nil {
+		slog.Warn("runner maintenance: send failed", "updater", updater.Identity.Hex(), "err", err)
+	}
+	slog.Warn("runner maintenance started", "runner", e.Identity.Hex(), "label", label, "name", name,
+		"restarts", entry.Restarts, "updater", updater.Identity.Hex(), "target", entry.Target, "by", by, "tasks", len(tasks))
+	return protocol.MaintStatus_Started, body
 }
 
-// updateRun is one update the server started: the double-press lock (locked)
-// and the watch for the key's return, which outlives the lock. rec is the
-// key's last-update record it fills in.
+// updateRun is one operation the server started on a machine: the machine's
+// lock (locked) and, for a restarting one, the watch for the key's return,
+// which outlives the lock. rec is the record it fills in.
 type updateRun struct {
-	label   string
-	updater objproto.ConnectionID
-	prevRev string
-	locked  bool
-	timer   *time.Timer
-	rec     *protocol.RunnerUpdateRecord
+	label    string
+	name     string
+	restarts bool
+	updater  objproto.ConnectionID
+	prevRev  string
+	locked   bool
+	timer    *time.Timer
+	rec      *protocol.MaintenanceRecord
 }
 
-// updateWatch holds the runs per key (hex), and the last update of each key
-// since the server started: the outcome is read on the key's runner rows, not
-// notified (operator, 2026-12-19). The zero value is ready.
+// updateWatch holds the runs per key (hex) -- one at a time per machine,
+// whatever its name (spec D6) -- and the last record of each (key, name)
+// since the server started: the outcome is read on the key's runner rows,
+// not notified (operator, 2026-12-19). The zero value is ready.
 type updateWatch struct {
 	mu   sync.Mutex
 	runs map[string]*updateRun
-	last map[string]*protocol.RunnerUpdateRecord
+	last map[string]map[string]*protocol.MaintenanceRecord
 }
 
-// lastUpdate is the last update of key's machine, if one was started since
-// the server started.
+// maintRecords is the records of key's machine, by name.
+func (h *TaskHandler) maintRecords(key ed25519.PublicKey) []protocol.MaintenanceRecord {
+	h.updates.mu.Lock()
+	defer h.updates.mu.Unlock()
+	byName := h.updates.last[hex.EncodeToString(key)]
+	names := make([]string, 0, len(byName))
+	for n := range byName {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	out := make([]protocol.MaintenanceRecord, 0, len(names))
+	for _, n := range names {
+		out = append(out, *byName[n])
+	}
+	return out
+}
+
+// lastUpdate is the record of key's "update", in runner update's shape, for
+// clients from before maintenance operations.
 func (h *TaskHandler) lastUpdate(key ed25519.PublicKey) (protocol.RunnerUpdateRecord, bool) {
 	h.updates.mu.Lock()
 	defer h.updates.mu.Unlock()
-	if rec, ok := h.updates.last[hex.EncodeToString(key)]; ok {
-		return *rec, true
+	rec, ok := h.updates.last[hex.EncodeToString(key)][protocol.DefaultMaintenanceName]
+	if !ok {
+		return protocol.RunnerUpdateRecord{}, false
 	}
-	return protocol.RunnerUpdateRecord{}, false
+	out := protocol.RunnerUpdateRecord{StartedMs: rec.StartedMs, Command: rec.Command, ExitCode: rec.ExitCode, Returned: rec.Returned}
+	out.SetRev(append([]byte(nil), rec.Rev...))
+	out.SetSameBuild(rec.SameBuild())
+	return out, true
 }
 
-// start opens a run for key unless one holds the lock.
-func (w *updateWatch) start(h *TaskHandler, key, label string, updater objproto.ConnectionID, prevRev string) bool {
+// start opens a run of name on key unless one holds the machine's lock.
+func (w *updateWatch) start(h *TaskHandler, key, name string, restarts bool, label string, updater objproto.ConnectionID, prevRev string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.runs == nil {
@@ -290,52 +432,74 @@ func (w *updateWatch) start(h *TaskHandler, key, label string, updater objproto.
 		window = defaultUpdateReturnWindow
 	}
 	if w.last == nil {
-		w.last = map[string]*protocol.RunnerUpdateRecord{}
+		w.last = map[string]map[string]*protocol.MaintenanceRecord{}
 	}
-	rec := &protocol.RunnerUpdateRecord{StartedMs: uint64(time.Now().UnixMilli()),
+	if w.last[key] == nil {
+		w.last[key] = map[string]*protocol.MaintenanceRecord{}
+	}
+	rec := &protocol.MaintenanceRecord{StartedMs: uint64(time.Now().UnixMilli()),
 		Command: protocol.UpdateCommandState_Pending, Returned: protocol.UpdateReturnState_Waiting}
-	w.last[key] = rec
-	run := &updateRun{label: label, updater: updater, prevRev: prevRev, locked: true, rec: rec}
+	rec.Name.SetName([]byte(name))
+	rec.SetRestarts(restarts)
+	w.last[key][name] = rec
+	run := &updateRun{label: label, name: name, restarts: restarts, updater: updater, prevRev: prevRev, locked: true, rec: rec}
 	run.timer = time.AfterFunc(window, func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if cur, ok := w.runs[key]; ok && cur == run {
 			delete(w.runs, key)
-			run.rec.Returned = protocol.UpdateReturnState_NotBack
-			slog.Warn("runner update: not back", "label", label, "window", window)
+			if run.restarts {
+				run.rec.Returned = protocol.UpdateReturnState_NotBack
+				slog.Warn("runner maintenance: not back", "label", label, "name", name, "window", window)
+			}
 		}
 	})
 	w.runs[key] = run
 	return true
 }
 
-// updateEnded is an updater's report: it releases the lock and goes on the
-// key's record. The watch for the return goes on.
+// updateEnded is an updater's report from before maintenance operations:
+// the end of its "update".
 func (h *TaskHandler) updateEnded(updater RunnerEntry, ue protocol.UpdateEnded) {
-	target := string(ue.Target.Name)
+	h.opEnded(updater, string(ue.Target.Name), protocol.DefaultMaintenanceName, ue.Outcome, ue.ExitCode, string(ue.LogPath))
+}
+
+// maintEnded is an updater's maintenance_ended.
+func (h *TaskHandler) maintEnded(updater RunnerEntry, me protocol.MaintenanceEnded) {
+	h.opEnded(updater, string(me.Target.Name), string(me.Name.Name), me.Outcome, me.ExitCode, string(me.LogPath))
+}
+
+// opEnded releases the machine's lock and goes on the (key, name) record.
+// A restarting run's watch for the return goes on.
+func (h *TaskHandler) opEnded(updater RunnerEntry, target, name string, outcome protocol.UpdateOutcome, exit int32, logPath string) {
 	var keys []RunnerKeyRecord
 	if h.RunnerKeys != nil {
 		keys = h.RunnerKeys.List()
 	}
 	key, ok := resolveUpdateTarget(target, updater.Key, keys)
-	slog.Info("runner update: the command ended", "target", target, "updater", updater.Identity.Hex(),
-		"outcome", ue.Outcome.String(), "exit", ue.ExitCode, "log", string(ue.LogPath))
+	slog.Info("runner maintenance: the command ended", "target", target, "name", name, "updater", updater.Identity.Hex(),
+		"outcome", outcome.String(), "exit", exit, "log", logPath)
 	if !ok {
 		return
 	}
 	kh := hex.EncodeToString(key)
 	h.updates.mu.Lock()
 	defer h.updates.mu.Unlock()
-	if run, ok := h.updates.runs[kh]; ok && run.updater == updater.ID {
-		run.locked = false
+	if run, ok := h.updates.runs[kh]; ok && run.updater == updater.ID && run.name == name {
+		if run.restarts {
+			run.locked = false
+		} else {
+			run.timer.Stop()
+			delete(h.updates.runs, kh)
+		}
 	}
-	rec, ok := h.updates.last[kh]
+	rec, ok := h.updates.last[kh][name]
 	if !ok || rec.Command != protocol.UpdateCommandState_Pending {
 		return
 	}
-	switch ue.Outcome {
+	switch outcome {
 	case protocol.UpdateOutcome_Exited:
-		rec.Command, rec.ExitCode = protocol.UpdateCommandState_Exited, ue.ExitCode
+		rec.Command, rec.ExitCode = protocol.UpdateCommandState_Exited, exit
 	case protocol.UpdateOutcome_NotConfigured:
 		rec.Command = protocol.UpdateCommandState_NotConfigured
 	default:
@@ -343,8 +507,8 @@ func (h *TaskHandler) updateEnded(updater RunnerEntry, ue protocol.UpdateEnded) 
 	}
 }
 
-// updateRunnerAdded is the registry's OnAdd: a runner of a watched key came
-// back, which ends the run.
+// updateRunnerAdded is the registry's OnAdd: a runner of a key a restarting
+// run watches came back, which ends the run.
 func (h *TaskHandler) updateRunnerAdded(e RunnerEntry) {
 	if e.Key == nil {
 		return
@@ -353,7 +517,7 @@ func (h *TaskHandler) updateRunnerAdded(e RunnerEntry) {
 	h.updates.mu.Lock()
 	defer h.updates.mu.Unlock()
 	run, ok := h.updates.runs[key]
-	if !ok {
+	if !ok || !run.restarts {
 		return
 	}
 	run.timer.Stop()
@@ -365,42 +529,60 @@ func (h *TaskHandler) updateRunnerAdded(e RunnerEntry) {
 	run.rec.Returned = protocol.UpdateReturnState_Back
 	run.rec.SetRev([]byte(rev))
 	run.rec.SetSameBuild(rev != "" && rev == run.prevRev)
-	slog.Info("runner update: back", "label", run.label, "rev", rev)
+	slog.Info("runner maintenance: back", "label", run.label, "name", run.name, "rev", rev)
 }
 
 // updateRunnerRemoved is the registry's OnRemove: an updater that went away
 // releases the lock of what it was running (a self-update ends it this way).
+// A non-restarting run it held is lost: nothing will report its end.
 func (h *TaskHandler) updateRunnerRemoved(id objproto.ConnectionID) {
 	h.updates.mu.Lock()
 	defer h.updates.mu.Unlock()
-	for _, run := range h.updates.runs {
-		if run.updater == id {
+	for key, run := range h.updates.runs {
+		if run.updater != id {
+			continue
+		}
+		if run.restarts {
 			run.locked = false
+			continue
+		}
+		run.timer.Stop()
+		delete(h.updates.runs, key)
+		if run.rec.Command == protocol.UpdateCommandState_Pending {
+			run.rec.Command = protocol.UpdateCommandState_Lost
 		}
 	}
 }
 
-// updaterRows is, per runner key (hex), the one connected runner that can
-// update it; a key two runners claim has none (an update would be refused
+// maintRow is the one connected runner that offers a key's operations, and
+// what it offers.
+type maintRow struct {
+	updater RunnerEntry
+	entries []MaintTarget
+}
+
+// maintUpdaterRows is, per runner key (hex), the one connected runner that
+// offers its operations; a key two runners claim has none (refused
 // ambiguous_updater).
-func updaterRows(runners []RunnerEntry, keys []RunnerKeyRecord) map[string]RunnerEntry {
-	claims := map[string][]RunnerEntry{}
+func maintUpdaterRows(runners []RunnerEntry, keys []RunnerKeyRecord) map[string]maintRow {
+	claims := map[string][]maintRow{}
 	for _, r := range runners {
-		if !r.RunnerUpdate {
-			continue
-		}
-		mine := map[string]bool{} // "self" and its own label name one key once
-		for _, s := range r.UpdateTargets {
-			if k, ok := resolveUpdateTarget(s, r.Key, keys); ok {
+		mine := map[string][]MaintTarget{}
+		var order []string
+		for _, mt := range maintTargets(r) {
+			if k, ok := resolveUpdateTarget(mt.Target, r.Key, keys); ok {
 				kh := hex.EncodeToString(k)
-				if !mine[kh] {
-					mine[kh] = true
-					claims[kh] = append(claims[kh], r)
+				if _, seen := mine[kh]; !seen {
+					order = append(order, kh)
 				}
+				mine[kh] = append(mine[kh], mt)
 			}
 		}
+		for _, kh := range order {
+			claims[kh] = append(claims[kh], maintRow{updater: r, entries: mine[kh]})
+		}
 	}
-	out := map[string]RunnerEntry{}
+	out := map[string]maintRow{}
 	for k, rs := range claims {
 		if len(rs) == 1 {
 			out[k] = rs[0]

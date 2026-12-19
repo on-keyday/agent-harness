@@ -173,7 +173,7 @@ func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
 	if h.RunnerKeys != nil {
 		keys = h.RunnerKeys.List() // the labels it looks up below, whole, for the updaters
 	}
-	updaters := updaterRows(runners, keys)
+	rows := maintUpdaterRows(runners, keys)
 	out := make([]protocol.RunnerInfo, len(runners))
 	for i, r := range runners {
 		out[i] = toRunnerInfo(r)
@@ -183,9 +183,29 @@ func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
 			}
 		}
 		if r.Key != nil {
-			if u, ok := updaters[hex.EncodeToString(r.Key)]; ok {
-				out[i].SetUpdaterPresent(true)
-				out[i].SetUpdater(keyUser(u))
+			row, hasRow := rows[hex.EncodeToString(r.Key)]
+			records := h.maintRecords(r.Key)
+			if hasRow || len(records) > 0 {
+				var info protocol.MaintenanceInfo
+				if hasRow {
+					info.SetUpdaterPresent(true)
+					info.SetUpdater(keyUser(row.updater))
+					info.SetOps(maintOps(row.entries))
+				}
+				info.SetRecords(records)
+				out[i].SetMaintenancePresent(true)
+				out[i].SetMaintenance(info)
+			}
+			// The fields of runner update, for clients from before
+			// maintenance operations: the updater when it offers "update".
+			if hasRow {
+				for _, x := range row.entries {
+					if x.Name == protocol.DefaultMaintenanceName {
+						out[i].SetUpdaterPresent(true)
+						out[i].SetUpdater(keyUser(row.updater))
+						break
+					}
+				}
 			}
 			if rec, ok := h.lastUpdate(r.Key); ok {
 				out[i].SetLastUpdatePresent(true)

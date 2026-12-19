@@ -231,10 +231,13 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_RunnerDialList:   protocol.Capability_RunnerAdmin,
 	protocol.TaskControlKind_RunnerDialRemove: protocol.Capability_RunnerAdmin,
 	protocol.TaskControlKind_RunnerKick:       protocol.Capability_RunnerEnroll,
-	protocol.TaskControlKind_RunnerUpdate:     protocol.Capability_RunnerEnroll,
-	protocol.TaskControlKind_BoardTopics:      protocol.Capability_BoardObserve,
-	protocol.TaskControlKind_BoardRead:        protocol.Capability_BoardObserve,
-	protocol.TaskControlKind_BoardPurge:       protocol.Capability_BoardPurge,
+	// A named maintenance operation of a runner's machine, as runner_update
+	// (maintenance-operations spec §4.8).
+	protocol.TaskControlKind_RunnerMaint:  protocol.Capability_RunnerEnroll,
+	protocol.TaskControlKind_RunnerUpdate: protocol.Capability_RunnerEnroll,
+	protocol.TaskControlKind_BoardTopics:  protocol.Capability_BoardObserve,
+	protocol.TaskControlKind_BoardRead:    protocol.Capability_BoardObserve,
+	protocol.TaskControlKind_BoardPurge:   protocol.Capability_BoardPurge,
 	// A task caller is also checked against the board reach in the handler:
 	// it may retain only a topic it may publish to.
 	protocol.TaskControlKind_BoardRetain: protocol.Capability_BoardPersist,

@@ -92,6 +92,13 @@ type RunnerEntry struct {
 	// UpdateTargets: the targets its roots file can update, as it last sent
 	// them (update_targets); replaced whole, never mutated in place.
 	UpdateTargets []string
+	// RunnerMaintenance: the runner answers run_maintenance
+	// (RunnerHello.features); one without it is sent run_update only, and
+	// only for "update" (maintenance operations).
+	RunnerMaintenance bool
+	// Maintenance: the entries it last sent in maintenance_targets; nil =
+	// none sent (maintTargets then reads UpdateTargets). Replaced whole.
+	Maintenance []MaintTarget
 	// OneshotSessions: the runner honours OpenExec's oneshot bit (A3, A-D29).
 	// A --oneshot task is never placed on one without it: it would ignore the
 	// bit and start the interactive argv.

@@ -1486,6 +1486,15 @@ func (h *TaskHandler) serveRunnerUpdate(c *call) {
 	}
 }
 
+// serveRunnerMaint serves RunnerMaint.
+func (h *TaskHandler) serveRunnerMaint(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.RunnerMaint(); r != nil {
+		h.handleRunnerMaint(conn, req.Header.RequestId, c.Principal, r)
+	}
+}
+
 // serveRunnerDialRemove serves RunnerDialRemove.
 func (h *TaskHandler) serveRunnerDialRemove(c *call) {
 	req := c.Req()
