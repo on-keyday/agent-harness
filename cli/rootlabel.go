@@ -7,10 +7,14 @@ import (
 )
 
 // RootLabel is a runner root as the runner listings show it: the path, marked
-// when the root differs from the defaults (its own worktree per task, the
-// harness settings and skills injected) — "[no-worktree]", "[no-skills]", or
-// "[no-worktree+skills]" for a worktree-less root that injects (roots-file
-// spec). A nil mode (a runner that declared none) is unmarked.
+// "skills" when its tasks get the harness settings and skills injected and
+// "no-worktree" when they run in the root itself -- "[skills]",
+// "[no-worktree]", "[no-worktree+skills]", or no mark for a worktree root
+// that does not inject (roots-file spec). Whether a task gets the skills is
+// its root's setting, so it is said per root; the runner row carries no
+// runner-wide +skills (operator, 2026-12-19). A nil mode (a runner that
+// declared none) is unmarked: RunnerRootLabels gives such a runner's roots its
+// runner-wide flag.
 func RootLabel(path string, m *protocol.TaskWorkMode) string {
 	if m == nil {
 		return path
@@ -20,8 +24,8 @@ func RootLabel(path string, m *protocol.TaskWorkMode) string {
 		return path + " [no-worktree+skills]"
 	case m.NoWorktree():
 		return path + " [no-worktree]"
-	case !m.Inject():
-		return path + " [no-skills]"
+	case m.Inject():
+		return path + " [skills]"
 	}
 	return path
 }
@@ -39,6 +43,11 @@ func RunnerRootLabels(r protocol.RunnerInfo) []string {
 			m = &modes[i]
 		}
 		out[i] = RootLabel(string(ar.Path), m)
+		// A runner from before per-root modes injects on every root or none
+		// (its runner-wide skills_injected); its worktree mode is unknown.
+		if m == nil && r.SkillsInjected() {
+			out[i] += " [skills]"
+		}
 	}
 	return out
 }

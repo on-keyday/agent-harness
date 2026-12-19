@@ -422,7 +422,7 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	if len(r.LinkTarget) > 0 {
 		fmt.Fprintf(&sb, "target:        %s\n", string(r.LinkTarget))
 	}
-	fmt.Fprintf(&sb, "agent:         %s\n", agentProfilesDescriptor(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()))
+	fmt.Fprintf(&sb, "agent:         %s\n", agentProfilesDescriptor(r.AgentProfiles, string(r.AgentBin)))
 	fmt.Fprintf(&sb, "tasks:         %d active / %d max\n", r.ActiveTasksLen, r.MaxTasks)
 	writeHostDetail(&sb, cli.RunnerHostReading(r), cli.RunnerDiskWhat)
 	for i, root := range cli.RunnerRootLabels(r) {

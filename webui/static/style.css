@@ -317,7 +317,6 @@ button:hover { background: #555; }
 .runner-os { font-size:0.75rem; color:#888; }
 .runner-agents { display:flex; flex-wrap:wrap; gap:0.3rem; margin-top:0.25rem; }
 .runner-agent-chip { font-size:0.75rem; color:#9cdcfe; border:1px solid #33495a; border-radius:8px; padding:0 0.4rem; }
-.runner-skills { font-size:0.75rem; color:#888; }
 .runner-roots { display:flex; flex-direction:column; margin-top:0.2rem; }
 .runner-root { font-size:0.8rem; color:#bbb; }
 .runner-task { display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:0.2rem; padding:0.15rem 0 0.15rem 0.8rem; border-left:2px solid #333; cursor:pointer; font-size:0.8rem; }

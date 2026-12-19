@@ -237,9 +237,13 @@ each root its own:
   in a root makes it usable without a restart; until then an open there ends
   with `worktree_unavailable` and the reason.
 
-`ls` marks a root that differs from the default (`/path [no-worktree]`,
-`[no-skills]`, `[no-worktree+skills]`); `ls --json` lists `root_modes`. The TUI
-runners table and detail and the WebUI runner rows show the same marks.
+`ls` marks each root with what a task there gets: `/path [skills]` (the
+harness settings and skills injected), `[no-worktree]`, `[no-worktree+skills]`,
+or no mark for a worktree root that does not inject; `ls --json` lists
+`root_modes`. The TUI runners table and detail and the WebUI runner rows show
+the same marks. The runner's `agent=` carries no `+skills` (the skills are a
+root's setting, not a runner's); a runner from before per-root modes gets its
+runner-wide flag on every root.
 
 **A task keeps the mode it first ran with.** Its root's setting is recorded on
 the task at its first run; a later change to the file does not move it. The

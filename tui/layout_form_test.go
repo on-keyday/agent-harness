@@ -105,7 +105,7 @@ func modedRunner(t *testing.T) protocol.RunnerInfo {
 
 func TestRunnerRootsMarked(t *testing.T) {
 	r := modedRunner(t)
-	if d := formatRunnerDetail(r); !strings.Contains(d, "/b [no-worktree]") || strings.Contains(d, "/a [") {
+	if d := formatRunnerDetail(r); !strings.Contains(d, "/b [no-worktree]") || !strings.Contains(d, "/a [skills]") {
 		t.Fatalf("detail roots:\n%s", d)
 	}
 	r.AllowedRoots = r.AllowedRoots[1:]

@@ -288,10 +288,9 @@ function runnerRowModel(r) {
     revDetail: r.revDetail || "-",
     load: `${r.tasks}/${r.maxTasks}`,
     full: r.maxTasks > 0 && r.tasks >= r.maxTasks,
+    // No runner-wide "+skills": whether a task gets the skills is its root's
+    // setting, which rootLabels marks per root (cli.RootLabel).
     agents,
-    // "+skills" belongs to a runner that advertises an agent; with none it
-    // would be noise.
-    skills: !!r.skillsInjected && agents.length > 0,
     // rootLabels: the roots as `ls` marks them (cli.RootLabel); roots is the
     // bare paths, which the selects match repos against.
     roots: (r.rootLabels && r.rootLabels.length > 0) ? r.rootLabels.slice()
@@ -420,7 +419,6 @@ function renderRunnerRows(container, runners, via) {
     const agents = document.createElement("div");
     agents.className = "runner-agents";
     for (const a of m.agents) agents.appendChild(span("runner-agent-chip", a));
-    if (m.skills) agents.appendChild(span("runner-skills", "+skills"));
 
     const roots = document.createElement("div");
     roots.className = "runner-roots";

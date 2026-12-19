@@ -34,24 +34,24 @@ func profileNames(names ...string) []protocol.AgentProfileName {
 }
 
 func TestAgentProfilesStr(t *testing.T) {
+	// No +skills on a runner row: whether a task gets the skills is its
+	// root's setting, marked on each root (RootLabel).
 	cases := []struct {
 		profiles []protocol.AgentProfileName
 		bin      string
-		injected bool
 		want     string
 	}{
 		// Multi-profile runner: full set, in advertised order.
-		{profileNames("claude", "codex"), "claude", true, "agent=claude,codex+skills"},
-		{profileNames("claude", "codex"), "claude", false, "agent=claude,codex"},
+		{profileNames("claude", "codex"), "claude", "agent=claude,codex"},
 		// Single advertised profile still renders from the profile list.
-		{profileNames("codex"), "codex", false, "agent=codex"},
+		{profileNames("codex"), "codex", "agent=codex"},
 		// Legacy runner (no advertised profiles) falls back to AgentBin.
-		{nil, "claude", true, "agent=claude+skills"},
-		{nil, "bash", false, "agent=bash"},
+		{nil, "claude", "agent=claude"},
+		{nil, "", "agent=?"},
 	}
 	for _, c := range cases {
-		if got := agentProfilesStr(c.profiles, c.bin, c.injected); got != c.want {
-			t.Errorf("agentProfilesStr(%v,%q,%v)=%q want %q", c.profiles, c.bin, c.injected, got, c.want)
+		if got := agentProfilesStr(c.profiles, c.bin); got != c.want {
+			t.Errorf("agentProfilesStr(%v,%q)=%q want %q", c.profiles, c.bin, got, c.want)
 		}
 	}
 }

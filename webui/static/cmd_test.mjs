@@ -885,7 +885,7 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     status: "Busy", host: "host1", os: "linux", rev: "0123456789ab+dirty",
     revDetail: "0123456789abcdef0123456789abcdef01234567 DIRTY (the revision does not describe this binary)",
     load: "8/8", full: true,
-    agents: ["claude", "codex"], skills: true, roots: ["/a", "/b"],
+    agents: ["claude", "codex"], roots: ["/a", "/b"],
     id: "01234567", cid: "ws:h:1-2", key: "gmk", maint: "none", lastMaint: [], link: "dial:3fa9c012",
     target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", relay: "", machine: null,
   });

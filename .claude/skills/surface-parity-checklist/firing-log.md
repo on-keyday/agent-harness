@@ -5307,3 +5307,13 @@ done:    6/20 (WebUI Runners: a build summary, one line per build, and a build b
 omitted: 11/12 (`ls`: rev= already prints on every row and the server line side by side; a marker
          there would change a field scripts read), 18 (TUI detail: the Rev cell carries it).
 n/a:     the rest (no input, no option, no new wire).
+
+## 2026-12-20 — skills per root, not per runner (RootLabel [skills]; no runner-row +skills)
+
+done:    11 (`ls` runner rows: agent= without +skills; roots marked [skills] / [no-worktree] /
+         [no-worktree+skills]), 18/18a (TUI runner Agent cell and detail without it, roots cell and
+         detail marked), 20/23 (WebUI runner card: the +skills badge gone, roots from the bridge's
+         RunnerRootLabels; classic page too), 35/36 (operations.md, architecture.md, the embedded
+         harness-cli SKILL.md and both mirrors, runner-up.md's mark list).
+omitted: 12 (`--json` keeps skills_injected and root_modes: data, not a display).
+n/a:     the rest (task rows keep their own +skills: it is that task's root's setting).

@@ -335,9 +335,10 @@ harness-cli ls
 #                               your visibility rank: then it reads
 #                               "(not shown: needs runner_view)", and --json
 #                               has "runners_withheld": true)
-#   Idle    host=<h>  tasks=N/M  agent=<names>[+skills]  roots=<paths>  id=<runner-cid>
-#           (+skills here: every root injects; a root marked [no-worktree],
-#           [no-skills] or [no-worktree+skills] differs from the default)
+#   Idle    host=<h>  tasks=N/M  agent=<names>  roots=<paths>  id=<runner-cid>
+#           (each root says what a task there gets: [skills] the skills
+#           injected, [no-worktree] no worktree of its own, both
+#           [no-worktree+skills], no mark a worktree without the skills)
 # TASKS
 #   <task-id>  <status>  <kind>  repo=<path>  from=<origin>  agent=<name>[+skills]
 #     [act=busy|idle:Nm] [cowrite=N viewer=N]  caps=<...>  prompt="..."

@@ -223,9 +223,11 @@ served no runners at all, and an agent judging whether a peer
 follows the agentboard conventions is the main reader. Two limits worth
 knowing: it is a *declaration* of the task's setting (the injection write
 itself is warn-only), and a task with no runner yet carries no marker —
-absent is "unknown", not "bare agent". A runner row's own `+skills` means
-every one of its roots injects; `ls` marks a root that differs from the
-default (`[no-worktree]`, `[no-skills]`, `[no-worktree+skills]`).
+absent is "unknown", not "bare agent". A runner row carries no `+skills`:
+whether a task gets the skills is its root's setting, so `ls` (and the TUI
+and WebUI) mark each root — `[skills]` (injects), `[no-worktree]`,
+`[no-worktree+skills]`, or no mark for a worktree root that does not inject.
+A runner from before per-root modes gets its runner-wide flag on every root.
 
 ### Where the injected skills come from
 

@@ -411,3 +411,23 @@ func TestScrollHintNamesKeysThatWork(t *testing.T) {
 		}
 	}
 }
+
+// A runner row's Agent cell has no +skills: whether a task gets the skills is
+// its root's setting, which the Roots cell and the detail mark per root.
+func TestRunnerRowMarksSkillsPerRoot(t *testing.T) {
+	r := runnerWithHost(1, 9000, 0)
+	r.SetAgentBin([]byte("claude"))
+	r.SetSkillsInjected(true)
+	r.SetAllowedRoots([]protocol.AllowedRoot{{Path: []byte("/a"), PathLen: 2}})
+	var m protocol.TaskWorkMode
+	m.SetInject(true)
+	r.SetRootModesPresent(true)
+	r.SetRootModes([]protocol.TaskWorkMode{m})
+	if got := runnerAgentCell(r); got != "claude" {
+		t.Errorf("Agent cell = %q, want claude", got)
+	}
+	d := formatRunnerDetail(r)
+	if strings.Contains(d, "+skills") || !strings.Contains(d, "/a [skills]") {
+		t.Errorf("runner detail:\n%s", d)
+	}
+}

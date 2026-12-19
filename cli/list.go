@@ -343,7 +343,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 			len(r.ActiveTasks),
 			r.MaxTasks,
 			RunnerHostReading(r).Fields(),
-			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
+			agentProfilesStr(r.AgentProfiles, string(r.AgentBin)),
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
 			BindingLabel(r.Bound),
@@ -623,7 +623,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 			len(r.ActiveTasks),
 			r.MaxTasks,
 			RunnerHostReading(r).Fields(),
-			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
+			agentProfilesStr(r.AgentProfiles, string(r.AgentBin)),
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
 			BindingLabel(r.Bound),
@@ -1374,24 +1374,20 @@ func agentStr(bin string, injected bool) string {
 }
 
 // agentProfilesStr renders a runner's agent descriptor extended to its full
-// advertised profile set: a multi-profile runner shows
-// "agent=claude,codex" (or "+skills") instead of just its process-level
-// AgentBin. A legacy runner that advertised no AgentProfiles falls back to
-// agentStr(bin, injected), unchanged. Mirrors the TUI's
+// advertised profile set: a multi-profile runner shows "agent=claude,codex"
+// instead of just its process-level AgentBin; a legacy runner that advertised
+// no AgentProfiles shows its bin. No +skills: whether a task gets the skills
+// is its root's setting, marked on each root (RootLabel). Mirrors the TUI's
 // agentProfilesDescriptor / WebUI picker so all three UIs agree.
-func agentProfilesStr(profiles []protocol.AgentProfileName, bin string, injected bool) string {
+func agentProfilesStr(profiles []protocol.AgentProfileName, bin string) string {
 	if len(profiles) == 0 {
-		return agentStr(bin, injected)
+		return agentStr(bin, false)
 	}
 	names := make([]string, len(profiles))
 	for i, p := range profiles {
 		names[i] = string(p.Name)
 	}
-	desc := "agent=" + strings.Join(names, ",")
-	if injected {
-		desc += "+skills"
-	}
-	return desc
+	return "agent=" + strings.Join(names, ",")
 }
 
 // originStr formats a ClientKind for the `from=` column. Unspecified renders

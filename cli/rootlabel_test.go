@@ -17,17 +17,19 @@ func workMode(noWorktree, inject bool) *protocol.TaskWorkMode {
 	return &m
 }
 
-// Roots-file spec: a root that differs from the defaults (a worktree,
-// injecting) is marked; a runner that declared no modes marks nothing.
+// Each root says whether it injects the skills ("skills", the runner row no
+// longer carries a runner-wide +skills) and whether it lacks a worktree; a
+// runner that declared no modes marks nothing here (RunnerRootLabels gives it
+// its runner-wide flag).
 func TestRootLabel(t *testing.T) {
 	for _, c := range []struct {
 		mode *protocol.TaskWorkMode
 		want string
 	}{
 		{nil, "/r"},
-		{workMode(false, true), "/r"},
+		{workMode(false, true), "/r [skills]"},
 		{workMode(true, false), "/r [no-worktree]"},
-		{workMode(false, false), "/r [no-skills]"},
+		{workMode(false, false), "/r"},
 		{workMode(true, true), "/r [no-worktree+skills]"},
 	} {
 		if got := RootLabel("/r", c.mode); got != c.want {
@@ -52,7 +54,7 @@ func TestLsTextMarksRoots(t *testing.T) {
 	r := runnerWithModes(t, []string{"/a", "/b"}, []protocol.TaskWorkMode{*workMode(false, true), *workMode(true, false)})
 	var out strings.Builder
 	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}, listWanted{}, &out)
-	if !strings.Contains(out.String(), "roots=/a,/b [no-worktree]") {
+	if !strings.Contains(out.String(), "roots=/a [skills],/b [no-worktree]") {
 		t.Fatalf("roots not marked:\n%s", out.String())
 	}
 }
@@ -114,5 +116,31 @@ func TestLsRootsFileError(t *testing.T) {
 	renderListJSON(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{clean}, RunnersLen: 1}, listWanted{}, &buf)
 	if strings.Contains(out.String()+buf.String(), "roots_file_error") {
 		t.Fatal("an error shown for a runner without one")
+	}
+}
+
+// A runner from before per-root modes injects on every root or none: its
+// runner-wide flag goes on each root, since its row no longer carries it.
+func TestRunnerRootLabelsOfAnOldRunner(t *testing.T) {
+	r := runnerWithModes(t, []string{"/a", "/b"}, nil)
+	if got := RunnerRootLabels(r); got[0] != "/a" || got[1] != "/b" {
+		t.Errorf("not injecting: %q", got)
+	}
+	r.SetSkillsInjected(true)
+	if got := RunnerRootLabels(r); got[0] != "/a [skills]" || got[1] != "/b [skills]" {
+		t.Errorf("injecting: %q", got)
+	}
+}
+
+// The runner row's agent= no longer carries +skills: whether a task gets the
+// skills depends on its root, which the roots say.
+func TestLsRunnerRowAgentHasNoSkillsMark(t *testing.T) {
+	r := runnerWithModes(t, []string{"/a"}, []protocol.TaskWorkMode{*workMode(false, true)})
+	r.SetSkillsInjected(true)
+	r.SetAgentBin([]byte("claude"))
+	var out strings.Builder
+	renderList(&protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}, listWanted{}, &out)
+	if strings.Contains(out.String(), "+skills") || !strings.Contains(out.String(), "agent=claude ") {
+		t.Fatalf("runner row:\n%s", out.String())
 	}
 }
