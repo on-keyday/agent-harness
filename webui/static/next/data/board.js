@@ -1,7 +1,7 @@
 // Board view (data unit: D-013..D-019; architecture spec §8 item 5, IA §8.6).
 // STRICT RULE (structure_test.mjs C3): NO Number(), parseInt(), or parseFloat()
 // anywhere in data/board*.js — board seq values are 64-bit decimal strings.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { isKey } from "../kit/keys.js";
 import { html } from "../kit/html.js";
 import { Button, RefreshButton } from "../kit/button.js";
@@ -16,6 +16,9 @@ import {
   triggerDownload,
   boardOlderCursor,
   boardSendRequest,
+  boardSendDefaults,
+  boardComposeReplyDefault,
+  boardComposeTarget,
   boardSendResultLine,
   boardOpenTopicName,
   boardFlushResultLine,
@@ -55,8 +58,17 @@ export function BoardView({ param = "" } = {}) {
   const [openTopicInput, setOpenTopicInput] = useState("");
   const [composeBody, setComposeBody] = useState("");
   const [replySeq, setReplySeq] = useState("");
-  const [wakeChecked, setWakeChecked] = useState(true);
-  const [keepChecked, setKeepChecked] = useState(false);
+  const [wakeChecked, setWakeChecked] = useState(() => boardSendDefaults({}).wake);
+  const [keepChecked, setKeepChecked] = useState(() => boardSendDefaults({}).keep);
+  // reply-to: where an answer to this message goes. Without one an agent's
+  // answer is refused (no_reply_route), which reads here as an agent that never
+  // answered. It starts at chat.operator and follows the open topic's default
+  // (boardComposeReplyDefault: the topic itself when every subscriber is a
+  // member) only while it still holds what the composer last set by itself, so
+  // what the operator typed is never overwritten; empty sends none. The
+  // classic board's behaviour, which this view had dropped (it sent "").
+  const [replyTo, setReplyTo] = useState(() => boardSendDefaults({}).replyTo);
+  const autoReplyTo = useRef(boardSendDefaults({}).replyTo);
 
   const [chains, setChains] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -96,6 +108,12 @@ export function BoardView({ param = "" } = {}) {
       ]);
       setMsgs((r && r.msgs) || []);
       setSubs(ss || []);
+      const def = boardComposeReplyDefault(name, ss || []);
+      setReplyTo((cur) => {
+        if (cur !== autoReplyTo.current) return cur;
+        autoReplyTo.current = def;
+        return def;
+      });
       const found = (ts || []).find((t) => t.name === name) || null;
       setTopicMeta(found);
     } catch (e) {
@@ -174,10 +192,11 @@ export function BoardView({ param = "" } = {}) {
   const sendMsg = async () => {
     const body = composeBody.trim();
     if (!activeTopic || !body) return;
+    // A reply names its parent only: the server routes it, and the open topic
+    // is not necessarily where the answer belongs.
     const req = boardSendRequest({
-      topic: activeTopic,
-      inReplyTo: replySeq,
-      replyTo: "",
+      ...boardComposeTarget(activeTopic, replySeq),
+      replyTo: replyTo.trim(),
       wake: wakeChecked,
       keep: keepChecked,
       body,
@@ -187,6 +206,14 @@ export function BoardView({ param = "" } = {}) {
       pushNotice({ level: "info", text: boardSendResultLine(res, req) });
       setComposeBody("");
       setReplySeq("");
+      // Back to the defaults, so a reply-to cleared for one message does not
+      // silently carry over to the next.
+      const d = boardSendDefaults({});
+      const def = boardComposeReplyDefault(activeTopic, subs);
+      autoReplyTo.current = def;
+      setReplyTo(def);
+      setWakeChecked(d.wake);
+      setKeepChecked(d.keep);
       await loadTopic(activeTopic);
     } catch (e) {
       pushNotice({ level: "error", text: `送信失敗: ${e.message || e}` });
@@ -446,6 +473,7 @@ export function BoardView({ param = "" } = {}) {
             onInput=${(e) => setComposeBody(e.currentTarget.value)}
             onKeyDown=${(e) => { if (isKey(e) && !e.shiftKey) { e.preventDefault(); sendMsg(); } }} />
           <div class="data-bar">
+            <label class="data-check" title="返事の届け先 (--reply-to)。空なら返事を求めない">reply-to <input class="kit-input" value=${replyTo} placeholder="なし" onInput=${(e) => setReplyTo(e.currentTarget.value)} /></label>
             <label class="data-check"><input type="checkbox" checked=${wakeChecked} onChange=${(e) => setWakeChecked(e.currentTarget.checked)} /> wake</label>
             <label class="data-check"><input type="checkbox" checked=${keepChecked} onChange=${(e) => setKeepChecked(e.currentTarget.checked)} /> 返信後も残す</label>
             <${Button} size="sm" variant="primary" disabled=${!composeBody.trim()} onClick=${sendMsg}>送信<//>
