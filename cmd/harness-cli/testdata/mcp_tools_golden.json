@@ -887,6 +887,52 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "run a named maintenance operation of one runner's machine, the runner named by",
+    "inputSchema": {
+      "properties": {
+        "force": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "runner-id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner-id"
+      ],
+      "type": "object"
+    },
+    "name": "runner_maint"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "run one of the server's own maintenance operations: a command written in the",
+    "inputSchema": {
+      "properties": {
+        "force": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "server_maint"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "readOnlyHint": true
     },

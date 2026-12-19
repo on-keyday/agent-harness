@@ -990,6 +990,15 @@ type RunnerLogAction struct {
 	RunnerID string
 }
 
+// RunnerMaintAction is built by: runner maint.
+type RunnerMaintAction struct {
+	ActionMarker
+	// run a restarting operation even though runners of its machine run tasks, which end as on any runner …
+	Force    bool
+	RunnerID string
+	Name     string
+}
+
 // RunnerUnenrollAction is built by: runner unenroll.
 type RunnerUnenrollAction struct {
 	ActionMarker
@@ -1221,6 +1230,14 @@ type ServerLogAction struct {
 	Offset uint64
 	// maximum bytes to return (0 = 64 KiB, capped at 4 MiB)
 	MaxBytes uint32
+}
+
+// ServerMaintAction is built by: server maint.
+type ServerMaintAction struct {
+	ActionMarker
+	// run a restarting operation even though tasks are live (they are held and re-adopted)
+	Force bool
+	Name  string
 }
 
 // SessionAction is built by: session attach, session await-idle, session await-idle kill, session await-idle ls, session kill, session ls, session mode, session resize, session snapshot, session stream answer, session stream approve, session stream attach, session stream finish, session stream interrupt, session stream turn.
@@ -2854,6 +2871,63 @@ func init() {
 			a.Force = b.Bool("force")
 			if len(b.Args) > 0 {
 				a.RunnerID = b.Args[0]
+			}
+			return a, nil
+		},
+		"runner maint\x00cli": func(b Bound) (Action, error) {
+			a := RunnerMaintAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Name = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner maint\x00tui": func(b Bound) (Action, error) {
+			a := RunnerMaintAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Name = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner maint\x00webui": func(b Bound) (Action, error) {
+			a := RunnerMaintAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Name = b.Args[1]
+			}
+			return a, nil
+		},
+		"server maint\x00cli": func(b Bound) (Action, error) {
+			a := ServerMaintAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"server maint\x00tui": func(b Bound) (Action, error) {
+			a := ServerMaintAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"server maint\x00webui": func(b Bound) (Action, error) {
+			a := ServerMaintAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
 			}
 			return a, nil
 		},
@@ -7586,6 +7660,8 @@ const (
 	CmdRunnerDialRm           = "runner dial rm"
 	CmdRunnerKick             = "runner kick"
 	CmdRunnerUpdate           = "runner update"
+	CmdRunnerMaint            = "runner maint"
+	CmdServerMaint            = "server maint"
 	CmdRunnerLog              = "runner log"
 	CmdSshGateway             = "ssh-gateway"
 	CmdSshGatewayStart        = "ssh-gateway start"
@@ -8587,6 +8663,48 @@ func ParseCmdRunnerUpdate(sf Surface, args []string, ctx map[string]string) (Run
 		return zero, err
 	}
 	a := act.(RunnerUpdateAction)
+	return a, nil
+}
+
+func ParseCmdRunnerMaint(sf Surface, args []string, ctx map[string]string) (RunnerMaintAction, error) {
+	var zero RunnerMaintAction
+	sp, ok := Lookup("runner", "maint")
+	if !ok {
+		return zero, fmt.Errorf("runner maint: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerMaintAction)
+	return a, nil
+}
+
+func ParseCmdServerMaint(sf Surface, args []string, ctx map[string]string) (ServerMaintAction, error) {
+	var zero ServerMaintAction
+	sp, ok := Lookup("server", "maint")
+	if !ok {
+		return zero, fmt.Errorf("server maint: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(ServerMaintAction)
 	return a, nil
 }
 
@@ -11785,6 +11903,10 @@ type CLIDispatch[R any] interface {
 	RunnerKick(RunnerKickAction) R
 	// runner update
 	RunnerUpdate(RunnerUpdateAction) R
+	// runner maint
+	RunnerMaint(RunnerMaintAction) R
+	// server maint
+	ServerMaint(ServerMaintAction) R
 	// runner log
 	RunnerLog(RunnerLogAction) R
 	// ssh-gateway
@@ -12264,6 +12386,18 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerUpdate(a), true, nil
+	case CmdRunnerMaint:
+		a, perr := ParseCmdRunnerMaint(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerMaint(a), true, nil
+	case CmdServerMaint:
+		a, perr := ParseCmdServerMaint(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.ServerMaint(a), true, nil
 	case CmdRunnerLog:
 		a, perr := ParseCmdRunnerLog(CLI, args, ctx)
 		if perr != nil {
@@ -13129,6 +13263,10 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerKick(a), true
 	case RunnerUpdateAction:
 		return h.RunnerUpdate(a), true
+	case RunnerMaintAction:
+		return h.RunnerMaint(a), true
+	case ServerMaintAction:
+		return h.ServerMaint(a), true
 	case RunnerLogAction:
 		return h.RunnerLog(a), true
 	case SSHGatewayAction:
@@ -13657,6 +13795,18 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerUpdate:
 			a, perr := ParseCmdRunnerUpdate(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerMaint:
+			a, perr := ParseCmdRunnerMaint(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdServerMaint:
+			a, perr := ParseCmdServerMaint(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -14501,6 +14651,10 @@ type TUIDispatch[R any] interface {
 	RunnerKick(RunnerKickAction) R
 	// runner update
 	RunnerUpdate(RunnerUpdateAction) R
+	// runner maint
+	RunnerMaint(RunnerMaintAction) R
+	// server maint
+	ServerMaint(ServerMaintAction) R
 	// runner log
 	RunnerLog(RunnerLogAction) R
 	// ssh-gateway start
@@ -14900,6 +15054,18 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerUpdate(a), true, nil
+	case CmdRunnerMaint:
+		a, perr := ParseCmdRunnerMaint(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerMaint(a), true, nil
+	case CmdServerMaint:
+		a, perr := ParseCmdServerMaint(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.ServerMaint(a), true, nil
 	case CmdRunnerLog:
 		a, perr := ParseCmdRunnerLog(TUI, args, ctx)
 		if perr != nil {
@@ -15559,6 +15725,10 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerKick(a), true
 	case RunnerUpdateAction:
 		return h.RunnerUpdate(a), true
+	case RunnerMaintAction:
+		return h.RunnerMaint(a), true
+	case ServerMaintAction:
+		return h.ServerMaint(a), true
 	case RunnerLogAction:
 		return h.RunnerLog(a), true
 	case SSHGatewayAction:
@@ -16004,6 +16174,18 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerUpdate:
 			a, perr := ParseCmdRunnerUpdate(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerMaint:
+			a, perr := ParseCmdRunnerMaint(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdServerMaint:
+			a, perr := ParseCmdServerMaint(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

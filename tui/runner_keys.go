@@ -150,6 +150,38 @@ func DoRunnerUpdate(c *cli.Client, prefix string, force bool) tea.Cmd {
 // sees what a typed line hands it.
 var runnerUpdateCmd = DoRunnerUpdate
 
+// DoMaint is `runner maint` (server false: prefix names the runner) or
+// `server maint`: the request, rendered as the CLI renders it.
+func DoMaint(c *cli.Client, server bool, prefix, name string, force bool) tea.Cmd {
+	verb := "runner maint"
+	if server {
+		verb = "server maint"
+	}
+	return func() tea.Msg {
+		ctx, cancel := runnerKeyCtx()
+		defer cancel()
+		var (
+			st  protocol.MaintStatus
+			res cli.MaintResult
+			err error
+		)
+		if server {
+			st, res, err = cli.ServerMaintWith(ctx, c, name, force)
+		} else {
+			st, res, err = cli.RunnerMaintWith(ctx, c, prefix, name, force)
+		}
+		if err != nil {
+			return RunnerKeyResultMsg{Verb: verb, Err: err}
+		}
+		text, ok := cli.FormatMaint(server, name, st, res)
+		return RunnerKeyResultMsg{Verb: verb, Text: text, OK: ok, Refresh: ok}
+	}
+}
+
+// maintCmd is DoMaint, a variable so a test sees what a key or a typed line
+// hands it.
+var maintCmd = DoMaint
+
 // appendRunnerKeyResult writes a RunnerKeyResultMsg to the command result
 // pane, one line per line of the rendered text.
 func (a *App) appendRunnerKeyResult(msg RunnerKeyResultMsg) {

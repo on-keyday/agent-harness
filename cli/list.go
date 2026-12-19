@@ -298,13 +298,23 @@ func FinishedLine(lr *protocol.ListResultBody) string {
 const RunnersWithheldNote = "not shown: needs runner_view"
 
 // writeServerHostLine is the server's own machine, first in the RUNNERS
-// section, in the runner rows' form (HostReading.Fields). Printed when the
-// listing carries the reading: a server older than host_stats, a caller
-// without runner_view and a list naming one task carry none.
+// section, in the runner rows' form (HostReading.Fields), then its
+// maintenance operations and their records. Printed when the listing carries
+// either: a server older than both, a caller without runner_view and a list
+// naming one task carry neither.
 func writeServerHostLine(lr *protocol.ListResultBody, out io.Writer) {
-	if h := ServerHostReading(lr); h.Reported() {
-		fmt.Fprintf(out, "  server  %s\n", h.Fields())
+	h := ServerHostReading(lr)
+	if !h.Reported() && !lr.ServerMaintenancePresent() {
+		return
 	}
+	line := "  server"
+	if h.Reported() {
+		line += "  " + h.Fields()
+	}
+	if lr.ServerMaintenancePresent() {
+		line += maintRowSuffix(lr.ServerMaintenance(), true)
+	}
+	fmt.Fprintln(out, line)
 }
 
 // RunnersEmptyLabel is the line a runner section shows when it has no rows.
@@ -325,7 +335,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  update=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
@@ -336,12 +346,11 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
-			RunnerUpdaterStr(r),
 			BindingLabel(r.Bound),
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			runnerRootsFileErrorSuffix(r)+runnerLastUpdateSuffix(r),
+			runnerRootsFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
 		)
 	}
 
@@ -606,7 +615,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  update=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
@@ -617,12 +626,11 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 			agentProfilesStr(r.AgentProfiles, string(r.AgentBin), r.SkillsInjected()),
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
-			RunnerUpdaterStr(r),
 			BindingLabel(r.Bound),
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			runnerRootsFileErrorSuffix(r)+runnerLastUpdateSuffix(r),
+			runnerRootsFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
 		)
 	}
 
@@ -695,13 +703,10 @@ type runnerJSON struct {
 	// enrollment store.
 	Key      string `json:"key"`
 	KeyLabel string `json:"key_label"`
-	// UpdaterID and UpdaterHost name the connected runner that can update
-	// this runner's machine (runner update); "" when none. Always present.
-	UpdaterID   string `json:"updater_id"`
-	UpdaterHost string `json:"updater_host"`
-	// LastUpdate is the last runner update of this runner's machine since the
-	// server started; null when none.
-	LastUpdate *runnerUpdateJSON `json:"last_update"`
+	// Maintenance is what this runner's machine offers, the runner that
+	// offers it and each operation's last record (maintenance operations);
+	// null when the row carries none. Always present.
+	Maintenance *maintJSON `json:"maintenance"`
 	// Link is how the runner is connected (dialed_in / dialed_out /
 	// dial_record / via); LinkRecord the dial record's 8-hex id and LinkVia
 	// the relay runner's identity, "" when the link has none.
@@ -1085,6 +1090,9 @@ type listJSON struct {
 	// ServerHostStats is the server's own machine, carried with the runners;
 	// null when the listing has none (see writeServerHostLine).
 	ServerHostStats *HostStatsJSON `json:"server_host_stats"`
+	// ServerMaintenance is the server's own maintenance operations and their
+	// records, under the same gate; null when the listing has none.
+	ServerMaintenance *maintJSON `json:"server_maintenance"`
 	// CapsRequestsErr is why every row's wanted is null; absent when the
 	// caps-request list was read.
 	CapsRequestsErr string `json:"caps_requests_err,omitempty"`
@@ -1102,7 +1110,8 @@ func renderListJSON(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 // (nil: no group key on any row).
 func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writer, groups []string) {
 	// Non-nil zero-length slices so empty sections encode as [] not null.
-	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld(), ServerHostStats: ServerHostReading(lr).JSON()}
+	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld(), ServerHostStats: ServerHostReading(lr).JSON(),
+		ServerMaintenance: maintenanceJSON(lr.ServerMaintenance(), true)}
 	if w.err != nil {
 		doc.CapsRequestsErr = w.err.Error()
 	}
@@ -1133,9 +1142,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			RootsFileError: runnerRootsFileError(r),
 			Key:            hex.EncodeToString(r.Key[:]),
 			KeyLabel:       string(r.KeyLabel),
-			UpdaterID:      runnerUpdaterID(r),
-			UpdaterHost:    runnerUpdaterHost(r),
-			LastUpdate:     runnerLastUpdateJSON(r),
+			Maintenance:    maintenanceJSON(r.Maintenance(), false),
 			Link:           r.Link.String(),
 			LinkRecord:     runnerLinkRecordJSON(r),
 			LinkVia:        RunnerLinkViaHex(r),

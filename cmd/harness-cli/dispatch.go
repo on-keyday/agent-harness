@@ -785,6 +785,32 @@ func (h cliVerbs) RunnerKick(a verb.RunnerKickAction) error {
 	return nil
 }
 
+func (h cliVerbs) RunnerMaint(a verb.RunnerMaintAction) error {
+	st, res, err := cli.RunnerMaint(h.ctx, h.cid(), a.RunnerID, a.Name, a.Force)
+	if err != nil {
+		return err
+	}
+	out, ok := cli.FormatMaint(false, a.Name, st, res)
+	fmt.Fprintln(h.stdout(), out)
+	if !ok {
+		return exitCodeError{code: 1}
+	}
+	return nil
+}
+
+func (h cliVerbs) ServerMaint(a verb.ServerMaintAction) error {
+	st, res, err := cli.ServerMaint(h.ctx, h.cid(), a.Name, a.Force)
+	if err != nil {
+		return err
+	}
+	out, ok := cli.FormatMaint(true, a.Name, st, res)
+	fmt.Fprintln(h.stdout(), out)
+	if !ok {
+		return exitCodeError{code: 1}
+	}
+	return nil
+}
+
 func (h cliVerbs) RunnerUpdate(a verb.RunnerUpdateAction) error {
 	st, res, err := cli.RunnerUpdate(h.ctx, h.cid(), a.RunnerID, a.Force)
 	if err != nil {
