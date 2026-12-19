@@ -1838,7 +1838,7 @@ def registration_text(args) -> str:
             f"`server dial-runner` is ONCE: run it again whenever the guest, the relaying "
             f"runner or the server restarts. A lasting registration is a dial record that "
             f"goes through the relay runner's own record (`harness-cli runner dial ls` prints "
-            f"its id; the relay runner is registered by a direct record),\n"
+            f"its id),\n"
             f"  harness-cli runner dial add --key <the enrolled key's prefix> --label {args.name} "
             f"--via-record <the relay's record id> ws:<ADDR>:{port}-*      (runner_admin)\n"
             f"so the server needs no route to the forwarded port: it asks the relay runner to "

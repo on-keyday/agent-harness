@@ -8,6 +8,11 @@ runner relays for it (`--via-record`), and this reverses D18 of
 registration through a relay runner" out of scope. Not yet approved as a whole: the
 operator's answers to §10 and the plan come next.
 
+Amended 2026-12-20 (issue `via-record-depth`): decision 3, two hops only, is reversed — the
+via record may itself have a via. §3's non-goal, §4.2's `ViaRecordHasVia` refusal and §4.5's
+one lock per relay read as they were decided; what replaced them is A13 of
+`2026-11-04-persistent-reverse-dial-and-runner-kick-design.md`.
+
 ## 1. Intent
 
 Some runners cannot be reached by the server directly but can be by a runner that is
@@ -188,7 +193,7 @@ reports "waiting"; the mutex's key.
 |---|---|---|
 | 1 | A record may name another record as its relay (reverses D18) | operator, 2026-12-17 |
 | 2 | Named by record id, not by key | operator, 2026-12-17, after the question of what a key identifies |
-| 3 | Two hops only (one number, `maxViaDepth`; widening it is tracked in an issue); the via record must be direct | author, policy; deferral by the operator |
+| 3 | (Reversed 2026-12-20, issue `via-record-depth`: no depth limit.) Two hops only (one number, `maxViaDepth`; widening it is tracked in an issue); the via record must be direct | author, policy; deferral by the operator. Reversal: the issue's decision |
 | 4 | `rm` of a depended-on record is refused; `unenroll` and `kick` cascade to dependents | author for `rm`/`unenroll`; operator for `kick` ("take the dependents along") |
 | 5 | Literal `transport:host:port-id` candidates only | author: names would resolve on the server, URLs are refused by the relay path |
 | 6 | Relay setups are serialised per relay in the manager | author: a second request overwrites the first waiter |

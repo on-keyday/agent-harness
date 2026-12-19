@@ -14,13 +14,6 @@ import (
 // runner dial add / ls / rm — gated on runner_admin by authority.CentralCap
 // (docs/superpowers/specs/2026-11-04-persistent-reverse-dial-and-runner-kick-design.md).
 
-// maxViaDepth is how many relay records a chain may go through: 1 = a record may name a
-// direct record as its relay and no more (the runner of a relayed record is not itself a
-// relay). The relay mechanism walks any number of hops; this is policy, one number, so
-// widening it is that number plus what the issue "via-record-depth" lists (a lock per hop,
-// tests and a live check at depth), not a rewrite. A var so a test can show it governs.
-var maxViaDepth = 1
-
 const (
 	dialMaxCandidates     = 8
 	dialMaxCandidateBytes = 512
@@ -72,17 +65,15 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 	case err != nil:
 		return protocol.RunnerDialStatus_KeyNotFound, 0
 	}
-	// The relay's record must exist, a chain may not pass maxViaDepth, and no candidate may
-	// already be a record's through the same relay: the store checks all three under the
-	// lock it adds under, so a `runner dial rm` or unenroll of the relay cannot slip between.
+	// The relay's record must exist and no candidate may already be a record's through the
+	// same relay: the store checks both under the lock it adds under, so a `runner dial rm`
+	// or unenroll of the relay cannot slip between. The relay record may itself be relayed.
 	by := h.enrolledBy(conn.ConnectionID())
 	rec, err := h.RunnerDials.AddChecked(RunnerDialRecord{Candidates: cands, Key: key.Key,
-		Label: string(r.Label), AddedAt: time.Now().UTC(), AddedBy: by, ViaRecord: r.ViaRecord}, maxViaDepth)
+		Label: string(r.Label), AddedAt: time.Now().UTC(), AddedBy: by, ViaRecord: r.ViaRecord})
 	switch {
 	case errors.Is(err, ErrViaRecordNotFound):
 		return protocol.RunnerDialStatus_ViaRecordNotFound, 0
-	case errors.Is(err, ErrViaRecordTooDeep):
-		return protocol.RunnerDialStatus_ViaRecordHasVia, 0
 	case errors.Is(err, ErrDuplicateCandidate):
 		return protocol.RunnerDialStatus_DuplicateCandidate, 0
 	case err != nil:

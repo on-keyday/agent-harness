@@ -49,7 +49,7 @@ type RunnerKeysModal struct {
 	bind    map[string]bool
 	keyIx   int
 	viaIx   int
-	relayIx int // the dial form's relay choice: 0 direct, i = the i-th direct record
+	relayIx int // the dial form's relay choice: 0 direct, i = the i-th record
 	formErr string
 	w, h    int
 }
@@ -291,23 +291,11 @@ func (m *RunnerKeysModal) formProblem() string {
 	return ""
 }
 
-// directDials are the records that can be a relay: a record through another record's runner
-// cannot itself be one (the server refuses it), so it is not offered.
-func (m *RunnerKeysModal) directDials() []cli.RunnerDialView {
-	var out []cli.RunnerDialView
-	for _, d := range m.dials {
-		if d.ViaRecord == "" {
-			out = append(out, d)
-		}
-	}
-	return out
-}
-
-// relayChoice is the record the dial form's relay row has chosen, false for "direct".
+// relayChoice is the record the dial form's relay row has chosen, false for "direct". Every
+// record is a choice: one that itself goes through another record's runner can relay too.
 func (m *RunnerKeysModal) relayChoice() (cli.RunnerDialView, bool) {
-	ds := m.directDials()
-	if m.relayIx > 0 && m.relayIx-1 < len(ds) {
-		return ds[m.relayIx-1], true
+	if m.relayIx > 0 && m.relayIx-1 < len(m.dials) {
+		return m.dials[m.relayIx-1], true
 	}
 	return cli.RunnerDialView{}, false
 }
@@ -397,7 +385,7 @@ func (m *RunnerKeysModal) UpdateForm(msg tea.KeyMsg) rkRequest {
 		case 1:
 			m.keyIx = cycle(m.keyIx, len(m.keys))
 		case 3:
-			m.relayIx = cycle(m.relayIx, len(m.directDials())+1)
+			m.relayIx = cycle(m.relayIx, len(m.dials)+1)
 		}
 	case rkDialOnce:
 		if m.row == 1 {
@@ -450,6 +438,9 @@ func (m *RunnerKeysModal) View() string {
 				relay = "through the runner of " + d.ID
 				if lbl := strings.TrimSpace(d.Label); lbl != "" {
 					relay += " (" + lbl + ")"
+				}
+				if d.ViaRecord != "" {
+					relay += ", itself via " + d.ViaRecord
 				}
 			}
 			b.WriteString(mark(m.row == 3) + "relay       ◂ " + relay + " ▸\n")

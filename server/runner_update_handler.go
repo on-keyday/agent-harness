@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -280,7 +281,7 @@ func (h *TaskHandler) runnerMaint(conn ConnHandle, p gate.Principal, prefix, nam
 			}
 		}
 		for _, x := range reachable {
-			if x.Via != nil && x.Via.Key != nil && bytes.Equal(x.Via.Key, e.Key) {
+			if slices.ContainsFunc(viaChain(&x), func(up *RunnerEntry) bool { return up.Key != nil && bytes.Equal(up.Key, e.Key) }) {
 				tasks = append(tasks, activeTaskIDs(x)...)
 			}
 		}

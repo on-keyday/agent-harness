@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -60,11 +61,12 @@ func (h *TaskHandler) handleRunnerKick(conn ConnHandle, requestID uint32, p gate
 	user := protocol.RunnerKeyUser{Id: e.Identity}
 	user.SetHostname([]byte(e.Hostname))
 	body.Runner = user
-	// The runners relayed through this one end with its connection, and their tasks with
-	// them: they are this kick's tasks too, and need --force like its own.
+	// The runners relayed through this one — directly or through a runner that is — end with
+	// its connection, and their tasks with them: they are this kick's tasks too, and need
+	// --force like its own.
 	tasks := activeTaskIDs(e)
 	for _, x := range h.reachableRunners(reach) { // through the read accessor, as the match above
-		if x.Via != nil && x.Via.Identity == e.Identity {
+		if slices.ContainsFunc(viaChain(&x), func(up *RunnerEntry) bool { return up.Identity == e.Identity }) {
 			tasks = append(tasks, activeTaskIDs(x)...)
 		}
 	}

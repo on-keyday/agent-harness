@@ -46,8 +46,6 @@ var (
 	ErrDialNotFound = errors.New("no dial record has that id")
 	// ErrViaRecordNotFound: the record named as the relay is not in the store.
 	ErrViaRecordNotFound = errors.New("the via record is not a dial record")
-	// ErrViaRecordTooDeep: going through the via record would pass the chain's depth limit.
-	ErrViaRecordTooDeep = errors.New("the via record's chain is at the depth limit")
 	// ErrDuplicateCandidate: a record reached through the same relay already holds a candidate.
 	ErrDuplicateCandidate = errors.New("another record through the same relay holds that candidate")
 	// ErrDialHasDependents: other records reach their runner through this one.
@@ -129,19 +127,15 @@ func (st *RunnerDialStore) Add(rec RunnerDialRecord) (RunnerDialRecord, error) {
 }
 
 // AddChecked is `runner dial add`: it stores rec as Add does if, at that moment, its relay
-// record exists (ErrViaRecordNotFound), the chain through the relay stays within maxViaDepth
-// relay records (ErrViaRecordTooDeep), and no record reached through the same relay holds one
-// of its candidates (ErrDuplicateCandidate).
-func (st *RunnerDialStore) AddChecked(rec RunnerDialRecord, maxViaDepth int) (RunnerDialRecord, error) {
+// record exists (ErrViaRecordNotFound) and no record reached through the same relay holds one
+// of its candidates (ErrDuplicateCandidate). The relay record may itself go through another:
+// a chain has no depth limit, and cannot close into a loop, because a record's relay has to
+// exist when the record is added and cannot be changed after.
+func (st *RunnerDialStore) AddChecked(rec RunnerDialRecord) (RunnerDialRecord, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if rec.ViaRecord != 0 {
-		if _, ok := st.recs[rec.ViaRecord]; !ok {
-			return RunnerDialRecord{}, ErrViaRecordNotFound
-		}
-		if st.viaDepthLocked(rec.ViaRecord)+1 > maxViaDepth {
-			return RunnerDialRecord{}, ErrViaRecordTooDeep
-		}
+	if _, ok := st.recs[rec.ViaRecord]; rec.ViaRecord != 0 && !ok {
+		return RunnerDialRecord{}, ErrViaRecordNotFound
 	}
 	for _, c := range rec.Candidates {
 		if _, taken := st.ownerOfCandidateLocked(c, rec.ViaRecord); taken {
@@ -254,8 +248,7 @@ func (st *RunnerDialStore) RemoveByKey(key ed25519.PublicKey) []RunnerDialRecord
 			delete(st.recs, id)
 		}
 	}
-	// A record's relay is always a direct record, so one pass finds the dependents, but a
-	// loop costs nothing and does not depend on that policy.
+	// A dependent may be a relay itself, so this repeats until a pass removes nothing.
 	for grew := len(out) > 0; grew; {
 		grew = false
 		gone := map[uint32]bool{}
@@ -310,17 +303,6 @@ func (st *RunnerDialStore) ownerOfCandidateLocked(text string, via uint32) (uint
 		}
 	}
 	return 0, false
-}
-
-// viaDepthLocked is how many relay records record id reaches its runner through: 0 for a
-// direct record (or an unknown id), 1 for one through a direct record, and so on. A chain
-// cannot loop: a record's relay has to exist when it is added and cannot be changed after.
-func (st *RunnerDialStore) viaDepthLocked(id uint32) int {
-	depth := 0
-	for r, ok := st.recs[id]; ok && r.ViaRecord != 0 && depth <= len(st.recs); r, ok = st.recs[r.ViaRecord] {
-		depth++
-	}
-	return depth
 }
 
 // dependentsOfLocked lists the records that reach their runner through record id, oldest first.

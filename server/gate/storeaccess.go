@@ -31,8 +31,9 @@ package gate
 //     runInputsOf, afterMuxStopped): the session's own task, reached from a
 //     request only after the create / resume / assign effects that took the
 //     open's permits.
-//   - The runner dialer (attempt, adoptOrYield), which a runner_dial request
-//     starts and which reads the registry to place the dialed connection.
+//   - The runner dialer (attempt, adoptOrYield, relayHops), which a runner_dial
+//     request starts and which reads the registry to place the dialed connection
+//     (relayHops: the ids of the runners a relayed dial goes through, to lock them).
 //   - A known limit: G2 does not follow a call through a func field. The
 //     TaskHandler fields ResolveVia, RunnerTrsfStateFn and RestorableFn
 //     are wired in server.go:New to the listed Server reads resolveVia,
@@ -125,7 +126,7 @@ var RawStoreAccess = map[string][]string{
 	"Registry.Get":                       {"boardkey.go:identityOfConn", "chained_relay_handler.go:Handle", "gate_facts.go:RunnerConnCurrent", "read_access.go:runnerConnected", "runner_dialer.go:adoptOrYield", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "server.go:runnerByConn", "session_start.go:StartQueuedSession"},
 	"Registry.GetByConnectionID":         {"server.go:connInfoFor"},
 	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "exec_run.go:stopExecOnRunner", "forward_datagram.go:relayForwardDatagram", "issue_deliver.go:taskDirtyPaths", "port_forward_list.go:teardownPortForward", "read_access.go:ownRunner", "read_access.go:readRunnersOf", "read_access.go:runnerOf", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "telemetry.go:fillEndpointDrops"},
-	"Registry.GetLiveByIdentity":         {"server.go:resolveVia"},
+	"Registry.GetLiveByIdentity":         {"runner_dialer.go:relayHops", "server.go:resolveVia"},
 	"Registry.HostOf":                    {"read_access.go:runnerForHostLog"},
 	"Registry.PlacementCandidates":       {"scheduler.go:Tick"},
 	"Registry.ReadCandidates":            {"read_access.go:readRunnersOf"},

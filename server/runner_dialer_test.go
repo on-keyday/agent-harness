@@ -43,6 +43,13 @@ type fakeNet struct {
 	viaInFlight    int
 	viaMaxInFlight int
 	relaySlot      uint16
+	// Per runner a setup asks for a slot (the relay and every runner above it): how many
+	// setups are on it now, and the most there ever were.
+	viaHopInFlight map[protocol.RunnerID]int
+	viaHopMax      map[protocol.RunnerID]int
+	// viaHold, when set, is called inside a relayed dial (counted as in flight) before it
+	// registers anything: a test blocks there to hold a setup open.
+	viaHold func(target objproto.ConnectionID)
 }
 
 type viaCall struct {
@@ -71,8 +78,9 @@ func newFakeNet(t *testing.T, keys *RunnerKeyStore, store *RunnerDialStore, key 
 	n := &fakeNet{t: t, reg: NewRegistry(), key: key,
 		origins: map[objproto.ConnectionID]*DialOrigin{}, links: map[objproto.ConnectionID]uint32{},
 		targets: map[objproto.ConnectionID]string{}, answered: map[objproto.ConnectionID]string{},
-		fail:     func(objproto.ConnectionID) error { return nil },
-		identity: func(objproto.ConnectionID) protocol.RunnerID { return runnerIDOf("one-runner") },
+		fail:           func(objproto.ConnectionID) error { return nil },
+		identity:       func(objproto.ConnectionID) protocol.RunnerID { return runnerIDOf("one-runner") },
+		viaHopInFlight: map[protocol.RunnerID]int{}, viaHopMax: map[protocol.RunnerID]int{},
 	}
 	n.m = newDialManager(dialManagerConfig{
 		Store: store, Keys: keys, Registry: n.reg, Dial: n.dial, DialVia: n.dialVia,
@@ -138,10 +146,28 @@ func (n *fakeNet) dialVia(_ context.Context, target objproto.ConnectionID, via p
 	n.viaMaxInFlight = max(n.viaMaxInFlight, n.viaInFlight)
 	n.relaySlot++
 	slot := objproto.NewConnectionID(relay.ID.Transport, relay.ID.Addr, n.relaySlot)
-	delay, fail, identity, key := n.viaDelay, n.fail, n.identity, n.viaKey
+	hops := []protocol.RunnerID{relay.Identity}
+	for _, up := range viaChain(relay) {
+		hops = append(hops, up.Identity)
+	}
+	for _, h := range hops {
+		n.viaHopInFlight[h]++
+		n.viaHopMax[h] = max(n.viaHopMax[h], n.viaHopInFlight[h])
+	}
+	delay, fail, identity, key, hold := n.viaDelay, n.fail, n.identity, n.viaKey, n.viaHold
 	n.mu.Unlock()
-	defer func() { n.mu.Lock(); n.viaInFlight--; n.mu.Unlock() }()
+	defer func() {
+		n.mu.Lock()
+		n.viaInFlight--
+		for _, h := range hops {
+			n.viaHopInFlight[h]--
+		}
+		n.mu.Unlock()
+	}()
 	time.Sleep(delay)
+	if hold != nil {
+		hold(target)
+	}
 	if err := fail(target); err != nil {
 		return err
 	}
@@ -178,19 +204,33 @@ func (n *fakeNet) dialVia(_ context.Context, target objproto.ConnectionID, via p
 }
 
 // dropWithDependents ends a relay runner's connection and, with it, every connection
-// relayed through it, as a relay's WebSocket closing does.
+// relayed through it — directly or through a runner that is — as a relay's WebSocket closing
+// does (they all sit at the relay's remote address).
+//
+// The relay goes first and then, one at a time, whichever remaining connection is nearest to
+// it, looked up afresh each time: a loop woken by its own drop may register again through a
+// connection this has not reached yet, and that new connection has to go too.
 func (n *fakeNet) dropWithDependents(relay protocol.RunnerID) {
-	var gone []objproto.ConnectionID
-	for _, e := range n.reg.List() {
-		if e.Via != nil && e.Via.Identity == relay {
-			gone = append(gone, e.ID)
-		}
-	}
-	for _, cid := range gone {
-		n.drop(cid)
-	}
 	if e, ok := n.reg.GetByIdentity(relay); ok {
 		n.drop(e.ID)
+	}
+	for {
+		var next objproto.ConnectionID
+		depth := 0
+		for _, e := range n.reg.List() {
+			chain := viaChain(&e)
+			behind := false
+			for _, up := range chain {
+				behind = behind || up.Identity == relay
+			}
+			if behind && (depth == 0 || len(chain) < depth) {
+				next, depth = e.ID, len(chain)
+			}
+		}
+		if depth == 0 {
+			return
+		}
+		n.drop(next)
 	}
 }
 
@@ -986,5 +1026,241 @@ func TestViaRecordWaitsWithTheInitialBackoff(t *testing.T) {
 	}
 	if short < 5 {
 		t.Fatalf("only %d initial-length waits in 300 ms (sleeps %v): the via loop's backoff doubles", short, f.n.sleeps)
+	}
+}
+
+// --- a chain of records: a record through a record that is itself relayed ---
+
+const (
+	chainMidCand  = viaGuestCand          // record b, through the relay record a
+	chainLastCand = viaGuest2Cand         // record c, through b
+	chainSideCand = "ws:192.0.2.7:7541-*" // record d, through a, beside b
+)
+
+// newChainFixture is newViaFixture with a third relayed address: the runner at 192.0.2.5 is
+// "guest-1", at 192.0.2.6 "guest-2", at 192.0.2.7 "guest-3".
+func newChainFixture(t *testing.T) *viaFixture {
+	f := newViaFixture(t)
+	two := f.n.identity
+	f.n.identity = func(cid objproto.ConnectionID) protocol.RunnerID {
+		if cid.Addr.Addr().String() == "192.0.2.7" {
+			return runnerIDOf("guest-3")
+		}
+		return two(cid)
+	}
+	return f
+}
+
+func (f *viaFixture) lastErr(id uint32) string { return string(dialRow(f.n.m, id).LastError) }
+
+// identitiesAbove names the runners the runner id is relayed through, nearest first.
+func (f *viaFixture) identitiesAbove(id protocol.RunnerID) []string {
+	e, ok := f.n.reg.GetLiveByIdentity(id)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, up := range viaChain(e) {
+		out = append(out, strings.TrimRight(string(up.Identity.Id[:]), "\x00"))
+	}
+	return out
+}
+
+// Three records in a chain (a direct, b through a, c through b): each waits for ITS relay
+// record, not for the first of the chain, and once the first connects they register one after
+// the other, c through b's runner, which is itself relayed through a's.
+func TestAChainOfThreeRecordsEachWaitsForItsOwnRelayThenRegistersThroughIt(t *testing.T) {
+	f := newChainFixture(t)
+	f.n.m.Start(f.ctx)
+	a := f.add(t, viaRelayCand)
+	b := f.addVia(t, a.ID, chainMidCand)
+	c := f.addVia(t, b.ID, chainLastCand)
+	eventually(t, "b waits for a and c waits for b", func() bool {
+		return f.lastErr(b.ID) == relayWaitPrefix+FormatDialRecordID(a.ID) && f.lastErr(c.ID) == relayWaitPrefix+FormatDialRecordID(b.ID)
+	})
+	if n := len(f.viaCalls()); n != 0 {
+		t.Fatalf("%d relayed dials while the first record of the chain has no runner", n)
+	}
+	close(f.gate)
+	eventually(t, "all three connect", func() bool { return f.connected(a.ID)() && f.connected(b.ID)() && f.connected(c.ID)() })
+	calls := f.viaCalls()
+	if len(calls) != 2 || calls[0].via != runnerIDOf("relay-1") || calls[0].target.Addr.Addr().String() != "192.0.2.5" ||
+		calls[1].via != runnerIDOf("guest-1") || calls[1].target.Addr.Addr().String() != "192.0.2.6" {
+		t.Fatalf("relayed dials = %+v, want b's through a's runner, then c's through b's", calls)
+	}
+	if got := f.identitiesAbove(runnerIDOf("guest-2")); strings.Join(got, ",") != "guest-1,relay-1" {
+		t.Fatalf("c's runner is relayed through %v, want guest-1 then relay-1", got)
+	}
+	// Every hold is its own: no record of the chain took another's runner for its own.
+	for _, id := range []uint32{a.ID, b.ID, c.ID} {
+		if row := dialRow(f.n.m, id); row.DuplicateOf != 0 {
+			t.Fatalf("record %08x yielded to %08x", id, row.DuplicateOf)
+		}
+	}
+}
+
+// The first relay of a chain restarts and comes back as another runner; its connection takes
+// both relayed ones with it. b registers through the new runner, and c through b's NEW
+// connection, never through the entry b had before.
+func TestAChainFollowsItsFirstRelayToANewIdentity(t *testing.T) {
+	f := newChainFixture(t)
+	close(f.gate)
+	f.n.m.Start(f.ctx)
+	a := f.add(t, viaRelayCand)
+	b := f.addVia(t, a.ID, chainMidCand)
+	c := f.addVia(t, b.ID, chainLastCand)
+	eventually(t, "the chain connects", func() bool { return f.connected(b.ID)() && f.connected(c.ID)() })
+	f.n.mu.Lock()
+	f.relayGen = 2
+	f.n.mu.Unlock()
+	f.n.dropWithDependents(runnerIDOf("relay-1"))
+	eventually(t, "c's runner is relayed through b's, and that through the new relay", func() bool {
+		return f.connected(c.ID)() && strings.Join(f.identitiesAbove(runnerIDOf("guest-2")), ",") == "guest-1,relay-2"
+	})
+	for _, call := range f.viaCalls()[2:] {
+		if call.via == runnerIDOf("relay-1") {
+			t.Fatal("a relayed dial named the first relay's OLD identity after it was gone")
+		}
+	}
+}
+
+// Setups whose chains share a runner go one at a time: c's (through b's runner and, above it,
+// a's) and d's (through a's runner alone) both ask a's runner for a slot. Locking only the
+// runner a record names as its relay would let them run together.
+func TestSetupsWhoseChainsShareARunnerGoOneAtATime(t *testing.T) {
+	f := newChainFixture(t)
+	close(f.gate)
+	f.n.m.Start(f.ctx)
+	a := f.add(t, viaRelayCand)
+	b := f.addVia(t, a.ID, chainMidCand)
+	eventually(t, "a and b connect", func() bool { return f.connected(a.ID)() && f.connected(b.ID)() })
+	release := make(chan struct{})
+	f.n.mu.Lock()
+	f.n.viaHold = func(objproto.ConnectionID) { <-release }
+	f.n.mu.Unlock()
+	c := f.addVia(t, b.ID, chainLastCand)
+	d := f.addVia(t, a.ID, chainSideCand)
+	// b's own setup was the first relayed dial; one of c's and d's is the second.
+	eventually(t, "one of the two setups is in flight", func() bool { return len(f.viaCalls()) >= 2 })
+	time.Sleep(200 * time.Millisecond)
+	if n := len(f.viaCalls()); n != 2 {
+		t.Fatalf("%d relayed dials: the second setup started while the first held a's runner", n)
+	}
+	close(release)
+	eventually(t, "both register", func() bool { return f.connected(c.ID)() && f.connected(d.ID)() })
+	f.n.mu.Lock()
+	defer f.n.mu.Unlock()
+	for hop, most := range f.n.viaHopMax {
+		if most != 1 {
+			t.Fatalf("%d setups at once on runner %q", most, strings.TrimRight(string(hop.Id[:]), "\x00"))
+		}
+	}
+}
+
+// The locks are taken in the order of the runners' ids whatever order the chain has them in,
+// and a runner that appears twice (an entry whose relay re-registered keeps the old entry
+// above it) is locked once: a second Lock of the same mutex would never return.
+func TestRelayHopsAreInIdOrderWithoutRepeats(t *testing.T) {
+	f := newChainFixture(t)
+	hex := func(ids []protocol.RunnerID) string {
+		var out []string
+		for _, id := range ids {
+			out = append(out, strings.TrimRight(string(id.Id[:]), "\x00"))
+		}
+		return strings.Join(out, ",")
+	}
+	top := &RunnerEntry{ID: pcid(t, "ws:127.0.0.1:9700-1"), Identity: runnerIDOf("b-top"), ActiveTasks: map[string]struct{}{}}
+	mid := &RunnerEntry{ID: pcid(t, "ws:127.0.0.1:9700-2"), Identity: runnerIDOf("z-mid"), Via: top, ActiveTasks: map[string]struct{}{}}
+	// The same runner as top, as an older entry: what a stale Via leaves in a chain.
+	again := &RunnerEntry{ID: pcid(t, "ws:127.0.0.1:9700-3"), Identity: runnerIDOf("b-top"), Via: mid}
+	via := &RunnerEntry{ID: pcid(t, "ws:127.0.0.1:9700-4"), Identity: runnerIDOf("m-via"), Via: again, ActiveTasks: map[string]struct{}{}}
+	if _, err := f.n.reg.Add(via); err != nil {
+		t.Fatal(err)
+	}
+	if got := hex(f.n.m.relayHops(runnerIDOf("m-via"))); got != "b-top,m-via,z-mid" {
+		t.Fatalf("relayHops = %s, want b-top,m-via,z-mid (chain order is m-via, b-top, z-mid, b-top)", got)
+	}
+	// A relay that is not registered is still locked itself.
+	if got := hex(f.n.m.relayHops(runnerIDOf("nobody"))); got != "nobody" {
+		t.Fatalf("relayHops(unregistered) = %s, want nobody", got)
+	}
+}
+
+// The positive control of the test above: setups that share no runner are not held apart.
+func TestSetupsThroughDifferentRelaysRunTogether(t *testing.T) {
+	f := newChainFixture(t)
+	close(f.gate)
+	relayB := pcid(t, "ws:127.0.0.1:9601-1")
+	one := f.n.identity
+	f.n.identity = func(cid objproto.ConnectionID) protocol.RunnerID {
+		if sameAddr(cid, relayB) {
+			return runnerIDOf("relay-b")
+		}
+		return one(cid)
+	}
+	f.n.m.Start(f.ctx)
+	ra := f.add(t, viaRelayCand)
+	rb := f.add(t, "ws:127.0.0.1:9601-*")
+	eventually(t, "both relays connect", func() bool { return f.connected(ra.ID)() && f.connected(rb.ID)() })
+	release := make(chan struct{})
+	f.n.mu.Lock()
+	f.n.viaHold = func(objproto.ConnectionID) { <-release }
+	f.n.mu.Unlock()
+	x := f.addVia(t, ra.ID, chainMidCand)
+	y := f.addVia(t, rb.ID, chainLastCand)
+	eventually(t, "both setups are in flight at once", func() bool {
+		f.n.mu.Lock()
+		defer f.n.mu.Unlock()
+		return f.n.viaInFlight == 2
+	})
+	close(release)
+	eventually(t, "both register", func() bool { return f.connected(x.ID)() && f.connected(y.ID)() })
+}
+
+// A runner already registered through b's runner at c's address is c's: its record adopts it
+// without dialing (a dial would displace it and end its tasks). The same address relayed
+// through a's runner directly is another runner, which c neither adopts nor counts as its own.
+func TestTheLastRecordOfAChainAdoptsOnlyARunnerRelayedThroughItsOwnRelay(t *testing.T) {
+	f := newChainFixture(t)
+	close(f.gate)
+	f.n.m.Start(f.ctx)
+	a := f.add(t, viaRelayCand)
+	b := f.addVia(t, a.ID, chainMidCand)
+	eventually(t, "a and b connect", func() bool { return f.connected(a.ID)() && f.connected(b.ID)() })
+	aEntry, _ := f.n.reg.GetLiveByIdentity(runnerIDOf("relay-1"))
+	bEntry, _ := f.n.reg.GetLiveByIdentity(runnerIDOf("guest-1"))
+	dialedAt := pcid(t, "ws:192.0.2.6:7541-9")
+	// Not c's: the same internal address, reached through a's runner and not through b's.
+	foreign := objproto.NewConnectionID(aEntry.ID.Transport, aEntry.ID.Addr, 88)
+	if _, err := f.n.reg.Add(&RunnerEntry{ID: foreign, Identity: runnerIDOf("behind-a"), Key: f.guestKey,
+		Conn: &fakeConn{id: foreign}, Via: aEntry, ViaDialAddr: dialedAt, ActiveTasks: map[string]struct{}{}}); err != nil {
+		t.Fatal(err)
+	}
+	// c's: relayed through b's runner, with a task on it.
+	slot := objproto.NewConnectionID(bEntry.ID.Transport, bEntry.ID.Addr, 77)
+	if _, err := f.n.reg.Add(&RunnerEntry{ID: slot, Identity: runnerIDOf("guest-2"), Key: f.guestKey,
+		Conn: &fakeConn{id: slot}, Via: bEntry, ViaDialAddr: dialedAt,
+		ActiveTasks: map[string]struct{}{"00112233445566778899aabbccddeeff": {}}}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.viaCalls())
+	c := f.addVia(t, b.ID, chainLastCand)
+	eventually(t, "c adopts", f.connected(c.ID))
+	if n := len(f.viaCalls()) - before; n != 0 {
+		t.Fatalf("%d relayed dials; adopting must not dial", n)
+	}
+	if row := dialRow(f.n.m, c.ID); row.Runner != runnerIDOf("guest-2") {
+		t.Fatalf("c holds runner %q, want guest-2 (the one behind b's runner)", row.Runner.Id)
+	}
+	if e, ok := f.n.reg.Get(slot); !ok || len(e.ActiveTasks) != 1 {
+		t.Fatal("the adopted connection or its task was disturbed")
+	}
+	fe, _ := f.n.reg.Get(foreign)
+	if got := f.n.m.RecordsPointingAt(fe); len(got) != 0 {
+		t.Fatalf("RecordsPointingAt(the runner behind a) = %v, want none", got)
+	}
+	ce, _ := f.n.reg.Get(slot)
+	if got := f.n.m.RecordsPointingAt(ce); len(got) != 1 || got[0] != c.ID {
+		t.Fatalf("RecordsPointingAt(c's runner) = %v, want only %d", got, c.ID)
 	}
 }

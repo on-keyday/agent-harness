@@ -2317,7 +2317,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     const cands = rkText("ws:host:port-*[,…] (transport:host:port-id), tried in order; ws:// and wss:// URLs too");
     const key = rkSelect(rkKeys.map((k) => [k.key, `${k.prefix}${k.label ? ` (${k.label})` : ""}`]));
     const label = rkText("optional");
-    // The relay is chosen from the records that exist (the direct ones), not typed.
+    // The relay is chosen from the records that exist, not typed.
     const relay = rkSelect([["", "direct (the server dials it)"],
       ...relayChoices(rkDials).map((c) => [c.value, `through the runner of ${c.label}`])]);
     const fields = [["candidates", cands], ["key", key], ["label", label], ["relay", relay]];

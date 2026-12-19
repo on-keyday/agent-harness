@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -36,8 +38,8 @@ type dialManager struct {
 	owner   map[objproto.ConnectionID]uint32 // live connection → the record holding it
 	started bool
 
-	// relayMu serialises relay setups through one relay runner: the server keeps one
-	// response waiter per relay connection, and a second request supersedes the first.
+	// relayMu holds one lock per relay runner: a relayed dial holds the lock of every runner
+	// its setup asks for a slot (dialViaRelay), so setups that share a runner go one at a time.
 	relayMu map[protocol.RunnerID]*sync.Mutex
 }
 
@@ -130,20 +132,66 @@ func (m *dialManager) relayRunnerOf(id uint32) (protocol.RunnerID, bool) {
 	return l.runner, true
 }
 
-// dialViaRelay is one relayed dial, one at a time through a given relay.
+// viaChain lists the runners e is relayed through, nearest first: e.Via, that runner's own
+// Via, and so on; none for a runner that is not relayed. Each is the entry as it was when the
+// runner below it registered. Via and Identity are written before an entry is added to the
+// registry and never after, which is what lets this read them off a live entry.
+func viaChain(e *RunnerEntry) []*RunnerEntry {
+	var out []*RunnerEntry
+	seen := map[*RunnerEntry]bool{e: true}
+	for cur := e.Via; cur != nil && !seen[cur]; cur = cur.Via {
+		seen[cur] = true
+		out = append(out, cur)
+	}
+	return out
+}
+
+// relayHops is every runner a relayed dial through via asks for a slot: via itself and, when
+// via is itself relayed, each runner above it (HandleWithViaOrigin walks the same entries),
+// in the order of their ids and without repeats. That order is the order their locks are
+// taken in, the same for every dial, so two dials whose chains share runners cannot each
+// hold a lock the other waits for.
+func (m *dialManager) relayHops(via protocol.RunnerID) []protocol.RunnerID {
+	hops := []protocol.RunnerID{via}
+	if e, ok := m.cfg.Registry.GetLiveByIdentity(via); ok {
+		for _, up := range viaChain(e) {
+			hops = append(hops, up.Identity)
+		}
+	}
+	sort.Slice(hops, func(i, j int) bool { return bytes.Compare(hops[i].Id[:], hops[j].Id[:]) < 0 })
+	return slices.Compact(hops)
+}
+
+// dialViaRelay is one relayed dial, made holding the lock of every runner its chain had when
+// the dial began (a relay that re-registers while this waits for its turn is not locked
+// again; the dial then goes through the new one). When this was written the server kept one EstablishRelay
+// waiter per relay connection and a second request replaced the first; the waiter is now per
+// (connection, slot), so what the locks still keep apart is two setups that drew the same
+// 16-bit slot. A one-shot `server dial-runner --via` does not take them.
 func (m *dialManager) dialViaRelay(ctx context.Context, l *dialLoop, via protocol.RunnerID, target objproto.ConnectionID, origin *DialOrigin) error {
 	if m.cfg.DialVia == nil {
 		return errors.New("this server cannot dial through a relay")
 	}
+	hops := m.relayHops(via)
+	locks := make([]*sync.Mutex, len(hops))
 	m.mu.Lock()
-	mu, ok := m.relayMu[via]
-	if !ok {
-		mu = &sync.Mutex{}
-		m.relayMu[via] = mu
+	for i, hop := range hops {
+		mu, ok := m.relayMu[hop]
+		if !ok {
+			mu = &sync.Mutex{}
+			m.relayMu[hop] = mu
+		}
+		locks[i] = mu
 	}
 	m.mu.Unlock()
-	mu.Lock()
-	defer mu.Unlock()
+	for _, mu := range locks {
+		mu.Lock()
+	}
+	defer func() {
+		for _, mu := range locks {
+			mu.Unlock()
+		}
+	}()
 	// The turn may have come after the record was removed (`runner dial rm`, kick): that
 	// stops the re-dialing, so it must not dial now.
 	if !m.current(l) {

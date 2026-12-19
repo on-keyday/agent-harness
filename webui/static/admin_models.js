@@ -168,13 +168,13 @@ function dialFormErrors(f) {
   return errs;
 }
 
-// relayChoices are the dial records the dial form may name as its relay: the direct ones,
-// as {value: id, label}. A record that itself goes through another record's runner is not a
-// choice: the server refuses it (via_record_has_via), so the form does not build it.
+// relayChoices are the dial records the dial form may name as its relay, as {value: id,
+// label}: all of them. A record that itself goes through another record's runner can relay
+// too (a chain), and its label says which record that is.
 function relayChoices(dialViews) {
-  return (dialViews || []).filter((d) => d && !d.viaRecord).map((d) => ({
+  return (dialViews || []).filter((d) => d).map((d) => ({
     value: d.id,
-    label: `${d.id}${d.label ? ` (${d.label})` : ""} · ${d.state}`,
+    label: `${d.id}${d.label ? ` (${d.label})` : ""} · ${d.state}${d.viaRecord ? ` · itself via ${d.viaRecord}` : ""}`,
   }));
 }
 

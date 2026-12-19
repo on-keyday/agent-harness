@@ -359,7 +359,8 @@ func FormatRunnerDialAdd(st protocol.RunnerDialStatus, id uint32, candidates []s
 	case protocol.RunnerDialStatus_ViaRecordNotFound:
 		return "runner dial add: no dial record has that id (see runner dial ls)", false
 	case protocol.RunnerDialStatus_ViaRecordHasVia:
-		return "runner dial add: that record is itself relayed; a record's relay has to be a direct record", false
+		// Only a server from before relay chains were allowed (2026-12-20) answers this.
+		return "runner dial add: that record is itself relayed, and this server allows only a direct record as a relay (a newer server allows a chain)", false
 	case protocol.RunnerDialStatus_ViaRecordInvalidCandidates:
 		return "runner dial add: a record through a relay takes host:port-* addresses (a literal address ending in -*), not URLs, host names or fixed ids", false
 	}

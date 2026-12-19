@@ -238,17 +238,20 @@ test("runnerDialRowModel resolves key label from enrolled keys and maps state ki
   assert.equal(dup.viaRecord, "");
 });
 
-// The dial form's relay select offers the records that can be a relay: a record through another
-// record's runner cannot itself be one (the server refuses it), so it is not in the list.
-test("relayChoices offers only the direct dial records", () => {
+// The dial form's relay select offers every record: one through another record's runner can
+// be a relay too (a chain), and its label names the record it goes through.
+test("relayChoices offers every dial record, a relayed one too", () => {
   const choices = page.relayChoices([
     { id: "0000000a", label: "lab-host", state: "connected", viaRecord: "" },
     { id: "0000000b", label: "", state: "waiting", viaRecord: "0000000a" },
     { id: "0000000c", label: "", state: "dialing" },
+    null,
   ]);
-  eq(choices.map((c) => c.value), ["0000000a", "0000000c"]);
+  eq(choices.map((c) => c.value), ["0000000a", "0000000b", "0000000c"]);
   assert.match(choices[0].label, /0000000a/);
   assert.match(choices[0].label, /lab-host/);
+  assert.doesNotMatch(choices[0].label, /itself via/);
+  assert.match(choices[1].label, /itself via 0000000a/);
   eq(page.relayChoices([]), []);
   eq(page.relayChoices(null), []);
 });

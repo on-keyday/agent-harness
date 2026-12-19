@@ -447,7 +447,9 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
   --via` does once, and keeps doing it: the guest stays registered across
   restarts of the relay runner (its new identity is picked up by itself), of
   the guest and of the server, which the one-shot does not survive. The rules:
-  the relay record is a **direct** record (no chain: `via_record_has_via`); the
+  the relay record may itself go through another record, to any depth (a chain:
+  server ← A ← B ← C, each record naming the one before it; a record waits for
+  the record it names, so a chain registers in order); the
   candidates are literal `transport:host:port-*` addresses the relay runner can
   reach, not URLs, host names or fixed ids (`via_record_invalid_candidates`);
   the key is the guest's own, and a runner on another key is refused; while
@@ -456,8 +458,9 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
   `runner dial rm` of the relay record is refused (`via_record_in_use`) while
   records go through it; `runner kick` of its runner and `runner unenroll` of
   its key remove those records too and list them, because the relayed
-  connection ends with the relay's. Setups through one relay runner are done
-  one at a time.
+  connection ends with the relay's — for a chain, every record and runner
+  behind it, however many records away. Setups that share a relay runner
+  anywhere in their chains are done one at a time.
 - **`runner kick`** asks one runner to leave: it ends its tasks and the
   process exits 0, without reconnecting. A record that would bring it back is
   removed first, and so are the records that go through it; the tasks of the

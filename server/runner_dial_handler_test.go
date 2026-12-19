@@ -336,7 +336,8 @@ func TestRunnerDialAddViaRecord(t *testing.T) {
 		want protocol.RunnerDialStatus
 	}{
 		{"no such record", 0xdeadbeef, "ws:192.0.2.6:1-*", protocol.RunnerDialStatus_ViaRecordNotFound},
-		{"the via record has a via itself", via, "ws:192.0.2.6:1-*", protocol.RunnerDialStatus_ViaRecordHasVia},
+		// A relayed record may be a relay itself (a chain): the same candidate rules hold there.
+		{"a host name behind a relayed record", via, "ws:runner.example:1-*", protocol.RunnerDialStatus_ViaRecordInvalidCandidates},
 		{"a host name", relay, "ws:runner.example:1-*", protocol.RunnerDialStatus_ViaRecordInvalidCandidates},
 		{"a URL", relay, "wss://agent.example.com/ws", protocol.RunnerDialStatus_ViaRecordInvalidCandidates},
 		// The id of a relayed candidate is the slot it takes on the relay; a fixed one would
@@ -401,28 +402,69 @@ func TestUnenrollOfTheRelaysKeyRemovesItsDependentsAndListsThem(t *testing.T) {
 	}
 }
 
-// How deep a chain of relay records may go is one number, not a shape the code assumes: the
-// relay mechanism itself walks any number of hops, and the limit is policy
-// (docs/superpowers/specs/2026-12-17-dial-record-via-record-design.md, decision 3).
-func TestTheDepthOfARelayChainIsOneNumber(t *testing.T) {
+// A chain of relay records has no depth limit: the verb accepts a record through a relayed
+// record, and one through that. (Until 2026-12-20 the second add answered via_record_has_via;
+// the status keeps its number on the wire and this server no longer returns it.)
+func TestRunnerDialAddAcceptsARecordThroughARelayedRecord(t *testing.T) {
 	f := newDialVerbFixture(t)
 	op := keyVerbConn(f.h)
 	k, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, k, "")
 	hexk := hex.EncodeToString(k)
-	_, a := dialAdd(t, f, op, hexk, "a", "ws:127.0.0.1:9000-*")
-	_, b := dialAddVia(t, f, op, hexk, "b", a, "ws:192.0.2.5:7541-*")
-	if st, _ := dialAddVia(t, f, op, hexk, "c", b, "ws:192.0.2.6:7541-*"); st != protocol.RunnerDialStatus_ViaRecordHasVia {
-		t.Fatalf("a record through a relayed record at depth limit %d: %v, want via_record_has_via", maxViaDepth, st)
+	_, via := dialAdd(t, f, op, hexk, "a", "ws:127.0.0.1:9000-*")
+	for i, cand := range []string{"ws:192.0.2.5:7541-*", "ws:192.0.2.6:7541-*", "ws:192.0.2.7:7541-*"} {
+		st, id := dialAddVia(t, f, op, hexk, "", via, cand)
+		if st != protocol.RunnerDialStatus_Ok {
+			t.Fatalf("a record through %d relay record(s): %v, want ok", i+1, st)
+		}
+		if rec, _ := f.h.RunnerDials.Get(id); rec.ViaRecord != via {
+			t.Fatalf("stored ViaRecord = %08x, want %08x", rec.ViaRecord, via)
+		}
+		if !f.h.Dials.running(id) {
+			t.Fatalf("the record through %d relay record(s) has no loop", i+1)
+		}
+		via = id
 	}
-	old := maxViaDepth
-	maxViaDepth = 2
-	defer func() { maxViaDepth = old }()
-	st, c := dialAddVia(t, f, op, hexk, "c", b, "ws:192.0.2.6:7541-*")
-	if st != protocol.RunnerDialStatus_Ok {
-		t.Fatalf("with the limit raised to 2: %v, want ok", st)
+}
+
+// In a chain a <- b <- c, rm refuses the middle record as it refuses the first (c names b),
+// and unenrolling a's key removes all three and lists them.
+func TestRemoveAndUnenrollInAChainOfThree(t *testing.T) {
+	f := newDialVerbFixture(t)
+	op := keyVerbConn(f.h)
+	var hexes []string
+	for i := 0; i < 3; i++ {
+		k, _, _ := ed25519.GenerateKey(nil)
+		f.enroll(t, op, k, "")
+		hexes = append(hexes, hex.EncodeToString(k))
 	}
-	if st, _ := dialAddVia(t, f, op, hexk, "d", c, "ws:192.0.2.7:7541-*"); st != protocol.RunnerDialStatus_ViaRecordHasVia {
-		t.Fatalf("a third level with the limit at 2: %v, want via_record_has_via", st)
+	_, a := dialAdd(t, f, op, hexes[0], "a", "ws:127.0.0.1:9000-*")
+	_, b := dialAddVia(t, f, op, hexes[1], "b", a, "ws:192.0.2.5:7541-*")
+	_, c := dialAddVia(t, f, op, hexes[2], "c", b, "ws:192.0.2.6:7541-*")
+	for _, id := range []uint32{a, b} {
+		if st := dialRemove(t, f, op, id); st != protocol.RunnerDialStatus_ViaRecordInUse {
+			t.Fatalf("remove %08x, which a record goes through: %v, want via_record_in_use", id, st)
+		}
+	}
+	for _, id := range []uint32{a, b, c} {
+		if !f.h.Dials.running(id) {
+			t.Fatalf("a refused removal stopped the loop of %08x", id)
+		}
+	}
+	st, body := f.unenroll(t, op, hexes[0][:8], false)
+	if st != protocol.RunnerKeyStatus_Ok || body == nil {
+		t.Fatalf("unenroll: %v", st)
+	}
+	got := map[uint32]bool{}
+	for _, id := range body.RemovedDials {
+		got[id] = true
+	}
+	if len(got) != 3 || !got[a] || !got[b] || !got[c] {
+		t.Fatalf("removed_dials = %v, want %08x, %08x and %08x", body.RemovedDials, a, b, c)
+	}
+	for _, id := range []uint32{a, b, c} {
+		if f.h.Dials.running(id) {
+			t.Fatalf("the loop of %08x still runs", id)
+		}
 	}
 }

@@ -102,13 +102,13 @@ func TestRunnerDialStoreRemoveIfNoDependents(t *testing.T) {
 
 func TestRunnerDialStoreAddCheckedRefusesADuplicateCandidate(t *testing.T) {
 	st, _ := LoadRunnerDialStore("")
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:a:1-*", "udp:a:2-*"}, Key: dialTestKey(1)}, 1); err != nil {
+	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:a:1-*", "udp:a:2-*"}, Key: dialTestKey(1)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"udp:a:2-*"}, Key: dialTestKey(2)}, 1); !errors.Is(err, ErrDuplicateCandidate) {
+	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"udp:a:2-*"}, Key: dialTestKey(2)}); !errors.Is(err, ErrDuplicateCandidate) {
 		t.Fatalf("a candidate another record holds: %v, want ErrDuplicateCandidate", err)
 	}
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"udp:a:3-*"}, Key: dialTestKey(2)}, 1); err != nil {
+	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"udp:a:3-*"}, Key: dialTestKey(2)}); err != nil {
 		t.Fatalf("a candidate no record holds: %v", err)
 	}
 	if n := len(st.List()); n != 2 {
@@ -123,35 +123,47 @@ func TestRunnerDialStoreAddCheckedDuplicateKeysOnTheViaRecord(t *testing.T) {
 	relayA, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
 	relayB, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.2:1-*"}, Key: dialTestKey(1)})
 	cand := []string{"ws:192.0.2.5:7541-*"}
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: cand, Key: dialTestKey(2), ViaRecord: relayA.ID}, 1); err != nil {
+	if _, err := st.AddChecked(RunnerDialRecord{Candidates: cand, Key: dialTestKey(2), ViaRecord: relayA.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: cand, Key: dialTestKey(2), ViaRecord: relayA.ID}, 1); !errors.Is(err, ErrDuplicateCandidate) {
+	if _, err := st.AddChecked(RunnerDialRecord{Candidates: cand, Key: dialTestKey(2), ViaRecord: relayA.ID}); !errors.Is(err, ErrDuplicateCandidate) {
 		t.Fatalf("same text, same via: %v, want ErrDuplicateCandidate", err)
 	}
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: cand, Key: dialTestKey(2), ViaRecord: relayB.ID}, 1); err != nil {
+	if _, err := st.AddChecked(RunnerDialRecord{Candidates: cand, Key: dialTestKey(2), ViaRecord: relayB.ID}); err != nil {
 		t.Fatalf("the same text behind another relay is another candidate: %v", err)
 	}
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: cand, Key: dialTestKey(2)}, 1); err != nil {
+	if _, err := st.AddChecked(RunnerDialRecord{Candidates: cand, Key: dialTestKey(2)}); err != nil {
 		t.Fatalf("the same text dialled directly is another candidate: %v", err)
 	}
 }
 
-func TestRunnerDialStoreAddCheckedRelayAndDepth(t *testing.T) {
-	st, _ := LoadRunnerDialStore("")
-	a, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: 0xdeadbeef}, 1); !errors.Is(err, ErrViaRecordNotFound) {
+// A record's relay has to be a record; it may itself go through another, to any depth, and
+// such a chain is written and read back as it was added.
+func TestRunnerDialStoreAddCheckedAcceptsAChainOfRelays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runner-dials.json")
+	st, _ := LoadRunnerDialStore(path)
+	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: 0xdeadbeef}); !errors.Is(err, ErrViaRecordNotFound) {
 		t.Fatalf("a relay that is not a record: %v, want ErrViaRecordNotFound", err)
 	}
-	b, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: a.ID}, 1)
+	prev, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
+	chain := []uint32{prev.ID}
+	for depth := 1; depth <= 4; depth++ {
+		rec, err := st.AddChecked(RunnerDialRecord{Candidates: []string{fmt.Sprintf("ws:192.0.2.%d:1-*", depth)},
+			Key: dialTestKey(byte(depth + 1)), ViaRecord: prev.ID})
+		if err != nil {
+			t.Fatalf("a record through %d relay record(s): %v", depth, err)
+		}
+		chain = append(chain, rec.ID)
+		prev = rec
+	}
+	re, err := LoadRunnerDialStore(path)
 	if err != nil {
-		t.Fatalf("through a direct record at limit 1: %v", err)
+		t.Fatalf("the chain does not load: %v", err)
 	}
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:192.0.2.6:1-*"}, Key: dialTestKey(3), ViaRecord: b.ID}, 1); !errors.Is(err, ErrViaRecordTooDeep) {
-		t.Fatalf("through a relayed record at limit 1: %v, want ErrViaRecordTooDeep", err)
-	}
-	if _, err := st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:192.0.2.6:1-*"}, Key: dialTestKey(3), ViaRecord: b.ID}, 2); err != nil {
-		t.Fatalf("through a relayed record at limit 2: %v", err)
+	for i := 1; i < len(chain); i++ {
+		if got, _ := re.Get(chain[i]); got.ViaRecord != chain[i-1] {
+			t.Fatalf("record %d of the chain reloaded with via %08x, want %08x", i, got.ViaRecord, chain[i-1])
+		}
 	}
 }
 
@@ -295,7 +307,7 @@ func TestRunnerDialStoreAddCheckedRacingEachRemovalLeavesALoadableFile(t *testin
 			go func() {
 				defer wg.Done()
 				<-start
-				st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: relay.ID}, 1)
+				st.AddChecked(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: relay.ID})
 			}()
 			go func() { defer wg.Done(); <-start; remove(relay.ID) }()
 			close(start)
@@ -306,6 +318,72 @@ func TestRunnerDialStoreAddCheckedRacingEachRemovalLeavesALoadableFile(t *testin
 			for _, r := range st.List() {
 				st.RemoveWithDependents(r.ID)
 			}
+		}
+	}
+}
+
+// In a chain of three (a <- b <- c) the middle record is a relay in use although it is itself
+// relayed, and the last is not: rm takes the chain apart from its far end only.
+func TestRunnerDialStoreRemoveIfNoDependentsInAChainOfThree(t *testing.T) {
+	st, _ := LoadRunnerDialStore("")
+	a, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
+	b, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: a.ID})
+	c, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.6:1-*"}, Key: dialTestKey(3), ViaRecord: b.ID})
+	if _, deps, err := st.RemoveIfNoDependents(b.ID); !errors.Is(err, ErrDialHasDependents) || !reflect.DeepEqual(deps, []uint32{c.ID}) {
+		t.Fatalf("remove the middle record: deps %v err %v, want [%d] ErrDialHasDependents", deps, err, c.ID)
+	}
+	// What is listed is what names the record itself: c goes through b, not through a.
+	if _, deps, err := st.RemoveIfNoDependents(a.ID); !errors.Is(err, ErrDialHasDependents) || !reflect.DeepEqual(deps, []uint32{b.ID}) {
+		t.Fatalf("remove the first record: deps %v err %v, want [%d] ErrDialHasDependents", deps, err, b.ID)
+	}
+	if len(st.List()) != 3 {
+		t.Fatalf("a refused removal changed the store: %+v", st.List())
+	}
+	for _, id := range []uint32{c.ID, b.ID, a.ID} {
+		if _, _, err := st.RemoveIfNoDependents(id); err != nil {
+			t.Fatalf("remove %08x from the far end inward: %v", id, err)
+		}
+	}
+}
+
+// Unenrolling a key takes every record behind its records, however many records away: from
+// the first of a chain of four all four go, from the second the first stays, and a record
+// beside the chain stays either way. The file still loads (no record left without its relay).
+func TestRunnerDialStoreRemoveByKeyCascadesDownAChain(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		key     byte
+		removed int
+	}{{"the first record's key", 1, 4}, {"the second record's key", 2, 3}, {"the last record's key", 4, 1}} {
+		path := filepath.Join(t.TempDir(), "runner-dials.json")
+		st, _ := LoadRunnerDialStore(path)
+		var chain []RunnerDialRecord
+		via := uint32(0)
+		for i := 1; i <= 4; i++ {
+			r, err := st.Add(RunnerDialRecord{Candidates: []string{fmt.Sprintf("ws:192.0.2.%d:1-*", i)}, Key: dialTestKey(byte(i)), ViaRecord: via})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chain, via = append(chain, r), r.ID
+		}
+		beside, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.9:1-*"}, Key: dialTestKey(9)})
+		got := map[uint32]bool{}
+		for _, r := range st.RemoveByKey(dialTestKey(c.key)) {
+			got[r.ID] = true
+		}
+		want := map[uint32]bool{}
+		for _, r := range chain[4-c.removed:] {
+			want[r.ID] = true
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: removed %v, want %v", c.name, got, want)
+		}
+		re, err := LoadRunnerDialStore(path)
+		if err != nil {
+			t.Fatalf("%s: the file no longer loads: %v", c.name, err)
+		}
+		if _, ok := re.Get(beside.ID); !ok || len(re.List()) != 5-c.removed {
+			t.Errorf("%s: left %+v", c.name, re.List())
 		}
 	}
 }

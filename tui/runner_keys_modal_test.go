@@ -118,8 +118,8 @@ func TestRunnerKickAsksForceOnlyAfterInUse(t *testing.T) {
 }
 
 // The dial form chooses the relay from the records that exist, as the dial-once form chooses a
-// route from the runners: nothing to type, and only a direct record is offered (a relayed
-// record cannot be a relay, which the server would refuse).
+// route from the runners: nothing to type. Every record is offered, a relayed one too (a
+// chain), and that choice says which record it goes through itself.
 func TestRunnerKeysModalDialFormChoosesTheRelayRecord(t *testing.T) {
 	m := NewRunnerKeysModal()
 	m.SetSize(120, 30)
@@ -141,12 +141,15 @@ func TestRunnerKeysModalDialFormChoosesTheRelayRecord(t *testing.T) {
 	}
 	m.row = 3 // the relay row
 	var seen []string
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		m.UpdateForm(tea.KeyMsg{Type: tea.KeyRight})
 		seen = append(seen, m.formRequest().viaRecord)
+		if v := m.View(); i == 1 && !strings.Contains(v, "through the runner of 0000000b, itself via 0000000a") {
+			t.Fatalf("the relayed record's choice does not say what it goes through:\n%s", v)
+		}
 	}
-	if strings.Join(seen, ",") != "0000000a,0000000c," {
-		t.Fatalf("right cycles %v, want the two direct records then back to direct (the relayed 0000000b is never offered)", seen)
+	if strings.Join(seen, ",") != "0000000a,0000000b,0000000c," {
+		t.Fatalf("right cycles %v, want all three records (the relayed 0000000b too) then back to direct", seen)
 	}
 	m.UpdateForm(tea.KeyMsg{Type: tea.KeyRight})
 	if v := m.View(); !strings.Contains(v, "lab-host") {

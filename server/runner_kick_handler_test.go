@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/hex"
 	"sync"
 	"testing"
 	"time"
@@ -312,6 +313,37 @@ func TestKickingARelayRunnerCountsTheTasksOfTheRunnersBehindIt(t *testing.T) {
 	_, body = f.kick(t, keyVerbConn(f.h), runnerIDOf("relay-runner").Hex(), true)
 	if got := removedSet(body); len(got) != 2 || !got[relay.ID] || !got[guest.ID] {
 		t.Fatalf("with force removed_dials = %v, want both records", body.RemovedDials)
+	}
+}
+
+// A runner two relays away ends with the first relay's connection as well: its task is the
+// kick's too, and its record goes along (it reaches its runner through the guest's record).
+func TestKickingTheFirstRelayOfAChainCountsAndRemovesWhatIsTwoRelaysAway(t *testing.T) {
+	f := newKickFixture(t)
+	relay, guest := f.relayAndGuest(t)
+	ge, _ := f.n.reg.GetLiveByIdentity(runnerIDOf("guest-runner"))
+	slot := objproto.NewConnectionID(ge.ID.Transport, ge.ID.Addr, 56)
+	const task = "ffeeddccbbaa99887766554433221100"
+	if _, err := f.n.reg.Add(&RunnerEntry{ID: slot, Identity: runnerIDOf("deep-runner"), Hostname: "h-deep", Key: f.key,
+		Conn: &fakeConn{id: slot}, ActiveTasks: map[string]struct{}{task: {}}, MaxTasks: 4, Via: ge,
+		ViaDialAddr: pcid(t, "ws:192.0.2.6:7541-9")}); err != nil {
+		t.Fatal(err)
+	}
+	deep, err := f.store.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.6:7541-*"}, Key: f.key, ViaRecord: guest.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.n.m.Add(deep)
+	eventually(t, "the record two relays away adopts its runner", func() bool {
+		return dialRow(f.n.m, deep.ID).DialState == protocol.RunnerDialState_Connected
+	})
+	st, body := f.kick(t, keyVerbConn(f.h), runnerIDOf("relay-runner").Hex(), false)
+	if st != protocol.RunnerKickStatus_InUse || body == nil || len(body.Tasks) != 1 || hex.EncodeToString(body.Tasks[0].Id[:]) != task {
+		t.Fatalf("without force: %v %+v, want in_use naming the task two relays away", st, body)
+	}
+	_, body = f.kick(t, keyVerbConn(f.h), runnerIDOf("relay-runner").Hex(), true)
+	if got := removedSet(body); len(got) != 3 || !got[relay.ID] || !got[guest.ID] || !got[deep.ID] {
+		t.Fatalf("with force removed_dials = %v, want all three records", body.RemovedDials)
 	}
 }
 

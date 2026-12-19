@@ -481,12 +481,46 @@ moved it.
     gains `via_record_not_found`, `via_record_has_via`,
     `via_record_invalid_candidates`, `via_record_in_use`. A client–server
     format only; runners are not touched.
-  - **Depth:** one level (`maxViaDepth`, this spec's policy: the relay record is
-    direct). The relay mechanism itself walks any number of hops; widening the
-    limit is the one number plus a lock per hop, tests and a live check at that
-    depth.
+  - **Depth:** (reversed by A13: no limit.) one level (`maxViaDepth`, this
+    spec's policy: the relay record is direct). The relay mechanism itself walks
+    any number of hops; widening the limit is the one number plus a lock per
+    hop, tests and a live check at that depth.
 
   Design and plan: `2026-12-17-dial-record-via-record-design.md`.
+
+- **A13 — A11's depth limit removed: the relay record may itself be relayed
+  (issue `via-record-depth`, decided 2026-12-20).** A11 let a record name only a
+  direct record, as policy, because nothing needed more and no third machine
+  was there to try it on. Built: `runner dial add --via-record` accepts any
+  record, so server ← A ← B ← C is three records each naming the one before
+  it. `maxViaDepth` and the store's depth check are gone; `via_record_has_via`
+  keeps its number in `RunnerDialStatus` (removing it would renumber the two
+  values after it) and this server no longer answers it. What changes with
+  depth:
+  - **Order.** A record waits for the record it names, not for the first of the
+    chain, so a chain registers one record after the other.
+  - **Locks.** A relayed dial holds the lock of every runner its setup asks for
+    a slot — the relay and each runner above it — taken in the order of the
+    runners' ids, so two dials whose chains overlap cannot each wait for the
+    other. A11's lock covered the named relay only. Since the EstablishRelay
+    waiter became per (connection, slot) (`ae5b604a`, 2026-12-18), what these
+    locks still keep apart is two setups that drew the same 16-bit slot; a
+    one-shot `server dial-runner --via` does not take them.
+  - **D14, runner update:** the tasks of a runner relayed through the kicked (or
+    updated) one count at any distance, not only directly behind it.
+  - **A12's forms:** the relay select offers every record, and a relayed one
+    says which record it goes through.
+  - Unchanged and already written for any depth: `rm` refuses a record another
+    names, unenroll and kick remove everything behind what they remove, a
+    loop cannot be made (a record's relay must exist when it is added and is
+    never changed) and a file holding one fails to load.
+  - Known limit, wider with depth: a runner's `Via` is the relay's entry as it
+    was when the runner registered. On WebSocket a relay's reconnect ends every
+    connection behind it, so the chain registers again from the top; on UDP a
+    runner can outlive its relay's re-registration, and a dial through it then
+    sends its request for the upper hop on the relay's old entry
+    (`walkAndDispatchUpstreamHops` follows `Via`). Read in the code, not tried
+    on a UDP link.
 
 - **A12 — D19 reversed: the dial-record and kick verbs have screens (operator's
   rule, 2026-11-27; recorded 2026-12-18 on the operator's instruction).** D19
@@ -508,7 +542,8 @@ moved it.
   `cli/verb/modal_surface_test.go`. This spec was not amended then, so D19 and
   §5's "TUI / WebUI buttons, keys | omitted (D19)" kept reading as in force
   for three weeks; both are now marked reversed. A11's `--via-record` is chosen
-  from a select of the direct records in those same forms, not typed.
+  from a select of the direct records in those same forms, not typed (of every
+  record since A13).
 
 Verified on a dummy harness (2026-11-04), against this branch's binaries:
 - refusal without a key, exit 1;

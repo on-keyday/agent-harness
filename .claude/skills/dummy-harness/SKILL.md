@@ -139,6 +139,38 @@ Restarting target's server means killing its pid and relaunching
 `--data-dir` — the data dir holds the enrolled runner key — so the runner and
 the client reconnect to what they think is the same server.
 
+## Listen-mode runners beside an instance (dial records, relay chains)
+
+The instance's own runner dials the server. A check of `runner dial add`,
+`--via-record` or `runner kick` needs runners that LISTEN, which `up` does not
+start. After the `eval`, per runner (run 2026-12-20 for a chain of three):
+
+```bash
+port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+pub=$("$BIN/agent-runner" --print-pubkey --runner-key-file "$TMP/hop1-key")   # creates the key
+"$BIN/harness-cli" --server-cid "$CID" runner enroll --label hop1 "$pub"
+setsid nohup "$BIN/agent-runner" --listen "127.0.0.1:$port" \
+  --server-pubkey-file "$TMP/data/server-key.pub" --runner-key-file "$TMP/hop1-key" \
+  --hostname hop1 --roots "$REPO" --no-worktree --max-tasks 4 >"$TMP/hop1.log" 2>&1 </dev/null &
+"$BIN/harness-cli" --server-cid "$CID" runner dial add "ws:127.0.0.1:$port-*" --key "${pub:0:16}" --label hop1
+```
+
+- A relay chain is the same with `--via-record <id of the record before it>`
+  on each later `runner dial add`; `ls` then shows `relay=<the runner before
+  it>` on each relayed runner and all of them at the first runner's address.
+  On loopback the server could reach every runner itself, so what shows that a
+  dial went through the chain is that `relay=` and the relays' own logs
+  (`relay: eager SetProxy installed … slot_id=N`, one line per runner above
+  the target).
+- `--hostname` is what tells the rows apart in `ls`, and `session new --host
+  hop3` places a task on one.
+- A runner started this way has no `bash` profile. Copy the instance runner's:
+  the value after `--agent-profiles` in `tr '\0' '\n' </proc/$RUNNER_PID/cmdline`.
+- `down` stops only the instance's own two processes. Stop these runners
+  yourself first, by pid: `pgrep -f "[a]gent-runner --listen 127.0.0.1:.*$TMP"`
+  (the key-file path scopes it to this instance; the pid `$!` gave may be
+  `setsid`'s, not the runner's).
+
 ## Driving `harness-tui` specifically
 
 General TUI technique is in `session-debugging` — in particular, read the
