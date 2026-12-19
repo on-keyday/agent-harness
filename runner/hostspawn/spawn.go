@@ -7,6 +7,7 @@ package hostspawn
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 )
 
@@ -21,11 +22,18 @@ type Spawn func(argv []string, logPath, unit string) (wait func() (int, error), 
 // leaves what the command detaches running after it exits (the default kills
 // the unit's whole cgroup: build_and_restart_all.py --stop-first and
 // restart.py's detached restart would die with it), and --setenv=PATH gives
-// it the caller's PATH, not the user manager's.
+// it the caller's PATH, not the user manager's. --same-dir starts it in the
+// caller's directory, as Session's child is, not the home directory; and the
+// log path is made absolute, because systemd refuses a relative append: path
+// and systemd-run then exits 1 having started nothing (a server whose
+// --data-dir was relative ran no operation of its own).
 func SystemdRunArgv(argv []string, logPath, unit string) []string {
 	out := []string{"systemd-run", "--user", "--collect", "--quiet", "--wait", "--unit=" + unit,
-		"--property=KillMode=process", "--setenv=PATH"}
+		"--property=KillMode=process", "--setenv=PATH", "--same-dir"}
 	if logPath != "" {
+		if abs, err := filepath.Abs(logPath); err == nil {
+			logPath = abs
+		}
 		out = append(out, "--property=StandardOutput=append:"+logPath, "--property=StandardError=append:"+logPath)
 	}
 	return append(append(out, "--"), argv...)

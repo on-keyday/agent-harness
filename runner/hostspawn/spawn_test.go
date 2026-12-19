@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,7 +47,7 @@ func TestSystemdRunArgv(t *testing.T) {
 	// --stop-first, restart.py's detached restart) outlives its exit; PATH is
 	// the runner's, not the user manager's (review findings, 2026-12-19).
 	want := []string{"systemd-run", "--user", "--collect", "--quiet", "--wait",
-		"--unit=harness-runner-update-lab-s2-7", "--property=KillMode=process", "--setenv=PATH",
+		"--unit=harness-runner-update-lab-s2-7", "--property=KillMode=process", "--setenv=PATH", "--same-dir",
 		"--property=StandardOutput=append:/s/lab-s2.log",
 		"--property=StandardError=append:/s/lab-s2.log",
 		"--", "/bin/x", "a b"}
@@ -58,5 +59,22 @@ func TestSystemdRunArgv(t *testing.T) {
 func TestUnitPart(t *testing.T) {
 	if got := UnitPart("a b/c-d_e"); got != "a_b_c-d_e" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// systemd refuses a relative StandardOutput=append: path ("Path ... is not
+// absolute") and systemd-run exits 1 without starting anything: a server
+// started with a relative --data-dir ran no server operation. The unit also
+// starts in the caller's directory, as Session's child does.
+func TestSystemdRunArgvIsRelativeToTheCaller(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	got := strings.Join(SystemdRunArgv([]string{"/bin/true"}, "data/maintenance/update.log", "u"), " ")
+	want := "append:" + filepath.Join(dir, "data/maintenance/update.log")
+	if !strings.Contains(got, "StandardOutput="+want) || !strings.Contains(got, "StandardError="+want) {
+		t.Errorf("log path not made absolute (want %s): %s", want, got)
+	}
+	if !strings.Contains(got, " --same-dir ") {
+		t.Errorf("no --same-dir: %s", got)
 	}
 }
