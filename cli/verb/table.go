@@ -3853,7 +3853,7 @@ var Verbs = []VerbSpec{
 		Notes: []string{
 			"list the agent sessions recorded for a task's working directory (transcript_read): agent, id, times, size",
 			"with a session id, list the files that session is made of",
-			"a shared session (a --no-worktree task's repo) is listed only with exec_run on the task as well",
+			"a row marked shared was recorded in the repo itself (a --no-worktree task's directory), where other no-worktree tasks' sessions land too",
 		},
 		Action: "TranscriptLsAction",
 		Args: []Arg{

@@ -56,6 +56,7 @@ logs readable remotely, without logging in to the runner host (operator,
 A principal receiving a conversation it was not granted: one without
 `transcript_read` on the task, or, for a session recorded in a shared
 directory, one that could not already read it through a command (B-D2).
+**The shared-directory clause is withdrawn by the 2026-12-20 amendment.**
 
 ## Facts
 
@@ -172,7 +173,7 @@ Measured for the plan (Task 0), 2026-11-14, host1:
 | # | Decision | Decided by |
 |---|---|---|
 | B-D1 | **Scope of a fetch: the task's working directory, for every agent.** `transcript ls <task>` lists every session that any agent the runner knows (its profiles) stored with a recorded working directory (B-F1's column) equal to the task's. That directory is the worktree, or the repo for a `--no-worktree` task. This covers every agent, not just the task's latest profile: a task's profile is set again on each open, so a task resumed under another agent still lists its earlier agent's sessions, and an agent started inside a shell task's worktree is listed too. Each row gives the agent, its session id, the times the session was created and last written, and its size. The times are what A3's `logs` uses to pick a run's session: the session created after that run's start. Runs from before B are included: their files carry the same directory. **Reverses GD G18**, which bound transcripts to runs by a session id recorded at run start and returned only bound ones. G18 protected against returning another task's conversation, and B-D2 protects against that by directory and gate instead. A row is not labelled with a run: the times can be read against the task's run times | operator (no strict per-run exclusion; whatever a shell on the task could read anyway), this spec (the directory match, the row fields) |
-| B-D2 | **Gate, decided per session by the directory it was recorded in.** The runner sorts each session into one of two kinds. A session recorded in the task's worktree path, `<repo>/.harness-worktrees/<task-id>`, is the task's own. That path is unique to the task and computable whether or not the worktree still exists, so the server needs no persisted classification (the server's `WorktreeDir` is not in the WAL and is cleared on resume). A session recorded in the repo itself is shared: that is how a `--no-worktree` task's sessions are recorded, and other tasks' and the operator's land there too. A session of the task's own kind needs **`transcript_read`** on the task, within its scope (B-D10). **A shared one needs `exec_run` as well.** The server drops shared rows for a caller without both, and refuses `get` for them, because only a principal that can already read them through a command (B-F6) may receive them. A session someone else started inside the task's worktree, such as a parent's `exec` or a human in that directory, counts as the task's: it was run in the task's directory. This is accepted | operator (keep only "a view-only principal gets nothing it cannot see"), this spec (per-session classification, sessions others started in the worktree) |
+| B-D2 | **Gate, decided per session by the directory it was recorded in.** The runner sorts each session into one of two kinds. A session recorded in the task's worktree path, `<repo>/.harness-worktrees/<task-id>`, is the task's own. That path is unique to the task and computable whether or not the worktree still exists, so the server needs no persisted classification (the server's `WorktreeDir` is not in the WAL and is cleared on resume). A session recorded in the repo itself is shared: that is how a `--no-worktree` task's sessions are recorded, and other tasks' and the operator's land there too. A session of the task's own kind needs **`transcript_read`** on the task, within its scope (B-D10). **A shared one needs `exec_run` as well** (withdrawn by the 2026-12-20 amendment: `transcript_read` alone). The server drops shared rows for a caller without both, and refuses `get` for them, because only a principal that can already read them through a command (B-F6) may receive them. A session someone else started inside the task's worktree, such as a parent's `exec` or a human in that directory, counts as the task's: it was run in the task's directory. This is accepted | operator (keep only "a view-only principal gets nothing it cannot see"), this spec (per-session classification, sessions others started in the worktree) |
 | B-D3 | **The match is checked inside the file, not only by the name.** A name or path match only finds candidates. A session is listed when the directory it records (B-F1) equals the task's. This closes B-F2's truncation case and codex's by-date layout | this spec |
 | B-D4 | **opencode is fetched by `opencode export <session-id>`, run by the runner**, because its store holds every session in one database (B-F1) and returning that file would break the anti-goal (operator, 2026-11-14). Listing runs `opencode session list --format json` (B-F9), so the runner needs no SQLite reader for it. agy's per-conversation `.db` is returned as the file it is; the client opens it with SQLite | operator (export for opencode), this spec (agy as a file) |
 | B-D5 | **The agent's state directory is resolved in the agent's environment**, as GD's pillar B note says: `$CLAUDE_CONFIG_DIR` for claude, and for each agent the variable or flag it reads (pi's `--session-dir`, for one). The plan names each agent's from its documentation, never from where the runner's own home would put it. A sandboxed profile resolves to the host store B-F4 describes. A run under token auth leaves nothing, so its list is empty: which runs used token auth is set per run through the task's args, and the runner does not track it | GD, this spec |
@@ -645,3 +646,44 @@ helper (previous amendment) now reads each store as a conversation, and
   the classic WebUI (`main.js`), because the decision names next/. n/a: 11–16,
   18–20, 22, 23 and 28, since no task field changed, and 15, since the verb
   and its bit are unchanged.
+
+## Amendment (2026-12-20): a no-worktree task's sessions need `transcript_read` alone
+
+**DECIDED (operator, 2026-12-20).** Withdraws B-D2's "a shared one needs
+`exec_run` as well", the Anti-goal's shared-directory clause, the as-built
+bullets "Shared sessions without `exec_run`" and "The shared-row filter runs
+on the runner", and Amendment 2's "under the shared-row rule (B-D2)
+unchanged".
+
+- **Why.** `transcript_read` is already the power to read an agent's
+  conversation, so "another principal's conversation" is not what the
+  `exec_run` requirement added. A no-worktree task's directory (B-D1) is the
+  repo itself, and B-D2 already counts a session someone else started inside
+  a task's directory as the task's. `exec_run` is the power to run commands:
+  requiring it made a grant to read carry command execution. B-F6 says why a
+  holder of `exec_run` could read these sessions anyway; it is no reason to
+  refuse a holder of `transcript_read`. A scope-only variant (shared sessions
+  to a `transcript_read` whose scope is every task) was rejected for the same
+  reason: it trades one over-grant for another.
+- **What it gives.** `transcript_read` on a no-worktree task lists and reads
+  every session recorded in the repo itself: other no-worktree tasks' in the
+  same repo too, since they ran in the same directory, and any session a
+  person started there by hand (outside the harness the operator starts agents
+  only in emergencies). Such rows stay marked `shared`, which now says only
+  where they were recorded.
+- **Wire.** `RunnerTranscriptRequest.include_shared` becomes
+  `reserved_include_shared`, at the same bit, so `mode_present` and
+  `no_worktree` keep their positions. A current server sends 0. A runner from
+  before this reads 0 as "hide them", so a no-worktree task's sessions stay
+  hidden until that runner is restarted; nothing else changes across the skew.
+  **Runner restart needed** for the change to take effect.
+- **Unchanged: a no-worktree task is read from one host only** (Amendment 2,
+  option A). Its reason no longer goes through B-F6: another host's checkout
+  at the same path holds that host's sessions, which are not this task's.
+- **Tests.** `TestTranscriptSharedListedAndRead` and
+  `TestTranscriptSharedFollowsRequestMode` (`runner/`) list and read a
+  repo-recorded session with no flag. `TestTranscriptIncludeSharedNeedsExecRun`
+  and `TestConditionedExecRunIncludesNoSharedTranscripts` (`server/`) are
+  removed with the behaviour they pinned. `scripts/verify_authz` records
+  `transcript-shared/transcript-read-alone` as a decided difference: `hidden`
+  on its baseline, `listed` now.

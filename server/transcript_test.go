@@ -120,25 +120,6 @@ func TestTranscriptOutOfScopeIsNoSuchTask(t *testing.T) {
 	}
 }
 
-// include_shared tells the runner the caller may also read sessions recorded
-// in a shared directory: it needs exec_run within scope as well (B-D2).
-func TestTranscriptIncludeSharedNeedsExecRun(t *testing.T) {
-	f := newTranscriptServerFixture(t, true)
-	global := authority.Scope{Base: protocol.ScopeBase_Global}
-	without := f.agentCaller(t, protocol.Capability_TranscriptRead, global)
-	with := f.agentCaller(t, protocol.Capability_TranscriptRead|protocol.Capability_ExecRun, global)
-	if st := transcriptStatus(t, f.list(t, without)); st != protocol.TranscriptStatus_Ok {
-		t.Fatalf("status %v", st)
-	}
-	if st := transcriptStatus(t, f.list(t, with)); st != protocol.TranscriptStatus_Ok {
-		t.Fatalf("status %v", st)
-	}
-	sent := f.sentTranscriptRequests(t)
-	if len(sent) != 2 || sent[0].IncludeShared() || !sent[1].IncludeShared() {
-		t.Fatalf("include_shared sent: %+v, want false then true", sent)
-	}
-}
-
 func TestTranscriptRunnerOfflineWhenUnassigned(t *testing.T) {
 	f := newTranscriptServerFixture(t, true)
 	other := f.h.Tasks.Create("/r", "q", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
@@ -173,22 +154,22 @@ func TestRunnerEntryRecordsTranscriptsFromHello(t *testing.T) {
 // Every field the server relays reaches the runner.
 func TestRunnerTranscriptRequestCopiesEveryField(t *testing.T) {
 	tid := protocol.TaskID{Id: [16]byte{1, 2, 3}}
-	r := runnerTranscriptRequest(tid, protocol.TranscriptOp_Get, []byte("sess"), []byte("file"), transcriptParams{}, "/repo", true, 77, nil)
+	r := runnerTranscriptRequest(tid, protocol.TranscriptOp_Get, []byte("sess"), []byte("file"), transcriptParams{}, "/repo", 77, nil)
 	if r.TaskId != tid || r.Op != protocol.TranscriptOp_Get || string(r.Session) != "sess" || string(r.File) != "file" ||
-		string(r.RepoPath) != "/repo" || !r.IncludeShared() || r.StreamId != 77 || r.Messages() != nil || r.Timing() != nil {
+		string(r.RepoPath) != "/repo" || r.StreamId != 77 || r.Messages() != nil || r.Timing() != nil {
 		t.Fatalf("relayed %+v", r)
 	}
 	var p protocol.TranscriptMessagesParams
 	p.Last = 7
 	p.Roles.SetAssistant(true)
 	p.Roles.SetToolUse(true)
-	m := runnerTranscriptRequest(tid, protocol.TranscriptOp_Messages, nil, nil, transcriptParams{messages: &p}, "/repo", false, 78, nil)
+	m := runnerTranscriptRequest(tid, protocol.TranscriptOp_Messages, nil, nil, transcriptParams{messages: &p}, "/repo", 78, nil)
 	if got := m.Messages(); m.Op != protocol.TranscriptOp_Messages || got == nil || got.Last != 7 ||
 		!got.Roles.Assistant() || !got.Roles.ToolUse() || got.Roles.User() || got.Roles.Thinking() {
 		t.Fatalf("messages relayed %+v", m)
 	}
 	tp := protocol.TranscriptTimingParams{Top: 13}
-	tm := runnerTranscriptRequest(tid, protocol.TranscriptOp_Timing, []byte("s"), nil, transcriptParams{timing: &tp}, "/repo", false, 79, nil)
+	tm := runnerTranscriptRequest(tid, protocol.TranscriptOp_Timing, []byte("s"), nil, transcriptParams{timing: &tp}, "/repo", 79, nil)
 	if got := tm.Timing(); tm.Op != protocol.TranscriptOp_Timing || got == nil || got.Top != 13 || tm.Messages() != nil || string(tm.Session) != "s" {
 		t.Fatalf("timing relayed %+v", tm)
 	}

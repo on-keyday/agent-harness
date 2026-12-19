@@ -218,20 +218,14 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 		return transcriptFail(op, protocol.TranscriptStatus_NoSuchFile, "file name too long"), nil
 	}
 
-	// The task's directory, and whether it is shared (B-D2): a worktree is the
-	// task's alone; a --no-worktree task ran in the repo itself.
+	// The task's directory: its worktree, or for a --no-worktree task the repo
+	// itself, where other sessions run in the repo are recorded too. Either is
+	// read under transcript_read on the task alone (2026-12-20 amendment);
+	// shared only marks the rows of the repo itself.
 	dir := filepath.Join(repo, ".harness-worktrees", hex.EncodeToString(req.TaskId.Id[:]))
 	shared := false
 	if s.modeFor(repo, req.ModePresent(), req.NoWorktree(), false).noWorktree {
 		dir, shared = repo, true
-	}
-	if shared && !req.IncludeShared() {
-		if op == protocol.TranscriptOp_Sessions {
-			res := transcriptFail(op, protocol.TranscriptStatus_Ok,
-				"this task ran in the shared repo directory, so its sessions are listed only to a caller holding exec_run on it")
-			return res, nil
-		}
-		return transcriptFail(op, protocol.TranscriptStatus_NoSuchSession, "a shared session needs exec_run"), nil
 	}
 
 	stores := s.Profiles.TranscriptStores()

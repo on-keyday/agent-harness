@@ -343,8 +343,8 @@ bin/harness-cli record on|off <task-id>
 # helper needs a matching update, and a rebuilt helper is used from the next
 # request on with no runner restart. Gate: transcript_read. exec_view is not enough, since
 # a transcript holds what never reached a screen. A row marked `shared` was
-# recorded in the repo itself (a --no-worktree task, where other tasks' and
-# the operator's sessions also land) and needs exec_run on the task as well.
+# recorded in the repo itself: a --no-worktree task's directory, where other
+# no-worktree tasks' sessions in that repo land too, so its list holds them.
 bin/harness-cli transcript get <task-id>             # the newest session's last entry, as text
 bin/harness-cli transcript get --last 10 <task-id>   # its last 10 entries (every role but thinking)
 bin/harness-cli transcript get --last 5 --roles assistant,thinking <task-id> <session>

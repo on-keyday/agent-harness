@@ -23,6 +23,9 @@ BASELINE = "79886136"
 DECIDED = {
     "f6/notify-after-revocation": ("D20", "fired", "dropped"),
     "f6/board-after-narrowing": ("D20", "fired", "dropped"),
+    # Pillar B's B-D2, amended 2026-12-20: a no-worktree task's sessions need
+    # transcript_read alone, no longer exec_run as well.
+    "transcript-shared/transcript-read-alone": ("B-D2", "hidden", "listed"),
 }
 
 

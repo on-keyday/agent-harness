@@ -78,14 +78,13 @@ func (f *transcriptFixture) codexSession(t *testing.T, dir, id string) {
 	writeFile(t, p, `{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":"`+id+`","cwd":"`+dir+`"}}`+"\n")
 }
 
-func (f *transcriptFixture) req(op protocol.TranscriptOp, session, file string, includeShared bool) *protocol.RunnerTranscriptRequest {
+func (f *transcriptFixture) req(op protocol.TranscriptOp, session, file string) *protocol.RunnerTranscriptRequest {
 	r := &protocol.RunnerTranscriptRequest{Op: op}
 	b, _ := hex.DecodeString(f.task)
 	copy(r.TaskId.Id[:], b)
 	r.SetRepoPath([]byte(f.repo))
 	r.SetSession([]byte(session))
 	r.SetFile([]byte(file))
-	r.SetIncludeShared(includeShared)
 	return r
 }
 
@@ -122,7 +121,7 @@ func TestTranscriptSessionsAcrossAgents(t *testing.T) {
 	f.claudeSession(t, f.worktree(), "s1", "")
 	f.codexSession(t, f.worktree(), "c1")
 	f.claudeSession(t, "/elsewhere", "s9", "")
-	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", "", false))
+	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", ""))
 	if res.Status != protocol.TranscriptStatus_Ok {
 		t.Fatalf("status %v %q", res.Status, res.Message)
 	}
@@ -138,31 +137,30 @@ func TestTranscriptForeignSessionIsNoSuchSession(t *testing.T) {
 	f.claudeSession(t, f.worktree(), "s1", "")
 	f.claudeSession(t, filepath.Join(f.repo, ".harness-worktrees", strings.Repeat("cd", 16)), "theirs", "")
 	for _, op := range []protocol.TranscriptOp{protocol.TranscriptOp_Files, protocol.TranscriptOp_Get} {
-		res, rest := f.answer(t, f.req(op, "theirs", "", false))
+		res, rest := f.answer(t, f.req(op, "theirs", ""))
 		if res.Status != protocol.TranscriptStatus_NoSuchSession || len(rest) != 0 {
 			t.Fatalf("op %v: status %v, %d bytes; want no_such_session and nothing", op, res.Status, len(rest))
 		}
 	}
 }
 
-// A --no-worktree task's directory is the repo, shared with others: its
-// sessions are listed only to a caller the server says may read them
-// (include_shared), and marked shared (B-D2).
-func TestTranscriptSharedHiddenWithoutIncludeShared(t *testing.T) {
+// A --no-worktree task's directory is the repo itself: its sessions are
+// listed and read like a worktree task's, and only marked shared (2026-12-20
+// amendment to B-D2; before it, they needed exec_run as well).
+func TestTranscriptSharedListedAndRead(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.s.NoWorktree = true
 	f.claudeSession(t, f.repo, "s1", "")
-	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", "", false))
-	if res.Status != protocol.TranscriptStatus_Ok || len(sessionIDs(res)) != 0 || len(res.Message) == 0 {
-		t.Fatalf("without include_shared: status %v rows %v msg %q; want ok, none, and a message saying why", res.Status, sessionIDs(res), res.Message)
-	}
-	if res, _ := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "s1.jsonl", false)); res.Status != protocol.TranscriptStatus_NoSuchSession {
-		t.Fatalf("get without include_shared: %v", res.Status)
-	}
-	res, _ = f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", "", true))
+	f.claudeSession(t, f.worktree(), "wt", "")
+	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", ""))
 	rows := res.Sessions()
-	if rows == nil || len(rows.Sessions) != 1 || !rows.Sessions[0].Shared() {
-		t.Fatalf("with include_shared: %+v, want s1 marked shared", rows)
+	if res.Status != protocol.TranscriptStatus_Ok || rows == nil || len(rows.Sessions) != 1 ||
+		string(rows.Sessions[0].Id) != "s1" || !rows.Sessions[0].Shared() || len(res.Message) != 0 {
+		t.Fatalf("list: status %v rows %+v msg %q; want ok, s1 alone, marked shared, no note", res.Status, rows, res.Message)
+	}
+	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "s1.jsonl"))
+	if res.Status != protocol.TranscriptStatus_Ok || !strings.Contains(string(rest), `"cwd":"`+f.repo+`"`) {
+		t.Fatalf("get: status %v %q, body %q; want the stored file", res.Status, res.Message, rest)
 	}
 }
 
@@ -171,12 +169,12 @@ func TestTranscriptWholeSessionIsTar(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.claudeSession(t, f.worktree(), "s1", "{}\n")
 	writeFile(t, filepath.Join(f.claude, "projects", claudedir.ProjectDirName(f.worktree()), "s1", "subagents", "a.jsonl"), "sub")
-	files, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, "s1", "", false))
+	files, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, "s1", ""))
 	var listed []string
 	for _, fl := range files.Files().Files {
 		listed = append(listed, string(fl.Name))
 	}
-	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "", false))
+	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", ""))
 	if res.Status != protocol.TranscriptStatus_Ok {
 		t.Fatalf("status %v %q", res.Status, res.Message)
 	}
@@ -205,14 +203,14 @@ func TestTranscriptWholeSessionIsTar(t *testing.T) {
 func TestTranscriptOneFile(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.claudeSession(t, f.worktree(), "s1", "LINE2\n")
-	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "s1.jsonl", false))
+	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "s1.jsonl"))
 	if res.Status != protocol.TranscriptStatus_Ok || !strings.Contains(string(rest), "LINE2") {
 		t.Fatalf("status %v rest %q", res.Status, rest)
 	}
 	if g := res.Get(); g == nil || g.Size != uint64(len(rest)) {
 		t.Fatalf("get header %+v, %d bytes followed", g, len(rest))
 	}
-	if res, _ := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "../x", false)); res.Status != protocol.TranscriptStatus_NoSuchFile {
+	if res, _ := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "../x")); res.Status != protocol.TranscriptStatus_NoSuchFile {
 		t.Fatalf("an unlisted name: %v", res.Status)
 	}
 }
@@ -221,7 +219,7 @@ func TestTranscriptOneFile(t *testing.T) {
 // git queries re-validate it.
 func TestTranscriptRepoOutsideRootsRefused(t *testing.T) {
 	f := newTranscriptFixture(t)
-	r := f.req(protocol.TranscriptOp_Sessions, "", "", false)
+	r := f.req(protocol.TranscriptOp_Sessions, "", "")
 	r.SetRepoPath([]byte("/not/a/root"))
 	if res, _ := f.answer(t, r); res.Status != protocol.TranscriptStatus_StoreError {
 		t.Fatalf("status %v", res.Status)
@@ -234,11 +232,11 @@ func TestTranscriptBounds(t *testing.T) {
 	f := newTranscriptFixture(t)
 	// The bound answers before any lookup, and says so: a lookup would give
 	// the same status for an id that matches nothing.
-	if res, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, strings.Repeat("s", 129), "", false)); res.Status != protocol.TranscriptStatus_NoSuchSession || !strings.Contains(string(res.Message), "too long") {
+	if res, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, strings.Repeat("s", 129), "")); res.Status != protocol.TranscriptStatus_NoSuchSession || !strings.Contains(string(res.Message), "too long") {
 		t.Fatalf("long session: %v %q", res.Status, res.Message)
 	}
 	f.claudeSession(t, f.worktree(), "s1", "")
-	if res, _ := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", strings.Repeat("f", 513), false)); res.Status != protocol.TranscriptStatus_NoSuchFile || !strings.Contains(string(res.Message), "too long") {
+	if res, _ := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", strings.Repeat("f", 513))); res.Status != protocol.TranscriptStatus_NoSuchFile || !strings.Contains(string(res.Message), "too long") {
 		t.Fatalf("long file: %v %q", res.Status, res.Message)
 	}
 }
@@ -261,7 +259,7 @@ func TestTranscriptStreamsLargeFile(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	var n countWriter
-	if err := f.s.writeTranscriptAnswer(context.Background(), f.req(protocol.TranscriptOp_Get, "big", "big.jsonl", false), &n); err != nil {
+	if err := f.s.writeTranscriptAnswer(context.Background(), f.req(protocol.TranscriptOp_Get, "big", "big.jsonl"), &n); err != nil {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&after)
@@ -285,7 +283,7 @@ func TestHandleTranscriptWritesToTheStream(t *testing.T) {
 	const sid trsf.StreamID = 41
 	stream := &noopBidiStream{streamID: sid}
 	f.s.Streams = &fakeBidiLookup{streams: map[trsf.StreamID]trsf.BidirectionalStream{sid: stream}}
-	r := f.req(protocol.TranscriptOp_Sessions, "", "", false)
+	r := f.req(protocol.TranscriptOp_Sessions, "", "")
 	r.StreamId = uint64(sid)
 	f.s.handleTranscript(context.Background(), r)
 	sent, _ := stream.sentBytes()
@@ -328,7 +326,7 @@ func TestTranscriptGetOfAGrowingFileMatchesItsSize(t *testing.T) {
 			}
 		}
 	}()
-	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "live", "live.jsonl", false))
+	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "live", "live.jsonl"))
 	close(stop)
 	<-done
 	if res.Status != protocol.TranscriptStatus_Ok || res.Get() == nil || res.Get().Size != uint64(len(rest)) {
@@ -350,11 +348,11 @@ func TestUnavailableStoreDoesNotMaskNoSuchSession(t *testing.T) {
 	}
 	f.s.Profiles = ps
 	f.claudeSession(t, f.worktree(), "s1", "")
-	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, "nope", "", false))
+	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, "nope", ""))
 	if res.Status != protocol.TranscriptStatus_NoSuchSession || !strings.Contains(string(res.Message), "agy") {
 		t.Fatalf("status %v %q, want no_such_session naming agy as unavailable", res.Status, res.Message)
 	}
-	res, _ = f.answer(t, f.req(protocol.TranscriptOp_Files, "s1", "", false))
+	res, _ = f.answer(t, f.req(protocol.TranscriptOp_Files, "s1", ""))
 	if res.Status != protocol.TranscriptStatus_Ok {
 		t.Fatalf("a session claude holds: %v %q", res.Status, res.Message)
 	}
@@ -398,7 +396,7 @@ func TestWholeSessionTarIsStreamedNotStaged(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	w := &stagingWriter{t: t, dir: tmp}
-	if err := f.s.writeTranscriptAnswer(context.Background(), f.req(protocol.TranscriptOp_Get, "big", "", false), w); err != nil {
+	if err := f.s.writeTranscriptAnswer(context.Background(), f.req(protocol.TranscriptOp_Get, "big", ""), w); err != nil {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&after)
@@ -417,7 +415,7 @@ func TestWholeSessionTarSizeMatchesWithLongNames(t *testing.T) {
 	f.claudeSession(t, f.worktree(), "s1", "x\n")
 	proj := filepath.Join(f.claude, "projects", claudedir.ProjectDirName(f.worktree()))
 	writeFile(t, filepath.Join(proj, "s1", "subagents", strings.Repeat("n", 150)+".jsonl"), "sub")
-	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", "", false))
+	res, rest := f.answer(t, f.req(protocol.TranscriptOp_Get, "s1", ""))
 	if res.Status != protocol.TranscriptStatus_Ok || res.Get() == nil || res.Get().Size != uint64(len(rest)) {
 		t.Fatalf("status %v header %+v, %d bytes followed", res.Status, res.Get(), len(rest))
 	}
@@ -471,7 +469,7 @@ func TestOpencodeTranscriptRunsTheProfilesBinaryOffPath(t *testing.T) {
 	if err := os.MkdirAll(f.worktree(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", "", false))
+	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", ""))
 	if res.Status != protocol.TranscriptStatus_Ok || strings.Join(sessionIDs(res), ",") != "opencode:ses_a" {
 		t.Fatalf("status %v %q rows %v", res.Status, res.Message, sessionIDs(res))
 	}
@@ -487,7 +485,7 @@ func TestNoStoreNamesTheRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.s.Profiles = ps
-	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", "", false))
+	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", ""))
 	if res.Status != protocol.TranscriptStatus_StoreError || !strings.Contains(string(res.Message), "--agent-transcript-store") {
 		t.Fatalf("status %v %q, want store_error naming --agent-transcript-store", res.Status, res.Message)
 	}

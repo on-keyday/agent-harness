@@ -285,26 +285,6 @@ func TestKillActionExecAllowedRawExecRefused(t *testing.T) {
 	}
 }
 
-// Pins what transcript.go:64-65 already gives through inScope: a conditioned
-// exec_run does not widen a transcript listing to shared sessions.
-func TestConditionedExecRunIncludesNoSharedTranscripts(t *testing.T) {
-	f := newTranscriptServerFixture(t, true)
-	global := authority.Scope{Base: protocol.ScopeBase_Global}
-	conditioned := authority.Scope{Base: protocol.ScopeBase_Global, Overrides: []authority.ScopeOverride{
-		{Caps: protocol.Capability_ExecRun, Base: protocol.ScopeBase_Global, Cond: actionCond([16]byte{1})}}}
-	c := f.agentCaller(t, protocol.Capability_TranscriptRead|protocol.Capability_ExecRun, conditioned)
-	u := f.agentCaller(t, protocol.Capability_TranscriptRead|protocol.Capability_ExecRun, global)
-	for _, caller := range []*fakeConn{c, u} {
-		if st := transcriptStatus(t, f.list(t, caller)); st != protocol.TranscriptStatus_Ok {
-			t.Fatalf("status %v", st)
-		}
-	}
-	sent := f.sentTranscriptRequests(t)
-	if len(sent) != 2 || sent[0].IncludeShared() || !sent[1].IncludeShared() {
-		t.Fatalf("include_shared: conditioned %v, unconditioned %v; want false, true", sent[0].IncludeShared(), sent[1].IncludeShared())
-	}
-}
-
 // A value the action no longer accepts, because an edit landed between the
 // client's read and the run, is named as such rather than as a body the
 // server could not read.

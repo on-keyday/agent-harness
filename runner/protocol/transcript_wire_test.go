@@ -64,7 +64,6 @@ func TestTranscriptResultRoundTrip(t *testing.T) {
 func TestRunnerTranscriptRequestRoundTrip(t *testing.T) {
 	in := RunnerTranscriptRequest{StreamId: 7, Op: TranscriptOp_Get}
 	in.TaskId.Id[0] = 0xab
-	in.SetIncludeShared(true)
 	in.SetRepoPath([]byte("/r"))
 	in.SetSession([]byte("s"))
 	in.SetFile([]byte("f"))
@@ -72,7 +71,7 @@ func TestRunnerTranscriptRequestRoundTrip(t *testing.T) {
 	if err := out.DecodeExact(in.MustAppend(nil)); err != nil {
 		t.Fatal(err)
 	}
-	if out.StreamId != 7 || !out.IncludeShared() || string(out.RepoPath) != "/r" || string(out.Session) != "s" || string(out.File) != "f" || out.TaskId.Id[0] != 0xab {
+	if out.StreamId != 7 || string(out.RepoPath) != "/r" || string(out.Session) != "s" || string(out.File) != "f" || out.TaskId.Id[0] != 0xab {
 		t.Fatalf("round trip = %+v", out)
 	}
 }
@@ -110,7 +109,6 @@ func worstTranscriptMessages(session, file int) (*TaskControlRequest, *RunnerReq
 	r.SetRepoPath(bytes.Repeat([]byte("r"), transcriptRepoAssumed))
 	r.SetSession(bytes.Repeat([]byte("s"), session))
 	r.SetFile(bytes.Repeat([]byte("f"), file))
-	r.SetIncludeShared(true)
 	rr := &RunnerRequest{Kind: RunnerRequestType_Transcript}
 	rr.SetTranscript(r)
 	return req, rr

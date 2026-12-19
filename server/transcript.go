@@ -15,10 +15,9 @@ import (
 //
 // The bit (transcript_read) is enforced centrally via authority.CentralCap; the TARGET
 // is gated here against the bit's own scope, so a task out of scope answers
-// no_such_task, as git_query does. Whether the caller may also read sessions
-// recorded in a shared directory (a --no-worktree task's repo) is exec_run's
-// scope on the same task (B-D2); the runner applies it, since only the runner
-// knows which sessions are shared. The answer is never parsed here: it is
+// no_such_task, as git_query does. A --no-worktree task's directory is the
+// repo itself, and its sessions are read under the same bit (2026-12-20
+// amendment to B-D2). The answer is never parsed here: it is
 // spliced from the runner's stream to the caller's, as git queries are.
 func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.TaskPermit, req *protocol.TaskControlRequest) {
 	resp := protocol.TaskControlResponse{Kind: req.Header.Kind, RequestId: req.Header.RequestId}
@@ -63,7 +62,6 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 	default:
 		return
 	}
-	idHex := hex.EncodeToString(taskID.Id[:])
 	out := protocol.TranscriptResponse{Status: protocol.TranscriptStatus_NoSuchTask}
 	// A name past the bounds answers the status the runner would give, before
 	// a relay that could not fit one datagram (Task 5 review, I2).
@@ -74,11 +72,7 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 	case len(file) > protocol.TranscriptFileMax:
 		out.Status = protocol.TranscriptStatus_NoSuchFile
 	default:
-		// A session recorded in a shared directory (the repo itself) is listed
-		// only to a caller that may run a command in that task's worktree.
-		runBit := requiredCentral(protocol.TaskControlKind_OpenExecRun)
-		includeShared := who.Has(runBit) && who.InScope(runBit, idHex)
-		out = h.transcriptQuery(conn, target, taskID, op, session, file, params, includeShared, who.RunnerView().Sees())
+		out = h.transcriptQuery(conn, target, taskID, op, session, file, params, who.RunnerView().Sees())
 	}
 	withholdAsked(who.RunnerView(), &out.AnsweredBy)
 	switch req.Header.Kind {
@@ -100,7 +94,7 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 //
 // sees: the caller holds runner_view, so a merged row may carry its runner's
 // identity (withholdAsked does the same for the response).
-func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, includeShared, sees bool) protocol.TranscriptResponse {
+func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, sees bool) protocol.TranscriptResponse {
 	fail := func(s protocol.TranscriptStatus) protocol.TranscriptResponse {
 		return protocol.TranscriptResponse{Status: s}
 	}
@@ -146,7 +140,7 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	}
 	request := func(streamID uint64) *protocol.RunnerRequest {
 		rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_Transcript}
-		rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, params, task.RepoPath, includeShared, streamID, task.recordedMode()))
+		rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, params, task.RepoPath, streamID, task.recordedMode()))
 		return &rreq
 	}
 	okResp := protocol.TranscriptResponse{Status: protocol.TranscriptStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer, asked...)}
@@ -191,9 +185,8 @@ type transcriptParams struct {
 
 // runnerTranscriptRequest builds the runner's request: one relay site for a
 // struct that may grow, so a test asserts every field reaches it.
-func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, repoPath string, includeShared bool, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
+func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, repoPath string, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
 	r := protocol.RunnerTranscriptRequest{TaskId: taskID, StreamId: streamID, Op: op}
-	r.SetIncludeShared(includeShared)
 	present, noWorktree, _ := modeBits(mode)
 	r.SetModePresent(present)
 	r.SetNoWorktree(noWorktree)

@@ -1135,8 +1135,7 @@ enum TaskControlKind:
     record_delete           # appended: delete one run's record, or every run's
     record_keep             # appended: change one run's record's retention
     record_switch           # appended: switch a live session's recording
-    # Agent transcripts (pillar B). Both need transcript_read on the task; a
-    # session recorded in a shared directory needs exec_run as well.
+    # Agent transcripts (pillar B). Both need transcript_read on the task.
     transcript_list         # appended: a task's sessions, or one session's files
     transcript_get          # appended: one file of a session, or all as a tar
     # Server-kept cron schedules (pillar S). create / edit / delete / run need
@@ -7083,15 +7082,17 @@ enum TranscriptOp:
     messages              # sent only to a runner whose hello says it answers it (RunnerFeatures)
     timing                # the same (RunnerFeatures.transcript_timing)
 
-# Server -> runner. include_shared: the caller also holds exec_run on the
-# task, so sessions recorded in a shared directory (the repo itself) may be
-# listed and read (B-D2). repo_path is the server's record of the task's repo;
+# Server -> runner. repo_path is the server's record of the task's repo;
 # the runner re-validates it against its roots.
 format RunnerTranscriptRequest:
     task_id :TaskID
     stream_id :u64
     op :TranscriptOp
-    include_shared :u1
+    # Formerly include_shared :u1 (the caller also held exec_run, so a
+    # no-worktree task's sessions were listed); kept reserved so mode_present
+    # and no_worktree keep their positions. A current server sends 0, and a
+    # runner from before reads that as "hide them" until it is restarted.
+    reserved_include_shared :u1
     # 1 = no_worktree is the task's recorded mode (roots-file spec D8); 0 = a
     # server from before it, and the runner takes the root's own mode.
     mode_present :u1

@@ -114,8 +114,11 @@ partial/failed run do not mean that the whole suite passed.
   conditions, exec/forward taps with actual bytes.
 - Repeated requests on **one connection** across capability revocation, scope
   narrowing and restoration; pubsub delivery before/after live scope narrowing.
-- Artificial transcript listing/reading in an isolated store, including the
-  extra permission required for a shared directory.
+- Artificial transcript listing/reading in an isolated store. The session is
+  recorded in the repo itself (a no-worktree task's directory), which the
+  baseline listed only with `exec_run` as well and the current revision lists
+  under `transcript_read` alone (`DECIDED`, pillar B's B-D2 amended
+  2026-12-20).
 - Stream view/turn/interrupt/approve/answer/finish against a deterministic
   neutral adapter, checking the adapter's received input and final task state.
 - Standalone workspace configuration round trips and restricted SSH-gateway

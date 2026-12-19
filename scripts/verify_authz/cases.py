@@ -851,6 +851,10 @@ finally:
         session.write_text(json.dumps({"type": "session", "id": sid, "cwd": c.args.repo,
                                        "timestamp": "2026-11-30T00:00:00Z"}) + "\n" +
                            json.dumps({"type": "message", "message": "artificial-transcript-marker"}) + "\n")
+        # The directory is the repo itself (a no-worktree task). The matrices
+        # grant exec_run too because the baseline needed it for such a session;
+        # the last case shows the current revision no longer does (B-D2,
+        # amended 2026-12-20).
         matrix("transcript-ls", ["transcript", "ls", target], "transcript_read,exec_run", contains=sid)
         matrix("transcript-files", ["transcript", "ls", target, sid], "transcript_read,exec_run", contains=sid)
         matrix("transcript-get", ["transcript", "get", target, sid, session.name],
@@ -858,8 +862,8 @@ finally:
         matrix("transcript-time", ["transcript", "time", target, sid],
                "transcript_read,exec_run", contains=sid)
         grant("transcript_read", "ids:" + target)
-        r = check("transcript-shared/hidden-without-exec-run", ["transcript", "ls", target], True)
-        assert sid not in r["out"]
+        r = check("transcript-shared/ls-with-transcript-read-alone", ["transcript", "ls", target], True)
+        c.observe("transcript-shared/transcript-read-alone", "listed" if sid in r["out"] else "hidden")
 
     if c.args.record_default and selected("default-record"):
         # This section uses its own dummy server started with --record. The

@@ -74,7 +74,7 @@ func TestTranscriptHelperFailuresAreStoreErrors(t *testing.T) {
 	} {
 		f := newTranscriptFixture(t)
 		f.s.TranscriptHelper = tc.helper
-		res, rest := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", "", false))
+		res, rest := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", ""))
 		if res.Status != protocol.TranscriptStatus_StoreError || len(rest) != 0 {
 			t.Errorf("%s: status %v, %d bytes; want store_error", tc.name, res.Status, len(rest))
 		}
@@ -90,7 +90,7 @@ func TestTranscriptHelperFailuresAreStoreErrors(t *testing.T) {
 func TestTranscriptHelperUnknownStatusIsInternalError(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.s.TranscriptHelper = fakeHelper(t, `echo '{"v":1,"status":"sideways","message":"m"}'`+"\n")
-	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, "s1", "", false))
+	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Files, "s1", ""))
 	if res.Status != protocol.TranscriptStatus_InternalError || !strings.Contains(string(res.Message), "sideways") {
 		t.Fatalf("status %v %q", res.Status, res.Message)
 	}
@@ -103,7 +103,7 @@ func TestTranscriptHelperShortBodyFailsTheTransfer(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.s.TranscriptHelper = fakeHelper(t, `printf '{"v":1,"status":"ok","size":10}\nabc'`+"\n")
 	var buf bytes.Buffer
-	err := f.s.writeTranscriptAnswer(context.Background(), f.req(protocol.TranscriptOp_Get, "s1", "f", false), &buf)
+	err := f.s.writeTranscriptAnswer(context.Background(), f.req(protocol.TranscriptOp_Get, "s1", "f"), &buf)
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("err %v, want io.ErrUnexpectedEOF", err)
 	}
@@ -118,7 +118,7 @@ func TestTranscriptOnlyUnknownKindsNamesTheRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.s.Profiles = ps
-	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", "", false))
+	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", ""))
 	if res.Status != protocol.TranscriptStatus_StoreError || string(res.Message) != noTranscriptStoreMsg {
 		t.Fatalf("status %v %q", res.Status, res.Message)
 	}
@@ -150,7 +150,7 @@ func TestResolveTranscriptHelperDefaultIsBesideTheRunner(t *testing.T) {
 
 // messagesReq is a messages request for the fixture's task.
 func (f *transcriptFixture) messagesReq(session string, last uint16, roles ...protocol.TranscriptRole) *protocol.RunnerTranscriptRequest {
-	r := f.req(protocol.TranscriptOp_Messages, session, "", false)
+	r := f.req(protocol.TranscriptOp_Messages, session, "")
 	var p protocol.TranscriptMessagesParams
 	p.Last = last
 	for _, role := range roles {
@@ -223,7 +223,7 @@ func TestTranscriptRolesMatchTheHelper(t *testing.T) {
 
 // timingReq is a timing request for the fixture's task.
 func (f *transcriptFixture) timingReq(session string, top uint16) *protocol.RunnerTranscriptRequest {
-	r := f.req(protocol.TranscriptOp_Timing, session, "", false)
+	r := f.req(protocol.TranscriptOp_Timing, session, "")
 	r.SetTiming(protocol.TranscriptTimingParams{Top: top})
 	return r
 }

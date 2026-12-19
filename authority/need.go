@@ -174,8 +174,7 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_RecordGet:    protocol.Capability_ExecView,
 	protocol.TaskControlKind_RecordDelete: protocol.Capability_RecordDelete,
 	// Agent transcripts (pillar B, B-D10): transcript_read, scoped in the
-	// handler. exec_run on the task only WIDENS a listing to sessions recorded
-	// in a shared directory; it is not a requirement.
+	// handler.
 	protocol.TaskControlKind_TranscriptList:     protocol.Capability_TranscriptRead,
 	protocol.TaskControlKind_TranscriptGet:      protocol.Capability_TranscriptRead,
 	protocol.TaskControlKind_TranscriptMessages: protocol.Capability_TranscriptRead,

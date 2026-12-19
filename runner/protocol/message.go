@@ -130079,24 +130079,24 @@ func (e TranscriptOp) String() string {
 		return fmt.Sprintf("TranscriptOp(%d)", e)
 	}
 }
-func (t *RunnerTranscriptRequest) IncludeShared() bool {
-	intVal := t.includeShared()
+func (t *RunnerTranscriptRequest) ReservedIncludeShared() bool {
+	intVal := t.reservedIncludeShared()
 	return intVal != 0
 }
-func (r *RunnerTranscriptRequest) includeShared() uint8 {
+func (r *RunnerTranscriptRequest) reservedIncludeShared() uint8 {
 	return uint8(((r.tmp4424 >> uint8(7)) & uint8(1)))
 }
 
-func (r *RunnerTranscriptRequest) SetIncludeShared(value bool) bool {
+func (r *RunnerTranscriptRequest) SetReservedIncludeShared(value bool) bool {
 	var intVal uint8
 	if value {
 		intVal = 1
 	} else {
 		intVal = 0
 	}
-	return r.setIncludeShared(intVal)
+	return r.setReservedIncludeShared(intVal)
 }
-func (r *RunnerTranscriptRequest) setIncludeShared(tmp62047 uint8) bool {
+func (r *RunnerTranscriptRequest) setReservedIncludeShared(tmp62047 uint8) bool {
 	r.tmp4424 = (r.tmp4424 & (^(uint8(1) << uint8(7)))) | ((uint8(tmp62047) & uint8(1)) << uint8(7))
 	return true
 }
@@ -130282,7 +130282,7 @@ func (r *RunnerTranscriptRequest) Write(tmp865 io.Writer) error {
 		return err
 	}
 	tmp61796 := [1]uint8{}
-	tmp61796[0] = uint8((r.includeShared() & 1)) << uint8(7)
+	tmp61796[0] = uint8((r.reservedIncludeShared() & 1)) << uint8(7)
 	tmp61796[0] = tmp61796[0] | (uint8((r.modePresent() & 1)) << uint8(6))
 	tmp61796[0] = tmp61796[0] | (uint8((r.noWorktree() & 1)) << uint8(5))
 	tmp61796[0] = tmp61796[0] | uint8((r.Reserved() & 31))
@@ -130385,7 +130385,7 @@ func (r *RunnerTranscriptRequest) EncodeSlice(tmp865 []byte, tmp865Offset *int) 
 		return errors.New("not enough space to reserve data for field \"RunnerTranscriptRequest::Reserved\"")
 	}
 	tmp61796 = tmp865[*tmp865Offset : *tmp865Offset+int(1)]
-	tmp61796[0] = uint8((r.includeShared() & 1)) << uint8(7)
+	tmp61796[0] = uint8((r.reservedIncludeShared() & 1)) << uint8(7)
 	tmp61796[0] = tmp61796[0] | (uint8((r.modePresent() & 1)) << uint8(6))
 	tmp61796[0] = tmp61796[0] | (uint8((r.noWorktree() & 1)) << uint8(5))
 	tmp61796[0] = tmp61796[0] | uint8((r.Reserved() & 31))
@@ -130488,7 +130488,7 @@ func (r *RunnerTranscriptRequest) Append(tmp865 []byte) ([]byte, error) {
 	tmp61799[0] = uint8(r.Op)
 	tmp865 = append(tmp865, tmp61799[:1]...)
 	tmp61796 := [1]uint8{}
-	tmp61796[0] = uint8((r.includeShared() & 1)) << uint8(7)
+	tmp61796[0] = uint8((r.reservedIncludeShared() & 1)) << uint8(7)
 	tmp61796[0] = tmp61796[0] | (uint8((r.modePresent() & 1)) << uint8(6))
 	tmp61796[0] = tmp61796[0] | (uint8((r.noWorktree() & 1)) << uint8(5))
 	tmp61796[0] = tmp61796[0] | uint8((r.Reserved() & 31))
@@ -130574,7 +130574,7 @@ func (r *RunnerTranscriptRequest) Read(tmp817 io.Reader) error {
 	}
 	tmp62535 := uint8(0)
 	tmp62535 = uint8(((tmp62545[0] & 128) >> uint8(7)))
-	r.setIncludeShared(tmp62535)
+	r.setReservedIncludeShared(tmp62535)
 	tmp62529 := uint8(0)
 	tmp62529 = uint8(((tmp62545[0] & uint8(64)) >> uint8(6)))
 	r.setModePresent(tmp62529)
@@ -130759,7 +130759,7 @@ func (r *RunnerTranscriptRequest) DecodeSlice(tmp817 []byte, tmp817Offset *int) 
 	*tmp817Offset += int(1)
 	tmp62535 := uint8(0)
 	tmp62535 = uint8(((tmp62545[0] & 128) >> uint8(7)))
-	r.setIncludeShared(tmp62535)
+	r.setReservedIncludeShared(tmp62535)
 	tmp62529 := uint8(0)
 	tmp62529 = uint8(((tmp62545[0] & uint8(64)) >> uint8(6)))
 	r.setModePresent(tmp62529)

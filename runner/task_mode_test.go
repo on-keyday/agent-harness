@@ -124,12 +124,12 @@ func TestTranscriptSharedFollowsRequestMode(t *testing.T) {
 	f := newTranscriptFixture(t)
 	f.s.Roots = []Root{{Path: f.repo, Worktree: true, Inject: true}}
 	f.claudeSession(t, f.repo, "s1", "")
-	r := f.req(protocol.TranscriptOp_Sessions, "", "", false)
+	r := f.req(protocol.TranscriptOp_Sessions, "", "")
 	r.SetModePresent(true)
 	r.SetNoWorktree(true)
 	res, _ := f.s.transcriptAnswer(context.Background(), r)
-	if !strings.Contains(string(res.Message), "shared") {
-		t.Fatalf("a task recorded worktree-less is not answered as shared: %q", res.Message)
+	if rows := res.Sessions(); rows == nil || len(rows.Sessions) != 1 || !rows.Sessions[0].Shared() {
+		t.Fatalf("a task recorded worktree-less is not read in the repo itself: %v %q %+v", res.Status, res.Message, rows)
 	}
 }
 
