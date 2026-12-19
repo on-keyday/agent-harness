@@ -40,7 +40,7 @@ func TestRootsFileUpdateRefusals(t *testing.T) {
 		{"duplicate target", `[{"target":"a","argv":["/x"]},{"target":"a","argv":["/y"]}]`, "twice"},
 		{"empty target", `[{"target":"","argv":["/x"]}]`, "target"},
 		{"long target", `[{"target":"` + long + `","argv":["/x"]}]`, "64"},
-		{"too many", `[` + strings.Join(nine, ",") + `]`, "8"},
+		{"too many", `[` + strings.Join(nine, ",") + `]`, "16"},
 		{"control character", `[{"target":"a\u0007b","argv":["/x"]}]`, "control"},
 	} {
 		_, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":` + tc.update + `}`))

@@ -31,8 +31,10 @@ type rootsFileJSON struct {
 }
 
 type updateEntryJSON struct {
-	Target *string   `json:"target"`
-	Argv   *[]string `json:"argv"`
+	Target   *string   `json:"target"`
+	Name     *string   `json:"name,omitempty"`
+	Restarts *bool     `json:"restarts,omitempty"`
+	Argv     *[]string `json:"argv"`
 }
 
 // RootsConfig is what a roots file says: the roots and, when the file has
@@ -44,39 +46,62 @@ type RootsConfig struct {
 	Update   []UpdateEntry
 }
 
-// UpdateEntry is one `update` entry of a roots file: the command this runner
-// runs when the operator updates Target, which is "self", an enrolled key's
-// label, or a key's hex prefix (resolved by the server). Argv is run as it is,
-// with no shell; argv[0] is absolute.
+// UpdateEntry is one `update` entry of a roots file: a maintenance operation
+// of the machine Target names ("self", an enrolled key's label, or a key's hex
+// prefix, resolved by the server). Name is the operation (default "update"),
+// Restarts whether it restarts that machine's runners (default true; the
+// operator's statement, which nothing checks). Argv is run as it is, with no
+// shell; argv[0] is absolute (maintenance-operations spec §4.1).
 type UpdateEntry struct {
-	Target string
-	Argv   []string
+	Target   string
+	Name     string
+	Restarts bool
+	Argv     []string
 }
 
-// MaxUpdateEntries and MaxUpdateTargetLen bound the targets a runner
-// advertises, so the list fits one control datagram (runner-update plan, Task 2).
+// MaxUpdateEntries and MaxUpdateTargetLen bound the entries a runner
+// advertises; protocol.MaxMaintenanceListBytes bounds their sum, so the list
+// fits one control datagram.
 const (
-	MaxUpdateEntries   = 8
+	MaxUpdateEntries   = 16
 	MaxUpdateTargetLen = 64
 )
 
-// UpdateTargets is the entries' targets, in the file's order.
-func (c RootsConfig) UpdateTargets() []string {
-	out := make([]string, 0, len(c.Update))
-	for _, e := range c.Update {
-		out = append(out, e.Target)
+// MaintenanceEntries is every entry, in the file's order.
+func (c RootsConfig) MaintenanceEntries() []UpdateEntry {
+	out := make([]UpdateEntry, len(c.Update))
+	for i, e := range c.Update {
+		e.Argv = append([]string(nil), e.Argv...)
+		out[i] = e
 	}
 	return out
 }
 
-// UpdateArgv is the command the file names for target.
-func (c RootsConfig) UpdateArgv(target string) ([]string, bool) {
+// MaintenanceArgv is the command the file names for target's operation name.
+func (c RootsConfig) MaintenanceArgv(target, name string) ([]string, bool) {
 	for _, e := range c.Update {
-		if e.Target == target {
+		if e.Target == target && e.Name == name {
 			return append([]string(nil), e.Argv...), true
 		}
 	}
 	return nil, false
+}
+
+// UpdateTargets is the targets of the entries named "update", in the file's
+// order: the list a server that reads only update_targets is told.
+func (c RootsConfig) UpdateTargets() []string {
+	out := make([]string, 0, len(c.Update))
+	for _, e := range c.Update {
+		if e.Name == protocol.DefaultMaintenanceName {
+			out = append(out, e.Target)
+		}
+	}
+	return out
+}
+
+// UpdateArgv is the command the file names for target's "update".
+func (c RootsConfig) UpdateArgv(target string) ([]string, bool) {
+	return c.MaintenanceArgv(target, protocol.DefaultMaintenanceName)
 }
 
 // maxMaxTasks is the most tasks one runner may run: the answer to its hello
@@ -169,7 +194,8 @@ func parseUpdateEntries(in []updateEntryJSON) ([]UpdateEntry, error) {
 	if len(in) > MaxUpdateEntries {
 		return nil, fmt.Errorf("roots file: %d update entries, at most %d", len(in), MaxUpdateEntries)
 	}
-	seen := map[string]bool{}
+	seen := map[[2]string]bool{}
+	size := 0
 	out := make([]UpdateEntry, 0, len(in))
 	for i, e := range in {
 		if e.Target == nil || *e.Target == "" {
@@ -184,17 +210,33 @@ func parseUpdateEntries(in []updateEntryJSON) ([]UpdateEntry, error) {
 				return nil, fmt.Errorf("roots file: update target %q holds a control character", t)
 			}
 		}
-		if seen[t] {
-			return nil, fmt.Errorf("roots file: update target %q is listed twice", t)
+		name := protocol.DefaultMaintenanceName
+		if e.Name != nil {
+			name = *e.Name
 		}
-		seen[t] = true
+		if !protocol.ValidMaintenanceName(name) {
+			return nil, fmt.Errorf("roots file: update target %q: name %q is not 1-%d bytes of [a-z0-9-] starting with a letter",
+				t, name, protocol.MaxMaintenanceNameLen)
+		}
+		if seen[[2]string{t, name}] {
+			return nil, fmt.Errorf("roots file: update target %q, name %q, is listed twice", t, name)
+		}
+		seen[[2]string{t, name}] = true
+		if size += protocol.MaintenanceEntryBytes(t, name); size > protocol.MaxMaintenanceListBytes {
+			return nil, fmt.Errorf("roots file: the update entries' targets and names come to more than %d bytes, "+
+				"which a runner cannot advertise in one message; shorten them or drop entries", protocol.MaxMaintenanceListBytes)
+		}
+		restarts := true
+		if e.Restarts != nil {
+			restarts = *e.Restarts
+		}
 		if e.Argv == nil || len(*e.Argv) == 0 || (*e.Argv)[0] == "" {
 			return nil, fmt.Errorf("roots file: update target %q has no \"argv\"", t)
 		}
 		if !filepath.IsAbs((*e.Argv)[0]) {
 			return nil, fmt.Errorf("roots file: update target %q: argv[0] %q is not an absolute path", t, (*e.Argv)[0])
 		}
-		out = append(out, UpdateEntry{Target: t, Argv: append([]string(nil), (*e.Argv)...)})
+		out = append(out, UpdateEntry{Target: t, Name: name, Restarts: restarts, Argv: append([]string(nil), (*e.Argv)...)})
 	}
 	return out, nil
 }
@@ -249,6 +291,14 @@ func MarshalRootsConfig(c RootsConfig) []byte {
 		for i, e := range c.Update {
 			t, argv := e.Target, append([]string(nil), e.Argv...)
 			entries[i] = updateEntryJSON{Target: &t, Argv: &argv}
+			if e.Name != "" && e.Name != protocol.DefaultMaintenanceName {
+				n := e.Name
+				entries[i].Name = &n
+			}
+			if !e.Restarts {
+				r := false
+				entries[i].Restarts = &r
+			}
 		}
 		f.Update = &entries
 	}
