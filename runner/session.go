@@ -497,6 +497,12 @@ type Session struct {
 	// in place, in tests to inject faults (e.g. panics). Nil in production.
 	testHookOpenExec func()
 
+	// testHookAfterPathCheck is called by the file-transfer and list handlers
+	// after rejectIfSymlinkInPath has passed and before any filesystem
+	// operation, so a test can swap a directory for a symlink in between.
+	// Nil in production.
+	testHookAfterPathCheck func()
+
 	// chainedRelayPending holds one channel per RequestChainedRelay in flight,
 	// keyed by its slot_id; the server's ChainedRelayResponse names the slot it
 	// answers, so several agent ceremonies may wait at once.

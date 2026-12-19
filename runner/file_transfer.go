@@ -61,11 +61,12 @@ func ValidateRelPath(worktreeRoot, rel string) (string, error) {
 // fullPath (after worktreeRoot) is a symlink. Non-existent leaf is fine
 // (push creates new files); a symlinked intermediate dir is rejected.
 //
-// This is the runner-side defense: lexical ValidateRelPath cannot detect
-// symlinks because they only manifest at filesystem traversal time.
-// Without this, a worktree symlink such as `evil → /etc` would let a pull
-// of `evil/passwd` exfiltrate `/etc/passwd`, and a push under `evil/` would
-// write outside the worktree.
+// Lexical ValidateRelPath cannot see symlinks: they only manifest at
+// traversal time. For file transfer this is an early refusal with a typed
+// status, not the defense itself: the task's agent owns the tree and can swap
+// a directory for a symlink after this check returns, so every operation
+// after it goes through an os.Root on the worktree (openTransferRoot), which
+// refuses any path leaving it. git_query still relies on this check alone.
 //
 // os.Lstat (NOT os.Stat) is mandatory: Stat follows symlinks and would
 // return the target's mode, defeating the check.
@@ -255,6 +256,15 @@ func (s *Session) handleOpenFileTransferOn(ctx context.Context, lookup peer.Bidi
 		_ = writeAck(stream, protocol.FileTransferStatus_PathInvalid, 0)
 		return
 	}
+	if s.testHookAfterPathCheck != nil {
+		s.testHookAfterPathCheck()
+	}
+	root, rel, err := openTransferRoot(worktreeDir, full)
+	if err != nil {
+		_ = writeAck(stream, protocol.FileTransferStatus_IoError, 0)
+		return
+	}
+	defer root.Close()
 
 	// A range on a direction that has no range is refused, not ignored: ignoring
 	// it would hand a caller who asked for a slice the whole object, and for
@@ -267,22 +277,41 @@ func (s *Session) handleOpenFileTransferOn(ctx context.Context, lookup peer.Bidi
 
 	switch req.Direction {
 	case protocol.FileTransferDirection_Pull:
-		s.runPull(stream, full, req.Offset, req.Length)
+		s.runPull(stream, root, rel, req.Offset, req.Length)
 	case protocol.FileTransferDirection_Push:
-		s.runPush(stream, full, req.Force(), req.MkdirParents())
+		s.runPush(stream, root, rel, req.Force(), req.MkdirParents())
 	case protocol.FileTransferDirection_Delete:
-		s.runDelete(stream, full)
+		s.runDelete(stream, root, rel)
 	case protocol.FileTransferDirection_DirPush:
-		s.runDirPush(stream, worktreeDir, full, req.Force(), req.MkdirParents())
+		s.runDirPush(stream, root, rel, req.Force(), req.MkdirParents())
 	case protocol.FileTransferDirection_DirPull:
-		s.runDirPull(stream, full)
+		s.runDirPull(stream, root, rel)
 	case protocol.FileTransferDirection_DirDelete:
-		s.runDirDelete(stream, full, req.Force())
+		s.runDirDelete(stream, root, rel, req.Force())
 	case protocol.FileTransferDirection_Mkdir:
-		s.runMkdir(stream, full, req.MkdirParents())
+		s.runMkdir(stream, root, rel, req.MkdirParents())
 	default:
 		_ = writeAck(stream, protocol.FileTransferStatus_IoError, 0)
 	}
+}
+
+// openTransferRoot opens worktreeDir as an os.Root and returns full (as
+// ValidateRelPath resolved it) relative to it: "." for the root itself. Every
+// filesystem operation of a transfer goes through that root by that name, so
+// a directory on the path that the task's agent swaps for a symlink after
+// rejectIfSymlinkInPath ran cannot take it out of the worktree: os.Root
+// follows a symlink only while it stays inside the root, and refuses an
+// absolute one. Same guard as openRegular in runner/transcript.
+func openTransferRoot(worktreeDir, full string) (*os.Root, string, error) {
+	rel, err := filepath.Rel(filepath.Clean(worktreeDir), full)
+	if err != nil {
+		return nil, "", err
+	}
+	root, err := os.OpenRoot(worktreeDir)
+	if err != nil {
+		return nil, "", err
+	}
+	return root, rel, nil
 }
 
 // removesLeaf reports whether direction d deletes or overwrites the object at
@@ -298,17 +327,14 @@ func removesLeaf(d protocol.FileTransferDirection) bool {
 	return false
 }
 
-// runDirDelete removes the directory at full. force=false uses os.Remove
+// runDirDelete removes the directory at rel. force=false uses Remove
 // (succeeds only when the directory is empty — ENOTEMPTY is mapped to
-// FileTransferStatus_NotEmpty). force=true uses os.RemoveAll (recursive,
-// includes non-empty trees and regular-file children but still refuses
-// to traverse a symlink — rejectIfSymlinkInPath has already been called
-// for the leaf, but interior symlinks within the tree are followed by
-// RemoveAll only when removing them as ordinary directory entries, never
-// as targets, so this is safe). Regular files at the leaf are rejected
-// with NotADirectory; use `delete` for those.
-func (s *Session) runDirDelete(stream trsf.BidirectionalStream, full string, force bool) {
-	fi, err := os.Lstat(full)
+// FileTransferStatus_NotEmpty). force=true uses RemoveAll (recursive,
+// includes non-empty trees and regular-file children; a symlink inside the
+// tree is removed as an entry, never followed). Regular files at the leaf
+// are rejected with NotADirectory; use `delete` for those.
+func (s *Session) runDirDelete(stream trsf.BidirectionalStream, root *os.Root, rel string, force bool) {
+	fi, err := root.Lstat(rel)
 	if err != nil {
 		switch {
 		case os.IsNotExist(err):
@@ -323,12 +349,12 @@ func (s *Session) runDirDelete(stream trsf.BidirectionalStream, full string, for
 		return
 	}
 	if force {
-		if err := os.RemoveAll(full); err != nil {
+		if err := root.RemoveAll(rel); err != nil {
 			_ = writeAck(stream, protocol.FileTransferStatus_IoError, 0)
 			return
 		}
 	} else {
-		if err := os.Remove(full); err != nil {
+		if err := root.Remove(rel); err != nil {
 			switch {
 			case os.IsNotExist(err):
 				_ = writeAck(stream, protocol.FileTransferStatus_NotFound, 0)
@@ -343,12 +369,11 @@ func (s *Session) runDirDelete(stream trsf.BidirectionalStream, full string, for
 	_ = writeAck(stream, protocol.FileTransferStatus_Ok, 0)
 }
 
-// runDelete unlinks the file at full and acks the result. Directories are
+// runDelete unlinks the file at rel and acks the result. Directories are
 // rejected (use `dir_delete` for those — files-only is intentional here
-// to keep the delete semantics narrow). Symlink check has already been
-// performed by handleOpenFileTransfer.
-func (s *Session) runDelete(stream trsf.BidirectionalStream, full string) {
-	fi, err := os.Lstat(full)
+// to keep the delete semantics narrow).
+func (s *Session) runDelete(stream trsf.BidirectionalStream, root *os.Root, rel string) {
+	fi, err := root.Lstat(rel)
 	if err != nil {
 		switch {
 		case os.IsNotExist(err):
@@ -362,7 +387,7 @@ func (s *Session) runDelete(stream trsf.BidirectionalStream, full string) {
 		_ = writeAck(stream, protocol.FileTransferStatus_IsDirectory, 0)
 		return
 	}
-	if err := os.Remove(full); err != nil {
+	if err := root.Remove(rel); err != nil {
 		switch {
 		case os.IsNotExist(err):
 			_ = writeAck(stream, protocol.FileTransferStatus_NotFound, 0)
@@ -374,14 +399,13 @@ func (s *Session) runDelete(stream trsf.BidirectionalStream, full string) {
 	_ = writeAck(stream, protocol.FileTransferStatus_Ok, 0)
 }
 
-// runMkdir creates the directory at full. parents=false is strict
-// os.Mkdir: a missing parent acks not_found, an existing directory acks
-// already_exists. parents=true is os.MkdirAll: parents are created and
+// runMkdir creates the directory at rel. parents=false is strict
+// Mkdir: a missing parent acks not_found, an existing directory acks
+// already_exists. parents=true is MkdirAll: parents are created and
 // an existing directory is ok (idempotent). A regular file at the leaf
 // acks not_a_directory in both modes. Mirrors Unix mkdir / mkdir -p.
-// Path validation + symlink rejection already ran in the dispatcher.
-func (s *Session) runMkdir(stream trsf.BidirectionalStream, full string, parents bool) {
-	if fi, err := os.Lstat(full); err == nil {
+func (s *Session) runMkdir(stream trsf.BidirectionalStream, root *os.Root, rel string, parents bool) {
+	if fi, err := root.Lstat(rel); err == nil {
 		if !fi.IsDir() {
 			_ = writeAck(stream, protocol.FileTransferStatus_NotADirectory, 0)
 			return
@@ -398,9 +422,9 @@ func (s *Session) runMkdir(stream trsf.BidirectionalStream, full string, parents
 	}
 	var err error
 	if parents {
-		err = os.MkdirAll(full, 0o755)
+		err = root.MkdirAll(rel, 0o755)
 	} else {
-		err = os.Mkdir(full, 0o755)
+		err = root.Mkdir(rel, 0o755)
 	}
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -435,8 +459,8 @@ func regularFileStatus(fi os.FileInfo) protocol.FileTransferStatus {
 // EOF" — so offset 0 / length 0 is the whole file and every pre-range caller
 // keeps its behaviour. The ack separates what this body carries (actual) from
 // how big the file is (total); only this path can tell them apart.
-func (s *Session) runPull(stream trsf.BidirectionalStream, full string, offset, length uint64) {
-	fi, err := os.Lstat(full)
+func (s *Session) runPull(stream trsf.BidirectionalStream, root *os.Root, rel string, offset, length uint64) {
+	fi, err := root.Lstat(rel)
 	if err != nil {
 		switch {
 		case os.IsNotExist(err):
@@ -450,7 +474,7 @@ func (s *Session) runPull(stream trsf.BidirectionalStream, full string, offset, 
 		_ = writeAck(stream, status, 0)
 		return
 	}
-	f, err := os.Open(full)
+	f, err := root.Open(rel)
 	if err != nil {
 		switch {
 		case os.IsNotExist(err):
@@ -494,19 +518,19 @@ func (s *Session) runPull(stream trsf.BidirectionalStream, full string, offset, 
 	_ = stream.AppendData(true)
 }
 
-func (s *Session) runPush(stream trsf.BidirectionalStream, full string, force, mkdirParents bool) {
+func (s *Session) runPush(stream trsf.BidirectionalStream, root *os.Root, rel string, force, mkdirParents bool) {
 	// An existing leaf that is not a regular file is refused whether or not
 	// force is set: --force could not make the push succeed, so already_exists
 	// would point the caller at the wrong fix. A missing leaf is the ordinary
 	// case (O_CREATE makes it); any other Lstat error is left to OpenFile.
-	if fi, err := os.Lstat(full); err == nil {
+	if fi, err := root.Lstat(rel); err == nil {
 		if status := regularFileStatus(fi); status != protocol.FileTransferStatus_Ok {
 			_ = writeAck(stream, status, 0)
 			return
 		}
 	}
 	if mkdirParents {
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		if err := root.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
 			_ = writeAck(stream, protocol.FileTransferStatus_IoError, 0)
 			return
 		}
@@ -515,7 +539,7 @@ func (s *Session) runPush(stream trsf.BidirectionalStream, full string, force, m
 	if force {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	}
-	f, err := os.OpenFile(full, flags, 0o644)
+	f, err := root.OpenFile(rel, flags, 0o644)
 	if err != nil {
 		switch {
 		case os.IsExist(err):
@@ -532,7 +556,7 @@ func (s *Session) runPush(stream trsf.BidirectionalStream, full string, force, m
 	written, copyErr := io.Copy(f, stream)
 	if copyErr != nil {
 		_ = f.Close()
-		_ = os.Remove(full)
+		_ = root.Remove(rel)
 		_ = writeAck(stream, protocol.FileTransferStatus_IoError, 0)
 		return
 	}
@@ -583,7 +607,24 @@ func (s *Session) handleListFilesOn(ctx context.Context, lookup peer.Bidirection
 		_ = writeListing(stream, nil)
 		return
 	}
-	entries, err := os.ReadDir(full)
+	if s.testHookAfterPathCheck != nil {
+		s.testHookAfterPathCheck()
+	}
+	root, rel, err := openTransferRoot(worktreeDir, full)
+	if err != nil {
+		_ = writeListing(stream, nil)
+		return
+	}
+	defer root.Close()
+	// A directory opened in a Root reads its entries' FileInfo with lstatat
+	// on that directory, not by path name, so e.Info below stays inside too.
+	dir, err := root.Open(rel)
+	if err != nil {
+		_ = writeListing(stream, nil)
+		return
+	}
+	entries, err := dir.ReadDir(-1)
+	_ = dir.Close()
 	if err != nil {
 		_ = writeListing(stream, nil)
 		return
@@ -627,25 +668,25 @@ const stagingRoot = ".harness-staging"
 
 // runDirPush extracts a tar stream into <worktree>/<rel_path>, staging via
 // a sibling directory and renaming atomically on success. Refuses to clobber
-// an existing dest unless force is set.
-func (s *Session) runDirPush(stream trsf.BidirectionalStream, worktreeDir, dest string, force, mkdirParents bool) {
-	status, bytesIn := s.dirPushInto(stream, worktreeDir, dest, force, mkdirParents)
+// an existing dest unless force is set. dest is relative to root.
+func (s *Session) runDirPush(stream trsf.BidirectionalStream, root *os.Root, dest string, force, mkdirParents bool) {
+	status, bytesIn := s.dirPushInto(stream, root, dest, force, mkdirParents)
 	_ = writeAck(stream, status, bytesIn)
 }
 
 // dirPushInto does runDirPush's work and returns the ack to send. Split out so
 // that the staging cleanup in its defer has run before the client is acked: a
 // client that lists the worktree on the ack must not find .harness-staging/.
-func (s *Session) dirPushInto(stream trsf.BidirectionalStream, worktreeDir, dest string, force, mkdirParents bool) (protocol.FileTransferStatus, uint64) {
+func (s *Session) dirPushInto(stream trsf.BidirectionalStream, root *os.Root, dest string, force, mkdirParents bool) (protocol.FileTransferStatus, uint64) {
 	// The staging root is the staging dir's parent. Under force it would be
 	// RemoveAll'd with the incoming tree inside it; without force the rename
 	// would move a directory into itself.
-	if dest == filepath.Join(worktreeDir, stagingRoot) {
+	if dest == stagingRoot {
 		return protocol.FileTransferStatus_PathInvalid, 0
 	}
 	// Reject existing dest when !force; reject when dest is a regular file
 	// (we won't replace a file with a directory regardless of force).
-	if fi, err := os.Lstat(dest); err == nil {
+	if fi, err := root.Lstat(dest); err == nil {
 		if !fi.IsDir() {
 			return protocol.FileTransferStatus_NotADirectory, 0
 		}
@@ -656,18 +697,18 @@ func (s *Session) dirPushInto(stream trsf.BidirectionalStream, worktreeDir, dest
 		return protocol.FileTransferStatus_IoError, 0
 	}
 
-	staging, err := mkStagingDir(worktreeDir)
+	staging, err := mkStagingDir(root)
 	if err != nil {
 		return protocol.FileTransferStatus_IoError, 0
 	}
 	renamed := false
 	defer func() {
 		if !renamed {
-			_ = os.RemoveAll(staging)
+			_ = root.RemoveAll(staging)
 		}
 		// Fails with ENOTEMPTY while another dir_push is still staging; the
 		// last one out removes it.
-		_ = os.Remove(filepath.Dir(staging))
+		_ = root.Remove(stagingRoot)
 	}()
 
 	tr := tar.NewReader(stream)
@@ -688,19 +729,19 @@ func (s *Session) dirPushInto(stream trsf.BidirectionalStream, worktreeDir, dest
 			return protocol.FileTransferStatus_PathInvalid, 0
 		}
 		if hdr.Typeflag == tar.TypeDir {
-			if err := os.MkdirAll(entryFull, 0o755); err != nil {
+			if err := root.MkdirAll(entryFull, 0o755); err != nil {
 				return protocol.FileTransferStatus_IoError, 0
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(entryFull), 0o755); err != nil {
+		if err := root.MkdirAll(filepath.Dir(entryFull), 0o755); err != nil {
 			return protocol.FileTransferStatus_IoError, 0
 		}
 		mode := os.FileMode(hdr.Mode & 0o777)
 		if mode == 0 {
 			mode = 0o644
 		}
-		f, oerr := os.OpenFile(entryFull, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		f, oerr := root.OpenFile(entryFull, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 		if oerr != nil {
 			return protocol.FileTransferStatus_IoError, 0
 		}
@@ -720,16 +761,16 @@ func (s *Session) dirPushInto(stream trsf.BidirectionalStream, worktreeDir, dest
 	}
 
 	if force {
-		if err := os.RemoveAll(dest); err != nil {
+		if err := root.RemoveAll(dest); err != nil {
 			return protocol.FileTransferStatus_IoError, 0
 		}
 	}
 	if mkdirParents {
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		if err := root.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return protocol.FileTransferStatus_IoError, 0
 		}
 	}
-	if err := os.Rename(staging, dest); err != nil {
+	if err := root.Rename(staging, dest); err != nil {
 		if os.IsNotExist(err) {
 			return protocol.FileTransferStatus_NotFound, 0
 		}
@@ -739,11 +780,13 @@ func (s *Session) dirPushInto(stream trsf.BidirectionalStream, worktreeDir, dest
 	return protocol.FileTransferStatus_Ok, bytesIn
 }
 
-// runDirPull walks the directory at full and writes a tar stream of its
+// runDirPull walks the directory at rel and writes a tar stream of its
 // contents to the client. Symlinks, hard links, and special files are
-// silently skipped (only regular files and directories are emitted).
-func (s *Session) runDirPull(stream trsf.BidirectionalStream, full string) {
-	fi, err := os.Stat(full)
+// silently skipped (only regular files and directories are emitted). The walk
+// and every open go through root.FS(), so a directory swapped for a symlink
+// mid-walk does not lead out of the worktree either.
+func (s *Session) runDirPull(stream trsf.BidirectionalStream, root *os.Root, rel string) {
+	fi, err := root.Stat(rel)
 	if err != nil {
 		switch {
 		case os.IsNotExist(err):
@@ -761,12 +804,14 @@ func (s *Session) runDirPull(stream trsf.BidirectionalStream, full string) {
 		return
 	}
 
+	fsys := root.FS()
+	top := filepath.ToSlash(rel)
 	tw := tar.NewWriter(stream)
-	walkErr := filepath.WalkDir(full, func(path string, d fs.DirEntry, werr error) error {
+	walkErr := fs.WalkDir(fsys, top, func(p string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
 		}
-		if path == full {
+		if p == top {
 			return nil
 		}
 		info, ierr := d.Info()
@@ -781,11 +826,11 @@ func (s *Session) runDirPull(stream trsf.BidirectionalStream, full string) {
 		if herr != nil {
 			return herr
 		}
-		rel, rerr := filepath.Rel(full, path)
-		if rerr != nil {
-			return rerr
+		name := p
+		if top != "." {
+			name = strings.TrimPrefix(p, top+"/")
 		}
-		hdr.Name = filepath.ToSlash(rel)
+		hdr.Name = name
 		if d.IsDir() {
 			hdr.Name += "/"
 			hdr.Typeflag = tar.TypeDir
@@ -796,7 +841,7 @@ func (s *Session) runDirPull(stream trsf.BidirectionalStream, full string) {
 		if err := tw.WriteHeader(hdr); err != nil {
 			return err
 		}
-		f, err := os.Open(path)
+		f, err := fsys.Open(p)
 		if err != nil {
 			return err
 		}
@@ -813,11 +858,11 @@ func (s *Session) runDirPull(stream trsf.BidirectionalStream, full string) {
 	_ = stream.AppendData(true)
 }
 
-// mkStagingDir creates <worktreeDir>/.harness-staging/<random>/ and returns
-// its absolute path. The parent is created as needed; dirPushInto removes it
-// again once it is empty.
-func mkStagingDir(worktreeDir string) (string, error) {
-	parent := filepath.Join(worktreeDir, stagingRoot)
+// mkStagingDir creates .harness-staging/<random>/ under root and returns its
+// path relative to root. The parent is created as needed; dirPushInto removes
+// it again once it is empty.
+func mkStagingDir(root *os.Root) (string, error) {
+	parent := stagingRoot
 	var id [8]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return "", err
@@ -827,10 +872,10 @@ func mkStagingDir(worktreeDir string) (string, error) {
 	// removes the then-empty parent under us; recreate it and try again.
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
-		if err = os.MkdirAll(parent, 0o755); err != nil {
+		if err = root.MkdirAll(parent, 0o755); err != nil {
 			return "", err
 		}
-		if err = os.Mkdir(dir, 0o755); !os.IsNotExist(err) {
+		if err = root.Mkdir(dir, 0o755); !os.IsNotExist(err) {
 			break
 		}
 	}
