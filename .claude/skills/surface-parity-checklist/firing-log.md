@@ -5287,3 +5287,12 @@ n/a:     2, 8–10, 13, 14, 16, 19–22, 25–28, 32, 34, 34a, 36, 38.
 missed:  none found yet. Found live and fixed before landing: a non-restarting operation's answer said
          its machine's tasks would pause or end, and the server's list said its tasks "end" where they
          pause and are re-adopted.
+
+## 2026-12-19 — the server's build on its row (ListResultBody.server_build)
+
+done:    11/12 (`ls` server line rev=<12>, never elided: unreported / unstamped; `--json` server_build,
+         null when absent), 18/18a (TUI server row's Rev cell + `build:` in its detail), 23 (wasm
+         snapshot serverRevDetail, one formatter cli.ServerRevisionDetail shared with the runner's),
+         31 (rev= printed on the server line whenever the line is; gated on the listing carrying any
+         server fact, not on the value), 35 (operations.md "Which build the server runs").
+n/a:     1–10 (no input), 13 (whoami already prints it), 14–17, 19–22, 24–30, 32–34a, 36–39.

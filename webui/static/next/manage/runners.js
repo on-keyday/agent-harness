@@ -294,6 +294,7 @@ export function RunnersView() {
   const tasks = useStore(snapTasks);
   const serverHost = useStore((s) => (s.snap && s.snap.serverHost) || null);
   const serverMaint = useStore((s) => (s.snap && s.snap.serverMaint) || null);
+  const serverRevDetail = useStore((s) => (s.snap && s.snap.serverRevDetail) || "");
   const keys = useLoad(() => harness.runnerKeyViews(), []);
   const dials = useLoad(() => harness.runnerDialViews(), []);
   const [log, setLog] = useState(null);
@@ -309,8 +310,11 @@ export function RunnersView() {
     ${serverHost || serverMaint ? html`<div class="manage-cards"><${Card} title="server" accent=${machineAccent(serverHost)}
         badges=${[html`<span key="w" class="manage-note">the machine the harness server runs on</span>`]}>
       <${MachineGauges} machine=${serverHost} />
-      ${serverMaint ? html`<${MaintMenu} machine=${{ server: serverMaint }} runners=${runners} tasks=${tasks} />
-        <dl class="manage-kv"><${MaintRecords} text=${serverMaint.text} records=${serverMaint.records || []} /></dl>` : null}
+      ${serverMaint ? html`<${MaintMenu} machine=${{ server: serverMaint }} runners=${runners} tasks=${tasks} />` : null}
+      <dl class="manage-kv">
+        <dt>build</dt><dd><code>${serverRevDetail}</code></dd>
+        ${serverMaint ? html`<${MaintRecords} text=${serverMaint.text} records=${serverMaint.records || []} />` : null}
+      </dl>
     <//></div>` : null}
     ${runners.length ? null : html`<p class="manage-note">${empty}</p>`}
     <div class="manage-cards">${runners.map((r) => html`<${RunnerCard} key=${r.id || r.cid} r=${r} tasks=${tasks} runners=${runners} onLog=${setLog} />`)}</div>

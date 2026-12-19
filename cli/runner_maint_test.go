@@ -118,7 +118,7 @@ func TestListServerLinePrintsMaint(t *testing.T) {
 	lr.SetServerMaintenance(info)
 	var out strings.Builder
 	renderList(lr, listWanted{}, &out)
-	if s := out.String(); !strings.Contains(s, "server  maint=update") || !strings.Contains(s, `last_update="12-19 06:50 restarted before it exited, back on abcdef01"`) {
+	if s := out.String(); !strings.Contains(s, "server  rev=unreported  maint=update") || !strings.Contains(s, `last_update="12-19 06:50 restarted before it exited, back on abcdef01"`) {
 		t.Errorf("server line:\n%s", s)
 	}
 	// A broken maintenance.json is said, not hidden.

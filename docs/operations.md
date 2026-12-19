@@ -56,6 +56,13 @@ older than the landed commit; whether that commit changes what they do is still
 the lander's reading of the diff. A runner of this build against an older server is refused
 `no_identity` and retries until the server is updated: update the server first.
 
+**Which build the server runs** is on its own row, in the same form, to
+whoever sees the runners (`runner_view`): `ls` prints `rev=<12 hex>` on the
+`server` line (`unreported` from a server older than the field; `--json`:
+`server_build`, null when absent), the TUI's `Rev` column on the server row and
+`build:` in its detail, the WebUI's server card `build`. `whoami` prints it
+too, to any caller.
+
 Implementation notes: the `.sh` entry points are thin shims over the
 canonical cross-platform Python (`scripts/{runner,server,restart}.py`);
 `bootstrap.py` provisions `scripts/.venv` (psutil) on first call. pid /

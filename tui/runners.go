@@ -27,6 +27,8 @@ type RunnersModel struct {
 	// server is the server's reading of its own machine; when reported it is
 	// the table's FIRST row, ahead of rowRunners (see serverRows).
 	server cli.HostReading
+	// serverRev / serverRevDetail are the server's build (SetServerBuild).
+	serverRev, serverRevDetail string
 }
 
 // idColumnMinWidth is the PANEL width at which the runners table can afford the
@@ -160,6 +162,16 @@ func (m *RunnersModel) SetServer(h cli.HostReading) {
 	m.rebuild()
 }
 
+// SetServerBuild sets the server row's Rev cell (cli.ServerRevisionStr) and
+// the detail popup's long form (cli.ServerRevisionDetail).
+func (m *RunnersModel) SetServerBuild(rev, detail string) {
+	m.serverRev, m.serverRevDetail = rev, detail
+	m.rebuild()
+}
+
+// ServerBuildDetail is the server's build in the detail popup's form.
+func (m *RunnersModel) ServerBuildDetail() string { return m.serverRevDetail }
+
 // SelectedServer reports whether the cursor is on the server row.
 func (m *RunnersModel) SelectedServer() bool {
 	return m.serverRows() == 1 && m.table.Cursor() == 0
@@ -263,7 +275,7 @@ func (m *RunnersModel) rebuild() {
 			row = append(row, "-")
 		}
 		if m.showsRev() {
-			row = append(row, "-")
+			row = append(row, m.serverRev)
 		}
 		row = append(row, "-")
 		rows = append(rows, row)

@@ -1925,12 +1925,19 @@ format ListResultBody:
     # 1 = server_maintenance follows: the server's own maintenance operations
     # and their records, under the same runner_view gate. Appended.
     server_maintenance_present :u1
-    reserved :u5
+    # 1 = server_build follows: the commit the server process was built from
+    # (buildinfo.Read(), as RunnerInfo.build and WhoAmIResponse's
+    # server_revision), under the same runner_view gate, so the server row
+    # carries a rev= as the runner rows do. Appended.
+    server_build_present :u1
+    reserved :u4
     if server_host_stats_present == 1:
         server_host_stats :HostStats
         server_host_stats_age_ms :u64   # as RunnerInfo.host_stats_age_ms
     if server_maintenance_present == 1:
         server_maintenance :MaintenanceInfo
+    if server_build_present == 1:
+        server_build :RunnerBuild
 
 # RunnerSelectorKind tags which selector variant is active.
 enum RunnerSelectorKind:

@@ -235,10 +235,10 @@ func TestCmdlineRunnerMaint(t *testing.T) {
 func TestServerDetailShowsMaint(t *testing.T) {
 	var info protocol.MaintenanceInfo
 	info.SetOps([]protocol.MaintenanceOp{maintOp("update", true)})
-	if s := formatServerHostDetail(cli.HostReading{}, &info); !strings.Contains(s, "maint:         update") {
+	if s := formatServerHostDetail(cli.HostReading{}, "", &info); !strings.Contains(s, "maint:         update") {
 		t.Fatalf("detail:\n%s", s)
 	}
-	if s := formatServerHostDetail(cli.HostReading{}, nil); !strings.Contains(s, "maint:         none") {
+	if s := formatServerHostDetail(cli.HostReading{}, "", nil); !strings.Contains(s, "maint:         none") {
 		t.Fatalf("detail without:\n%s", s)
 	}
 }

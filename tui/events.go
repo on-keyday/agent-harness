@@ -34,7 +34,10 @@ type SnapshotMsg struct {
 	// ServerMaint is the server's maintenance operations and records
 	// (ListResultBody.server_maintenance); nil when the list carried none.
 	ServerMaint *protocol.MaintenanceInfo
-	Err         error
+	// ServerRev / ServerRevDetail are the server's build, short (the Rev
+	// cell) and long (the detail popup): cli.ServerRevisionStr / Detail.
+	ServerRev, ServerRevDetail string
+	Err                        error
 }
 
 // AuditSchedulesMsg is the answer of DoAuditSchedules: the details of the

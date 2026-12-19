@@ -98,7 +98,7 @@ func TestRunnerTableServerRow(t *testing.T) {
 	if r := m.SelectedRunner(); m.SelectedServer() || r == nil || r.Id.Id[0] != 2 {
 		t.Fatalf("cursor on row 2 selects %+v", r)
 	}
-	d := formatServerHostDetail(m.ServerReading(), nil)
+	d := formatServerHostDetail(m.ServerReading(), "", nil)
 	if !strings.Contains(d, "machine:") || !strings.Contains(d, "load:") || !strings.Contains(d, "disk:          n/a") {
 		t.Errorf("server detail:\n%s", d)
 	}

@@ -298,16 +298,16 @@ func FinishedLine(lr *protocol.ListResultBody) string {
 const RunnersWithheldNote = "not shown: needs runner_view"
 
 // writeServerHostLine is the server's own machine, first in the RUNNERS
-// section, in the runner rows' form (HostReading.Fields), then its
-// maintenance operations and their records. Printed when the listing carries
-// either: a server older than both, a caller without runner_view and a list
-// naming one task carry neither.
+// section, in the runner rows' form: its build (rev=, never elided), its
+// machine (HostReading.Fields), then its maintenance operations and their
+// records. Printed when the listing carries any of them: a server older than
+// all, a caller without runner_view and a list naming one task carry none.
 func writeServerHostLine(lr *protocol.ListResultBody, out io.Writer) {
 	h := ServerHostReading(lr)
-	if !h.Reported() && !lr.ServerMaintenancePresent() {
+	if !h.Reported() && !lr.ServerMaintenancePresent() && !lr.ServerBuildPresent() {
 		return
 	}
-	line := "  server"
+	line := "  server  rev=" + ServerRevisionStr(lr, 12)
 	if h.Reported() {
 		line += "  " + h.Fields()
 	}
@@ -759,33 +759,52 @@ func RunnerCIDStr(cid protocol.ConnID) string {
 // built without VCS stamping, and "unreported" one whose hello predates the
 // field -- which is itself older than every build that reports one.
 func RunnerRevisionStr(r protocol.RunnerInfo, hexLen int) string {
-	if !r.BuildReported() {
+	return buildRevisionStr(r.BuildReported(), r.Build(), hexLen)
+}
+
+// RunnerRevisionDetail is the long form for a detail view: the full commit,
+// with what an unknown or dirty value means.
+func RunnerRevisionDetail(r protocol.RunnerInfo) string {
+	return buildRevisionDetail(r.BuildReported(), r.Build(), "runner")
+}
+
+// ServerRevisionStr is the server line's rev=, in a runner row's form: the
+// listing's server_build, "unreported" from a server older than the field.
+func ServerRevisionStr(lr *protocol.ListResultBody, hexLen int) string {
+	return buildRevisionStr(lr.ServerBuildPresent(), lr.ServerBuild(), hexLen)
+}
+
+// ServerRevisionDetail is the server's build in RunnerRevisionDetail's form.
+func ServerRevisionDetail(lr *protocol.ListResultBody) string {
+	return buildRevisionDetail(lr.ServerBuildPresent(), lr.ServerBuild(), "server")
+}
+
+func buildRevisionStr(reported bool, b *protocol.RunnerBuild, hexLen int) string {
+	if !reported || b == nil {
 		return "unreported"
 	}
-	rev := runnerBuildRevision(r)
+	rev := string(b.Revision)
 	if rev == "" {
 		return "unstamped"
 	}
 	if len(rev) > hexLen {
 		rev = rev[:hexLen]
 	}
-	if runnerBuildDirty(r) {
+	if b.Dirty() {
 		rev += "+dirty"
 	}
 	return rev
 }
 
-// RunnerRevisionDetail is the long form for a detail view: the full commit,
-// with what an unknown or dirty value means.
-func RunnerRevisionDetail(r protocol.RunnerInfo) string {
-	if !r.BuildReported() {
-		return "unreported (the runner predates reporting its build: older than any build that does)"
+func buildRevisionDetail(reported bool, b *protocol.RunnerBuild, who string) string {
+	if !reported || b == nil {
+		return "unreported (the " + who + " predates reporting its build: older than any build that does)"
 	}
-	rev := runnerBuildRevision(r)
+	rev := string(b.Revision)
 	if rev == "" {
-		return "unknown (runner built without VCS stamping)"
+		return "unknown (" + who + " built without VCS stamping)"
 	}
-	if runnerBuildDirty(r) {
+	if b.Dirty() {
 		return rev + " DIRTY (the revision does not describe this binary)"
 	}
 	return rev
@@ -999,6 +1018,9 @@ type listJSON struct {
 	// ServerMaintenance is the server's own maintenance operations and their
 	// records, under the same gate; null when the listing has none.
 	ServerMaintenance *maintJSON `json:"server_maintenance"`
+	// ServerBuild is the server process's build; null when the listing has
+	// none (as server_host_stats).
+	ServerBuild *serverBuildJSON `json:"server_build"`
 	// CapsRequestsErr is why every row's wanted is null; absent when the
 	// caps-request list was read.
 	CapsRequestsErr string `json:"caps_requests_err,omitempty"`
@@ -1017,7 +1039,7 @@ func renderListJSON(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writer, groups []string) {
 	// Non-nil zero-length slices so empty sections encode as [] not null.
 	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld(), ServerHostStats: ServerHostReading(lr).JSON(),
-		ServerMaintenance: maintenanceJSON(lr.ServerMaintenance(), true)}
+		ServerMaintenance: maintenanceJSON(lr.ServerMaintenance(), true), ServerBuild: serverBuildOf(lr)}
 	if w.err != nil {
 		doc.CapsRequestsErr = w.err.Error()
 	}
@@ -1550,4 +1572,19 @@ func nonNilArgs(a []string) []string {
 		return []string{}
 	}
 	return a
+}
+
+// serverBuildJSON is ls --json's server_build: the full commit ("" built
+// without VCS stamping) and whether its tree was dirty.
+type serverBuildJSON struct {
+	Revision string `json:"revision"`
+	Dirty    bool   `json:"dirty"`
+}
+
+func serverBuildOf(lr *protocol.ListResultBody) *serverBuildJSON {
+	b := lr.ServerBuild()
+	if !lr.ServerBuildPresent() || b == nil {
+		return nil
+	}
+	return &serverBuildJSON{Revision: string(b.Revision), Dirty: b.Dirty()}
 }

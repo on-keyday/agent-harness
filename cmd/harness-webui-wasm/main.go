@@ -2291,6 +2291,9 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				// The server's own maintenance operations and records, under
 				// the same gate; null when the listing has none.
 				"serverMaint": maintJS(lr.ServerMaintenance(), true),
+				// The server's build, as a runner's revDetail; shown only
+				// with the server card (serverHost or serverMaint).
+				"serverRevDetail": cli.ServerRevisionDetail(lr),
 			}))
 		}()
 		return nil

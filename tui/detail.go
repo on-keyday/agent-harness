@@ -375,9 +375,10 @@ func writeHostDetail(sb *strings.Builder, h cli.HostReading, diskWhat string) {
 
 // formatServerHostDetail is the detail popup of the runners table's server
 // row: the server's reading of its own machine.
-func formatServerHostDetail(h cli.HostReading, maint *protocol.MaintenanceInfo) string {
+func formatServerHostDetail(h cli.HostReading, build string, maint *protocol.MaintenanceInfo) string {
 	var sb strings.Builder
 	sb.WriteString("the machine the harness server runs on\n")
+	fmt.Fprintf(&sb, "build:         %s\n", build)
 	writeHostDetail(&sb, h, cli.ServerDiskWhat)
 	formatMaintDetail(&sb, maint, true)
 	return sb.String()

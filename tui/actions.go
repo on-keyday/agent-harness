@@ -590,7 +590,7 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 	switch a.focus {
 	case focusRunners:
 		if a.runners.SelectedServer() {
-			a.detail.Open("Server machine", formatServerHostDetail(a.runners.ServerReading(), a.serverMaint))
+			a.detail.Open("Server machine", formatServerHostDetail(a.runners.ServerReading(), a.runners.ServerBuildDetail(), a.serverMaint))
 		} else if r := a.runners.SelectedRunner(); r != nil {
 			a.detail.Open("Runner detail", formatRunnerDetail(*r))
 		} else {

@@ -2765,6 +2765,12 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 			body.SetServerMaintenancePresent(true)
 			body.SetServerMaintenance(h.ServerMaint.info())
 		}
+		// Its build, so the server row has a rev= as a runner row does.
+		var b protocol.RunnerBuild
+		b.SetRevision([]byte(h.ServerRevision))
+		b.SetDirty(h.ServerDirty)
+		body.SetServerBuildPresent(true)
+		body.SetServerBuild(b)
 	}
 
 	bodyBytes, err := body.EncodeCopy(nil)
