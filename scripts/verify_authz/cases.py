@@ -404,6 +404,14 @@ finally:
             ("server-log", ["server", "log", "--max-bytes", "100"], "host_log"),
         ):
             matrix(label, argv, cap, scoped=False)
+        # server maint: its own bit (maintenance-operations spec D9). This
+        # server has no <data-dir>/maintenance.json, so the request that gets
+        # past the gate answers not_configured (exit 1): "allowed" is that
+        # answer, and the refusal names the bit.
+        grant("runner_enroll,runner_admin", "global")
+        check("server-maint/missing-bit", ["server", "maint"], contains="server_maint")
+        grant("server_maint", "global")
+        check("server-maint/allowed", ["server", "maint"], contains="not configured")
         runners = json.loads(op("ls", "--json"))["runners"]
         matrix("runner-log", ["runner", "log", "--max-bytes", "100", runners[0]["id"]], "host_log", scoped=False)
 
@@ -769,11 +777,18 @@ finally:
             check("runner-update/missing-bit", ["runner", "update", slave_id])
             grant("runner_enroll", "global")
             end = time.monotonic() + 10
-            while not next((r for r in json.loads(op("ls", "--json"))["runners"]
-                            if r["id"] == slave_id), {}).get("updater_id"):
+            while not (next((r for r in json.loads(op("ls", "--json"))["runners"]
+                             if r["id"] == slave_id), {}).get("maintenance") or {}).get("updater_id"):
                 assert time.monotonic() < end, "auxiliary runner's update targets did not arrive"
                 time.sleep(.1)
             check("runner-update/allowed", ["runner", "update", slave_id], True)
+            # runner maint, gated as runner update: without a name it lists the
+            # machine's operations (exit 0) and starts nothing, so the lock the
+            # update above holds does not decide the answer.
+            grant("none", "global")
+            check("runner-maint/missing-bit", ["runner", "maint", slave_id])
+            grant("runner_enroll", "global")
+            check("runner-maint/allowed", ["runner", "maint", slave_id], True, "offers: update (restarts)")
             grant("none", "global")
             check("runner-kick/missing-bit", ["runner", "kick", slave_id])
             assert any(r["id"] == slave_id for r in json.loads(op("ls", "--json"))["runners"])
