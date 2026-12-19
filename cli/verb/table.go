@@ -3083,17 +3083,30 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"grant a task the bits it asked for (or was refused): a `caps set` adding them to its current caps, nothing else changed. Without --caps, every pending bit of that task; --caps may also name a bit rejected earlier",
+			"--scope-for CAPS=SCOPE narrows bits this approval grants in the same act, as on `caps set`: the override is ADDED to the task's scope (its base, ids and its own overrides stay). It may name only bits being approved, and none the task already narrows (`caps set` rewrites those). --grant-condition attaches to one such override. Without either, the approved bits take the task's own scope",
 			"who may: the operator, or a task that could `caps set` the asker (its strict descendant inside your resume scope), bounded by what you may grant",
 		},
 		Action: "CapsDecideAction",
 		Const:  map[string]string{"Sub": "approve"},
 		Args:   []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
+		Requires: []Requirement{{Flags: []string{"grant-condition"}, Needs: "scope-for",
+			Reason: "a condition attaches to one --scope-for override"}},
 		Flags: []Flag{
 			{Name: "caps", Type: FlagString, Default: "", Field: "Caps",
 				FieldType: "*protocol.Capability", Convert: "parseCapsFlag",
 				Help: "only these bits; omitted = every pending bit of the task"},
+			// Unlike caps set, no --scope beside it: the override is added to
+			// the scope the task has, so there is a base to narrow already.
+			{Name: "scope-for", Type: FlagString, Custom: scopeForValue, Field: "Overrides",
+				FieldType: "[]protocol.ScopeOverride", Convert: "parseScopeForList",
+				Help: "narrow bits this approval grants (CAPS=SCOPE, repeatable): added to the task's scope beside its own overrides; omitted = the task's own scope"},
+			{Name: "grant-condition", Type: FlagString, Custom: grantConditionValue, Field: "GrantConditions",
+				FieldType: "[]protocol.GrantCondition", Convert: "parseGrantConditionList",
+				Help: GrantConditionHelp},
 		},
-		Examples: []string{"caps approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "caps approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --caps file_read"},
+		Examples: []string{"caps approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "caps approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --caps file_read",
+			"caps approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --caps exec_cowrite --scope-for exec_cowrite=ids:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			"caps approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --caps forward_local --scope-for forward_local=none --grant-condition forward_local=ports:8080"},
 	},
 	{
 		Path: []string{"caps", "reject"}, CmdlineSurfaces: CLI | TUI | WebUI,

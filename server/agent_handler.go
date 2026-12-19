@@ -302,9 +302,10 @@ func discardPayloadStream(conn ConnHandle, id uint64) {
 }
 
 // payloadStreamsOf is every client-created body stream a task-control request
-// names: an exec's or a message's body, an open's prompt, and the grant
+// names: an exec's or a message's body, an open's prompt, the grant
 // conditions of the five grant-writing requests (an open's and a schedule
-// spec's beside their prompt). Empty when it names none.
+// spec's beside their prompt), a caps request's reason and an approval's
+// scope. Empty when it names none.
 func payloadStreamsOf(req *protocol.TaskControlRequest) []uint64 {
 	var out []uint64
 	add := func(id uint64) {
@@ -390,6 +391,14 @@ func payloadStreamsOf(req *protocol.TaskControlRequest) []uint64 {
 	case protocol.TaskControlKind_WorkspacePush:
 		if r := req.WorkspacePush(); r != nil {
 			add(r.BodyStreamId)
+		}
+	case protocol.TaskControlKind_CapsRequest:
+		if r := req.CapsRequest(); r != nil {
+			add(r.ReasonStreamId)
+		}
+	case protocol.TaskControlKind_CapsRequestDecide:
+		if r := req.CapsRequestDecide(); r != nil {
+			add(r.ScopeStreamId)
 		}
 	}
 	return out

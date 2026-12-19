@@ -2582,6 +2582,18 @@
           "default": "",
           "type": "string"
         },
+        "grant-condition": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scope-for": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "task-id": {
           "pattern": "^[0-9a-f]{32}$",
           "type": "string"

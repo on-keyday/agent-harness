@@ -5317,3 +5317,25 @@ done:    11 (`ls` runner rows: agent= without +skills; roots marked [skills] / [
          harness-cli SKILL.md and both mirrors, runner-up.md's mark list).
 omitted: 12 (`--json` keeps skills_injected and root_modes: data, not a display).
 n/a:     the rest (task rows keep their own +skills: it is that task's root's setting).
+
+## 2026-12-20 — caps approve --scope-for / --grant-condition (caps-request spec D18)
+
+done:    1/2 (two flags on the `caps approve` row, `--grant-condition` Requires `--scope-for`; no
+         `--scope` rule, unlike caps set), 4/5 (TUI J `s` / `S` open the authority picker's approve
+         mode: override rows only, bits limited to the approved ones, the task's own override bits
+         disabled), 6/34a (WebUI 権限 card: 範囲を指定して承認… per bit and …全部承認… per task; the
+         dialog is radios + the task checklist + the ports field / action checklist, and 承認 is
+         disabled for a state the server refuses), 7 (dispatch unchanged: the bridge parses with the
+         grammar), 22 (the dialog reads scopeForSpecs / scope off the snapshot row), 24 (--scope-for
+         on caps set REPLACES the overrides with --scope; on caps approve it is ADDED; on reject /
+         withdraw / forget refused — in the help Notes, docs and spec), 25 (scope_stream_id 0 =
+         none), 27/28a (one builder: cli.CapsRequestDecide; CapsDecideAction literals counted: J's
+         a/A/x carry none, the picker's enter carries both), 29/31 (result line names the override
+         and condition, or "(the task's own scope)"), 33 (a range on reject refused, not dropped),
+         36 (supervising-workers embed + both mirrors), 37 (spec D18), 39 (D18's surfaces, live:
+         CLI, TUI J s/S in tmux and the TUI command line, WebUI per-bit and per-task in Playwright).
+omitted: 32 (the WebUI builds the CAPS=SCOPE spelling with the existing caps_model.js overrideSpecs,
+         a JS mirror older than this change; not moved to a Go export here).
+n/a:     3, 8–21, 23, 26, 28, 30 (results go where the siblings' do), 34, 35 (README has no caps
+         request section), 38, S1–S6.
+missed:  none found yet.

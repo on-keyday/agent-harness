@@ -129,9 +129,11 @@ func (p *pickerOverride) condition() (*protocol.GrantCondition, error) {
 	return nil, nil
 }
 
-// claimedElsewhere is every bit the other overrides hold.
+// claimedElsewhere is every bit the other overrides hold, and in approve mode
+// the bits the task's own overrides already narrow (the server refuses an
+// approval's override meeting one).
 func (m *AuthorityPickerModel) claimedElsewhere(ov int) protocol.Capability {
-	var c protocol.Capability
+	c := m.approve.claimed
 	for i := range m.ovs {
 		if i != ov {
 			c |= m.ovs[i].caps
@@ -213,6 +215,10 @@ func (m *AuthorityPickerModel) appendOverrides() {
 		m.rows = append(m.rows, pickerRow{kind: rowOvHead, ov: i})
 		for _, c := range cli.CapsCatalog() {
 			if c.Bit == 0 || protocol.Capability(c.Bit) == protocol.Capability_All {
+				continue
+			}
+			// An approval's override narrows only bits it grants.
+			if m.mode == PickerModeApprove && m.approve.bits&protocol.Capability(c.Bit) == 0 {
 				continue
 			}
 			m.rows = append(m.rows, pickerRow{kind: rowOvCap, ov: i, label: c.Name, bit: protocol.Capability(c.Bit)})

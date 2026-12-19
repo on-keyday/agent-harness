@@ -59,7 +59,10 @@ type setCapsSink = func(status protocol.SetCapsStatus, affected []string, connsC
 // applySetCaps is handleSetCaps's body with the answer left to respondMsg.
 // add, when non-zero, makes it the approval of a caps request (caps-request
 // spec D9): the caps written are the target's current caps with add, read
-// under the same permit, and nothing else is written. An approval that would
+// under the same permit, and nothing else is written -- unless the approval
+// carries --scope-for overrides in req.Overrides (with their bodies in
+// conds): then the scope half is written too, as the target's current scope
+// with those overrides added (approvalScope). An approval that would
 // leave the target without any of those bits -- a regranter whose own bound
 // does not cover them, whose grant would clamp them away -- is refused before
 // anything is written. It returns the target's caps after a write, 0 when
@@ -91,6 +94,14 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 	if add != 0 {
 		req.SetCapsPresent(true)
 		req.Caps = before.Capabilities | add
+		if len(req.Overrides) != 0 {
+			var msg string
+			if conds, msg = approvalScope(req, before.Capabilities, before.Scope, conds); msg != "" {
+				slog.Warn("caps request approval refused: its scope", "cid", cid, "task", targetHex, "err", msg)
+				respondMsg(protocol.SetCapsStatus_InvalidScope, nil, 0, msg)
+				return 0
+			}
+		}
 	}
 	// A credential can never hold credential_issue or schedule_edit (D14).
 	// Naming one is refused rather than left to the store's mask, which would
@@ -166,6 +177,43 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 	}
 	h.finishSetCaps(permit, conn, req, before, written, u, respond)
 	return written.Capabilities
+}
+
+// approvalScope turns an approval's --scope-for overrides (req.Overrides,
+// their bodies in conds) into a scope write: the target's current scope with
+// them added, its own overrides and their condition bodies kept as they are.
+// The write then goes through the caps set's own checks -- Validate for the
+// operator, grantFor's bound for a task -- like any scope a caps set names.
+// An override meeting one the target already has is refused here, naming
+// both: masks must be disjoint, and replacing the target's own rule is caps
+// set's job. So is an override on a bit the target already exercises (held,
+// or implied by a held bit: authority.ExercisedBits): an approval of an entry
+// rejected earlier may name a bit the task has been given since, and an
+// override there would narrow authority it holds -- and close its
+// connections, finishSetCaps reading the write as a narrowing. msg is the
+// refusal, "" when the request was rewritten.
+func approvalScope(req *protocol.SetCapsRequest, held protocol.Capability, cur authority.Scope, conds protocol.GrantConditions) (protocol.GrantConditions, string) {
+	exercised := authority.ExercisedBits(held)
+	for _, o := range req.Overrides {
+		if meet := o.Caps & exercised; meet != 0 {
+			return conds, fmt.Sprintf("the task already holds %s: an approval's override narrows only bits it grants; `caps set` narrows a held one",
+				authority.CapsLabel(meet))
+		}
+		for _, have := range cur.Overrides {
+			if meet := o.Caps & have.Caps; meet != 0 {
+				return conds, fmt.Sprintf("the task already narrows %s with its own override (%s); `caps set` rewrites that one",
+					authority.CapsLabel(meet), authority.CapsLabel(have.Caps))
+			}
+		}
+	}
+	req.SetScopePresent(true)
+	req.Scope = cur.ToWire()
+	if !req.SetOverrides(append(cur.OverridesToWire(), req.Overrides...)) {
+		return conds, fmt.Sprintf("the task's overrides and the approval's are %d, more than one scope holds", len(cur.Overrides)+len(req.Overrides))
+	}
+	all := protocol.GrantConditions{}
+	all.SetConditions(append(cur.ConditionsToWire(), conds.Conditions...))
+	return all, ""
 }
 
 // scheduleEditor is the caller a caps set's --also-schedule edits the schedule

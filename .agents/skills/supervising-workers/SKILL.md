@@ -700,7 +700,9 @@ and the scope forms (`--json` for the machine-readable form).
   pending entries (`--all` adds the decided ones); `caps approve <worker-id>
   [--caps …]` grants them — the same live re-grant as `caps set`, adding only
   those bits, refused (and left pending) when a bit is outside what you may
-  grant — and `caps reject <worker-id>` refuses. A rejected bit stays rejected
+  grant — and `caps reject <worker-id>` refuses. To grant a bit only toward
+  some tasks, approve it with `--scope-for BITS=ids:<id>,…` (or
+  `=descendants`): the override is added to the worker's scope in the same act. A rejected bit stays rejected
   for 30 days (an approved one is kept 90), so a worker cannot re-ask its way
   past you; `caps requests --forget <worker-id> [--need …]` deletes an entry in
   any state when you want the next refusal to ask again. What you cannot grant,

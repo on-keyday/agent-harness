@@ -72,6 +72,10 @@ type AuthorityPickerModel struct {
 	schedHex   string
 	schedWrite protocol.ScheduleGrantWrite
 
+	// approve is the approval PickerModeApprove makes; zero in every other
+	// mode (authoritypicker_approve.go).
+	approve pickerApproval
+
 	w, h int
 }
 
@@ -137,6 +141,11 @@ const (
 	// PickerModeIssue edits the issue decision form's authority: as
 	// PickerModeSchedule, but apply hands it back to that form.
 	PickerModeIssue
+	// PickerModeApprove is `caps approve --scope-for` from the caps-request
+	// modal (J's s / S): only override rows, their bits limited to the ones
+	// being approved; enter approves them with those overrides added to the
+	// task's scope (authoritypicker_approve.go).
+	PickerModeApprove
 )
 
 type pickerRowKind int
@@ -385,11 +394,17 @@ func (m *AuthorityPickerModel) reset(mode AuthorityPickerMode, caps protocol.Cap
 	m.spawnDepth, m.maxDescendants, m.limitsOpened = authority.Unbounded(), authority.Unbounded(), ""
 	m.schedHex, m.schedWrite = "", protocol.ScheduleGrantWrite_Unspecified
 	m.now = ""
+	m.approve = pickerApproval{}
 }
 
 func (m *AuthorityPickerModel) buildRows(tasks []protocol.TaskInfo) {
 	m.tasks = tasks
 	m.rows = m.rows[:0]
+	if m.mode == PickerModeApprove {
+		m.appendApproveHead()
+		m.appendOverrides()
+		return
+	}
 	// First, where the cursor opens: it decides whether the edit outlives the
 	// schedule's next firing.
 	if m.mode == PickerModeRegrant && m.schedHex != "" {
@@ -741,6 +756,8 @@ func (m *AuthorityPickerModel) View() string {
 	}
 	title := "session default authority"
 	switch m.mode {
+	case PickerModeApprove:
+		title = "approve " + cli.CapsLabel(m.approve.bits) + " for " + m.targetHex[:8] + " (caps approve --scope-for)"
 	case PickerModeRegrant:
 		title = "re-grant " + m.targetHex[:8]
 	case PickerModeParent:
@@ -881,6 +898,10 @@ func (m *AuthorityPickerModel) View() string {
 
 	if m.mode == PickerModeParent {
 		b.WriteString(fit("j/k move · enter apply · esc cancel"))
+		return pickerBorderStyle.Render(b.String())
+	}
+	if m.mode == PickerModeApprove {
+		b.WriteString(fit(m.approveFooter()))
 		return pickerBorderStyle.Render(b.String())
 	}
 	_, spec, _, _ := m.Result()

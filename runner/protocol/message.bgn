@@ -8353,6 +8353,10 @@ enum CapsRequestStatus:
     set_caps_refused    # caps_request_decide approve: the caps set was refused; set_caps_status says why
     internal_error
     nothing_to_forget   # appended: forget / withdraw matched no entry of the task
+    # Appended: caps_request_decide's scope stream was refused -- unreadable,
+    # undecodable or over CapsApproveScopeMax, an override naming a bit the
+    # approval does not grant, or a stream on anything but an approval.
+    bad_scope
 
 # What a caps_request_decide does (appended to the request). decide approves
 # or rejects (approve says which); withdraw removes the CALLER's own pending
@@ -8392,6 +8396,25 @@ format CapsRequestDecideRequest:
     approve :u1
     reserved :u7
     action :CapsRequestAction
+    # Appended (caps approve --scope-for / --grant-condition): a client send
+    # stream carrying a CapsApproveScope, the scope the approval writes for the
+    # bits it grants; 0 = none, and the approved bits take the task's own
+    # scope. Only an approval (action decide, approve 1) may name one; any
+    # other request naming one is refused bad_scope.
+    scope_stream_id :u64
+
+# The body of an approval's scope_stream_id. Each override narrows bits this
+# approval grants (its mask within them, else bad_scope) and is ADDED to the
+# task's scope: the task's base, ids and its own overrides stay, and an
+# override whose mask meets one of those is refused (`caps set` rewrites a
+# task's overrides). grant_conditions are the bodies of the overrides marked
+# conditioned, as SetCapsRequest's grant_conditions_stream_id carries them.
+# Streamed because the ids make it caller-sized: at most CapsApproveScopeMax
+# bytes (caps_request_limits.go).
+format CapsApproveScope:
+    overrides_len :u8
+    overrides :[overrides_len]ScopeOverride
+    grant_conditions :GrantConditions
 
 # bits: caps_request -- the bits now pending; caps_request_decide -- the bits
 # decided. caps_after: the task's caps after an approval. set_caps_status:

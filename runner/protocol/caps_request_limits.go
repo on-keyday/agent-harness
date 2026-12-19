@@ -16,6 +16,10 @@ const (
 	CapsRequestPendingPerTask = 8
 	// CapsRequestMaxEntries is how many entries the server keeps in all.
 	CapsRequestMaxEntries = 256
+	// CapsApproveScopeMax bounds an approval's CapsApproveScope stream (caps
+	// approve --scope-for / --grant-condition): nearly four thousand task ids
+	// across its overrides, plus the largest grant-conditions body (~4.2 KiB).
+	CapsApproveScopeMax = 64 << 10
 )
 
 // How long a decided entry is kept (D6, D11 as amended 2026-12-10): it is

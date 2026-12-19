@@ -140,7 +140,7 @@ function useActionList() {
   return { views: actionList, error: actionListError };
 }
 
-function ActionCondition({ cond, onChange }) {
+export function ActionCondition({ cond, onChange }) {
   const { views, error } = useActionList();
   if (views === null) return html`<p class="manage-note">action の一覧を読み込み中…</p>`;
   const m = conditionChecklistModel(views, cond || "", error);

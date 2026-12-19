@@ -7,8 +7,9 @@ Status: **LANDED** (`e50a5ecc`); **amended 2026-12-10** by issue 81076d10
 expire, a task withdraws, a decider forgets); **amended again 2026-12-10** by
 issue 155514e5 (D13: a pending entry is counted where the operator already
 looks — `ls`, `overview`, every TUI screen, the new WebUI's `needs you` chip
-and nav — still without a notification). D1–D4, D13 and D15–D17 are the
-operator's. The rows marked Claude have not been shown to the operator. The
+and nav — still without a notification); **amended 2026-12-20** by issue
+759a4d6c (D18: an approval may carry `--scope-for` / `--grant-condition`).
+D1–D4, D13 and D15–D18 are the operator's. The rows marked Claude have not been shown to the operator. The
 second run was told to take this spec, not the issue's proposal 0, as its
 source; where the two differ is Open question 1.
 
@@ -41,9 +42,10 @@ on the server.
 
 Each line names what it forbids, so it can be reversed cheaply.
 
-- **No scope in a request.** An approved bit gets the task's existing scope
-  (what `caps set --caps` alone does). Asking for "file_read but only on task
-  Y" is not expressible; the operator uses `caps set --scope-for` for that.
+- **No scope in a request.** A task asks for bits only; "file_read but only
+  on task Y" is not expressible by the asker. The APPROVER may give the range
+  (D18); without one an approved bit gets the task's existing scope (what
+  `caps set --caps` alone does).
 - **No delegate caps, spawn limits or grant conditions in a request.** Same
   reason.
 - **No push notification.** A new entry does not notify or post to the board;
@@ -96,6 +98,7 @@ A design that meets the goals but does this has failed:
 | D15 | The default list is the **pending** entries — `caps requests`, the TUI `J` modal, the new WebUI 権限 card — headed by the count of every state, zero included. `--all` (TUI `v`, WebUI 決定済みも) adds the approved and rejected ones, each with `decided=… expires=in …`. The filter is client-side, one function (`cli.CapsRequestShown`); the list request is unchanged. | operator, 2026-12-10 (issue 81076d10); client-side filtering: Claude |
 | D16 | **Withdraw**: `caps request --withdraw --caps BITS` removes the calling task's OWN pending entries, never a decided one (that would reset a rejection). | operator, 2026-12-10 |
 | D17 | **Forget**: `caps requests --forget TASK [--need BITS]` deletes a task's entries in any state (all of them without `--need`), so the next refusal asks again. Same authority as approve (D8: `RequireRegrant`). TUI `f`, WebUI 忘れる. | operator, 2026-12-10 |
+| D18 | **An approval may carry its range** (issue 759a4d6c): `caps approve TASK [--caps BITS] --scope-for CAPS=SCOPE… [--grant-condition CAPS=COND…]`, `caps set`'s grammar and checks. The overrides are ADDED to the task's scope — its base, ids, visibility and own overrides (with their condition bodies) are kept, and D9's caps set writes that scope as well — so no `--scope` goes with them, unlike `caps set`. Refused, nothing written, the entries left pending: an override naming a bit the approval does not decide, or naming none (`bad_scope`); a condition when the approval names no override at all (`bad_scope`), or one naming no override's exact mask (`set_caps_refused`/`bad_grant_conditions`, the caps set's own check; the CLI refuses both before sending); an override on a bit the task already exercises — an approval may decide an entry rejected earlier for a bit given since, and narrowing it would narrow held authority and close the task's connections (`set_caps_refused`/`invalid_scope`); a range on anything but an approval — reject, withdraw, forget (`bad_scope`; the CLI grammar has no such flag on `caps reject` either); an override meeting one of the task's own (`set_caps_refused`/`invalid_scope`, naming both: masks stay disjoint and replacing the task's rule is `caps set`'s); and whatever the caps set itself refuses (the operator's `Validate`, a regranter's `grantFor` bound over the whole written scope — as D9 already requires of the whole written caps). Known, not fixed: the scope is the target's as read before the write (`taskFor`), and `TaskStore.SetCaps` is not compare-and-set, so a `caps set --scope` landing between the read and the write is undone — the race D9's caps half already had, now over the scope too; closing it needs the store to apply "add these overrides" under its own lock. Wire: `CapsRequestDecideRequest.scope_stream_id` (appended) names a client send stream carrying `CapsApproveScope { overrides, grant_conditions }`, bounded at `CapsApproveScopeMax` (64 KiB) and refused past it, so the request itself stays fixed-size and inside one datagram (F5); `CapsRequestStatus.bad_scope` appended. Surfaces: the CLI / TUI / WebUI command lines through the verb table; TUI `J` `s` (the row's bit) / `S` (the task's pending bits) open the authority picker's approve mode (only override rows, their bits limited to the approved ones, opening on one override at base `none`; `x` drops it for a plain approval); the WebUI 権限 card's 範囲を指定して承認… per row and 範囲を指定して全部承認… per task, a dialog offering the task's whole scope, `ids:` picked from the task list, or `descendants`, with a condition where the bits take one. | operator, 2026-12-20 (issue 759a4d6c: "案 B", the flags, the three ranges); the add-not-replace reading, the refusals' statuses, the stream bound and the picker's opening state: Claude |
 
 ## Wire
 
@@ -115,9 +118,11 @@ As landed in `runner/protocol/message.bgn` (the schema is authoritative):
   rows[] }`, a row `{ task_id, bit, entry_state, from_request :u1, from_denial
   :u1, count, first_at, last_at, last_kind, task_dropped, reason }`.
 - `CapsRequestDecideRequest { task_id, caps (0 = every pending entry), approve
-  :u1, action }` — `action` (`decide | withdraw | forget`, D16/D17) appended,
-  not taken from the reserved bits, so an old server reads a forget as
-  undecodable rather than as a reject. Status `nothing_to_forget` appended.
+  :u1, action, scope_stream_id }` — `action` (`decide | withdraw | forget`,
+  D16/D17) appended, not taken from the reserved bits, so an old server reads a
+  forget as undecodable rather than as a reject. Status `nothing_to_forget`
+  appended. `scope_stream_id` (D18) appended: a `CapsApproveScope` stream, 0 =
+  none; status `bad_scope` appended.
 - `CapsRequestRow.decided_at` appended (D6); 0 while pending.
 - `CapsRequestStatusEvent { kind = caps_request_changed, task_id, ts, pending
   }` on `caps_requests.status`, to the subscribers whose list shows the task.
@@ -155,9 +160,9 @@ As landed in `runner/protocol/message.bgn` (the schema is authoritative):
 
 | Surface | Entry points |
 |---|---|
-| CLI | `caps request --caps BITS [--reason TEXT \| --withdraw]` (a task's verb; CLI and MCP only — the TUI and WebUI speak as the operator, answered `operator`), `caps requests [--all] [--json] [--forget TASK [--need BITS]]`, `caps approve <task> [--caps BITS]`, `caps reject <task> [--caps BITS]`; `ls` `wanted=` and `overview`'s `caps requests:` line (D13; also on the WebUI command line's `ls` / `overview` and MCP, whose declared Sends now include `caps_request_list`) |
-| TUI | `J` modal (`tui/capsrequests.go`): pending only, `v` all; `a` approve bit, `A` approve the task's pending bits, `x` reject bit, `f` forget bit, `d` detail with the reason and the expiry; header `caps-req N (J)` on every screen (D13); the overview's `caps requests:` line and rows (enter opens `J`); the three operator verbs on the command line |
-| WebUI (new) | the 権限 screen's caps-request card (`webui/static/next/manage/perms.js:CapsRequests`): pending only, 決定済みも for all; per-bit 承認 / 却下 / 忘れる, 全部承認 per task, the count in the title; the three verbs on the command input; the task list's `needs you` chip count and its caps-request lines, the 権限 / その他 nav badge and the hub row (D13) |
+| CLI | `caps request --caps BITS [--reason TEXT \| --withdraw]` (a task's verb; CLI and MCP only — the TUI and WebUI speak as the operator, answered `operator`), `caps requests [--all] [--json] [--forget TASK [--need BITS]]`, `caps approve <task> [--caps BITS] [--scope-for CAPS=SCOPE…] [--grant-condition CAPS=COND…]` (D18), `caps reject <task> [--caps BITS]`; `ls` `wanted=` and `overview`'s `caps requests:` line (D13; also on the WebUI command line's `ls` / `overview` and MCP, whose declared Sends now include `caps_request_list`) |
+| TUI | `J` modal (`tui/capsrequests.go`): pending only, `v` all; `a` approve bit, `A` approve the task's pending bits, `s` / `S` the same with a range (D18, `tui/authoritypicker_approve.go`), `x` reject bit, `f` forget bit, `d` detail with the reason and the expiry; header `caps-req N (J)` on every screen (D13); the overview's `caps requests:` line and rows (enter opens `J`); the three operator verbs on the command line |
+| WebUI (new) | the 権限 screen's caps-request card (`webui/static/next/manage/perms.js:CapsRequests`): pending only, 決定済みも for all; per-bit 承認 / 却下 / 忘れる, 全部承認 per task, 範囲を指定して承認… per bit and 範囲を指定して全部承認… per task (D18, `webui/static/next/manage/approve_scope.js`), the count in the title; the three verbs on the command input; the task list's `needs you` chip count and its caps-request lines, the 権限 / その他 nav badge and the hub row (D13) |
 | WebUI (old) | the three verbs on the command input only (D13) |
 | wasm bridge | `capsRequestList({json, all})`, `capsRequestDecide`, `capsRequestForget` (decision and forget parsed by the verb table's grammar) |
 | MCP | `caps_request`, `caps_requests`, `caps_approve`, `caps_reject` (`cmd/harness-cli/testdata/mcp_tools_golden.json`) |
@@ -216,6 +221,26 @@ rest removed the badge with the hub row reading `承認待ち 0`. Found while
 driving and fixed: the wide nav's badge first sat on the 権限 label. Seen and
 not changed (also on `HEAD`'s build): the `J` modal's right border is cut at
 100 columns.
+
+Amendment (issue 759a4d6c, D18), verified: the remote Go test run (`make
+test-remote`) over `./...`; locally `make js-test` (old page 301, new page 265
+before the review's additions), `make scripts-test`, `make authz-test` (88
+cases) and the cgo-free sandbox-vm line. Live on `scripts/dummy-harness.sh up
+--agent fake --known-psk`, with `bash` tasks filing requests: the CLI's `caps
+approve --help`, its three refusals (an override outside the decided bits, a
+condition without `--scope-for`, `caps reject --scope-for`) and two scoped
+approvals (`ids:` and `descendants` with `ports:8080`), `ls` showing each
+override beside the base; `harness-tui` in a 120x40 tmux PTY: `J`, `S` on a
+task's two pending bits, unticking one and picking a task, enter (header 3 →
+1, the result line naming the override), then the TUI command line's `caps
+approve … --scope-for notify=none`; the new WebUI in Playwright at 1280 and
+390 px: 範囲を指定して承認… with `ids:` and a ports condition (`ls --json`
+`conditions_by_cap`), 範囲を指定して全部承認… with `descendants`, the card's
+count 2 → 1 → 0. A review given only the diff found that an approval of a
+rejected entry could narrow a bit the task had been given since (now refused),
+that the WebUI blocked a range the TUI allowed when the task already narrowed
+one of the bits (now both leave that bit out of the override), and the race
+above.
 
 ## Open questions (for the operator)
 

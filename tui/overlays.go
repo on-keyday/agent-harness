@@ -1054,6 +1054,15 @@ func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 			a.cmdresult.Append(ErrorStyle.Render(p))
 			return nil
 		}
+		if a.authorityPicker.Mode() == PickerModeApprove {
+			// caps approve --caps BITS --scope-for …: the overrides are added
+			// to the task's scope; with none left, a plain approval.
+			bits := a.authorityPicker.ApproveBits()
+			v := verb.CapsDecideAction{Sub: verb.SubApprove, TaskID: a.authorityPicker.TargetID(), Caps: &bits,
+				Overrides: a.authorityPicker.Overrides(), GrantConditions: a.authorityPicker.GrantConditions()}
+			a.authorityPicker.Close()
+			return tuiVerbs{a}.CapsApprove(v)
+		}
 		removed := a.authorityPicker.Removed()
 		caps, spec, cascade, keep := a.authorityPicker.Result()
 		dcaps, dspec, dchanged := a.authorityPicker.Delegation()

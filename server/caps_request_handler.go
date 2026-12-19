@@ -92,7 +92,13 @@ func (h *TaskHandler) handleCapsRequest(who caller, conn ConnHandle, req *protoc
 	case protocol.TaskControlKind_CapsRequestDecide:
 		r := req.CapsRequestDecide()
 		if r == nil {
+			discardPayloadStreams(conn, req)
 			send(capsRequestRefusal(protocol.CapsRequestStatus_InternalError, "empty request"))
+			return
+		}
+		if r.ScopeStreamId != 0 && (r.Action != protocol.CapsRequestAction_Decide || !r.Approve()) {
+			discardStream(conn, r.ScopeStreamId)
+			send(capsRequestRefusal(protocol.CapsRequestStatus_BadScope, "only an approval carries a scope (--scope-for / --grant-condition)"))
 			return
 		}
 		switch r.Action {
@@ -101,11 +107,42 @@ func (h *TaskHandler) handleCapsRequest(who caller, conn ConnHandle, req *protoc
 		case protocol.CapsRequestAction_Forget:
 			send(h.capsRequestForget(who, r.TaskId, r.Caps))
 		case protocol.CapsRequestAction_Decide:
-			h.capsRequestDecide(who, conn, r.TaskId, r.Caps, r.Approve(), send)
+			task, caps, approve, streamID := r.TaskId, r.Caps, r.Approve(), r.ScopeStreamId
+			if streamID == 0 {
+				h.capsRequestDecide(who, conn, task, caps, approve, nil, send)
+				return
+			}
+			// Off the receive loop: the stream's frames arrive on the loop
+			// this runs on. The request's fields were copied above.
+			go func() {
+				scope, msg := readCapsApproveScope(conn, streamID)
+				if scope == nil {
+					send(capsRequestRefusal(protocol.CapsRequestStatus_BadScope, "%s", msg))
+					return
+				}
+				h.capsRequestDecide(who, conn, task, caps, approve, scope, send)
+			}()
 		default:
 			send(capsRequestRefusal(protocol.CapsRequestStatus_InternalError, "unknown action %v", r.Action))
 		}
 	}
+}
+
+// readCapsApproveScope reads an approval's scope stream, bounded: the body,
+// or nil and why it was refused.
+func readCapsApproveScope(conn ConnHandle, streamID uint64) (*protocol.CapsApproveScope, string) {
+	raw, err := readAgentPayloadStream(conn, streamID, protocol.CapsApproveScopeMax)
+	if errors.Is(err, errPayloadTooLarge) {
+		return nil, fmt.Sprintf("the scope stream exceeds %d bytes", protocol.CapsApproveScopeMax)
+	}
+	if err != nil {
+		return nil, "scope stream: " + err.Error()
+	}
+	var b protocol.CapsApproveScope
+	if err := b.DecodeExactCopy(raw); err != nil {
+		return nil, "scope: " + err.Error()
+	}
+	return &b, ""
 }
 
 // readCapsRequestReason reads the reason a request named on streamID, bounded,
@@ -246,7 +283,12 @@ func capsRequestRow(e CapsRequestEntry, st *CapsRequestStore) protocol.CapsReque
 
 // capsRequestDecide is caps_request_decide. Out of the caller's caps-set reach
 // answers no_such_task, as caps set answers not_found (R4: no existence oracle).
-func (h *TaskHandler) capsRequestDecide(who caller, conn ConnHandle, task protocol.TaskID, named protocol.Capability, approve bool, send func(protocol.CapsRequestResponse)) {
+//
+// scope, non-nil only on an approval, is its --scope-for overrides and their
+// conditions: each override's mask must lie within the bits decided here
+// (bad_scope otherwise, before anything is written), and applySetCaps adds
+// them to the task's scope.
+func (h *TaskHandler) capsRequestDecide(who caller, conn ConnHandle, task protocol.TaskID, named protocol.Capability, approve bool, scope *protocol.CapsApproveScope, send func(protocol.CapsRequestResponse)) {
 	taskHex := hex.EncodeToString(task.Id[:])
 	if !(gateFacts{h}).TaskExists(taskHex) {
 		send(capsRequestRefusal(protocol.CapsRequestStatus_NoSuchTask, "no task %s within your reach", short(taskHex)))
@@ -271,11 +313,34 @@ func (h *TaskHandler) capsRequestDecide(who caller, conn ConnHandle, task protoc
 		return
 	}
 	// The approval is a caps set (D9): the caller's own caps-set path, with
-	// only the caps half written, current caps with the decided bits.
+	// only the caps half written, current caps with the decided bits -- and,
+	// with a scope, the scope half too: the task's own with these overrides
+	// added (applySetCaps).
 	sc := &protocol.SetCapsRequest{TaskId: task}
+	var conds protocol.GrantConditions
+	if scope != nil {
+		for _, o := range scope.Overrides {
+			if o.Caps == 0 {
+				send(capsRequestRefusal(protocol.CapsRequestStatus_BadScope, "a --scope-for override names no capability"))
+				return
+			}
+			if extra := o.Caps &^ decide; extra != 0 {
+				send(capsRequestRefusal(protocol.CapsRequestStatus_BadScope,
+					"--scope-for %s names %s, which this approval does not grant (it grants %s)",
+					authority.CapsLabel(o.Caps), authority.CapsLabel(extra), authority.CapsLabel(decide)))
+				return
+			}
+		}
+		if len(scope.Overrides) == 0 && len(scope.GrantConditions.Conditions) != 0 {
+			send(capsRequestRefusal(protocol.CapsRequestStatus_BadScope, "a --grant-condition attaches to a --scope-for override, and the approval names none"))
+			return
+		}
+		sc.SetOverrides(scope.Overrides)
+		conds = scope.GrantConditions
+	}
 	var status protocol.SetCapsStatus
 	var msg string
-	after := h.applySetCaps(conn, who.cid, who.Principal, sc, protocol.GrantConditions{}, decide,
+	after := h.applySetCaps(conn, who.cid, who.Principal, sc, conds, decide,
 		func(st protocol.SetCapsStatus, _ []string, _ uint32, m string) { status, msg = st, m }, nil)
 	if status != protocol.SetCapsStatus_Ok {
 		r := capsRequestRefusal(protocol.CapsRequestStatus_SetCapsRefused, "%s", msg)

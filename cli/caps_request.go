@@ -177,10 +177,55 @@ func (c *Client) CapsRequestList(ctx context.Context) ([]protocol.CapsRequestRow
 	return body.Rows, body.Dropped, nil
 }
 
+// CapsApproveScope is what an approval writes besides the bits (caps approve
+// --scope-for / --grant-condition): overrides narrowing bits it grants, added
+// to the task's scope beside its own, and their condition bodies. The zero
+// value is none: the approved bits take the task's scope.
+type CapsApproveScope struct {
+	Overrides       []protocol.ScopeOverride
+	GrantConditions []protocol.GrantCondition
+}
+
+func (s CapsApproveScope) empty() bool { return len(s.Overrides) == 0 && len(s.GrantConditions) == 0 }
+
+// capsApproveScopeBody encodes s as the approval's stream body, nil for none.
+// It is refused before anything is sent when a condition names no override
+// (verb.MarkGrantConditions) or the body is over CapsApproveScopeMax.
+func capsApproveScopeBody(s CapsApproveScope) ([]byte, error) {
+	if s.empty() {
+		return nil, nil
+	}
+	if len(s.Overrides) == 0 {
+		return nil, fmt.Errorf("--grant-condition attaches to a --scope-for override")
+	}
+	if len(s.Overrides) > 255 {
+		return nil, fmt.Errorf("%d --scope-for overrides; at most 255", len(s.Overrides))
+	}
+	marked := s.Overrides
+	if len(s.GrantConditions) > 0 {
+		var err error
+		if marked, err = verb.MarkGrantConditions(s.Overrides, s.GrantConditions); err != nil {
+			return nil, err
+		}
+	}
+	var body protocol.CapsApproveScope
+	body.SetOverrides(marked)
+	body.GrantConditions.SetConditions(s.GrantConditions)
+	enc, err := body.EncodeCopy(nil)
+	if err != nil {
+		return nil, fmt.Errorf("encode the scope: %w", err)
+	}
+	if len(enc) > protocol.CapsApproveScopeMax {
+		return nil, fmt.Errorf("the scope is %d bytes; at most %d (fewer --scope-for ids)", len(enc), protocol.CapsApproveScopeMax)
+	}
+	return enc, nil
+}
+
 // CapsRequestDecide approves (a caps set adding the bits) or rejects a task's
-// entries; caps 0 = every pending one. It returns the bits decided and, for an
-// approval, the task's caps after.
-func (c *Client) CapsRequestDecide(ctx context.Context, taskHex string, caps protocol.Capability, approve bool) (decided, after protocol.Capability, err error) {
+// entries; caps 0 = every pending one. scope is an approval's --scope-for /
+// --grant-condition (refused on a rejection). It returns the bits decided
+// and, for an approval, the task's caps after.
+func (c *Client) CapsRequestDecide(ctx context.Context, taskHex string, caps protocol.Capability, approve bool, scope CapsApproveScope) (decided, after protocol.Capability, err error) {
 	verbName := "reject"
 	if approve {
 		verbName = "approve"
@@ -189,21 +234,32 @@ func (c *Client) CapsRequestDecide(ctx context.Context, taskHex string, caps pro
 	if err != nil {
 		return 0, 0, fmt.Errorf("caps %s: %w", verbName, err)
 	}
-	r, err := c.capsRequestAct(ctx, verbName, tid, caps, approve, protocol.CapsRequestAction_Decide)
+	if !approve && !scope.empty() {
+		return 0, 0, fmt.Errorf("caps reject: --scope-for / --grant-condition belong to an approval")
+	}
+	enc, err := capsApproveScopeBody(scope)
+	if err != nil {
+		return 0, 0, fmt.Errorf("caps %s: %w", verbName, err)
+	}
+	r, err := c.capsRequestAct(ctx, verbName, tid, caps, approve, protocol.CapsRequestAction_Decide, enc)
 	if err != nil {
 		return 0, 0, err
 	}
 	return r.Bits, r.CapsAfter, nil
 }
 
-// capsRequestAct sends one caps_request_decide and returns its answer, an
-// error for any status but ok.
-func (c *Client) capsRequestAct(ctx context.Context, verbName string, task protocol.TaskID, caps protocol.Capability, approve bool, action protocol.CapsRequestAction) (*protocol.CapsRequestResponse, error) {
-	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CapsRequestDecide}}
-	body := protocol.CapsRequestDecideRequest{TaskId: task, Caps: caps, Action: action}
-	body.SetApprove(approve)
-	req.SetCapsRequestDecide(body)
-	resp, err := c.RoundTripTaskControl(ctx, req)
+// capsRequestAct sends one caps_request_decide, the approval's scope body
+// on a stream when there is one, and returns its answer, an error for any
+// status but ok.
+func (c *Client) capsRequestAct(ctx context.Context, verbName string, task protocol.TaskID, caps protocol.Capability, approve bool, action protocol.CapsRequestAction, scopeBody []byte) (*protocol.CapsRequestResponse, error) {
+	var req *protocol.TaskControlRequest
+	resp, err := roundTripWithBody(ctx, c, scopeBody, func(streamID uint64) *protocol.TaskControlRequest {
+		req = &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CapsRequestDecide}}
+		body := protocol.CapsRequestDecideRequest{TaskId: task, Caps: caps, Action: action, ScopeStreamId: streamID}
+		body.SetApprove(approve)
+		req.SetCapsRequestDecide(body)
+		return req
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +276,7 @@ func (c *Client) capsRequestAct(ctx context.Context, verbName string, task proto
 // CapsRequestWithdraw takes back the caller's own pending entries for caps
 // (all pending ones for Capability_All) and returns the bits removed.
 func (c *Client) CapsRequestWithdraw(ctx context.Context, caps protocol.Capability) (protocol.Capability, error) {
-	r, err := c.capsRequestAct(ctx, "request --withdraw", protocol.TaskID{}, caps, false, protocol.CapsRequestAction_Withdraw)
+	r, err := c.capsRequestAct(ctx, "request --withdraw", protocol.TaskID{}, caps, false, protocol.CapsRequestAction_Withdraw, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -234,7 +290,7 @@ func (c *Client) CapsRequestForget(ctx context.Context, taskHex string, caps pro
 	if err != nil {
 		return 0, fmt.Errorf("caps requests --forget: %w", err)
 	}
-	r, err := c.capsRequestAct(ctx, "requests --forget", tid, caps, false, protocol.CapsRequestAction_Forget)
+	r, err := c.capsRequestAct(ctx, "requests --forget", tid, caps, false, protocol.CapsRequestAction_Forget, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -304,17 +360,32 @@ func CapsDecideWith(ctx context.Context, c *Client, a verb.CapsDecideAction, out
 	if a.Caps != nil {
 		caps = *a.Caps
 	}
-	decided, after, err := c.CapsRequestDecide(ctx, a.TaskID, caps, approve)
+	scope := CapsApproveScope{Overrides: a.Overrides, GrantConditions: a.GrantConditions}
+	decided, after, err := c.CapsRequestDecide(ctx, a.TaskID, caps, approve, scope)
 	if err != nil {
 		return err
 	}
 	if approve {
-		fmt.Fprintf(out, "caps approve %s: granted %s; caps now %s\n", a.TaskID, CapsLabel(decided), CapsLabel(after))
+		fmt.Fprintf(out, "caps approve %s: granted %s%s; caps now %s\n", a.TaskID, CapsLabel(decided), capsApproveScopeLabel(scope), CapsLabel(after))
 	} else {
 		fmt.Fprintf(out, "caps reject %s: rejected %s; later refusals of these bits are counted, not asked again, for %s (or until forgotten)\n",
 			a.TaskID, CapsLabel(decided), shortDays(protocol.CapsRequestRejectedKeep))
 	}
 	return nil
+}
+
+// capsApproveScopeLabel is the result line's account of an approval's scope:
+// "(the task's own scope)" when it named none, else each override and
+// condition as `ls` spells them (CAPS:SCOPE, which --scope-for also takes).
+func capsApproveScopeLabel(s CapsApproveScope) string {
+	if s.empty() {
+		return " (the task's own scope)"
+	}
+	out := " with scope-for " + OverridesLabel(s.Overrides)
+	if marked, err := verb.MarkGrantConditions(s.Overrides, s.GrantConditions); err == nil && len(s.GrantConditions) > 0 {
+		out += " condition " + ConditionsLabel(marked, s.GrantConditions)
+	}
+	return out
 }
 
 func CapsRequestOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.CapsRequestAction, out io.Writer) error {

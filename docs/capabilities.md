@@ -234,6 +234,7 @@ itself says so. A task may also ask ahead, with a reason:
 harness-cli caps request --caps file_read --reason "read the worker's build log"   # from inside a task
 bin/harness-cli caps requests                       # the pending ones, per task; --all, --json
 bin/harness-cli caps approve <task-id> [--caps …]   # every pending bit, or the ones named
+bin/harness-cli caps approve <task-id> --caps exec_cowrite --scope-for exec_cowrite=ids:<peer>   # …within a range
 bin/harness-cli caps reject <task-id> [--caps …]
 bin/harness-cli caps requests --forget <task-id> [--need …]   # delete entries in any state
 harness-cli caps request --withdraw --caps file_read            # a task takes back its own
@@ -245,6 +246,17 @@ authority — the operator, or a task that could `caps set` the asker (a strict
 descendant inside its `resume` scope), bounded by what it may grant. An
 approval that would leave a bit out is refused before anything is written,
 and the entry stays pending. Nothing is ever granted without that act.
+
+**An approval may carry its range.** `caps approve … --scope-for CAPS=SCOPE`
+(repeatable, the `caps set` grammar) narrows bits the approval grants in the
+same act, and `--grant-condition CAPS=COND` attaches a condition to one such
+override. Unlike `caps set`, no `--scope` goes with it: each override is
+*added* to the task's scope, whose base, ids and own overrides stay. Refused
+before anything is written, the entry left pending: an override naming a bit
+this approval does not grant, one meeting an override the task already has
+(`caps set` rewrites that one), and a range on `caps reject`. Without either
+flag the approved bits take the task's own scope, as before. The TUI's `J`
+offers it as `s` / `S`, the WebUI's 権限 card as 範囲を指定して承認….
 
 The list is bounded against a task that keeps triggering refusals: one entry
 per (task, bit), a repeat only counts; **a rejected bit stays rejected for 30

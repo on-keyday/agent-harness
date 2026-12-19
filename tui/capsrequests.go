@@ -22,7 +22,9 @@ import (
 // task, x rejects the selected bit, X every pending bit of the task, f forgets
 // it (any state: the next refusal asks again), F every entry of the task, d
 // shows the row with the task's reason. The approval is the
-// server's caps set: it adds the bit and changes nothing else.
+// server's caps set: it adds the bit and changes nothing else. s / S approve
+// the same bits with a scope: they open the authority picker's approve mode,
+// whose overrides `caps approve --scope-for` adds to the task's scope.
 type CapsRequestsModel struct {
 	table table.Model
 	open  bool
@@ -96,6 +98,11 @@ func (m *CapsRequestsModel) reshow() {
 	m.rebuild()
 }
 
+// PendingOf is the pending bits of one task (hex id) in the last list.
+func (m *CapsRequestsModel) PendingOf(task string) protocol.Capability {
+	return cli.CapsRequestWanted(m.all)[task]
+}
+
 // Pending is how many entries are pending: the header's count.
 func (m *CapsRequestsModel) Pending() int { return cli.CapsRequestPendingCount(m.all) }
 
@@ -140,7 +147,7 @@ func (m *CapsRequestsModel) ModalView() string {
 	if m.showAll {
 		view = "v pending only"
 	}
-	foot := "a/A approve bit/task · x/X reject bit/task · f/F forget bit/task · " + view + " · d detail · esc close"
+	foot := "a/A approve bit/task · s/S the same with a scope… · x/X reject bit/task · f/F forget bit/task · " + view + " · d detail · esc close"
 	counts := strings.Replace(cli.CapsRequestCountsLine(m.all, m.dropped, m.showAll), "--all lists them", "v lists them", 1)
 	head := FocusedStyle.Render("Caps requests") + MutedStyle.Render("  "+counts)
 	body := head + "\n" + m.table.View() + "\n" + MutedStyle.Render(foot)
@@ -302,6 +309,37 @@ func (a *App) inCapsRequestsModal(msg tea.KeyMsg) tea.Cmd {
 		default:
 			return tuiVerbs{a}.CapsReject(*decide)
 		}
+	case "s", "S":
+		r := a.capsRequests.Selected()
+		if r == nil {
+			a.cmdresult.Append(WarnStyle.Render("caps requests: no row selected"))
+			return nil
+		}
+		task := hex.EncodeToString(r.TaskId.Id[:])
+		bits := r.Bit
+		if msg.String() == "s" && r.EntryState == protocol.CapsRequestState_Approved {
+			a.cmdresult.Append(WarnStyle.Render("caps requests: " + cli.CapsLabel(bits) + " is already approved"))
+			return nil
+		}
+		if msg.String() == "S" {
+			if bits = a.capsRequests.PendingOf(task); bits == 0 {
+				a.cmdresult.Append(WarnStyle.Render("caps requests: task " + task[:8] + " has no pending bit"))
+				return nil
+			}
+		}
+		var target *protocol.TaskInfo
+		rows := a.tasks.Rows()
+		for i := range rows {
+			if FormatTaskID(rows[i].Id) == task {
+				target = &rows[i]
+			}
+		}
+		a.authorityPicker.SetSize(a.width, a.overlayHeight())
+		a.authorityPicker.OpenApprove(task, target, bits, rows)
+		if a.client != nil {
+			return DoActionViews(a.client, "picker")
+		}
+		return nil
 	case "v":
 		a.capsRequests.ToggleAll()
 		return nil

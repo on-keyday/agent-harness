@@ -212,9 +212,13 @@ type CapsAuditAction struct {
 type CapsDecideAction struct {
 	ActionMarker
 	// only these bits; omitted = every pending bit of the task
-	Caps   *protocol.Capability
-	TaskID string
-	Sub    string
+	Caps *protocol.Capability
+	// narrow bits this approval grants (CAPS=SCOPE, repeatable): added to the task's scope beside its own …
+	Overrides []protocol.ScopeOverride
+	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
+	GrantConditions []protocol.GrantCondition
+	TaskID          string
+	Sub             string
 }
 
 // CapsReachAction is built by: caps reach.
@@ -4353,6 +4357,20 @@ func init() {
 				}
 				a.Caps = v
 			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -4368,6 +4386,20 @@ func init() {
 				}
 				a.Caps = v
 			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
 			}
@@ -4382,6 +4414,20 @@ func init() {
 					return nil, fmt.Errorf("caps approve: --caps: %w", err)
 				}
 				a.Caps = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps approve: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
 			}
 			if len(b.Args) > 0 {
 				a.TaskID = b.Args[0]
