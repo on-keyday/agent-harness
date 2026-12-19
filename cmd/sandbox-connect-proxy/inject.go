@@ -16,10 +16,18 @@ package main
 // container could read fresh.
 //
 // What it does NOT stop: the agent can still SPEND the credential for as long
-// as the container runs, on any path of that upstream. What it stops is the
-// credential leaving the container to be used afterwards or elsewhere — under
-// mount auth the key file is readable and every allowlisted host (github.com
-// among them) is a way out.
+// as the container runs, on the methods and paths its allow rules name. What
+// it stops is the credential leaving the container to be used afterwards or
+// elsewhere — under mount auth the key file is readable and every allowlisted
+// host (github.com among them) is a way out.
+//
+// The allow rules (injectRule) exist because until 2026-12-20 every path went
+// out with the credential: /cdn-cgi/trace on the provider's CDN answered with
+// the host's public address, and a pi agent read openrouter.ai's /docs and
+// /api/v1/models through the injector (measured in the proxy logs). Any path
+// of that host that echoes request headers would hand the agent the
+// credential. The agent talks plain HTTP to this listener, so unlike a CONNECT
+// tunnel the method and path can be read here.
 //
 // Plain HTTP on loopback rather than CONNECT: a CONNECT tunnel carries TLS end
 // to end, so a header can only be added by terminating that TLS (a MITM CA in
@@ -29,11 +37,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -77,11 +88,90 @@ func parseUpstream(s string) (target *url.URL, unixPath string, err error) {
 	return u, "", nil
 }
 
+// injectRule lets one method through under one path prefix, in pathAllowed's
+// sense: the prefix itself and the paths under it, clean paths only.
+type injectRule struct {
+	method string
+	prefix string
+}
+
+func (r injectRule) String() string { return r.method + " " + r.prefix }
+
+var injectMethodRe = regexp.MustCompile(`^[A-Z]+$`)
+
+// parseInjectAllow parses "METHOD /PREFIX[,METHOD /PREFIX...]", the form of
+// the relay's --allow, SANDBOX_INJECT_ALLOW and the wrapper's
+// HARNESS_SANDBOX_INJECT_ALLOW_<AGENT>. A blank spec is no rules and no error.
+func parseInjectAllow(spec string) ([]injectRule, error) {
+	if strings.TrimSpace(spec) == "" {
+		return nil, nil
+	}
+	var out []injectRule
+	for _, raw := range strings.Split(spec, ",") {
+		f := strings.Fields(raw)
+		if len(f) != 2 || !injectMethodRe.MatchString(f[0]) || !validPrefix(f[1]) {
+			return nil, fmt.Errorf("%q: not METHOD /PREFIX (an upper-case method, then a clean path of [A-Za-z0-9._~/-] other than /)", strings.TrimSpace(raw))
+		}
+		out = append(out, injectRule{method: f[0], prefix: f[1]})
+	}
+	return out, nil
+}
+
+// runInjectAllowSpec is `sandbox-connect-proxy inject-allow-spec SPEC`: the
+// rules on one line as the injector logs them; exit 2 naming the bad entry.
+// The wrapper and kvm-runner run it on the host binary before anything
+// starts, to refuse a malformed rule with its reason, and to find a binary
+// built before the rules, which does not know the subcommand (a container's
+// proxy under firecracker, and the relay, are that host binary).
+func runInjectAllowSpec(args []string) int {
+	if len(args) != 1 {
+		fmt.Fprintln(os.Stderr, "usage: sandbox-connect-proxy inject-allow-spec SPEC")
+		return 2
+	}
+	rules, err := parseInjectAllow(args[0])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "inject-allow-spec: %v\n", err)
+		return 2
+	}
+	fmt.Println(joinInjectAllow(rules))
+	return 0
+}
+
+func joinInjectAllow(rules []injectRule) string {
+	s := make([]string, len(rules))
+	for i, r := range rules {
+		s[i] = r.String()
+	}
+	return strings.Join(s, ",")
+}
+
+// injectAllowed: a request asking for no protocol upgrade whose method and
+// path one rule names. An upgrade is refused whatever its path: after a 101
+// the connection is a byte stream nothing here reads again (as in host-http).
+func injectAllowed(rules []injectRule, r *http.Request) bool {
+	if r.Header.Get("Upgrade") != "" {
+		return false
+	}
+	for _, x := range rules {
+		if r.Method == x.method && pathAllowed([]string{x.prefix}, r.URL) {
+			return true
+		}
+	}
+	return false
+}
+
 // newInjector forwards to upstream through rt. With key nil it forwards the
 // request with the agent's own Authorization removed (the relay adds the real
 // one); otherwise it sets Authorization: Bearer <key()> on each request.
-func newInjector(upstream *url.URL, key keyFunc, rt http.RoundTripper) http.Handler {
-	return &httputil.ReverseProxy{
+//
+// allow is what may be forwarded; anything else is a 403 and a DENY line, and
+// the upstream never sees it. A request upgrading its protocol is refused
+// always. The one injector that forwards with no rules is the container's half
+// of the relay path (key nil, allow nil): it adds nothing, and the relay it
+// forwards to checks its own rules before adding the credential. With a key,
+// no rules forwards nothing.
+func newInjector(upstream *url.URL, key keyFunc, rt http.RoundTripper, allow []injectRule) http.Handler {
+	rp := &httputil.ReverseProxy{
 		// Rewrite, not Director: it adds no X-Forwarded-* headers, so the
 		// upstream learns nothing about the container, and SetURL also sets
 		// the outbound Host to the upstream's.
@@ -103,6 +193,15 @@ func newInjector(upstream *url.URL, key keyFunc, rt http.RoundTripper) http.Hand
 			w.WriteHeader(http.StatusBadGateway)
 		},
 	}
+	passAll := key == nil && allow == nil
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (passAll && r.Header.Get("Upgrade") == "") || injectAllowed(allow, r) {
+			rp.ServeHTTP(w, r)
+			return
+		}
+		logf("DENY  inject %s %s %s", r.Method, upstream.Host, r.URL.EscapedPath())
+		w.WriteHeader(http.StatusForbidden)
+	})
 }
 
 // authTransport adds the credential at send time rather than in Rewrite, so a
@@ -145,9 +244,9 @@ func injectTransport(unixPath string) *http.Transport {
 	}
 }
 
-func serveInject(ln net.Listener, upstream *url.URL, unixPath string, key keyFunc) {
+func serveInject(ln net.Listener, upstream *url.URL, unixPath string, key keyFunc, allow []injectRule) {
 	srv := &http.Server{
-		Handler:           newInjector(upstream, key, injectTransport(unixPath)),
+		Handler:           newInjector(upstream, key, injectTransport(unixPath), allow),
 		ReadHeaderTimeout: headerTimeout,
 	}
 	logf("inject: stopped: %v", srv.Serve(ln))

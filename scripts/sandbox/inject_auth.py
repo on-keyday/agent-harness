@@ -4,9 +4,11 @@ in-container injector (cmd/sandbox-connect-proxy/inject.go) instead.
 
     inject_auth.py pi --agent-dir ~/.pi/agent --config-out FILE --port 18081 [--host ADDR]
 
-On success FILE holds the agent's config and stdout carries two lines: the
-upstream origin the injector forwards to, then the credential. stdout is read
-by the wrapper into a shell variable, never onto an argv.
+On success FILE holds the agent's config and stdout carries three lines: the
+upstream origin the injector forwards to, the requests it forwards by default
+(SANDBOX_INJECT_ALLOW's METHOD /PREFIX,...; empty when no path is known for
+the provider's API), then the credential. stdout is read by the wrapper into a
+shell variable, never onto an argv.
 
     inject_auth.py claude --credentials ~/.claude/.credentials.json
 
@@ -33,6 +35,22 @@ PI_BUILTIN_BASE = {
     "openrouter": "https://openrouter.ai/api/v1",
 }
 
+# The API a built-in provider's chat models speak, where the host's models.json
+# names none for it, and the path under the base URL that API posts to.
+# openrouter: pi 1.4.0 pi-ai/dist/providers/data/openrouter.json has 386 chat
+# models on openai-completions (and 15 on anthropic-messages, never measured
+# through the injector: a rule for them is HARNESS_SANDBOX_INJECT_ALLOW_PI's), and
+# the container proxy logs on 2026-12-20 held 122 pi requests through the
+# injector, all POST /api/v1/chat/completions. Everything else in those logs
+# (GET /docs/..., /llms.txt, /api/v1/models, POST /api/v1/responses) was the
+# agent itself browsing through the injector, which is what the rules stop.
+PI_BUILTIN_API = {
+    "openrouter": "openai-completions",
+}
+PI_API_PATH = {
+    "openai-completions": "/chat/completions",
+}
+
 
 class Refusal(Exception):
     pass
@@ -48,7 +66,7 @@ def _load(path, what):
 
 
 def pi(agent_dir, port, host="127.0.0.1"):
-    """Return (config, upstream origin, key) for pi's default provider.
+    """Return (config, upstream origin, allow, key) for pi's default provider.
 
     pi resolves a provider's credential from auth.json first and falls back
     to the provider's models.json apiKey only when auth.json has none
@@ -83,9 +101,13 @@ def pi(agent_dir, port, host="127.0.0.1"):
     u = urlsplit(base)
     if u.scheme != "https" or not u.netloc:
         raise Refusal(f"{provider} base URL {base} is not https")
-    prov["baseUrl"] = f"http://{host}:{port}{u.path.rstrip('/')}"
+    path = u.path.rstrip("/")
+    api = prov.get("api") if isinstance(prov.get("api"), str) else None
+    api_path = PI_API_PATH.get(api or PI_BUILTIN_API.get(provider))
+    allow = f"POST {path}{api_path}" if api_path else ""
+    prov["baseUrl"] = f"http://{host}:{port}{path}"
     prov["apiKey"] = PLACEHOLDER
-    return config, f"https://{u.netloc}", key
+    return config, f"https://{u.netloc}", allow, key
 
 
 def claude(credentials):
@@ -135,12 +157,12 @@ def main(argv=None):
         if args.agent == "claude":
             sys.stdout.write("".join(f"{e}\n" for e in claude(args.credentials)))
             return 0
-        config, upstream, key = pi(args.agent_dir, args.port, args.host)
+        config, upstream, allow, key = pi(args.agent_dir, args.port, args.host)
     except Refusal as e:
         print(f"[inject_auth] {e}", file=sys.stderr)
         return 2
     args.config_out.write_text(json.dumps(config, indent=2) + "\n")
-    sys.stdout.write(f"{upstream}\n{key}\n")
+    sys.stdout.write(f"{upstream}\n{allow}\n{key}\n")
     return 0
 
 

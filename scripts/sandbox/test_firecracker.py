@@ -19,7 +19,7 @@ WRAPPER = Path(__file__).resolve().parent / "agent-in-podman.sh"
 
 PODMAN = """#!/bin/sh
 case "$1 $2" in
-"image inspect") echo sha256:0123456789abcdef0123456789abcdef ;;
+"image inspect") case "$*" in *Labels*) echo "${STUB_LABEL-1}" ;; *) echo sha256:0123456789abcdef0123456789abcdef ;; esac ;;
 esac
 exit 0
 """
@@ -390,6 +390,8 @@ class FirecrackerTests(unittest.TestCase):
         relay.write_text(f"#!{sys.executable}\n" + (
             "import os,socket,sys,time\n"
             "a = sys.argv[1:]\n"
+            # The rules' check: the real one prints them back normalised.
+            "if a[:1] == ['inject-allow-spec']: print(a[1]); sys.exit(0)\n"
             "if not a or a[0] != 'relay': sys.exit(0)\n"
             "s = socket.socket(socket.AF_UNIX); s.bind(a[a.index('--socket') + 1])\n"
             "ppid = int(a[a.index('--parent-pid') + 1])\n"
@@ -460,6 +462,15 @@ class FirecrackerTests(unittest.TestCase):
         self.assertTrue((self.staged() / ".pi/agent/settings.json").exists())
         self.assertFalse((self.staged() / ".pi/agent/sessions/s").exists(), "a session was copied")
         self.assertIn("SANDBOX_INJECT_UPSTREAM=https://openrouter.ai", c["proxy_env"])
+        # The injector's rules reach the VM's proxy with the upstream.
+        self.assertIn("SANDBOX_INJECT_ALLOW=POST /api/v1/chat/completions", c["proxy_env"])
+
+    def test_pi_injects_on_an_image_without_the_label(self):
+        # The VM's injector is the host's binary (proxy_bin), which the wrapper has checked
+        # with inject-allow-spec; the image's own proxy is not run, so its label says nothing.
+        r = self.run_agent("pi", "-p", "hi", env={"STUB_LABEL": ""})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("SANDBOX_INJECT_ALLOW=POST /api/v1/chat/completions", self.config()["proxy_env"])
 
     def test_opencode_default_copy(self):
         r = self.run_agent("opencode", "run", "hi")

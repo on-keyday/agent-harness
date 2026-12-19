@@ -2242,9 +2242,12 @@ def _unit_line(*words: str) -> str:
     return " ".join(_unit_word(w) for w in words)
 
 
-def relay_unit_text(*, relay_bin: str, claude_bin: str, sock: str, creds: str, lock: str) -> str:
+def relay_unit_text(*, relay_bin: str, claude_bin: str, sock: str, creds: str, lock: str,
+                    allow: str = "") -> str:
     """The relay as a service on the operator's machine (spec §4): no --parent-pid, so it
-    serves until stopped, on a socket under a directory only the operator can enter."""
+    serves until stopped, on a socket under a directory only the operator can enter. allow
+    (`relay up --allow`) adds requests to the ones the relay sends on by default; the relay
+    checks its form and refuses to start on a bad one."""
     sock_dir = os.path.dirname(_abs_path("relay socket", sock))
     if sock_dir in ("", "/"):
         die(f"relay: socket {sock!r} needs a directory of its own")
@@ -2252,7 +2255,7 @@ def relay_unit_text(*, relay_bin: str, claude_bin: str, sock: str, creds: str, l
             "Description=kvm-runner relay: the agent login's relay, on a private unix socket\n"
             "\n[Service]\n"
             f"ExecStartPre={_unit_line('/usr/bin/install', '-d', '-m', '0700', sock_dir)}\n"
-            f"ExecStart={_unit_line(relay_bin, 'relay', '--kind', 'claude', '--socket', sock, '--upstream', RELAY_UPSTREAM, '--credentials', creds, '--agent-bin', claude_bin, '--lock', lock)}\n"
+            f"ExecStart={_unit_line(relay_bin, 'relay', '--kind', 'claude', '--socket', sock, '--upstream', RELAY_UPSTREAM, '--credentials', creds, '--agent-bin', claude_bin, '--lock', lock, *(('--allow', allow) if allow else ()))}\n"
             "Restart=always\nRestartSec=3\n"
             "\n[Install]\nWantedBy=default.target\n")
 
@@ -2559,7 +2562,7 @@ def relay_login_env(fx: RelayFx, creds: Path) -> str:
 
 def relay_unit_texts(args, paths: RelayPaths, claude: str, relay_bin: str, creds: Path) -> tuple[str, str]:
     relay = relay_unit_text(relay_bin=relay_bin, claude_bin=claude, sock=str(paths.home_sock),
-                            creds=str(creds), lock=str(paths.lock))
+                            creds=str(creds), lock=str(paths.lock), allow=args.allow)
     tunnel = tunnel_unit_text(name=args.name, argv=tunnel_ssh_argv(
         host=relay_need_on(args), port=args.port, relay_key=str(paths.key),
         known_hosts=str(paths.known_hosts), alias=f"kvm-runner-{args.name}", guest_user=paths.guest_user,
@@ -2569,6 +2572,22 @@ def relay_unit_texts(args, paths: RelayPaths, claude: str, relay_bin: str, creds
 
 def relay_systemctl(fx: RelayFx, *argv: str, check: bool = True) -> subprocess.CompletedProcess:
     return fx.run(["systemctl", "--user", *argv], check=check)
+
+
+def relay_check_allow(args, fx: RelayFx, relay_bin: Path, unit: Path) -> None:
+    """`--allow` is checked by the relay binary itself before the unit is written: a rule it
+    refuses would make the shared relay exit on every start, and every guest would lose the
+    provider. The unit is one for every guest, so the latest `relay up` decides its rules; one
+    that names none drops rules an earlier one wrote, which is said."""
+    if args.allow:
+        r = fx.run([str(relay_bin), "inject-allow-spec", args.allow], check=False, capture=True, read_only=True)
+        if r.returncode != 0:
+            why = (r.stdout or "").strip() or f"exit {r.returncode}"
+            die(f"relay: --allow {args.allow!r}: {why} (a {relay_bin.name} built before the rules does not know "
+                f"inject-allow-spec: make helpers)")
+    elif unit.exists() and " --allow " in unit.read_text():
+        fx.say("relay: the relay's unit carries --allow rules from an earlier `relay up`, and this one names none: "
+               "they are dropped for every guest (pass --allow again to keep them)")
 
 
 def relay_up(args, fx: RelayFx) -> int:
@@ -2583,6 +2602,7 @@ def relay_up(args, fx: RelayFx) -> int:
     relay_bin = _bin_dir(args) / "sandbox-connect-proxy"
     if not relay_bin.exists():
         die(f"relay: no {relay_bin} — run `make build` in {relay_bin.parent.parent}")
+    relay_check_allow(args, fx, relay_bin, paths.relay_unit)
     env = relay_login_env(fx, creds)
     pub = relay_ensure_key(fx, paths)
     relay_host_run(args, fx, "install", pub)
@@ -2807,6 +2827,9 @@ def main() -> int:
                          "(default ~/.config/harness/kvm-runner/relay_ed25519)")
     rl.add_argument("--dry-run", action="store_true",
                     help="print every command and file `up`/`down` would run or write; change nothing")
+    rl.add_argument("--allow", default="",
+                    help="'METHOD /PREFIX[,...]': requests the relay sends on with the login besides "
+                         "its own (POST /v1/messages), for an endpoint a new claude calls (up)")
     sub.add_parser("status", allow_abbrev=False)
     sh = sub.add_parser("ssh", allow_abbrev=False)
     sh.add_argument("--admin", action="store_true",

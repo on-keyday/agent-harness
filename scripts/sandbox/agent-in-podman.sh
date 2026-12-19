@@ -66,6 +66,7 @@ if [ -e "$sandbox_conf" ]; then
     conf_known=0
     for k in "${sandbox_settings[@]}"; do [ "$k" = "$conf_key" ] && conf_known=1; done
     [[ "$conf_key" =~ ^HARNESS_SANDBOX_AGENT_DOMAINS_[A-Z0-9_]+$ ]] && conf_known=1
+    [[ "$conf_key" =~ ^HARNESS_SANDBOX_INJECT_ALLOW_[A-Z0-9_]+$ ]] && conf_known=1
     if [ "$conf_known" != 1 ]; then
       echo "[agent-in-podman] warning: $sandbox_conf:$conf_n: $conf_key is not a sandbox setting; ignored" >&2
       continue
@@ -236,6 +237,13 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 # An agent's own egress domains (the table's A_DOMAINS) are replaced from the
 # runner's env with HARNESS_SANDBOX_AGENT_DOMAINS_<AGENT>=host[:port][,host[:port]...]
 # (<AGENT> upper-case); set but empty = none. See docs/sandbox-agents.md.
+#
+# Under credential injection the injector (pi) or the relay (claude) sends on
+# only the requests its rules name: the agent's default (measured), plus
+# HARNESS_SANDBOX_INJECT_ALLOW_<AGENT>='METHOD /PREFIX[,METHOD /PREFIX...]'
+# from the runner's env or the settings file, for an endpoint a new agent
+# release calls. Anything else is a 403 and a DENY line in the proxy or relay
+# log. See "Credential injection" in docs/sandbox-features.md.
 #
 # --isolated-state gives any agent empty per-run state in place of its host
 # config paths, filled only from HARNESS_SANDBOX_ISOLATED_SEED=DIR (the
@@ -1417,6 +1425,27 @@ if [ "$inject" = 1 ] && [ "$fw_mode" != proxy ]; then
   echo "[agent-in-podman] $AGENT injects its credential through the proxy (--inject-auth, its default), and firewall=$fw_mode has none; pass --mount-auth to mount the credential instead" >&2
   exit 2
 fi
+# The rules the injector (pi) or the relay (claude) forwards by beyond its
+# default; see "Credential injection" below.
+inject_allow_var="HARNESS_SANDBOX_INJECT_ALLOW_${AGENT^^}"
+inject_allow_extra=$(printf %s "${!inject_allow_var:-}" | tr -d '\n')
+[ "$inject" != 1 ] && [ -n "$inject_allow_extra" ] &&
+  echo "[agent-in-podman] warning: $inject_allow_var is not applied: $AGENT's credential is not injected in this run" >&2
+# The host binary's check of injector rules (inject-allow-spec): their form,
+# and a binary built before them, which does not know the subcommand and
+# forwards every path with the credential (the relay is that binary, and so is
+# the injector under firecracker). Prints the rules, or the reason and fails.
+inject_spec() {
+  local out rc=0
+  out=$(timeout 5 "$relay_bin" inject-allow-spec "$1" 2>&1 </dev/null) || rc=$?
+  if [ "$rc" = 0 ]; then printf '%s\n' "$out"; return 0; fi
+  if [ "$rc" = 2 ] && [[ "$out" == "inject-allow-spec: "* ]]; then
+    echo "the injector's rules: ${out#inject-allow-spec: } (from $AGENT's default and $inject_allow_var)"
+  else
+    echo "$relay_bin does not know inject-allow-spec (exit $rc): built before the injector's rules? (make helpers)"
+  fi
+  return 1
+}
 if [ "$token_auth" = 1 ]; then
   auth_mode="token"
   AGENT_HOME="$A_EPHEMERAL_HOME"
@@ -1569,7 +1598,7 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
     for f in "${A_RO_CONFIG[@]}"; do [ -f "$HOME_DIR/$f" ] && hist_ro+=( "$f" ); done
     for d in "${A_RO_DIRS[@]}"; do [ -d "$HOME_DIR/$d" ] && hist_ro_dirs+=( "$d" ); done
   fi
-  inject_cfg="" inject_upstream="" relay_pid=""
+  inject_cfg="" inject_upstream="" inject_allow="" relay_pid=""
   if [ "$inject" = 1 ] && [ "$A_INJECT_VIA" = relay ]; then
     inj_refuse() {
       if [ -n "$relay_pid" ]; then kill "$relay_pid" 2>/dev/null || true; fi
@@ -1587,6 +1616,9 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
       # time the tunnel is re-made, so a container started before a reconnect would keep a socket
       # with no listener for the rest of its life; the link dials the target afresh per connection.
       inj_hint=""
+      # That relay's rules are its own (`kvm-runner.py relay up --allow`); nothing here reaches it.
+      [ -n "$inject_allow_extra" ] &&
+        echo "[agent-in-podman] warning: $inject_allow_var is not applied: the relay at HARNESS_SANDBOX_RELAY_SOCKET runs elsewhere with its own rules (kvm-runner.py relay up --allow)" >&2
       relay_env_file="$harness_config_dir/relay-claude.env"
       [ -r "$relay_env_file" ] ||
         inj_refuse "no $relay_env_file (kvm-runner relay up writes it): no relay is set up for this guest, and it holds no login"
@@ -1617,10 +1649,13 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
       inj_refuse "cannot read $AGENT's login (above)"
     declare -a relay_env=()
     while IFS= read -r e; do [ -n "$e" ] && relay_env+=( "$e" ); done <<<"$relay_env_out"
+    inj_spec_out=$(inject_spec "$inject_allow_extra") || inj_refuse "$inj_spec_out"
     relay_dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-sandbox-relay.XXXXXX")
     relay_log="${TMPDIR:-/tmp}/sandbox-relay-${HARNESS_TASK_ID:-$$}.log"
+    declare -a relay_allow=()
+    [ -n "$inject_allow_extra" ] && relay_allow=( --allow "$inject_allow_extra" )
     "$relay_bin" relay --kind "$A_INJECT" --socket "$relay_dir/sock" --upstream "$A_INJECT_UPSTREAM" \
-      --credentials "$HOME_DIR/$A_INJECT_CREDS" --agent-bin "$relay_agent" --parent-pid "$$" \
+      --credentials "$HOME_DIR/$A_INJECT_CREDS" --agent-bin "$relay_agent" --parent-pid "$$" "${relay_allow[@]}" \
       --lock "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/harness-sandbox-relay-$(id -u).lock" </dev/null >"$relay_log" 2>&1 &
     relay_pid=$!
     for _ in $(seq 1 50); do
@@ -1640,9 +1675,26 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
       exit 2
     fi
     inject_upstream=${inject_out%%$'\n'*}
+    inject_out=${inject_out#*$'\n'}
+    inject_allow=${inject_out%%$'\n'*}
     SANDBOX_INJECT_KEY=${inject_out#*$'\n'}
-    export SANDBOX_INJECT_KEY
     unset inject_out
+    inject_allow="$inject_allow${inject_allow:+${inject_allow_extra:+,}}$inject_allow_extra"
+    inj_key_refuse() { rm -f "$inject_cfg"; unset SANDBOX_INJECT_KEY; echo "[agent-in-podman] --inject-auth: $1" >&2; exit 2; }
+    [ -n "$inject_allow" ] ||
+      inj_key_refuse "no API path is known for $AGENT's provider, so the injector would forward nothing; name it in $inject_allow_var (METHOD /PREFIX), or pass --mount-auth"
+    [ -x "$relay_bin" ] || inj_key_refuse "no host binary at $relay_bin (make helpers): it checks the injector's rules"
+    inj_spec_out=$(inject_spec "$inject_allow") || inj_key_refuse "$inj_spec_out"
+    inject_allow=$inj_spec_out
+    # Under podman the injector is the image's proxy binary; one built before
+    # its rules forwards every path with the credential and ignores
+    # SANDBOX_INJECT_ALLOW. Refused, not worked around. (Under firecracker it
+    # is the host binary inject_spec has just checked.)
+    if [ "$runtime" != firecracker ]; then
+      [ "$(podman image inspect "$IMAGE" --format '{{index .Config.Labels "harness.sandbox.inject-allow"}}' 2>/dev/null)" = 1 ] ||
+        inj_key_refuse "image $IMAGE predates the injector's path rules (no harness.sandbox.inject-allow label); rebuild it: scripts/sandbox/build.sh"
+    fi
+    export SANDBOX_INJECT_KEY
   fi
   hist_src="$HOME_DIR/$hist_store"
   if [ "$A_HISTORY" = sync ] && [ "$isolated_state" != 1 ]; then
@@ -1740,6 +1792,7 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
       mv "$inject_cfg" "$history_root/inject-config"
       AUTH+=( -v "$history_root/inject-config:$AGENT_HOME/$A_INJECT_CONFIG:ro"
               --env SANDBOX_INJECT_UPSTREAM="$inject_upstream"
+              --env SANDBOX_INJECT_ALLOW="$inject_allow"
               --env SANDBOX_INJECT_KEY )
     fi
   fi

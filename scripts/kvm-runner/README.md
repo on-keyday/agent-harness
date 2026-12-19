@@ -412,9 +412,18 @@ container started before a tunnel restart answers again after it.
 - **A re-created guest has a new host key**, and the tunnel keeps its first one
   (`accept-new`, per guest): it then fails with "host key changed" every few seconds.
   Remove that guest's entry from `~/.config/harness/kvm-runner/relay_known_hosts`.
-- **What the guest can still spend.** The relay adds your credential to every request
-  that reaches it, so an agent in a sandbox in the guest can spend your subscription
-  while the tunnel is up, on the one provider; it cannot take it away.
+- **What the guest can still spend.** The relay adds your credential only to the
+  requests its rules name (`POST /v1/messages`, which covers `count_tokens`); any
+  other is answered `403` and logged `DENY` in its journal. So an agent in a sandbox in
+  the guest can spend your subscription on those while the tunnel is up; it cannot take
+  it away. When a new claude calls another endpoint (`DENY` lines, the agent failing),
+  `relay up --allow 'METHOD /PREFIX[,...]'` adds it to the unit, after the relay binary
+  has checked the rules (a malformed one, or a binary built before them, stops `up`
+  before anything is written). The relay unit is one for every guest, so the latest
+  `relay up` decides its rules: one without `--allow` drops them and says so; pass the
+  same `--allow` each time. The guest's own
+  `HARNESS_SANDBOX_INJECT_ALLOW_CLAUDE` does not reach this relay, and the wrapper
+  warns when it is set. Docs: `docs/sandbox-features.md`, "Credential injection".
 
 Measured 2026-12-18 on two throwaway `sshd` (OpenSSH 10.6) standing in for HOST and
 the guest, with the unit's own command line: the tunnel comes up and answers

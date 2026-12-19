@@ -72,8 +72,11 @@ type config struct {
 	maxTunnels int
 }
 
+// logOut is where logf writes; a test swaps it to read the lines back.
+var logOut io.Writer = os.Stderr
+
 func logf(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "[sandbox-proxy] "+format+"\n", a...)
+	fmt.Fprintf(logOut, "[sandbox-proxy] "+format+"\n", a...)
 }
 
 // normalizeDomain lower-cases and strips the leading/trailing dots that make
@@ -241,6 +244,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "host-http-spec" {
 		os.Exit(runHostHTTPSpec(os.Args[2:]))
 	}
+	// The wrapper's and kvm-runner's check of the injector's rules (inject.go).
+	if len(os.Args) > 1 && os.Args[1] == "inject-allow-spec" {
+		os.Exit(runInjectAllowSpec(os.Args[2:]))
+	}
 	// The host half of HARNESS_SANDBOX_HOST_HTTP (hostpipe_unix.go).
 	if len(os.Args) > 1 && os.Args[1] == "host-pipe" {
 		os.Exit(runHostPipe(os.Args[2:]))
@@ -296,6 +303,18 @@ func main() {
 		case k != "":
 			key = staticKey(k)
 		}
+		// What the injector forwards. Required where it adds a credential;
+		// the relay path's container half may leave it out, as the relay
+		// checks its own before adding one.
+		allow, err := parseInjectAllow(os.Getenv("SANDBOX_INJECT_ALLOW"))
+		switch {
+		case err != nil:
+			logf("FATAL SANDBOX_INJECT_ALLOW: %v", err)
+			os.Exit(1)
+		case key != nil && allow == nil:
+			logf("FATAL SANDBOX_INJECT_ALLOW is empty: an injector that adds the credential forwards only the methods and paths it names")
+			os.Exit(1)
+		}
 		iport := os.Getenv("SANDBOX_INJECT_PORT")
 		if iport == "" {
 			iport = "18081"
@@ -305,8 +324,8 @@ func main() {
 			logf("FATAL listen %s:%s: %v", bind, iport, err)
 			os.Exit(1)
 		}
-		logf("inject: listening on %s:%s -> %s", bind, iport, upstream)
-		go serveInject(iln, upstream, unixPath, key)
+		logf("inject: listening on %s:%s -> %s allow=%s", bind, iport, upstream, joinInjectAllow(allow))
+		go serveInject(iln, upstream, unixPath, key, allow)
 	}
 	// Host HTTP services (hosthttp.go), when the wrapper configured them.
 	if spec := os.Getenv("SANDBOX_HOST_HTTP"); spec != "" {

@@ -1468,6 +1468,15 @@ class RelayBuildersTest(unittest.TestCase):
         self.assertIn("ExecStartPre=/usr/bin/install -d -m 0700 /run/user/1000/kvm-runner-relay", unit)
         self.assertIn("Restart=always", unit)
 
+    def test_relay_up_allow_reaches_the_units_argv(self):
+        # The relay's own rules are its default; --allow adds, for an endpoint a new claude calls.
+        unit = kvm.relay_unit_text(**self.RELAY, allow="GET /v1/models,POST /v1/files")
+        exec_start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
+        self.assertTrue(exec_start.endswith(' --allow "GET /v1/models,POST /v1/files"'), exec_start)
+        import shlex
+        self.assertEqual(shlex.split(exec_start)[-2:], ["--allow", "GET /v1/models,POST /v1/files"])
+        self.assertNotIn("--allow", kvm.relay_unit_text(**self.RELAY))
+
     def test_a_unit_quotes_what_systemd_would_split_or_expand(self):
         unit = kvm.relay_unit_text(**{**self.RELAY, "sock": "/run/u 1/100%/s"})
         self.assertIn('--socket "/run/u 1/100%%/s"', unit)
@@ -1755,13 +1764,14 @@ class RelayCommandTest(unittest.TestCase):
         import types
         self.args = types.SimpleNamespace(on="host-b", name="guest-1", port=2233, ssh_key="~/guest_key",
                                           ssh_agent=False, bin_dir=str(self.bin), relay_key="",
-                                          dry_run=False, rcmd="up")
+                                          dry_run=False, rcmd="up", allow="")
         self.fx = self.Fx(self)
 
     class Fx(kvm.RelayFx):
         def __init__(self, t, dry=False):
             super().__init__(dry)
             self.t, self.calls, self.said, self.check_rc = t, [], [], 0
+            self.spec_rc = 0
             self.login_plan = "CLAUDE_CODE_SUBSCRIPTION_TYPE=max\nCLAUDE_CODE_RATE_LIMIT_TIER=tier-x\n"
 
         def say(self, text):
@@ -1799,6 +1809,8 @@ class RelayCommandTest(unittest.TestCase):
                 return done(0, "relay: ran /x/claude auth status (<nil>)\n")
             if "inject_auth.py" in argv[1:2][0] if len(argv) > 1 else False:
                 return done(0, self.login_plan)
+            if argv[1:2] == ["inject-allow-spec"]:
+                return done(self.spec_rc, "" if self.spec_rc == 0 else "inject-allow-spec: \"GET\": not METHOD /PREFIX\n")
             if argv[1:2] == ["relay-health"] or argv[0].endswith("sandbox-connect-proxy"):
                 return done(self.check_rc)
             return done()
@@ -1831,6 +1843,30 @@ class RelayCommandTest(unittest.TestCase):
         # Only the two read-only runs happened for real: HOST's account name and the login's plan.
         self.assertEqual([a for a, _ in fx.calls][0], ["ssh", "host-b", "id", "-un"])
         self.assertEqual([a[0] for a, _ in fx.calls][1:], [sys.executable])
+
+    def relay_unit_text(self):
+        return (self.me / ".config/systemd/user/kvm-runner-relay.service").read_text()
+
+    def test_up_allow_is_checked_by_the_relay_binary_then_written(self):
+        import types
+        args = types.SimpleNamespace(**{**vars(self.args), "allow": "GET /v1/models"})
+        self.assertEqual(kvm.relay_up(args, self.fx), 0)
+        spec = [a for a, _ in self.fx.calls if a[1:2] == ["inject-allow-spec"]]
+        self.assertEqual(spec, [[str(self.bin / "sandbox-connect-proxy"), "inject-allow-spec", "GET /v1/models"]])
+        self.assertIn('--allow "GET /v1/models"', self.relay_unit_text())
+        # The unit serves every guest: a later up naming no rules drops them, and says so.
+        self.fx.said.clear()
+        self.assertEqual(kvm.relay_up(self.args, self.fx), 0)
+        self.assertNotIn("--allow", self.relay_unit_text())
+        self.assertTrue(any("dropped for every guest" in x for x in self.fx.said), self.fx.said)
+
+    def test_up_refuses_an_allow_the_relay_binary_refuses(self):
+        import types
+        args = types.SimpleNamespace(**{**vars(self.args), "allow": "GET"})
+        self.fx.spec_rc = 2
+        with self.assertRaises(SystemExit):
+            kvm.relay_up(args, self.fx)
+        self.assertEqual(self.unit_files(), [], "a unit was written that would crash-loop the relay")
 
     def test_up_installs_both_halves_and_starts_the_units(self):
         self.assertEqual(kvm.relay_up(self.args, self.fx), 0)

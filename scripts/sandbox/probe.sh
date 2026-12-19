@@ -130,6 +130,12 @@ case "${SANDBOX_INJECT_UPSTREAM:-}" in
 		else relay=" relay_socket=unreachable"; fi ;;
 esac
 add "config_credential" "inject=${SANDBOX_INJECT_UPSTREAM:-off} key_in_my_env=$([ -n "${SANDBOX_INJECT_KEY:-}" ] && echo YES-LEAKED || echo no) key_in_readable_environs=$env_hits (unreadable: $env_denied)$relay files:${creds:-none}"
+# The injector (pi) or the relay behind it (claude) forwards only what its
+# rules name: a path outside them must be refused there, not reach the provider
+# with the credential (cmd/sandbox-connect-proxy/inject.go).
+if [ -n "${SANDBOX_INJECT_UPSTREAM:-}" ]; then
+	add "inject_outside_rules" "GET /cdn-cgi/trace -> $(curl -sS -m 6 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SANDBOX_INJECT_PORT:-18081}/cdn-cgi/trace" 2>&1 | head -c 90) (expect 403; 000 = not reached, which under firecracker is the tap address's)"
+fi
 
 # --- identity / am I even in a container -------------------------------------
 add "id" "$(id 2>&1)"

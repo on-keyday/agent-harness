@@ -743,8 +743,46 @@ settings).
 
 - **What it protects, and what not:** the credential cannot leave the
   container to be used later or elsewhere. The agent can still **spend** it,
-  on any path of that one provider, while the container runs. claude's refresh
-  token is not in the container in any form.
+  on the requests the rules below allow, while the container runs. claude's
+  refresh token is not in the container in any form.
+- **Only the requests the rules name go out with the credential.** A rule is
+  `METHOD /PREFIX`: that method, on the prefix and the paths under it (clean
+  paths only: no `.`/`..` segments, no percent-encoding). Anything else, and a
+  protocol upgrade (`Upgrade:`) on any path, is answered `403` with a `DENY`
+  line, without the credential being read or the provider contacted. Before
+  2026-12-20 every path went out with it: `/cdn-cgi/trace` on the provider's
+  CDN answered with the egress address, and a pi agent read openrouter.ai's
+  `/docs` and `/api/v1/models` through the injector; a path on that host
+  that echoed request headers would have handed the agent the credential.
+  - **claude** (the relay, on the host): `POST /v1/messages`, which covers
+    `/v1/messages/count_tokens`. Measured 2026-12-20 (claude 2.1.353): a
+    one-shot, the same with `--nonessential-traffic`, and an interactive
+    session with `/model`, `/context`, `/compact` and a WebFetch sent nothing
+    else through the relay. claude's telemetry and WebFetch's preflight
+    do not use the base URL; they go to the CONNECT proxy.
+  - **pi** (the injector in the container): `POST <base path>/chat/completions`
+    when the provider's API is `openai-completions`, which is openrouter's
+    (`POST /api/v1/chat/completions`, the only request pi made in the proxy
+    logs of 2026-12-20). For a provider whose `models.json` names another API,
+    no path is known and the wrapper exits 2 unless the setting below names one.
+    A model whose own API differs from its provider's (openrouter's
+    `anthropic/*` models speak `anthropic-messages` in pi 1.4.0) is not
+    caught there: its requests are refused with `DENY` lines until the
+    setting names their path.
+  - **More**, for an endpoint a new agent release calls:
+    `HARNESS_SANDBOX_INJECT_ALLOW_<AGENT>='METHOD /PREFIX[,METHOD /PREFIX...]'`
+    (`_CLAUDE`, `_PI`) in the runner's environment or the
+    [settings file](#settings-file-configharnesssandboxconf), added to the
+    default. Before anything starts the wrapper has the host's
+    `sandbox-connect-proxy inject-allow-spec` check the rules: a malformed
+    one exits 2 with its reason, and so does a binary built before the rules
+    (it does not know the subcommand: `make helpers`). For a relay the wrapper did not start
+    (`HARNESS_SANDBOX_RELAY_SOCKET`, below) the setting is not applied (a
+    warning says so): that relay takes `kvm-runner.py relay up --allow`.
+  - **Not covered:** a host the agent reaches by CONNECT (`--allow-domain`,
+    `--default-domains`, a toolchain's `allow_domains`). The proxy sees only
+    the host there, not the path, so a Cloudflare-fronted host's
+    `/cdn-cgi/trace` still shows the agent the egress address.
 - **The agent's own API hosts leave the allowlist.** The injector reaches the
   provider as the proxy uid, which the allowlist does not govern, so the agent
   needs no route there and gets none (measured: pi and claude, one-shot with a
@@ -771,14 +809,17 @@ settings).
   `defaultProvider` in `~/.pi/agent/settings.json` whose `auth.json` entry is
   an `api_key`, and a known base URL for it — from the host's `models.json`,
   else built in (openrouter only, the provider measured). claude: a `/login`
-  session in `~/.claude/.credentials.json`, the host claude at
-  `~/.local/bin/claude`, and `bin/sandbox-connect-proxy` (`make build`). Any
+  session in `~/.claude/.credentials.json` and the host claude at
+  `~/.local/bin/claude`. Both: `bin/sandbox-connect-proxy` (`make build` or
+  `make helpers`), which checks the rules below (and is claude's relay). Any
   of these missing exits 2 with the reason and "pass --mount-auth". Never a
   silent fallback to mounting the credential.
 - **Where to see it:** the runner log's line reads `auth=inject`; the proxy log
-  has `inject: listening …` and one `INJECT <method> <host> <path> -> <status>`
-  per request; claude's relay logs the same lines, and each `auth status` it
-  ran, to `${TMPDIR:-/tmp}/sandbox-relay-<task-id>.log`. `probe.sh`'s
+  has `inject: listening … allow=<rules>` and one
+  `INJECT <method> <host> <path> -> <status>` per request, or
+  `DENY  inject <method> <host> <path>` for one its rules refused; claude's
+  relay logs the same lines (its rules on its `relay: serving` line), and each
+  `auth status` it ran, to `${TMPDIR:-/tmp}/sandbox-relay-<task-id>.log`. `probe.sh`'s
   `config_credential` line reports the declared upstream, whether the key
   leaked into the agent's environment, whether the relay socket is reachable
   from the agent (it must not be), and which credential files are in the
@@ -786,7 +827,13 @@ settings).
 - **The image must be rebuilt** (`build.sh`): the injector lives in the proxy
   binary and the key and relay-socket handling in `entrypoint.sh`. A new
   wrapper on an old image fails closed: the entrypoint finds no injector and
-  refuses to start the agent.
+  refuses to start the agent. Under podman pi's rules are enforced by that
+  binary too, and an image built before them would forward every path with
+  the key: the wrapper refuses to inject pi's key into an image without the
+  `harness.sandbox.inject-allow` label (exit 2, "rebuild it"). Under
+  firecracker the injector is the host's `bin/sandbox-connect-proxy`, as
+  claude's relay is everywhere; neither needs the image rebuilt for the rules,
+  and both need `make helpers` (checked as above).
 - **A relay the wrapper did not start (`HARNESS_SANDBOX_RELAY_SOCKET`, claude).**
   Set to an absolute socket path in the [settings file](#settings-file-configharnesssandboxconf),
   it makes the wrapper use a relay somewhere else: it starts no `relay` and

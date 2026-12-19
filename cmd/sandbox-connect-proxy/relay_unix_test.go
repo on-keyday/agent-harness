@@ -214,7 +214,11 @@ func TestRelayHealthAnswersWithoutTouchingCredentialsOrUpstream(t *testing.T) {
 	defer up.Close()
 	u, _ := url.Parse(up.URL)
 	keyCalls := 0
-	h := relayMux(newInjector(u, func() (string, error) { keyCalls++; return "tok", nil }, http.DefaultTransport))
+	allow, err := parseInjectAllow(relayKinds["claude"].allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := relayMux(newInjector(u, func() (string, error) { keyCalls++; return "tok", nil }, http.DefaultTransport, allow))
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", relayHealthPath, nil))
@@ -275,6 +279,59 @@ func TestRelayWithoutParentPidKeepsServingUntilStopped(t *testing.T) {
 	}
 	if _, err := os.Stat(sock); err == nil {
 		t.Error("the socket file was left behind")
+	}
+}
+
+func TestRelayKindsAllowParses(t *testing.T) {
+	for name, k := range relayKinds {
+		if rules, err := parseInjectAllow(k.allow); err != nil || len(rules) == 0 {
+			t.Errorf("relayKinds[%q].allow = %q: %v, %d rules", name, k.allow, err, len(rules))
+		}
+	}
+}
+
+// The relay as the wrapper starts it: its kind's rules plus --allow. Its upstream
+// (127.0.0.1:1) refuses connections, so a request the relay sends on is a 502 and one it
+// refuses is a 403: the two outcomes are told apart without a provider.
+func TestRelayForwardsOnlyItsKindsRulesAndAllow(t *testing.T) {
+	sock := filepath.Join(shortTempDir(t), "s")
+	stop := make(chan os.Signal, 1)
+	done := make(chan int, 1)
+	go func() { done <- runRelayWith(relayArgs(t, sock, "--allow", "GET /v1/models"), stop) }()
+	waitForSocket(t, sock)
+	defer func() { stop <- syscall.SIGTERM; <-done }()
+	c := unixClient(sock)
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{"POST", "/v1/messages?beta=true", 502},    // the kind's rule
+		{"POST", "/v1/messages/count_tokens", 502}, // under it
+		{"GET", "/v1/models", 502},                 // --allow
+		{"GET", "/cdn-cgi/trace", 403},
+		{"GET", "/v1/messages", 403},
+		{"POST", "/v1/models", 403},
+		{"POST", "/v1/messagesX", 403},
+	} {
+		req, _ := http.NewRequest(tc.method, "http://relay"+tc.path, strings.NewReader("{}"))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, resp.StatusCode, tc.want)
+		}
+	}
+}
+
+func TestRelayRefusesAMalformedAllow(t *testing.T) {
+	sock := filepath.Join(shortTempDir(t), "s")
+	if rc := runRelayWith(relayArgs(t, sock, "--allow", "/v1/models"), make(chan os.Signal)); rc != 2 {
+		t.Errorf("exit %d, want 2", rc)
+	}
+	if _, err := os.Stat(sock); err == nil {
+		t.Error("the relay listened despite the refusal")
 	}
 }
 

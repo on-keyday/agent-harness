@@ -5339,3 +5339,13 @@ omitted: 32 (the WebUI builds the CAPS=SCOPE spelling with the existing caps_mod
 n/a:     3, 8–21, 23, 26, 28, 30 (results go where the siblings' do), 34, 35 (README has no caps
          request section), 38, S1–S6.
 missed:  none found yet.
+
+## 2026-12-20 — the credential injector's path rules (SANDBOX_INJECT_ALLOW, relay --allow)
+
+S-walk only: no verb, option or task/runner field changed, so 1–39 did not fire.
+done:    S3 (the rules follow A_INJECT; HARNESS_SANDBOX_INJECT_ALLOW_<AGENT> read below the table,
+         like AGENT_DOMAINS), S4 (injection already proxy-only), S5 (a runner-env setting rides the
+         HARNESS_* bridge: not a host path, left bridged; SANDBOX_INJECT_ALLOW reaches the firecracker
+         proxy by the SANDBOX_INJECT_* arm, tested), S6 (probe.sh inject_outside_rules; the features
+         doc and kvm-runner README; scripts/sandbox/README.md needed nothing: it points at the doc).
+n/a:     S1, S2 (no preset, bin or argv change).

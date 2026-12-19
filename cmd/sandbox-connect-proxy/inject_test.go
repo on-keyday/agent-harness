@@ -3,14 +3,20 @@ package main
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// testAllow covers the requests the tests below send through a keyed injector.
+var testAllow = []injectRule{{"POST", "/api/v1"}, {"GET", "/stream"}, {"GET", "/x"}, {"GET", "/v1/messages"}}
 
 // startInjector fronts upstream with the injector and returns its base URL.
 func startInjector(t *testing.T, upstream *httptest.Server, key string) string {
@@ -19,7 +25,7 @@ func startInjector(t *testing.T, upstream *httptest.Server, key string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	front := httptest.NewServer(newInjector(u, staticKey(key), upstream.Client().Transport))
+	front := httptest.NewServer(newInjector(u, staticKey(key), upstream.Client().Transport, testAllow))
 	t.Cleanup(front.Close)
 	return front.URL
 }
@@ -155,7 +161,7 @@ func TestInjectToRelaySocketCarriesNoCredential(t *testing.T) {
 	go relay.Serve(ln)
 	defer relay.Close()
 	u, p, _ := parseUpstream("unix:" + sock)
-	front := httptest.NewServer(newInjector(u, nil, injectTransport(p)))
+	front := httptest.NewServer(newInjector(u, nil, injectTransport(p), nil))
 	defer front.Close()
 
 	req, _ := http.NewRequest("POST", front.URL+"/v1/messages", strings.NewReader("{}"))
@@ -178,7 +184,7 @@ func TestInjectKeyFailureIs502AndSendsNothing(t *testing.T) {
 	defer up.Close()
 	u, _, _ := parseUpstream(up.URL)
 	failing := func() (string, error) { return "", errors.New("credential file unreadable") }
-	front := httptest.NewServer(newInjector(u, failing, up.Client().Transport))
+	front := httptest.NewServer(newInjector(u, failing, up.Client().Transport, testAllow))
 	defer front.Close()
 	resp, err := http.Get(front.URL + "/v1/messages")
 	if err != nil {
@@ -187,5 +193,177 @@ func TestInjectKeyFailureIs502AndSendsNothing(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadGateway || hit {
 		t.Errorf("status %d, upstream reached=%v; want 502 and no request", resp.StatusCode, hit)
+	}
+}
+
+func TestParseInjectAllow(t *testing.T) {
+	got, err := parseInjectAllow(" POST /v1/messages , GET  /api/v1/models/ ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []injectRule{{"POST", "/v1/messages"}, {"GET", "/api/v1/models/"}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if r, err := parseInjectAllow("  "); r != nil || err != nil {
+		t.Errorf("blank: %v %v", r, err)
+	}
+	for _, s := range []string{
+		"/v1/messages",            // no method
+		"post /v1/messages",       // lower case
+		"POST v1/messages",        // not absolute
+		"POST /",                  // every path
+		"POST /v1/../admin",       // not clean
+		"POST /v1/%2e%2e",         // percent-encoding
+		"POST /v1/messages extra", // three fields
+		"POST /v1/messages,",      // empty entry
+	} {
+		if _, err := parseInjectAllow(s); err == nil {
+			t.Errorf("%q accepted", s)
+		}
+	}
+}
+
+// captureLog collects what logf writes until the test ends.
+func captureLog(t *testing.T) func() string {
+	t.Helper()
+	var mu sync.Mutex
+	var b strings.Builder
+	old := logOut
+	logOut = writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return b.Write(p) })
+	t.Cleanup(func() { logOut = old })
+	return func() string { mu.Lock(); defer mu.Unlock(); return b.String() }
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// The issue's case: a path of the provider's host that is not its API, such as
+// a CDN's /cdn-cgi/trace, never reaches it, and the credential is not read for
+// it. The allowed request beside it is the positive control.
+func TestInjectRefusesWhatItsRulesDoNotName(t *testing.T) {
+	logs := captureLog(t)
+	var hits []string
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+	}))
+	defer up.Close()
+	u, _, _ := parseUpstream(up.URL)
+	keyReads := 0
+	key := func() (string, error) { keyReads++; return "real", nil }
+	front := httptest.NewServer(newInjector(u, key, up.Client().Transport, []injectRule{{"POST", "/v1/messages"}}))
+	defer front.Close()
+
+	do := func(method, path string, hdr ...string) int {
+		req, _ := http.NewRequest(method, front.URL+path, strings.NewReader("{}"))
+		for i := 0; i+1 < len(hdr); i += 2 {
+			req.Header.Set(hdr[i], hdr[i+1])
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/cdn-cgi/trace"},
+		{"GET", "/v1/messages"},                      // the path, another method
+		{"POST", "/v1/messagesX"},                    // not under the prefix
+		{"POST", "/v1/messages/../../cdn-cgi/trace"}, // dot segments (the client may clean them; either way not forwarded as such)
+		{"POST", "/v1/messages/%2e%2e/cdn-cgi/trace"},
+		{"POST", "/v1//messages"},
+	} {
+		if got := do(tc.method, tc.path); got != http.StatusForbidden {
+			t.Errorf("%s %s = %d, want 403", tc.method, tc.path, got)
+		}
+	}
+	if got := do("POST", "/v1/messages", "Upgrade", "websocket", "Connection", "Upgrade"); got != http.StatusForbidden {
+		t.Errorf("an upgrade on an allowed path = %d, want 403", got)
+	}
+	if len(hits) != 0 || keyReads != 0 {
+		t.Fatalf("refused requests reached the upstream %v and read the key %d times", hits, keyReads)
+	}
+	if !strings.Contains(logs(), "DENY  inject GET "+u.Host+" /cdn-cgi/trace") {
+		t.Errorf("no DENY line for /cdn-cgi/trace in the log:\n%s", logs())
+	}
+
+	for _, p := range []string{"/v1/messages?beta=true", "/v1/messages/count_tokens"} {
+		if got := do("POST", p); got != http.StatusOK {
+			t.Errorf("POST %s = %d, want 200", p, got)
+		}
+	}
+	if len(hits) != 2 || hits[0] != "POST /v1/messages Bearer real" || hits[1] != "POST /v1/messages/count_tokens Bearer real" {
+		t.Errorf("upstream saw %v", hits)
+	}
+}
+
+// With a credential to add and no rules, nothing is forwarded: the empty list
+// is not "everything".
+func TestInjectWithAKeyAndNoRulesForwardsNothing(t *testing.T) {
+	hit := false
+	up := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	defer up.Close()
+	u, _, _ := parseUpstream(up.URL)
+	front := httptest.NewServer(newInjector(u, staticKey("k"), up.Client().Transport, nil))
+	defer front.Close()
+	resp, err := http.Post(front.URL+"/v1/messages", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || hit {
+		t.Errorf("status %d, upstream reached=%v; want 403 and no request", resp.StatusCode, hit)
+	}
+}
+
+// The container's half of the relay path adds no credential and leaves the
+// rules to the relay, but an upgrade is still refused there.
+func TestInjectToRelayPassesEveryPathButNoUpgrade(t *testing.T) {
+	var paths []string
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+	}))
+	defer relay.Close()
+	u, _ := url.Parse(relay.URL)
+	front := httptest.NewServer(newInjector(u, nil, relay.Client().Transport, nil))
+	defer front.Close()
+	for _, p := range []string{"/v1/messages", "/cdn-cgi/trace", relayHealthPath} {
+		resp, err := http.Get(front.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	if len(paths) != 3 {
+		t.Errorf("the relay saw %v, want all three", paths)
+	}
+	req, _ := http.NewRequest("GET", front.URL+"/v1/messages", nil)
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Connection", "Upgrade")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || len(paths) != 3 {
+		t.Errorf("an upgrade: status %d, relay saw %v; want 403 and nothing new", resp.StatusCode, paths)
+	}
+}
+
+func TestInjectAllowSpecExitCodes(t *testing.T) {
+	for spec, want := range map[string]int{
+		"POST /v1/messages,GET /v1/models": 0,
+		"":                                 0, // no extra rules
+		"/v1/messages":                     2,
+		"POST /v1/../x":                    2,
+	} {
+		if got := runInjectAllowSpec([]string{spec}); got != want {
+			t.Errorf("inject-allow-spec %q = %d, want %d", spec, got, want)
+		}
+	}
+	if got := runInjectAllowSpec(nil); got != 2 {
+		t.Errorf("no argument = %d, want 2", got)
 	}
 }

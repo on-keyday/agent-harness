@@ -231,7 +231,11 @@ class WrapperTests(unittest.TestCase):
         # `podman info` names the seccomp profile the wrapper derives its own from.
         seccomp = self.tmp / "seccomp.json"
         seccomp.write_text(json.dumps({"syscalls": [{"names": ["clone"], "action": "SCMP_ACT_ALLOW"}]}))
-        self.podman_info = f"if sys.argv[1] == 'info': print({str(seccomp)!r}); sys.exit(0)\n"
+        self.podman_info = (f"if sys.argv[1] == 'info': print({str(seccomp)!r}); sys.exit(0)\n"
+                            # An image label the wrapper asks for (the injector's rules): present,
+                            # unless STUB_IMAGE_LABEL says otherwise.
+                            "if sys.argv[1:3] == ['image', 'inspect'] and 'Labels' in ' '.join(sys.argv):\n"
+                            "    print(__import__('os').environ.get('STUB_IMAGE_LABEL', '1')); sys.exit(0)\n")
         executable(tools / "podman", f"#!{sys.executable}\nimport json,sys\n" + self.podman_info
                    + f"open({str(self.capture)!r}, 'w').write(json.dumps(sys.argv[1:]))\n")
         (self.home / ".claude").mkdir()
@@ -250,6 +254,13 @@ class WrapperTests(unittest.TestCase):
             "import json,os,socket,sys,time\n"
             "a = sys.argv[1:]\n"
             "sub = a[0] if a else ''\n"
+            # The rules' check: the real one prints them back normalised; FAKE_SPEC_RC=2 is its
+            # refusal of a malformed rule, any other code a binary that predates it.
+            "if sub == 'inject-allow-spec':\n"
+            "    rc = int(os.environ.get('FAKE_SPEC_RC', '0'))\n"
+            "    if rc == 2: print('inject-allow-spec: \"GET\": not METHOD /PREFIX', file=sys.stderr)\n"
+            "    elif rc == 0: print(a[1])\n"
+            "    sys.exit(rc)\n"
             "name = {'relay-link': 'link-argv.json', 'relay-health': 'health-argv.json'}.get(sub, 'relay-argv.json')\n"
             f"open({str(self.tmp)!r} + '/' + name, 'w').write(json.dumps(a))\n"
             "if sub == 'relay-health': sys.exit(int(os.environ.get('FAKE_HEALTH_RC', '0')))\n"
@@ -505,6 +516,101 @@ class WrapperTests(unittest.TestCase):
                    + f"open({str(env_dump)!r}, 'w').write(os.environ.get('SANDBOX_INJECT_KEY', ''))\n")
         self.ok("pi")
         self.assertEqual(env_dump.read_text(), "test-key")
+
+    def inject_allow(self, argv):
+        v = [a for a in argv if a.startswith("SANDBOX_INJECT_ALLOW=")]
+        self.assertEqual(len(v), 1, argv)
+        return v[0].split("=", 1)[1]
+
+    # The injector forwards only what its rules name (cmd/sandbox-connect-proxy/inject.go):
+    # pi's default comes from inject_auth.py, the setting adds to it.
+    def test_pi_injector_gets_its_default_rule(self):
+        _, argv = self.ok("pi")
+        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions")
+
+    def test_pi_inject_allow_setting_adds_a_rule(self):
+        self.env["HARNESS_SANDBOX_INJECT_ALLOW_PI"] = "GET /api/v1/models"
+        _, argv = self.ok("pi")
+        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions,GET /api/v1/models")
+
+    def test_pi_inject_allow_from_the_settings_file(self):
+        conf = self.home / ".config/harness/sandbox.conf"
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text("HARNESS_SANDBOX_INJECT_ALLOW_PI=GET /api/v1/models\n")
+        err, argv = self.ok("pi")
+        self.assertNotIn("not a sandbox setting", err)
+        self.assertEqual(self.inject_allow(argv), "POST /api/v1/chat/completions,GET /api/v1/models")
+
+    def test_pi_with_no_known_api_path_needs_the_setting(self):
+        (self.home / ".pi/agent/models.json").write_text(json.dumps({"providers": {"openrouter": {
+            "baseUrl": "https://gw.example/v1", "api": "anthropic-messages"}}}))
+        rc, err, argv = self.wrap("pi")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("HARNESS_SANDBOX_INJECT_ALLOW_PI", err)
+        self.assertIsNone(argv)
+        self.assertEqual(list(self.tmp.glob("harness-sandbox-inject.*")), [])
+        # The positive control: naming the path is enough.
+        self.env["HARNESS_SANDBOX_INJECT_ALLOW_PI"] = "POST /v1/v1/messages"
+        _, argv = self.ok("pi")
+        self.assertEqual(self.inject_allow(argv), "POST /v1/v1/messages")
+
+    def test_pi_inject_refused_on_an_image_without_the_rules(self):
+        # Its proxy would ignore SANDBOX_INJECT_ALLOW and forward every path with the key.
+        self.env["STUB_IMAGE_LABEL"] = ""
+        rc, err, argv = self.wrap("pi")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("harness.sandbox.inject-allow", err)
+        self.assertIn("build.sh", err)
+        self.assertIsNone(argv)
+        self.assertEqual(list(self.tmp.glob("harness-sandbox-inject.*")), [])
+        # claude's rules are the host relay's, so its image needs no label.
+        self.ok("claude")
+
+    def test_claude_relay_gets_the_inject_allow_setting(self):
+        self.ok("claude")
+        relay = json.loads(self.relay_argv.read_text())
+        self.assertNotIn("--allow", relay)
+        self.env["HARNESS_SANDBOX_INJECT_ALLOW_CLAUDE"] = "GET /v1/models,POST /v1/files"
+        _, argv = self.ok("claude")
+        relay = json.loads(self.relay_argv.read_text())
+        self.assertEqual(relay[relay.index("--allow") + 1], "GET /v1/models,POST /v1/files")
+        # The container's half adds no credential and is given no rules.
+        self.assertFalse(any(a.startswith("SANDBOX_INJECT_ALLOW") for a in argv), argv)
+
+    def test_inject_rules_are_checked_by_the_host_binary(self):
+        # A malformed rule is refused with the binary's reason, before anything starts.
+        self.env["FAKE_SPEC_RC"] = "2"
+        for agent in ("pi", "claude"):
+            with self.subTest(agent=agent):
+                rc, err, argv = self.wrap(agent)
+                self.assertEqual(rc, 2, err)
+                self.assertIn("not METHOD /PREFIX", err)
+                self.assertIsNone(argv)
+                self.assertEqual(list(self.tmp.glob("harness-sandbox-inject.*")), [])
+                self.assertEqual(list(self.tmp.glob("harness-sandbox-relay.*")), [])
+        # A binary from before the rules exits otherwise (it does not know the subcommand):
+        # it would forward every path with the credential.
+        self.env["FAKE_SPEC_RC"] = "1"
+        for agent in ("pi", "claude"):
+            with self.subTest(agent=agent, old=True):
+                rc, err, argv = self.wrap(agent)
+                self.assertEqual(rc, 2, err)
+                self.assertIn("make helpers", err)
+                self.assertIsNone(argv)
+        del self.env["FAKE_SPEC_RC"]
+        self.ok("pi")
+        self.ok("claude")
+
+    def test_inject_allow_for_an_agent_not_injecting_warns(self):
+        self.env["HARNESS_SANDBOX_INJECT_ALLOW_PI"] = "GET /api/v1/models"
+        err, _ = self.ok("pi", "--mount-auth")
+        self.assertIn("HARNESS_SANDBOX_INJECT_ALLOW_PI is not applied", err)
+
+    def test_external_relay_warns_that_the_setting_is_not_applied(self):
+        self.external_relay()
+        self.env["HARNESS_SANDBOX_INJECT_ALLOW_CLAUDE"] = "GET /v1/models"
+        err, _ = self.ok("claude")
+        self.assertIn("HARNESS_SANDBOX_INJECT_ALLOW_CLAUDE is not applied", err)
 
     def test_pi_inject_with_window_binds_this_cwd_only(self):
         _, argv = self.ok("pi", "--history-window")

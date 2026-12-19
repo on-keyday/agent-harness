@@ -31,7 +31,7 @@ class PiTests(unittest.TestCase):
     def test_builtin_provider(self):
         rc, out, err = self.run_main()
         self.assertEqual(rc, 0, err)
-        self.assertEqual(out, "https://openrouter.ai\nk-1\n")
+        self.assertEqual(out, "https://openrouter.ai\nPOST /api/v1/chat/completions\nk-1\n")
         self.assertEqual(json.loads(self.out.read_text()),
                          {"providers": {"openrouter": {"baseUrl": "http://127.0.0.1:18081/api/v1",
                                                        "apiKey": "sandbox-placeholder"}}})
@@ -53,11 +53,32 @@ class PiTests(unittest.TestCase):
             "local": {"baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions"}}})
         rc, out, err = self.run_main()
         self.assertEqual(rc, 0, err)
-        self.assertEqual(out.splitlines()[0], "https://gw.example")
+        self.assertEqual(out.splitlines()[:2], ["https://gw.example", "POST /or/v1/chat/completions"])
         cfg = json.loads(self.out.read_text())
         self.assertEqual(cfg["providers"]["openrouter"]["baseUrl"], "http://127.0.0.1:18081/or/v1")
         self.assertEqual(cfg["providers"]["openrouter"]["models"], [{"id": "m"}])
         self.assertEqual(cfg["providers"]["local"]["baseUrl"], "http://127.0.0.1:8080/v1")
+
+    def test_host_provider_allow_follows_its_api(self):
+        self.write("settings.json", {"defaultProvider": "gw"})
+        self.write("auth.json", {"gw": {"type": "api_key", "key": "k-2"}})
+        self.write("models.json", {"providers": {"gw": {"baseUrl": "https://gw.example/v1/", "api": "openai-completions"}}})
+        rc, out, err = self.run_main()
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out, "https://gw.example\nPOST /v1/chat/completions\nk-2\n")
+
+    def test_unknown_api_leaves_the_allow_line_empty(self):
+        # No path is known for it: the wrapper refuses unless
+        # HARNESS_SANDBOX_INJECT_ALLOW_PI names one.
+        self.write("settings.json", {"defaultProvider": "gw"})
+        self.write("auth.json", {"gw": {"type": "api_key", "key": "k-2"}})
+        self.write("models.json", {"providers": {"gw": {"baseUrl": "https://gw.example/v1", "api": "anthropic-messages"}}})
+        rc, out, err = self.run_main()
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out, "https://gw.example\n\nk-2\n")
+        self.write("models.json", {"providers": {"gw": {"baseUrl": "https://gw.example/v1", "api": ["x"]}}})
+        rc, out, err = self.run_main()
+        self.assertEqual((rc, out), (0, "https://gw.example\n\nk-2\n"), err)
 
     def assertRefused(self, why):
         rc, out, err = self.run_main()

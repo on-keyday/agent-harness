@@ -6,7 +6,11 @@ package main
 // agent-in-podman.sh for one container and gone with it.
 //
 //	sandbox-connect-proxy relay --kind claude --socket PATH --upstream https://api.anthropic.com \
-//	    --credentials ~/.claude/.credentials.json --agent-bin BIN --parent-pid PID --lock FILE
+//	    --credentials ~/.claude/.credentials.json --agent-bin BIN --parent-pid PID --lock FILE \
+//	    [--allow 'METHOD /PREFIX,...']
+//
+// It sends on only the methods and paths its kind names (relayKinds) and --allow adds; any
+// other request is a 403 and a DENY line, without the credential being read.
 //
 // It serves plain HTTP on a unix socket the wrapper bind-mounts into the
 // container, where the proxy's inject listener forwards the agent's requests
@@ -47,9 +51,25 @@ type credSource interface {
 	check() error
 }
 
-var relayKinds = map[string]func(path, agentBin, lock string, refreshBefore time.Duration) credSource{
-	"claude": func(path, agentBin, lock string, refreshBefore time.Duration) credSource {
-		return &claudeCreds{path: path, bin: agentBin, lock: lock, refreshBefore: refreshBefore, now: time.Now, sleep: time.Sleep}
+// relayKind is a credential source and the requests the relay sends on with its credential by
+// default; --allow adds to them.
+type relayKind struct {
+	source func(path, agentBin, lock string, refreshBefore time.Duration) credSource
+	allow  string
+}
+
+var relayKinds = map[string]relayKind{
+	"claude": {
+		source: func(path, agentBin, lock string, refreshBefore time.Duration) credSource {
+			return &claudeCreds{path: path, bin: agentBin, lock: lock, refreshBefore: refreshBefore, now: time.Now, sleep: time.Sleep}
+		},
+		// Measured 2026-12-20, claude 2.1.353 in the sandbox, by the relay's INJECT lines: a
+		// one-shot (also with --nonessential-traffic), and an interactive session with /model,
+		// /context, /compact and a WebFetch sent POST /v1/messages and POST
+		// /v1/messages/count_tokens and nothing else; so did the 11 older relay logs on that
+		// host. The prefix covers both. The rest of claude's traffic (telemetry, WebFetch's
+		// preflight) goes past the base URL, through the CONNECT proxy.
+		allow: "POST /v1/messages",
 	},
 }
 
@@ -209,6 +229,7 @@ func runRelayWith(args []string, stop <-chan os.Signal) int {
 	ppid := fs.Int("parent-pid", 0, "exit once this pid is gone (absent or 0: serve until stopped)")
 	lock := fs.String("lock", "", "flock file shared by every relay of this user")
 	before := fs.Duration("refresh-before", 5*time.Minute, "have the agent refresh this long before expiry")
+	extra := fs.String("allow", "", "METHOD /PREFIX[,...]: requests to send on besides the kind's own")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -216,17 +237,24 @@ func runRelayWith(args []string, stop <-chan os.Signal) int {
 		logf("FATAL relay: --kind, --socket, --upstream, --credentials, --agent-bin and --lock are required")
 		return 2
 	}
-	newSource, ok := relayKinds[*kind]
+	rk, ok := relayKinds[*kind]
 	if !ok {
 		logf("FATAL relay: unknown --kind %q", *kind)
 		return 2
 	}
+	allow, _ := parseInjectAllow(rk.allow) // a constant, parsed by TestRelayKindsAllowParses
+	more, err := parseInjectAllow(*extra)
+	if err != nil {
+		logf("FATAL relay: --allow: %v", err)
+		return 2
+	}
+	allow = append(allow, more...)
 	upstream, unixPath, err := parseUpstream(*up)
 	if err != nil || unixPath != "" {
 		logf("FATAL relay: --upstream %q must be an https origin (%v)", *up, err)
 		return 2
 	}
-	c := newSource(*creds, *bin, *lock, *before)
+	c := rk.source(*creds, *bin, *lock, *before)
 	// Refuse at start, while the wrapper is still waiting and can say why,
 	// rather than 502 every request of a container that has already started.
 	if err := c.check(); err != nil {
@@ -265,9 +293,9 @@ func runRelayWith(args []string, stop <-chan os.Signal) int {
 			done <- 0
 		}()
 	}
-	logf("relay: serving %s -> %s, credentials %s", *sock, upstream, *creds)
+	logf("relay: serving %s -> %s, credentials %s, allow=%s", *sock, upstream, *creds, joinInjectAllow(allow))
 	srv := &http.Server{
-		Handler:           relayMux(newInjector(upstream, c.key, injectTransport(""))),
+		Handler:           relayMux(newInjector(upstream, c.key, injectTransport(""), allow)),
 		ReadHeaderTimeout: headerTimeout,
 	}
 	go func() {
