@@ -178,7 +178,12 @@ type App struct {
 	// hostLogModal shows server or runner process logs (`l` on runners, `server log`, `runner log`).
 	hostLogModal HostLogModal
 	kickAsk      *kickQuestion
-	updateAsk    *updateQuestion // u on the runners table (runner update)
+	// maintModal and maintAsk are u on the runners table (maintenance
+	// operations): the list of a machine's operations, and the y/n of a
+	// restarting one. serverMaint is the server row's, from the snapshot.
+	maintModal  MaintModal
+	maintAsk    *maintQuestion
+	serverMaint *protocol.MaintenanceInfo
 	// idleWatchersModal lists armed await-idle watchers; opened with `I`.
 	idleWatchersModal IdleWatchersModal
 	// capsAuditModal lists, per capability, the tasks holding it; opened with `i`.
@@ -689,6 +694,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.runnersSnapshot = msg.Runners
 		a.runnersWithheld = msg.RunnersWithheld
 		a.runners.SetServer(msg.ServerHost)
+		a.serverMaint = msg.ServerMaint
 		a.runners.SetRows(msg.Runners)
 		a.snapshotAt = time.Now()
 		a.snapshotOmitted = msg.FinishedOmitted
@@ -2532,8 +2538,8 @@ func (a *App) View() string {
 	if a.credRevokeID != "" {
 		footer = WarnStyle.Render(clipLine(credRevokePrompt(a.credRevokeID), 0, a.width))
 	}
-	if a.updateAsk != nil {
-		footer = WarnStyle.Render(clipLine(a.updateAsk.prompt, 0, a.width))
+	if a.maintAsk != nil {
+		footer = WarnStyle.Render(clipLine(a.maintAsk.prompt, 0, a.width))
 	}
 	if a.kickAsk != nil {
 		footer = WarnStyle.Render(clipLine(a.kickAsk.prompt, 0, a.width))
@@ -2659,6 +2665,9 @@ func (a *App) overlayView() (string, bool) {
 	}
 	if a.hostLogModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.hostLogModal.View()), true
+	}
+	if a.maintModal.IsOpen() {
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.maintModal.View()), true
 	}
 	if a.idleWatchersModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.idleWatchersModal.View()), true

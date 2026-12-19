@@ -145,13 +145,16 @@ func (a *App) onRunnerKick(msg tea.KeyMsg) (tea.Cmd, bool) {
 
 // `u` on the runners table updates the selected runner's machine (runner
 // update), after one question that lists the tasks that end.
-func (a *App) onRunnerUpdate(msg tea.KeyMsg) (tea.Cmd, bool) {
+func (a *App) onRunnerMaint(msg tea.KeyMsg) (tea.Cmd, bool) {
+	if a.runners.SelectedServer() {
+		return a.startMaint(true, nil, a.runners.rowRunners), true
+	}
 	r := a.runners.SelectedRunner()
 	if r == nil {
 		a.cmdresult.Append(WarnStyle.Render("no runner selected"))
 		return nil, true
 	}
-	return a.startRunnerUpdate(*r, a.runners.rowRunners), true
+	return a.startMaint(false, r, a.runners.rowRunners), true
 }
 
 // `l` on the runners table opens the selected runner's process log.
@@ -587,7 +590,7 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 	switch a.focus {
 	case focusRunners:
 		if a.runners.SelectedServer() {
-			a.detail.Open("Server machine", formatServerHostDetail(a.runners.ServerReading()))
+			a.detail.Open("Server machine", formatServerHostDetail(a.runners.ServerReading(), a.serverMaint))
 		} else if r := a.runners.SelectedRunner(); r != nil {
 			a.detail.Open("Runner detail", formatRunnerDetail(*r))
 		} else {

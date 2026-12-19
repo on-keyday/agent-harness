@@ -31,7 +31,10 @@ type SnapshotMsg struct {
 	// (ListResultBody.server_host_stats); not Reported when the list carried
 	// none.
 	ServerHost cli.HostReading
-	Err        error
+	// ServerMaint is the server's maintenance operations and records
+	// (ListResultBody.server_maintenance); nil when the list carried none.
+	ServerMaint *protocol.MaintenanceInfo
+	Err         error
 }
 
 // AuditSchedulesMsg is the answer of DoAuditSchedules: the details of the

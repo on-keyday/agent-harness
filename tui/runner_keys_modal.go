@@ -603,56 +603,6 @@ func (a *App) askKick(r protocol.RunnerInfo) {
 	a.cmdresult.Append(WarnStyle.Render(a.kickAsk.prompt))
 }
 
-// updateQuestion is the runners table's pending runner update: one question
-// that already lists the tasks that end, so y sends it forced (spec §7).
-type updateQuestion struct {
-	ref    string // the runner's identity, hex
-	prompt string
-}
-
-// startRunnerUpdate is u on the runners table for r, rows being the table's
-// runners. A runner with an updater gets one question naming the updater and
-// every task of its machine (the runners of its key); one without is asked of
-// the server anyway, whose no_updater answer says why (the table can be stale).
-func (a *App) startRunnerUpdate(r protocol.RunnerInfo, rows []protocol.RunnerInfo) tea.Cmd {
-	id := hex.EncodeToString(r.Id.Id[:])
-	if a.client == nil {
-		a.cmdresult.Append(WarnStyle.Render("runner update: not connected"))
-		return nil
-	}
-	u := r.Updater()
-	if u == nil {
-		a.cmdresult.Append(WarnStyle.Render(fmt.Sprintf("runner update %s: no connected runner names its machine (update=none); asking the server", id[:8])))
-		return runnerUpdateCmd(a.client, id, false)
-	}
-	// The machine's runners (the target's key), and the runners reached
-	// through one of them: the server counts both (runner_update_handler.go).
-	machine := map[protocol.RunnerID]bool{}
-	for _, x := range rows {
-		if x.Key == r.Key {
-			machine[x.Id] = true
-		}
-	}
-	var tasks []string
-	for _, x := range rows {
-		relay, relayed := cli.RunnerRelay(x)
-		if x.Key != r.Key && !(relayed && machine[relay]) {
-			continue
-		}
-		for _, t := range x.ActiveTasks {
-			tasks = append(tasks, hex.EncodeToString(t.TaskId.Id[:])[:8])
-		}
-	}
-	end := "no task runs on its machine"
-	if len(tasks) > 0 {
-		end = "these tasks end: " + strings.Join(tasks, " ")
-	}
-	a.updateAsk = &updateQuestion{ref: id, prompt: fmt.Sprintf("update the machine of runner %s (%s), run by %s? %s (y/n)",
-		id[:8], r.Hostname, u.Hostname, end)}
-	a.cmdresult.Append(WarnStyle.Render(a.updateAsk.prompt))
-	return nil
-}
-
 // applyKickOffer takes a kick's answer: in_use asks again with force,
 // listing the runner's tasks; anything else ends the question.
 func (a *App) applyKickOffer(msg RunnerOfferMsg) {

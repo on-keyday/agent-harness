@@ -31,7 +31,7 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.issueRmID != "" }, (*App).inIssueRmConfirm},
 	// A pending runner kick, likewise: asked from the runners table.
 	{func(a *App) bool { return a.kickAsk != nil }, (*App).inKickConfirm},
-	{func(a *App) bool { return a.updateAsk != nil }, (*App).inUpdateConfirm},
+	{func(a *App) bool { return a.maintAsk != nil }, (*App).inMaintConfirm},
 	// A pending D restart, likewise: asked from the main view.
 	{func(a *App) bool { return a.x11RestartAsk != "" }, (*App).inX11RestartConfirm},
 	// Opened from the d popup and drawn over it, so it comes first.
@@ -47,6 +47,7 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.actionsModal.IsOpen() }, (*App).inActionsModal},
 	{func(a *App) bool { return a.runnerKeysModal.IsOpen() }, (*App).inRunnerKeysModal},
 	{func(a *App) bool { return a.hostLogModal.IsOpen() }, (*App).inHostLogModal},
+	{func(a *App) bool { return a.maintModal.IsOpen() }, (*App).inMaintModal},
 	{func(a *App) bool { return a.idleWatchersModal.IsOpen() }, (*App).inIdleWatchersModal},
 	{func(a *App) bool { return a.capsAuditModal.IsOpen() }, (*App).inCapsAuditModal},
 	{func(a *App) bool { return a.forwardsModal.IsOpen() }, (*App).inForwardsModal},
@@ -332,22 +333,6 @@ func (a *App) inKickConfirm(msg tea.KeyMsg) tea.Cmd {
 	}
 	a.kickAsk = nil
 	return DoRunnerKickOffer(a.client, q.ref, q.force)
-}
-
-// The runners table's update question: y sends it forced (the question
-// already listed the tasks that end), anything else drops it.
-func (a *App) inUpdateConfirm(msg tea.KeyMsg) tea.Cmd {
-	q := a.updateAsk
-	a.updateAsk = nil
-	if msg.String() != modalKeys.ConfirmYes && msg.String() != modalKeys.ConfirmYesUpper {
-		a.cmdresult.Append(fmt.Sprintf("runner update %s: cancelled; nothing sent", q.ref[:8]))
-		return nil
-	}
-	if a.client == nil {
-		a.cmdresult.Append(WarnStyle.Render("runner update: not connected"))
-		return nil
-	}
-	return runnerUpdateCmd(a.client, q.ref, true)
 }
 
 // Run-an-action form (!): enter on [ run ] runs it on the exec path

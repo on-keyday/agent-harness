@@ -375,10 +375,11 @@ func writeHostDetail(sb *strings.Builder, h cli.HostReading, diskWhat string) {
 
 // formatServerHostDetail is the detail popup of the runners table's server
 // row: the server's reading of its own machine.
-func formatServerHostDetail(h cli.HostReading) string {
+func formatServerHostDetail(h cli.HostReading, maint *protocol.MaintenanceInfo) string {
 	var sb strings.Builder
 	sb.WriteString("the machine the harness server runs on\n")
 	writeHostDetail(&sb, h, cli.ServerDiskWhat)
+	formatMaintDetail(&sb, maint, true)
 	return sb.String()
 }
 
@@ -401,13 +402,9 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	// landed change, which only a restart (that ends its agents) changes.
 	fmt.Fprintf(&sb, "build:         %s\n", cli.RunnerRevisionDetail(r))
 	fmt.Fprintf(&sb, "key:           %s (%s)\n", string(r.KeyLabel), cli.KeyPrefix16(r.Key[:]))
-	// Who can update its machine (runner update); "none" is a reading.
-	fmt.Fprintf(&sb, "update:        %s\n", cli.RunnerUpdaterStr(r))
-	if s := cli.RunnerLastUpdateStr(r); s != "" {
-		fmt.Fprintf(&sb, "last update:   %s\n", s)
-	} else {
-		fmt.Fprintf(&sb, "last update:   none since the server started\n")
-	}
+	// What its machine offers and how each operation last ended
+	// (maintenance operations); "none" is a reading.
+	formatMaintDetail(&sb, r.Maintenance(), false)
 	// The tasks the key binds this runner to, in full (bound enrollment, C2);
 	// "unbound" is printed too: it is the widest answer, not an absence.
 	binding := "unbound"

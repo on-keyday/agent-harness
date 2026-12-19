@@ -445,8 +445,8 @@ var mainKeyBindings = []keyBinding{
 		Short: "x kick", Long: "make the selected runner leave after a y/n (runner kick): it ends its tasks and exits; refused while it runs tasks until you confirm force"},
 	// ResumeAnyContinue's letter, in a scope of its own, as kick takes
 	// ScheduleDelete's.
-	{Keys: []string{mainKeys.ResumeAnyContinue}, Scope: scopeRunners, Do: (*App).onRunnerUpdate,
-		Short: "u update", Long: "update the selected runner's machine (runner update): the runner that can update it (update= in its detail) runs the command its roots file names, after one y/n that lists the tasks that end"},
+	{Keys: []string{mainKeys.ResumeAnyContinue}, Scope: scopeRunners, Do: (*App).onRunnerMaint,
+		Short: "u maint", Long: "the selected machine's maintenance operations (runner maint; server maint on the server row): a list of what it offers; one that restarts asks once, listing the tasks that end, one that does not runs on Enter"},
 	{Keys: []string{mainKeys.HostLog}, Scope: scopeRunners, Do: (*App).onRunnerLog,
 		Short: "l log", Long: "read the selected runner's process log (runner log; press s inside the viewer to switch to the server log)"},
 

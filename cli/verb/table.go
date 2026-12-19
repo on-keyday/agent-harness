@@ -1207,7 +1207,7 @@ var Verbs = []VerbSpec{
 	},
 	{
 		Path:          []string{"runner", "update"},
-		ModalSurfaces: []ModalSurface{{Surface: WebUI, At: "webui/static/next/manage/runners.js:RunnerCard"}, {Surface: TUI, At: "tui/actions.go:onRunnerUpdate"}},
+		ModalSurfaces: []ModalSurface{{Surface: WebUI, At: "webui/static/next/manage/runners.js:RunnerCard"}, {Surface: TUI, At: "tui/maint_modal.go:MaintModal"}},
 		MCP:           &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_RunnerUpdate},
 		WebUIDispatch: WebUIDispatch{Fn: "runnerUpdate"},
 		SurfaceNotes:  map[Surface][]string{WebUI: {"update one runner's machine: the runner that can update it runs the command its roots file names"}, TUI: {"update one runner's machine: the runner that can update it runs the command its roots file names"}},
