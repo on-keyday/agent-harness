@@ -1,6 +1,6 @@
 //go:build windows
 
-package runner
+package hostspawn
 
 import (
 	"os"
@@ -15,14 +15,15 @@ const (
 	updateCreateBreakawayFromJ = 0x01000000
 )
 
-func spawnUpdateDefault(argv []string, logPath, unit string) (func() (int, error), error) {
-	return spawnUpdateSession(argv, logPath, unit)
+// Default is Session on Windows: there is no user manager to run a unit under.
+func Default(argv []string, logPath, unit string) (func() (int, error), error) {
+	return Session(argv, logPath, unit)
 }
 
-// spawnUpdateSession runs argv detached from the runner's console and process
-// group and, where the job allows it, out of the runner's job, so it outlives
-// the runner (build_and_restart_all.py --stop-first stops it).
-func spawnUpdateSession(argv []string, logPath, _ string) (func() (int, error), error) {
+// Session runs argv detached from the caller's console and process group and,
+// where the job allows it, out of the caller's job, so it outlives the caller
+// (build_and_restart_all.py --stop-first stops the runner).
+func Session(argv []string, logPath, _ string) (func() (int, error), error) {
 	start := func(flags uint32) (*exec.Cmd, error) {
 		cmd := hostcmd.Command(argv[0], argv[1:]...) // CREATE_NO_WINDOW, as every runner spawn
 		if cmd.SysProcAttr == nil {
@@ -49,5 +50,5 @@ func spawnUpdateSession(argv []string, logPath, _ string) (func() (int, error), 
 			return nil, err
 		}
 	}
-	return func() (int, error) { return exitCode(cmd.Wait()) }, nil
+	return func() (int, error) { return ExitCode(cmd.Wait()) }, nil
 }

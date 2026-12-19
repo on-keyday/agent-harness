@@ -4,14 +4,13 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/on-keyday/agent-harness/runner/hostspawn"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -67,7 +66,7 @@ func TestRunUpdateReportsTheExitCode(t *testing.T) {
 		t.Skip("the setsid spawn")
 	}
 	dir := t.TempDir()
-	ended := runUpdate(updateCfg(t), "self", "operator", dir, spawnUpdateSession, slog.Default())
+	ended := runUpdate(updateCfg(t), "self", "operator", dir, hostspawn.Session, slog.Default())
 	if ended.Outcome != protocol.UpdateOutcome_Exited || ended.ExitCode != 3 {
 		t.Fatalf("ended %+v, want exited 3", ended)
 	}
@@ -80,49 +79,7 @@ func TestRunUpdateReportsTheExitCode(t *testing.T) {
 	}
 }
 
-// The command outlives the runner: a helper process plays the runner, starts
-// the command through the session spawn and exits at once.
-func TestUpdateCommandOutlivesTheRunner(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the setsid spawn")
-	}
-	if os.Getenv("RUNNER_UPDATE_HELPER") != "" {
-		_, err := spawnUpdateSession([]string{"/bin/sh", "-c", "sleep 1; touch " + os.Getenv("RUNNER_UPDATE_HELPER")},
-			filepath.Join(filepath.Dir(os.Getenv("RUNNER_UPDATE_HELPER")), "log"), "")
-		if err != nil {
-			os.Exit(2)
-		}
-		os.Exit(0)
-	}
-	mark := filepath.Join(t.TempDir(), "done")
-	cmd := exec.Command(os.Args[0], "-test.run=^TestUpdateCommandOutlivesTheRunner$")
-	cmd.Env = append(os.Environ(), "RUNNER_UPDATE_HELPER="+mark)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("helper: %v %s", err, out)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(mark); err == nil {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("the command did not finish after the process that started it exited")
-}
-
-func TestSystemdRunArgv(t *testing.T) {
-	got := systemdRunArgv([]string{"/bin/x", "a b"}, "/s/lab-s2.log", "harness-runner-update-lab-s2-7")
-	// KillMode=process: what the command detaches (build_and_restart_all.py
-	// --stop-first, restart.py's detached restart) outlives its exit; PATH is
-	// the runner's, not the user manager's (review findings, 2026-12-19).
-	want := []string{"systemd-run", "--user", "--collect", "--quiet", "--wait",
-		"--unit=harness-runner-update-lab-s2-7", "--property=KillMode=process", "--setenv=PATH",
-		"--property=StandardOutput=append:/s/lab-s2.log",
-		"--property=StandardError=append:/s/lab-s2.log",
-		"--", "/bin/x", "a b"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("argv\n %q\nwant\n %q", got, want)
-	}
+func TestUpdateUnitName(t *testing.T) {
 	if u := updateUnitName("a b/c", 9); u != "harness-runner-update-a_b_c-9" {
 		t.Fatalf("unit name %q", u)
 	}
