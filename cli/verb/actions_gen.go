@@ -1022,7 +1022,7 @@ type SSHGatewayAction struct {
 	Listen string
 	// ssh host key path (default: alongside the workspace config; generated on first run)
 	HostKeyPath string
-	// OpenSSH authorized_keys file; optional on a loopback bind, required otherwise
+	// OpenSSH authorized_keys file; optional on a loopback bind, required otherwise; a line with options (…
 	AuthorizedKeys string
 	// every attach sends the current screen without the scrollback (for a slow link)
 	LowBandwidth bool

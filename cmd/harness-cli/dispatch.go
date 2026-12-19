@@ -1358,17 +1358,25 @@ func (h cliVerbs) SshGateway(a verb.SSHGatewayAction) error {
 		keyPath = sshgw.DefaultHostKeyPath(workspaceCfgPath)
 	}
 	return h.withClient(func(c *cli.Client) error {
-		fmt.Fprintf(os.Stderr, "harness-cli: ssh gateway on %s — `ssh -p %s <32-hex-task-id>[.control|.view|.sshd-parent]@%s` attaches; Ctrl-C stops it and every session it serves, and so does the server connection dropping\n",
-			a.Listen, sshgw.PortOf(a.Listen), sshgw.HostOf(a.Listen))
-		fmt.Fprintln(os.Stderr, "harness-cli: bare user name = cowrite (evicts nobody), .control takes the seat, .view watches; Ctrl+] detaches")
+		// Listen before the banner: every refusal (keys, a non-loopback bind
+		// without them, a busy port) happens there, and a banner printed first
+		// announced a gateway that the next line contradicted.
 		gctx, cancel := interruptContext("ssh-gateway", h.ctx)
 		defer cancel()
-		return sshgw.Run(gctx, c, sshgw.Options{
+		g, err := sshgw.Listen(c, sshgw.Options{
 			Listen:             a.Listen,
 			HostKeyPath:        keyPath,
 			AuthorizedKeysPath: a.AuthorizedKeys,
 			LowBandwidth:       func() bool { return a.LowBandwidth },
 		})
+		if err != nil {
+			return err
+		}
+		defer g.Close()
+		fmt.Fprintf(os.Stderr, "harness-cli: ssh gateway on %s — `ssh -p %s <32-hex-task-id>[.control|.view|.sshd-parent]@%s` attaches; Ctrl-C stops it and every session it serves, and so does the server connection dropping\n",
+			a.Listen, sshgw.PortOf(a.Listen), sshgw.HostOf(a.Listen))
+		fmt.Fprintln(os.Stderr, "harness-cli: bare user name = cowrite (evicts nobody), .control takes the seat, .view watches; Ctrl+] detaches")
+		return g.Serve(gctx)
 	})
 }
 

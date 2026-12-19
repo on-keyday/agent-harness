@@ -130,6 +130,15 @@ anyway, so keys would buy nothing. Off loopback that reasoning inverts, so
 to start without it. The host key is generated once beside `.harness/config`
 and reused, so `known_hosts` stays valid.
 
+The gateway reads keys from that file and **no options**: every key it accepts
+gets everything above — attach, exec, `-L` / `-W` — as you. So a line with
+options (`restrict`, `from=`, `command=`, `no-port-forwarding`,
+`cert-authority`, …) is a refusal to start, naming each such line and its
+options; loading the key without them would give the line's holder more than
+the line says. An `~/.ssh/authorized_keys` that carries a restricted key (a
+deploy key, a `kvm-runner relay` tunnel key) therefore cannot be passed as it
+is: put the keys meant for the gateway in a file of their own.
+
 **A gateway is only as alive as the harness connection under it**, the same rule
 a forward follows. A server restart or a dropped link ends it: the listener
 closes, the ssh connections it accepted are dropped, and `harness-cli

@@ -1339,7 +1339,7 @@ var Verbs = []VerbSpec{
 			{Name: "host-key", Type: FlagString, Default: "", Field: "HostKeyPath",
 				Help: "ssh host key path (default: alongside the workspace config; generated on first run)"},
 			{Name: "authorized-keys", Type: FlagString, Default: "", Field: "AuthorizedKeys",
-				Help: "OpenSSH authorized_keys file; optional on a loopback bind, required otherwise"},
+				Help: "OpenSSH authorized_keys file; optional on a loopback bind, required otherwise; a line with options (restrict, from=, command=, …) is refused"},
 			{Name: "low-bandwidth", Type: FlagBool, Default: false, Field: "LowBandwidth",
 				Help: "every attach sends the current screen without the scrollback (for a slow link)"},
 		},

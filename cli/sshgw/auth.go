@@ -3,6 +3,7 @@
 package sshgw
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/subtle"
 	"encoding/pem"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/on-keyday/agent-harness/cli/workspace"
 	"golang.org/x/crypto/ssh"
@@ -63,27 +65,63 @@ func LoadOrCreateHostKey(path string) (ssh.Signer, error) {
 // request to authenticate; returning an empty list would either lock everyone
 // out silently or — worse, given how BuildServerConfig reads an empty list —
 // be taken as "authentication was never configured".
+//
+// A line carrying options (restrict, from=, command=, no-port-forwarding,
+// cert-authority, …) is a refusal to start that names every such line. The
+// gateway enforces none of them: a key accepted here gets shell, exec and
+// direct-tcpip as the operator, so loading the key while dropping its options
+// would turn the most restricted line in the file into the least restricted
+// one. Skipping the line instead would let a passed ~/.ssh/authorized_keys
+// start with fewer keys than it names and nothing saying so.
+//
+// A line ssh cannot parse at all is skipped, as before: its key is not
+// accepted, which is the closed side.
 func LoadAuthorizedKeys(path string) ([]ssh.PublicKey, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("ssh-gateway: authorized keys %s: %w", path, err)
 	}
 	var keys []ssh.PublicKey
-	rest := raw
-	for len(rest) > 0 {
-		key, _, _, remainder, perr := ssh.ParseAuthorizedKey(rest)
+	var withOptions []string
+	// One line per call so a refusal can name its line: given the whole file,
+	// ParseAuthorizedKey consumes the comments and unparseable lines before a
+	// key without saying how many.
+	for i, line := range bytes.Split(raw, []byte("\n")) {
+		key, _, options, _, perr := ssh.ParseAuthorizedKey(line)
 		if perr != nil {
-			// ParseAuthorizedKey skips comments and blank lines itself and
-			// errors only once nothing parseable remains.
-			break
+			// A blank line, a comment, or nothing ssh recognises as a key.
+			continue
+		}
+		if len(options) > 0 {
+			withOptions = append(withOptions, fmt.Sprintf("line %d (%s)", i+1, strings.Join(optionNames(options), ", ")))
+			continue
 		}
 		keys = append(keys, key)
-		rest = remainder
+	}
+	if len(withOptions) > 0 {
+		verb := "carries"
+		if len(withOptions) > 1 {
+			verb = "carry"
+		}
+		return nil, fmt.Errorf("ssh-gateway: authorized keys %s: %s %s options, and ssh-gateway enforces no authorized_keys option — a key loaded from such a line would get full operator authority; put only keys without options in a file of their own and pass that",
+			path, strings.Join(withOptions, ", "), verb)
 	}
 	if len(keys) == 0 {
 		return nil, fmt.Errorf("ssh-gateway: authorized keys %s contains no usable key", path)
 	}
 	return keys, nil
+}
+
+// optionNames keeps each option's name and drops its value: from="10.0.0.0/8"
+// is reported as from. The line number already locates the value, and a
+// command="…" can be long enough to bury the rest of the message.
+func optionNames(options []string) []string {
+	names := make([]string, len(options))
+	for i, o := range options {
+		name, _, _ := strings.Cut(o, "=")
+		names[i] = name
+	}
+	return names
 }
 
 // IsLoopbackBind reports whether addr binds only to this machine.
