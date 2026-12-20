@@ -1111,7 +1111,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 			case r.StatusErr != nil:
 				log.Warn("worktree cleanup skipped", "task_id", taskIDHex, "err", r.StatusErr)
 			case !r.Removed:
-				log.Info("worktree retained — uncommitted work present", "task_id", taskIDHex, "dirty", r.DirtyPaths)
+				log.Info("worktree retained — uncommitted work present", append([]any{"task_id", taskIDHex}, r.DirtyLogAttrs()...)...)
 			}
 		}
 		return
@@ -1256,7 +1256,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		case r.StatusErr != nil:
 			log.Warn("worktree cleanup skipped", "task_id", taskIDHex, "err", r.StatusErr)
 		case !r.Removed:
-			log.Info("worktree retained — uncommitted work present", "task_id", taskIDHex, "dirty", r.DirtyPaths)
+			log.Info("worktree retained — uncommitted work present", append([]any{"task_id", taskIDHex}, r.DirtyLogAttrs()...)...)
 		}
 	}
 }

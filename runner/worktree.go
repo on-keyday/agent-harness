@@ -238,6 +238,22 @@ type RemoveCleanResult struct {
 	StatusErr  error    // error from `git status --porcelain` (treated as "skip removal")
 }
 
+// dirtyLogShown caps how many paths a "worktree retained" log line names.
+// `git status --untracked-files=all` lists every file of an untracked
+// directory, so a bundle of packages left in a worktree made that one line
+// tens of thousands of paths long.
+const dirtyLogShown = 10
+
+// DirtyLogAttrs are the log attributes for a worktree kept for its dirty paths:
+// how many there are and the first dirtyLogShown of them.
+func (r RemoveCleanResult) DirtyLogAttrs() []any {
+	shown := r.DirtyPaths
+	if len(shown) > dirtyLogShown {
+		shown = shown[:dirtyLogShown]
+	}
+	return []any{"dirty_count", len(r.DirtyPaths), "dirty", shown}
+}
+
 // RemoveIfClean removes the worktree only when `git status --porcelain`
 // inside it shows no entries outside `ignoredPaths`. Entries below an
 // `ignoredPaths` entry that ends with "/" are treated as a directory match.

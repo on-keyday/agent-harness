@@ -542,3 +542,21 @@ func TestWorktreeManagerSerializesSameRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestDirtyLogAttrsCapsThePaths(t *testing.T) {
+	var paths []string
+	for i := 0; i < 25000; i++ {
+		paths = append(paths, fmt.Sprintf("bundle/pkg%05d/index.js", i))
+	}
+	attrs := RemoveCleanResult{DirtyPaths: paths}.DirtyLogAttrs()
+	if attrs[0] != "dirty_count" || attrs[1] != 25000 || attrs[2] != "dirty" {
+		t.Fatalf("attrs = %v", attrs[:3])
+	}
+	if shown := attrs[3].([]string); len(shown) != dirtyLogShown || shown[0] != paths[0] {
+		t.Fatalf("shown %d paths, first %q", len(shown), shown[0])
+	}
+	few := RemoveCleanResult{DirtyPaths: []string{"a", "b"}}.DirtyLogAttrs()
+	if few[1] != 2 || len(few[3].([]string)) != 2 {
+		t.Fatalf("few = %v", few)
+	}
+}
