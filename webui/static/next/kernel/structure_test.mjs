@@ -337,6 +337,64 @@ test("P1: the parity ledger has its 219 rows, each in its unit's file, each stat
   assert.equal(ids.size, 219);
 });
 
+// ---- C5 classic functions nothing calls ----------------------------------------
+//
+// classic.js imports a classic function by name; that proves it exists, not
+// that the new UI USES it. The board's reply-to was lost that way (60b5eb26):
+// boardComposeReplyDefault was imported, every model test passed, and the view
+// never called it. So a classic function next/ loads must be called -- from
+// next/ or from another classic file next/ loads -- or be listed here with
+// what took its place:
+//   replaced: "<file under next/>:<name>" -- the next/ code doing the same job
+//   todo:     "<parity row>"             -- a ledger row still "todo"
+//   dead:     "<why>"                    -- nothing called it in the old page either
+const CLASSIC_UNCALLED = {
+  stateBadgeColor: { replaced: "kit/task_row_model.js:badgeOf" }, // the same three tiers, as kit tones
+  orderedRowsModel: { replaced: "tasks/list_model.js:groupsFrom" },
+  composeRecordOption: { replaced: "manage/compose_model.js:sessionOpts" }, // tri(f.record)
+  composePtyOption: { replaced: "manage/compose_model.js:sessionOpts" }, // tri(f.pty)
+  composeAuthoritySummary: { replaced: "manage/caps_model.js:authoritySummary" },
+  findTaskFresh: { replaced: "session/notify.js:FeedEntry" }, // refreshes, then looks up, on every open
+  taskIdDialogModel: { replaced: "tasks/list.js:Toolbar" }, // the id dialog became the search box (T-006)
+  capsRequestButtonLabel: { replaced: "kernel/caps_requests.js:capsRequestSummary" }, // a nav badge, not a button
+  // The picker offers every connection: no role filter (peerTargetFor in
+  // tui/conns.go) and no kept target a command line named before the poll.
+  renderTrsfTargets: { replaced: "data/conns.js:ConnsView" },
+  taskEventBanner: { todo: "T-084" },
+  cmdResultToastText: { todo: "T-085" },
+  capsRequestRefresher: { dead: "the snapshot re-read on every watch event reloads caps requests (kernel/snapshot.js)" },
+  issueResumeRowLabel: { dead: "the decide form's resume pick is kit/task_pick.js since 601c4c94" },
+  actionFormSetElement: { dead: "both pages call actionFormSetElementIx; this by-name wrapper only has its test" },
+};
+
+const callsOf = (src, n) => (src.match(new RegExp(`(?:^|[^\\w$.]|\\.\\.\\.)${n}\\s*\\(`, "gm")) || []).length;
+const declsOf = (src, n) => (src.match(new RegExp(`\\bfunction\\s+${n}\\s*\\(`, "g")) || []).length;
+
+test("C5: every classic function next/ loads is called, or the ledger above says what replaced it", () => {
+  const classic = CLASSIC_ORDER.map((f) => stripJs(fs.readFileSync(path.join(STATIC, f), "utf8")));
+  const ledger = new Map();
+  for (const u of UNITS) for (const r of JSON.parse(read(`${u}/parity.json`)).rows) ledger.set(r.src, r);
+  const bad = [];
+  for (const n of CLASSIC_NAMES) {
+    const inNext = [...code].some(([f, src]) => f !== "kernel/classic.js" && callsOf(src, n) > 0);
+    const inClassic = classic.some((src) => callsOf(src, n) > declsOf(src, n));
+    const entry = CLASSIC_UNCALLED[n];
+    if (inNext || inClassic) {
+      if (entry) bad.push(`${n}: called now -- drop its CLASSIC_UNCALLED entry`);
+      continue;
+    }
+    if (!entry) { bad.push(`${n}: nothing in next/ or the classic files calls it, and CLASSIC_UNCALLED does not say why`); continue; }
+    if (entry.replaced) {
+      const m = /^(.+\.js):(\w+)$/.exec(entry.replaced);
+      if (!m || !fs.existsSync(path.join(NEXT, m[1])) || !definesJs(read(m[1]), m[2])) bad.push(`${n}: replaced=${entry.replaced} defines nothing`);
+    } else if (entry.todo) {
+      if (ledger.get(entry.todo)?.status !== "todo") bad.push(`${n}: todo=${entry.todo} is not a "todo" ledger row`);
+    } else if (!entry.dead) bad.push(`${n}: an entry needs replaced, todo or dead`);
+  }
+  for (const n of Object.keys(CLASSIC_UNCALLED)) if (!CLASSIC_NAMES.includes(n)) bad.push(`${n}: not a classic function classic.js lists`);
+  assert.deepEqual(bad, [], bad.join("\n"));
+});
+
 // ---- next/index.html (architecture spec §4.11) ----------------------------------
 
 test("index.html: import map first, the eight stylesheets, the classic scripts classic.js reads, one module", () => {

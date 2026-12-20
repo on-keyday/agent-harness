@@ -27,6 +27,7 @@ import {
   boardRetainButtonLabel,
   boardRetainResultLine,
   boardPatternLabel,
+  boardRowRemoval,
 } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import {
@@ -434,10 +435,20 @@ export function BoardView({ param = "" } = {}) {
               ...(s.contacts || []).map((ct) => html`<${Button} key=${`c-${ct}`} size="sm" variant="ghost" onClick=${() => clearContacts(s.taskId, ct)}>${ct} ×<//>`),
             ]}
             actions=${[
-              joinable ? html`<${Button} key="lv" size="sm" variant="ghost" onClick=${async () => {
-                await harness.boardMembership(s.taskId, activeTopic, "leave");
-                await loadTopic(activeTopic);
-              }}>離脱<//>` : null,
+              // A member leaves (membership and subscription); anyone else is
+              // unsubscribed -- on every topic, joinable or not, as the
+              // classic panel did.
+              (() => {
+                const removal = boardRowRemoval(s, activeTopic);
+                return html`<${Button} key="rm" size="sm" variant="ghost"
+                  title=${removal.op === "leave"
+                    ? `End ${s.taskId}'s membership of ${activeTopic} and its subscription (board leave)`
+                    : `Unsubscribe ${s.taskId} from ${activeTopic} (board unsubscribe)`}
+                  onClick=${async () => {
+                    await harness.boardMembership(s.taskId, activeTopic, removal.op);
+                    await loadTopic(activeTopic);
+                  }}>${removal.label}<//>`;
+              })(),
               (s.contacts && s.contacts.length) ? html`<${Button} key="cl" size="sm" variant="danger" onClick=${() => clearContacts(s.taskId, "")}>全消去 (${s.contacts.length})<//>` : null,
             ].filter(Boolean)} />`)}
         <//>` : null}

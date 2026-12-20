@@ -21,7 +21,7 @@ import {
 } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { compose, spawnDefaults, capDefs, scopeSpec, report, errorText } from "./state.js";
-import { authorityFlags, applyParsedDefaults, newAuthority, parseOverride } from "./caps_model.js";
+import { authorityFlags, authoritySummary, applyParsedDefaults, newAuthority, parseOverride } from "./caps_model.js";
 import { repoOptions, repoPick, hostOptions, agentOptions, runnersEmptyText } from "./runners_model.js";
 import {
   TABS, parseComposeParam, newComposeForm, fieldsOf, buttonLabel, rawForm, formFor, sessionOpts,
@@ -322,7 +322,7 @@ export function ComposeView({ param }) {
     </div>` : null}
 
     ${show("authority") ? html`<details class="manage-fold manage-authority-fold">
-      <summary>権限: ${authorityFlags(capDefs(), authority, scopeSpec).caps} · scope ${authorityFlags(capDefs(), authority, scopeSpec).scope || "subtree"}</summary>
+      <summary>権限: ${authoritySummary(capDefs(), authority, scopeSpec)}</summary>
       <p class="manage-note">${editing ? "この schedule が保存している権限(保存するまで既定は変えない)" : "この画面と、コマンドの session new と、Issues の Decide が使う既定"}</p>
       <${AuthorityBlock} value=${authority} onChange=${setAuthority} parts=${{ overrides: true, deleg: true, limits: true }} sessionMode />
     </details>` : null}
