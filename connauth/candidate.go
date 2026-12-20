@@ -3,6 +3,7 @@ package connauth
 import (
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 
 	"github.com/on-keyday/agent-harness/cli/cliopts"
@@ -82,6 +83,53 @@ func ParseCandidate(spec string) error {
 		return fmt.Errorf("candidate %q: %w", spec, err)
 	}
 	return nil
+}
+
+// CandidateHostPort is a candidate's host as written and the port a dial
+// would use (a URL with none: 80 for ws, 443 for wss), without resolving the
+// host; literal reports that the host is an IP address. A runner_admin
+// host_set condition is checked against these
+// (docs/superpowers/specs/2026-12-21-runner-admin-scope-and-host-conditions-design.md).
+// It cuts the text the way ParseCandidate does.
+func CandidateHostPort(text string) (host string, port uint16, literal bool, err error) {
+	if IsURLCandidate(text) {
+		t, err := transport.ParseWebSocketTarget(text)
+		if err != nil {
+			return "", 0, false, err
+		}
+		u := t.URL()
+		host = u.Hostname()
+		p := u.Port()
+		if p == "" {
+			p = "80"
+			if strings.EqualFold(u.Scheme, "wss") {
+				p = "443"
+			}
+		}
+		n, err := strconv.ParseUint(p, 10, 16)
+		if err != nil || n == 0 {
+			return "", 0, false, fmt.Errorf("candidate %q: port %q", text, p)
+		}
+		return host, uint16(n), net.ParseIP(host) != nil, nil
+	}
+	bad := fmt.Errorf("candidate %q: want transport:host:port-id", text)
+	_, rest, ok := strings.Cut(text, ":")
+	if !ok {
+		return "", 0, false, bad
+	}
+	sep := strings.LastIndexByte(rest, '-')
+	if sep < 0 {
+		return "", 0, false, bad
+	}
+	h, p, err := net.SplitHostPort(rest[:sep])
+	if err != nil || h == "" {
+		return "", 0, false, bad
+	}
+	n, err := strconv.ParseUint(p, 10, 16)
+	if err != nil || n == 0 {
+		return "", 0, false, bad
+	}
+	return h, uint16(n), net.ParseIP(h) != nil, nil
 }
 
 // CandidateTransport is the text before the first ':' — the one part of a
