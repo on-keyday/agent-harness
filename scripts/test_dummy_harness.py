@@ -19,7 +19,7 @@ import shlex
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
@@ -174,6 +174,19 @@ class RootArgsTest(unittest.TestCase):
     def test_roots_file_still_wins_over_worktree(self):
         self.assertEqual(
             dummy_harness.default_root_args(Path("/t/repo"), ["--roots-file", "/t/r.json"], worktree=True), [])
+
+
+class RegisteredRepoTest(unittest.TestCase):
+    """The REPO an instance exports is what `--repo` is given, matched verbatim
+    against the roots the runner registers -- '/'-separated on every OS. The
+    backslash form a Windows Path prints was refused no_runner_for_repo."""
+
+    def test_windows_path_in_the_runners_form(self):
+        self.assertEqual(dummy_harness.registered_repo(PureWindowsPath(r"C:\Users\u\Temp\d\repo")),
+                         "C:/Users/u/Temp/d/repo")
+
+    def test_posix_path_unchanged(self):
+        self.assertEqual(dummy_harness.registered_repo(PurePosixPath("/tmp/d/repo")), "/tmp/d/repo")
 
 
 class FakeAgentArgsTest(unittest.TestCase):

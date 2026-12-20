@@ -97,7 +97,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # bash_bin comes from the preset table on purpose: a dummy instance
@@ -415,6 +415,14 @@ def webui_url(port: int, tls: bool, psk: str) -> str | None:
     return f"{'https' if tls else 'http'}://127.0.0.1:{port}/#psk={psk}"
 
 
+def registered_repo(repo: PurePath) -> str:
+    """*repo* as the runner registers it, which is the form `--repo` must
+    match verbatim: agent-runner sends its roots '/'-separated on every OS
+    (runner/roots.go, cleanRoot). The backslash form a Windows Path prints is
+    refused no_runner_for_repo."""
+    return repo.as_posix()
+
+
 def default_root_args(repo: Path, extra: list[str], worktree: bool = False) -> list[str]:
     """The runner's root: the dummy repo, worktree-less by default (`worktree`
     gives every task its own harness/<id> checkout, as the live fleet's roots
@@ -599,7 +607,7 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
         "CID": cid,
         "TMP": str(tmp),
         "BIN": str(BIN),
-        "REPO": str(repo),
+        "REPO": registered_repo(repo),
         "SERVER_PID": server.pid,
         "RUNNER_PID": runner.pid,
         "SERVER_PORT": port,
