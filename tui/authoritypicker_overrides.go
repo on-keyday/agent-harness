@@ -89,7 +89,15 @@ func newPickerOverride(o protocol.ScopeOverride, conds []protocol.GrantCondition
 			}
 		}
 	}
-	p.unknown = o.Conditioned() && p.origCond == nil
+	// A body this client cannot read is as good as none: it reaches nothing
+	// (C7), and loading it as an empty field would send it back unconditioned
+	// on the next edit.
+	if p.origCond != nil {
+		if _, err := authority.ConditionFromWire(*p.origCond); err != nil {
+			p.unknown = true
+		}
+	}
+	p.unknown = p.unknown || (o.Conditioned() && p.origCond == nil)
 	return p
 }
 

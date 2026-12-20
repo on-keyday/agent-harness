@@ -79,9 +79,10 @@ func NewCondition(kind protocol.ConditionKind, actions [][16]byte, spans []PortS
 		if len(actions) != 0 {
 			return nil, fmt.Errorf("a host_set condition carries action ids")
 		}
-		if len(hosts) == 0 {
-			return nil, fmt.Errorf("a host_set condition names no host")
-		}
+		// No entries admits nothing, as port_range with no spans does:
+		// Intersect makes one of disjoint sets, and it must survive the wire
+		// and the WAL as that. A writer's empty list is refused by the
+		// grammar (cli/verb), not here.
 		for _, h := range hosts {
 			e, err := CanonicalHostEntry(h)
 			if err != nil {

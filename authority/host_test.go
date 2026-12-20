@@ -167,7 +167,18 @@ func TestHostSetLimits(t *testing.T) {
 	if _, err := NewCondition(protocol.ConditionKind_HostSet, nil, spans, []string{"a.example.com"}); err == nil {
 		t.Error("9 spans accepted")
 	}
-	if _, err := NewCondition(protocol.ConditionKind_HostSet, nil, nil, nil); err == nil {
-		t.Error("a host_set with no entries accepted")
+}
+
+// An empty host_set — what Intersect makes of disjoint names or spans — admits
+// nothing and must survive the wire and the WAL as that, not turn into an
+// unreadable body that a client then shows as no condition (final review).
+func TestHostSetEmptyAdmitsNothingAndRoundTrips(t *testing.T) {
+	empty := hostSet(t, []PortSpan{{1, 2}}, ".example.com").Intersect(hostSet(t, []PortSpan{{3, 4}}, ".example.com"))
+	if empty.Allows(hostObj("x.example.com", 1)) {
+		t.Fatal("an empty host_set admitted something")
+	}
+	back, err := ConditionFromWire(empty.ToWire(protocol.Capability_RunnerAdmin))
+	if err != nil || back.Kind != protocol.ConditionKind_HostSet || back.Allows(hostObj("x.example.com", 1)) {
+		t.Fatalf("round trip = %+v, %v; want a host_set admitting nothing", back, err)
 	}
 }

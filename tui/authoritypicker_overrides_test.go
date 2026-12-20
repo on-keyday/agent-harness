@@ -256,3 +256,19 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 		t.Fatal("off the hosts row a letter must stay a key")
 	}
 }
+
+// A host_set body the client cannot read is "condition unknown": not editable,
+// never sent back unconditioned (C7; final review).
+func TestPickerUnreadableHostsBodyIsUnknown(t *testing.T) {
+	admin := protocol.ScopeOverride{Caps: protocol.Capability_RunnerAdmin, Base: protocol.ScopeBase_Global}
+	admin.SetConditioned(true)
+	g := protocol.GrantCondition{Caps: protocol.Capability_RunnerAdmin, Kind: protocol.ConditionKind_HostSet}
+	var h protocol.HostSetCondition
+	var e protocol.HostEntry
+	e.SetBytes([]byte("not a host"))
+	h.SetEntries([]protocol.HostEntry{e})
+	g.SetHostSet(h)
+	if p := newPickerOverride(admin, []protocol.GrantCondition{g}); !p.unknown {
+		t.Fatal("an unreadable hosts body must load as unknown, not as an empty (unconditioned) field")
+	}
+}
