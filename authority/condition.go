@@ -45,7 +45,7 @@ type Object struct {
 	Kind   protocol.ConditionKind
 	Action [16]byte
 	Port   uint16
-	Host   string // host_set: a canonical name (CanonicalHost)
+	Host   string // host_set: a canonical name or address (CanonicalCandidateHost)
 }
 
 // ApplicableBits is the mask a condition kind may be attached to (C9, C14).

@@ -185,8 +185,8 @@ export function HostsCondition({ cond, onChange }) {
           onClick=${() => onChange(conditionFromHosts(m.names.filter((x) => x !== n), m.ports))}>${n} ✕<//>`)}
     </div>
     <div class="manage-row-inline">
-      <input type="text" value=${draft} placeholder="vm1.example.com / .runners.example.com"
-        title="名前そのもの、または .ドメイン(その下の名前すべて)。IP は不可"
+      <input type="text" value=${draft} placeholder="vm1.example.com / .runners.example.com / 10.0.0.0/24"
+        title="名前そのもの、.ドメイン(その下の名前すべて)、IP アドレス、または CIDR(10.0.0.0/24 など)。名前は IP に、IP は名前に一致しない"
         onInput=${(e) => setDraft(e.currentTarget.value)}
         onKeyDown=${(e) => { if (isKey(e)) { e.preventDefault(); add(); } }} />
       <${Button} size="sm" disabled=${!hostNameToAdd(draft)} onClick=${add}>＋ 追加<//>

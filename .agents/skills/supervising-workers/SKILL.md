@@ -634,9 +634,10 @@ and the scope forms (`--json` for the machine-readable form).
 - **A grant condition bounds which object an override reaches.**
   `--grant-condition CAPS=ports:P[-Q],…` (on `forward_local` /
   `forward_remote`: the port, not the host), `CAPS=actions:<32-hex id>,…`
-  (on `exec_run`) or `CAPS=hosts:NAME,.DOMAIN,…[+ports:P[-Q],…]` (on
-  `runner_admin`: the names, never IP addresses, and ports a dial record's
-  candidates may use) attaches to the `--scope-for` whose capability list is
+  (on `exec_run`) or `CAPS=hosts:NAME,.DOMAIN,ADDR,ADDR/LEN,…[+ports:P[-Q],…]`
+  (on `runner_admin`: the names, IP addresses, CIDR ranges and ports a dial
+  record's candidates may use; a name entry admits no address and an address
+  entry no name) attaches to the `--scope-for` whose capability list is
   exactly CAPS, so pass both together: `--scope-for forward_local=ids:<worker>
   --grant-condition forward_local=ports:8000-8100`. `session new`, `schedule
   new` / `edit`, `credential new` / `rekey` and `caps set` take it. It

@@ -18,7 +18,7 @@ import (
 //
 //	--grant-condition CAPS=ports:<p>[-<q>][,…]         forward_local / forward_remote (the port the runner dials for -L, binds for -R)
 //	--grant-condition CAPS=actions:<32 hex>[,…]        exec_run (server-defined actions)
-//	--grant-condition CAPS=hosts:<name|.domain>[,…][+ports:<p>[-<q>][,…]]   runner_admin (dial-record candidates)
+//	--grant-condition CAPS=hosts:<name|.domain|addr|addr/len>[,…][+ports:<p>[-<q>][,…]]   runner_admin (dial-record candidates)
 //
 // ':' is accepted in place of '=' because that is how ConditionsLabel prints
 // it, as --scope-for accepts the OverridesLabel spelling.
@@ -26,8 +26,8 @@ import (
 // GrantConditionHelp is the --grant-condition help line, shared by every verb
 // that takes it.
 const GrantConditionHelp = "bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… " +
-	"(forward_local / forward_remote), CAPS=actions:ID,… (exec_run) or CAPS=hosts:NAME,.DOMAIN,…[+ports:P[-Q],…] " +
-	"(runner_admin: the dial-record candidates it may write, never an IP address); CAPS must equal one --scope-for's list. Repeatable"
+	"(forward_local / forward_remote), CAPS=actions:ID,… (exec_run) or CAPS=hosts:NAME,.DOMAIN,ADDR,ADDR/LEN,…[+ports:P[-Q],…] " +
+	"(runner_admin: the dial-record candidates it may write; a name entry admits names only, an address or range addresses only); CAPS must equal one --scope-for's list. Repeatable"
 
 // grantConditionValue backs --grant-condition: the raw spellings in order,
 // parsed by parseGrantConditionList.

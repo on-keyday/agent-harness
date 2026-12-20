@@ -272,11 +272,14 @@ test("conditionFromHosts joins names and ports; no names is no condition", () =>
   assert.equal(page.conditionFromHosts([], "8540"), "");
   const m = page.hostsConditionModel("hosts:.a.example+ports:1-2,5");
   assert.equal(page.conditionFromHosts(m.names, m.ports), "hosts:.a.example+ports:1-2,5");
+  const a = page.hostsConditionModel("hosts:2001:db8::1,10.0.0.0/24+ports:8540");
+  assert.equal(JSON.stringify(a), JSON.stringify({ names: ["2001:db8::1", "10.0.0.0/24"], ports: "8540" }));
 });
 
 test("hostNameToAdd trims and refuses what is not one name", () => {
   assert.equal(page.hostNameToAdd(" VM1.example.com "), "VM1.example.com");
-  for (const bad of ["", "a b", "a,b", "a+ports:1", "hosts:a"]) assert.equal(page.hostNameToAdd(bad), "", bad);
+  for (const bad of ["", "a b", "a,b", "a+ports:1", "hosts:a", "ports:1"]) assert.equal(page.hostNameToAdd(bad), "", bad);
+  for (const ok of ["10.0.0.5", "2001:db8::1", "10.0.0.0/24", "2001:db8::/32"]) assert.equal(page.hostNameToAdd(ok), ok, ok);
 });
 
 // A forward bits' ports: condition is a port field; the kind word is added

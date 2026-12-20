@@ -233,9 +233,13 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 	if c, err := p.condition(); err != nil || c != nil {
 		t.Fatalf("no names must be unconditioned: %+v, %v", c, err)
 	}
-	p.hosts = "10.0.0.1"
+	p.hosts = "10.0.0.1,2001:db8::/32"
+	if c, err := p.condition(); err != nil || c == nil || len(c.HostSet().Entries) != 2 {
+		t.Fatalf("an address and a range on the names row: %+v, %v", c, err)
+	}
+	p.hosts = "10.0.0.1/24"
 	if _, err := p.condition(); err == nil {
-		t.Fatal("an IP on the names row must be refused")
+		t.Fatal("a range with host bits set must be refused")
 	}
 
 	var m AuthorityPickerModel
@@ -244,7 +248,7 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerAdmin })
 	m.Toggle()
 	rowOf(t, &m, rowOvHosts, 0, nil)
-	for _, r := range "vm1.Example.com,.b.example" {
+	for _, r := range "vm1.Example.com,.b.example,2001:db8::/32" {
 		if !m.TypeText(r) {
 			t.Fatalf("the names row refused %q", r)
 		}
@@ -260,7 +264,7 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 		t.Fatalf("a valid hosts condition: %s", p)
 	}
 	conds := m.GrantConditions()
-	if len(conds) != 1 || conds[0].HostSet() == nil || len(conds[0].HostSet().Entries) != 2 ||
+	if len(conds) != 1 || conds[0].HostSet() == nil || len(conds[0].HostSet().Entries) != 3 ||
 		len(conds[0].HostSet().Spans) != 1 || conds[0].HostSet().Spans[0] != (protocol.PortSpan{Lo: 8540, Hi: 8541}) {
 		t.Fatalf("hosts condition: %+v", conds)
 	}

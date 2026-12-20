@@ -6231,14 +6231,17 @@ format PortRangeCondition:
     spans_len :u8
     spans     :[spans_len]PortSpan
 
-# One host_set entry, canonical: an exact name, or ".domain" for every name
-# strictly below it (runner_admin by scope spec, R5, R6).
+# One host_set entry, canonical: an exact name, ".domain" for every name
+# strictly below it, an IP address, or an address range "ADDR/LEN"
+# (runner_admin by scope spec, R5, R6, R13-R15). An entry that parses as an
+# address or range is one; any other is a name.
 format HostEntry:
     len   :u8
     bytes :[len]u8
 
 # At most 8 entries and 8 spans; the server refuses more. No spans = every
-# port (R7). An IP-literal candidate is outside every host_set (R4).
+# port (R7). A name entry admits no IP-literal candidate and an address entry
+# no name (R13).
 format HostSetCondition:
     entries_len :u8
     entries     :[entries_len]HostEntry

@@ -36,15 +36,115 @@ func TestCanonicalHost(t *testing.T) {
 	}
 }
 
-func TestCanonicalHostEntryRefusesIP(t *testing.T) {
-	for _, ip := range []string{"10.0.0.1", "::1", "[::1]"} {
-		if got, err := CanonicalHostEntry(ip); err == nil {
-			t.Errorf("CanonicalHostEntry(%q) = %q, want an error", ip, got)
+func TestCanonicalHostEntryAddresses(t *testing.T) {
+	for in, want := range map[string]string{
+		"10.0.0.1":         "10.0.0.1",
+		"2001:DB8:0::1":    "2001:db8::1",
+		"[::1]":            "::1",
+		"10.0.0.0/24":      "10.0.0.0/24",
+		"2001:db8::/32":    "2001:db8::/32",
+		"10.0.0.5/32":      "10.0.0.5",
+		"2001:db8::1/128":  "2001:db8::1",
+		".Example.com":     ".example.com",
+		"vm1.example.com.": "vm1.example.com",
+	} {
+		got, err := CanonicalHostEntry(in)
+		if err != nil || got != want {
+			t.Errorf("CanonicalHostEntry(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	got, err := CanonicalHostEntry(".Example.com")
-	if err != nil || got != ".example.com" {
-		t.Fatalf("CanonicalHostEntry = %q, %v; want .example.com", got, err)
+	// R14 refuses, not coerces; R15 refuses a numeric last label.
+	for _, bad := range []string{
+		"10.0.0.1/24", "fe80::1%eth0", "::ffff:10.0.0.5", "::ffff:10.0.0.0/120",
+		"10.0.0.0/33", "010.0.0.1", "127.1", "2130706433", "0x7f000001", "a.0x7f",
+		".127.1", "a.b.10",
+	} {
+		if got, err := CanonicalHostEntry(bad); err == nil {
+			t.Errorf("CanonicalHostEntry(%q) = %q, want an error", bad, got)
+		}
+	}
+	// A label that only starts like a number is a name.
+	for _, ok := range []string{"a.0xg", "a.10a", "0x7f.example"} {
+		if _, err := CanonicalHostEntry(ok); err != nil {
+			t.Errorf("CanonicalHostEntry(%q): %v", ok, err)
+		}
+	}
+}
+
+func TestCanonicalCandidateHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"::ffff:10.0.0.5":  "10.0.0.5",
+		"[2001:DB8::1]":    "2001:db8::1",
+		"VM1.example.com.": "vm1.example.com",
+	} {
+		got, err := CanonicalCandidateHost(in)
+		if err != nil || got != want {
+			t.Errorf("CanonicalCandidateHost(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"fe80::1%eth0", "127.1", "2130706433"} {
+		if got, err := CanonicalCandidateHost(bad); err == nil {
+			t.Errorf("CanonicalCandidateHost(%q) = %q, want an error", bad, got)
+		}
+	}
+}
+
+// R13: a name entry admits no address and an address entry no name.
+func TestHostSetNamesAndAddressesApart(t *testing.T) {
+	c := hostSet(t, nil, "localhost", ".example.com", "10.0.0.0/24", "2001:db8::1")
+	for host, want := range map[string]bool{
+		"localhost":     true,
+		"a.example.com": true,
+		"10.0.0.7":      true,
+		"10.0.1.7":      false,
+		"2001:db8::1":   true,
+		"2001:db8::2":   false,
+		"127.0.0.1":     false,
+		"::1":           false,
+	} {
+		if got := c.Allows(hostObj(host, 1)); got != want {
+			t.Errorf("Allows(%s) = %v, want %v", host, got, want)
+		}
+	}
+	if hostSet(t, nil, "0.0.0.0/0", "::/0").Allows(hostObj("localhost", 1)) {
+		t.Error("an address range admitted a name")
+	}
+	if hostSet(t, nil, "::/0").Allows(hostObj("10.0.0.1", 1)) {
+		t.Error("an IPv6 range admitted an IPv4 address")
+	}
+}
+
+func TestHostSetAddressContainsAndIntersect(t *testing.T) {
+	c := hostSet(t, []PortSpan{{8540, 8541}}, "10.0.0.0/16")
+	if !c.Contains(hostSet(t, []PortSpan{{8540, 8540}}, "10.0.3.0/24", "10.0.9.9")) {
+		t.Error("a narrower range and an address inside must be contained")
+	}
+	for _, d := range []string{"10.0.0.0/8", "10.1.0.0/24", "::/0", ".example.com", "localhost"} {
+		if c.Contains(hostSet(t, []PortSpan{{8540, 8540}}, d)) {
+			t.Errorf("10.0.0.0/16 contains %s", d)
+		}
+	}
+	if hostSet(t, nil, ".example.com").Contains(hostSet(t, nil, "10.0.0.1")) {
+		t.Error("a name suffix contains an address")
+	}
+	got := hostSet(t, nil, "10.0.0.0/16", ".example.com").Intersect(hostSet(t, nil, "10.0.5.0/24", "10.9.0.1", "a.example.com"))
+	want := hostSet(t, nil, "10.0.5.0/24", "a.example.com")
+	if !got.Equal(want) {
+		t.Fatalf("Intersect = %s, want %s", got.Label(), want.Label())
+	}
+}
+
+func TestHostSetAddressLabelRoundTrip(t *testing.T) {
+	c := hostSet(t, []PortSpan{{8540, 8541}}, "2001:db8::/32", "10.0.0.5")
+	if got := c.Label(); got != "hosts:10.0.0.5,2001:db8::/32+ports:8540-8541" {
+		t.Errorf("Label = %q", got)
+	}
+	back, err := ConditionFromWire(c.ToWire(protocol.Capability_RunnerAdmin))
+	if err != nil || !back.Equal(c) {
+		t.Fatalf("round trip = %v, %v; want %s", back, err, c.Label())
+	}
+	if i := strings.IndexAny(c.Label(), ";&|<>`$()*?[]{}!# \t'\""); i >= 0 {
+		t.Fatalf("label %q holds %q, which a shell would act on", c.Label(), c.Label()[i])
 	}
 }
 

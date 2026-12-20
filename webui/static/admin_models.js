@@ -163,11 +163,12 @@ function conditionFromHosts(names, ports) {
   return "hosts:" + list.join(",") + (p ? "+ports:" + p : "");
 }
 
-// hostNameToAdd is the name a chip input adds, trimmed, or "" when the text
-// is not one name (a space, a ',' or a piece of the grammar in it).
+// hostNameToAdd is the name or address a chip input adds, trimmed, or ""
+// when the text is not one entry (a space, a ',' or a piece of the grammar in
+// it). ':' alone is allowed: an IPv6 address holds it.
 function hostNameToAdd(text) {
   const t = (text || "").trim();
-  return t && !/[\s,+:]/.test(t) ? t : "";
+  return t && !/[\s,+]/.test(t) && !/^(hosts|ports):/i.test(t) ? t : "";
 }
 
 // The forward bits' ports: condition is a port field: the kind word is

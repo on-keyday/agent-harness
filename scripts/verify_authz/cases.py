@@ -924,8 +924,9 @@ finally:
         agent = Path(instance_argv[instance_argv.index("--agent-bin") + 1]).name
         host = "authz-rent-" + actor[:8]
         # The rental runs from a credential whose runner_admin carries a hosts:
-        # condition: the name localhost on one port. localhost may resolve to
-        # ::1 first, so the listener takes every address (an empty host).
+        # condition: the name localhost and the address 127.0.0.2 on one port
+        # (R13, R14). localhost may resolve to ::1 first, so the listener takes
+        # every address (an empty host); 127.0.0.2 is loopback on Linux.
         candidate = free_candidate()
         port = candidate.split(":")[2].split("-")[0]
         rent_seed = fixture / "runner-scope-rent.seed"
@@ -933,7 +934,7 @@ finally:
         issued = op("credential", "new", "--ttl", "1h", "--name", "runner-scope-rent", "--pubkey", rent_pub,
                     "--caps", "spawn,runner_enroll,runner_admin", "--scope", "subtree",
                     "--scope-for", "runner_admin=subtree",
-                    "--grant-condition", "runner_admin=hosts:localhost+ports:" + port)
+                    "--grant-condition", "runner_admin=hosts:localhost,127.0.0.2+ports:" + port)
         rent_cred = re.search(r"[0-9a-f]{32}", issued).group(0)
         c.ids["runner-scope-rent-credential"] = rent_cred
         op("credential", "bind", "--file", str(rent_seed), rent_cred)
@@ -960,7 +961,10 @@ finally:
                                     stdout=log.open("w"), stderr=subprocess.STDOUT)
         try:
             # The task may be placed before the answer returns: its row changes.
-            for label, outside in (("literal", "ws:127.0.0.1:" + port + "-*"),
+            # 127.0.0.1 is the same host as localhost and 127.0.0.2, and is
+            # still outside: a name entry admits no address (R13), and an
+            # address entry only its own address.
+            for label, outside in (("other-address", "ws:127.0.0.1:" + port + "-*"),
                                    ("other-port", "ws:localhost:" + str(int(port) + 1) + "-*"),
                                    ("other-name", "ws:other.invalid:" + port + "-*")):
                 existing = record_ids()
@@ -978,6 +982,16 @@ finally:
             assert c.state()[rented]["status"] == "succeeded", c.state()[rented]
             assert "task_id=" + rented in log.read_text(), "the rented task did not run on the rented runner"
             print("PASS runner-scope/rent-ran-on-rented-runner", flush=True)
+            # The address entry admits its address; the record is removed by
+            # the credential that added it.
+            existing = record_ids()
+            check("runner-scope/rent-dial-add-address", ["runner", "dial", "add", "--key", rent_key,
+                                                         "ws:127.0.0.2:" + port + "-*"], True,
+                  unchanged=False, request_fn=cr)
+            (address_record,) = record_ids() - existing
+            check("runner-scope/rent-dial-rm-address", ["runner", "dial", "rm", address_record], True,
+                  unchanged=False, request_fn=cr)
+            assert address_record not in record_ids(), "the address record was not removed"
         finally:
             listener.terminate()
             listener.wait(timeout=10)

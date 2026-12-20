@@ -424,8 +424,9 @@ func (m *AuthorityPickerModel) typeOnPorts(ch rune, back bool) bool {
 // the caller offers runes here first; off that row nothing is taken.
 func (m *AuthorityPickerModel) TypeText(ch rune) bool { return m.typeOnHosts(ch, false) }
 
-// typeOnHosts edits the names row: name characters and the ',' between names.
-// Any other rune is swallowed, not a key.
+// typeOnHosts edits the names row: name and address characters (':' for
+// IPv6, '/' for a range) and the ',' between entries. Any other rune is
+// swallowed, not a key.
 func (m *AuthorityPickerModel) typeOnHosts(ch rune, back bool) bool {
 	if len(m.rows) == 0 {
 		return false
@@ -441,7 +442,7 @@ func (m *AuthorityPickerModel) typeOnHosts(ch rune, back bool) bool {
 			o.hosts = o.hosts[:len(o.hosts)-1]
 		}
 	case ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9',
-		ch == '.', ch == '-', ch == ',':
+		ch == '.', ch == '-', ch == ',', ch == ':', ch == '/':
 		o.hosts += string(ch)
 	default:
 		return true
@@ -497,7 +498,7 @@ func (m *AuthorityPickerModel) overrideLine(r pickerRow) string {
 	case rowOvPorts:
 		return "      ports: " + o.ports + "▏ (type digits , -)"
 	case rowOvHosts:
-		return "      hosts: " + o.hosts + "▏ (names, .domain for every name below it, comma-separated; never an IP; ↑↓ to leave)"
+		return "      hosts: " + o.hosts + "▏ (names, .domain for every name below it, IPs, ADDR/LEN ranges, comma-separated; ↑↓ to leave)"
 	case rowOvHostPorts:
 		ports := o.hostPorts
 		if ports == "" {

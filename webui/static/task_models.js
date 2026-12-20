@@ -160,7 +160,7 @@ function conditionInputHint(kind) {
   if (kind === "hosts") {
     return {
       placeholder: ".runners.example.com,vm1.example.com+ports:8540-8541",
-      title: "この絞り込みの runner_admin が dial record に書ける接続先: 名前か .ドメイン (その下すべて)、カンマ区切り。IP は不可。+ports: は任意",
+      title: "この絞り込みの runner_admin が dial record に書ける接続先: 名前、.ドメイン (その下すべて)、IP アドレス、CIDR (10.0.0.0/24 など)、カンマ区切り。名前の条件は IP に、IP の条件は名前に一致しない。+ports: は任意",
     };
   }
   return null;

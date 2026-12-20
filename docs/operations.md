@@ -494,8 +494,9 @@ relay out of reach answers as an unknown one (`key_not_found`, `not_found`,
 `via_record_not_found`), and `runner dial ls` lists only the records in reach.
 A `hosts:` grant condition on `runner_admin` (see `--grant-condition` under
 **Capabilities and scope**) bounds every candidate the holder may write to
-those names and ports; a candidate outside, an IP address or a record through
-a relay is refused `outside_condition`. `server dial-runner` needs the bit
+the names, IP addresses and CIDR ranges it lists, on its ports; a candidate
+outside (an address under a name entry included) or a record through a relay
+is refused `outside_condition`. `server dial-runner` needs the bit
 global with no condition, else it answers `outside_reach`. So a script that
 rents a runner for one task holds `spawn,runner_enroll,runner_admin` over
 `subtree`: it opens the task first (pinned with `--host` to the hostname the

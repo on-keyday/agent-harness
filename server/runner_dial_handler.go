@@ -66,9 +66,10 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 	case err != nil:
 		return protocol.RunnerDialStatus_KeyNotFound, 0
 	}
-	// Under a host_set condition every candidate must be a name it admits;
-	// a relayed record's candidates are literals, so none can be added (R4,
-	// R10). Checked before anything is stored.
+	// Under a host_set condition every candidate must be a host it admits.
+	// No relayed record can be added: the relay dials its addresses from its
+	// own network, which an address entry does not describe (R10). Checked
+	// before anything is stored.
 	if d.Conditioned() {
 		if r.ViaRecord != 0 {
 			return protocol.RunnerDialStatus_OutsideCondition, 0

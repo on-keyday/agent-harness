@@ -112,6 +112,42 @@ func TestDialAddUnderHostCondition(t *testing.T) {
 	}
 }
 
+// Address entries (R13, R14): an address or range admits addresses inside it
+// and no name; a name entry admits no address (TestDialAddUnderHostCondition).
+// A relayed record stays outside the condition for add, ls and rm alike (R10),
+// even when its addresses are inside.
+func TestDialAddAddressUnderHostCondition(t *testing.T) {
+	f := newDialVerbFixture(t)
+	key := boundKey(t, f)
+	c := dialAdmin(t, f.h, hostScope(t, []authority.PortSpan{{Lo: 8540, Hi: 8541}}, "10.0.0.0/24", "127.0.0.1"))
+	for _, ok := range []string{"ws:10.0.0.7:8540-*", "ws:127.0.0.1:8541-*"} {
+		if st, _ := dialAdd(t, f, c, key, "", ok); st != protocol.RunnerDialStatus_Ok {
+			t.Errorf("%s: %v", ok, st)
+		}
+	}
+	for _, out := range []string{"ws:10.0.1.7:8540-*", "ws:10.0.0.7:22-*", "ws:localhost:8540-*", "ws:127.0.0.2:8540-*"} {
+		if st, _ := dialAdd(t, f, c, key, "", out); st != protocol.RunnerDialStatus_OutsideCondition {
+			t.Errorf("%s: %v, want outside_condition", out, st)
+		}
+	}
+	op := keyVerbConn(f.h)
+	_, relay := dialAdd(t, f, op, key, "relay", "ws:10.0.0.20:8540-*")
+	if st, _ := dialAddVia(t, f, c, key, "", relay, "ws:10.0.0.21:8540-*"); st != protocol.RunnerDialStatus_OutsideCondition {
+		t.Errorf("a relayed record under a condition: %v, want outside_condition", st)
+	}
+	_, relayed := dialAddVia(t, f, op, key, "relayed", relay, "ws:10.0.0.22:8540-*")
+	rows := map[uint32]bool{}
+	for _, r := range dialList(t, f, c) {
+		rows[r.Id] = true
+	}
+	if !rows[relay] || rows[relayed] {
+		t.Errorf("conditioned list = %v, want the relay %d and not the relayed %d", rows, relay, relayed)
+	}
+	if st := dialRemove(t, f, c, relayed); st != protocol.RunnerDialStatus_NotFound {
+		t.Errorf("remove a relayed record under a condition: %v, want not_found", st)
+	}
+}
+
 func TestDialAddURLUnderCondition(t *testing.T) {
 	f := newDialVerbFixture(t)
 	f.h.DialLegs = func(string) bool { return true }

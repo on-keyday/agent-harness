@@ -597,7 +597,8 @@ func (h *TaskHandler) runnerKeyForDial(d gate.DialReach, prefix string) (RunnerK
 }
 
 // dialRecordInReach reports whether d reaches rec: its key's binding is
-// covered and, under a host_set condition, every candidate is admitted. A
+// covered and, under a host_set condition, the record is not relayed and
+// every candidate is admitted. A
 // record whose key is no longer enrolled is reached only by an unrestricted
 // holder, as an unbound key would be. One predicate for add's relay, ls and
 // rm, so a record the caller may add is one it can list and remove.
@@ -610,6 +611,10 @@ func (h *TaskHandler) dialRecordInReach(d gate.DialReach, rec RunnerDialRecord) 
 		return false
 	}
 	if d.Conditioned() {
+		// A relayed record is outside every host_set, as add refuses it (R10).
+		if rec.ViaRecord != 0 {
+			return false
+		}
 		for _, c := range rec.Candidates {
 			obj, ok := dialCandidateObject(c)
 			if !ok || !d.Admits(obj) {
@@ -621,15 +626,14 @@ func (h *TaskHandler) dialRecordInReach(d gate.DialReach, rec RunnerDialRecord) 
 }
 
 // dialCandidateObject is the object a host_set condition is checked against
-// for one candidate: its canonical host name and port. False for an IP
-// literal, which no host_set admits (R4), and for a host that is not a
-// canonical name.
+// for one candidate: its canonical host (a name, or an address, R13-R15) and
+// port. False for a host with no canonical form, which no host_set admits.
 func dialCandidateObject(text string) (authority.Object, bool) {
-	host, port, literal, err := connauth.CandidateHostPort(text)
-	if err != nil || literal {
+	host, port, _, err := connauth.CandidateHostPort(text)
+	if err != nil {
 		return authority.Object{}, false
 	}
-	name, err := authority.CanonicalHost(host)
+	name, err := authority.CanonicalCandidateHost(host)
 	if err != nil {
 		return authority.Object{}, false
 	}

@@ -135,14 +135,20 @@ OBJECT inside a target the override's capabilities reach. It attaches to the
 carries both. `ports:P[-Q][,…]` applies to `forward_local` (the port the
 runner dials) and `forward_remote` (the port it binds), and bounds the port
 only, not the host; `actions:<32-hex>[,…]` applies to `exec_run` (see
-**Actions**). `hosts:NAME[,.DOMAIN…][+ports:P[-Q],…]` applies to
-`runner_admin`: every candidate of a dial record it adds must be one of those
-names, or a name strictly below a `.DOMAIN` entry (not the domain itself), on
-one of those ports when any are given (a `wss://` URL with no port is 443,
-`ws://` 80). Names are compared lower-cased without a trailing dot; an IP
-address is never admitted, so a record through a relay (whose candidates are
-addresses) cannot be added under it. Whoever can point those names at an
-address still decides where the server dials. Any other pairing is refused,
+**Actions**). `hosts:ENTRY[,…][+ports:P[-Q],…]` applies to
+`runner_admin`, where an ENTRY is a name, `.DOMAIN`, an IP address or a range
+in CIDR form (`10.0.0.0/24`, `2001:db8::/32`): every candidate of a dial
+record it adds must be one of those names, a name strictly below a `.DOMAIN`
+entry (not the domain itself), or an address equal to an address entry or
+inside a range, on one of those ports when any are given (a `wss://` URL with
+no port is 443, `ws://` 80). Names are compared lower-cased without a trailing
+dot, addresses by value (`::ffff:10.0.0.5` is `10.0.0.5`). A name entry never
+admits an address, nor an address entry a name: a name is not resolved to be
+compared, so whoever can point those names at an address still decides where
+the server dials. A name ending in a number (`127.1`) is refused, since a
+resolver reads it as an address. A record through a relay cannot be added
+under the condition: the relay dials its addresses from its own network. Any
+other pairing is refused,
 as are more than 8 conditions, 32 action ids, 8 port ranges or 8 host names in
 one request. `session new`, `schedule new` /
 `edit`, `credential new` / `rekey` and `caps set` take it; `caps what-if` does
