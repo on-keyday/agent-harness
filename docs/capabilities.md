@@ -135,8 +135,16 @@ OBJECT inside a target the override's capabilities reach. It attaches to the
 carries both. `ports:P[-Q][,…]` applies to `forward_local` (the port the
 runner dials) and `forward_remote` (the port it binds), and bounds the port
 only, not the host; `actions:<32-hex>[,…]` applies to `exec_run` (see
-**Actions**). Any other pairing is refused, as are more than 8 conditions, 32
-action ids or 8 port ranges in one request. `session new`, `schedule new` /
+**Actions**). `hosts:NAME[,.DOMAIN…][;ports:P[-Q],…]` applies to
+`runner_admin`: every candidate of a dial record it adds must be one of those
+names, or a name strictly below a `.DOMAIN` entry (not the domain itself), on
+one of those ports when any are given (a `wss://` URL with no port is 443,
+`ws://` 80). Names are compared lower-cased without a trailing dot; an IP
+address is never admitted, so a record through a relay (whose candidates are
+addresses) cannot be added under it. Whoever can point those names at an
+address still decides where the server dials. Any other pairing is refused,
+as are more than 8 conditions, 32 action ids, 8 port ranges or 8 host names in
+one request. `session new`, `schedule new` /
 `edit`, `credential new` / `rekey` and `caps set` take it; `caps what-if` does
 not.
 
@@ -150,7 +158,8 @@ A condition attenuates by containment: a child's must lie inside its
 granter's (a subset of the actions, ranges inside the ranges), a child that
 names none inherits the granter's, and narrowing a parent with `caps set
 --cascade` clamps its descendants. A conditioned bit reaches nothing except
-through a gate that checks the object (the port, the action), and a condition
+through a gate that checks the object (the port, the action, the dial-record
+candidate), and a condition
 whose body is unknown shows as `(condition unknown)` and reaches nothing. Rows
 in `ls` and `whoami` show `conditions=CAPS:COND`; `--json` carries
 `conditions_by_cap`.

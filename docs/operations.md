@@ -293,7 +293,8 @@ records that reach their runners through those (`--via-record`, below), and
 lists them. The three verbs need the
 `runner_enroll` capability (an operator holds it); an agent that brings runners
 up for you needs it granted. `runner_admin` is a different power — `server
-dial-runner`, the server's own network reach — and implies nothing here. The
+dial-runner` and dial records, the server's own network reach — and implies
+nothing here. The
 verbs are on the CLI, the TUI command line and the WebUI command input, and
 `ls` shows each runner's key as `key=<label>` (or its prefix).
 
@@ -484,6 +485,23 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
 `runner kick` needs `runner_enroll`. All four are on the CLI, the TUI command
 line and the WebUI command input. Design:
 `docs/superpowers/specs/2026-11-04-persistent-reverse-dial-and-runner-kick-design.md`.
+
+**`runner_admin` is scoped by the record's key**, as `runner_enroll` is by a
+key's binding: a record on a key bound to tasks is reached when every one of
+them is inside the caller's `runner_admin` scope, and a record on an unbound
+key, like a one-shot `server dial-runner`, needs it global. A key, record or
+relay out of reach answers as an unknown one (`key_not_found`, `not_found`,
+`via_record_not_found`), and `runner dial ls` lists only the records in reach.
+A `hosts:` grant condition on `runner_admin` (see `--grant-condition` under
+**Capabilities and scope**) bounds every candidate the holder may write to
+those names and ports; a candidate outside, an IP address or a record through
+a relay is refused `outside_condition`. `server dial-runner` needs the bit
+global with no condition, else it answers `outside_reach`. So a script that
+rents a runner for one task holds `spawn,runner_enroll,runner_admin` over
+`subtree`: it opens the task first (pinned with `--host` to the hostname the
+runner will report, so it waits queued), enrolls the runner's key with `--bind
+<task>`, and adds the record. Design:
+`docs/superpowers/specs/2026-12-21-runner-admin-scope-and-host-conditions-design.md`.
 
 ## Maintenance operations (`runner maint` / `server maint`)
 
