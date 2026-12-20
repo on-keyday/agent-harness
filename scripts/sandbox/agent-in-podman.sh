@@ -150,15 +150,19 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #                       listed (colon-separated) in HARNESS_SANDBOX_MEMORY_ROOTS
 #                       in the runner's env; anything else exits 2.
 #   --allow-domain=D[,D...]  let this task reach more hosts, in both firewall
-#                       modes, on top of the agent's own (repeatable; a domain
-#                       also covers its subdomains in proxy mode). D is a host
-#                       or host:port; a bare host means 443, and the port is
-#                       enforced in proxy mode only (under --firewall the ip
-#                       allowlist is address-only, so a port there exits 2).
+#                       modes, on top of the agent's own (repeatable). D is a
+#                       host or host:port and names that host only; *.HOST
+#                       names every host under HOST (not HOST itself; write both
+#                       for both), in proxy mode only (--firewall resolves names
+#                       to addresses, so a *. there exits 2). A bare host means
+#                       443, and the port is enforced in proxy mode only (under
+#                       --firewall the ip allowlist is address-only, so a port
+#                       there exits 2).
 #                       Pass it per task with --agent-arg; a slot-wide list is
 #                       SANDBOX_PROXY_ALLOW in the runner's env. Grants nothing
 #                       --no-firewall would not, and is ignored (with a warning)
-#                       there. A value that is not a host or host:port exits 2.
+#                       there. A value that is not a host, *.host or either
+#                       with :port exits 2.
 #   --nonessential-traffic  claude only: leave CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
 #                       out of the container, which a firewall mode otherwise
 #                       sets (A_FW_ENV), so claude's feature flags, telemetry
@@ -503,17 +507,25 @@ if [ -n "$toolchain_names" ]; then
     allow_domains+=( "${_tc[@]}" )
   fi
 fi
-# An allowlist entry is a host name, optionally with the one port it may be
-# reached on ("host:port"; a bare host means 443). The proxy firewall honours
-# the port (cmd/sandbox-connect-proxy); the ip firewall's allowlist is
-# address-only, so an explicit port under --firewall is refused rather than
-# silently widened to every port. $1 = entry, $2 = the flag or env var to name
-# in the message.
+# An allowlist entry is a host name, or "*." and a host name for every host
+# under it, optionally with the one port it may be reached on ("host:port"; a
+# bare host means 443). The proxy firewall honours both (cmd/sandbox-connect-proxy);
+# the ip firewall resolves names to addresses, so it can enforce neither a port
+# (its allowlist is address-only) nor "*." (there is no name to resolve): both
+# are refused under --firewall rather than silently widened or narrowed.
+# $1 = entry, $2 = the flag or env var to name in the message.
 check_allow_entry() {
   local d="$1" what="$2" host="$1" port="" has_port=0
   [[ "$d" == *:* ]] && { host="${d%:*}"; port="${d##*:}"; has_port=1; }
+  if [[ "$host" == '*.'* ]]; then
+    host="${host#\*.}"
+    if [ "$fw_mode" = ip ]; then
+      echo "[agent-in-podman] $what: '$d' names every host under ${host}, which --firewall cannot enforce (it resolves names to addresses); use the default --firewall-proxy, or name each host" >&2
+      return 1
+    fi
+  fi
   [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]] ||
-    { echo "[agent-in-podman] $what: '$d' is not a host or host:port" >&2; return 1; }
+    { echo "[agent-in-podman] $what: '$d' is not a host, *.host or either with :port" >&2; return 1; }
   if [ "$has_port" = 1 ]; then
     if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || [ "$((10#$port))" -lt 1 ] || [ "$((10#$port))" -gt 65535 ]; then
       echo "[agent-in-podman] $what: '$d' has no port 1-65535" >&2; return 1
@@ -929,7 +941,10 @@ case "$AGENT" in
     # It also turns off Remote Control, hence --nonessential-traffic.
     A_FW_ENV=( CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 )
     A_NONESSENTIAL_ENV=CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-    A_DOMAINS="api.anthropic.com,platform.claude.com,console.anthropic.com,statsig.anthropic.com,statsig.com,sentry.io"
+    # statsig.com and sentry.io carry their "*." twins: the list dates from when
+    # every entry covered its subdomains, and error reporting goes to a host
+    # under sentry.io (o<id>.ingest.<region>.sentry.io), not to sentry.io itself.
+    A_DOMAINS="api.anthropic.com,platform.claude.com,console.anthropic.com,statsig.anthropic.com,statsig.com,*.statsig.com,sentry.io,*.sentry.io"
     A_RESUME_ARGS=( --continue -c --resume -r )
     A_HOME="$HOME_DIR"
     A_EPHEMERAL_HOME=/home/node
@@ -1080,9 +1095,8 @@ case "$AGENT" in
     # Two hosts: models.opencode.ai (the model catalog, fetched at startup) and
     # opencode.ai itself (the OpenCode Zen gateway that serves the completion).
     #
-    # BOTH are listed even though the proxy's suffix matching would cover the
-    # subdomain from the parent alone, because the two firewall modes consume
-    # this list differently and only one of them suffix-matches. --firewall
+    # BOTH are listed: an entry names one host (a "*." entry would be needed for
+    # the subdomain, and --firewall cannot use one). --firewall
     # (ip) runs `dig A` per entry and ipsets the addresses (init-firewall.sh),
     # so a name absent here is simply unresolved: opencode.ai answers
     # 172.65.90.20-23 and models.opencode.ai answers 104.20.32.17 /

@@ -311,6 +311,19 @@ class ToolchainTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "proxy.golang.org:8443")
 
+    def test_wildcard_domain_is_printed(self):
+        # "*.host" names the hosts under host, as for --allow-domain.
+        config = self.write({"go": self.entry(allow_domains=["*.golang.org", "*.example.com:8443"])})
+        result = self.invoke("go", config=config, extra=("--domains",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "*.golang.org,*.example.com:8443")
+
+    def test_bad_wildcard_domain_is_refused(self):
+        for bad in ("*.com", "*", "a.*.example", "*example.com"):
+            with self.subTest(bad=bad):
+                config = self.write({"go": self.entry(allow_domains=[bad])})
+                self.refused("go", config=config, extra=("--domains",), reason="not a host")
+
     def test_bad_domain_port_is_refused(self):
         for bad in ("a.example:notaport", "a.example:", "a.example:0", "a.example:99999"):
             with self.subTest(bad=bad):

@@ -42,8 +42,9 @@ so the proxy log shows their `DENY`s; measured 2026-12-04 (opencode 2.4.2,
 gVisor): a one-shot answered through the host service, and the TUI started
 with the local model selected. Per agent because one
 runner carries several sandboxed agents. Unset keeps the table's list; a value
-that is not a host or `host:port` exits 2 (and a `:port` under `--firewall`,
-whose ip allowlist is address-only, exits 2 too); credential injection still
+that is not a host, `*.host` or either with `:port` exits 2 (and a `:port` or
+a `*.` under `--firewall`, whose ip allowlist is address-only, exits 2 too; an
+entry names one host, `*.host` the hosts under it); credential injection still
 empties the list,
 and `--allow-domain` still adds to it. The runner log's line reads
 `agent-domains=<list>` or `agent-domains=none` when it is set.

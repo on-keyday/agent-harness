@@ -55,12 +55,17 @@ const (
 // agent is running — and a codex container does not carry anthropic's API in
 // its allowlist. Extend per task with SANDBOX_PROXY_ALLOW for WebFetch research
 // domains.
+//
+// Each is written with its "*." twin because the list was built while every entry
+// covered its subdomains (api. / codeload. under github.com, raw. / objects. under
+// githubusercontent.com, registry. under npmjs.org, files. under
+// pythonhosted.org): the twins keep what --default-domains reached then.
 var defaultAllow = []string{
-	"github.com",            // + api. / codeload. via suffix
-	"githubusercontent.com", // raw. / objects.
-	"npmjs.org",             // registry.
-	"pypi.org",
-	"pythonhosted.org", // files.
+	"github.com", "*.github.com",
+	"githubusercontent.com", "*.githubusercontent.com",
+	"npmjs.org", "*.npmjs.org",
+	"pypi.org", "*.pypi.org",
+	"pythonhosted.org", "*.pythonhosted.org",
 }
 
 type config struct {
@@ -92,18 +97,28 @@ func normalizeDomain(d string) string {
 // it (github.com:22 included), not only the one the task meant.
 const defaultPort = "443"
 
+// An entry names one host, exactly. "*.example.com" names every host UNDER
+// example.com (a.example.com, b.a.example.com) and not example.com itself; write
+// both to mean both. Until 2026-12-20 every entry also covered its subdomains,
+// which widened an entry past what its writer named:
+// "storage.googleapis.com" also reached <any bucket>.storage.googleapis.com.
 type allowEntry struct {
-	host string
-	port string
+	host     string
+	port     string
+	wildcard bool
 }
 
 // String renders an entry for the startup log and a probe report; the default
 // port is omitted so the common case reads as the host it always did.
 func (e allowEntry) String() string {
-	if e.port == defaultPort {
-		return e.host
+	h := e.host
+	if e.wildcard {
+		h = "*." + h
 	}
-	return e.host + ":" + e.port
+	if e.port == defaultPort {
+		return h
+	}
+	return h + ":" + e.port
 }
 
 // normalizePort accepts a decimal TCP port 1..65535 and returns it without
@@ -116,9 +131,10 @@ func normalizePort(p string) (string, bool) {
 	return strconv.Itoa(n), true
 }
 
-// parseAllowEntry parses one allowlist item: a host name, optionally with a
-// port ("host:port"). A bare host means defaultPort. ok is false for an empty
-// or malformed item; the caller drops it, which can only ever remove egress.
+// parseAllowEntry parses one allowlist item: a host name or "*." and a host
+// name, optionally with a port ("host:port"). A bare host means defaultPort. ok
+// is false for an empty or malformed item, and for a "*." over fewer than two
+// labels ("*.com"); the caller drops it, which can only ever remove egress.
 func parseAllowEntry(s string) (allowEntry, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -132,11 +148,15 @@ func parseAllowEntry(s string) (allowEntry, bool) {
 		}
 		host, port = s[:i], p
 	}
+	wildcard := false
+	if rest, ok := strings.CutPrefix(strings.TrimSpace(host), "*."); ok {
+		wildcard, host = true, rest
+	}
 	host = normalizeDomain(host)
-	if host == "" || strings.Contains(host, ":") {
+	if host == "" || strings.ContainsAny(host, ":*") || (wildcard && !strings.Contains(host, ".")) {
 		return allowEntry{}, false
 	}
-	return allowEntry{host: host, port: port}, true
+	return allowEntry{host: host, port: port, wildcard: wildcard}, true
 }
 
 func loadAllow(env string) []allowEntry { return loadAllowFrom(defaultAllow, env) }
@@ -153,7 +173,7 @@ func loadAllowFrom(defaults []string, env string) []allowEntry {
 			// A stray comma (empty item) is normal; anything else is a typo and is
 			// dropped. Both only narrow the allowlist, never widen it.
 			if strings.TrimSpace(s) != "" {
-				logf("WARN allowlist entry %q is not a host or host:port — dropped", s)
+				logf("WARN allowlist entry %q is not a host, *.host or either with :port — dropped", s)
 			}
 			return
 		}
@@ -180,24 +200,31 @@ func joinAllow(allow []allowEntry) string {
 	return strings.Join(parts, ",")
 }
 
-// permitted reports whether host:port is covered by an allowlist entry: the
-// host matches exactly or as a subdomain on a label boundary, AND the port
-// equals the entry's. A subdomain inherits its entry's port, so
-// "example.com:8443" covers "api.example.com:8443" and not "api.example.com:443".
-// Suffix matching is on label boundaries: "notgithub.com" does not match
-// "github.com".
-func permitted(allow []allowEntry, host, port string) bool {
+// matchAllow returns the allowlist entry that covers host:port: the port equals
+// the entry's AND the host equals it, or, for a "*." entry, lies under it on a
+// label boundary ("notgithub.com" is not under "github.com"). A "*." entry's
+// port applies to every host under it, so "*.example.com:8443" covers
+// "api.example.com:8443" and not "api.example.com:443".
+func matchAllow(allow []allowEntry, host, port string) (allowEntry, bool) {
 	h := normalizeDomain(host)
 	p, ok := normalizePort(port)
-	if !ok {
-		return false
+	if !ok || h == "" {
+		return allowEntry{}, false
 	}
 	for _, e := range allow {
-		if p == e.port && (h == e.host || strings.HasSuffix(h, "."+e.host)) {
-			return true
+		if p != e.port {
+			continue
+		}
+		if e.wildcard && strings.HasSuffix(h, "."+e.host) || !e.wildcard && h == e.host {
+			return e, true
 		}
 	}
-	return false
+	return allowEntry{}, false
+}
+
+func permitted(allow []allowEntry, host, port string) bool {
+	_, ok := matchAllow(allow, host, port)
+	return ok
 }
 
 func envDuration(name string, def time.Duration) time.Duration {
@@ -372,10 +399,16 @@ func handle(client net.Conn, cfg config, slots chan struct{}) {
 		return
 	}
 	host, port := splitHostPort(parts[1])
-	if !permitted(cfg.allow, host, port) {
+	entry, ok := matchAllow(cfg.allow, host, port)
+	if !ok {
 		logf("DENY  %s:%s", host, port)
 		_, _ = client.Write([]byte("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"))
 		return
+	}
+	if entry.wildcard {
+		// Only "*." matches are logged: they are the hosts nobody named, and the
+		// record that lets a "*." entry be narrowed to the hosts it was used for.
+		logf("ALLOW %s:%s via %s", host, port, entry)
 	}
 
 	select {

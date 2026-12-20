@@ -125,6 +125,24 @@ class AgentDomainsTests(unittest.TestCase):
                 self.assertIsNone(argv)
                 self.assertIn("HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE", result.stderr)
 
+    def test_wildcard_accepted(self):
+        _, argv = self.ok("opencode", "--allow-domain=*.c.example.com:8443",
+                          env_extra={"HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE": "*.a.example.com,b.example.com"})
+        self.assertEqual(self.domains(argv), "*.a.example.com,b.example.com,*.c.example.com:8443")
+
+    def test_bad_wildcard_refused(self):
+        for bad in ("*.com", "*", "a.*.example.com", "*example.com", "*.*.example.com"):
+            with self.subTest(bad=bad):
+                result, argv = self.run_agent("opencode", f"--allow-domain={bad}")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIsNone(argv)
+
+    def test_wildcard_under_ip_firewall_refused(self):
+        result, argv = self.run_agent("opencode", "--firewall", "--allow-domain=*.a.example.com")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIsNone(argv)
+        self.assertIn("cannot enforce", result.stderr)
+
     def test_port_under_ip_firewall_refused(self):
         result, argv = self.run_agent("opencode", "--firewall",
                                       env_extra={"HARNESS_SANDBOX_AGENT_DOMAINS_OPENCODE": "a.example.com:8443"})

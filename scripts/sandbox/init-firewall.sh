@@ -83,6 +83,12 @@ base_domains="registry.npmjs.org pypi.org files.pythonhosted.org"
 [ "$no_defaults" = 1 ] && base_domains=""
 agent_domains="$(echo "${SANDBOX_AGENT_DOMAINS:-}" | tr ',' ' ')"
 for domain in $base_domains $agent_domains; do
+  # "*.host" names the hosts under host, which have no address to resolve: the
+  # proxy firewall enforces it, this one cannot. The wrapper refuses one the task
+  # named; one from the agent table (written for both modes) is skipped here.
+  case "$domain" in
+    '*.'*) echo "WARN: $domain names hosts under a domain; --firewall allowlists addresses — skipping" >&2; continue ;;
+  esac
   ips=$(dig +noall +answer +nocomments A "$domain" 2>/dev/null | awk '$4 == "A" {print $5}')
   if [ -z "$ips" ]; then
     echo "WARN: could not resolve $domain — skipping" >&2

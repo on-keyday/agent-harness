@@ -13,24 +13,31 @@ func TestPermitted(t *testing.T) {
 	// api.anthropic.com is no longer a built-in default: it is claude's entry in
 	// the wrapper's agent table, delivered through SANDBOX_AGENT_DOMAINS, which
 	// this merged string stands in for.
-	allow := loadAllow("api.anthropic.com,Example.COM, .research.example.org. , ,api.x.com:8443")
+	allow := loadAllow("api.anthropic.com,Example.COM, .research.example.org. , ,*.api.x.com:8443,storage.example.net,*.Wild.example")
 	cases := []struct {
 		host, port string
 		want       bool
 	}{
 		{"api.anthropic.com", "443", true},
-		{"API.Anthropic.COM", "443", true},  // case-insensitive
-		{"api.anthropic.com.", "443", true}, // trailing root dot
-		{"raw.githubusercontent.com", "443", true},
+		{"API.Anthropic.COM", "443", true},         // case-insensitive
+		{"api.anthropic.com.", "443", true},        // trailing root dot
+		{"raw.githubusercontent.com", "443", true}, // the defaults keep their "*." twins
 		{"codeload.github.com", "443", true},
-		{"example.com", "443", true}, // from the env list
-		{"deep.research.example.org", "443", true},
-		{"api.x.com", "8443", true},       // an entry that names a port
-		{"deep.api.x.com", "8443", true},  // a subdomain inherits it
-		{"api.x.com", "443", false},       // the entry names 8443 only
-		{"x.com", "8443", false},          // parent of an entry is not an entry
+		{"github.com", "443", true},
+		{"example.com", "443", true},                // from the env list
+		{"research.example.org", "443", true},       // a leading dot is not a wildcard
+		{"deep.research.example.org", "443", false}, // ... so it names that host only
+		{"storage.example.net", "443", true},
+		{"bucket.storage.example.net", "443", false}, // an entry does not cover its subdomains
+		{"a.wild.example", "443", true},              // "*." covers every host under it
+		{"b.a.wild.example", "443", true},
+		{"wild.example", "443", false}, // ... and not the name itself
+		{"deep.api.x.com", "8443", true},
+		{"deep.api.x.com", "443", false}, // a "*." entry's port applies under it
+		{"api.x.com", "8443", false},     // "*.api.x.com" does not name api.x.com
+		{"x.com", "8443", false},
 		{"api.anthropic.com", "80", false}, // a bare host means 443, not every port
-		{"notgithub.com", "443", false},    // suffix must land on a label boundary
+		{"notgithub.com", "443", false},    // "*." matches on a label boundary
 		{"github.com.evil.test", "443", false},
 		{"anthropic.com", "443", false}, // parent of an entry is not an entry
 		{"", "443", false},
@@ -40,6 +47,22 @@ func TestPermitted(t *testing.T) {
 		if got := permitted(allow, c.host, c.port); got != c.want {
 			t.Errorf("permitted(%q, %q) = %v, want %v", c.host, c.port, got, c.want)
 		}
+	}
+}
+
+func TestParseAllowEntryWildcards(t *testing.T) {
+	for _, s := range []string{"*.com", "*", "*.", "a.*.example.com", "*example.com", "**.example.com", "*.*.example.com"} {
+		if e, ok := parseAllowEntry(s); ok {
+			t.Errorf("parseAllowEntry(%q) = %v, want refused", s, e)
+		}
+	}
+	e, ok := parseAllowEntry("*.Example.com:8443")
+	if !ok || !e.wildcard || e.host != "example.com" || e.port != "8443" || e.String() != "*.example.com:8443" {
+		t.Errorf("parseAllowEntry(*.Example.com:8443) = %+v, %v", e, ok)
+	}
+	// The exact and the "*." entry of one name are two entries, not duplicates.
+	if got := loadAllowFrom(nil, "example.com,*.example.com,example.com"); len(got) != 2 {
+		t.Errorf("loadAllowFrom kept %v, want example.com and *.example.com", got)
 	}
 }
 
@@ -387,9 +410,9 @@ func TestAllowEntryPort(t *testing.T) {
 		return false
 	}
 	for _, e := range []allowEntry{
-		{"a.example.com", "443"},
-		{"b.example.com", "8443"},
-		{"c.example.com", "443"}, // 0443 is 443
+		{host: "a.example.com", port: "443"},
+		{host: "b.example.com", port: "8443"},
+		{host: "c.example.com", port: "443"}, // 0443 is 443
 	} {
 		if !present(e) {
 			t.Errorf("missing entry %v; got %v", e, allow)

@@ -282,14 +282,20 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   an agent whose credential is injected: its API is reached by the injector,
   not the agent); the shared dev hosts are off unless the task passes
   `--default-domains` (below). Extend it for one task with
-  `--agent-arg --allow-domain=docs.example.com[:port][,…]` (repeatable; a
-  domain covers its subdomains; a bare host means 443 and `host:port` names the
+  `--agent-arg --allow-domain=docs.example.com[:port][,…]` (repeatable; an
+  entry names that host only, and `*.example.com` every host under
+  example.com but not example.com itself — until 2026-12-20 every entry also
+  covered its subdomains, so `storage.googleapis.com` reached any
+  `<bucket>.storage.googleapis.com`; a match through a `*.` entry is logged as
+  `ALLOW <host>:<port> via <entry>`, the record for narrowing it later; `*.`
+  is refused under `--firewall`, which has no name to resolve for it, and its
+  entries in an agent's table are skipped there; a bare host means 443 and `host:port` names the
   ONE port the proxy will tunnel to — until 2026-12-19 the port was taken from
   the CONNECT request and never checked, so allowlisting a host opened every
   port on it; also honoured by `--firewall`, which resolves each name but is
   address-only, so a port there exits 2 rather than silently widening to all
   ports; ignored with a warning under `--no-firewall`; a value that is not a
-  host or `host:port` exits 2; like every `--agent-arg`, a resume from the TUI
+  host, `*.host` or either with `:port` exits 2; like every `--agent-arg`, a resume from the TUI
   or WebUI
   sends it again, while the CLI's plain `session new --resume` does not and
   `--exact` does — see "Resuming keeps the args" below), or for every task of

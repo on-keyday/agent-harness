@@ -145,9 +145,9 @@ wrapper's summary line names the toolchain (`toolchain=go`).
 
 **Egress.** Naming a toolchain adds no domain on its own. An entry may declare
 `allow_domains`, which joins the allowlist exactly like `--allow-domain`
-(validated as host or `host:port`, shown as `allow+=…` in the summary, ignored
-with a warning under `--no-firewall`; a port is refused under `--firewall`,
-whose ip allowlist is address-only). The shipped `go` and `rust` entries declare
+(validated as a host, `*.host` or either with `:port`, shown as `allow+=…` in
+the summary, ignored with a warning under `--no-firewall`; a port or a `*.` is
+refused under `--firewall`, whose ip allowlist is address-only). The shipped `go` and `rust` entries declare
 none: with a read-only module cache or registry there is nothing for them to
 reach.
 
