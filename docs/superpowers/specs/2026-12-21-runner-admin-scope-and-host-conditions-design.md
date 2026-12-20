@@ -48,6 +48,8 @@ first is narrow and the second is not.
   operator chose (P2). The VM's address is not known when the credential is
   issued; a name under the operator's zone is. Compared with today, abusing
   the server's reach then needs the credential AND write access to that zone.
+  Where the destinations are known as addresses, the credential can name
+  those addresses or ranges instead (R13).
 
 ## Decisions taken
 
@@ -59,14 +61,17 @@ the author chose it while writing; those rows are the ones to check.
 | R1 | **`runner_admin` becomes a scoped bit, read against the key a record is bound to**, as C1 reads `runner_enroll`. Global scope = today's behaviour. A narrower scope reaches a record whose key is bound to tasks that are all inside it; a record on an unbound key needs global | operator (scope it, as C1), this spec (the reading through the key) |
 | R2 | **This changes what `runner_admin` means.** The reverse-dial spec's D11 called it "the server's network reach". A scoped grant now means "keep the server reaching the runners of these tasks". D11 was that spec's own choice, not the operator's | operator (2026-12-21, by asking for R1) |
 | R3 | **A new condition kind, `host_set`, applicable to `runner_admin` only.** It bounds the host part of every candidate a record carries. Amends C9 (two kinds) and C14 (no host conditions) — § Amendments | operator (constrain by domain name) |
-| R4 | **Under a `host_set` condition an IP literal is never admitted.** A candidate whose host is an IPv4 or IPv6 literal is outside every `host_set`, whatever it lists. This is what removes C14's canonicalisation problem: only names are compared, and a name has one canonical form (R6) | operator (names, not addresses), this spec (literals refused) |
+| R4 | **Reversed by R13.** Was: under a `host_set` condition an IP literal is never admitted; only names are compared, which removed C14's canonicalisation problem. Recorded as decided by the operator ("names, not addresses"). The operator said nothing about addresses: "names, not addresses" was this spec's own argument (one host under several spellings could slip past a comparison), carried to the operator's column | this spec (misattributed to the operator) |
 | R5 | **An entry is an exact name or a domain suffix.** `vm1.runners.example.com` admits that name only. `.runners.example.com` (leading dot) admits every name strictly below it, not the apex. Matching is on whole labels. No wildcards, no patterns (C5) | this spec |
 | R6 | **Canonical form, applied to entries and to candidate hosts alike:** ASCII only (a non-ASCII name is refused; write its `xn--` form); lower-cased; one trailing dot removed; 1–63 bytes per label of `[a-z0-9-]`, not starting or ending with `-`; at most 253 bytes in all. An entry or a host that fails this is refused, not coerced | this spec |
 | R7 | **A `host_set` may also bound the port.** It carries optional port spans; none = every port. The deployment fixes the ports (the EC2 scripts listen on TCP 8540 and UDP 8541), so they are known when the credential is issued. When a name is pointed at an address it should not reach (R8), the spans keep the server's attempts to those ports. *Reversal*: the first draft bounded the host only, on the ground that the port is the VM's own choice and adds no protection the name does not give; both halves were wrong. A residual hole is not a reason to leave a smaller one open. The bound is joined with `+` (`hosts:…+ports:…`), not `;`: the spelling is pasted into shells, where an unquoted `;` ends the command and the grant goes out with every port (final review) | operator (2026-12-21), this spec (the separator) |
 | R8 | **Resolved addresses are not checked.** Whoever can write the zone can point a name at any address, the LAN included. Checking every resolution against an address rule (no private or loopback, or an allowed CIDR) is deferred until a need is seen | operator (2026-12-21: "far better than nothing"; the address check later) |
 | R9 | **`server dial-runner` (one dial, no record) needs `runner_admin` global and unconditioned.** It names a literal address (`server/dial_runner_handler.go:115`: names go through dial records only) and no key, so neither R1 nor a `host_set` can admit it. A narrower or conditioned grant is answered by a new `DialRunnerStatus.outside_reach`, whose text names what is missing. *Reversal*: the first draft answered it as a missing bit (`permission_denied`); seen on a dummy harness, that tells a holder of `runner_admin` to ask for `runner_admin`, and records a caps request for the bit it already holds | this spec (2026-12-21, while implementing) |
-| R10 | **A record through a relay (`--via-record`) needs the relay's record in reach too**, by R1 on the relay record's key; otherwise a holder could route through a runner it was not given. Its candidates are literals (`connauth/candidate.go:103-113`), so under a `host_set` condition no relayed record can be added. Only the named relay record is checked, not the chain behind it: a record in reach that an operator built through one out of reach still carries the caller's record through it. That chain is the operator's construction | this spec |
+| R10 | **A record through a relay (`--via-record`) needs the relay's record in reach too**, by R1 on the relay record's key; otherwise a holder could route through a runner it was not given. Under a `host_set` condition no relayed record can be added: its candidates are addresses (`connauth/candidate.go:151-160`) that the relay dials from its own network, and an address entry (R14) names an address as the server reaches it, so it does not say which host the relay would reach. *Amended with R13*: the reason was that the candidates are literals, which R4 refused. Only the named relay record is checked, not the chain behind it: a record in reach that an operator built through one out of reach still carries the caller's record through it. That chain is the operator's construction | this spec |
 | R11 | **Out of reach answers as unknown**, as C1 does: a key outside reach is `key_not_found`, a record outside reach is `not_found`, and `runner dial ls` omits it. Two answers still say something exists outside reach and are kept: `duplicate_candidate` (the candidate text is another record's) and `via_record_in_use` (another record relays through this one). Each needs the caller to already know the text or own the record; hiding them would need a per-caller duplicate rule or a removal that strands another record | this spec |
+| R13 | **A `host_set` may list IP addresses and address ranges, and an IP-literal candidate is compared against them.** *Reversal of R4*: the operator wants an address writable where a name is (2026-12-21). C14's canonicalisation problem is met by giving addresses one canonical form of their own (R14) and by keeping the two kinds apart: a name entry never admits an address candidate and an address entry never admits a name, since a name is not resolved to be compared (R8) | operator (addresses writable), this spec (the two kinds kept apart) |
+| R14 | **Address entries and their canonical form.** An entry is an address (`10.0.0.5`, `2001:db8::1`) or a range in CIDR form (`10.0.0.0/24`, `2001:db8::/32`). The text is parsed as an address (Go `net/netip`) and stored in that parser's text form: IPv6 lower-case and compressed, IPv4 dotted decimal with no leading zeros. Refused, not coerced: a range with bits set below its length (`10.0.0.1/24`), a zone (`fe80::1%eth0`), and an IPv4-mapped IPv6 address or range (`::ffff:10.0.0.5`; write `10.0.0.5`). A range of full length (`/32`, `/128`) is stored as the address, so one set has one form. A candidate's address is parsed the same way, an IPv4-mapped one is read as its IPv4 address, and one with a zone is admitted by nothing. An address entry admits that address; a range admits every address inside it. Containment: an address or range is contained by an equal or wider range of the same family | this spec |
+| R15 | **A name whose last label is numeric is not a name.** All decimal digits, or `0x` followed by hex digits: refused as an entry, and a candidate host of that shape is admitted by nothing. `127.1`, `2130706433` and `0x7f000001` are not addresses to `net/netip`, so R14 would leave them to the name rules, but the C resolver (`inet_aton`) reads each as `127.0.0.1`. No DNS name ends in such a label (a top-level domain is never numeric) | this spec |
 | R12 | **No re-grant migration**, as C3. Before landing, the operator lists `runner_admin` holders (`harness-cli ls --json --finished all`, `scope_by_cap`); a holder whose `runner_admin` is not global loses records on unbound keys and is re-granted by hand | this spec (the step), operator (runs it) |
 
 ## Amendments to 2026-11-26
@@ -74,13 +79,15 @@ the author chose it while writing; those rows are the ones to check.
 - **C9** gains a third kind: `host_set`, applicable to `runner_admin` (R3).
 - **C14** stays for forwards: a forward's host is still unbounded, and
   `PortRange` still bounds the port only. Its reason — one host under several
-  spellings — does not apply to `host_set`, which admits names only (R4) in one
-  canonical form (R6).
+  spellings — is met in `host_set` by one canonical form for names (R6) and
+  one for addresses (R14), never compared with each other (R13), and by
+  refusing names an address parser would read as an address (R15).
 
 ## Anti-goals
 
-- A conditioned `runner_admin` that admits an IP literal, a name outside its
-  entries, or a candidate it never compared (a relayed record, a single dial).
+- A conditioned `runner_admin` that admits a name or an address outside its
+  entries, an address through a name entry or a name through an address
+  entry, or a candidate it never compared (a relayed record, a single dial).
 - A scoped `runner_admin` that reaches a record on an unbound key.
 
 ## Non-goals
@@ -177,7 +184,15 @@ operations, each the host test AND the port test:
 The candidate's host and port come from the same parse that accepts it:
 `transport:host:port-id`, or a URL's `WebSocketTarget.Host()` (its port, or
 80 / 443 for `ws` / `wss` when it has none). A host that parses as an IP
-address is refused under the condition (R4).
+address is compared against the address entries only (R13, R14); any other
+host against the name entries only, after R6 and R15.
+
+Address entries live in the same `Hosts []string` and the same `HostEntry`
+bytes, in R14's text form, so neither the wire nor the WAL changes. An entry
+is an address or range when it parses as one, else a name: no canonical name
+parses as an address (a name holds no `:` or `/`, and R15 refuses the numeric
+last label every IPv4 address ends in), so the reading is unambiguous. `Allows`, `Contains` and `Intersect` keep the
+shapes above, with an address entry admitting or containing as R14 says.
 
 Disk: `WALCondition` (`server/wal.go:43`) gains `Hosts []string \`json:"hosts,omitempty"\``;
 the spans use its existing `Spans` field.
@@ -202,6 +217,13 @@ this change (harness-cli, the TUI, the WebUI's wasm, on any host) cannot decode
 a listing once a task it can see holds a `hosts:` condition (`GrantCondition`'s
 unknown arm is an error): rebuild the clients on every host before granting one.
 
+R13–R15 change no byte layout. A server built before them refuses an address
+entry when it is granted (the old `CanonicalHost`), and reads one already
+stored as a body it cannot build, so kind 0, which reaches nothing (C7). A
+client built before them decodes the bytes but cannot build the condition, and
+shows it as unknown. Neither case widens a grant; rebuild the server and the
+clients before granting an address.
+
 ## Surfaces
 
 Walk `surface-parity-checklist` items 1–39 for:
@@ -222,7 +244,11 @@ Walk `surface-parity-checklist` items 1–39 for:
 - `authority`: `Allows` / `Contains` / `Intersect` for exact and suffix
   entries, including the apex (`.example.com` does not admit `example.com`),
   label boundaries (`.example.com` does not admit `badexample.com`), case and a
-  trailing dot (R6), a non-ASCII host, and an IP literal; with spans, a port
+  trailing dot (R6), a non-ASCII host; address entries and ranges (R14: the
+  canonical form, the refusals, an IPv4-mapped candidate, a zone, a range
+  containing a narrower one and not a wider or other-family one), a name entry
+  never admitting an address nor an address entry a name (R13), and numeric
+  last labels (R15); with spans, a port
   outside them, a URL with no port against spans that omit 80 / 443, and
   containment of a span-less child under a granter with spans (refused).
 - Server handlers, beside `server/runner_keys_scope_test.go`: each row of the
@@ -241,4 +267,6 @@ Walk `surface-parity-checklist` items 1–39 for:
   `subtree` with `runner_admin=hosts:localhost` rents a listening runner for its
   own task end to end through the candidate `ws:localhost:<port>-*` (the name
   resolves through `/etc/hosts`, so no resolver is set up), and is refused
-  `ws:127.0.0.1:<port>-*` (R4) and a record on the instance's own key (R1).
+  `ws:127.0.0.1:<port>-*` (a name entry admits no address, R13) and a record
+  on the instance's own key (R1). With `runner_admin=hosts:127.0.0.1` the same
+  rental succeeds through `ws:127.0.0.1:<port>-*` (R14).
