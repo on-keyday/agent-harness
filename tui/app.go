@@ -1752,6 +1752,10 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, a.refreshSnapshot()
 
+	case HostLogOlderMsg:
+		a.hostLogModal.SetOlder(msg)
+		return a, nil
+
 	case HostLogResultMsg:
 		if a.hostLogModal.IsOpen() {
 			a.hostLogModal.SetResult(msg)

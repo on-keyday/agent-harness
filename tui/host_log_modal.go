@@ -35,8 +35,30 @@ func DoHostLogRunner(c *cli.Client, runnerID string, opts cli.HostLogOpts) tea.C
 	}
 }
 
+// HostLogOlderMsg delivers the part of a log just before what the modal shows
+// (`o` in the modal; cli.HostLogBeforeWith).
+type HostLogOlderMsg struct {
+	RunnerID string // empty for server log
+	Asked    uint64 // the byte the modal's text started at when it asked
+	Snap     cli.HostLogSnapshot
+	Oldest   bool
+	Err      error
+}
+
+// DoHostLogOlder reads the part of the server's (runnerID "") or a runner's
+// log that ends at before.
+func DoHostLogOlder(c *cli.Client, runnerID string, before uint64) tea.Cmd {
+	return func() tea.Msg {
+		snap, oldest, err := cli.HostLogBeforeWith(context.Background(), c, runnerID, before)
+		return HostLogOlderMsg{RunnerID: runnerID, Asked: before, Snap: snap, Oldest: oldest, Err: err}
+	}
+}
+
 // HostLogModal is a scrollable modal displaying server or runner process logs
 // (pillar C, docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md).
+// `o` prepends the part of the log before what it shows (raw keeps the bytes,
+// so a line cut by a read joins its other half), until oldest: the log's
+// start, or what a 1 MiB ring still holds.
 type HostLogModal struct {
 	open     bool
 	width    int
@@ -45,6 +67,11 @@ type HostLogModal struct {
 	header   string
 	runnerID string
 	opts     cli.HostLogOpts
+	raw      []byte
+	start    uint64
+	oldest   bool
+	older    bool // an older read is in flight
+	olderErr string
 	lines    []string
 	errText  string
 	loading  bool
@@ -65,6 +92,7 @@ func (m *HostLogModal) OpenLoading(target, runnerID string, opts cli.HostLogOpts
 	m.runnerID = runnerID
 	m.opts = opts
 	m.header = "loading..."
+	m.raw, m.start, m.oldest, m.older, m.olderErr = nil, 0, false, false, ""
 	m.lines = nil
 	m.errText = ""
 	m.loading = true
@@ -89,18 +117,74 @@ func (m *HostLogModal) SetResult(msg HostLogResultMsg) {
 		return
 	}
 	m.errText = ""
-	m.header = cli.FormatHostLogHeader(msg.Target, msg.Snap)
-	raw := strings.ReplaceAll(string(msg.Snap.Data), "\r\n", "\n")
-	if raw == "" {
-		m.lines = []string{"(empty)"}
-	} else {
-		m.lines = strings.Split(strings.TrimRight(raw, "\n"), "\n")
+	snap := msg.Snap
+	if !msg.Opts.HasOffset {
+		// A tail starts at a line boundary, as each older read does.
+		snap = cli.AlignHostLogToLine(snap)
 	}
+	m.header = cli.FormatHostLogHeader(msg.Target, snap)
+	m.raw, m.start, m.oldest, m.older, m.olderErr = snap.Data, snap.StartOffset, snap.StartOffset == 0, false, ""
+	m.splitLines()
 	// Start at bottom on tail reads so newest lines are immediately visible.
 	if !msg.Opts.HasOffset {
 		m.ScrollBottom()
 	} else {
 		m.scroll = 0
+	}
+}
+
+func (m *HostLogModal) splitLines() {
+	raw := strings.ReplaceAll(string(m.raw), "\r\n", "\n")
+	if raw == "" {
+		m.lines = []string{"(empty)"}
+	} else {
+		m.lines = strings.Split(strings.TrimRight(raw, "\n"), "\n")
+	}
+}
+
+// CanReadOlder reports whether `o` has something to read.
+func (m *HostLogModal) CanReadOlder() bool {
+	return m.open && !m.loading && m.errText == "" && !m.oldest && !m.older
+}
+
+// StartOlder marks an older read in flight and returns the byte it ends at.
+func (m *HostLogModal) StartOlder() uint64 {
+	m.older, m.olderErr = true, ""
+	return m.start
+}
+
+// SetOlder prepends an older read, keeping the line at the top of the view in
+// place. An answer for a view that moved on (reloaded, another log) is dropped.
+func (m *HostLogModal) SetOlder(msg HostLogOlderMsg) {
+	if !m.open || msg.RunnerID != m.runnerID || msg.Asked != m.start || !m.older {
+		return
+	}
+	m.older = false
+	if msg.Err != nil {
+		m.olderErr = msg.Err.Error()
+		return
+	}
+	before := len(m.lines)
+	if len(m.raw) == 0 {
+		before = 0 // the "(empty)" placeholder
+	}
+	m.raw = append(append([]byte{}, msg.Snap.Data...), m.raw...)
+	m.start, m.oldest = msg.Snap.StartOffset, msg.Oldest
+	m.splitLines()
+	m.ScrollBy(len(m.lines) - before)
+}
+
+// olderNote says where the view starts and what `o` would do.
+func (m *HostLogModal) olderNote() string {
+	switch {
+	case m.older:
+		return "reading older..."
+	case !m.oldest:
+		return fmt.Sprintf("from byte %d; o reads 64 KiB older", m.start)
+	case m.start == 0:
+		return "the start of the log"
+	default:
+		return fmt.Sprintf("nothing older than byte %d is kept (a process without --log-file keeps its last 1 MiB)", m.start)
 	}
 }
 
@@ -172,11 +256,17 @@ func (m *HostLogModal) View() string {
 	if m.header != "" {
 		meta = MutedStyle.Render(m.header) + "\n"
 	}
+	if !m.loading && m.errText == "" {
+		meta += MutedStyle.Render(m.olderNote()) + "\n"
+		if m.olderErr != "" {
+			meta += ErrorStyle.Render(m.olderErr) + "\n"
+		}
+	}
 	pos := ""
 	if len(m.lines) > 0 {
 		pos = fmt.Sprintf("  [%d/%d]", m.scroll+1, len(m.lines))
 	}
-	footer := MutedStyle.Render("j/k scroll  g/G top/bottom  r refresh  s server log  Esc close" + pos)
+	footer := MutedStyle.Render("j/k scroll  g/G top/bottom  o older  r refresh  s server log  Esc close" + pos)
 	content := title + "\n" + meta + "\n" + body + "\n\n" + footer
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -209,6 +299,12 @@ func (a *App) inHostLogModal(msg tea.KeyMsg) tea.Cmd {
 	case "G":
 		a.hostLogModal.ScrollBottom()
 		return nil
+	case "o":
+		if a.client == nil || !a.hostLogModal.CanReadOlder() {
+			return nil
+		}
+		rid := a.hostLogModal.RunnerID()
+		return DoHostLogOlder(a.client, rid, a.hostLogModal.StartOlder())
 	case "r":
 		if a.client == nil {
 			return nil

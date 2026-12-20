@@ -26,6 +26,7 @@ import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
 import { maintChoices } from "./maint_model.js";
 import { buildBadge, buildGroupLines } from "./build_model.js";
+import { logView, withOlder, olderState } from "./host_log_model.js";
 
 const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" ? "warn" : s === "Offline" ? "muted" : "info");
 const snapRunners = (s) => (s.snap && s.snap.runners) || [];
@@ -47,16 +48,51 @@ async function runForceFlow(call) {
   }
 }
 
+// LogDialog: the tail of a process log, and ⇡ 前を読む at the top of it to
+// prepend the part before (host_log_model.js), keeping the line in view where
+// it was. ↻ 更新 reads the tail again and drops what was prepended.
 function LogDialog({ target, onClose }) {
-  const st = useLoad(() => (target.runner ? harness.runnerLog(target.runner.id) : harness.serverLog()), [target]);
+  const read = (opts) => (target.runner ? harness.runnerLog(target.runner.id, opts) : harness.serverLog(opts));
+  const st = useLoad(() => read({ lines: true }), [target]);
+  const [view, setView] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   const pre = useRef(null);
-  useEffect(() => { if (pre.current) pre.current.scrollTop = pre.current.scrollHeight; }, [st.data]);
+  const fromBottom = useRef(null);
+  useEffect(() => { setView(st.data ? logView(st.data) : null); setErr(""); }, [st.data]);
+  useEffect(() => {
+    const el = pre.current;
+    if (!el) return;
+    el.scrollTop = fromBottom.current == null ? el.scrollHeight : el.scrollHeight - fromBottom.current;
+    fromBottom.current = null;
+  }, [view]);
+  const older = async () => {
+    if (!view || view.oldest || busy) return;
+    const asked = view.start;
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await read({ before: asked });
+      if (pre.current) fromBottom.current = pre.current.scrollHeight - pre.current.scrollTop;
+      setView((v) => withOlder(v, asked, res));
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const o = olderState(view);
   const title = target.runner ? `Runner log (${String(target.runner.id || "").slice(0, 8)} ${target.runner.hostname || ""})` : "Server log";
   return html`<${Dialog} open size="lg" title=${title} onClose=${onClose}
       actions=${[html`<${Button} key="r" onClick=${st.reload}>↻ 更新<//>`, html`<${Button} key="c" onClick=${onClose}>閉じる<//>`]}>
     <${Loading} st=${st} />
-    ${st.data ? html`<p class="manage-note">${st.data.header || ""}</p>
-      <pre ref=${pre} class="manage-pre manage-log">${st.data.text || "(empty)"}</pre>` : null}
+    ${view ? html`<p class="manage-note">${view.header}</p>
+      <div class="manage-row-inline">
+        <${Button} size="sm" disabled=${!o.enabled || busy} onClick=${older}>${busy ? "読み込み中…" : o.label}<//>
+        <span class="manage-note">${o.note}</span>
+      </div>
+      ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
+      <pre ref=${pre} class="manage-pre manage-log">${view.text || "(empty)"}</pre>` : null}
   <//>`;
 }
 

@@ -4010,24 +4010,64 @@ func harnessRunnerUpdate(this js.Value, args []js.Value) any {
 	})
 }
 
-func parseHostLogOptsJS(v js.Value) cli.HostLogOpts {
-	var opts cli.HostLogOpts
+// hostLogReadJS is what a log view asks for: a tail or a byte range (opts, as
+// `server log --offset/--max-bytes`), or with before set, the part of the log
+// that ends where the view's text starts (cli.HostLogBeforeWith). lines asks a
+// tail to start at a line boundary, as a before read does, for a view that
+// prepends older reads to it; the command line's `server log` prints the tail
+// as the CLI does.
+type hostLogReadJS struct {
+	opts      cli.HostLogOpts
+	hasBefore bool
+	before    uint64
+	lines     bool
+}
+
+func parseHostLogOptsJS(v js.Value) hostLogReadJS {
+	var r hostLogReadJS
 	if v.IsUndefined() || v.IsNull() || v.Type() != js.TypeObject {
-		return opts
+		return r
 	}
 	if off := v.Get("offset"); !off.IsUndefined() && !off.IsNull() {
-		opts.HasOffset = true
-		opts.Offset = uint64(off.Int())
+		r.opts.HasOffset = true
+		r.opts.Offset = uint64(off.Float())
 	}
 	if mb := v.Get("maxBytes"); !mb.IsUndefined() && !mb.IsNull() {
 		if n := mb.Int(); n > 0 {
-			opts.MaxBytes = uint32(n)
+			r.opts.MaxBytes = uint32(n)
 		}
 	}
-	return opts
+	if b := v.Get("before"); !b.IsUndefined() && !b.IsNull() {
+		r.hasBefore = true
+		r.before = uint64(b.Float())
+	}
+	r.lines = v.Get("lines").Truthy()
+	return r
 }
 
-func hostLogPromise(target string, fn func(*cli.Client) (cli.HostLogSnapshot, error)) any {
+// readHostLogJS answers one read for the server (runnerPrefix "") or a runner.
+// oldest says nothing before the answer's text can be read.
+func readHostLogJS(c *cli.Client, runnerPrefix string, r hostLogReadJS) (cli.HostLogSnapshot, bool, error) {
+	if r.hasBefore {
+		return cli.HostLogBeforeWith(rootCtx, c, runnerPrefix, r.before)
+	}
+	var snap cli.HostLogSnapshot
+	var err error
+	if runnerPrefix == "" {
+		snap, err = cli.HostLogServerWith(rootCtx, c, r.opts)
+	} else {
+		snap, err = cli.HostLogRunnerWith(rootCtx, c, runnerPrefix, r.opts)
+	}
+	if err != nil {
+		return snap, false, err
+	}
+	if !r.opts.HasOffset && r.lines {
+		snap = cli.AlignHostLogToLine(snap)
+	}
+	return snap, snap.StartOffset == 0, nil
+}
+
+func hostLogPromise(target, runnerPrefix string, r hostLogReadJS) any {
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
 		resolve := promiseArgs[0]
 		reject := promiseArgs[1]
@@ -4037,7 +4077,7 @@ func hostLogPromise(target string, fn func(*cli.Client) (cli.HostLogSnapshot, er
 				rejectErr(reject, err)
 				return
 			}
-			snap, err := fn(c)
+			snap, oldest, err := readHostLogJS(c, runnerPrefix, r)
 			if err != nil {
 				rejectErr(reject, err)
 				return
@@ -4048,6 +4088,7 @@ func hostLogPromise(target string, fn func(*cli.Client) (cli.HostLogSnapshot, er
 			obj.Set("source", cli.EnumWireName(snap.Source.String()))
 			obj.Set("totalSize", float64(snap.TotalSize))
 			obj.Set("startOffset", float64(snap.StartOffset))
+			obj.Set("oldest", oldest)
 			obj.Set("text", string(snap.Data))
 			resolve.Invoke(obj)
 		}()
@@ -4056,27 +4097,25 @@ func hostLogPromise(target string, fn func(*cli.Client) (cli.HostLogSnapshot, er
 	return js.Global().Get("Promise").New(executor)
 }
 
-// harness.serverLog(opts?) -> Promise<{ok, header, source, totalSize, startOffset, text}>
+// harness.serverLog(opts?) -> Promise<{ok, header, source, totalSize, startOffset, oldest, text}>
+// opts: {offset, maxBytes} for a range, {before} for the part ending at before,
+// {lines: true} for a tail that starts at a line boundary.
 func harnessServerLog(this js.Value, args []js.Value) any {
-	var opts cli.HostLogOpts
+	var r hostLogReadJS
 	if len(args) > 0 {
-		opts = parseHostLogOptsJS(args[0])
+		r = parseHostLogOptsJS(args[0])
 	}
-	return hostLogPromise("server", func(c *cli.Client) (cli.HostLogSnapshot, error) {
-		return cli.HostLogServerWith(rootCtx, c, opts)
-	})
+	return hostLogPromise("server", "", r)
 }
 
-// harness.runnerLog(runnerIDPrefix, opts?) -> Promise<{ok, header, source, totalSize, startOffset, text}>
+// harness.runnerLog(runnerIDPrefix, opts?) -> Promise<{ok, header, source, totalSize, startOffset, oldest, text}>
 func harnessRunnerLog(this js.Value, args []js.Value) any {
 	prefix := jsArgString(args, 0)
-	var opts cli.HostLogOpts
+	var r hostLogReadJS
 	if len(args) > 1 {
-		opts = parseHostLogOptsJS(args[1])
+		r = parseHostLogOptsJS(args[1])
 	}
-	return hostLogPromise("runner "+prefix, func(c *cli.Client) (cli.HostLogSnapshot, error) {
-		return cli.HostLogRunnerWith(rootCtx, c, prefix, opts)
-	})
+	return hostLogPromise("runner "+prefix, prefix, r)
 }
 
 // harnessWatch starts a watch goroutine. Events are pushed via

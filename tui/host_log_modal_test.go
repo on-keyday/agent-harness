@@ -85,3 +85,54 @@ func TestHostLogModalScrollAndKeys(t *testing.T) {
 		t.Fatal("Esc should close hostLogModal")
 	}
 }
+
+// `o` prepends the part of the log before the view: the tail starts at a line
+// boundary, the older bytes join the cut line, the line in view stays in view,
+// and an answer for a view that moved on is dropped.
+func TestHostLogModalReadsOlder(t *testing.T) {
+	m := NewHostLogModal()
+	m.SetSize(80, 18) // bodyHeight = 8
+	m.OpenLoading("runner aabbccdd", "aabbccdd", cli.HostLogOpts{})
+	var tail strings.Builder
+	tail.WriteString("ut-line\n") // the cut end of a line: dropped from the tail
+	for i := 0; i < 12; i++ {
+		tail.WriteString("new " + string(rune('a'+i)) + "\n")
+	}
+	m.SetResult(HostLogResultMsg{Target: "runner aabbccdd", RunnerID: "aabbccdd", Snap: cli.HostLogSnapshot{
+		Source: protocol.HostLogSource_File, TotalSize: 5000, StartOffset: 4000, Data: []byte(tail.String()),
+	}})
+	if m.start != 4008 || m.lines[0] != "new a" {
+		t.Fatalf("tail: start=%d first=%q", m.start, m.lines[0])
+	}
+	if !m.CanReadOlder() || !strings.Contains(m.View(), "o reads 64 KiB older") {
+		t.Fatalf("tail view should offer older: %q", m.View())
+	}
+	m.ScrollTop()
+	before := m.StartOlder()
+	if before != 4008 || m.CanReadOlder() {
+		t.Fatalf("StartOlder = %d, in flight %v", before, m.older)
+	}
+	// An answer for another view (another runner, an earlier start) is dropped.
+	m.SetOlder(HostLogOlderMsg{RunnerID: "other", Asked: before, Snap: cli.HostLogSnapshot{StartOffset: 3000, Data: []byte("x\n")}})
+	m.SetOlder(HostLogOlderMsg{RunnerID: "aabbccdd", Asked: 1, Snap: cli.HostLogSnapshot{StartOffset: 3000, Data: []byte("x\n")}})
+	if m.start != 4008 {
+		t.Fatalf("a stale answer moved the view to %d", m.start)
+	}
+	m.SetOlder(HostLogOlderMsg{RunnerID: "aabbccdd", Asked: before, Oldest: true, Snap: cli.HostLogSnapshot{
+		StartOffset: 0, Data: []byte("old 1\nold 2\n"),
+	}})
+	if m.start != 0 || m.lines[0] != "old 1" || m.lines[2] != "new a" {
+		t.Fatalf("after older: start=%d lines=%q", m.start, m.lines[:3])
+	}
+	if m.scroll != 2 {
+		t.Fatalf("the line in view should stay: scroll=%d, want 2", m.scroll)
+	}
+	if m.CanReadOlder() || !strings.Contains(m.View(), "the start of the log") {
+		t.Fatalf("at byte 0 nothing older: %q", m.View())
+	}
+	// `o` without a client does nothing.
+	a := &App{hostLogModal: m}
+	if cmd := a.inHostLogModal(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")}); cmd != nil {
+		t.Fatal("o with no client should not read")
+	}
+}
