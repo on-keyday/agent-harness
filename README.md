@@ -217,8 +217,10 @@ cmd/
                       starts it per request (runner/transcriptproto) and runs
                       the one beside itself unless --transcript-helper names one
 scripts/              {runner,server,restart}.{py,sh} daemon lifecycle helpers (sh
-                      is a thin shim over py); daemon.py + bootstrap.py provide
-                      the cross-platform up/down/respawn primitives via psutil.
+                      is a thin shim over py); daemon.py provides the
+                      cross-platform up/down/respawn primitives, on procutil.py
+                      (process inspection, standard library only, so the
+                      scripts need nothing installed beyond python3).
                       runner-autostart.py wraps register/unregister of systemd
                       user units (Linux) / Task Scheduler tasks (Windows) for
                       boot/login persistence (`server.py register` does the

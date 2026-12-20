@@ -58,8 +58,7 @@ Classify by the landed paths; the hint `land.py` prints counts commits and says
 
 ## What `--text` adds here
 
-- Use the dummy harness (`scripts/dummy-harness.sh`) for the live check; its
-  `scripts/.venv` bootstrap is allowed to run, say that it did.
+- Use the dummy harness (`scripts/dummy-harness.sh`) for the live check.
 - The operator uses the TUI daily and the CLI rarely. "The CLI has it" is not
   coverage: a feature needs a TUI and a WebUI surface, or a reason in the diff
   that is functional impossibility (`surface-parity-checklist`, items 1–39).

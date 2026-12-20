@@ -15,7 +15,7 @@ scripts/runner.sh up --server-cid 'ws:HOSTNAME:8539-*' --roots /abs/repo --max-t
 scripts/server.sh down
 scripts/runner.sh down
 
-# Restart in place — reuses the running daemon's flags / CWD (read via psutil).
+# Restart in place — reuses the running daemon's flags / CWD (read via scripts/procutil.py).
 # <slot> is the pid-file name: the binary name, or <binary>-<tag> when tagged.
 scripts/restart.sh agent-runner
 
@@ -75,8 +75,8 @@ VCS stamping, is compared with nothing. `ls` prints `rev=` on every row and on
 the server line, side by side.
 
 Implementation notes: the `.sh` entry points are thin shims over the
-canonical cross-platform Python (`scripts/{runner,server,restart}.py`);
-`bootstrap.py` provisions `scripts/.venv` (psutil) on first call. pid /
+canonical cross-platform Python (`scripts/{runner,server,restart}.py`),
+which needs only the standard library: no venv, nothing to install. pid /
 log state lives in `bin/.run/<slot>.{pid,log}` and is shared between the
 bash and python entry points, so a daemon started via one can be stopped
 via the other.

@@ -7,8 +7,10 @@ python3 scripts/verify_authz
 ```
 
 Requires Git, Go, make, Python, a POSIX bash, an SSH client, and permission to
-listen on loopback. This is currently a Linux verification suite. The existing
-repository Python bootstrap prepares `scripts/.venv` when necessary.
+listen on loopback. This is currently a Linux verification suite. The baseline's
+scripts still import psutil: the run creates a venv for them inside the
+extracted baseline (its own `scripts/bootstrap.py`), which needs pip and network
+access; the current checkout's scripts need neither.
 
 The runner builds the current checkout and baseline `79886136`, main just
 before authz gate P4 (extracted to a temporary directory). Through P3 the

@@ -103,7 +103,7 @@ What it does not do: install dependencies. `GOMODCACHE` is read-only, so
 `go get`/`go mod download` fail with `EROFS`. Adding a writable module cache is
 a config change (a dedicated cache directory, not the host's real one), not a
 code change. `make` is in the image itself (the host's is dynamic and cannot
-run against the image's glibc), and so is `python3-psutil`.
+run against the image's glibc).
 
 The shipped `rust` entry bridges the host's **rustup** default toolchain: its
 sysroot (`cargo`, `rustc`, and every target installed into it, e.g.
@@ -135,7 +135,9 @@ fail. `test_restart`, `test_dummy_harness` and `test_local_harness` reach
 That venv was created by the host's python, so in the container its
 `bin/python3` resolves to the image's 3.11 and finds none of the host
 version's packages. The `scripts/sandbox` suite needs `tarfile`'s `filter=`,
-which the image's Python 3.11.2 lacks.
+which the image's Python 3.11.2 lacks. Since 2026-12-21 the scripts use the
+standard library only and have no venv, which removes the first kind's cause;
+`make test` has not been measured in the sandbox since.
 
 Refusals exit 2 before the container starts: an unknown name, a missing or
 malformed config, a mount that does not exist (and is not `create`), a mount

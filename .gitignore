@@ -24,6 +24,8 @@ bin/
 /harness-transcript
 /harness-webui-wasm
 /sandbox-connect-proxy
+# The venv the scripts used before they needed only the standard library: a
+# checkout made before that still holds one.
 scripts/.venv/
 # Unanchored, so it matches at any depth. This was `scripts/__pycache__/`,
 # which is that one directory only — the moment scripts/netem-lab/ gained
