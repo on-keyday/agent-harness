@@ -617,7 +617,7 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
     }, indent=2), encoding="utf-8")
 
     me = Path(__file__).name
-    print(f"dummy-harness: up  name={name}  agent={agent}  port={port}  tls={tls}  repo={repo}")
+    print(f"dummy-harness: up  name={name}  agent={agent}  port={port}  tls={tls}  repo={registered_repo(repo)}")
     print(f"dummy-harness: eval \"$(scripts/{me} env)\" to drive it; 'scripts/{me} down' to stop")
     if url := webui_url(port, tls, psk):
         print(f"dummy-harness: webui {url}")
