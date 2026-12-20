@@ -357,9 +357,7 @@ const CLASSIC_UNCALLED = {
   findTaskFresh: { replaced: "session/notify.js:FeedEntry" }, // refreshes, then looks up, on every open
   taskIdDialogModel: { replaced: "tasks/list.js:Toolbar" }, // the id dialog became the search box (T-006)
   capsRequestButtonLabel: { replaced: "kernel/caps_requests.js:capsRequestSummary" }, // a nav badge, not a button
-  // The picker offers every connection: no role filter (peerTargetFor in
-  // tui/conns.go) and no kept target a command line named before the poll.
-  renderTrsfTargets: { replaced: "data/conns.js:ConnsView" },
+  renderTrsfTargets: { replaced: "data/conns.js:ConnsView" }, // the picker draws trsfTargetRows' rows
   taskEventBanner: { todo: "T-084" },
   cmdResultToastText: { todo: "T-085" },
   capsRequestRefresher: { dead: "the snapshot re-read on every watch event reloads caps requests (kernel/snapshot.js)" },

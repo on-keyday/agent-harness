@@ -22,7 +22,7 @@ export const CLASSIC_FILES = {
   "admin_models.js": ["actionFormModel", "actionFormToObject", "actionFormRenameParam", "actionFormRemoveParam", "actionFormErrors", "actionFormSetElementIx", "actionFormSetElement", "actionRunModel", "actionRunValueSpecs", "conditionChecklistModel", "conditionFromChecklist", "forceStep", "enrollFormErrors", "dialFormErrors", "relayChoices", "formatUtcMinute", "runnerKeyRowModel", "runnerDialRowModel"],
   "cmdline.js": ["runVerbCommand", "tokenize", "argsLine", "agentLabel", "interactiveClosedNotice", "cmdResultToastText"],
   "files.js": ["previewShimSource", "previewFetchTargetAllowed", "isLikelyBinary", "hexDump", "cropBottomRow", "cropScrollTop", "cropDefault", "repoTail", "repoLabelIn", "triggerDownload", "pushBytesWithPrompts"],
-  "graph.js": ["renderTaskTreeGraph", "renderConnTopology", "renderConnList", "renderTrsfTable", "renderTrsfTargets", "groupConnsByIP"],
+  "graph.js": ["renderTaskTreeGraph", "renderConnTopology", "renderConnList", "renderTrsfTable", "renderTrsfTargets", "trsfTargetRows", "groupConnsByIP"],
 };
 
 const missing = [];
@@ -189,6 +189,7 @@ export const renderConnTopology = need("renderConnTopology");
 export const renderConnList = need("renderConnList");
 export const renderTrsfTable = need("renderTrsfTable");
 export const renderTrsfTargets = need("renderTrsfTargets");
+export const trsfTargetRows = need("trsfTargetRows");
 export const groupConnsByIP = need("groupConnsByIP");
 
 if (missing.length) {

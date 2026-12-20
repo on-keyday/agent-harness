@@ -57,8 +57,26 @@ export function register() {
     openPreviewOverlay(spec || {});
   });
 
+  // `conns` from the command line. With --trsf, --runner / --client aim the
+  // reading and --watch paces it before the panel opens, as the classic page's
+  // connsView did; dropping them opened the panel on the server, at 1s.
   provide("data", "connsView", async (opts = {}) => {
-    connsFocus.set({ section: "conns", trsf: opts && opts.trsf ? opts.trsf : null, seq: Date.now() });
+    let watchMs = 0;
+    if (opts.trsf && opts.watch) {
+      // Parsed in Go, by the time.ParseDuration the CLI uses.
+      const p = harness.parseDurationMs(opts.watch);
+      if (p.error) throw new Error(`conns --watch ${opts.watch}: ${p.error}`);
+      watchMs = p.ms;
+    }
+    connsFocus.set({
+      section: "conns",
+      trsf: opts.trsf ? opts.trsf : null,
+      runner: opts.trsf ? opts.runner || "" : "",
+      client: opts.trsf ? opts.client || "" : "",
+      watchMs,
+      watchLabel: watchMs ? opts.watch : "",
+      seq: Date.now(),
+    });
     await invoke("navigate", "conns");
   });
 

@@ -15,7 +15,7 @@ import { useStore, useSlice } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
 import { claimKeyed } from "../kernel/hooks.js";
 import {
-  renderConnTopology, renderConnList, renderTrsfTable,
+  renderConnTopology, renderConnList, renderTrsfTable, trsfTargetRows,
 } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { connsFocus, tapState } from "./slices.js";
@@ -65,8 +65,14 @@ export function ConnsView() {
   const [rawActive, setRawActive] = useState("");
   const rawUnhooks = useRef(new Map());
 
+  // A `conns --trsf` names the target (none = the server) and maybe the pace;
+  // both are set before the panel opens, so its first reading is already
+  // aimed. The effect below restarts the poll when either changes.
   useEffect(() => {
-    if (focus.trsf) setTrsfOpen(true);
+    if (!focus.trsf) return;
+    setTrsfTarget(focus.runner ? `runner:${focus.runner}` : focus.client ? `client:${focus.client}` : "");
+    if (focus.watchMs) setTrsfEvery(focus.watchMs);
+    setTrsfOpen(true);
   }, [focus.seq]);
 
   // Classic graph.js renders into empty ref containers (architecture spec §4.7).
@@ -165,10 +171,16 @@ export function ConnsView() {
   };
 
   const activePane = rawPanes.find((p) => p.key === rawActive) || null;
-  const trsfOptions = conns.map((c) => ({
-    value: c.role === "runner" ? `runner:${c.runner_id || c.cid}` : `client:${c.cid}`,
-    label: `${c.role || "peer"} ${String(c.cid || "").slice(0, 20)}`,
+  // Only the peers that can answer for their own transport (runners and the
+  // cli / tui / webui / agent clients, as peerTargetFor in tui/conns.go), and
+  // a target the command line named that this snapshot does not carry yet --
+  // dropping it would move the reading back to the server unasked.
+  const [trsfKind, trsfCid] = trsfTarget ? [trsfTarget.slice(0, trsfTarget.indexOf(":")), trsfTarget.slice(trsfTarget.indexOf(":") + 1)] : ["", ""];
+  const trsfOptions = trsfTargetRows(conns, trsfCid, trsfKind).map((r) => ({
+    value: `${r.kind}:${r.cid}`,
+    label: `${r.cid} (${r.kind})`,
   }));
+  const trsfPresets = [1000, 2000, 5000];
 
   return html`<div class="data-view">
     <details class="data-section" open>
@@ -192,6 +204,7 @@ export function ConnsView() {
           <option value="1000">1s</option>
           <option value="2000">2s</option>
           <option value="5000">5s</option>
+          ${trsfPresets.includes(trsfEvery) ? null : html`<option value=${String(trsfEvery)}>${focus.watchMs === trsfEvery && focus.watchLabel ? focus.watchLabel : `${trsfEvery}ms`}</option>`}
         </select>
       </div>
       ${trsfErr ? html`<p class="data-error">${trsfErr}</p>` : null}

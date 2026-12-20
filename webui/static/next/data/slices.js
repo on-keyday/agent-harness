@@ -6,5 +6,5 @@ export const gitTarget = defineSlice("data", "gitTarget", { taskId: "", sub: "",
 export const previewReq = defineSlice("data", "previewReq", null);
 export const editorReq = defineSlice("data", "editorReq", null);
 export const fileSavedSeq = defineSlice("data", "fileSavedSeq", 0);
-export const connsFocus = defineSlice("data", "connsFocus", { section: "", trsf: null, seq: 0 });
+export const connsFocus = defineSlice("data", "connsFocus", { section: "", trsf: null, runner: "", client: "", watchMs: 0, watchLabel: "", seq: 0 });
 export const tapState = defineSlice("data", "tapState", { forwards: {}, execs: {} });

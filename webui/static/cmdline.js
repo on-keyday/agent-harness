@@ -323,7 +323,9 @@ async function runVerbCommandDispatch(tokens, ctx) {
       // fetched here: the tab is already fed by the snapshot poll, and the
       // panel starts its own read when it expands.
       const b = parseOrHelp(ctx, tokens, {});
-      ctx.connsView({
+      // Awaited: the new page's connsView is an async intent, and a bad
+      // --watch it refuses must reach this output, not an unhandled rejection.
+      await ctx.connsView({
         trsf: !!b.flags.trsf,
         runner: b.flags.runner || "",
         // --client was parsed and dropped here, so `conns --trsf --client`
