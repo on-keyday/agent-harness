@@ -16,7 +16,8 @@ import (
 // server refuses overlapping masks), a base and exclude-self, the task ids,
 // and its grant condition where one kind applies to every bit of the row
 // (exec_run alone: a checklist of actions by name; forward bits: a typed port
-// list). The WebUI's buildOverrideRows has the same controls.
+// list; runner_admin alone: a typed hosts list). The WebUI's buildOverrideRows
+// has the same controls.
 //
 // What the picker must keep: an override the operator did not touch goes
 // back exactly as it came, with its condition body — overrides travel with
@@ -37,6 +38,7 @@ type pickerOverride struct {
 	selected    map[string]bool
 	actions     []string // exec_run: the checked action ids, in order
 	ports       string   // forward bits: the list after "ports:"
+	hosts       string   // runner_admin: the text after "hosts:" (names, then an optional ";ports:…")
 	// unknown: marked conditioned with no body in hand. It reaches nothing
 	// (C7), so it is not editable here — an edit would drop the marker and
 	// widen it; x removes it, --grant-condition sets one.
@@ -46,11 +48,14 @@ type pickerOverride struct {
 const forwardBits = protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote
 
 // condKind is the condition kind that applies to every bit of caps: "actions"
-// for exactly exec_run, "ports" for forward bits only, "" otherwise.
+// for exactly exec_run, "ports" for forward bits only, "hosts" for exactly
+// runner_admin, "" otherwise.
 func condKind(caps protocol.Capability) string {
 	switch {
 	case caps == protocol.Capability_ExecRun:
 		return "actions"
+	case caps == protocol.Capability_RunnerAdmin:
+		return "hosts"
 	case caps != 0 && caps&^forwardBits == 0:
 		return "ports"
 	}
@@ -76,6 +81,11 @@ func newPickerOverride(o protocol.ScopeOverride, conds []protocol.GrantCondition
 		if c.PortRange() != nil {
 			if w, err := authority.ConditionFromWire(c); err == nil {
 				p.ports = strings.TrimPrefix(w.Label(), "ports:")
+			}
+		}
+		if c.HostSet() != nil {
+			if w, err := authority.ConditionFromWire(c); err == nil {
+				p.hosts = strings.TrimPrefix(w.Label(), "hosts:")
 			}
 		}
 	}
@@ -121,6 +131,15 @@ func (p *pickerOverride) condition() (*protocol.GrantCondition, error) {
 			return nil, nil
 		}
 		g, err := verb.ParseGrantCondition(cli.CapsLabel(p.caps) + "=ports:" + p.ports)
+		if err != nil {
+			return nil, err
+		}
+		return &g, nil
+	case "hosts":
+		if strings.TrimSpace(p.hosts) == "" {
+			return nil, nil
+		}
+		g, err := verb.ParseGrantCondition(cli.CapsLabel(p.caps) + "=hosts:" + p.hosts)
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +218,7 @@ func (m *AuthorityPickerModel) Problem() string {
 
 func isOverrideRow(k pickerRowKind) bool {
 	switch k {
-	case rowOvHead, rowOvCap, rowOvBase, rowOvExcludeSelf, rowOvTask, rowOvAction, rowOvPorts:
+	case rowOvHead, rowOvCap, rowOvBase, rowOvExcludeSelf, rowOvTask, rowOvAction, rowOvPorts, rowOvHosts:
 		return true
 	}
 	return false
@@ -264,6 +283,8 @@ func (m *AuthorityPickerModel) appendOverrides() {
 			}
 		case "ports":
 			m.rows = append(m.rows, pickerRow{kind: rowOvPorts, ov: i})
+		case "hosts":
+			m.rows = append(m.rows, pickerRow{kind: rowOvHosts, ov: i})
 		}
 	}
 	// A hint, not a toggle: adding grows the list, and space on every row in
@@ -318,7 +339,7 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 		before := condKind(o.caps)
 		o.caps ^= r.bit
 		if condKind(o.caps) != before {
-			o.actions, o.ports = nil, ""
+			o.actions, o.ports, o.hosts = nil, "", ""
 		}
 	case rowOvBase:
 		switch o.base {
@@ -358,6 +379,9 @@ func (m *AuthorityPickerModel) typeOnPorts(ch rune, back bool) bool {
 		return false
 	}
 	r := m.rows[m.cursor]
+	if r.kind == rowOvHosts && back {
+		return m.typeOnHosts(0, true)
+	}
 	if r.kind != rowOvPorts || r.ov < 0 || r.ov >= len(m.ovs) {
 		return false
 	}
@@ -369,6 +393,38 @@ func (m *AuthorityPickerModel) typeOnPorts(ch rune, back bool) bool {
 		}
 	case (ch >= '0' && ch <= '9') || ch == '-' || ch == ',':
 		o.ports += string(ch)
+	default:
+		return true
+	}
+	o.dirty = true
+	return true
+}
+
+// TypeText types ch into the hosts list when the cursor is on a hosts row,
+// reporting whether it took it. There every printable rune is text — a host
+// name has letters, which elsewhere in the picker are keys (j, k, x, o) — so
+// the caller offers runes here first; off that row nothing is taken.
+func (m *AuthorityPickerModel) TypeText(ch rune) bool { return m.typeOnHosts(ch, false) }
+
+// typeOnHosts edits the hosts list: name characters and the separators of
+// "NAME,.DOMAIN;ports:P-Q". Any other rune is swallowed, not a key.
+func (m *AuthorityPickerModel) typeOnHosts(ch rune, back bool) bool {
+	if len(m.rows) == 0 {
+		return false
+	}
+	r := m.rows[m.cursor]
+	if r.kind != rowOvHosts || r.ov < 0 || r.ov >= len(m.ovs) {
+		return false
+	}
+	o := &m.ovs[r.ov]
+	switch {
+	case back:
+		if o.hosts != "" {
+			o.hosts = o.hosts[:len(o.hosts)-1]
+		}
+	case ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9',
+		ch == '.', ch == '-', ch == ',', ch == ';', ch == ':':
+		o.hosts += string(ch)
 	default:
 		return true
 	}
@@ -422,6 +478,8 @@ func (m *AuthorityPickerModel) overrideLine(r pickerRow) string {
 		return "  " + box(on) + "action " + r.label
 	case rowOvPorts:
 		return "      ports: " + o.ports + "▏ (type digits , -)"
+	case rowOvHosts:
+		return "      hosts: " + o.hosts + "▏ (name, .domain, ;ports:P-Q — never an IP; ↑↓ to leave)"
 	}
 	return "    " + r.label
 }

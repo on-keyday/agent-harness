@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -203,5 +204,55 @@ func TestSessionDefaultsEditOverrides(t *testing.T) {
 	if len(au.Overrides) != 1 || au.Overrides[0].Caps != protocol.Capability_ExecRun || !au.Overrides[0].Conditioned() ||
 		len(au.GrantConditions) != 1 || au.GrantConditions[0].ActionSet() == nil {
 		t.Fatalf("session authority: overrides=%+v conds=%+v", au.Overrides, au.GrantConditions)
+	}
+}
+
+// A runner_admin override takes a hosts: condition typed on its own row
+// (runner_admin by scope spec, R3-R7); its letters are text there, not keys.
+func TestPickerHostsConditionRoundTrip(t *testing.T) {
+	admin := protocol.ScopeOverride{Caps: protocol.Capability_RunnerAdmin, Base: protocol.ScopeBase_Global}
+	admin.SetConditioned(true)
+	g, err := verb.ParseGrantCondition("runner_admin=hosts:.example.com;ports:8540-8541")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPickerOverride(admin, []protocol.GrantCondition{g})
+	if p.hosts != ".example.com;ports:8540-8541" {
+		t.Fatalf("loaded hosts field = %q", p.hosts)
+	}
+	p.dirty = true
+	if c, err := p.condition(); err != nil || c == nil || c.HostSet() == nil || len(c.HostSet().Spans) != 1 {
+		t.Fatalf("condition() = %+v, %v", c, err)
+	}
+	p.hosts = ""
+	if c, err := p.condition(); err != nil || c != nil {
+		t.Fatalf("an empty field must be unconditioned: %+v, %v", c, err)
+	}
+	p.hosts = "10.0.0.1"
+	if _, err := p.condition(); err == nil {
+		t.Fatal("an IP in the hosts field must be refused")
+	}
+
+	var m AuthorityPickerModel
+	m.OpenSession(Authority{Caps: protocol.Capability_All, Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}}, nil)
+	m.AddOverride()
+	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerAdmin })
+	m.Toggle()
+	rowOf(t, &m, rowOvHosts, 0, nil)
+	for _, r := range "vm1.Example.com;ports:8540" {
+		if !m.TypeText(r) {
+			t.Fatalf("the hosts row refused %q", r)
+		}
+	}
+	if p := m.Problem(); p != "" {
+		t.Fatalf("a valid hosts list: %s", p)
+	}
+	conds := m.GrantConditions()
+	if len(conds) != 1 || conds[0].HostSet() == nil || string(conds[0].HostSet().Entries[0].Bytes) != "vm1.example.com" {
+		t.Fatalf("hosts condition: %+v", conds)
+	}
+	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerAdmin })
+	if m.TypeText('j') {
+		t.Fatal("off the hosts row a letter must stay a key")
 	}
 }
