@@ -31,12 +31,13 @@
    "area": "tasks",
    "what": "H19: task event の banner",
    "verdict": "keep",
-   "status": "todo",
-   "at": null,
+   "status": "done",
+   "at": "webui/static/next/kernel/runtime.js:taskEventEcho",
    "decided": null,
    "dup_groups": [
     "task event 受信と即時更新"
-   ]
+   ],
+   "evidence": "tasks/command_model_test.mjs (K7 event blocks); checked on a dummy harness (2026-12-20)"
   },
   {
    "src": "T-085",

@@ -65,11 +65,20 @@ export function pushHistory(history, line, max = 50) {
 
 // blocksOf (K7): the command output (kernel/command.js: every run echoes
 // "> <line>" first, an error "error: …") as one block per run. Lines before
-// the first "> " (button results, task events) form a block without a line.
-export function blocksOf(lines) {
+// the first "> " (button results) form a block without a line. A task-event
+// line (EVENT_MARK, kernel/command.js echoEvent) goes to a block of events
+// instead -- consecutive ones share it -- and does not end the run it landed
+// in: that run's later output still joins the run's block.
+export function blocksOf(lines, eventMark) {
   const blocks = [];
   let cur = null;
   for (const l of lines || []) {
+    if (eventMark && l.startsWith(eventMark)) {
+      const last = blocks[blocks.length - 1];
+      if (last && last.event) last.out.push(l.slice(eventMark.length));
+      else blocks.push({ line: "", out: [l.slice(eventMark.length)], error: false, event: true });
+      continue;
+    }
     if (l.startsWith("> ")) {
       cur = { line: l.slice(2), out: [], error: false };
       blocks.push(cur);

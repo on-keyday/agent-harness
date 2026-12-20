@@ -358,7 +358,6 @@ const CLASSIC_UNCALLED = {
   taskIdDialogModel: { replaced: "tasks/list.js:Toolbar" }, // the id dialog became the search box (T-006)
   capsRequestButtonLabel: { replaced: "kernel/caps_requests.js:capsRequestSummary" }, // a nav badge, not a button
   renderTrsfTargets: { replaced: "data/conns.js:ConnsView" }, // the picker draws trsfTargetRows' rows
-  taskEventBanner: { todo: "T-084" },
   cmdResultToastText: { todo: "T-085" },
   capsRequestRefresher: { dead: "the snapshot re-read on every watch event reloads caps requests (kernel/snapshot.js)" },
   issueResumeRowLabel: { dead: "the decide form's resume pick is kit/task_pick.js since 601c4c94" },

@@ -10,7 +10,7 @@ import { Button } from "../kit/button.js";
 import { writeText } from "../kit/clipboard.js";
 import { pushNotice } from "../kit/notice.js";
 import { useSlice } from "../kernel/use_store.js";
-import { runCommand, commandOutput, echo } from "../kernel/command.js";
+import { runCommand, commandOutput, echo, EVENT_MARK } from "../kernel/command.js";
 import { parsePaste, pushHistory, blocksOf, FOLD_LINES } from "./command_model.js";
 
 // The history lives for the page's lifetime only (K5): a pasted line may carry
@@ -27,8 +27,8 @@ function Block({ b, last }) {
   };
   return html`<section class=${`tasks-cmd-block${b.error ? " tasks-cmd-block-error" : ""}`} data-last=${last ? "1" : undefined}>
     <div class="tasks-cmd-block-head">
-      <span class="tasks-cmd-line">${b.line ? `> ${b.line}` : "(結果)"}</span>
-      <span class=${b.error ? "tasks-err" : "tasks-dim"}>${b.error ? "✗" : "✓"}</span>
+      <span class="tasks-cmd-line">${b.line ? `> ${b.line}` : b.event ? "(task event)" : "(結果)"}</span>
+      ${b.event ? null : html`<span class=${b.error ? "tasks-err" : "tasks-dim"}>${b.error ? "✗" : "✓"}</span>`}
       <${Button} variant="ghost" size="sm" title="この結果をコピー" onClick=${copy}>⧉<//>
     </div>
     ${shown.length ? html`<pre class="tasks-cmd-out">${shown.join("\n")}</pre>` : null}
@@ -41,7 +41,7 @@ export function CommandView() {
   const [text, setText] = useState("");
   const [, bump] = useState(0);
   const end = useRef(null);
-  const blocks = blocksOf(lines);
+  const blocks = blocksOf(lines, EVENT_MARK);
   const commands = parsePaste(text);
   const blocked = commands.find((c) => c.shell);
 

@@ -32,6 +32,17 @@ test("K5: history is newest first, without a repeat, bounded", () => {
   assert.deepEqual(h, ["c", "a", "b"]);
 });
 
+test("K7: task-event lines gather into blocks of their own and do not end a run", () => {
+  const ev = (s) => "@ev " + s;
+  const b = blocksOf(["> ls", ev("[t1] kind=TaskStatus a"), ev("[t2] kind=TaskStatus b"), "row1", "> cancel z", ev("[t3] c"), "error: no such task"], "@ev ");
+  assert.deepEqual(b.map((x) => [x.line, x.out, !!x.event, x.error]), [
+    ["ls", ["row1"], false, false],
+    ["", ["[t1] kind=TaskStatus a", "[t2] kind=TaskStatus b"], true, false],
+    ["cancel z", ["error: no such task"], false, true],
+    ["", ["[t3] c"], true, false],
+  ]);
+});
+
 test("K7: the output splits into one block per run, errors marked", () => {
   const b = blocksOf(["cancelled x", "> ls", "row1", "row2", "> cancel z", "error: no such task"]);
   assert.deepEqual(b.map((x) => [x.line, x.out.length, x.error]), [["", 1, false], ["ls", 2, false], ["cancel z", 1, true]]);
