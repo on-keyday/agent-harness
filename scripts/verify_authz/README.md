@@ -118,7 +118,14 @@ partial/failed run do not mean that the whole suite passed.
   key is refused. `runner_admin` has no scope: the same credential lists the
   operator's dial record, adds one on the unbound key and removes the
   operator's. The `-unscoped` cases pin that answer; a dial record names the
-  credential that added it as `by=task:<id>`.
+  credential that added it as `by=task:<id>`. The `rent-*` cases run the whole
+  rental from that credential: a background task pinned with `--host` to a
+  hostname no runner has waits `queued`, a key bound to it is enrolled, a
+  runner listening under that hostname (the instance runner's agent arguments,
+  read from `/proc`) is reached through a dial record the credential adds, and
+  the task succeeds on it. Without the `--host` pin the task goes to the
+  instance runner at once and `rent-open-queued` fails (the negative control,
+  2026-12-21).
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
 - Local/remote TCP and UDP forwarding with real data, raw forwarding, port

@@ -891,6 +891,70 @@ finally:
         op("runner", "dial", "rm", unbound_record)
         op("runner", "unenroll", bound_key)
         assert own_record not in record_ids(), "unenroll removes the key's dial records"
+
+        # The rental end to end, from a credential with no task of its own yet:
+        # a background task pinned to a hostname no runner has waits queued; a
+        # key bound to it is enrolled, a runner with that hostname listens, the
+        # dial record reaches it, and the task runs there. The listening runner
+        # takes the instance runner's agent arguments, so it can run the task.
+        instance_argv = None
+        for proc in Path("/proc").iterdir():
+            try:
+                argv = (proc / "cmdline").read_bytes().split(b"\0")[:-1]
+            except OSError:
+                continue
+            argv = [a.decode() for a in argv]
+            if argv and argv[0].endswith("agent-runner") and "--server-cid" in argv \
+                    and argv[argv.index("--server-cid") + 1] == c.args.server_cid:
+                instance_argv = argv
+                break
+        assert instance_argv, "the instance's runner process was not found"
+        agent_flags, skip = [], {"--server-cid", "--runner-key-file", "--roots", "--hostname", "--max-tasks"}
+        i = 1
+        while i < len(instance_argv):
+            flag = instance_argv[i]
+            takes_value = i + 1 < len(instance_argv) and not instance_argv[i + 1].startswith("--")
+            if flag not in skip and flag != "--no-worktree":
+                agent_flags += instance_argv[i:i + 2] if takes_value else [flag]
+            i += 2 if takes_value else 1
+        agent = Path(instance_argv[instance_argv.index("--agent-bin") + 1]).name
+        host = "authz-rent-" + actor[:8]
+        opened = check("runner-scope/rent-open-queued",
+                       ["session", "new", "--background", "--host", host, "--repo", c.args.repo,
+                        "--agent", agent, "--prompt", "rented-marker", "--deadline", "2m"],
+                       True, unchanged=False, request_fn=cr)
+        rented = re.search(r"[0-9a-f]{32}", opened["out"] + opened["err"]).group(0)
+        c.ids["runner-scope-rented-task"] = rented
+        assert c.state()[rented]["status"] == "queued", c.state()[rented]
+        assert c.state()[rented]["created_by"] == cred, c.state()[rented]
+        rent_key = runner_key("runner-scope-rent")
+        check("runner-scope/rent-enroll-bound", ["runner", "enroll", "--bind", rented, rent_key], True,
+              request_fn=cr)
+        candidate = free_candidate()
+        port = candidate.split(":")[2].split("-")[0]
+        log = fixture / "runner-scope-rent.log"
+        data_dir = Path(instance_argv[instance_argv.index("--runner-key-file") + 1]).parent / "data"
+        listener = subprocess.Popen([runner_bin, "--listen", "127.0.0.1:" + port,
+                                     "--server-pubkey-file", str(data_dir / "server-key.pub"),
+                                     "--runner-key-file", str(fixture / "runner-scope-rent"),
+                                     "--hostname", host, "--roots", c.args.repo, "--no-worktree",
+                                     "--max-tasks", "4", *agent_flags],
+                                    stdout=log.open("w"), stderr=subprocess.STDOUT)
+        try:
+            # The task may be placed before the answer returns: its row changes.
+            check("runner-scope/rent-dial-add", ["runner", "dial", "add", "--key", rent_key, candidate], True,
+                  unchanged=False, request_fn=cr)
+            end = time.monotonic() + 60
+            while c.state()[rented]["status"] in ("queued", "running", "detached"):
+                assert time.monotonic() < end, ("the rented task did not finish", c.state()[rented])
+                time.sleep(.2)
+            assert c.state()[rented]["status"] == "succeeded", c.state()[rented]
+            assert "task_id=" + rented in log.read_text(), "the rented task did not run on the rented runner"
+            print("PASS runner-scope/rent-ran-on-rented-runner", flush=True)
+        finally:
+            listener.terminate()
+            listener.wait(timeout=10)
+            op("runner", "unenroll", rent_key)
         op("credential", "revoke", cred)
 
     if selected("connection"):
