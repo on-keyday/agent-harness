@@ -5359,7 +5359,7 @@ done:    1 (no new flag: --grant-condition's grammar gains hosts:, parsed by one
          condition field ports: already used, with a hosts placeholder and title via
          conditionInputHint; a host list has no existing control to build it from), 8 (the bridge
          parses through verb.ParseGrantConditionList; seen live from the command input), 9 (the
-         picker's session-defaults mode reaches it), 11/12/13/17/20/23 (Label prints hosts:…;ports:…
+         picker's session-defaults mode reaches it), 11/12/13/17/20/23 (Label prints hosts:…+ports:…
          wherever conditions show; seen live in whoami, ls --json, the WebUI row and next 権限), 15
          (runner_admin's catalog text names the scope reading and hosts:; ScopeNone dropped), 19
          (picker head prints condition=hosts:…), 24 (one condition, every grant-writing path through

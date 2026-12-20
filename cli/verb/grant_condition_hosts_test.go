@@ -9,7 +9,7 @@ import (
 // --grant-condition runner_admin=hosts:… (runner_admin by scope spec, R3-R7).
 
 func TestParseGrantConditionHosts(t *testing.T) {
-	g, err := ParseGrantCondition("runner_admin=hosts:.Example.com,vm1.other;ports:8540-8541")
+	g, err := ParseGrantCondition("runner_admin=hosts:.Example.com,vm1.other+ports:8540-8541")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,8 +29,11 @@ func TestParseGrantConditionHosts(t *testing.T) {
 		t.Fatalf("no ports: %+v %v", g, err)
 	}
 	for _, bad := range []string{
-		"exec_run=hosts:a.com", "runner_admin=hosts:10.0.0.1", "runner_admin=hosts:a.com;ports:0",
-		"runner_admin=hosts:", "runner_admin=hosts:a.com;ports:", "runner_admin=hosts:a.com;port:1",
+		"exec_run=hosts:a.com", "runner_admin=hosts:10.0.0.1", "runner_admin=hosts:a.com+ports:0",
+		"runner_admin=hosts:", "runner_admin=hosts:a.com+ports:", "runner_admin=hosts:a.com+port:1",
+		// ';' separates commands in every shell: an unquoted one would grant
+		// hosts:a.com on every port. It is not part of the grammar.
+		"runner_admin=hosts:a.com;ports:1",
 	} {
 		if _, err := ParseGrantCondition(bad); err == nil {
 			t.Errorf("%q accepted", bad)

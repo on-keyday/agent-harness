@@ -181,7 +181,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_RunnerAdmin:
 		return "runner administration: server dial-runner, and the dial records the server keeps dialing (runner dial add, runner dial ls, runner dial rm). " +
 			"Its scope is the tasks a record's key is bound to (runner enroll --bind): a record on an unbound key, and server dial-runner, need it global. " +
-			"A hosts: condition (--grant-condition runner_admin=hosts:NAME,.DOMAIN[;ports:P-Q]) bounds every candidate to those names, never an IP address; server dial-runner needs it unconditioned"
+			"A hosts: condition (--grant-condition runner_admin=hosts:NAME,.DOMAIN[+ports:P-Q]) bounds every candidate to those names, never an IP address; server dial-runner needs it unconditioned"
 	case protocol.Capability_RunnerEnroll:
 		return "decide which runner keys may register: runner enroll, runner keys, runner unenroll; " +
 			"and make one runner leave (runner kick) or run its machine's maintenance operations (runner maint; runner update is its \"update\"); NOT implied by runner_admin. " +

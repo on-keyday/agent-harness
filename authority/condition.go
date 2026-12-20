@@ -415,7 +415,9 @@ func (c *Condition) Label() string {
 	case protocol.ConditionKind_HostSet:
 		out := "hosts:" + strings.Join(c.Hosts, ",")
 		if len(c.Spans) > 0 {
-			out += ";ports:" + spansText(c.Spans)
+			// '+', not ';': the label is pasted back into shells, where an
+			// unquoted ';' would end the command and grant every port.
+			out += "+ports:" + spansText(c.Spans)
 		}
 		return out
 	}

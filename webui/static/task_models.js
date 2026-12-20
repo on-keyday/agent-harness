@@ -157,8 +157,8 @@ function conditionInputHint(kind) {
   }
   if (kind === "hosts") {
     return {
-      placeholder: "hosts:.runners.example.com;ports:8540-8541",
-      title: "この絞り込みの runner_admin が dial record に書ける接続先 (名前か .ドメイン、IP は不可。;ports: は任意)",
+      placeholder: "hosts:.runners.example.com+ports:8540-8541",
+      title: "この絞り込みの runner_admin が dial record に書ける接続先 (名前か .ドメイン、IP は不可。+ports: は任意)",
     };
   }
   return null;

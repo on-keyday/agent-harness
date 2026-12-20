@@ -53,7 +53,7 @@
   - `TestHostSetContainsSpans`: c(`.example.com`, 8540-8541) contains d(`vm1.example.com`, 8540); does not contain d(`vm1.example.com`, no spans); c(no spans) contains d(spans).
   - `TestHostSetContainsSuffix`: `.example.com` contains `.a.example.com` and `x.example.com`; `x.example.com` does not contain `.example.com`.
   - `TestHostSetIntersect`: `{.example.com}` ∩ `{.a.example.com, y.other}` = `{.a.example.com}`; spans 8540-8545 ∩ 8544-9000 = 8544-8545; disjoint spans on both sides admit nothing.
-  - `TestHostSetLabelRoundTrip`: `Label()` = `"hosts:.example.com,vm1.other;ports:8540-8541"`, and without spans `"hosts:.example.com"`.
+  - `TestHostSetLabelRoundTrip`: `Label()` = `"hosts:.example.com,vm1.other+ports:8540-8541"`, and without spans `"hosts:.example.com"`.
   - `TestHostSetWireRoundTrip`: `ToWire(Capability_RunnerAdmin)` then `ConditionFromWire` equals the original; `ConditionFromWire` of a `host_set` on `exec_run` is refused ("does not apply").
   - `TestHostSetLimits`: 9 entries refused; 9 spans refused.
 
@@ -135,7 +135,7 @@
 - [ ] **Step 1: Write the failing tests** in `server/runner_dial_scope_test.go`, using `newDialVerbFixture`, `dialAdd`, `dialAddVia`, `dialList`, `dialRemove` (`server/runner_dial_handler_test.go`) and `scopedEnroller`'s pattern (`server/runner_keys_scope_test.go:19`) for a `runner_admin` holder:
   - `TestDialAddScopedToBoundKey`: holder `ids:[T]`; add on a key bound to T → ok; on a key bound to U → `key_not_found`; on an unbound key → `key_not_found`; global holder → ok on unbound.
   - `TestDialAddViaNeedsRelayInReach`: relay record on a key bound to U, caller scoped to T → `via_record_not_found`.
-  - `TestDialAddUnderHostCondition`: global + `hosts:.example.com;ports:8540-8541`: `ws:vm1.example.com:8540-*` ok; `ws:VM1.Example.COM.:8540-*` ok; `ws:vm1.other.com:8540-*` → `outside_condition`; `ws:vm1.example.com:22-*` → `outside_condition`; `ws:127.0.0.1:8540-*` → `outside_condition`; a via record → `outside_condition`. Nothing stored for the refusals.
+  - `TestDialAddUnderHostCondition`: global + `hosts:.example.com+ports:8540-8541`: `ws:vm1.example.com:8540-*` ok; `ws:VM1.Example.COM.:8540-*` ok; `ws:vm1.other.com:8540-*` → `outside_condition`; `ws:vm1.example.com:22-*` → `outside_condition`; `ws:127.0.0.1:8540-*` → `outside_condition`; a via record → `outside_condition`. Nothing stored for the refusals.
   - `TestDialAddURLUnderCondition`: `wss://vm1.example.com/h` → `outside_condition` (443 not in spans); with spans `443` → ok.
   - `TestDialListOnlyReachable`: two records (T's key, unbound key); scoped caller lists one; conditioned global caller lists only records whose every candidate is admitted.
   - `TestDialRemoveOutOfReachIsNotFound`: scoped caller removing the unbound key's record → `not_found`, record still present.
@@ -153,11 +153,11 @@
 
 **Interfaces:**
 - Consumes: Task 1.
-- Produces: `--grant-condition CAPS=hosts:<entry>[,…][;ports:<p>[-<q>][,…]]`; `GrantConditionHelp` names it (`runner_admin`).
+- Produces: `--grant-condition CAPS=hosts:<entry>[,…][+ports:<p>[-<q>][,…]]`; `GrantConditionHelp` names it (`runner_admin`).
 
-- [ ] **Step 1: Write the failing tests:** `TestParseGrantConditionHosts` (`runner_admin=hosts:.Example.com,vm1.other;ports:8540-8541` → kind `HostSet`, entries canonical, spans 8540-8541; the `ConditionsLabel` spelling `runner_admin:hosts:…` parses to the same; refused: `exec_run=hosts:a.com`, `runner_admin=hosts:10.0.0.1`, `runner_admin=hosts:a.com;ports:0`, `runner_admin=hosts:`); `TestFormatRunnerDialAddOutsideCondition` (text names the caller's `runner_admin` condition and suggests `whoami`; `ok` false).
+- [ ] **Step 1: Write the failing tests:** `TestParseGrantConditionHosts` (`runner_admin=hosts:.Example.com,vm1.other+ports:8540-8541` → kind `HostSet`, entries canonical, spans 8540-8541; the `ConditionsLabel` spelling `runner_admin:hosts:…` parses to the same; refused: `exec_run=hosts:a.com`, `runner_admin=hosts:10.0.0.1`, `runner_admin=hosts:a.com+ports:0`, `runner_admin=hosts:`); `TestFormatRunnerDialAddOutsideCondition` (text names the caller's `runner_admin` condition and suggests `whoami`; `ok` false).
 - [ ] **Step 2: Run** `go test ./cli/verb/ ./cli/ -run 'Hosts|OutsideCondition'` — FAIL.
-- [ ] **Step 3: Implement** the `hosts` arm (split the body on the first `;ports:`; reuse the port parsing of the `ports` arm) and the status text `runner dial add: refused: a candidate is outside your runner_admin condition (harness-cli whoami shows it)`.
+- [ ] **Step 3: Implement** the `hosts` arm (split the body on the first `+ports:`; reuse the port parsing of the `ports` arm) and the status text `runner dial add: refused: a candidate is outside your runner_admin condition (harness-cli whoami shows it)`.
 - [ ] **Step 4: Run** — PASS; `make wasm-check` passes.
 - [ ] **Step 5: Commit** — `cli: --grant-condition hosts:, and the outside_condition answer`.
 
@@ -169,11 +169,11 @@
 
 **Interfaces:**
 - Consumes: Task 6 grammar via `verb.ParseGrantCondition`.
-- Produces: `condKind(caps) == "hosts"` for exactly `Capability_RunnerAdmin`; a text field holding the text after `hosts:` (including any `;ports:…`).
+- Produces: `condKind(caps) == "hosts"` for exactly `Capability_RunnerAdmin`; a text field holding the text after `hosts:` (including any `+ports:…`).
 
-- [ ] **Step 1: Write the failing test** `TestPickerHostsConditionRoundTrip`: an override for `runner_admin` with a `host_set` body loads into the field as `.example.com;ports:8540-8541`, `condition()` returns an equal body, a malformed field returns an error, and an empty field returns nil (unconditioned).
+- [ ] **Step 1: Write the failing test** `TestPickerHostsConditionRoundTrip`: an override for `runner_admin` with a `host_set` body loads into the field as `.example.com+ports:8540-8541`, `condition()` returns an equal body, a malformed field returns an error, and an empty field returns nil (unconditioned).
 - [ ] **Step 2: Run** `go test ./tui/ -run PickerHosts` — FAIL.
-- [ ] **Step 3: Implement** a `hosts string` field mirroring `ports`, with the hint `(name, .domain, ;ports:…)`.
+- [ ] **Step 3: Implement** a `hosts string` field mirroring `ports`, with the hint `(name, .domain, +ports:…)`.
 - [ ] **Step 4: Run** — PASS.
 - [ ] **Step 5: Live check** in a dummy PTY per `dummy-harness` § Driving harness-tui: open the picker on a task holding `runner_admin`, type a `hosts:` condition, apply, and read it back in the task detail.
 - [ ] **Step 6: Commit** — `tui: hosts: condition in the authority picker`.
@@ -190,7 +190,7 @@
 
 - [ ] **Step 1: Write the failing test:** `conditionKindForCaps(["runner_admin"])` is `"hosts"`; `["runner_admin","forward_local"]` is `""`.
 - [ ] **Step 2: Run** `make js-test` — FAIL.
-- [ ] **Step 3: Implement** the kind, and in all three inputs a `hosts` variant: placeholder `hosts:.runners.example.com;ports:8540-8541`, title `この絞り込みの runner_admin が dial record に書ける接続先 (名前か .ドメイン、;ports: は任意)`.
+- [ ] **Step 3: Implement** the kind, and in all three inputs a `hosts` variant: placeholder `hosts:.runners.example.com+ports:8540-8541`, title `この絞り込みの runner_admin が dial record に書ける接続先 (名前か .ドメイン、+ports: は任意)`.
 - [ ] **Step 4: Run** `make js-test` — PASS.
 - [ ] **Step 5: Live check** with Playwright against a `--known-psk` dummy: set a `hosts:` condition on a spawn in each page and read it back in the task sheet.
 - [ ] **Step 6: Commit** — `webui: hosts: condition on runner_admin overrides`.
@@ -201,7 +201,7 @@
 - Modify: `scripts/verify_authz/cases.py` (the `runner-scope` group), `scripts/verify_authz/README.md`
 
 - [ ] **Step 1: Flip the pins.** `runner-scope/dial-ls-unscoped`, `dial-add-unbound-key-unscoped`, `dial-rm-operator-record-unscoped` become `-refused` cases (the operator's record absent from `ls`; `key_not_found`; `not_found`), each beside the allowed case on the credential's own key.
-- [ ] **Step 2: Add host cases** with a second credential issued `--scope subtree --scope-for runner_admin=subtree --grant-condition 'runner_admin=hosts:localhost;ports:<port>'`: add `ws:localhost:<port>-*` allowed; `ws:127.0.0.1:<port>-*`, `ws:localhost:<port+1>-*` and `ws:other.invalid:<port>-*` refused with `outside_condition`. Run the rental (`rent-*`) through `ws:localhost:<port>-*` so it passes under the condition end to end. `localhost` may resolve to `::1` before `127.0.0.1`; start that listener on `--listen :<port>` (unspecified host, both stacks; `cmd/agent-runner/main.go:168` allows it) rather than `127.0.0.1:<port>`.
+- [ ] **Step 2: Add host cases** with a second credential issued `--scope subtree --scope-for runner_admin=subtree --grant-condition 'runner_admin=hosts:localhost+ports:<port>'`: add `ws:localhost:<port>-*` allowed; `ws:127.0.0.1:<port>-*`, `ws:localhost:<port+1>-*` and `ws:other.invalid:<port>-*` refused with `outside_condition`. Run the rental (`rent-*`) through `ws:localhost:<port>-*` so it passes under the condition end to end. `localhost` may resolve to `::1` before `127.0.0.1`; start that listener on `--listen :<port>` (unspecified host, both stacks; `cmd/agent-runner/main.go:168` allows it) rather than `127.0.0.1:<port>`.
 - [ ] **Step 3: Run** `python3 scripts/verify_authz/run_current.py --sections runner-scope` — PASS. **Negative control:** make `DialReach.Admits` return true, rebuild, rerun: the `outside_condition` cases fail; restore. Make `runnerKeyForDial` ignore `Covers`: `dial-add-unbound-key-refused` fails; restore.
 - [ ] **Step 4: Update** the README bullet for `runner-scope` (the pins became refusals; the host cases; the negative control and its date).
 - [ ] **Step 5: Whole checks:** `make js-test scripts-test authz-test` locally; `make test-remote`; `scripts/wire-skew-check.sh`; walk `surface-parity-checklist` items 1–39 for the `hosts:` input, its display, and the `outside_condition` text.

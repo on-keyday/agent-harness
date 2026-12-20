@@ -2,7 +2,7 @@
 
 Date: 2026-12-21. Line references are to `main` at `7545e2ad`.
 
-**Status: DESIGN.** Nothing here is implemented. It continues
+**Status: IMPLEMENTED** (plan `docs/superpowers/plans/2026-12-21-runner-admin-scope-and-host-conditions.md`). It continues
 `2026-11-26-grant-conditions-and-bound-enrollment-design.md` (C1–C18) for the
 second power a task-scoped runner provisioner holds, and amends that spec's C9
 and C14 (§ Amendments).
@@ -62,10 +62,10 @@ the author chose it while writing; those rows are the ones to check.
 | R4 | **Under a `host_set` condition an IP literal is never admitted.** A candidate whose host is an IPv4 or IPv6 literal is outside every `host_set`, whatever it lists. This is what removes C14's canonicalisation problem: only names are compared, and a name has one canonical form (R6) | operator (names, not addresses), this spec (literals refused) |
 | R5 | **An entry is an exact name or a domain suffix.** `vm1.runners.example.com` admits that name only. `.runners.example.com` (leading dot) admits every name strictly below it, not the apex. Matching is on whole labels. No wildcards, no patterns (C5) | this spec |
 | R6 | **Canonical form, applied to entries and to candidate hosts alike:** ASCII only (a non-ASCII name is refused; write its `xn--` form); lower-cased; one trailing dot removed; 1–63 bytes per label of `[a-z0-9-]`, not starting or ending with `-`; at most 253 bytes in all. An entry or a host that fails this is refused, not coerced | this spec |
-| R7 | **A `host_set` may also bound the port.** It carries optional port spans; none = every port. The deployment fixes the ports (the EC2 scripts listen on TCP 8540 and UDP 8541), so they are known when the credential is issued. When a name is pointed at an address it should not reach (R8), the spans keep the server's attempts to those ports. *Reversal*: the first draft bounded the host only, on the ground that the port is the VM's own choice and adds no protection the name does not give; both halves were wrong. A residual hole is not a reason to leave a smaller one open | operator (2026-12-21) |
+| R7 | **A `host_set` may also bound the port.** It carries optional port spans; none = every port. The deployment fixes the ports (the EC2 scripts listen on TCP 8540 and UDP 8541), so they are known when the credential is issued. When a name is pointed at an address it should not reach (R8), the spans keep the server's attempts to those ports. *Reversal*: the first draft bounded the host only, on the ground that the port is the VM's own choice and adds no protection the name does not give; both halves were wrong. A residual hole is not a reason to leave a smaller one open. The bound is joined with `+` (`hosts:…+ports:…`), not `;`: the spelling is pasted into shells, where an unquoted `;` ends the command and the grant goes out with every port (final review) | operator (2026-12-21), this spec (the separator) |
 | R8 | **Resolved addresses are not checked.** Whoever can write the zone can point a name at any address, the LAN included. Checking every resolution against an address rule (no private or loopback, or an allowed CIDR) is deferred until a need is seen | operator (2026-12-21: "far better than nothing"; the address check later) |
 | R9 | **`server dial-runner` (one dial, no record) needs `runner_admin` global and unconditioned.** It names a literal address (`server/dial_runner_handler.go:115`: names go through dial records only) and no key, so neither R1 nor a `host_set` can admit it. A narrower or conditioned grant is answered by a new `DialRunnerStatus.outside_reach`, whose text names what is missing. *Reversal*: the first draft answered it as a missing bit (`permission_denied`); seen on a dummy harness, that tells a holder of `runner_admin` to ask for `runner_admin`, and records a caps request for the bit it already holds | this spec (2026-12-21, while implementing) |
-| R10 | **A record through a relay (`--via-record`) needs the relay's record in reach too**, by R1 on the relay record's key; otherwise a holder could route through a runner it was not given. Its candidates are literals (`connauth/candidate.go:103-113`), so under a `host_set` condition no relayed record can be added | this spec |
+| R10 | **A record through a relay (`--via-record`) needs the relay's record in reach too**, by R1 on the relay record's key; otherwise a holder could route through a runner it was not given. Its candidates are literals (`connauth/candidate.go:103-113`), so under a `host_set` condition no relayed record can be added. Only the named relay record is checked, not the chain behind it: a record in reach that an operator built through one out of reach still carries the caller's record through it. That chain is the operator's construction | this spec |
 | R11 | **Out of reach answers as unknown**, as C1 does: a key outside reach is `key_not_found`, a record outside reach is `not_found`, and `runner dial ls` omits it. Two answers still say something exists outside reach and are kept: `duplicate_candidate` (the candidate text is another record's) and `via_record_in_use` (another record relays through this one). Each needs the caller to already know the text or own the record; hiding them would need a per-caller duplicate rule or a removal that strands another record | this spec |
 | R12 | **No re-grant migration**, as C3. Before landing, the operator lists `runner_admin` holders (`harness-cli ls --json --finished all`, `scope_by_cap`); a holder whose `runner_admin` is not global loses records on unbound keys and is re-granted by hand | this spec (the step), operator (runs it) |
 
@@ -104,11 +104,12 @@ through one reach, the sibling of `enrollReach`
 (`server/runner_keys_handler.go:24`):
 
 ```go
-// dialReach is the caller's runner_admin target set and its condition.
-func (h *TaskHandler) dialReach(p gate.Principal) gate.RunnerReach
+// DialReach is the caller's runner_admin target set and its condition
+// (server/gate/read.go): Covers(bound), Admits(obj), Conditioned(), Unrestricted().
+func (p Principal) DialReach() DialReach
 ```
 
-A record is in reach when `Covers(key.Bound)` holds (`server/gate/read.go:133`)
+A record is in reach when `Covers(key.Bound)` holds
 and, if the override carrying `runner_admin` is conditioned, every candidate of
 the record is admitted (§ Condition). One predicate decides all three verbs, so
 a record the caller may add is one it can list and remove.
@@ -165,9 +166,13 @@ operations, each the host test AND the port test:
   one of `c`'s (`d` with no spans is contained only by `c` with none).
 - `Intersect`: the host entries of each side the other contains, and the
   spans' overlap (`port_range`'s rule; no spans on one side = the other's).
-  An empty overlap of spans on two sides that both had spans admits nothing.
+  An empty overlap of spans on two sides that both had spans admits nothing,
+  expressed as no host entries. A `host_set` with no entries admits nothing and
+  decodes as that, as `port_range` with no spans does (the grammar refuses an
+  empty list from a writer). Refusing it at decode, as the first build did, made
+  a client show the body as no condition.
 - `Label`: `hosts:vm1.runners.example.com,.runners.example.com` and, when
-  spans are present, `;ports:8540-8541`.
+  spans are present, `+ports:8540-8541`.
 
 The candidate's host and port come from the same parse that accepts it:
 `transport:host:port-id`, or a URL's `WebSocketTarget.Host()` (its port, or
@@ -183,7 +188,7 @@ holds it as kind 0, which reaches nothing (C7). No transition is needed.
 CLI grammar, in `cli/verb/grant_condition.go` beside `ports:` and `actions:`:
 
 ```
---grant-condition runner_admin=hosts:<name>[,.<domain>…][;ports:<p>[-<q>][,…]]
+--grant-condition runner_admin=hosts:<name>[,.<domain>…][+ports:<p>[-<q>][,…]]
 ```
 
 ### What changes on the wire and on disk
@@ -192,7 +197,10 @@ Appended only: `ConditionKind.host_set` and its body, `outside_condition` on
 `RunnerDialStatus`, `outside_reach` on `DialRunnerStatus` (added while
 implementing, R9), `Hosts` in the WAL's condition JSON. Every format involved
 is client→server or server-stored; no runner decodes any of them, so only the
-server needs a restart. Run `scripts/wire-skew-check.sh`.
+server needs a restart. Run `scripts/wire-skew-check.sh`. A client built before
+this change (harness-cli, the TUI, the WebUI's wasm, on any host) cannot decode
+a listing once a task it can see holds a `hosts:` condition (`GrantCondition`'s
+unknown arm is an error): rebuild the clients on every host before granting one.
 
 ## Surfaces
 

@@ -212,12 +212,12 @@ func TestSessionDefaultsEditOverrides(t *testing.T) {
 func TestPickerHostsConditionRoundTrip(t *testing.T) {
 	admin := protocol.ScopeOverride{Caps: protocol.Capability_RunnerAdmin, Base: protocol.ScopeBase_Global}
 	admin.SetConditioned(true)
-	g, err := verb.ParseGrantCondition("runner_admin=hosts:.example.com;ports:8540-8541")
+	g, err := verb.ParseGrantCondition("runner_admin=hosts:.example.com+ports:8540-8541")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := newPickerOverride(admin, []protocol.GrantCondition{g})
-	if p.hosts != ".example.com;ports:8540-8541" {
+	if p.hosts != ".example.com+ports:8540-8541" {
 		t.Fatalf("loaded hosts field = %q", p.hosts)
 	}
 	p.dirty = true
@@ -239,7 +239,7 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerAdmin })
 	m.Toggle()
 	rowOf(t, &m, rowOvHosts, 0, nil)
-	for _, r := range "vm1.Example.com;ports:8540" {
+	for _, r := range "vm1.Example.com+ports:8540" {
 		if !m.TypeText(r) {
 			t.Fatalf("the hosts row refused %q", r)
 		}

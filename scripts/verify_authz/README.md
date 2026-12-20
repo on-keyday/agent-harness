@@ -122,7 +122,7 @@ partial/failed run do not mean that the whole suite passed.
   the allowed call on its own record; a dial record names the credential that
   added it as `by=task:<id>`. The `rent-*` cases run the whole rental from a
   second credential whose `runner_admin` carries
-  `hosts:localhost;ports:<port>`: a background task pinned with `--host` to a
+  `hosts:localhost+ports:<port>`: a background task pinned with `--host` to a
   hostname no runner has waits `queued`, a key bound to it is enrolled, the
   candidates `ws:127.0.0.1:<port>-*`, `ws:localhost:<port+1>-*` and
   `ws:other.invalid:<port>-*` are refused `outside_condition`, a runner

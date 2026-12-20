@@ -130,7 +130,7 @@ func TestHostSetIntersect(t *testing.T) {
 }
 
 func TestHostSetLabelRoundTrip(t *testing.T) {
-	if got := hostSet(t, []PortSpan{{8540, 8541}}, "vm1.other", ".example.com").Label(); got != "hosts:.example.com,vm1.other;ports:8540-8541" {
+	if got := hostSet(t, []PortSpan{{8540, 8541}}, "vm1.other", ".example.com").Label(); got != "hosts:.example.com,vm1.other+ports:8540-8541" {
 		t.Errorf("Label = %q", got)
 	}
 	if got := hostSet(t, nil, ".example.com").Label(); got != "hosts:.example.com" {
@@ -180,5 +180,14 @@ func TestHostSetEmptyAdmitsNothingAndRoundTrips(t *testing.T) {
 	back, err := ConditionFromWire(empty.ToWire(protocol.Capability_RunnerAdmin))
 	if err != nil || back.Kind != protocol.ConditionKind_HostSet || back.Allows(hostObj("x.example.com", 1)) {
 		t.Fatalf("round trip = %+v, %v; want a host_set admitting nothing", back, err)
+	}
+}
+
+// The label is pasted back into shells as a --grant-condition value: it must
+// hold no character a shell splits or interprets unquoted (final review).
+func TestHostSetLabelIsShellInert(t *testing.T) {
+	l := hostSet(t, []PortSpan{{8540, 8541}}, ".example.com", "vm1.other").Label()
+	if i := strings.IndexAny(l, ";&|<>`$()*?[]{}!# \t'\""); i >= 0 {
+		t.Fatalf("label %q holds %q, which a shell would act on", l, l[i])
 	}
 }

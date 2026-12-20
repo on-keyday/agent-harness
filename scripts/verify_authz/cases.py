@@ -933,7 +933,7 @@ finally:
         issued = op("credential", "new", "--ttl", "1h", "--name", "runner-scope-rent", "--pubkey", rent_pub,
                     "--caps", "spawn,runner_enroll,runner_admin", "--scope", "subtree",
                     "--scope-for", "runner_admin=subtree",
-                    "--grant-condition", "runner_admin=hosts:localhost;ports:" + port)
+                    "--grant-condition", "runner_admin=hosts:localhost+ports:" + port)
         rent_cred = re.search(r"[0-9a-f]{32}", issued).group(0)
         c.ids["runner-scope-rent-credential"] = rent_cred
         op("credential", "bind", "--file", str(rent_seed), rent_cred)

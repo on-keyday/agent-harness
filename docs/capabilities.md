@@ -135,7 +135,7 @@ OBJECT inside a target the override's capabilities reach. It attaches to the
 carries both. `ports:P[-Q][,…]` applies to `forward_local` (the port the
 runner dials) and `forward_remote` (the port it binds), and bounds the port
 only, not the host; `actions:<32-hex>[,…]` applies to `exec_run` (see
-**Actions**). `hosts:NAME[,.DOMAIN…][;ports:P[-Q],…]` applies to
+**Actions**). `hosts:NAME[,.DOMAIN…][+ports:P[-Q],…]` applies to
 `runner_admin`: every candidate of a dial record it adds must be one of those
 names, or a name strictly below a `.DOMAIN` entry (not the domain itself), on
 one of those ports when any are given (a `wss://` URL with no port is 443,

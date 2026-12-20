@@ -38,7 +38,7 @@ type pickerOverride struct {
 	selected    map[string]bool
 	actions     []string // exec_run: the checked action ids, in order
 	ports       string   // forward bits: the list after "ports:"
-	hosts       string   // runner_admin: the text after "hosts:" (names, then an optional ";ports:…")
+	hosts       string   // runner_admin: the text after "hosts:" (names, then an optional "+ports:…")
 	// unknown: marked conditioned with no body in hand. It reaches nothing
 	// (C7), so it is not editable here — an edit would drop the marker and
 	// widen it; x removes it, --grant-condition sets one.
@@ -415,7 +415,7 @@ func (m *AuthorityPickerModel) typeOnPorts(ch rune, back bool) bool {
 func (m *AuthorityPickerModel) TypeText(ch rune) bool { return m.typeOnHosts(ch, false) }
 
 // typeOnHosts edits the hosts list: name characters and the separators of
-// "NAME,.DOMAIN;ports:P-Q". Any other rune is swallowed, not a key.
+// "NAME,.DOMAIN+ports:P-Q". Any other rune is swallowed, not a key.
 func (m *AuthorityPickerModel) typeOnHosts(ch rune, back bool) bool {
 	if len(m.rows) == 0 {
 		return false
@@ -431,7 +431,7 @@ func (m *AuthorityPickerModel) typeOnHosts(ch rune, back bool) bool {
 			o.hosts = o.hosts[:len(o.hosts)-1]
 		}
 	case ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9',
-		ch == '.', ch == '-', ch == ',', ch == ';', ch == ':':
+		ch == '.', ch == '-', ch == ',', ch == '+', ch == ':':
 		o.hosts += string(ch)
 	default:
 		return true
@@ -487,7 +487,7 @@ func (m *AuthorityPickerModel) overrideLine(r pickerRow) string {
 	case rowOvPorts:
 		return "      ports: " + o.ports + "▏ (type digits , -)"
 	case rowOvHosts:
-		return "      hosts: " + o.hosts + "▏ (name, .domain, ;ports:P-Q — never an IP; ↑↓ to leave)"
+		return "      hosts: " + o.hosts + "▏ (name, .domain, +ports:P-Q — never an IP; ↑↓ to leave)"
 	}
 	return "    " + r.label
 }
