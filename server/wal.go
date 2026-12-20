@@ -37,13 +37,14 @@ type WALScopeOverride struct {
 // WALCondition is an override's grant condition in JSON (grant conditions
 // C6): native fields, not encoded wire bytes, so a later .bgn change cannot
 // reinterpret a stored record. Kind is the numeric ConditionKind; Actions are
-// action-id hex; Spans are inclusive [lo, hi] pairs. Absent = unconditioned. A
+// action-id hex; Spans are inclusive [lo, hi] pairs; Hosts are host_set entries. Absent = unconditioned. A
 // record this build cannot read replays as reaching nothing (C7), never as
 // unconditioned — see conditionFromWAL.
 type WALCondition struct {
 	Kind    uint8       `json:"kind,omitempty"`
 	Actions []string    `json:"actions,omitempty"`
 	Spans   [][2]uint16 `json:"spans,omitempty"`
+	Hosts   []string    `json:"hosts,omitempty"` // host_set: canonical entries; its port bound is Spans
 }
 
 type WALEvent struct {
