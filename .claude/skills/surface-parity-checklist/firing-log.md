@@ -5349,3 +5349,27 @@ done:    S3 (the rules follow A_INJECT; HARNESS_SANDBOX_INJECT_ALLOW_<AGENT> rea
          proxy by the SANDBOX_INJECT_* arm, tested), S6 (probe.sh inject_outside_rules; the features
          doc and kvm-runner README; scripts/sandbox/README.md needed nothing: it points at the doc).
 n/a:     S1, S2 (no preset, bin or argv change).
+
+## 2026-12-21 — runner_admin by scope, and the hosts: grant condition
+
+done:    1 (no new flag: --grant-condition's grammar gains hosts:, parsed by one Go function the
+         three command lines share; GrantConditionHelp names it), 5 (TUI authority picker: a hosts
+         row for exactly runner_admin; on it every rune is text, offered before the key switch, so a
+         batched "jjj" lands in the field — seen live), 6/34a (WebUI classic and next: the typed
+         condition field ports: already used, with a hosts placeholder and title via
+         conditionInputHint; a host list has no existing control to build it from), 8 (the bridge
+         parses through verb.ParseGrantConditionList; seen live from the command input), 9 (the
+         picker's session-defaults mode reaches it), 11/12/13/17/20/23 (Label prints hosts:…;ports:…
+         wherever conditions show; seen live in whoami, ls --json, the WebUI row and next 権限), 15
+         (runner_admin's catalog text names the scope reading and hosts:; ScopeNone dropped), 19
+         (picker head prints condition=hosts:…), 24 (one condition, every grant-writing path through
+         ConditionFromWire; attenuation by containment incl. ports), 28 (WALCondition.hosts; an older
+         build reads kind 3 as reaching nothing), 29/30 (outside_condition and outside_reach worded
+         by the shared formatters every surface prints), 32 (Label and the parser are the one Go
+         pair; JS passes the text through), 33 (a bad name, an IP or port 0 refused at parse), 35
+         (capabilities.md, operations.md), 36 (supervising-workers embed + both mirrors), 37 (spec,
+         R7 and R9 reversals recorded), 39 (the spec's Surfaces rows, each checked live).
+omitted: 22 (the classic re-grant dialog's prefill of a hosts condition was not exercised live; it
+         goes through the generic grantConditionSpecs string path).
+n/a:     2, 3, 4, 7, 10, 14, 16, 18, 18a, 21, 25–27, 28a, 31, 34, 38, S1–S6.
+missed:  none found yet.
