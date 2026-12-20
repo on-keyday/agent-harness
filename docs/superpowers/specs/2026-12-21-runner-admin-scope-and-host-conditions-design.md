@@ -62,7 +62,7 @@ the author chose it while writing; those rows are the ones to check.
 | R4 | **Under a `host_set` condition an IP literal is never admitted.** A candidate whose host is an IPv4 or IPv6 literal is outside every `host_set`, whatever it lists. This is what removes C14's canonicalisation problem: only names are compared, and a name has one canonical form (R6) | operator (names, not addresses), this spec (literals refused) |
 | R5 | **An entry is an exact name or a domain suffix.** `vm1.runners.example.com` admits that name only. `.runners.example.com` (leading dot) admits every name strictly below it, not the apex. Matching is on whole labels. No wildcards, no patterns (C5) | this spec |
 | R6 | **Canonical form, applied to entries and to candidate hosts alike:** ASCII only (a non-ASCII name is refused; write its `xn--` form); lower-cased; one trailing dot removed; 1–63 bytes per label of `[a-z0-9-]`, not starting or ending with `-`; at most 253 bytes in all. An entry or a host that fails this is refused, not coerced | this spec |
-| R7 | **A `host_set` bounds the host only, not the port.** Which port a runner listens on is the VM's own choice; bounding it adds a second containment axis for no protection the name does not give | this spec |
+| R7 | **A `host_set` may also bound the port.** It carries optional port spans; none = every port. The deployment fixes the ports (the EC2 scripts listen on TCP 8540 and UDP 8541), so they are known when the credential is issued. When a name is pointed at an address it should not reach (R8), the spans keep the server's attempts to those ports. *Reversal*: the first draft bounded the host only, on the ground that the port is the VM's own choice and adds no protection the name does not give; both halves were wrong. A residual hole is not a reason to leave a smaller one open | operator (2026-12-21) |
 | R8 | **Resolved addresses are not checked.** Whoever can write the zone can point a name at any address, the LAN included. Checking every resolution against an address rule (no private or loopback, or an allowed CIDR) is deferred until a need is seen | operator (2026-12-21: "far better than nothing"; the address check later) |
 | R9 | **`server dial-runner` (one dial, no record) needs `runner_admin` global and unconditioned.** It names a literal address (`server/dial_runner_handler.go:115`: names go through dial records only) and no key, so neither R1 nor a `host_set` can admit it. A narrower or conditioned grant is answered as a missing bit | this spec |
 | R10 | **A record through a relay (`--via-record`) needs the relay's record in reach too**, by R1 on the relay record's key; otherwise a holder could route through a runner it was not given. Its candidates are literals (`connauth/candidate.go:103-113`), so under a `host_set` condition no relayed record can be added | this spec |
@@ -140,32 +140,42 @@ format HostEntry:              # canonical (R6); a leading '.' marks a suffix (R
     len   :u8                  # 1..254
     bytes :[len]u8
 
-format HostSetCondition:       # at most 8 entries; the server refuses more
+format HostSetCondition:       # at most 8 entries and 8 spans; the server refuses more
     entries_len :u8
     entries     :[entries_len]HostEntry
+    spans_len   :u8            # 0 = every port (R7)
+    spans       :[spans_len]PortSpan
 
 format GrantCondition:
     ...
         ConditionKind.host_set => host_set :HostSetCondition
 ```
 
-`authority.Condition` gains `Hosts []string` (canonical, sorted, unique), and
-`Object` gains `Host string`. The four operations:
+`authority.Condition` gains `Hosts []string` (canonical, sorted, unique); its
+`Spans` (merged, as `port_range`'s) serve as the port bound, empty = every
+port. `Object` gains `Host string` beside the existing `Port`. The four
+operations, each the host test AND the port test:
 
 - `Allows`: the object's host is an exact entry, or ends with `"." + s` for a
-  suffix entry `.s`.
-- `Contains(d)`: every entry of `d` is admitted by `c`, where an exact entry is
-  admitted as a host is, and a suffix `.t` is admitted by an equal suffix or by
-  a suffix `.s` with `t` ending in `"." + s`. An exact entry never contains a
-  suffix.
-- `Intersect`: the entries of each side the other contains.
-- `Label`: `hosts:vm1.runners.example.com,.runners.example.com`.
+  suffix entry `.s`; and the spans are empty or one of them holds the port.
+- `Contains(d)`: every host entry of `d` is admitted by `c`, where an exact
+  entry is admitted as a host is, and a suffix `.t` is admitted by an equal
+  suffix or by a suffix `.s` with `t` ending in `"." + s` (an exact entry never
+  contains a suffix); and `c` has no spans, or every span of `d` lies inside
+  one of `c`'s (`d` with no spans is contained only by `c` with none).
+- `Intersect`: the host entries of each side the other contains, and the
+  spans' overlap (`port_range`'s rule; no spans on one side = the other's).
+  An empty overlap of spans on two sides that both had spans admits nothing.
+- `Label`: `hosts:vm1.runners.example.com,.runners.example.com` and, when
+  spans are present, `;ports:8540-8541`.
 
-The candidate's host comes from the same parse that accepts it: the host of
-`transport:host:port-id`, or `WebSocketTarget.Host()` without its port for a
-URL. A host that parses as an IP address is refused under the condition (R4).
+The candidate's host and port come from the same parse that accepts it:
+`transport:host:port-id`, or a URL's `WebSocketTarget.Host()` (its port, or
+80 / 443 for `ws` / `wss` when it has none). A host that parses as an IP
+address is refused under the condition (R4).
 
-Disk: `WALCondition` (`server/wal.go:43`) gains `Hosts []string \`json:"hosts,omitempty"\``.
+Disk: `WALCondition` (`server/wal.go:43`) gains `Hosts []string \`json:"hosts,omitempty"\``;
+the spans use its existing `Spans` field.
 A server older than this change reads kind 3 through `conditionFromWAL`
 (`server/scope.go:89`), whose `NewCondition` refuses an unknown kind, and so
 holds it as kind 0, which reaches nothing (C7). No transition is needed.
@@ -173,7 +183,7 @@ holds it as kind 0, which reaches nothing (C7). No transition is needed.
 CLI grammar, in `cli/verb/grant_condition.go` beside `ports:` and `actions:`:
 
 ```
---grant-condition runner_admin=hosts:<name>[,.<domain>…]
+--grant-condition runner_admin=hosts:<name>[,.<domain>…][;ports:<p>[-<q>][,…]]
 ```
 
 ### What changes on the wire and on disk
@@ -203,14 +213,17 @@ Walk `surface-parity-checklist` items 1–39 for:
 - `authority`: `Allows` / `Contains` / `Intersect` for exact and suffix
   entries, including the apex (`.example.com` does not admit `example.com`),
   label boundaries (`.example.com` does not admit `badexample.com`), case and a
-  trailing dot (R6), a non-ASCII host, and an IP literal.
+  trailing dot (R6), a non-ASCII host, and an IP literal; with spans, a port
+  outside them, a URL with no port against spans that omit 80 / 443, and
+  containment of a span-less child under a granter with spans (refused).
 - Server handlers, beside `server/runner_keys_scope_test.go`: each row of the
   gate table, refused and allowed side by side; a relayed add with the relay's
   record out of reach; `outside_condition` for a name outside the set, an IP
   literal and a relayed add under a condition.
 - `scripts/verify_authz` group `runner-scope`: the three `-unscoped` cases
   become refusals with an allowed case beside each, and add / ls / rm under a
-  `host_set` credential (an admitted name, a name outside, an IP literal). The
+  `host_set` credential with ports (an admitted name and port, a name outside,
+  an admitted name on a port outside, an IP literal). The
   negative control: with the condition check removed the outside and literal
   cases go red.
 - C7: a WAL record of kind 3 read by a build without `host_set` support reaches
