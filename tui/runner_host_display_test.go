@@ -60,11 +60,11 @@ func TestRunnerTableHostColumnAtItsThreshold(t *testing.T) {
 		if cols[at-1].Title != "Tasks" {
 			t.Errorf("w=%d: machine column after %q, want Tasks", w, cols[at-1].Title)
 		}
-		if rows[1][at] != "9.00!/4 50% -" {
+		if rows[1][at] != "9.00!/4 50% - -" {
 			t.Errorf("w=%d: runner cell %q", w, rows[1][at])
 		}
-		if cols[at].Width < len("1.20/8 87% 74%") {
-			t.Errorf("w=%d: machine column %d cells, the common value needs %d", w, cols[at].Width, len("1.20/8 87% 74%"))
+		if cols[at].Width < len("1.20/8 87% 74% 64%") {
+			t.Errorf("w=%d: machine column %d cells, the common value needs %d", w, cols[at].Width, len("1.20/8 87% 74% 64%"))
 		}
 		if w == hostColumnMinWidth {
 			for _, c := range cols {

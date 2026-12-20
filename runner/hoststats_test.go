@@ -56,9 +56,54 @@ func TestSendHostStatsWaitsForHelloAndFrames(t *testing.T) {
 	full.SetDiskTotal(1)
 	full.SetDiskFree(1)
 	full.SetUptimeS(1)
+	full.SetTmpPresent(true)
+	full.SetTmpTotal(1)
+	full.SetTmpFree(1)
 	b, err := full.EncodeCopy(nil)
-	if err != nil || len(b) != 55 {
-		t.Fatalf("a full HostStats is %d bytes (err %v), the send path's comment says 55", len(b), err)
+	if err != nil || len(b) != 71 {
+		t.Fatalf("a full HostStats is %d bytes (err %v), the send path's comment says 71", len(b), err)
+	}
+}
+
+// The temp dir goes only to a server that answered reads_host_tmp: an older
+// server's decoder knows no tmp fields, and a HostStats is embedded mid-way
+// in the RunnerInfo it relays.
+func TestSendHostStatsTmpOnlyToAServerThatReadsIt(t *testing.T) {
+	var hs protocol.HostStats
+	hs.CpuCount = 2
+	hs.SetTmpPresent(true)
+	hs.SetTmpRam(true)
+	hs.SetTmpTotal(1500)
+	hs.SetTmpFree(300)
+	sent := func(reg *TaskRegistry, ms *mockSender) *protocol.HostStats {
+		t.Helper()
+		if err := reg.SendHostStats(hs); err != nil || len(ms.sent) == 0 {
+			t.Fatalf("send: err %v, sent %d", err, len(ms.sent))
+		}
+		var m protocol.RunnerMessage
+		if err := m.DecodeExact(ms.sent[len(ms.sent)-1][1:]); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return m.HostStats()
+	}
+
+	reg := NewTaskRegistry()
+	ms := &mockSender{}
+	reg.setSender(ms)
+	reg.markHelloSeen(ms)
+	if got := sent(reg, ms); got.TmpPresent() || got.TmpRam() || got.TmpTotal() != nil {
+		t.Fatalf("toward a server that did not say it reads tmp: %+v", got)
+	}
+	reg.setServerReadsHostTmp(ms)
+	if got := sent(reg, ms); !got.TmpPresent() || !got.TmpRam() || *got.TmpTotal() != 1500 || *got.TmpFree() != 300 {
+		t.Fatalf("toward a server that reads tmp: %+v", got)
+	}
+	// A new connection starts unknown again.
+	ms2 := &mockSender{}
+	reg.setSender(ms2)
+	reg.markHelloSeen(ms2)
+	if got := sent(reg, ms2); got.TmpPresent() {
+		t.Fatalf("after a reconnect, before the new answer said so: %+v", got)
 	}
 }
 

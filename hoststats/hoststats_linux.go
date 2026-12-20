@@ -25,4 +25,5 @@ var current = osReader{
 		return parseUptime(string(b))
 	},
 	disk: statfsDisk,
+	ram:  statfsIsRAM,
 }

@@ -48,6 +48,19 @@ func (r *TaskRegistry) setServerReadsMaintenanceTargets(s TaskSender) {
 	r.mu.Unlock()
 }
 
+// setServerReadsHostTmp records that s's server reads HostStats.tmp_present,
+// while s is current.
+func (r *TaskRegistry) setServerReadsHostTmp(s TaskSender) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.sender == s {
+		r.readsHostTmp = true
+	}
+	r.mu.Unlock()
+}
+
 // serverReads is what the current connection's server said it reads, once
 // its hello is answered; ready false before that.
 func (r *TaskRegistry) serverReads() (sender TaskSender, ready, update, maintenance bool) {

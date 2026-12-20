@@ -237,6 +237,9 @@ func (h *RunHandle) noteHello(kind appwire.AppKind, payload []byte) {
 	if r := req.RunnerHelloResponse(); r != nil && r.ReadsMaintenanceTargets() {
 		h.cfg.Tasks.setServerReadsMaintenanceTargets(h.sender)
 	}
+	if r := req.RunnerHelloResponse(); r != nil && r.ReadsHostTmp() {
+		h.cfg.Tasks.setServerReadsHostTmp(h.sender)
+	}
 	h.helloSeenOnce.Do(func() { close(h.helloSeen) })
 }
 

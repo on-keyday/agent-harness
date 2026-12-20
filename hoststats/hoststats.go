@@ -8,6 +8,7 @@
 package hoststats
 
 import (
+	"os"
 	"runtime"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -21,18 +22,23 @@ type osReader struct {
 	uptime func() (secs uint64, ok bool)
 	// disk reads the filesystem holding path.
 	disk func(path string) (total, free uint64, ok bool)
+	// ram reports whether the filesystem holding path is memory (tmpfs). nil
+	// where the OS cannot tell: the temp dir is then reported as not memory.
+	ram func(path string) bool
 }
 
 // Sample reads this machine now. diskPaths are the directories whose
 // filesystems matter (a runner's roots; the server's data dir): the one with
 // the smallest free fraction is reported, so one nearly full root is not
 // averaged away by a roomy one. A path whose filesystem cannot be read is
-// skipped; none readable leaves the disk absent.
+// skipped; none readable leaves the disk absent. The temp dir (os.TempDir())
+// is read too: a tmpfs /tmp is memory the machine's agents do not get, and on
+// a guest with a few GB it was most of what was missing.
 func Sample(diskPaths []string) protocol.HostStats {
-	return sampleWith(current, runtime.NumCPU(), diskPaths)
+	return sampleWith(current, runtime.NumCPU(), diskPaths, os.TempDir())
 }
 
-func sampleWith(r osReader, cpus int, diskPaths []string) protocol.HostStats {
+func sampleWith(r osReader, cpus int, diskPaths []string, tmpDir string) protocol.HostStats {
 	var hs protocol.HostStats
 	if cpus > 0xffff {
 		cpus = 0xffff
@@ -57,6 +63,12 @@ func sampleWith(r osReader, cpus int, diskPaths []string) protocol.HostStats {
 	if s, ok := r.uptime(); ok {
 		hs.SetUptimePresent(true)
 		hs.SetUptimeS(s)
+	}
+	if t, f, ok := r.disk(tmpDir); ok && t > 0 {
+		hs.SetTmpPresent(true)
+		hs.SetTmpRam(r.ram != nil && r.ram(tmpDir))
+		hs.SetTmpTotal(t)
+		hs.SetTmpFree(f)
 	}
 	return hs
 }

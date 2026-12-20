@@ -437,6 +437,8 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		// ... and maintenance_targets / maintenance_ended (maintenance
 		// operations), which a runner sends instead once it has seen this.
 		resp.SetReadsMaintenanceTargets(true)
+		// ... and a HostStats carrying the temp dir (tmp_present).
+		resp.SetReadsHostTmp(true)
 		// The ACCEPTED ids, not the refused ones: the runner kills every held
 		// child absent from this list, so a set the server forgets to fill
 		// kills children (loud, recoverable) instead of stranding them

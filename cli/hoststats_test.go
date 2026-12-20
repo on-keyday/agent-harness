@@ -36,6 +36,39 @@ func hs(cpus uint16, load1 float64, memTotal, memAvail, diskTotal, diskFree int6
 
 const gib = int64(1 << 30)
 
+// withTmp adds a temp dir reading to s.
+func withTmp(s *protocol.HostStats, total, free int64, ram bool) *protocol.HostStats {
+	s.SetTmpPresent(true)
+	s.SetTmpRam(ram)
+	s.SetTmpTotal(uint64(total))
+	s.SetTmpFree(uint64(free))
+	return s
+}
+
+// The temp dir warns under 10% free, or in memory past a quarter of the
+// machine's memory; on disk, however full of the machine's memory, it does not.
+func TestHostTmpHigh(t *testing.T) {
+	cases := []struct {
+		name string
+		h    HostReading
+		want bool
+	}{
+		{"on disk, half used", HostReading{Stats: withTmp(hs(2, 1, 4*gib, 2*gib, 100, 50), 8*gib, 4*gib, false)}, false},
+		{"under 10% free", HostReading{Stats: withTmp(hs(2, 1, 100, 50, 100, 50), 100, 9, false)}, true},
+		{"tmpfs at a quarter of memory", HostReading{Stats: withTmp(hs(2, 1, 4*gib, 2*gib, 100, 50), 2*gib, 1*gib, true)}, false},
+		{"tmpfs past a quarter of memory", HostReading{Stats: withTmp(hs(2, 1, 4*gib, 2*gib, 100, 50), 2*gib, 1*gib-1, true)}, true},
+		// A guest, 2026-12-21: 1.2G of a 1.5G tmpfs on 2.9G of memory.
+		{"the guest that was slow", HostReading{Stats: withTmp(hs(2, 1, 2900<<20, 355<<20, 100, 50), 1536<<20, 321<<20, true)}, true},
+		{"memory not reported", HostReading{Stats: withTmp(hs(2, 1, -1, 0, 100, 50), 2*gib, 0x1000_0000, true)}, false},
+		{"not reported", HostReading{Stats: hs(2, 1, 100, 50, 100, 50)}, false},
+	}
+	for _, c := range cases {
+		if got := c.h.TmpHigh(); got != c.want {
+			t.Errorf("%s: TmpHigh=%v want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // Each threshold fires past its line and not on it (the negative control is
 // the value just inside).
 func TestHostThresholds(t *testing.T) {
@@ -91,19 +124,30 @@ func TestHostStaleRule(t *testing.T) {
 
 func TestHostFieldsAndCell(t *testing.T) {
 	r := HostReading{Stats: hs(8, 1.2, 16*gib, 2*gib, 500*gib, 100*gib), Age: 12 * time.Second}
-	want := "load=1.20,0.50,0.25(8cpu) mem=87%(14.0G/16.0G) disk=80%(400G/500G) up=3d4h stats_age=12s"
+	want := "load=1.20,0.50,0.25(8cpu) mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=n/a up=3d4h stats_age=12s"
 	if got := r.Fields(); got != want {
 		t.Errorf("Fields\n got %q\nwant %q", got, want)
 	}
-	if got := r.Cell(); got != "1.20/8 87% 80%" {
+	if got := r.Cell(); got != "1.20/8 87% 80% -" {
 		t.Errorf("Cell %q", got)
+	}
+	withTmp(r.Stats, 8*gib, 3*gib, true)
+	want = "load=1.20,0.50,0.25(8cpu) mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=62%!(5.0G/8.0G ram) up=3d4h stats_age=12s"
+	if got := r.Fields(); got != want {
+		t.Errorf("Fields with a tmpfs\n got %q\nwant %q", got, want)
+	}
+	if got := r.Cell(); got != "1.20/8 87% 80% 62%!" {
+		t.Errorf("Cell with a tmpfs %q", got)
+	}
+	if d := r.DetailLines(RunnerDiskWhat); d[4][0] != "tmp" || !strings.Contains(d[4][1], "in memory (tmpfs), 31% of the machine's memory") || !strings.Contains(d[4][1], "HIGH") {
+		t.Errorf("tmp detail %v", d[4])
 	}
 	// Windows: no load average. Absent, never 0.
 	w := HostReading{Stats: hs(8, -1, 16*gib, 1*gib, -1, 0)}
 	if got := w.Fields(); !strings.HasPrefix(got, "load=n/a(8cpu) mem=93%!(") || !strings.Contains(got, " disk=n/a ") {
 		t.Errorf("absent values: %q", got)
 	}
-	if got := w.Cell(); got != "-/8 93%! -" {
+	if got := w.Cell(); got != "-/8 93%! - -" {
 		t.Errorf("absent cell %q", got)
 	}
 	if got := (HostReading{}).Fields(); got != "stats=unreported" {
@@ -112,7 +156,7 @@ func TestHostFieldsAndCell(t *testing.T) {
 	if got := (HostReading{}).Cell(); got != "unreported" {
 		t.Errorf("no reading cell: %q", got)
 	}
-	if got := len(HostCellTitle); got < len("1.20/8 87% 74%") {
+	if got := len(HostCellTitle); got < len("1.20/8 87% 74% 64%") {
 		t.Errorf("the TUI header (%d) is narrower than the common cell: the column would be cut", got)
 	}
 }
@@ -134,12 +178,26 @@ func TestHostJSON(t *testing.T) {
 	if m["mem_low"] != true || m["disk_low"] != true || m["load_high"] != false || m["stale"] != false {
 		t.Errorf("JSON judgements %s", b)
 	}
+	if m["tmp_total"] != nil || m["tmp_ram"] != nil || m["tmp_high"] != false {
+		t.Errorf("JSON with no temp dir %s", b)
+	}
+	withTmp(r.Stats, 100, 5, true)
+	b, _ = json.Marshal(r.JSON())
+	m = nil
+	_ = json.Unmarshal(b, &m)
+	if m["tmp_total"] != float64(100) || m["tmp_free"] != float64(5) || m["tmp_ram"] != true || m["tmp_high"] != true {
+		t.Errorf("JSON with a temp dir %s", b)
+	}
 }
 
 func TestHostGauges(t *testing.T) {
 	g := HostReading{Stats: hs(4, 10, 100, 50, 100, 5)}.Gauges()
-	if len(g) != 3 || g[0].Fill != 100 || !g[0].Warn || g[1].Fill != 50 || g[1].Warn || g[2].Fill != 95 || !g[2].Warn {
+	if len(g) != 4 || g[0].Fill != 100 || !g[0].Warn || g[1].Fill != 50 || g[1].Warn || g[2].Fill != 95 || !g[2].Warn || g[3].Present {
 		t.Errorf("gauges %+v", g)
+	}
+	g = HostReading{Stats: withTmp(hs(4, 1, 1000, 500, 100, 50), 400, 100, true)}.Gauges()
+	if x := g[3]; x.Name != "tmp" || x.Fill != 75 || !x.Warn || x.Text != "75% of 400B ram" {
+		t.Errorf("tmp gauge %+v", x)
 	}
 	a := HostReading{Stats: hs(4, -1, -1, 0, -1, 0)}.Gauges()
 	for _, x := range a {

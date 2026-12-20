@@ -17,3 +17,12 @@ func statfsDisk(path string) (total, free uint64, ok bool) {
 	}
 	return uint64(st.Blocks) * fs, uint64(st.Bavail) * fs, true
 }
+
+// statfsIsRAM reports a memory-backed filesystem: tmpfs, or ramfs.
+func statfsIsRAM(path string) bool {
+	var st unix.Statfs_t
+	if err := unix.Statfs(path, &st); err != nil {
+		return false
+	}
+	return st.Type == unix.TMPFS_MAGIC || st.Type == unix.RAMFS_MAGIC
+}

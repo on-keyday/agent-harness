@@ -634,7 +634,11 @@ format RunnerHelloResponse:
     # sends neither before it has seen this, and sends update_targets instead
     # (maintenance operations).
     reads_maintenance_targets :u1
-    reserved2 :u3
+    # 1 = this server reads HostStats.tmp_present; a runner sets it toward no
+    # other server (a HostStats is embedded in RunnerInfo, so an older
+    # server's decoder must never meet the appended fields).
+    reads_host_tmp :u1
+    reserved2 :u2
     if accepted_bitmap_present == 1:
         accepted_bitmap_len :u16
         accepted_bitmap :[accepted_bitmap_len]u8
@@ -696,7 +700,14 @@ format HostStats:
     mem_present :u1
     disk_present :u1
     uptime_present :u1
-    reserved :u4
+    # 1 = tmp_total / tmp_free follow the uptime: the filesystem holding the
+    # process's temp dir (os.TempDir(), $TMPDIR or /tmp). A runner sets it only
+    # toward a server whose RunnerHelloResponse.reads_host_tmp is 1. Appended.
+    tmp_present :u1
+    # 1 = that filesystem is memory (tmpfs on Linux): what it holds is RAM the
+    # machine's agents do not get. 0 also where the OS cannot tell.
+    tmp_ram :u1
+    reserved :u2
     if load_present == 1:
         load1_milli :u32      # 1-minute load average x 1000
         load5_milli :u32
@@ -712,6 +723,9 @@ format HostStats:
         disk_free :u64        # bytes available to an unprivileged user
     if uptime_present == 1:
         uptime_s :u64         # seconds since the machine booted
+    if tmp_present == 1:
+        tmp_total :u64        # bytes
+        tmp_free :u64         # bytes available to an unprivileged user
 
 # RunnerConfig is a runner's configuration after it reread its roots file
 # (docs/superpowers/specs/2026-12-04-runner-roots-reload-design.md §5.3): the

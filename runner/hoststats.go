@@ -70,22 +70,29 @@ func (h *HostStatsReporter) Report() {
 // SendHostStats is the reporter's Send over the registry's current
 // connection. Like SendRunnerConfig it waits for the hello's answer: a
 // message of the runner's own before it would reach the server ahead of the
-// authentication (roots-reload review C1). Always one datagram: a HostStats
-// is at most 55 bytes.
+// authentication (roots-reload review C1). The temp dir goes only to a server
+// that said it reads it (reads_host_tmp): an older one decodes a HostStats
+// without those fields, and would misread one that has them. Always one
+// datagram: a HostStats is at most 71 bytes.
 func (r *TaskRegistry) SendHostStats(hs protocol.HostStats) error {
+	r.mu.Lock()
+	sender := r.sender
+	ready := sender != nil && sender == r.answered
+	readsTmp := r.readsHostTmp
+	r.mu.Unlock()
+	if !ready {
+		return ErrNoConnection
+	}
+	if !readsTmp {
+		hs.SetTmpPresent(false)
+		hs.SetTmpRam(false)
+	}
 	var m protocol.RunnerMessage
 	m.Kind = protocol.RunnerMessageType_HostStats
 	m.SetHostStats(hs)
 	data, err := m.Append([]byte{byte(appwire.AppKind_RunnerControl)})
 	if err != nil {
 		return err
-	}
-	r.mu.Lock()
-	sender := r.sender
-	ready := sender != nil && sender == r.answered
-	r.mu.Unlock()
-	if !ready {
-		return ErrNoConnection
 	}
 	// On the sender checked above, not whatever is current by now: a
 	// reconnect in between would put this on a connection whose hello is not

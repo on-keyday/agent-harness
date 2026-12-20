@@ -37,8 +37,8 @@ func TestSampleLeavesUnreadableAbsent(t *testing.T) {
 		uptime: func() (uint64, bool) { return 0, false },
 		disk:   func(string) (uint64, uint64, bool) { return 0, 0, false },
 	}
-	hs := sampleWith(none, 4, []string{"/x"})
-	if hs.CpuCount != 4 || hs.LoadPresent() || hs.MemPresent() || hs.DiskPresent() || hs.UptimePresent() {
+	hs := sampleWith(none, 4, []string{"/x"}, "/tmp")
+	if hs.CpuCount != 4 || hs.LoadPresent() || hs.MemPresent() || hs.DiskPresent() || hs.UptimePresent() || hs.TmpPresent() {
 		t.Fatalf("absent values reported: %+v", hs)
 	}
 	all := osReader{
@@ -47,12 +47,20 @@ func TestSampleLeavesUnreadableAbsent(t *testing.T) {
 		uptime: func() (uint64, bool) { return 7, true },
 		disk:   func(string) (uint64, uint64, bool) { return 10, 1, true },
 	}
-	hs = sampleWith(all, 70000, nil)
+	hs = sampleWith(all, 70000, nil, "/tmp")
 	if hs.CpuCount != 0xffff || *hs.Load1Milli() != 1500 || *hs.Load5Milli() != 0 || *hs.Load15Milli() != ^uint32(0) {
 		t.Fatalf("clamping: %+v", hs)
 	}
 	if !hs.MemPresent() || *hs.MemAvailable() != 40 || !hs.UptimePresent() || hs.DiskPresent() {
 		t.Fatalf("values: %+v (no disk path: disk absent)", hs)
+	}
+	// The temp dir is read through disk; ram is nil here, so not memory.
+	if !hs.TmpPresent() || hs.TmpRam() || *hs.TmpTotal() != 10 || *hs.TmpFree() != 1 {
+		t.Fatalf("tmp: %+v", hs)
+	}
+	all.ram = func(p string) bool { return p == "/tmp" }
+	if hs = sampleWith(all, 1, nil, "/tmp"); !hs.TmpRam() {
+		t.Fatalf("tmp on a memory filesystem not marked: %+v", hs)
 	}
 }
 
@@ -80,6 +88,9 @@ func TestSampleThisMachine(t *testing.T) {
 	}
 	if !hs.DiskPresent() || *hs.DiskTotal() == 0 {
 		t.Errorf("the temp dir's filesystem not read: %+v", hs)
+	}
+	if !hs.TmpPresent() || *hs.TmpTotal() == 0 {
+		t.Errorf("the temp dir's filesystem not read as tmp: %+v", hs)
 	}
 	switch runtime.GOOS {
 	case "linux":

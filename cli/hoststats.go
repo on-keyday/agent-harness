@@ -89,6 +89,16 @@ func (h HostReading) Disk() (total, free uint64, ok bool) {
 	return deref64(h.Stats.DiskTotal()), deref64(h.Stats.DiskFree()), true
 }
 
+// Tmp is total and free bytes of the filesystem holding the temp dir, and
+// whether it is memory (tmpfs); false when not reported (an OS or a runner or
+// server that does not send it).
+func (h HostReading) Tmp() (total, free uint64, ram, ok bool) {
+	if h.Stats == nil || !h.Stats.TmpPresent() {
+		return 0, 0, false, false
+	}
+	return deref64(h.Stats.TmpTotal()), deref64(h.Stats.TmpFree()), h.Stats.TmpRam(), true
+}
+
 // Uptime is the time since the machine booted, false when not reported.
 func (h HostReading) Uptime() (time.Duration, bool) {
 	if h.Stats == nil || !h.Stats.UptimePresent() {
@@ -127,6 +137,22 @@ func (h HostReading) DiskLow() bool {
 	return ok && t > 0 && f*10 < t
 }
 
+// TmpHigh reports a temp dir under 10% free, or one in memory whose used bytes
+// are over a quarter of the machine's memory: a tmpfs fills toward its own
+// limit long after it has taken the RAM the agents were short of (a guest of
+// 2.9 GB held 1.2 GB there and its swap was full, 2026-12-21).
+func (h HostReading) TmpHigh() bool {
+	t, f, ram, ok := h.Tmp()
+	if !ok || t == 0 {
+		return false
+	}
+	if f*10 < t {
+		return true
+	}
+	mt, _, memOK := h.Mem()
+	return ram && memOK && mt > 0 && (t-min(f, t))*4 > mt
+}
+
 // usedPct is the used share of total as a whole percent.
 func usedPct(total, left uint64) int {
 	if total == 0 || left > total {
@@ -146,6 +172,19 @@ func (h HostReading) DiskUsedPct() (int, bool) {
 	return usedPct(t, f), ok
 }
 
+func (h HostReading) TmpUsedPct() (int, bool) {
+	t, f, _, ok := h.Tmp()
+	return usedPct(t, f), ok
+}
+
+// ramMark is " ram" for a temp dir in memory.
+func ramMark(ram bool) string {
+	if ram {
+		return " ram"
+	}
+	return ""
+}
+
 func warnMark(b bool) string {
 	if b {
 		return "!"
@@ -157,7 +196,7 @@ func warnMark(b bool) string {
 // "!", the age always (stale marked), and "n/a" for a value this machine does
 // not report. No reading at all is stats=unreported.
 //
-//	load=1.20,0.98,0.75(8cpu) mem=87%(13.6G/15.6G) disk=74%(348G/468G) up=3d4h stats_age=12s
+//	load=1.20,0.98,0.75(8cpu) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s
 func (h HostReading) Fields() string {
 	if !h.Reported() {
 		return "stats=unreported"
@@ -178,6 +217,11 @@ func (h HostReading) Fields() string {
 	} else {
 		b.WriteString(" disk=n/a")
 	}
+	if t, f, ram, ok := h.Tmp(); ok {
+		fmt.Fprintf(&b, " tmp=%d%%%s(%s/%s%s)", usedPct(t, f), warnMark(h.TmpHigh()), compactBytes(t-min(f, t)), compactBytes(t), ramMark(ram))
+	} else {
+		b.WriteString(" tmp=n/a")
+	}
 	if up, ok := h.Uptime(); ok {
 		b.WriteString(" up=" + compactDuration(up))
 	} else {
@@ -190,11 +234,11 @@ func (h HostReading) Fields() string {
 	return b.String()
 }
 
-// Cell is the TUI table form, load1/CPUs then memory and disk USED percent,
-// a crossed threshold marked "!", "-" for a value not reported, "stale "
-// first so a narrowed column keeps it:
+// Cell is the TUI table form, load1/CPUs then memory, disk and temp dir USED
+// percent, a crossed threshold marked "!", "-" for a value not reported,
+// "stale " first so a narrowed column keeps it:
 //
-//	1.20/8 87% 74%
+//	1.20/8 87% 74% 64%!
 func (h HostReading) Cell() string {
 	if !h.Reported() {
 		return "unreported"
@@ -218,13 +262,18 @@ func (h HostReading) Cell() string {
 	} else {
 		b.WriteString(" -")
 	}
+	if p, ok := h.TmpUsedPct(); ok {
+		fmt.Fprintf(&b, " %d%%%s", p, warnMark(h.TmpHigh()))
+	} else {
+		b.WriteString(" -")
+	}
 	return b.String()
 }
 
 // HostCellTitle is the TUI column header the Cell values sit under. As wide
-// as the common value ("1.20/8 87% 74%" is 14), because the TUI's column
+// as the common value ("1.20/8 87% 74% 64%" is 18), because the TUI's column
 // fitting never shrinks a column below its header.
-const HostCellTitle = "Load Mem% Disk%"
+const HostCellTitle = "Load Mem% Disk% Tmp%"
 
 // DetailLines is the long form for a detail view, one "label: value" per
 // line, labels unpadded (the caller aligns them). disk names what it measured:
@@ -265,6 +314,22 @@ func (h HostReading) DetailLines(diskWhat string) [][2]string {
 		out = append(out, [2]string{"disk", v})
 	} else {
 		out = append(out, [2]string{"disk", "n/a"})
+	}
+	if t, f, ram, ok := h.Tmp(); ok {
+		where := "on disk"
+		if ram {
+			where = "in memory (tmpfs)"
+			if mt, _, memOK := h.Mem(); memOK && mt > 0 {
+				where += fmt.Sprintf(", %d%% of the machine's memory", (t-min(f, t))*100/mt)
+			}
+		}
+		v := fmt.Sprintf("%s of %s used (%d%%), %s free -- the temp dir, %s", compactBytes(t-min(f, t)), compactBytes(t), usedPct(t, f), compactBytes(f), where)
+		if h.TmpHigh() {
+			v += "  HIGH: under 10% free, or in memory and over a quarter of it"
+		}
+		out = append(out, [2]string{"tmp", v})
+	} else {
+		out = append(out, [2]string{"tmp", "n/a"})
 	}
 	if up, ok := h.Uptime(); ok {
 		out = append(out, [2]string{"uptime", compactDuration(up)})
@@ -337,12 +402,16 @@ type HostStatsJSON struct {
 	MemAvailable *uint64  `json:"mem_available"`
 	DiskTotal    *uint64  `json:"disk_total"`
 	DiskFree     *uint64  `json:"disk_free"`
+	TmpTotal     *uint64  `json:"tmp_total"`
+	TmpFree      *uint64  `json:"tmp_free"`
+	TmpRAM       *bool    `json:"tmp_ram"`
 	UptimeS      *uint64  `json:"uptime_s"`
 	AgeMs        int64    `json:"age_ms"`
 	Stale        bool     `json:"stale"`
 	LoadHigh     bool     `json:"load_high"`
 	MemLow       bool     `json:"mem_low"`
 	DiskLow      bool     `json:"disk_low"`
+	TmpHigh      bool     `json:"tmp_high"`
 }
 
 // JSON is h as HostStatsJSON; nil when there is no reading.
@@ -357,6 +426,7 @@ func (h HostReading) JSON() *HostStatsJSON {
 		LoadHigh: h.LoadHigh(),
 		MemLow:   h.MemLow(),
 		DiskLow:  h.DiskLow(),
+		TmpHigh:  h.TmpHigh(),
 	}
 	if l, ok := h.Load(); ok {
 		j.Load1, j.Load5, j.Load15 = &l[0], &l[1], &l[2]
@@ -366,6 +436,9 @@ func (h HostReading) JSON() *HostStatsJSON {
 	}
 	if t, f, ok := h.Disk(); ok {
 		j.DiskTotal, j.DiskFree = &t, &f
+	}
+	if t, f, ram, ok := h.Tmp(); ok {
+		j.TmpTotal, j.TmpFree, j.TmpRAM = &t, &f, &ram
 	}
 	if up, ok := h.Uptime(); ok {
 		s := uint64(up / time.Second)
@@ -386,11 +459,12 @@ type HostGauge struct {
 	Present bool
 }
 
-// Gauges is load, memory and disk as bars. Load fills against twice the
-// CPUs, the point where it warns; memory and disk fill to their used share
-// and warn past 90%.
+// Gauges is load, memory, disk and the temp dir as bars. Load fills against
+// twice the CPUs, the point where it warns; memory, disk and the temp dir fill
+// to their used share and warn past 90% (the temp dir also when it is memory
+// holding over a quarter of the machine's, TmpHigh).
 func (h HostReading) Gauges() []HostGauge {
-	out := make([]HostGauge, 0, 3)
+	out := make([]HostGauge, 0, 4)
 	if l, ok := h.Load(); ok && h.CPUs() > 0 {
 		fill := int(l[0] * 100 / (2 * float64(h.CPUs())))
 		out = append(out, HostGauge{Name: "load", Text: fmt.Sprintf("%.2f/%d cpu", l[0], h.CPUs()), Fill: min(fill, 100), Warn: h.LoadHigh(), Present: true})
@@ -408,6 +482,12 @@ func (h HostReading) Gauges() []HostGauge {
 		out = append(out, HostGauge{Name: "disk", Text: fmt.Sprintf("%d%% of %s", p, compactBytes(t)), Fill: p, Warn: h.DiskLow(), Present: true})
 	} else {
 		out = append(out, HostGauge{Name: "disk", Text: "n/a"})
+	}
+	if t, f, ram, ok := h.Tmp(); ok {
+		p := usedPct(t, f)
+		out = append(out, HostGauge{Name: "tmp", Text: fmt.Sprintf("%d%% of %s%s", p, compactBytes(t), ramMark(ram)), Fill: p, Warn: h.TmpHigh(), Present: true})
+	} else {
+		out = append(out, HostGauge{Name: "tmp", Text: "n/a"})
 	}
 	return out
 }

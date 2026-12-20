@@ -617,7 +617,7 @@ MCP (`server_log` / `runner_log`), TUI (`l` on the runners panel or cmdline),
 and WebUI (`📜 Server log` / runner row `📜 Log` buttons or cmdline). Design:
 `docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md`.
 
-## Machine load, memory and disk (`ls` runners)
+## Machine load, memory, disk and temp dir (`ls` runners)
 
 Each runner reads its machine every 30 s and sends the reading to the server;
 the server reads its own machine on the same period. Nothing is persisted: a
@@ -625,16 +625,19 @@ runner's reading goes with its connection. Shown to whoever sees the runners
 (`runner_view`):
 
 - `ls`: a `server` line first in RUNNERS, and on every runner row
-  `load=1.20,0.98,0.75(8cpu) mem=87%(13.6G/15.6G) disk=74%(348G/468G) up=3d4h stats_age=12s`
-  — memory and disk as the USED share (used/total). `ls --json`:
+  `load=1.20,0.98,0.75(8cpu) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s`
+  — memory, disk and temp dir as the USED share (used/total). `ram` marks a
+  temp dir in memory (tmpfs). `ls --json`:
   `server_host_stats` and `runners[].host_stats`, exact bytes, `null` for a
   value not reported and for no reading at all.
-- TUI runners table: a `server` row first, and a `Load Mem% Disk%` column
-  (load1/CPUs, used %) once the pane is 84 cells wide; `d` on any row gives
+- TUI runners table: a `server` row first, and a `Load Mem% Disk% Tmp%` column
+  (load1/CPUs, used %) once the pane is 86 cells wide; `d` on any row gives
   the whole reading. The table refetches every 30 s while it is shown.
 - WebUI (next page) Runners: a `server` card and bars on every runner card.
 - Marks: `!` / the warn colour past load1 > 2 x CPUs, under 10% memory
-  available, under 10% disk free. `n/a` is a value this OS does not report —
+  available, under 10% disk free, and a temp dir under 10% free or, in memory,
+  holding over a quarter of the machine's memory (a tmpfs takes RAM long
+  before it fills). `n/a` is a value this OS does not report —
   Windows has no load average. `stats=unreported` (TUI `unreported`) is a runner
   older than the reading.
 - `stale`: no reading for over 90 s, while the runner is still connected (its
@@ -644,6 +647,11 @@ runner's reading goes with its connection. Shown to whoever sees the runners
 - The runner's disk is the fullest filesystem among its roots (where its
   worktrees are made); the server's, the one holding `--data-dir` (or its
   working directory without one).
+- The temp dir is the process's (`$TMPDIR`, else `/tmp`): where agents run
+  directly on the host keep their scratch files. A sandboxed agent's `/tmp` is
+  in its container's writable layer, on disk under podman's storage, and goes
+  with the container. A runner sends it only to a server that reads it, so an
+  older server shows `tmp=n/a`.
 
 A server from before the reading logs `failed to decode RunnerMessage` once per
 reading from a newer runner and keeps the connection.
