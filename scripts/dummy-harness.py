@@ -90,6 +90,7 @@ import getpass
 import json
 import os
 import secrets
+import shlex
 import shutil
 import socket
 import subprocess
@@ -438,7 +439,13 @@ def fake_agent_runner_args(fake: Path, python: str) -> list[str]:
     (`issue decide`) and a schedule start a background run with a prompt, and a
     profile whose interactive template has no {prompt} ends that run `Failed`
     with `prompt_unsupported` — which is what the fake did before, so nothing
-    that starts a task from an issue could be checked against it."""
+    that starts a task from an issue could be checked against it.
+
+    The script's path is quoted: agent-runner splits a template with
+    google/shlex, which takes a backslash as an escape, so an unquoted Windows
+    path (C:\\Users\\...) reached the runner as C:Users... and no task could
+    start the fake there."""
+    fake = shlex.quote(str(fake))
     return [
         "--agent-bin", python,
         "--agent-oneshot-argv", f"{fake} --output-format stream-json --verbose {{args}} -p {{prompt}}",

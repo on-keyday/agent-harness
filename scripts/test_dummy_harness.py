@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shlex
 import sys
 import tempfile
 import unittest
@@ -152,9 +153,12 @@ class RootArgsTest(unittest.TestCase):
     roots file passed after `--`: agent-runner refuses --roots-file beside
     --roots / --no-worktree, so keeping both would stop the instance."""
 
+    # A Path renders with the OS's separator: \\t\\repo on Windows.
+    REPO = str(Path("/t/repo"))
+
     def test_default_root(self):
         self.assertEqual(dummy_harness.default_root_args(Path("/t/repo"), []),
-                         ["--roots", "/t/repo", "--no-worktree"])
+                         ["--roots", self.REPO, "--no-worktree"])
 
     def test_roots_file_replaces_it(self):
         for extra in (["--roots-file", "/t/r.json"], ["--roots-file=/t/r.json"], ["-roots-file", "/t/r.json"]):
@@ -164,7 +168,7 @@ class RootArgsTest(unittest.TestCase):
         # --no-worktree is what switches the per-task harness/<id> checkout off;
         # asking for worktrees must drop it, not add a second flag beside it.
         args = dummy_harness.default_root_args(Path("/t/repo"), [], worktree=True)
-        self.assertEqual(args, ["--roots", "/t/repo"])
+        self.assertEqual(args, ["--roots", self.REPO])
         self.assertNotIn("--no-worktree", args)
 
     def test_roots_file_still_wins_over_worktree(self):
@@ -178,8 +182,12 @@ class FakeAgentArgsTest(unittest.TestCase):
     run `Failed` with `prompt_unsupported`, and the fake agent had exactly that
     shape, so nothing started from an issue could be exercised against it."""
 
+    # A backslash and a space, as a Windows temp path has: agent-runner splits
+    # the template with google/shlex, which reads both like a POSIX shell.
+    FAKE = Path("/t/dir x/C:\\Users\\fake-claude.py")
+
     def args(self):
-        return dummy_harness.fake_agent_runner_args(Path("/t/fake-claude.py"), "/usr/bin/python3")
+        return dummy_harness.fake_agent_runner_args(self.FAKE, "/usr/bin/python3")
 
     def value(self, flag):
         a = self.args()
@@ -191,7 +199,7 @@ class FakeAgentArgsTest(unittest.TestCase):
     def test_every_template_leads_with_the_script(self):
         for flag in ("--agent-oneshot-argv", "--agent-resume-oneshot-argv",
                      "--agent-interactive-argv", "--agent-resume-interactive-argv"):
-            self.assertTrue(self.value(flag).startswith("/t/fake-claude.py "), flag)
+            self.assertEqual(shlex.split(self.value(flag))[0], str(self.FAKE), flag)
 
 
 if __name__ == "__main__":
