@@ -806,10 +806,9 @@ finally:
         # enrolls a key bound to that task, and adds the dial record the server
         # reaches the runner through. runner_enroll is scoped by a key's binding
         # (bound enrollment, C1), so a subtree credential enrolls keys bound to
-        # its own tasks and nothing else. runner_admin has no scope
-        # (cli/verb/caps.go, ScopeNone): the same subtree credential reaches
-        # every dial record. The `-unscoped` cases pin that; giving runner_admin
-        # a scope is meant to turn them into refusals.
+        # its own tasks and nothing else; runner_admin is scoped the same way,
+        # through the key a dial record dials (runner_admin by scope, R1), and a
+        # hosts: condition bounds the names and ports a record may carry (R3-R7).
         runner_bin = str(Path(c.cli[0]).with_name("agent-runner"))
 
         def runner_key(name):
@@ -879,18 +878,23 @@ finally:
         op("runner", "dial", "add", "--key", unbound_existing, free_candidate())
         (operator_record,) = record_ids() - existing
         c.ids["runner-scope-operator-record"] = operator_record
-        check("runner-scope/dial-ls-unscoped", ["runner", "dial", "ls"], True, operator_record, request_fn=cr)
+        # Each refusal beside the allowed call on the credential's own record.
+        listed = check("runner-scope/dial-ls-own-only", ["runner", "dial", "ls"], True, own_record, request_fn=cr)
+        assert operator_record not in listed["out"], ("a scoped dial ls showed the operator's record", listed)
         existing = record_ids()
-        check("runner-scope/dial-add-unbound-key-unscoped",
-              ["runner", "dial", "add", "--key", unbound_existing, free_candidate()], True, request_fn=cr)
-        (unbound_record,) = record_ids() - existing
-        c.ids["runner-scope-unbound-record"] = unbound_record
-        check("runner-scope/dial-rm-operator-record-unscoped", ["runner", "dial", "rm", operator_record], True,
-              request_fn=cr)
-        assert operator_record not in record_ids()
-        op("runner", "dial", "rm", unbound_record)
+        check("runner-scope/dial-add-unbound-key-refused",
+              ["runner", "dial", "add", "--key", unbound_existing, free_candidate()],
+              contains="no enrolled key has that prefix", request_fn=cr)
+        assert record_ids() == existing, "a refused dial add stored a record"
+        check("runner-scope/dial-rm-operator-record-refused", ["runner", "dial", "rm", operator_record],
+              contains="no dial record", request_fn=cr)
+        assert operator_record in record_ids(), "a refused dial rm removed the record"
+        check("runner-scope/dial-runner-outside-reach", ["server", "dial-runner", free_candidate()],
+              contains="needs runner_admin global and with no condition", request_fn=cr)
+        check("runner-scope/dial-rm-own-record-allowed", ["runner", "dial", "rm", own_record], True, request_fn=cr)
+        op("runner", "dial", "rm", operator_record)
         op("runner", "unenroll", bound_key)
-        assert own_record not in record_ids(), "unenroll removes the key's dial records"
+        assert own_record not in record_ids()
 
         # The rental end to end, from a credential with no task of its own yet:
         # a background task pinned to a hostname no runner has waits queued; a
@@ -919,6 +923,22 @@ finally:
             i += 2 if takes_value else 1
         agent = Path(instance_argv[instance_argv.index("--agent-bin") + 1]).name
         host = "authz-rent-" + actor[:8]
+        # The rental runs from a credential whose runner_admin carries a hosts:
+        # condition: the name localhost on one port. localhost may resolve to
+        # ::1 first, so the listener takes every address (an empty host).
+        candidate = free_candidate()
+        port = candidate.split(":")[2].split("-")[0]
+        rent_seed = fixture / "runner-scope-rent.seed"
+        rent_pub = re.search(r"[0-9a-f]{64}", op("credential", "keygen", "--out", str(rent_seed))).group(0)
+        issued = op("credential", "new", "--ttl", "1h", "--name", "runner-scope-rent", "--pubkey", rent_pub,
+                    "--caps", "spawn,runner_enroll,runner_admin", "--scope", "subtree",
+                    "--scope-for", "runner_admin=subtree",
+                    "--grant-condition", "runner_admin=hosts:localhost;ports:" + port)
+        rent_cred = re.search(r"[0-9a-f]{32}", issued).group(0)
+        c.ids["runner-scope-rent-credential"] = rent_cred
+        op("credential", "bind", "--file", str(rent_seed), rent_cred)
+        op("credential", "revoke", cred)
+        cred, cr = rent_cred, credential_request(rent_seed)
         opened = check("runner-scope/rent-open-queued",
                        ["session", "new", "--background", "--host", host, "--repo", c.args.repo,
                         "--agent", agent, "--prompt", "rented-marker", "--deadline", "2m"],
@@ -930,11 +950,9 @@ finally:
         rent_key = runner_key("runner-scope-rent")
         check("runner-scope/rent-enroll-bound", ["runner", "enroll", "--bind", rented, rent_key], True,
               request_fn=cr)
-        candidate = free_candidate()
-        port = candidate.split(":")[2].split("-")[0]
         log = fixture / "runner-scope-rent.log"
         data_dir = Path(instance_argv[instance_argv.index("--runner-key-file") + 1]).parent / "data"
-        listener = subprocess.Popen([runner_bin, "--listen", "127.0.0.1:" + port,
+        listener = subprocess.Popen([runner_bin, "--listen", ":" + port,
                                      "--server-pubkey-file", str(data_dir / "server-key.pub"),
                                      "--runner-key-file", str(fixture / "runner-scope-rent"),
                                      "--hostname", host, "--roots", c.args.repo, "--no-worktree",
@@ -942,7 +960,16 @@ finally:
                                     stdout=log.open("w"), stderr=subprocess.STDOUT)
         try:
             # The task may be placed before the answer returns: its row changes.
-            check("runner-scope/rent-dial-add", ["runner", "dial", "add", "--key", rent_key, candidate], True,
+            for label, outside in (("literal", "ws:127.0.0.1:" + port + "-*"),
+                                   ("other-port", "ws:localhost:" + str(int(port) + 1) + "-*"),
+                                   ("other-name", "ws:other.invalid:" + port + "-*")):
+                existing = record_ids()
+                check("runner-scope/rent-dial-add-" + label + "-outside-condition",
+                      ["runner", "dial", "add", "--key", rent_key, outside],
+                      contains="outside your runner_admin condition", request_fn=cr)
+                assert record_ids() == existing, ("a refused dial add stored a record", label)
+            check("runner-scope/rent-dial-add", ["runner", "dial", "add", "--key", rent_key,
+                                                 "ws:localhost:" + port + "-*"], True,
                   unchanged=False, request_fn=cr)
             end = time.monotonic() + 60
             while c.state()[rented]["status"] in ("queued", "running", "detached"):

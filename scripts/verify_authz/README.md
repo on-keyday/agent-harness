@@ -115,17 +115,25 @@ partial/failed run do not mean that the whole suite passed.
   `subtree` spawns its own task, enrolls a key bound to it, and is refused a
   key bound to another task and an unbound key (each beside the allowed enroll);
   `runner keys` lists only its own key, and unenrolling the instance's unbound
-  key is refused. `runner_admin` has no scope: the same credential lists the
-  operator's dial record, adds one on the unbound key and removes the
-  operator's. The `-unscoped` cases pin that answer; a dial record names the
-  credential that added it as `by=task:<id>`. The `rent-*` cases run the whole
-  rental from that credential: a background task pinned with `--host` to a
-  hostname no runner has waits `queued`, a key bound to it is enrolled, a
-  runner listening under that hostname (the instance runner's agent arguments,
-  read from `/proc`) is reached through a dial record the credential adds, and
-  the task succeeds on it. Without the `--host` pin the task goes to the
-  instance runner at once and `rent-open-queued` fails (the negative control,
-  2026-12-21).
+  key is refused. `runner_admin` is scoped the same way, through the key a
+  dial record dials: the credential lists only its own record, and is refused
+  a record on the unbound key (`key_not_found`), removing the operator's record
+  (`not_found`) and a single `server dial-runner` (`outside_reach`), each beside
+  the allowed call on its own record; a dial record names the credential that
+  added it as `by=task:<id>`. The `rent-*` cases run the whole rental from a
+  second credential whose `runner_admin` carries
+  `hosts:localhost;ports:<port>`: a background task pinned with `--host` to a
+  hostname no runner has waits `queued`, a key bound to it is enrolled, the
+  candidates `ws:127.0.0.1:<port>-*`, `ws:localhost:<port+1>-*` and
+  `ws:other.invalid:<port>-*` are refused `outside_condition`, a runner
+  listening under that hostname (the instance runner's agent arguments, read
+  from `/proc`) is reached through `ws:localhost:<port>-*`, and the task
+  succeeds on it. Negative controls (2026-12-21): without the `--host` pin the
+  task goes to the instance runner at once and `rent-open-queued` fails; with
+  `DialReach.Admits` admitting everything the other-port case fails (the run
+  stops at the first failure; an IP literal is refused before the condition is
+  read, so the literal case stays green); with `runnerKeyForDial` ignoring the binding,
+  `dial-add-unbound-key-refused` fails.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
 - Local/remote TCP and UDP forwarding with real data, raw forwarding, port
