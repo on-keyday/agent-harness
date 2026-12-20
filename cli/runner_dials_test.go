@@ -270,3 +270,10 @@ func TestFormatRunnerDialAddAndRemoveNameTheRelayRefusals(t *testing.T) {
 		t.Errorf("rm in use: %q %v", s, ok)
 	}
 }
+
+func TestFormatRunnerDialAddOutsideCondition(t *testing.T) {
+	s, ok := FormatRunnerDialAdd(protocol.RunnerDialStatus_OutsideCondition, 0, nil)
+	if ok || !strings.Contains(s, "runner_admin condition") || !strings.Contains(s, "whoami") {
+		t.Fatalf("= %q %v", s, ok)
+	}
+}

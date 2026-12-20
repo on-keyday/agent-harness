@@ -363,6 +363,8 @@ func FormatRunnerDialAdd(st protocol.RunnerDialStatus, id uint32, candidates []s
 		return "runner dial add: that record is itself relayed, and this server allows only a direct record as a relay (a newer server allows a chain)", false
 	case protocol.RunnerDialStatus_ViaRecordInvalidCandidates:
 		return "runner dial add: a record through a relay takes host:port-* addresses (a literal address ending in -*), not URLs, host names or fixed ids", false
+	case protocol.RunnerDialStatus_OutsideCondition:
+		return "runner dial add: refused: a candidate is outside your runner_admin condition — it admits only the host names (never an IP address) and ports it lists, and no record through a relay (harness-cli whoami shows it)", false
 	}
 	return fmt.Sprintf("runner dial add: %v", st), false
 }

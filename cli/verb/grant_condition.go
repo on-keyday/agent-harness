@@ -18,6 +18,7 @@ import (
 //
 //	--grant-condition CAPS=ports:<p>[-<q>][,…]         forward_local / forward_remote (the port the runner dials for -L, binds for -R)
 //	--grant-condition CAPS=actions:<32 hex>[,…]        exec_run (server-defined actions)
+//	--grant-condition CAPS=hosts:<name|.domain>[,…][;ports:<p>[-<q>][,…]]   runner_admin (dial-record candidates)
 //
 // ':' is accepted in place of '=' because that is how ConditionsLabel prints
 // it, as --scope-for accepts the OverridesLabel spelling.
@@ -25,7 +26,8 @@ import (
 // GrantConditionHelp is the --grant-condition help line, shared by every verb
 // that takes it.
 const GrantConditionHelp = "bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… " +
-	"(forward_local / forward_remote) or CAPS=actions:ID,… (exec_run); CAPS must equal one --scope-for's list. Repeatable"
+	"(forward_local / forward_remote), CAPS=actions:ID,… (exec_run) or CAPS=hosts:NAME,.DOMAIN,…[;ports:P[-Q],…] " +
+	"(runner_admin: the dial-record candidates it may write, never an IP address); CAPS must equal one --scope-for's list. Repeatable"
 
 // grantConditionValue backs --grant-condition: the raw spellings in order,
 // parsed by parseGrantConditionList.
@@ -51,7 +53,7 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 		capsText, body, ok = strings.Cut(str, ":")
 	}
 	if !ok {
-		return fail("want CAPS=ports:P[-Q],… or CAPS=actions:ID,…")
+		return fail("want CAPS=ports:P[-Q],…, CAPS=actions:ID,… or CAPS=hosts:NAME,…[;ports:P[-Q],…]")
 	}
 	caps, err := ParseCaps(strings.TrimSpace(capsText))
 	if err != nil {
@@ -62,33 +64,42 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 	}
 	kindWord, list, ok := strings.Cut(strings.TrimSpace(body), ":")
 	if !ok || strings.TrimSpace(list) == "" {
-		return fail("want ports:P[-Q],… or actions:ID,… after the capabilities")
+		return fail("want ports:P[-Q],…, actions:ID,… or hosts:NAME,… after the capabilities")
 	}
 	w := protocol.GrantCondition{Caps: caps}
 	switch kindWord {
 	case "ports":
 		w.Kind = protocol.ConditionKind_PortRange
-		var spans []protocol.PortSpan
-		for _, one := range strings.Split(list, ",") {
-			lo, hi, isRange := strings.Cut(strings.TrimSpace(one), "-")
-			l, err := parsePort(lo)
-			if err != nil {
-				return fail("%v", err)
-			}
-			h := l
-			if isRange {
-				if h, err = parsePort(hi); err != nil {
-					return fail("%v", err)
-				}
-			}
-			if l > h {
-				return fail("port range %d-%d runs backwards", l, h)
-			}
-			spans = append(spans, protocol.PortSpan{Lo: l, Hi: h})
+		spans, err := parseSpans(list)
+		if err != nil {
+			return fail("%v", err)
 		}
 		var p protocol.PortRangeCondition
 		p.SetSpans(spans)
 		w.SetPortRange(p)
+	case "hosts":
+		w.Kind = protocol.ConditionKind_HostSet
+		names, portList, hasPorts := strings.Cut(list, ";")
+		var h protocol.HostSetCondition
+		var entries []protocol.HostEntry
+		for _, one := range strings.Split(names, ",") {
+			var e protocol.HostEntry
+			e.SetBytes([]byte(strings.TrimSpace(one)))
+			entries = append(entries, e)
+		}
+		h.SetEntries(entries)
+		if hasPorts {
+			rest, ok := strings.CutPrefix(strings.TrimSpace(portList), "ports:")
+			if !ok || strings.TrimSpace(rest) == "" {
+				return fail("after ';' want ports:P[-Q],…")
+			}
+			spans, err := parseSpans(rest)
+			if err != nil {
+				return fail("%v", err)
+			}
+			h.SetSpans(spans)
+		}
+		w.SetHostSet(h)
 	case "actions":
 		w.Kind = protocol.ConditionKind_ActionSet
 		var ids []protocol.ActionID
@@ -105,7 +116,7 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 		a.SetActions(ids)
 		w.SetActionSet(a)
 	default:
-		return fail("unknown condition kind %q (ports or actions)", kindWord)
+		return fail("unknown condition kind %q (ports, actions or hosts)", kindWord)
 	}
 	// The server's normalisation and applicability rule, applied here so the
 	// mistake costs a parse error rather than a round trip.
@@ -114,6 +125,29 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 		return fail("%v", err)
 	}
 	return c.ToWire(caps), nil
+}
+
+// parseSpans is a ports list: P or P-Q, comma-separated.
+func parseSpans(list string) ([]protocol.PortSpan, error) {
+	var spans []protocol.PortSpan
+	for _, one := range strings.Split(list, ",") {
+		lo, hi, isRange := strings.Cut(strings.TrimSpace(one), "-")
+		l, err := parsePort(lo)
+		if err != nil {
+			return nil, err
+		}
+		h := l
+		if isRange {
+			if h, err = parsePort(hi); err != nil {
+				return nil, err
+			}
+		}
+		if l > h {
+			return nil, fmt.Errorf("port range %d-%d runs backwards", l, h)
+		}
+		spans = append(spans, protocol.PortSpan{Lo: l, Hi: h})
+	}
+	return spans, nil
 }
 
 func parsePort(s string) (uint16, error) {
