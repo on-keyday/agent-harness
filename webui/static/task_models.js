@@ -138,13 +138,30 @@ function sessionScopeFields({ resumeTaskId, scope, scopeFor, grantConditions }, 
 
 // conditionKindForCaps is the grant-condition kind an override row may carry,
 // by its capability names: ports for forward_local / forward_remote, actions
-// for exec_run alone, "" otherwise -- so a row cannot build a condition the
-// server would refuse as inapplicable (grant conditions C9).
+// for exec_run alone, hosts for runner_admin alone, "" otherwise -- so a row
+// cannot build a condition the server would refuse as inapplicable (grant
+// conditions C9; runner_admin by scope R3).
 function conditionKindForCaps(names) {
   if (!names || names.length === 0) return "";
   if (names.every((n) => n === "forward_local" || n === "forward_remote")) return "ports";
   if (names.length === 1 && names[0] === "exec_run") return "actions";
+  if (names.length === 1 && names[0] === "runner_admin") return "hosts";
   return "";
+}
+
+// conditionInputHint is the typed condition field's placeholder and title for
+// a kind that is typed (ports, hosts); null for one that is not.
+function conditionInputHint(kind) {
+  if (kind === "ports") {
+    return { placeholder: "ports:8000-8100,22", title: "この絞り込みの forward が使える port (forward_local は接続先、forward_remote は待受)" };
+  }
+  if (kind === "hosts") {
+    return {
+      placeholder: "hosts:.runners.example.com;ports:8540-8541",
+      title: "この絞り込みの runner_admin が dial record に書ける接続先 (名前か .ドメイン、IP は不可。;ports: は任意)",
+    };
+  }
+  return null;
 }
 
 // conditionForOverride is the condition ("ports:…" / "actions:…") a task's

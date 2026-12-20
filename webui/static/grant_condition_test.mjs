@@ -75,6 +75,9 @@ test("conditionKindForCaps", () => {
   eq(page.conditionKindForCaps(["exec_run", "forward_local"]), "");
   eq(page.conditionKindForCaps(["cancel"]), "");
   eq(page.conditionKindForCaps([]), "");
+  // runner_admin alone takes hosts: (runner_admin by scope spec, R3).
+  eq(page.conditionKindForCaps(["runner_admin"]), "hosts");
+  eq(page.conditionKindForCaps(["runner_admin", "forward_local"]), "");
 });
 
 test("conditionForOverride finds a re-grant row's condition by its exact capability list", () => {

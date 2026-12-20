@@ -16,7 +16,7 @@ import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { useStore } from "../kernel/use_store.js";
-import { capHas, conditionChecklistModel, conditionFromChecklist } from "../kernel/classic.js";
+import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
@@ -183,9 +183,9 @@ export function OverrideRows({ rows, onChange, taskList }) {
           ${["subtree", "none", "global"].map((b) => html`<${Radio} key=${b} name=${`${id}-${i}`} value=${b} current=${r.base} onPick=${(v) => setRow(i, { base: v })}>${b}<//>`)}
           <${Check} checked=${r.excludeSelf} onChange=${(on) => setRow(i, { excludeSelf: on })}>自分自身を除く<//>
         </div>
-        ${kind === "ports" ? html`<label class="manage-inline-field">条件(任意)
-          <input type="text" value=${r.cond} placeholder="ports:8000-8100,22"
-            title="この絞り込みの forward が使える port(forward_local は接続先、forward_remote は待受)"
+        ${conditionInputHint(kind) ? html`<label class="manage-inline-field">条件(任意)
+          <input type="text" value=${r.cond} placeholder=${conditionInputHint(kind).placeholder}
+            title=${conditionInputHint(kind).title}
             onInput=${(e) => setRow(i, { cond: e.currentTarget.value })} /></label>` : null}
         ${kind === "actions" ? html`<${ActionCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${r.base === "global" ? null : html`<details class="manage-fold">

@@ -10,6 +10,7 @@ import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Dialog } from "../kit/dialog.js";
 import { getState } from "../kernel/store.js";
+import { conditionInputHint } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { capDefs } from "./state.js";
 import { capsLabelOf } from "./caps_model.js";
@@ -55,9 +56,9 @@ export function ApproveScope({ task, mask, onDone, onClose }) {
         <input type="radio" name="manage-approve-range" checked=${choice.range === r.key} onChange=${() => set({ range: r.key })} /><span>${r.label}</span></label>`)}
     </div>
     ${choice.range === "ids" ? html`<${TaskChecklist} ids=${choice.ids} excludeId=${task} taskList=${frozen} onChange=${(ids) => set({ ids })} />` : null}
-    ${choice.range !== "task" && kind === "ports" ? html`<label class="manage-inline-field">条件(任意)
-      <input type="text" value=${choice.cond} placeholder="ports:8000-8100,22"
-        title="この bit の forward が使える port(forward_local は接続先、forward_remote は待受)"
+    ${choice.range !== "task" && conditionInputHint(kind) ? html`<label class="manage-inline-field">条件(任意)
+      <input type="text" value=${choice.cond} placeholder=${conditionInputHint(kind).placeholder}
+        title=${conditionInputHint(kind).title}
         onInput=${(e) => set({ cond: e.currentTarget.value })} /></label>` : null}
     ${choice.range !== "task" && kind === "actions" ? html`<${ActionCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
     <p class="manage-echo"><code>caps approve ${approveScopeTokens(defs, task, mask, choice, claimed).join(" ")}</code></p>

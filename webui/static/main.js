@@ -6222,8 +6222,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         const condInput = document.createElement("input");
         condInput.type = "text";
         condInput.value = row.cond || "";
-        condInput.placeholder = "ports:8000-8100,22";
-        condInput.title = "この絞り込みの forward が使える port (forward_local は接続先、forward_remote は待受)";
+        const hint = conditionInputHint(condKind);
+        condInput.placeholder = hint.placeholder;
+        condInput.title = hint.title;
         // input, not change + rebuild: rebuilding on every key would take the
         // focus away mid-word.
         condInput.addEventListener("input", () => {
