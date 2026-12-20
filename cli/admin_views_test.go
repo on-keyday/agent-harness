@@ -138,3 +138,12 @@ func TestFormatServerDialRunner(t *testing.T) {
 		t.Fatalf("refused: %q %v", s, ok)
 	}
 }
+
+// outside_reach names what is missing: runner_admin global and unconditioned,
+// not the bit itself (runner_admin by scope spec, R9).
+func TestFormatServerDialRunnerOutsideReach(t *testing.T) {
+	s, ok := FormatServerDialRunner("ws:h:1-*", "", protocol.DialRunnerStatus_OutsideReach)
+	if ok || !strings.Contains(s, "global") || !strings.Contains(s, "condition") || !strings.Contains(s, "runner dial add") {
+		t.Fatalf("= %q %v", s, ok)
+	}
+}

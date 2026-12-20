@@ -1315,6 +1315,10 @@ enum DialRunnerStatus:
     invalid_target = "invalid_target"
     via_not_found      = "via_not_found"
     via_relay_failed   = "via_relay_failed"
+    # The caller holds runner_admin narrower than global, or with a condition:
+    # a single dial names an address and no key, so neither admits it
+    # (runner_admin by scope spec, R9). A dial record is the way.
+    outside_reach      = "outside_reach"
 
 format DialRunnerResponse:
     status :DialRunnerStatus

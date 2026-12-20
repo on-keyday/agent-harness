@@ -1585,9 +1585,14 @@ func (h *TaskHandler) serveDialRunner(c *call) {
 		return
 	}
 	// A single dial names an address and no key, so neither a scope nor a
-	// host_set can admit it: runner_admin global and unconditioned (R9).
+	// host_set can admit it: runner_admin global and unconditioned (R9). The
+	// caller holds the bit (the central gate checked it), so the answer names
+	// the reach it lacks: a permission_denied would tell it to ask for the bit
+	// it holds, and record a caps request for it.
 	if !c.Principal.DialReach().Unrestricted() {
-		h.denyTaskControl(conn, protocol.TaskControlKind_DialRunner, req.Header.RequestId, requiredCentral(protocol.TaskControlKind_DialRunner))
+		out := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_DialRunner, RequestId: req.Header.RequestId}
+		out.SetDialRunner(protocol.DialRunnerResponse{Status: protocol.DialRunnerStatus_OutsideReach})
+		conn.SendMessage(out.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 		return
 	}
 	dialCtx := h.Ctx

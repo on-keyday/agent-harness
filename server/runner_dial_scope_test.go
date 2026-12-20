@@ -168,28 +168,37 @@ func TestDialRemoveOutOfReachIsNotFound(t *testing.T) {
 	}
 }
 
-// dialRunnerKind is what a single server dial-runner answers conn.
-func dialRunnerKind(t *testing.T, f *keyVerbFixture, conn *fakeConn) protocol.TaskControlKind {
+// dialRunnerAnswer is what a single server dial-runner answers conn: the
+// response kind, and the dial status when it is a dial_runner answer.
+func dialRunnerAnswer(t *testing.T, f *keyVerbFixture, conn *fakeConn) (protocol.TaskControlKind, protocol.DialRunnerStatus) {
 	t.Helper()
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_DialRunner, RequestId: 9}}
 	req.SetDialRunner(protocol.DialRunnerRequest{})
 	f.h.Handle(conn, encodeTaskControlRequest(t, req))
-	return lastTaskControlResponse(t, conn).Kind
+	resp := lastTaskControlResponse(t, conn)
+	if d := resp.DialRunner(); d != nil {
+		return resp.Kind, d.Status
+	}
+	return resp.Kind, 0
 }
 
+// A holder of runner_admin that is not global, or carries a condition, is
+// told the reach it lacks (outside_reach), not that it lacks the bit: a
+// permission_denied would tell it to ask for runner_admin, which it holds,
+// and would record a caps request for it (R9).
 func TestDialRunnerRefusedToConditionedGlobal(t *testing.T) {
 	f := newDialVerbFixture(t)
-	if k := dialRunnerKind(t, f, dialAdmin(t, f.h, hostScope(t, nil, ".example.com"))); k != protocol.TaskControlKind_PermissionDenied {
-		t.Fatalf("a conditioned global holder: %v, want permission_denied", k)
+	if k, st := dialRunnerAnswer(t, f, dialAdmin(t, f.h, hostScope(t, nil, ".example.com"))); k != protocol.TaskControlKind_DialRunner || st != protocol.DialRunnerStatus_OutsideReach {
+		t.Fatalf("a conditioned global holder: %v %v, want dial_runner outside_reach", k, st)
 	}
-	if k := dialRunnerKind(t, f, dialAdmin(t, f.h, authority.Scope{Base: protocol.ScopeBase_Global})); k != protocol.TaskControlKind_DialRunner {
-		t.Fatalf("an unconditioned global holder: %v, want a dial_runner answer", k)
+	if k, st := dialRunnerAnswer(t, f, dialAdmin(t, f.h, authority.Scope{Base: protocol.ScopeBase_Global})); k != protocol.TaskControlKind_DialRunner || st == protocol.DialRunnerStatus_OutsideReach {
+		t.Fatalf("an unconditioned global holder: %v %v, want a dial attempted", k, st)
 	}
 }
 
 func TestDialRunnerRefusedToScoped(t *testing.T) {
 	f := newDialVerbFixture(t)
-	if k := dialRunnerKind(t, f, dialAdmin(t, f.h, idsScope(boundTarget(t, f.h)))); k != protocol.TaskControlKind_PermissionDenied {
-		t.Fatalf("a scoped holder: %v, want permission_denied", k)
+	if k, st := dialRunnerAnswer(t, f, dialAdmin(t, f.h, idsScope(boundTarget(t, f.h)))); k != protocol.TaskControlKind_DialRunner || st != protocol.DialRunnerStatus_OutsideReach {
+		t.Fatalf("a scoped holder: %v %v, want dial_runner outside_reach", k, st)
 	}
 }

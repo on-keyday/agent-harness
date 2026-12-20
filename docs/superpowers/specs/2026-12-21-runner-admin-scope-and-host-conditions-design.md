@@ -64,7 +64,7 @@ the author chose it while writing; those rows are the ones to check.
 | R6 | **Canonical form, applied to entries and to candidate hosts alike:** ASCII only (a non-ASCII name is refused; write its `xn--` form); lower-cased; one trailing dot removed; 1–63 bytes per label of `[a-z0-9-]`, not starting or ending with `-`; at most 253 bytes in all. An entry or a host that fails this is refused, not coerced | this spec |
 | R7 | **A `host_set` may also bound the port.** It carries optional port spans; none = every port. The deployment fixes the ports (the EC2 scripts listen on TCP 8540 and UDP 8541), so they are known when the credential is issued. When a name is pointed at an address it should not reach (R8), the spans keep the server's attempts to those ports. *Reversal*: the first draft bounded the host only, on the ground that the port is the VM's own choice and adds no protection the name does not give; both halves were wrong. A residual hole is not a reason to leave a smaller one open | operator (2026-12-21) |
 | R8 | **Resolved addresses are not checked.** Whoever can write the zone can point a name at any address, the LAN included. Checking every resolution against an address rule (no private or loopback, or an allowed CIDR) is deferred until a need is seen | operator (2026-12-21: "far better than nothing"; the address check later) |
-| R9 | **`server dial-runner` (one dial, no record) needs `runner_admin` global and unconditioned.** It names a literal address (`server/dial_runner_handler.go:115`: names go through dial records only) and no key, so neither R1 nor a `host_set` can admit it. A narrower or conditioned grant is answered as a missing bit | this spec |
+| R9 | **`server dial-runner` (one dial, no record) needs `runner_admin` global and unconditioned.** It names a literal address (`server/dial_runner_handler.go:115`: names go through dial records only) and no key, so neither R1 nor a `host_set` can admit it. A narrower or conditioned grant is answered by a new `DialRunnerStatus.outside_reach`, whose text names what is missing. *Reversal*: the first draft answered it as a missing bit (`permission_denied`); seen on a dummy harness, that tells a holder of `runner_admin` to ask for `runner_admin`, and records a caps request for the bit it already holds | this spec (2026-12-21, while implementing) |
 | R10 | **A record through a relay (`--via-record`) needs the relay's record in reach too**, by R1 on the relay record's key; otherwise a holder could route through a runner it was not given. Its candidates are literals (`connauth/candidate.go:103-113`), so under a `host_set` condition no relayed record can be added | this spec |
 | R11 | **Out of reach answers as unknown**, as C1 does: a key outside reach is `key_not_found`, a record outside reach is `not_found`, and `runner dial ls` omits it. Two answers still say something exists outside reach and are kept: `duplicate_candidate` (the candidate text is another record's) and `via_record_in_use` (another record relays through this one). Each needs the caller to already know the text or own the record; hiding them would need a per-caller duplicate rule or a removal that strands another record | this spec |
 | R12 | **No re-grant migration**, as C3. Before landing, the operator lists `runner_admin` holders (`harness-cli ls --json --finished all`, `scope_by_cap`); a holder whose `runner_admin` is not global loses records on unbound keys and is re-granted by hand | this spec (the step), operator (runs it) |
@@ -118,7 +118,7 @@ a record the caller may add is one it can list and remove.
 | `dial add` | key in reach (R1); with `--via-record`, the relay's record in reach too (R10) | as left, and every candidate admitted; a relayed record is refused (R10) |
 | `dial ls` | rows whose record is in reach | as left |
 | `dial rm` | record in reach, else `not_found` | as left |
-| `server dial-runner` | refused as a missing bit (R9) | refused as a missing bit (R9) |
+| `server dial-runner` | `outside_reach` (R9) | `outside_reach` (R9) |
 
 A candidate outside the condition on a key in reach answers a new
 `RunnerDialStatus.outside_condition`, as forwards and actions answer theirs.
@@ -189,7 +189,8 @@ CLI grammar, in `cli/verb/grant_condition.go` beside `ports:` and `actions:`:
 ### What changes on the wire and on disk
 
 Appended only: `ConditionKind.host_set` and its body, `outside_condition` on
-`RunnerDialStatus`, `Hosts` in the WAL's condition JSON. Every format involved
+`RunnerDialStatus`, `outside_reach` on `DialRunnerStatus` (added while
+implementing, R9), `Hosts` in the WAL's condition JSON. Every format involved
 is client→server or server-stored; no runner decodes any of them, so only the
 server needs a restart. Run `scripts/wire-skew-check.sh`.
 
