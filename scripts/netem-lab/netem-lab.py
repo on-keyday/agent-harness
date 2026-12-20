@@ -52,15 +52,6 @@ sys.path.insert(0, str(_SCRIPTS))
 import shaping  # noqa: E402  (path set above)
 import nsutil  # noqa: E402
 
-from bootstrap import ensure_venv  # noqa: E402  (stdlib-only, safe above venv)
-
-ensure_venv()
-
-# Only below here are we inside scripts/.venv. dummy-harness.py imports daemon,
-# which imports psutil at MODULE level, so loading it above the bootstrap would
-# make this script fail to start on a host without a system-wide psutil. Same
-# ordering every entry script in scripts/ uses.
-
 _DH_PATH = _SCRIPTS / "dummy-harness.py"
 
 
@@ -68,9 +59,7 @@ def _load_dummy_harness():
     """Borrow dummy-harness.py's pure helpers without modifying or copying it.
 
     Its filename has a hyphen, so it cannot be imported by name; this is the
-    same importlib route scripts/test_dummy_harness.py already uses. Its own
-    ensure_venv() returns immediately because ours already ran — the check is
-    on sys.prefix, not on sys.executable (scripts/bootstrap.py).
+    same importlib route scripts/test_dummy_harness.py already uses.
     """
     spec = importlib.util.spec_from_file_location("dummy_harness", _DH_PATH)
     module = importlib.util.module_from_spec(spec)

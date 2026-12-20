@@ -157,6 +157,7 @@ scripts-test:
 	python3 scripts/test_stop_build_start.py
 	python3 scripts/test_ssh_reach.py
 	python3 scripts/test_tour_draw.py
+	python3 scripts/test_procutil.py
 	python3 scripts/test_daemon.py
 	python3 scripts/test_restart.py
 	python3 scripts/test_build_and_restart_all.py

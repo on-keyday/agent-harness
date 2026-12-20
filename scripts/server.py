@@ -74,10 +74,6 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from bootstrap import ensure_venv
-
-ensure_venv()
-
 import cgroup_adopt
 import land
 import user_unit

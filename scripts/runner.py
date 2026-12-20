@@ -56,12 +56,6 @@ import shlex
 import sys
 
 from agent_presets import AgentsPresetError, apply_agents_preset
-from bootstrap import ensure_venv
-
-ensure_venv()
-
-# Anything below here runs inside scripts/.venv/. psutil-touching modules
-# may safely be imported.
 from daemon import daemon_down, daemon_up
 
 _BIN = "agent-runner"

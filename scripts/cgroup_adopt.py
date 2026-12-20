@@ -18,9 +18,6 @@ cgroup minutes earlier.
 Adopting the child into its own unit's cgroup immediately after spawn
 restores the intended one-slot-per-kill-domain boundary no matter who
 invoked the spawn.
-
-Pure stdlib on purpose (same rationale as ``agent_presets.py``): importable
-and testable without ``scripts/.venv`` / psutil.
 """
 
 from __future__ import annotations

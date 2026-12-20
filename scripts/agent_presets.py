@@ -1,10 +1,5 @@
 """Built-in ``--agents`` preset expansion for ``scripts/runner.py``.
 
-Pure stdlib, no third-party deps — deliberately importable without
-``scripts/.venv`` (see ``scripts/test_agent_presets.py``, which exercises
-this module directly rather than going through ``runner.py``'s
-``bootstrap.ensure_venv()`` / ``psutil`` import chain).
-
 ``KNOWN_AGENT_PRESETS`` below is the SINGLE SOURCE OF TRUTH for the
 built-in agent presets' bin + argv-template + streamAdapter
 shapes.
@@ -31,6 +26,8 @@ import json
 import os
 import shutil
 from pathlib import Path
+
+from daemon import bin_path
 
 
 def bash_bin() -> str:
@@ -82,19 +79,15 @@ def _windows_bash() -> str:
 
 # The event-stream adapter (TaskKind stream), for the presets whose agent it
 # speaks. It is a harness binary, so it is taken from the checkout this module
-# ships in — beside the agent-runner daemon.py will launch (scripts/daemon.py
-# BIN_DIR/bin_basename, which this cannot import: that module pulls in psutil
-# and this one is deliberately stdlib-only). Pinning it to the sibling build
-# also pins the adapter's protocol_version to the runner that reads it.
+# ships in — beside the agent-runner daemon.py will launch (daemon.bin_path).
+# Pinning it to the sibling build also pins the adapter's protocol_version to
+# the runner that reads it.
 #
 # It is a BUILD ARTIFACT, unlike the checked-in sandbox wrappers below: a fresh
 # checkout has no bin/ until `make build`. Nothing here checks for it — the
 # runner LookPaths it per task and fails that task loudly
 # (runner/streamtask.go), which is the right place for a missing-binary error.
-_BIN_DIR = Path(__file__).resolve().parent.parent / "bin"
-_STREAM_ADAPTER = str(
-    _BIN_DIR / ("harness-stream-adapter.exe" if os.name == "nt" else "harness-stream-adapter")
-)
+_STREAM_ADAPTER = str(bin_path("harness-stream-adapter"))
 
 # The transcript helper (`transcript ls/get`), for a slot any of whose presets
 # names a transcriptStore. Unlike the adapter it is one per RUNNER, not per
@@ -105,9 +98,7 @@ _STREAM_ADAPTER = str(
 # `make build`, when it is missing. agent-runner without the flag runs the
 # harness-transcript beside itself, which from bin/ is this same file; the
 # flag is emitted anyway so --dry-run says which helper the slot reads with.
-_TRANSCRIPT_HELPER = str(
-    _BIN_DIR / ("harness-transcript.exe" if os.name == "nt" else "harness-transcript")
-)
+_TRANSCRIPT_HELPER = str(bin_path("harness-transcript"))
 
 # The interactive templates carry {prompt}: a session's initial prompt is the
 # agent's first turn (pillar A spec, A-D3; each form read from the agent's own

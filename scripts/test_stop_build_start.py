@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/stop_build_start.py.
 
-Pure stdlib, imports stop_build_start directly (not build_and_restart_all.py)
-so this runs without scripts/.venv or psutil.
-
 Run directly::
 
     python3 scripts/test_stop_build_start.py

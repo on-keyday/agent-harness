@@ -2,9 +2,9 @@
 """restart.py — detached restart of a daemon, preserving flags and CWD.
 
 Cross-platform port of ``scripts/restart.sh``. Reads the running pid's
-argv, cwd and exe path via psutil so it works without ``/proc``, and
-re-launches via a detached subprocess so the restart sequence survives
-even when invoked from a child of the daemon being restarted (e.g. a
+argv, cwd and exe path via procutil (``/proc`` on Linux, the Win32 API on
+Windows) and re-launches via a detached subprocess, so the restart sequence
+survives even when invoked from a child of the daemon being restarted (e.g. a
 Claude Code agent restarting its own agent-runner parent).
 
 Usage::
@@ -69,14 +69,9 @@ import sys
 import time
 from pathlib import Path
 
-from bootstrap import ensure_venv
-
-ensure_venv()
-
-import psutil
-
 import cgroup_adopt as _cgroup
 import daemon as _daemon
+import procutil
 
 _DETACHED_FLAG = "--__detached"
 
@@ -218,10 +213,10 @@ def _read_proc_state(pid: int) -> tuple[str, list[str], str]:
     Linux ``" (deleted)"`` marker so the value matches the expected
     ``bin_name`` argument that ``daemon_up`` / ``daemon_down`` take.
     """
-    proc = psutil.Process(pid)
+    proc = procutil.Process(pid)
     try:
         exe = proc.exe()
-    except (psutil.AccessDenied, FileNotFoundError, OSError):
+    except (procutil.AccessDenied, FileNotFoundError, OSError):
         exe = ""
     bin_name = os.path.basename(exe) if exe else proc.name()
     if bin_name.endswith(" (deleted)"):
@@ -230,7 +225,12 @@ def _read_proc_state(pid: int) -> tuple[str, list[str], str]:
         bin_name = bin_name[: -len(".exe")]
     cmdline = proc.cmdline()
     flags = list(cmdline[1:]) if len(cmdline) > 1 else []
-    cwd = proc.cwd()
+    try:
+        cwd = proc.cwd()
+    except procutil.AccessDenied:
+        # Windows (procutil does not read another process's memory). Every
+        # daemon in bin/.run was started by daemon_up, which starts it there.
+        cwd = str(_daemon._ROOT)
     return bin_name, flags, cwd
 
 
@@ -286,7 +286,7 @@ def _live_pid(slot: str, recorded_bin: str | None) -> int | None:
         pid = int(_daemon.pid_file(slot).read_text().strip())
     except (FileNotFoundError, ValueError):
         return None
-    if pid <= 0 or not psutil.pid_exists(pid):
+    if pid <= 0 or not procutil.pid_exists(pid):
         return None
     if recorded_bin is not None and not _daemon.verify_owner(pid, recorded_bin):
         return None
@@ -302,7 +302,7 @@ def _resolve_state(slot: str) -> tuple[str, list[str], str] | None:
     if pid is not None:
         try:
             return _read_proc_state(pid)
-        except (psutil.NoSuchProcess, psutil.AccessDenied) as e:
+        except (procutil.NoSuchProcess, procutil.AccessDenied) as e:
             if rec is None:
                 sys.stderr.write(f"[{slot}] cannot inspect pid={pid}: {e}\n")
                 return None

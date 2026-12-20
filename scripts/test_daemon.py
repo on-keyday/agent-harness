@@ -8,9 +8,9 @@ leaves the caller's job. Two are load-bearing: a leaked
 CLAUDE_CODE_* marker makes a spawned claude write no transcript, and the
 operator secret in a runner reaches every agent it spawns.
 
-Run directly (psutil needed — scripts/.venv has it)::
+Run directly::
 
-    scripts/.venv/bin/python scripts/test_daemon.py
+    python3 scripts/test_daemon.py
 """
 from __future__ import annotations
 

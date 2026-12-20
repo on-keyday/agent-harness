@@ -59,13 +59,8 @@ from pathlib import Path
 _SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SCRIPTS))
 
-from agent_presets import AgentsPresetError, apply_agents_preset  # noqa: E402  (stdlib-only)
-from bootstrap import ensure_venv  # noqa: E402  (stdlib-only, safe above venv)
-import task_env  # noqa: E402  (stdlib-only)
-
-ensure_venv()
-
-# Below here we are inside scripts/.venv; daemon imports psutil at module level.
+from agent_presets import AgentsPresetError, apply_agents_preset  # noqa: E402  (path set above)
+import task_env  # noqa: E402
 import daemon  # noqa: E402
 
 

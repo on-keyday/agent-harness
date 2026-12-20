@@ -33,8 +33,7 @@ import sys
 import time
 from pathlib import Path
 
-import psutil
-
+import procutil
 from cgroup_adopt import adopt_into_unit_cgroup
 from task_env import is_claude_marker
 
@@ -111,16 +110,16 @@ def recorded_argv(slot: str) -> tuple[str, str, list[str]] | None:
     return str(data["bin"]), str(data["cwd"]), [str(a) for a in data["args"]]
 
 
-def _proc_basename(p: psutil.Process) -> str:
+def _proc_basename(p: procutil.Process) -> str:
     """Best-effort image basename for a running process — mirrors
     ``readlink /proc/<pid>/exe -> basename`` on Linux. Falls back to
     ``p.name()`` when ``exe()`` is unavailable. Returns "" on failure."""
     try:
         exe = p.exe()
-    except (psutil.AccessDenied, psutil.NoSuchProcess, FileNotFoundError, OSError):
+    except (procutil.AccessDenied, procutil.NoSuchProcess, FileNotFoundError, OSError):
         try:
             return p.name() or ""
-        except (psutil.AccessDenied, psutil.NoSuchProcess):
+        except (procutil.AccessDenied, procutil.NoSuchProcess):
             return ""
     base = os.path.basename(exe) if exe else ""
     if base.endswith(" (deleted)"):
@@ -131,8 +130,8 @@ def _proc_basename(p: psutil.Process) -> str:
 def verify_owner(pid: int, bin_name: str) -> bool:
     """Return True iff *pid* is alive and its image basename matches *bin_name*."""
     try:
-        p = psutil.Process(pid)
-    except (psutil.NoSuchProcess, ValueError):
+        p = procutil.Process(pid)
+    except (procutil.NoSuchProcess, procutil.AccessDenied, ValueError):
         return False
     expected = bin_basename(bin_name)
     actual = _proc_basename(p)
@@ -359,7 +358,7 @@ def daemon_up(slot: str, bin_name: str, *args: str) -> int:
 
     # Catch immediate crashes (bad flag, port already bound, ...).
     time.sleep(0.5)
-    if not psutil.pid_exists(pid):
+    if not procutil.pid_exists(pid):
         sys.stderr.write(f"[{slot}] failed to start; tail of log:\n")
         try:
             data = lf.read_bytes()[-4000:]
@@ -384,10 +383,10 @@ def daemon_up(slot: str, bin_name: str, *args: str) -> int:
     return pid
 
 
-def _graceful_terminate(p: psutil.Process) -> None:
+def _graceful_terminate(p: procutil.Process) -> None:
     """Send a "please exit" signal that the target can catch.
 
-    - Unix: ``SIGTERM`` via ``psutil.Process.terminate()``.
+    - Unix: ``SIGTERM`` via ``procutil.Process.terminate()``.
     - Windows: ``CTRL_BREAK_EVENT`` first (the daemon was started with
       ``CREATE_NEW_PROCESS_GROUP``), then ``TerminateProcess`` as a
       fallback. Note that a daemon spawned with ``DETACHED_PROCESS`` has
@@ -399,16 +398,16 @@ def _graceful_terminate(p: psutil.Process) -> None:
         try:
             p.send_signal(signal.CTRL_BREAK_EVENT)
             return
-        except (OSError, ValueError, AttributeError, psutil.AccessDenied):
+        except (OSError, ValueError, AttributeError, procutil.AccessDenied):
             # CTRL_BREAK couldn't be delivered (most common cause: the
             # child was started with DETACHED_PROCESS and has no
             # console). Fall through to TerminateProcess via terminate().
             pass
-        except psutil.NoSuchProcess:
+        except procutil.NoSuchProcess:
             return
     try:
         p.terminate()
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
+    except (procutil.NoSuchProcess, procutil.AccessDenied):
         return
 
 
@@ -438,7 +437,7 @@ def daemon_down(slot: str, bin_name: str, *, timeout: float = 5.0, hold: bool = 
         pid = int(pf.read_text().strip())
     except ValueError:
         pid = 0
-    if pid <= 0 or not psutil.pid_exists(pid):
+    if pid <= 0 or not procutil.pid_exists(pid):
         print(f"[{slot}] not running (stale pid file)")
         try:
             pf.unlink()
@@ -455,8 +454,8 @@ def daemon_down(slot: str, bin_name: str, *, timeout: float = 5.0, hold: bool = 
         raise RuntimeError(f"owner mismatch for {slot}")
 
     try:
-        p = psutil.Process(pid)
-    except psutil.NoSuchProcess:
+        p = procutil.Process(pid)
+    except procutil.NoSuchProcess:
         try:
             pf.unlink()
         except FileNotFoundError:
@@ -491,26 +490,26 @@ def daemon_down(slot: str, bin_name: str, *, timeout: float = 5.0, hold: bool = 
     if os.name == "nt":
         try:
             p.wait(timeout=2.0)
-        except (psutil.TimeoutExpired, psutil.NoSuchProcess):
+        except (procutil.TimeoutExpired, procutil.NoSuchProcess):
             pass
 
     if p.is_running():
         _graceful_terminate(p)
     try:
         p.wait(timeout=timeout)
-    except psutil.TimeoutExpired:
+    except procutil.TimeoutExpired:
         sys.stderr.write(
             f"[{slot}] graceful terminate timeout after {timeout:.0f}s, hard-killing pid={pid}\n"
         )
         try:
             p.kill()
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        except (procutil.NoSuchProcess, procutil.AccessDenied):
             pass
         try:
             p.wait(timeout=2.0)
-        except (psutil.NoSuchProcess, psutil.TimeoutExpired):
+        except (procutil.NoSuchProcess, procutil.TimeoutExpired):
             pass
-    except psutil.NoSuchProcess:
+    except procutil.NoSuchProcess:
         # Process exited before we could observe it — that's success,
         # not a failure. Common on Windows where TerminateProcess is
         # synchronous enough that the handle is gone by the time

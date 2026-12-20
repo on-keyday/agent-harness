@@ -1,8 +1,8 @@
 """Offline tests for build_and_restart_all.py's --pull.
 
-Run directly (psutil needed — scripts/.venv has it)::
+Run directly::
 
-    scripts/.venv/bin/python scripts/test_build_and_restart_all.py
+    python3 scripts/test_build_and_restart_all.py
 
 A host whose checkout is not where main lands (a Windows runner) has to pull
 before it builds; --pull does that first, and a pull that fails stops the run

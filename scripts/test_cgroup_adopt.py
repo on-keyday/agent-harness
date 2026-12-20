@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/cgroup_adopt.py.
 
-Pure stdlib, imports cgroup_adopt directly (not daemon.py) so this runs
-without scripts/.venv or psutil — see cgroup_adopt.py's module docstring.
-
 The tests that need a real cgroup hierarchy skip themselves when the host
 has no ``systemd --user`` with a registered harness runner unit, so this is
 safe to run on Windows/macOS runners and in a bare container.

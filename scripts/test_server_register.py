@@ -3,9 +3,9 @@
 unit that brings harness-server back after a reboot. No systemd is used; the
 unit directory is a temp dir and systemctl is faked.
 
-Run directly (psutil needed — scripts/.venv has it)::
+Run directly::
 
-    scripts/.venv/bin/python scripts/test_server_register.py
+    python3 scripts/test_server_register.py
 """
 from __future__ import annotations
 

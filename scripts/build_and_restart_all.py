@@ -14,7 +14,7 @@ PID is currently alive AND whose binary verifies as agent-runner. Stale
 pid files (process gone) are skipped silently — bring them back up via
 the relevant scripts/runner.* helper.
 
-Self-detection: walks the calling process's parent chain via psutil; the
+Self-detection: walks the calling process's parent chain via procutil; the
 first ancestor whose PID matches an agent-runner pid file is "self". When
 no such ancestor exists (e.g. a normal dev shell running this manually),
 all slots are restarted in arbitrary order.
@@ -55,13 +55,8 @@ import sys
 import time
 from pathlib import Path
 
-from bootstrap import ensure_venv
-
-ensure_venv()
-
-import psutil
-
 import daemon as _daemon
+import procutil
 import restart as _restart
 import stop_build_start as _sbs
 
@@ -105,7 +100,7 @@ def _alive_runner_slots() -> dict[int, str]:
             pid = int(pid_file.read_text().strip())
         except (OSError, ValueError):
             continue
-        if not psutil.pid_exists(pid):
+        if not procutil.pid_exists(pid):
             continue
         if not _daemon.verify_owner(pid, _AGENT_RUNNER_BIN):
             continue
@@ -117,8 +112,8 @@ def _find_self_slot(pid_to_slot: dict[int, str]) -> str | None:
     """Walk the calling process's parent chain. Return the slot whose PID
     appears in our ancestry, or None if no agent-runner ancestor exists."""
     try:
-        me = psutil.Process(os.getpid())
-    except psutil.Error:
+        me = procutil.Process(os.getpid())
+    except procutil.Error:
         return None
     for ancestor in me.parents():
         if ancestor.pid in pid_to_slot:

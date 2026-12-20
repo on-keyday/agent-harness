@@ -25,12 +25,6 @@ jobs:
       - name: webui-build
         run: make webui-build
 
-      # daemon.py (and so test_daemon / test_restart) imports psutil
-      # (scripts/requirements.txt). Ubuntu's system python is externally
-      # managed (PEP 668), so take the distro package rather than pip.
-      - name: psutil for the script tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-psutil
-
       # `make js-test` SKIPS when node is absent (so Windows builds without a
       # JS runtime still check the Go half), which on CI would turn a missing
       # runtime into a green build that ran no JS test. Fail on that here

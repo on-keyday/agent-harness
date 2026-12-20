@@ -8,9 +8,6 @@ the unit before finding that out left a unit that was never enabled — so it di
 not start at the next boot either, with nothing saying so. Hence: probe first,
 bound every call, and judge success by ``is-enabled``, not by what ``enable``
 printed.
-
-Pure stdlib (same rationale as ``cgroup_adopt.py``): importable and testable
-without ``scripts/.venv``.
 """
 
 from __future__ import annotations

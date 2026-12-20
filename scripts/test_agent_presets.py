@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/agent_presets.py.
 
-Pure stdlib, imports agent_presets directly (not runner.py) so this runs
-without scripts/.venv or psutil — see agent_presets.py's module docstring.
-
 Run directly::
 
     python3 scripts/test_agent_presets.py

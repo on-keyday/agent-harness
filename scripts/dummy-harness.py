@@ -99,22 +99,13 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# Both are stdlib-only by design, so they are safe to import above the venv
-# bootstrap. bash_bin comes from the preset table on purpose: a dummy instance
+# bash_bin comes from the preset table on purpose: a dummy instance
 # that resolved its shell differently from a real runner would pass checks the
 # thing it stands in for fails.
 from agent_presets import agent_profiles_json, bash_bin, expand_agents_preset  # noqa: E402  (path set above)
-from bootstrap import ensure_venv  # noqa: E402  (path set above)
-import task_env  # noqa: E402  (stdlib-only, path set above)
-
-ensure_venv()
-
-# Only below here are we inside scripts/.venv. `daemon` imports psutil at MODULE
-# level, so importing it above the bootstrap made this script fail to start at
-# all — the deps live in the venv precisely so the system interpreter does not
-# need them, and the only reason it ever ran was a machine that happened to have
-# psutil installed system-wide. Same order as runner.py / server.py / restart.py.
-import daemon  # noqa: E402  (venv active, so psutil resolves)
+import task_env  # noqa: E402  (path set above)
+import daemon  # noqa: E402  (path set above)
+import procutil  # noqa: E402  (path set above)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BIN = REPO_ROOT / "bin"
@@ -310,21 +301,19 @@ def kill_pid(pid: int) -> None:
     pids and killing only those makes that mistake unavailable rather than
     merely discouraged.
     """
-    import psutil
-
     try:
-        proc = psutil.Process(pid)
-    except psutil.NoSuchProcess:
+        proc = procutil.Process(pid)
+    except procutil.NoSuchProcess:
         return
     try:
         proc.terminate()
         proc.wait(timeout=5)
-    except psutil.NoSuchProcess:
+    except procutil.NoSuchProcess:
         return
-    except (psutil.TimeoutExpired, psutil.Error):
+    except procutil.Error:
         try:
             proc.kill()
-        except psutil.Error:
+        except procutil.Error:
             pass
 
 

@@ -9,7 +9,7 @@ normally an agent inside one of the runners being stopped, and that agent dies
 when its runner does. Starting the slots again has to happen after that point.
 
 Pure stdlib with the side effects passed in, so the order of operations is
-testable without psutil or a fleet (``test_stop_build_start.py``).
+testable without a fleet (``test_stop_build_start.py``).
 """
 
 from __future__ import annotations

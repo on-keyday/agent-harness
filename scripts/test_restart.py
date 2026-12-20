@@ -3,9 +3,9 @@
 how overrides replace them. The detached down/up itself is exercised by
 restarting a daemon.
 
-Run directly (psutil needed — scripts/.venv has it)::
+Run directly::
 
-    scripts/.venv/bin/python scripts/test_restart.py
+    python3 scripts/test_restart.py
 """
 from __future__ import annotations
 

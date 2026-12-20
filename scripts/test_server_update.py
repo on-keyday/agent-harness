@@ -3,9 +3,9 @@
 do, and the order and stopping of its steps. Running it for real pulls,
 rebuilds and restarts a server.
 
-Run directly (psutil needed — scripts/.venv has it)::
+Run directly::
 
-    scripts/.venv/bin/python scripts/test_server_update.py
+    python3 scripts/test_server_update.py
 """
 from __future__ import annotations
 

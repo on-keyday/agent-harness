@@ -47,14 +47,7 @@ def main():
                            capture_output=capture, text=True, check=True)
         return p.stdout if capture else ""
 
-    # Establish the repository's existing Python environment without launching
-    # a server. Baseline scripts use this same environment, avoiding a second
-    # dependency installation or any modification of the operator's settings.
-    prepare = work / "prepare_python.py"
-    prepare.write_text("import sys\nsys.path.insert(0," + repr(str(root / "scripts")) +
-                       ")\nfrom bootstrap import ensure_venv\nensure_venv()\n")
-    command([sys.executable, prepare], capture=True)
-    python = root / "scripts/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    python = sys.executable
     command([python, "-m", "compileall", "-q", root / "scripts/verify_authz"], capture=True)
     sys.path.insert(0, str(root / "scripts"))
     from agent_presets import agent_profiles_json
@@ -67,25 +60,39 @@ def main():
     command(["git", "archive", "--output", archive, BASELINE])
     with tarfile.open(archive) as stream:
         stream.extractall(baseline, filter="data")
+    # BASELINE's scripts still import psutil, through a venv its own
+    # scripts/bootstrap.py creates under the extracted tree. The current
+    # checkout's scripts need neither.
+    prepare = work / "prepare_python.py"
+    prepare.write_text("import sys\nsys.path.insert(0," + repr(str(baseline / "scripts")) +
+                       ")\nfrom bootstrap import ensure_venv\nensure_venv()\n")
+    command([sys.executable, prepare], capture=True)
+    baseline_python = baseline / "scripts/.venv" / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python")
     probe = work / "connection-probe"
     current = command(["git", "rev-parse", "HEAD"], capture=True).strip()
     for label, checkout in (("current", root), ("before", baseline)):
         print("Building", label, flush=True)
         command(["make", "build"], cwd=checkout, capture=True)
     command(["go", "build", "-o", probe, root / "scripts/verify_authz/connection_probe.go"], capture=True)
-    # runpy loads precisely that checkout's script. Its dependencies come from
-    # the current venv; its build is skipped because it was completed above.
+    # runpy loads precisely that checkout's script; its build is skipped
+    # because it was completed above. BASELINE's dummy-harness calls
+    # bootstrap.ensure_venv(), already done by running under its venv.
     launcher = """import sys,runpy
 sys.path.insert(0,sys.argv[1])
-import bootstrap
-bootstrap.ensure_venv=lambda:None
+try:
+    import bootstrap
+    bootstrap.ensure_venv=lambda:None
+except ImportError:
+    pass
 ns=runpy.run_path(sys.argv[1]+'/dummy-harness.py',run_name='authz_dummy')
 ns['cmd_up'].__globals__['build']=lambda:None
 raise SystemExit(ns['main'](sys.argv[2:]))
 """
 
     def dummy(checkout, *args):
-        return command([python, "-c", launcher, checkout / "scripts", *args], capture=True)
+        py = baseline_python if checkout == baseline else python
+        return command([py, "-c", launcher, checkout / "scripts", *args], capture=True)
 
     def instance(checkout, label, recording):
         name = "authz-" + work.name.removeprefix("authz-verification-") + "-" + label
