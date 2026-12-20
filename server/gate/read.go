@@ -150,3 +150,39 @@ func (r RunnerReach) Covers(bound []protocol.TaskID) bool {
 
 // Valid reports whether r came from a principal (the zero RunnerReach did not).
 func (r RunnerReach) Valid() bool { return r.ok }
+
+// DialReach is runner_admin's reach over dial records
+// (docs/superpowers/specs/2026-12-21-runner-admin-scope-and-host-conditions-design.md):
+// a record is reached through the binding of the key it dials (as RunnerReach
+// reads runner_enroll), and, when the bit carries a host_set condition, only
+// for candidates the condition admits. Unlike RunnerReach it keeps the
+// condition instead of reaching nothing (C7): every dial verb checks its
+// objects through Admits. The zero DialReach covers nothing.
+type DialReach struct {
+	reach RunnerReach
+	cond  *authority.Condition
+}
+
+// DialReach is the caller's runner_admin reach; zero when it does not hold
+// the bit.
+func (p Principal) DialReach() DialReach {
+	if !p.Has(protocol.Capability_RunnerAdmin) {
+		return DialReach{}
+	}
+	all, allowed, cond := p.ConditionedActionSet(protocol.Capability_RunnerAdmin, p.f.Children())
+	return DialReach{reach: RunnerReach{all: all, allowed: allowed, ok: true}, cond: cond}
+}
+
+// Covers reports whether a record on a key bound to bound is in reach, the
+// condition aside.
+func (d DialReach) Covers(bound []protocol.TaskID) bool { return d.reach.Covers(bound) }
+
+// Admits reports whether the condition admits obj; true when unconditioned.
+func (d DialReach) Admits(obj authority.Object) bool { return d.reach.ok && d.cond.Allows(obj) }
+
+// Conditioned reports whether runner_admin carries a condition here.
+func (d DialReach) Conditioned() bool { return d.cond != nil }
+
+// Unrestricted reports a reach over every task with no condition: what a
+// single server dial-runner, which names no key, needs (R9).
+func (d DialReach) Unrestricted() bool { return d.reach.ok && d.reach.all && d.cond == nil }
