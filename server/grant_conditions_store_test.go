@@ -18,7 +18,7 @@ import (
 
 func portsCond(t *testing.T, spans ...authority.PortSpan) *authority.Condition {
 	t.Helper()
-	c, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, spans)
+	c, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, spans, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func actionsCond(t *testing.T, ids ...byte) *authority.Condition {
 		id[0] = b
 		a = append(a, id)
 	}
-	c, err := authority.NewCondition(protocol.ConditionKind_ActionSet, a, nil)
+	c, err := authority.NewCondition(protocol.ConditionKind_ActionSet, a, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

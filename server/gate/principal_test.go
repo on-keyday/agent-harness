@@ -154,7 +154,7 @@ func TestAuthorizeNeedsBitAndScope(t *testing.T) {
 // object-aware check passes it (grant conditions C7).
 func TestConditionedBitPassesOnlyObjectAwareChecks(t *testing.T) {
 	f, _, c, _, _ := family()
-	cond, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: 8000, Hi: 8010}})
+	cond, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: 8000, Hi: 8010}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

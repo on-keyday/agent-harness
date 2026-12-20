@@ -4274,6 +4274,8 @@ enum RunnerDialStatus:
     via_record_has_via            = "via_record_has_via"            # no longer answered (2026-12-20: a via record may itself have a via); kept so the values after it keep their numbers
     via_record_invalid_candidates = "via_record_invalid_candidates" # add: a candidate is not a literal transport:host:port-id address
     via_record_in_use             = "via_record_in_use"             # remove: other records name this one as their via
+    # runner_admin by scope and host conditions (2026-12-21 spec, R3-R7).
+    outside_condition             = "outside_condition"             # add: a candidate's host or port is outside the caller's runner_admin condition, or a relayed record under one
 
 enum RunnerDialState:
     :u8
@@ -6208,6 +6210,7 @@ enum ConditionKind:
     :u8
     action_set = 1, "action_set"   # exec_run: which actions it may run
     port_range = 2, "port_range"   # forward_local (target_port) / forward_remote (bind_port), C14
+    host_set   = 3, "host_set"     # runner_admin: the host (and port) of every dial-record candidate
 
 # One inclusive port range, lo <= hi.
 format PortSpan:
@@ -6224,6 +6227,20 @@ format PortRangeCondition:
     spans_len :u8
     spans     :[spans_len]PortSpan
 
+# One host_set entry, canonical: an exact name, or ".domain" for every name
+# strictly below it (runner_admin by scope spec, R5, R6).
+format HostEntry:
+    len   :u8
+    bytes :[len]u8
+
+# At most 8 entries and 8 spans; the server refuses more. No spans = every
+# port (R7). An IP-literal candidate is outside every host_set (R4).
+format HostSetCondition:
+    entries_len :u8
+    entries     :[entries_len]HostEntry
+    spans_len   :u8
+    spans       :[spans_len]PortSpan
+
 # One condition: the body of the override whose mask is exactly caps.
 format GrantCondition:
     caps :Capability
@@ -6231,6 +6248,7 @@ format GrantCondition:
     match kind:
         ConditionKind.action_set => action_set :ActionSetCondition
         ConditionKind.port_range => port_range :PortRangeCondition
+        ConditionKind.host_set   => host_set :HostSetCondition
         .. => error("Unexpected condition kind")
 
 # What a grant-writing request's grant_conditions_stream_id carries: at most 8

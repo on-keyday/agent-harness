@@ -282,7 +282,7 @@ func forwardRoute(h *handled, spec func(TaskOf) TargetSpec) Route[*recConn] {
 
 func TestConditionedBitPassesOnlyConditionedTarget(t *testing.T) {
 	f, _, c, _, _ := family()
-	cond, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: 1, Hi: 2}})
+	cond, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: 1, Hi: 2}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

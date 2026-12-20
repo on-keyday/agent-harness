@@ -10,7 +10,7 @@ import (
 
 func portRange(t *testing.T, lo, hi uint16) *authority.Condition {
 	t.Helper()
-	cond, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: lo, Hi: hi}})
+	cond, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: lo, Hi: hi}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestRequireExecAnswersNotFoundForEveryRefusal(t *testing.T) {
 	}
 	// An ActionSet-conditioned exec_run stops only the actions it may run,
 	// and never a raw argv.
-	cond, err := authority.NewCondition(protocol.ConditionKind_ActionSet, [][16]byte{{5}}, nil)
+	cond, err := authority.NewCondition(protocol.ConditionKind_ActionSet, [][16]byte{{5}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

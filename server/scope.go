@@ -104,7 +104,7 @@ func conditionFromWAL(w *WALCondition) *authority.Condition {
 	for _, s := range w.Spans {
 		spans = append(spans, authority.PortSpan{Lo: s[0], Hi: s[1]})
 	}
-	c, err := authority.NewCondition(protocol.ConditionKind(w.Kind), acts, spans)
+	c, err := authority.NewCondition(protocol.ConditionKind(w.Kind), acts, spans, nil)
 	if err != nil {
 		return &authority.Condition{}
 	}
