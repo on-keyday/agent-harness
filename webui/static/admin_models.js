@@ -144,6 +144,57 @@ function conditionFromChecklist(rows) {
   return ids.length ? `actions:${ids.join(",")}` : "";
 }
 
+// A runner_admin hosts: condition is edited as names and a port field, never
+// typed whole (runner_admin by scope spec, R3-R7): hostsConditionModel splits
+// the --grant-condition spelling after the '=' ("hosts:NAMES[+ports:SPANS]"),
+// conditionFromHosts joins it back, "" — no condition — when no name is left.
+// Go (the wasm bridge) still parses the result, so a bad name is refused
+// there with the rule it broke.
+function hostsConditionModel(cond) {
+  if (!(cond || "").startsWith("hosts:")) return { names: [], ports: "" };
+  const [names, ports] = cond.slice("hosts:".length).split("+ports:");
+  return { names: names.split(",").map((n) => n.trim()).filter(Boolean), ports: (ports || "").trim() };
+}
+
+function conditionFromHosts(names, ports) {
+  const list = (names || []).map((n) => n.trim()).filter(Boolean);
+  if (!list.length) return "";
+  const p = (ports || "").trim();
+  return "hosts:" + list.join(",") + (p ? "+ports:" + p : "");
+}
+
+// hostNameToAdd is the name a chip input adds, trimmed, or "" when the text
+// is not one name (a space, a ',' or a piece of the grammar in it).
+function hostNameToAdd(text) {
+  const t = (text || "").trim();
+  return t && !/[\s,+:]/.test(t) ? t : "";
+}
+
+// The forward bits' ports: condition is a port field: the kind word is
+// added when sent, never typed.
+function portsConditionModel(cond) {
+  return (cond || "").startsWith("ports:") ? cond.slice("ports:".length).trim() : "";
+}
+
+function conditionFromPorts(spans) {
+  const t = (spans || "").trim();
+  return t ? "ports:" + t : "";
+}
+
+// conditionFieldValue / conditionFromField are a one-field editor's value for
+// a typed condition kind: what follows the kind word ("8000-8100,22" for
+// ports, ".example.com,vm1.other+ports:8540" for hosts), the word added back
+// when sent; an empty field is no condition.
+function conditionFieldValue(kind, cond) {
+  const word = kind + ":";
+  return (cond || "").startsWith(word) ? cond.slice(word.length) : "";
+}
+
+function conditionFromField(kind, text) {
+  const t = (text || "").trim();
+  return t ? kind + ":" + t : "";
+}
+
 // forceStep is what a screen does with a destructive answer (cli.ForceOffer):
 // done, or — only on in_use — the second confirmation offering force, which
 // lists what the refusal named. The first request is never forced.

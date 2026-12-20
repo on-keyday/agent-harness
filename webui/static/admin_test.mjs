@@ -255,3 +255,44 @@ test("relayChoices offers every dial record, a relayed one too", () => {
   eq(page.relayChoices([]), []);
   eq(page.relayChoices(null), []);
 });
+
+// A runner_admin hosts: condition is edited as a list of names and a port
+// field, never typed whole: the model splits the spelling and joins it back.
+test("hostsConditionModel splits hosts:NAMES+ports:SPANS", () => {
+  eq(page.hostsConditionModel("hosts:.example.com,vm1.other+ports:8540-8541"),
+    { names: [".example.com", "vm1.other"], ports: "8540-8541" });
+  eq(page.hostsConditionModel("hosts:vm1.example.com"), { names: ["vm1.example.com"], ports: "" });
+  eq(page.hostsConditionModel(""), { names: [], ports: "" });
+  eq(page.hostsConditionModel("ports:22"), { names: [], ports: "" });
+});
+
+test("conditionFromHosts joins names and ports; no names is no condition", () => {
+  assert.equal(page.conditionFromHosts([".example.com", "vm1.other"], " 8540-8541 "), "hosts:.example.com,vm1.other+ports:8540-8541");
+  assert.equal(page.conditionFromHosts(["vm1.example.com"], ""), "hosts:vm1.example.com");
+  assert.equal(page.conditionFromHosts([], "8540"), "");
+  const m = page.hostsConditionModel("hosts:.a.example+ports:1-2,5");
+  assert.equal(page.conditionFromHosts(m.names, m.ports), "hosts:.a.example+ports:1-2,5");
+});
+
+test("hostNameToAdd trims and refuses what is not one name", () => {
+  assert.equal(page.hostNameToAdd(" VM1.example.com "), "VM1.example.com");
+  for (const bad of ["", "a b", "a,b", "a+ports:1", "hosts:a"]) assert.equal(page.hostNameToAdd(bad), "", bad);
+});
+
+// A forward bits' ports: condition is a port field; the kind word is added
+// when sent, never typed.
+test("portsConditionModel and conditionFromPorts strip and add ports:", () => {
+  assert.equal(page.portsConditionModel("ports:8000-8100,22"), "8000-8100,22");
+  assert.equal(page.portsConditionModel(""), "");
+  assert.equal(page.portsConditionModel("hosts:a.example"), "");
+  assert.equal(page.conditionFromPorts(" 8000-8100,22 "), "ports:8000-8100,22");
+  assert.equal(page.conditionFromPorts(" "), "");
+});
+
+test("conditionFieldValue / conditionFromField drop and add the kind word", () => {
+  assert.equal(page.conditionFieldValue("ports", "ports:22"), "22");
+  assert.equal(page.conditionFieldValue("hosts", "hosts:.a.example+ports:1"), ".a.example+ports:1");
+  assert.equal(page.conditionFieldValue("hosts", "ports:22"), "");
+  assert.equal(page.conditionFromField("hosts", " .a.example "), "hosts:.a.example");
+  assert.equal(page.conditionFromField("ports", ""), "");
+});

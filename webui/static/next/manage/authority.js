@@ -13,10 +13,11 @@
 // and the per-capability chips folded away.
 import { useEffect, useId, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
+import { isKey } from "../kit/keys.js";
 import { Button } from "../kit/button.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { useStore } from "../kernel/use_store.js";
-import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint } from "../kernel/classic.js";
+import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, hostsConditionModel, conditionFromHosts, hostNameToAdd, portsConditionModel, conditionFromPorts } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
@@ -157,6 +158,45 @@ export function ActionCondition({ cond, onChange }) {
   </div>`;
 }
 
+// PortsCondition: a forward override's ports: condition, as a port list; the
+// kind word is added when sent.
+export function PortsCondition({ cond, onChange }) {
+  const hint = conditionInputHint("ports");
+  return html`<label class="manage-inline-field">条件: 使える port(任意)
+    <input type="text" value=${portsConditionModel(cond)} placeholder=${hint.placeholder} title=${hint.title}
+      onInput=${(e) => onChange(conditionFromPorts(e.currentTarget.value))} /></label>`;
+}
+
+// HostsCondition: a runner_admin override's hosts: condition, as name chips
+// and a port field. No names = no condition.
+export function HostsCondition({ cond, onChange }) {
+  const m = hostsConditionModel(cond);
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const name = hostNameToAdd(draft);
+    if (!name || m.names.includes(name)) return;
+    onChange(conditionFromHosts([...m.names, name], m.ports));
+    setDraft("");
+  };
+  return html`<div class="manage-checklist">
+    <span class="manage-label">条件: dial record に書ける接続先の名前(任意)</span>
+    <div class="manage-row-inline">
+      ${m.names.map((n) => html`<${Button} key=${n} size="sm" title="外す"
+          onClick=${() => onChange(conditionFromHosts(m.names.filter((x) => x !== n), m.ports))}>${n} ✕<//>`)}
+    </div>
+    <div class="manage-row-inline">
+      <input type="text" value=${draft} placeholder="vm1.example.com / .runners.example.com"
+        title="名前そのもの、または .ドメイン(その下の名前すべて)。IP は不可"
+        onInput=${(e) => setDraft(e.currentTarget.value)}
+        onKeyDown=${(e) => { if (isKey(e)) { e.preventDefault(); add(); } }} />
+      <${Button} size="sm" disabled=${!hostNameToAdd(draft)} onClick=${add}>＋ 追加<//>
+    </div>
+    ${m.names.length ? html`<label class="manage-inline-field">port(任意)
+      <input type="text" value=${m.ports} placeholder="8540-8541" title="空 = どの port も"
+        onInput=${(e) => onChange(conditionFromHosts(m.names, e.currentTarget.value))} /></label>` : null}
+  </div>`;
+}
+
 // OverrideRows: --scope-for. Each row is a mask plus a scope; the chips another
 // row holds are disabled (the server refuses an overlap). A condition appears
 // only where one kind applies to every bit of the row (ports for forward
@@ -183,10 +223,8 @@ export function OverrideRows({ rows, onChange, taskList }) {
           ${["subtree", "none", "global"].map((b) => html`<${Radio} key=${b} name=${`${id}-${i}`} value=${b} current=${r.base} onPick=${(v) => setRow(i, { base: v })}>${b}<//>`)}
           <${Check} checked=${r.excludeSelf} onChange=${(on) => setRow(i, { excludeSelf: on })}>自分自身を除く<//>
         </div>
-        ${conditionInputHint(kind) ? html`<label class="manage-inline-field">条件(任意)
-          <input type="text" value=${r.cond} placeholder=${conditionInputHint(kind).placeholder}
-            title=${conditionInputHint(kind).title}
-            onInput=${(e) => setRow(i, { cond: e.currentTarget.value })} /></label>` : null}
+        ${kind === "ports" ? html`<${PortsCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
+        ${kind === "hosts" ? html`<${HostsCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "actions" ? html`<${ActionCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${r.base === "global" ? null : html`<details class="manage-fold">
           <summary>対象タスクを追加 (${r.ids.length})</summary>

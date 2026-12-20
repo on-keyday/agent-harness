@@ -152,13 +152,15 @@ function conditionKindForCaps(names) {
 // conditionInputHint is the typed condition field's placeholder and title for
 // a kind that is typed (ports, hosts); null for one that is not.
 function conditionInputHint(kind) {
+  // The field holds the port list only; conditionFromPorts adds "ports:".
   if (kind === "ports") {
-    return { placeholder: "ports:8000-8100,22", title: "この絞り込みの forward が使える port (forward_local は接続先、forward_remote は待受)" };
+    return { placeholder: "8000-8100,22", title: "この絞り込みの forward が使える port (forward_local は接続先、forward_remote は待受)。空 = 条件なし" };
   }
+  // hosts: on the old page's one field (the new page uses name chips).
   if (kind === "hosts") {
     return {
-      placeholder: "hosts:.runners.example.com+ports:8540-8541",
-      title: "この絞り込みの runner_admin が dial record に書ける接続先 (名前か .ドメイン、IP は不可。+ports: は任意)",
+      placeholder: ".runners.example.com,vm1.example.com+ports:8540-8541",
+      title: "この絞り込みの runner_admin が dial record に書ける接続先: 名前か .ドメイン (その下すべて)、カンマ区切り。IP は不可。+ports: は任意",
     };
   }
   return null;

@@ -5372,4 +5372,14 @@ done:    1 (no new flag: --grant-condition's grammar gains hosts:, parsed by one
 omitted: 22 (the classic re-grant dialog's prefill of a hosts condition was not exercised live; it
          goes through the generic grantConditionSpecs string path).
 n/a:     2, 3, 4, 7, 10, 14, 16, 18, 18a, 21, 25–27, 28a, 31, 34, 38, S1–S6.
-missed:  none found yet.
+missed:  34a (operator, same day): the hosts: field was typed whole, kind word and all, on the
+         WebUI, and ports: has had the same shape since grant conditions. Continuation walk below.
+
+## 2026-12-21 (continued) — conditions edited without their spelling
+
+done:    5 (TUI: hosts: is two rows, names then ports; the ports row takes digits as the forward
+         ports row does; seen live), 6/34a (WebUI next: hosts: as name chips + a port field,
+         ports: as a port field, the kind word added when sent; classic: one field each without
+         the kind word — the classic page is frozen at its createElement count by
+         kernel/ratchet_test.mjs, so no chips there; seen live on both pages).
+n/a:     the rest (no grammar, wire or display change).

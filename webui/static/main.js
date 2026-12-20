@@ -6216,19 +6216,23 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         }
         box.appendChild(condBox);
       } else {
+        // The field holds what follows the kind word — a forward's port list,
+        // runner_admin's names (+ports:…) — and the word is added when sent
+        // (conditionFieldValue / conditionFromField). The new page edits
+        // hosts: as name chips; this page is frozen at its element count.
         const condLabel = document.createElement("label");
         condLabel.className = "override-cond";
-        condLabel.appendChild(document.createTextNode("条件 (任意) "));
+        condLabel.appendChild(document.createTextNode(condKind === "hosts" ? "条件: 接続先の名前 (任意) " : "条件: 使える port (任意) "));
         const condInput = document.createElement("input");
         condInput.type = "text";
-        condInput.value = row.cond || "";
+        condInput.value = conditionFieldValue(condKind, row.cond || "");
         const hint = conditionInputHint(condKind);
         condInput.placeholder = hint.placeholder;
         condInput.title = hint.title;
         // input, not change + rebuild: rebuilding on every key would take the
         // focus away mid-word.
         condInput.addEventListener("input", () => {
-          row.cond = condInput.value;
+          row.cond = conditionFromField(condKind, condInput.value);
           onChange();
         });
         condLabel.appendChild(condInput);

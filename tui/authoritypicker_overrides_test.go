@@ -207,8 +207,9 @@ func TestSessionDefaultsEditOverrides(t *testing.T) {
 	}
 }
 
-// A runner_admin override takes a hosts: condition typed on its own row
-// (runner_admin by scope spec, R3-R7); its letters are text there, not keys.
+// A runner_admin override takes a hosts: condition on two rows of its own —
+// the names, then the ports — so neither the kind word nor the '+' is typed
+// (runner_admin by scope spec, R3-R7); the names row takes letters as text.
 func TestPickerHostsConditionRoundTrip(t *testing.T) {
 	admin := protocol.ScopeOverride{Caps: protocol.Capability_RunnerAdmin, Base: protocol.ScopeBase_Global}
 	admin.SetConditioned(true)
@@ -217,20 +218,24 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := newPickerOverride(admin, []protocol.GrantCondition{g})
-	if p.hosts != ".example.com+ports:8540-8541" {
-		t.Fatalf("loaded hosts field = %q", p.hosts)
+	if p.hosts != ".example.com" || p.hostPorts != "8540-8541" {
+		t.Fatalf("loaded names %q ports %q", p.hosts, p.hostPorts)
 	}
 	p.dirty = true
 	if c, err := p.condition(); err != nil || c == nil || c.HostSet() == nil || len(c.HostSet().Spans) != 1 {
 		t.Fatalf("condition() = %+v, %v", c, err)
 	}
+	p.hostPorts = ""
+	if c, err := p.condition(); err != nil || c == nil || len(c.HostSet().Spans) != 0 {
+		t.Fatalf("names without ports must be every port: %+v, %v", c, err)
+	}
 	p.hosts = ""
 	if c, err := p.condition(); err != nil || c != nil {
-		t.Fatalf("an empty field must be unconditioned: %+v, %v", c, err)
+		t.Fatalf("no names must be unconditioned: %+v, %v", c, err)
 	}
 	p.hosts = "10.0.0.1"
 	if _, err := p.condition(); err == nil {
-		t.Fatal("an IP in the hosts field must be refused")
+		t.Fatal("an IP on the names row must be refused")
 	}
 
 	var m AuthorityPickerModel
@@ -239,21 +244,29 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerAdmin })
 	m.Toggle()
 	rowOf(t, &m, rowOvHosts, 0, nil)
-	for _, r := range "vm1.Example.com+ports:8540" {
+	for _, r := range "vm1.Example.com,.b.example" {
 		if !m.TypeText(r) {
-			t.Fatalf("the hosts row refused %q", r)
+			t.Fatalf("the names row refused %q", r)
 		}
 	}
+	rowOf(t, &m, rowOvHostPorts, 0, nil)
+	if m.TypeText('8') {
+		t.Fatal("the ports row must take digits as a limit row does, not as text")
+	}
+	for _, r := range "8540-8541" {
+		m.TypeDigit(r)
+	}
 	if p := m.Problem(); p != "" {
-		t.Fatalf("a valid hosts list: %s", p)
+		t.Fatalf("a valid hosts condition: %s", p)
 	}
 	conds := m.GrantConditions()
-	if len(conds) != 1 || conds[0].HostSet() == nil || string(conds[0].HostSet().Entries[0].Bytes) != "vm1.example.com" {
+	if len(conds) != 1 || conds[0].HostSet() == nil || len(conds[0].HostSet().Entries) != 2 ||
+		len(conds[0].HostSet().Spans) != 1 || conds[0].HostSet().Spans[0] != (protocol.PortSpan{Lo: 8540, Hi: 8541}) {
 		t.Fatalf("hosts condition: %+v", conds)
 	}
 	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerAdmin })
 	if m.TypeText('j') {
-		t.Fatal("off the hosts row a letter must stay a key")
+		t.Fatal("off the names row a letter must stay a key")
 	}
 }
 

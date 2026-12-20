@@ -173,6 +173,7 @@ const (
 	rowOvAction
 	rowOvPorts
 	rowOvHosts
+	rowOvHostPorts
 	// rowScheduleWrite: re-grant of a task bound to a schedule only; space
 	// cycles the choice (AuthorityPickerModel.schedWrite).
 	rowScheduleWrite

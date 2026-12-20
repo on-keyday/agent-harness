@@ -38,7 +38,8 @@ type pickerOverride struct {
 	selected    map[string]bool
 	actions     []string // exec_run: the checked action ids, in order
 	ports       string   // forward bits: the list after "ports:"
-	hosts       string   // runner_admin: the text after "hosts:" (names, then an optional "+ports:…")
+	hosts       string   // runner_admin: the names, comma-separated (an exact name or .domain)
+	hostPorts   string   // runner_admin: the port bound, as a ports row ("" = every port)
 	// unknown: marked conditioned with no body in hand. It reaches nothing
 	// (C7), so it is not editable here — an edit would drop the marker and
 	// widen it; x removes it, --grant-condition sets one.
@@ -85,7 +86,8 @@ func newPickerOverride(o protocol.ScopeOverride, conds []protocol.GrantCondition
 		}
 		if c.HostSet() != nil {
 			if w, err := authority.ConditionFromWire(c); err == nil {
-				p.hosts = strings.TrimPrefix(w.Label(), "hosts:")
+				names, ports, _ := strings.Cut(strings.TrimPrefix(w.Label(), "hosts:"), "+ports:")
+				p.hosts, p.hostPorts = names, ports
 			}
 		}
 	}
@@ -147,7 +149,11 @@ func (p *pickerOverride) condition() (*protocol.GrantCondition, error) {
 		if strings.TrimSpace(p.hosts) == "" {
 			return nil, nil
 		}
-		g, err := verb.ParseGrantCondition(cli.CapsLabel(p.caps) + "=hosts:" + p.hosts)
+		spec := cli.CapsLabel(p.caps) + "=hosts:" + p.hosts
+		if strings.TrimSpace(p.hostPorts) != "" {
+			spec += "+ports:" + p.hostPorts
+		}
+		g, err := verb.ParseGrantCondition(spec)
 		if err != nil {
 			return nil, err
 		}
@@ -226,7 +232,7 @@ func (m *AuthorityPickerModel) Problem() string {
 
 func isOverrideRow(k pickerRowKind) bool {
 	switch k {
-	case rowOvHead, rowOvCap, rowOvBase, rowOvExcludeSelf, rowOvTask, rowOvAction, rowOvPorts, rowOvHosts:
+	case rowOvHead, rowOvCap, rowOvBase, rowOvExcludeSelf, rowOvTask, rowOvAction, rowOvPorts, rowOvHosts, rowOvHostPorts:
 		return true
 	}
 	return false
@@ -292,7 +298,7 @@ func (m *AuthorityPickerModel) appendOverrides() {
 		case "ports":
 			m.rows = append(m.rows, pickerRow{kind: rowOvPorts, ov: i})
 		case "hosts":
-			m.rows = append(m.rows, pickerRow{kind: rowOvHosts, ov: i})
+			m.rows = append(m.rows, pickerRow{kind: rowOvHosts, ov: i}, pickerRow{kind: rowOvHostPorts, ov: i})
 		}
 	}
 	// A hint, not a toggle: adding grows the list, and space on every row in
@@ -347,7 +353,7 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 		before := condKind(o.caps)
 		o.caps ^= r.bit
 		if condKind(o.caps) != before {
-			o.actions, o.ports, o.hosts = nil, "", ""
+			o.actions, o.ports, o.hosts, o.hostPorts = nil, "", "", ""
 		}
 	case rowOvBase:
 		switch o.base {
@@ -390,17 +396,21 @@ func (m *AuthorityPickerModel) typeOnPorts(ch rune, back bool) bool {
 	if r.kind == rowOvHosts && back {
 		return m.typeOnHosts(0, true)
 	}
-	if r.kind != rowOvPorts || r.ov < 0 || r.ov >= len(m.ovs) {
+	if (r.kind != rowOvPorts && r.kind != rowOvHostPorts) || r.ov < 0 || r.ov >= len(m.ovs) {
 		return false
 	}
 	o := &m.ovs[r.ov]
+	field := &o.ports
+	if r.kind == rowOvHostPorts {
+		field = &o.hostPorts
+	}
 	switch {
 	case back:
-		if o.ports != "" {
-			o.ports = o.ports[:len(o.ports)-1]
+		if *field != "" {
+			*field = (*field)[:len(*field)-1]
 		}
 	case (ch >= '0' && ch <= '9') || ch == '-' || ch == ',':
-		o.ports += string(ch)
+		*field += string(ch)
 	default:
 		return true
 	}
@@ -414,8 +424,8 @@ func (m *AuthorityPickerModel) typeOnPorts(ch rune, back bool) bool {
 // the caller offers runes here first; off that row nothing is taken.
 func (m *AuthorityPickerModel) TypeText(ch rune) bool { return m.typeOnHosts(ch, false) }
 
-// typeOnHosts edits the hosts list: name characters and the separators of
-// "NAME,.DOMAIN+ports:P-Q". Any other rune is swallowed, not a key.
+// typeOnHosts edits the names row: name characters and the ',' between names.
+// Any other rune is swallowed, not a key.
 func (m *AuthorityPickerModel) typeOnHosts(ch rune, back bool) bool {
 	if len(m.rows) == 0 {
 		return false
@@ -431,7 +441,7 @@ func (m *AuthorityPickerModel) typeOnHosts(ch rune, back bool) bool {
 			o.hosts = o.hosts[:len(o.hosts)-1]
 		}
 	case ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9',
-		ch == '.', ch == '-', ch == ',', ch == '+', ch == ':':
+		ch == '.', ch == '-', ch == ',':
 		o.hosts += string(ch)
 	default:
 		return true
@@ -487,7 +497,13 @@ func (m *AuthorityPickerModel) overrideLine(r pickerRow) string {
 	case rowOvPorts:
 		return "      ports: " + o.ports + "▏ (type digits , -)"
 	case rowOvHosts:
-		return "      hosts: " + o.hosts + "▏ (name, .domain, +ports:P-Q — never an IP; ↑↓ to leave)"
+		return "      hosts: " + o.hosts + "▏ (names, .domain for every name below it, comma-separated; never an IP; ↑↓ to leave)"
+	case rowOvHostPorts:
+		ports := o.hostPorts
+		if ports == "" {
+			ports = "(every port)"
+		}
+		return "      ports: " + ports + "▏ (type digits , -)"
 	}
 	return "    " + r.label
 }
