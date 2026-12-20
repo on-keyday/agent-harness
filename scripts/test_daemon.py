@@ -102,7 +102,7 @@ class PopenDetachedTest(unittest.TestCase):
     def test_no_script_spawns_detached_by_hand(self) -> None:
         here = Path(__file__).resolve().parent
         for name in ("daemon.py", "restart.py", "build_and_restart_all.py"):
-            src = (here / name).read_text()
+            src = (here / name).read_text(encoding="utf-8")
             if name == "daemon.py":
                 start = src.index("def popen_detached(")
                 end = src.index("\ndef ", start + 1)
