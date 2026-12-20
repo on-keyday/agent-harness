@@ -323,6 +323,19 @@ func TestServeUnavailableStore(t *testing.T) {
 	if resp.Status != transcriptproto.StatusStoreError {
 		t.Fatalf("%+v, want store_error when no store answered", resp)
 	}
+	// With no session named, the newest is of the stores read: the store left
+	// out may hold a newer one, so the answer names it rather than passing
+	// another agent's session off as the task's newest.
+	for _, op := range []transcriptproto.Op{transcriptproto.OpMessages, transcriptproto.OpTiming} {
+		resp, _ = serve(t, transcriptproto.Request{Op: op, Dir: dir, Stores: both}, vars)
+		if resp.Status != transcriptproto.StatusOK || resp.Session != "s1" || !strings.Contains(resp.Message, "agy") {
+			t.Fatalf("%s: %+v, want claude's s1 and a message naming agy", op, resp)
+		}
+		resp, _ = serve(t, transcriptproto.Request{Op: op, Dir: dir, Stores: both[:1]}, vars)
+		if resp.Status != transcriptproto.StatusOK || resp.Message != "" {
+			t.Fatalf("%s: %+v, want no message when every store was read", op, resp)
+		}
+	}
 }
 
 // Sessions from several stores come oldest first; a store with no creation

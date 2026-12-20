@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -27,6 +28,23 @@ var sqlite3Bin = "sqlite3"
 // agyIndexTimeout bounds one read of the index, as opencodeListTimeout does
 // for opencode's listing.
 const agyIndexTimeout = 30 * time.Second
+
+// agyBusyTimeout is how long sqlite3 waits on a lock another reader holds.
+// agy's databases are WAL; a reader opening one while no connection holds it
+// rebuilds the -shm index under an exclusive lock, and sqlite3 without a busy
+// timeout fails at once with "database is locked". The WebUI asks for a
+// task's last message and its timing together, so two helpers read at once
+// (measured 2026-12-21, six parallel reads of one conversation fifteen times:
+// 3 of 90 failed without it, 0 of 90 with it).
+const agyBusyTimeout = 10 * time.Second
+
+// agySQLite runs sqlite3 read-only on db with sql, waiting out another
+// reader's lock (agyBusyTimeout); opts go before the database, as sqlite3
+// reads them. Every read of agy's store goes through here.
+func agySQLite(ctx context.Context, db, sql string, opts ...string) *exec.Cmd {
+	args := append([]string{"-readonly", "-cmd", fmt.Sprintf(".timeout %d", agyBusyTimeout.Milliseconds())}, opts...)
+	return hostcmd.CommandContext(ctx, sqlite3Bin, append(args, db, sql)...)
+}
 
 // agyStore reads agy's store, ~/.gemini/antigravity-cli (B-F8): one SQLite
 // file per conversation under conversations/, its brain/<id>/ beside them,
@@ -73,8 +91,8 @@ func (s *agyStore) index() ([]agyRow, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agyIndexTimeout)
 	defer cancel()
-	cmd := hostcmd.CommandContext(ctx, sqlite3Bin, "-readonly", "-json", index,
-		"SELECT conversation_id, workspace_uris, last_modified_time, parent_conversation_id FROM conversation_summaries")
+	cmd := agySQLite(ctx, index,
+		"SELECT conversation_id, workspace_uris, last_modified_time, parent_conversation_id FROM conversation_summaries", "-json")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -202,8 +220,7 @@ func (s *agyStore) body(id string) ([]byte, error) {
 	db := filepath.Join(s.root, filepath.FromSlash(rel))
 	ctx, cancel := context.WithTimeout(context.Background(), agyIndexTimeout)
 	defer cancel()
-	cmd := hostcmd.CommandContext(ctx, sqlite3Bin, "-readonly", "-noheader", "-list", db,
-		"SELECT hex(step_payload) FROM steps ORDER BY idx")
+	cmd := agySQLite(ctx, db, "SELECT hex(step_payload) FROM steps ORDER BY idx", "-noheader", "-list")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	pipe, err := cmd.StdoutPipe()

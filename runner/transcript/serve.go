@@ -118,14 +118,21 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 	case req.Op == transcriptproto.OpSessions:
 		return listSessions(stores, failures, dir), nil
 	case (req.Op == transcriptproto.OpMessages || req.Op == transcriptproto.OpTiming) && session == "":
-		newest, owner, resp := newestSession(stores, failures, dir)
+		newest, owner, failures, resp := newestSession(stores, failures, dir)
 		if owner == nil {
 			return resp, nil
 		}
 		if req.Op == transcriptproto.OpTiming {
-			return timingAnswer(owner, dir, newest, req), nil
+			resp = timingAnswer(owner, dir, newest, req)
+		} else {
+			resp = messagesAnswer(owner, dir, newest, req)
 		}
-		return messagesAnswer(owner, dir, newest, req), nil
+		// The newest is only of the stores that could be read: one that could
+		// not may hold a newer session, so the answer says which were left out.
+		if resp.Status == transcriptproto.StatusOK && len(failures) > 0 {
+			resp.Message = "the newest session of the stores read; unavailable: " + strings.Join(failures, "; ")
+		}
+		return resp, nil
 	}
 	owner, files, failures := ownerOf(stores, failures, dir, session)
 	if owner == nil {
@@ -187,9 +194,10 @@ func ownerOf(stores []Store, failures []string, dir, session string) (Store, []F
 }
 
 // newestSession is the session last written in dir, across every store, and
-// the store holding it. With none, resp says why: no store could be read
-// (store_error), or none holds a session there (no_such_session).
-func newestSession(stores []Store, failures []string, dir string) (string, Store, transcriptproto.Response) {
+// the store holding it, with failures grown by the stores that could not be
+// read. With none, resp says why: no store could be read (store_error), or
+// none holds a session there (no_such_session).
+func newestSession(stores []Store, failures []string, dir string) (string, Store, []string, transcriptproto.Response) {
 	var best Session
 	var owner Store
 	answered := 0
@@ -213,16 +221,16 @@ func newestSession(stores []Store, failures []string, dir string) (string, Store
 		}
 	}
 	if owner != nil {
-		return best.ID, owner, transcriptproto.Response{}
+		return best.ID, owner, failures, transcriptproto.Response{}
 	}
 	if answered == 0 {
-		return "", nil, fail(transcriptproto.StatusStoreError, strings.Join(failures, "; "))
+		return "", nil, failures, fail(transcriptproto.StatusStoreError, strings.Join(failures, "; "))
 	}
 	msg := "no session in this task's directory"
 	if len(failures) > 0 {
 		msg += " (unavailable: " + strings.Join(failures, "; ") + ")"
 	}
-	return "", nil, fail(transcriptproto.StatusNoSuchSession, msg)
+	return "", nil, failures, fail(transcriptproto.StatusNoSuchSession, msg)
 }
 
 // messagesMaxLast bounds how many entries one request may ask for.

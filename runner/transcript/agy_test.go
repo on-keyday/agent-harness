@@ -182,6 +182,45 @@ func TestAgyWithoutSqlite3IsAnError(t *testing.T) {
 	}
 }
 
+// A read while another holds the database's lock waits for it instead of
+// failing: two helpers read agy's store at once whenever the WebUI shows a
+// task's last message and timing, and sqlite3 alone gives up at once with
+// "database is locked".
+func TestAgyReadWaitsOutAnotherLock(t *testing.T) {
+	f := newAgyFixture(t)
+	db := filepath.Join(f.root, "conversation_summaries.db")
+	holder := exec.Command("sqlite3", db)
+	in, err := holder.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { in.Close(); holder.Wait() })
+	if _, err := io.WriteString(in, "BEGIN EXCLUSIVE;\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Held once a plain read (no busy timeout) is refused.
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		out, err := exec.Command("sqlite3", "-readonly", db, "SELECT 1").CombinedOutput()
+		if err != nil && strings.Contains(string(out), "locked") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the lock was never taken: %v %s", err, out)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		io.WriteString(in, "COMMIT;\n")
+	}()
+	if got := sessionIDs(t, f.store(t), f.dir); got != "A" {
+		t.Fatalf("sessions %s, want A", got)
+	}
+}
+
 // agy writes a zero last_modified_time for some conversations (17 of 263 on
 // the measured host); those take their files' latest mtime instead of
 // showing year 1.

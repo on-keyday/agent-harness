@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/on-keyday/agent-harness/runner/hostcmd"
 )
 
 // agy keeps a conversation as steps (conversations/<id>.db, table steps): a
@@ -67,8 +65,7 @@ func (s *agyStore) EachMessage(dir, id string, emit func(Message)) error {
 	db := filepath.Join(s.root, filepath.FromSlash(rel))
 	ctx, cancel := context.WithTimeout(context.Background(), agyIndexTimeout)
 	defer cancel()
-	cmd := hostcmd.CommandContext(ctx, sqlite3Bin, "-readonly", "-noheader", "-list", db,
-		"SELECT step_type, hex(step_payload) FROM steps ORDER BY idx")
+	cmd := agySQLite(ctx, db, "SELECT step_type, hex(step_payload) FROM steps ORDER BY idx", "-noheader", "-list")
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	pipe, err := cmd.StdoutPipe()
