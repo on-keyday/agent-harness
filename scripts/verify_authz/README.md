@@ -110,6 +110,15 @@ partial/failed run do not mean that the whole suite passed.
   refusal cases failed and every control passed except the decide control,
   whose issue the accepted refused decide had already started (2026-12-15).
 - Credential identity, scoped access, re-key, old-key rejection and revocation.
+- A runner rented for one task (`runner-scope`, current revision only, in the
+  default groups): a credential holding `spawn,runner_enroll,runner_admin` over
+  `subtree` spawns its own task, enrolls a key bound to it, and is refused a
+  key bound to another task and an unbound key (each beside the allowed enroll);
+  `runner keys` lists only its own key, and unenrolling the instance's unbound
+  key is refused. `runner_admin` has no scope: the same credential lists the
+  operator's dial record, adds one on the unbound key and removes the
+  operator's. The `-unscoped` cases pin that answer; a dial record names the
+  credential that added it as `by=task:<id>`.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
 - Local/remote TCP and UDP forwarding with real data, raw forwarding, port
@@ -166,7 +175,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,identity,issue,issue-scope`) against ONE dummy harness built from the working
+(default `bound-caps,identity,issue,issue-scope,runner-scope`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

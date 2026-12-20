@@ -76,6 +76,20 @@ finally:
                                  marker or "", str(seconds), c.cli[0], *argv))
         return invoke
 
+    def credential_request(keyfile):
+        # The outer launcher is an agent, but the tested client must
+        # authenticate using ONLY the credential file, with no task ticket
+        # or operator PSK inherited from its launcher.
+        code = ("import os,subprocess,sys,json; "
+                "env={k:v for k,v in os.environ.items() if not k.startswith('HARNESS_')}; "
+                "p=subprocess.run(sys.argv[1:],env=env,capture_output=True,text=True,timeout=10); "
+                "print(json.dumps(dict(code=p.returncode,out=p.stdout,err=p.stderr)))")
+        def invoke(*argv):
+            return json.loads(op("exec", actor, "python3", "-c", code, c.cli[0],
+                                 "--server-cid", c.args.server_cid,
+                                 "--credential-file", str(keyfile), *argv))
+        return invoke
+
     if selected("files"):
         # Files are observed independently of CLI return values. Dummy runners use
         # --no-worktree, so these paths also let the operator detect a denied write.
@@ -567,20 +581,6 @@ finally:
         c.ids["credential"] = cred
         op("credential", "bind", "--file", str(key), cred)
 
-        def credential_request(keyfile):
-            # The outer launcher is an agent, but the tested client must
-            # authenticate using ONLY the credential file, with no task ticket
-            # or operator PSK inherited from its launcher.
-            code = ("import os,subprocess,sys,json; "
-                    "env={k:v for k,v in os.environ.items() if not k.startswith('HARNESS_')}; "
-                    "p=subprocess.run(sys.argv[1:],env=env,capture_output=True,text=True,timeout=10); "
-                    "print(json.dumps(dict(code=p.returncode,out=p.stdout,err=p.stderr)))")
-            def invoke(*argv):
-                return json.loads(op("exec", actor, "python3", "-c", code, c.cli[0],
-                                     "--server-cid", c.args.server_cid,
-                                     "--credential-file", str(keyfile), *argv))
-            return invoke
-
         cr = credential_request(key)
         check("credential-identity/whoami", ["whoami"], True, cred, request_fn=cr)
         check("credential-identity/snapshot-in-scope", ["session", "snapshot", target], True, request_fn=cr)
@@ -799,6 +799,99 @@ finally:
             slave.wait(timeout=5)
         matrix("runner-unenroll", ["runner", "unenroll", public], "runner_enroll", scoped=False,
                observe=lambda: op("runner", "keys", "--json"))
+
+    if selected("runner-scope"):
+        # A runner rented for one task (an ephemeral EC2 runner) is set up by a
+        # script holding a credential, not the operator: it spawns its own task,
+        # enrolls a key bound to that task, and adds the dial record the server
+        # reaches the runner through. runner_enroll is scoped by a key's binding
+        # (bound enrollment, C1), so a subtree credential enrolls keys bound to
+        # its own tasks and nothing else. runner_admin has no scope
+        # (cli/verb/caps.go, ScopeNone): the same subtree credential reaches
+        # every dial record. The `-unscoped` cases pin that; giving runner_admin
+        # a scope is meant to turn them into refusals.
+        runner_bin = str(Path(c.cli[0]).with_name("agent-runner"))
+
+        def runner_key(name):
+            p = subprocess.run([runner_bin, "--runner-key-file", str(fixture / name), "--print-pubkey"],
+                               capture_output=True, text=True, check=True)
+            return re.search(r"[0-9a-f]{64}", p.stdout).group(0)
+
+        def keys():
+            return {json.loads(line)["key"]: json.loads(line)["bound_tasks"]
+                    for line in op("runner", "keys", "--json").splitlines() if line.strip()}
+
+        def record_ids():
+            return set(re.findall(r"(?m)^([0-9a-f]{8})\b", op("runner", "dial", "ls")))
+
+        def free_candidate():
+            with socket.socket() as reserved:
+                reserved.bind(("127.0.0.1", 0))
+                return "ws:127.0.0.1:" + str(reserved.getsockname()[1]) + "-*"
+
+        # The instance's own runner key, enrolled unbound by the operator.
+        unbound_existing = next(k for k, bound in keys().items() if not bound)
+        seed = fixture / "runner-scope.seed"
+        public = re.search(r"[0-9a-f]{64}", op("credential", "keygen", "--out", str(seed))).group(0)
+        issued = op("credential", "new", "--ttl", "1h", "--name", "runner-scope", "--pubkey", public,
+                    "--caps", "spawn,runner_enroll,runner_admin", "--scope", "subtree")
+        cred = re.search(r"[0-9a-f]{32}", issued).group(0)
+        c.ids["runner-scope-credential"] = cred
+        op("credential", "bind", "--file", str(seed), cred)
+        cr = credential_request(seed)
+
+        made = check("runner-scope/spawn-own-task", ["session", "new", "-d", "--repo", c.args.repo,
+                                                     "--agent", "bash", "--oneshot", "--prompt", "true"],
+                     True, unchanged=False, request_fn=cr)
+        own = made["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", own), made
+        c.ids["runner-scope-own-task"] = own
+        c.wait_done(own)
+        assert c.state()[own]["created_by"] == cred, c.state()[own]
+
+        bound_key, outside_key, unbound_key = (runner_key("runner-scope-" + n) for n in ("own", "outside", "unbound"))
+        before = keys()
+        check("runner-scope/enroll-unbound-refused", ["runner", "enroll", unbound_key], request_fn=cr,
+              contains="an unbound key needs runner_enroll at global scope")
+        check("runner-scope/enroll-bound-outside-refused", ["runner", "enroll", "--bind", target, outside_key],
+              request_fn=cr, contains="a --bind task is outside your runner_enroll scope")
+        assert keys() == before, "a refused enroll wrote a key"
+        check("runner-scope/enroll-bound-own-allowed", ["runner", "enroll", "--bind", own, bound_key], True,
+              "enrolled " + bound_key[:16], request_fn=cr)
+        assert keys().get(bound_key) == [own], keys()
+        listed = check("runner-scope/keys-filtered", ["runner", "keys", "--json"], True, request_fn=cr)
+        seen = {json.loads(line)["key"] for line in listed["out"].splitlines() if line.strip()}
+        assert seen == {bound_key}, ("a subtree credential lists only keys bound to its tasks", seen)
+        before = keys()
+        check("runner-scope/unenroll-unbound-refused", ["runner", "unenroll", unbound_existing], request_fn=cr)
+        assert keys() == before, "a refused unenroll removed a key"
+
+        # runner_admin: one record the credential adds on its own key, one the
+        # operator adds on the unbound key.
+        existing = record_ids()
+        check("runner-scope/dial-add-own-key-allowed",
+              ["runner", "dial", "add", "--key", bound_key, free_candidate()], True, request_fn=cr)
+        (own_record,) = record_ids() - existing
+        c.ids["runner-scope-own-record"] = own_record
+        row = next(line for line in op("runner", "dial", "ls").splitlines() if line.startswith(own_record))
+        assert "by=task:" + cred in row, ("the record names the credential that added it", row)
+        existing = record_ids()
+        op("runner", "dial", "add", "--key", unbound_existing, free_candidate())
+        (operator_record,) = record_ids() - existing
+        c.ids["runner-scope-operator-record"] = operator_record
+        check("runner-scope/dial-ls-unscoped", ["runner", "dial", "ls"], True, operator_record, request_fn=cr)
+        existing = record_ids()
+        check("runner-scope/dial-add-unbound-key-unscoped",
+              ["runner", "dial", "add", "--key", unbound_existing, free_candidate()], True, request_fn=cr)
+        (unbound_record,) = record_ids() - existing
+        c.ids["runner-scope-unbound-record"] = unbound_record
+        check("runner-scope/dial-rm-operator-record-unscoped", ["runner", "dial", "rm", operator_record], True,
+              request_fn=cr)
+        assert operator_record not in record_ids()
+        op("runner", "dial", "rm", unbound_record)
+        op("runner", "unenroll", bound_key)
+        assert own_record not in record_ids(), "unenroll removes the key's dial records"
+        op("credential", "revoke", cred)
 
     if selected("connection"):
         assert c.args.connection_probe, "build connection_probe.go and pass --connection-probe"
