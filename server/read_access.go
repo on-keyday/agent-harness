@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -587,13 +589,51 @@ func (h *TaskHandler) runnerConnected(r gate.RunnerReach, cid objproto.Connectio
 	return ok
 }
 
-// runnerKeyForDial is the enrolled key a dial record names: runner_dial's
-// central bit covers every runner, so p must hold it.
-func (h *TaskHandler) runnerKeyForDial(p gate.Principal, prefix string) (RunnerKeyRecord, error) {
-	if !p.Has(requiredCentral(protocol.TaskControlKind_RunnerDialAdd)) {
-		return RunnerKeyRecord{}, ErrKeyNotFound
+// runnerKeyForDial is the enrolled key a dial record names, among the keys
+// d covers (runner_admin by scope, R1): a key out of reach can neither be
+// named nor make a prefix ambiguous, and answers as unknown (R11).
+func (h *TaskHandler) runnerKeyForDial(d gate.DialReach, prefix string) (RunnerKeyRecord, error) {
+	return h.RunnerKeys.ResolveIn(prefix, func(rec RunnerKeyRecord) bool { return d.Covers(rec.Bound) })
+}
+
+// dialRecordInReach reports whether d reaches rec: its key's binding is
+// covered and, under a host_set condition, every candidate is admitted. A
+// record whose key is no longer enrolled is reached only by an unrestricted
+// holder, as an unbound key would be. One predicate for add's relay, ls and
+// rm, so a record the caller may add is one it can list and remove.
+func (h *TaskHandler) dialRecordInReach(d gate.DialReach, rec RunnerDialRecord) bool {
+	key, ok := h.RunnerKeys.Lookup(rec.Key)
+	if !ok {
+		return d.Unrestricted()
 	}
-	return h.RunnerKeys.Resolve(prefix)
+	if !d.Covers(key.Bound) {
+		return false
+	}
+	if d.Conditioned() {
+		for _, c := range rec.Candidates {
+			obj, ok := dialCandidateObject(c)
+			if !ok || !d.Admits(obj) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// dialCandidateObject is the object a host_set condition is checked against
+// for one candidate: its canonical host name and port. False for an IP
+// literal, which no host_set admits (R4), and for a host that is not a
+// canonical name.
+func dialCandidateObject(text string) (authority.Object, bool) {
+	host, port, literal, err := connauth.CandidateHostPort(text)
+	if err != nil || literal {
+		return authority.Object{}, false
+	}
+	name, err := authority.CanonicalHost(host)
+	if err != nil {
+		return authority.Object{}, false
+	}
+	return authority.Object{Kind: protocol.ConditionKind_HostSet, Host: name, Port: port}, true
 }
 
 // runnerForHostLog is the runner a host log request naming rid is sent to

@@ -139,10 +139,10 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 		kind:   capNoTargetResolution,
 		reason: "a notification names no task; its origin is stamped from the sender",
 	},
-	protocol.Capability_RunnerAdmin: {
-		kind:   capNoTargetResolution,
-		reason: "server dial-runner names a RUNNER, which the task scope does not contain",
-	},
+	// The dial verbs resolve the scope against the binding of the key a record
+	// dials, with the bit's host_set condition (runner_admin by scope, R1, R3);
+	// a single dial-runner needs the reach unrestricted (R9).
+	protocol.Capability_RunnerAdmin: {kind: capResolvedVia, via: ".DialReach("},
 	// The key verbs and kick resolve the scope against a key's binding
 	// (bound enrollment, C1), through enrollReach.
 	protocol.Capability_RunnerEnroll: {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_RunnerEnroll)"},
@@ -235,7 +235,8 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") ||
 			strings.Contains(line, ".RequireRekey(") || strings.Contains(line, ".RequireResumeTarget(") ||
 			strings.Contains(line, ".RequireReparent(") ||
-			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".ScheduleManaged(") ||
+			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".DialReach(") ||
+			strings.Contains(line, ".ScheduleManaged(") ||
 			strings.Contains(line, ".ScheduleRunReached(") || strings.Contains(line, ".RequireBoardMember(") ||
 			strings.Contains(line, ".IssueActReach(") || strings.Contains(line, ".IssueReadReach(") {
 			out = append(out, line)

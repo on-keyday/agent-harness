@@ -1468,7 +1468,7 @@ func (h *TaskHandler) serveRunnerDialAdd(c *call) {
 func (h *TaskHandler) serveRunnerDialList(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	h.handleRunnerDialList(conn, req.Header.RequestId)
+	h.handleRunnerDialList(conn, req.Header.RequestId, c.Principal)
 }
 
 // serveRunnerKick serves RunnerKick.
@@ -1512,7 +1512,7 @@ func (h *TaskHandler) serveRunnerDialRemove(c *call) {
 	req := c.Req()
 	conn := c.Conn()
 	if r := req.RunnerDialRemove(); r != nil {
-		h.handleRunnerDialRemove(conn, req.Header.RequestId, r)
+		h.handleRunnerDialRemove(conn, req.Header.RequestId, c.Principal, r)
 	}
 }
 
@@ -1582,6 +1582,12 @@ func (h *TaskHandler) serveDialRunner(c *call) {
 	dr := req.DialRunner()
 	if dr == nil {
 		slog.Error("TaskHandler: DialRunner variant is nil")
+		return
+	}
+	// A single dial names an address and no key, so neither a scope nor a
+	// host_set can admit it: runner_admin global and unconditioned (R9).
+	if !c.Principal.DialReach().Unrestricted() {
+		h.denyTaskControl(conn, protocol.TaskControlKind_DialRunner, req.Header.RequestId, requiredCentral(protocol.TaskControlKind_DialRunner))
 		return
 	}
 	dialCtx := h.Ctx

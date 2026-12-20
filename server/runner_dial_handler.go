@@ -58,12 +58,33 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 	if total > dialMaxCandidateBytes {
 		return protocol.RunnerDialStatus_InvalidCandidates, 0
 	}
-	key, err := h.runnerKeyForDial(p, string(r.KeyPrefix))
+	d := p.DialReach()
+	key, err := h.runnerKeyForDial(d, string(r.KeyPrefix))
 	switch {
 	case errors.Is(err, ErrAmbiguousPrefix):
 		return protocol.RunnerDialStatus_AmbiguousKey, 0
 	case err != nil:
 		return protocol.RunnerDialStatus_KeyNotFound, 0
+	}
+	// Under a host_set condition every candidate must be a name it admits;
+	// a relayed record's candidates are literals, so none can be added (R4,
+	// R10). Checked before anything is stored.
+	if d.Conditioned() {
+		if r.ViaRecord != 0 {
+			return protocol.RunnerDialStatus_OutsideCondition, 0
+		}
+		for _, c := range cands {
+			if obj, ok := dialCandidateObject(c); !ok || !d.Admits(obj) {
+				return protocol.RunnerDialStatus_OutsideCondition, 0
+			}
+		}
+	}
+	// A relay the caller does not reach answers as one that does not exist
+	// (R10, R11): routing through it would use a runner it was not given.
+	if r.ViaRecord != 0 {
+		if relay, ok := h.RunnerDials.Get(r.ViaRecord); ok && !h.dialRecordInReach(d, relay) {
+			return protocol.RunnerDialStatus_ViaRecordNotFound, 0
+		}
 	}
 	// The relay's record must exist and no candidate may already be a record's through the
 	// same relay: the store checks both under the lock it adds under, so a `runner dial rm`
@@ -91,10 +112,19 @@ func (h *TaskHandler) runnerDialAdd(conn ConnHandle, p gate.Principal, r *protoc
 	return protocol.RunnerDialStatus_Ok, rec.ID
 }
 
-func (h *TaskHandler) handleRunnerDialList(conn ConnHandle, requestID uint32) {
+func (h *TaskHandler) handleRunnerDialList(conn ConnHandle, requestID uint32, p gate.Principal) {
 	body := &protocol.RunnerDialListBody{}
 	if h.Dials != nil {
-		body.SetRows(h.Dials.States())
+		// Only the records in the caller's reach: a row carries candidates and
+		// the last dial error, which are not another holder's to read (R11).
+		d := p.DialReach()
+		var rows []protocol.RunnerDialRow
+		for _, row := range h.Dials.States() {
+			if rec, ok := h.RunnerDials.Get(row.Id); ok && h.dialRecordInReach(d, rec) {
+				rows = append(rows, row)
+			}
+		}
+		body.SetRows(rows)
 	}
 	respondWithBody(conn, "runner_dial_list", body, func(streamID uint64) {
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerDialList, RequestId: requestID}
@@ -103,9 +133,12 @@ func (h *TaskHandler) handleRunnerDialList(conn ConnHandle, requestID uint32) {
 	})
 }
 
-func (h *TaskHandler) handleRunnerDialRemove(conn ConnHandle, requestID uint32, r *protocol.RunnerDialRemoveRequest) {
+func (h *TaskHandler) handleRunnerDialRemove(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.RunnerDialRemoveRequest) {
 	status := protocol.RunnerDialStatus_Ok
 	if h.RunnerDials == nil {
+		status = protocol.RunnerDialStatus_NotFound
+	} else if rec, ok := h.RunnerDials.Get(r.Id); ok && !h.dialRecordInReach(p.DialReach(), rec) {
+		// Out of reach answers as a record that does not exist (R11).
 		status = protocol.RunnerDialStatus_NotFound
 	} else if _, deps, err := h.RunnerDials.RemoveIfNoDependents(r.Id); errors.Is(err, ErrDialHasDependents) {
 		// Removing it would strand them (they could never connect); the operator removes

@@ -179,7 +179,9 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_Prune:
 		return "prune terminal tasks; over a limited subtree it frees places, and pruning an ended task in the middle lifts the limits for the tasks below it"
 	case protocol.Capability_RunnerAdmin:
-		return "runner administration: server dial-runner, and the dial records the server keeps dialing (runner dial add, runner dial ls, runner dial rm)"
+		return "runner administration: server dial-runner, and the dial records the server keeps dialing (runner dial add, runner dial ls, runner dial rm). " +
+			"Its scope is the tasks a record's key is bound to (runner enroll --bind): a record on an unbound key, and server dial-runner, need it global. " +
+			"A hosts: condition (--grant-condition runner_admin=hosts:NAME,.DOMAIN[;ports:P-Q]) bounds every candidate to those names, never an IP address; server dial-runner needs it unconditioned"
 	case protocol.Capability_RunnerEnroll:
 		return "decide which runner keys may register: runner enroll, runner keys, runner unenroll; " +
 			"and make one runner leave (runner kick) or run its machine's maintenance operations (runner maint; runner update is its \"update\"); NOT implied by runner_admin. " +
@@ -555,7 +557,10 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_BoardPurge:  {tier: TierStrong},
 	protocol.Capability_Prune:       {tier: TierStrong},
 	protocol.Capability_BoardSend:   {tier: TierStrong, scope: ScopeNone},
-	protocol.Capability_RunnerAdmin: {tier: TierStrong, scope: ScopeNone},
+	// Scoped (runner_admin by scope, R1): a dial record is reached through
+	// the binding of the key it dials; an unbound key, and a single server
+	// dial-runner, need it global. Strong: it is the server's network reach.
+	protocol.Capability_RunnerAdmin: {tier: TierStrong},
 	// Scoped (bound enrollment, C1): a key bound to S needs every task in S
 	// in scope; an unbound key needs it global. Strong: a key bound to T hands
 	// whoever holds its private half T's prompt and a ticket with T's caps.
