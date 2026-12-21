@@ -664,13 +664,6 @@ function renderConnTopology(conns, tasks, forwards) {
   tasks = tasks || [];
   forwards = forwards || [];
 
-  // On mobile, the topology container is hidden by CSS; skip heavy DOM work.
-  if (window.matchMedia("(max-width: 600px)").matches) {
-    // Still update prevConnCids so mobile list diff is correct.
-    _updatePrevConnCids(conns);
-    return;
-  }
-
   if (!conns || conns.length === 0) {
     host.innerHTML = '<span class="ct-empty">(no connections)</span>';
     _updatePrevConnCids(conns);

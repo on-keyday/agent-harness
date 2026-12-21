@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   markOf, outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, saveTreeScroll, restoreTreeScroll,
+  treeUsesSvg,
 } from "./tree_model.js";
 import { treeMemory } from "./state.js";
 
@@ -60,4 +61,11 @@ test("the SVG redraws on a change of its inputs, not on every render", () => {
   for (const patch of [{ markBit: 4 }, { focusId: "a" }, { reach: { taskId: "a" } }, { whatIf: { result: {} } }]) {
     assert.ok(!same(treeDrawDeps(snap, ui), treeDrawDeps(snap, { ...ui, ...patch })), `${Object.keys(patch)[0]} redraws`);
   }
+});
+
+test("L5 as amended: wide is always the SVG; narrow is the outline unless 図で表示 is on", () => {
+  assert.equal(treeUsesSvg(false, false), true);
+  assert.equal(treeUsesSvg(false, true), true);
+  assert.equal(treeUsesSvg(true, false), false);
+  assert.equal(treeUsesSvg(true, true), true);
 });

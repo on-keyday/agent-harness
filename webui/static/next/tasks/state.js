@@ -34,6 +34,8 @@ const ui = defineSlice("tasks", "ui", {
   // Collapsed group labels; "finished" starts collapsed (IA §4.2).
   collapsed: readCollapsed(),
   tree: false,
+  // 図で表示 on a narrow screen (tree_model.js treeUsesSvg); kept in the browser.
+  treeDiagram: prefs.get("treeDiagram", "off") === "on",
   reach: null,     // {taskId, sel}
   whatIf: null,    // {result, reopen, what}
   markBit: 0,      // 権限で強調: the capability whose holders are marked
@@ -46,6 +48,7 @@ export function setUi(patch) {
   const next = { ...cur, ...patch };
   if (patch.order && patch.order !== cur.order) prefs.set("order", patch.order);
   if (patch.collapsed) prefs.set("collapsed", JSON.stringify(patch.collapsed));
+  if ("treeDiagram" in patch) prefs.set("treeDiagram", patch.treeDiagram ? "on" : "off");
   ui.set(next);
 }
 

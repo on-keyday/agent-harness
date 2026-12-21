@@ -1,6 +1,7 @@
-// The creator tree (tasks:F1-F4, IA §4.5, DECIDED U4 = A): on a wide screen
-// the classic SVG (graph.js renderTaskTreeGraph), on a narrow one an indented
-// outline of the same nodes. Reach mode, a what-if and 権限で強調 mark both.
+// The creator tree (tasks:F1-F4, IA §4.5, DECIDED U4 = A, amended 2026-12-22):
+// on a wide screen the classic SVG (graph.js renderTaskTreeGraph), on a narrow
+// one an indented outline of the same nodes, or the SVG when 図で表示 is on.
+// Reach mode, a what-if and 権限で強調 mark both.
 import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { html } from "../kit/html.js";
@@ -14,7 +15,7 @@ import { renderTaskTreeGraph } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { uiSlice, setUi, treeMemory } from "./state.js";
 import {
-  outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, saveTreeScroll, restoreTreeScroll, PHANTOM,
+  outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, saveTreeScroll, restoreTreeScroll, treeUsesSvg, PHANTOM,
 } from "./tree_model.js";
 import { rowModel } from "../kit/task_row_model.js";
 
@@ -160,7 +161,8 @@ function OutlineTree({ snap, opts }) {
   </div>`;
 }
 
-// TreePanel: the controls and the tree. narrow picks the outline.
+// TreePanel: the controls and the tree. narrow picks the outline, unless the
+// operator turned 図で表示 on (treeUsesSvg); the toggle shows only when narrow.
 export function TreePanel({ narrow }) {
   const snap = useStore((s) => s.snap);
   const ui = useSlice(uiSlice);
@@ -185,10 +187,17 @@ export function TreePanel({ narrow }) {
   };
   const nodes = wi && wi.tree ? wi.tree : snap.taskTree;
   const view = { ...snap, taskTree: nodes, grantEdges: (wi && wi.grantEdges) || snap.grantEdges };
+  const showMark = !reach && !wi;
   return html`<div class="tasks-tree">
-    ${!reach && !wi ? html`<div class="tasks-tree-bar"><${MarkSelect} value=${ui.markBit} /></div>` : null}
+    ${showMark || narrow ? html`<div class="tasks-tree-bar">
+      ${showMark ? html`<${MarkSelect} value=${ui.markBit} />` : null}
+      ${narrow ? html`<${Button} size="sm" pressed=${!!ui.treeDiagram} title="権限の付与の矢印も見るなら図で(横にスクロール)"
+          onClick=${() => setUi({ treeDiagram: !ui.treeDiagram })}>🌳 図で表示<//>` : null}
+    </div>` : null}
     ${reach ? html`<${ReachBar} reachMode=${ui.reach} reach=${reach} />` : null}
     ${ui.whatIf ? html`<${WhatIfPanel} wi=${ui.whatIf} />` : null}
-    ${narrow ? html`<${OutlineTree} snap=${view} opts=${opts} />` : html`<${SvgTree} snap=${view} opts=${opts} deps=${treeDrawDeps(snap, ui)} />`}
+    ${treeUsesSvg(narrow, ui.treeDiagram)
+      ? html`<${SvgTree} snap=${view} opts=${opts} deps=${treeDrawDeps(snap, ui)} />`
+      : html`<${OutlineTree} snap=${view} opts=${opts} />`}
   </div>`;
 }

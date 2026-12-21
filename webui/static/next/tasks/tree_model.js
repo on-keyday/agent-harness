@@ -67,6 +67,14 @@ export function reachSelection(reach, sel) {
   return { names, sel: names.includes(sel) ? sel : (names[0] || "view") };
 }
 
+// treeUsesSvg: which tree TreePanel draws. A wide screen always gets the SVG;
+// a narrow one gets the outline unless the operator chose 図で表示 (IA §4.5,
+// L5 as amended 2026-12-22: the outline does not show who granted what to
+// whom, the SVG's grant edges do).
+export function treeUsesSvg(narrow, diagram) {
+  return !narrow || !!diagram;
+}
+
 // treeDrawDeps: what the wide SVG is drawn from — the snapshot and the ui
 // fields TreePanel turns into its nodes and marks. A render that changes none
 // of them (a keystroke in the search, the chip row) does not redraw.
