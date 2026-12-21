@@ -1,4 +1,4 @@
-package dev.harness.webui;
+package com.on_keyday.harness;
 
 import android.app.Notification;
 import android.app.NotificationChannel;

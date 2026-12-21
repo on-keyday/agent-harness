@@ -9,7 +9,7 @@
         android:shortcutShortLabel="@string/settings">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="dev.harness.webui"
-            android:targetClass="dev.harness.webui.SettingsActivity" />
+            android:targetPackage="com.on_keyday.harness"
+            android:targetClass="com.on_keyday.harness.SettingsActivity" />
     </shortcut>
 </shortcuts>
