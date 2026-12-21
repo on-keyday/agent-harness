@@ -19,6 +19,7 @@ import { navBadge, hubCountText } from "./caps_requests.js";
 import { defineSlice } from "./store.js";
 import { useStore, useSlice } from "./use_store.js";
 import { VIDEO_STYLE, VIDEO_SOURCES } from "./keepawake.js";
+import { appHost } from "./app_host.js";
 import { getLayers, subscribeLayers } from "./layers.js";
 import {
   route, navigate, mobileMode, lowBandwidthOn, keepAwakeState, keepAwake,
@@ -108,6 +109,7 @@ function Menu({ open, onClose }) {
   const mobile = useSlice(mobileMode);
   const lowbw = useSlice(lowBandwidthOn);
   const ka = useSlice(keepAwakeState);
+  const app = appHost();
   const kaLabel = !ka.want ? "画面の自動消灯を抑止" : ka.engaged ? "消灯を抑止中" : "抑止を待機中(タップで再試行)";
   const toggleKeepAwake = async () => {
     const ok = await keepAwake.toggle();
@@ -134,6 +136,7 @@ function Menu({ open, onClose }) {
       <${Button} pressed=${lowbw} onClick=${toggleLowBandwidth}>🐢 低帯域モード(attach で scrollback を取らない)<//>
       <${Button} pressed=${ka.want} onClick=${toggleKeepAwake}>☕ ${kaLabel}<//>
       <${Button} onClick=${reload}>↻ 再読み込み<//>
+      ${app ? html`<${Button} onClick=${() => { onClose(); app.openSettings(); }}>📲 アプリの設定(URL・常駐)<//>` : null}
     </div>
   <//>`;
 }
