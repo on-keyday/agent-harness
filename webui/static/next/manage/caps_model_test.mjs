@@ -1,5 +1,6 @@
 // node --test webui/static/next/manage/caps_model_test.mjs
 import "../kernel/testing/classic_env.mjs";
+import { goSource } from "../kernel/testing/source.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -47,6 +48,23 @@ test("a held preset is the whole preset; part of one is not held", () => {
 
 test("the view-only preset does not carry board_observe", () => {
   assert.ok(!PRESETS.find((p) => p.key === "view").caps.includes("board_observe"));
+});
+
+// maskOfNames drops a name the catalog does not have, so a misspelled preset
+// would silently grant fewer bits. The names are read from the Capability enum
+// in message.bgn, never restated here.
+test("every preset names only capabilities the catalog has", () => {
+  const bgn = goSource("runner/protocol/message.bgn");
+  const body = bgn.slice(bgn.indexOf("\nenum Capability:"), bgn.indexOf("\nenum ScopeBase:"));
+  const names = new Set([...body.matchAll(/^\s+[a-z_]+\s*=\s*0x[0-9a-f]+,\s*"([a-z_]+)"/gm)].map((m) => m[1]));
+  assert.ok(names.has("runner_admin") && names.has("spawn"), "the enum was found");
+  for (const p of PRESETS) for (const c of p.caps) assert.ok(names.has(c), `${p.key}: ${c} is not a capability`);
+});
+
+test("the runner preset holds the runner bits only; 子を管理する adds what creates or resumes the task", () => {
+  assert.deepEqual([...PRESETS.find((p) => p.key === "runner").caps].sort(), ["runner_admin", "runner_enroll"]);
+  const both = PRESETS.filter((p) => p.key === "runner" || p.key === "children").flatMap((p) => p.caps);
+  assert.equal(new Set(both).size, both.length, "the two presets share no bit, so either toggles off without taking the other's");
 });
 
 test("toggleBit / withoutNames work past bit 31", () => {

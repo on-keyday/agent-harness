@@ -11,9 +11,10 @@
 // passes `scopeSpec` in. The browser holds no copy of the grammar.
 import { capHas, capOr, capXor, conditionKindForCaps, conditionForOverride } from "../kernel/classic.js";
 
-// The four purpose presets (IA §17.3, U11 = A, DECIDED operator 2026-12-09; the
-// bits in each are the IA spec's proposal, meant to be edited later). A preset
-// only picks caps bits: scope and scope-for stay their own controls (§17.2).
+// The purpose presets (IA §17.3, U11 = A, DECIDED operator 2026-12-09; the
+// bits in each are the IA spec's proposal, meant to be edited later; the fifth,
+// runner, operator 2026-12-21). A preset only picks caps bits: scope and
+// scope-for stay their own controls (§17.2).
 export const PRESETS = [
   // No board_observe: it reads other tasks' direct messages, which is not
   // "only looking" at this task. A holder that needs it is granted it by hand.
@@ -25,6 +26,13 @@ export const PRESETS = [
   // was chosen when issue_edit was the narrowest bit that read, and it is the
   // IA spec's to change.
   { key: "issue", label: "issue を見張る", caps: ["issue_edit"] },
+  // The runner half of renting a runner for one of its own tasks: enroll the
+  // runner's key bound to the task, add the dial record (docs/operations.md,
+  // "runner_admin is scoped by the record's key"). Under the default subtree
+  // scope both bits reach only keys bound to its own tasks. Whether the task
+  // is created or resumed is 子を管理する's, picked beside it. No runner_view:
+  // a rental waits on `runner dial ls`, not `ls`.
+  { key: "runner", label: "runner を用意する", caps: ["runner_enroll", "runner_admin"] },
 ];
 
 // allMaskOf: every grantable capability of defs ([{name, bit}], harness.capList).

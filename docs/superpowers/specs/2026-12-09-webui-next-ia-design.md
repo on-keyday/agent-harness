@@ -1172,6 +1172,7 @@ native の `confirm` / `prompt` / `alert`(45 箇所。spec `2026-12-09-webui-ui-
 | 部分 | 状態 |
 |---|---|
 | §17.3 の preset を 4 つ置くこと(U11 の A) | DECIDED(operator, 2026-12-09) |
+| 5 つ目の preset「runner を用意する」を足すこと、中身を runner の bit だけにすること | DECIDED(operator, 2026-12-21)。どの runner の bit を入れるかはこの文書が選んだ(§17.3) |
 | 各 preset に入れる bit | この文書の案のまま。operator が後から直す前提で決定した |
 | §17.2 の block の形(preset → 結果の caps → 畳んだ chip) | PROPOSED。operator の回答の方向に沿うが、形として決定したわけではない |
 
@@ -1205,6 +1206,7 @@ scope と scope-for は preset に含めない。preset が決めるのは caps 
 | 作業する(ファイル + 実行) | `file_read`、`file_write`、`exec_run`、`exec_view` | `message.go:95607, 95609, 95625, 95631` | worktree の読み書きと実行 |
 | 子を管理する | `spawn`、`resume`、`cancel` | `message.go:95601, 95603, 95641` | 子 task を作る・再開する・止める |
 | issue を見張る | `issue_edit` | `message.go:95671` | issue の一覧と内容を読む。下の注を参照 |
+| runner を用意する | `runner_enroll`、`runner_admin` | `runner/protocol/message.bgn` の `enum Capability` | 自分の task 1 件のために runner を借りるときの runner の側: runner の鍵をその task に bind して enroll し、dial record を足す(`docs/operations.md`「runner_admin is scoped by the record's key」)。既定の scope(subtree)なら、2 つの bit は自分の task に bind した鍵にしか届かない。task を作るか再開するかは「子を管理する」と組み合わせて選ぶ(2 つの preset は bit を共有しない)。`runner_view` は入れない(rental が待つのは `runner dial ls` で、`ls` ではない)。DECIDED(operator, 2026-12-21): preset を足すことと、spawn / resume を含めず runner の bit だけにすること |
 
 注: issue を読む範囲は、`issue_edit` か `issue_decide` のどちらかで決まる(`server/issue_handler.go:313`、`IssueReadReach(authority.IssueEditCap, authority.IssueDecideCap)`)。読むだけの bit はない。
 
