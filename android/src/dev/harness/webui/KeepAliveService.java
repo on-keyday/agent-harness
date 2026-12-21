@@ -18,13 +18,22 @@ import android.os.IBinder;
  * spends.
  */
 public class KeepAliveService extends Service {
-    private static final String CHANNEL = "keepalive";
+    // The channel is IMPORTANCE_MIN, but for a foreground service's
+    // notification the system shows it at LOW anyway (measured 2026-12-22:
+    // `dumpsys notification` reads importance=2 on channel keepalive_min), so
+    // the status-bar icon stays. The way to hide it is the user turning this
+    // channel off in the app's notification settings. A channel's importance
+    // cannot be changed by the app once created, which is why this one has its
+    // own id and the LOW "keepalive" it replaced is deleted.
+    private static final String CHANNEL = "keepalive_min";
+    private static final String OLD_CHANNEL = "keepalive";
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.deleteNotificationChannel(OLD_CHANNEL);
         nm.createNotificationChannel(new NotificationChannel(
-                CHANNEL, "接続の維持", NotificationManager.IMPORTANCE_LOW));
+                CHANNEL, "接続の維持", NotificationManager.IMPORTANCE_MIN));
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
@@ -36,6 +45,7 @@ public class KeepAliveService extends Service {
                         PendingIntent.getActivity(this, 1, new Intent(this, SettingsActivity.class),
                                 PendingIntent.FLAG_IMMUTABLE)).build())
                 .setOngoing(true)
+                .setShowWhen(false)
                 .build();
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
