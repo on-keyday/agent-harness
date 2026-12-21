@@ -454,6 +454,9 @@ function TerminalView() {
   const head = a.taskId
     ? `${chatMode ? "chat" : "attached"}: ${a.taskId.slice(0, 12)}… (${a.note})`
     : (n || "attach していません");
+  // The touch keys show at every width, as the old page's #touch-keys did
+  // (hidden only in chat mode, main.js:5635); showing them on a narrow screen
+  // only was a misreading of that page (IA §15.10, corrected 2026-12-22).
   return html`<div class=${`session-term${narrow ? " session-term-narrow" : ""}`} ref=${column}>
     <div class="session-term-head">
       <span class="session-term-title" title=${a.taskId || ""}>${head}</span>
@@ -470,7 +473,7 @@ function TerminalView() {
     ${chatMode ? html`<${ChatPanel} />` : null}
     ${!chatMode && wasUsed ? html`<${XtermHost} column=${column} narrow=${narrow} />` : null}
     ${!chatMode && wasUsed && !a.taskId ? html`<${Empty} />` : null}
-    ${!chatMode && wasUsed && narrow ? html`<${TouchKeys} mods=${mods} send=${(seq) => harness.sendInteractive(seq)} getTerm=${() => term} />` : null}
+    ${!chatMode && wasUsed ? html`<${TouchKeys} mods=${mods} send=${(seq) => harness.sendInteractive(seq)} getTerm=${() => term} />` : null}
   </div>`;
 }
 
