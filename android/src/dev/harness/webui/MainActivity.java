@@ -160,8 +160,13 @@ public class MainActivity extends Activity {
 
     /**
      * Wraps window.WebSocket so every open and close the page makes lands in
-     * the event log, with the close code. Measurement only; the page sees an
-     * ordinary WebSocket.
+     * the event log, with the close code and how long it lived: when the
+     * connection seems to have dropped, the log says when and how. The page
+     * sees an ordinary WebSocket.
+     *
+     * The timer-gap and visibility lines the 2026-12-21 measurements used are
+     * gone (README); for a measurement like that, inject a logger over the
+     * WebView's devtools socket instead of building it in.
      */
     private static final String WS_PROBE =
             "(function(){"
@@ -170,14 +175,9 @@ public class MainActivity extends Activity {
             + "function P(u,p){var ws=p===undefined?new W(u):new W(u,p),id=++n,t0=Date.now();"
             + "ws.addEventListener('open',function(){HarnessAppLog.event('ws#'+id+' open '+u)});"
             + "ws.addEventListener('close',function(e){HarnessAppLog.event('ws#'+id+' close code='+e.code"
-            + "+' after '+Math.round((Date.now()-t0)/1000)+'s hidden='+document.hidden)});"
+            + "+' after '+Math.round((Date.now()-t0)/1000)+'s')});"
             + "return ws}"
             + "P.prototype=W.prototype;P.CONNECTING=0;P.OPEN=1;P.CLOSING=2;P.CLOSED=3;"
             + "window.WebSocket=P;"
-            // A 10 s tick with the real gap since the last one: a gap far
-            // above 10 s while hidden is the page's timers being throttled.
-            + "var last=Date.now();setInterval(function(){var now=Date.now(),g=Math.round((now-last)/1000);last=now;"
-            + "if(g>=12||document.hidden)HarnessAppLog.event('tick gap='+g+'s hidden='+document.hidden)},10000);"
-            + "document.addEventListener('visibilitychange',function(){HarnessAppLog.event('visibility '+document.visibilityState)});"
             + "})()";
 }

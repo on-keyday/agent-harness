@@ -13,8 +13,8 @@ import java.util.Locale;
 
 /**
  * A timestamped log of lifecycle and WebSocket events, kept in a file so it
- * survives the process being killed. The settings screen shows it: that is
- * what the README's measurements were read from.
+ * survives the process being killed. The settings screen shows it, so that
+ * when the connection seems to have dropped the lines around it can be read.
  */
 final class EventLog {
     private static final String NAME = "events.log";
@@ -25,12 +25,27 @@ final class EventLog {
         Log.i("harness", line);
         File f = new File(c.getFilesDir(), NAME);
         if (f.length() > MAX_BYTES) {
-            f.delete();
+            keepNewerHalf(f);
         }
         try (FileWriter w = new FileWriter(f, true)) {
             w.write(line + "\n");
         } catch (IOException e) {
             Log.w("harness", "event log: " + e);
+        }
+    }
+
+    // Drops the older half at a line boundary rather than the whole file, so
+    // the lines just before the moment someone opens the log survive.
+    private static void keepNewerHalf(File f) {
+        try {
+            byte[] all = Files.readAllBytes(f.toPath());
+            int from = all.length - MAX_BYTES / 2;
+            while (from < all.length && all[from - 1] != '\n') {
+                from++;
+            }
+            Files.write(f.toPath(), java.util.Arrays.copyOfRange(all, from, all.length));
+        } catch (IOException e) {
+            f.delete();
         }
     }
 

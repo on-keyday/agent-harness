@@ -16,8 +16,9 @@ with a debug key and is not meant for a store.
 - `SettingsActivity` — opened from the WebUI's ⋯ menu, the launcher icon's
   long-press menu (設定) or the notification's action: the URL (with
   `#psk=`, shown masked), the keep-alive switch, the "treat the WebView as
-  always visible" switch, and the event log (activity pause/resume,
-  `visibilitychange`, every WebSocket open/close with its close code).
+  always visible" switch, and the event log (activity pause/resume/destroy,
+  the service starting and stopping, every WebSocket open/close with its close
+  code and lifetime). The log keeps its newer half when it passes 64 KB.
 
 Build: `ANDROID_HOME=... ./build.sh` (JDK 17+, build-tools 35.0.0,
 platforms android-35). Install: `adb install -r harness-webui.apk`, or copy
