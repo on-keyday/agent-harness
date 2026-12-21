@@ -86,3 +86,22 @@ jobs:
       # scripts require bash, which ubuntu-latest provides.
       - name: go test -tags integration ./integration/...
         run: go test -tags integration ./integration/... -count=1 -timeout 600s
+
+  android:
+    name: android APK (android/build.sh)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The runner image ships an Android SDK under $ANDROID_HOME and a JDK;
+      # build.sh needs build-tools 35.0.0 and the android-35 platform, which
+      # sdkmanager installs if the image lacks them (a no-op if it has them).
+      # The APK is not kept: build.sh signs with a key it generates, so a CI
+      # build could not update an install signed on the operator's machine.
+      - name: SDK packages for build.sh
+        run: |
+          java -version
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;35.0.0" "platforms;android-35" > /dev/null
+
+      - name: build the APK
+        run: ./android/build.sh
