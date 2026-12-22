@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -245,22 +247,51 @@ func (r oneshotRun) finished(t *testing.T) *protocol.TaskFinished {
 	return tf
 }
 
+// argvAgent, as this test binary's first argument, makes it an agent that writes
+// the arguments after the next one, as JSON, to the file that one names, and
+// exits 3. The agents are native programs, and on Windows a shell cannot stand
+// in for one here: Git's sh expands wildcards in its own command line and cuts
+// a quoted argument at 8186 bytes (MAXPATHLEN in the msys runtime's glob.cc).
+const argvAgent = "harness-test-argv-agent"
+
+func runArgvAgent(out string, args []string) {
+	b, err := json.Marshal(args)
+	if err == nil {
+		err = os.WriteFile(out, b, 0o600)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(3)
+}
+
 // Review Focus 3 and 4: the prompt — newlines, quotes, a leading dash, 8 KB —
 // is the template's single {prompt} argument, and the process's exit code is
 // the task's.
 func TestOneshotOpenUsesOneshotTemplate(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	prompt := "-not a flag\nsays \"hi\" and 'bye'\n" + strings.Repeat("x", 8<<10)
 	start := time.Now()
-	r := openOneshot(t, prompt, false, false, out)
+	r := openExec(t, AgentProfile{Name: "default", Bin: exe, OneshotArgv: []string{argvAgent, out, "{prompt}"}},
+		true, prompt, false, false, nil)
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("the session outlived its process by %v: it must end when the agent exits", d)
 	}
 	if tf := r.finished(t); tf.ExitCode != 3 {
 		t.Fatalf("exit %d (%q), want 3", tf.ExitCode, tf.ErrorMessage)
 	}
-	if b, err := os.ReadFile(out); err != nil || string(b) != prompt {
-		t.Fatalf("the agent saw %d bytes (err %v), want the prompt as one argument", len(b), err)
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args []string
+	if err := json.Unmarshal(b, &args); err != nil || len(args) != 1 || args[0] != prompt {
+		t.Fatalf("the agent got %d arguments in %d bytes of JSON (err %v), want the prompt as one argument", len(args), len(b), err)
 	}
 }
 

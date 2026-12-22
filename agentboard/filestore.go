@@ -804,7 +804,8 @@ func floorLine(maxSeq uint64, lastAt time.Time) []byte {
 // cutTornTail truncates f after its last newline: a record a crash left half
 // written is removed before anything is appended behind it, which would
 // otherwise fuse the two into one unreadable line — and leave the torn bytes
-// where no purge can reach them.
+// where no purge can reach them. It cuts by name: f is open for appending, and
+// Windows lets such a handle add to a file and not shorten it.
 func cutTornTail(f *os.File, size int64) error {
 	const chunk = 64 << 10
 	buf := make([]byte, chunk)
@@ -820,14 +821,14 @@ func cutTornTail(f *os.File, size int64) error {
 		if i := bytes.LastIndexByte(buf[:n], '\n'); i >= 0 {
 			if cut := start + int64(i) + 1; cut != size {
 				slog.Warn("agentboard store: cutting a torn record", "file", f.Name(), "bytes", size-cut)
-				return f.Truncate(cut)
+				return os.Truncate(f.Name(), cut)
 			}
 			return nil
 		}
 		end = start
 	}
 	// No newline at all: not even the header survived.
-	return f.Truncate(0)
+	return os.Truncate(f.Name(), 0)
 }
 
 // eachLine calls fn for every newline-terminated line and for a final

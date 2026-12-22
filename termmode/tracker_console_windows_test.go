@@ -76,7 +76,7 @@ func TestPreambleLandsCursorVisibilityOnAConsole(t *testing.T) {
 				t.Fatal("preamble is empty; nothing to replay")
 			}
 
-			h := wcNewScreen(t, 40, 10)
+			h := wcNewScreen(t, wcCols, wcRows)
 			wcWrite(t, h, []byte(c.observer))
 			wcWrite(t, h, pre)
 
@@ -100,7 +100,7 @@ func TestPreambleOrderingIsWhatMakesItLand(t *testing.T) {
 	wcRequireConsole(t)
 	defer wcUseUTF8(t)()
 
-	h := wcNewScreen(t, 40, 10)
+	h := wcNewScreen(t, wcCols, wcRows)
 	wcWrite(t, h, []byte("\x1b[?25h\x1b[?1049h")) // observer already on alt, cursor visible
 	// The old order: enter (a no-op here), then hide.
 	wcWrite(t, h, []byte("\x1b[?1049h\x1b[?25l"))
@@ -162,6 +162,12 @@ type wcCursorInfo struct {
 	Size    uint32
 	Visible int32 // BOOL
 }
+
+// The screen's size, which these tests do not depend on. conhost refuses a
+// buffer smaller than the system's minimum window divided by the font's cell,
+// and 40x10 is below that on GitHub's Windows image; vtgrid's corpora are
+// 150x40 and work there.
+const wcCols, wcRows = 150, 40
 
 func wcPack(c wcCoord) uintptr {
 	return uintptr(uint32(uint16(c.X)) | uint32(uint16(c.Y))<<16)

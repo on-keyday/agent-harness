@@ -174,21 +174,21 @@ func TestConsoleHonoursAlternateScreen(t *testing.T) {
 	requireConsole(t)
 	defer restoreOutputCP(t)()
 
-	h := newConsoleScreen(t, 20, 4)
+	h := newConsoleScreen(t, conCols, conRows)
 	conWrite(t, h, []byte("\x1b[2J\x1b[1;1HMAIN"))
-	if got := conRow(t, h, 0, 20); got != "MAIN" {
+	if got := conRow(t, h, 0, conCols); got != "MAIN" {
 		t.Fatalf("main buffer row 0 = %q, want %q", got, "MAIN")
 	}
 	conWrite(t, h, []byte("\x1b[?1049h"))
-	if got := conRow(t, h, 0, 20); got != "" {
+	if got := conRow(t, h, 0, conCols); got != "" {
 		t.Errorf("row 0 after ESC[?1049h = %q, want %q (a fresh alt buffer is clear)", got, "")
 	}
 	conWrite(t, h, []byte("\x1b[1;1HALT"))
-	if got := conRow(t, h, 0, 20); got != "ALT" {
+	if got := conRow(t, h, 0, conCols); got != "ALT" {
 		t.Errorf("alt buffer row 0 = %q, want %q", got, "ALT")
 	}
 	conWrite(t, h, []byte("\x1b[?1049l"))
-	if got := conRow(t, h, 0, 20); got != "MAIN" {
+	if got := conRow(t, h, 0, conCols); got != "MAIN" {
 		t.Errorf("row 0 after ESC[?1049l = %q, want %q (the main buffer is restored)", got, "MAIN")
 	}
 }
@@ -231,13 +231,13 @@ func TestConsoleHonoursScrollRegionReset(t *testing.T) {
 	}
 }
 
-// scrollRegionCase paints R0..R5 down a 6-row screen, sets a scroll region of
+// scrollRegionCase paints R0..R5 down the top of the screen, sets a scroll region of
 // rows 2..4, optionally resets it with ESC[r, then issues ESC D (IND) from the
 // bottom-most row the active region allows. What ends up in row 0 says whether
 // the reset took.
 func scrollRegionCase(t *testing.T, reset bool) string {
 	t.Helper()
-	h := newConsoleScreen(t, 10, 6)
+	h := newConsoleScreen(t, conCols, conRows)
 
 	var b strings.Builder
 	b.WriteString("\x1b[2J")
@@ -247,13 +247,13 @@ func scrollRegionCase(t *testing.T, reset bool) string {
 	b.WriteString("\x1b[2;4r")
 	if reset {
 		b.WriteString("\x1b[r")
-		b.WriteString("\x1b[6;1H") // bottom of the full screen
+		fmt.Fprintf(&b, "\x1b[%d;1H", conRows) // bottom of the full screen
 	} else {
 		b.WriteString("\x1b[4;1H") // bottom of the region
 	}
 	b.WriteString("\x1bD") // IND
 	conWrite(t, h, []byte(b.String()))
-	return conRow(t, h, 0, 10)
+	return conRow(t, h, 0, conCols)
 }
 
 // TestConsoleHonoursEraseInLineAfterAbsoluteCUP gates the ESC[K that
@@ -264,14 +264,14 @@ func TestConsoleHonoursEraseInLineAfterAbsoluteCUP(t *testing.T) {
 	requireConsole(t)
 	defer restoreOutputCP(t)()
 
-	h := newConsoleScreen(t, 20, 3)
+	h := newConsoleScreen(t, conCols, conRows)
 	// Autowrap off, exactly as Repaint leaves it while painting.
-	conWrite(t, h, []byte("\x1b[?7l\x1b[2J\x1b[1;1H"+strings.Repeat("X", 20)))
-	if got, want := conRow(t, h, 0, 20), strings.Repeat("X", 20); got != want {
+	conWrite(t, h, []byte("\x1b[?7l\x1b[2J\x1b[1;1H"+strings.Repeat("X", conCols)))
+	if got, want := conRow(t, h, 0, conCols), strings.Repeat("X", conCols); got != want {
 		t.Fatalf("row filled to width = %q, want %q", got, want)
 	}
 	conWrite(t, h, []byte("\x1b[1;10H\x1b[K"))
-	if got, want := conRow(t, h, 0, 20), strings.Repeat("X", 9); got != want {
+	if got, want := conRow(t, h, 0, conCols), strings.Repeat("X", 9); got != want {
 		t.Errorf("row after CUP 1;10 + ESC[K = %q, want %q", got, want)
 	}
 }
@@ -295,7 +295,7 @@ func TestConsoleDECTCEMDoesNotReachAlternateBuffer(t *testing.T) {
 	defer restoreOutputCP(t)()
 
 	t.Run("hide-issued-on-alt-lands-on-main", func(t *testing.T) {
-		h := newConsoleScreen(t, 20, 4)
+		h := newConsoleScreen(t, conCols, conRows)
 		conWrite(t, h, []byte("\x1b[?25h"))
 		if !conCursorVisible(t, h) {
 			t.Fatal("main buffer cursor should start visible after ESC[?25h")
@@ -314,7 +314,7 @@ func TestConsoleDECTCEMDoesNotReachAlternateBuffer(t *testing.T) {
 	})
 
 	t.Run("show-issued-on-alt-lands-on-main", func(t *testing.T) {
-		h := newConsoleScreen(t, 20, 4)
+		h := newConsoleScreen(t, conCols, conRows)
 		conWrite(t, h, []byte("\x1b[?25l"))
 		if conCursorVisible(t, h) {
 			t.Fatal("main buffer cursor should start hidden after ESC[?25l")
@@ -340,7 +340,7 @@ func TestConsoleDECTCEMSurvivesEnteringAlternateBuffer(t *testing.T) {
 	requireConsole(t)
 	defer restoreOutputCP(t)()
 
-	h := newConsoleScreen(t, 20, 4)
+	h := newConsoleScreen(t, conCols, conRows)
 	conWrite(t, h, []byte("\x1b[?25l\x1b[?1049h"))
 	if conCursorVisible(t, h) {
 		t.Error("cursor visible on the alternate buffer: ESC[?25l issued before " +
@@ -364,7 +364,7 @@ func TestConsoleDECTCEMCannotReachAnAlreadyActiveAlternateBuffer(t *testing.T) {
 	defer restoreOutputCP(t)()
 
 	t.Run("no-op-switch-cannot-carry-it", func(t *testing.T) {
-		h := newConsoleScreen(t, 20, 4)
+		h := newConsoleScreen(t, conCols, conRows)
 		conWrite(t, h, []byte("\x1b[?1049h"))          // the observer is already here
 		conWrite(t, h, []byte("\x1b[?25l\x1b[?1049h")) // what Repaint emits
 		if !conCursorVisible(t, h) {
@@ -375,7 +375,7 @@ func TestConsoleDECTCEMCannotReachAnAlreadyActiveAlternateBuffer(t *testing.T) {
 	})
 
 	t.Run("leaving-and-re-entering-would-fix-it", func(t *testing.T) {
-		h := newConsoleScreen(t, 20, 4)
+		h := newConsoleScreen(t, conCols, conRows)
 		conWrite(t, h, []byte("\x1b[?1049h"))
 		conWrite(t, h, []byte("\x1b[?1049l\x1b[?25l\x1b[?1049h"))
 		if conCursorVisible(t, h) {
@@ -423,6 +423,12 @@ const (
 
 	conUTF8 = 65001
 )
+
+// The screen's size for the tests that depend on none. conhost refuses a buffer
+// smaller than the system's minimum window divided by the font's cell, and
+// 20x4 is below that on GitHub's Windows image; this is the size of most
+// corpora, which work there.
+const conCols, conRows = 150, 40
 
 type conCoord struct{ X, Y int16 }
 

@@ -32,5 +32,10 @@ func singleAgentProfile(bin string) runner.ProfileSet {
 		// Never fails for one profile with these templates.
 		panic(err)
 	}
+	if runtime.GOOS == "windows" {
+		// cmd/agent-runner's own startup step. Without it a bare name is looked
+		// up in the task's worktree and not on PATH.
+		ps.ResolveBinPaths()
+	}
 	return ps
 }

@@ -303,49 +303,70 @@ func hookStatePath(taskHex string) (string, bool) {
 	return filepath.Join(dir, "lifecycle-"+taskHex+".json"), true
 }
 
+// hookLockWait bounds one wait for the other hooks of the task. A hook waits
+// twice, before and after it sends.
+const hookLockWait = 2 * time.Second
+
 // withHookState runs fn on the task's state under an exclusive lock and saves
 // the result. Hooks are async, so several run at once; without the lock two
-// of them read the same state and one update is lost. The lock is a file
-// created with O_EXCL (portable across the fleet's OSes); one older than a few
-// seconds belongs to a hook that died and is taken over. Any file error runs
-// fn on a fresh state and saves nothing: the report is then still sent, and
-// only subagent tracking and the repeat-skip are lost.
+// of them read the same state and one update is lost. The lock is the kernel's,
+// on the state file itself: waiters sleep until it is theirs, and a hook that
+// dies releases it. (A lock file polled for with O_EXCL let 156 of 200
+// concurrent hooks on Windows run out of time.) The file is written in place,
+// not replaced: a replacement would not carry the lock. It is emptied first, so
+// a write cut short leaves unreadable JSON, which the next hook reads as no
+// state, and not a mix of two states.
+//
+// Any file error, and a lock not had within hookLockWait, runs fn on a fresh
+// state and saves nothing: the report is then still sent, and only subagent
+// tracking and the repeat-skip are lost.
 func withHookState(taskHex string, fn func(st *hookState)) {
-	path, ok := hookStatePath(taskHex)
-	if !ok || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
+	f := openHookState(taskHex)
+	if f == nil {
 		fn(&hookState{})
 		return
 	}
-	lock := path + ".lock"
-	locked := false
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
-		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			f.Close()
-			locked = true
-			break
-		}
-		if fi, serr := os.Stat(lock); serr == nil && time.Since(fi.ModTime()) > 5*time.Second {
-			os.Remove(lock)
-			continue
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !locked {
-		fn(&hookState{})
-		return
-	}
-	defer os.Remove(lock)
+	defer f.Close()
+	defer unlockFile(f)
 	var st hookState
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &st)
+	if b, err := io.ReadAll(f); err != nil || json.Unmarshal(b, &st) != nil {
+		st = hookState{}
 	}
 	fn(&st)
 	if b, err := json.Marshal(&st); err == nil {
-		tmp := path + ".tmp"
-		if os.WriteFile(tmp, b, 0o600) == nil {
-			_ = os.Rename(tmp, path)
+		if f.Truncate(0) == nil {
+			_, _ = f.WriteAt(b, 0)
 		}
+	}
+}
+
+// openHookState opens the task's state file and locks it, or returns nil.
+func openHookState(taskHex string) *os.File {
+	path, ok := hookStatePath(taskHex)
+	if !ok || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil
+	}
+	locked := make(chan error, 1)
+	go func() { locked <- lockFile(f) }()
+	select {
+	case err := <-locked:
+		if err != nil {
+			f.Close()
+			return nil
+		}
+		return f
+	case <-time.After(hookLockWait):
+		go func() { // the wait cannot be called off: give the lock back when it comes
+			if <-locked == nil {
+				unlockFile(f)
+			}
+			f.Close()
+		}()
+		return nil
 	}
 }
 
@@ -358,6 +379,12 @@ func applyHookEvent(taskHex string, ev hookEvent, argv protocol.LifecycleState) 
 		r.state = st.next(ev, argv)
 		r.reportedAt = time.Now().UnixNano()
 		r.skip = taskHex != "" && st.LastSent == protocol.LifecycleWord(r.state)
+		if !r.skip {
+			// What the server holds is unknown until recordSent; a hook killed
+			// before it, or refused the lock there, must not leave the old
+			// record for a later report to be skipped against.
+			st.LastSent = ""
+		}
 	})
 	return r
 }

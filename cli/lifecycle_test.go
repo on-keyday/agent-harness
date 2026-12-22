@@ -266,6 +266,47 @@ func TestApplyHookEvent_ConcurrentStartsAllLand(t *testing.T) {
 	}
 }
 
+// A hook that cannot have the lock in time still reports, and leaves the state
+// alone; the lock it stopped waiting for is not kept from the next hook. State
+// that a crash cut short is no state.
+func TestApplyHookEvent_LockHeldAndCutState(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
+	const task = "00112233445566778899aabbccddeeff"
+	start := func(id string) hookResult {
+		return applyHookEvent(task, hookEvent{Name: "SubagentStart", AgentID: id}, protocol.LifecycleState_Working)
+	}
+	stop := func() protocol.LifecycleState {
+		return applyHookEvent(task, hookEvent{Name: "Stop"}, protocol.LifecycleState_Idle).state
+	}
+	start("a")
+	held := openHookState(task)
+	if held == nil {
+		t.Fatal("the free lock was not had")
+	}
+	if r := start("b"); r.state != protocol.LifecycleState_Working || r.skip {
+		t.Errorf("without the lock = %+v, want working, sent", r)
+	}
+	unlockFile(held)
+	held.Close()
+	var st hookState
+	withHookState(task, func(s *hookState) { st = *s })
+	if len(st.Subagents) != 1 || !st.Subagents["a"] {
+		t.Errorf("subagents %v, want a alone", st.Subagents)
+	}
+	path, _ := hookStatePath(task)
+	if err := os.WriteFile(path, []byte(`{"subagents":{"a":tr`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := stop(); got != protocol.LifecycleState_Idle {
+		t.Errorf("Stop on a cut state = %v, want idle", got)
+	}
+	start("c")
+	if got := stop(); got != protocol.LifecycleState_Working {
+		t.Errorf("after a cut state, Stop with a live subagent = %v, want working", got)
+	}
+}
+
 // A repeat of the last state sent is skipped (PostToolUse fires per tool
 // call); a state file that cannot be used costs a redundant send, never a skip.
 func TestApplyHookEvent_SkipsRepeats(t *testing.T) {
@@ -285,6 +326,11 @@ func TestApplyHookEvent_SkipsRepeats(t *testing.T) {
 	}
 	if r := applyHookEvent("", hookEvent{Name: "PostToolUse", AgentID: ""}, protocol.LifecycleState_Working); r.skip {
 		t.Fatal("an empty task id must never skip")
+	}
+	// The idle report above was sent and never recorded (its hook was killed):
+	// the server may hold idle, so working is no repeat.
+	if r := applyHookEvent(task, hookEvent{Name: "UserPromptSubmit", AgentID: ""}, protocol.LifecycleState_Working); r.skip {
+		t.Fatal("skipped as a repeat of a report older than one that was sent and not recorded")
 	}
 	ro := t.TempDir()
 	if err := os.WriteFile(filepath.Join(ro, "harness"), []byte("not a dir"), 0o600); err != nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -26,6 +27,9 @@ import (
 const transcriptHelperSelf = "HARNESS_TEST_TRANSCRIPT_HELPER"
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == argvAgent {
+		runArgvAgent(os.Args[2], os.Args[3:])
+	}
 	if os.Getenv(transcriptHelperSelf) == "1" {
 		if err := transcript.Serve(os.Stdin, os.Stdout, os.Getenv); err != nil {
 			fmt.Fprintf(os.Stderr, "harness-transcript: %v\n", err)
@@ -139,8 +143,9 @@ func TestResolveTranscriptHelperDefaultIsBesideTheRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(filepath.Dir(exe), TranscriptHelperName)
-	if _, err := ResolveTranscriptHelper(""); err == nil || !strings.Contains(err.Error(), want) {
+	want := filepath.Join(filepath.Dir(exe), TranscriptHelperName+exeSuffix)
+	var le *exec.Error // compared by its field: the message quotes the path, doubling a Windows one's backslashes
+	if _, err := ResolveTranscriptHelper(""); !errors.As(err, &le) || le.Name != want {
 		t.Fatalf("err %v, want one naming %s (no helper sits beside the test binary)", err, want)
 	}
 	if got, err := ResolveTranscriptHelper(exe); err != nil || got != exe {
