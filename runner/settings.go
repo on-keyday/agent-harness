@@ -150,11 +150,7 @@ const kiroAgentName = "harness"
 var kiroAgentFile = filepath.Join(".kiro", "agents", kiroAgentName+".json")
 
 // writeKiroAgent writes the harness's Kiro custom agent whole.
-func writeKiroAgent(worktreeDir string) error {
-	path := filepath.Join(worktreeDir, kiroAgentFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
+func writeKiroAgent(root *os.Root) error {
 	agent := map[string]any{
 		"name":           kiroAgentName,
 		"description":    "A task the agent harness started: kiro_default plus harness-cli without an approval prompt",
@@ -178,7 +174,7 @@ func writeKiroAgent(worktreeDir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(out, '\n'), 0o644)
+	return writeInjected(root, kiroAgentFile, append(out, '\n'))
 }
 
 // harnessAllowEntry is the single permissions.allow entry the runner
@@ -232,7 +228,9 @@ const harnessAllowEntry = "Bash(harness-cli *)"
 //
 // On a malformed existing file, the call returns an error rather than
 // silently clobbering — the worktree is then resumable once the user fixes
-// the file by hand. Resume idempotency in WorktreeManager.Create means a
+// the file by hand. A file linked to somewhere outside the worktree is refused
+// the same way: its content is not read, and replacing the link would drop it.
+// Resume idempotency in WorktreeManager.Create means a
 // retry just picks up where this failure left off.
 //
 // What stops the same seq from being delivered twice lives on the SERVER,
@@ -248,20 +246,22 @@ const harnessAllowEntry = "Bash(harness-cli *)"
 // watermark covering every subscribed topic, written unlocked by whichever
 // process ran last, and it outlived the in-memory rings it indexed.
 func WriteAgentSettings(worktreeDir string) error {
-	// One runtime's malformed configuration must not prevent the other
-	// runtime's hooks from being installed.
-	return errors.Join(writeClaudeSettings(worktreeDir), writeCodexHooks(worktreeDir), writeAgyHooks(worktreeDir), writeKiroHooks(worktreeDir), writeKiroAgent(worktreeDir))
+	root, err := os.OpenRoot(worktreeDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	// One runtime's malformed configuration, or a refused link in its place
+	// (inject.go), must not prevent the other runtimes' hooks from being
+	// installed.
+	return errors.Join(writeClaudeSettings(root), writeCodexHooks(root), writeAgyHooks(root), writeKiroHooks(root), writeKiroAgent(root))
 }
 
 // writeKiroHooks writes the harness's Kiro hook file whole. Unlike the other
 // runtimes' files there is nothing to merge: Kiro reads one hook set per file
 // under .kiro/hooks/, and this file holds the harness's set and nothing else,
 // so rewriting it is what keeps a retired entry from lingering.
-func writeKiroHooks(worktreeDir string) error {
-	path := filepath.Join(worktreeDir, kiroHooksFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
+func writeKiroHooks(root *os.Root) error {
 	type action struct {
 		Type    string `json:"type"`
 		Command string `json:"command"`
@@ -283,18 +283,14 @@ func writeKiroHooks(worktreeDir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(out, '\n'), 0o644)
+	return writeInjected(root, kiroHooksFile, append(out, '\n'))
 }
 
-func writeClaudeSettings(worktreeDir string) error {
-	sub := filepath.Join(worktreeDir, ".claude")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		return err
-	}
-	path := filepath.Join(sub, "settings.json")
+func writeClaudeSettings(tree *os.Root) error {
+	path := filepath.Join(".claude", "settings.json")
 
 	root := map[string]any{}
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := readInjected(tree, path, maxMergedFile); err == nil {
 		if len(data) > 0 {
 			if err := json.Unmarshal(data, &root); err != nil {
 				return fmt.Errorf("settings.json malformed: %w", err)
@@ -312,19 +308,15 @@ func writeClaudeSettings(worktreeDir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, out, 0o644)
+	return writeInjected(tree, path, out)
 }
 
 // writeCodexHooks merges into the dedicated hooks file, leaving config.toml
 // (including inline user hooks) and persisted trust untouched.
-func writeCodexHooks(worktreeDir string) error {
-	sub := filepath.Join(worktreeDir, ".codex")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		return err
-	}
-	path := filepath.Join(sub, "hooks.json")
+func writeCodexHooks(tree *os.Root) error {
+	path := filepath.Join(".codex", "hooks.json")
 	root := map[string]any{}
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := readInjected(tree, path, maxMergedFile); err == nil {
 		if err := json.Unmarshal(data, &root); err != nil || root == nil {
 			return fmt.Errorf("%s: malformed hook configuration", path)
 		}
@@ -360,19 +352,15 @@ func writeCodexHooks(worktreeDir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, out, 0o644)
+	return writeInjected(tree, path, out)
 }
 
 // writeAgyHooks merges the runner's lifecycle hooks into .agents/hooks.json under
 // the "harness" top-level hook name. Other hook names and non-harness commands are preserved.
-func writeAgyHooks(worktreeDir string) error {
-	sub := filepath.Join(worktreeDir, ".agents")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		return err
-	}
-	path := filepath.Join(sub, "hooks.json")
+func writeAgyHooks(tree *os.Root) error {
+	path := filepath.Join(".agents", "hooks.json")
 	root := map[string]any{}
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := readInjected(tree, path, maxMergedFile); err == nil {
 		if err := json.Unmarshal(data, &root); err != nil || root == nil {
 			return fmt.Errorf("%s: malformed hook configuration", path)
 		}
@@ -405,7 +393,7 @@ func writeAgyHooks(worktreeDir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, out, 0o644)
+	return writeInjected(tree, path, out)
 }
 
 func isAgyGroupedEvent(event string) bool {

@@ -55,43 +55,51 @@ func WriteAgentSkills(worktreeDir string, src fs.FS) error {
 	if src == nil {
 		src = agentskills.FS
 	}
-	for _, root := range []string{
-		filepath.Join(worktreeDir, ".claude", "skills"),
-		filepath.Join(worktreeDir, ".agents", "skills"),
-	} {
-		if err := materializeSkills(root, src); err != nil {
-			return err
-		}
+	root, err := os.OpenRoot(worktreeDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	// Joined, so that a planted link refused in one place (inject.go) does not
+	// cost the task the rest.
+	errs := []error{
+		materializeSkills(root, filepath.Join(".claude", "skills"), src),
+		materializeSkills(root, filepath.Join(".agents", "skills"), src),
 	}
 	for _, name := range []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md"} {
-		if err := writePointerIfAbsent(filepath.Join(worktreeDir, name)); err != nil {
-			return err
-		}
+		errs = append(errs, writeInjectedIfAbsent(root, name, []byte(claudeMdMinimal)))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
-// materializeSkills copies the skill tree in src into destRoot, overwriting
-// existing files.
+// materializeSkills copies the skill tree in src into destRoot, a path in
+// root, replacing existing files.
 //
 // It walks per skill directory named by agentskills.ListFS rather than walking
 // src wholesale: src may be an on-disk directory that holds more than skills
 // (os.DirFS("runner/agentskills") also carries embed.go and agentskills_test.go),
 // and a wholesale walk would write those into every task worktree's
 // .claude/skills as if they were agent guidance.
-func materializeSkills(destRoot string, src fs.FS) error {
+//
+// A skill that cannot be written is reported and the others are still copied;
+// destRoot itself failing is one error, not one per skill.
+func materializeSkills(root *os.Root, destRoot string, src fs.FS) error {
 	names, err := agentskills.ListFS(src)
 	if err != nil {
 		return err
 	}
+	if err := root.MkdirAll(destRoot, 0o755); err != nil {
+		return err
+	}
+	var errs []error
 	for _, name := range names {
-		walkErr := fs.WalkDir(src, name, func(p string, d fs.DirEntry, err error) error {
+		errs = append(errs, fs.WalkDir(src, name, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			dst := filepath.Join(destRoot, filepath.FromSlash(p))
 			if d.IsDir() {
-				return os.MkdirAll(dst, 0o755)
+				return root.MkdirAll(dst, 0o755)
 			}
 			if !d.Type().IsRegular() {
 				return nil // skip symlinks/devices an on-disk source may contain
@@ -100,25 +108,8 @@ func materializeSkills(destRoot string, src fs.FS) error {
 			if err != nil {
 				return err
 			}
-			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-				return err
-			}
-			return os.WriteFile(dst, data, 0o644)
-		})
-		if walkErr != nil {
-			return walkErr
-		}
+			return writeInjected(root, dst, data)
+		}))
 	}
-	return nil
-}
-
-// writePointerIfAbsent writes claudeMdMinimal to path only when no file exists
-// there, leaving a project's own pointer file untouched.
-func writePointerIfAbsent(path string) error {
-	if _, statErr := os.Stat(path); statErr == nil {
-		return nil
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return statErr
-	}
-	return os.WriteFile(path, []byte(claudeMdMinimal), 0o644)
+	return errors.Join(errs...)
 }

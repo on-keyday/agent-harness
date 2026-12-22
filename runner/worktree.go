@@ -86,6 +86,15 @@ func (wm *WorktreeManager) Create(taskID string) (string, error) {
 	dir := filepath.Join(wm.Repo, ".harness-worktrees", taskID)
 	branch := "harness/" + taskID
 
+	// Either directory being a link would put the task's tree wherever it
+	// points: a repository can commit .harness-worktrees as one, and git calls
+	// a link at dir attached when it leads to any repository. Nothing is
+	// removed: the real tree may have been moved aside.
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		if fi, err := os.Lstat(d); err == nil && !fi.IsDir() {
+			return "", fmt.Errorf("%s is not a directory (mode %v); remove it to start the task", d, fi.Mode())
+		}
+	}
 	if wm.worktreeAttachedLocked(dir) {
 		return dir, nil
 	}

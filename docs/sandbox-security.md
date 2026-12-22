@@ -56,6 +56,18 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   removed); the host reads them and commits. Ask the agent not to commit, or
   it reports the failure. The log line reads `git=ro`, or `git=none` outside
   a git checkout.
+- **Links in the tree, when the runner injects its files:** at every start and
+  resume the runner, on the host, writes its settings, hooks, skills and
+  `CLAUDE.md`/`AGENTS.md`/`GEMINI.md` into the tree (`runner/inject.go`). A link
+  the agent left there, or one the repository commits, does not carry that
+  write out of the tree. A linked directory, and a linked settings file the
+  runner would have to merge into, are refused when the link leads out or is
+  absolute: the task starts without what is behind it, and the runner's log
+  says `write agent settings failed` or `write agent skills failed`. A link in
+  place of a file that is wholly the harness's is replaced by the file. A
+  link in place of `.harness-worktrees` or of a task's directory in it refuses
+  the start itself. Until 2026-12-22 the runner followed such links and
+  overwrote or created the file they named.
 - **The task's tree, writable only where listed (`--writable=DIR[,DIR...]`,
   opt-in):** the tree is mounted read-only and each listed directory under it
   writable (relative to the tree, created when missing, repeatable). The agent
