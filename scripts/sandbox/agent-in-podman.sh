@@ -2492,7 +2492,11 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
   sync_config() {
     [ -n "$sync_spec" ] || return 0
     printf "%s" "$sync_spec" | while IFS="$(printf "\t")" read -r h c host st keys; do
-      python3 "$h" --copy "$c" --host "$host" --state "$st" --keys "$keys" >>"$log" 2>&1
+      # The container writes the copy. config_sync.py does not block on it;
+      # the timeout is so that nothing it does there can stop this reaper,
+      # which still has the container and the per-run root to remove.
+      timeout 5 python3 "$h" --copy "$c" --host "$host" --state "$st" --keys "$keys" >>"$log" 2>&1 ||
+        { sync_rc=$?; echo "$(date "+%F %T") reaper: config sync of $c rc=$sync_rc" >>"$log"; }
     done
   }
   # cd out of the inherited cwd (= the task worktree): the runner deletes the
