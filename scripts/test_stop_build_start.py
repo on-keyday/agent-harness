@@ -92,6 +92,20 @@ class PlanFileTest(unittest.TestCase):
             write_plan(p, slots)
             self.assertEqual(read_plan(p), slots)
 
+    def test_a_registration_survives_the_plan_file(self) -> None:
+        slots = [Slot(slot="agent-runner", bin_name="agent-runner", flags=[], cwd="C:\\w",
+                      registration=["task", "harness-agent-runner"])]
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "plan.json"
+            write_plan(p, slots)
+            self.assertEqual(read_plan(p), slots)
+
+    def test_a_plan_written_before_registrations_reads_as_unregistered(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "plan.json"
+            p.write_text('[{"slot": "a", "bin_name": "agent-runner", "flags": ["--x"], "cwd": "/w"}]', encoding="utf-8")
+            self.assertIsNone(read_plan(p)[0].registration)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,11 +11,15 @@ Usage::
 
     python scripts/restart.py <slot> [override flags...]
 
-A slot registered as a systemd user unit (``runner-autostart.py register``)
-is restarted through that unit instead: ``systemctl --user restart``, or a
-``systemd-run`` timer when it is the caller's own slot. Its flags come from
-the unit file, so overrides are refused for it (re-register to change them).
-Everything below describes the other slots.
+A slot registered by ``runner-autostart.py register`` is restarted through
+its registration instead, because the registration's command re-expands
+``--agents`` from ``scripts/agent_presets.py`` and a replayed argv would not:
+a systemd user unit (Linux) with ``systemctl --user restart``, or a
+``systemd-run`` timer when it is the caller's own slot; a Task Scheduler task
+(Windows) by a detached child that stops the slot and then runs
+``Start-ScheduledTask``. Its flags come from the registration, so overrides
+are refused for it (re-register to change them). Everything below describes
+the other slots.
 
 ``<slot>`` is the ``bin/.run/<slot>.pid`` name — i.e. the binary name for
 primary instances (``agent-runner``, ``harness-server``) or
@@ -74,6 +78,7 @@ import daemon as _daemon
 import procutil
 
 _DETACHED_FLAG = "--__detached"
+_TASK_FLAG = "--__task"
 
 # Flag names whose values are secrets: redacted in the restart log's
 # "flags=" line so a rotation doesn't archive the new secret in plaintext.
@@ -336,6 +341,195 @@ def _registered_unit(slot: str) -> str | None:
     return unit if out.returncode == 0 and out.stdout.strip() == "loaded" else None
 
 
+def _scheduled_task_name(slot: str) -> str:
+    """The Task Scheduler task runner-autostart.py registers for *slot* (the
+    systemd unit's name without ``.service``)."""
+    return f"{_cgroup.UNIT_PREFIX}{slot}"
+
+
+_POWERSHELL = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
+
+
+def _ps_quote(s: str) -> str:
+    """*s* as a PowerShell single-quoted literal."""
+    return "'" + s.replace("'", "''") + "'"
+
+
+def _registered_task(slot: str) -> str | None:
+    """The Task Scheduler task that owns *slot*, when one is registered (Windows)."""
+    if os.name != "nt":
+        return None
+    task = _scheduled_task_name(slot)
+    try:
+        out = subprocess.run(_POWERSHELL + [f"Get-ScheduledTask -TaskName {_ps_quote(task)} -ErrorAction Stop | Out-Null"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        # Said, not swallowed: the slot is then restarted by replaying its
+        # argv, which keeps the preset expansion it was started with.
+        sys.stderr.write(f"[{slot}] could not ask Task Scheduler for {task} ({e}); "
+                         "treating the slot as unregistered\n")
+        return None
+    return task if out.returncode == 0 else None
+
+
+# The two ways runner-autostart.py registers a slot. A registered slot is
+# started through its registration, whose command re-expands --agents from
+# scripts/agent_presets.py; replaying the running argv would start the old
+# expansion instead (see _restart_unit).
+UNIT = "unit"
+TASK = "task"
+
+
+def registration(slot: str) -> tuple[str, str] | None:
+    """``(UNIT, unit)`` or ``(TASK, task)`` when *slot* is registered, else None."""
+    unit = _registered_unit(slot)
+    if unit is not None:
+        return UNIT, unit
+    task = _registered_task(slot)
+    if task is not None:
+        return TASK, task
+    return None
+
+
+def start_registered(kind: str, name: str) -> None:
+    """Ask a registered slot's registration to start it; neither form waits
+    for the slot to be up (start_registered_and_wait does). The slot must be
+    down first: the task's action is ``runner.py up``, which leaves a slot that
+    is already up as it is and exits 0, so the old expansion would stay.
+
+    A unit is restarted with --no-block: the caller may sit in that unit's
+    cgroup (a detached process started from an agent of that slot), and the
+    job, once queued, is the user manager's to finish even when the restart
+    stops the caller."""
+    if kind == UNIT:
+        subprocess.run(["systemctl", "--user", "restart", "--no-block", name], check=True)
+    elif kind == TASK:
+        subprocess.run(_POWERSHELL + [f"Start-ScheduledTask -TaskName {_ps_quote(name)}"], check=True)
+    else:
+        raise ValueError(f"unknown registration kind {kind!r}")
+
+
+def start_registered_and_wait(slot: str, bin_name: str, kind: str, name: str,
+                              emit, wait_s: float | None = None) -> bool:
+    """start_registered, then wait up to *wait_s* (default _TASK_UP_WAIT_S)
+    for *slot* to be up. False when it is not: a task runs only while its user
+    is logged on (it is registered without a logon type), so on a host reached
+    only over ssh nothing starts. The caller then starts it from its argv."""
+    start_registered(kind, name)
+    deadline = time.monotonic() + (_TASK_UP_WAIT_S if wait_s is None else wait_s)
+    while True:
+        if _live_pid(slot, bin_name) is not None:
+            emit(f"[{_ts()}] {slot} is up through its {kind} {name}")
+            return True
+        if time.monotonic() >= deadline:
+            emit(f"[{_ts()}] {slot}: {kind} {name} started but the slot is not up after "
+                 f"{_TASK_UP_WAIT_S if wait_s is None else wait_s:.0f}s")
+            return False
+        time.sleep(1.0)
+
+
+def _refuse_overrides(slot: str, where: str, overrides: list[str], unset: list[str]) -> bool:
+    """Report and return True when overrides were given for a registered slot:
+    its flags live in its registration, so an override applied to one run
+    would be lost at the next login or boot."""
+    if not (overrides or unset):
+        return False
+    sys.stderr.write(
+        f"[{slot}] is registered as {where}; its flags come from the registration. "
+        "Change them with `scripts/runner-autostart.py register` (same tag, new "
+        "flags), then restart.\n")
+    return True
+
+
+# How long the detached child waits for a slot started through its task to
+# come up, before it reports that it did not.
+_TASK_UP_WAIT_S = 30.0
+
+
+def _do_task_restart(slot: str, bin_name: str, task: str) -> None:
+    """Run inside the detached child: down, then start the task. All output →
+    restart log. The child outlives the slot it stops, so this also restarts
+    the caller's own slot."""
+    log = _daemon.restart_log(slot)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "a", encoding="utf-8") as fh:
+
+        def emit(msg: str) -> None:
+            fh.write(msg + "\n")
+            fh.flush()
+
+        emit(f"[{_ts()}] restart {slot} (bin={bin_name}) through task {task} begin")
+        old_stdout, old_stderr = sys.stdout, sys.stderr
+        sys.stdout = fh
+        sys.stderr = fh
+        try:
+            try:
+                _daemon.daemon_down(slot, bin_name, timeout=_down_timeout(bin_name))
+            except Exception as e:
+                emit(f"[{slot}] daemon_down failed: {e}")
+                return
+            time.sleep(1.0)
+            try:
+                up = start_registered_and_wait(slot, bin_name, TASK, task, emit)
+            except Exception as e:
+                emit(f"[{slot}] Start-ScheduledTask {task} failed: {e}")
+                up = False
+            if not up:
+                _start_from_record(slot, emit)
+                return
+        finally:
+            sys.stdout = old_stdout
+            sys.stderr = old_stderr
+        emit(f"[{_ts()}] restart {slot} end (up through {task})")
+
+
+def _start_from_record(slot: str, emit) -> None:
+    """Start *slot* with the argv of its last start, when its registration did
+    not bring it up: the old preset expansion, but a slot that is up. A fleet
+    left down is the worse outcome (as --stop-first rules)."""
+    rec = _daemon.recorded_argv(slot)
+    if rec is None:
+        emit(f"[{slot}] not up, and no recorded start to fall back on; start it by hand")
+        return
+    bin_name, cwd, flags = rec
+    emit(f"[{slot}] starting from its last recorded argv instead (presets NOT re-expanded)")
+    try:
+        os.chdir(cwd)
+    except OSError as e:
+        emit(f"[{slot}] chdir({cwd}) failed: {e}")
+    try:
+        _daemon.daemon_up(slot, bin_name, *flags)
+    except Exception as e:
+        emit(f"[{slot}] daemon_up failed: {e}")
+
+
+def _restart_task(slot: str, task: str, overrides: list[str], unset: list[str]) -> int:
+    """Restart a slot registered as a scheduled task through that task.
+
+    The task's action is ``runner.py up`` with the flags it was registered
+    with, so --agents is expanded again at start, as a unit's ExecStart does.
+    Stopping comes first and runs in a detached child, so the caller's own slot
+    restarts too.
+    """
+    if _refuse_overrides(slot, task, overrides, unset):
+        return 2
+    rec = _daemon.recorded_argv(slot)
+    pid = _live_pid(slot, rec[0] if rec else None)
+    bin_name = rec[0] if rec else "agent-runner"
+    if pid is not None:
+        try:
+            bin_name = _read_proc_state(pid)[0]
+        except (procutil.NoSuchProcess, procutil.AccessDenied):
+            pass
+    log = _daemon.restart_log(slot)
+    child_pid = _spawn_detached_child(
+        [sys.executable, os.path.abspath(__file__), _TASK_FLAG, slot, bin_name, task], log)
+    print(f"[{slot}] detached restart through task {task} kicked off "
+          f"(subshell pid={child_pid}, bin={bin_name}, log={log})")
+    print(f"[{slot}] follow with: tail -f {log}")
+    return 0
+
+
 def _runs_inside_unit(unit: str) -> bool:
     """Whether this process is in *unit*'s cgroup: restarting it kills us."""
     return _cgroup.current_cgroup(os.getpid()) == unit
@@ -350,11 +544,7 @@ def _restart_unit(slot: str, unit: str, overrides: list[str], unset: list[str]) 
     same reason a registered slot's flags live in its unit file: overrides are
     refused rather than applied to one run and lost on the next boot.
     """
-    if overrides or unset:
-        sys.stderr.write(
-            f"[{slot}] is registered as {unit}; its flags come from the unit file. "
-            "Change them with `scripts/runner-autostart.py register` (same tag, new "
-            "flags), then restart.\n")
+    if _refuse_overrides(slot, unit, overrides, unset):
         return 2
     restart = ["systemctl", "--user", "restart", unit]
     if _runs_inside_unit(unit):
@@ -390,6 +580,12 @@ def main(argv: list[str]) -> int:
         flags = list(argv[4:])
         _do_restart(slot, bin_name, flags, cwd)
         return 0
+    # Detached child mode for a registered task: argv = [_TASK_FLAG, slot, bin_name, task]
+    if argv and argv[0] == _TASK_FLAG:
+        if len(argv) != 4:
+            return 2
+        _do_task_restart(argv[1], argv[2], argv[3])
+        return 0
 
     if not argv:
         _usage_and_exit()
@@ -403,9 +599,12 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"[{slot}] {e}\n")
         return 2
 
-    unit = _registered_unit(slot)
-    if unit is not None:
-        return _restart_unit(slot, unit, overrides, unset)
+    reg = registration(slot)
+    if reg is not None:
+        kind, name = reg
+        if kind == UNIT:
+            return _restart_unit(slot, name, overrides, unset)
+        return _restart_task(slot, name, overrides, unset)
 
     state = _resolve_state(slot)
     if state is None:

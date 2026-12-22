@@ -23,12 +23,17 @@ from typing import Callable
 @dataclass(frozen=True)
 class Slot:
     """One runner slot as it was running before the stop: everything
-    ``daemon_up`` needs to start it again identically."""
+    ``daemon_up`` needs to start it again identically.
+
+    ``registration`` is ``[kind, name]`` (restart.registration) when the slot
+    was registered by runner-autostart.py: it is then started through that
+    registration, which re-expands --agents, and ``flags`` is not used."""
 
     slot: str
     bin_name: str
     flags: list[str]
     cwd: str
+    registration: list[str] | None = None
 
 
 @dataclass
@@ -49,7 +54,8 @@ def write_plan(path: Path, slots: list[Slot]) -> None:
 
 def read_plan(path: Path) -> list[Slot]:
     rows = json.loads(path.read_text(encoding="utf-8"))
-    return [Slot(slot=r["slot"], bin_name=r["bin_name"], flags=list(r["flags"]), cwd=r["cwd"]) for r in rows]
+    return [Slot(slot=r["slot"], bin_name=r["bin_name"], flags=list(r["flags"]), cwd=r["cwd"],
+                 registration=list(r["registration"]) if r.get("registration") else None) for r in rows]
 
 
 def run(

@@ -36,6 +36,9 @@ bin/agent-runner.exe while a runner runs from it. The script returns as soon
 as the detached process is spawned; the sequence then finishes even though
 the caller dies with its own runner. Every slot is down for the length of the
 build, and every task on them dies. Follow bin/.run/build-and-restart-all.log.
+A slot registered by runner-autostart.py (a systemd unit, a Task Scheduler
+task) is started again through its registration, which re-expands --agents;
+any other slot with the argv it was running with.
 
 Usage:
     python scripts/build_and_restart_all.py
@@ -142,8 +145,33 @@ def _capture_slots(pid_to_slot: dict[int, str], order: list[str]) -> list[_sbs.S
     out: list[_sbs.Slot] = []
     for slot in order:
         bin_name, flags, cwd = _restart._read_proc_state(slot_to_pid[slot])
-        out.append(_sbs.Slot(slot=slot, bin_name=bin_name, flags=flags, cwd=cwd))
+        reg = _restart.registration(slot)
+        out.append(_sbs.Slot(slot=slot, bin_name=bin_name, flags=flags, cwd=cwd,
+                             registration=list(reg) if reg else None))
     return out
+
+
+def _start_slot(s: _sbs.Slot, emit) -> None:
+    """Start one stopped slot again: through its registration when it has one
+    (whose command re-expands --agents, so a preset change arrives) and it
+    comes up that way, else with the argv it was running with."""
+    if s.registration:
+        kind, name = s.registration
+        emit(f"[{s.slot}] starting through its {kind} {name}")
+        try:
+            if _restart.start_registered_and_wait(s.slot, s.bin_name, kind, name, emit):
+                return
+        except Exception as e:  # noqa: BLE001 -- the argv below still brings it up
+            emit(f"[{s.slot}] starting through its {kind} failed: {e}")
+        # Not up through the registration (a task runs only while its user is
+        # logged on): up with the argv it was running with, the old presets,
+        # rather than a slot left down.
+        emit(f"[{s.slot}] starting with its captured argv instead (presets NOT re-expanded)")
+    try:
+        os.chdir(s.cwd)
+    except OSError as e:
+        emit(f"[{s.slot}] chdir({s.cwd}) failed: {e}")
+    _daemon.daemon_up(s.slot, s.bin_name, *s.flags)
 
 
 def _spawn_stop_build_start() -> int:
@@ -195,11 +223,7 @@ def _run_stop_build_start(plan_path: Path) -> int:
             return rc == 0
 
         def up(s: _sbs.Slot) -> None:
-            try:
-                os.chdir(s.cwd)
-            except OSError as e:
-                emit(f"[{s.slot}] chdir({s.cwd}) failed: {e}")
-            _daemon.daemon_up(s.slot, s.bin_name, *s.flags)
+            _start_slot(s, emit)
 
         emit(f"[{ts()}] stop-first begin: {[s.slot for s in slots]}")
         # daemon_up/down print; keep it in the log.
