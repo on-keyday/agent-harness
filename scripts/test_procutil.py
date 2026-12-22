@@ -59,6 +59,11 @@ class ProcutilTest(unittest.TestCase):
         p = self.spawn(*args)
         proc = procutil.Process(p.pid)
         self.assertTrue(_same_file(proc.exe(), sys.executable), proc.exe())
+        # Popen returns during the child's exec, and until that is over Linux
+        # reads its cmdline as this process's own, or as empty.
+        deadline = time.monotonic() + 10
+        while proc.cmdline()[1:] != args and time.monotonic() < deadline:
+            time.sleep(0.01)
         self.assertEqual(proc.cmdline()[1:], args)
         if WINDOWS:
             self.assertEqual(proc.name(), os.path.basename(proc.exe()))
