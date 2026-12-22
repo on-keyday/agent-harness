@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -21,11 +22,21 @@ func singleAgentProfile(bin string) runner.ProfileSet {
 	p := runner.AgentProfile{Name: "default", Bin: bin}
 	if runtime.GOOS == "windows" && strings.HasSuffix(bin, ".sh") {
 		// Windows starts no script by its #! line; see internal/testsh.
-		script := filepath.ToSlash(bin)
+		first := filepath.ToSlash(bin)
 		p.Bin = "sh"
-		p.OneshotArgv = []string{script, "{args}", "-p", "{prompt}"}
-		p.ResumeOneshotArgv = []string{script, "{args}", "--continue", "-p", "{prompt}"}
-		p.InteractiveArgv = []string{script, "{args}"}
+		if filepath.Base(bin) == "fake-claude-slow.sh" {
+			// A cancel ends only the agent's own process on Windows. The
+			// script's sleep would live on and hold the output pipes, and with
+			// them the task, for its 60 s.
+			exe, err := os.Executable()
+			if err != nil {
+				panic(err)
+			}
+			p.Bin, first = exe, slowAgent
+		}
+		p.OneshotArgv = []string{first, "{args}", "-p", "{prompt}"}
+		p.ResumeOneshotArgv = []string{first, "{args}", "--continue", "-p", "{prompt}"}
+		p.InteractiveArgv = []string{first, "{args}"}
 	}
 	ps, err := runner.NewProfileSet(p, nil)
 	if err != nil {

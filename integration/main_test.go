@@ -1,9 +1,23 @@
 package integration
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
+	"time"
 )
+
+// slowAgent, as this test binary's first argument, makes it what
+// testdata/fake-claude-slow.sh is, in one process: see singleAgentProfile.
+const slowAgent = "harness-test-slow-agent"
+
+func runSlowAgent(args []string) {
+	fmt.Printf("stdout: slow claude starting, prompt=%s\n", strings.Join(args, " "))
+	time.Sleep(60 * time.Second)
+	fmt.Println("stdout: slow claude done")
+	os.Exit(0)
+}
 
 // TestMain strips the harness agent-context environment before any test runs.
 //
@@ -23,6 +37,9 @@ import (
 // Tests that need a specific value (e.g. the PSK e2e tests) set it per-test via
 // t.Setenv, which runs after this and restores afterward.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == slowAgent {
+		runSlowAgent(os.Args[2:])
+	}
 	for _, k := range []string{
 		"HARNESS_RUNNER_ID",
 		"HARNESS_TASK_ID",

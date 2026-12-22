@@ -358,9 +358,12 @@ const TaskEndTimeout = 4 * time.Second
 
 // EndTasks ends every task and waits, at most d, until their goroutines have
 // returned: the child reaped, the worktree removed or kept. It returns how many
-// had not. Children of exec_run are not counted. For a runner that is going away, after its last connection: no task
-// starts afterwards, and an armed hold is dropped, there being no reconnect to
-// keep it for.
+// had not. Children of exec_run are not counted. For a runner that is going
+// away, after its last connection: no task starts afterwards, and an armed hold
+// is dropped, there being no reconnect to keep it for.
+//
+// On Windows a cancel ends only the agent's own process. A child it leaves
+// behind that has the output pipes open keeps the task past the wait.
 //
 // OnConnect only cancels. A process that exits on that takes the tasks'
 // goroutines with it, and with them the timer that SIGKILLs an agent which
