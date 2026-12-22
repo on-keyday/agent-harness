@@ -672,6 +672,7 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	var features protocol.RunnerFeatures
 	features.SetTranscriptMessages(true)
 	features.SetTranscriptTiming(true)
+	features.SetTranscriptUsage(true)
 	features.SetRunnerUpdate(true)
 	features.SetRunnerMaintenance(true)
 	hh.SetFeatures(features)

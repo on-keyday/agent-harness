@@ -222,7 +222,7 @@ func newClaude(getenv func(string) string) (Store, error) {
 		return nil, err
 	}
 	projects := filepath.Join(cfg, "projects")
-	return &lineStore{
+	return &usageLineStore{usage: claudeUsage, lineStore: &lineStore{
 		agent:    "claude",
 		messages: claudeMessages,
 		candidates: func(dir string) ([]string, error) {
@@ -269,7 +269,7 @@ func newClaude(getenv func(string) string) (Store, error) {
 			rel := append([]string{filepath.Base(main)}, walkRegular(base, id)...)
 			return base, rel
 		},
-	}, nil
+	}}, nil
 }
 
 // --- codex ------------------------------------------------------------------
@@ -284,7 +284,7 @@ func newCodex(getenv func(string) string) (Store, error) {
 		home = filepath.Join(h, ".codex")
 	}
 	sessions := filepath.Join(home, "sessions")
-	return &lineStore{
+	return &usageLineStore{usage: codexUsage, root: codexRoot, lineStore: &lineStore{
 		agent:    "codex",
 		messages: codexMessages,
 		candidates: func(string) ([]string, error) {
@@ -325,7 +325,7 @@ func newCodex(getenv func(string) string) (Store, error) {
 		companions: func(main, _ string) (string, []string) {
 			return filepath.Dir(main), []string{filepath.Base(main)}
 		},
-	}, nil
+	}}, nil
 }
 
 // --- pi ---------------------------------------------------------------------
@@ -343,7 +343,7 @@ func newPi(getenv func(string) string) (Store, error) {
 		}
 		dir = filepath.Join(agent, "sessions")
 	}
-	return &lineStore{
+	return &usageLineStore{usage: piUsage, lineStore: &lineStore{
 		agent:    "pi",
 		messages: piMessages,
 		candidates: func(string) ([]string, error) {
@@ -371,5 +371,5 @@ func newPi(getenv func(string) string) (Store, error) {
 		companions: func(main, _ string) (string, []string) {
 			return filepath.Dir(main), []string{filepath.Base(main)}
 		},
-	}, nil
+	}}, nil
 }

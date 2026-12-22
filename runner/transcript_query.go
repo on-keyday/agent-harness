@@ -72,6 +72,8 @@ func transcriptFail(op protocol.TranscriptOp, st protocol.TranscriptStatus, msg 
 		res.SetMessages(protocol.TranscriptMessagesBody{})
 	case protocol.TranscriptOp_Timing:
 		res.SetTiming(protocol.TranscriptTimingBody{})
+	case protocol.TranscriptOp_Usage:
+		res.SetUsage(protocol.TranscriptUsageBody{})
 	}
 	return res
 }
@@ -172,6 +174,7 @@ var helperOps = map[protocol.TranscriptOp]transcriptproto.Op{
 	protocol.TranscriptOp_Get:      transcriptproto.OpGet,
 	protocol.TranscriptOp_Messages: transcriptproto.OpMessages,
 	protocol.TranscriptOp_Timing:   transcriptproto.OpTiming,
+	protocol.TranscriptOp_Usage:    transcriptproto.OpUsage,
 }
 
 // transcriptRoles pairs each wire role with the helper's name for it, in the
@@ -232,8 +235,9 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 	if len(stores) == 0 {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, noTranscriptStoreMsg), nil
 	}
-	// A messages or timing request without a session reads the newest one.
-	if op != protocol.TranscriptOp_Sessions && op != protocol.TranscriptOp_Messages && op != protocol.TranscriptOp_Timing && session == "" {
+	// A messages or timing request without a session reads the newest one; a
+	// usage request, every one that is the task's.
+	if (op == protocol.TranscriptOp_Files || op == protocol.TranscriptOp_Get) && session == "" {
 		return transcriptFail(op, protocol.TranscriptStatus_NoSuchSession, "no session named"), nil
 	}
 	hop, ok := helperOps[op]
@@ -258,6 +262,7 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 	if p := req.Timing(); p != nil {
 		hreq.Top = int(p.Top)
 	}
+	hreq.Newest = op == protocol.TranscriptOp_Usage && shared
 	resp, body, err := askTranscriptHelper(ctx, helper, s.transcriptEnv, hreq)
 	if err != nil {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, err.Error()), nil
@@ -272,6 +277,10 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 	if hop == transcriptproto.OpTiming && resp.Status == transcriptproto.StatusBadRequest && resp.Message == `unknown op "timing"` {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError,
 			"the transcript helper "+helper+" predates `transcript time` (rebuild it: `make build`; the runner needs no restart)"), nil
+	}
+	if hop == transcriptproto.OpUsage && resp.Status == transcriptproto.StatusBadRequest && resp.Message == `unknown op "usage"` {
+		return transcriptFail(op, protocol.TranscriptStatus_StoreError,
+			"the transcript helper "+helper+" predates `transcript usage` (rebuild it: `make build`; the runner needs no restart)"), nil
 	}
 	st, ok := helperStatuses[resp.Status]
 	if !ok {
@@ -330,6 +339,15 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 			return transcriptFail(op, protocol.TranscriptStatus_InternalError, err.Error()), nil
 		}
 		res.SetTiming(b)
+	case protocol.TranscriptOp_Usage:
+		if st != protocol.TranscriptStatus_Ok {
+			break
+		}
+		b, err := transcriptUsageBody(resp, shared)
+		if err != nil {
+			return transcriptFail(op, protocol.TranscriptStatus_InternalError, err.Error()), nil
+		}
+		res.SetUsage(b)
 	}
 	return res, body
 }

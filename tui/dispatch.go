@@ -1309,6 +1309,18 @@ func (h tuiVerbs) TranscriptTime(v verb.TranscriptTimeAction) tea.Cmd {
 	})
 }
 
+// TranscriptUsage prints the tokens a task used into the results pane.
+func (h tuiVerbs) TranscriptUsage(v verb.TranscriptUsageAction) tea.Cmd {
+	full, errStr := h.a.resolveTaskIDPrefix(v.TaskID)
+	if errStr != "" {
+		h.a.cmdresult.Append(ErrorStyle.Render(errStr))
+		return nil
+	}
+	return h.recordCmd("transcript usage", func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.TranscriptUsageWith(ctx, c, full, v.Session, false, out)
+	})
+}
+
 // TranscriptGet needs -o here: a transcript's bytes (or a tar) written into
 // the results pane would draw into the TUI itself. -o is written through
 // cli.TranscriptToFile, as on the CLI. The last entries (--last, or no

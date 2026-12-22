@@ -1352,6 +1352,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case TimingMsg:
 		a.detail.SetTiming(msg.TaskID, msg.Timing, msg.Err)
 		return a, nil
+	case UsageMsg:
+		a.detail.SetUsage(msg.TaskID, msg.Usage, msg.Err)
+		return a, nil
 	case RecordKeepResultMsg:
 		if a.recordKeep.IsOpen() && a.recordKeep.Ref() == msg.Ref {
 			if msg.Err != nil {

@@ -183,6 +183,7 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_TranscriptGet:      protocol.Capability_TranscriptRead,
 	protocol.TaskControlKind_TranscriptMessages: protocol.Capability_TranscriptRead,
 	protocol.TaskControlKind_TranscriptTiming:   protocol.Capability_TranscriptRead,
+	protocol.TaskControlKind_TranscriptUsage:    protocol.Capability_TranscriptRead,
 	// Schedule management and explicit firing are independent powers.
 	// List / show need no bit and are bounded by reach.
 	protocol.TaskControlKind_ScheduleCreate: protocol.Capability_ScheduleEdit,

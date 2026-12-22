@@ -75,8 +75,8 @@ function declarations() {
 }
 const DECL = declarations();
 
-test("B1: the registration map in main.go has the 185 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer)", () => {
-  assert.equal(EXPORTS.size, 185);
+test("B1: the registration map in main.go has the 186 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage)", () => {
+  assert.equal(EXPORTS.size, 186);
 });
 
 test("B1: every declared bridge name is a wasm export", () => {

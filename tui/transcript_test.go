@@ -177,3 +177,29 @@ func TestDetailShowsTheTimingAfterTheLastMessage(t *testing.T) {
 		t.Fatalf("the error is not shown:\n%s", m.(*App).detail.body)
 	}
 }
+
+// The d popup shows the tokens the task used between its last message and
+// its timing, for the task it shows only.
+func TestDetailShowsTheTokens(t *testing.T) {
+	a := bgTaskApp(t, protocol.TaskStatus_Detached, protocol.RunMode_Background)
+	a.focus = focusTasks
+	id := a.tasks.SelectedID()
+	if _, ok := a.onDetail(keyRune('d')); !ok || !strings.Contains(a.detail.body, "tokens:        (not connected)") {
+		t.Fatalf("no tokens line on open:\n%s", a.detail.body)
+	}
+	at := time.Date(2026, 12, 23, 1, 0, 5, 0, time.Local)
+	m, _ := a.Update(UsageMsg{TaskID: id, Usage: cli.UsageText{Text: "1 session\n  total 3", At: at}})
+	body := m.(*App).detail.body
+	i := strings.Index(body, "tokens (fetched 01:00:05, transcript usage):\n1 session\n  total 3")
+	if i < 0 || i < strings.Index(body, "last message:") || i > strings.Index(body, "time spent:") {
+		t.Fatalf("tokens not between the last message and the timing:\n%s", body)
+	}
+	m, _ = m.(*App).Update(UsageMsg{TaskID: "other", Usage: cli.UsageText{Text: "WRONG", At: at}})
+	if strings.Contains(m.(*App).detail.body, "WRONG") {
+		t.Fatal("another task's tokens were shown")
+	}
+	m, _ = m.(*App).Update(UsageMsg{TaskID: id, Err: errors.New("transcript usage: runner_unsupported")})
+	if !strings.Contains(m.(*App).detail.body, "tokens:        (transcript usage: runner_unsupported)") {
+		t.Fatalf("the error is not shown:\n%s", m.(*App).detail.body)
+	}
+}

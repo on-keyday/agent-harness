@@ -10,7 +10,7 @@ import (
 )
 
 // handleTranscript answers transcript_list, transcript_get,
-// transcript_messages and transcript_timing (pillar B,
+// transcript_messages, transcript_timing and transcript_usage (pillar B,
 // docs/superpowers/specs/2026-11-14-pillar-b-transcripts-design.md).
 //
 // The bit (transcript_read) is enforced centrally via authority.CentralCap; the TARGET
@@ -59,6 +59,13 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 			return
 		}
 		taskID, session, op, params.timing = r.TaskId, r.Session, protocol.TranscriptOp_Timing, &r.Params
+	case protocol.TaskControlKind_TranscriptUsage:
+		r := req.TranscriptUsage()
+		if r == nil {
+			slog.Error("TaskHandler: TranscriptUsage variant is nil")
+			return
+		}
+		taskID, session, op = r.TaskId, r.Session, protocol.TranscriptOp_Usage
 	default:
 		return
 	}
@@ -82,6 +89,8 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 		resp.SetTranscriptMessages(out)
 	case protocol.TaskControlKind_TranscriptTiming:
 		resp.SetTranscriptTiming(out)
+	case protocol.TaskControlKind_TranscriptUsage:
+		resp.SetTranscriptUsage(out)
 	default:
 		resp.SetTranscriptGet(out)
 	}
@@ -117,7 +126,7 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	// A runner from before pillar B would drop the connection over an
 	// unknown request type: never send it one.
 	//
-	// A runner from before TranscriptOp.messages (or .timing) answers it
+	// A runner from before TranscriptOp.messages (or .timing, .usage) answers it
 	// with a header a client cannot tell from a cut stream: it is asked only
 	// by one that says it answers it, and runner_unsupported names the skew
 	// otherwise.
@@ -172,6 +181,8 @@ func runnerAnswersTranscriptOp(r RunnerEntry, op protocol.TranscriptOp) bool {
 		return r.TranscriptMessages
 	case protocol.TranscriptOp_Timing:
 		return r.TranscriptTiming
+	case protocol.TranscriptOp_Usage:
+		return r.TranscriptUsage
 	}
 	return true
 }

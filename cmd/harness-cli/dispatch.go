@@ -1491,6 +1491,11 @@ func (h cliVerbs) TranscriptTime(a verb.TranscriptTimeAction) error {
 	return cli.TranscriptTime(h.ctx, h.cid(), a.TaskID, a.Session, a.Top, a.JSON, h.stdout())
 }
 
+// TranscriptUsage prints the tokens a task used (issue 4da8d0ab).
+func (h cliVerbs) TranscriptUsage(a verb.TranscriptUsageAction) error {
+	return cli.TranscriptUsage(h.ctx, h.cid(), a.TaskID, a.Session, a.JSON, h.stdout())
+}
+
 // TranscriptGet writes to stdout, or to -o through cli.TranscriptToFile. With
 // --last, or no session, it prints the conversation's last entries instead.
 func (h cliVerbs) TranscriptGet(a verb.TranscriptGetAction) error {

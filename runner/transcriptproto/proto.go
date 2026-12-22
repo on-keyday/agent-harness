@@ -29,6 +29,8 @@
 // and statuses are strings the runner maps to its wire enum.
 package transcriptproto
 
+import "encoding/json"
+
 // Version is in every Request and Response. A helper answers a request of
 // another version with StatusBadRequest; the runner refuses a response of
 // another version. Bump it when an existing field changes meaning; a field
@@ -60,6 +62,12 @@ const (
 	// calls, waiting on the model, neither; per tool; and the Top longest
 	// calls with what they were given.
 	OpTiming Op = "timing"
+	// OpUsage sums the tokens the sessions in Dir used (Response.Usage):
+	// every session of every store by default, only the newest when Newest is
+	// set, only Session when one is named. With the State of an earlier
+	// answer for the same Dir and Stores it reads on from where that answer
+	// stopped, and the totals still cover everything.
+	OpUsage Op = "usage"
 )
 
 // Store is one store the request may read: a kind a runner profile names,
@@ -86,6 +94,13 @@ type Request struct {
 	Roles []string `json:"roles,omitempty"`
 	// Top is OpTiming's: how many of the longest calls to list.
 	Top int `json:"top,omitempty"`
+	// Newest and State are OpUsage's. Newest: Dir is shared with sessions
+	// that are not this task's, so with no Session only the newest is read.
+	// State is Usage.State of an earlier answer, passed back unread; one the
+	// helper cannot use (another helper's, or a file it covers was replaced)
+	// is dropped and everything is read again.
+	Newest bool            `json:"newest,omitempty"`
+	State  json.RawMessage `json:"state,omitempty"`
 }
 
 // Status is a Response's outcome.
@@ -163,6 +178,65 @@ type Response struct {
 	TotalSize int64     `json:"total_size,omitempty"`
 	// A timing answer, with Agent and Session.
 	Timing *Timing `json:"timing,omitempty"`
+	// A usage answer. Message then names the stores that could not be read.
+	Usage *Usage `json:"usage,omitempty"`
+}
+
+// Usage is a usage answer: one entry per session read, oldest first. The
+// sum over Sessions counts every model request in the transcripts once: a
+// request an agent copied into another session (a fork) counts in the session
+// that made it.
+type Usage struct {
+	ReadNs   int64          `json:"read_ns"`
+	Sessions []UsageSession `json:"sessions"`
+	// Incomplete: a store or a session could not be read, so what it used is
+	// missing from Sessions; Response.Message says which.
+	Incomplete bool `json:"incomplete,omitempty"`
+	// State continues this read (Request.State). Opaque to the runner.
+	State json.RawMessage `json:"state,omitempty"`
+}
+
+// UsageSession is one session's use. A subagent's session is part of the
+// session that started it, as Rows with Subagent set.
+type UsageSession struct {
+	Agent string `json:"agent"`
+	ID    string `json:"id"`
+	// Unsupported: this agent records no token counts; nothing else is set.
+	Unsupported bool       `json:"unsupported,omitempty"`
+	Rows        []UsageRow `json:"rows,omitempty"`
+	// CostMicroUSD is what the agent itself reported the session cost, in
+	// millionths of a US dollar; nil when it reported none. The harness
+	// computes no price. CostPartial: the report covers only part of Rows.
+	CostMicroUSD *int64 `json:"cost_micro_usd,omitempty"`
+	CostPartial  bool   `json:"cost_partial,omitempty"`
+}
+
+// UsageRow is one model's use in a session, by the session's own agent or by
+// its subagents.
+type UsageRow struct {
+	Model    string `json:"model,omitempty"`
+	Subagent bool   `json:"subagent,omitempty"`
+	UsageTokens
+}
+
+// UsageTokens counts model requests and their tokens. The four token counts
+// do not overlap: Input is what was sent and not read from the cache, Output
+// includes reasoning.
+type UsageTokens struct {
+	Requests      uint64 `json:"requests"`
+	Input         uint64 `json:"input"`
+	Output        uint64 `json:"output"`
+	CacheRead     uint64 `json:"cache_read"`
+	CacheCreation uint64 `json:"cache_creation"`
+}
+
+// Add adds o to t.
+func (t *UsageTokens) Add(o UsageTokens) {
+	t.Requests += o.Requests
+	t.Input += o.Input
+	t.Output += o.Output
+	t.CacheRead += o.CacheRead
+	t.CacheCreation += o.CacheCreation
 }
 
 // Timing is a timing answer. Times are Unix nanoseconds of the store's

@@ -3330,6 +3330,33 @@
   },
   {
     "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "the tokens a task used, summed on its runner from the counts the agent writes to its transcript (transcript_read): input (not read from the cache), output (reasoning included), read from the cache, written to it -- four counts that do not overlap",
+    "inputSchema": {
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        },
+        "session": {
+          "type": "string"
+        },
+        "task-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task-id"
+      ],
+      "type": "object"
+    },
+    "name": "transcript_usage"
+  },
+  {
+    "annotations": {
       "destructiveHint": true,
       "readOnlyHint": false
     },

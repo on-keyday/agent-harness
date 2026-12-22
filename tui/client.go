@@ -583,6 +583,24 @@ type TimingMsg struct {
 	Err    error
 }
 
+// DoTranscriptUsage reads the tokens a task used, for the detail popup
+// (issue 4da8d0ab).
+func DoTranscriptUsage(c *cli.Client, taskID string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		u, err := cli.TranscriptUsageText(ctx, c, taskID)
+		return UsageMsg{TaskID: taskID, Usage: u, Err: err}
+	}
+}
+
+// UsageMsg carries a task's token usage to the detail popup.
+type UsageMsg struct {
+	TaskID string
+	Usage  cli.UsageText
+	Err    error
+}
+
 // LastMessageMsg carries a task's last assistant text to the detail popup.
 type LastMessageMsg struct {
 	TaskID  string

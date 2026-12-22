@@ -47,6 +47,8 @@ func transcriptStatusError(verb string, st protocol.TranscriptStatus, msg []byte
 			what += ": the task's runner predates `transcript get --last` (it reads transcripts, but not their entries); restart it on a newer build"
 		case transcriptTimeVerb:
 			what += ": the task's runner predates `transcript time` (it reads transcripts, but does not sum their time); restart it on a newer build"
+		case transcriptUsageVerb:
+			what += ": the task's runner predates `transcript usage` (it reads transcripts, but does not sum their tokens); restart it on a newer build"
 		default:
 			what += ": the task's runner predates transcripts; rebuild and restart it"
 		}
@@ -106,6 +108,8 @@ func awaitTranscriptAnswer(ctx context.Context, verb string, wait time.Duration,
 			older = "`transcript get --last`"
 		case transcriptTimeVerb:
 			older = "`transcript time`"
+		case transcriptUsageVerb:
+			older = "`transcript usage`"
 		}
 		return nil, fmt.Errorf("transcript %s: no answer from the server in %s — a server older than %s drops the request", verb, wait, older)
 	}
@@ -140,6 +144,8 @@ func (c *Client) transcriptRoundTrip(ctx context.Context, verb string, req *prot
 		r = resp.TranscriptMessages()
 	case req.Header.Kind == protocol.TaskControlKind_TranscriptTiming:
 		r = resp.TranscriptTiming()
+	case req.Header.Kind == protocol.TaskControlKind_TranscriptUsage:
+		r = resp.TranscriptUsage()
 	default:
 		r = resp.TranscriptGet()
 	}

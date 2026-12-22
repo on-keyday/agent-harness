@@ -64,6 +64,9 @@ var outOfReachWant = map[protocol.TaskControlKind]func(r *protocol.TaskControlRe
 	protocol.TaskControlKind_TranscriptTiming: func(r *protocol.TaskControlResponse) bool {
 		return r.TranscriptTiming() != nil && r.TranscriptTiming().Status == protocol.TranscriptStatus_NoSuchTask
 	},
+	protocol.TaskControlKind_TranscriptUsage: func(r *protocol.TaskControlResponse) bool {
+		return r.TranscriptUsage() != nil && r.TranscriptUsage().Status == protocol.TranscriptStatus_NoSuchTask
+	},
 	protocol.TaskControlKind_RecordGet: func(r *protocol.TaskControlResponse) bool {
 		return r.RecordGet() != nil && r.RecordGet().Status == protocol.RecordStatus_NotFound
 	},
@@ -233,7 +236,7 @@ var taskBearingKinds = []protocol.TaskControlKind{
 	protocol.TaskControlKind_Cancel, protocol.TaskControlKind_OpenFileTransfer, protocol.TaskControlKind_ListFiles,
 	protocol.TaskControlKind_GitQuery, protocol.TaskControlKind_AttachSession, protocol.TaskControlKind_ProgressClear,
 	protocol.TaskControlKind_SessionMode, protocol.TaskControlKind_TranscriptList, protocol.TaskControlKind_TranscriptGet,
-	protocol.TaskControlKind_TranscriptMessages, protocol.TaskControlKind_TranscriptTiming,
+	protocol.TaskControlKind_TranscriptMessages, protocol.TaskControlKind_TranscriptTiming, protocol.TaskControlKind_TranscriptUsage,
 	protocol.TaskControlKind_RecordGet, protocol.TaskControlKind_RecordDelete, protocol.TaskControlKind_OpenExecRun,
 	protocol.TaskControlKind_OpenPortForward, protocol.TaskControlKind_RegisterPortForward,
 	protocol.TaskControlKind_AwaitIdle, protocol.TaskControlKind_AwaitProgress,

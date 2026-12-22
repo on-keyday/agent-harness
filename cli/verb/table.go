@@ -3969,6 +3969,38 @@ var Verbs = []VerbSpec{
 			"transcript time --json aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 	},
+	// Not typable on the WebUI's command line, as transcript time: the task
+	// detail's トークン row is where it reads this (issue 4da8d0ab).
+	{
+		Path: []string{"transcript", "usage"}, CmdlineSurfaces: CLI | TUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptUsage},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/detail.go:formatUsageBlock"},
+			{Surface: WebUI, At: "webui/static/next/tasks/detail.js:UsageRow"},
+		},
+		Notes: []string{
+			"the tokens a task used, summed on its runner from the counts the agent writes to its transcript (transcript_read): input (not read from the cache), output (reasoning included), read from the cache, written to it -- four counts that do not overlap",
+			"no session = every session recorded in the task's own worktree, so a resume, a /clear or a second agent adds up; in a directory shared with other work (a --no-worktree task's) only the session last written",
+			"a model request counts once however often the transcript repeats it, a fork's copy of its parent's included; what subagents used is in the total and shown apart",
+			"cost is what the agent itself reported, or not reported; the harness computes no price. A request the agent does not write to its transcript is not counted",
+			"measured for claude, codex, pi, opencode and agy; kiro records no token counts and reads \"not measured\", never 0",
+		},
+		Action: "TranscriptUsageAction",
+		Args: []Arg{
+			{Name: "task-id", Type: ArgTaskID, Field: "TaskID"},
+			{Name: "session", Type: ArgString, Optional: true, Field: "Session"},
+		},
+		Flags: []Flag{
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "print the answer as JSON: every number exact, cost in millionths of a US dollar",
+				CmdlineSurfaces: CLI,
+				SurfaceReason:   "the TUI renders into a results pane, not a pipe, so there is nothing for JSON to be read by"},
+		},
+		Examples: []string{
+			"transcript usage aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"transcript usage aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+			"transcript usage --json aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+	},
 	// --- schedules (pillar S, docs/superpowers/specs/2026-11-15-pillar-s-schedules-design.md) ---
 	//
 	// The run and authority flags are the spawn rows (spawnFlags with

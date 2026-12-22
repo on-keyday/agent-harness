@@ -371,6 +371,19 @@ bin/harness-cli transcript time --top 30 <task-id> <session>   # one session, it
 # Measured for claude, codex and pi; another agent's answer says it is not.
 # The TUI `d` popup and the WebUI task detail's 情報 (時間) show the same text,
 # read when shown and on s / 更新.
+bin/harness-cli transcript usage <task-id>            # the tokens the task used, over all its sessions
+bin/harness-cli transcript usage <task-id> <session>  # one session's
+# Four counts that do not overlap: input (not read from the cache), output
+# (reasoning included), cache-r (read from it), cache-w (written to it); in
+# total, by model, by session, and the subagents' part apart. A request counts
+# once however often the transcript repeats it, a fork's copies included. In a
+# directory shared with other work (a --no-worktree task's) only the session
+# last written is read. Cost is what the agent itself reported -- pi, opencode
+# and claude do -- and a trailing + says it covers a part. Measured for claude,
+# codex, pi, opencode and agy; kiro records no token counts and reads "not
+# measured". A request the agent does not write to its transcript is not in it.
+# --json prints every number exact. The TUI `d` popup and the WebUI task
+# detail's 情報 (トークン) show the same text.
 bin/harness-cli transcript ls <task-id>              # agent, session, created/updated, size
 bin/harness-cli transcript ls <task-id> <session>    # the files that session is made of
 bin/harness-cli transcript get <task-id> <session> <file> > s.jsonl   # one file, as stored

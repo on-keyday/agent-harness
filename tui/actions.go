@@ -609,6 +609,7 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 			if a.client == nil {
 				a.detail.WatchLastMessage("\nlast message:  (not connected)")
 				a.detail.WatchTiming("\ntime spent:    (not connected)")
+				a.detail.WatchUsage("\ntokens:        (not connected)")
 				a.detail.WatchRecords(id, "records:       (not connected)")
 				return nil, true
 			}
@@ -616,8 +617,9 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 			// (issue b3f4bca4): one request, not a poll.
 			a.detail.WatchLastMessage("\nlast message:  loading…")
 			a.detail.WatchTiming("\ntime spent:    loading…")
+			a.detail.WatchUsage("\ntokens:        loading…")
 			a.detail.WatchRecords(id, "records:       loading…")
-			return tea.Batch(DoRecordList(a.client, id), DoTranscriptLastMessage(a.client, id), DoTranscriptTiming(a.client, id)), true
+			return tea.Batch(DoRecordList(a.client, id), DoTranscriptLastMessage(a.client, id), DoTranscriptTiming(a.client, id), DoTranscriptUsage(a.client, id)), true
 		}
 		a.cmdresult.Append(WarnStyle.Render("no task selected"))
 		return nil, true
@@ -644,7 +646,8 @@ func (a *App) listTranscripts() tea.Cmd {
 	a.detail.WatchTranscripts(id, "transcripts:   loading…")
 	a.detail.WatchLastMessage("\nlast message:  loading…")
 	a.detail.WatchTiming("\ntime spent:    loading…")
-	return tea.Batch(DoTranscriptList(a.client, id), DoTranscriptLastMessage(a.client, id), DoTranscriptTiming(a.client, id))
+	a.detail.WatchUsage("\ntokens:        loading…")
+	return tea.Batch(DoTranscriptList(a.client, id), DoTranscriptLastMessage(a.client, id), DoTranscriptTiming(a.client, id), DoTranscriptUsage(a.client, id))
 }
 
 // `c` cancels the selected task when tasks panel is focused.

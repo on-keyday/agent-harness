@@ -144,6 +144,15 @@ func (s *opencodeStore) Open(dir, id, name string) (io.ReadCloser, error) {
 	if name != opencodeExportName {
 		return nil, ErrNoFile
 	}
+	f, err := s.export(dir, id)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// export writes session id's export to a spool, rewound.
+func (s *opencodeStore) export(dir, id string) (*Spool, error) {
 	f, err := NewSpool()
 	if err != nil {
 		return nil, err

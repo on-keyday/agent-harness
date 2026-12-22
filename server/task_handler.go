@@ -1570,7 +1570,7 @@ func (h *TaskHandler) serveCredentialRekey(c *call) {
 func (h *TaskHandler) serveRecord(c *call) { h.handleRecord(c) }
 
 // serveTranscript serves TranscriptList, TranscriptGet, TranscriptMessages,
-// TranscriptTiming.
+// TranscriptTiming, TranscriptUsage.
 func (h *TaskHandler) serveTranscript(c *call) {
 	req := c.Req()
 	conn := c.Conn()

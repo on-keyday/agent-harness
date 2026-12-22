@@ -1344,6 +1344,7 @@ harness-cli transcript get "$TASK_ID"                     # the newest session's
 harness-cli transcript get --last 10 "$TASK_ID"           # its last 10 entries
 harness-cli transcript get --last 5 --roles assistant "$TASK_ID" <SESSION>   # one session, its last 5 replies
 harness-cli transcript time "$TASK_ID"                    # where its newest session's time went: tool / model / gap, per tool, the longest calls
+harness-cli transcript usage "$TASK_ID"                   # the tokens it used, over all its sessions: total, per model, per session
 harness-cli transcript ls  "$TASK_ID"                     # agent, session, created/updated, size
 harness-cli transcript ls  "$TASK_ID" <SESSION>           # the files that session is made of
 harness-cli transcript get "$TASK_ID" <SESSION> <FILE> > f.jsonl   # one file, as stored
@@ -1364,6 +1365,12 @@ harness-cli transcript get -o s.tar "$TASK_ID" <SESSION>           # the whole s
   word — and the `--top N` longest calls with their command. A worker that
   looks stuck while `working` is usually one long call: this names it.
   Measured for claude, codex and pi; for another agent it says so.
+- `usage` counts each model request once: input (not read from the cache),
+  output, read from the cache, written to it — four counts that do not overlap
+  — with the subagents' part apart. Cost appears only where the agent reports
+  one; `+` after it means it covers a part. kiro records no token counts and
+  reads `not measured`, which is not 0. In a `--no-worktree` task's directory
+  only the session last written is read.
 - `ls` lists the sessions **every** agent recorded in the task's working
   directory, so a worker resumed under another agent lists both. To find one
   run's session, read the `created` times against when the run started.

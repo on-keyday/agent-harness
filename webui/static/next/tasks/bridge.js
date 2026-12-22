@@ -14,9 +14,10 @@
 //   prune           🧹 整理: forget the finished tasks picked in the list
 //   transcriptLastMessage  情報's "last message" row: the agent's last text (issue b3f4bca4)
 //   transcriptTiming       情報's 時間 row: where the newest session's time went (issue 8e590833)
+//   transcriptUsage        情報's トークン row: the tokens the task used (issue 4da8d0ab)
 import { bridgeFor } from "../kernel/bridge.js";
 
 export const harness = bridgeFor("tasks", [
   "orderTasks", "reachOf", "capsAuditOrder", "cancel", "progressClear", "sessionMode",
-  "restorable", "restore", "prune", "transcriptLastMessage", "transcriptTiming",
+  "restorable", "restore", "prune", "transcriptLastMessage", "transcriptTiming", "transcriptUsage",
 ]);

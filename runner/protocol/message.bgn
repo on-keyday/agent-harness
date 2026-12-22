@@ -246,7 +246,9 @@ format RunnerFeatures:
     # RunnerRequestType.run_maintenance, and maintenance_targets /
     # maintenance_ended (maintenance operations).
     runner_maintenance :u1
-    reserved :u4
+    # TranscriptOp.usage (issue 4da8d0ab).
+    transcript_usage :u1
+    reserved :u3
 
 # RunnerBuild is which commit a runner PROCESS was built from, as
 # buildinfo.Read() reports it (the same reader as WhoAmIResponse's
@@ -1289,6 +1291,9 @@ enum TaskControlKind:
     # Run one of the server's own maintenance operations
     # (<data-dir>/maintenance.json). Gated on server_maint.
     server_maint            # appended: ServerMaintBody on a stream
+    # The tokens a task's sessions used, summed by the runner's transcript
+    # helper (issue 4da8d0ab); as transcript_get, transcript_read on the task.
+    transcript_usage        # appended: on a stream, like transcript_messages
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -3977,6 +3982,7 @@ format TaskControlRequest:
         TaskControlKind.transcript_get           => transcript_get           :TranscriptGetRequest
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptMessagesRequest
         TaskControlKind.transcript_timing        => transcript_timing        :TranscriptTimingRequest
+        TaskControlKind.transcript_usage         => transcript_usage         :TranscriptUsageRequest
         TaskControlKind.runner_update            => runner_update            :RunnerUpdateRequest
         TaskControlKind.runner_maint             => runner_maint             :RunnerMaintRequest
         TaskControlKind.server_maint             => server_maint             :ServerMaintRequest
@@ -4224,6 +4230,7 @@ format TaskControlResponse:
         TaskControlKind.transcript_get           => transcript_get           :TranscriptResponse
         TaskControlKind.transcript_messages      => transcript_messages      :TranscriptResponse
         TaskControlKind.transcript_timing        => transcript_timing        :TranscriptResponse
+        TaskControlKind.transcript_usage         => transcript_usage         :TranscriptResponse
         TaskControlKind.runner_update            => runner_update            :RunnerUpdateResponse
         TaskControlKind.runner_maint             => runner_maint             :MaintResponse
         TaskControlKind.server_maint             => server_maint             :MaintResponse
@@ -7256,6 +7263,16 @@ format TranscriptTimingRequest:
 format TranscriptTimingParams:
     top :u16              # how many of the longest calls to list; 0 = none
 
+# TranscriptUsageRequest: the tokens the task used, summed on the runner from
+# the counts its agents write to their transcripts
+# (docs/superpowers/specs/2026-12-23-task-token-usage-design.md). session
+# empty: every session in the task's own worktree; in a directory shared with
+# other work (a --no-worktree task's), only the one last written.
+format TranscriptUsageRequest:
+    task_id :TaskID
+    session_len :u16
+    session :[session_len]u8
+
 format TranscriptMessagesParams:
     last :u16             # 0 is taken as 1
     roles :TranscriptRoles
@@ -7305,6 +7322,7 @@ enum TranscriptOp:
     get
     messages              # sent only to a runner whose hello says it answers it (RunnerFeatures)
     timing                # the same (RunnerFeatures.transcript_timing)
+    usage                 # the same (RunnerFeatures.transcript_usage)
 
 # Server -> runner. repo_path is the server's record of the task's repo;
 # the runner re-validates it against its roots.
@@ -7470,6 +7488,75 @@ format TranscriptTimingCall:
     args_len :u16
     args :[args_len]u8
 
+# Model requests and their tokens, as the agent's transcript counts them. The
+# four token counts do not overlap: input_tokens is what was sent and not read
+# from the cache, output_tokens includes reasoning.
+format TokenCounts:
+    requests :u64
+    input_tokens :u64
+    output_tokens :u64
+    cache_read_tokens :u64
+    cache_creation_tokens :u64
+
+# What an agent itself reported its requests cost, in millionths of a US
+# dollar. present 0: it reported none -- which is not a cost of 0; the harness
+# computes no price. partial: the report covers only some of the tokens beside
+# it.
+format ReportedCost:
+    present :u1
+    partial :u1
+    reserved :u6
+    micro_usd :u64
+
+# agent_unsupported: this agent's transcripts hold no token counts. That is
+# not a use of 0, and every count beside it is 0 only as a filler.
+enum UsageSupport:
+    :u8
+    measured
+    agent_unsupported
+
+# The answer to op usage. A request counts once, however many records or
+# sessions repeat it (a fork copies its parent's).
+format TranscriptUsageBody:
+    support :UsageSupport     # agent_unsupported: of no session read
+    # the directory is shared with work that is not this task's
+    shared :u1
+    # a store or a session could not be read, or keeps no counts: the task
+    # used more than this
+    incomplete :u1
+    reserved :u6
+    read_ns :u64
+    total :TokenCounts        # all of it, subagents included
+    subagents :TokenCounts    # the part of total that subagents used
+    cost :ReportedCost
+    # Per model, the most output first; at most 64 rows, models_omitted the
+    # rest. total covers them all.
+    models_len :u8
+    models :[models_len]TranscriptUsageModel
+    models_omitted :u32
+    # The sessions total is made of, the last first; at most 64 rows.
+    sessions_len :u8
+    sessions :[sessions_len]TranscriptUsageSession
+    sessions_omitted :u32
+
+format TranscriptUsageModel:
+    agent_len :u8
+    agent :[agent_len]u8
+    model_len :u16            # empty: the transcript does not name it
+    model :[model_len]u8
+    subagent :u1              # used by subagents, not the session's own agent
+    reserved :u7
+    counts :TokenCounts
+
+format TranscriptUsageSession:
+    agent_len :u8
+    agent :[agent_len]u8
+    session_len :u16
+    session :[session_len]u8
+    support :UsageSupport
+    counts :TokenCounts       # its subagents' included
+    cost :ReportedCost
+
 # What follows a get's header: exactly size bytes, the file as it was when
 # opened, or a tar of the session. A reader that sees the stream end sooner
 # was cut and must not report the file as complete.
@@ -7490,6 +7577,7 @@ format TranscriptResult:
         TranscriptOp.get      => get      :TranscriptGetBody
         TranscriptOp.messages => messages :TranscriptMessagesBody
         TranscriptOp.timing   => timing   :TranscriptTimingBody
+        TranscriptOp.usage    => usage    :TranscriptUsageBody
 
 # ---------------------------------------------------------------------------
 # Out-of-band exec: run one argv in a task's worktree as its own process.

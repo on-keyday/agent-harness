@@ -19,30 +19,42 @@ import { latestLoad } from "../kernel/classic.js";
 
 const lastMessageLatest = latestLoad();
 const timingLatest = latestLoad();
+const usageLatest = latestLoad();
 
 // TimingRow: 情報's 時間 row (issue 8e590833) — where the newest session's
 // time went, as `transcript time` prints it: tool / model / gap, per tool,
-// the longest calls with what they were given. Summed on the task's runner
-// when the row is shown and when 更新 is pressed, never on a timer.
+// the longest calls with what they were given.
 function TimingRow({ taskId }) {
+  return html`<${SummedRow} taskId=${taskId} label="時間" title="transcript time" latest=${timingLatest} read=${harness.transcriptTiming} />`;
+}
+
+// UsageRow: 情報's トークン row (issue 4da8d0ab) — the tokens the task used,
+// as `transcript usage` prints them.
+function UsageRow({ taskId }) {
+  return html`<${SummedRow} taskId=${taskId} label="トークン" title="transcript usage" latest=${usageLatest} read=${harness.transcriptUsage} cls="tasks-usage" />`;
+}
+
+// SummedRow is a text the task's runner sums from its transcripts, asked for
+// when the row is shown and when 更新 is pressed, never on a timer.
+function SummedRow({ taskId, label, title, latest, read, cls = "tasks-timing" }) {
   const [t, setT] = useState(null);
   const [error, setError] = useState("");
   const load = async () => {
-    const tok = timingLatest.begin();
+    const tok = latest.begin();
     setError("");
     try {
-      const r = await harness.transcriptTiming(taskId);
-      if (timingLatest.current(tok)) setT(r);
+      const r = await read(taskId);
+      if (latest.current(tok)) setT(r);
     } catch (e) {
-      if (timingLatest.current(tok)) { setT(null); setError(e.message); }
+      if (latest.current(tok)) { setT(null); setError(e.message); }
     }
   };
   useEffect(() => { setT(null); load(); }, [taskId]);
   return html`
-    <dt key="tmk" class="tasks-info-key" title="transcript time">時間</dt>
+    <dt key="tmk" class="tasks-info-key" title=${title}>${label}</dt>
     <dd key="tmv" class=${`tasks-info-val${error ? " tasks-err" : ""}`}>
       <div class="tasks-last-message-head">${t ? t.header : ""} <${RefreshButton} onRefresh=${load} /></div>
-      <pre class="tasks-timing">${error || (!t ? "読み込み中…" : t.text)}</pre>
+      <pre class=${error ? "tasks-timing" : cls}>${error || (!t ? "読み込み中…" : t.text)}</pre>
     </dd>`;
 }
 
@@ -148,6 +160,7 @@ function Info({ t }) {
       ${rows.map((r, i) => html`<dt key=${`k${i}`} class="tasks-info-key" title=${r.help || null}>${r.label}</dt>
         <dd key=${`v${i}`} class=${`tasks-info-val${r.tone ? ` tasks-${r.tone === "danger" ? "err" : "warn"}` : ""}`} title=${r.help || null}>${r.value}</dd>`)}
       <${LastMessageRow} taskId=${t.id} />
+      <${UsageRow} taskId=${t.id} />
       <${TimingRow} taskId=${t.id} />
     </dl>` : null}
   </section>`;

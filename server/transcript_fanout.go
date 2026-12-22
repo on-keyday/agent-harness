@@ -151,6 +151,11 @@ func firstOkTranscript(client trsf.BidirectionalStream, asked []RunnerEntry, op 
 			continue
 		}
 		if a.Status == protocol.TranscriptStatus_Ok {
+			if op == protocol.TranscriptOp_Usage && len(asked) > 1 {
+				// Not merged: two runners of one host read the same files.
+				a.SetMessage([]byte(joinNoteText([]string{string(a.Message),
+					fmt.Sprintf("counted from the stores %s reads; %d other runners could hold more", label, len(asked)-1)})))
+			}
 			passTranscriptOn(client, st, rd, a, idHex)
 			return true
 		}
@@ -190,6 +195,8 @@ func transcriptFailResult(op protocol.TranscriptOp, st protocol.TranscriptStatus
 		res.SetMessages(protocol.TranscriptMessagesBody{})
 	case protocol.TranscriptOp_Timing:
 		res.SetTiming(protocol.TranscriptTimingBody{})
+	case protocol.TranscriptOp_Usage:
+		res.SetUsage(protocol.TranscriptUsageBody{})
 	default:
 		res.SetSessions(protocol.TranscriptSessionsBody{})
 	}

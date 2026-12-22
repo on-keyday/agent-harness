@@ -94,6 +94,8 @@
 .tasks-last-message-head { color: var(--muted); display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .tasks-last-message { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tasks-timing { margin: 0; font-family: ui-monospace, monospace; font-size: 0.85em; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+/* a table of counts: a wrapped row would no longer line up, so it scrolls sideways */
+.tasks-usage { margin: 0; font-family: ui-monospace, monospace; font-size: 0.85em; white-space: pre; overflow-x: auto; min-width: 0; }
 
 /* ---- tree (IA §4.5) ---- */
 .tasks-tree-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; color: var(--info); font-family: ui-monospace, monospace; font-size: 0.9em; }

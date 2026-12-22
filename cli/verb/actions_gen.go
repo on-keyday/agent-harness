@@ -1542,6 +1542,15 @@ type TranscriptTimeAction struct {
 	Session string
 }
 
+// TranscriptUsageAction is built by: transcript usage.
+type TranscriptUsageAction struct {
+	ActionMarker
+	// print the answer as JSON: every number exact, cost in millionths of a US dollar
+	JSON    bool
+	TaskID  string
+	Session string
+}
+
 // WorkspaceAction is built by: workspace apply, workspace detach, workspace forward add, workspace forward rm, workspace ls, workspace pull, workspace push, workspace rename, workspace rm, workspace save, workspace show.
 type WorkspaceAction struct {
 	ActionMarker
@@ -5439,6 +5448,27 @@ func init() {
 			}
 			return a, nil
 		},
+		"transcript usage\x00cli": func(b Bound) (Action, error) {
+			a := TranscriptUsageAction{}
+			a.JSON = b.Bool("json")
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Session = b.Args[1]
+			}
+			return a, nil
+		},
+		"transcript usage\x00tui": func(b Bound) (Action, error) {
+			a := TranscriptUsageAction{}
+			if len(b.Args) > 0 {
+				a.TaskID = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Session = b.Args[1]
+			}
+			return a, nil
+		},
 		"schedule new\x00cli": func(b Bound) (Action, error) {
 			a := ScheduleSpecAction{}
 			a.Sub = "new"
@@ -7816,6 +7846,7 @@ const (
 	CmdTranscriptLs           = "transcript ls"
 	CmdTranscriptGet          = "transcript get"
 	CmdTranscriptTime         = "transcript time"
+	CmdTranscriptUsage        = "transcript usage"
 	CmdScheduleNew            = "schedule new"
 	CmdScheduleEdit           = "schedule edit"
 	CmdScheduleRun            = "schedule run"
@@ -10928,6 +10959,27 @@ func ParseCmdTranscriptTime(sf Surface, args []string, ctx map[string]string) (T
 	return a, nil
 }
 
+func ParseCmdTranscriptUsage(sf Surface, args []string, ctx map[string]string) (TranscriptUsageAction, error) {
+	var zero TranscriptUsageAction
+	sp, ok := Lookup("transcript", "usage")
+	if !ok {
+		return zero, fmt.Errorf("transcript usage: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(TranscriptUsageAction)
+	return a, nil
+}
+
 func ParseCmdScheduleNew(sf Surface, args []string, ctx map[string]string) (ScheduleSpecAction, error) {
 	var zero ScheduleSpecAction
 	sp, ok := Lookup("schedule", "new")
@@ -12124,6 +12176,8 @@ type CLIDispatch[R any] interface {
 	TranscriptGet(TranscriptGetAction) R
 	// transcript time
 	TranscriptTime(TranscriptTimeAction) R
+	// transcript usage
+	TranscriptUsage(TranscriptUsageAction) R
 	// schedule new
 	ScheduleNew(ScheduleSpecAction) R
 	// schedule edit
@@ -12947,6 +13001,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.TranscriptTime(a), true, nil
+	case CmdTranscriptUsage:
+		a, perr := ParseCmdTranscriptUsage(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.TranscriptUsage(a), true, nil
 	case CmdScheduleNew:
 		a, perr := ParseCmdScheduleNew(CLI, args, ctx)
 		if perr != nil {
@@ -13523,6 +13583,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.TranscriptGet(a), true
 	case TranscriptTimeAction:
 		return h.TranscriptTime(a), true
+	case TranscriptUsageAction:
+		return h.TranscriptUsage(a), true
 	case ScheduleSpecAction:
 		switch a.Sub {
 		case "new":
@@ -14360,6 +14422,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdTranscriptUsage:
+			a, perr := ParseCmdTranscriptUsage(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdScheduleNew:
 			a, perr := ParseCmdScheduleNew(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -14830,6 +14898,8 @@ type TUIDispatch[R any] interface {
 	TranscriptGet(TranscriptGetAction) R
 	// transcript time
 	TranscriptTime(TranscriptTimeAction) R
+	// transcript usage
+	TranscriptUsage(TranscriptUsageAction) R
 	// schedule new
 	ScheduleNew(ScheduleSpecAction) R
 	// schedule edit
@@ -15507,6 +15577,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.TranscriptTime(a), true, nil
+	case CmdTranscriptUsage:
+		a, perr := ParseCmdTranscriptUsage(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.TranscriptUsage(a), true, nil
 	case CmdScheduleNew:
 		a, perr := ParseCmdScheduleNew(TUI, args, ctx)
 		if perr != nil {
@@ -15941,6 +16017,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.TranscriptGet(a), true
 	case TranscriptTimeAction:
 		return h.TranscriptTime(a), true
+	case TranscriptUsageAction:
+		return h.TranscriptUsage(a), true
 	case ScheduleSpecAction:
 		switch a.Sub {
 		case "new":
@@ -16627,6 +16705,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdTranscriptTime:
 			a, perr := ParseCmdTranscriptTime(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdTranscriptUsage:
+			a, perr := ParseCmdTranscriptUsage(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

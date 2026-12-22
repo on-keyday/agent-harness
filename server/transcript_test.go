@@ -90,7 +90,7 @@ func (f *transcriptFixture) sentTranscriptRequests(t *testing.T) []protocol.Runn
 }
 
 func TestTranscriptKindsRequireTranscriptRead(t *testing.T) {
-	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptList, protocol.TaskControlKind_TranscriptGet, protocol.TaskControlKind_TranscriptMessages, protocol.TaskControlKind_TranscriptTiming} {
+	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_TranscriptList, protocol.TaskControlKind_TranscriptGet, protocol.TaskControlKind_TranscriptMessages, protocol.TaskControlKind_TranscriptTiming, protocol.TaskControlKind_TranscriptUsage} {
 		if got, ok := authority.CentralCap(k); !ok || got != protocol.Capability_TranscriptRead {
 			t.Fatalf("%v requires %v (gated %v), want transcript_read", k, got, ok)
 		}
@@ -331,5 +331,47 @@ func TestTranscriptOverlongNamesRefusedBeforeTheRunner(t *testing.T) {
 	}
 	if n := len(f.sentTranscriptRequests(t)); n != 0 {
 		t.Fatalf("%d requests reached the runner", n)
+	}
+}
+
+// The registry learns from the hello whether a runner sums tokens; one that
+// does not is never asked, and the caller is told it predates the verb.
+func TestTranscriptUsageOnlyToARunnerThatSaysSo(t *testing.T) {
+	hello := protocol.RunnerHello{Version: 3}
+	var ft protocol.RunnerFeatures
+	ft.SetTranscriptTiming(true)
+	hello.SetFeatures(ft)
+	if runnerEntryFromHello(tcid("R"), hello, 1, time.Now()).TranscriptUsage {
+		t.Fatal("timing alone reads as usage")
+	}
+	ft.SetTranscriptUsage(true)
+	hello.SetFeatures(ft)
+	if !runnerEntryFromHello(tcid("R"), hello, 1, time.Now()).TranscriptUsage {
+		t.Fatal("RunnerEntry.TranscriptUsage not set from the hello")
+	}
+	ask := func(f *transcriptFixture) protocol.TranscriptStatus {
+		body := protocol.TranscriptUsageRequest{TaskId: hexToTaskID(t, f.taskHex)}
+		body.SetSession([]byte("sess-1"))
+		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_TranscriptUsage, RequestId: 7}}
+		req.SetTranscriptUsage(body)
+		conn := f.operator(t)
+		f.runner.nextStreamID, conn.nextStreamID = 100, 200
+		f.h.Handle(conn, encodeTaskControlRequest(t, req))
+		r := lastTaskControlResponse(t, conn)
+		if r.TranscriptUsage() == nil {
+			t.Fatalf("response kind %v, want transcript_usage", r.Kind)
+		}
+		return r.TranscriptUsage().Status
+	}
+	old := newTranscriptServerFixture(t, true, func(e *RunnerEntry) { e.TranscriptTiming = true })
+	if st := ask(old); st != protocol.TranscriptStatus_RunnerUnsupported || len(old.sentTranscriptRequests(t)) != 0 {
+		t.Fatalf("a runner without the feature: %v, want runner_unsupported and nothing sent", st)
+	}
+	f := newTranscriptServerFixture(t, true, func(e *RunnerEntry) { e.TranscriptUsage = true })
+	if st := ask(f); st != protocol.TranscriptStatus_Ok {
+		t.Fatalf("a runner with it: %v", st)
+	}
+	if sent := f.sentTranscriptRequests(t); len(sent) != 1 || sent[0].Op != protocol.TranscriptOp_Usage || string(sent[0].Session) != "sess-1" {
+		t.Fatalf("sent %+v", sent)
 	}
 }

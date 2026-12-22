@@ -682,6 +682,38 @@ func TestTranscriptFanoutGetTakesTheFirstOk(t *testing.T) {
 	}
 }
 
+// A usage answer is the first runner's, as a get's is, and says that the
+// others were not counted; one runner alone says nothing.
+func TestTranscriptFanoutUsageSaysWhatItLeftOut(t *testing.T) {
+	hit := protocol.TranscriptResult{Status: protocol.TranscriptStatus_Ok, Op: protocol.TranscriptOp_Usage}
+	hit.SetUsage(protocol.TranscriptUsageBody{Support: protocol.UsageSupport_Measured, Total: protocol.TokenCounts{Requests: 3}})
+	b, err := hit.Append(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{1, 3} {
+		var asked []RunnerEntry
+		for i := range n {
+			c := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:963" + string(rune('0'+i)) + "-1"),
+				nextBidi: &answeringStream{recordingBidiStream: newRecordingBidiStream(trsf.StreamID(10 + i)), answer: b}}
+			asked = append(asked, RunnerEntry{Identity: testRunnerID("r" + string(rune('0'+i))), Conn: c})
+		}
+		client := newRecordingBidiStream(99)
+		transcriptFanout(client, asked, protocol.TranscriptOp_Usage, func(sid uint64) *protocol.RunnerRequest {
+			rr := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_Transcript}
+			rr.SetTranscript(protocol.RunnerTranscriptRequest{StreamId: sid, Op: protocol.TranscriptOp_Usage})
+			return &rr
+		}, gate.RunnerView{}, "t")
+		var res protocol.TranscriptResult
+		if err := res.Read(bytes.NewReader(client.Written())); err != nil || res.Usage() == nil || res.Usage().Total.Requests != 3 {
+			t.Fatalf("%d runners: %+v %v", n, res, err)
+		}
+		if got := strings.Contains(string(res.Message), "2 other runners"); got != (n == 3) {
+			t.Errorf("%d runners: note %q", n, res.Message)
+		}
+	}
+}
+
 // A WAL written before AssignedHost existed (no runner_key / runner_hostname
 // / runner_isolated on task_assigned) replays to a task that a candidate
 // reads.

@@ -135,6 +135,7 @@ func main() {
 		"transcriptGet":         js.FuncOf(harnessTranscriptGet),
 		"transcriptLastMessage": js.FuncOf(harnessTranscriptLastMessage),
 		"transcriptTiming":      js.FuncOf(harnessTranscriptTiming),
+		"transcriptUsage":       js.FuncOf(harnessTranscriptUsage),
 		"scheduleCreate":        js.FuncOf(harnessScheduleCreate),
 		"scheduleEdit":          js.FuncOf(harnessScheduleEdit),
 		"scheduleDelete":        js.FuncOf(harnessScheduleDelete),

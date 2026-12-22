@@ -131,3 +131,17 @@ func harnessTranscriptTiming(this js.Value, args []js.Value) any {
 		return map[string]any{"text": t.Text, "header": t.TimingHeader()}, nil
 	})
 }
+
+// harnessTranscriptUsage(taskId) → Promise<{text, header}>: the tokens the
+// task used, for the task detail's トークン row (issue 4da8d0ab) — the lines
+// `transcript usage` prints, asked and stamped as harnessTranscriptTiming's.
+func harnessTranscriptUsage(this js.Value, args []js.Value) any {
+	task := argString(args, 0)
+	return recordPromise("transcript usage", func(c *cli.Client) (any, error) {
+		t, err := cli.TranscriptUsageText(rootCtx, c, task)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"text": t.Text, "header": t.UsageHeader()}, nil
+	})
+}

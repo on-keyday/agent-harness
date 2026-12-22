@@ -88,7 +88,7 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 	switch req.Op {
 	case transcriptproto.OpKinds:
 		return transcriptproto.Response{Status: transcriptproto.StatusOK, Kinds: slices.Clone(Kinds)}, nil
-	case transcriptproto.OpSessions, transcriptproto.OpFiles, transcriptproto.OpGet, transcriptproto.OpMessages, transcriptproto.OpTiming:
+	case transcriptproto.OpSessions, transcriptproto.OpFiles, transcriptproto.OpGet, transcriptproto.OpMessages, transcriptproto.OpTiming, transcriptproto.OpUsage:
 	default:
 		return fail(transcriptproto.StatusBadRequest, fmt.Sprintf("unknown op %q", req.Op)), nil
 	}
@@ -115,6 +115,8 @@ func answer(req transcriptproto.Request, getenv func(string) string) (transcript
 
 	dir, session, file := req.Dir, req.Session, req.File
 	switch {
+	case req.Op == transcriptproto.OpUsage:
+		return measureUsage(stores, failures, req), nil
 	case req.Op == transcriptproto.OpSessions:
 		return listSessions(stores, failures, dir), nil
 	case (req.Op == transcriptproto.OpMessages || req.Op == transcriptproto.OpTiming) && session == "":
