@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Land the current branch's HEAD on main, the whole procedure in one command.
 
-    python3 scripts/land.py [--dry-run]
+    python3 scripts/land.py [--dry-run] [--host HOST]
 
 Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
 
@@ -44,6 +44,16 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    fail BadPsk.
 8. When the landed commits change the authorization boundary (GATE_PATHS),
    print a block naming the change, for the lander to relay to the operator.
+
+--host HOST (or LAND_REMOTE_HOST) makes the heavy checks whose result is only a
+verdict on another machine, over ssh: the wire skew check, the wasm check and
+the binary comparison of step 7. HOST needs what scripts/remote-run.sh asks for
+and go (the skew check also bash). Nothing built there comes back; bin/ is
+always built here. A check that FAILED there stops the landing like one that
+failed here. A check HOST did not make (unreachable, no go, connection lost) is
+made here, and the output says so: it is never skipped. Without a host nothing
+is sent anywhere. The wasm check there reads the commit being landed, not the
+working tree.
 
 Each step that fails stops the run with nothing after it done, and says which
 step and why. LAND_IDENT_CMD / LAND_HOMEDIRS_CMD / LAND_SKEW_CMD / LAND_WASM_CMD / LAND_BUILD_CMD replace those
@@ -196,6 +206,9 @@ def query_server(main: Path) -> tuple[str, bool] | str:
     return str(d.get("server_revision", "")), bool(d.get("server_dirty", False))
 
 
+REMOTE_RUN = Path(__file__).resolve().parent / "remote-run.sh"
+NOT_RUN = 255  # remote-run.sh's status for a command that did not run to its end
+
 _HASHES: dict[tuple[str, str, str, str], str] = {}
 
 # Flags that leave out everything but the source: no VCS stamp, no build id, no
@@ -227,14 +240,105 @@ def build_hash(root: Path, rev: str, cmd: str, goos: str) -> str:
     return _HASHES[key]
 
 
+# Verdicts a remote host gave, by (rev, head, cmd, goos). Whole verdicts, not
+# hashes: both sides of one were built on that host with one Go, and a hash
+# made there must never be compared with one made here.
+_REMOTE_VERDICTS: dict[tuple[str, str, str, str], str] = {}
+
+# Run on HOST in a tree holding one directory per revision, named by its hash.
+# One line per comparison: `land-bincmp <index> <verdict>`. cmp and not a hash:
+# it is in POSIX, a sha256 tool is not.
+_REMOTE_COMPARE = """
+build() { (cd "$1" && CGO_ENABLED=$6 GOOS=$4 GOARCH=$5 go build %s -o "../$2.bin" "./cmd/$3") 2>&1; }
+compare() { # index old head cmd goos goarch cgo
+  a=$(cd "$2" && go version) && b=$(cd "$3" && go version) || return
+  [ "$a" = "$b" ] || { echo "the two revisions select different Go versions here: $a, $b" >&2; return; }
+  for side in "$2" "$3"; do
+    if ! out=$(build "$side" "$side" "$4" "$5" "$6" "$7"); then
+      echo "go build $4 at $side: $out" >&2; return
+    fi
+  done
+  cmp -s "$2.bin" "$3.bin"
+  case $? in 0) echo "land-bincmp $1 identical" ;; 1) echo "land-bincmp $1 differs" ;; esac
+}
+""" % " ".join(_BUILD_FLAGS)
+
+
+def compare_on_host(root: Path, host: str, head: str, wanted: list[tuple[str, str, str]]) -> None:
+    """Fill _REMOTE_VERDICTS for each (rev, cmd, goos) against head, in one trip to host.
+
+    A comparison host does not settle is left out, and binary_verdict then makes
+    it here; a failed build is one, since a full disk there looks the same as a
+    revision that does not build. The target is spelled out (GOOS, GOARCH, CGO_ENABLED as this machine
+    has them): host's own defaults would compare another platform's binaries.
+    """
+    revs = sorted({rev for rev, _, _ in wanted} | {head})
+    calls, targets = [], set()
+    for i, (rev, cmd, goos) in enumerate(wanted):
+        p = subprocess.run(["go", "env", "GOOS", "GOARCH", "CGO_ENABLED"], capture_output=True, text=True,
+                           cwd=str(root), env={**os.environ, **({"GOOS": goos} if goos else {})})
+        target = p.stdout.split()
+        if p.returncode != 0 or len(target) != 3:
+            print(f"land: binary comparison: go env failed here; not asking {host}")
+            return
+        targets.add(tuple(target))
+        calls.append(shlex.join(["compare", str(i), rev, head, cmd, *target]))
+    # A host that cannot build for a target at all (no C compiler) is not a
+    # revision that fails to build: find that out before the comparison.
+    prepare = " && ".join(
+        [f"(cd {rev} && go mod download)" for rev in revs]
+        + [f"(cd {head} && CGO_ENABLED=1 GOOS={o} GOARCH={a} go build runtime/cgo)" for o, a, c in sorted(targets) if c == "1"])
+    print(f"land: binary comparison on {host}: {len(wanted)} build(s) against {head[:12]}", flush=True)
+    listing = "".join(f"040000 tree {git(root, 'rev-parse', rev + '^{tree}')}\t{rev}\n" for rev in revs)
+    p = subprocess.run(["git", "-C", str(root), "mktree"], input=listing, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise LandError(f"git mktree: {p.stderr.strip()}")
+    # stdout goes to a file: after a timeout, a pipe would be waited on for as
+    # long as the ssh left behind holds it.
+    with tempfile.TemporaryFile("w+", errors="replace") as out:
+        try:
+            rc = subprocess.run(["bash", str(REMOTE_RUN), "--host", host, "--rev", p.stdout.strip(), "--prepare", prepare,
+                                 "--", "sh", "-c", _REMOTE_COMPARE + "\n".join(calls) + "\nexit 0"],
+                                cwd=str(root), stdin=subprocess.DEVNULL, stdout=out, timeout=900).returncode
+        except subprocess.TimeoutExpired:
+            rc = NOT_RUN
+            print(f"land: {host} did not finish in 900 s", file=sys.stderr)
+        out.seek(0)
+        lines = out.read().splitlines() if rc == 0 else []
+    for line in lines:
+        for i, (rev, cmd, goos) in enumerate(wanted):
+            for verdict in ("identical", "differs"):
+                if line == f"land-bincmp {i} {verdict}":
+                    _REMOTE_VERDICTS[(rev, head, cmd, goos)] = verdict
+    missing = sum((rev, head, cmd, goos) not in _REMOTE_VERDICTS for rev, cmd, goos in wanted)
+    if missing:
+        print(f"land: binary comparison: {host} did not make {missing} of {len(wanted)} (see above); building here")
+
+
 def binary_verdict(root: Path, rev: str, head: str, cmd: str, goos: str) -> str | None:
     """"identical", "differs", a "not compared (why)" string, or None when disabled."""
     if os.environ.get("LAND_BINCMP", "") == "off":
         return None
+    if (rev, head, cmd, goos) in _REMOTE_VERDICTS:
+        return _REMOTE_VERDICTS[(rev, head, cmd, goos)]
     try:
         return "identical" if build_hash(root, rev, cmd, goos) == build_hash(root, head, cmd, goos) else "differs"
     except (LandError, OSError) as e:
         return f"not compared ({e})"
+
+
+def is_ancestor(root: Path, a: str, b: str) -> bool:
+    return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", a, b],
+                          capture_output=True).returncode == 0
+
+
+def builds_to_compare(root: Path, head: str, server: tuple[str, bool] | str,
+                      runners: list[tuple[str, str, bool, bool, str]] | str) -> list[tuple[str, str, str]]:
+    """The distinct (rev, cmd, goos) build_note will ask binary_verdict about: the builds behind head."""
+    asked = [] if isinstance(server, str) else [(server[0], "harness-server", "")]
+    if not isinstance(runners, str):
+        asked += [(rev, "agent-runner", goos) for _, rev, _, reported, goos in runners if reported]
+    return [b for b in dict.fromkeys(asked) if b[0] and b[0] != head and is_ancestor(root, b[0], head)]
 
 
 def build_note(root: Path, head: str, who: str, rev: str, dirty: bool, part: str, module: str,
@@ -247,13 +351,11 @@ def build_note(root: Path, head: str, who: str, rev: str, dirty: bool, part: str
                            capture_output=True).returncode == 0
     if not known:
         return f"land: running {who}: {tag}, not in this repository's history; compare by hand"
-    def anc(a: str, b: str) -> bool:
-        return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", a, b]).returncode == 0
     if rev == head:
         return f"land: running {who}: {tag}, this landing"
-    if anc(head, rev):
+    if is_ancestor(root, head, rev):
         return f"land: running {who}: {tag}, which already contains this landing"
-    if not anc(rev, head):
+    if not is_ancestor(root, rev, head):
         return f"land: running {who}: {tag}, neither behind nor past the landed head; compare by hand"
     behind = git(root, "rev-list", "--count", f"{rev}..{head}")
     paths = git(root, "diff", "--name-only", f"{rev}..{head}").splitlines()
@@ -332,7 +434,31 @@ def run_step(name: str, argv: list[str], cwd: Path) -> None:
         raise LandError(f"{name} failed (see its output above); nothing after it was done")
 
 
-def land(cwd: Path, *, dry_run: bool = False) -> int:
+def wasm_check_on_host(root: Path, head: str, host: str) -> bool:
+    """Make `make wasm-check` on host: True passed, False not made there; raises LandError when it failed.
+
+    make prints the recipe here, so host needs no make and the recipe stays in
+    the Makefile alone. -trimpath keeps the directory, new each time, out of the
+    build cache's keys.
+    """
+    p = subprocess.run(["make", "-n", "--no-print-directory", "wasm-check"], cwd=str(root), capture_output=True, text=True)
+    recipe = p.stdout.strip()
+    if p.returncode != 0 or not recipe:
+        print(f"land: wasm check: make -n printed no recipe to send to {host}; making it here")
+        return False
+    print(f"land: wasm check on {host}: {recipe}", flush=True)
+    rc = subprocess.run(["bash", str(REMOTE_RUN), "--host", host, "--rev", head, "--prepare", "go mod download",
+                         "--", "env", "GOFLAGS=-trimpath", "sh", "-ec", recipe],
+                        cwd=str(root), stdin=subprocess.DEVNULL).returncode
+    if rc == 0:
+        return True
+    if rc != NOT_RUN:
+        raise LandError(f"wasm check failed on {host} (see its output above); nothing after it was done")
+    print(f"land: wasm check: {host} did not make it (see above); making it here, and the binary comparison too")
+    return False
+
+
+def land(cwd: Path, *, dry_run: bool = False, host: str = "") -> int:
     root = Path(git(cwd, "rev-parse", "--show-toplevel"))
     head = git(root, "rev-parse", "HEAD")
     git(root, "fetch", "-q", "origin")
@@ -348,7 +474,8 @@ def land(cwd: Path, *, dry_run: bool = False) -> int:
     count = git(root, "rev-list", "--count", f"{base}..{head}")
     print(f"land: {count} commit(s), {base[:12]}..{head[:12]}, {len(paths)} path(s)")
 
-    skew = shlex.split(os.environ.get("LAND_SKEW_CMD", "")) or [str(root / "scripts" / "wire-skew-check.sh"), base]
+    skew = shlex.split(os.environ.get("LAND_SKEW_CMD", "")) or [
+        str(root / "scripts" / "wire-skew-check.sh"), *(["--host", host] if host else []), base]
     ident = shlex.split(os.environ.get("LAND_IDENT_CMD", "")) or [
         sys.executable, str(root / "scripts" / "check_local_identifiers.py"), f"{base}..{head}"]
     homedirs = shlex.split(os.environ.get("LAND_HOMEDIRS_CMD", "")) or [
@@ -358,12 +485,19 @@ def land(cwd: Path, *, dry_run: bool = False) -> int:
     if dry_run:
         print("land: --dry-run: would run the identifier, home directory, skew and wasm checks, push, fast-forward "
               f"{main} and build there")
+        if host:
+            print(f"land: --dry-run: the skew and wasm checks and the binary comparison would be made on {host}")
         return 0
     if base != head:
         run_step("local identifier check", ident, root)
         run_step("home directory check", homedirs, root)
         run_step("wire skew check", skew, root)
-        run_step("wasm check", wasm, root)
+        # LAND_WASM_CMD names a command for this machine, so it is not sent.
+        if not host or os.environ.get("LAND_WASM_CMD"):
+            run_step("wasm check", wasm, root)
+        elif not wasm_check_on_host(root, head, host):
+            host = ""  # not asked again for the binaries: an unreachable one costs a timeout
+            run_step("wasm check", wasm, root)
         run_step("push", ["git", "push", "origin", f"{head}:refs/heads/main"], root)
     else:
         print("land: origin/main is already HEAD; nothing to push")
@@ -379,8 +513,16 @@ def land(cwd: Path, *, dry_run: bool = False) -> int:
         print(f"land: {h}")
     if not hints and paths:
         print("land: no running part changed; nothing to restart")
-    print(server_note(root, head, query_server(main), module, server_deps, runner_deps))
-    for line in runner_notes(root, head, query_runners(main), module, server_deps, runner_deps):
+    server, runners = query_server(main), query_runners(main)
+    if host and os.environ.get("LAND_BINCMP", "") != "off":
+        wanted = builds_to_compare(root, head, server, runners)
+        try:
+            if wanted:
+                compare_on_host(root, host, head, wanted)
+        except (LandError, OSError) as e:  # the landing is done; binary_verdict builds here instead
+            print(f"land: binary comparison: not made on {host} ({e}); building here")
+    print(server_note(root, head, server, module, server_deps, runner_deps))
+    for line in runner_notes(root, head, runners, module, server_deps, runner_deps):
         print(line)
     for line in gate_notice(root, base, head):
         print(line)
@@ -390,9 +532,11 @@ def land(cwd: Path, *, dry_run: bool = False) -> int:
 def cli(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="check and print the plan; change nothing")
+    ap.add_argument("--host", default=os.environ.get("LAND_REMOTE_HOST", ""),
+                    help="ssh destination to make the heavy checks on (default: $LAND_REMOTE_HOST; none: all here)")
     args = ap.parse_args(argv)
     try:
-        return land(Path.cwd(), dry_run=args.dry_run)
+        return land(Path.cwd(), dry_run=args.dry_run, host=args.host)
     except LandError as e:
         print(f"land: {e}", file=sys.stderr)
         return 1

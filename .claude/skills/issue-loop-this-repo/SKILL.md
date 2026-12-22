@@ -33,7 +33,10 @@ the three-UI rule below is walked item by item with `surface-parity-checklist`.
   code mid-run by watching the log does not work.
 - **Land with `scripts/land.py`** from the scratch worktree, environment not
   stripped. It checks, runs the wire-skew check, pushes, fast-forwards `main`
-  and runs `make build`. Never cherry-pick onto the remote.
+  and runs `make build`. Never cherry-pick onto the remote. `--host HOST` (or
+  `LAND_REMOTE_HOST`, set outside the repository) makes the skew check, the wasm
+  check and the binary comparison on another machine; one it did not make is made
+  here, and `make build` always runs here.
 - A **child of a parent session** reports ready instead of landing.
 - Stage by explicit path only. Commit messages end with the co-author line the
   session was given. The repository is public: no local hostnames, addresses or

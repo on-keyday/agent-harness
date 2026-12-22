@@ -61,8 +61,15 @@
 #   `runner exit err="psk auth: psk: server rejected: NoIdentity"` exactly.
 #
 # USAGE
-#   scripts/wire-skew-check.sh [OLD_REF]
+#   scripts/wire-skew-check.sh [--host HOST] [OLD_REF]
 #     OLD_REF defaults to the merge-base with origin/main = what is deployed now.
+#     --host HOST: when there is a wire change to check, build and run both sides
+#     on HOST (scripts/remote-run.sh; go and bash there). Whether there is one is
+#     decided here, from the history. If HOST does not get as far as a verdict
+#     (unreachable, or a setup error there), the check is made here instead.
+#   scripts/wire-skew-check.sh --trees OLD_DIR OLD_SHA NEW_SHA REVERSE
+#     What runs on HOST: this script's own tree against OLD_DIR, neither with a
+#     .git. REVERSE is 1 when phase 3 applies.
 #   Exit 0 = pass (or no wire change → skipped), 1 = FAIL, 2 = setup error.
 set -uo pipefail
 
@@ -70,7 +77,19 @@ set -uo pipefail
 # runner/cli at the REAL server (and make harness-cli authenticate as an agent).
 for v in $(env | grep -oE '^HARNESS_[A-Z_]+'); do unset "$v"; done
 
+HOST=""; OLD_TREE=""
+if [ "${1:-}" = --host ]; then
+  HOST="${2:-}"; [ -n "$HOST" ] || { echo "wire-skew-check: --host needs a value"; exit 2; }
+  shift 2
+elif [ "${1:-}" = --trees ]; then
+  [ $# -eq 5 ] || { echo "wire-skew-check: --trees OLD_DIR OLD_SHA NEW_SHA REVERSE"; exit 2; }
+  OLD_TREE="$(cd "$2" && pwd)" || exit 2
+  OLD_SHA=$3 NEW_SHA=$4 REVERSE=$5
+fi
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; cd "$REPO" || exit 2
+
+if [ -z "$OLD_TREE" ]; then  # --trees was given its answers to all of this
 OLD_REF="${1:-$(git merge-base origin/main HEAD 2>/dev/null)}"
 [ -n "$OLD_REF" ] || { echo "wire-skew-check: cannot resolve OLD_REF (pass one explicitly)"; exit 2; }
 OLD_SHA="$(git rev-parse --short "$OLD_REF" 2>/dev/null)" || { echo "wire-skew-check: bad ref '$OLD_REF'"; exit 2; }
@@ -117,40 +136,70 @@ if [ -z "$WIRE_CHANGED" ]; then
 fi
 echo "wire-skew-check: wire changed $OLD_SHA -> $NEW_SHA ($WIRE_CHANGED); verifying the skew stays recoverable"
 
+REVERSE=0
+git merge-base --is-ancestor d4f7a5a "$OLD_REF" 2>/dev/null && REVERSE=1
+
+if [ -n "$HOST" ]; then
+  # One tree object holding both sides, so they arrive in one archive.
+  # -trimpath there: the directory is new each time, and paths in the build
+  # cache's keys would make every run a cold build.
+  both="$(printf '040000 tree %s\tnew\n040000 tree %s\told\n' \
+    "$(git rev-parse "HEAD^{tree}")" "$(git rev-parse "$OLD_REF^{tree}")" | git mktree)" || exit 2
+  bash scripts/remote-run.sh --host "$HOST" --rev "$both" \
+    --prepare 'command -v bash && (cd new && go mod download) && (cd old && go mod download)' \
+    -- env GOFLAGS=-trimpath bash new/scripts/wire-skew-check.sh --trees old "$OLD_SHA" "$NEW_SHA" "$REVERSE"
+  rc=$?
+  case "$rc" in
+    0|1) exit "$rc" ;;
+  esac
+  echo "wire-skew-check: no verdict from $HOST (exit $rc, see above); making the check here"
+fi
+fi
+
 TMP="$(mktemp -d)"; PORT="${WIRE_SKEW_PORT:-18899}"; CID="ws:127.0.0.1:${PORT}-*"; PSK="wire-skew-check"  # the operator secret
 SPID=""; RPID=""
 cleanup() {
   [ -n "$RPID" ] && kill "$RPID" 2>/dev/null
   [ -n "$SPID" ] && kill "$SPID" 2>/dev/null
   sleep 0.3
-  git worktree remove --force "$TMP/old" 2>/dev/null
+  [ -d "$TMP/old" ] && git worktree remove --force "$TMP/old" 2>/dev/null
   rm -rf "$TMP"
 }
 trap cleanup EXIT
 fail(){ echo; echo "wire-skew-check: FAIL — $1"; echo "--- runner log (tail) ---"; tail -15 "$TMP/runner.log" 2>/dev/null; exit 1; }
 
+# A fresh tree has no webui/static/main.wasm (gitignored build artifact) and
+# harness-server REFUSES TO START without it: the WebUI is not under test, but
+# the server must actually run or this check measures nothing (see "THIS SCRIPT
+# MUST BE ABLE TO FAIL" above). First, because each server embeds it when built;
+# OLD borrows NEW's.
+if [ -n "$OLD_TREE" ]; then
+  GOOS=js GOARCH=wasm go build -buildvcs=false -o webui/static/main.wasm ./cmd/harness-webui-wasm/ || exit 2
+fi
+[ -f webui/static/main.wasm ] \
+  || { echo "wire-skew-check: webui/static/main.wasm missing — run 'make webui-build' first"; exit 2; }
 echo "  building NEW ($NEW_SHA) server+runner+cli..."
 go build -buildvcs=false -o "$TMP/new-server" ./cmd/harness-server || exit 2
 go build -buildvcs=false -o "$TMP/new-runner" ./cmd/agent-runner  || exit 2
 go build -buildvcs=false -o "$TMP/new-cli"    ./cmd/harness-cli   || exit 2
-echo "  building OLD ($OLD_SHA) server in a detached worktree (main checkout untouched)..."
-git worktree add --detach "$TMP/old" "$OLD_REF" >/dev/null 2>&1 || exit 2
-# A fresh worktree has no webui/static/main.wasm (gitignored build artifact) and
-# harness-server REFUSES TO START without it. Borrow the current one: the WebUI
-# is not under test, but the server must actually run or this check measures
-# nothing (see "THIS SCRIPT MUST BE ABLE TO FAIL" above).
-cp webui/static/main.wasm "$TMP/old/webui/static/main.wasm" 2>/dev/null \
-  || { echo "wire-skew-check: webui/static/main.wasm missing — run 'make webui-build' first"; exit 2; }
+if [ -n "$OLD_TREE" ]; then
+  echo "  building OLD ($OLD_SHA) server..."
+else
+  echo "  building OLD ($OLD_SHA) server in a detached worktree (main checkout untouched)..."
+  OLD_TREE="$TMP/old"
+  git worktree add --detach "$OLD_TREE" "$OLD_REF" >/dev/null 2>&1 || exit 2
+fi
+cp webui/static/main.wasm "$OLD_TREE/webui/static/main.wasm" || exit 2
 # -buildvcs=false: Go stamps VCS metadata by default, and doing so in a DETACHED
 # worktree fails here with "error obtaining VCS status: exit status 128" —
 # which made this whole guard exit 2 (setup error) on every run, so it could
 # not fail OR pass. The stamp is commit metadata in a throwaway binary; nothing
 # under test reads it. Applied to the NEW builds too, so both sides are built
 # the same way and a future breakage cannot be blamed on the asymmetry.
-( cd "$TMP/old" && go build -buildvcs=false -o "$TMP/old-server" ./cmd/harness-server ) || exit 2
+( cd "$OLD_TREE" && go build -buildvcs=false -o "$TMP/old-server" ./cmd/harness-server ) || exit 2
 # The OLD runner too, for phase 3. Cheap (same worktree, same toolchain) and it
 # is the only way to exercise the direction this script used to skip.
-( cd "$TMP/old" && go build -buildvcs=false -o "$TMP/old-runner" ./cmd/agent-runner ) || exit 2
+( cd "$OLD_TREE" && go build -buildvcs=false -o "$TMP/old-runner" ./cmd/agent-runner ) || exit 2
 
 mkdir -p "$TMP/repo" "$TMP/data"
 # The NEW runner's key, enrolled in the data dir both servers start from: the
@@ -308,7 +357,7 @@ echo "  [3/3] OLD runner ($OLD_SHA) -> NEW server (reverse skew)"
 # exits fatally on any hello the server cannot decode, so the direction is
 # genuinely untestable rather than merely unpleasant -- and saying so out loud
 # is the difference between this and the silent skip it replaces.
-if ! git merge-base --is-ancestor d4f7a5a "$OLD_REF" 2>/dev/null; then
+if [ "$REVERSE" != 1 ]; then
   echo "  [3/3] SKIP — OLD_REF ($OLD_SHA) predates d4f7a5a, so a pre-fix runner"
   echo "        exits fatally on ANY undecodable hello by construction. Not a"
   echo "        property of this change; nothing to assert."

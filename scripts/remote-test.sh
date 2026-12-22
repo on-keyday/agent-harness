@@ -18,6 +18,9 @@
 # <cache>/harness/remote-test/<name> on HOST, <cache> being HOST's own as
 # scripts/harness_dirs.sh resolves it there and <name> this directory's name,
 # so concurrent worktrees do not overwrite each other.
+#
+# Sending and running is scripts/remote-run.sh; its exit statuses are this
+# script's: go test's own, or 255 when the tests did not run to their end.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,27 +34,7 @@ fi
 args=("$@")
 [ "${#args[@]}" -gt 0 ] || args=(./...)
 
-root="$(git rev-parse --show-toplevel)"
-name="$(basename "$root")"
-cd "$root"
-
-# $1 as one single-quoted word, which sh, bash, zsh, fish and csh all read alike.
-sq() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
-
-# A command for HOST: the helper's text (comment lines dropped) sets $d to HOST's
-# directory, then $1 runs, all under sh. HOST needs nothing of ours beforehand,
-# and its login shell only parses `exec sh -c '<one word>'`.
-on_host() {
-  printf 'exec sh -c %s' "$(sq "$(grep -v '^[[:space:]]*#' "$here/harness_dirs.sh")
-harness_dirs \"\$HOME\"
-d=\"\$harness_cache_dir/remote-test\"/$(sq "$name")
-$1")"
-}
-
-echo "remote-test: sending $name to $host:<cache>/harness/remote-test/$name" >&2
-git ls-files -z | tar --null -T - -cf - |
-  ssh -o BatchMode=yes "$host" "$(on_host 'rm -rf "$d" && mkdir -p "$d" && tar -xf - -C "$d"')"
-
 echo "remote-test: go test ${args[*]} on $host" >&2
-ssh -o BatchMode=yes -o ServerAliveInterval=20 "$host" \
-  "$(on_host 'cd "$d" && go test '"${args[*]}")"
+exec bash "$here/remote-run.sh" --host "$host" \
+  --dir "remote-test/$(basename "$(git rev-parse --show-toplevel)")" \
+  --prepare 'go version' -- go test "${args[@]}"

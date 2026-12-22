@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import land  # noqa: E402
+from test_remote_test import FAKE_SSH  # noqa: E402
 
 GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main"]
 
@@ -33,7 +34,7 @@ def commit(cwd: Path, rel: str, text: str) -> str:
     return g(cwd, "rev-parse", "HEAD")
 
 
-class LandTest(unittest.TestCase):
+class LandCase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         t = Path(self._tmp.name)
@@ -54,20 +55,23 @@ class LandTest(unittest.TestCase):
                                                 "LAND_BINCMP": "off",
                                                 "LAND_BUILD_CMD": "sh -c 'touch built'"})
         self.env.start()
+        os.environ.pop("LAND_REMOTE_HOST", None)  # restored by the patch
 
     def tearDown(self) -> None:
         self.env.stop()
         self._tmp.cleanup()
 
-    def run_land(self) -> tuple[int, str, str]:
+    def run_land(self, *args: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err), mock.patch.object(land.Path, "cwd", return_value=self.wt):
-            rc = land.cli([])
+            rc = land.cli(list(args))
         return rc, out.getvalue(), err.getvalue()
 
     def origin_main(self) -> str:
         return g(self.origin, "rev-parse", "main")
 
+
+class LandTest(LandCase):
     def test_lands_fast_forwards_the_main_checkout_and_builds_there(self) -> None:
         deps = {"harness-server": {"example.com/m/server"}, "agent-runner": set(), "harness-webui-wasm": set()}
         with mock.patch.object(land, "go_deps", side_effect=lambda root, cmd, env=None: deps[cmd]):
@@ -320,6 +324,185 @@ class LandTest(unittest.TestCase):
         self.assertNotIn("land-bincmp", g(self.wt, "worktree", "list"))
         with self.assertRaises(land.LandError):
             land.build_hash(self.wt, rev, "nope", "")
+
+
+class RemoteHostTest(LandCase):
+    """--host: which steps go there, and that a failed check stops while an unmade one is made here.
+
+    ssh is test_remote_test's fake on PATH; the wasm-check recipe leaves a line
+    in $RAN, so where it ran and how often can be read.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        t = Path(self._tmp.name)
+        self.ran, self.ssh_log = t / "ran", t / "ssh.log"
+        (t / "bin").mkdir()
+        (t / "bin" / "ssh").write_text(FAKE_SSH)
+        (t / "bin" / "ssh").chmod(0o755)
+        (t / "hosthome").mkdir()
+        os.environ.pop("LAND_WASM_CMD")
+        for k in [k for k in os.environ if k.startswith(("XDG_", "FAKE_SSH"))]:
+            os.environ.pop(k)
+        caches = subprocess.run(["go", "env", "GOCACHE", "GOMODCACHE"], capture_output=True, text=True).stdout.split()
+        os.environ.update(PATH=f"{t / 'bin'}{os.pathsep}{os.environ['PATH']}", RAN=str(self.ran),
+                          FAKE_SSH_LOG=str(self.ssh_log), HOME=str(t / "hosthome"),
+                          GOCACHE=caches[0], GOMODCACHE=caches[1])
+        commit(self.wt, "Makefile", "wasm-check:\n\tpwd >>$$RAN; grep -q good verdict\n")
+        self.head = commit(self.wt, "verdict", "good\n")
+
+    def where(self) -> list[str]:
+        """"here" or "host" for each run of the wasm-check recipe."""
+        lines = self.ran.read_text().splitlines() if self.ran.exists() else []
+        return ["host" if "/harness/remote-run/" in l else "here" for l in lines]
+
+    def land_with(self, *args: str, **env: str) -> tuple[int, str, str]:
+        # go list on this repository's stubs is not under test
+        with mock.patch.dict(os.environ, env), mock.patch.object(land, "go_deps", return_value=set()):
+            return self.run_land(*args)
+
+    def test_without_a_host_nothing_is_sent_and_the_output_is_as_before(self) -> None:
+        base = self.origin_main()
+        rc, out, err = self.land_with()
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.where(), ["here"])
+        self.assertFalse(self.ssh_log.exists())
+        self.assertEqual(out.splitlines(), [
+            f"land: 3 commit(s), {base[:12]}..{self.head[:12]}, 3 path(s)",
+            "land: local identifier check: true",
+            "land: home directory check: true",
+            "land: wire skew check: true",
+            "land: wasm check: make wasm-check",
+            f"land: push: git push origin {self.head}:refs/heads/main",
+            f"land: fast-forward main checkout: git merge --ff-only -q {self.head}",
+            "land: build: sh -c 'touch built'",
+            f"land: landed {self.head[:12]} and built {self.main}/bin",
+            "land: no running part changed; nothing to restart",
+            "land: running server: not checked (harness-cli whoami: exit 1)",
+            "land: running runners: not checked (harness-cli ls: exit 1)"])
+
+    def test_the_wasm_check_runs_on_the_host_only(self) -> None:
+        for args, env in ((("--host", "h"), {}), ((), {"LAND_REMOTE_HOST": "h"})):
+            with self.subTest(args=args, env=env):
+                self.ran.unlink(missing_ok=True)
+                commit(self.wt, "n", f"{args}")
+                rc, out, err = self.land_with(*args, **env)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(self.where(), ["host"])
+                self.assertIn("land: wasm check on h: pwd", out)
+
+    def test_a_check_that_failed_on_the_host_stops_and_is_not_repeated_here(self) -> None:
+        commit(self.wt, "verdict", "bad\n")
+        before = self.origin_main()
+        rc, _, err = self.land_with("--host", "h")
+        self.assertEqual(rc, 1)
+        self.assertIn("wasm check failed on h", err)
+        self.assertEqual(self.where(), ["host"])
+        self.assertEqual(self.origin_main(), before)
+        self.assertFalse((self.main / "built").exists())
+
+    def test_a_host_that_did_not_make_the_check_leaves_it_to_be_made_here(self) -> None:
+        for mode in ("unreachable", "noshell", "silent"):
+            with self.subTest(mode=mode):
+                self.ran.unlink(missing_ok=True)
+                self.ssh_log.unlink(missing_ok=True)
+                head = commit(self.wt, "n", mode)
+                rc, out, err = self.land_with("--host", "h", FAKE_SSH=mode)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(self.where(), ["here"])
+                self.assertIn("h did not make it (see above); making it here", out)
+                self.assertEqual(self.origin_main(), head)
+                self.assertEqual(len(self.ssh_log.read_text().splitlines()), 1, "asked again")
+
+    def test_an_unreachable_host_does_not_let_a_failing_check_through(self) -> None:
+        commit(self.wt, "verdict", "bad\n")
+        before = self.origin_main()
+        for mode in ("unreachable", "silent", "lost"):
+            with self.subTest(mode=mode):
+                rc, _, err = self.land_with("--host", "h", FAKE_SSH=mode)
+                self.assertEqual(rc, 1)
+                self.assertIn("wasm check failed (see its output above)", err)
+                self.assertEqual(self.origin_main(), before)
+
+    def test_the_host_reads_the_commit_not_the_working_tree(self) -> None:
+        (self.wt / "verdict").write_text("bad\n")
+        self.assertEqual(self.land_with("--host", "h")[0], 0)
+
+    def test_a_replaced_wasm_command_stays_here(self) -> None:
+        rc, _, err = self.land_with("--host", "h", LAND_WASM_CMD="true")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(self.ssh_log.exists())
+
+    def test_the_skew_check_is_given_the_host_only_when_there_is_one(self) -> None:
+        os.environ.pop("LAND_SKEW_CMD")
+        commit(self.wt, "scripts/wire-skew-check.sh", "#!/bin/sh\necho \"$*\" >skew-args\n")
+        (self.wt / "scripts/wire-skew-check.sh").chmod(0o755)
+        for args, want in (((), ""), (("--host", "h"), "--host h ")):
+            commit(self.wt, "n", want + "x")
+            base = self.origin_main()
+            rc, _, err = self.land_with(*args)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual((self.wt / "skew-args").read_text(), f"{want}{base}\n")
+
+    def test_dry_run_names_the_host_and_sends_nothing(self) -> None:
+        rc, out, _ = self.land_with("--dry-run", "--host", "h")
+        self.assertEqual(rc, 0)
+        self.assertIn("would be made on h", out)
+        self.assertFalse(self.ssh_log.exists())
+
+    # --- the binary comparison, with real builds of a one-line program ------
+
+    def compare(self, second: str, **env: str) -> tuple[str, str]:
+        """Land `second` as the server's main.go over a running first version; (output, server line)."""
+        first = commit(self.wt, "cmd/harness-server/main.go", "package main\nfunc main() {}\n")
+        commit(self.wt, "cmd/harness-server/main.go", second)
+        script = Path(self._tmp.name) / "whoami.sh"
+        script.write_text(f"#!/bin/sh\necho '{{\"server_revision\":\"{first}\"}}'\n")
+        script.chmod(0o755)
+        land._HASHES.clear()
+        land._REMOTE_VERDICTS.clear()
+        with mock.patch.object(land, "build_hash", wraps=land.build_hash) as here:
+            rc, out, err = self.land_with("--host", "h", LAND_BINCMP="", LAND_WHOAMI_CMD=str(script),
+                                          LAND_WASM_CMD="true", **env)
+        self.assertEqual(rc, 0, err)
+        self.built_here = here.called
+        return out, "\n".join(l for l in out.splitlines() if "running server" in l)
+
+    def test_binaries_are_compared_on_the_host(self) -> None:
+        for second, want in (("package main\nfunc main() {}\n// c\n", "IDENTICAL"),
+                             ("package main\nfunc main() { println(1) }\n", "binary differs")):
+            with self.subTest(want=want):
+                _, line = self.compare(second)
+                self.assertFalse(self.built_here)
+                self.assertIn(want, line)
+
+    def test_an_unreachable_host_compares_here_and_says_so(self) -> None:
+        out, line = self.compare("package main\nfunc main() {}\n// c\n", FAKE_SSH="unreachable")
+        self.assertTrue(self.built_here)
+        self.assertIn("h did not make 1 of 1 (see above); building here", out)
+        self.assertIn("IDENTICAL", line)
+
+    def test_a_build_that_fails_there_is_decided_here_and_the_landing_stands(self) -> None:
+        _, line = self.compare("package main\nfunc main() { nope }\n")
+        self.assertTrue(self.built_here)
+        self.assertIn("not compared (go build harness-server at", line)
+
+    def test_undecodable_host_output_does_not_end_the_run(self) -> None:
+        ssh = Path(self._tmp.name) / "bin" / "ssh"
+        ssh.write_text(FAKE_SSH.replace("#!/bin/sh\n", "#!/bin/sh\nprintf 'caf\\351\\n'\n", 1))
+        _, line = self.compare("package main\nfunc main() {}\n// c\n")
+        self.assertFalse(self.built_here)
+        self.assertIn("IDENTICAL", line)
+
+    def test_two_go_versions_are_not_compared_there(self) -> None:
+        # a go whose version names the directory it is asked in: one per side
+        real = subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True).stdout.strip() + "/bin/go"
+        fake = Path(self._tmp.name) / "bin" / "go"
+        fake.write_text(f'#!/bin/sh\n[ "$1" != version ] || {{ echo "go for $PWD"; exit 0; }}\nexec "{real}" "$@"\n')
+        fake.chmod(0o755)
+        out, _ = self.compare("package main\nfunc main() {}\n// c\n")
+        self.assertTrue(self.built_here)
+        self.assertIn("did not make 1 of 1", out)
 
 
 class RestartHintsTest(unittest.TestCase):
