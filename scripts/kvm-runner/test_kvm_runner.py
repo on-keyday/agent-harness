@@ -716,9 +716,11 @@ class RemoteOnTest(unittest.TestCase):
         self.assertIn("scripts/kvm-runner/kvm-runner.py", words)
         self.assertIn("KVM_RUNNER_SHIPPED=1", words)
 
-    def test_ship_files_for_up_is_the_three_scripts_only(self):
+    def test_ship_files_for_up_is_the_scripts_only(self):
+        # binpaths.py joined when agent_presets stopped importing daemon for
+        # bin_path (ShippedScriptsTest says why the set must be closed).
         self.assertEqual(sorted(self.rels(kvm.ship_files(self.args(), "up"))),
-                         ["scripts/agent_presets.py", "scripts/harness_dirs.sh",
+                         ["scripts/agent_presets.py", "scripts/binpaths.py", "scripts/harness_dirs.sh",
                           "scripts/kvm-runner/kvm-runner.py"])
 
     def test_ship_files_for_provision_includes_the_four_binaries_and_the_agent(self):
@@ -2145,6 +2147,55 @@ class GuestKeyLocationTest(unittest.TestCase):
             key.write_text("mine")
             self.assertEqual(self._generate(key), [])
             self.assertEqual(key.read_text(), "mine")
+
+
+
+class ShippedScriptsTest(unittest.TestCase):
+    """The scripts kvm-runner.py ships to HOST (SHIPPED_SCRIPTS) are all HOST
+    gets: a scripts/ module one of them imports and the set does not name
+    breaks every command run there. 9da64584 made agent_presets import daemon,
+    which was not shipped, and `runner update` of a KVM slot died with
+    ModuleNotFoundError (2026-12-22)."""
+
+    ROOT = HERE.parent.parent
+
+    def test_every_scripts_module_a_shipped_script_imports_is_shipped(self):
+        import ast
+        shipped = set(kvm.SHIPPED_SCRIPTS)
+        local = {p.stem: p.relative_to(self.ROOT).as_posix()
+                 for p in (self.ROOT / "scripts").glob("*.py")}
+        for rel in shipped:
+            if not rel.endswith(".py"):
+                continue
+            tree = ast.parse((self.ROOT / rel).read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [a.name.split(".")[0] for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    names = [node.module.split(".")[0]]
+                for n in names:
+                    if n in local:
+                        self.assertIn(local[n], shipped, f"{rel} imports {n}, which is not shipped")
+
+    def test_the_shipped_set_runs_on_its_own(self):
+        # The same files in the same layout and nothing else, as on HOST.
+        import shutil, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for rel in kvm.SHIPPED_SCRIPTS:
+                dst = Path(d) / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(self.ROOT / rel, dst)
+            r = subprocess.run([sys.executable, "-I", str(Path(d) / "scripts/kvm-runner/kvm-runner.py"), "--help"],
+                               capture_output=True, text=True, cwd=d, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_guest_kit_carries_what_agent_presets_imports(self):
+        src = (HERE / "kvm-runner.py").read_text(encoding="utf-8")
+        start = src.index("def cmd_sandbox(")
+        body = src[start:src.index("\ndef ", start + 1)]
+        self.assertIn('"scripts/agent_presets.py"', body)
+        self.assertIn('"scripts/binpaths.py"', body)
 
 
 if __name__ == "__main__":

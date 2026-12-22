@@ -397,6 +397,14 @@ def ship_cmd(args) -> str:
     return args.cmd
 
 
+# The scripts every shipped command needs on HOST, in the repo's layout.
+# kvm-runner.py imports agent_presets, which imports binpaths; a scripts/ module
+# either of them imports must be named here too (test_kvm_runner checks that
+# this set imports on its own).
+SHIPPED_SCRIPTS = ("scripts/kvm-runner/kvm-runner.py", "scripts/agent_presets.py",
+                   "scripts/binpaths.py", "scripts/harness_dirs.sh")
+
+
 def ship_files(args, cmd: str) -> list[tuple[Path, str]]:
     """(local file, path under the ship dir) for everything `cmd` reads on HOST.
 
@@ -404,8 +412,7 @@ def ship_files(args, cmd: str) -> list[tuple[Path, str]]:
     `_SCRIPTS` and the sandbox wrapper's `$sandbox_dir/..` resolve unchanged.
     """
     files: list[tuple[Path, str]] = [
-        (_ROOT / rel, rel) for rel in ("scripts/kvm-runner/kvm-runner.py",
-                                       "scripts/agent_presets.py", "scripts/harness_dirs.sh")]
+        (_ROOT / rel, rel) for rel in SHIPPED_SCRIPTS]
     if cmd in ("provision", "sandbox"):
         bindir = _bin_dir(args)
         names = ["agent-runner", "harness-cli", "harness-stream-adapter", "harness-transcript"]
@@ -731,7 +738,7 @@ def cmd_sandbox(args) -> int:
     files = ship_files(args, "sandbox")
     kit = [(p, rel) for p, rel in files
            if rel.startswith(("bin/", "scripts/sandbox/"))
-           or rel in ("scripts/harness_dirs.sh", "scripts/agent_presets.py")]
+           or rel in ("scripts/harness_dirs.sh", "scripts/agent_presets.py", "scripts/binpaths.py")]
     agents = [(p, rel.split("/", 1)[1]) for p, rel in files if rel.startswith("agents/")]
     sandbox_precheck(args, [p for p, rel in files if rel.startswith(("bin/", "agents/"))])
 

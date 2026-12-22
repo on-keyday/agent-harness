@@ -28,7 +28,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from daemon import bin_path
+from binpaths import bin_path  # not daemon: see binpaths.py (kvm-runner ships this file)
 
 
 def bash_bin() -> str:
@@ -80,7 +80,7 @@ def _windows_bash() -> str:
 
 # The event-stream adapter (TaskKind stream), for the presets whose agent it
 # speaks. It is a harness binary, so it is taken from the checkout this module
-# ships in — beside the agent-runner daemon.py will launch (daemon.bin_path).
+# ships in — beside the agent-runner daemon.py will launch (binpaths.bin_path).
 # Pinning it to the sibling build also pins the adapter's protocol_version to
 # the runner that reads it.
 #

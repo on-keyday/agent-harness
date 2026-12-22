@@ -33,6 +33,7 @@ import sys
 import time
 from pathlib import Path
 
+import binpaths as _binpaths
 import procutil
 from cgroup_adopt import adopt_into_unit_cgroup
 from task_env import is_claude_marker
@@ -41,14 +42,10 @@ _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parent
 
 RUN_DIR = _ROOT / "bin" / ".run"
-BIN_DIR = _ROOT / "bin"
-
-
-def bin_basename(bin_name: str) -> str:
-    """Append ``.exe`` on Windows when missing."""
-    if os.name == "nt" and not bin_name.lower().endswith(".exe"):
-        return f"{bin_name}.exe"
-    return bin_name
+# binpaths is the one definition; BIN_DIR stays an attribute of this module
+# because tests point it elsewhere (test_procutil), and bin_path reads it here.
+BIN_DIR = _binpaths.BIN_DIR
+bin_basename = _binpaths.bin_basename
 
 
 def bin_path(bin_name: str) -> Path:
