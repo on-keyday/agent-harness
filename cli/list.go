@@ -297,6 +297,20 @@ func FinishedLine(lr *protocol.ListResultBody) string {
 // (runner-view spec D7).
 const RunnersWithheldNote = "not shown: needs runner_view"
 
+// RunnersLimitedNote is what every surface shows beside a runner list whose
+// caller's runner_view is conditioned to named runners
+// (ListResultBody.runners_limited): others may be connected and are not
+// counted (runner-view condition spec V5). Shown whether or not the list has
+// rows.
+const RunnersLimitedNote = "only the runners your runner_view names are shown"
+
+// writeRunnersLimited prints RunnersLimitedNote under the RUNNERS head.
+func writeRunnersLimited(lr *protocol.ListResultBody, out io.Writer) {
+	if lr.RunnersLimited() {
+		fmt.Fprintln(out, "  ("+RunnersLimitedNote+")")
+	}
+}
+
 // writeServerHostLine is the server's own machine, first in the RUNNERS
 // section, in the runner rows' form: its build (rev=, never elided), its
 // machine (HostReading.Fields), then its maintenance operations and their
@@ -332,6 +346,7 @@ func RunnersEmptyLabel(withheld bool) string {
 // which the task rows use to show each task's runner.
 func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]protocol.RunnerInfo {
 	fmt.Fprintln(out, "RUNNERS")
+	writeRunnersLimited(lr, out)
 	writeServerHostLine(lr, out)
 	if len(lr.Runners) == 0 {
 		fmt.Fprintln(out, "  "+RunnersEmptyLabel(lr.RunnersWithheld()))
@@ -619,6 +634,7 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 // tree view instead of the flat one.
 func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	fmt.Fprintln(out, "RUNNERS")
+	writeRunnersLimited(lr, out)
 	writeServerHostLine(lr, out)
 	if len(lr.Runners) == 0 {
 		fmt.Fprintln(out, "  "+RunnersEmptyLabel(lr.RunnersWithheld()))
@@ -1036,6 +1052,9 @@ type listJSON struct {
 	// RunnersWithheld is ListResultBody.runners_withheld: runners is empty
 	// because the caller lacks runner_view. Always present, false included.
 	RunnersWithheld bool `json:"runners_withheld"`
+	// RunnersLimited is ListResultBody.runners_limited: runners holds only the
+	// ones the caller's runner_view names. Always present, false included.
+	RunnersLimited bool `json:"runners_limited"`
 	// ServerHostStats is the server's own machine, carried with the runners;
 	// null when the listing has none (see writeServerHostLine).
 	ServerHostStats *HostStatsJSON `json:"server_host_stats"`
@@ -1062,7 +1081,7 @@ func renderListJSON(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 // (nil: no group key on any row).
 func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writer, groups []string) {
 	// Non-nil zero-length slices so empty sections encode as [] not null.
-	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld(), ServerHostStats: ServerHostReading(lr).JSON(),
+	doc := listJSON{Runners: []runnerJSON{}, Tasks: []taskJSON{}, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld(), RunnersLimited: lr.RunnersLimited(), ServerHostStats: ServerHostReading(lr).JSON(),
 		ServerMaintenance: maintenanceJSON(lr.ServerMaintenance(), true), ServerBuild: serverBuildOf(lr)}
 	if w.err != nil {
 		doc.CapsRequestsErr = w.err.Error()

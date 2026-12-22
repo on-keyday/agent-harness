@@ -72,9 +72,9 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 	case len(file) > protocol.TranscriptFileMax:
 		out.Status = protocol.TranscriptStatus_NoSuchFile
 	default:
-		out = h.transcriptQuery(conn, target, taskID, op, session, file, params, who.RunnerView().Sees())
+		out = h.transcriptQuery(conn, target, taskID, op, session, file, params, who.RunnerView())
 	}
-	withholdAsked(who.RunnerView(), &out.AnsweredBy)
+	h.withholdAsked(who.RunnerView(), &out.AnsweredBy)
 	switch req.Header.Kind {
 	case protocol.TaskControlKind_TranscriptList:
 		resp.SetTranscriptList(out)
@@ -92,9 +92,9 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 // bridges the two streams, like handleGitQuery. Statuses here cover only what
 // the server decides alone; the runner's answer arrives on the stream.
 //
-// sees: the caller holds runner_view, so a merged row may carry its runner's
-// identity (withholdAsked does the same for the response).
-func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, sees bool) protocol.TranscriptResponse {
+// rv decides, per row, whether a merged row may carry its runner's identity
+// (withholdAsked does the same for the response).
+func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, rv gate.RunnerView) protocol.TranscriptResponse {
 	fail := func(s protocol.TranscriptStatus) protocol.TranscriptResponse {
 		return protocol.TranscriptResponse{Status: s}
 	}
@@ -145,7 +145,7 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	}
 	okResp := protocol.TranscriptResponse{Status: protocol.TranscriptStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer, asked...)}
 	if len(asked) > 1 {
-		go transcriptFanout(clientStream, asked, op, request, sees, idHex)
+		go transcriptFanout(clientStream, asked, op, request, rv, idHex)
 		return okResp
 	}
 	runner := asked[0]

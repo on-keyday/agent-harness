@@ -24,13 +24,16 @@ type OverviewInput struct {
 	// RunnersWithheld is the list's runners_withheld: Runners is empty because
 	// the caller lacks runner_view.
 	RunnersWithheld bool
-	Tasks           []protocol.TaskInfo
-	Conns           []protocol.ConnInfo
-	ConnsErr        error
-	Forwards        []protocol.PortForwardInfo
-	ForwardsErr     error
-	Topics          []BoardTopicRow
-	TopicsErr       error
+	// RunnersLimited is the list's runners_limited: Runners holds only the
+	// ones the caller's runner_view names.
+	RunnersLimited bool
+	Tasks          []protocol.TaskInfo
+	Conns          []protocol.ConnInfo
+	ConnsErr       error
+	Forwards       []protocol.PortForwardInfo
+	ForwardsErr    error
+	Topics         []BoardTopicRow
+	TopicsErr      error
 	// Newest is each topic's newest message, for the topics whose head was
 	// fetched (OverviewHeadTopics); a topic absent here has no head.
 	Newest map[string]*BoardMessage
@@ -114,6 +117,9 @@ type Overview struct {
 	HostsErr        string         `json:"hosts_err,omitempty"`
 	// HostsWithheld: hosts is empty because the caller lacks runner_view.
 	HostsWithheld bool `json:"hosts_withheld"`
+	// HostsLimited: hosts and the counts cover only the runners the caller's
+	// runner_view names.
+	HostsLimited bool `json:"hosts_limited"`
 
 	Forwards     []OverviewForward `json:"forwards"`
 	ForwardCount int               `json:"forward_count"`
@@ -264,6 +270,7 @@ func BuildOverview(in OverviewInput, now time.Time) Overview {
 
 	o.SlotCount = len(in.Runners)
 	o.HostsWithheld = in.RunnersWithheld
+	o.HostsLimited = in.RunnersLimited
 	byHost := map[string][]protocol.RunnerInfo{}
 	for _, r := range in.Runners {
 		h := string(r.Hostname)

@@ -236,7 +236,8 @@ TASK_ID=$(harness-cli session new --background --repo /path/to/repo --agent clau
   `wait=all_busy` (runners that could take it are full), `wait=no_candidate`
   (none could) or `wait=lacks_root:<runner>` (the runner you pinned is
   connected, and none of its roots is the repo). The reason is about runners,
-  so a caller without `runner_view` sees no `wait=` at all.
+  so a caller without `runner_view`, or whose `runner_view` does not name every
+  runner it rests on, sees no `wait=` at all.
 - **A directory its agent has never trusted stops the run at the trust
   dialog**, with the prompt unprocessed. The harness does not answer it: the
   operator attaches and answers once, and the agent remembers the directory.
@@ -462,6 +463,11 @@ can take it. Nothing you can pass resolves the second: ask the operator, or a
 task that holds `runner_view`, to pin one or to grant you the bit (`caps
 request --caps runner_view`). Without the bit `ls` also shows no runners
 (`RUNNERS (not shown: needs runner_view)`), whatever your visibility rank.
+A `runner_view` whose condition names runners (`whoami`:
+`conditions=runner_view:runners:…`) shows those only, and `ls` says `(only the
+runners your runner_view names are shown)`. A spawn that a runner outside them
+could also take answers `runner_choice_hidden` too: `--runner` with one you see
+that serves the repo settles it, if that is where the task should run.
 
 ### Pruning tasks you spawned
 
@@ -666,6 +672,12 @@ and the scope forms (`--json` for the machine-readable form).
   whoever granted you, do not retry. A restarting operation answers `in use`
   while tasks run on that machine and gives the number of those you cannot see;
   `--force` ends them all, so use it only when told those tasks may end.
+- **Showing a worker only some runners.** `--caps runner_view --scope-for
+  runner_view=none --grant-condition runner_view=runners:gate-1,gate-2` (no
+  operation after the runner) shows it those runners and no other. It bounds
+  what the worker is shown, not where it may spawn. If your own `runner_view`
+  is bounded, what you hand down must lie inside it, and a worker you name no
+  condition for gets yours.
 - **Running an action — `exec --action`.** An `exec_run` conditioned
   `actions:` runs only the server-defined actions it names:
   `harness-cli exec --action deploy --value env=prod <task-id>` (flags before
@@ -780,8 +792,9 @@ Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_
 `record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view`, `reparent` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
 `runner_view` shows the runners — `ls`'s RUNNERS, their `watch` events and
-`conns` rows, an ambiguous spawn's candidates — and has no scope; a global
-visibility rank shows no runner without it.
+`conns` rows, an ambiguous spawn's candidates — and has no scope, though a
+`runners:` condition can name the ones it shows; a global visibility rank shows
+no runner without it.
 `schedule_edit` creates, edits and deletes a server-kept cron schedule and
 unbinds a task from one. `schedule_run` independently authorizes explicit
 firing with `schedule run` (next section). `issue_view` only reads server-kept

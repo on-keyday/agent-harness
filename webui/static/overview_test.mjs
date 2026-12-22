@@ -38,6 +38,9 @@ test("an empty overview still has five sections, each with its zero", () => {
 });
 
 test("hosts withheld for want of runner_view say so instead of a zero", () => {
+  const only = page.overviewSectionsModel({ ...empty, host_count: 1, hosts_limited: true });
+  assert.ok(only.find((x) => x.section === "hosts").header.endsWith("runner_view が名指しする runner だけ"));
+  assert.ok(!page.overviewSectionsModel({ ...empty, host_count: 1 }).find((x) => x.section === "hosts").header.includes("runner_view"));
   const s = page.overviewSectionsModel({ ...empty, hosts_withheld: true, operator_clients: 2 });
   const hosts = s.find((x) => x.section === "hosts");
   assert.match(hosts.header, /runner_view/);

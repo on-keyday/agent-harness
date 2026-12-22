@@ -54,6 +54,8 @@ type WALCondition struct {
 	Hosts   []string       `json:"hosts,omitempty"`
 	// Runners is a runner_op_set (kind 5).
 	Runners []WALRunnerOps `json:"runners,omitempty"`
+	// RunnerSet is a runner_set (kind 6): runner keys as 64 hex.
+	RunnerSet []string `json:"runner_set,omitempty"`
 }
 
 // WALRunnerOps is one runner_op_set pair: a runner's key as 64 hex, or "*",

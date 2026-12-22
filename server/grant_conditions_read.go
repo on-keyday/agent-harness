@@ -73,7 +73,7 @@ func withGrantConditions(conn ConnHandle, streamID uint64, refuse func(error), t
 // a written scope is checked whole by ConditionsFromWire, so a marker left
 // without a body is refused even when no stream was named. namer turns the
 // runner labels and key prefixes a body holds into keys (runnerNamer).
-func conditionsOnto(s *authority.Scope, body protocol.GrantConditions, written bool, namer func(string) ([]byte, error)) error {
+func conditionsOnto(s *authority.Scope, body protocol.GrantConditions, written bool, namer authority.RunnerNamer) error {
 	if !written {
 		if len(body.Conditions) != 0 {
 			return &BadGrantConditionsError{Err: fmt.Errorf("the request carries grant conditions but does not write a scope (add --scope / --scope-for)")}

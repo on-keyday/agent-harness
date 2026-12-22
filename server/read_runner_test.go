@@ -598,7 +598,9 @@ func sessionsAnswer(t *testing.T, ids ...string) []byte {
 // Several candidates: the rows of all are merged in asked order, each with
 // its runner; a runner that has nothing adds nothing.
 func TestTranscriptFanoutMergesAndLabels(t *testing.T) {
-	asked := []RunnerEntry{{Identity: testRunnerID("a")}, {Identity: testRunnerID("b")}, {Identity: testRunnerID("c")}}
+	asked := []RunnerEntry{{Identity: testRunnerID("a"), Key: keyOut}, {Identity: testRunnerID("b")}, {Identity: testRunnerID("c"), Key: keyIn}}
+	h := newTestHandler(t)
+	limited := pOf(h, limitedCaller(t, h, "ws:127.0.0.1:9520-1", 0, shownScope(t, 0, keyIn))).RunnerView()
 	answers := []transcriptAnswer{}
 	for _, b := range [][]byte{sessionsAnswer(t, "s1"), sessionsAnswer(t), sessionsAnswer(t, "s2", "s3")} {
 		var r protocol.TranscriptResult
@@ -607,23 +609,23 @@ func TestTranscriptFanoutMergesAndLabels(t *testing.T) {
 		}
 		answers = append(answers, transcriptAnswer{res: r})
 	}
-	for _, sees := range []bool{true, false} {
-		got := mergeTranscriptSessions(answers, asked, sees)
+	for sees, rv := range map[string]gate.RunnerView{"every runner": operatorRunnerView(h), "none": {}, "c alone": limited} {
+		got := mergeTranscriptSessions(answers, asked, rv)
 		rows := got.Sessions().Sessions
 		if got.Status != protocol.TranscriptStatus_Ok || len(rows) != 3 {
-			t.Fatalf("sees=%t: status %v rows %d, want ok and 3", sees, got.Status, len(rows))
+			t.Fatalf("sees %s: status %v rows %d, want ok and 3", sees, got.Status, len(rows))
 		}
 		wantIdx := []uint8{0, 2, 2}
 		for i, r := range rows {
 			if !r.RunnerPresent() || *r.RunnerIndex() != wantIdx[i] {
-				t.Fatalf("sees=%t row %d: runner index %v, want %d", sees, i, r.RunnerIndex(), wantIdx[i])
+				t.Fatalf("sees %s row %d: runner index %v, want %d", sees, i, r.RunnerIndex(), wantIdx[i])
 			}
 			want := protocol.RunnerID{}
-			if sees {
+			if sees == "every runner" || (sees == "c alone" && wantIdx[i] == 2) {
 				want = asked[wantIdx[i]].Identity
 			}
 			if *r.Runner() != want {
-				t.Fatalf("sees=%t row %d: runner %s, want %s", sees, i, r.Runner().Hex(), want.Hex())
+				t.Fatalf("sees %s row %d: runner %s, want %s", sees, i, r.Runner().Hex(), want.Hex())
 			}
 		}
 		if _, err := got.Append(nil); err != nil {
@@ -634,7 +636,7 @@ func TestTranscriptFanoutMergesAndLabels(t *testing.T) {
 	bad := protocol.TranscriptResult{Status: protocol.TranscriptStatus_StoreError, Op: protocol.TranscriptOp_Sessions}
 	bad.SetMessage([]byte("no store"))
 	bad.SetSessions(protocol.TranscriptSessionsBody{})
-	got := mergeTranscriptSessions([]transcriptAnswer{{res: bad}, {err: io.EOF}}, asked[:2], true)
+	got := mergeTranscriptSessions([]transcriptAnswer{{res: bad}, {err: io.EOF}}, asked[:2], operatorRunnerView(h))
 	if got.Status != protocol.TranscriptStatus_StoreError || !strings.Contains(string(got.Message), "runner #1") || !strings.Contains(string(got.Message), "runner #2") {
 		t.Fatalf("status %v message %q, want store_error naming both runners", got.Status, got.Message)
 	}
@@ -664,7 +666,7 @@ func TestTranscriptFanoutGetTakesTheFirstOk(t *testing.T) {
 		rr.SetTranscript(protocol.RunnerTranscriptRequest{StreamId: sid, Op: protocol.TranscriptOp_Get})
 		return &rr
 	}
-	transcriptFanout(client, asked, protocol.TranscriptOp_Get, req, true, "t")
+	transcriptFanout(client, asked, protocol.TranscriptOp_Get, req, gate.RunnerView{}, "t")
 	rd := bytes.NewReader(client.Written())
 	var res protocol.TranscriptResult
 	if err := res.Read(rd); err != nil || res.Status != protocol.TranscriptStatus_Ok {

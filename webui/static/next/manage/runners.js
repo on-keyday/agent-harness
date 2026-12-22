@@ -21,7 +21,7 @@ import {
   runnerRowModel, runnerTasks, runnerKeyRowModel, runnerDialRowModel, forceStep, enrollFormErrors, dialFormErrors, relayChoices, } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { report, errorText } from "./state.js";
-import { runnersInOrder, runnersEmptyText } from "./runners_model.js";
+import { runnersInOrder, runnersEmptyText, runnersLimitedText } from "./runners_model.js";
 import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
 import { maintChoices } from "./maint_model.js";
@@ -338,6 +338,7 @@ function DialOnceForm({ runners, onClose, onDone }) {
 export function RunnersView() {
   const runners = runnersInOrder(useStore(snapRunners));
   const empty = useStore((s) => runnersEmptyText(s.snap));
+  const limited = useStore((s) => runnersLimitedText(s.snap));
   const tasks = useStore(snapTasks);
   const serverHost = useStore((s) => (s.snap && s.snap.serverHost) || null);
   const serverMaint = useStore((s) => (s.snap && s.snap.serverMaint) || null);
@@ -358,6 +359,7 @@ export function RunnersView() {
       <span class="manage-label">接続中 (${runners.length})</span>
       <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
     </div>
+    ${limited ? html`<p class="manage-note">${limited}</p>` : null}
     ${builds.length ? html`<div class="manage-builds" title="the builds the machines run, each against the server: older or newer by its commit count, or differing with no known order">
       ${builds.map((g) => html`<div key=${g.rev}><${Badge} tone=${g.tone}>${g.rev}<//>${g.note ? html` <strong>${g.note}</strong>` : null} <span class="manage-note">${g.members}</span></div>`)}
     </div>` : null}

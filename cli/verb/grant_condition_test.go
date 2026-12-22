@@ -232,3 +232,48 @@ func TestParseGrantConditionRunners(t *testing.T) {
 		}
 	}
 }
+
+// runner_view=runners:RUNNER,… : the item is the runner, with no operation
+// (runner-view condition spec V9), where runner_maint's holds one.
+func TestParseGrantConditionShownRunners(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	for in, want := range map[string]string{
+		"runner_view=runners:gate-1,gate-2":               "runners:gate-1,gate-2",
+		"runner_view=runners:gate:1":                      "runners:gate:1", // a label holding ':'
+		"runner_view: runners: gate-1 , gate-1":           "runners:gate-1",
+		"runner_view=runners:" + strings.ToUpper(key):     "runners:" + key,
+		"runner_view=runners:" + key[:16] + ",ab12cd34ef": "runners:ab12cd34ef," + key[:16], // sorted
+	} {
+		g, err := ParseGrantCondition(in)
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if g.Kind != protocol.ConditionKind_RunnerSet || g.Caps != protocol.Capability_RunnerView {
+			t.Errorf("%q: %+v", in, g)
+		}
+		if got := specOf(t, g); got != want {
+			t.Errorf("%q = %q, want %q", in, got, want)
+		}
+		if back, err := ParseGrantCondition("runner_view=" + want); err != nil || specOf(t, back) != want {
+			t.Errorf("%q parsed back to %+v, %v", want, back, err)
+		}
+	}
+	for _, bad := range []string{
+		"runner_view=runners:",
+		"runner_view=runners:*",
+		"runner_view=runners:gate-1,,gate-2",
+		"runner_view=runners:a,b,c,d,e,f,g,h,i", // nine
+		"runner_view=to:a:80",
+		"runner_view,runner_maint=runners:gate-1:update", // the two read it differently
+		"runner_view,host_log=runners:gate-1",
+		"host_log=runners:gate-1:update",
+	} {
+		if g, err := ParseGrantCondition(bad); err == nil {
+			t.Errorf("%q accepted as %s", bad, specOf(t, g))
+		}
+	}
+	if _, err := ParseGrantCondition("runner_view=runners:a,b,c,d,e,f,g,h"); err != nil {
+		t.Errorf("eight runners: %v", err)
+	}
+}

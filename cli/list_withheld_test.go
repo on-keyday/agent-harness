@@ -49,3 +49,45 @@ func TestListSaysRunnersWereWithheld(t *testing.T) {
 		}
 	}
 }
+
+// A list limited to the runners the grant names (runners_limited, runner-view
+// condition spec V5) says so in every rendering, with rows and without, and
+// one that is not does not.
+func TestListSaysRunnersAreLimited(t *testing.T) {
+	for _, limited := range []bool{false, true} {
+		for _, rows := range [][]protocol.RunnerInfo{nil, {{Hostname: []byte("shown-host")}}} {
+			lr := &protocol.ListResultBody{}
+			lr.SetRunnersLimited(limited)
+			lr.SetRunners(rows)
+			note := "RUNNERS\n  (" + RunnersLimitedNote + ")\n"
+			for name, render := range map[string]func(*bytes.Buffer){
+				"ls":        func(w *bytes.Buffer) { renderList(lr, listWanted{}, w) },
+				"ls --tree": func(w *bytes.Buffer) { renderListTree(lr, listWanted{}, w) },
+			} {
+				var out bytes.Buffer
+				render(&out)
+				if got := strings.Contains(out.String(), note); got != limited {
+					t.Errorf("%s limited=%v, %d rows:\n%s", name, limited, len(rows), out.String())
+				}
+				if len(rows) == 0 && !strings.Contains(out.String(), "  (none)\n") {
+					t.Errorf("%s limited=%v: an empty list without (none):\n%s", name, limited, out.String())
+				}
+			}
+			var out bytes.Buffer
+			renderListJSON(lr, listWanted{}, &out)
+			var doc map[string]any
+			if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := doc["runners_limited"].(bool); !ok || got != limited || doc["runners_withheld"] != false {
+				t.Errorf("ls --json limited=%v: %v, withheld %v", limited, doc["runners_limited"], doc["runners_withheld"])
+			}
+			var ov bytes.Buffer
+			o := BuildOverview(OverviewInput{Runners: rows, RunnersLimited: limited}, time.Now())
+			WriteOverview(&ov, o, time.Now())
+			if got := strings.Contains(ov.String(), RunnersLimitedNote); got != limited || o.HostsLimited != limited {
+				t.Errorf("overview limited=%v:\n%s", limited, ov.String())
+			}
+		}
+	}
+}

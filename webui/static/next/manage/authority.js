@@ -17,7 +17,7 @@ import { isKey } from "../kit/keys.js";
 import { Button } from "../kit/button.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { useStore } from "../kernel/use_store.js";
-import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, toConditionModel, conditionFromTo, toItemsToAdd, runnerConditionModel, toggleRunnerItem } from "../kernel/classic.js";
+import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, toConditionModel, conditionFromTo, toItemsToAdd, runnerConditionModel, toggleRunnerItem, shownRunnersModel, toggleShownRunner } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
@@ -211,11 +211,24 @@ export function RunnerCondition({ cond, onChange }) {
   </div>`;
 }
 
+// ShownRunnersCondition: a runner_view override's condition, as a checklist of
+// runners. Nothing checked = no condition: every runner is shown.
+export function ShownRunnersCondition({ cond, onChange }) {
+  const m = shownRunnersModel(useStore(snapRunners), cond);
+  return html`<div class="manage-checklist">
+    <span class="manage-label" title=${conditionInputHint("shown").title}>条件: 見せる runner(任意、最大 8)</span>
+    <p class="manage-note">選んだ runner だけが見える。何も選ばなければ条件なし(どの runner も見える)。</p>
+    ${m.other ? html`<p class="manage-note">今の条件: <code>${m.other}</code>(選ぶと置き換わる)</p>` : null}
+    ${m.rows.map((r) => html`<${Check} key=${r.item} checked=${r.checked}
+      onChange=${() => onChange(toggleShownRunner(m.checked, r.item))}>${r.label}<//>`)}
+  </div>`;
+}
+
 // OverrideRows: --scope-for. Each row is a mask plus a scope; the chips another
 // row holds are disabled (the server refuses an overlap). A condition appears
 // only where one kind applies to every bit of the row (to: for forward bits
-// and runner_admin, runners for runner_maint, actions for exec_run / exec_host), and is dropped when it no
-// longer does.
+// and runner_admin, runners for runner_maint, shown for runner_view, actions for
+// exec_run / exec_host), and is dropped when it no longer does.
 export function OverrideRows({ rows, onChange, taskList }) {
   const defs = capDefs();
   const id = useId();
@@ -240,6 +253,7 @@ export function OverrideRows({ rows, onChange, taskList }) {
         </div>
         ${kind === "to" ? html`<${ToCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "runners" ? html`<${RunnerCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
+        ${kind === "shown" ? html`<${ShownRunnersCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "actions" ? html`<${ActionCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${r.base === "global" ? null : html`<details class="manage-fold">
           <summary>対象タスクを追加 (${r.ids.length})</summary>

@@ -287,7 +287,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_RunnerView:
 		return "see the runners: ls's RUNNERS (with each runner's machine load, memory and disk, and the server's), watch's runner rows, the runners' rows of conns and their trsf state, " +
 			"the candidates of an ambiguous open (without it: profile_required or runner_choice_hidden), a queued task's wait reason, " +
-			"and, with host_log, a runner's process log. No scope: every runner or none. " +
+			"and, with host_log, a runner's process log. No scope: every runner, only the ones a --grant-condition runner_view=runners:RUNNER,… names, or none. " +
 			"A global view of tasks shows no runner without it"
 	case protocol.Capability_WorkspaceView:
 		return "list and read the workspace copies kept on the server (workspace ls --server, show --server, pull): " +

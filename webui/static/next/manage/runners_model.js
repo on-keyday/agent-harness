@@ -25,6 +25,13 @@ export function runnersEmptyText(snap, none = "(none)") {
   return snap && snap.runnersWithheld ? `(${snap.runnersWithheldNote || "runner_view"})` : none;
 }
 
+// runnersLimitedText: the line a runner list carries when the caller's
+// runner_view shows named runners only (runners_limited; runner-view condition
+// spec V5), in the wasm's words (cli.RunnersLimitedNote); "" otherwise.
+export function runnersLimitedText(snap) {
+  return snap && snap.runnersLimited ? `(${snap.runnersLimitedNote || "runner_view"})` : "";
+}
+
 // repoOptions: the Repo select. One option per distinct root path, marked with
 // the first runner's status; only an Idle one is pickable. With no roots at
 // all, one option per runner by hostname. (selects.js renderRunnerSelect)

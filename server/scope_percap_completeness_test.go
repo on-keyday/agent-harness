@@ -120,7 +120,7 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	},
 	protocol.Capability_RunnerView: {
 		kind:   capNoTargetResolution,
-		reason: "it shows runners, which no task scope contains: held, every runner; not held, none (runner-view spec D1)",
+		reason: "it shows runners, which no task scope contains: held, every runner or the ones its runner_set condition names; not held, none (runner-view spec D1, runner-view condition spec V1)",
 	},
 	protocol.Capability_WorkspaceView: {
 		kind:   capNoTargetResolution,

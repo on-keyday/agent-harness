@@ -703,7 +703,7 @@ func (h *TaskHandler) issueUnarchive(who caller, id protocol.IssueID) protocol.I
 // the decide does not carry is the least authority: no capabilities, the
 // default scope. The started task is bounded by the decider either way
 // (grantFor), and never carries the filer's grant (D15).
-func issueDecideGrantRequest(req *protocol.IssueDecideRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
+func issueDecideGrantRequest(req *protocol.IssueDecideRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
 	r, err := specGrantRequest(req, conds, namer)
 	if err != nil {
 		return grantRequest{}, err

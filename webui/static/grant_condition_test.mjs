@@ -84,6 +84,8 @@ test("conditionKindForCaps", () => {
   eq(page.conditionKindForCaps(["runner_admin", "exec_run"]), "");
   eq(page.conditionKindForCaps(["runner_maint"]), "runners");
   eq(page.conditionKindForCaps(["runner_maint", "runner_admin"]), "");
+  eq(page.conditionKindForCaps(["runner_view"]), "shown");
+  eq(page.conditionKindForCaps(["runner_view", "runner_maint"]), "");
   eq(page.conditionKindForCaps(["runner_enroll"]), "");
   assert.ok(page.conditionInputHint("runners").label);
   eq(page.conditionKindForCaps(["forward_link"]), "");

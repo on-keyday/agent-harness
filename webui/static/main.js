@@ -2607,7 +2607,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // After renderTaskList, so a task line's jump finds the row it opens.
     renderRunnerRows(runnerList, sortedRunners, {
       tasks: snap.tasks, statusColor: taskStatusColor, repoTail, onTask: revealTaskInList, onKick: kickRunner, onLog: openRunnerLog,
-      emptyText: runnersWithheld,
+      emptyText: runnersWithheld, noteText: snap.runnersLimited ? `(${snap.runnersLimitedNote})` : "",
     });
     drawTaskTree();
     renderFileTaskSelect(snap.tasks);
@@ -6170,7 +6170,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       box.appendChild(baseRow);
 
       // The grant condition, only where one kind applies to every bit of the
-      // row (forward bits and runner_admin: to; runner_maint: runners; exec_run / exec_host: actions), so a
+      // row (forward bits and runner_admin: to; runner_maint: runners; runner_view: shown; exec_run / exec_host: actions), so a
       // condition the server would refuse as inapplicable cannot be built
       // (item 34a). A host and port list has no existing control to build it
       // from, so its items are typed; so is a runner and operation list here. A row whose bits no longer take one

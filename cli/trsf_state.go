@@ -13,7 +13,7 @@ import (
 // Errors a trsf_state refusal turns into, so a caller can tell a stale runner
 // id from a confined view from a runner that simply did not answer.
 var (
-	ErrTrsfRunnerOffline = errors.New("trsf: no such runner is registered")
+	ErrTrsfRunnerOffline = errors.New("trsf: no such runner is registered, or your runner_view does not show it")
 	ErrTrsfNotPermitted  = errors.New("trsf: reading a runner's transport state needs the global view and runner_view (without them a caller sees no runner connections); a client's needs the global view")
 	ErrTrsfUnavailable   = errors.New("trsf: the runner did not answer")
 )

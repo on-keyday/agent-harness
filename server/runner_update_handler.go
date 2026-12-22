@@ -275,12 +275,15 @@ func (h *TaskHandler) runnerMaint(conn ConnHandle, p gate.Principal, prefix, nam
 	// One updater per machine (spec D12): every runner advertising an entry
 	// for the key counts, whatever the name, and whether or not the caller
 	// reaches it: a roots file names the updater, not the caller. A caller
-	// that may not be told about it gets no name for it.
+	// that may not be told about it gets no name for it: told covers all of
+	// them and what the roots files name, the caller's runner view and its
+	// runner_maint reach the ones they each cover.
 	choice := maintUpdatersOf(e.Key, every, keys)
-	told := p.RunnerView().Sees() || reach.Everything()
+	rv := p.RunnerView()
+	told := rv.All() || reach.Everything()
 	users := make([]protocol.RunnerKeyUser, 0, len(choice.updaters))
 	for _, u := range choice.updaters {
-		if told || reach.Covers(u.Key, u.boundTaskIDs()) {
+		if told || rv.Shows(u.Key) || reach.Covers(u.Key, u.boundTaskIDs()) {
 			users = append(users, keyUser(u))
 		}
 	}

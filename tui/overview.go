@@ -103,12 +103,12 @@ func (m *OverviewModel) Apply(o cli.Overview, pending, capsUnread bool) {
 	m.rows = overviewRows(o, pending, capsUnread)
 	m.cursor = 0
 	for i, r := range m.rows {
-		if r.kind == prev.kind && r.key == prev.key && r.kind != "err" {
+		if r.kind == prev.kind && r.key == prev.key && r.opens() {
 			m.cursor = i
 			break
 		}
 	}
-	if m.rows[m.cursor].kind == "err" {
+	if !m.rows[m.cursor].opens() {
 		m.move(1)
 	}
 }
@@ -122,10 +122,14 @@ func (m *OverviewModel) Selected() (kind, key string) {
 	return r.kind, r.key
 }
 
-// move steps the cursor by d, skipping error lines, which open nothing.
+// opens reports whether the cursor may rest on the row: an error or a note
+// line opens nothing.
+func (r overviewRow) opens() bool { return r.kind != "err" && r.kind != "note" }
+
+// move steps the cursor by d, skipping the lines that open nothing.
 func (m *OverviewModel) move(d int) {
 	for i := m.cursor + d; i >= 0 && i < len(m.rows); i += d {
-		if m.rows[i].kind != "err" {
+		if m.rows[i].opens() {
 			m.cursor = i
 			return
 		}
@@ -194,6 +198,9 @@ func overviewRows(o cli.Overview, pending, capsUnread bool) []overviewRow {
 	} else {
 		head("hosts", fmt.Sprintf("hosts: %d (%d slots, %s operator clients)", o.HostCount, o.SlotCount, clients))
 	}
+	if o.HostsLimited {
+		add(overviewRow{kind: "note", text: "  (" + cli.RunnersLimitedNote + ")"})
+	}
 	errRow(o.HostsErr)
 	for _, h := range o.Hosts {
 		add(overviewRow{kind: "host", key: h.Hostname,
@@ -247,6 +254,8 @@ func (m OverviewModel) View() string {
 			line = HeaderStyle.Render(line)
 		case r.kind == "err":
 			line = ErrorStyle.Render(line)
+		case r.kind == "note":
+			line = MutedStyle.Render(line)
 		}
 		b.WriteString("\n")
 		b.WriteString(line)
@@ -271,7 +280,7 @@ func (a *App) rebuildOverview() {
 	}
 	f := a.overviewIn
 	a.overview.Apply(cli.BuildOverview(cli.OverviewInput{
-		Runners: a.runnersSnapshot, RunnersWithheld: a.runnersWithheld, Tasks: tasks,
+		Runners: a.runnersSnapshot, RunnersWithheld: a.runnersWithheld, RunnersLimited: a.runnersLimited, Tasks: tasks,
 		Conns: f.Conns, ConnsErr: f.ConnsErr,
 		Forwards: f.Forwards, ForwardsErr: f.ForwardsErr,
 		Topics: f.Topics, TopicsErr: f.TopicsErr, Newest: f.Newest,

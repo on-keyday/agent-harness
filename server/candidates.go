@@ -39,12 +39,14 @@ func candidatesBody(combos []interactiveCombo, repo string) *protocol.RunnerCand
 	return &body
 }
 
-// hiddenChoice answers an ambiguous open for a caller without runner_view
-// (runner-view spec §5.3, D4, D5): profile_required with the profile names
-// when the request named none and the combos offer several, else
-// runner_choice_hidden. Neither message names a runner, a host, a root or a
-// connection; the profile names are the agent kinds the fleet runs.
-func hiddenChoice(combos []interactiveCombo, profileNamed bool) (protocol.OpenInteractiveStatus, string) {
+// hiddenChoice answers an ambiguous open for a caller whose runner view does
+// not show every candidate (runner-view spec §5.3, D4, D5; runner-view
+// condition spec V7): profile_required with the profile names when the request
+// named none and the combos offer several, else runner_choice_hidden. Neither message names a runner, a host, a root or a
+// connection; the profile names are the agent kinds the fleet runs. limited is
+// a caller that holds the bit for some runners: it is told that candidates
+// are left out, never offered the rest as if they were all.
+func hiddenChoice(combos []interactiveCombo, profileNamed, limited bool) (protocol.OpenInteractiveStatus, string) {
 	if !profileNamed {
 		seen := map[string]bool{}
 		var names []string
@@ -59,6 +61,11 @@ func hiddenChoice(combos []interactiveCombo, profileNamed bool) (protocol.OpenIn
 			return protocol.OpenInteractiveStatus_ProfileRequired,
 				"several agent profiles can take this task (" + strings.Join(names, ", ") + "); name one with --agent"
 		}
+	}
+	if limited {
+		return protocol.OpenInteractiveStatus_RunnerChoiceHidden,
+			"more than one runner can take this task and at least one of them is outside the runners your runner_view shows; " +
+				"choose one you see with --runner or --host, or ask the operator to choose"
 	}
 	return protocol.OpenInteractiveStatus_RunnerChoiceHidden,
 		"more than one runner can take this task and you may not see runners (runner_view); " +

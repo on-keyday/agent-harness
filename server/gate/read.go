@@ -33,23 +33,53 @@ func (p Principal) Visibility() VisibleSet {
 	return VisibleSet{all: all, ids: ids}
 }
 
-// RunnerView is whether the caller may be told about runners, as a closed
-// value: every answer that lists or describes a runner (the runner rows of a
-// listing and of conns, the runners stream, a runner's trsf state and process
-// log, an ambiguous open's candidates, a wait reason) reads it, so they cannot
-// disagree (runner-view spec D1, D2). It is independent of the visibility of
-// tasks: a global view of tasks shows no runner without it. The zero
-// RunnerView sees nothing.
-type RunnerView struct{ sees bool }
-
-// RunnerView is the caller's RunnerView: the operator and a holder of
-// runner_view see every runner.
-func (p Principal) RunnerView() RunnerView {
-	return RunnerView{sees: p.Has(authority.RunnerViewCap)}
+// RunnerView is which runners the caller may be told about, as a closed
+// value: every runner, the ones its runner_view condition names, or none.
+// Every answer that lists or describes a runner (the runner rows of a listing
+// and of conns, the runners stream, a runner's trsf state and process log, an
+// ambiguous open's candidates, a wait reason) asks it about each runner it
+// would name, so they cannot disagree (runner-view spec D2, runner-view
+// condition spec V2). It is independent of the visibility of tasks: a global
+// view of tasks shows no runner without it. The zero RunnerView shows nothing.
+type RunnerView struct {
+	held bool
+	cond *authority.Condition // nil: every runner
 }
 
-// Sees reports whether runners may be shown.
-func (r RunnerView) Sees() bool { return r.sees }
+// RunnerView is the caller's RunnerView: every runner for the operator and an
+// unconditioned holder of runner_view; the runners the condition names for a
+// conditioned one, none when the condition cannot be read (C7).
+func (p Principal) RunnerView() RunnerView {
+	if p.IsOperator() {
+		return RunnerView{held: true}
+	}
+	// One reading of the record: the bit and its condition from two could
+	// show every runner while a grant is being narrowed.
+	r, ok := p.record()
+	if !ok || r.Grant.Caps&authority.RunnerViewCap == 0 {
+		return RunnerView{}
+	}
+	return RunnerView{held: true, cond: r.Grant.Scope.CondFor(authority.RunnerViewCap)}
+}
+
+// All reports whether every runner is shown.
+func (r RunnerView) All() bool { return r.held && r.cond == nil }
+
+// None reports whether the caller does not hold the bit, so no runner is shown.
+func (r RunnerView) None() bool { return !r.held }
+
+// Limited reports whether the bit is held under a condition: some runners may
+// be shown, and the caller is to be told that others are not.
+func (r RunnerView) Limited() bool { return r.held && r.cond != nil }
+
+// Shows reports whether the runner registered with key may be named or
+// described. A runner without a key is shown only by All.
+func (r RunnerView) Shows(key []byte) bool {
+	if !r.held {
+		return false
+	}
+	return r.cond.AdmitsRunner(authority.RunnerKeyName(key))
+}
 
 // ParentRead names the caller's direct creator when that creator is outside
 // the caller's visible set: the one upward hop a listing shows as a projected

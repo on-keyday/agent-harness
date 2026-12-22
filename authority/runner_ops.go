@@ -118,17 +118,36 @@ func checkRunnerOps(pairs []RunnerOps) error {
 	return nil
 }
 
+// RunnerNamer turns a runner entry of a condition of kind, a label or a key
+// prefix, into the key it names. The kind decides which keys the writer of the
+// grant may name (runner_maint's reach or runner_view's).
+type RunnerNamer func(kind protocol.ConditionKind, text string) ([]byte, error)
+
 // ResolveRunners is c with every runner entry a full key or AnyRunner:
-// resolve is asked for each other text. Conditions of other kinds, and nil,
-// come back as they are.
-func (c *Condition) ResolveRunners(resolve func(text string) ([]byte, error)) (*Condition, error) {
+// resolve is asked for each other text. Conditions that name no runner, and
+// nil, come back as they are.
+func (c *Condition) ResolveRunners(resolve RunnerNamer) (*Condition, error) {
+	if c != nil && c.Kind == protocol.ConditionKind_RunnerSet {
+		names := make([]string, 0, len(c.RunnerSet))
+		for _, n := range c.RunnerSet {
+			if !isRunnerKeyName(n) {
+				key, err := resolve(c.Kind, n)
+				if err != nil {
+					return nil, err
+				}
+				n = RunnerKeyName(key)
+			}
+			names = append(names, n)
+		}
+		return NewRunnerSetCondition(names)
+	}
 	if c == nil || c.Kind != protocol.ConditionKind_RunnerOpSet {
 		return c, nil
 	}
 	pairs := make([]RunnerOps, 0, len(c.Runners))
 	for _, p := range c.Runners {
 		if p.Runner != AnyRunner && !isRunnerKeyName(p.Runner) {
-			key, err := resolve(p.Runner)
+			key, err := resolve(c.Kind, p.Runner)
 			if err != nil {
 				return nil, err
 			}
@@ -144,6 +163,11 @@ func (c *Condition) ResolveRunners(resolve func(text string) ([]byte, error)) (*
 func (c *Condition) RunnersResolved() bool {
 	for _, p := range c.Runners {
 		if p.Runner != AnyRunner && !isRunnerKeyName(p.Runner) {
+			return false
+		}
+	}
+	for _, n := range c.RunnerSet {
+		if !isRunnerKeyName(n) {
 			return false
 		}
 	}

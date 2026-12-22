@@ -1061,6 +1061,155 @@ finally:
             for key in public.values():
                 op("runner", "unenroll", "--force", key)
 
+    if selected("runner-view"):
+        # runner_view and its runners: condition (runner-view condition spec).
+        # Two auxiliary runners on keys of their own serve one repo; the actor's
+        # grant names "authz-view-in" alone, so every answer about
+        # "authz-view-out" is the refused half and the one about the other its
+        # control. "out" also has a root of its own, which no answer may show.
+        runner_bin = str(Path(c.cli[0]).with_name("agent-runner"))
+        view_repo, out_root = fixture / "view-repo", fixture / "view-out-root"
+        for d in (view_repo, out_root):
+            subprocess.run(["git", "init", "-q", str(d)], check=True)
+            subprocess.run(["git", "-C", str(d), "-c", "user.name=authz", "-c", "user.email=authz@example.invalid",
+                            "commit", "-q", "--allow-empty", "-m", "seed"], check=True)
+        names, public, daemons, spawned = ("in", "out"), {}, [], []
+        for n in names:
+            p = subprocess.run([runner_bin, "--runner-key-file", str(fixture / ("view-" + n)), "--print-pubkey"],
+                               capture_output=True, text=True, check=True)
+            public[n] = re.search(r"[0-9a-f]{64}", p.stdout).group(0)
+            c.ids["view-key-" + n] = public[n]
+            op("runner", "enroll", "--label", "authz-view-" + n, public[n])
+
+        def rows():
+            return {n: next((r for r in json.loads(op("ls", "--json"))["runners"] if r.get("key") == public[n]), None)
+                    for n in names}
+        try:
+            for n in names:
+                roots = str(view_repo) + ("," + str(out_root) if n == "out" else "")
+                daemons.append(subprocess.Popen(
+                    [runner_bin, "--runner-key-file", str(fixture / ("view-" + n)), "--server-cid", c.args.server_cid,
+                     "--roots", roots, "--no-worktree", "--max-tasks", "4", "--agent-bin", "bash",
+                     "--hostname", "authz-view-host-" + n],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            end = time.monotonic() + 20
+            while not all(rows().values()):
+                assert time.monotonic() < end, "the auxiliary runners did not register"
+                time.sleep(.1)
+            rid = {n: r["id"] for n, r in rows().items()}
+            for n in names:
+                c.ids["view-runner-" + n] = rid[n]
+            secrets = ("authz-view-host-out", "authz-view-out", rid["out"], public["out"][:16], str(out_root))
+
+            def clean(r):
+                text = r["out"] + r["err"]
+                assert not [s for s in secrets if s in text], ("the answer describes the runner outside the grant", r)
+                return r
+
+            def only(cond, caps="runner_view", scope="none", *extra):
+                grant(caps, scope, "--scope-for", "runner_view=none",
+                      "--grant-condition", "runner_view=runners:" + cond, *extra)
+
+            def listing(name):
+                doc = json.loads(check(name, ["ls", "--json"], True)["out"])
+                return ({r["key"] for r in doc["runners"] if r.get("key") in public.values()},
+                        doc["runners_limited"], doc["runners_withheld"], len(doc["runners"]))
+
+            # The listing: all, the named one (said to be limited), none.
+            grant("runner_view", "none")
+            got = listing("runner-view/unconditioned-allowed")
+            assert got[:3] == (set(public.values()), False, False), got
+            grant("none", "global")
+            assert listing("runner-view/missing-bit-lists-none") == (set(), False, True, 0)
+            only("authz-view-in")
+            assert listing("runner-view/named-allowed") == ({public["in"]}, True, False, 1)
+            clean(check("runner-view/ls-text", ["ls"], True, "only the runners your runner_view names are shown"))
+            clean(check("runner-view/ls-json", ["ls", "--json"], True))
+            only(public["in"][:12])
+            assert listing("runner-view/key-prefix-allowed") == ({public["in"]}, True, False, 1)
+
+            # Connections: a global view of tasks beside the condition.
+            only("authz-view-in", scope="global/none")
+            conns = clean(check("runner-view/conns", ["conns", "--json"], True))["out"].splitlines()
+            conns = [json.loads(line) for line in conns if line.strip()]
+            assert sum(r.get("role") == "runner" for r in conns) == 1, conns
+
+            # The process log: the other runner answers as one that is not there.
+            only("authz-view-in", caps="runner_view,host_log")
+            check("runner-view/log-allowed", ["runner", "log", rid["in"]], True)
+            other = clean({**check("runner-view/log-other", ["runner", "log", rid["out"]]), "err": ""})
+            assert other["code"] != 0, other
+            missing = check("runner-view/log-unknown", ["runner", "log", "ff" * 16])
+
+            def said(r, i):
+                return (r["out"] + r["err"]).replace(i, "ID")
+            denied = check("runner-view/log-other-again", ["runner", "log", rid["out"]])
+            assert said(denied, rid["out"]) == said(missing, "ff" * 16), (denied, missing)
+
+            # An open both runners could take.
+            spawn = ["session", "new", "-d", "--repo", str(view_repo), "--agent", "bash", "--oneshot", "--prompt", "true"]
+            grant("spawn,runner_view", "subtree")
+            both = check("runner-view/ambiguous-unconditioned", spawn)
+            assert all("authz-view-host-" + n in both["err"] for n in names), both
+            only("authz-view-in", caps="spawn,runner_view", scope="subtree")
+            hidden = clean(check("runner-view/ambiguous-limited", spawn, contains="runner_choice_hidden"))
+            assert "authz-view-host-in" not in hidden["err"], ("one candidate was offered as if it were all", hidden)
+            only("authz-view-in,authz-view-out", caps="spawn,runner_view", scope="subtree")
+            both = check("runner-view/ambiguous-both-named", spawn)
+            assert all("authz-view-host-" + n in both["err"] for n in names), both
+            only("authz-view-in", caps="spawn,runner_view", scope="subtree")
+            made = check("runner-view/pin-allowed", spawn + ["--runner", rid["in"]], True, unchanged=False)
+            spawned.append(re.search(r"[0-9a-f]{32}", made["out"]).group(0))
+            # The condition is about what is shown, not where a task may run.
+            made = check("runner-view/pin-outside-still-opens-allowed", spawn + ["--host", "authz-view-host-out"], True,
+                         unchanged=False)
+            spawned.append(re.search(r"[0-9a-f]{32}", made["out"]).group(0))
+
+            # Handing it down: inside the granter's set, and inherited.
+            def child(cond, *extra):
+                return ["session", "new", "-d", "--repo", str(view_repo), "--runner", rid["in"], "--agent", "bash",
+                        "--caps", "runner_view", "--scope", "none", *extra,
+                        *(["--scope-for", "runner_view=none", "--grant-condition", "runner_view=runners:" + cond] if cond else [])]
+
+            def shown_to(task):
+                row = next(t for t in json.loads(op("ls", "--json"))["tasks"] if t["id"] == task)
+                return json.dumps(row["conditions_by_cap"])
+            delegating = ("--delegate-caps", "runner_view", "--delegate-scope", "global")
+            only("authz-view-in", "spawn,runner_view", "subtree", *delegating)
+            clean({**check("runner-view/child-label-outside", child("authz-view-out"), contains="no enrolled runner key you may name"), "err": ""})
+            check("runner-view/child-key-outside", child(public["out"]), contains="wider than yours")
+            made = check("runner-view/child-inherits-allowed", child(""), True, unchanged=False)
+            kid = re.search(r"[0-9a-f]{32}", made["out"]).group(0)
+            spawned.append(kid)
+            assert public["in"][:16] in shown_to(kid) and public["out"][:16] not in shown_to(kid), shown_to(kid)
+            only("authz-view-in,authz-view-out", "spawn,runner_view", "subtree", *delegating)
+            made = check("runner-view/child-both-allowed", child("authz-view-in,authz-view-out"), True, unchanged=False)
+            kid = re.search(r"[0-9a-f]{32}", made["out"]).group(0)
+            spawned.append(kid)
+            assert public["out"][:16] in shown_to(kid), shown_to(kid)
+            # Narrowing the granter with --cascade narrows the child.
+            only("authz-view-in", "spawn,runner_view", "subtree", *delegating, "--cascade")
+            assert public["in"][:16] in shown_to(kid) and public["out"][:16] not in shown_to(kid), shown_to(kid)
+            print("PASS runner-view/cascade-narrows-child", flush=True)
+            for bad, why in (("*", "does not take *"), ("authz-view-host-in", "no enrolled runner key you may name")):
+                refusal = ""
+                try:
+                    only(bad)
+                except AssertionError as e:
+                    refusal = str(e)
+                assert why in refusal, (bad, refusal or "accepted as a runner")
+            print("PASS runner-view/star-and-hostname-refused", flush=True)
+            grant("none", "none", "--delegate-caps", "none", "--delegate-scope", "subtree")
+        finally:
+            for t in spawned:
+                op("cancel", t)
+            for d in daemons:
+                d.terminate()
+            for d in daemons:
+                d.wait(timeout=10)
+            for key in public.values():
+                op("runner", "unenroll", "--force", key)
+
     if selected("runner-scope"):
         # A runner rented for one task (an ephemeral EC2 runner) is set up by a
         # script holding a credential, not the operator: it spawns its own task,

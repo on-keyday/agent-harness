@@ -18,7 +18,8 @@ import (
 // and its grant condition where one kind applies to every bit of the row
 // (exec_run alone: a checklist of actions by name; forward bits and
 // runner_admin: one typed row of HOST:PORT items, the list after "to:";
-// runner_maint: a checklist of operations per connected runner). The
+// runner_maint: a checklist of operations per connected runner; runner_view:
+// a checklist of the connected runners it shows). The
 // WebUI's override rows have the same controls.
 //
 // What the picker must keep: an override the operator did not touch goes
@@ -40,7 +41,7 @@ type pickerOverride struct {
 	selected    map[string]bool
 	actions     []string // exec_run / exec_host: the checked action ids, in order
 	to          string   // forward bits and runner_admin: the items after "to:" (HOST:PORT,…); "" = no condition
-	runnerOps   []string // runner_maint: the checked RUNNER:OP items, RUNNER a whole key or *
+	runnerOps   []string // runner_maint: the checked RUNNER:OP items, RUNNER a whole key or *; runner_view: the checked runners' whole keys
 	// unknown: marked conditioned with no body in hand. It reaches nothing
 	// (C7), so it is not editable here — an edit would drop the marker and
 	// widen it; x removes it, --grant-condition sets one.
@@ -50,7 +51,8 @@ type pickerOverride struct {
 // condKind is the condition kind that applies to every bit of caps: "actions"
 // for the exec place bits only (exec_run, exec_host), "to" (a host_port_set) for forward_local,
 // forward_remote and runner_admin in any combination, "runners" (a
-// runner_op_set) for runner_maint, "" otherwise.
+// runner_op_set) for runner_maint, "shown" (a runner_set) for runner_view,
+// "" otherwise.
 func condKind(caps protocol.Capability) string {
 	switch {
 	case caps != 0 && caps&^authority.ExecPlaceCaps == 0:
@@ -59,6 +61,8 @@ func condKind(caps protocol.Capability) string {
 		return "to"
 	case caps == protocol.Capability_RunnerMaint:
 		return "runners"
+	case caps == authority.RunnerViewCap:
+		return "shown"
 	}
 	return ""
 }
@@ -89,6 +93,9 @@ func newPickerOverride(o protocol.ScopeOverride, conds []protocol.GrantCondition
 			if p.unknown = len(w.Runners) == 0; !p.unknown {
 				p.runnerOps = strings.Split(strings.TrimPrefix(w.Spec(), "runners:"), ",")
 			}
+		} else if err == nil && w.Kind == protocol.ConditionKind_RunnerSet {
+			p.unknown = len(w.RunnerSet) == 0
+			p.runnerOps = append([]string(nil), w.RunnerSet...)
 		}
 	}
 	// A body this client cannot read is as good as none: it reaches nothing
@@ -145,7 +152,7 @@ func (p *pickerOverride) condition() (*protocol.GrantCondition, error) {
 			return nil, err
 		}
 		return &g, nil
-	case "runners":
+	case "runners", "shown":
 		if len(p.runnerOps) == 0 {
 			return nil, nil
 		}
@@ -168,7 +175,16 @@ func runnerOpParts(item string) (runner, op string) {
 
 // toggleRunnerOp checks or unchecks item. Every operation (*) of a runner and
 // a single one of the same runner replace each other: * covers the rest.
+// A runner_view item is a runner alone and just goes on or off.
 func (p *pickerOverride) toggleRunnerOp(item string) {
+	if condKind(p.caps) == "shown" {
+		if i := slices.Index(p.runnerOps, item); i >= 0 {
+			p.runnerOps = slices.Delete(p.runnerOps, i, i+1)
+		} else {
+			p.runnerOps = append(p.runnerOps, item)
+		}
+		return
+	}
 	runner, op := runnerOpParts(item)
 	var kept []string
 	was := false
@@ -188,7 +204,8 @@ func (p *pickerOverride) toggleRunnerOp(item string) {
 	p.runnerOps = kept
 }
 
-// SetRunners hands the picker the runners its runner_maint checklists show.
+// SetRunners hands the picker the runners its runner_maint and runner_view
+// checklists show.
 func (m *AuthorityPickerModel) SetRunners(rs []protocol.RunnerInfo) {
 	m.runners = rs
 	if m.open && m.mode != PickerModeParent {
@@ -223,11 +240,7 @@ func (m *AuthorityPickerModel) runnerOpRows(ov int, checked []string) []pickerRo
 			continue
 		}
 		key := authority.RunnerKeyName(r.Key[:])
-		name := string(r.KeyLabel)
-		if name == "" {
-			name = string(r.Hostname)
-		}
-		keyName[key] = name + " (" + key[:8] + ")"
+		keyName[key] = pickerRunnerName(r, key)
 		add(key, keyName[key], authority.AnyOp)
 		for _, op := range cli.RunnerMaintOps(r) {
 			add(key, keyName[key], op)
@@ -253,6 +266,40 @@ func (m *AuthorityPickerModel) runnerOpRows(ov int, checked []string) []pickerRo
 		add(runner, name, op)
 	}
 	return rows
+}
+
+// shownRunnerRows is a runner_view override's checklist: each connected runner
+// once per key, and the checked keys no connected runner accounts for.
+func (m *AuthorityPickerModel) shownRunnerRows(ov int, checked []string) []pickerRow {
+	var rows []pickerRow
+	listed := map[string]bool{}
+	add := func(key, name string) {
+		if !listed[key] {
+			listed[key] = true
+			rows = append(rows, pickerRow{kind: rowOvRunner, ov: ov, idHex: key, label: name})
+		}
+	}
+	for _, r := range m.runners {
+		if r.Key == ([32]byte{}) {
+			continue
+		}
+		key := authority.RunnerKeyName(r.Key[:])
+		add(key, pickerRunnerName(r, key))
+	}
+	for _, key := range checked {
+		add(key, "not connected ("+key[:8]+")")
+	}
+	return rows
+}
+
+// pickerRunnerName is a runner in a checklist: its enrollment label, or its
+// host name without one, and its key's first 8 hex.
+func pickerRunnerName(r protocol.RunnerInfo, key string) string {
+	name := string(r.KeyLabel)
+	if name == "" {
+		name = string(r.Hostname)
+	}
+	return name + " (" + key[:8] + ")"
 }
 
 // claimedElsewhere is every bit the other overrides hold, and in approve mode
@@ -394,6 +441,10 @@ func (m *AuthorityPickerModel) appendOverrides() {
 			m.rows = append(m.rows, pickerRow{kind: rowSection, ov: -1,
 				label: "  machines it may maintain: a named one is reached whatever the scope; none checked = no condition"})
 			m.rows = append(m.rows, m.runnerOpRows(i, o.runnerOps)...)
+		case "shown":
+			m.rows = append(m.rows, pickerRow{kind: rowSection, ov: -1,
+				label: "  runners it shows: only the checked ones; none checked = no condition, every runner"})
+			m.rows = append(m.rows, m.shownRunnerRows(i, o.runnerOps)...)
 		}
 	}
 	// A hint, not a toggle: adding grows the list, and space on every row in

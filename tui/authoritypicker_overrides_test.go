@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/cli"
@@ -426,5 +427,96 @@ func TestRunnerConditionChecklist(t *testing.T) {
 	toggle(key + ":update")
 	if got := spec(); got != "runners:"+key+":update,"+gone+":update" {
 		t.Fatalf("beside it: %q", got)
+	}
+}
+
+// A runner_view override offers the connected runners, once per key, and a
+// checked one that is gone; nothing checked is no condition (runner-view
+// condition spec §6).
+func TestShownRunnersChecklist(t *testing.T) {
+	key, gone := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
+	r := protocol.RunnerInfo{}
+	raw, _ := hex.DecodeString(key)
+	copy(r.Key[:], raw)
+	r.SetHostname([]byte("host-1"))
+
+	var m AuthorityPickerModel
+	m.SetRunners([]protocol.RunnerInfo{r, r, {}}) // two slots of one machine, one without a key
+	g, err := verb.ParseGrantCondition("runner_view=runners:" + gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov := protocol.ScopeOverride{Caps: protocol.Capability_RunnerView, Base: protocol.ScopeBase_None}
+	ov.SetConditioned(true)
+	open := func(g protocol.GrantCondition) {
+		m.OpenRegrant(protocol.TaskInfo{Id: protocol.TaskID{Id: [16]byte{1}}, Capabilities: protocol.Capability_All,
+			Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}, Overrides: []protocol.ScopeOverride{ov},
+			GrantConditions: []protocol.GrantCondition{g}}, nil)
+	}
+	open(g)
+	var items []string
+	for _, r := range m.rows {
+		if r.kind == rowOvRunner {
+			items = append(items, r.idHex)
+		}
+	}
+	if strings.Join(items, " ") != key+" "+gone {
+		t.Fatalf("rows %q", items)
+	}
+	spec := func() string {
+		conds := m.GrantConditions()
+		if len(conds) == 0 {
+			return ""
+		}
+		c, err := authority.ConditionFromWire(conds[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Spec()
+	}
+	toggle := func(item string) {
+		rowOf(t, &m, rowOvRunner, 0, func(r pickerRow) bool { return r.idHex == item })
+		m.Toggle()
+	}
+	if got := spec(); got != "runners:"+gone {
+		t.Fatalf("opened: %q", got)
+	}
+	toggle(key)
+	if got := spec(); got != "runners:"+key+","+gone {
+		t.Fatalf("beside it: %q", got)
+	}
+	toggle(gone)
+	if got := spec(); got != "runners:"+key {
+		t.Fatalf("one taken off: %q", got)
+	}
+	toggle(key)
+	if got := spec(); got != "" {
+		t.Fatalf("nothing checked: %q", got)
+	}
+
+	// One naming no runner shows none, and is not loaded as "no condition".
+	none, err := authority.NewRunnerSetCondition(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open(none.ToWire(protocol.Capability_RunnerView))
+	if !m.ovs[0].unknown {
+		t.Error("a condition that shows no runner loaded as an empty checklist")
+	}
+}
+
+// The strip and the overview mark a runner list the grant limits.
+func TestLimitedRunnerListIsMarked(t *testing.T) {
+	for _, limited := range []bool{false, true} {
+		if got := strings.Contains(tableStrip(focusTasks, focusTasks, nil, false, limited), "(limited)"); got != limited {
+			t.Errorf("strip, limited=%v: %v", limited, got)
+		}
+		found := false
+		for _, r := range overviewRows(cli.BuildOverview(cli.OverviewInput{RunnersLimited: limited}, time.Now()), false, false) {
+			found = found || strings.Contains(r.text, cli.RunnersLimitedNote)
+		}
+		if found != limited {
+			t.Errorf("overview, limited=%v: %v", limited, found)
+		}
 	}
 }

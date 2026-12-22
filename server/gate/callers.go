@@ -24,8 +24,8 @@ var ResolveCallers = []string{
 	// pubsub: the notifications JOIN, and the per-publish filters of the
 	// runners / conns / forwards / execs status topics.
 	"pubsub_authz.go:readsNotificationsAs",
-	// runners.status: told only to holders of runner_view, as `ls`'s RUNNERS.
-	"pubsub_authz.go:seesRunnersAs",
+	// runners.status: told to those whose runner view shows the runner, as `ls`'s RUNNERS.
+	"pubsub_authz.go:runnerViewAs",
 	"pubsub_authz.go:connEventVisibleTo",
 	"pubsub_authz.go:forwardEventVisibleTo",
 	"pubsub_authz.go:execEventVisibleTo",

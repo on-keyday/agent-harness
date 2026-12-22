@@ -382,7 +382,7 @@ type grantSpec interface {
 // open's: a half the spec does not carry is zero with its presence bit off.
 // conds attach to the scope the spec writes; a refused body is a
 // *BadGrantConditionsError.
-func specGrantRequest(spec grantSpec, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
+func specGrantRequest(spec grantSpec, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
 	var r grantRequest
 	if spec.RequestedCapsPresent() && spec.RequestedCaps() != nil {
 		r.Caps, r.CapsPresent = *spec.RequestedCaps(), true
@@ -416,7 +416,7 @@ func specGrantRequest(spec grantSpec, conds protocol.GrantConditions, namer func
 // present, with the halves the spec names replaced. An edit always recomputes
 // the grant with the editor as granter (S-D16), so the stored one is the
 // request, not the result.
-func grantRequestOver(stored authority.Grant, spec *protocol.ScheduleSpec, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
+func grantRequestOver(stored authority.Grant, spec *protocol.ScheduleSpec, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
 	r := grantRequest{
 		Caps: stored.Caps, Scope: stored.Scope, DelegateCaps: stored.DelegateCaps, DelegateScope: stored.DelegateScope,
 		SpawnDepth: stored.SpawnDepth, MaxDescendants: stored.MaxDescendants,

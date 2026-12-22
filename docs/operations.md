@@ -603,7 +603,7 @@ bin/harness-cli server maint [<name>] [--force]                # the server's ow
   `ambiguous_updater`: keep a machine's entries in one file. A `no_updater`
   answer lists the entries that name no enrolled key, which is how a mistyped
   target shows. The updater need not be in the caller's reach; it is named
-  only to a caller that holds `runner_view` or reaches every runner.
+  only to a caller whose `runner_view` shows it, or that reaches every runner.
 - **Only a restarting operation asks about tasks.** Every runner of the
   target's key restarts with it, so the tasks of all of them (and of runners
   relayed through them) count, whether or not the caller sees them: with any,
@@ -716,8 +716,8 @@ and WebUI (`📜 Server log` / runner row `📜 Log` buttons or cmdline). Design
 
 Each runner reads its machine every 30 s and sends the reading to the server;
 the server reads its own machine on the same period. Nothing is persisted: a
-runner's reading goes with its connection. Shown to whoever sees the runners
-(`runner_view`):
+runner's reading goes with its connection. A runner's is shown to whoever sees
+that runner (`runner_view`), the server's to whoever sees every runner:
 
 - `ls`: a `server` line first in RUNNERS, and on every runner row
   `load=1.20,0.98,0.75(8cpu) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s`

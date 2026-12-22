@@ -27,6 +27,9 @@ type SnapshotMsg struct {
 	// RunnersWithheld is ListResultBody.runners_withheld: Runners is empty
 	// because this connection lacks runner_view.
 	RunnersWithheld bool
+	// RunnersLimited is ListResultBody.runners_limited: Runners holds only the
+	// ones this connection's runner_view names.
+	RunnersLimited bool
 	// ServerHost is the server's reading of its own machine
 	// (ListResultBody.server_host_stats); not Reported when the list carried
 	// none.

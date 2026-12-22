@@ -139,14 +139,15 @@ function sessionScopeFields({ resumeTaskId, scope, scopeFor, grantConditions }, 
 // conditionKindForCaps is the grant-condition kind an override row may carry,
 // by its capability names: actions for exec_run / exec_host; to (host and port) for
 // forward_local, forward_remote and runner_admin in any combination; runners
-// (a runner and an operation) for runner_maint; ""
-// otherwise -- so a row cannot build a condition the server would refuse as
+// (a runner and an operation) for runner_maint; shown (the runners it shows)
+// for runner_view; "" otherwise -- so a row cannot build a condition the server would refuse as
 // inapplicable (grant conditions C9, C14 as amended 2026-12-22).
 function conditionKindForCaps(names) {
   if (!names || names.length === 0) return "";
   if (names.every((n) => n === "exec_run" || n === "exec_host")) return "actions";
   if (names.every((n) => n === "forward_local" || n === "forward_remote" || n === "runner_admin")) return "to";
   if (names.every((n) => n === "runner_maint")) return "runners";
+  if (names.every((n) => n === "runner_view")) return "shown";
   return "";
 }
 
@@ -156,7 +157,7 @@ const TO_CONDITION_TITLE = "この絞り込みが使える接続先の host と 
   + "host は 名前、.ドメイン (その下すべて)、IP アドレス、CIDR (10.0.0.0/24 など)、* (どの host も)。名前は解決しないので、名前の条件は IP に、IP の条件は名前に一致しない。port は P、P-Q、* (どの port も)";
 
 // conditionInputHint is the typed condition field's placeholder and title for
-// a kind that is typed (to and runners, on the old page's one field; the new
+// a kind that is typed (to, runners and shown, on the old page's one field; the new
 // page uses item chips and a checklist); null for one that is not. label is
 // the old page's text before the field.
 function conditionInputHint(kind) {
@@ -174,6 +175,14 @@ function conditionInputHint(kind) {
       placeholder: "gate-1:update,gate-2:*",
       title: "runner maint / runner update を使える runner と操作。RUNNER:OP をカンマ区切り。RUNNER は鍵のラベル、鍵の先頭 8 桁以上の hex、または * (scope が届くどの runner も)。"
         + "名指しした runner には scope に関係なく届く。OP は update などの操作名、または * (どの操作も)。空 = 条件なし",
+    };
+  }
+  if (kind === "shown") {
+    return {
+      label: "条件: 見せる runner (任意) ",
+      placeholder: "gate-1,gate-2",
+      title: "runner_view が見せる runner。RUNNER をカンマ区切り (最大 8)。RUNNER は鍵のラベル、または鍵の先頭 8 桁以上の hex。"
+        + "ほかの runner は一覧・接続・ログなど runner についてのどの答えにも出ない。空 = 条件なし (どの runner も見せる)",
     };
   }
   return null;
@@ -399,12 +408,18 @@ function runnerMetaLine(m) {
 function renderRunnerRows(container, runners, via) {
   const v = via || {};
   container.innerHTML = "";
+  const say = (text) => {
+    const el = document.createElement("div");
+    el.className = "task-empty";
+    el.textContent = text;
+    container.appendChild(el);
+  };
+  // The grant shows named runners only (runners_limited): said above the rows,
+  // and above "(none)" when none of them is connected.
+  if (v.noteText) say(v.noteText);
   if (!runners || runners.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "task-empty";
     // A list withheld for want of runner_view says so (runner-view spec D7).
-    empty.textContent = v.emptyText || "(none)";
-    container.appendChild(empty);
+    say(v.emptyText || "(none)");
     return;
   }
   const span = (cls, text) => {

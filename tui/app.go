@@ -200,6 +200,9 @@ type App struct {
 	// runnersWithheld is the last snapshot's runners_withheld: the runner list
 	// is empty because this connection lacks runner_view (runner-view spec D7).
 	runnersWithheld bool
+	// runnersLimited is its runners_limited: the list holds only the runners
+	// this connection's runner_view names (runner-view condition spec V5).
+	runnersLimited bool
 	// snapshotAt is when the last snapshot arrived (or a refresh for the
 	// runners table's machine readings was asked); see needsRunnerStatsRefresh.
 	snapshotAt time.Time
@@ -694,6 +697,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.runnersSnapshot = msg.Runners
 		a.authorityPicker.SetRunners(msg.Runners)
 		a.runnersWithheld = msg.RunnersWithheld
+		a.runnersLimited = msg.RunnersLimited
 		a.runners.SetServer(msg.ServerHost)
 		a.runners.SetServerBuild(msg.ServerRev, msg.ServerRevDetail, msg.ServerBuild)
 		a.runners.SetBuildOrders(msg.ServerOrder, msg.RunnerOrders)
@@ -2468,7 +2472,7 @@ var tableNames = map[focus]string{focusRunners: "Runners", focusTasks: "Tasks", 
 // cells) the bar is 76 cells on a table and 80 off one, under both East Asian
 // width readings. Brackets and the keys together would be 82, which is why
 // the keys replace the brackets rather than join them.
-func tableStrip(shown, from focus, rs []protocol.RunnerInfo, withheld bool) string {
+func tableStrip(shown, from focus, rs []protocol.RunnerInfo, withheld, limited bool) string {
 	entries := make([]string, 0, len(tableOrder))
 	for _, f := range tableOrder {
 		switch {
@@ -2480,7 +2484,7 @@ func tableStrip(shown, from focus, rs []protocol.RunnerInfo, withheld bool) stri
 			entries = append(entries, tableNames[f])
 		}
 	}
-	return " " + strings.Join(entries, " ") + " | " + cli.RunnerSummary(rs, withheld)
+	return " " + strings.Join(entries, " ") + " | " + cli.RunnerSummary(rs, withheld, limited)
 }
 
 func (a *App) View() string {
@@ -2519,7 +2523,7 @@ func (a *App) View() string {
 	} else {
 		top = PanelStyle.Render(top)
 	}
-	strip := MutedStyle.Render(clipLine(tableStrip(a.shownTable(), a.focus, a.runnersSnapshot, a.runnersWithheld), 0, a.width))
+	strip := MutedStyle.Render(clipLine(tableStrip(a.shownTable(), a.focus, a.runnersSnapshot, a.runnersWithheld, a.runnersLimited), 0, a.width))
 
 	notifyBorder := PanelStyle
 	if a.notify.IsFocused() {

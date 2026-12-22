@@ -95,7 +95,7 @@ attach, file read/write, forwards, notify, prune, board_purge, runner-admin,
 runner enrollment, global info) answers `permission denied` until something
 grants it.
 The `runners.status` stream goes only to whom `ls` shows runners to — an
-operator, or a holder of `runner_view` — and the `notifications` stream only
+operator, or a holder of `runner_view` (for the runners it shows) — and the `notifications` stream only
 to an operator or a global visibility rank: a `watch` without `runner_view`
 gets no runner events and a confined `notify-watch` is refused. Nothing a client writes on
 a pubsub stream is published: every topic's publisher is the server.
@@ -214,7 +214,22 @@ bin/harness-cli caps set --caps runner_maint,runner_view --scope none \
 - OP is an operation's name (`update`, or any other the machine's updater
   offers) or `*` for every one. An operation outside answers "outside your
   runner_maint condition".
-- `runner_view` is there because the verbs take the id `ls` prints.
+- `runner_view` is there because the verbs take the id `ls` prints. Without a
+  condition of its own it shows every runner; the next one narrows it.
+
+`runners:RUNNER[,RUNNER…]`, with no operation, applies to `runner_view` alone
+and says which runners it shows:
+
+```bash
+bin/harness-cli caps set --caps runner_view --scope none \
+    --scope-for runner_view=none \
+    --grant-condition runner_view=runners:gate-1,gate-2 <task-id>
+```
+
+RUNNER is a key, a prefix or a label as above, looked up among the runners the
+granter itself sees; `*` is refused, since the bit without a condition is that.
+It only narrows: it changes nothing about which runners a task may open on, and
+no scope decides it. See [Seeing runners](#seeing-runners).
 
 Any other pairing is refused, as are more than 8
 conditions, 32 action ids, 8 hosts in one condition, 8 port ranges on one
@@ -232,7 +247,7 @@ granter's (a subset of the actions, ranges inside the ranges), a child that
 names none inherits the granter's (a task adding a bit it holds conditioned,
 with `caps set --caps` and no `--scope`, is refused unless the recorded scope
 already carries the condition), and narrowing a parent with `caps set
---cascade` clamps its descendants. A runner in a `runners:` condition may be
+--cascade` clamps its descendants. A runner in a `runner_maint` condition may be
 handed down only by a holder that reaches it by itself: one whose own condition
 names it, or whose `runner_maint` is global (and, when it delegates, whose
 `--delegate-scope` is global or whose own condition names it). A conditioned bit reaches nothing except
@@ -250,8 +265,8 @@ machine reader never redoes the override merge.
 ## Seeing runners
 
 `runner_view` decides whether a caller is told anything that lists or
-describes a runner. It has no scope: held, every runner is shown; not held,
-none, **whatever the task's visibility of tasks** — a global view of tasks
+describes a runner. It has no scope: held, every runner is shown, or the ones
+its grant condition names; not held, none, **whatever the task's visibility of tasks** — a global view of tasks
 shows no runner without it, and a subtree task holding it sees every runner.
 Without it:
 
@@ -260,7 +275,8 @@ Without it:
   the TUI fleet line and the WebUI runner list say the same instead of "none";
 - `watch` gets no runner events, and `conns` lists no runner connection
   (other rows still follow the visibility of tasks), nor does `trsf`;
-  asking a runner for its own trsf state answers `not_permitted`;
+  asking a runner for its own trsf state answers `not_permitted` (its
+  connection id given as a client's, `runner_offline`);
 - `runner log` answers as for an unknown runner, even with `host_log`;
 - a pin to a runner that lacks the repo (`pinned_lacks_root`) leaves out that
   runner's roots, and a queued background task's wait reason is `none`;
@@ -269,6 +285,33 @@ Without it:
   naming the profiles; with several runners it answers
   `runner_choice_hidden`, and a holder of `runner_view` or the operator has to
   pin one (`--runner`, `--host`).
+
+Held under a condition (`--grant-condition runner_view=runners:…`, above), it
+shows the named runners, and each answer above treats every other runner as if
+the bit were not held:
+
+- `ls` lists the named runners that are connected, under the line `(only the
+  runners your runner_view names are shown)`, and `--json` has
+  `"runners_limited": true`. `overview`, the TUI fleet line (`runners N
+  (limited)`) and the WebUI runner list say it too. The mark comes from the
+  grant: it does not say that another runner is connected. The server's own
+  machine load and maintenance are left out, its build is not;
+- a listed runner's updater or relay is left out when it is not named itself;
+- `runner log` and a runner's own trsf state answer as for an unknown runner;
+- an open several runners could take offers its candidates only when all of
+  them are named, and otherwise says that at least one is not, naming none. A
+  pin to a runner that is not named still opens: the condition decides what is
+  shown, not where a task may run;
+- a wait reason is told when every runner it rests on is named.
+
+`server log` is not filtered: its lines name runners, and `host_log` alone
+opens it. Do not give `host_log` to a task that must not learn the others'
+names.
+
+A runner that enrolled no key is in no condition. A server older than the
+condition reads a stored one as the bare bit and shows every runner, so take
+`runner_view` from such tasks before downgrading the server. Design:
+`docs/superpowers/specs/2026-12-23-runner-view-condition-design.md`.
 
 No task held it when it was introduced (2026-12-10), so a task whose view of
 tasks was global stopped seeing runners then; `caps set <id> --caps

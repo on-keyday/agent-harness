@@ -68,3 +68,15 @@ test("a runners: condition on any runner alone names no machine: a task is still
   assert.notEqual(problem("runners:*:update"), "");
   assert.equal(problem(`runners:*:update,${"ab".repeat(32)}:update`), "");
 });
+
+test("a runner_view condition names the runners shown: sent with no task named", () => {
+  const def = DEFS.find((c) => c.name === "runner_view");
+  const defs = def ? DEFS : [...DEFS, { name: "runner_view", bit: 0x2000000000 }];
+  const bit = defs.find((c) => c.name === "runner_view").bit;
+  assert.equal(approveConditionKind(defs, bit), "shown");
+  const choice = { range: "ids", ids: [], cond: `runners:${"ab".repeat(32)}` };
+  assert.equal(approveScopeProblem(defs, bit, 0, choice), "");
+  assert.deepEqual(plain(approveScopeTokens(defs, T, bit, choice)),
+    [T, "--caps", "runner_view", "--scope-for", "runner_view=none", "--grant-condition", `runner_view=${choice.cond}`]);
+  assert.notEqual(approveScopeProblem(defs, bit, 0, { ...choice, cond: "" }), "");
+});

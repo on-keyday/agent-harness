@@ -99,7 +99,8 @@ const WorktreeModeCap = protocol.Capability_WorktreeMode
 
 // RunnerViewCap is the bit that shows the runners: every answer that lists or
 // describes one (runner-view spec D1, D2). No scope: held, every runner is
-// shown; not held, none, whatever the caller's visibility of tasks.
+// shown, or the ones its runner_set condition names; not held, none, whatever
+// the caller's visibility of tasks.
 const RunnerViewCap = protocol.Capability_RunnerView
 
 // ExecPlaceCap is the bit an exec needs for where it runs (exec-place spec

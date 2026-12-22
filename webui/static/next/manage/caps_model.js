@@ -181,7 +181,7 @@ export function parseOverride(defs, spec, grantSpecs) {
   return { caps, base, excludeSelf, ids, cond: conditionForOverride(spec.slice(0, eq), grantSpecs) };
 }
 
-// conditionKindOf: "to" | "runners" | "actions" | "" — which condition the row may take.
+// conditionKindOf: "to" | "runners" | "shown" | "actions" | "" — which condition the row may take.
 export function conditionKindOf(defs, row) {
   return conditionKindForCaps(overrideCapNames(defs, row));
 }

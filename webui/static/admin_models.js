@@ -223,6 +223,34 @@ function toggleRunnerItem(checked, item) {
   return left.length ? "runners:" + left.join(",") : "";
 }
 
+// shownRunnersModel is a runner_view override's condition as a checklist
+// (runner-view condition spec §6): one row per connected machine by key, then
+// the checked keys no connected runner accounts for. cond is the one full
+// spelling, "runners:KEY,…"; `other` as in runnerConditionModel.
+function shownRunnersModel(runners, cond) {
+  const c = (cond || "").trim();
+  const checked = c.startsWith("runners:")
+    ? c.slice("runners:".length).split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const rows = [];
+  const add = (item, label) => {
+    if (!rows.some((r) => r.item === item)) rows.push({ item, label, checked: checked.includes(item) });
+  };
+  for (const r of runners || []) {
+    if (!r.key || /^0*$/.test(r.key)) continue;
+    const named = r.keyLabel && !r.key.startsWith(r.keyLabel) ? r.keyLabel : (r.hostname || "-");
+    add(r.key, `${named} (${r.key.slice(0, 8)})`);
+  }
+  for (const item of checked) add(item, `接続していない runner (${item.slice(0, 8)})`);
+  return { rows, checked, other: c && !checked.length ? c : "" };
+}
+
+// toggleShownRunner is the condition after item is checked or unchecked, ""
+// (no condition: every runner) when none is left.
+function toggleShownRunner(checked, item) {
+  const left = checked.includes(item) ? checked.filter((x) => x !== item) : [...checked, item];
+  return left.length ? "runners:" + left.join(",") : "";
+}
+
 // toItemsToAdd is the items one host field and one port field add: an item
 // per port or range, "*" for an empty field (every host / every port), an
 // address holding ':' put in brackets. [] when both are empty, or a field is
@@ -242,8 +270,13 @@ function toItemsToAdd(host, ports) {
 // conditionFieldValue / conditionFromField are a one-field editor's value for
 // a typed condition kind: what follows the kind word ("*:8000-8100,db:5432"
 // for to), the word added back when sent; an empty field is no condition.
+// The kind shown is written with the word runners, as runner_maint's is.
+function conditionWord(kind) {
+  return (kind === "shown" ? "runners" : kind) + ":";
+}
+
 function conditionFieldValue(kind, cond) {
-  const word = kind + ":";
+  const word = conditionWord(kind);
   return (cond || "").startsWith(word) ? cond.slice(word.length) : "";
 }
 
@@ -259,7 +292,7 @@ function conditionFieldNote(kind, cond) {
 
 function conditionFromField(kind, text) {
   const t = (text || "").trim();
-  return t ? kind + ":" + t : "";
+  return t ? conditionWord(kind) + t : "";
 }
 
 // forceStep is what a screen does with a destructive answer (cli.ForceOffer):

@@ -165,7 +165,7 @@ function HubCount({ id }) {
     if (id === CAPS_REQUEST_BADGE.view) return hubCountText(s.capsReq);
     const snap = s.snap;
     if (!snap) return "";
-    if (id === "runners") return snap.runnersWithheld ? "runner_view なし" : `${(snap.runners || []).length} 接続`;
+    if (id === "runners") return snap.runnersWithheld ? "runner_view なし" : `${(snap.runners || []).length} 接続${snap.runnersLimited ? " (一部だけ表示)" : ""}`;
     if (id === "conns") return `forward ${(snap.forwards || []).length} · exec ${(snap.execs || []).length}`;
     return "";
   });

@@ -1998,28 +1998,36 @@ format ListResultBody:
     # task, which carries no runners for anyone. Appended.
     runners_withheld :u1
     # 1 = server_host_stats follows: the server's reading of its own machine
-    # (HostStats). Carried to whoever is shown the runners -- the same
-    # runner_view gate -- so 0 also when runners_withheld is 1, and for a list
-    # naming one task. Appended.
+    # (HostStats). Carried to whoever is shown every runner -- runner_view
+    # without a condition -- so 0 also when runners_withheld or runners_limited
+    # is 1, and for a list naming one task. Appended.
     server_host_stats_present :u1
     # 1 = server_maintenance follows: the server's own maintenance operations
-    # and their records, under the same runner_view gate. Appended.
+    # and their records, under the same gate. Appended.
     server_maintenance_present :u1
     # 1 = server_build follows: the commit the server process was built from
     # (buildinfo.Read(), as RunnerInfo.build and WhoAmIResponse's
-    # server_revision), under the same runner_view gate, so the server row
-    # carries a rev= as the runner rows do. Appended.
+    # server_revision), to whoever holds runner_view, with a condition or
+    # without, so the server row carries a rev= as the runner rows do.
+    # Appended.
     server_build_present :u1
     # 1 = server_build_order and runner_build_orders follow, the end of the
     # body: the server's BuildOrder and one per entry of runners, in the same
     # order (the hello's build_order; stamped 0 for a runner whose hello
-    # carried none). Under the same runner_view gate as server_build. At the
+    # carried none). To the same callers as server_build. At the
     # end and not inside RunnerInfo: one order per row beside the rows, not a
     # field of a format other messages also embed. A client from before it
     # decodes the body exactly and so refuses the longer one, as with every
     # earlier field appended here. Appended.
     build_orders_present :u1
-    reserved :u3
+    # 1 = the caller's runner_view carries a runner_set condition: runners holds
+    # only the connected runners it names, and any other is left out without
+    # being counted (runner-view-condition spec V5). Set by the grant, not by
+    # whether one was left out, so it tells nothing about the rest of the fleet.
+    # server_host_stats and server_maintenance are then absent. Never 1 with
+    # runners_withheld, nor for a list naming one task. Appended.
+    runners_limited :u1
+    reserved :u2
     if server_host_stats_present == 1:
         server_host_stats :HostStats
         server_host_stats_age_ms :u64   # as RunnerInfo.host_stats_age_ms
@@ -3321,12 +3329,14 @@ enum OpenInteractiveStatus:
     # take the task), but none has the repo as a root, which must BE the repo
     # (G9). pinned_not_found is for a selector that picks no connected runner.
     # error_msg names the runner by the caller's selector, and lists those
-    # runners' roots only to a caller that sees every runner. Appended.
+    # runners' roots only to a caller shown each of them. Appended.
     pinned_lacks_root = "pinned_lacks_root"
-    # More than one runner can take the open, and the caller lacks
-    # runner_view, so it may not be shown the candidates (runner-view spec
-    # D4). No body; error_msg names no runner. A holder of runner_view, or the
-    # operator, chooses with a selector. Appended.
+    # More than one runner can take the open, and the caller's runner_view
+    # does not show every one of them (it lacks the bit, or a runner_set
+    # condition leaves one out), so it may not be shown the candidates
+    # (runner-view spec D4, runner-view-condition spec V7). No body; error_msg
+    # names no runner. A caller that sees them all, or the operator, chooses
+    # with a selector. Appended.
     runner_choice_hidden = "runner_choice_hidden"
 
 # One RUNNER offered when a spawn is ambiguous: more than one (runner, agent
@@ -5528,8 +5538,9 @@ format ReadRunnerAnswer:
     reserved :u7
     # The runners asked in the named one's place, in the order they were
     # asked; empty unless other_runner. At most 8 (server readFanoutMax), so
-    # the response stays one datagram. An identity is zero for a caller
-    # without runner_view, which is told how many were asked and not which.
+    # the response stays one datagram. An identity is zero for a caller whose
+    # runner_view does not show that runner, which is told how many were asked
+    # and not which.
     asked_count :u8
     asked :[asked_count]RunnerID
 
@@ -6140,7 +6151,8 @@ enum Capability:
     # stream, the runners' rows of conns / conns.status and their trsf state,
     # the candidates of an ambiguous open, a queued task's wait reason, a
     # runner's process log (with host_log). No scope: holding it shows every
-    # runner, not holding it shows none, whatever the task's visibility
+    # runner, or the ones a runner_set condition names (runner-view-condition
+    # spec), not holding it shows none, whatever the task's visibility
     # (runner-view spec D1, D3). Default-off, appended.
     runner_view = 0x2000000000, "runner_view"
     # issue_view reads the issue tracker and nothing else: issue ls, show,
@@ -6332,6 +6344,8 @@ enum ConditionKind:
     host_port_set = 4, "host_port_set"
     # runner_maint: which runners' machines, and which operations of each.
     runner_op_set = 5, "runner_op_set"
+    # runner_view: which runners it shows (runner-view-condition spec).
+    runner_set = 6, "runner_set"
 
 # One inclusive port range, lo <= hi.
 format PortSpan:
@@ -6408,6 +6422,14 @@ format RunnerOpSetCondition:
     pairs_len :u8
     pairs     :[pairs_len]RunnerOps
 
+# At most 8 entries; the server refuses more. Each names a runner key as
+# runner_op_set does, but never "*": every runner is what the bit shows with no
+# condition. It only narrows: a runner it names gains nothing else. No entries
+# shows no runner.
+format RunnerSetCondition:
+    runners_len :u8
+    runners     :[runners_len]RunnerEntryName
+
 # One condition: the body of the override whose mask is exactly caps.
 format GrantCondition:
     caps :Capability
@@ -6418,6 +6440,7 @@ format GrantCondition:
         ConditionKind.host_set   => host_set :HostSetCondition
         ConditionKind.host_port_set => host_port_set :HostPortSetCondition
         ConditionKind.runner_op_set => runner_op_set :RunnerOpSetCondition
+        ConditionKind.runner_set => runner_set :RunnerSetCondition
         .. => error("Unexpected condition kind")
 
 # What a grant-writing request's grant_conditions_stream_id carries: at most 8
@@ -7331,7 +7354,7 @@ format TranscriptSession:
     # 1 = several runners were asked for the task's sessions (its own being
     # offline) and the server merged their rows: runner_index is this row's
     # runner in the response's ReadRunnerAnswer.asked, runner its identity
-    # (zero for a caller without runner_view). A runner writes 0.
+    # (zero for a caller whose runner_view does not show it). A runner writes 0.
     runner_present :u1
     reserved :u5
     if runner_present == 1:

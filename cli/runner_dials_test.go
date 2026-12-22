@@ -142,6 +142,7 @@ func TestRunnerLinkStr(t *testing.T) {
 		{protocol.RunnerLink_DialedOut, 0, protocol.RunnerID{}, "out"},
 		{protocol.RunnerLink_DialRecord, 0x3fa9c012, protocol.RunnerID{}, "dial:3fa9c012"},
 		{protocol.RunnerLink_Via, 0, dialTestRunnerID(0x5c), "via:5c5c5c5c"},
+		{protocol.RunnerLink_Via, 0, protocol.RunnerID{}, "via:withheld"},
 	}
 	for _, c := range cases {
 		r.Link, r.LinkRecord, r.LinkVia = c.link, c.rec, c.via

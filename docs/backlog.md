@@ -555,8 +555,8 @@ task sees, and where it may start work, are decided by unrelated rules:
 | runs a task now | the run's assignment; changes on resume |
 | holds its data | the worktree and transcripts on the runner's host |
 | proxies an agent | the agent reaches the server through its runner |
-| is visible | `runnersFor` (`server/read_access.go`): every runner when the caller's TASK visibility is global, none otherwise |
-| is managed | `runner_enroll` (scoped over bound tasks), `runner_admin` |
+| is visible | `runner_view`: every runner, or the ones its `runners:` condition names (`gate.RunnerView`; `2026-12-23-runner-view-condition-design.md`) |
+| is managed | `runner_enroll` (scoped over bound tasks), `runner_admin`, `runner_maint` (its `runners:RUNNER:OP` condition) |
 
 `authority` has no repository dimension at all: a task holding `spawn` may
 open in any repo some runner serves.
@@ -631,6 +631,17 @@ machine, where eleven slots ran, one runner runs, from a roots file
 share a hostname any more, so `--host` names a machine again. What is left is this
 entry's own work: redo the runner visibility and placement designs, and the
 on-hold `runner_view` spec, on that premise.
+
+**Partly done (2026-12-23): seeing can be narrowed, opening cannot.**
+`runner_view` landed on 2026-12-10, and since 2026-12-23 its grant can name the
+runners it shows, by enrollment key. The operator kept that to what is SHOWN:
+where a task may open is still decided by the roots, the selector and the
+profile alone, so a task can open on a runner it does not see (a pin, or the
+only candidate). That is the split of "may see" from "may open on" this entry
+argued against; it is accepted for now, and the answers that would name a
+runner outside the view say that they left it out instead. What is left here is
+the range of runners a task may OPEN on. A range named by key can reuse the
+condition's resolution and containment (`authority/runner_set.go`).
 
 A runner restart now ends every agent on its machine. Accepted (operator,
 2026-12-04): restarts are mostly restart-all already, and one moves every

@@ -36,7 +36,7 @@ function overviewSectionsModel(o) {
       header: `タスク ready ${g.ready || 0} · working ${g.working || 0} · no report ${g["no report"] || 0} · queued ${g.queued || 0} · finished ${g.finished || 0}`,
       error: "", rows: (o.live || []).map(taskRow) },
     { section: "hosts", header: o.hosts_withheld ? `ホスト: runner_view なし (client ${o.operator_clients})`
-      : `ホスト ${o.host_count} (slot ${o.slot_count} · client ${o.operator_clients})`,
+      : `ホスト ${o.host_count} (slot ${o.slot_count} · client ${o.operator_clients})${o.hosts_limited ? " · runner_view が名指しする runner だけ" : ""}`,
       error: o.hosts_err || "",
       rows: (o.hosts || []).map((h) => ({
         kind: "host", key: h.hostname,

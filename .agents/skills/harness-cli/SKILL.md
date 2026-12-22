@@ -334,7 +334,9 @@ harness-cli ls
 # RUNNERS                      (withheld unless you hold runner_view, whatever
 #                               your visibility rank: then it reads
 #                               "(not shown: needs runner_view)", and --json
-#                               has "runners_withheld": true)
+#                               has "runners_withheld": true. A runner_view
+#                               that names runners lists those only and says
+#                               so; --json: "runners_limited": true)
 #   Idle    host=<h>  tasks=N/M  agent=<names>  roots=<paths>  id=<runner-cid>
 #           (each root says what a task there gets: [skills] the skills
 #           injected, [no-worktree] no worktree of its own, both

@@ -149,16 +149,24 @@ func (s *Server) peerTrsfState(ctx context.Context, conn ConnHandle) ([]protocol
 	return body.Conns, int64(body.SampledUnixNs), nil
 }
 
+// clientTrsfState asks the client on cid for its transport state. A runner
+// answers telemetry as a client does, so a connection v does not show in
+// `conns`, a hidden runner's, is as unknown here.
+func (s *Server) clientTrsfState(ctx context.Context, v connView, cid protocol.ConnID) ([]protocol.TrsfConnState, int64, error) {
+	conn, ok := s.connByID(cid)
+	if !ok || s.connInfoFor(conn, v) == nil {
+		return nil, 0, errClientOffline
+	}
+	return s.peerTrsfState(ctx, conn)
+}
+
 // connByID finds a live wrapped connection by its id, which is how a client is
 // named on the wire.
-func (s *Server) connByID(cid protocol.ConnID) ConnHandle {
+func (s *Server) connByID(cid protocol.ConnID) (streamingConn, bool) {
 	s.activeConnsMu.Lock()
 	defer s.activeConnsMu.Unlock()
 	sc, ok := s.activeConns[cid.ToObjproto()]
-	if !ok {
-		return nil
-	}
-	return sc
+	return sc, ok
 }
 
 // deliverTelemetryResponse routes a peer's answer to whoever asked. Every peer

@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -141,16 +142,47 @@ func answeredBy(a ReadAnswer, asked ...RunnerEntry) protocol.ReadRunnerAnswer {
 	return r
 }
 
-// withholdAsked zeroes the runners an answer names for a caller without
-// runner_view, which is told how many were asked and not which (runner-view
-// spec §5.2). Every read's response passes through it before it is sent.
-func withholdAsked(rv gate.RunnerView, a *protocol.ReadRunnerAnswer) {
-	if rv.Sees() {
+// withholdAsked zeroes the runners an answer names that the caller's runner
+// view does not show: it is told how many were asked and not which (runner-view
+// spec §5.2). Every read's response passes through it before it is sent. The
+// key is the one the identity registered with, which the registry keeps after
+// the runner is gone; one it does not know is withheld from a limited view.
+func (h *TaskHandler) withholdAsked(rv gate.RunnerView, a *protocol.ReadRunnerAnswer) {
+	if rv.All() {
 		return
 	}
-	for i := range a.Asked {
-		a.Asked[i] = protocol.RunnerID{}
+	for i, id := range a.Asked {
+		if !rv.Shows(h.runnerKeyOf(id)) {
+			a.Asked[i] = protocol.RunnerID{}
+		}
 	}
+}
+
+// showsEach reports whether rv shows every one of rs: the test of an answer
+// that rests on all of them and is wrong or telling about the rest when it
+// names some.
+func showsEach(rv gate.RunnerView, rs []RunnerEntry) bool {
+	return !slices.ContainsFunc(rs, func(r RunnerEntry) bool { return !rv.Shows(r.Key) })
+}
+
+// runnerConnShown reports whether rv shows the runner registered on cid. A
+// connection no runner is registered on is not shown to a limited view.
+func (h *TaskHandler) runnerConnShown(rv gate.RunnerView, cid objproto.ConnectionID) bool {
+	if rv.All() {
+		return true
+	}
+	e, ok := h.Registry.Get(cid)
+	return ok && rv.Shows(e.Key)
+}
+
+// runnerKeyOf is the enrollment key the runner identity id registered with
+// since the server started, connected or not; nil when unknown.
+func (h *TaskHandler) runnerKeyOf(id protocol.RunnerID) []byte {
+	host, ok := h.Registry.HostOf(id)
+	if !ok {
+		return nil
+	}
+	return host.Key
 }
 
 // visibleTasks is every task in v, in the store's order.
@@ -164,9 +196,11 @@ func (h *TaskHandler) visibleTasks(v gate.VisibleSet) []TaskEntry {
 	return out
 }
 
-// runnersFor is the runner rows a listing shows: every registered runner, with
-// its enrollment key's label, for a caller that holds runner_view, and none
-// otherwise, whatever its visibility of tasks (runner-view spec D1, D3).
+// runnersFor is the runner rows a listing shows: every registered runner the
+// caller's runner view shows, with its enrollment key's label, whatever its
+// visibility of tasks (runner-view spec D1, D3). A row also names other
+// runners, its updater and its relay: those the view does not show are left
+// out of it (runner-view condition spec V4).
 func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
 	out, _ := h.runnersAndOrdersFor(rv)
 	return out
@@ -176,19 +210,30 @@ func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
 // the rows' order (ListResultBody.runner_build_orders): what the runner's
 // hello carried, stamped 0 for a runner whose hello carried none.
 func (h *TaskHandler) runnersAndOrdersFor(rv gate.RunnerView) ([]protocol.RunnerInfo, []protocol.BuildOrder) {
-	if !rv.Sees() {
+	if rv.None() {
 		return nil, nil
 	}
-	runners := h.Registry.List()
+	every := h.Registry.List()
 	var keys []RunnerKeyRecord
 	if h.RunnerKeys != nil {
 		keys = h.RunnerKeys.List() // the labels it looks up below, whole, for the updaters
 	}
-	rows := maintUpdaterRows(runners, keys)
+	// Over every runner: a machine's updater is what it is whether or not the
+	// caller is shown it.
+	rows := maintUpdaterRows(every, keys)
+	var runners []RunnerEntry
+	for _, r := range every {
+		if rv.Shows(r.Key) {
+			runners = append(runners, r)
+		}
+	}
 	out := make([]protocol.RunnerInfo, len(runners))
 	orders := make([]protocol.BuildOrder, len(runners))
 	for i, r := range runners {
 		out[i] = toRunnerInfo(r)
+		if !r.LinkVia.IsZero() && !rv.Shows(h.runnerKeyOf(r.LinkVia)) {
+			out[i].LinkVia = protocol.RunnerID{}
+		}
 		if r.BuildOrder != nil {
 			orders[i] = *r.BuildOrder
 		}
@@ -203,8 +248,12 @@ func (h *TaskHandler) runnersAndOrdersFor(rv gate.RunnerView) ([]protocol.Runner
 			if hasRow || len(records) > 0 {
 				var info protocol.MaintenanceInfo
 				if hasRow {
-					info.SetUpdaterPresent(true)
-					info.SetUpdater(keyUser(row.updater))
+					// The operations are this machine's; the updater is
+					// another runner's name.
+					if rv.Shows(row.updater.Key) {
+						info.SetUpdaterPresent(true)
+						info.SetUpdater(keyUser(row.updater))
+					}
 					info.SetOps(maintOps(row.entries))
 				}
 				info.SetRecords(records)
@@ -213,7 +262,7 @@ func (h *TaskHandler) runnersAndOrdersFor(rv gate.RunnerView) ([]protocol.Runner
 			}
 			// The fields of runner update, for clients from before
 			// maintenance operations: the updater when it offers "update".
-			if hasRow {
+			if hasRow && rv.Shows(row.updater.Key) {
 				for _, x := range row.entries {
 					if x.Name == protocol.DefaultMaintenanceName {
 						out[i].SetUpdaterPresent(true)
@@ -235,9 +284,10 @@ func (h *TaskHandler) runnersAndOrdersFor(rv gate.RunnerView) ([]protocol.Runner
 // candidate when the runners the selector picks are connected and none has
 // repo as a root (runnersLackingRoot): "runner <target> is connected but does
 // not serve <repo>". The runner is named by the caller's own selector; the
-// roots those runners do serve are added only for a caller that sees the
-// runners, by runnersFor's rule (runner_view). ok is false when the selector is any or
-// picks no connected runner that would take taskID — pinned_not_found's case.
+// roots those runners do serve are added only when the caller's runner view
+// shows every one of them: the roots of some would read as all of them. ok is
+// false when the selector is any or picks no connected runner that would take
+// taskID — pinned_not_found's case.
 // Asked only once Candidates found none for repo.
 func (h *TaskHandler) lacksRootRefusal(p gate.Principal, sel protocol.RunnerSelector, repo, taskID string) (string, bool) {
 	picked := h.runnersLackingRoot(sel, taskID)
@@ -245,7 +295,7 @@ func (h *TaskHandler) lacksRootRefusal(p gate.Principal, sel protocol.RunnerSele
 		return "", false
 	}
 	msg := "runner " + sel.Target() + " is connected but does not serve " + repo
-	if p.RunnerView().Sees() {
+	if showsEach(p.RunnerView(), picked) {
 		var roots []string
 		seen := map[string]bool{}
 		for _, r := range picked {
@@ -619,15 +669,19 @@ func (h *TaskHandler) maintRunners(m gate.MaintReach) (reached, every []RunnerEn
 // among the keys p may name, so a task learns nothing about the others: a name
 // outside them answers as one that does not exist. A label and a prefix are
 // one search, so a label spelled like another key's prefix is ambiguous rather
-// than preferred.
-func (h *TaskHandler) runnerNamer(p gate.Principal) func(string) ([]byte, error) {
-	return func(text string) ([]byte, error) {
-		reach := p.MaintReach()
+// than preferred. The kind says which keys p may name: a runner_op_set's from
+// its runner_maint reach, a runner_set's from its runner view.
+func (h *TaskHandler) runnerNamer(p gate.Principal) authority.RunnerNamer {
+	return func(kind protocol.ConditionKind, text string) ([]byte, error) {
+		mayName := p.MaintReach().MayName
+		if kind == protocol.ConditionKind_RunnerSet {
+			mayName = p.RunnerView().Shows
+		}
 		prefix := strings.ToLower(text)
 		var hits [][]byte
 		if h.RunnerKeys != nil {
 			for _, rec := range h.RunnerKeys.List() {
-				if !reach.MayName(rec.Key) {
+				if !mayName(rec.Key) {
 					continue
 				}
 				if rec.Label == text || (len(text) >= 8 && strings.HasPrefix(hex.EncodeToString(rec.Key), prefix)) {
@@ -710,8 +764,10 @@ func dialCandidateObject(text string) (authority.Object, bool) {
 // central bit covers every runner, so p must hold it.
 func (h *TaskHandler) runnerForHostLog(p gate.Principal, rid protocol.RunnerID) (RunnerEntry, ReadAnswer) {
 	// The log names the runner's host and roots, so it is a runner answer as
-	// well: without runner_view the id reads as unknown (runner-view spec §5.2).
-	if !p.Has(requiredCentral(protocol.TaskControlKind_HostLog)) || !p.RunnerView().Sees() {
+	// well: one the caller's runner view does not show reads as unknown
+	// (runner-view spec §5.2).
+	rv := p.RunnerView()
+	if !p.Has(requiredCentral(protocol.TaskControlKind_HostLog)) || rv.None() {
 		return RunnerEntry{}, ReadOffline
 	}
 	// Where rid ran: as it registered since the server started, else as a
@@ -727,7 +783,18 @@ func (h *TaskHandler) runnerForHostLog(p gate.Principal, rid protocol.RunnerID) 
 			}
 		}
 	}
-	return h.Registry.ReadRunner(rid, host)
+	e, ans := h.Registry.ReadRunner(rid, host)
+	// The host decides, before the answer is looked at: ambiguous is an answer
+	// about runners on it too. A runner that is not connected and left no
+	// record of its host has no key to show, and reads as unknown as well.
+	key := []byte(host.Key)
+	if ans == ReadOwn || ans == ReadOther {
+		key = e.Key
+	}
+	if !rv.Shows(key) {
+		return RunnerEntry{}, ReadOffline
+	}
+	return e, ans
 }
 
 // actionDefinitions is every action definition, for the action_list request

@@ -55,7 +55,9 @@ Goals:
 Non-goals:
 
 - A scope for this bit, or any per-task range of runners. Deferred:
-  `docs/backlog.md`, "Runners have no scope of their own".
+  `docs/backlog.md`, "Runners have no scope of their own". *Amended
+  2026-12-23*: the runners a task SEES can be named by a grant condition; the
+  range it may open on stays deferred.
 - Background queue placement (`Scheduler.Tick`): first candidate with a free
   slot, as today.
 - `runner keys`, `runner_dial` records, `runner kick`: gated by
@@ -83,7 +85,7 @@ Anti-goals — this fails even if the suite is green when:
 
 | # | Decision | Decided-by |
 |---|---|---|
-| D1 | A new bit, `runner_view`, with no scope: holding it shows every runner, not holding it shows none. | operator (the bit, 2026-12-03/04; kept 2026-12-10); author, approved 2026-12-04 (no scope) |
+| D1 | A new bit, `runner_view`, with no scope: holding it shows every runner, not holding it shows none. *Amended 2026-12-23* (`2026-12-23-runner-view-condition-design.md`): still no scope, but a grant condition can name the runners it shows; "all" and "none" stay as here, and between them each runner is decided on its own | operator (the bit, 2026-12-03/04; kept 2026-12-10); author, approved 2026-12-04 (no scope); operator, 2026-12-23 (the condition) |
 | D2 | It gates every answer of §5.2. | operator, 2026-12-10 ("list every answer that names a runner … and gate each by the bit") |
 | D3 | Global task visibility no longer shows runners. A task whose view of tasks is global and that lacks the bit sees none at upgrade. No special case, no migration, no compatibility shim; the operator re-grants `runner_view` where needed. | operator, 2026-12-10 |
 | D4 | A caller without the bit whose open more than one runner could take is refused with a new status, `runner_choice_hidden`, which names no runner. | author (the 2026-12-04 D4's last step, kept; its own-machine and one-machine steps dropped with the multi-runner-per-machine case, operator 2026-12-10) |
@@ -127,6 +129,12 @@ never a `protocol.Capability_*` literal in `package server`
 (`server/capability_literal_guard_test.go`).
 
 ### 5.2 Every answer that names a runner
+
+*Amended 2026-12-23*: this table has two columns, with and without the bit. A
+holder whose grant names runners is a third case, decided per runner, and
+answers added since are in it too: the table of
+`2026-12-23-runner-view-condition-design.md` replaces this one. `Sees()` (§7)
+became `Shows(key)`, and `seesRunnersAs` became `runnerViewAs`.
 
 | Answer | Today | With the bit | Without it |
 |---|---|---|---|

@@ -156,6 +156,20 @@ partial/failed run do not mean that the whole suite passed.
   `named-other-operation` fails, the operation having started; with
   `Scope.coversCond` ignoring the scope, `child-names-unreached-key` fails, the
   child having been created.
+- The runners a task is shown (`runner-view`, current revision only, in the
+  default groups): two auxiliary runners serve one repo and the actor's
+  `runner_view=runners:LABEL` names one. The bit without a condition lists both
+  and no bit lists none; under the condition `ls`, `ls --json` and `conns` hold
+  the named one alone, `ls` says the list is limited, and no answer holds the
+  other's host name, id, key, label or root. `runner log` of the other answers
+  word for word as for an unknown id. An open both could take offers both when
+  both are shown, and neither when one is not; a pin to the other still opens,
+  since the condition bounds what is shown. A child is refused a runner outside
+  its granter's set by label and by key, inherits the set when it names none,
+  and is narrowed by `--cascade`; `*` and a hostname are refused. Negative
+  control (2026-12-23; the run stops at its first failure): with
+  `gate.RunnerView.Shows` true for every holder of the bit, the listing under
+  the condition holds both runners and the run fails there.
 - A forward bounded by host and port (`forward-host`, current revision only,
   in the default groups): a task whose `forward_local` carries a
   `to:HOST:PORT` condition is refused another address on the admitted port,
@@ -244,7 +258,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,exec-place,forward-host,identity,issue,issue-scope,runner-maint,runner-scope`) against ONE dummy harness built from the working
+(default `bound-caps,exec-place,forward-host,identity,issue,issue-scope,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

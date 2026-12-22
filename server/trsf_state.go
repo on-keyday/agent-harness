@@ -59,7 +59,8 @@ func (s *Server) trsfConnStates(v connView) ([]protocol.TrsfConnState, int64) {
 // runner holds is either its shared server connection -- which has no
 // principal task to project from, and whose counters are the sum over every
 // task on that runner -- or a data-plane one; and it needs runner_view, because
-// the answer is about a runner (runner-view spec §5.2).
+// the answer is about a runner (runner-view spec §5.2): a runner outside the
+// runner view answers as a connection no runner is on.
 func (h *TaskHandler) handleTrsfState(conn ConnHandle, requestID uint32, p gate.Principal, req *protocol.TrsfStateRequest) {
 	// The rows go on a stream and the response carries only its id, exactly as
 	// handleListConns does. Inline they do not fit: ten rows is 1229 bytes
@@ -109,7 +110,7 @@ func (h *TaskHandler) handleTrsfState(conn ConnHandle, requestID uint32, p gate.
 		return
 	}
 
-	if !view.all || (req.Target != protocol.TrsfTarget_Client && !view.runners) {
+	if !view.all || (req.Target != protocol.TrsfTarget_Client && p.RunnerView().None()) {
 		respond(protocol.TrsfStateStatus_NotPermitted, 0)
 		return
 	}
@@ -126,12 +127,16 @@ func (h *TaskHandler) handleTrsfState(conn ConnHandle, requestID uint32, p gate.
 		// blocked waiting for it: a deadlock the timeout breaks three seconds
 		// later. Asking a runner cannot do this, because its answer comes back
 		// on a different connection.
-		go h.answerClientTrsfState(req.PeerCid, respond, send)
+		go h.answerClientTrsfState(view, req.PeerCid, respond, send)
 		return
 	}
 
 	if h.RunnerTrsfStateFn == nil {
 		respond(protocol.TrsfStateStatus_Unavailable, 0)
+		return
+	}
+	if !h.runnerConnShown(p.RunnerView(), req.PeerCid.ToObjproto()) {
+		respond(protocol.TrsfStateStatus_RunnerOffline, 0)
 		return
 	}
 	rows, sampled, err := h.RunnerTrsfStateFn(context.Background(), req.PeerCid)
@@ -148,9 +153,9 @@ func (h *TaskHandler) handleTrsfState(conn ConnHandle, requestID uint32, p gate.
 
 // answerClientTrsfState runs the client round trip on its own goroutine. See
 // the call site for why it cannot run on the receive goroutine.
-func (h *TaskHandler) answerClientTrsfState(peer protocol.ConnID,
+func (h *TaskHandler) answerClientTrsfState(view connView, peer protocol.ConnID,
 	respond func(protocol.TrsfStateStatus, uint64), send func([]protocol.TrsfConnState, int64)) {
-	rows, sampled, err := h.ClientTrsfStateFn(context.Background(), peer)
+	rows, sampled, err := h.ClientTrsfStateFn(context.Background(), view, peer)
 	switch {
 	case errors.Is(err, errClientOffline):
 		// Reuses the runner-offline status rather than minting a second one: it

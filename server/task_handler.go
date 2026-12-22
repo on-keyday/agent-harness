@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"path"
+	"slices"
 	"sync"
 	"time"
 
@@ -208,7 +209,7 @@ type TaskHandler struct {
 	// server makes a request of a client rather than answering one, and it
 	// exists because nothing else can see that state: the client running a port
 	// forward is neither this server nor a runner.
-	ClientTrsfStateFn func(ctx context.Context, client protocol.ConnID) ([]protocol.TrsfConnState, int64, error)
+	ClientTrsfStateFn func(ctx context.Context, v connView, client protocol.ConnID) ([]protocol.TrsfConnState, int64, error)
 
 	// ForwardEndpointDropsFn asks both ends of each udp row what THEY dropped
 	// and writes the answers onto the rows. Called only for a listing that
@@ -634,7 +635,7 @@ func (h *TaskHandler) serveOpenFileTransfer(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenFileTransfer, RequestId: req.Header.RequestId}
 	r := h.handleOpenFileTransfer(conn, c.TargetPermit(), req.OpenFileTransfer())
-	withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
+	h.withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
 	resp.SetOpenFileTransfer(r)
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
@@ -646,7 +647,7 @@ func (h *TaskHandler) serveListFiles(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ListFiles, RequestId: req.Header.RequestId}
 	r := h.handleListFiles(conn, c.TargetPermit(), req.ListFiles())
-	withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
+	h.withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
 	resp.SetListFiles(r)
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
@@ -656,7 +657,7 @@ func (h *TaskHandler) serveGitQuery(c *call) {
 	req, conn := c.Req(), c.Conn()
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_GitQuery, RequestId: req.Header.RequestId}
 	r := h.handleGitQuery(conn, c.TargetPermit(), req.GitQuery())
-	withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
+	h.withholdAsked(c.Principal.RunnerView(), &r.AnsweredBy)
 	resp.SetGitQuery(r)
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 }
@@ -1646,7 +1647,7 @@ type grantRequest struct {
 // conditions attached to the scope (a fresh open always writes its scope; a
 // resume only behind scope_present). A refused body is a
 // *BadGrantConditionsError.
-func openGrantRequest(req *protocol.OpenInteractiveRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
+func openGrantRequest(req *protocol.OpenInteractiveRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
 	r := grantRequest{
 		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
 		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
@@ -2269,6 +2270,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// unit is a combo, not a bare runner, so one multi-profile runner produces
 	// ≥2 combos and the picker (=the agent selector) still fires.
 	combos := expandCombos(cands, profile, req.Selector.Kind)
+	rv := p.RunnerView() // read once: the candidates are shown under one grant
 	switch {
 	case len(combos) == 0:
 		// len(cands) > 0 is guaranteed here (the cands==0 cases returned above),
@@ -2279,11 +2281,11 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// never silently fall back to a runner's own default.
 		slog.Info("handleOpenInteractive: profile unavailable", "repo", repo, "profile", profile)
 		return errResp(protocol.OpenInteractiveStatus_ProfileUnavailable)
-	case len(combos) > 1 && !p.RunnerView().Sees():
-		// The candidates name runners, which this caller may not be shown
+	case len(combos) > 1 && slices.ContainsFunc(combos, func(c interactiveCombo) bool { return !rv.Shows(c.Entry.Key) }):
+		// The candidates name a runner this caller may not be shown
 		// (runner-view spec §5.3): it is told what it can fix and nothing more.
 		slog.Info("handleOpenInteractive: ambiguous, runners withheld", "repo", repo, "combos", len(combos))
-		status, msg := hiddenChoice(combos, profile != "")
+		status, msg := hiddenChoice(combos, profile != "", rv.Limited())
 		resp := protocol.OpenInteractiveResponse{Status: status}
 		resp.SetErrorMsg([]byte(msg))
 		return resp, nil
@@ -2781,16 +2783,22 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 	body.SetRunners(runnerInfos)
 	body.SetTasks(taskInfos)
 	body.FinishedOmitted = omitted
-	body.SetRunnersWithheld(!one && !rv.Sees())
-	// The server's own machine goes with the runners: to the same callers,
-	// and not on a list naming one task, which carries no runners.
-	if !one && rv.Sees() {
+	body.SetRunnersWithheld(!one && rv.None())
+	// By the grant alone, whether or not a runner was left out: the caller is
+	// not to learn from it that one is connected.
+	body.SetRunnersLimited(!one && rv.Limited())
+	// The server's own machine is none of the runners a condition names, so
+	// it goes only to a caller shown every runner, and not on a list naming
+	// one task, which carries no runners.
+	if !one && rv.All() {
 		setServerHostStats(&body, h.ServerHostStats, time.Now())
 		// Its maintenance operations and their records, to the same callers.
 		if h.ServerMaint != nil {
 			body.SetServerMaintenancePresent(true)
 			body.SetServerMaintenance(h.ServerMaint.info())
 		}
+	}
+	if !one && !rv.None() {
 		// Its build, so the server row has a rev= as a runner row does.
 		var b protocol.RunnerBuild
 		b.SetRevision([]byte(h.ServerRevision))

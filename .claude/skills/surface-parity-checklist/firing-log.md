@@ -5564,3 +5564,31 @@ missed:  24, found by the pre-commit review: on the path that adds the bit witho
          set --caps, a resume, an approval) the granter's condition was lost. 25, same review: the
          WebUI's restart question said "No task runs there" for tasks its list does not hold, and
          the operation is then sent forced.
+
+## 2026-12-23 — runner_view: a condition naming the runners it shows
+
+done:    1/2 (no new flag: `runners:` in the one --grant-condition parser reads by the bit, and a
+         mask of runner_view with another bit, `*` and a ninth runner are refused there), 5/19 (TUI
+         picker: a checklist of the connected runners in the re-grant and in `J`'s scoped approval,
+         both driven with real keys and read back with whoami), 6/21/22 (WebUI: the new page's
+         re-grant dialog and scoped approval as a checklist, the old page's typed field; each loaded
+         the held condition, was changed, and the server's answer read back), 11/12 (`ls` line under
+         the head, `runners_limited` in --json), 13/17/20 (the condition through the one Label), 15
+         (the bit's description), 23 (the snapshot carries `runnersLimited` and the note's text), 24
+         (spawn inherits, caps set --cascade narrows, an approval without a scope keeps the
+         granter's), 28 (WAL record; an older server's reading is in the spec's §5), 29 (a refusal
+         names the label it could not find), 31 (`limited` is set for every conditioned holder, so
+         it is never read off a count), 32 (one parser and Label; the JS model splits the full
+         spelling), 34a (checklists; an empty one says it means every runner), 35
+         (capabilities.md, operations.md, tui.md), 36 (two embedded skills and their mirrors), 37
+         (the runner-view spec's D1 and the grant-conditions spec's C9), 39 (the spec's Surfaces
+         table, row by row, live).
+omitted: 34a on the old page (a typed field, as every other condition there). 39 in part: a browser
+         connects with the operator key, so no WebUI session is ever a conditioned holder; its
+         "limited" line was seen live only with the flag set on the snapshot by hand. 35: README.md
+         names neither this bit nor --grant-condition.
+n/a:     3, 4, 7–10, 14, 16, 18, 18a, 25, 26, 27, 28a, 30, 33, 34, 38, S1–S6 (no new verb, key,
+         column, request field or launch change).
+missed:  24, found by the pre-commit review: the trsf state of a CLIENT takes any connection id, so a
+         runner's id given there read a runner the view hides (the runner path beside it was gated).
+         11, same review: a runner behind a relay that is not shown printed `link=via:00000000`.

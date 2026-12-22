@@ -33,8 +33,10 @@ func otherRunnerNote(a protocol.ReadRunnerAnswer) string {
 		return "the original runner is offline; another runner answered in its place"
 	case len(named) == n:
 		return fmt.Sprintf("the original runner is offline; asked %d runners in its place (%s); each row names its runner", n, strings.Join(named, ", "))
+	case len(named) > 0:
+		return fmt.Sprintf("the original runner is offline; asked %d runners in its place (%s, and %d your runner_view does not show); a row names its runner, or its place in the asked list as #N", n, strings.Join(named, ", "), n-len(named))
 	default:
-		return fmt.Sprintf("the original runner is offline; asked %d runners in its place (not named without runner_view); rows are labelled #1..#%d", n, n)
+		return fmt.Sprintf("the original runner is offline; asked %d runners in its place (not named: your runner_view does not show them); rows are labelled #1..#%d", n, n)
 	}
 }
 

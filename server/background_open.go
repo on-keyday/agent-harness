@@ -234,17 +234,24 @@ func readOpenPrompt(conn ConnHandle, id uint64) (string, protocol.OpenInteractiv
 // no connected runner has the repo as a root and matches the selector and the
 // profile (no_candidate), or such runners exist and none has a free slot
 // (all_busy). None for anything else — and for a queued task a runner could
-// take now, which Tick is about to place — and for a caller without
-// runner_view, which is told nothing about runners (runner-view spec D6).
+// take now, which Tick is about to place — and for a caller whose runner view
+// does not show every runner the reason rests on, which is told nothing about
+// it (runner-view spec D6, runner-view condition spec V8). no_candidate rests
+// on none and is told to any holder: it is what an open answers everyone.
 func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.WaitReason {
-	if !rv.Sees() || t.Status != protocol.TaskStatus_Queued || t.RunMode != protocol.RunMode_Background || h.Registry == nil {
+	if rv.None() || t.Status != protocol.TaskStatus_Queued || t.RunMode != protocol.RunMode_Background || h.Registry == nil {
 		return protocol.WaitReason_None
 	}
 	cands := h.Registry.Candidates(t.RepoPath, t.Selector, t.ID)
-	if len(cands) == 0 && len(h.runnersLackingRoot(t.Selector, t.ID)) > 0 {
-		return protocol.WaitReason_LacksRoot
+	if len(cands) == 0 {
+		if picked := h.runnersLackingRoot(t.Selector, t.ID); len(picked) > 0 {
+			if !showsEach(rv, picked) {
+				return protocol.WaitReason_None
+			}
+			return protocol.WaitReason_LacksRoot
+		}
 	}
-	matching := 0
+	var matching []RunnerEntry
 	for _, c := range cands {
 		if t.AgentProfile != "" && !c.HasProfile(t.AgentProfile) {
 			continue
@@ -252,13 +259,16 @@ func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.Wa
 		if t.Kind == protocol.TaskKind_Oneshot && !c.OneshotSessions {
 			continue
 		}
-		matching++
+		matching = append(matching, c)
 		if c.Status() == protocol.RunnerStatus_Idle && !h.Registry.displaced(c.ID) {
 			return protocol.WaitReason_None
 		}
 	}
-	if matching == 0 {
+	if len(matching) == 0 {
 		return protocol.WaitReason_NoCandidate
+	}
+	if !showsEach(rv, matching) {
+		return protocol.WaitReason_None
 	}
 	return protocol.WaitReason_AllBusy
 }

@@ -97,14 +97,14 @@ func TestRunnerOpConditionRoundTripsAndResolves(t *testing.T) {
 		t.Fatalf("typed = %v, %v", typed, err)
 	}
 	var asked []string
-	got, err := typed.ResolveRunners(func(s string) ([]byte, error) {
+	got, err := typed.ResolveRunners(func(_ protocol.ConditionKind, s string) ([]byte, error) {
 		asked = append(asked, s)
 		return []byte(strings.Repeat("\xa1", 32)), nil
 	})
 	if err != nil || condText(got) != "*:probe,a:update,b:*" || !got.RunnersResolved() || !reflect.DeepEqual(asked, []string{"lab"}) {
 		t.Fatalf("resolved = %v, asked %q, %v", got, asked, err)
 	}
-	if _, err := typed.ResolveRunners(func(string) ([]byte, error) { return nil, errors.New("none") }); err == nil {
+	if _, err := typed.ResolveRunners(func(protocol.ConditionKind, string) ([]byte, error) { return nil, errors.New("none") }); err == nil {
 		t.Fatal("an unresolved name was kept")
 	}
 }

@@ -38,19 +38,20 @@ func (s *Server) authorizeJoin(id gate.Identity, topic string) pubsub.JoinGrant 
 		return pubsub.JoinGrant{}
 	}
 	// Everything else filters per publish (runners.status included: `watch`
-	// joins it, and a `watch` without runner_view gets no runner rows, as its
-	// `ls` does).
+	// joins it, and a `watch` gets the runner rows its runner view shows, as
+	// its `ls` does).
 	return pubsub.JoinGrant{Allow: true}
 }
 
-// seesRunners is `ls`'s test for showing runners, asked per publish of
-// runners.status: the same gate value runnersFor takes (runner_view).
-func (s *Server) seesRunners(cid objproto.ConnectionID) bool {
-	return s.seesRunnersAs(s.taskHandler.identityOf(cid))
+// seesRunner is `ls`'s test for showing a runner, asked per publish of
+// runners.status: the same gate value runnersFor takes (runner_view), of the
+// key the event's runner registered with.
+func (s *Server) seesRunner(cid objproto.ConnectionID, key []byte) bool {
+	return s.runnerViewAs(s.taskHandler.identityOf(cid)).Shows(key)
 }
 
-func (s *Server) seesRunnersAs(id gate.Identity) bool {
-	return gate.Resolve(gateFacts{s.taskHandler}, id).RunnerView().Sees()
+func (s *Server) runnerViewAs(id gate.Identity) gate.RunnerView {
+	return gate.Resolve(gateFacts{s.taskHandler}, id).RunnerView()
 }
 
 // readsNotifications is the notifications test: an operator, or a holder of

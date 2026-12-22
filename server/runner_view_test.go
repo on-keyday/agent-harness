@@ -54,7 +54,7 @@ func runnerViewCallers(t *testing.T, h *TaskHandler, port string, extra protocol
 func TestRunnersStatusFollowsRunnerView(t *testing.T) {
 	s := makeTestServer(t)
 	for _, c := range runnerViewCallers(t, s.taskHandler, "9301", 0) {
-		if got := s.seesRunners(c.cid); got != c.sees {
+		if got := s.seesRunner(c.cid, nil); got != c.sees {
 			t.Errorf("%s: runners.status delivered=%v, want %v", c.name, got, c.sees)
 		}
 		if got, want := s.readsNotifications(c.cid), c.name == "operator"; got != want {

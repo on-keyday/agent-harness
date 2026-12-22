@@ -51,6 +51,9 @@ func WriteOverview(w io.Writer, o Overview, now time.Time) {
 	} else {
 		overviewLine(w, "hosts: %d (%d slots, %d operator clients)", o.HostCount, o.SlotCount, o.OperatorClients)
 	}
+	if o.HostsLimited {
+		overviewLine(w, "  (%s)", RunnersLimitedNote)
+	}
 	writeOverviewErr(w, o.HostsErr)
 	for _, h := range o.Hosts {
 		overviewLine(w, "  %-16s %-8s idle %d busy %d offline %d  tasks %d/%d",

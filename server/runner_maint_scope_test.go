@@ -173,31 +173,31 @@ func TestRunnerNamerResolvesOnlyWhatTheCallerMayName(t *testing.T) {
 	twin1, twin2 := f.newKey(t, "twin"), f.newKey(t, "twin")
 	_, _ = twin1, twin2
 	f.newKey(t, labHex[:8]) // a label that reads like lab's prefix
-	namer := func(caps protocol.Capability, s authority.Scope) func(string) ([]byte, error) {
+	namer := func(caps protocol.Capability, s authority.Scope) authority.RunnerNamer {
 		conn := maintainer(t, f.h, caps, s)
 		return f.h.runnerNamer(pOf(f.h, conn.ConnectionID()))
 	}
 	all := namer(maintBit, authority.Scope{Base: protocol.ScopeBase_Global})
 	for text, want := range map[string]ed25519.PublicKey{"lab": lab, labHex[:12]: lab, strings.ToUpper(labHex[:12]): lab, "gate:1": gate1} {
-		if got, err := all(text); err != nil || !want.Equal(ed25519.PublicKey(got)) {
+		if got, err := all(protocol.ConditionKind_RunnerOpSet, text); err != nil || !want.Equal(ed25519.PublicKey(got)) {
 			t.Errorf("%q = %x, %v", text, got, err)
 		}
 	}
 	for _, text := range []string{"twin", labHex[:8], labHex[:7], "nobody"} {
-		if got, err := all(text); err == nil {
+		if got, err := all(protocol.ConditionKind_RunnerOpSet, text); err == nil {
 			t.Errorf("%q resolved to %x", text, got)
 		}
 	}
 	only := namer(maintBit, runnerOpsScope(t, protocol.ScopeBase_None, opsOn{lab, []string{"update"}}))
-	if got, err := only("lab"); err != nil || !lab.Equal(ed25519.PublicKey(got)) {
+	if got, err := only(protocol.ConditionKind_RunnerOpSet, "lab"); err != nil || !lab.Equal(ed25519.PublicKey(got)) {
 		t.Errorf("its own runner: %x, %v", got, err)
 	}
-	_, errThere := only("gate:1")
-	_, errNot := only("gate:2")
+	_, errThere := only(protocol.ConditionKind_RunnerOpSet, "gate:1")
+	_, errNot := only(protocol.ConditionKind_RunnerOpSet, "gate:2")
 	if errThere == nil || errNot == nil || strings.Replace(errThere.Error(), "gate:1", "gate:2", 1) != errNot.Error() {
 		t.Errorf("an enrolled label out of reach answers apart from an unknown one: %v / %v", errThere, errNot)
 	}
-	if _, err := namer(protocol.Capability_Spawn, authority.Scope{Base: protocol.ScopeBase_Global})("lab"); err == nil {
+	if _, err := namer(protocol.Capability_Spawn, authority.Scope{Base: protocol.ScopeBase_Global})(protocol.ConditionKind_RunnerOpSet, "lab"); err == nil {
 		t.Error("a caller without runner_maint resolved a label")
 	}
 }

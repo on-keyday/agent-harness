@@ -1293,6 +1293,7 @@ var lastListing []protocol.TaskInfo
 var (
 	lastRunners     []protocol.RunnerInfo
 	lastWithheld    bool // the snapshot's runners_withheld
+	lastLimited     bool // the snapshot's runners_limited
 	lastConns       []protocol.ConnInfo
 	lastConnsErr    error
 	lastForwards    []protocol.PortForwardInfo
@@ -2208,6 +2209,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			lastListing = lr.Tasks
 			lastRunners = lr.Runners
 			lastWithheld = lr.RunnersWithheld()
+			lastLimited = lr.RunnersLimited()
 			taskTree, grantEdges := taskTreeOf(lr.Tasks)
 
 			// Fetch the live connection list using the same long-lived client
@@ -2303,6 +2305,10 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				"runnersWithheld": lr.RunnersWithheld(),
 				// The words a surface shows for it, so the page does not restate them.
 				"runnersWithheldNote": cli.RunnersWithheldNote,
+				// runners holds only the ones the caller's runner_view names
+				// (runner-view condition spec V5), and the words for it.
+				"runnersLimited":     lr.RunnersLimited(),
+				"runnersLimitedNote": cli.RunnersLimitedNote,
 				// The server's own machine, carried with the runners; null
 				// when the listing has none.
 				"serverHost": hostReadingJS(cli.ServerHostReading(lr), cli.ServerDiskWhat),
@@ -2372,7 +2378,7 @@ func harnessOverview(this js.Value, args []js.Value) any {
 				return
 			}
 			in := cli.OverviewInput{
-				Runners: lastRunners, RunnersWithheld: lastWithheld, Tasks: lastListing,
+				Runners: lastRunners, RunnersWithheld: lastWithheld, RunnersLimited: lastLimited, Tasks: lastListing,
 				Conns: lastConns, ConnsErr: lastConnsErr,
 				Forwards: lastForwards, ForwardsErr: lastForwardsErr,
 			}

@@ -70,7 +70,8 @@ func ParseDialID(s string) (uint32, error) {
 }
 
 // RunnerLinkStr is how a runner row shows its link: in, out, dial:<8 hex>,
-// via:<8 hex>. The one formatter every surface uses.
+// via:<8 hex>, or via:withheld when the relay is a runner the caller is not
+// shown. The one formatter every surface uses.
 func RunnerLinkStr(r protocol.RunnerInfo) string {
 	switch r.Link {
 	case protocol.RunnerLink_DialedIn:
@@ -80,6 +81,9 @@ func RunnerLinkStr(r protocol.RunnerInfo) string {
 	case protocol.RunnerLink_DialRecord:
 		return "dial:" + FormatDialID(r.LinkRecord)
 	case protocol.RunnerLink_Via:
+		if _, ok := RunnerRelay(r); !ok {
+			return "via:withheld"
+		}
 		return "via:" + hex.EncodeToString(r.LinkVia.Id[:4])
 	}
 	return r.Link.String()

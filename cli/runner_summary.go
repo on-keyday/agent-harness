@@ -41,14 +41,20 @@ func RunnerStatusCounts(rs []protocol.RunnerInfo) (idle, busy, offline int) {
 // busy exist on every fleet and keep a zero; offline appears only when present.
 //
 // withheld is the list's runners_withheld: rs is empty because the caller
-// lacks runner_view, which the line then says instead of "runners 0".
-func RunnerSummary(rs []protocol.RunnerInfo, withheld bool) string {
+// lacks runner_view, which the line then says instead of "runners 0". limited
+// is its runners_limited: the counts are of the runners runner_view names.
+func RunnerSummary(rs []protocol.RunnerInfo, withheld, limited bool) string {
 	if withheld && len(rs) == 0 {
 		return "runners: " + RunnersWithheldNote
 	}
 	idle, busy, offline := RunnerStatusCounts(rs)
 	var b strings.Builder
-	fmt.Fprintf(&b, "runners %d: %d %s %d %s", len(rs),
+	// Beside the count it qualifies, so a clipped bar keeps it.
+	mark := ""
+	if limited {
+		mark = " (limited)"
+	}
+	fmt.Fprintf(&b, "runners %d%s: %d %s %d %s", len(rs), mark,
 		idle, strings.ToLower(RunnerStatusWord(protocol.RunnerStatus_Idle)),
 		busy, strings.ToLower(RunnerStatusWord(protocol.RunnerStatus_Busy)))
 	if offline > 0 {

@@ -143,7 +143,7 @@ func MaintOpsList(ops []MaintOpView) string {
 // updaterNames is who runs a machine's operation, as an answer names it.
 func updaterNames(us []RunnerKeyUser) string {
 	if len(us) == 0 {
-		return "a runner you may not see (runner_view shows it)"
+		return "a runner you may not see (your runner_view does not show it)"
 	}
 	parts := make([]string, len(us))
 	for i, u := range us {
@@ -156,7 +156,7 @@ func updaterNames(us []RunnerKeyUser) string {
 // it says so when the caller was told fewer.
 func ambiguousUpdaterNames(us []RunnerKeyUser) string {
 	if len(us) == 1 {
-		return updaterNames(us) + ", and at least one you may not see (runner_view shows it)"
+		return updaterNames(us) + ", and at least one you may not see (your runner_view does not show it)"
 	}
 	return updaterNames(us)
 }

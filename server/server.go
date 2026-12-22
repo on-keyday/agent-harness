@@ -475,13 +475,7 @@ func New(cfg Config) *Server {
 		}
 		return s.peerTrsfState(ctx, entry.Conn)
 	}
-	s.taskHandler.ClientTrsfStateFn = func(ctx context.Context, cid protocol.ConnID) ([]protocol.TrsfConnState, int64, error) {
-		conn := s.connByID(cid)
-		if conn == nil {
-			return nil, 0, errClientOffline
-		}
-		return s.peerTrsfState(ctx, conn)
-	}
+	s.taskHandler.ClientTrsfStateFn = s.clientTrsfState
 	s.taskHandler.ForwardEndpointDropsFn = s.fillEndpointDrops
 	// Wire notify ring + egress hook into the TaskHandler.
 	s.notifyRing = newNotifyRing(64)
@@ -750,7 +744,7 @@ func New(cfg Config) *Server {
 	// by: runner_id is what lets a subscriber update one row instead of
 	// refetching the whole List, and an address-shaped value cannot serve that
 	// — it changes under the subscriber on every reconnect.
-	publishRunnerEvent := func(identity protocol.RunnerID, kind protocol.StatusEventKind, status protocol.RunnerStatus) {
+	publishRunnerEvent := func(identity protocol.RunnerID, key ed25519.PublicKey, kind protocol.StatusEventKind, status protocol.RunnerStatus) {
 		ev := protocol.RunnerStatusEvent{
 			Kind:         kind,
 			Ts:           uint64(time.Now().UnixNano()),
@@ -758,8 +752,10 @@ func New(cfg Config) *Server {
 			RunnerId:     identity,
 		}
 		payload := ev.MustAppend(nil)
-		// Whom `ls` shows runner rows to (runner_view).
-		s.pubsub.PublishFiltered("server", topics.RunnersStatus(), payload, s.seesRunners)
+		// Whom `ls` shows this runner's row to (runner_view).
+		s.pubsub.PublishFiltered("server", topics.RunnersStatus(), payload, func(cid objproto.ConnectionID) bool {
+			return s.seesRunner(cid, key)
+		})
 	}
 
 	// publishConnEvent constructs a ConnStatusEvent for sc and publishes it to
@@ -768,8 +764,9 @@ func New(cfg Config) *Server {
 	// All eligible subscribers see the same encoded payload (ConnInfo is not
 	// personalised per subscriber). The filter function is called per subscriber
 	// to decide whether that subscriber receives the event; it mirrors the
-	// ConnList visibility rules (connInfoFor): a runner's row goes to holders
-	// of runner_view, every other row by the subscriber's visibility of tasks.
+	// ConnList visibility rules (connInfoFor): a runner's row goes to whom
+	// runner_view shows that runner, every other row by the subscriber's
+	// visibility of tasks.
 	publishConnEvent := func(kind protocol.StatusEventKind, sc streamingConn) {
 		// Build the full-visibility ConnInfo for encoding; the filter below gates
 		// delivery without altering the payload content.
@@ -898,17 +895,17 @@ func New(cfg Config) *Server {
 
 	// Wire registry hooks.
 	s.runnerHandler.OnRunnerUpdated = func(entry RunnerEntry) {
-		publishRunnerEvent(entry.Identity, protocol.StatusEventKind_RunnerUpdated, entry.Status())
+		publishRunnerEvent(entry.Identity, entry.Key, protocol.StatusEventKind_RunnerUpdated, entry.Status())
 	}
 	s.registry.OnAdd = func(entry RunnerEntry) {
-		publishRunnerEvent(entry.Identity, protocol.StatusEventKind_RunnerRegistered, protocol.RunnerStatus_Idle)
+		publishRunnerEvent(entry.Identity, entry.Key, protocol.StatusEventKind_RunnerRegistered, protocol.RunnerStatus_Idle)
 		s.taskHandler.updateRunnerAdded(entry)
 	}
 	s.registry.OnRemove = func(id objproto.ConnectionID, snap RunnerEntry) {
 		s.taskHandler.updateRunnerRemoved(id)
 		s.dials.onConnRemoved(id)
 		s.failAndRevokeTasksOf(id, snap)
-		publishRunnerEvent(snap.Identity, protocol.StatusEventKind_RunnerOffline, protocol.RunnerStatus_Offline)
+		publishRunnerEvent(snap.Identity, snap.Key, protocol.StatusEventKind_RunnerOffline, protocol.RunnerStatus_Offline)
 	}
 
 	// Wire TaskStarted hook so the runner_handler can publish the event.
@@ -1641,8 +1638,16 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 	defer func() {
 		// conn_closed: fires in teardown, before the activeConns entry is removed,
 		// so connInfoFor can still build the ConnInfo from the registered state.
+		// The entry, not wrapped: it holds the runner key the gate accepted,
+		// and the runner is out of the registry by now.
 		if s.onConnEvent != nil {
-			s.onConnEvent(protocol.StatusEventKind_ConnClosed, wrapped)
+			closing := wrapped
+			s.activeConnsMu.Lock()
+			if sc, ok := s.activeConns[session.ConnectionID()]; ok && sc.gen == connGen {
+				closing = sc
+			}
+			s.activeConnsMu.Unlock()
+			s.onConnEvent(protocol.StatusEventKind_ConnClosed, closing)
 		}
 		s.activeConnsMu.Lock()
 		delete(s.activeConns, session.ConnectionID())
@@ -1807,23 +1812,24 @@ func (s *Server) ConnList(v connView) []protocol.ConnInfo {
 
 // connView is what a caller may be shown of the connection list: its
 // visibility of tasks (all, allowed), for every row but a runner's, and its
-// runner view, for a runner's row (runner-view spec §5.2). The two are
+// runner view, asked of the runner's key, for a runner's row (runner-view spec
+// §5.2). The two are
 // independent: a global view of tasks shows no runner row without runner_view,
 // and runner_view shows runner rows to a confined caller.
 type connView struct {
 	all     bool
 	allowed map[string]bool
-	runners bool
+	runners func(key []byte) bool
 }
 
 // operatorConnView shows every row: the operator's view, and the full row an
 // event is encoded from before it is filtered per subscriber.
-var operatorConnView = connView{all: true, runners: true}
+var operatorConnView = connView{all: true, runners: func([]byte) bool { return true }}
 
 // connViewOf is p's connView.
 func connViewOf(p gate.Principal) connView {
 	all, allowed := p.VisibleSet()
-	return connView{all: all, allowed: allowed, runners: p.RunnerView().Sees()}
+	return connView{all: all, allowed: allowed, runners: p.RunnerView().Shows}
 }
 
 // connInfoFor derives a protocol.ConnInfo for one active connection, or nil
@@ -1836,6 +1842,7 @@ func (s *Server) connInfoFor(sc streamingConn, v connView) *protocol.ConnInfo {
 	var principal protocol.TaskID
 	var principalRunner protocol.RunnerID
 	var identified bool
+	runnerKey := []byte(sc.authKey)
 
 	// Check runner registry first (runner conns may not have a ClientHello).
 	if entry, ok := s.registry.GetByConnectionID(cid); ok {
@@ -1847,6 +1854,12 @@ func (s *Server) connInfoFor(sc streamingConn, v connView) *protocol.ConnInfo {
 		// connection id. Now nothing else can join a conn row to the runner
 		// that owns it -- including TaskInfo.assigned_to, which is an identity.
 		principalRunner = entry.Identity
+		runnerKey = entry.Key
+	} else if sc.authKey != nil {
+		// It proved a runner key and is not registered: before its hello is
+		// recorded, or after its registration went (conn_closed). It is a
+		// runner's connection either way, so its row follows the runner view.
+		role = protocol.ConnRole_Runner
 	} else if s.taskHandler != nil {
 		kind := s.taskHandler.lookupClientKind(cid)
 		// The mapping is shared with the client that reports about itself, so
@@ -1865,7 +1878,7 @@ func (s *Server) connInfoFor(sc streamingConn, v connView) *protocol.ConnInfo {
 
 	if role == protocol.ConnRole_Runner {
 		// A runner's row follows runner_view alone: it names the runner.
-		if !v.runners {
+		if !v.runners(runnerKey) {
 			return nil
 		}
 	} else if !v.all {

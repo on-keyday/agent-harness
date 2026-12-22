@@ -127,7 +127,7 @@ func maskedRefusal(caps protocol.Capability) *protocol.CredentialResponse {
 // issueGrantRequest / rekeyGrantRequest read the request as a grant request
 // with its grant conditions on the scope it writes (an issue always does, a
 // rekey behind scope_present). A refused body is a *BadGrantConditionsError.
-func issueGrantRequest(req *protocol.CredentialIssueRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
+func issueGrantRequest(req *protocol.CredentialIssueRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
 	r := grantRequest{
 		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
 		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
@@ -139,7 +139,7 @@ func issueGrantRequest(req *protocol.CredentialIssueRequest, conds protocol.Gran
 	return r, nil
 }
 
-func rekeyGrantRequest(req *protocol.CredentialRekeyRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
+func rekeyGrantRequest(req *protocol.CredentialRekeyRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
 	r := grantRequest{
 		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
 		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),

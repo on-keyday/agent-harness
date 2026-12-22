@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/trsf"
 )
 
@@ -22,7 +23,7 @@ const transcriptFanoutWait = 60 * time.Second
 //
 //   - sessions: every runner is asked at once; the rows of those that answer
 //     ok are merged in asked order, each labelled with its runner (its index
-//     in ReadRunnerAnswer.asked, and its identity when sees). A runner that
+//     in ReadRunnerAnswer.asked, and its identity when rv shows it). A runner that
 //     answers otherwise adds no rows and its reason goes into the message. No
 //     ok answer at all passes the first runner's failure on.
 //   - files and get: runners are asked in order and the first ok answer is
@@ -30,11 +31,11 @@ const transcriptFanoutWait = 60 * time.Second
 //     first failure that is not no_such_session / no_such_file, else the first.
 //
 // request builds the runner request for one runner's stream id.
-func transcriptFanout(client trsf.BidirectionalStream, asked []RunnerEntry, op protocol.TranscriptOp, request func(uint64) *protocol.RunnerRequest, sees bool, idHex string) {
+func transcriptFanout(client trsf.BidirectionalStream, asked []RunnerEntry, op protocol.TranscriptOp, request func(uint64) *protocol.RunnerRequest, rv gate.RunnerView, idHex string) {
 	defer client.CloseBoth()
 	var res protocol.TranscriptResult
 	if op == protocol.TranscriptOp_Sessions {
-		res = mergeTranscriptSessions(askAll(asked, request, idHex), asked, sees)
+		res = mergeTranscriptSessions(askAll(asked, request, idHex), asked, rv)
 	} else if done := firstOkTranscript(client, asked, op, request, idHex, &res); done {
 		return
 	}
@@ -80,7 +81,7 @@ func askAll(asked []RunnerEntry, request func(uint64) *protocol.RunnerRequest, i
 
 // mergeTranscriptSessions is the sessions answer the caller gets from the
 // answers of asked, in the same order.
-func mergeTranscriptSessions(answers []transcriptAnswer, asked []RunnerEntry, sees bool) protocol.TranscriptResult {
+func mergeTranscriptSessions(answers []transcriptAnswer, asked []RunnerEntry, rv gate.RunnerView) protocol.TranscriptResult {
 	var rows []protocol.TranscriptSession
 	var notes []string
 	var failed *protocol.TranscriptResult
@@ -107,7 +108,7 @@ func mergeTranscriptSessions(answers []transcriptAnswer, asked []RunnerEntry, se
 			notes = append(notes, label+": "+string(a.res.Message))
 		}
 		var id protocol.RunnerID
-		if sees {
+		if rv.Shows(asked[i].Key) {
 			id = asked[i].Identity
 		}
 		if b := a.res.Sessions(); b != nil {

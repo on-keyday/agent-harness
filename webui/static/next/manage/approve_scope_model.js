@@ -27,7 +27,7 @@ export function claimedByTask(defs, task) {
     .reduce((m, r) => capOr(m, r.caps), 0);
 }
 
-// approveConditionKind: "to" | "runners" | "actions" | "" — the condition the
+// approveConditionKind: "to" | "runners" | "shown" | "actions" | "" — the condition the
 // approved bits may take (only with an override).
 export function approveConditionKind(defs, mask) {
   return conditionKindOf(defs, { caps: mask });
@@ -39,8 +39,8 @@ export function rangeMask(defs, mask, claimed) {
   return (defs || []).filter((c) => capHas(mask, c.bit) && !capHas(claimed, c.bit)).reduce((m, c) => capOr(m, c.bit), 0);
 }
 
-// namesRunner: whether a condition names a machine, which is reached without a
-// task. The any-runner entry (*) reaches only what the range does.
+// namesRunner: whether a condition names a machine, which is reached (or, for
+// runner_view, shown) without a task. The any-runner entry (*) reaches only what the range does.
 function namesRunner(cond) {
   const s = String(cond || "").trim();
   return s.startsWith("runners:") && s.slice("runners:".length).split(",").some((p) => p && !p.startsWith("*:"));

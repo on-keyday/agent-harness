@@ -373,7 +373,7 @@ func (h *TaskHandler) operatorCapsUpdate(cid objproto.ConnectionID, p gate.Princ
 // resume carries: each half behind its own presence bit, the grant conditions
 // on the scope when scope_present writes it. A refused body is a
 // *BadGrantConditionsError.
-func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
+func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
 	r := grantRequest{
 		Caps: req.Caps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
 		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),

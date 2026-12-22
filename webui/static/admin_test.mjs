@@ -334,3 +334,22 @@ test("toggleRunnerItem: * and a single operation of one runner replace each othe
   eq(page.toggleRunnerItem(["K:update"], "*:update"), "runners:K:update,*:update");
   eq(page.toggleRunnerItem(["K:update"], "K:update"), "");
 });
+
+// A runner_view condition is a checklist of runners (runner-view condition
+// spec §6), written with the word runners and no operation.
+test("shownRunnersModel / toggleShownRunner: a row per machine, and what no runner accounts for", () => {
+  const K = "ab".repeat(32), GONE = "cd".repeat(32);
+  const row = { key: K, keyLabel: "gate-1", hostname: "h" };
+  const m = page.shownRunnersModel([row, row, { key: "0".repeat(64), hostname: "old" }], `runners:${GONE}`);
+  eq(m.rows.map((r) => [r.item, r.label, r.checked]),
+    [[K, "gate-1 (abababab)", false], [GONE, "接続していない runner (cdcdcdcd)", true]]);
+  eq(m.other, "");
+  eq(page.shownRunnersModel([row], "runners:").other, "runners:");
+  eq(page.shownRunnersModel([row], "").other, "");
+  eq(page.toggleShownRunner(m.checked, K), `runners:${GONE},${K}`);
+  eq(page.toggleShownRunner([K], K), "");
+  assert.equal(page.conditionFieldValue("shown", "runners:gate-1,gate-2"), "gate-1,gate-2");
+  assert.equal(page.conditionFromField("shown", " gate-1 "), "runners:gate-1");
+  assert.equal(page.conditionFromField("shown", ""), "");
+  assert.ok(page.conditionInputHint("shown").title.includes("最大 8"));
+});
