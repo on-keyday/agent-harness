@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,6 +33,7 @@ func TestExecRunE2E(t *testing.T) {
 
 	serverCID := startServer(t)
 	repo := tempRepo(t)
+	runnerLog := &syncBuf{}
 	startRunner(t, serverCID, runnerOpts{
 		// Four: the main task, plus the dirty and clean ones the terminal-task
 		// cases open. At two, the last openLiveSession got runner_busy and the
@@ -39,6 +41,7 @@ func TestExecRunE2E(t *testing.T) {
 		MaxTasks: 4,
 		Roots:    []string{repo},
 		AgentBin: fakeClaudeSlowPath(t),
+		Logger:   slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, runnerLog), nil)),
 	})
 
 	c := dialClient(t, serverCID)
@@ -454,15 +457,39 @@ func TestExecRunE2E(t *testing.T) {
 		}, 10*time.Second, 100*time.Millisecond, "the exec to leave exec ls when its client's connection ended")
 	})
 
-	t.Run("terminal_task_that_ended_DIRTY_still_runs", func(t *testing.T) {
-		// The gate is the worktree, not the status. A task that ended with
-		// uncommitted work keeps its tree, and running git status or make test
-		// in it is exactly what an operator wants then.
+	// A bare exec is bound to the task's run (exec-place spec P11): once the task
+	// has ended it is refused, whatever is left on disk. exec --host is not: its
+	// gate is the worktree, not the status. A task that ended with uncommitted
+	// work keeps its tree, and running git status or make test in it is exactly
+	// what an operator wants then.
+	t.Run("ended_DIRTY_task_refuses_exec_run_and_serves_exec_host", func(t *testing.T) {
 		dirtyID := openLiveSession(t, c, repo)
 		dirtyWT := filepath.Join(repo, ".harness-worktrees", dirtyID)
 		if err := os.WriteFile(filepath.Join(dirtyWT, "uncommitted.txt"), []byte("x\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		readIt := func(host bool) (cli.ExecRunResult, string, error) {
+			var out bytes.Buffer
+			res, err := c.ExecRun(context.Background(), dirtyID,
+				[]string{"cat", "uncommitted.txt"}, cli.ExecRunOpts{Host: host, Stdout: &out})
+			return res, out.String(), err
+		}
+		wantRead := func(when string, res cli.ExecRunResult, out string, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatalf("%s must run: %v", when, err)
+			}
+			if res.Kind != protocol.ExecEventKind_Exited || res.ExitCode != 0 {
+				t.Errorf("%s: result = %+v, want exited/0", when, res)
+			}
+			if !strings.Contains(out, "x") {
+				t.Errorf("%s: stdout = %q, want the file in the task's worktree", when, out)
+			}
+		}
+		// The control for the refusal below: the same exec, while the task runs.
+		res, out, err := readIt(false)
+		wantRead("exec_run on the running task", res, out, err)
+
 		if err := c.Cancel(context.Background(), dirtyID); err != nil {
 			t.Fatalf("cancel: %v", err)
 		}
@@ -471,27 +498,32 @@ func TestExecRunE2E(t *testing.T) {
 		}, 15*time.Second, 200*time.Millisecond, "the dirty task to reach a terminal status")
 
 		// The setup only means something if the worktree actually survived; a
-		// removed one would make the assertion below pass for the wrong reason.
+		// removed one would make exec_run's refusal pass for the wrong reason.
+		// The runner decides that after the task reads terminal (a cancel sets the
+		// status at once), so wait for its decision before looking at the disk.
 		eventually(t, func() bool {
-			st, err := os.Stat(dirtyWT)
-			return err == nil && st.IsDir()
-		}, 10*time.Second, 200*time.Millisecond, "the dirty worktree to be retained")
+			for _, l := range strings.Split(runnerLog.String(), "\n") {
+				if strings.Contains(l, "worktree retained") && strings.Contains(l, "task_id="+dirtyID) {
+					return true
+				}
+			}
+			return false
+		}, 20*time.Second, 100*time.Millisecond, "the runner to decide to retain the dirty worktree")
+		if st, err := os.Stat(dirtyWT); err != nil || !st.IsDir() {
+			t.Fatalf("the dirty worktree is gone: %v", err)
+		}
 
-		var out bytes.Buffer
-		res, err := c.ExecRun(context.Background(), dirtyID,
-			[]string{"cat", "uncommitted.txt"}, cli.ExecRunOpts{Stdout: &out})
-		if err != nil {
-			t.Fatalf("exec against a terminal-but-dirty task must run: %v", err)
+		_, out, err = readIt(false)
+		wantTaskEndedRefusal(t, err)
+		if out != "" {
+			t.Errorf("a refused exec_run printed %q", out)
 		}
-		if res.Kind != protocol.ExecEventKind_Exited || res.ExitCode != 0 {
-			t.Errorf("result = %+v, want exited/0", res)
-		}
-		if !strings.Contains(out.String(), "x") {
-			t.Errorf("stdout = %q, want the file the task left behind", out.String())
-		}
+
+		res, out, err = readIt(true)
+		wantRead("exec --host on the ended, dirty task", res, out, err)
 	})
 
-	t.Run("a_task_with_no_worktree_is_refused", func(t *testing.T) {
+	t.Run("ended_task_with_no_worktree_is_refused_both_ways", func(t *testing.T) {
 		cleanID := openLiveSession(t, c, repo)
 		cleanWT := filepath.Join(repo, ".harness-worktrees", cleanID)
 		if err := c.Cancel(context.Background(), cleanID); err != nil {
@@ -502,14 +534,18 @@ func TestExecRunE2E(t *testing.T) {
 			return os.IsNotExist(err)
 		}, 20*time.Second, 200*time.Millisecond, "the clean worktree to be removed")
 
-		// The refusal arrives as a FAILED outcome, not as a transport error and
-		// not as a status on the open response: the server has no way to know
-		// whether the tree is on disk — that is the runner's host — so the gate
-		// necessarily runs there and reports back the same way a child that
-		// could not start does.
-		res, err := c.ExecRun(context.Background(), cleanID, []string{"pwd"}, cli.ExecRunOpts{})
+		// exec_run: refused by the server on the status, as with a tree.
+		_, err := c.ExecRun(context.Background(), cleanID, []string{"pwd"}, cli.ExecRunOpts{})
+		wantTaskEndedRefusal(t, err)
+
+		// exec --host: the refusal arrives as a FAILED outcome, not as a
+		// transport error and not as a status on the open response: the server
+		// has no way to know whether the tree is on disk — that is the runner's
+		// host — so the gate necessarily runs there and reports back the same way
+		// a child that could not start does.
+		res, err := c.ExecRun(context.Background(), cleanID, []string{"pwd"}, cli.ExecRunOpts{Host: true})
 		if err != nil {
-			t.Fatalf("ExecRun: %v", err)
+			t.Fatalf("ExecRun --host: %v", err)
 		}
 		if res.Kind != protocol.ExecEventKind_Failed {
 			t.Errorf("kind = %v, want failed for a task with no worktree", res.Kind)
@@ -518,6 +554,15 @@ func TestExecRunE2E(t *testing.T) {
 			t.Errorf("detail = %q, want it to name the missing worktree", res.Detail)
 		}
 	})
+}
+
+// wantTaskEndedRefusal checks that an exec_run was refused because its task has
+// ended (ExecRunStatus task_ended), and not for some other reason.
+func wantTaskEndedRefusal(t *testing.T, err error) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), "is not running") {
+		t.Errorf("exec_run on an ended task: err = %v, want the task_ended refusal", err)
+	}
 }
 
 // openLiveSession opens a detachable session and waits for it to run, so its

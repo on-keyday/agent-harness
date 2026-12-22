@@ -6,13 +6,12 @@ out, and is refused for an agent with no such switch. The wrapper runs against
 a stub podman that records its argv.
 """
 
-import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from test_runtime import STUB, WRAPPER
+from test_runtime import STUB, WRAPPER, read_calls
 
 VAR = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
 
@@ -61,7 +60,7 @@ class NonessentialTrafficTests(unittest.TestCase):
             cwd=self.wt, env=env, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=60,
         )
-        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        calls = read_calls(self.log)
         argv = next((c[1:] for c in calls if c[0] == "podman" and "run" in c), None)
         return result, argv
 

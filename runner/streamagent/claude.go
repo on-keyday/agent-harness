@@ -63,6 +63,11 @@ var conflicting = []string{
 	"--permission-prompt-tool",
 }
 
+// agentStopGrace is how long the agent has between SIGTERM and SIGKILL, and how
+// long its output is still read after it has exited. It matches objtrsf's
+// tree-kill grace, the other half of the same stop.
+const agentStopGrace = 2 * time.Second
+
 // ClaudeOpts configures one adapter run.
 type ClaudeOpts struct {
 	// Argv is the agent command the runner resolved, already including any
@@ -127,16 +132,15 @@ func RunClaude(ctx context.Context, o ClaudeOpts) error {
 		_ = w.Exit(Exit{Code: -1, Err: "stdin pipe: " + err.Error()})
 		return err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = w.Exit(Exit{Code: -1, Err: "stdout pipe: " + err.Error()})
-		return err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		_ = w.Exit(Exit{Code: -1, Err: "stderr pipe: " + err.Error()})
-		return err
-	}
+	// Writers, not StdoutPipe/StderrPipe: Wait closes those as soon as the
+	// process has exited, and what the pumps had not read yet was lost -- the
+	// end of the output, which is the answer and the result. With a writer, Wait
+	// returns once everything has been handed over, or WaitDelay after the exit
+	// when something the agent left behind still holds the output open.
+	stdout, agentOut := io.Pipe()
+	stderr, agentErr := io.Pipe()
+	cmd.Stdout, cmd.Stderr = agentOut, agentErr
+	cmd.WaitDelay = agentStopGrace
 	if err := cmd.Start(); err != nil {
 		_ = w.Exit(Exit{Code: -1, Err: "start " + argv[0] + ": " + err.Error()})
 		return err
@@ -183,7 +187,15 @@ func RunClaude(ctx context.Context, o ClaudeOpts) error {
 	inDone := make(chan error, 1)
 	go func() { inDone <- a.pumpNeutralIn(o.In) }()
 	waitCh := make(chan error, 1)
-	go func() { waitCh <- cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		_ = agentOut.Close() // the pumps' EOF
+		_ = agentErr.Close()
+		if errors.Is(err, exec.ErrWaitDelay) {
+			err = nil // the agent itself exited 0; see WaitDelay above
+		}
+		waitCh <- err
+	}()
 
 	var inErr, waitErr error
 	select {

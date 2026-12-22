@@ -6,13 +6,12 @@ that records its argv; the domains reach the container as
 SANDBOX_AGENT_DOMAINS.
 """
 
-import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from test_runtime import STUB, WRAPPER
+from test_runtime import STUB, WRAPPER, read_calls
 
 
 class AgentDomainsTests(unittest.TestCase):
@@ -60,7 +59,7 @@ class AgentDomainsTests(unittest.TestCase):
             cwd=self.wt, env=env, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=60,
         )
-        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        calls = read_calls(self.log)
         argv = next((c[1:] for c in calls if c[0] == "podman" and "run" in c), None)
         return result, argv
 

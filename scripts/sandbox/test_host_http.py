@@ -7,7 +7,6 @@ What the container does with them is measured, not tested here; see
 docs/superpowers/specs/2026-12-04-sandbox-host-http-design.md §5.
 """
 
-import json
 import os
 import shutil
 import subprocess
@@ -15,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_runtime import STUB, WRAPPER
+from test_runtime import STUB, WRAPPER, read_calls
 
 REPO = WRAPPER.parent.parent.parent
 
@@ -78,7 +77,7 @@ class HostHTTPTests(unittest.TestCase):
             cwd=self.wt, env=env, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=60,
         )
-        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        calls = read_calls(self.log)
         argv = next((c[1:] for c in calls if c[0] == "podman" and "run" in c), None)
         return result, argv
 

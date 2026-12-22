@@ -117,7 +117,16 @@ func TestDecideRefusesAProfileNoRunnerOffers(t *testing.T) {
 	in = decideInput(t, s, -1, "go")
 	in.Agent = "codex"
 	if _, st, msg := s.decideIssue(id, in); st != protocol.IssueStatus_Ok {
-		t.Errorf("decide with an advertised agent = %v %q", st, msg)
+		t.Fatalf("decide with an advertised agent = %v %q", st, msg)
+	}
+	// The decide also ran the scheduler on a goroutine of its own, and there is
+	// a runner here to start the task on. Its fakeConn opens no stream, so the
+	// start fails and that end is saved in the issue file: wait for it, or the
+	// save lands while the test's directory is being removed. The store reads
+	// under the lock it saves under, so once closed shows the file is written.
+	waitForWithin(t, 10*time.Second, func() bool { return getIssue(t, s, id).State == protocol.IssueState_Closed })
+	if i := getIssue(t, s, id); i.CloseReason != protocol.IssueCloseReason_TaskFailed {
+		t.Errorf("close reason = %v, want task_failed (the fake runner opens no stream)", i.CloseReason)
 	}
 }
 

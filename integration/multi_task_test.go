@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -99,7 +100,8 @@ type runnerOpts struct {
 	MaxTasks int
 	Roots    []string
 	Hostname string
-	AgentBin string // defaults to fake-claude.sh
+	AgentBin string       // defaults to fake-claude.sh
+	Logger   *slog.Logger // nil = slog.Default
 }
 
 // startRunner starts a runner connected to serverCID with the given options.
@@ -131,6 +133,7 @@ func startRunner(t *testing.T, serverCID objproto.ConnectionID, opts runnerOpts)
 			MaxTasks:         maxTasks,
 			Hostname:         opts.Hostname,
 			Profiles:         singleAgentProfile(agentBin),
+			Logger:           opts.Logger,
 		})
 	}()
 

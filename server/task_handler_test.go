@@ -1196,9 +1196,14 @@ func TestHandleAttachSession_ViewMode_NoWriterTakeover(t *testing.T) {
 		mux.Stop()
 	}()
 
+	// A stream that stays open: a viewer whose stream reads EOF is dropped, and
+	// the default noopBidiStream does at once, so the count below could be read
+	// after the viewer was already gone.
+	viewer := liveStream(t, 33)
+	defer viewer.CloseRead()
 	tuiConn := &fakeConn{
-		id:           objproto.MustParseConnectionID("ws:127.0.0.1:9400-1"),
-		nextStreamID: trsf.StreamID(33),
+		id:       objproto.MustParseConnectionID("ws:127.0.0.1:9400-1"),
+		nextBidi: viewer,
 	}
 
 	req := &protocol.AttachSessionRequest{TaskId: taskIDFromHexStr(t, id), Mode: protocol.AttachMode_View}

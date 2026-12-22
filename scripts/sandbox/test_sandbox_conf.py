@@ -3,21 +3,17 @@ wrapper on every start, so a setting changes without restarting the runner.
 Stub podman as in test_runtime.py; see docs/sandbox-features.md "Settings file".
 """
 
-import json
 import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from test_runtime import RECORD_CALL, read_calls
+
 WRAPPER = Path(__file__).resolve().parent / "agent-in-podman.sh"
 
-STUB = """#!/usr/bin/env python3
-import json, os, sys
-with open(os.environ["STUB_LOG"], "a") as f:
-    f.write(json.dumps([os.path.basename(sys.argv[0])] + sys.argv[1:]) + "\\n")
-sys.exit(0)
-"""
+STUB = RECORD_CALL + "sys.exit(0)\n"
 
 
 class SandboxConfTests(unittest.TestCase):
@@ -49,7 +45,7 @@ class SandboxConfTests(unittest.TestCase):
         env.update(env_extra or {})
         r = subprocess.run([str(self.entry), "--allow-userns", "--omit-harness-cli"], cwd=self.wt, env=env,
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
-        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        calls = read_calls(self.log)
         run = next((c[1:] for c in calls if c[0] == "podman" and "run" in c), [])
         return r, run
 

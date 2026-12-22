@@ -7,6 +7,7 @@ does with that command line is measured, not tested here; see
 docs/superpowers/specs/2026-11-29-sandbox-gvisor-runtime-design.md §2.
 """
 
+import fcntl
 import json
 import os
 import re
@@ -27,10 +28,31 @@ def user_manager_runs_units():
     except (OSError, subprocess.TimeoutExpired):
         return False
 
-STUB = """#!/usr/bin/env python3
-import json, os, sys
+# One call, one line of $STUB_LOG, written under a lock that read_calls takes
+# too. The wrapper leaves its reaper running, whose own systemd-run call (about
+# 11 KB: the reaper's script is in its argv) can still be on its way into the
+# log when the wrapper has exited, and a file read during a write that long can
+# end in the middle of it.
+RECORD_CALL = """#!/usr/bin/env python3
+import fcntl, json, os, sys
 with open(os.environ["STUB_LOG"], "a") as f:
+    fcntl.flock(f, fcntl.LOCK_EX)
     f.write(json.dumps([os.path.basename(sys.argv[0])] + sys.argv[1:]) + "\\n")
+"""
+
+
+def read_calls(log):
+    """The calls RECORD_CALL has written to log so far, each as its argv."""
+    try:
+        f = open(log)
+    except FileNotFoundError:
+        return []
+    with f:
+        fcntl.flock(f, fcntl.LOCK_SH)
+        return [json.loads(l) for l in f.read().splitlines()]
+
+
+STUB = RECORD_CALL + """
 if os.environ.get("STUB_PODMAN_RM_RACE") and sys.argv[0].endswith("podman"):
     # podman's own --rm cleanup winning the race against the reaper: run
     # records a container, every rm fails and the cidfile vanishes with the
@@ -139,7 +161,7 @@ class RuntimeTests(unittest.TestCase):
             cwd=self.wt, env=env, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=60,
         )
-        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        calls = read_calls(self.log)
         return result, calls
 
     @staticmethod

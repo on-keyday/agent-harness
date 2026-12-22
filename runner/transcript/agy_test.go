@@ -198,12 +198,16 @@ func TestAgyReadWaitsOutAnotherLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { in.Close(); holder.Wait() })
-	if _, err := io.WriteString(in, "BEGIN EXCLUSIVE;\n"); err != nil {
+	// The holder waits too: the probe below holds a read lock for an instant,
+	// and a BEGIN EXCLUSIVE that meets it without a timeout fails for good.
+	if _, err := io.WriteString(in, ".timeout 10000\nBEGIN EXCLUSIVE;\n"); err != nil {
 		t.Fatal(err)
 	}
-	// Held once a plain read (no busy timeout) is refused.
+	// Held once a plain read (no busy timeout) is refused. It reads a table:
+	// `SELECT 1` needs no lock, and sqlite 3.46.1 answers it while the database
+	// is held exclusively (3.54.1 refuses it).
 	for deadline := time.Now().Add(10 * time.Second); ; {
-		out, err := exec.Command("sqlite3", "-readonly", db, "SELECT 1").CombinedOutput()
+		out, err := exec.Command("sqlite3", "-readonly", db, "SELECT count(*) FROM conversation_summaries").CombinedOutput()
 		if err != nil && strings.Contains(string(out), "locked") {
 			break
 		}

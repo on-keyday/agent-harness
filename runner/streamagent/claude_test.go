@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -743,5 +745,59 @@ func TestAResponseOtherThanAllowOrDenyIsRefused(t *testing.T) {
 	})
 	if firstOfKind(msgs, KindResolved) != nil {
 		t.Fatalf("a cancelled response resolved the request; kinds %v", kinds(msgs))
+	}
+}
+
+// slowWriter takes its time over each write, as a runner that is behind does.
+type slowWriter struct {
+	bytes.Buffer
+	delay time.Duration
+}
+
+func (w *slowWriter) Write(p []byte) (int, error) {
+	time.Sleep(w.delay)
+	return w.Buffer.Write(p)
+}
+
+// What the agent printed just before it exited still arrives: the last lines
+// are the answer and the result, and the adapter may be behind when the agent
+// goes. Waiting for the process used to close the pipe under the reader.
+func TestOutputBeforeTheAgentsExitIsNotLost(t *testing.T) {
+	const lines = 200
+	agent := fakeAgent(t, filepath.Join(t.TempDir(), "argv"),
+		fmt.Sprintf("i=0; while [ $i -lt %d ]; do i=$((i+1)); ", lines)+
+			`printf '{"type":"assistant","message":{"content":[{"type":"text","text":"line %d"}]}}\n' $i; done`+"\n")
+	out := &slowWriter{delay: 2 * time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := RunClaude(ctx, ClaudeOpts{Argv: []string{agent}, Dir: t.TempDir(), Out: out, In: strings.NewReader(""), ErrOut: io.Discard}); err != nil {
+		t.Fatalf("RunClaude: %v", err)
+	}
+	if n := strings.Count(out.String(), `"line `); n != lines {
+		t.Errorf("%d of the agent's %d lines arrived", n, lines)
+	}
+}
+
+// A process the agent left behind holds its output open. The session still
+// ends, soon after the agent, with the agent's own exit code.
+func TestAProcessHoldingTheOutputDoesNotHoldTheSession(t *testing.T) {
+	agent := fakeAgent(t, filepath.Join(t.TempDir(), "argv"), "sleep 30 &\necho $! > left.pid\nexit 0\n")
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(filepath.Join(dir, "left.pid")); err == nil {
+			_ = exec.Command("kill", strings.TrimSpace(string(b))).Run()
+		}
+	})
+	var out bytes.Buffer
+	start := time.Now()
+	err := RunClaude(context.Background(), ClaudeOpts{Argv: []string{agent}, Dir: dir, Out: &out, In: strings.NewReader(""), ErrOut: io.Discard})
+	if err != nil {
+		t.Errorf("RunClaude = %v, want nil: the agent exited 0", err)
+	}
+	if d := time.Since(start); d > 15*time.Second {
+		t.Errorf("the session ended after %v: it waited for the process left behind", d)
+	}
+	if !strings.Contains(out.String(), `"exit"`) {
+		t.Errorf("no exit message: %s", out.String())
 	}
 }

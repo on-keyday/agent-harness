@@ -8,6 +8,7 @@ docs/superpowers/specs/2026-12-04-sandbox-isolated-state-design.md.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -253,7 +254,7 @@ class IsolatedStateTests(unittest.TestCase):
 
 
 def wait_for_run(run, timeout=20):
-    """The reaper writes run.txt's `container` line last; wait for it."""
+    """The `container` line is the reaper's last in run.txt; wait for it."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         txt = run / "run.txt"
@@ -282,7 +283,12 @@ class ArchiveTests(IsolatedStateTests):
 
     def setUp(self):
         super().setUp()
-        (self.tools / "setsid").unlink()
+        # The real setsid, with a line in reapers.log when a reaper starts and
+        # another when it has ended (finished waits for the second).
+        self.reapers = self.tmp / "reapers.log"
+        real = shutil.which("setsid")
+        executable(self.tools / "setsid", f"#!/bin/sh\necho start >>'{self.reapers}'\n"
+                   f"'{real}' --wait \"$@\"\necho end >>'{self.reapers}'\n")
         self.archive = self.tmp / "run archive"  # a space: every use must quote it
         self.env["HARNESS_SANDBOX_RUN_ARCHIVE"] = str(self.archive)
         self.env["HARNESS_TASK_ID"] = "t1"
@@ -300,6 +306,19 @@ class ArchiveTests(IsolatedStateTests):
                      "if a[:2] == ['container', 'exists']: sys.exit(0)\n")
         executable(self.tools / "podman", body)
 
+    def finished(self, run):
+        """run.txt once the reaper is done with the run, and gone. The reaper's
+        `container` line is not its end: it removes the root, or logs that it
+        kept it, after that, in the directory this test is about to remove."""
+        txt = wait_for_run(run)
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            lines = self.reapers.read_text().split()
+            if lines.count("end") == lines.count("start"):
+                return txt
+            time.sleep(0.05)
+        self.fail("a reaper wrote its `container` line and did not end")
+
     def runs(self):
         return sorted(self.archive.iterdir()) if self.archive.exists() else []
 
@@ -315,7 +334,7 @@ class ArchiveTests(IsolatedStateTests):
         self.assertRegex(run.name, r"^t1-\d{8}T\d{6}Z$")
         self.assertEqual(run.stat().st_mode & 0o777, 0o700)
         self.assertIn(f" archive={run}", self.summary(err))
-        wait_for_run(run)
+        self.finished(run)
 
     def test_refuses_unwritable_archive(self):
         a_file = self.tmp / "archive-file"
@@ -345,7 +364,7 @@ class ArchiveTests(IsolatedStateTests):
         new = [r for r in self.runs() if r.name not in taken]
         self.assertEqual(len(new), 1, self.runs())
         self.assertRegex(new[0].name, r"^t1-\d{8}T\d{6}Z-\d$")
-        wait_for_run(new[0])
+        self.finished(new[0])
 
     def test_reaper_archives_isolated_run(self):
         seed = self.tmp / "seed"
@@ -357,7 +376,7 @@ class ArchiveTests(IsolatedStateTests):
             "(pathlib.Path(src) / 'opencode.db').write_text('session')\n"))
         err, argv = self.ok("opencode", "--isolated-state")
         run = self.the_run()
-        txt = wait_for_run(run)
+        txt = self.finished(run)
         self.assertIn(self.summary(err), txt)
         self.assertRegex(txt, r"\nstart \d{4}-\d\d-\d\dT")
         self.assertRegex(txt, r"\nend \d{4}-\d\d-\d\dT")
@@ -374,7 +393,7 @@ class ArchiveTests(IsolatedStateTests):
         self.podman(rm_fails=True)
         self.ok("opencode", "--isolated-state")
         run = self.the_run()
-        txt = wait_for_run(run)
+        txt = self.finished(run)
         self.assertIn("\ncontainer kept", txt)
         self.assertTrue((run / "state.tar").exists())
         self.assertEqual(len(self.roots()), 1, "a root still mounted by a container is kept")
@@ -383,7 +402,7 @@ class ArchiveTests(IsolatedStateTests):
         self.podman()
         self.ok("opencode")
         run = self.the_run()
-        wait_for_run(run)
+        self.finished(run)
         self.assertFalse((run / "state.tar").exists())
 
 
