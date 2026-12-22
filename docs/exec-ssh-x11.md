@@ -69,7 +69,8 @@ the run started: `exec_run=sandbox`, `host`, `refused` (isolated with no way
 in) or `unknown` (the runner sent no report: an older runner, or a task that
 was already running when its runner or server was upgraded) — on `ls`, as
 `exec_run_place` in `ls --json`, as `exec_run:` in the TUI's `d` popup, on the
-WebUI's task row and in the task sheet's 情報.
+WebUI's task row and in the task sheet's 情報. The one row a confined task
+sees of its creator carries no such value, as it carries no agent name.
 
 `exec --host` runs on the runner's host whatever the task runs in, and needs
 `exec_host` instead — a separate bit, not implied by `exec_run` and not

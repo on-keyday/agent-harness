@@ -233,6 +233,15 @@ func TestTaskExecRunPlace(t *testing.T) {
 			t.Errorf("place %d: json exec_run_place %q, want %q", p, j.ExecRunPlace, want)
 		}
 	}
+	// Withheld by the server (a confined caller's parent row): no word at
+	// all, where "unknown" would claim the runner reported nothing.
+	held := started(protocol.ExecRunPlace_Withheld)
+	if got := TaskExecRunPlace(held); got != "" {
+		t.Errorf("a withheld place reads %q, want none", got)
+	}
+	if line := taskLine(*held, nil, 0, nil); strings.Contains(line, "exec_run=") {
+		t.Errorf("a withheld place is on the ls row: %s", line)
+	}
 	never := &protocol.TaskInfo{}
 	if got := TaskExecRunPlace(never); got != "" {
 		t.Errorf("a task that has started no run: %q, want nothing", got)

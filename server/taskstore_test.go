@@ -1308,6 +1308,21 @@ func TestTaskStoreExecRunPlaceReplayAndResume(t *testing.T) {
 	if s.SetExecRunPlace("00000000000000000000000000000000", protocol.ExecRunPlace_Host) {
 		t.Fatal("SetExecRunPlace on an unknown task succeeded")
 	}
+	// A value the store does not keep — one a later runner knows, or
+	// withheld, which only the server says — is kept as unknown, from a
+	// report and from a replayed event alike; host is the control.
+	odd := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	for _, p := range []protocol.ExecRunPlace{protocol.ExecRunPlace_Withheld, protocol.ExecRunPlace(200)} {
+		s.SetExecRunPlace(odd, protocol.ExecRunPlace_Host)
+		s.SetExecRunPlace(odd, p)
+		if e, _ := s.Get(odd); e.ExecRunPlace != protocol.ExecRunPlace_Unknown {
+			t.Fatalf("a report of %d is kept as %v, want unknown", p, e.ExecRunPlace)
+		}
+	}
+	raw := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	if err := wal.Write(WALEvent{Type: "task_exec_place", TaskID: raw, ExecRunPlace: 200, Ts: time.Now().UnixNano()}); err != nil {
+		t.Fatalf("wal.Write: %v", err)
+	}
 	replay := func() *TaskStore {
 		t.Helper()
 		events, _, err := ReadWAL(walPath)
@@ -1328,6 +1343,9 @@ func TestTaskStoreExecRunPlaceReplayAndResume(t *testing.T) {
 	}
 	if got := place(replay(), id); got != protocol.ExecRunPlace_Sandbox {
 		t.Fatalf("replayed place %v, want sandbox", got)
+	}
+	if got := place(replay(), raw); got != protocol.ExecRunPlace_Unknown {
+		t.Fatalf("a stored value this build does not know replays %v, want unknown", got)
 	}
 	if got := place(replay(), legacy); got != protocol.ExecRunPlace_Unknown {
 		t.Fatalf("a task with no report replays %v, want unknown", got)

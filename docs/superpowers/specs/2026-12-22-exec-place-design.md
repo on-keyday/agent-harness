@@ -152,7 +152,8 @@ hold the current `all`.
   `ExecRunInfo.host :u1` — each taken from that message's reserved bits.
 - `RunnerExecRunBody.agent_profile_len :u8` + `agent_profile` appended.
 - `ExecRunStatus.task_ended` appended (P11).
-- P10: `enum ExecRunPlace` (`unknown` 0, `host`, `sandbox`, `refused`);
+- P10: `enum ExecRunPlace` (`unknown` 0, `host`, `sandbox`, `refused`, and
+  `withheld`, which only the server says, below);
   `RunnerMessageType.task_exec_place` appended, carrying
   `TaskExecPlace{task_id, place}`; `RunnerHelloResponse.reads_task_exec_place`
   (from a reserved bit); `TaskInfo.exec_run_place` appended.
@@ -206,6 +207,14 @@ The place is shown once the task has started a run, every value printed,
 `unknown` included; a task that has started none has no such field. It stays
 on an ended task, where it says where the ended run's agent ran (`exec_run`
 itself is refused there, P11).
+
+The one row a confined caller gets of its direct creator (`parentRow`) does
+not carry the place: sandboxed or not is how the creator was launched, left
+out with its agent profile. That row keeps `started_at`, so a zeroed place
+would have printed `unknown`, which means "the runner reported nothing"; the
+row carries `withheld` instead and the clients print no place for it (found
+by the pre-commit review). A runner reporting `withheld`, or a value this
+server does not know, is stored as `unknown`.
 
 Not offered: the ssh gateway's exec always runs in the task's environment
 (`exec_run`), so `ssh` to a task whose profile is isolated goes through the

@@ -1328,6 +1328,18 @@ func (s *TaskStore) SetWorktreeDir(id, wt string) bool {
 	return true
 }
 
+// reportedExecRunPlace is a place a runner may report, as the store keeps it:
+// host, sandbox or refused, and unknown for anything else — a value a later
+// runner knows and this server does not, or withheld, which only the server
+// says (parentRow). Never one of the places this server does know.
+func reportedExecRunPlace(p protocol.ExecRunPlace) protocol.ExecRunPlace {
+	switch p {
+	case protocol.ExecRunPlace_Host, protocol.ExecRunPlace_Sandbox, protocol.ExecRunPlace_Refused:
+		return p
+	}
+	return protocol.ExecRunPlace_Unknown
+}
+
 // SetExecRunPlace records where an exec admitted through exec_run runs for
 // the task's current run (TaskEntry.ExecRunPlace), from its runner's report
 // after the start. Written to the WAL: a server restarted on purpose
@@ -1339,6 +1351,7 @@ func (s *TaskStore) SetExecRunPlace(id string, place protocol.ExecRunPlace) bool
 	if !ok {
 		return false
 	}
+	place = reportedExecRunPlace(place)
 	if t.ExecRunPlace == place {
 		return true
 	}
@@ -1749,7 +1762,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 			}
 		case "task_exec_place":
 			if t, ok := s.tasks[ev.TaskID]; ok {
-				t.ExecRunPlace = protocol.ExecRunPlace(ev.ExecRunPlace)
+				t.ExecRunPlace = reportedExecRunPlace(protocol.ExecRunPlace(ev.ExecRunPlace))
 			}
 		case "task_work_mode":
 			if t, ok := s.tasks[ev.TaskID]; ok && ev.Mode != nil {

@@ -528,13 +528,7 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		if !c.TaskReport().Covers(taskID) {
 			return
 		}
-		place := v.Place
-		if place > protocol.ExecRunPlace_Refused {
-			// A value a later runner knows and this server does not: shown as
-			// not known, never as one of the places this server does know.
-			place = protocol.ExecRunPlace_Unknown
-		}
-		if !h.Tasks.SetExecRunPlace(taskID, place) {
+		if !h.Tasks.SetExecRunPlace(taskID, v.Place) {
 			slog.Error("RunnerHandler: TaskExecPlace for unknown task", "runnerID", runnerID, "taskID", taskID)
 			return
 		}

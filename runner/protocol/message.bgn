@@ -668,6 +668,8 @@ enum ExecRunPlace:
     sandbox = 2, "sandbox"    # isolated with an exec entry: inside the agent's sandbox
     refused = 3, "refused"    # isolated with no entry, or a profile the runner lacks: exec_run
                               # is refused there and exec_host is required
+    withheld = 4, "withheld"  # server to client only: a row this caller is not told it of (the
+                              # one-hop parent row), which is not "nobody reported it"
 
 # TaskExecPlace is sent just before a task's TaskStarted (a message of its
 # own, not a field of TaskStarted, so that a server and a runner of different

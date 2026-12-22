@@ -234,7 +234,7 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 	// The child runs in the task's worktree AS that task, so it carries the
 	// task's own ticket — looked up, never reissued, see boardTaskTicket. A
 	// task with no registered ticket — one whose agent has ended, which exec
-	// still serves as long as the worktree is there — yields the zero value,
+	// --host still serves as long as the worktree is there — yields the zero value,
 	// and BuildAgentEnv omits the variable rather than advertising a
 	// credential that cannot work.
 	ticket, _ := boardTaskTicket(h.Board, runner.Identity, req.TaskId)

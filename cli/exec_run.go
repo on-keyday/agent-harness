@@ -585,11 +585,13 @@ func ExecRunPlace(e *protocol.ExecRunInfo) string {
 // runner's host, and so does the exec), "refused" (the agent is isolated and
 // its profile declares no way in: exec_run is refused, exec_host is the only
 // exec) or "unknown" (the runner sent no report). "" for a task that has
-// started no run and has no report: there is nothing yet to place. It says
+// started no run and has no report: there is nothing yet to place; and for a
+// row the server withholds it from (a confined caller's one-hop parent row),
+// which shows none of how its task was launched. It says
 // nothing of whether the task is live, which exec_run also requires (P11).
 // One implementation for the CLI, the TUI and the browser.
 func TaskExecRunPlace(t *protocol.TaskInfo) string {
-	if t.ExecRunPlace == protocol.ExecRunPlace_Unknown && t.StartedAt == 0 {
+	if t.ExecRunPlace == protocol.ExecRunPlace_Withheld || (t.ExecRunPlace == protocol.ExecRunPlace_Unknown && t.StartedAt == 0) {
 		return ""
 	}
 	switch t.ExecRunPlace {

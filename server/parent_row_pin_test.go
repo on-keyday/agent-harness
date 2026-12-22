@@ -46,9 +46,10 @@ func parentRowClearListReference(info *protocol.TaskInfo) {
 	info.ParentChangedAgeMs = 0
 	info.SetReservedParentChanged(0)
 	// Where an exec through exec_run runs says how the parent was launched
-	// (sandboxed or not): left out, like its agent profile. (Added with the
-	// field, exec-place spec P10.)
-	info.ExecRunPlace = protocol.ExecRunPlace_Unknown
+	// (sandboxed or not): withheld, like its agent profile, and said to be
+	// withheld — unknown would claim the runner reported nothing. (Added
+	// with the field, exec-place spec P10.)
+	info.ExecRunPlace = protocol.ExecRunPlace_Withheld
 }
 
 // populatedParentRow is a TaskInfo with every field and every bit set,
@@ -122,7 +123,7 @@ func encodeTaskInfo(t *testing.T, info protocol.TaskInfo) []byte {
 // parentRowPinSHA256 is the sha256 of the encoded reference parent row of
 // populatedParentRow. It changes only when the fixture or the TaskInfo
 // encoding changes, never when the redaction is reimplemented.
-const parentRowPinSHA256 = "8c84ebd5c5bd280fef6051bb1f84eeb2c0f861aecb6567e7df8ee1cdc38cf00c"
+const parentRowPinSHA256 = "c9481be3d2064c87f8a8c32ec60877442bd49b7e0b775e772d58f34bc8afd064"
 
 // TestParentRowMatchesClearListReference: the parent row the list handler
 // emits is the reference's, byte for byte, on a row with everything set.
@@ -182,7 +183,6 @@ var parentRowLeftOut = map[string]bool{
 	"ProgressLen": true, "Progress": true, "ProgressAt": true, "ProgressAgeMs": true,
 	"TitleLen": true, "Title": true,
 	"ParentChangedAt": true, "ParentChangedAgeMs": true, "ParentChangedBy": true,
-	"ExecRunPlace": true,
 }
 
 func TestParentRowLeavesOutExactlyTheListedFields(t *testing.T) {

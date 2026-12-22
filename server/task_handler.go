@@ -3089,7 +3089,8 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 //     program titled itself are as much "what it was told to do" as the
 //     prompt.
 //   - ExecRunPlace — whether the parent runs in a sandbox is how it was
-//     launched, left out with AgentProfile.
+//     launched, left out with AgentProfile. The row says withheld rather
+//     than the zero value, which would read "its runner reported nothing".
 //
 // Capabilities, CreatorTaskId, the origin kinds and the timestamps stay.
 // Spawn-time attenuation guarantees caps_parent ⊇ caps_self for links Create
@@ -3115,6 +3116,7 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 	row.Capabilities = full.Capabilities
 	row.CreatedAt = full.CreatedAt
 	row.StartedAt = full.StartedAt
+	row.ExecRunPlace = protocol.ExecRunPlace_Withheld
 	row.EndedAt = full.EndedAt
 	row.ExitCode = full.ExitCode
 	row.SetIsAttached(full.IsAttached())

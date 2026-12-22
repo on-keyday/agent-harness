@@ -5468,3 +5468,43 @@ omitted: 6 (classic WebUI page: its action modal has no host control, kernel/rat
 n/a:     14, 16, 18, 18a, 21, 22, 26, 31, 32, 38, S2, S3, S4.
 missed:  28a/10, found by the live walk the same day: the next task sheet's raw command dialog had
          no host control and printed no result line. Both fixed before the commit.
+
+## 2026-12-22 — exec_run bound to the run; a task's row says where its exec_run runs (continuation)
+
+done:    1 (no new flag; the exec verb's notes in cli/verb/table.go say run-bound,
+         actions_gen.go regenerated), 10/29/30 (one refusal text from cli.execRunStatusError on
+         the CLI, the TUI cmdline and the WebUI command lines, naming `exec --host`; seen live
+         on the CLI, the TUI and the next page, not on the classic page's cmdline), 11 (`ls` row: exec_run=<word> after execs=N), 12 (TUI d popup: `exec_run:`
+         row after `execs:`; seen live for host, refused, sandbox on an ended task, and absent
+         on a queued one), 14 (ls --json / session ls --json: exec_run_place, always present,
+         "" before a first run; one newTaskJSON), 15 (caps.go: exec_run and exec_host say
+         run-bound), 17/20 (WebUI classic: the row's meta line; next: an 情報 row; seen live),
+         23 (the wasm snapshot carries execRunPlace from the same Go function), 24 (raw argv,
+         --action, --shell, -t and the ssh gateway all open through openExecRun, where the
+         status check sits; the server test walks every TaskStatus for raw and action),
+         25 (unknown = 0 is "no report"; refused is the runner's own answer; withheld is the
+         server's for the one-hop parent row, printed as no place), 28 (WAL event
+         task_exec_place holding a number; a log without it replays unknown; a resume resets,
+         live and on replay; a value the store does not keep is kept as unknown), 28a (one
+         mapper, toTaskInfo; parentRow names the field and sets withheld; pin updated),
+         31 (unknown is printed; the row is gated on a run having started, not on the value),
+         32 (the word comes from cli.TaskExecRunPlace on all three; no JS restates it),
+         34a (the next sheet's コマンド実行 dialog says, on a task that is not live, that the
+         task's environment refuses and the host box is the way; the box is not pre-checked;
+         seen live, bare run refused and host run exit 0), 35 (exec-ssh-x11.md, capabilities.md,
+         tui.md), 36 (supervising-workers embed + both mirrors), 37 (the spec's P10, P11, §5.1,
+         §6, §8), 39 (§8's new row, each cell seen live on a dummy harness with a plain, an
+         isolated-with-entry and an isolated-without-entry profile).
+omitted: 16 (no TUI table column: the task table has no free width, the place is in the d
+         popup), 6/21 (classic page: no note in its per-task prompt, that page takes no new
+         controls; its row shows the place and its cmdline prints the refusal), 13 (whoami
+         prints no task row), a resume moving the place was not run live (unit-tested in the
+         store and its replay), the parent row's missing place was not seen live from a
+         confined task (pinned byte for byte in parent_row_pin_test.go; the clients' empty
+         word is unit-tested).
+n/a:     2, 3, 4, 5, 7, 8, 9, 18, 18a, 19, 22, 26, 27, 33, 34, 38, S1–S6 (no preset, wrapper or
+         launch change; scripts/sandbox/README.md's entry refusal for an ended task is still
+         true, the server now answers first).
+missed:  25/28a, found by the pre-commit review: the parent row kept started_at and zeroed the
+         place, so a confined task read exec_run=unknown for its creator. Fixed before the
+         commit with the withheld value.
