@@ -23,7 +23,11 @@ appear when present), or `runners: not shown: needs runner_view` when the
 TUI's connection lacks that bit and the runners table is empty for that
 reason, or `runners N (limited): …` when its `runner_view` names the runners it
 shows ([Seeing runners](capabilities.md#seeing-runners)). The tasks table's `Run` column (a background task's
-deadline or end reason) appears only while some listed task has a Run cell.
+deadline or end reason) appears only while some listed task has a Run cell. So
+does `Tok`, every token a task used (`1.22M`; `+` when some of its use is not
+in it, `n/a` for an agent that records none, `shared` in a directory shared with
+other work), on a panel of 80 cells or more; the `d` popup has it at any width,
+split into input, output and cache, with the cost the agent reported.
 
 `o` cycles the tasks table's order: `created` (newest first, the order it
 opens in) → `activity` (latest output or end) → `live` (live tasks, then

@@ -92,6 +92,8 @@ type RunnerEntry struct {
 	TranscriptTiming bool
 	// TranscriptUsage: the same for TranscriptOp.usage.
 	TranscriptUsage bool
+	// UsageSamples: it answers RunnerRequestType.sample_usage.
+	UsageSamples bool
 	// RunnerUpdate: the runner answers run_update (RunnerHello.features); one
 	// without it is never sent one, whatever it advertised.
 	RunnerUpdate bool

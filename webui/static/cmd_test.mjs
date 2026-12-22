@@ -741,6 +741,8 @@ test("task event banner: routine kinds print nothing", () => {
 test("task event banner: lifecycle reports print nothing", () => {
   eq(page.taskEventBanner("task abc kind=TaskLifecycle status=Detached"), null);
   eq(page.taskEventBanner("task abc kind=TaskSchedule status=Detached"), null);
+  eq(page.taskEventBanner("task abc kind=TaskUsage status=Detached"), null);
+  eq(page.taskEventRefreshes("task abc kind=TaskUsage status=Detached"), true);
 });
 
 // The task row's program badge: the program's own OSC 7501 report, kind only

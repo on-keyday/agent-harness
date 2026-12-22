@@ -50,6 +50,9 @@ func parentRowClearListReference(info *protocol.TaskInfo) {
 	// withheld — unknown would claim the runner reported nothing. (Added
 	// with the field, exec-place spec P10.)
 	info.ExecRunPlace = protocol.ExecRunPlace_Withheld
+	// What the creator used is not its child's to know; said to be withheld,
+	// for the same reason. (Added with the field, issue 4da8d0ab.)
+	info.Usage = protocol.TaskUsageInfo{Status: protocol.TaskUsageStatus_Withheld}
 }
 
 // populatedParentRow is a TaskInfo with every field and every bit set,
@@ -123,7 +126,7 @@ func encodeTaskInfo(t *testing.T, info protocol.TaskInfo) []byte {
 // parentRowPinSHA256 is the sha256 of the encoded reference parent row of
 // populatedParentRow. It changes only when the fixture or the TaskInfo
 // encoding changes, never when the redaction is reimplemented.
-const parentRowPinSHA256 = "32cf9bf620ed0c36bef0f7124f13b6feaa9473c7a71ed4204cdbe43e1a0fbac7"
+const parentRowPinSHA256 = "e695dc936a9063a526d65af97ebeb09d4b14236530bde5f55e9838c70abad85a"
 
 // TestParentRowMatchesClearListReference: the parent row the list handler
 // emits is the reference's, byte for byte, on a row with everything set.

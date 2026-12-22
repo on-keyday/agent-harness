@@ -547,6 +547,11 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 	if p := TaskExecRunPlace(&t); p != "" {
 		execs += "  exec_run=" + p
 	}
+	// The tokens the task used, once a runner has reported (TaskTokens): 0 is
+	// printed, no report prints nothing.
+	if s := TaskTokens(t.Usage); s != "" {
+		execs += "  tok=" + s
+	}
 	createdBy := ""
 	if t.CreatorTaskId.Id != ([16]byte{}) {
 		createdBy = "  by=" + hex.EncodeToString(t.CreatorTaskId.Id[:])[:8]
@@ -921,6 +926,9 @@ type taskJSON struct {
 	// (TaskExecRunPlace): "sandbox", "host", "refused" or "unknown"; "" for a
 	// task that has started no run. Always present.
 	ExecRunPlace string `json:"exec_run_place"`
+	// Usage is the tokens the task used. Always present: usage.status says
+	// whether there are numbers (TaskUsageJSON).
+	Usage TaskUsageJSON `json:"usage"`
 	// HeldUntil is when a HELD task's runner stops keeping its child alive,
 	// RFC3339 on the clock of the server that arranged the hold. Empty for
 	// every task that is not held — absence here is not an elided zero, it is
@@ -1192,6 +1200,7 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 		Cowriters:            t.Cowriters,
 		ExecCount:            t.ExecCount,
 		ExecRunPlace:         TaskExecRunPlace(t),
+		Usage:                taskUsageJSON(t.Usage),
 		HeldUntil:            heldUntilStr(t.HoldDeadlineNs),
 		Caps:                 CapsLabel(t.Capabilities),
 		Scope:                ScopeLabel(t.Scope),

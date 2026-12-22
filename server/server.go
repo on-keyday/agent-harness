@@ -722,6 +722,16 @@ func New(cfg Config) *Server {
 		publishTaskEvent(taskHex, protocol.StatusEventKind_TaskLifecycle, t.Status, 0)
 	}
 
+	// A runner reported what a task used, and its turn ended (task_usage.go).
+	s.runnerHandler.OnTaskUsage = func(taskHex string) {
+		t, ok := s.eventTask(taskHex)
+		if !ok {
+			return
+		}
+		publishTaskEvent(taskHex, protocol.StatusEventKind_TaskUsage, t.Status, 0)
+	}
+	s.taskHandler.OnTurnEnded = s.requestUsageSample
+
 	// An observer attaching to or leaving a live session changes nothing the
 	// task state machine tracks — Running/Detached follows the CONTROL attach
 	// alone — so without this event an event-driven client (the TUI refreshes

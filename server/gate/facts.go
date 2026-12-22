@@ -74,6 +74,10 @@ type Facts interface {
 	// of the same runner owns nothing); the connection a data-plane grant was
 	// issued on; whether an answer of kind to requestID is awaited from cid.
 	RunnerOwnsTask(cid objproto.ConnectionID, taskHex string) bool
+	// LastRunner is the runner the task runs on, or ran on last; false for a
+	// task the store does not hold or one no runner was given since its last
+	// resume.
+	LastRunner(taskHex string) (protocol.RunnerID, bool)
 	DataPlaneGrantRunner(grant [16]byte) (objproto.ConnectionID, bool)
 	AwaitsAnswer(cid objproto.ConnectionID, kind AnswerKind, requestID uint32) bool
 }

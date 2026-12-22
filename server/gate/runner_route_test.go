@@ -40,6 +40,8 @@ func TestRunnerRouterChecksTheOwner(t *testing.T) {
 	f.forwards[5] = ForwardFacts{ID: 5, TaskHex: hexOf(task), RunnerCID: a.id.String()}
 	f.execs[6] = ExecFacts{ID: 6, TaskHex: hexOf(task), RunnerID: rA}
 	f.runners[a.id] = rA
+	ended := protocol.TaskID{Id: [16]byte{0x72}} // owned by nobody now, run last on rA
+	f.rf.last[hexOf(ended)] = rA
 	grant := [16]byte{0xd1}
 	f.rf.grants[grant] = a.id
 	f.rf.awaited[awaitKey(a.id, AnswerEstablishRelay, 0)] = true
@@ -47,6 +49,7 @@ func TestRunnerRouterChecksTheOwner(t *testing.T) {
 	var got []routed
 	r := runnerRouterFor(f, map[protocol.RunnerMessageType]func(*protocol.RunnerMessage) Owned{
 		protocol.RunnerMessageType_TaskStarted:            func(*protocol.RunnerMessage) Owned { return OwnedTask(task) },
+		protocol.RunnerMessageType_TaskUsage:              func(*protocol.RunnerMessage) Owned { return OwnedRanTask(ended) },
 		protocol.RunnerMessageType_ForwardEnded:           func(*protocol.RunnerMessage) Owned { return OwnedForward(5) },
 		protocol.RunnerMessageType_ExecRunFinished:        func(*protocol.RunnerMessage) Owned { return OwnedExec(6) },
 		protocol.RunnerMessageType_DataPlaneFinished:      func(*protocol.RunnerMessage) Owned { return OwnedDataPlane(grant) },
@@ -57,7 +60,7 @@ func TestRunnerRouterChecksTheOwner(t *testing.T) {
 	}, &got)
 	kinds := []protocol.RunnerMessageType{protocol.RunnerMessageType_TaskStarted, protocol.RunnerMessageType_ForwardEnded,
 		protocol.RunnerMessageType_ExecRunFinished, protocol.RunnerMessageType_DataPlaneFinished,
-		protocol.RunnerMessageType_EstablishRelayResponse}
+		protocol.RunnerMessageType_EstablishRelayResponse, protocol.RunnerMessageType_TaskUsage}
 	for _, k := range kinds {
 		r.Serve(b, &protocol.RunnerMessage{Kind: k})
 	}
@@ -83,6 +86,9 @@ func TestRunnerRouterChecksTheOwner(t *testing.T) {
 	}
 	if !got[3].grant.Covers(grant) || got[3].grant.Covers([16]byte{1}) {
 		t.Error("the data-plane report does not cover exactly its grant")
+	}
+	if !got[5].task.Covers(hexOf(ended)) || got[5].task.Covers(hexOf(task)) {
+		t.Error("the ended task's report does not cover exactly it")
 	}
 	// Self is the sender alone: always handled.
 	r.Serve(b, &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_Hello})

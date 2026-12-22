@@ -136,6 +136,92 @@ A session whose transcript was deleted keeps its sums.
 The state lives in the runner's memory, one per task. After a runner restart
 the first read is whole.
 
+## Stage 2: the totals in the listings
+
+### When a task is read
+
+| Moment | Who starts it |
+|---|---|
+| A turn ended: the task's lifecycle report was `idle` or `error` | the server sends `sample_usage` to the task's runner; the runner waits 2 s (the hook may run before the agent's last record is on disk) and reads once for all requests that came meanwhile |
+| A run ended | the runner, after `TaskFinished` |
+| The runner connected again | nothing is read: the last reading of each live task, and of the last 32 that ended, is sent again |
+
+There is no timer. One read is bounded by 20 s, counted from when its turn
+comes: reads are made one at a time. When a read fails, the last reading is
+sent again marked incomplete. A runner that is being stopped makes no reading. An agent without lifecycle hooks is read at the end of its
+run only. A runner is asked only when its hello has `usage_samples`, and sends
+only to a server whose hello answer has `reads_task_usage`; toward an older
+server it reads nothing either.
+
+### What is sent and kept
+
+The runner sends one `task_usage` per agent, at most 373 bytes: the
+agent's total in the task's directory on this host, since the task was created.
+The server keeps a row per (host, agent) and replaces it, unless the held one
+was read later. Host is the runner's key, hostname and isolated state, so two
+runners of one host, which read the same files, are not added up. A task has at
+most 64 rows. The report is taken from the runner that ran the task last, ended
+or not; from another it is dropped.
+
+A resume keeps the rows: the readings are cumulative over the sessions in the
+worktree. A task that ran on two hosts adds both.
+
+`TaskInfo.usage` is the sum over the rows, with one status:
+
+| status | when |
+|---|---|
+| `measured` | some row has counts; `incomplete` when another has none or one says so |
+| `shared_directory` | the task runs in a directory shared with other work (U7) |
+| `agent_unsupported` | its agent records no counts |
+| `unreported` | no runner has reported: a task from before this, a runner or an agent that does not report, a first turn still running |
+| `withheld` | the redacted parent row |
+
+Whoever sees the task's row sees it; there is no capability of its own.
+
+### WAL
+
+`{"type":"task_usage","task_id":…,"usage":[rows],"ts":…}`: every row, written
+when a run ends, when a stopping server leaves it held, and again for each new
+report that arrives after its end; the last record counts. Otherwise nothing is
+written while a run lives: its runner reports again to a restarted server. A server from before this ignores the record (its replay
+skips unknown types), and keeps the file.
+
+### Surfaces
+
+| Surface | What it shows |
+|---|---|
+| CLI `ls` row | `tok=1.22M`; `+` incomplete, `n/a`, `shared`, `withheld`; nothing when unreported |
+| `ls --json`, `session ls`, MCP (through `ls --json`) | `usage`: status, incomplete, the four counts and their sum, the subagents', cost, `reported_at_ns` |
+| TUI tasks table | `Tok` column, on a panel of 80 cells or more and while some row has a value; a `task_usage` event re-reads the rows |
+| TUI `d` popup | the total with its parts, the subagents' part, the cost |
+| WebUI task row | `tok=…` on the id line |
+| WebUI task detail, 情報 | as the TUI popup |
+| wasm snapshot | `tokens` (the row's word), `usage` (the detail's lines) |
+
+The old WebUI page is not changed: it takes no new features. Totals over a day
+or the fleet are out of scope.
+
+### Known gaps
+
+- A server crash (not a deliberate stop) loses what a live task's runner
+  reported until that runner connects again.
+- When a task is resumed on another host before the first host's last reading
+  arrived, that reading is dropped: the first host is no longer the runner that
+  ran it last.
+- A runner killed or stopped does not make the last reading, and its connection
+  is gone, so the total does not say that a turn cut off by it is missing. The
+  next run on that host counts it.
+- A report is one datagram without an answer. Over UDP a lost one is repaired by
+  the next turn's or the next connection's; until then the last turn is missing
+  from an ended task's total, unmarked.
+- A total can fall: the agent deleted old transcripts and the runner no longer
+  had its state (it restarted, or 32 other tasks ended there since).
+- A host whose runner key or hostname changed counts as another host: a task
+  resumed there afterwards has what it used before the change counted twice.
+  Leaving the key out would merge different hosts of one name, which loses
+  counts instead. Two runners with one key and hostname but different agent
+  homes share a row, and the later reading replaces the other's.
+
 ## Trade-offs
 
 - **Correctness over a cheap sum**: hashes of every request (8 bytes each; a
@@ -158,3 +244,31 @@ check reading the steps' own usage and not the generations. opencode: one
 session with a subagent and one fork, made for this. The first run of this
 check found two defects: a codex session continued in a second file was
 reported twice, and agy's title and summary requests were missing.
+
+Live, on a dummy harness with a real claude in its own worktree:
+
+- the row had its total 3 s after the first turn ended; after a second turn, a
+  cancel and a resume, `ls --json` and `transcript usage --json` gave the same
+  four counts each time, and the resume added up;
+- after a deliberate server restart the live task's total came from the runner
+  and the ended task's from the WAL;
+- a server built from the trunk before this read the same WAL, kept the new
+  runner connected through a turn, and the new server started after it had both
+  totals again;
+- an open TUI showed the first turn's total and then the second's by itself;
+- TUI at 160, 82 and 80 columns; WebUI at 1280 and 390 px (no row or value wider
+  than its box).
+
+### Surface-parity walk (stage 2; items not listed are n/a: no new flag, verb, key, request field, capability or launch change)
+
+- done: 11, 12, 14 (one struct for both), 16, 17, 20 and 21 (the new page's row
+  and 情報), 23, 28 (WAL record; a record from before it replays to
+  `unreported`), 31 (a measured 0 is printed; only "no report" prints nothing),
+  32 (one wording in Go, carried to the browser), 34 (`Tok` goes through
+  `colsFor` and the rebuild), 35 (`docs/cli-workflows.md`, `docs/tui.md`), 36
+  (`supervising-workers` and its mirrors), 37, 39 (the table above, row by row).
+- omitted: 13 (`whoami` tells a task its authority, not its work), 18 and 18a (a
+  runner's sum is a fleet total, out of scope), 19 (a picker row is for
+  recognising a task), 20 on the old page (no new features there), 35
+  `README.md` (it names no row fields), 38 (a pane draws a screen, not a task's
+  fields).

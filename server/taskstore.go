@@ -83,7 +83,14 @@ type TaskEntry struct {
 	// that write is non-fatal in runner/session.go. False on a Queued task,
 	// which means "no runner yet", not "bare agent".
 	SkillsInjected bool
-	Status         protocol.TaskStatus
+
+	// Usage is what the task used over all its runs (task_usage.go), a row
+	// per host and agent; the slice is replaced, never written to. UsageAt is
+	// the server's unix-nano time of the last report, 0 = none. A resume keeps
+	// both: the runner's readings are of every session in the worktree.
+	Usage   []UsageRow
+	UsageAt int64
+	Status  protocol.TaskStatus
 	// AssignedTo is the IDENTITY of the runner this task last ran on, so it
 	// still names that runner after it reconnects. Typed rather than a string
 	// because BoundRunnerID beside it holds a connection id: both used to be
@@ -1154,6 +1161,7 @@ func (s *TaskStore) Finish(id string, exit int32, errorMsg []byte) {
 			slog.Error("WAL write failed", "op", "task_finished", "task_id", id, "err", err)
 		}
 	}
+	s.writeUsageLocked(id, e)
 	onFinish := s.OnFinish
 	s.mu.Unlock()
 	if onFinish != nil {
@@ -1221,6 +1229,7 @@ func (s *TaskStore) cancel(id string, reason protocol.EndReason, by protocol.Tas
 			slog.Error("WAL write failed", "op", "task_cancelled", "task_id", id, "err", err)
 		}
 	}
+	s.writeUsageLocked(id, e)
 	onCancel := s.OnCancel
 	s.mu.Unlock()
 	if onCancel != nil {
@@ -1290,6 +1299,7 @@ func (s *TaskStore) MarkFailed(id, reason string) {
 			slog.Error("WAL write failed", "op", "task_failed", "task_id", id, "err", err)
 		}
 	}
+	s.writeUsageLocked(id, e)
 	onFinish := s.OnFinish
 	s.mu.Unlock()
 	// Outside the lock, like every other hook here: the publisher reads the
@@ -1448,6 +1458,7 @@ func (s *TaskStore) FailHeld(id, reason string) {
 	e.HoldDeadline = 0
 	e.EndReason = protocol.EndReason_Failed
 	e.DeadlineAt, e.QueueDeadlineAt = 0, 0
+	s.writeUsageLocked(id, e)
 	wal := s.wal
 	onFinish := s.OnFinish
 	s.mu.Unlock()
@@ -1490,6 +1501,7 @@ func (s *TaskStore) MarkHold(id, runnerIdentityHex, holdIDHex string, deadlineNs
 	t.Status = protocol.TaskStatus_Held
 	t.HoldID = holdIDHex
 	t.HoldDeadline = deadlineNs
+	s.writeUsageLocked(id, t)
 	wal := s.wal
 	onHold := s.OnHold
 	s.mu.Unlock()
@@ -1763,6 +1775,10 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 		case "task_exec_place":
 			if t, ok := s.tasks[ev.TaskID]; ok {
 				t.ExecRunPlace = reportedExecRunPlace(protocol.ExecRunPlace(ev.ExecRunPlace))
+			}
+		case "task_usage":
+			if t, ok := s.tasks[ev.TaskID]; ok {
+				t.Usage, t.UsageAt = ev.Usage, ev.Ts
 			}
 		case "task_work_mode":
 			if t, ok := s.tasks[ev.TaskID]; ok && ev.Mode != nil {

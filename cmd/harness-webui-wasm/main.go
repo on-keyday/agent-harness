@@ -1864,7 +1864,7 @@ func harnessOrderTasks(this js.Value, args []js.Value) any {
 //	  runners:  [{id, cid, hostname, goos, status, tasks, maxTasks, roots, connectedAt, lastSeen, agentBin, agentProfiles, skillsInjected}],
 //	  tasks:    [{id, status, kind, repoPath, prompt, assignedTo, exitCode,
 //	              createdAt, startedAt, endedAt, agentProfile, extraArgs, skillsInjected,
-//	              viewers, cowriters, execCount, execRunPlace, errorMsg}],
+//	              viewers, cowriters, execCount, execRunPlace, tokens, usage, errorMsg}],
 //	  conns:    [{cid, role, remoteAddr, principalTask, principalRunner,
 //	             connectedAt, identified}],
 //	  forwards: [{forward_id, dir, task, spec, origin}],
@@ -2134,6 +2134,11 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// CLI and TUI word it (cli.TaskExecRunPlace); "" before a
 					// first run.
 					"execRunPlace": cli.TaskExecRunPlace(&t),
+					// The tokens the task used, worded as the CLI and TUI word
+					// them: the row's few characters ("" = no report) and the
+					// detail's lines ([] = nothing to say yet).
+					"tokens": cli.TaskTokens(t.Usage),
+					"usage":  stringsJS(cli.TaskUsageLines(&t)),
 					// Terminal-failure reason (e.g. "runner_disconnected"); empty
 					// for non-failed tasks. Rendered in red on the task card.
 					"errorMsg": string(t.ErrorMessage),

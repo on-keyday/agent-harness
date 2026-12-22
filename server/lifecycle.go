@@ -53,5 +53,8 @@ func (h *TaskHandler) handleLifecycleSet(conn ConnHandle, p gate.Principal, req 
 	if h.OnTaskLifecycle != nil {
 		h.OnTaskLifecycle(taskHex)
 	}
+	if (ls.Lifecycle == protocol.LifecycleState_Idle || ls.Lifecycle == protocol.LifecycleState_Error) && h.OnTurnEnded != nil {
+		h.OnTurnEnded(taskHex)
+	}
 	respond(protocol.LifecycleSetStatus_Ok, snap.LifecycleAt)
 }

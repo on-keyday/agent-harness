@@ -83,6 +83,12 @@ type TaskRegistry struct {
 	// reads_task_exec_place, so a task's start is followed by a
 	// TaskExecPlace; cleared likewise.
 	readsTaskExecPlace bool
+	// readsTaskUsage: the current connection's server answered with
+	// reads_task_usage (issue 4da8d0ab); cleared likewise.
+	readsTaskUsage bool
+
+	// usage is what the tasks here used, as last read (usage_report.go).
+	usage usageReports
 
 	// hold is the hold currently armed, if any. Set by a HoldTasksRequest and
 	// cleared when it expires, when the children are killed, or when the
@@ -184,7 +190,7 @@ func (r *TaskRegistry) setSender(s TaskSender) {
 	}
 	r.mu.Lock()
 	r.sender, r.senderGone = s, false
-	r.sink, r.readsStreamed, r.readsUpdateTargets, r.readsMaintenanceTargets, r.readsHostTmp, r.readsTaskExecPlace = controlSink{}, false, false, false, false, false
+	r.sink, r.readsStreamed, r.readsUpdateTargets, r.readsMaintenanceTargets, r.readsHostTmp, r.readsTaskExecPlace, r.readsTaskUsage = controlSink{}, false, false, false, false, false, false
 	r.mu.Unlock()
 }
 

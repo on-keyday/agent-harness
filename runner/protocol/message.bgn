@@ -46,6 +46,9 @@ enum RunnerMessageType:
     task_exec_place                # appended: where an exec admitted through exec_run runs for
                                    # a task this runner just started (exec-place spec P10); only
                                    # toward a server whose answer set reads_task_exec_place
+    task_usage                     # appended: the tokens one agent used for a task, read from its
+                                   # transcripts (issue 4da8d0ab); only toward a server whose
+                                   # answer set reads_task_usage
 
 enum RunnerRequestType:
     :u8
@@ -90,6 +93,9 @@ enum RunnerRequestType:
                           # target and operation name (maintenance operations).
                           # Sent only to a runner whose RunnerFeatures set
                           # runner_maintenance.
+    sample_usage          # a turn of this task ended: read what it used and
+                          # answer with task_usage (issue 4da8d0ab). Sent only
+                          # to a runner whose RunnerFeatures set usage_samples.
 
 # AllowedRoot is a single repository root path the runner is willing to accept tasks for.
 format AllowedRoot:
@@ -248,7 +254,9 @@ format RunnerFeatures:
     runner_maintenance :u1
     # TranscriptOp.usage (issue 4da8d0ab).
     transcript_usage :u1
-    reserved :u3
+    # RunnerRequestType.sample_usage, and RunnerMessageType.task_usage.
+    usage_samples :u1
+    reserved :u2
 
 # RunnerBuild is which commit a runner PROCESS was built from, as
 # buildinfo.Read() reports it (the same reader as WhoAmIResponse's
@@ -676,7 +684,9 @@ format RunnerHelloResponse:
     # 1 = this server reads RunnerMessageType.task_exec_place; a runner sends
     # it toward no other server (exec-place spec P10).
     reads_task_exec_place :u1
-    reserved2 :u1
+    # 1 = this server reads RunnerMessageType.task_usage; a runner sends it
+    # toward no other server (issue 4da8d0ab).
+    reads_task_usage :u1
     if accepted_bitmap_present == 1:
         accepted_bitmap_len :u16
         accepted_bitmap :[accepted_bitmap_len]u8
@@ -710,6 +720,50 @@ format TaskExecPlace:
     task_id :TaskID
     place :ExecRunPlace
 
+# TaskUsageStatus says what the counts beside it are. Only measured has any.
+enum TaskUsageStatus:
+    :u8
+    unreported = 0, "unreported"  # no runner has read this task's transcripts (yet)
+    measured   = 1, "measured"
+    agent_unsupported = 2, "agent_unsupported"  # the agent records no token counts
+    shared_directory  = 3, "shared_directory"   # the task runs in a directory shared with other
+                                  # work, whose sessions cannot be told from its own
+    withheld   = 4, "withheld"    # server to client only: a row this caller is not told it of
+                                  # (the one-hop parent row)
+
+# Runner -> server, RunnerMessageType.task_usage: what one agent used for one
+# task, over every session of it in the task's directory on this host, since
+# the task was created. Cumulative: it replaces what the same host reported for
+# the same agent before, unless that was read later (read_at, the runner's
+# clock). One message per agent, so its size is bounded.
+format TaskUsage:
+    task_id :TaskID
+    agent_len :u8
+    agent :[agent_len]u8      # a transcript store's name; empty with shared_directory
+    status :TaskUsageStatus
+    # a session or a store could not be read: the task used more than this
+    incomplete :u1
+    reserved :u7
+    read_at :u64              # unix nanos
+    total :TokenCounts        # subagents included
+    subagents :TokenCounts    # the part of total that subagents used
+    cost :ReportedCost
+
+format SampleUsageRequest:
+    task_id :TaskID
+
+# TaskUsageInfo is what a task used over all its runs, every host and agent
+# added up, as its runners reported at the end of each turn and of each run.
+# reported_at is the server's clock at the last report, 0 = none.
+format TaskUsageInfo:
+    status :TaskUsageStatus
+    incomplete :u1            # some of it was not read or not counted
+    reserved :u7
+    total :TokenCounts
+    subagents :TokenCounts
+    cost :ReportedCost
+    reported_at :u64
+
 format TaskFinished:
     task_id :TaskID
     exit_code :i32
@@ -742,6 +796,7 @@ format RunnerMessage:
         RunnerMessageType.maintenance_targets => maintenance_targets :MaintenanceTargets
         RunnerMessageType.maintenance_ended => maintenance_ended :MaintenanceEnded
         RunnerMessageType.task_exec_place => task_exec_place :TaskExecPlace
+        RunnerMessageType.task_usage => task_usage :TaskUsage
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -858,6 +913,7 @@ format RunnerRequest:
         RunnerRequestType.host_log => host_log :RunnerHostLogRequest
         RunnerRequestType.run_update => run_update :RunUpdateRequest
         RunnerRequestType.run_maintenance => run_maintenance :RunMaintenanceRequest
+        RunnerRequestType.sample_usage => sample_usage :SampleUsageRequest
 
 # Server -> runner, RunnerRequestType.leave: `runner kick` asked this runner to
 # go. It ends its tasks and the process exits 0. by names who kicked it, as the
@@ -1974,6 +2030,8 @@ format TaskInfo:
     # run; unknown before a run has started and from a runner that predates
     # the report. It says nothing of exec_host, which is always the host.
     exec_run_place :ExecRunPlace
+    # Appended (issue 4da8d0ab): the tokens the task used. A resume keeps them.
+    usage :TaskUsageInfo
 
 format ListResult:
     # Server-initiated send-stream id; client reads ListResultBody bytes
@@ -4940,6 +4998,8 @@ enum StatusEventKind:
                         # removed. Carried by IssueStatusEvent on issues.status.
     caps_request_changed  # appended: a task's caps-request entries changed.
                           # Carried by CapsRequestStatusEvent on caps_requests.status.
+    task_usage            # appended: a runner reported what the task used. No
+                          # payload: a client reads TaskInfo.usage from a List.
 
 format TaskStatusEvent:
     kind :StatusEventKind

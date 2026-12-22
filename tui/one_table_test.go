@@ -117,6 +117,58 @@ func hasCol(m *TasksModel, title string) bool {
 	return false
 }
 
+// The Tok column exists only while some row has a usage, whole beside Run,
+// and only where the panel has room for it.
+func TestTokColumnFollowsData(t *testing.T) {
+	used := func(n byte, tok uint64) protocol.TaskInfo {
+		ti := bgTask(n)
+		ti.Usage = protocol.TaskUsageInfo{Status: protocol.TaskUsageStatus_Measured, Total: protocol.TokenCounts{Requests: 1, InputTokens: tok}}
+		return ti
+	}
+	for _, tree := range []bool{false, true} {
+		a := oneTableApp(160, 40)
+		a.tasks.SetTree(tree)
+		a.Update(SnapshotMsg{Tasks: []protocol.TaskInfo{liveTask(1, 0, 0), bgTask(3)}})
+		if hasCol(&a.tasks, "Tok") {
+			t.Fatal("no row has a usage and Tok is there")
+		}
+		for _, w := range []int{tokColumnMinWidth, 160, tokColumnMinWidth - 1, tokColumnMinWidth} {
+			a.tasks.SetSize(w, 10)
+			a.tasks.SetRows([]protocol.TaskInfo{liveTask(1, 0, 0), used(3, 1_234_567), used(4, 0)}, nil)
+			assertRowsMatchColumns(t, &a.tasks)
+			if got := hasCol(&a.tasks, "Tok"); got != (w >= tokColumnMinWidth) {
+				t.Fatalf("width %d: Tok shown %v", w, got)
+			}
+			if view := a.tasks.table.View(); strings.Contains(view, "1.23M") != (w >= tokColumnMinWidth) {
+				t.Errorf("width %d:\n%s", w, view)
+			}
+		}
+		for i, c := range a.tasks.table.Columns() {
+			if c.Title == "Tok" && (a.tasks.table.Rows()[0][i] != "" || a.tasks.table.Rows()[2][i] != "0") {
+				t.Errorf("no report must be blank and a measured 0 a 0: %q", a.tasks.table.Rows())
+			}
+		}
+		a.tasks.SetRows([]protocol.TaskInfo{liveTask(1, 0, 0)}, nil)
+		if hasCol(&a.tasks, "Tok") {
+			t.Error("Tok stays with nothing to show")
+		}
+		assertRowsMatchColumns(t, &a.tasks)
+	}
+}
+
+// The usage event carries no counts, so it re-reads the rows; another event of
+// a known task does not.
+func TestUsageEventRereadsTheRows(t *testing.T) {
+	a := oneTableApp(120, 40)
+	a.Update(SnapshotMsg{Tasks: []protocol.TaskInfo{bgTask(3)}})
+	for kind, want := range map[protocol.StatusEventKind]bool{protocol.StatusEventKind_TaskUsage: true, protocol.StatusEventKind_TaskProgress: false} {
+		_, cmd := a.Update(TaskEventMsg{Event: protocol.TaskStatusEvent{Kind: kind, TaskStatus: bgTask(3).Status, TaskId: bgTask(3).Id}})
+		if (cmd != nil) != want {
+			t.Errorf("%v: refresh %v, want %v", kind, cmd != nil, want)
+		}
+	}
+}
+
 // The Run column exists only while some row has a Run cell.
 func TestRunColumnFollowsData(t *testing.T) {
 	a := oneTableApp(120, 40)

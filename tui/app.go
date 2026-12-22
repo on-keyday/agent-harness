@@ -788,7 +788,11 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.tasksByID[id] = cur
 		a.refreshTasksTable()
 		a.schedules.rebuild()
-		return a, tea.Batch(a.scheduleListFor(msg.Event), a.advanceX11Restarts())
+		var usage tea.Cmd
+		if msg.Event.Kind == protocol.StatusEventKind_TaskUsage {
+			usage = a.refreshSnapshot() // the counts are in the snapshot only
+		}
+		return a, tea.Batch(usage, a.scheduleListFor(msg.Event), a.advanceX11Restarts())
 
 	case RunnerEventMsg:
 		// RunnerStatusEvent now carries the runner's identity, but a registered

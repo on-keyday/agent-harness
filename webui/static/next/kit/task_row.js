@@ -1,6 +1,6 @@
 // TaskRowBody: one task as the task tab draws it (IA §4.1) — the state,
 // lifecycle and program badges, the title, activity and agent; then what it
-// is doing now and since when; then id8, kind, from, held_for and err. r is
+// is doing now and since when; then id8, kind, from, tok, held_for and err. r is
 // kit/task_row_model.js rowModel's answer. The caller wraps it: the task list
 // in a button that opens the task, kit/task_pick.js in a checkbox or radio.
 //
@@ -25,6 +25,7 @@ export function TaskRowBody({ r, compact = false }) {
     </div>`}
     <div class="kit-taskrow-line kit-taskrow-line3">
       <span>${r.id8}</span><span>${r.kind}</span><span>from=${r.origin}</span>
+      ${r.tokens ? html`<span title="使った token の合計">tok=${r.tokens}</span>` : null}
       ${r.heldFor ? html`<span class="kit-taskrow-warn">held_for=${r.heldFor}</span>` : null}
       ${r.err ? html`<span class="kit-taskrow-err kit-taskrow-grow">err=${r.err}</span>` : null}
     </div>

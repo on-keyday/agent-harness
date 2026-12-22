@@ -471,6 +471,14 @@ func (f gateFacts) RunnerOwnsTask(cid objproto.ConnectionID, taskHex string) boo
 	return f.h.Registry != nil && f.h.Registry.ownsTask(cid, taskHex)
 }
 
+func (f gateFacts) LastRunner(taskHex string) (protocol.RunnerID, bool) {
+	t, ok := f.h.Tasks.Get(taskHex)
+	if !ok || t.AssignedTo.IsZero() {
+		return protocol.RunnerID{}, false
+	}
+	return t.AssignedTo, true
+}
+
 func (f gateFacts) DataPlaneGrantRunner(grant [16]byte) (objproto.ConnectionID, bool) {
 	if f.h.DataPlaneGrantRunner == nil {
 		return objproto.ConnectionID{}, false

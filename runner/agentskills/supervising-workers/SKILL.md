@@ -270,7 +270,7 @@ against `ls` before acting on it.
 ### Listing and killing your sessions
 
 ```bash
-harness-cli session ls            # JSON Lines: detachable interactive sessions only. Each row shares the `ls --json` task vocabulary (id, status, kind, repo, from, agent, caps, created_by, prompt, exit_code, created_at/started_at/ended_at, last_output_at, output_idle_ms, progress, progress_at, progress_age_ms, live_terminal, title, authority_source, authority_actor, authority_actor_hidden, authority_at, authority_age_ms, delegate_caps, delegate_scope) plus session-only is_attached + ring_buffer_bytes; it differs from `ls --json` ONLY by the interactive filter
+harness-cli session ls            # JSON Lines: detachable interactive sessions only. Each row shares the `ls --json` task vocabulary (id, status, kind, repo, from, agent, caps, created_by, prompt, exit_code, created_at/started_at/ended_at, last_output_at, output_idle_ms, progress, progress_at, progress_age_ms, live_terminal, title, authority_source, authority_actor, authority_actor_hidden, authority_at, authority_age_ms, delegate_caps, delegate_scope, usage) plus session-only is_attached + ring_buffer_bytes; it differs from `ls --json` ONLY by the interactive filter
 harness-cli session kill <id>     # terminate one (alias of `cancel`)
 harness-cli session rename <id> <name>  # set its display name (`name=` in ls, the board sender label); your own workers only, never yourself; "" clears
 harness-cli session snapshot <id> # PRINT the current screen as text (non-TTY; safe for you)
@@ -1370,7 +1370,10 @@ harness-cli transcript get -o s.tar "$TASK_ID" <SESSION>           # the whole s
   — with the subagents' part apart. Cost appears only where the agent reports
   one; `+` after it means it covers a part. kiro records no token counts and
   reads `not measured`, which is not 0. In a `--no-worktree` task's directory
-  only the session last written is read.
+  only the session last written is read. For the total alone you need no
+  transcript: every `ls` row you see has `tok=` (`usage` in `ls --json`), read
+  at the end of the worker's last turn or run; no `tok=` means not reported,
+  `n/a` and `shared` that there is no number to give.
 - `ls` lists the sessions **every** agent recorded in the task's working
   directory, so a worker resumed under another agent lists both. To find one
   run's session, read the `created` times against when the run started.

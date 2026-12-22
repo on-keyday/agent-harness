@@ -50,6 +50,8 @@ type TasksModel struct {
 	// rows it is 15 empty cells taken from Repo. Like width, it decides the
 	// column SET, so a change of it goes through swapColumnsAndRebuild.
 	hasRun bool
+	// hasTok is hasRun for the Tok column: some row has a usage to show.
+	hasTok bool
 	// order is how the flat (non-tree) listing is ordered and grouped
 	// (cli.OrderTasks). The grouped modes put a header row before each group:
 	// rowHeader[i] is that row's text ("" for a task row), its rowTasks[i] a
@@ -93,13 +95,23 @@ const runColumnMinWidth = 70
 // three turn_done_* reasons all read "turn_done_…".
 const runColumnWidth = 15
 
-// colsFor is the ONE place the column set is decided, from the three things it
-// depends on: tree mode, how wide the panel is (Obs, then Run), and whether any
-// row has a Run cell (hasRun — DATA, not layout). Every caller (SetTree,
+// tokColumnMinWidth is the panel width at which the tasks table carries the Tok
+// column (the tokens a task used, cli.TaskTokens), after Run and like it only
+// while some row has a cell. It keeps its full width too — a count cut short
+// is another count — so it costs the rest 10 cells, and 80 leaves the others
+// the floors runColumnMinWidth names. Below it the usage is in the `d` popup.
+const tokColumnMinWidth = runColumnMinWidth + tokColumnWidth + tableCellPadding
+
+// tokColumnWidth fits every cli.TaskTokens word.
+const tokColumnWidth = 8
+
+// colsFor is the ONE place the column set is decided, from the things it
+// depends on: tree mode, how wide the panel is (Obs, then Run, then Tok), and
+// whether any row has a Run or a Tok cell (hasRun, hasTok — DATA, not layout). Every caller (SetTree,
 // SetSize, SetRows) goes through it so they cannot drift on what a given
 // (mode, width, data) looks like — and so the row builder can ask the same
 // question (showsRun).
-func colsFor(tree bool, width int, hasRun bool) []table.Column {
+func colsFor(tree bool, width int, hasRun, hasTok bool) []table.Column {
 	cols := flatCols()
 	if tree {
 		cols = treeCols()
@@ -109,7 +121,7 @@ func colsFor(tree bool, width int, hasRun bool) []table.Column {
 		// columns (Life, Act, Obs) stay adjacent: what the agent's hooks say,
 		// whether its screen is moving, and whether a HUMAN is on it. Run
 		// follows them: how long the run has left, or why it waits or ended.
-		out := make([]table.Column, 0, len(cols)+3)
+		out := make([]table.Column, 0, len(cols)+4)
 		for _, c := range cols {
 			if c.Title == "Act" {
 				// 10 fits ready:999m.
@@ -124,6 +136,9 @@ func colsFor(tree bool, width int, hasRun bool) []table.Column {
 				if width >= runColumnMinWidth && hasRun {
 					out = append(out, table.Column{Title: "Run", Width: runColumnWidth})
 				}
+				if width >= tokColumnMinWidth && hasTok {
+					out = append(out, table.Column{Title: "Tok", Width: tokColumnWidth})
+				}
 			}
 			out = append(out, c)
 		}
@@ -133,28 +148,29 @@ func colsFor(tree bool, width int, hasRun bool) []table.Column {
 }
 
 // fitTaskColumns is fitColumns with About as the flex column, except that Run
-// keeps its declared width: fitColumns shrinks every column in proportion, and
+// and Tok keep their declared width: fitColumns shrinks every column in proportion, and
 // a Run cell cut to 8 cells loses the deadline's clock time (A-D14) — the one
 // thing the column is there to show — while the columns it takes from (Repo,
 // Agent) still read when trimmed.
 func fitTaskColumns(base []table.Column, w int) []table.Column {
-	ri := -1
-	for i, c := range base {
-		if c.Title == "Run" {
-			ri = i
+	kept := func(c table.Column) bool { return c.Title == "Run" || c.Title == "Tok" }
+	rest := make([]table.Column, 0, len(base))
+	for _, c := range base {
+		if kept(c) {
+			w -= c.Width + tableCellPadding
+		} else {
+			rest = append(rest, c)
 		}
 	}
-	if ri < 0 {
-		return fitColumns(base, w, flexColumn(base, "About"))
-	}
-	rest := make([]table.Column, 0, len(base)-1)
-	rest = append(rest, base[:ri]...)
-	rest = append(rest, base[ri+1:]...)
-	fitted := fitColumns(rest, w-base[ri].Width-tableCellPadding, flexColumn(rest, "About"))
+	fitted := fitColumns(rest, w, flexColumn(rest, "About"))
 	out := make([]table.Column, 0, len(base))
-	out = append(out, fitted[:ri]...)
-	out = append(out, base[ri])
-	return append(out, fitted[ri:]...)
+	for _, c := range base {
+		if !kept(c) {
+			c, fitted = fitted[0], fitted[1:]
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // showsObs reports whether the current column set includes Obs and Life, so
@@ -165,6 +181,9 @@ func (m *TasksModel) showsObs() bool { return m.width >= obsColumnMinWidth }
 // showsRun is showsObs for the Run column: wide enough AND some row has a Run
 // cell. Must mirror colsFor's condition exactly.
 func (m *TasksModel) showsRun() bool { return m.width >= runColumnMinWidth && m.hasRun }
+
+// showsTok is showsRun for the Tok column.
+func (m *TasksModel) showsTok() bool { return m.width >= tokColumnMinWidth && m.hasTok }
 
 // flatCols is the default column set. Kept as a function so NewTasks and
 // SetTree cannot drift apart on what "not tree mode" looks like.
@@ -231,7 +250,7 @@ func (m *TasksModel) TreeMode() bool { return m.tree }
 // columns is colsFor plus the one title that depends on state: the ID column
 // names the capability being marked, so a ◆ never has to be guessed at.
 func (m *TasksModel) columns() []table.Column {
-	cols := colsFor(m.tree, m.width, m.hasRun)
+	cols := colsFor(m.tree, m.width, m.hasRun, m.hasTok)
 	if m.tree && m.mark != 0 {
 		cols[1].Title = "ID (◆ " + m.mark.String() + ")"
 	}
@@ -376,17 +395,15 @@ func (m *TasksModel) SetRows(ts []protocol.TaskInfo, runners []protocol.RunnerIn
 	m.rowHeader = header
 	m.gutter = gutter
 	m.runners = runners
-	// The column set depends on the rows' DATA (Run), so it is re-decided here
+	// The column set depends on the rows' DATA (Run, Tok), so it is re-decided here
 	// from the new rows and swapped together with them — never rows first.
-	hadRun := m.showsRun()
-	m.hasRun = false
+	hadRun, hadTok := m.showsRun(), m.showsTok()
+	m.hasRun, m.hasTok = false, false
 	for _, t := range ordered {
-		if runCell(t) != "" {
-			m.hasRun = true
-			break
-		}
+		m.hasRun = m.hasRun || runCell(t) != ""
+		m.hasTok = m.hasTok || cli.TaskTokens(t.Usage) != ""
 	}
-	if m.showsRun() != hadRun {
+	if m.showsRun() != hadRun || m.showsTok() != hadTok {
 		m.baseCols = m.columns()
 		m.swapColumnsAndRebuild(fitTaskColumns(m.baseCols, m.width))
 	} else {
@@ -496,6 +513,9 @@ func (m *TasksModel) rebuild() {
 			row = append(row, lifeCell(t), actCell(t, false), observerCell(t))
 			if m.showsRun() {
 				row = append(row, runCell(t))
+			}
+			if m.showsTok() {
+				row = append(row, cli.TaskTokens(t.Usage))
 			}
 		} else {
 			row = append(row, actCell(t, true))

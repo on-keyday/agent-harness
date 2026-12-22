@@ -98,6 +98,8 @@ test("exec-place P10: 情報 shows where exec_run runs, unknown included, and no
   assert.equal(of({ execRunPlace: "refused" }).exec_run, "refused");
   assert.equal(of({ execRunPlace: "unknown" }).exec_run, "unknown");
   assert.ok(!("exec_run" in of({ execRunPlace: "" })), "a task that has started no run has nothing to place");
+  assert.equal(of({ usage: ["0: input 0", "cost: not reported by the agent"] }).tokens, "0: input 0\ncost: not reported by the agent");
+  assert.ok(!("tokens" in of({ usage: [] })), "nothing to say of a task that has not started");
 });
 
 test("D2: the one-shot note on a foreground one-shot that ended", () => {

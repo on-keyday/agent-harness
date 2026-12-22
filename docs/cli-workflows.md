@@ -384,6 +384,15 @@ bin/harness-cli transcript usage <task-id> <session>  # one session's
 # measured". A request the agent does not write to its transcript is not in it.
 # --json prints every number exact. The TUI `d` popup and the WebUI task
 # detail's 情報 (トークン) show the same text.
+# Without asking: a task's row in `ls` carries tok=1.22M, every token it used as
+# its runner read them at the end of its last turn or run -- to whoever may see
+# the row, no transcript_read needed. A resume of the id adds up. A trailing +
+# says some of its use is not in it; tok=n/a: its agent records no counts;
+# tok=shared: its directory is shared with other work, so it is not summed; no
+# tok=: nothing reported (yet), which is not 0. `ls --json` has the four counts,
+# the subagents' part and the reported cost under "usage", with its status. The
+# turn's end is seen through the agent's hooks: an agent without them is read
+# only at the end of its run.
 bin/harness-cli transcript ls <task-id>              # agent, session, created/updated, size
 bin/harness-cli transcript ls <task-id> <session>    # the files that session is made of
 bin/harness-cli transcript get <task-id> <session> <file> > s.jsonl   # one file, as stored

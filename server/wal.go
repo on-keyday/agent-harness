@@ -206,20 +206,22 @@ type WALEvent struct {
 	// task_exec_place: ExecRunPlace, a protocol.ExecRunPlace as its number
 	// (a number, not a wire-encoded format: a .bgn change cannot make an old
 	// record unreadable). 0 = unknown.
-	ExecRunPlace    uint8  `json:"exec_run_place,omitempty"`
-	RunMode         uint8  `json:"run_mode,omitempty"`
-	TurnEnd         uint8  `json:"turn_end,omitempty"`
-	DeadlineMs      int64  `json:"deadline_ms,omitempty"`
-	QuietMs         int64  `json:"quiet_ms,omitempty"`
-	BlockedMs       int64  `json:"blocked_ms,omitempty"`
-	QueueTimeoutMs  int64  `json:"queue_timeout_ms,omitempty"`
-	Rows            uint16 `json:"rows,omitempty"`
-	Cols            uint16 `json:"cols,omitempty"`
-	QueueDeadlineNs int64  `json:"queue_deadline_ns,omitempty"`
-	DeadlineNs      int64  `json:"deadline_ns,omitempty"`
-	SwitchedAtNs    int64  `json:"switched_at_ns,omitempty"`
-	EndReason       uint8  `json:"end_reason,omitempty"`
-	CancelledBy     string `json:"cancelled_by,omitempty"`
+	ExecRunPlace uint8 `json:"exec_run_place,omitempty"`
+	// task_usage: every row of what the task used so far; the last one counts.
+	Usage           []UsageRow `json:"usage,omitempty"`
+	RunMode         uint8      `json:"run_mode,omitempty"`
+	TurnEnd         uint8      `json:"turn_end,omitempty"`
+	DeadlineMs      int64      `json:"deadline_ms,omitempty"`
+	QuietMs         int64      `json:"quiet_ms,omitempty"`
+	BlockedMs       int64      `json:"blocked_ms,omitempty"`
+	QueueTimeoutMs  int64      `json:"queue_timeout_ms,omitempty"`
+	Rows            uint16     `json:"rows,omitempty"`
+	Cols            uint16     `json:"cols,omitempty"`
+	QueueDeadlineNs int64      `json:"queue_deadline_ns,omitempty"`
+	DeadlineNs      int64      `json:"deadline_ns,omitempty"`
+	SwitchedAtNs    int64      `json:"switched_at_ns,omitempty"`
+	EndReason       uint8      `json:"end_reason,omitempty"`
+	CancelledBy     string     `json:"cancelled_by,omitempty"`
 	// task_created / task_resumed: the run this open starts (pillar A, A-D20).
 	// Zero in a record from before A1: replay counts the opens instead.
 	Run uint32 `json:"run,omitempty"`
@@ -312,6 +314,7 @@ type walEventJSON struct {
 	ParentChangedBy             string             `json:"parent_changed_by,omitempty"`
 	ParentChangedAt             int64              `json:"parent_changed_at,omitempty"`
 	ExecRunPlace                uint8              `json:"exec_run_place,omitempty"`
+	Usage                       []UsageRow         `json:"usage,omitempty"`
 	RunMode                     uint8              `json:"run_mode,omitempty"`
 	TurnEnd                     uint8              `json:"turn_end,omitempty"`
 	DeadlineMs                  int64              `json:"deadline_ms,omitempty"`
@@ -394,6 +397,7 @@ func (e WALEvent) MarshalJSON() ([]byte, error) {
 		ParentChangedBy:             e.ParentChangedBy,
 		ParentChangedAt:             e.ParentChangedAt,
 		ExecRunPlace:                e.ExecRunPlace,
+		Usage:                       e.Usage,
 		RunMode:                     e.RunMode,
 		TurnEnd:                     e.TurnEnd,
 		DeadlineMs:                  e.DeadlineMs,
@@ -479,6 +483,7 @@ func (e *WALEvent) UnmarshalJSON(b []byte) error {
 	e.ParentChangedBy = j.ParentChangedBy
 	e.ParentChangedAt = j.ParentChangedAt
 	e.ExecRunPlace = j.ExecRunPlace
+	e.Usage = j.Usage
 	e.RunMode = j.RunMode
 	e.TurnEnd = j.TurnEnd
 	e.DeadlineMs = j.DeadlineMs

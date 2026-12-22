@@ -698,6 +698,14 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	if p := cli.TaskExecRunPlace(&t); p != "" {
 		fmt.Fprintf(&sb, "exec_run:      %s\n", p)
 	}
+	// The tokens it used, as its runner last reported them.
+	for i, l := range cli.TaskUsageLines(&t) {
+		label := "tokens:"
+		if i > 0 {
+			label = ""
+		}
+		fmt.Fprintf(&sb, "%-14s %s\n", label, l)
+	}
 	fmt.Fprintf(&sb, "created:       %s\n", formatNanoTs(t.CreatedAt))
 	if t.StartedAt > 0 {
 		fmt.Fprintf(&sb, "started:       %s\n", formatNanoTs(t.StartedAt))

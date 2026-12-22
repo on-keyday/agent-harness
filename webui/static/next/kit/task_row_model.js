@@ -87,6 +87,7 @@ export function rowModel(t, nowMs, repoPaths) {
     id8: String(t.id || "").slice(0, 8),
     kind: t.kindLabel || t.kind || "",
     origin: t.origin || "-",
+    tokens: t.tokens || "",
     heldFor: heldFor(t, nowMs),
     err: t.errorMsg || "",
     tooltip: `${t.id}\n${t.repoPath || ""}`,

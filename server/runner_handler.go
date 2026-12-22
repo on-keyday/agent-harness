@@ -41,6 +41,7 @@ type RunnerHandler struct {
 	Now           func() time.Time
 	OnChange      func()              // called after any state mutation, used to trigger Scheduler.Tick
 	OnTaskStarted func(taskID string) // optional; called when the runner reports TaskStarted
+	OnTaskUsage   func(taskID string) // optional; called when what a task used changed
 
 	// Board is the agentboard instance for ticket lifecycle management.
 	// When nil, ticket revocation is skipped (safe for tests that do not wire a Board).
@@ -246,6 +247,13 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		protocol.RunnerMessageType_HostStats:     route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
 		protocol.RunnerMessageType_UpdateTargets: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateTargets() != nil) }),
 		protocol.RunnerMessageType_UpdateEnded:   route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateEnded() != nil) }),
+		// Read after the run ended, so from the runner that ran it.
+		protocol.RunnerMessageType_TaskUsage: route(func(m *protocol.RunnerMessage) gate.Owned {
+			if v := m.TaskUsage(); v != nil {
+				return gate.OwnedRanTask(v.TaskId)
+			}
+			return gate.Owned{}
+		}),
 		protocol.RunnerMessageType_MaintenanceTargets: route(func(m *protocol.RunnerMessage) gate.Owned {
 			return self(m.MaintenanceTargets() != nil)
 		}),
@@ -447,6 +455,8 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		resp.SetReadsHostTmp(true)
 		// ... and a TaskExecPlace after a task's start (exec-place spec P10).
 		resp.SetReadsTaskExecPlace(true)
+		// ... and what a task used (issue 4da8d0ab).
+		resp.SetReadsTaskUsage(true)
 		// The ACCEPTED ids, not the refused ones: the runner kills every held
 		// child absent from this list, so a set the server forgets to fill
 		// kills children (loud, recoverable) instead of stranding them
@@ -735,6 +745,20 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		}
 		return
 
+	case protocol.RunnerMessageType_TaskUsage:
+		v := msg.TaskUsage()
+		if v == nil {
+			slog.Error("RunnerHandler: TaskUsage variant is nil", "runnerID", runnerID)
+			return
+		}
+		taskID := hex.EncodeToString(v.TaskId.Id[:])
+		if !c.TaskReport().Covers(taskID) {
+			return
+		}
+		if h.Tasks.SetUsage(taskID, v) && h.OnTaskUsage != nil {
+			h.OnTaskUsage(taskID)
+		}
+
 	case protocol.RunnerMessageType_MaintenanceTargets:
 		// Listing-only, like update_targets.
 		if mt := msg.MaintenanceTargets(); mt != nil {
@@ -819,6 +843,10 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		TranscriptUsage: func() bool {
 			f := hello.Features()
 			return f != nil && f.TranscriptUsage()
+		}(),
+		UsageSamples: func() bool {
+			f := hello.Features()
+			return f != nil && f.UsageSamples()
 		}(),
 		RunnerUpdate: func() bool {
 			f := hello.Features()

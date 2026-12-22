@@ -188,6 +188,9 @@ func populatedTaskEntry(now time.Time) TaskEntry {
 		ExpiresAt:  now.Add(time.Hour),
 		LastUsedAt: now.Add(-time.Minute),
 		Name:       "nightly",
+		UsageAt:    now.UnixNano(),
+		Usage: []UsageRow{{Host: "h", Agent: "claude", State: uint8(protocol.TaskUsageStatus_Measured), Incomplete: true, ReadAt: 1,
+			Total: UsageCounts{5, 4, 3, 2, 1}, Subagents: UsageCounts{1, 1, 1, 1, 1}, Cost: &UsageCost{MicroUSD: 7, Partial: true}}},
 	}
 }
 
@@ -201,7 +204,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp10924": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp11016": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",

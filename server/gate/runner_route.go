@@ -35,6 +35,7 @@ type ownedKind uint8
 const (
 	ownedUnset ownedKind = iota // the message names nothing it can be checked against
 	ownedTask
+	ownedRanTask
 	ownedForward
 	ownedExec
 	ownedDataPlane
@@ -56,6 +57,10 @@ type Owned struct {
 // OwnedTask: a report about a task, accepted only from the connection of the
 // runner the task is assigned to (Registry ownership).
 func OwnedTask(id protocol.TaskID) Owned { return Owned{kind: ownedTask, task: id} }
+
+// OwnedRanTask: a report about a task that may have ended, accepted from the
+// runner that ran it last as well: ownership (OwnedTask) ends with the run.
+func OwnedRanTask(id protocol.TaskID) Owned { return Owned{kind: ownedRanTask, task: id} }
 
 // OwnedForward: about a forward, accepted only from the runner connection
 // holding its runner-side state.
@@ -87,7 +92,8 @@ type RunnerConn interface {
 	ConnectionID() objproto.ConnectionID
 }
 
-// RunnerTaskReport: the sender owns the task its report names.
+// RunnerTaskReport: the sender owns the task its report names, or ran it last
+// (OwnedRanTask).
 type RunnerTaskReport struct {
 	task string
 	ok   bool
@@ -176,6 +182,13 @@ func (r *RunnerRouter[C]) Serve(conn C, msg *protocol.RunnerMessage) {
 	case ownedTask:
 		taskHex := hex.EncodeToString(o.task.Id[:])
 		if !r.f.RunnerOwnsTask(cid, taskHex) {
+			drop("task " + taskHex)
+			return
+		}
+		call.task = RunnerTaskReport{task: taskHex, ok: true}
+	case ownedRanTask:
+		taskHex := hex.EncodeToString(o.task.Id[:])
+		if last, ok := r.f.LastRunner(taskHex); !ok || !r.f.RunnerCurrentFor(cid, last) {
 			drop("task " + taskHex)
 			return
 		}

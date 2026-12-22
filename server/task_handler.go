@@ -67,6 +67,8 @@ type TaskHandler struct {
 	// OnTaskLifecycle fires after an accepted (not stale) lifecycle_set,
 	// before the response is sent.
 	OnTaskLifecycle func(taskHex string)
+	// OnTurnEnded fires after an accepted lifecycle_set of idle or error.
+	OnTurnEnded func(taskHex string)
 
 	// Sched is the schedule verbs' reach into the server (pillar S, S-D12..S-D20);
 	// nil on a handler built without a Server, whose schedule verbs answer
@@ -3089,6 +3091,7 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 	info.CredentialLastUsedAt = unixNano(t.LastUsedAt)
 	info.SetName([]byte(t.Name))
 	info.ExecRunPlace = t.ExecRunPlace
+	info.Usage = usageInfo(&t)
 	return info
 }
 
@@ -3112,6 +3115,8 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 //   - Progress / Title — what the parent says it is doing and what its
 //     program titled itself are as much "what it was told to do" as the
 //     prompt.
+//   - Usage — how much the parent worked is not the child's to know; it reads
+//     withheld, so that it is not taken for "none reported".
 //   - ExecRunPlace — whether the parent runs in a sandbox is how it was
 //     launched, left out with AgentProfile. The row says withheld rather
 //     than the zero value, which would read "its runner reported nothing".
@@ -3141,6 +3146,7 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 	row.CreatedAt = full.CreatedAt
 	row.StartedAt = full.StartedAt
 	row.ExecRunPlace = protocol.ExecRunPlace_Withheld
+	row.Usage.Status = protocol.TaskUsageStatus_Withheld
 	row.EndedAt = full.EndedAt
 	row.ExitCode = full.ExitCode
 	row.SetIsAttached(full.IsAttached())

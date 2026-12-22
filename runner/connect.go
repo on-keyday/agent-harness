@@ -243,6 +243,9 @@ func (h *RunHandle) noteHello(kind appwire.AppKind, payload []byte) {
 	if r := req.RunnerHelloResponse(); r != nil && r.ReadsTaskExecPlace() {
 		h.cfg.Tasks.setServerReadsTaskExecPlace(h.sender)
 	}
+	if r := req.RunnerHelloResponse(); r != nil && r.ReadsTaskUsage() {
+		h.cfg.Tasks.setServerReadsTaskUsage(h.sender)
+	}
 	h.helloSeenOnce.Do(func() { close(h.helloSeen) })
 }
 
@@ -673,6 +676,7 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	features.SetTranscriptMessages(true)
 	features.SetTranscriptTiming(true)
 	features.SetTranscriptUsage(true)
+	features.SetUsageSamples(true)
 	features.SetRunnerUpdate(true)
 	features.SetRunnerMaintenance(true)
 	hh.SetFeatures(features)
@@ -942,8 +946,11 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 		endPending := session.beginPendingTask(oer.TaskId)
 		go func() {
 			defer done()
-			defer endPending()
-			session.handleOpenExec(ctx, oer)
+			if session.runOpenExec(ctx, oer, endPending) {
+				// Past the run, whose id is free for a resume; before done, so
+				// a runner that waits for its tasks waits for this.
+				session.endUsage(ctx, oer.TaskId)
+			}
 		}()
 	case protocol.RunnerRequestType_RunnerHelloResponse:
 		// Stored synchronously: peer.Conn delivers messages serially, so
@@ -996,6 +1003,9 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 				}
 				session.reg.killHeldExcept(accepted, session.logger())
 			}
+		}
+		if !rhr.Declined() {
+			session.registry().resendUsage(session.logger())
 		}
 	case protocol.RunnerRequestType_Leave:
 		l := req.Leave()
@@ -1059,6 +1069,12 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 			return
 		}
 		go session.handleTranscript(ctx, tr)
+	case protocol.RunnerRequestType_SampleUsage:
+		su := req.SampleUsage()
+		if su == nil {
+			return
+		}
+		go session.handleSampleUsage(session.taskRootCtx(ctx), su)
 	case protocol.RunnerRequestType_HostLog:
 		hl := req.HostLog()
 		if hl == nil {

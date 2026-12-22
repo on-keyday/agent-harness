@@ -735,6 +735,13 @@ func resolveExec(ps ProfileSet, profile string, oneshot, resume bool, extra []st
 	return p.Bin, argv, typed, nil
 }
 
+// runOpenExec is handleOpenExec with the open's pending mark cleared after it,
+// a panic's way out included.
+func (s *Session) runOpenExec(ctx context.Context, oer *protocol.OpenExecRunnerRequest, endPending func()) bool {
+	defer endPending()
+	return s.handleOpenExec(ctx, oer)
+}
+
 // handleOpenExec is the runner-side counterpart of the server's
 // handleOpenInteractive. The server has already created a bidi stream
 // toward us and stored its id in oer.StreamId; we look it up and feed it
@@ -748,7 +755,7 @@ func resolveExec(ps ProfileSet, profile string, oneshot, resume bool, extra []st
 //
 // On EOF / detach from the TUI side, exec.ExecuteCommand's SIGHUP→SIGTERM→
 // SIGKILL ladder reaps claude; this method returns and TaskFinished follows.
-func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunnerRequest) {
+func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunnerRequest) (ran bool) {
 	taskIDHex := hex.EncodeToString(oer.TaskId.Id[:])
 	log := s.logger()
 
@@ -930,6 +937,8 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		refuse(cancelledBeforeStart)
 		return
 	}
+	ran = true
+	s.startUsage(oer.TaskId, repoPath, mode.noWorktree)
 	defer func() {
 		cancel()
 		s.mu.Lock()
@@ -1260,6 +1269,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 			log.Info("worktree retained — uncommitted work present", append([]any{"task_id", taskIDHex}, r.DirtyLogAttrs()...)...)
 		}
 	}
+	return
 }
 
 // WakeStdin delivers a wake to the given task's agent, debounced per task to
