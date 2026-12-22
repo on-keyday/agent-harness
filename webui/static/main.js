@@ -6167,11 +6167,11 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       box.appendChild(baseRow);
 
       // The grant condition, only where one kind applies to every bit of the
-      // row (forward bits: ports; exec_run alone: actions), so a condition the
-      // server would refuse as inapplicable cannot be built (item 34a). A
-      // port range has no existing control to build it from, so it is typed
-      // in --grant-condition's spelling after the '='. A row whose bits no
-      // longer take one drops it.
+      // row (forward bits and runner_admin: to; exec_run alone: actions), so a
+      // condition the server would refuse as inapplicable cannot be built
+      // (item 34a). A host and port list has no existing control to build it
+      // from, so its items are typed. A row whose bits no longer take one
+      // drops it.
       const condKind = conditionKindForCaps(rowCapNames(row));
       if (!condKind) {
         row.cond = "";
@@ -6216,18 +6216,19 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         }
         box.appendChild(condBox);
       } else {
-        // The field holds what follows the kind word — a forward's port list,
-        // runner_admin's names (+ports:…) — and the word is added when sent
-        // (conditionFieldValue / conditionFromField). The new page edits
-        // hosts: as name chips; this page is frozen at its element count.
+        // The field holds what follows the kind word — the HOST:PORT items of
+        // a to: condition — and the word is added when sent
+        // (conditionFieldValue / conditionFromField). The new page edits the
+        // items as chips; this page is frozen at its element count.
         const condLabel = document.createElement("label");
         condLabel.className = "override-cond";
-        condLabel.appendChild(document.createTextNode(condKind === "hosts" ? "条件: 接続先の名前 (任意) " : "条件: 使える port (任意) "));
+        condLabel.appendChild(document.createTextNode("条件: 接続先の host:port (任意) "));
         const condInput = document.createElement("input");
         condInput.type = "text";
         condInput.value = conditionFieldValue(condKind, row.cond || "");
         const hint = conditionInputHint(condKind);
-        condInput.placeholder = hint.placeholder;
+        // A condition the field cannot show is named where the example was.
+        condInput.placeholder = conditionFieldNote(condKind, row.cond || "") || hint.placeholder;
         condInput.title = hint.title;
         // input, not change + rebuild: rebuilding on every key would take the
         // focus away mid-word.

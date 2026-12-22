@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/hex"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -270,11 +271,12 @@ func TestGrantConditionSpecsRoundTrip(t *testing.T) {
 	cond := mustGrantCondition(t, "forward_local,forward_remote=ports:22,8000-8100")
 	marked, _ := verb.MarkGrantConditions([]protocol.ScopeOverride{plain, ov}, []protocol.GrantCondition{cond})
 	specs := GrantConditionSpecs(marked, []protocol.GrantCondition{cond})
-	if len(specs) != 1 || specs[0] != "forward_local,forward_remote=ports:22,8000-8100" {
+	// A form is handed the one full spelling, not the label's short form.
+	if len(specs) != 1 || specs[0] != "forward_local,forward_remote=to:*:22,*:8000-8100" {
 		t.Fatalf("specs = %v", specs)
 	}
 	back, err := verb.ParseGrantConditionList(specs)
-	if err != nil || len(back) != 1 || back[0].Caps != cond.Caps {
+	if err != nil || len(back) != 1 || back[0].Caps != cond.Caps || !reflect.DeepEqual(back[0], cond) {
 		t.Fatalf("parse back: %v %v", back, err)
 	}
 	unknown := GrantConditionSpecs(marked, nil)

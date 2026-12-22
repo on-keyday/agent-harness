@@ -18,7 +18,7 @@ func hostSet(t *testing.T, spans []PortSpan, entries ...string) *Condition {
 }
 
 func hostObj(host string, port uint16) Object {
-	return Object{Kind: protocol.ConditionKind_HostSet, Host: host, Port: port}
+	return Object{Kind: protocol.ConditionKind_HostPortSet, Host: host, Port: port}
 }
 
 func TestCanonicalHost(t *testing.T) {
@@ -278,8 +278,8 @@ func TestHostSetEmptyAdmitsNothingAndRoundTrips(t *testing.T) {
 		t.Fatal("an empty host_set admitted something")
 	}
 	back, err := ConditionFromWire(empty.ToWire(protocol.Capability_RunnerAdmin))
-	if err != nil || back.Kind != protocol.ConditionKind_HostSet || back.Allows(hostObj("x.example.com", 1)) {
-		t.Fatalf("round trip = %+v, %v; want a host_set admitting nothing", back, err)
+	if err != nil || back.Kind != protocol.ConditionKind_HostPortSet || back.Allows(hostObj("x.example.com", 1)) {
+		t.Fatalf("round trip = %+v, %v; want a host_port_set admitting nothing", back, err)
 	}
 }
 

@@ -144,51 +144,62 @@ function conditionFromChecklist(rows) {
   return ids.length ? `actions:${ids.join(",")}` : "";
 }
 
-// A runner_admin hosts: condition is edited as names and a port field, never
-// typed whole (runner_admin by scope spec, R3-R7): hostsConditionModel splits
-// the --grant-condition spelling after the '=' ("hosts:NAMES[+ports:SPANS]"),
-// conditionFromHosts joins it back, "" — no condition — when no name is left.
-// Go (the wasm bridge) still parses the result, so a bad name is refused
-// there with the rule it broke.
-function hostsConditionModel(cond) {
-  if (!(cond || "").startsWith("hosts:")) return { names: [], ports: "" };
-  const [names, ports] = cond.slice("hosts:".length).split("+ports:");
-  return { names: names.split(",").map((n) => n.trim()).filter(Boolean), ports: (ports || "").trim() };
+// A host and port condition (forward_local, forward_remote, runner_admin) is
+// edited as a list of HOST:PORT items, never typed whole (grant conditions
+// C14, amended 2026-12-22). A form is handed the condition in its one full
+// spelling, "to:ITEM,ITEM,…" (cli.GrantConditionSpecs), where an item is one
+// host and one port or range and holds no ',' : toConditionModel splits it,
+// conditionFromTo joins it back, "" (no condition) when no item is left. Go
+// (the wasm bridge) parses the result, so a bad host or port is refused there
+// with the rule it broke. `other` is a condition in any other spelling: kept
+// as it is until the first edit replaces it.
+function toConditionModel(cond) {
+  const c = (cond || "").trim();
+  if (!c) return { items: [], other: "" };
+  if (!c.startsWith("to:")) return { items: [], other: c };
+  const items = c.slice("to:".length).split(",").map((s) => s.trim()).filter(Boolean);
+  // "to:" with no item is a condition that admits nothing (a clamp left it
+  // empty), not the absence of one: shown, so an edit replaces it knowingly.
+  return items.length ? { items, other: "" } : { items: [], other: c };
 }
 
-function conditionFromHosts(names, ports) {
-  const list = (names || []).map((n) => n.trim()).filter(Boolean);
-  if (!list.length) return "";
-  const p = (ports || "").trim();
-  return "hosts:" + list.join(",") + (p ? "+ports:" + p : "");
+function conditionFromTo(items) {
+  const list = (items || []).map((s) => s.trim()).filter(Boolean);
+  return list.length ? "to:" + list.join(",") : "";
 }
 
-// hostNameToAdd is the name or address a chip input adds, trimmed, or ""
-// when the text is not one entry (a space, a ',' or a piece of the grammar in
-// it). ':' alone is allowed: an IPv6 address holds it.
-function hostNameToAdd(text) {
-  const t = (text || "").trim();
-  return t && !/[\s,+]/.test(t) && !/^(hosts|ports):/i.test(t) ? t : "";
-}
-
-// The forward bits' ports: condition is a port field: the kind word is
-// added when sent, never typed.
-function portsConditionModel(cond) {
-  return (cond || "").startsWith("ports:") ? cond.slice("ports:".length).trim() : "";
-}
-
-function conditionFromPorts(spans) {
-  const t = (spans || "").trim();
-  return t ? "ports:" + t : "";
+// toItemsToAdd is the items one host field and one port field add: an item
+// per port or range, "*" for an empty field (every host / every port), an
+// address holding ':' put in brackets. [] when both are empty, or a field is
+// not one host or a port list (a space, a piece of the grammar).
+function toItemsToAdd(host, ports) {
+  let h = (host || "").trim();
+  const spans = (ports || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!h && !spans.length) return [];
+  if (!h) h = "*";
+  if (/[\s,+=;]/.test(h) || /^(to|hosts|ports):/i.test(h)) return [];
+  if (h.includes(":") && !h.startsWith("[")) h = "[" + h + "]";
+  if (!spans.length) spans.push("*");
+  if (spans.some((p) => !/^(\*|\d+(-\d+)?)$/.test(p))) return [];
+  return spans.map((p) => h + ":" + p);
 }
 
 // conditionFieldValue / conditionFromField are a one-field editor's value for
-// a typed condition kind: what follows the kind word ("8000-8100,22" for
-// ports, ".example.com,vm1.other+ports:8540" for hosts), the word added back
-// when sent; an empty field is no condition.
+// a typed condition kind: what follows the kind word ("*:8000-8100,db:5432"
+// for to), the word added back when sent; an empty field is no condition.
 function conditionFieldValue(kind, cond) {
   const word = kind + ":";
   return (cond || "").startsWith(word) ? cond.slice(word.length) : "";
+}
+
+// conditionFieldNote is what a one-field editor says in place of the field's
+// example when the field cannot show the condition: another spelling, or one
+// that admits nothing ("to:" with no item, "(condition unknown)"). The field
+// is then empty and typing in it replaces that condition. "" otherwise.
+function conditionFieldNote(kind, cond) {
+  const c = (cond || "").trim();
+  if (!c || conditionFieldValue(kind, c).trim()) return "";
+  return "今の条件: " + c + " — 入力すると置き換わる";
 }
 
 function conditionFromField(kind, text) {

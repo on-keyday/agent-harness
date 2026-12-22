@@ -5383,3 +5383,40 @@ done:    5 (TUI: hosts: is two rows, names then ports; the ports row takes digit
          the kind word — the classic page is frozen at its createElement count by
          kernel/ratchet_test.mjs, so no chips there; seen live on both pages).
 n/a:     the rest (no grammar, wire or display change).
+
+## 2026-12-22 — to: (host_port_set), the one host and port condition
+
+done:    1 (no new flag: --grant-condition's grammar gains to:, parsed by ParseConditionBody, the one
+         function the three command lines share; GrantConditionHelp rewritten), 5/19 (TUI picker:
+         one typed to: row for an override of forward_local / forward_remote / runner_admin in any
+         combination, replacing the ports row and the two hosts rows; loads the condition's Spec,
+         every rune on it is text; a condition admitting nothing is not editable; seen live: the
+         row prefilled from a to: and from a ports: condition, a batched "jjj" landing in the
+         field, a malformed range refused on enter, the applied grant in ls), 6/34a (WebUI next:
+         item chips with a host field and a port field — the kind of control hosts: already had —
+         in the override rows and the scoped approval; classic: one field without the kind word,
+         the page being frozen at its createElement count; seen live on both: prefill, add with an
+         IPv6 host bracketed for the operator, remove, apply), 8 (the bridge still parses through
+         verb.ParseGrantConditionList), 9/26 (session-defaults mode of the picker and the WebUI
+         spawn form use the same rows), 11/12/17/20 (Label prints the shortest spelling; seen live
+         in ls, ls --json, the TUI d popup and the next task sheet), 15 (catalog text of the three
+         bits), 22/23 (grantConditionSpecs is now Spec — always to: — so a form splits one
+         spelling; the classic re-grant prefill, omitted in the 2026-12-21 walk, seen live), 24
+         (every grant-writing path converts through NewCondition; a ports: or hosts: request
+         from an older client becomes the same kind; attenuation is per pair), 28 (WALCondition
+         .pairs; kinds 2 and 3 replay converted, kind 4 on an older server reaches nothing; the
+         schedule store holds the same JSON), 29 (the forward refusals name the host and which
+         side is compared), 33 (a host with no port, an unbracketed ':' address, port 0 and a
+         ninth host are refused at parse), 35 (capabilities.md; README.md has no condition
+         section), 36 (supervising-workers embed + both mirrors), 37 (C14's amendment in the
+         grant-conditions spec, and the runner_admin spec's note), 39 (the amendment's Surfaces
+         paragraph, each seen live).
+omitted: 13 (whoami was not run live; it prints through ConditionsLabel like ls, and the cli
+         tests cover it), 32 (admin_models.js knows two facts of the grammar — items are split on
+         ',' and an address holding ':' is bracketed — to build chips; everything else, including
+         every refusal, is the Go parser's), 34a in the TUI (the row is one typed list of
+         HOST:PORT items, not a pair editor; the kind word is not typed), the TUI J s/S approval
+         picker and the next page's 範囲を指定して承認 were not opened live (same row code and
+         the same ToCondition component as the re-grant dialogs that were).
+n/a:     2, 3, 4, 7, 10, 14, 16, 18, 18a, 21, 25, 27, 28a, 30, 31, 34, 38, S1–S6.
+missed:  none found yet.

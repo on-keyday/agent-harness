@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -80,35 +81,61 @@ func TestConditionedBitReachesNothingThroughEveryGate(t *testing.T) {
 
 func TestAuthorizeObjectPassesAnAllowedPort(t *testing.T) {
 	e := newCondGateEnv(t, conditionedForwards(t))
-	if !pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, e.target, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8100}) {
+	if !pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, e.target, authority.HostPortObject("", 8100)) {
 		t.Fatal("an allowed port was refused")
 	}
 }
 
 func TestAuthorizeObjectRefusesAnotherPort(t *testing.T) {
 	e := newCondGateEnv(t, conditionedForwards(t))
-	if pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, e.target, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8101}) {
+	if pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, e.target, authority.HostPortObject("", 8101)) {
 		t.Fatal("a port outside the range passed")
 	}
 	// Out of scope stays out of scope, whatever the object.
 	other := e.h.Tasks.Create("/r", "u", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-	if pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, other, authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8050}) {
+	if pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, other, authority.HostPortObject("", 8050)) {
 		t.Fatal("a target outside the scope passed")
 	}
 }
 
 func (e *condGateEnv) register(t *testing.T, dir protocol.PortForwardDirection, target, bind uint16) protocol.RegisterPortForwardResponse {
 	t.Helper()
+	return e.registerAt(t, dir, "127.0.0.1", target, "127.0.0.1", bind)
+}
+
+// registerAt is register naming the target host and the bind address.
+func (e *condGateEnv) registerAt(t *testing.T, dir protocol.PortForwardDirection, targetHost string, target uint16, bindAddr string, bind uint16) protocol.RegisterPortForwardResponse {
+	t.Helper()
 	ctrl := newRecordingBidiStream(777)
 	t.Cleanup(func() { ctrl.CloseBoth() }) //nolint:errcheck
 	e.conn.nextBidi = ctrl
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: 1}}
 	rf := protocol.RegisterPortForwardRequest{TaskId: e.tid, Direction: dir, TargetPort: target, BindPort: bind}
-	rf.SetTargetHost([]byte("127.0.0.1"))
-	rf.SetBindAddr([]byte("127.0.0.1"))
+	rf.SetTargetHost([]byte(targetHost))
+	rf.SetBindAddr([]byte(bindAddr))
 	req.SetRegisterPortForward(rf)
+	// A -R that passes the gate waits for its runner to report the listener
+	// bound. No runner process is behind this env, so answer for it: without
+	// this an allowed -R reads bind_failed after remoteForwardBindTimeout.
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+			for _, pf := range e.h.pforwards().list() {
+				e.h.pforwards().signalSetup(pf.forwardID, true, "")
+			}
+		}
+	}()
 	e.h.Handle(e.conn, encodeTaskControlRequest(t, req))
+	close(stop)
+	<-done
 	resp := lastTaskControlResponse(t, e.conn)
 	r := resp.RegisterPortForward()
 	if r == nil {
@@ -119,11 +146,17 @@ func (e *condGateEnv) register(t *testing.T, dir protocol.PortForwardDirection, 
 
 func (e *condGateEnv) open(t *testing.T, fid uint64, port uint16) protocol.OpenPortForwardStatus {
 	t.Helper()
+	return e.openAt(t, fid, "127.0.0.1", port)
+}
+
+// openAt is open naming the host the connection asks the runner to dial.
+func (e *condGateEnv) openAt(t *testing.T, fid uint64, host string, port uint16) protocol.OpenPortForwardStatus {
+	t.Helper()
 	e.conn.nextStreamID = 501
 	e.runner.nextStreamID = 900
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenPortForward, RequestId: 2}}
 	of := protocol.OpenPortForwardRequest{TaskId: e.tid, RemotePort: port, ForwardId: fid}
-	of.SetRemoteHost([]byte("127.0.0.1"))
+	of.SetRemoteHost([]byte(host))
 	req.SetOpenPortForward(of)
 	e.h.Handle(e.conn, encodeTaskControlRequest(t, req))
 	resp := lastTaskControlResponse(t, e.conn)
@@ -136,7 +169,13 @@ func (e *condGateEnv) open(t *testing.T, fid uint64, port uint16) protocol.OpenP
 
 func (e *condGateEnv) kill(t *testing.T, dir protocol.PortForwardDirection, target, bind uint16) protocol.KillPortForwardStatus {
 	t.Helper()
-	id := e.h.pforwards().add(&portForward{direction: dir, taskIDHex: e.target, targetPort: target, bindPort: bind})
+	return e.killAt(t, dir, "127.0.0.1", target, "127.0.0.1", bind)
+}
+
+// killAt is kill of a forward registered with the target host and bind address.
+func (e *condGateEnv) killAt(t *testing.T, dir protocol.PortForwardDirection, targetHost string, target uint16, bindAddr string, bind uint16) protocol.KillPortForwardStatus {
+	t.Helper()
+	id := e.h.pforwards().add(&portForward{direction: dir, taskIDHex: e.target, targetHost: targetHost, targetPort: target, bindAddr: bindAddr, bindPort: bind})
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_KillPortForward, RequestId: 3}}
 	req.SetKillPortForward(protocol.KillPortForwardRequest{ForwardId: id})
 	e.h.Handle(e.conn, encodeTaskControlRequest(t, req))

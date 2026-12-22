@@ -25,7 +25,7 @@ test("ids: sends one --scope-for on base none, the ids sorted", () => {
 test("descendants, and a condition rides beside its override", () => {
   assert.deepEqual(plain(approveScopeTokens(DEFS, T, 0x10000, { range: "descendants", cond: " ports:8080 " })),
     [T, "--caps", "forward_local", "--scope-for", "forward_local=descendants", "--grant-condition", "forward_local=ports:8080"]);
-  assert.equal(approveConditionKind(DEFS, 0x10000), "ports");
+  assert.equal(approveConditionKind(DEFS, 0x10000), "to");
   assert.equal(approveConditionKind(DEFS, 0x20), "actions");
   assert.equal(approveConditionKind(DEFS, 0x2000), "");
 });

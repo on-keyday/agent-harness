@@ -256,46 +256,57 @@ test("relayChoices offers every dial record, a relayed one too", () => {
   eq(page.relayChoices(null), []);
 });
 
-// A runner_admin hosts: condition is edited as a list of names and a port
-// field, never typed whole: the model splits the spelling and joins it back.
-test("hostsConditionModel splits hosts:NAMES+ports:SPANS", () => {
-  eq(page.hostsConditionModel("hosts:.example.com,vm1.other+ports:8540-8541"),
-    { names: [".example.com", "vm1.other"], ports: "8540-8541" });
-  eq(page.hostsConditionModel("hosts:vm1.example.com"), { names: ["vm1.example.com"], ports: "" });
-  eq(page.hostsConditionModel(""), { names: [], ports: "" });
-  eq(page.hostsConditionModel("ports:22"), { names: [], ports: "" });
+// A host and port condition is edited as a list of HOST:PORT items, never
+// typed whole: the model splits the one full spelling and joins it back.
+test("toConditionModel splits to:ITEM,… and keeps another spelling aside", () => {
+  eq(page.toConditionModel("to:*:8000-8100,db.internal:5432,[2001:db8::/32]:22"),
+    { items: ["*:8000-8100", "db.internal:5432", "[2001:db8::/32]:22"], other: "" });
+  eq(page.toConditionModel(" to: a:80 , b:5432 "), { items: ["a:80", "b:5432"], other: "" });
+  eq(page.toConditionModel(""), { items: [], other: "" });
+  // "to:" with no item admits nothing; it is not "no condition".
+  eq(page.toConditionModel("to:"), { items: [], other: "to:" });
+  // A spelling the form does not edit is shown, not dropped.
+  eq(page.toConditionModel("ports:22"), { items: [], other: "ports:22" });
+  eq(page.toConditionModel("(condition unknown)"), { items: [], other: "(condition unknown)" });
 });
 
-test("conditionFromHosts joins names and ports; no names is no condition", () => {
-  assert.equal(page.conditionFromHosts([".example.com", "vm1.other"], " 8540-8541 "), "hosts:.example.com,vm1.other+ports:8540-8541");
-  assert.equal(page.conditionFromHosts(["vm1.example.com"], ""), "hosts:vm1.example.com");
-  assert.equal(page.conditionFromHosts([], "8540"), "");
-  const m = page.hostsConditionModel("hosts:.a.example+ports:1-2,5");
-  assert.equal(page.conditionFromHosts(m.names, m.ports), "hosts:.a.example+ports:1-2,5");
-  const a = page.hostsConditionModel("hosts:2001:db8::1,10.0.0.0/24+ports:8540");
-  assert.equal(JSON.stringify(a), JSON.stringify({ names: ["2001:db8::1", "10.0.0.0/24"], ports: "8540" }));
+test("conditionFromTo joins items; no items is no condition", () => {
+  assert.equal(page.conditionFromTo(["*:8000-8100", " db.internal:5432 "]), "to:*:8000-8100,db.internal:5432");
+  assert.equal(page.conditionFromTo([]), "");
+  assert.equal(page.conditionFromTo(["", " "]), "");
+  const spec = "to:.a.example:1-2,.a.example:5,[::1]:*";
+  assert.equal(page.conditionFromTo(page.toConditionModel(spec).items), spec);
 });
 
-test("hostNameToAdd trims and refuses what is not one name", () => {
-  assert.equal(page.hostNameToAdd(" VM1.example.com "), "VM1.example.com");
-  for (const bad of ["", "a b", "a,b", "a+ports:1", "hosts:a", "ports:1"]) assert.equal(page.hostNameToAdd(bad), "", bad);
-  for (const ok of ["10.0.0.5", "2001:db8::1", "10.0.0.0/24", "2001:db8::/32"]) assert.equal(page.hostNameToAdd(ok), ok, ok);
-});
-
-// A forward bits' ports: condition is a port field; the kind word is added
-// when sent, never typed.
-test("portsConditionModel and conditionFromPorts strip and add ports:", () => {
-  assert.equal(page.portsConditionModel("ports:8000-8100,22"), "8000-8100,22");
-  assert.equal(page.portsConditionModel(""), "");
-  assert.equal(page.portsConditionModel("hosts:a.example"), "");
-  assert.equal(page.conditionFromPorts(" 8000-8100,22 "), "ports:8000-8100,22");
-  assert.equal(page.conditionFromPorts(" "), "");
+test("toItemsToAdd builds one item per port; an empty field is every host or every port", () => {
+  eq(page.toItemsToAdd(" db.internal ", " 5432 "), ["db.internal:5432"]);
+  eq(page.toItemsToAdd("a.example", "80, 443,8000-8100"), ["a.example:80", "a.example:443", "a.example:8000-8100"]);
+  eq(page.toItemsToAdd("", "8000-8100"), ["*:8000-8100"]);
+  eq(page.toItemsToAdd("*", "22"), ["*:22"]);
+  eq(page.toItemsToAdd(".example.com", ""), [".example.com:*"]);
+  eq(page.toItemsToAdd("10.0.0.0/24", "*"), ["10.0.0.0/24:*"]);
+  // An address holding ':' goes in brackets, as the grammar wants it.
+  eq(page.toItemsToAdd("2001:db8::1", "22"), ["[2001:db8::1]:22"]);
+  eq(page.toItemsToAdd("2001:db8::/32", "22"), ["[2001:db8::/32]:22"]);
+  eq(page.toItemsToAdd("[::1]", "22"), ["[::1]:22"]);
+  // Neither field filled adds nothing: "*:*" is not offered by default.
+  eq(page.toItemsToAdd("", ""), []);
+  eq(page.toItemsToAdd(" ", " , "), []);
+  for (const [h, p] of [["a b", "1"], ["a,b", "1"], ["a+ports:1", "1"], ["to:a", "1"], ["hosts:a", "1"], ["a;b", "1"], ["a=b", "1"],
+    ["a", "x"], ["a", "1-"], ["a", "1 2"], ["a", "-1"], ["a", "1-2-3"]]) {
+    eq(page.toItemsToAdd(h, p), [], `${h} | ${p}`);
+  }
 });
 
 test("conditionFieldValue / conditionFromField drop and add the kind word", () => {
-  assert.equal(page.conditionFieldValue("ports", "ports:22"), "22");
-  assert.equal(page.conditionFieldValue("hosts", "hosts:.a.example+ports:1"), ".a.example+ports:1");
-  assert.equal(page.conditionFieldValue("hosts", "ports:22"), "");
-  assert.equal(page.conditionFromField("hosts", " .a.example "), "hosts:.a.example");
-  assert.equal(page.conditionFromField("ports", ""), "");
+  assert.equal(page.conditionFieldValue("to", "to:*:22"), "*:22");
+  assert.equal(page.conditionFieldValue("to", "to:.a.example:1,[::1]:2"), ".a.example:1,[::1]:2");
+  assert.equal(page.conditionFieldValue("to", "ports:22"), "");
+  assert.equal(page.conditionFromField("to", " .a.example:1 "), "to:.a.example:1");
+  assert.equal(page.conditionFromField("to", ""), "");
+  // What the field cannot show is named, never passed off as no condition.
+  assert.equal(page.conditionFieldNote("to", "to:*:22"), "");
+  assert.equal(page.conditionFieldNote("to", ""), "");
+  assert.ok(page.conditionFieldNote("to", "to:").includes("今の条件: to:"));
+  assert.ok(page.conditionFieldNote("to", "(condition unknown)").includes("(condition unknown)"));
 });

@@ -171,9 +171,7 @@ const (
 	rowOvExcludeSelf
 	rowOvTask
 	rowOvAction
-	rowOvPorts
-	rowOvHosts
-	rowOvHostPorts
+	rowOvTo
 	// rowScheduleWrite: re-grant of a task bound to a schedule only; space
 	// cycles the choice (AuthorityPickerModel.schedWrite).
 	rowScheduleWrite
@@ -293,7 +291,7 @@ func (m *AuthorityPickerModel) limitAt() *protocol.SpawnLimit {
 // TypeDigit appends d to the cursor row's limit; an unbounded one starts at
 // 0. A no-op off a limit row, and past the largest value a limit carries.
 func (m *AuthorityPickerModel) TypeDigit(d rune) {
-	if m.typeOnPorts(d, false) {
+	if m.typeOnTo(d, false) {
 		return
 	}
 	l := m.limitAt()
@@ -312,7 +310,7 @@ func (m *AuthorityPickerModel) TypeDigit(d rune) {
 
 // Backspace drops the cursor row's last digit; from 0 it goes to unbounded.
 func (m *AuthorityPickerModel) Backspace() {
-	if m.typeOnPorts(0, true) {
+	if m.typeOnTo(0, true) {
 		return
 	}
 	l := m.limitAt()

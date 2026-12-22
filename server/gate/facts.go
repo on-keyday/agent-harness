@@ -94,7 +94,9 @@ type ForwardFacts struct {
 	ID         uint64
 	TaskHex    string
 	Direction  protocol.PortForwardDirection
+	TargetHost string // -L: the host the runner dials, as the registration wrote it
 	TargetPort uint16
+	BindAddr   string // -R: the address the runner binds; "" = the runner's default, 127.0.0.1
 	BindPort   uint16
 	ClientCID  objproto.ConnectionID // the client connection that registered it
 	ClientGen  uint64                // that connection's generation

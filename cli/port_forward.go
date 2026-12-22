@@ -475,9 +475,9 @@ func (c *Client) RegisterPortForward(ctx context.Context, taskIDHex string, dir 
 }
 
 // errOutsideCondition is outside_condition on any forward request: the bit
-// reaches the task, but its PortRange grant condition (grant conditions C14)
-// does not admit this port.
-var errOutsideCondition = errors.New("forward: the port is outside the grant condition on your forward bit (whoami: conditions=)")
+// reaches the task, but its host and port grant condition (grant conditions
+// C14) does not admit this host and port.
+var errOutsideCondition = errors.New("forward: the host and port are outside the grant condition on your forward bit — -L: the host as you wrote it (a name is not resolved) and the port; -R: the listening address (127.0.0.1 when none is given) and the port (whoami: conditions=)")
 
 // openResponseError maps a refused per-connection open to the error a caller
 // prints; nil for Ok.

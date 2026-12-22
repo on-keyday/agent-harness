@@ -757,13 +757,15 @@ func (h *TaskHandler) serveOpenPortForward(c *call) {
 	}
 	// An open is always -L: RegisterPortForward carries -R and --ip. The gate
 	// admitted the bit and the task with the bit's condition left out; the
-	// port is checked here, on EVERY connection's open, not only at
-	// registration: each open names its own remote_port, so a check at
-	// registration alone would let a PortRange holder register an allowed
-	// port and open any other through it (grant conditions C14).
+	// host and port are checked here, on EVERY connection's open, not only at
+	// registration: each open names its own remote_host and remote_port, so
+	// a check at registration alone would let a conditioned holder register
+	// an allowed destination and open any other through it (grant conditions
+	// C14). The host checked is the text handleOpenPortForward hands the
+	// runner.
 	openNeed := authority.ForwardCap(protocol.PortForwardDirection_Local)
 	presp := protocol.OpenPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
-	if p, v := c.RequireObject(c.TargetPermit(), protocol.TaskControlKind_OpenPortForward, openNeed, gate.ForwardObject(pf.RemotePort)); v.Kind == gate.Allowed {
+	if p, v := c.RequireObject(c.TargetPermit(), protocol.TaskControlKind_OpenPortForward, openNeed, gate.ForwardObject(string(pf.RemoteHost), pf.RemotePort)); v.Kind == gate.Allowed {
 		presp = h.handleOpenPortForward(p, conn, pf)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_OpenPortForward, RequestId: req.Header.RequestId}
@@ -783,11 +785,12 @@ func (h *TaskHandler) serveRegisterPortForward(c *call) {
 		return
 	}
 	// The gate admitted the direction's bit and the task with the bit's
-	// condition left out; the registration's port is checked here (C14).
+	// condition left out; the registration's host and port are checked here
+	// (C14).
 	// RegisterPortForwardResponse shares OpenPortForwardStatus.
 	need := authority.ForwardCap(rf.Direction)
 	rresp := protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
-	if p, v := c.RequireObject(c.TargetPermit(), protocol.TaskControlKind_RegisterPortForward, need, gate.ForwardObject(gate.RegistrationPort(rf.Direction, rf.TargetPort, rf.BindPort))); v.Kind == gate.Allowed {
+	if p, v := c.RequireObject(c.TargetPermit(), protocol.TaskControlKind_RegisterPortForward, need, gate.RegistrationObject(rf.Direction, string(rf.TargetHost), rf.TargetPort, string(rf.BindAddr), rf.BindPort)); v.Kind == gate.Allowed {
 		rresp = h.handleRegisterPortForward(p, conn, rf, cid)
 	}
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: req.Header.RequestId}

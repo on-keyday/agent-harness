@@ -23,9 +23,22 @@ func actions(ids ...byte) *Condition {
 	return c
 }
 
-func ports(spans ...PortSpan) *Condition {
-	return &Condition{Kind: protocol.ConditionKind_PortRange, Spans: spans}
+// rawPorts is a host and port condition assembled without NewCondition.
+func rawPorts(spans ...PortSpan) *Condition {
+	return &Condition{Kind: protocol.ConditionKind_HostPortSet, Pairs: []HostPorts{{Host: AnyHost, Spans: spans}}}
 }
+
+// ports is the condition ports:… writes: every host, these ports.
+func ports(spans ...PortSpan) *Condition {
+	c, err := NewCondition(protocol.ConditionKind_PortRange, nil, spans, nil)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+// portObj is a forward's object on a host no entry but AnyHost admits.
+func portObj(port uint16) Object { return HostPortObject("", port) }
 
 const (
 	execRun = protocol.Capability_ExecRun
@@ -66,7 +79,7 @@ func TestConditionIntersect(t *testing.T) {
 		t.Errorf("actions intersect = %+v, want {2,3}", got)
 	}
 	sp := ports(PortSpan{8000, 8100}, PortSpan{9000, 9000}).Intersect(ports(PortSpan{8050, 9500}))
-	if !sp.Contains(ports(PortSpan{8050, 8100}, PortSpan{9000, 9000})) || sp.Allows(Object{Kind: protocol.ConditionKind_PortRange, Port: 8500}) {
+	if !sp.Contains(ports(PortSpan{8050, 8100}, PortSpan{9000, 9000})) || sp.Allows(portObj(8500)) {
 		t.Errorf("ports intersect = %+v, want 8050-8100 and 9000", sp)
 	}
 	empty := actions(1).Intersect(actions(2))
@@ -85,12 +98,12 @@ func TestConditionIntersect(t *testing.T) {
 }
 
 func TestConditionAllows(t *testing.T) {
-	if (&Condition{}).Allows(Object{}) || (&Condition{}).Allows(Object{Kind: protocol.ConditionKind_PortRange, Port: 1}) {
+	if (&Condition{}).Allows(Object{}) || (&Condition{}).Allows(portObj(1)) {
 		t.Error("kind 0 allowed an object")
 	}
 	p := ports(PortSpan{8000, 8100})
 	for port, want := range map[uint16]bool{7999: false, 8000: true, 8100: true, 8101: false} {
-		if got := p.Allows(Object{Kind: protocol.ConditionKind_PortRange, Port: port}); got != want {
+		if got := p.Allows(portObj(port)); got != want {
 			t.Errorf("port %d: %v, want %v", port, got, want)
 		}
 	}
@@ -101,7 +114,7 @@ func TestConditionAllows(t *testing.T) {
 	if p.Allows(Object{Kind: protocol.ConditionKind_ActionSet, Action: aid(1)}) {
 		t.Error("a port range allowed an action")
 	}
-	if !(*Condition)(nil).Allows(Object{Kind: protocol.ConditionKind_PortRange, Port: 1}) {
+	if !(*Condition)(nil).Allows(portObj(1)) {
 		t.Error("nil (unconditioned) refused an object")
 	}
 }
@@ -127,9 +140,13 @@ func TestValidateConditionApplicability(t *testing.T) {
 		"port_range on forward_link":    {Overrides: []ScopeOverride{{Caps: protocol.Capability_ForwardLink, Cond: ports(PortSpan{1, 2})}}},
 		"port_range on exec_run":        {Overrides: []ScopeOverride{{Caps: execRun, Cond: ports(PortSpan{1, 2})}}},
 		"too many actions":              {Overrides: []ScopeOverride{{Caps: execRun, Cond: actions(many...)}}},
-		"too many spans":                {Overrides: []ScopeOverride{{Caps: fwdL, Cond: ports(spans...)}}},
-		"lo > hi":                       {Overrides: []ScopeOverride{{Caps: fwdL, Cond: ports(PortSpan{9, 8})}}},
-		"unknown kind":                  {Overrides: []ScopeOverride{{Caps: fwdL, Cond: &Condition{Kind: 9}}}},
+		// Built by hand, as a decoder that skipped the constructor would:
+		// Validate refuses what NewCondition would have.
+		"too many spans": {Overrides: []ScopeOverride{{Caps: fwdL, Cond: rawPorts(spans...)}}},
+		"lo > hi":        {Overrides: []ScopeOverride{{Caps: fwdL, Cond: rawPorts(PortSpan{9, 8})}}},
+		"a host that is not canonical": {Overrides: []ScopeOverride{{Caps: fwdL, Cond: &Condition{Kind: protocol.ConditionKind_HostPortSet,
+			Pairs: []HostPorts{{Host: "Not_A_Host", Spans: []PortSpan{{1, 2}}}}}}}},
+		"unknown kind": {Overrides: []ScopeOverride{{Caps: fwdL, Cond: &Condition{Kind: 9}}}},
 	} {
 		if err := Validate(s); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -365,7 +382,7 @@ func TestWiderThanParentSeesACondition(t *testing.T) {
 // else: a port range never names an action, and the base clause has none.
 func TestScopeNamesAction(t *testing.T) {
 	s := Scope{Base: protocol.ScopeBase_Subtree, Overrides: []ScopeOverride{
-		{Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Global, Cond: &Condition{Kind: protocol.ConditionKind_PortRange, Spans: []PortSpan{{1, 2}}}},
+		{Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Global, Cond: ports(PortSpan{1, 2})},
 		{Caps: protocol.Capability_ExecRun, Base: protocol.ScopeBase_Subtree, Cond: &Condition{Kind: protocol.ConditionKind_ActionSet, Actions: [][16]byte{aid(1), aid(2)}}},
 	}}
 	if !s.NamesAction(aid(2)) {

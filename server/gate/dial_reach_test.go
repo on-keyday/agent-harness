@@ -30,7 +30,7 @@ func TestDialReachSubtreeCoversOwnBindingsOnly(t *testing.T) {
 		t.Error("a binding outside the subtree is covered")
 	case d.Unrestricted():
 		t.Error("a subtree reach is unrestricted")
-	case !d.Admits(authority.Object{Kind: protocol.ConditionKind_HostSet, Host: "any.example", Port: 1}):
+	case !d.Admits(authority.Object{Kind: protocol.ConditionKind_HostPortSet, Host: "any.example", Port: 1}):
 		t.Error("an unconditioned reach does not admit every object")
 	}
 }
@@ -44,8 +44,8 @@ func TestDialReachConditionedGlobal(t *testing.T) {
 	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Global, Overrides: []authority.ScopeOverride{{
 		Caps: protocol.Capability_RunnerAdmin, Base: protocol.ScopeBase_Global, Cond: cond}}})
 	d := Resolve(f, TaskIdentity(c, noKey)).DialReach()
-	in := authority.Object{Kind: protocol.ConditionKind_HostSet, Host: "vm1.example.com", Port: 8540}
-	out := authority.Object{Kind: protocol.ConditionKind_HostSet, Host: "vm1.other.com", Port: 8540}
+	in := authority.Object{Kind: protocol.ConditionKind_HostPortSet, Host: "vm1.example.com", Port: 8540}
+	out := authority.Object{Kind: protocol.ConditionKind_HostPortSet, Host: "vm1.other.com", Port: 8540}
 	switch {
 	case !d.Covers(nil):
 		t.Error("a global conditioned reach does not cover an unbound key")

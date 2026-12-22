@@ -16,6 +16,16 @@ import (
 // in the schedule store (grant conditions spec C6), and an unreadable stored
 // body reaches nothing (C7).
 
+// portsOf is the condition ports:lo-hi writes (every host, those ports), for
+// a literal where no *testing.T is in reach.
+func portsOf(lo, hi uint16) *authority.Condition {
+	c, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: lo, Hi: hi}}, nil)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
 func portsCond(t *testing.T, spans ...authority.PortSpan) *authority.Condition {
 	t.Helper()
 	c, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, spans, nil)
@@ -170,8 +180,8 @@ func TestScheduleFileWithoutCondLoadsUnconditioned(t *testing.T) {
 func TestCloneScopeCopiesCondition(t *testing.T) {
 	src := condScope(portsCond(t, authority.PortSpan{Lo: 1, Hi: 2}), nil)
 	cp := cloneScope(src)
-	cp.Overrides[0].Cond.Spans[0].Hi = 999
-	if src.Overrides[0].Cond.Spans[0].Hi != 2 {
+	cp.Overrides[0].Cond.Pairs[0].Spans[0].Hi = 999
+	if src.Overrides[0].Cond.Pairs[0].Spans[0].Hi != 2 {
 		t.Fatal("cloneScope shares the condition with its source")
 	}
 }
@@ -196,7 +206,9 @@ func TestScheduleDetailCarriesConditionBodies(t *testing.T) {
 		t.Fatalf("overrides %+v, want the first marked", d.Overrides)
 	}
 	if len(d.GrantConditions) != 1 || d.GrantConditions[0].Caps != sc.Grant.Scope.Overrides[0].Caps ||
-		d.GrantConditions[0].PortRange() == nil || d.GrantConditions[0].PortRange().Spans[0].Lo != 22 {
-		t.Fatalf("grant conditions %+v, want the port range on the forward override", d.GrantConditions)
+		d.GrantConditions[0].HostPortSet() == nil || len(d.GrantConditions[0].HostPortSet().Pairs) != 1 ||
+		string(d.GrantConditions[0].HostPortSet().Pairs[0].Host.Bytes) != authority.AnyHost ||
+		d.GrantConditions[0].HostPortSet().Pairs[0].Spans[0] != (protocol.PortSpan{Lo: 22, Hi: 22}) {
+		t.Fatalf("grant conditions %+v, want *:22 on the forward override", d.GrantConditions)
 	}
 }

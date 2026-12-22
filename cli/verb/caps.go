@@ -159,9 +159,11 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_FileWrite:
 		return "write or delete files in task worktrees (file push / delete)"
 	case protocol.Capability_ForwardLocal:
-		return "open local port forwards (-L); also lists and stops them (forward ls rows name the target)"
+		return "open local port forwards (-L); also lists and stops them (forward ls rows name the target). " +
+			"A to: condition (--grant-condition forward_local=to:HOST:PORT,…) bounds the host and port the runner connects to, compared as text: a name is never resolved"
 	case protocol.Capability_ForwardRemote:
-		return "open remote port forwards (-R); also lists and stops them"
+		return "open remote port forwards (-R); also lists and stops them. " +
+			"A to: condition (--grant-condition forward_remote=to:HOST:PORT,…) bounds the address and port the runner listens on (no address given is 127.0.0.1)"
 	case protocol.Capability_ForwardLink:
 		return "put a network interface at each end of a forward (forward --ip): every service bound to all addresses " +
 			"on either host becomes reachable from the other, over any IP protocol; " +
@@ -181,7 +183,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_RunnerAdmin:
 		return "runner administration: server dial-runner, and the dial records the server keeps dialing (runner dial add, runner dial ls, runner dial rm). " +
 			"Its scope is the tasks a record's key is bound to (runner enroll --bind): a record on an unbound key, and server dial-runner, need it global. " +
-			"A hosts: condition (--grant-condition runner_admin=hosts:NAME,.DOMAIN,ADDR,ADDR/LEN[+ports:P-Q]) bounds every candidate to those names and addresses; server dial-runner needs it unconditioned"
+			"A to: condition (--grant-condition runner_admin=to:HOST:PORT,…, or hosts:NAME,.DOMAIN,ADDR,ADDR/LEN[+ports:P-Q]) bounds every candidate to those hosts and ports; server dial-runner needs it unconditioned"
 	case protocol.Capability_RunnerEnroll:
 		return "decide which runner keys may register: runner enroll, runner keys, runner unenroll; " +
 			"and make one runner leave (runner kick) or run its machine's maintenance operations (runner maint; runner update is its \"update\"); NOT implied by runner_admin. " +

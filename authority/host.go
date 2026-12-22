@@ -18,6 +18,22 @@ import (
 // MaxConditionHosts is a host_set's entry limit (as MaxConditionSpans).
 const MaxConditionHosts = 8
 
+// AnyHost is the host_port_set host that admits every host. The host is then
+// not looked at: a name, an address, and a text with no canonical form (a
+// zone, a numeric last label, a character no name holds) are all admitted,
+// which is what port_range, whose pairs it now writes, always did. It
+// contains every entry and no entry contains it. No canonical entry is "*".
+const AnyHost = "*"
+
+// CanonicalHostPortEntry is one host_port_set host: AnyHost, or a host_set
+// entry (CanonicalHostEntry).
+func CanonicalHostPortEntry(s string) (string, error) {
+	if s == AnyHost {
+		return AnyHost, nil
+	}
+	return CanonicalHostEntry(s)
+}
+
 // CanonicalHost is s as an exact host name: ASCII, lower-cased, one trailing
 // dot dropped, labels of 1-63 bytes of [a-z0-9-] not starting or ending with
 // '-', at most 253 bytes in all, and a last label that is not a number (R15).
@@ -154,8 +170,15 @@ func entryPrefix(entry string) (netip.Prefix, bool) {
 	return netip.Prefix{}, false
 }
 
-// hostEntryAdmits reports whether entry admits the canonical candidate host.
+// hostEntryAdmits reports whether entry admits the canonical candidate host;
+// host "" (no canonical form) is admitted by AnyHost alone.
 func hostEntryAdmits(entry, host string) bool {
+	if entry == AnyHost {
+		return true
+	}
+	if host == "" {
+		return false
+	}
 	hostAddr, addrErr := netip.ParseAddr(host)
 	if p, ok := entryPrefix(entry); ok {
 		return addrErr == nil && p.Contains(hostAddr)
@@ -171,6 +194,12 @@ func hostEntryAdmits(entry, host string) bool {
 
 // hostEntryContains reports whether every host entry d admits, entry c admits.
 func hostEntryContains(c, d string) bool {
+	if c == AnyHost {
+		return true
+	}
+	if d == AnyHost {
+		return false
+	}
 	cp, cAddr := entryPrefix(c)
 	dp, dAddr := entryPrefix(d)
 	switch {
@@ -184,39 +213,4 @@ func hostEntryContains(c, d string) bool {
 		return strings.HasPrefix(c, ".") && (c == d || strings.HasSuffix(d, c))
 	}
 	return hostEntryAdmits(c, d)
-}
-
-// spansContain is Contains for a host_set's port bound: none = every port.
-func spansContain(c, d []PortSpan) bool {
-	if len(c) == 0 {
-		return true
-	}
-	if len(d) == 0 {
-		return false
-	}
-	for _, x := range d {
-		in := false
-		for _, s := range c {
-			if s.Lo <= x.Lo && x.Hi <= s.Hi {
-				in = true
-				break
-			}
-		}
-		if !in {
-			return false
-		}
-	}
-	return true
-}
-
-func spansAllow(spans []PortSpan, port uint16) bool {
-	if len(spans) == 0 {
-		return true
-	}
-	for _, s := range spans {
-		if s.Lo <= port && port <= s.Hi {
-			return true
-		}
-	}
-	return false
 }

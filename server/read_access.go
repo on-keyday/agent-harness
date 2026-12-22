@@ -597,7 +597,7 @@ func (h *TaskHandler) runnerKeyForDial(d gate.DialReach, prefix string) (RunnerK
 }
 
 // dialRecordInReach reports whether d reaches rec: its key's binding is
-// covered and, under a host_set condition, the record is not relayed and
+// covered and, under a condition, the record is not relayed and
 // every candidate is admitted. A
 // record whose key is no longer enrolled is reached only by an unrestricted
 // holder, as an unbound key would be. One predicate for add's relay, ls and
@@ -611,7 +611,7 @@ func (h *TaskHandler) dialRecordInReach(d gate.DialReach, rec RunnerDialRecord) 
 		return false
 	}
 	if d.Conditioned() {
-		// A relayed record is outside every host_set, as add refuses it (R10).
+		// A relayed record is outside every condition, as add refuses it (R10).
 		if rec.ViaRecord != 0 {
 			return false
 		}
@@ -625,19 +625,17 @@ func (h *TaskHandler) dialRecordInReach(d gate.DialReach, rec RunnerDialRecord) 
 	return true
 }
 
-// dialCandidateObject is the object a host_set condition is checked against
-// for one candidate: its canonical host (a name, or an address, R13-R15) and
-// port. False for a host with no canonical form, which no host_set admits.
+// dialCandidateObject is the object a runner_admin condition is checked
+// against for one candidate: its canonical host (a name, or an address,
+// R13-R15) and port. A host with no canonical form is admitted only by a pair
+// naming every host (authority.AnyHost). False for a candidate that does not
+// parse, which no condition admits.
 func dialCandidateObject(text string) (authority.Object, bool) {
 	host, port, _, err := connauth.CandidateHostPort(text)
 	if err != nil {
 		return authority.Object{}, false
 	}
-	name, err := authority.CanonicalCandidateHost(host)
-	if err != nil {
-		return authority.Object{}, false
-	}
-	return authority.Object{Kind: protocol.ConditionKind_HostSet, Host: name, Port: port}, true
+	return authority.HostPortObject(host, port), true
 }
 
 // runnerForHostLog is the runner a host log request naming rid is sent to

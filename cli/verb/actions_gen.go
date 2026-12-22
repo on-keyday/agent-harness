@@ -215,7 +215,7 @@ type CapsDecideAction struct {
 	Caps *protocol.Capability
 	// narrow bits this approval grants (CAPS=SCOPE, repeatable): added to the task's scope beside its own …
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
 	GrantConditions []protocol.GrantCondition
 	TaskID          string
 	Sub             string
@@ -351,7 +351,7 @@ type CredentialIssueAction struct {
 	Scope *protocol.TaskScope
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
 	GrantConditions []protocol.GrantCondition
 	// whether --delegate-caps was typed, which its zero value cannot say
 	DelegateCapsPresent bool
@@ -629,7 +629,7 @@ type IssueDecideAction struct {
 	Agent string
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
 	GrantConditions []protocol.GrantCondition
 	// whether --delegate-caps was typed, which its zero value cannot say
 	DelegateCapsPresent bool
@@ -1084,7 +1084,7 @@ type ScheduleSpecAction struct {
 	Agent string
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
 	GrantConditions []protocol.GrantCondition
 	// whether --delegate-caps was typed, which its zero value cannot say
 	DelegateCapsPresent bool
@@ -1356,7 +1356,7 @@ type SetCapsAction struct {
 	Scope *protocol.TaskScope
 	// narrow ONE capability below --scope (written with --scope; they are one half of the authority)
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
 	GrantConditions []protocol.GrantCondition
 	// new delegation bound: the caps the task may put into the tasks it creates; omitted = keep it
 	DelegateCaps *protocol.Capability
@@ -1431,7 +1431,7 @@ type SpawnAction struct {
 	Agent string
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… (forward_loc…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
 	GrantConditions []protocol.GrantCondition
 	// whether --delegate-caps was typed, which its zero value cannot say
 	DelegateCapsPresent bool

@@ -137,7 +137,7 @@ func populatedTaskEntry(now time.Time) TaskEntry {
 				Caps: protocol.Capability_Cancel, Base: protocol.ScopeBase_None,
 			}, {
 				Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Global,
-				Cond: &authority.Condition{Kind: protocol.ConditionKind_PortRange, Spans: []authority.PortSpan{{Lo: 22, Hi: 22}}},
+				Cond: portsOf(22, 22),
 			}, {
 				// An ActionSet-conditioned exec_run over the base's id, which
 				// file_write also reaches: action_overlap is non-zero.
@@ -200,7 +200,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp10746": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp10710": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",
@@ -425,7 +425,7 @@ func TestWhoamiResponseMapsEveryField(t *testing.T) {
 		VisIDs: []string{"aabbccddeeff00112233445566778899"},
 		Overrides: []authority.ScopeOverride{{Caps: protocol.Capability_Spawn, Base: protocol.ScopeBase_None}, {
 			Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Global,
-			Cond: &authority.Condition{Kind: protocol.ConditionKind_PortRange, Spans: []authority.PortSpan{{Lo: 22, Hi: 22}}},
+			Cond: portsOf(22, 22),
 		}, {
 			// action_overlap: file_write and an ActionSet-conditioned exec_run
 			// both reach the principal itself.

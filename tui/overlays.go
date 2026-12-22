@@ -1002,7 +1002,7 @@ func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 		// so compare per rune, not msg.String() — a "jjj" burst is
 		// three moves, not an unknown key.
 		for _, r := range msg.Runes {
-			// On a hosts row every rune is text, letters included.
+			// On a to: row every rune is text, letters and digits included.
 			if a.authorityPicker.TypeText(r) {
 				continue
 			}

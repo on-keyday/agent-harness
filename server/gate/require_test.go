@@ -304,13 +304,13 @@ func TestRequireObjectAppliesTheCondition(t *testing.T) {
 	if call == nil {
 		t.Fatal("the router refused a conditioned bit in reach")
 	}
-	if _, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject(9000)); v.Kind != OutsideCondition {
+	if _, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject("127.0.0.1", 9000)); v.Kind != OutsideCondition {
 		t.Errorf("port outside: %+v", v)
 	}
 	if _, v := call.RequireUnconditioned(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward); v.Kind != OutsideCondition {
 		t.Errorf("no object through a conditioned bit: %+v", v)
 	}
-	pm, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject(8005))
+	pm, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject("127.0.0.1", 8005))
 	fwd := uint64(protocol.TaskControlKind_OpenPortForward)
 	if v.Kind != Allowed || !pm.Covers(hexOf(c), fwd) || pm.Covers("other", fwd) ||
 		pm.Covers(hexOf(c), uint64(protocol.TaskControlKind_OpenExecRun)) {
@@ -322,7 +322,7 @@ func TestRequireObjectAppliesTheCondition(t *testing.T) {
 		t.Error("TargetPermit does not cover exactly the admitted task for the admitting kind")
 	}
 	// Another kind's admission admits nothing to an object check.
-	if _, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_RegisterPortForward, protocol.Capability_ForwardLocal, ForwardObject(8005)); v.Kind == Allowed {
+	if _, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_RegisterPortForward, protocol.Capability_ForwardLocal, ForwardObject("127.0.0.1", 8005)); v.Kind == Allowed {
 		t.Error("an OpenPortForward admission admitted a RegisterPortForward object")
 	}
 	// I-1 of the review after Task 6: the bit is the admitted kind's, not the

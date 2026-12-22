@@ -6215,6 +6215,12 @@ enum ConditionKind:
     action_set = 1, "action_set"   # exec_run: which actions it may run
     port_range = 2, "port_range"   # forward_local (target_port) / forward_remote (bind_port), C14
     host_set   = 3, "host_set"     # runner_admin: the host (and port) of every dial-record candidate
+    # forward_local (target host and port), forward_remote (bind address and
+    # port), runner_admin (each dial-record candidate): host and port bounded
+    # together. The server holds port_range and host_set as this kind (C14's
+    # amendment of 2026-12-22) and sends only this one; the two above stay
+    # decodable for a request from a client built before it.
+    host_port_set = 4, "host_port_set"
 
 # One inclusive port range, lo <= hi.
 format PortSpan:
@@ -6248,6 +6254,23 @@ format HostSetCondition:
     spans_len   :u8
     spans       :[spans_len]PortSpan
 
+# One host_port_set pair: the ports one host entry may be used with. host is
+# a HostEntry as host_set holds it, or the one byte "*" for every host (the
+# host is then not looked at: a name, an address and a text with no canonical
+# form are all admitted). At least one span: a pair with none admits nothing
+# and is not sent. Every port is the span 0-65535.
+format HostPorts:
+    host      :HostEntry
+    spans_len :u8
+    spans     :[spans_len]PortSpan
+
+# At most 8 pairs of at most 8 spans each; the server refuses more. An object
+# is admitted when some pair's host admits its host and one of that pair's
+# spans holds its port. No pairs admits nothing.
+format HostPortSetCondition:
+    pairs_len :u8
+    pairs     :[pairs_len]HostPorts
+
 # One condition: the body of the override whose mask is exactly caps.
 format GrantCondition:
     caps :Capability
@@ -6256,6 +6279,7 @@ format GrantCondition:
         ConditionKind.action_set => action_set :ActionSetCondition
         ConditionKind.port_range => port_range :PortRangeCondition
         ConditionKind.host_set   => host_set :HostSetCondition
+        ConditionKind.host_port_set => host_port_set :HostPortSetCondition
         .. => error("Unexpected condition kind")
 
 # What a grant-writing request's grant_conditions_stream_id carries: at most 8

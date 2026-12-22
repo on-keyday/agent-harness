@@ -632,17 +632,24 @@ and the scope forms (`--json` for the machine-readable form).
   inert until something grants it. `whoami --json` and `ls --json` carry
   `scope_by_cap`, the resolved map, so you never have to work the merge out.
 - **A grant condition bounds which object an override reaches.**
-  `--grant-condition CAPS=ports:P[-Q],…` (on `forward_local` /
-  `forward_remote`: the port, not the host), `CAPS=actions:<32-hex id>,…`
-  (on `exec_run`) or `CAPS=hosts:NAME,.DOMAIN,ADDR,ADDR/LEN,…[+ports:P[-Q],…]`
-  (on `runner_admin`: the names, IP addresses, CIDR ranges and ports a dial
-  record's candidates may use; a name entry admits no address and an address
-  entry no name) attaches to the `--scope-for` whose capability list is
-  exactly CAPS, so pass both together: `--scope-for forward_local=ids:<worker>
-  --grant-condition forward_local=ports:8000-8100`. `session new`, `schedule
-  new` / `edit`, `credential new` / `rekey` and `caps set` take it. It
+  `--grant-condition CAPS=actions:<32-hex id>,…` (on `exec_run`) or
+  `CAPS=to:HOST:PORT,HOST:PORT,…` (on `forward_local`: the host and port the
+  runner connects to; `forward_remote`: the address and port it listens on,
+  `127.0.0.1` when the spec gives none; `runner_admin`: a dial record's
+  candidates) attaches to the `--scope-for` whose capability list is exactly
+  CAPS, so pass both together: `--scope-for forward_local=ids:<worker>
+  --grant-condition forward_local=to:db.internal:5432,localhost:8000-8100`.
+  HOST is a name, `.DOMAIN`, an IP address, `ADDR/LEN` or `*` (an address with
+  `:` in brackets, `[::1]:22`); PORT is `P`, `P-Q` or `*`. Each item is one
+  pair: `to:a:80,b:5432` admits neither `a:5432` nor `b:80`. The host is
+  compared as written, never resolved: under `to:127.0.0.1:8080` a forward to
+  `localhost:8080` is refused `outside the grant condition`, so write the host
+  the way the condition does. `ports:P[-Q],…` (every host) and
+  `hosts:HOST,…[+ports:…]` are shorter spellings, and `whoami` may print a
+  condition in one of them. `session new`, `schedule new` / `edit`,
+  `credential new` / `rekey`, `caps set` and `caps approve` take it. It
   attenuates like scope: a child's condition must lie inside yours for that bit
-  (a subset of your actions, ranges inside your ranges), and a child naming
+  (a subset of your actions; hosts and ports inside yours), and a child naming
   none inherits yours. `whoami` shows yours as `conditions=CAPS:COND`; one
   shown as `(condition unknown)` reaches nothing.
 - **Running an action — `exec --action`.** An `exec_run` conditioned

@@ -76,17 +76,22 @@ func conditionToWAL(c *authority.Condition) *WALCondition {
 	for _, a := range c.Actions {
 		w.Actions = append(w.Actions, hex.EncodeToString(a[:]))
 	}
-	for _, s := range c.Spans {
-		w.Spans = append(w.Spans, [2]uint16{s.Lo, s.Hi})
+	for _, p := range c.Pairs {
+		hp := WALHostPorts{Host: p.Host, Spans: make([][2]uint16, 0, len(p.Spans))}
+		for _, s := range p.Spans {
+			hp.Spans = append(hp.Spans, [2]uint16{s.Lo, s.Hi})
+		}
+		w.Pairs = append(w.Pairs, hp)
 	}
-	w.Hosts = append([]string(nil), c.Hosts...)
 	return w
 }
 
 // conditionFromWAL reads a stored condition back. Anything it cannot read —
 // an unknown kind, no kind, a malformed id, a backwards span, a list over the
 // limit — is kind 0, which reaches nothing (C7): a stored condition never
-// replays as unconditioned.
+// replays as unconditioned. A record written as port_range or host_set comes
+// back as the host_port_set admitting the same objects (authority.NewCondition)
+// and is written as one from then on.
 func conditionFromWAL(w *WALCondition) *authority.Condition {
 	if w == nil {
 		return nil
@@ -105,7 +110,21 @@ func conditionFromWAL(w *WALCondition) *authority.Condition {
 	for _, s := range w.Spans {
 		spans = append(spans, authority.PortSpan{Lo: s[0], Hi: s[1]})
 	}
-	c, err := authority.NewCondition(protocol.ConditionKind(w.Kind), acts, spans, w.Hosts)
+	var c *authority.Condition
+	var err error
+	if protocol.ConditionKind(w.Kind) == protocol.ConditionKind_HostPortSet {
+		pairs := make([]authority.HostPorts, 0, len(w.Pairs))
+		for _, p := range w.Pairs {
+			hp := authority.HostPorts{Host: p.Host}
+			for _, s := range p.Spans {
+				hp.Spans = append(hp.Spans, authority.PortSpan{Lo: s[0], Hi: s[1]})
+			}
+			pairs = append(pairs, hp)
+		}
+		c, err = authority.NewHostPortCondition(pairs)
+	} else {
+		c, err = authority.NewCondition(protocol.ConditionKind(w.Kind), acts, spans, w.Hosts)
+	}
 	if err != nil {
 		return &authority.Condition{}
 	}

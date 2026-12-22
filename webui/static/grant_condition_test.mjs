@@ -69,15 +69,21 @@ test("a schedule's tokens carry its conditions", () => {
 // The row offers a condition only where one kind applies to every bit, so an
 // inapplicable condition cannot be built (item 34a).
 test("conditionKindForCaps", () => {
-  eq(page.conditionKindForCaps(["forward_local"]), "ports");
-  eq(page.conditionKindForCaps(["forward_local", "forward_remote"]), "ports");
+  // One host and port kind for the forward bits and runner_admin, in any
+  // combination (grant conditions C14, amended 2026-12-22).
+  eq(page.conditionKindForCaps(["forward_local"]), "to");
+  eq(page.conditionKindForCaps(["forward_local", "forward_remote"]), "to");
+  eq(page.conditionKindForCaps(["runner_admin"]), "to");
+  eq(page.conditionKindForCaps(["runner_admin", "forward_local"]), "to");
   eq(page.conditionKindForCaps(["exec_run"]), "actions");
   eq(page.conditionKindForCaps(["exec_run", "forward_local"]), "");
+  eq(page.conditionKindForCaps(["runner_admin", "exec_run"]), "");
+  eq(page.conditionKindForCaps(["forward_link"]), "");
+  eq(page.conditionKindForCaps(["forward_local", "forward_link"]), "");
   eq(page.conditionKindForCaps(["cancel"]), "");
   eq(page.conditionKindForCaps([]), "");
-  // runner_admin alone takes hosts: (runner_admin by scope spec, R3).
-  eq(page.conditionKindForCaps(["runner_admin"]), "hosts");
-  eq(page.conditionKindForCaps(["runner_admin", "forward_local"]), "");
+  eq(page.conditionInputHint("actions"), null);
+  assert.ok(page.conditionInputHint("to").placeholder.includes(":"));
 });
 
 test("conditionForOverride finds a re-grant row's condition by its exact capability list", () => {

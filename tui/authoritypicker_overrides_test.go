@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -138,21 +139,21 @@ func TestConditionChecklistForExecRunRow(t *testing.T) {
 	if ov := m.Overrides(); !ov[0].Conditioned() {
 		t.Fatal("the edited exec_run override must stay marked conditioned")
 	}
-	// a forward_local override shows the ports text row, a mixed one none
+	// a forward_local override shows the to: text row, a mixed one none
 	m.AddOverride()
 	n := len(m.ovs) - 1
 	rowOf(t, &m, rowOvCap, n, func(r pickerRow) bool { return r.bit == protocol.Capability_ForwardLocal })
 	m.Toggle()
 	hasPorts := func() bool {
 		for _, r := range m.rows {
-			if r.kind == rowOvPorts && r.ov == n {
+			if r.kind == rowOvTo && r.ov == n {
 				return true
 			}
 		}
 		return false
 	}
 	if !hasPorts() {
-		t.Fatal("a forward_local override offers the ports condition")
+		t.Fatal("a forward_local override offers the to: condition")
 	}
 	rowOf(t, &m, rowOvCap, n, func(r pickerRow) bool { return r.bit == protocol.Capability_Cancel })
 	m.Toggle() // cancel is claimed by override 2: toggling must be refused
@@ -163,27 +164,42 @@ func TestConditionChecklistForExecRunRow(t *testing.T) {
 	}
 }
 
-func TestPortsConditionIsTypedAndChecked(t *testing.T) {
+func TestToConditionIsTypedAndChecked(t *testing.T) {
 	var m AuthorityPickerModel
 	m.OpenSession(Authority{Caps: protocol.Capability_All, Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}}, nil)
 	m.AddOverride()
 	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_ForwardLocal })
 	m.Toggle()
-	rowOf(t, &m, rowOvPorts, 0, nil)
-	for _, r := range "8000-8100,22" {
-		m.TypeDigit(r)
+	rowOf(t, &m, rowOvTo, 0, nil)
+	// Digits reach the row through TypeDigit too (a key handler that offers
+	// a digit to the limit rows first must not lose it).
+	for _, r := range "*:8000-8100,*:22,db.Internal:5432" {
+		if r >= '0' && r <= '9' {
+			m.TypeDigit(r)
+		} else if !m.TypeText(r) {
+			t.Fatalf("the to: row refused %q", r)
+		}
 	}
 	if p := m.Problem(); p != "" {
-		t.Fatalf("a valid range: %s", p)
+		t.Fatalf("a valid list: %s", p)
 	}
 	conds := m.GrantConditions()
-	if len(conds) != 1 || conds[0].PortRange() == nil || len(conds[0].PortRange().Spans) != 2 {
-		t.Fatalf("ports condition: %+v", conds)
+	if len(conds) != 1 || conds[0].HostPortSet() == nil || len(conds[0].HostPortSet().Pairs) != 2 {
+		t.Fatalf("to: condition: %+v", conds)
 	}
-	m.TypeDigit('-')
-	m.TypeDigit('-')
+	c, err := authority.ConditionFromWire(conds[0])
+	if err != nil || c.Spec() != "to:*:22,*:8000-8100,db.internal:5432" {
+		t.Fatalf("to: condition = %v, %v", c, err)
+	}
+	m.TypeText('-')
+	m.TypeText('-')
 	if m.Problem() == "" {
 		t.Fatal("a malformed range must be reported before apply")
+	}
+	m.Backspace()
+	m.Backspace()
+	if p := m.Problem(); p != "" {
+		t.Fatalf("backspace must edit the to: row: %s", p)
 	}
 }
 
@@ -207,9 +223,9 @@ func TestSessionDefaultsEditOverrides(t *testing.T) {
 	}
 }
 
-// A runner_admin override takes a hosts: condition on two rows of its own —
-// the names, then the ports — so neither the kind word nor the '+' is typed
-// (runner_admin by scope spec, R3-R7); the names row takes letters as text.
+// A runner_admin override takes its condition on the same to: row a forward
+// does; a condition written hosts:…+ports:… loads as its to: items, and the
+// row takes letters as text.
 func TestPickerHostsConditionRoundTrip(t *testing.T) {
 	admin := protocol.ScopeOverride{Caps: protocol.Capability_RunnerAdmin, Base: protocol.ScopeBase_Global}
 	admin.SetConditioned(true)
@@ -218,26 +234,33 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := newPickerOverride(admin, []protocol.GrantCondition{g})
-	if p.hosts != ".example.com" || p.hostPorts != "8540-8541" {
-		t.Fatalf("loaded names %q ports %q", p.hosts, p.hostPorts)
+	if p.to != ".example.com:8540-8541" {
+		t.Fatalf("loaded to: %q", p.to)
+	}
+	pairs := func(c *protocol.GrantCondition) []protocol.HostPorts {
+		if c == nil || c.HostPortSet() == nil {
+			return nil
+		}
+		return c.HostPortSet().Pairs
 	}
 	p.dirty = true
-	if c, err := p.condition(); err != nil || c == nil || c.HostSet() == nil || len(c.HostSet().Spans) != 1 {
+	if c, err := p.condition(); err != nil || len(pairs(c)) != 1 || len(pairs(c)[0].Spans) != 1 ||
+		pairs(c)[0].Spans[0] != (protocol.PortSpan{Lo: 8540, Hi: 8541}) {
 		t.Fatalf("condition() = %+v, %v", c, err)
 	}
-	p.hostPorts = ""
-	if c, err := p.condition(); err != nil || c == nil || len(c.HostSet().Spans) != 0 {
-		t.Fatalf("names without ports must be every port: %+v, %v", c, err)
+	p.to = ".example.com:*"
+	if c, err := p.condition(); err != nil || len(pairs(c)) != 1 || pairs(c)[0].Spans[0] != (protocol.PortSpan{Lo: 0, Hi: 65535}) {
+		t.Fatalf("a name with * must be every port: %+v, %v", c, err)
 	}
-	p.hosts = ""
+	p.to = ""
 	if c, err := p.condition(); err != nil || c != nil {
-		t.Fatalf("no names must be unconditioned: %+v, %v", c, err)
+		t.Fatalf("no items must be unconditioned: %+v, %v", c, err)
 	}
-	p.hosts = "10.0.0.1,2001:db8::/32"
-	if c, err := p.condition(); err != nil || c == nil || len(c.HostSet().Entries) != 2 {
-		t.Fatalf("an address and a range on the names row: %+v, %v", c, err)
+	p.to = "10.0.0.1:22,[2001:db8::/32]:22"
+	if c, err := p.condition(); err != nil || len(pairs(c)) != 2 {
+		t.Fatalf("an address and a range on the to: row: %+v, %v", c, err)
 	}
-	p.hosts = "10.0.0.1/24"
+	p.to = "10.0.0.1/24:22"
 	if _, err := p.condition(); err == nil {
 		t.Fatal("a range with host bits set must be refused")
 	}
@@ -247,30 +270,65 @@ func TestPickerHostsConditionRoundTrip(t *testing.T) {
 	m.AddOverride()
 	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerAdmin })
 	m.Toggle()
-	rowOf(t, &m, rowOvHosts, 0, nil)
-	for _, r := range "vm1.Example.com,.b.example,2001:db8::/32" {
+	rowOf(t, &m, rowOvTo, 0, nil)
+	for _, r := range "vm1.Example.com:8540-8541,.b.example:8540-8541,[2001:db8::/32]:8540-8541" {
 		if !m.TypeText(r) {
-			t.Fatalf("the names row refused %q", r)
+			t.Fatalf("the to: row refused %q", r)
 		}
 	}
-	rowOf(t, &m, rowOvHostPorts, 0, nil)
-	if m.TypeText('8') {
-		t.Fatal("the ports row must take digits as a limit row does, not as text")
-	}
-	for _, r := range "8540-8541" {
-		m.TypeDigit(r)
-	}
 	if p := m.Problem(); p != "" {
-		t.Fatalf("a valid hosts condition: %s", p)
+		t.Fatalf("a valid condition: %s", p)
 	}
 	conds := m.GrantConditions()
-	if len(conds) != 1 || conds[0].HostSet() == nil || len(conds[0].HostSet().Entries) != 3 ||
-		len(conds[0].HostSet().Spans) != 1 || conds[0].HostSet().Spans[0] != (protocol.PortSpan{Lo: 8540, Hi: 8541}) {
-		t.Fatalf("hosts condition: %+v", conds)
+	if len(conds) != 1 || len(pairs(&conds[0])) != 3 {
+		t.Fatalf("to: condition: %+v", conds)
+	}
+	for _, hp := range pairs(&conds[0]) {
+		if len(hp.Spans) != 1 || hp.Spans[0] != (protocol.PortSpan{Lo: 8540, Hi: 8541}) {
+			t.Fatalf("to: condition: %+v", conds)
+		}
+	}
+	// The same condition has the short spelling the detail views print.
+	if c, err := authority.ConditionFromWire(conds[0]); err != nil || c.Label() != "hosts:.b.example,2001:db8::/32,vm1.example.com+ports:8540-8541" {
+		t.Fatalf("label = %v, %v", c, err)
 	}
 	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerAdmin })
 	if m.TypeText('j') {
-		t.Fatal("off the names row a letter must stay a key")
+		t.Fatal("off the to: row a letter must stay a key")
+	}
+}
+
+// One override may hold a forward bit and runner_admin under one condition:
+// host_port_set applies to all three.
+func TestPickerToConditionSpansForwardAndRunnerAdmin(t *testing.T) {
+	var m AuthorityPickerModel
+	m.OpenSession(Authority{Caps: protocol.Capability_All, Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}}, nil)
+	m.AddOverride()
+	for _, bit := range []protocol.Capability{protocol.Capability_ForwardRemote, protocol.Capability_RunnerAdmin} {
+		rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == bit })
+		m.Toggle()
+	}
+	rowOf(t, &m, rowOvTo, 0, nil)
+	for _, r := range "127.0.0.0/8:9000" {
+		m.TypeText(r)
+	}
+	conds := m.GrantConditions()
+	if p := m.Problem(); p != "" || len(conds) != 1 || conds[0].Caps != protocol.Capability_ForwardRemote|protocol.Capability_RunnerAdmin {
+		t.Fatalf("problem %q, conditions %+v", p, conds)
+	}
+}
+
+// A condition that admits nothing has no item to show: loaded as an empty
+// row it would go back unconditioned on the next edit, so it is not editable.
+func TestPickerEmptyToConditionIsNotEditable(t *testing.T) {
+	fwd := protocol.ScopeOverride{Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Global}
+	fwd.SetConditioned(true)
+	empty, err := authority.NewHostPortCondition(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := newPickerOverride(fwd, []protocol.GrantCondition{empty.ToWire(fwd.Caps)}); !p.unknown {
+		t.Fatal("a condition admitting nothing must load as not editable")
 	}
 }
 

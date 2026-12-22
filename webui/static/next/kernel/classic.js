@@ -19,7 +19,7 @@ export const CLASSIC_FILES = {
   "task_models.js": ["taskNowModel", "programStatusLine", "taskLifecycleModel", "taskProgramModel", "stateBadgeColor", "paneAboutText", "paneStateBadge", "resumeRegrantFlags", "sessionScopeFields", "conditionKindForCaps", "conditionInputHint", "conditionForOverride", "orderedRowsModel", "treeNodeProgress", "watcherWaitsFor", "taskEventBanner", "canArmProgress", "watchChoices", "watchArm", "canClearProgress", "runnerRowModel", "runnerTasks", "runnerStatusColor", "composeRecordOption", "composePtyOption", "composeLayoutOption", "composeBoxesFromTask", "recordDownloadName", "transcriptDownloadName", "transcriptSheetModel", "recordSheetModel", "scheduleRowModel", "scheduleDetailModel", "taskScheduleModel", "taskEventRefreshes", "scheduleZoneOptions", "composeScheduleTokens", "scheduleEventRefresher", "scheduleFailureLine", "composeTabModel", "composeFormFor", "composeTargetOptions", "composeTargetPick", "resolveTaskIdInput", "taskResumeActionsModel", "resumeArgsModel", "extraArgsLabel", "parseDurationMs", "msDurationStr", "resumeDialogDefaults", "capBig", "capHas", "capOr", "capXor", "composeAuthoritySummary", "findTaskFresh", "resumeDialogRequest", "taskIdDialogModel", "latestLoad", "credentialRowModel", "credentialIssueTokens", "credentialSecretModel", "scheduleFormFromCompose"],
   "caps_request_models.js": ["capsRequestButtonLabel", "capsRequestGroups", "capsRequestActions", "capsRequestDecideTokens", "capsRequestForgetTokens", "capsRequestCountsLabel", "capsRequestEventLine", "capsRequestRefresher"],
   "issue_models.js": ["issueStateLabel", "issueActions", "issueRowModel", "issueDetailModel", "issueDecideRequest", "issueResumableTasks", "issueResumeRowLabel", "issueDeliverChoices", "issueNewTokens", "issueEditTokens", "taskIssueModel", "issueEventRefresher"],
-  "admin_models.js": ["actionFormModel", "actionFormToObject", "actionFormRenameParam", "actionFormRemoveParam", "actionFormErrors", "actionFormSetElementIx", "actionFormSetElement", "actionRunModel", "actionRunValueSpecs", "conditionChecklistModel", "conditionFromChecklist", "hostsConditionModel", "conditionFromHosts", "hostNameToAdd", "portsConditionModel", "conditionFromPorts", "forceStep", "enrollFormErrors", "dialFormErrors", "relayChoices", "formatUtcMinute", "runnerKeyRowModel", "runnerDialRowModel"],
+  "admin_models.js": ["actionFormModel", "actionFormToObject", "actionFormRenameParam", "actionFormRemoveParam", "actionFormErrors", "actionFormSetElementIx", "actionFormSetElement", "actionRunModel", "actionRunValueSpecs", "conditionChecklistModel", "conditionFromChecklist", "toConditionModel", "conditionFromTo", "toItemsToAdd", "forceStep", "enrollFormErrors", "dialFormErrors", "relayChoices", "formatUtcMinute", "runnerKeyRowModel", "runnerDialRowModel"],
   "cmdline.js": ["runVerbCommand", "tokenize", "argsLine", "agentLabel", "interactiveClosedNotice", "cmdResultToastText"],
   "files.js": ["previewShimSource", "previewFetchTargetAllowed", "isLikelyBinary", "hexDump", "cropBottomRow", "cropScrollTop", "cropDefault", "repoTail", "repoLabelIn", "triggerDownload", "pushBytesWithPrompts"],
   "graph.js": ["renderTaskTreeGraph", "renderConnTopology", "renderConnList", "renderTrsfTable", "renderTrsfTargets", "trsfTargetRows", "groupConnsByIP"],
@@ -147,11 +147,9 @@ export const capsRequestCountsLabel = need("capsRequestCountsLabel");
 export const capsRequestEventLine = need("capsRequestEventLine");
 export const capsRequestRefresher = need("capsRequestRefresher");
 // admin_models.js
-export const hostsConditionModel = need("hostsConditionModel");
-export const conditionFromHosts = need("conditionFromHosts");
-export const hostNameToAdd = need("hostNameToAdd");
-export const portsConditionModel = need("portsConditionModel");
-export const conditionFromPorts = need("conditionFromPorts");
+export const toConditionModel = need("toConditionModel");
+export const conditionFromTo = need("conditionFromTo");
+export const toItemsToAdd = need("toItemsToAdd");
 export const actionFormModel = need("actionFormModel");
 export const actionFormToObject = need("actionFormToObject");
 export const actionFormRenameParam = need("actionFormRenameParam");

@@ -53,12 +53,12 @@ the author chose it while writing; those rows are the ones to check.
 | C6 | **Condition bodies never travel inline in a control message, in either direction.** Inline, an override carries only a one-bit marker (`conditioned`, from `ScopeOverride.reserved`). Grant-writing requests send the bodies on a client-created stream; reads receive them on a stream. The body is stored on the `TaskEntry` (persisted in the task WAL with the override). *Correction of the first draft of this spec*, which carried bodies inline in requests because requests pass `CheckControlMessage`: that narrowed the agreed property to "no body in an *unguarded* datagram", and put a worst case of 1128 bytes of bodies against a ~1170-byte floor | operator (bodies on streams, fixed-size marker inline; then approved the store on the `TaskEntry` and the one-bit marker over a separate store with a u32 reference) |
 | C7 | **Fail-closed.** A bit whose override is marked conditioned reaches nothing through `inScope` / `authorize` / `scopeSet`; only an object-aware gate that evaluates the condition can pass it. A marker with no readable body (a corrupt WAL record, a client that did not fetch it) is shown and enforced as "reaches nothing", never as unconditioned | operator (fail-closed), this spec (where) |
 | C8 | **Actions are defined on the server.** An action is a named command template; a grant names which actions it may run. The runner is not told about actions: the server resolves an invocation to an argv and sends the existing `RunnerExecRunRequest`, so no runner-decoded format changes | operator (server-side, central), this spec (runner unchanged) |
-| C9 | **Two condition kinds in this round.** `ActionSet` (a set of action ids) is applicable to `exec_run`; `PortRange` (a list of inclusive port ranges) is applicable to `forward_local` and `forward_remote`. Enrollment is not a condition kind: C1/C2 express it with the ordinary task scope | operator (`PortRange` and actions first; enrollment through scope), this spec (which bits) |
+| C9 | **Two condition kinds in this round.** `ActionSet` (a set of action ids) is applicable to `exec_run`; `PortRange` (a list of inclusive port ranges) is applicable to `forward_local` and `forward_remote`. Enrollment is not a condition kind: C1/C2 express it with the ordinary task scope. *Amended 2026-12-22 (§ Amendment: host and port conditions)*: the server holds `ActionSet` and one host and port kind, `host_port_set`; `PortRange` is a spelling of it | operator (`PortRange` and actions first; enrollment through scope), this spec (which bits) |
 | C10 | **An action runs against a task**, the existing `exec_run` target (`ExecRunRequest.task_id`): typically a long-lived task on the host where the command lives. No runner-targeted exec path is added | operator |
 | C11 | **An action can be edited, but only by someone who could re-grant every holder of it.** Editing an action changes what every grant naming it runs, which is what `set_caps` does to one task. So an edit is gated as a `set_caps` on each holder would be (`server/set_caps_handler.go`): the operator always; a task only when, for every task holding a grant that names the action, it passes R1 (`regrantReaches`: a strict descendant inside its resume scope) and R2 (its own `exec_run`, with no `ActionSet` condition, reaches every target that holder's `exec_run` override reaches). A schedule whose stored authority names the action also needs what `schedule edit` of that schedule needs. One refusal refuses the whole edit. Deleting an action only narrows (grants naming it fail closed, C7), so it needs `action_admin` alone. *Reversal, twice*: the conversation first said an edit is recomputed under the editor's authority; the first draft then made actions immutable, on the ground that an edit changes what grantees run without any grant changing. That ground was wrong — `set_caps` does exactly that today; what differs is who may do it to whom, which this gate settles | operator (editable, gated like `set_caps`), this spec (R1/R2 per holder, schedules, delete) |
 | C12 | **Action parameters are typed, never free text.** A template element is a literal or a parameter reference; a parameter value always becomes one whole argv element. Types: `choice` (one of a fixed list of literals in the definition; a literal may not contain `,`, which `--param` splits on — added 2026-11-27 with the screens spec) and `token` (1–128 bytes of `[0-9A-Za-z._-]`, not starting with `-`). The `token` check is fixed code, not a pattern supplied by anyone. `shell_line` is always 0 and stdin is always `/dev/null` for an action run | this spec; approved by the operator |
 | C13 | **Defining, editing and deleting actions needs a new grantable bit, `action_admin`** (scope none); an edit additionally passes C11's per-holder gate. Listing actions needs `action_admin` or `exec_run`. Not operator-only (operator-only is reserved for re-grant authority) | this spec; approved by the operator |
-| C14 | **`PortRange` bounds the port only, not the host.** For `forward_local` it bounds `target_port`; for `forward_remote` it bounds `bind_port` (`RegisterPortForwardRequest`, `message.bgn:5286-5294`). An `ip` forward (`forward_link`) is not a `PortRange` bit. Host bounds are left out: `localhost`, `127.0.0.1` and `::1` are one host under three spellings, so a host condition needs a canonicalisation design of its own | this spec; approved by the operator |
+| C14 | **`PortRange` bounds the port only, not the host.** For `forward_local` it bounds `target_port`; for `forward_remote` it bounds `bind_port` (`RegisterPortForwardRequest`, `message.bgn:5286-5294`). An `ip` forward (`forward_link`) is not a `PortRange` bit. Host bounds are left out: `localhost`, `127.0.0.1` and `::1` are one host under three spellings, so a host condition needs a canonicalisation design of its own. *Amended 2026-12-22 (§ Amendment: host and port conditions)*: a forward's host is bounded too, with the canonical forms the runner_admin spec (`2026-12-21-runner-admin-scope-and-host-conditions-design.md`, R6, R13–R15) gave names and addresses | this spec; approved by the operator |
 | C16 | **An action id is 16 random bytes (`ActionID`), not a counter.** The action store is its own file, outside the WAL (as the runner-key store is, `server/runnerkeys.go:39-41`), while grants naming action ids are in the WAL. If the file were lost or restored from an older copy, a counter would restart and a new action would take an old id — every grant still naming it would silently run the new command. A random 128-bit id is not re-issued in practice (the same odds TaskID relies on); a grant naming a lost id fails closed (C7). Replaces the `u32` id of the first draft | this spec; approved by the operator |
 | C17 | **Code-level shape of actions** (§ Actions): `argv[0]` is always a literal, so no parameter chooses the program; a create and an edit are one request kind, discriminated by a zero id as `OpenInteractiveRequest.resume_task_id` is; an edit names the revision it edits and is refused on a mismatch, so two editors cannot overwrite each other unseen; an action run forces `pty = 0`, `shell_line = 0` and `stdin_enabled = 0`; an invocation does not pin a revision (the exec list records which ran) | this spec; approved by the operator |
 | C18 | **The second half of P2 — T placed on an existing runner while its provisioned one boots — is the controller's to prevent, with an existing selector.** The controller creates T pinned to the runner it is about to provision, e.g. `RunnerSelector.by_hostname` naming the hostname it gives the VM; a pinned task waits in the queue until a matching runner appears (G26). No server rule reserves T for its bound key. Accepted: a hostname is the runner's own claim, so a static runner already reporting that name would take T — an accident, which is the threat model (enrollment spec). A server-side reservation was weighed and not taken for now: it needs a task→key index across `Candidates`, the wait reason and the picker, and still leaves the window between creating T and enrolling its key | operator (for now) |
@@ -77,8 +77,9 @@ the author chose it while writing; those rows are the ones to check.
 ## Non-goals
 
 - Pillar D itself (provisioner, reclamation, reconciliation).
-- Host conditions on forwards (C14), path conditions on file transfer, and
-  conditions on any bit not listed in C9.
+- Host conditions on forwards (C14; *added 2026-12-22, § Amendment: host and
+  port conditions*), path conditions on file transfer, and conditions on any
+  bit not listed in C9.
 - Tying a runner identity to the key it registers with. `Registry.Add` refuses
   a key mismatch only while the identity's current holder is connected
   (`server/registry.go:204-210`), so a runner using a bound key that knows an
@@ -523,3 +524,134 @@ loads as unbound, so no transition window is needed.
   from it, enroll a key bound to T; start a runner with that key; see T placed
   on it and another background task for the same repo not placed; run an
   action through `exec` with an `ActionSet` grant and see a raw argv refused.
+
+## Amendment: host and port conditions (2026-12-22)
+
+Amends C9 and C14 and removes "host conditions on forwards" from the
+Non-goals. Line references are to `main` at `6eca8ac6`.
+
+### Problem
+
+- A `forward_local` grant bounded with `ports:5432` lets its holder reach port
+  5432 on every host the runner can reach, not the one database it was given
+  for: the runner connects to whatever host the `-L` spec names
+  (`RegisterPortForwardRequest.target_host`, and `OpenPortForward.remote_host`
+  on each connection).
+- A `forward_remote` grant bounded with `ports:9000` lets its holder listen on
+  every interface of the runner's host (`-R 0.0.0.0:9000:…`), where the grant
+  was meant for a loopback listener.
+- `host_set` (runner_admin spec, R3) bounds hosts and ports as a product:
+  `hosts:a,b+ports:80,5432` admits `a:5432` and `b:80` as well. "a on 80 and b
+  on 5432, nothing else" cannot be written.
+
+### Decisions
+
+**operator** = chosen by the operator in the issue this amendment carries out
+(2026-12-22). **this spec** = the author chose it while writing; those rows
+are the ones to check.
+
+| # | Decision | Decided by |
+| --- | --- | --- |
+| H1 | **A new condition kind, `host_port_set` (`ConditionKind` 4): a list of pairs, each one host entry and the port spans that go with it.** An object is admitted when one pair's host admits its host and one of that pair's spans holds its port. Applicable to `forward_local`, `forward_remote` and `runner_admin`, in any combination on one override | operator (the kind, pairs, the three bits), this spec (one override may mix them) |
+| H2 | **Host entries are `host_set`'s**: an exact name, `.DOMAIN`, an address or a CIDR range, in the canonical forms of the runner_admin spec (R5, R6, R14, R15). A name is never resolved; a name entry admits no address and an address entry no name (R13) | operator |
+| H3 | **What is compared.** `forward_local`: the host and port the runner connects to — the registration's `target_host` / `target_port`, and each open's `remote_host` / `remote_port`, as text. `forward_remote`: the address and port the runner listens on, `bind_addr` / `bind_port`; an empty `bind_addr` is compared as `127.0.0.1`, which is what the runner binds for it (`runner/port_forward.go:175`, `runner/forward_datagram.go:583`). `runner_admin`: each dial-record candidate, as before. `KillPortForward` and the forward list compare the registration's pair. The server does every comparison; no runner-decoded format changes | operator (which fields, server-side only), this spec (kill and list, by the rule of § Grant conditions that every gate on a conditioned bit passes the object) |
+| H4 | **The server holds one host and port kind.** `port_range` and `host_set` are spellings: `ports:S` is the pair (`*`, S); `hosts:E1,E2+ports:S` is the pairs (E1, S), (E2, S), and without `+ports:` each entry takes every port. A request or a stored record of kind 2 or 3 is converted when it is read (`authority.NewCondition`), and what the server sends and stores afterwards is kind 4. `actions:` is unchanged | operator (subsume both; old records still replay), this spec (convert on read, emit only kind 4) |
+| H5 | **`*` as a host means the host is not looked at.** It admits every name, every address, and every host text no other entry can admit — one with a zone, a numeric last label, a character outside a host name, or no host at all. This is exactly what `ports:` admitted before, so the conversion in H4 changes no existing grant. In containment `*` contains every entry and no entry contains `*`; `.` (a suffix of everything) is not an entry, since it would admit names only and read as "every host" | this spec |
+| H6 | **Every port is the span 0–65535, written `*`.** A pair with no spans admits nothing and is dropped when a condition is built; a condition with no pairs admits nothing (C7). An absent list never means "all": `host_set`'s "no spans = every port" exists only in the conversion of H4. Port 0 can be written only as part of `*`, as `ports:0` was already refused | this spec |
+| H7 | **Grammar: `to:HOST:SPAN[,HOST:SPAN…]`**, one host and one port or range per item, so an item holds no `,` and a list splits on it. The host ends at the item's last `:`; an address holding `:` goes in brackets (`[::1]:22`, `[2001:db8::/32]:22`). `ports:` and `hosts:…+ports:…` stay as short spellings of the same kind. The decision's sketch `to:ENTRY:P[-Q][,…]` left open whether a `,` continues the port list or starts an entry; one span per item answers it without a second separator | operator (`to:`, entry and port syntax, the two short spellings kept), this spec (one span per item) |
+| H8 | **Two printed forms.** `Label` — every listing and the confirmation of a grant — prints the shortest spelling that says the same thing: `ports:` when the only host is `*`, `hosts:…[+ports:…]` when every pair has the same spans, else `to:`. `Spec` always prints `to:`; forms that load a condition into controls are handed that one (`cli.GrantConditionSpecs`). Both parse back to the same condition | this spec |
+| H9 | **Limits: 8 pairs, 8 spans in each**, refused beyond that, in a request and in a stored record alike. Largest body: 8 × (1 + 254 + 1 + 8 × 4) bytes. Bodies travel on streams (C6), so no datagram grows | this spec |
+| H10 | **Containment and intersection work per pair.** A pair of the child is contained when its spans lie inside the union of the spans of the granter's pairs whose host contains its host. That is exact except where a child's range is covered only by several of the granter's ranges together (`10.0.0.0/23` under `10.0.0.0/24` and `10.0.1.0/24`): refused, which narrows and never widens. The intersection is, for each pair of pairs whose hosts are comparable, the narrower host with the spans' overlap | this spec |
+| H11 | **Resolved addresses are still not checked** (R8): a name is compared as text on the server, and the runner resolves it. A grant that names `db.internal` is as narrow as that name's resolution on the runner's host. To bound by address, grant addresses — the holder then has to write the address, since `localhost` is not `127.0.0.1` here | operator (names never resolved) |
+
+### Framing, checked
+
+- *Is a text comparison of an unresolved name worth having?* It is the same
+  trade R8 made for `runner_admin`: abusing the grant then needs the grant AND
+  control of what the name resolves to on the runner's host. For forwards the
+  common targets (`localhost`, a service name on the runner's network) are
+  resolved from the runner's own configuration, which a forward holder does not
+  write through the forward.
+- *Does the registration's host matter for a tcp `-L`, when each open names its
+  own?* Both are compared (H3): the open is what the runner dials; the
+  registration is what `forward ls` and `forward kill` go by.
+- *`forward_remote`'s other end* — the address the operator's client connects
+  to on its own side — is not bounded: it is chosen by, and reaches only, the
+  machine of whoever opened the forward.
+- *One kind or three?* Keeping `port_range` and `host_set` beside the new kind
+  would leave containment to define across kinds (is `ports:80` inside
+  `to:*:80`?). With one kind there is one relation.
+
+### Wire and disk
+
+Appended only (`runner/protocol/message.bgn`): `ConditionKind.host_port_set =
+4`, `HostPorts { host :HostEntry, spans }`, `HostPortSetCondition { pairs }`
+and its arm in `GrantCondition`. No runner decodes any of them; only the
+server needs a restart. Run `scripts/wire-skew-check.sh`.
+
+`WALCondition` (`server/wal.go`) gains `pairs: [{host, spans}]`. The task WAL
+and the schedule store both hold conditions in that JSON form, not as wire
+bytes.
+
+| Record | Read by | Result |
+| --- | --- | --- |
+| kind 2 (`spans`) or kind 3 (`hosts`, `spans`), written before this change | this server | converted (H4); written back as kind 4 the next time the record is written |
+| kind 4 | a server from before this change | `NewCondition` refuses the kind, so the condition is held as kind 0 and reaches nothing (C7); it does not widen |
+| kind 4 with a pair that does not canonicalise, or over H9's limits | this server | kind 0, reaches nothing |
+
+A client built before this change (harness-cli, the TUI, the WebUI's wasm)
+cannot decode a listing once any task it can see holds a host and port
+condition, old spelling included, because the server now sends kind 4 for all
+of them (`GrantCondition`'s unknown arm is an error): rebuild the clients with
+the server. A request from such a client still works (kinds 2 and 3 are
+decoded and converted).
+
+Going back to a server from before this change leaves every condition written
+since as kind 0: those grants reach nothing until re-granted.
+
+### Surfaces
+
+`to:` wherever a condition is written — CLI (`cli/verb/grant_condition.go`),
+the TUI authority picker (one typed row for an override of these three bits),
+the WebUI (old page: one typed field; new page and its scoped approval: item
+chips with a host field and a port field) — and `Label` wherever one is shown.
+The refusal text of a forward names the host and which side is compared.
+
+### Not done
+
+- `caps what-if --grant-condition` (asking what a condition would admit before
+  granting it).
+- The address check on resolution (H11, R8).
+- A product spelling inside `to:` (`to:a,b:80,443`). `hosts:a,b+ports:80,443`
+  already writes it.
+- `forward_link`: an ip forward has no host and port to compare, and takes no
+  condition.
+- A clamp's result is not held to H9. Intersecting two conditions of 8 pairs
+  can yield more than 8 (each `*` pair against the other side's seven named
+  ones). The running server enforces the result as computed; replayed from the
+  WAL it is over the limit and reaches nothing. Closed both times, but not the
+  same grant before and after a restart. The old kinds' intersections could
+  exceed their limits in the same way.
+- A `-R` bind of `::` under an entry that admits it (`[::/0]`, `[::]`): on a
+  dual-stack host the runner's listener may accept IPv4 as well, which no
+  IPv4 entry was asked about. Not checked on the hosts in use.
+
+### Testing
+
+- `authority`: pairs are not a product; `*` against names, addresses and
+  non-canonical hosts; the conversion of kinds 2 and 3; containment and
+  intersection per pair, the split-range case included; limits; both printed
+  forms parsing back.
+- Server gates, a refusal and an allowed case side by side: a tcp `-L` open to
+  a host outside and inside the condition; a registration's host; `-R` on
+  every interface, on an address inside the condition, and with no address
+  given; kill by the registration's pair; `ports:` still admitting every host
+  text.
+- WAL replay of records of kinds 2, 3 and 4, an unknown kind, and a bad pair;
+  the schedule store's v1 fixture (a kind 2 record).
+- `scripts/verify_authz`, group `forward-host`: each refusal above with its
+  allowed case, through the real binaries. Negative control: with
+  `authority.hostEntryAdmits` admitting every host,
+  `forward-host/local-wrong-host` goes red.
+- The forward list (`gate.ForwardListed`) and a dial candidate
+  (`dialCandidateObject`) against pairs.

@@ -36,23 +36,37 @@ func admittedTarget(admitted TaskPermit, kind protocol.TaskControlKind) string {
 }
 
 // ForwardObject is the object a forward's grant condition is checked against:
-// its port.
-func ForwardObject(port uint16) authority.Object {
-	return authority.Object{Kind: protocol.ConditionKind_PortRange, Port: port}
+// the host text and port the runner is handed. The host is compared as the
+// request wrote it, in canonical form and unresolved, so what the server
+// admits is the text the runner dials or binds.
+func ForwardObject(host string, port uint16) authority.Object {
+	return authority.HostPortObject(host, port)
 }
 
-// RegistrationPort is the port a forward registration's grant condition
-// bounds (grant conditions C14): what the runner dials for -L (target_port),
-// what the runner listens on for -R (bind_port). A link has neither and its
-// bit carries no PortRange; 0 is returned and nothing reads it.
-func RegistrationPort(d protocol.PortForwardDirection, targetPort, bindPort uint16) uint16 {
+// RegistrationObject is what a forward registration's grant condition bounds
+// (grant conditions C14, amended 2026-12-22): the host and port the runner
+// dials for -L (target_host, target_port), the address and port the runner
+// listens on for -R (bind_addr, bind_port). A -R registration naming no
+// address is checked as 127.0.0.1, which is where the runner binds it
+// (runner/port_forward.go startRemoteForwardListener, and the udp sibling in
+// runner/forward_datagram.go). A link has neither and its bit carries no
+// host_port_set; the zero object is returned and no condition admits it.
+func RegistrationObject(d protocol.PortForwardDirection, targetHost string, targetPort uint16, bindAddr string, bindPort uint16) authority.Object {
 	switch d {
 	case protocol.PortForwardDirection_Local:
-		return targetPort
+		return ForwardObject(targetHost, targetPort)
 	case protocol.PortForwardDirection_Remote:
-		return bindPort
+		if bindAddr == "" {
+			bindAddr = "127.0.0.1"
+		}
+		return ForwardObject(bindAddr, bindPort)
 	}
-	return 0
+	return authority.Object{}
+}
+
+// forwardFactsObject is RegistrationObject for a registered forward.
+func forwardFactsObject(f ForwardFacts) authority.Object {
+	return RegistrationObject(f.Direction, f.TargetHost, f.TargetPort, f.BindAddr, f.BindPort)
 }
 
 // RequireForward is KillPortForward's check of the forward it names.
@@ -63,7 +77,7 @@ func RegistrationPort(d protocol.PortForwardDirection, targetPort, bindPort uint
 // scope is checked with its condition left out (a forward VISIBLE through
 // the visibility rank may still belong to a task outside the ACTION scope,
 // and the two are deliberately different sets), then the condition against
-// the registration's port (grant conditions C14).
+// the registration's host and port (grant conditions C14).
 func (p Principal) RequireForward(id uint64) (Permit[ForwardDirection], Verdict) {
 	f, ok := p.f.ForwardOf(id)
 	if !ok || !p.Visible(f.TaskHex) {
@@ -73,7 +87,7 @@ func (p Principal) RequireForward(id uint64) (Permit[ForwardDirection], Verdict)
 	if !p.Has(need) || !p.InScopeIgnoringCondition(need, f.TaskHex) {
 		return Permit[ForwardDirection]{}, denied(need)
 	}
-	if !p.AuthorizeObject(need, f.TaskHex, ForwardObject(RegistrationPort(f.Direction, f.TargetPort, f.BindPort))) {
+	if !p.AuthorizeObject(need, f.TaskHex, forwardFactsObject(f)) {
 		return Permit[ForwardDirection]{}, outsideCondition()
 	}
 	return permitFor[ForwardDirection](f.TaskHex, id), allowed()

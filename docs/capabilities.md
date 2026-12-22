@@ -132,32 +132,49 @@ does not hold sits inert until `caps set` grants it.
 `--grant-condition CAPS=COND` narrows one override further: it bounds which
 OBJECT inside a target the override's capabilities reach. It attaches to the
 `--scope-for` whose capability list is exactly CAPS, so the same command line
-carries both. `ports:P[-Q][,…]` applies to `forward_local` (the port the
-runner dials) and `forward_remote` (the port it binds), and bounds the port
-only, not the host; `actions:<32-hex>[,…]` applies to `exec_run` (see
-**Actions**). `hosts:ENTRY[,…][+ports:P[-Q],…]` applies to
-`runner_admin`, where an ENTRY is a name, `.DOMAIN`, an IP address or a range
-in CIDR form (`10.0.0.0/24`, `2001:db8::/32`): every candidate of a dial
-record it adds must be one of those names, a name strictly below a `.DOMAIN`
-entry (not the domain itself), or an address equal to an address entry or
-inside a range, on one of those ports when any are given (a `wss://` URL with
-no port is 443, `ws://` 80). Names are compared lower-cased without a trailing
-dot, addresses by value (`::ffff:10.0.0.5` is `10.0.0.5`). A name entry never
-admits an address, nor an address entry a name: a name is not resolved to be
-compared, so whoever can point those names at an address still decides where
-the server dials. A name ending in a number (`127.1`) is refused, since a
-resolver reads it as an address. A record through a relay cannot be added
-under the condition: the relay dials its addresses from its own network. Any
-other pairing is refused,
-as are more than 8 conditions, 32 action ids, 8 port ranges or 8 host names in
-one request. `session new`, `schedule new` /
-`edit`, `credential new` / `rekey` and `caps set` take it; `caps what-if` does
-not.
+carries both. `actions:<32-hex>[,…]` applies to `exec_run` (see **Actions**).
+
+`to:HOST:PORT[,HOST:PORT…]` applies to `forward_local`, `forward_remote` and
+`runner_admin`, alone or together, and bounds a host and a port as a pair:
+`to:db.internal:5432,10.0.0.0/24:80` is those two and nothing else, not every
+combination of them. What is compared:
+
+| capability | host | port |
+| --- | --- | --- |
+| `forward_local` | the host the runner connects to, as the `-L` spec wrote it, at registration and again on every connection | the target port |
+| `forward_remote` | the address the runner listens on (`127.0.0.1` when the `-R` spec gives none) | the listening port |
+| `runner_admin` | each candidate of a dial record it adds | its port (a `wss://` URL with no port is 443, `ws://` 80) |
+
+A HOST is a name, `.DOMAIN` (every name strictly below it, not the domain
+itself), an IP address, a range in CIDR form (`10.0.0.0/24`), or `*`. An
+address holding `:` goes in brackets: `[::1]:22`, `[2001:db8::/32]:22`. A
+PORT is `P`, `P-Q` or `*` (every port); one item holds one port or range, so
+two ports on a host are two items (`to:a:80,a:443`). Names are compared
+lower-cased without a trailing dot, addresses by value (`::ffff:10.0.0.5` is
+`10.0.0.5`). **A name is never resolved**: a name entry admits no address and
+an address entry no name, so `to:127.0.0.1:8080` refuses `-L
+8080:localhost:8080`, and whoever can point an admitted name at an address
+still decides where the connection goes. A name ending in a number (`127.1`)
+is refused, since a resolver reads it as an address. `*` does not look at the
+host at all: it admits every name, every address, and a host no other entry
+can (one with a zone, or a character outside a host name).
+
+Two shorter spellings write the same kind of condition, and `ls` / `whoami`
+print a condition in the shortest one that fits: `ports:P[-Q][,…]` is
+`to:*:P…` (every host on those ports), and `hosts:ENTRY[,…][+ports:P[-Q],…]`
+is one `to:` item per entry with those ports, or `*` without `+ports:`.
+
+On `runner_admin`, a record through a relay cannot be added under any
+condition: the relay dials its addresses from its own network. `forward_link`
+takes no condition. Any other pairing is refused, as are more than 8
+conditions, 32 action ids, 8 hosts in one condition or 8 port ranges on one
+host. `session new`, `schedule new` / `edit`, `credential new` / `rekey`,
+`caps set` and `caps approve` take it; `caps what-if` does not.
 
 ```bash
 bin/harness-cli caps set --caps forward_local --scope subtree \
     --scope-for forward_local=ids:<target-id> \
-    --grant-condition forward_local=ports:8000-8100 <task-id>
+    --grant-condition forward_local=to:db.internal:5432,localhost:8000-8100 <task-id>
 ```
 
 A condition attenuates by containment: a child's must lie inside its

@@ -150,7 +150,7 @@ export function overrideSpecs(defs, rows) {
   return out;
 }
 
-// grantConditionSpecs: each row's condition as `CAPS=ports:…` / `CAPS=actions:…`.
+// grantConditionSpecs: each row's condition as `CAPS=to:…` / `CAPS=actions:…`.
 export function grantConditionSpecs(defs, rows) {
   const out = [];
   for (const r of rows || []) {
@@ -181,7 +181,7 @@ export function parseOverride(defs, spec, grantSpecs) {
   return { caps, base, excludeSelf, ids, cond: conditionForOverride(spec.slice(0, eq), grantSpecs) };
 }
 
-// conditionKindOf: "ports" | "actions" | "" — which condition the row may take.
+// conditionKindOf: "to" | "actions" | "" — which condition the row may take.
 export function conditionKindOf(defs, row) {
   return conditionKindForCaps(overrideCapNames(defs, row));
 }

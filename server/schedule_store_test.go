@@ -498,7 +498,7 @@ func TestScheduleFileFixtureV1(t *testing.T) {
 				Overrides: []authority.ScopeOverride{{Caps: protocol.Capability_FileRead, Base: protocol.ScopeBase_None, ExcludeSelf: true, IDs: []string{cid("01")},
 					// The file is read without Validate: the fixture pins keys, not
 					// which bits a kind applies to.
-					Cond: &authority.Condition{Kind: protocol.ConditionKind_PortRange, Spans: []authority.PortSpan{{Lo: 8000, Hi: 8100}}}}}},
+					Cond: portsOf(8000, 8100)}}},
 			DelegateCaps: protocol.Capability_FileRead,
 			DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global, IDs: []string{cid("23")},
 				VisBase: protocol.ScopeBase_Global, VisBasePresent: true, ExcludeSelf: true, VisIDs: []string{cid("67")},

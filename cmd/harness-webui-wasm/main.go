@@ -731,7 +731,7 @@ func grantConditionSpecs(ov []protocol.ScopeOverride, conds []protocol.GrantCond
 }
 
 // grantConditionsFromOpts reads the optional `grantConditions` array: each a
-// --grant-condition value ("CAPS=ports:…" / "CAPS=actions:…"), parsed by the
+// --grant-condition value ("CAPS=to:…" / "CAPS=actions:…"), parsed by the
 // declaration's own parser so the browser holds no grammar.
 func grantConditionsFromOpts(opts js.Value) ([]protocol.GrantCondition, error) {
 	v := opts.Get("grantConditions")

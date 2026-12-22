@@ -168,8 +168,8 @@ func TestConditionedBitPassesOnlyObjectAwareChecks(t *testing.T) {
 	if !p.InScopeIgnoringCondition(fl, self) {
 		t.Error("InScopeIgnoringCondition refused self")
 	}
-	in := authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 8005}
-	out := authority.Object{Kind: protocol.ConditionKind_PortRange, Port: 9000}
+	in := authority.HostPortObject("", 8005)
+	out := authority.HostPortObject("", 9000)
 	if !p.AuthorizeObject(fl, self, in) || p.AuthorizeObject(fl, self, out) {
 		t.Error("AuthorizeObject does not apply the condition")
 	}
@@ -252,5 +252,49 @@ func TestHeldNarrowOnlyNarrows(t *testing.T) {
 	}
 	if got := held.Narrow(protocol.Capability_All).Caps(); got != protocol.Capability_Cancel|protocol.Capability_FileRead {
 		t.Errorf("narrowing to all widened to %v", got)
+	}
+}
+
+// forward ls describes a forward through the bit of its direction, with the
+// registration's host and port inside that bit's condition: the destination
+// of a -L, the bind address of a -R ("" compared as 127.0.0.1).
+func TestForwardListedAppliesTheHostAndPortCondition(t *testing.T) {
+	cond, err := authority.NewHostPortCondition([]authority.HostPorts{
+		{Host: "db.internal", Spans: []authority.PortSpan{{Lo: 5432, Hi: 5432}}},
+		{Host: "127.0.0.1", Spans: []authority.PortSpan{{Lo: 9000, Hi: 9000}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the two direction bits: forward_tap lists a forward by itself.
+	both := protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote
+	scope := authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: both, Base: protocol.ScopeBase_Subtree, Cond: cond}}}
+	f := newFakeFacts()
+	c := f.add(2, protocol.TaskID{}, authority.Grant{Caps: both, Scope: scope})
+	tapper := f.add(3, protocol.TaskID{}, authority.Grant{Caps: both | protocol.Capability_ForwardTap, Scope: scope})
+	p := Resolve(f, TaskIdentity(c, noKey))
+	self := hexOf(c)
+	if tp := Resolve(f, TaskIdentity(tapper, noKey)); !tp.ForwardListed(ForwardFacts{TaskHex: hexOf(tapper),
+		Direction: protocol.PortForwardDirection_Local, TargetHost: "other.internal", TargetPort: 5432}) {
+		t.Error("forward_tap over the task does not list a forward outside the direction bit's condition")
+	}
+	local, remote := protocol.PortForwardDirection_Local, protocol.PortForwardDirection_Remote
+	for _, tc := range []struct {
+		name string
+		f    ForwardFacts
+		want bool
+	}{
+		{"-L to the host and port", ForwardFacts{TaskHex: self, Direction: local, TargetHost: "db.internal", TargetPort: 5432}, true},
+		{"-L to another host on the port", ForwardFacts{TaskHex: self, Direction: local, TargetHost: "other.internal", TargetPort: 5432}, false},
+		{"-L to the host on the other pair's port", ForwardFacts{TaskHex: self, Direction: local, TargetHost: "db.internal", TargetPort: 9000}, false},
+		{"-R on the default bind", ForwardFacts{TaskHex: self, Direction: remote, TargetHost: "db.internal", TargetPort: 5432, BindPort: 9000}, true},
+		{"-R on every interface", ForwardFacts{TaskHex: self, Direction: remote, TargetHost: "db.internal", TargetPort: 5432, BindAddr: "0.0.0.0", BindPort: 9000}, false},
+		// The -R's own target is not what its condition bounds.
+		{"-R on the bind, target elsewhere", ForwardFacts{TaskHex: self, Direction: remote, TargetHost: "other.internal", TargetPort: 1, BindAddr: "127.0.0.1", BindPort: 9000}, true},
+	} {
+		if got := p.ForwardListed(tc.f); got != tc.want {
+			t.Errorf("%s: listed = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

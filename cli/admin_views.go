@@ -276,7 +276,7 @@ func FormatServerDialRunner(target, via string, st protocol.DialRunnerStatus) (s
 		line += " via " + via
 	}
 	if st == protocol.DialRunnerStatus_OutsideReach {
-		return line + ": refused: a single dial needs runner_admin global and with no condition (yours is narrower, or holds a hosts: condition); " +
+		return line + ": refused: a single dial needs runner_admin global and with no condition (yours is narrower, or holds a condition); " +
 			"use runner dial add on a key your runner_admin reaches", false
 	}
 	return line + ": " + EnumWireName(st.String()), st == protocol.DialRunnerStatus_Ok

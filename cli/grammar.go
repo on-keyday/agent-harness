@@ -3,7 +3,6 @@ package cli
 import (
 	"flag"
 	"io"
-	"strings"
 
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -106,15 +105,16 @@ func ConditionsLabel(overrides []protocol.ScopeOverride, conds []protocol.GrantC
 // overrides back (a re-grant or resume dialog) and must send its conditions
 // with them. A body this listing lacks renders "(condition unknown)", which
 // does not parse, so such a send is refused rather than made unconditioned.
+// A host and port condition is always in its full spelling, "to:HOST:PORT,…"
+// (never the ports: / hosts: short forms a label may print), so a form splits
+// one spelling.
 func GrantConditionSpecs(overrides []protocol.ScopeOverride, conds []protocol.GrantCondition) []string {
 	var out []string
 	for _, o := range overrides {
 		if !o.Conditioned() {
 			continue
 		}
-		label := verb.ConditionsLabel([]protocol.ScopeOverride{o}, conds)
-		caps, cond, _ := strings.Cut(label, ":")
-		out = append(out, caps+"="+cond)
+		out = append(out, verb.CapsLabel(o.Caps)+"="+verb.ConditionSpec(o.Caps, conds))
 	}
 	return out
 }

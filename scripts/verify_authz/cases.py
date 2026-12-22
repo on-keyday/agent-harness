@@ -645,35 +645,10 @@ finally:
         grant("schedule_edit", "ids:" + child)
         check("schedule-rm/allowed", ["schedule", "rm", sid], True, unchanged=False)
 
-    if selected("forward"):
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(b"forward-marker\n")
-            def log_message(self, *unused):
-                pass
-        http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=http.serve_forever, daemon=True).start()
-        backend = http.server_port
-        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        udp.bind(("127.0.0.1", 0))
-        udp.settimeout(.2)
-        udp_port = udp.getsockname()[1]
-        stop = threading.Event()
-        def echo():
-            while not stop.is_set():
-                try:
-                    data, addr = udp.recvfrom(4096)
-                    udp.sendto(data, addr)
-                except TimeoutError:
-                    pass
-        thread = threading.Thread(target=echo, daemon=True)
-        thread.start()
-        # The helper keeps the forwarding client alive until a real round
-        # trip completes, then closes it. Failed opens return their actual
-        # CLI error instead of being treated as a successful timeout.
-        code = '''import subprocess,sys,select,os,time,json,socket,urllib.request
+    # The helper keeps the forwarding client alive until a real round
+    # trip completes, then closes it. Failed opens return their actual
+    # CLI error instead of being treated as a successful timeout.
+    code = '''import subprocess,sys,select,os,time,json,socket,urllib.request
 port=int(sys.argv[1]);kind=sys.argv[2]
 p=subprocess.Popen(sys.argv[3:],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
 buf=b"";code=None;end=time.monotonic()+8
@@ -699,6 +674,31 @@ finally:
  if p.poll() is None:p.terminate()
  p.wait(timeout=5)
 '''
+    if selected("forward"):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"forward-marker\n")
+            def log_message(self, *unused):
+                pass
+        http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        backend = http.server_port
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp.bind(("127.0.0.1", 0))
+        udp.settimeout(.2)
+        udp_port = udp.getsockname()[1]
+        stop = threading.Event()
+        def echo():
+            while not stop.is_set():
+                try:
+                    data, addr = udp.recvfrom(4096)
+                    udp.sendto(data, addr)
+                except TimeoutError:
+                    pass
+        thread = threading.Thread(target=echo, daemon=True)
+        thread.start()
         try:
             matrix("forward-raw", ["forward", "-W", "127.0.0.1:" + str(backend),
                                    "--http-path", "/", target], "forward_local", contains="forward-marker")
@@ -728,6 +728,84 @@ finally:
             stop.set()
             thread.join(timeout=2)
             udp.close()
+
+    if selected("forward-host"):
+        class HostHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"forward-marker\n")
+            def log_message(self, *unused):
+                pass
+        http = ThreadingHTTPServer(("127.0.0.1", 0), HostHandler)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        backend = http.server_port
+        argv = ["forward", "-W", "127.0.0.1:" + str(backend), "--http-path", "/", target]
+        try:
+            # A to: condition bounds the host with the port (grant conditions
+            # C14, amended 2026-12-22). Each refusal has the allowed case
+            # that differs from it in the one thing refused.
+            def to(cap, items):
+                grant(cap, "ids:" + target, "--scope-for", cap + "=ids:" + target,
+                      "--grant-condition", cap + "=to:" + items)
+            outside = "outside the grant condition"
+            to("forward_local", f"127.0.0.2:{backend}")
+            check("forward-host/local-wrong-host", argv, contains=outside)
+            # A name is never resolved: localhost does not admit 127.0.0.1.
+            to("forward_local", f"localhost:{backend}")
+            check("forward-host/local-name-entry-address-target", argv, contains=outside)
+            to("forward_local", f"127.0.0.1:{backend + 1}")
+            check("forward-host/local-right-host-wrong-port", argv, contains=outside)
+            # Pairs, not a product: neither pair is this host on this port.
+            to("forward_local", f"127.0.0.1:{backend + 1},127.0.0.2:{backend}")
+            check("forward-host/local-pairs-are-not-a-product", argv, contains=outside)
+            to("forward_local", f"127.0.0.1:{backend}")
+            check("forward-host/local-allowed-address", argv, True, "forward-marker")
+            to("forward_local", f"127.0.0.0/8:{backend}")
+            check("forward-host/local-allowed-range", argv, True, "forward-marker")
+            to("forward_local", f"*:{backend}")
+            check("forward-host/local-allowed-any-host", argv, True, "forward-marker")
+            by_name = ["forward", "-W", "localhost:" + str(backend), "--http-path", "/", target]
+            to("forward_local", f"127.0.0.1:{backend}")
+            check("forward-host/local-address-entry-name-target", by_name, contains=outside)
+            to("forward_local", f"localhost:{backend}")
+            check("forward-host/local-allowed-name", by_name, True, "forward-marker")
+
+            # forward_remote: the address the runner listens on.
+            def free_port():
+                with socket.socket() as reserve:
+                    reserve.bind(("127.0.0.1", 0))
+                    return reserve.getsockname()[1]
+            port = free_port()
+            def remote_request(*argv):
+                return json.loads(op("exec", actor, "python3", "-c", code,
+                                     str(port), "tcp", c.cli[0], *argv))
+            def remote(bind):
+                return ["forward", "-R", f"{bind}{port}:127.0.0.1:{backend}/tcp", target]
+            listed = lambda: op("forward", "ls", "--json")
+            to("forward_remote", f"127.0.0.1:{port}")
+            before = listed()
+            check("forward-host/remote-every-interface", remote("0.0.0.0:"), contains=outside,
+                  request_fn=remote_request)
+            assert listed() == before, "a refused -R left a forward"
+            to("forward_remote", f"127.0.0.1:{port + 1}")
+            check("forward-host/remote-right-address-wrong-port", remote("127.0.0.1:"), contains=outside,
+                  request_fn=remote_request)
+            to("forward_remote", f"127.0.0.1:{port}")
+            check("forward-host/remote-allowed-address", remote("127.0.0.1:"), True, "forward-marker",
+                  request_fn=remote_request)
+            # A spec with no address: the client sends 127.0.0.1. On a port
+            # of its own, so the listener just closed is not in the way.
+            port = free_port()
+            to("forward_remote", f"127.0.0.1:{port}")
+            check("forward-host/remote-allowed-default-address", remote(""), True, "forward-marker",
+                  request_fn=remote_request)
+            to("forward_remote", f"127.0.0.2:{port}")
+            check("forward-host/remote-default-address-outside", remote(""), contains=outside,
+                  request_fn=remote_request)
+        finally:
+            http.shutdown()
+            http.server_close()
 
     if selected("runner"):
         runner_bin = str(Path(c.cli[0]).with_name("agent-runner"))

@@ -100,7 +100,7 @@ test("parseOverride inverts overrideSpecs and finds its grant condition", () => 
   const r = parseOverride(defs, "forward_local=none", ["forward_local=ports:8000-8100"]);
   assert.equal(r.cond, "ports:8000-8100");
   assert.deepEqual(grantConditionSpecs(defs, [r]), ["forward_local=ports:8000-8100"]);
-  assert.equal(conditionKindOf(defs, r), "ports");
+  assert.equal(conditionKindOf(defs, r), "to");
 });
 
 test("claimedByOthers is every other row's caps", () => {

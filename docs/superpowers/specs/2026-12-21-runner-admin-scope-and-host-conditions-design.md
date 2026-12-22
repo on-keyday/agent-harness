@@ -83,6 +83,22 @@ the author chose it while writing; those rows are the ones to check.
   one for addresses (R14), never compared with each other (R13), and by
   refusing names an address parser would read as an address (R15).
 
+## Amended 2026-12-22
+
+`2026-11-26-grant-conditions-and-bound-enrollment-design.md`, § Amendment:
+host and port conditions, changes three things said here:
+
+- **R3, R7**: `host_set` is no longer a kind the server holds. A `hosts:`
+  condition is a spelling of `host_port_set`, one pair per entry (H4 there);
+  kind 3 on the wire and in a stored record is converted when read. § Condition
+  below describes the wire format of kind 3 and the matching of one host entry,
+  both still in force; `authority.Condition` no longer has `Hosts` and `Spans`,
+  and "no spans = every port" is the span 0–65535 on each pair.
+- **"C14 stays for forwards"** above: it does not. A forward's host is bounded
+  by the same kind (H3 there).
+- **A client from before that change** cannot decode a listing that holds any
+  host and port condition, a `hosts:` one included.
+
 ## Anti-goals
 
 - A conditioned `runner_admin` that admits a name or an address outside its

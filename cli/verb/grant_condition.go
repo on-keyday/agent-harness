@@ -12,22 +12,33 @@ import (
 )
 
 // Grant conditions (docs/superpowers/specs/2026-11-26-grant-conditions-and-bound-enrollment-design.md,
-// C4-C7, C9, C14): a condition bounds which object inside a target an
-// override's bits reach. It attaches to one --scope-for override, the one whose
-// capability list is exactly the condition's.
+// C4-C7, C9, C14 and its amendment of 2026-12-22): a condition bounds which
+// object inside a target an override's bits reach. It attaches to one
+// --scope-for override, the one whose capability list is exactly the
+// condition's.
 //
-//	--grant-condition CAPS=ports:<p>[-<q>][,…]         forward_local / forward_remote (the port the runner dials for -L, binds for -R)
-//	--grant-condition CAPS=actions:<32 hex>[,…]        exec_run (server-defined actions)
-//	--grant-condition CAPS=hosts:<name|.domain|addr|addr/len>[,…][+ports:<p>[-<q>][,…]]   runner_admin (dial-record candidates)
+//	--grant-condition CAPS=actions:<32 hex>[,…]             exec_run (server-defined actions)
+//	--grant-condition CAPS=to:<host>:<p>[-<q>|*][,<host>:…]   forward_local (the host and port the runner dials),
+//	                                                        forward_remote (the address and port the runner binds),
+//	                                                        runner_admin (dial-record candidates)
+//
+// <host> is a name, .domain, an address, a range ADDR/LEN (one holding ':' in
+// brackets) or * for every host. Two shorter spellings write the same kind:
+//
+//	CAPS=ports:<p>[-<q>][,…]                 = to:*:<p>[-<q>],…
+//	CAPS=hosts:<host>[,…][+ports:<p>[-<q>][,…]]  = to:<host>:<each span> for each host (every port without +ports:)
 //
 // ':' is accepted in place of '=' because that is how ConditionsLabel prints
 // it, as --scope-for accepts the OverridesLabel spelling.
 
 // GrantConditionHelp is the --grant-condition help line, shared by every verb
 // that takes it.
-const GrantConditionHelp = "bound which object a --scope-for override's capabilities reach, as CAPS=ports:P[-Q],… " +
-	"(forward_local / forward_remote), CAPS=actions:ID,… (exec_run) or CAPS=hosts:NAME,.DOMAIN,ADDR,ADDR/LEN,…[+ports:P[-Q],…] " +
-	"(runner_admin: the dial-record candidates it may write; a name entry admits names only, an address or range addresses only); CAPS must equal one --scope-for's list. Repeatable"
+const GrantConditionHelp = "bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or " +
+	"CAPS=to:HOST:P[-Q],HOST:P,… (forward_local: the host and port dialled; forward_remote: the address and port bound, 127.0.0.1 when the forward names none; " +
+	"runner_admin: the dial-record candidates it may write). HOST is a name, .DOMAIN, an address, ADDR/LEN (in [ ] when it holds ':') or * for every host; " +
+	"a name is never resolved, so a name entry admits names only and an address or range addresses only; the port may be * . " +
+	"Short forms: CAPS=ports:P[-Q],… (= to:*:P…) and CAPS=hosts:HOST,…[+ports:P[-Q],…]. Quote a value holding * or [ . " +
+	"CAPS must equal one --scope-for's list. Repeatable"
 
 // grantConditionValue backs --grant-condition: the raw spellings in order,
 // parsed by parseGrantConditionList.
@@ -43,7 +54,7 @@ var grantConditionValue = &CustomValue{
 
 // ParseGrantCondition parses one --grant-condition value. It refuses what the
 // server would: a kind on a bit it does not apply to, a list over its limit, a
-// backwards range; and port 0, which no forward uses.
+// backwards range; and port 0, which is written only as part of "*".
 func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 	fail := func(format string, args ...any) (protocol.GrantCondition, error) {
 		return protocol.GrantCondition{}, fmt.Errorf("--grant-condition %q: %s", str, fmt.Sprintf(format, args...))
@@ -53,7 +64,7 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 		capsText, body, ok = strings.Cut(str, ":")
 	}
 	if !ok {
-		return fail("want CAPS=ports:P[-Q],…, CAPS=actions:ID,… or CAPS=hosts:NAME,…[+ports:P[-Q],…]")
+		return fail("want CAPS=to:HOST:P[-Q],…, CAPS=ports:P[-Q],…, CAPS=hosts:HOST,…[+ports:P[-Q],…] or CAPS=actions:ID,…")
 	}
 	caps, err := ParseCaps(strings.TrimSpace(capsText))
 	if err != nil {
@@ -62,76 +73,122 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 	if caps == protocol.Capability_None {
 		return fail("names no capability")
 	}
-	kindWord, list, ok := strings.Cut(strings.TrimSpace(body), ":")
-	if !ok || strings.TrimSpace(list) == "" {
-		return fail("want ports:P[-Q],…, actions:ID,… or hosts:NAME,… after the capabilities")
-	}
-	w := protocol.GrantCondition{Caps: caps}
-	switch kindWord {
-	case "ports":
-		w.Kind = protocol.ConditionKind_PortRange
-		spans, err := parseSpans(list)
-		if err != nil {
-			return fail("%v", err)
-		}
-		var p protocol.PortRangeCondition
-		p.SetSpans(spans)
-		w.SetPortRange(p)
-	case "hosts":
-		w.Kind = protocol.ConditionKind_HostSet
-		// '+' joins the port bound, as it joins ids in a scope; never ';',
-		// which an unquoted shell line would cut the grant at (every port).
-		names, portList, hasPorts := strings.Cut(list, "+")
-		var h protocol.HostSetCondition
-		var entries []protocol.HostEntry
-		for _, one := range strings.Split(names, ",") {
-			var e protocol.HostEntry
-			e.SetBytes([]byte(strings.TrimSpace(one)))
-			entries = append(entries, e)
-		}
-		h.SetEntries(entries)
-		if hasPorts {
-			rest, ok := strings.CutPrefix(strings.TrimSpace(portList), "ports:")
-			if !ok || strings.TrimSpace(rest) == "" {
-				return fail("after '+' want ports:P[-Q],…")
-			}
-			spans, err := parseSpans(rest)
-			if err != nil {
-				return fail("%v", err)
-			}
-			h.SetSpans(spans)
-		}
-		w.SetHostSet(h)
-	case "actions":
-		w.Kind = protocol.ConditionKind_ActionSet
-		var ids []protocol.ActionID
-		for _, one := range strings.Split(list, ",") {
-			raw, err := hex.DecodeString(strings.TrimSpace(one))
-			if err != nil || len(raw) != 16 {
-				return fail("action id %q: want 32 hex characters", one)
-			}
-			var id protocol.ActionID
-			copy(id.Id[:], raw)
-			ids = append(ids, id)
-		}
-		var a protocol.ActionSetCondition
-		a.SetActions(ids)
-		w.SetActionSet(a)
-	default:
-		return fail("unknown condition kind %q (ports, actions or hosts)", kindWord)
-	}
-	// The server's normalisation and applicability rule, applied here so the
-	// mistake costs a parse error rather than a round trip.
-	c, err := authority.ConditionFromWire(w)
+	c, err := ParseConditionBody(body)
 	if err != nil {
 		return fail("%v", err)
+	}
+	// The server's applicability rule, applied here so the mistake costs a
+	// parse error rather than a round trip.
+	if extra := caps &^ authority.ApplicableBits(c.Kind); extra != 0 {
+		return fail("a %s condition does not apply to %s", c.Kind, CapsLabel(extra))
 	}
 	return c.ToWire(caps), nil
 }
 
+// ParseConditionBody parses what follows CAPS= : to:…, ports:…, hosts:… or
+// actions:… . The three host and port spellings give one kind, host_port_set.
+func ParseConditionBody(body string) (*authority.Condition, error) {
+	kindWord, list, ok := strings.Cut(strings.TrimSpace(body), ":")
+	if !ok || strings.TrimSpace(list) == "" {
+		return nil, fmt.Errorf("want to:HOST:P[-Q],…, ports:P[-Q],…, hosts:HOST,… or actions:ID,… after the capabilities")
+	}
+	switch kindWord {
+	case "to":
+		var pairs []authority.HostPorts
+		for _, item := range strings.Split(list, ",") {
+			pair, err := parseToItem(item)
+			if err != nil {
+				return nil, err
+			}
+			pairs = append(pairs, pair)
+		}
+		return authority.NewHostPortCondition(pairs)
+	case "ports":
+		spans, err := parseSpans(list)
+		if err != nil {
+			return nil, err
+		}
+		return authority.NewHostPortCondition([]authority.HostPorts{{Host: authority.AnyHost, Spans: spans}})
+	case "hosts":
+		// '+' joins the port bound, as it joins ids in a scope; never ';',
+		// which an unquoted shell line would cut the grant at (every port).
+		names, portList, hasPorts := strings.Cut(list, "+")
+		spans := []authority.PortSpan{{Lo: 0, Hi: 65535}}
+		if hasPorts {
+			rest, ok := strings.CutPrefix(strings.TrimSpace(portList), "ports:")
+			if !ok || strings.TrimSpace(rest) == "" {
+				return nil, fmt.Errorf("after '+' want ports:P[-Q],…")
+			}
+			var err error
+			if spans, err = parseSpans(rest); err != nil {
+				return nil, err
+			}
+		}
+		var pairs []authority.HostPorts
+		for _, one := range strings.Split(names, ",") {
+			// A hosts: entry is never "*": that is ports:, or to:*:… .
+			host, err := authority.CanonicalHostEntry(strings.TrimSpace(one))
+			if err != nil {
+				return nil, err
+			}
+			pairs = append(pairs, authority.HostPorts{Host: host, Spans: spans})
+		}
+		return authority.NewHostPortCondition(pairs)
+	case "actions":
+		var ids [][16]byte
+		for _, one := range strings.Split(list, ",") {
+			raw, err := hex.DecodeString(strings.TrimSpace(one))
+			if err != nil || len(raw) != 16 {
+				return nil, fmt.Errorf("action id %q: want 32 hex characters", one)
+			}
+			ids = append(ids, [16]byte(raw))
+		}
+		return authority.NewCondition(protocol.ConditionKind_ActionSet, ids, nil, nil)
+	}
+	return nil, fmt.Errorf("unknown condition kind %q (to, ports, hosts or actions)", kindWord)
+}
+
+// parseToItem is one to: item, HOST:SPAN. The host ends at the last ':', so
+// an address or range that holds ':' is written in brackets ([::1]:22,
+// [2001:db8::/32]:443); SPAN is P, P-Q or * for every port.
+func parseToItem(item string) (authority.HostPorts, error) {
+	item = strings.TrimSpace(item)
+	i := strings.LastIndex(item, ":")
+	if i <= 0 || i == len(item)-1 {
+		return authority.HostPorts{}, fmt.Errorf("to: item %q: want HOST:PORT (one item per host and port: a:80,a:443,b:5432)", item)
+	}
+	host, portText := item[:i], strings.TrimSpace(item[i+1:])
+	if strings.HasPrefix(host, "[") {
+		end := strings.Index(host, "]")
+		if end < 0 {
+			return authority.HostPorts{}, fmt.Errorf("to: item %q: '[' without ']'", item)
+		}
+		// [ADDR/LEN] and [ADDR]/LEN both; nothing else may follow the ']',
+		// or a slip ("[10.0.0.1]5") would read as another host.
+		rest := host[end+1:]
+		if rest != "" && !strings.HasPrefix(rest, "/") {
+			return authority.HostPorts{}, fmt.Errorf("to: item %q: after ']' only /LEN may follow", item)
+		}
+		host = host[1:end] + rest
+		if host == authority.AnyHost {
+			return authority.HostPorts{}, fmt.Errorf("to: item %q: every host is written * without brackets", item)
+		}
+	} else if strings.Contains(host, ":") {
+		return authority.HostPorts{}, fmt.Errorf("to: item %q: write an address holding ':' in brackets, [ADDR]:PORT", item)
+	}
+	if portText == "*" {
+		return authority.HostPorts{Host: host, Spans: []authority.PortSpan{{Lo: 0, Hi: 65535}}}, nil
+	}
+	spans, err := parseSpans(portText)
+	if err != nil {
+		return authority.HostPorts{}, err
+	}
+	return authority.HostPorts{Host: host, Spans: spans}, nil
+}
+
 // parseSpans is a ports list: P or P-Q, comma-separated.
-func parseSpans(list string) ([]protocol.PortSpan, error) {
-	var spans []protocol.PortSpan
+func parseSpans(list string) ([]authority.PortSpan, error) {
+	var spans []authority.PortSpan
 	for _, one := range strings.Split(list, ",") {
 		lo, hi, isRange := strings.Cut(strings.TrimSpace(one), "-")
 		l, err := parsePort(lo)
@@ -147,7 +204,7 @@ func parseSpans(list string) ([]protocol.PortSpan, error) {
 		if l > h {
 			return nil, fmt.Errorf("port range %d-%d runs backwards", l, h)
 		}
-		spans = append(spans, protocol.PortSpan{Lo: l, Hi: h})
+		spans = append(spans, authority.PortSpan{Lo: l, Hi: h})
 	}
 	return spans, nil
 }
@@ -232,6 +289,18 @@ func conditionText(caps protocol.Capability, conds []protocol.GrantCondition) st
 		return c.Label()
 	}
 	return (&authority.Condition{}).Label()
+}
+
+// ConditionSpec is the condition on the override whose mask is exactly caps
+// in its one full spelling (authority.Condition.Spec: a host and port
+// condition always as "to:…"), for a form that loads it into controls;
+// "(condition unknown)", which does not parse, when only the marker is in
+// hand.
+func ConditionSpec(caps protocol.Capability, conds []protocol.GrantCondition) string {
+	if c := grantConditionFor(caps, conds); c != nil {
+		return c.Spec()
+	}
+	return (&authority.Condition{}).Spec()
 }
 
 // ConditionsLabel renders the conditioned overrides as CAPS:CONDITION joined

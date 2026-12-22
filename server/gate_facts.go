@@ -55,7 +55,7 @@ func (f gateFacts) ForwardOf(id uint64) (gate.ForwardFacts, bool) {
 // forwardFacts is what a ForwardEnd is asked about one forward.
 func forwardFacts(pf *portForward) gate.ForwardFacts {
 	return gate.ForwardFacts{ID: pf.forwardID, TaskHex: pf.taskIDHex, Direction: pf.direction,
-		TargetPort: pf.targetPort, BindPort: pf.bindPort, ClientCID: pf.clientCID, ClientGen: pf.clientGen,
+		TargetHost: pf.targetHost, TargetPort: pf.targetPort, BindAddr: pf.bindAddr, BindPort: pf.bindPort, ClientCID: pf.clientCID, ClientGen: pf.clientGen,
 		Run: pf.run, RunnerCID: pf.runnerCID}
 }
 

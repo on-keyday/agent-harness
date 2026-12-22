@@ -37,14 +37,28 @@ type WALScopeOverride struct {
 // WALCondition is an override's grant condition in JSON (grant conditions
 // C6): native fields, not encoded wire bytes, so a later .bgn change cannot
 // reinterpret a stored record. Kind is the numeric ConditionKind; Actions are
-// action-id hex; Spans are inclusive [lo, hi] pairs; Hosts are host_set entries. Absent = unconditioned. A
-// record this build cannot read replays as reaching nothing (C7), never as
-// unconditioned — see conditionFromWAL.
+// action-id hex. Absent = unconditioned. A record this build cannot read
+// replays as reaching nothing (C7), never as unconditioned — see
+// conditionFromWAL.
+//
+// A host_port_set (kind 4) is written as Pairs. Spans and Hosts are read
+// only: they are how port_range (kind 2: Spans) and host_set (kind 3: Hosts,
+// with Spans as its port bound, none = every port) were written before
+// host_port_set replaced both, and conditionFromWAL replays such a record as
+// the host_port_set admitting the same objects.
 type WALCondition struct {
-	Kind    uint8       `json:"kind,omitempty"`
-	Actions []string    `json:"actions,omitempty"`
-	Spans   [][2]uint16 `json:"spans,omitempty"`
-	Hosts   []string    `json:"hosts,omitempty"` // host_set: canonical entries; its port bound is Spans
+	Kind    uint8          `json:"kind,omitempty"`
+	Actions []string       `json:"actions,omitempty"`
+	Pairs   []WALHostPorts `json:"pairs,omitempty"`
+	Spans   [][2]uint16    `json:"spans,omitempty"`
+	Hosts   []string       `json:"hosts,omitempty"`
+}
+
+// WALHostPorts is one host_port_set pair: a canonical host entry or "*", and
+// its inclusive [lo, hi] port spans.
+type WALHostPorts struct {
+	Host  string      `json:"host"`
+	Spans [][2]uint16 `json:"spans"`
 }
 
 type WALEvent struct {

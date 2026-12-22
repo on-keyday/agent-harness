@@ -44,7 +44,7 @@ func (e *errRecv) ReadDirect(uint64) ([]byte, bool, error) { return nil, false, 
 func (e *errRecv) Cancel()                                 { e.cancelled = true }
 
 func gcPortBody(caps protocol.Capability, lo, hi uint16) *protocol.GrantConditions {
-	c := &authority.Condition{Kind: protocol.ConditionKind_PortRange, Spans: []authority.PortSpan{{Lo: lo, Hi: hi}}}
+	c := portsOf(lo, hi)
 	b := &protocol.GrantConditions{}
 	b.SetConditions([]protocol.GrantCondition{c.ToWire(caps)})
 	return b
@@ -122,7 +122,7 @@ func waitResponse(t *testing.T, fc *fakeConn) protocol.TaskControlResponse {
 
 func wantPorts(t *testing.T, what string, c *authority.Condition) {
 	t.Helper()
-	want := &authority.Condition{Kind: protocol.ConditionKind_PortRange, Spans: []authority.PortSpan{{Lo: 8000, Hi: 8100}}}
+	want := portsOf(8000, 8100)
 	if !c.Equal(want) {
 		t.Fatalf("%s: stored condition %+v, want ports 8000-8100", what, c)
 	}
@@ -407,7 +407,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 	callerGrant := authority.Grant{Caps: protocol.Capability_All, DelegateCaps: protocol.Capability_All,
 		Scope: authority.Scope{Base: protocol.ScopeBase_Global, Overrides: []authority.ScopeOverride{{
 			Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Global,
-			Cond: &authority.Condition{Kind: protocol.ConditionKind_PortRange, Spans: []authority.PortSpan{{Lo: 8000, Hi: 8100}}},
+			Cond: portsOf(8000, 8100),
 		}}},
 		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}}
 	caller := func(t *testing.T, h *TaskHandler, fc *fakeConn) string {

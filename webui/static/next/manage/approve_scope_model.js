@@ -27,7 +27,7 @@ export function claimedByTask(defs, task) {
     .reduce((m, r) => capOr(m, r.caps), 0);
 }
 
-// approveConditionKind: "ports" | "actions" | "" — the condition the
+// approveConditionKind: "to" | "actions" | "" — the condition the
 // approved bits may take (only with an override).
 export function approveConditionKind(defs, mask) {
   return conditionKindOf(defs, { caps: mask });

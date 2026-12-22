@@ -136,6 +136,19 @@ partial/failed run do not mean that the whole suite passed.
   first outside case fails (the run stops at the first failure); with
   `runnerKeyForDial` ignoring the binding, `dial-add-unbound-key-refused`
   fails.
+- A forward bounded by host and port (`forward-host`, current revision only,
+  in the default groups): a task whose `forward_local` carries a
+  `to:HOST:PORT` condition is refused another address on the admitted port,
+  the admitted address on another port, an address target under a name entry
+  and a name target under an address entry (a name is not resolved), and a
+  host and port that two pairs admit only as a product; it is allowed the
+  admitted address, a range holding it, `*`, and the admitted name, each with
+  real bytes through the forward. `forward_remote` is refused a listener on
+  `0.0.0.0` and on another port under `to:127.0.0.1:<port>` (no forward is left
+  registered), and allowed `127.0.0.1` written out and by default. Negative
+  control (2026-12-22): with `hostEntryAdmits` (`authority/host.go`) admitting
+  every host, `forward-host/local-wrong-host` fails — the forward goes
+  through — and the run stops there, at the first failure.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
 - Local/remote TCP and UDP forwarding with real data, raw forwarding, port
@@ -192,7 +205,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,identity,issue,issue-scope,runner-scope`) against ONE dummy harness built from the working
+(default `bound-caps,forward-host,identity,issue,issue-scope,runner-scope`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

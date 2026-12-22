@@ -137,36 +137,37 @@ function sessionScopeFields({ resumeTaskId, scope, scopeFor, grantConditions }, 
 }
 
 // conditionKindForCaps is the grant-condition kind an override row may carry,
-// by its capability names: ports for forward_local / forward_remote, actions
-// for exec_run alone, hosts for runner_admin alone, "" otherwise -- so a row
-// cannot build a condition the server would refuse as inapplicable (grant
-// conditions C9; runner_admin by scope R3).
+// by its capability names: actions for exec_run alone; to (host and port) for
+// forward_local, forward_remote and runner_admin in any combination; ""
+// otherwise -- so a row cannot build a condition the server would refuse as
+// inapplicable (grant conditions C9, C14 as amended 2026-12-22).
 function conditionKindForCaps(names) {
   if (!names || names.length === 0) return "";
-  if (names.every((n) => n === "forward_local" || n === "forward_remote")) return "ports";
   if (names.length === 1 && names[0] === "exec_run") return "actions";
-  if (names.length === 1 && names[0] === "runner_admin") return "hosts";
+  if (names.every((n) => n === "forward_local" || n === "forward_remote" || n === "runner_admin")) return "to";
   return "";
 }
 
+// TO_CONDITION_TITLE says what a host and port condition bounds, for the
+// title of every control that edits one.
+const TO_CONDITION_TITLE = "この絞り込みが使える接続先の host と port。forward_local は runner が接続する先、forward_remote は runner が待ち受けるアドレス (指定なしは 127.0.0.1)、runner_admin は dial record に書ける接続先。"
+  + "host は 名前、.ドメイン (その下すべて)、IP アドレス、CIDR (10.0.0.0/24 など)、* (どの host も)。名前は解決しないので、名前の条件は IP に、IP の条件は名前に一致しない。port は P、P-Q、* (どの port も)";
+
 // conditionInputHint is the typed condition field's placeholder and title for
-// a kind that is typed (ports, hosts); null for one that is not.
+// a kind that is typed (to, on the old page's one field; the new page uses
+// item chips); null for one that is not.
 function conditionInputHint(kind) {
-  // The field holds the port list only; conditionFromPorts adds "ports:".
-  if (kind === "ports") {
-    return { placeholder: "8000-8100,22", title: "この絞り込みの forward が使える port (forward_local は接続先、forward_remote は待受)。空 = 条件なし" };
-  }
-  // hosts: on the old page's one field (the new page uses name chips).
-  if (kind === "hosts") {
+  // The field holds the items only; conditionFromField adds "to:".
+  if (kind === "to") {
     return {
-      placeholder: ".runners.example.com,vm1.example.com+ports:8540-8541",
-      title: "この絞り込みの runner_admin が dial record に書ける接続先: 名前、.ドメイン (その下すべて)、IP アドレス、CIDR (10.0.0.0/24 など)、カンマ区切り。名前の条件は IP に、IP の条件は名前に一致しない。+ports: は任意",
+      placeholder: "db.internal:5432,*:8000-8100,[::1]:22",
+      title: TO_CONDITION_TITLE + "。HOST:PORT をカンマ区切り (':' を含むアドレスは [ ] で囲む)。空 = 条件なし",
     };
   }
   return null;
 }
 
-// conditionForOverride is the condition ("ports:…" / "actions:…") a task's
+// conditionForOverride is the condition ("to:…" / "actions:…") a task's
 // grantConditionSpecs hold for the override whose capability list is exactly
 // capsLabel, "" when it has none.
 function conditionForOverride(capsLabel, specs) {

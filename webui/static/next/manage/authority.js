@@ -17,7 +17,7 @@ import { isKey } from "../kit/keys.js";
 import { Button } from "../kit/button.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { useStore } from "../kernel/use_store.js";
-import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, hostsConditionModel, conditionFromHosts, hostNameToAdd, portsConditionModel, conditionFromPorts } from "../kernel/classic.js";
+import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, toConditionModel, conditionFromTo, toItemsToAdd } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
@@ -158,49 +158,46 @@ export function ActionCondition({ cond, onChange }) {
   </div>`;
 }
 
-// PortsCondition: a forward override's ports: condition, as a port list; the
-// kind word is added when sent.
-export function PortsCondition({ cond, onChange }) {
-  const hint = conditionInputHint("ports");
-  return html`<label class="manage-inline-field">条件: 使える port(任意)
-    <input type="text" value=${portsConditionModel(cond)} placeholder=${hint.placeholder} title=${hint.title}
-      onInput=${(e) => onChange(conditionFromPorts(e.currentTarget.value))} /></label>`;
-}
-
-// HostsCondition: a runner_admin override's hosts: condition, as name chips
-// and a port field. No names = no condition.
-export function HostsCondition({ cond, onChange }) {
-  const m = hostsConditionModel(cond);
-  const [draft, setDraft] = useState("");
+// ToCondition: a forward or runner_admin override's host and port condition,
+// as HOST:PORT item chips and a host field and a port field that add items.
+// No items = no condition.
+export function ToCondition({ cond, onChange }) {
+  const m = toConditionModel(cond);
+  const [host, setHost] = useState("");
+  const [ports, setPorts] = useState("");
+  const adding = toItemsToAdd(host, ports).filter((it) => !m.items.includes(it));
   const add = () => {
-    const name = hostNameToAdd(draft);
-    if (!name || m.names.includes(name)) return;
-    onChange(conditionFromHosts([...m.names, name], m.ports));
-    setDraft("");
+    if (!adding.length) return;
+    onChange(conditionFromTo([...m.items, ...adding]));
+    setHost("");
+    setPorts("");
   };
+  const hint = conditionInputHint("to");
+  const onKey = (e) => { if (isKey(e)) { e.preventDefault(); add(); } };
   return html`<div class="manage-checklist">
-    <span class="manage-label">条件: dial record に書ける接続先の名前(任意)</span>
+    <span class="manage-label" title=${hint.title}>条件: 使える接続先の host と port(任意)</span>
+    ${m.other ? html`<p class="manage-note">今の条件: <code>${m.other}</code>(追加すると置き換わる)</p>` : null}
     <div class="manage-row-inline">
-      ${m.names.map((n) => html`<${Button} key=${n} size="sm" title="外す"
-          onClick=${() => onChange(conditionFromHosts(m.names.filter((x) => x !== n), m.ports))}>${n} ✕<//>`)}
+      ${m.items.map((it) => html`<${Button} key=${it} size="sm" title="外す"
+          onClick=${() => onChange(conditionFromTo(m.items.filter((x) => x !== it)))}>${it} ✕<//>`)}
     </div>
     <div class="manage-row-inline">
-      <input type="text" value=${draft} placeholder="vm1.example.com / .runners.example.com / 10.0.0.0/24"
-        title="名前そのもの、.ドメイン(その下の名前すべて)、IP アドレス、または CIDR(10.0.0.0/24 など)。名前は IP に、IP は名前に一致しない"
-        onInput=${(e) => setDraft(e.currentTarget.value)}
-        onKeyDown=${(e) => { if (isKey(e)) { e.preventDefault(); add(); } }} />
-      <${Button} size="sm" disabled=${!hostNameToAdd(draft)} onClick=${add}>＋ 追加<//>
+      <input type="text" value=${host} placeholder="host: db.internal / .example.com / 10.0.0.0/24 / 空 = どの host も"
+        title=${hint.title} aria-label="host"
+        onInput=${(e) => setHost(e.currentTarget.value)} onKeyDown=${onKey} />
+      <input type="text" value=${ports} placeholder="port: 5432 / 8000-8100,22 / 空 = どの port も"
+        title="port、範囲 (P-Q)、カンマ区切り。空 = どの port も" aria-label="port"
+        onInput=${(e) => setPorts(e.currentTarget.value)} onKeyDown=${onKey} />
+      <${Button} size="sm" disabled=${!adding.length} onClick=${add}>＋ 追加<//>
     </div>
-    ${m.names.length ? html`<label class="manage-inline-field">port(任意)
-      <input type="text" value=${m.ports} placeholder="8540-8541" title="空 = どの port も"
-        onInput=${(e) => onChange(conditionFromHosts(m.names, e.currentTarget.value))} /></label>` : null}
   </div>`;
 }
 
 // OverrideRows: --scope-for. Each row is a mask plus a scope; the chips another
 // row holds are disabled (the server refuses an overlap). A condition appears
-// only where one kind applies to every bit of the row (ports for forward
-// bits, actions for exec_run alone), and is dropped when it no longer does.
+// only where one kind applies to every bit of the row (to: for forward bits
+// and runner_admin, actions for exec_run alone), and is dropped when it no
+// longer does.
 export function OverrideRows({ rows, onChange, taskList }) {
   const defs = capDefs();
   const id = useId();
@@ -223,8 +220,7 @@ export function OverrideRows({ rows, onChange, taskList }) {
           ${["subtree", "none", "global"].map((b) => html`<${Radio} key=${b} name=${`${id}-${i}`} value=${b} current=${r.base} onPick=${(v) => setRow(i, { base: v })}>${b}<//>`)}
           <${Check} checked=${r.excludeSelf} onChange=${(on) => setRow(i, { excludeSelf: on })}>自分自身を除く<//>
         </div>
-        ${kind === "ports" ? html`<${PortsCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
-        ${kind === "hosts" ? html`<${HostsCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
+        ${kind === "to" ? html`<${ToCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "actions" ? html`<${ActionCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${r.base === "global" ? null : html`<details class="manage-fold">
           <summary>対象タスクを追加 (${r.ids.length})</summary>

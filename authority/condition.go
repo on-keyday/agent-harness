@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,11 +22,22 @@ import (
 const (
 	MaxGrantConditions  = 8
 	MaxConditionActions = 32
-	MaxConditionSpans   = 8
+	MaxConditionSpans   = 8 // per host_port_set pair
+	MaxConditionPairs   = 8
 )
 
 // PortSpan is one inclusive port range, Lo <= Hi.
 type PortSpan struct{ Lo, Hi uint16 }
+
+// everyPort is the span a pair holds for every port ("*" in the grammar).
+var everyPort = PortSpan{0, 65535}
+
+// HostPorts is one pair of a host_port_set: the ports Host may be used with.
+// Host is a canonical host entry (CanonicalHostEntry) or AnyHost.
+type HostPorts struct {
+	Host  string
+	Spans []PortSpan // sorted and merged; a normalised pair has at least one
+}
 
 // Condition is one override's condition. A *Condition is never mutated after
 // it is built, so overrides copied by value may share one.
@@ -33,11 +45,14 @@ type PortSpan struct{ Lo, Hi uint16 }
 // Kind 0 is a condition whose body is unknown: a marker that arrived without a
 // body, or a stored record whose kind this build does not know. It allows
 // nothing and contains nothing (C7), so it can never read as unconditioned.
+//
+// Kind is action_set, host_port_set or 0. port_range and host_set are wire
+// and stored spellings only: NewCondition builds the host_port_set that admits
+// the same objects (C14's amendment of 2026-12-22).
 type Condition struct {
 	Kind    protocol.ConditionKind
-	Actions [][16]byte // action_set: sorted, unique
-	Spans   []PortSpan // port_range, and host_set's port bound (none = every port): sorted, merged
-	Hosts   []string   // host_set: canonical entries (CanonicalHostEntry), sorted, unique
+	Actions [][16]byte  // action_set: sorted, unique
+	Pairs   []HostPorts // host_port_set: sorted by Host, one pair per host; none admits nothing
 }
 
 // Object is what an object-aware gate asks a condition about.
@@ -45,10 +60,24 @@ type Object struct {
 	Kind   protocol.ConditionKind
 	Action [16]byte
 	Port   uint16
-	Host   string // host_set: a canonical name or address (CanonicalCandidateHost)
+	// Host is a canonical name or address (CanonicalCandidateHost), or "" for
+	// a host text with no canonical form, which only an AnyHost pair admits.
+	Host string
+}
+
+// HostPortObject is the object a host_port_set is asked about for the host
+// text and port a forward or a dial candidate names.
+func HostPortObject(host string, port uint16) Object {
+	canon, err := CanonicalCandidateHost(host)
+	if err != nil {
+		canon = ""
+	}
+	return Object{Kind: protocol.ConditionKind_HostPortSet, Host: canon, Port: port}
 }
 
 // ApplicableBits is the mask a condition kind may be attached to (C9, C14).
+// port_range and host_set keep the bits they had: a body in one of those
+// spellings, from a client built before host_port_set, is held to its old rule.
 func ApplicableBits(k protocol.ConditionKind) protocol.Capability {
 	switch k {
 	case protocol.ConditionKind_ActionSet:
@@ -57,63 +86,115 @@ func ApplicableBits(k protocol.ConditionKind) protocol.Capability {
 		return protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote
 	case protocol.ConditionKind_HostSet:
 		return protocol.Capability_RunnerAdmin
+	case protocol.ConditionKind_HostPortSet:
+		return protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote | protocol.Capability_RunnerAdmin
 	}
 	return protocol.Capability_None
 }
 
-// NewCondition normalises a condition: actions sorted and deduplicated, spans
-// sorted and merged, so Contains is exact and two equal conditions have one
-// form. It refuses what Validate refuses for a condition on its own.
+// NewCondition normalises an action_set, or a condition in one of the two
+// spellings host_port_set replaced: port_range becomes the pair (AnyHost,
+// spans), and host_set one pair per entry carrying its spans (every port when
+// it has none). The result admits exactly what the old kind admitted; its Kind
+// is host_port_set. A host_port_set itself is built by NewHostPortCondition.
 func NewCondition(kind protocol.ConditionKind, actions [][16]byte, spans []PortSpan, hosts []string) (*Condition, error) {
-	c := &Condition{Kind: kind}
 	if kind != protocol.ConditionKind_HostSet && len(hosts) != 0 {
 		return nil, fmt.Errorf("a %s condition carries host names", kind)
 	}
-	switch kind {
-	case protocol.ConditionKind_ActionSet:
+	if kind == protocol.ConditionKind_ActionSet {
 		if len(spans) != 0 {
 			return nil, fmt.Errorf("an action_set condition carries port spans")
 		}
-		c.Actions = normalizeActions(actions)
-	case protocol.ConditionKind_HostSet:
-		if len(actions) != 0 {
-			return nil, fmt.Errorf("a host_set condition carries action ids")
+		c := &Condition{Kind: kind, Actions: normalizeActions(actions)}
+		if err := c.check(); err != nil {
+			return nil, err
 		}
-		// No entries admits nothing, as port_range with no spans does:
-		// Intersect makes one of disjoint sets, and it must survive the wire
-		// and the WAL as that. A writer's empty list is refused by the
-		// grammar (cli/verb), not here.
-		for _, h := range hosts {
-			e, err := CanonicalHostEntry(h)
-			if err != nil {
-				return nil, err
-			}
-			c.Hosts = append(c.Hosts, e)
-		}
-		c.Hosts = normalizeHosts(c.Hosts)
-		for _, s := range spans {
-			if s.Lo > s.Hi {
-				return nil, fmt.Errorf("port span %d-%d: low end above high end", s.Lo, s.Hi)
-			}
-		}
-		c.Spans = mergeSpans(spans)
-	case protocol.ConditionKind_PortRange:
-		if len(actions) != 0 {
-			return nil, fmt.Errorf("a port_range condition carries action ids")
-		}
-		for _, s := range spans {
-			if s.Lo > s.Hi {
-				return nil, fmt.Errorf("port span %d-%d: low end above high end", s.Lo, s.Hi)
-			}
-		}
-		c.Spans = mergeSpans(spans)
-	default:
+		return c, nil
+	}
+	if kind != protocol.ConditionKind_PortRange && kind != protocol.ConditionKind_HostSet {
 		return nil, fmt.Errorf("unknown condition kind %d", kind)
 	}
+	if len(actions) != 0 {
+		return nil, fmt.Errorf("a %s condition carries action ids", kind)
+	}
+	for _, s := range spans {
+		if s.Lo > s.Hi {
+			return nil, fmt.Errorf("port span %d-%d: low end above high end", s.Lo, s.Hi)
+		}
+	}
+	merged := mergeSpans(spans)
+	if len(merged) > MaxConditionSpans {
+		return nil, fmt.Errorf("%s names %d port spans; at most %d", kind, len(merged), MaxConditionSpans)
+	}
+	c := &Condition{Kind: protocol.ConditionKind_HostPortSet}
+	if kind == protocol.ConditionKind_PortRange {
+		// No spans admits nothing, as no pairs does.
+		if len(merged) > 0 {
+			c.Pairs = []HostPorts{{Host: AnyHost, Spans: merged}}
+		}
+		return c, nil
+	}
+	var entries []string
+	for _, h := range hosts {
+		e, err := CanonicalHostEntry(h)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	entries = normalizeHosts(entries)
+	if len(entries) > MaxConditionHosts {
+		return nil, fmt.Errorf("host_set names %d hosts; at most %d", len(entries), MaxConditionHosts)
+	}
+	if len(merged) == 0 {
+		merged = []PortSpan{everyPort} // host_set: no spans = every port
+	}
+	for _, e := range entries {
+		c.Pairs = append(c.Pairs, HostPorts{Host: e, Spans: append([]PortSpan(nil), merged...)})
+	}
+	return c, nil
+}
+
+// NewHostPortCondition normalises a host_port_set: each host canonical
+// (CanonicalHostPortEntry), the spans of one host merged into one pair, pairs
+// sorted by host. A pair with no spans admits nothing and is dropped; no
+// pairs admits nothing. It refuses a backwards span and a list over its limit.
+func NewHostPortCondition(pairs []HostPorts) (*Condition, error) {
+	canon := make([]HostPorts, 0, len(pairs))
+	for _, p := range pairs {
+		h, err := CanonicalHostPortEntry(p.Host)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range p.Spans {
+			if s.Lo > s.Hi {
+				return nil, fmt.Errorf("port span %d-%d: low end above high end", s.Lo, s.Hi)
+			}
+		}
+		canon = append(canon, HostPorts{Host: h, Spans: p.Spans})
+	}
+	c := &Condition{Kind: protocol.ConditionKind_HostPortSet, Pairs: normalizePairs(canon)}
 	if err := c.check(); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// normalizePairs merges the spans of equal hosts into one pair each, drops a
+// pair left with no span, and sorts by host.
+func normalizePairs(in []HostPorts) []HostPorts {
+	byHost := map[string][]PortSpan{}
+	for _, p := range in {
+		byHost[p.Host] = append(byHost[p.Host], p.Spans...)
+	}
+	var out []HostPorts
+	for h, s := range byHost {
+		if m := mergeSpans(s); len(m) > 0 {
+			out = append(out, HostPorts{Host: h, Spans: m})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
+	return out
 }
 
 // check is the per-condition half of Validate: a known kind and the limits.
@@ -126,21 +207,22 @@ func (c *Condition) check() error {
 		if len(c.Actions) > MaxConditionActions {
 			return fmt.Errorf("action_set names %d actions; at most %d", len(c.Actions), MaxConditionActions)
 		}
-	case protocol.ConditionKind_PortRange:
-		if len(c.Spans) > MaxConditionSpans {
-			return fmt.Errorf("port_range names %d spans; at most %d", len(c.Spans), MaxConditionSpans)
+	case protocol.ConditionKind_HostPortSet:
+		if len(c.Pairs) > MaxConditionPairs {
+			return fmt.Errorf("host_port_set names %d hosts; at most %d", len(c.Pairs), MaxConditionPairs)
 		}
-		for _, s := range c.Spans {
-			if s.Lo > s.Hi {
-				return fmt.Errorf("port span %d-%d: low end above high end", s.Lo, s.Hi)
+		for _, p := range c.Pairs {
+			if canon, err := CanonicalHostPortEntry(p.Host); err != nil || canon != p.Host {
+				return fmt.Errorf("host_port_set host %q is not in canonical form", p.Host)
 			}
-		}
-	case protocol.ConditionKind_HostSet:
-		if len(c.Hosts) > MaxConditionHosts {
-			return fmt.Errorf("host_set names %d hosts; at most %d", len(c.Hosts), MaxConditionHosts)
-		}
-		if len(c.Spans) > MaxConditionSpans {
-			return fmt.Errorf("host_set names %d port spans; at most %d", len(c.Spans), MaxConditionSpans)
+			if len(p.Spans) > MaxConditionSpans {
+				return fmt.Errorf("host_port_set names %d port spans for %s; at most %d", len(p.Spans), p.Host, MaxConditionSpans)
+			}
+			for _, s := range p.Spans {
+				if s.Lo > s.Hi {
+					return fmt.Errorf("port span %d-%d: low end above high end", s.Lo, s.Hi)
+				}
+			}
 		}
 	default:
 		return fmt.Errorf("unknown condition kind %d", c.Kind)
@@ -200,6 +282,48 @@ func mergeSpans(in []PortSpan) []PortSpan {
 	return out
 }
 
+// spansHold reports whether one of spans holds port.
+func spansHold(spans []PortSpan, port uint16) bool {
+	for _, s := range spans {
+		if s.Lo <= port && port <= s.Hi {
+			return true
+		}
+	}
+	return false
+}
+
+// spansInside reports whether every span of d lies inside one span of c. c is
+// merged, so a span is inside c only if it is inside one of its spans.
+func spansInside(c, d []PortSpan) bool {
+	for _, x := range d {
+		in := false
+		for _, s := range c {
+			if s.Lo <= x.Lo && x.Hi <= s.Hi {
+				in = true
+				break
+			}
+		}
+		if !in {
+			return false
+		}
+	}
+	return true
+}
+
+// spansOverlap is the ports both lists hold, merged.
+func spansOverlap(c, d []PortSpan) []PortSpan {
+	var out []PortSpan
+	for _, x := range c {
+		for _, y := range d {
+			lo, hi := max(x.Lo, y.Lo), min(x.Hi, y.Hi)
+			if lo <= hi {
+				out = append(out, PortSpan{lo, hi})
+			}
+		}
+	}
+	return mergeSpans(out)
+}
+
 // Allows reports whether the condition admits o. A nil condition is
 // unconditioned and admits everything; kind 0 admits nothing.
 func (c *Condition) Allows(o Object) bool {
@@ -216,18 +340,9 @@ func (c *Condition) Allows(o Object) bool {
 				return true
 			}
 		}
-	case protocol.ConditionKind_PortRange:
-		for _, s := range c.Spans {
-			if s.Lo <= o.Port && o.Port <= s.Hi {
-				return true
-			}
-		}
-	case protocol.ConditionKind_HostSet:
-		if !spansAllow(c.Spans, o.Port) {
-			return false
-		}
-		for _, e := range c.Hosts {
-			if hostEntryAdmits(e, o.Host) {
+	case protocol.ConditionKind_HostPortSet:
+		for _, p := range c.Pairs {
+			if hostEntryAdmits(p.Host, o.Host) && spansHold(p.Spans, o.Port) {
 				return true
 			}
 		}
@@ -238,6 +353,12 @@ func (c *Condition) Allows(o Object) bool {
 // Contains reports whether every object d admits, c admits too. nil (no
 // condition) contains everything and is contained only by nil; kind 0
 // contains nothing and is contained only by nil.
+//
+// For a host_port_set a pair of d is contained when its spans lie inside the
+// merged spans of the pairs of c whose host contains its host. Two hosts
+// either nest or share nothing, so this is exact except where several address
+// ranges of c together cover a wider range of d that none of them contains:
+// that is answered false, which refuses a grant and never widens one.
 func (c *Condition) Contains(d *Condition) bool {
 	if c == nil {
 		return true
@@ -253,35 +374,15 @@ func (c *Condition) Contains(d *Condition) bool {
 			}
 		}
 		return true
-	case protocol.ConditionKind_PortRange:
-		// c's spans are merged, so a span of d is inside c only if it is
-		// inside one span of c.
-		for _, x := range d.Spans {
-			in := false
-			for _, s := range c.Spans {
-				if s.Lo <= x.Lo && x.Hi <= s.Hi {
-					in = true
-					break
+	case protocol.ConditionKind_HostPortSet:
+		for _, x := range d.Pairs {
+			var cover []PortSpan
+			for _, e := range c.Pairs {
+				if hostEntryContains(e.Host, x.Host) {
+					cover = append(cover, e.Spans...)
 				}
 			}
-			if !in {
-				return false
-			}
-		}
-		return true
-	case protocol.ConditionKind_HostSet:
-		if !spansContain(c.Spans, d.Spans) {
-			return false
-		}
-		for _, x := range d.Hosts {
-			in := false
-			for _, e := range c.Hosts {
-				if hostEntryContains(e, x) {
-					in = true
-					break
-				}
-			}
-			if !in {
+			if !spansInside(mergeSpans(cover), x.Spans) {
 				return false
 			}
 		}
@@ -311,53 +412,25 @@ func (c *Condition) Intersect(d *Condition) *Condition {
 				out.Actions = append(out.Actions, a)
 			}
 		}
-	case protocol.ConditionKind_PortRange:
-		for _, x := range c.Spans {
-			for _, y := range d.Spans {
-				lo, hi := max(x.Lo, y.Lo), min(x.Hi, y.Hi)
-				if lo <= hi {
-					out.Spans = append(out.Spans, PortSpan{lo, hi})
+	case protocol.ConditionKind_HostPortSet:
+		// Two hosts nest or share nothing: a pair of each side meets in the
+		// narrower host, on the ports both hold.
+		var meet []HostPorts
+		for _, x := range c.Pairs {
+			for _, y := range d.Pairs {
+				var host string
+				switch {
+				case hostEntryContains(y.Host, x.Host):
+					host = x.Host
+				case hostEntryContains(x.Host, y.Host):
+					host = y.Host
+				default:
+					continue
 				}
+				meet = append(meet, HostPorts{Host: host, Spans: spansOverlap(x.Spans, y.Spans)})
 			}
 		}
-		out.Spans = mergeSpans(out.Spans)
-	case protocol.ConditionKind_HostSet:
-		// Each side's entries the other contains admit exactly the names both
-		// admit. Ports: no spans on one side takes the other's; spans on both
-		// sides that do not overlap admit no port, which an empty host list
-		// expresses (empty spans would read as every port).
-		keep := func(from, other *Condition) {
-			for _, e := range from.Hosts {
-				for _, f := range other.Hosts {
-					if hostEntryContains(f, e) {
-						out.Hosts = append(out.Hosts, e)
-						break
-					}
-				}
-			}
-		}
-		keep(c, d)
-		keep(d, c)
-		out.Hosts = normalizeHosts(out.Hosts)
-		switch {
-		case len(c.Spans) == 0:
-			out.Spans = append([]PortSpan(nil), d.Spans...)
-		case len(d.Spans) == 0:
-			out.Spans = append([]PortSpan(nil), c.Spans...)
-		default:
-			for _, x := range c.Spans {
-				for _, y := range d.Spans {
-					lo, hi := max(x.Lo, y.Lo), min(x.Hi, y.Hi)
-					if lo <= hi {
-						out.Spans = append(out.Spans, PortSpan{lo, hi})
-					}
-				}
-			}
-			out.Spans = mergeSpans(out.Spans)
-			if len(out.Spans) == 0 {
-				out.Hosts = nil
-			}
-		}
+		out.Pairs = normalizePairs(meet)
 	}
 	return out
 }
@@ -367,15 +440,16 @@ func (c *Condition) Clone() *Condition {
 	if c == nil {
 		return nil
 	}
-	return &Condition{
-		Kind:    c.Kind,
-		Actions: append([][16]byte(nil), c.Actions...),
-		Spans:   append([]PortSpan(nil), c.Spans...),
-		Hosts:   append([]string(nil), c.Hosts...),
+	out := &Condition{Kind: c.Kind, Actions: append([][16]byte(nil), c.Actions...)}
+	for _, p := range c.Pairs {
+		out.Pairs = append(out.Pairs, HostPorts{Host: p.Host, Spans: append([]PortSpan(nil), p.Spans...)})
 	}
+	return out
 }
 
-// Equal reports whether the two admit the same objects (both normalised).
+// Equal reports whether the two are the same normalised condition. Two
+// host_port_sets that admit the same objects through different pairs (a pair
+// another pair already covers) are not equal.
 func (c *Condition) Equal(d *Condition) bool { return c.key() == d.key() }
 
 // key is a canonical string for grouping and comparing; "" for nil.
@@ -388,18 +462,73 @@ func (c *Condition) key() string {
 	for _, a := range c.Actions {
 		b.WriteString(":" + hex.EncodeToString(a[:]))
 	}
-	for _, s := range c.Spans {
-		fmt.Fprintf(&b, ":%d-%d", s.Lo, s.Hi)
-	}
-	for _, h := range c.Hosts {
-		b.WriteString(":" + h)
+	for _, p := range c.Pairs {
+		b.WriteString(";" + p.Host)
+		for _, s := range p.Spans {
+			fmt.Fprintf(&b, ":%d-%d", s.Lo, s.Hi)
+		}
 	}
 	return b.String()
 }
 
-// Label renders the condition for display: "actions:<hex>,…",
-// "ports:8000-8100,9000", or "(condition unknown)" for kind 0.
+// Label renders the condition for display, in a spelling --grant-condition
+// reads back: "actions:<hex>,…"; for a host_port_set the shortest of
+// "ports:8000-8100,9000" (every host), "hosts:a,.b[+ports:…]" (no AnyHost pair
+// and the same ports for every host) and Spec's "to:…"; "(condition unknown)"
+// for kind 0. The two short forms hold no character a shell acts on; "to:"
+// can hold '*' and '[' ']', which an unquoted shell word globs.
 func (c *Condition) Label() string {
+	if c == nil {
+		return ""
+	}
+	if c.Kind == protocol.ConditionKind_HostPortSet {
+		if short, ok := c.shorthand(); ok {
+			return short
+		}
+	}
+	return c.Spec()
+}
+
+// shorthand is the ports: or hosts: spelling of a host_port_set that has one.
+func (c *Condition) shorthand() (string, bool) {
+	if len(c.Pairs) == 0 {
+		return "", false
+	}
+	spans := c.Pairs[0].Spans
+	every := len(spans) == 1 && spans[0] == everyPort
+	for _, s := range spans {
+		// Port 0 is written only as part of "*", which the short forms lack.
+		if s.Lo == 0 && !every {
+			return "", false
+		}
+	}
+	if len(c.Pairs) == 1 && c.Pairs[0].Host == AnyHost {
+		if every {
+			return "", false
+		}
+		return "ports:" + spansText(spans), true
+	}
+	hosts := make([]string, 0, len(c.Pairs))
+	for _, p := range c.Pairs {
+		if p.Host == AnyHost || !slices.Equal(p.Spans, spans) {
+			return "", false
+		}
+		hosts = append(hosts, p.Host)
+	}
+	out := "hosts:" + strings.Join(hosts, ",")
+	if !every {
+		// '+', not ';': the label is pasted back into shells, where an
+		// unquoted ';' would end the command and grant every port.
+		out += "+ports:" + spansText(spans)
+	}
+	return out, true
+}
+
+// Spec renders the condition in its one full spelling, which forms load:
+// for a host_port_set "to:HOST:SPAN,…", one item per host and span, an
+// address or range holding ':' in brackets, every port as "*". Other kinds as
+// Label.
+func (c *Condition) Spec() string {
 	if c == nil {
 		return ""
 	}
@@ -410,28 +539,37 @@ func (c *Condition) Label() string {
 			parts = append(parts, hex.EncodeToString(a[:]))
 		}
 		return "actions:" + strings.Join(parts, ",")
-	case protocol.ConditionKind_PortRange:
-		return "ports:" + spansText(c.Spans)
-	case protocol.ConditionKind_HostSet:
-		out := "hosts:" + strings.Join(c.Hosts, ",")
-		if len(c.Spans) > 0 {
-			// '+', not ';': the label is pasted back into shells, where an
-			// unquoted ';' would end the command and grant every port.
-			out += "+ports:" + spansText(c.Spans)
+	case protocol.ConditionKind_HostPortSet:
+		var items []string
+		for _, p := range c.Pairs {
+			host := p.Host
+			if strings.Contains(host, ":") {
+				host = "[" + host + "]"
+			}
+			for _, s := range p.Spans {
+				items = append(items, host+":"+spanText(s))
+			}
 		}
-		return out
+		return "to:" + strings.Join(items, ",")
 	}
 	return "(condition unknown)"
+}
+
+// spanText is one span as the grammar writes it: P, P-Q, or "*" for every port.
+func spanText(s PortSpan) string {
+	switch {
+	case s == everyPort:
+		return "*"
+	case s.Lo == s.Hi:
+		return strconv.Itoa(int(s.Lo))
+	}
+	return fmt.Sprintf("%d-%d", s.Lo, s.Hi)
 }
 
 func spansText(spans []PortSpan) string {
 	parts := make([]string, 0, len(spans))
 	for _, s := range spans {
-		if s.Lo == s.Hi {
-			parts = append(parts, strconv.Itoa(int(s.Lo)))
-		} else {
-			parts = append(parts, fmt.Sprintf("%d-%d", s.Lo, s.Hi))
-		}
+		parts = append(parts, spanText(s))
 	}
 	return strings.Join(parts, ",")
 }
@@ -601,30 +739,46 @@ func ConditionsFromWire(body protocol.GrantConditions, s *Scope) error {
 }
 
 // ConditionFromWire normalises one body and checks that its kind applies to
-// every bit of its mask (C9).
+// every bit of its mask (C9). A port_range or host_set body is read as the
+// host_port_set admitting the same objects, under the bits its own kind
+// applies to.
 func ConditionFromWire(w protocol.GrantCondition) (*Condition, error) {
-	var acts [][16]byte
-	var spans []PortSpan
-	if a := w.ActionSet(); a != nil {
-		for _, id := range a.Actions {
-			acts = append(acts, id.Id)
+	var c *Condition
+	var err error
+	if h := w.HostPortSet(); h != nil {
+		pairs := make([]HostPorts, 0, len(h.Pairs))
+		for _, p := range h.Pairs {
+			hp := HostPorts{Host: string(p.Host.Bytes)}
+			for _, sp := range p.Spans {
+				hp.Spans = append(hp.Spans, PortSpan{sp.Lo, sp.Hi})
+			}
+			pairs = append(pairs, hp)
 		}
+		c, err = NewHostPortCondition(pairs)
+	} else {
+		var acts [][16]byte
+		var spans []PortSpan
+		var hosts []string
+		if a := w.ActionSet(); a != nil {
+			for _, id := range a.Actions {
+				acts = append(acts, id.Id)
+			}
+		}
+		if p := w.PortRange(); p != nil {
+			for _, sp := range p.Spans {
+				spans = append(spans, PortSpan{sp.Lo, sp.Hi})
+			}
+		}
+		if h := w.HostSet(); h != nil {
+			for _, e := range h.Entries {
+				hosts = append(hosts, string(e.Bytes))
+			}
+			for _, sp := range h.Spans {
+				spans = append(spans, PortSpan{sp.Lo, sp.Hi})
+			}
+		}
+		c, err = NewCondition(w.Kind, acts, spans, hosts)
 	}
-	if p := w.PortRange(); p != nil {
-		for _, sp := range p.Spans {
-			spans = append(spans, PortSpan{sp.Lo, sp.Hi})
-		}
-	}
-	var hosts []string
-	if h := w.HostSet(); h != nil {
-		for _, e := range h.Entries {
-			hosts = append(hosts, string(e.Bytes))
-		}
-		for _, sp := range h.Spans {
-			spans = append(spans, PortSpan{sp.Lo, sp.Hi})
-		}
-	}
-	c, err := NewCondition(w.Kind, acts, spans, hosts)
 	if err != nil {
 		return nil, fmt.Errorf("grant condition on %s: %w", CapsLabel(w.Caps), err)
 	}
@@ -661,27 +815,19 @@ func (c *Condition) ToWire(caps protocol.Capability) protocol.GrantCondition {
 		}
 		a.SetActions(ids)
 		w.SetActionSet(a)
-	case protocol.ConditionKind_PortRange:
-		var p protocol.PortRangeCondition
-		spans := make([]protocol.PortSpan, 0, len(c.Spans))
-		for _, s := range c.Spans {
-			spans = append(spans, protocol.PortSpan{Lo: s.Lo, Hi: s.Hi})
+	case protocol.ConditionKind_HostPortSet:
+		var h protocol.HostPortSetCondition
+		pairs := make([]protocol.HostPorts, len(c.Pairs))
+		for i, p := range c.Pairs {
+			pairs[i].Host.SetBytes([]byte(p.Host))
+			spans := make([]protocol.PortSpan, 0, len(p.Spans))
+			for _, s := range p.Spans {
+				spans = append(spans, protocol.PortSpan{Lo: s.Lo, Hi: s.Hi})
+			}
+			pairs[i].SetSpans(spans)
 		}
-		p.SetSpans(spans)
-		w.SetPortRange(p)
-	case protocol.ConditionKind_HostSet:
-		var h protocol.HostSetCondition
-		entries := make([]protocol.HostEntry, len(c.Hosts))
-		for i, e := range c.Hosts {
-			entries[i].SetBytes([]byte(e))
-		}
-		h.SetEntries(entries)
-		spans := make([]protocol.PortSpan, 0, len(c.Spans))
-		for _, s := range c.Spans {
-			spans = append(spans, protocol.PortSpan{Lo: s.Lo, Hi: s.Hi})
-		}
-		h.SetSpans(spans)
-		w.SetHostSet(h)
+		h.SetPairs(pairs)
+		w.SetHostPortSet(h)
 	}
 	return w
 }
