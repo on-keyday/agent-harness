@@ -100,8 +100,11 @@ func startProxy(t *testing.T, cfg config) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ln.Close() })
-	go serve(ln, cfg)
+	done := make(chan struct{})
+	go func() { defer close(done); serve(ln, cfg) }()
+	// serve logs once more when its listener closes: wait for that, or it reads
+	// logOut while an earlier captureLog's cleanup puts it back.
+	t.Cleanup(func() { ln.Close(); <-done })
 	return ln.Addr().String()
 }
 
