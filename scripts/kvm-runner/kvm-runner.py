@@ -391,10 +391,12 @@ def _pub_of(args) -> Path:
 
 
 def ship_cmd(args) -> str:
-    """The command whose files --on ships: `runner update` provisions first, so
-    it ships what provision does."""
+    """The command whose files --on ships. `runner update` provisions, and for a
+    slot with a sandbox-* profile also sends the sandbox kit again, so it ships
+    what `sandbox` does (a superset of provision's). Which agents the slot runs
+    is known only in the guest (refresh_launch_in_guest), after shipping."""
     if args.cmd == "runner" and getattr(args, "rcmd", "") == "update":
-        return "provision"
+        return "sandbox"
     return args.cmd
 
 
@@ -733,13 +735,22 @@ def _sync(args, label: str, dest: str, files: list[tuple[Path, str]]) -> None:
         print(f"{label}: skipped (all {len(files)} file(s) are already in {dest})")
 
 
+def sandbox_kit(files: list[tuple[Path, str]]) -> list[tuple[Path, str]]:
+    """What of ship_files(args, "sandbox") goes to GUEST_KIT: the binaries, the
+    sandbox scripts (the wrappers, and the exec entry the slot's profiles name),
+    and the scripts they read. `sandbox` sends it, and `runner update` sends it
+    again to a slot with a sandbox-* profile, so the kit is never older than the
+    launch that names it."""
+    return [(p, rel) for p, rel in files
+            if rel.startswith(("bin/", "scripts/sandbox/"))
+            or rel in ("scripts/harness_dirs.sh", "scripts/agent_presets.py", "scripts/binpaths.py")]
+
+
 def cmd_sandbox(args) -> int:
     if domain_state(args.name) != "running":
         die(f"domain {args.name} is not running (try `up`)")
     files = ship_files(args, "sandbox")
-    kit = [(p, rel) for p, rel in files
-           if rel.startswith(("bin/", "scripts/sandbox/"))
-           or rel in ("scripts/harness_dirs.sh", "scripts/agent_presets.py", "scripts/binpaths.py")]
+    kit = sandbox_kit(files)
     agents = [(p, rel.split("/", 1)[1]) for p, rel in files if rel.startswith("agents/")]
     sandbox_precheck(args, [p for p, rel in files if rel.startswith(("bin/", "agents/"))])
 
@@ -1672,7 +1683,7 @@ def agents_record_line(base: str, agents: str) -> str:
 _LAUNCH_SPLIT = "----- kvm-runner: agents -----"
 
 
-def refresh_launch_in_guest(args) -> None:
+def refresh_launch_in_guest(args) -> list[str] | None:
     """Rewrite the slot's launch file with the presets expanded now (what
     `runner update` adds to provision + restart). The agent list is the one
     `runner up` recorded, or, for a slot started before it recorded one, the one
@@ -1684,29 +1695,29 @@ def refresh_launch_in_guest(args) -> None:
     out = r.stdout or ""
     if r.returncode != 0 or _LAUNCH_SPLIT not in out:
         print(f"launch: not read ({(r.stderr or '').strip() or 'no output'}); kept as it is", flush=True)
-        return
+        return None
     launch, _, recorded = out.partition(_LAUNCH_SPLIT)
     if not launch.strip():
         print(f"launch: no {base}.launch (runner up makes it); nothing to refresh", flush=True)
-        return
+        return None
     agents = recorded.strip()
     try:
         names = [n for n in agents.split(",") if n] if agents else launch_agent_names(launch)
     except ValueError as e:
         print(f"launch: {e}; kept as it is", flush=True)
-        return
+        return None
     if not names:
         print("launch: the agent list it was made from is not known (a sandbox-* default and no "
               "record): kept as it is, so the presets are NOT re-expanded; `runner down` then "
               "`runner up --agent ...` records it", flush=True)
-        return
+        return None
     up_args = copy.copy(args)
     up_args.agent = ",".join(names)
     fresh = refreshed_launch(launch, runner_flags(up_args))
     record = agents_record_line(base, up_args.agent) if not agents else ""
     if fresh == launch and not record:
         print(f"launch: already the presets of {up_args.agent}", flush=True)
-        return
+        return names
     guest_sh(args, f"""set -e
 cat > {base}.launch.new <<'LAUNCH'
 {fresh}LAUNCH
@@ -1715,6 +1726,8 @@ mv {base}.launch.new {base}.launch
 {record}""")
     print(f"launch: presets of {up_args.agent} expanded again"
           f"{' (agent list recorded from the launch)' if record else ''}", flush=True)
+    return names
+
 
 
 def runner_restart_script(unit: str) -> str:
@@ -1742,7 +1755,9 @@ def cmd_runner_update(args) -> int:
     rc = cmd_provision(args)
     if rc:
         return rc
-    refresh_launch_in_guest(args)
+    names = refresh_launch_in_guest(args)
+    if names and any(n == "sandbox" or n.startswith("sandbox-") for n in names):
+        _sync(args, "kit", GUEST_KIT, sandbox_kit(ship_files(args, "sandbox")))
     guest_sh(args, runner_restart_script(slot_unit_name(args)))
     return 0
 

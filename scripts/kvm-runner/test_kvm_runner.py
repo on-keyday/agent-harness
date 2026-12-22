@@ -369,9 +369,12 @@ class RunnerUpdateTest(unittest.TestCase):
     # `runner update` = provision, then restart the slot's unit: the one argv a
     # roots file's update entry runs for a guest (runner update, docs/operations.md).
 
-    def test_it_ships_what_provision_ships(self):
+    def test_it_ships_what_sandbox_ships(self):
+        # provision's files and the sandbox kit: update sends the kit again to a
+        # slot with a sandbox-* profile (which only the guest knows), so a launch
+        # naming a new script never points at a kit that lacks it.
         ns = type("A", (), {"cmd": "runner", "rcmd": "update"})()
-        self.assertEqual(kvm.ship_cmd(ns), "provision")
+        self.assertEqual(kvm.ship_cmd(ns), "sandbox")
         self.assertEqual(kvm.ship_cmd(type("A", (), {"cmd": "runner", "rcmd": "up"})()), "runner")
         self.assertEqual(kvm.ship_cmd(type("A", (), {"cmd": "sandbox"})()), "sandbox")
 
@@ -2195,11 +2198,12 @@ class ShippedScriptsTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_the_guest_kit_carries_what_agent_presets_imports(self):
-        src = (HERE / "kvm-runner.py").read_text(encoding="utf-8")
-        start = src.index("def cmd_sandbox(")
-        body = src[start:src.index("\ndef ", start + 1)]
-        self.assertIn('"scripts/agent_presets.py"', body)
-        self.assertIn('"scripts/binpaths.py"', body)
+        files = [(Path("/x") / rel, rel) for rel in kvm.SHIPPED_SCRIPTS] + \
+                [(Path("/x/e"), "scripts/sandbox/exec-in-podman.sh"), (Path("/x/k"), "keys/k")]
+        kit = {rel for _, rel in kvm.sandbox_kit(files)}
+        self.assertTrue({"scripts/agent_presets.py", "scripts/binpaths.py",
+                         "scripts/sandbox/exec-in-podman.sh"} <= kit, kit)
+        self.assertNotIn("keys/k", kit)
 
 
 
@@ -2254,7 +2258,8 @@ class UpdateRefreshesPresetsTest(unittest.TestCase):
 
     def _update(self, launch, record=""):
         scripts = []
-        saved = {n: getattr(kvm, n) for n in ("cmd_provision", "guest_sh")}
+        self.synced = []
+        saved = {n: getattr(kvm, n) for n in ("cmd_provision", "guest_sh", "ship_files", "_sync")}
         self.addCleanup(lambda: [setattr(kvm, n, f) for n, f in saved.items()])
 
         def guest_sh(a, s, **kw):
@@ -2264,6 +2269,12 @@ class UpdateRefreshesPresetsTest(unittest.TestCase):
             return subprocess.CompletedProcess([], 0, stdout="", stderr="")
         kvm.cmd_provision = lambda a: 0
         kvm.guest_sh = guest_sh
+        kvm.ship_files = lambda a, cmd: [(Path("/x/e"), "scripts/sandbox/exec-in-podman.sh")]
+
+        def sync(a, label, dest, files):
+            self.synced.append((label, dest, [rel for _, rel in files]))
+            scripts.append(f"SYNC {label}")
+        kvm._sync = sync
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(kvm.cmd_runner_update(self.A()), 0)
         return scripts, out.getvalue()
@@ -2289,6 +2300,18 @@ class UpdateRefreshesPresetsTest(unittest.TestCase):
         self.assertFalse([s for s in scripts if ".launch.new" in s])
         self.assertIn("NOT re-expanded", out)
         self.assertTrue([s for s in scripts if "systemctl --user restart" in s], "the update still restarts")
+        self.assertEqual(self.synced, [], "an unknown list sends no kit")
+
+    def test_a_sandbox_slot_gets_the_kit_again_before_the_restart(self):
+        # The refreshed launch names exec-in-podman.sh; a kit from an older
+        # `sandbox` run lacks it, and exec failed with "no such file".
+        scripts, _ = self._update(self.old_launch())
+        self.assertEqual(self.synced, [("kit", kvm.GUEST_KIT, ["scripts/sandbox/exec-in-podman.sh"])])
+        self.assertLess(scripts.index("SYNC kit"), next(i for i, s in enumerate(scripts) if "systemctl --user restart" in s))
+
+    def test_a_slot_with_no_sandbox_profile_gets_no_kit(self):
+        self._update(self.old_launch(), record="bash\n")
+        self.assertEqual(self.synced, [])
 
 
 if __name__ == "__main__":
