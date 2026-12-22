@@ -61,6 +61,7 @@ ambiguous and the picker separates them.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import ipaddress
 import json
@@ -1528,6 +1529,69 @@ def launch_text(export: str, base: str, argv: list[str]) -> str:
             "exec " + " ".join(shlex.quote(a) for a in argv) + "\n")
 
 
+def is_preset_flag(flag: str) -> bool:
+    """Whether *flag* is one runner_flags writes from the presets: every one of
+    them is --agent-* or --transcript-helper and takes one value. The launch's
+    other flags (the link, --hostname, --roots-file, --shutdown-file,
+    --agentskills-dir) are none of these."""
+    return flag.startswith("--agent-") or flag == "--transcript-helper"
+
+
+def launch_exec_argv(launch: str) -> tuple[list[str], list[str]]:
+    """(the launch file's lines before its exec line, the exec line's argv)."""
+    lines = launch.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("exec "):
+            return lines[:i], shlex.split(line[len("exec "):])
+    raise ValueError("the launch file has no exec line")
+
+
+def refreshed_launch(launch: str, fresh: list[str]) -> str:
+    """*launch* with the flags the presets made replaced by *fresh* (runner_flags
+    now), at the place the first of them was, and every other line and flag as it
+    was. `runner update` writes this, so a preset change reaches a guest slot the
+    way a host unit's ExecStart re-expanding --agents brings it to a host slot."""
+    head, argv = launch_exec_argv(launch)
+    kept: list[str] = []
+    at = None
+    i = 1
+    while i < len(argv):
+        if is_preset_flag(argv[i]) and i + 1 < len(argv):
+            if at is None:
+                at = len(kept)
+            i += 2
+            continue
+        kept.append(argv[i])
+        i += 1
+    if at is None:
+        at = len(kept)
+    new_argv = [argv[0], *kept[:at], *fresh, *kept[at:]]
+    return "\n".join(head) + "\nexec " + " ".join(shlex.quote(a) for a in new_argv) + "\n"
+
+
+def launch_agent_names(launch: str) -> list[str] | None:
+    """The --agent list a launch file was made from, for a slot started before
+    `runner up` recorded it: the default profile (named after its --agent-bin's
+    basename when that is a preset's name) and then --agent-profiles' names.
+    None when the default is not a preset's name (a sandbox-* default runs its
+    wrapper, whose basename is not the preset's): then only `runner up` knows."""
+    _, argv = launch_exec_argv(launch)
+    flags: dict[str, str] = {}
+    for i in range(1, len(argv) - 1):
+        if argv[i].startswith("--"):
+            flags.setdefault(argv[i], argv[i + 1])
+    default = Path(flags.get("--agent-bin", "")).name
+    if default not in agent_presets.KNOWN_AGENT_PRESETS:
+        return None
+    names = [default]
+    if flags.get("--agent-profiles"):
+        try:
+            names += [p["name"] for p in json.loads(flags["--agent-profiles"])]
+        except (ValueError, KeyError, TypeError):
+            return None
+    return names
+
+
 def foreign_runner_guard(run_dir: str) -> str:
     """Shell that exits 1 when an agent-runner runs in the guest that no slot's
     pid file records: one started some other way (a unit written by hand) would
@@ -1548,7 +1612,7 @@ fi
 
 
 def runner_up_script(base: str, label: str, roots_file: str, roots_text: str, launch: str,
-                     unit: str, unit_text: str, *, rewrite_roots: bool) -> str:
+                     unit: str, unit_text: str, *, rewrite_roots: bool, agents: str = "") -> str:
     """What `runner up` runs in the guest: the roots file, the launch file, the
     unit, and the start. A slot runs under its user unit, never setsid nohup: a
     nohup'd slot lives in the ssh login's scope and does not come back after the
@@ -1570,7 +1634,7 @@ fi
 cat > {base}.launch <<'LAUNCH'
 {launch}LAUNCH
 chmod 700 {base}.launch
-mkdir -p {shlex.quote(str(Path(unit_path).parent))}
+{agents_record_line(base, agents)}mkdir -p {shlex.quote(str(Path(unit_path).parent))}
 cat > {shlex.quote(unit_path)} <<'UNIT'
 {unit_text}UNIT
 systemctl --user daemon-reload
@@ -1596,6 +1660,63 @@ def linger_script(user: str) -> str:
             'fi\n')
 
 
+def agents_record_line(base: str, agents: str) -> str:
+    """Shell that records the --agent list a slot's launch was made from, beside
+    the launch file: `runner update` expands the presets from it again (the
+    roots file's update entry names only the agent whose binary it ships)."""
+    if not agents:
+        return ""
+    return f"printf '%s\\n' {shlex.quote(agents)} > {base}.agents\n"
+
+
+_LAUNCH_SPLIT = "----- kvm-runner: agents -----"
+
+
+def refresh_launch_in_guest(args) -> None:
+    """Rewrite the slot's launch file with the presets expanded now (what
+    `runner update` adds to provision + restart). The agent list is the one
+    `runner up` recorded, or, for a slot started before it recorded one, the one
+    the launch itself was made from (launch_agent_names), which is then recorded.
+    A slot whose list cannot be known keeps its launch, and says so."""
+    base = slot_base(args)
+    r = guest_sh(args, f"cat {base}.launch 2>/dev/null; echo {shlex.quote(_LAUNCH_SPLIT)}; "
+                       f"cat {base}.agents 2>/dev/null || true", capture=True, check=False)
+    out = r.stdout or ""
+    if r.returncode != 0 or _LAUNCH_SPLIT not in out:
+        print(f"launch: not read ({(r.stderr or '').strip() or 'no output'}); kept as it is", flush=True)
+        return
+    launch, _, recorded = out.partition(_LAUNCH_SPLIT)
+    if not launch.strip():
+        print(f"launch: no {base}.launch (runner up makes it); nothing to refresh", flush=True)
+        return
+    agents = recorded.strip()
+    try:
+        names = [n for n in agents.split(",") if n] if agents else launch_agent_names(launch)
+    except ValueError as e:
+        print(f"launch: {e}; kept as it is", flush=True)
+        return
+    if not names:
+        print("launch: the agent list it was made from is not known (a sandbox-* default and no "
+              "record): kept as it is, so the presets are NOT re-expanded; `runner down` then "
+              "`runner up --agent ...` records it", flush=True)
+        return
+    up_args = copy.copy(args)
+    up_args.agent = ",".join(names)
+    fresh = refreshed_launch(launch, runner_flags(up_args))
+    record = agents_record_line(base, up_args.agent) if not agents else ""
+    if fresh == launch and not record:
+        print(f"launch: already the presets of {up_args.agent}", flush=True)
+        return
+    guest_sh(args, f"""set -e
+cat > {base}.launch.new <<'LAUNCH'
+{fresh}LAUNCH
+chmod 700 {base}.launch.new
+mv {base}.launch.new {base}.launch
+{record}""")
+    print(f"launch: presets of {up_args.agent} expanded again"
+          f"{' (agent list recorded from the launch)' if record else ''}", flush=True)
+
+
 def runner_restart_script(unit: str) -> str:
     """What `runner update` runs in the guest after provision: restart the
     slot's unit, so the slot runs the binaries just staged. A slot with no unit
@@ -1612,13 +1733,16 @@ systemctl --user is-active {unit}
 
 
 def cmd_runner_update(args) -> int:
-    """provision, then restart the slot's unit: the one command a roots file's
-    `update` entry runs to update a guest (runner update, docs/operations.md).
+    """provision, expand the presets into the slot's launch file again
+    (refresh_launch_in_guest), then restart the slot's unit: the one command a
+    roots file's `update` entry runs to update a guest (runner update,
+    docs/operations.md).
     The slot's tasks end, as on any runner restart; the server asked for
     --force before sending the update."""
     rc = cmd_provision(args)
     if rc:
         return rc
+    refresh_launch_in_guest(args)
     guest_sh(args, runner_restart_script(slot_unit_name(args)))
     return 0
 
@@ -1932,7 +2056,8 @@ def cmd_runner_up(args) -> int:
     unit = slot_unit_name(args)
     admin_sh(args, linger_script(GUEST_USER), check=False)
     guest_sh(args, runner_up_script(base, label, roots_file, text, launch, unit,
-                                    slot_unit_text(base, label), rewrite_roots=args.rewrite_roots))
+                                    slot_unit_text(base, label), rewrite_roots=args.rewrite_roots,
+                                    agents=",".join(agent_names(args))))
     names = agent_names(args)
     print(f"\nhostname={args.name}, profiles={','.join(names)} (default {names[0]})"
           f"{' (no-worktree)' if args.no_worktree else ''}; reach it with:\n"

@@ -1,5 +1,9 @@
 """Offline checks for kvm-runner.py's domain definitions (no libvirt needed)."""
 import importlib.util
+import io
+import json
+import subprocess
+from contextlib import redirect_stdout
 import sys
 import unittest
 from pathlib import Path
@@ -2196,6 +2200,95 @@ class ShippedScriptsTest(unittest.TestCase):
         body = src[start:src.index("\ndef ", start + 1)]
         self.assertIn('"scripts/agent_presets.py"', body)
         self.assertIn('"scripts/binpaths.py"', body)
+
+
+
+class UpdateRefreshesPresetsTest(unittest.TestCase):
+    """`runner update` expands the presets into the slot's launch file again.
+    It only provisioned and restarted, so the launch kept the expansion of its
+    `runner up`: a slot written before the exec-place change ran its sandbox-* profiles with no
+    isolation declared after the exec-place change, and exec_run ran on the
+    guest's host. The update entry names one agent (--agent bash), so the list
+    comes from what `runner up` recorded, or from the launch itself."""
+
+    class A:
+        agent = "bash"   # what the roots file's update entry names
+        slot = "bash"
+
+    OLD_PROFILES = '[{"name": "sandbox-claude", "bin": "/home/user/harness/scripts/sandbox/claude-in-podman.sh"}, {"name": "sandbox-bash", "bin": "/home/user/harness/scripts/sandbox/bash-in-podman.sh"}]'
+
+    def old_launch(self, default_bin="bash"):
+        argv = [f"{kvm.GUEST_BIN}/agent-runner", "--shutdown-file", "/r/agent-runner-bash.shutdown",
+                "--agent-bin", default_bin, "--agent-interactive-argv", "{args}",
+                "--agent-profiles", self.OLD_PROFILES,
+                "--listen", "ws:0.0.0.0:7541", "--hostname", "guest1", "--roots-file", "/r/roots.json"]
+        return kvm.launch_text("export TERM=xterm-256color\n", "/r/agent-runner-bash", argv)
+
+    def test_the_presets_are_replaced_and_everything_else_is_kept(self):
+        a = self.A()
+        a.agent = "bash,sandbox-claude,sandbox-bash"
+        new = kvm.refreshed_launch(self.old_launch(), kvm.runner_flags(a))
+        head, argv = kvm.launch_exec_argv(new)
+        self.assertIn("export TERM=xterm-256color", head)
+        self.assertEqual(argv.count("--agent-profiles"), 1)
+        flags = dict(zip(argv[1::2], argv[2::2]))
+        profiles = json.loads(flags["--agent-profiles"])
+        self.assertEqual([p["name"] for p in profiles], ["sandbox-claude", "sandbox-bash"])
+        self.assertTrue(all(p["isolated"] is True and p["execEntry"] for p in profiles))
+        for kept in ("--shutdown-file", "--listen", "--hostname", "--roots-file"):
+            self.assertIn(kept, argv)
+        self.assertEqual(argv[0], f"{kvm.GUEST_BIN}/agent-runner")
+        # the presets sit where the old ones were: before the link and the rest
+        self.assertLess(argv.index("--agent-bin"), argv.index("--listen"))
+
+    def test_the_agent_list_is_read_back_from_a_launch_without_a_record(self):
+        self.assertEqual(kvm.launch_agent_names(self.old_launch()), ["bash", "sandbox-claude", "sandbox-bash"])
+        # a sandbox-* default runs its wrapper, whose name is not the preset's
+        self.assertIsNone(kvm.launch_agent_names(self.old_launch("/home/user/harness/scripts/sandbox/claude-in-podman.sh")))
+
+    def test_runner_up_records_the_agent_list(self):
+        script = kvm.runner_up_script("/r/agent-runner-bash", "bash", "/r/roots.json", "{}\n", "#!/bin/bash\n",
+                                      "u.service", "[Unit]\n", rewrite_roots=False, agents="bash,sandbox-bash")
+        self.assertIn("printf '%s\\n' bash,sandbox-bash > /r/agent-runner-bash.agents", script)
+        self.assertLess(script.index(".launch <<'LAUNCH'"), script.index(".agents"))
+
+    def _update(self, launch, record=""):
+        scripts = []
+        saved = {n: getattr(kvm, n) for n in ("cmd_provision", "guest_sh")}
+        self.addCleanup(lambda: [setattr(kvm, n, f) for n, f in saved.items()])
+
+        def guest_sh(a, s, **kw):
+            scripts.append(s)
+            if kw.get("capture"):
+                return subprocess.CompletedProcess([], 0, stdout=f"{launch}{kvm._LAUNCH_SPLIT}\n{record}", stderr="")
+            return subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        kvm.cmd_provision = lambda a: 0
+        kvm.guest_sh = guest_sh
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(kvm.cmd_runner_update(self.A()), 0)
+        return scripts, out.getvalue()
+
+    def test_update_rewrites_the_launch_before_the_restart_and_records_the_list(self):
+        scripts, out = self._update(self.old_launch())
+        writes = [s for s in scripts if ".launch.new" in s]
+        self.assertEqual(len(writes), 1, out)
+        self.assertIn('"isolated": true', writes[0])
+        self.assertIn("> /home/user/.run/agent-runner-bash.agents".replace("/home/user/.run", kvm.GUEST_RUN), writes[0])
+        self.assertLess(scripts.index(writes[0]), next(i for i, s in enumerate(scripts) if "systemctl --user restart" in s))
+
+    def test_update_follows_the_record_over_the_entry(self):
+        scripts, out = self._update(self.old_launch(), record="bash,sandbox-bash\n")
+        write = next(s for s in scripts if ".launch.new" in s)
+        names = [p["name"] for p in json.loads(dict(zip(*[iter(kvm.launch_exec_argv(
+            write.split("<<'LAUNCH'\n", 1)[1].split("LAUNCH\n", 1)[0])[1][1:])]*2))["--agent-profiles"])]
+        self.assertEqual(names, ["sandbox-bash"])
+        self.assertNotIn(".agents", write.split("LAUNCH\n", 1)[1], "a recorded list is not written again")
+
+    def test_an_unknown_list_keeps_the_launch_and_says_so(self):
+        scripts, out = self._update(self.old_launch("/home/user/harness/scripts/sandbox/claude-in-podman.sh"))
+        self.assertFalse([s for s in scripts if ".launch.new" in s])
+        self.assertIn("NOT re-expanded", out)
+        self.assertTrue([s for s in scripts if "systemctl --user restart" in s], "the update still restarts")
 
 
 if __name__ == "__main__":
