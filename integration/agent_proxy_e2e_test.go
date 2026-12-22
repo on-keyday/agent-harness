@@ -86,23 +86,19 @@ func TestAgentProxyE2E(t *testing.T) {
 	})
 	srv.SetBoard(board)
 
-	srvDone := make(chan error, 1)
-	go func() { srvDone <- srv.Run(ctx) }()
+	srvDone := goServer(t, ctx, srv)
 	time.Sleep(300 * time.Millisecond) // bind grace
 
 	// 2. Start the runner in Listen mode.
-	listenDone := make(chan error, 1)
-	go func() {
-		listenDone <- runner.ListenAndServe(ctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey,
-				RunnerID:     runner.NewRunnerID(),
-				AllowedRoots: []string{t.TempDir()},
-				MaxTasks:     1,
-				Hostname:     hostname,
-			},
-			WSListen: runnerListen,
-		})
-	}()
+	listenDone := goListenRunner(t, ctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey,
+			RunnerID:     runner.NewRunnerID(),
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     hostname,
+		},
+		WSListen: runnerListen,
+	})
 	time.Sleep(300 * time.Millisecond) // bind grace
 
 	// 3. Phase A reverse-dial. Server connects to runner; on success the

@@ -39,8 +39,7 @@ func TestClientTrsfStateIsReadableThroughTheServer(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
 	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
@@ -116,8 +115,7 @@ func TestClientTrsfStateOnAnUnknownConnection(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
 	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)

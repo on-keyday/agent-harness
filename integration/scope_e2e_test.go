@@ -37,16 +37,14 @@ func scopeEnv(t *testing.T, addr string) (context.Context, objproto.ConnectionID
 	t.Cleanup(cancel)
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	go func() { _ = s.Run(ctx) }()
+	goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
-	go func() {
-		_ = runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 	return ctx, peerCID, repo
 }

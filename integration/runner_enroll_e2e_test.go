@@ -30,8 +30,7 @@ func startServerWithRunnerKeys(t *testing.T, keys *server.RunnerKeyStore) (objpr
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := server.New(server.Config{Addr: addr, DataDir: t.TempDir(), RunnerKeys: keys})
-	done := make(chan error, 1)
-	go func() { done <- srv.Run(ctx) }()
+	done := goServer(t, ctx, srv)
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -159,7 +158,7 @@ func TestEnrolledRunnerRegistersWithKey(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	go runner.Run(ctx, enrollTestConfig(cid, key, "enrolled")) //nolint:errcheck
+	goRunner(t, ctx, enrollTestConfig(cid, key, "enrolled"))
 	waitForRunnerByHostname(t, srv, "enrolled", 5*time.Second)
 
 	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
@@ -196,7 +195,7 @@ func TestRefusedTakeoverIsNoticedPromptly(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	a := enrollTestConfig(cid, k1, "holder")
-	go runner.Run(ctx, a) //nolint:errcheck
+	goRunner(t, ctx, a)
 	waitForRunnerByHostname(t, srv, "holder", 5*time.Second)
 
 	b := enrollTestConfig(cid, k2, "intruder")

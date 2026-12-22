@@ -102,19 +102,15 @@ func newForwardBenchFixtureOn(b *testing.B, scheme, addr string) *forwardBenchFi
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := server.New(cfg)
-	srvDone := make(chan error, 1)
-	go func() { srvDone <- s.Run(ctx) }()
+	srvDone := goServer(b, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runDone := make(chan error, 1)
-	go func() {
-		runDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runDone := goRunner(b, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "udp-forward-bench")
@@ -315,17 +311,6 @@ func readForwardMTU(b *testing.B, fx *forwardBenchFixture) uint16 {
 	return 0
 }
 
-func freeUDPPortB(b *testing.B) string {
-	b.Helper()
-	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
-	if err != nil {
-		b.Fatalf("freeUDPPort: %v", err)
-	}
-	addr := conn.LocalAddr().String()
-	conn.Close()
-	return addr
-}
-
 // forwardTrafficLine is the row exactly as `forward ls` renders it, so the
 // mtu= the tunnel is actually running at is in the log beside the numbers it
 // explains rather than being inferred from the design doc.
@@ -356,12 +341,7 @@ func BenchmarkUDPForwardSplice(b *testing.B) {
 	sink := newUDPSink(b)
 	defer sink.close()
 
-	probe, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		b.Fatalf("probe listen: %v", err)
-	}
-	localPort := probe.LocalAddr().(*net.UDPAddr).Port
-	probe.Close()
+	localPort := portNum(b, freeUDPPort(b))
 
 	spec, err := cli.ParseForwardSpec("127.0.0.1:" + strconv.Itoa(localPort) +
 		":127.0.0.1:" + strconv.Itoa(sink.port) + "/udp")
@@ -446,12 +426,7 @@ func BenchmarkUDPForwardSpliceSize(b *testing.B) {
 	sink := newUDPSink(b)
 	defer sink.close()
 
-	probe, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		b.Fatalf("probe listen: %v", err)
-	}
-	localPort := probe.LocalAddr().(*net.UDPAddr).Port
-	probe.Close()
+	localPort := portNum(b, freeUDPPort(b))
 
 	spec, err := cli.ParseForwardSpec("127.0.0.1:" + strconv.Itoa(localPort) +
 		":127.0.0.1:" + strconv.Itoa(sink.port) + "/udp")
@@ -507,18 +482,13 @@ func BenchmarkUDPForwardSpliceSize(b *testing.B) {
 // The offered load is held well under the ~500 dg/s the rate ladder shows this
 // path carries losslessly, so what is measured is the MTU and not the queue.
 func BenchmarkUDPForwardMTU(b *testing.B) {
-	fx := newForwardBenchFixtureOn(b, "udp", freeUDPPortB(b))
+	fx := newForwardBenchFixtureOn(b, "udp", freeUDPPort(b))
 	defer fx.stopOnce()
 
 	sink := newUDPSink(b)
 	defer sink.close()
 
-	probe, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		b.Fatalf("probe listen: %v", err)
-	}
-	localPort := probe.LocalAddr().(*net.UDPAddr).Port
-	probe.Close()
+	localPort := portNum(b, freeUDPPort(b))
 
 	spec, err := cli.ParseForwardSpec("127.0.0.1:" + strconv.Itoa(localPort) +
 		":127.0.0.1:" + strconv.Itoa(sink.port) + "/udp")
@@ -663,12 +633,7 @@ func BenchmarkUDPForwardTCPReference(b *testing.B) {
 	}()
 	sinkPort := ln.Addr().(*net.TCPAddr).Port
 
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		b.Fatalf("probe listen: %v", err)
-	}
-	localPort := probe.Addr().(*net.TCPAddr).Port
-	probe.Close()
+	localPort := portNum(b, freePort(b))
 
 	spec, err := cli.ParseForwardSpec("127.0.0.1:" + strconv.Itoa(localPort) +
 		":127.0.0.1:" + strconv.Itoa(sinkPort))

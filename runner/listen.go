@@ -110,6 +110,9 @@ func ListenAndServe(ctx context.Context, cfg ListenConfig) error {
 			// UDP nothing else tells the server, which would otherwise learn
 			// from its inactivity GC a minute later (spec 2026-11-04 §2).
 			slot.drain(listenDrainTimeout)
+			if left := slot.endTasks(TaskEndTimeout); left > 0 {
+				cfg.Logger.Warn("exiting with tasks still ending", "tasks", left, "waited", TaskEndTimeout)
+			}
 			shutdownHTTP()
 			return ctx.Err()
 		case err := <-httpServerDone:
@@ -289,6 +292,17 @@ func (s *serverConnSlot) drain(d time.Duration) {
 	case <-done:
 	case <-time.After(d):
 	}
+}
+
+// endTasks is EndTasks on the current connection's registry.
+func (s *serverConnSlot) endTasks(d time.Duration) (left int) {
+	s.mu.Lock()
+	h := s.h
+	s.mu.Unlock()
+	if h == nil {
+		return 0
+	}
+	return h.session.registry().EndTasks(d)
 }
 
 // handleAgentProxyConn drives the agent-proxy ceremony for an agent-dialed

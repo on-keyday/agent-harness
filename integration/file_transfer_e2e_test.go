@@ -64,19 +64,15 @@ func TestFileTransferE2E(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "long-running")
@@ -251,19 +247,15 @@ func TestFileDirTransferE2E(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "long-running")

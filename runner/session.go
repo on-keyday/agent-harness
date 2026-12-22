@@ -299,10 +299,7 @@ const (
 // it before handing the task to its own goroutine, which defers the result.
 func (s *Session) beginPendingTask(tid protocol.TaskID) (end func()) {
 	taskIDHex := hex.EncodeToString(tid.Id[:])
-	s.mu.Lock()
-	s.initMaps()
-	reg := s.reg
-	s.mu.Unlock()
+	reg := s.registry()
 	reg.beginPending(taskIDHex)
 	return func() { reg.endPending(taskIDHex) }
 }
@@ -553,6 +550,14 @@ func (s *Session) initMaps() {
 	if s.wms == nil {
 		s.wms = make(map[string]*WorktreeManager)
 	}
+}
+
+// registry returns the session's task registry, making one if none was given.
+func (s *Session) registry() *TaskRegistry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.initMaps()
+	return s.reg
 }
 
 // getWorktreeManager returns the cached WorktreeManager for repoPath, creating
@@ -1129,7 +1134,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// held, never close the PTY master, and keep the EOF that drives its
 	// reaper ladder from firing because a server went away.
 	relay := newSessionRelay(stream, s.reg.holdArmed).withLog(log, taskIDHex)
-	entry.relay = relay
+	s.reg.setRelay(entry, relay)
 	defer relay.close()
 
 	// The agent's terminal modes, read off everything it writes from its first

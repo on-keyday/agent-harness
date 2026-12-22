@@ -54,23 +54,19 @@ func TestReverseDialRunnerE2E(t *testing.T) {
 		Addr:    serverAddr,
 		DataDir: t.TempDir(),
 	})
-	srvDone := make(chan error, 1)
-	go func() { srvDone <- s.Run(ctx) }()
+	srvDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond) // bind grace
 
 	// 2. Start the runner in Listen mode.
-	listenDone := make(chan error, 1)
-	go func() {
-		listenDone <- runner.ListenAndServe(ctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey,
-				RunnerID:     runner.NewRunnerID(),
-				AllowedRoots: []string{t.TempDir()},
-				MaxTasks:     1,
-				Hostname:     hostname,
-			},
-			WSListen: runnerListen,
-		})
-	}()
+	listenDone := goListenRunner(t, ctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey,
+			RunnerID:     runner.NewRunnerID(),
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     hostname,
+		},
+		WSListen: runnerListen,
+	})
 	time.Sleep(300 * time.Millisecond) // bind grace
 
 	// 3. Have a cli client ask the server to reverse-dial the runner.

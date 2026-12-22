@@ -501,8 +501,14 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	serverCID := pc.Connection().ConnectionID()
 
 	sender := &peerSender{pc: pc}
+	// Made here, not on first use: the receive loop and the task goroutines
+	// read session.reg without a lock.
+	reg := cfg.Tasks
+	if reg == nil {
+		reg = NewTaskRegistry()
+	}
 	session := &Session{
-		reg:              cfg.Tasks,
+		reg:              reg,
 		processCtx:       cfg.ProcessCtx,
 		Roots:            rootsOf(cfg),
 		rootsState:       cfg.RootsState,
@@ -859,7 +865,15 @@ func OnConnect(runCtx context.Context, h *RunHandle) error {
 	return nil
 }
 
-// Run is the single-shot entry point: sequential Connect → OnConnect. The
+// ErrTasksLeft is Run's error when task goroutines outlived its wait.
+var ErrTasksLeft = errors.New("runner: tasks still running")
+
+// runTaskEndTimeout is Run's EndTasks wait. No supervisor's kill bounds it, as
+// one does TaskEndTimeout, so it only has to end a hang.
+const runTaskEndTimeout = 30 * time.Second
+
+// Run is the single-shot entry point: sequential Connect → OnConnect, then
+// EndTasks, so its tasks have ended once it returns, unless with ErrTasksLeft. The
 // integration suite is what uses it — agent-runner does NOT. Its listen mode
 // calls ListenAndServe and its dial mode hands Connect/OnConnect to
 // cli.PersistLoop, so anything that must happen once per runner process has to
@@ -869,8 +883,12 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	defer h.Close()
-	return OnConnect(ctx, h)
+	err = OnConnect(ctx, h)
+	h.Close()
+	if left := h.session.registry().EndTasks(runTaskEndTimeout); left > 0 {
+		return errors.Join(err, fmt.Errorf("%w: %d after %v", ErrTasksLeft, left, runTaskEndTimeout))
+	}
+	return err
 }
 
 // dispatchRunnerRequest decodes an inbound control payload and dispatches it to
@@ -915,8 +933,14 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 		if oer == nil {
 			return
 		}
+		done, ok := session.registry().startTask()
+		if !ok {
+			log.Warn("open_exec refused: this runner is ending", "task_id", hex.EncodeToString(oer.TaskId.Id[:]))
+			return
+		}
 		endPending := session.beginPendingTask(oer.TaskId)
 		go func() {
+			defer done()
 			defer endPending()
 			session.handleOpenExec(ctx, oer)
 		}()

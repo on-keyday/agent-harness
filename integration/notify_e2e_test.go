@@ -88,8 +88,7 @@ func TestNotifyEgressHookE2E(t *testing.T) {
 		DataDir:    t.TempDir(),
 		NotifyHook: hookCmd(t, hookScript),
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 
 	// Give the server a moment to start listening.
 	time.Sleep(300 * time.Millisecond)
@@ -142,8 +141,7 @@ func TestNotifyLiveReplayE2E(t *testing.T) {
 		DataDir: t.TempDir(),
 		// No NotifyHook — live-only recording.
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 
 	// Give the server a moment to start listening.
 	time.Sleep(300 * time.Millisecond)
@@ -231,8 +229,7 @@ func TestNotifyLongTextE2E(t *testing.T) {
 		DataDir:    t.TempDir(),
 		NotifyHook: hookCmd(t, hookScript),
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
 	watcher, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)

@@ -27,8 +27,7 @@ func startServerWithOperatorPSK(t *testing.T, psk []byte) objproto.ConnectionID 
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir(), OperatorPSK: psk})
-	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	done := goServer(t, ctx, s)
 	t.Cleanup(func() {
 		cancel()
 		select {

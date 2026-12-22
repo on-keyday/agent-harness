@@ -49,8 +49,7 @@ func TestDialRecordReadoptsHeldTaskAcrossDeliberateRestart(t *testing.T) {
 		s := server.New(server.Config{RunnerKeys: testRunnerKeys(), RunnerDials: st,
 			Addr: serverAddr, DataDir: dataDir, HoldWindow: 30 * time.Second})
 		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan error, 1)
-		go func() { done <- s.Run(ctx) }()
+		done := goServer(t, ctx, s)
 		return s, cancel, done
 	}
 	s1, cancel1, done1 := startServer()
@@ -58,15 +57,13 @@ func TestDialRecordReadoptsHeldTaskAcrossDeliberateRestart(t *testing.T) {
 
 	rctx, rcancel := context.WithCancel(context.Background())
 	defer rcancel()
-	go func() {
-		_ = runner.ListenAndServe(rctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey, RunnerID: runner.NewRunnerID(),
-				Tasks: runner.NewTaskRegistry(), ProcessCtx: rctx,
-				AllowedRoots: []string{repo}, MaxTasks: 1, Hostname: "held-listen",
-				Profiles: singleAgentProfile(fakeClaudeSlowPath(t))},
-			WSListen: runnerAddr,
-		})
-	}()
+	goListenRunner(t, rctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey, RunnerID: runner.NewRunnerID(),
+			Tasks: runner.NewTaskRegistry(), ProcessCtx: rctx,
+			AllowedRoots: []string{repo}, MaxTasks: 1, Hostname: "held-listen",
+			Profiles: singleAgentProfile(fakeClaudeSlowPath(t))},
+		WSListen: runnerAddr,
+	})
 	serverCID, err := objproto.ParseConnectionID("ws:"+serverAddr+"-*",
 		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
 	if err != nil {

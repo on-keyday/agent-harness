@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,61 +23,45 @@ import (
 
 // ---- helpers ----------------------------------------------------------------
 
-// freePort asks the OS for an available TCP port on localhost.
-func freePort(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("freePort: %v", err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
-	return addr
-}
-
 // startServerAt starts a server on addr and returns its peer CID and a cancel function.
 func startServerAt(t *testing.T, addr string) (objproto.ConnectionID, context.CancelFunc) {
 	t.Helper()
-	peerCID, err := objproto.ParseConnectionID("ws:"+addr+"-*",
-		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
-	if err != nil {
-		t.Fatalf("parse server cid: %v", err)
-	}
+	peerCID := serverCIDAt(t, "ws", addr)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	s := server.New(server.Config{RunnerKeys: testRunnerKeys(),
+	cancel, err := bringUpServer(t, server.Config{RunnerKeys: testRunnerKeys(),
 		Addr:    addr,
 		DataDir: t.TempDir(),
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
-
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-serverDone:
-		case <-time.After(3 * time.Second):
-			t.Log("server did not exit within 3s of cancel")
-		}
-	})
-
-	// Wait for the server to start listening.
-	time.Sleep(300 * time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return peerCID, cancel
 }
 
 // startServer picks a free port and starts the server.
 func startServer(t *testing.T) objproto.ConnectionID {
 	t.Helper()
-	addr := freePort(t)
-	cid, _ := startServerAt(t, addr)
+	cfg, _ := bringUpServerOnFreePorts(t, func() server.Config {
+		return server.Config{RunnerKeys: testRunnerKeys(), Addr: freePort(t), DataDir: t.TempDir()}
+	})
+	return serverCIDAt(t, "ws", cfg.Addr)
+}
+
+// serverCIDAt is the CID a peer dials to reach the server at addr.
+func serverCIDAt(t *testing.T, transport, addr string) objproto.ConnectionID {
+	t.Helper()
+	cid, err := objproto.ParseConnectionID(transport+":"+addr+"-*",
+		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
+	if err != nil {
+		t.Fatalf("parse %s cid: %v", transport, err)
+	}
 	return cid
 }
 
 // runnerHandle wraps a running runner goroutine so tests can close it.
 type runnerHandle struct {
 	cancel   context.CancelFunc
-	done     chan error
+	done     <-chan error
 	hostname string
 	roots    []string
 }
@@ -124,18 +107,15 @@ func startRunner(t *testing.T, serverCID objproto.ConnectionID, opts runnerOpts)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(serverCID),
-			AllowedRoots:     roots,
-			MaxTasks:         maxTasks,
-			Hostname:         opts.Hostname,
-			Profiles:         singleAgentProfile(agentBin),
-			Logger:           opts.Logger,
-		})
-	}()
+	done := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(serverCID),
+		AllowedRoots:     roots,
+		MaxTasks:         maxTasks,
+		Hostname:         opts.Hostname,
+		Profiles:         singleAgentProfile(agentBin),
+		Logger:           opts.Logger,
+	})
 
 	h := &runnerHandle{
 		cancel:   cancel,

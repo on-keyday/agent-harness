@@ -58,19 +58,15 @@ func TestPortForwardE2E(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "pf-test")
@@ -115,29 +111,14 @@ func TestPortForwardE2E(t *testing.T) {
 	t.Logf("echo server on port %d", echoPort)
 
 	// --- Pick a free local port for the forward ---
-	freeLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("free port listen: %v", err)
-	}
-	freePort := freeLn.Addr().(*net.TCPAddr).Port
-	freeLn.Close()
-	t.Logf("forward local port %d", freePort)
+	forwardPort := portNum(t, freePort(t))
+	t.Logf("forward local port %d", forwardPort)
 
 	// --- Pick another free port that will be closed (for dial-failure test) ---
-	closedLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("closed port listen: %v", err)
-	}
-	closedPort := closedLn.Addr().(*net.TCPAddr).Port
-	closedLn.Close()
+	closedPort := portNum(t, freePort(t))
 
 	// --- Pick a second free local port for the closed-remote forward ---
-	freeLn2, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("free port 2 listen: %v", err)
-	}
-	freePort2 := freeLn2.Addr().(*net.TCPAddr).Port
-	freeLn2.Close()
+	freePort2 := portNum(t, freePort(t))
 
 	// Dial the server as a CLI client.
 	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
@@ -148,7 +129,7 @@ func TestPortForwardE2E(t *testing.T) {
 
 	// Build two forward specs: one to the echo server, one to a closed port.
 	specs := []cli.ForwardSpec{
-		{BindAddr: "127.0.0.1", LocalPort: freePort, RemoteHost: "127.0.0.1", RemotePort: echoPort},
+		{BindAddr: "127.0.0.1", LocalPort: forwardPort, RemoteHost: "127.0.0.1", RemotePort: echoPort},
 		{BindAddr: "127.0.0.1", LocalPort: freePort2, RemoteHost: "127.0.0.1", RemotePort: closedPort},
 	}
 
@@ -159,7 +140,7 @@ func TestPortForwardE2E(t *testing.T) {
 	}()
 
 	// Poll until the forward listener is up (retry-dial).
-	localAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(freePort))
+	localAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(forwardPort))
 	deadline = time.Now().Add(5 * time.Second)
 	var dialOK bool
 	for time.Now().Before(deadline) {
@@ -331,19 +312,15 @@ func TestRemotePortForwardE2E(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "rpf-test")
@@ -384,12 +361,7 @@ func TestRemotePortForwardE2E(t *testing.T) {
 	}()
 
 	// A free port for the runner to listen on.
-	bindLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("bind port listen: %v", err)
-	}
-	runnerPort := bindLn.Addr().(*net.TCPAddr).Port
-	bindLn.Close()
+	runnerPort := portNum(t, freePort(t))
 
 	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
 	if err != nil {
@@ -488,19 +460,9 @@ func TestRemotePortForwardE2E(t *testing.T) {
 	// not hang: connect to forward B (whose client-side target is down) and the
 	// read must return an error well before the deadline.
 	t.Run("dial_failure_closes_promptly", func(t *testing.T) {
-		dl, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		deadPort := dl.Addr().(*net.TCPAddr).Port
-		dl.Close() // nothing listens here now → client dial will be refused
+		deadPort := portNum(t, freePort(t)) // nothing listens here → client dial will be refused
 
-		bl, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		bindPort2 := bl.Addr().(*net.TCPAddr).Port
-		bl.Close()
+		bindPort2 := portNum(t, freePort(t))
 
 		bCtx, bCancel := context.WithCancel(ctx)
 		defer bCancel()
@@ -613,12 +575,7 @@ func TestRemotePortForwardE2E(t *testing.T) {
 	// list call did this, and the runner kept accepting connections for a
 	// task that no longer existed and relaying them to the client's target.
 	t.Run("task_end_stops_forward", func(t *testing.T) {
-		pl, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		port2 := pl.Addr().(*net.TCPAddr).Port
-		pl.Close()
+		port2 := portNum(t, freePort(t))
 		addr2 := net.JoinHostPort("127.0.0.1", strconv.Itoa(port2))
 		done2 := make(chan error, 1)
 		go func() {
@@ -699,19 +656,15 @@ func TestLocalForwardRegisterListKill(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "lfwd-test")
@@ -842,19 +795,15 @@ func TestLocalForwardKillDropsConnection(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "lfwd-drop-test")
@@ -1019,19 +968,15 @@ func TestLocalForwardMultiSpecIndependentKill(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "lfwd-multi-test")
@@ -1073,12 +1018,7 @@ func TestLocalForwardMultiSpecIndependentKill(t *testing.T) {
 	// Two fixed, independently-reserved local ports so list entries can be
 	// matched back to the spec that produced them.
 	reserve := func() int {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("reserve port: %v", err)
-		}
-		p := ln.Addr().(*net.TCPAddr).Port
-		ln.Close()
+		p := portNum(t, freePort(t))
 		return p
 	}
 	portA := reserve()
@@ -1242,19 +1182,15 @@ func TestLocalForwardPartialFailureDeregistersStartedSpecs(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "lfwd-partial-fail-test")
@@ -1274,12 +1210,7 @@ func TestLocalForwardPartialFailureDeregistersStartedSpecs(t *testing.T) {
 		t.Fatalf("worktree did not appear: %v", err)
 	}
 
-	dupLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve dup port: %v", err)
-	}
-	dupPort := dupLn.Addr().(*net.TCPAddr).Port
-	dupLn.Close()
+	dupPort := portNum(t, freePort(t))
 
 	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
 	if err != nil {
@@ -1398,19 +1329,15 @@ func TestRawForwardRoundTripListKill(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(serverCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(serverCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, serverCID, repo, "rawfwd-test")

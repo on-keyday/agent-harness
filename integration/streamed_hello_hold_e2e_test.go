@@ -82,8 +82,7 @@ func TestStreamedHelloReadoptsHeldTasksAcrossDeliberateRestart(t *testing.T) {
 		s := server.New(server.Config{RunnerKeys: testRunnerKeys(),
 			Addr: serverAddr, DataDir: dataDir, HoldWindow: 30 * time.Second})
 		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan error, 1)
-		go func() { done <- s.Run(ctx) }()
+		done := goServer(t, ctx, s)
 		return s, cancel, done
 	}
 	s1, cancel1, done1 := startServer()
@@ -107,14 +106,16 @@ func TestStreamedHelloReadoptsHeldTasksAcrossDeliberateRestart(t *testing.T) {
 		PostHelloBudgetOverride: 50,
 		PingInterval:            2 * time.Second,
 	}
-	go func() {
-		_ = connauth.PersistLoop(rctx,
+	goUntilDone(t, rctx, "persist loop", func(ctx context.Context) error {
+		err := connauth.PersistLoop(ctx,
 			func(dialCtx context.Context) (connauth.PersistHandle, error) { return runner.Connect(dialCtx, cfg) },
 			func(runCtx context.Context, ph connauth.PersistHandle) error {
 				return runner.OnConnect(runCtx, ph.(*runner.RunHandle))
 			},
 			connauth.PersistConfig{Enabled: true, InitialBackoff: 200 * time.Millisecond, MaxBackoff: 2 * time.Second})
-	}()
+		endTasks(t, cfg.Tasks)
+		return err
+	})
 
 	registeredWithAllRoots := func(s *server.Server) bool {
 		for _, e := range s.RegisteredRunners() {

@@ -101,6 +101,12 @@ type TaskRegistry struct {
 	// by the server just as the runner forgets it, so `session new --resume`
 	// straight after would have been refused.
 	pending map[string]bool
+
+	// running counts the task goroutines (startTask); idle, when set, is
+	// closed as it reaches zero. ending refuses new ones: see EndTasks.
+	running int
+	idle    chan struct{}
+	ending  bool
 }
 
 // armedHold is a promise this runner made to a server that was going down: keep
@@ -314,7 +320,7 @@ func (r *TaskRegistry) putUnlessCancelled(taskIDHex string, e *taskEntry) bool {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	cancelled := r.pending[taskIDHex]
+	cancelled := r.pending[taskIDHex] || r.ending
 	delete(r.pending, taskIDHex)
 	if cancelled {
 		return false
@@ -326,10 +332,98 @@ func (r *TaskRegistry) putUnlessCancelled(taskIDHex string, e *taskEntry) bool {
 	return true
 }
 
+// startTask counts one task goroutine until done is called. ok is false once
+// EndTasks has begun: the task must not start.
+func (r *TaskRegistry) startTask() (done func(), ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ending {
+		return nil, false
+	}
+	r.running++
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.running--; r.running == 0 && r.idle != nil {
+			close(r.idle)
+			r.idle = nil
+		}
+	}, true
+}
+
+// TaskEndTimeout is how long an exiting runner waits in EndTasks. Longer than
+// the 2 s after which objtrsf SIGKILLs a process group that ignored SIGTERM,
+// shorter than the 5 s after which scripts/daemon.py kills the runner.
+const TaskEndTimeout = 4 * time.Second
+
+// EndTasks ends every task and waits, at most d, until their goroutines have
+// returned: the child reaped, the worktree removed or kept. It returns how many
+// had not. Children of exec_run are not counted. For a runner that is going away, after its last connection: no task
+// starts afterwards, and an armed hold is dropped, there being no reconnect to
+// keep it for.
+//
+// OnConnect only cancels. A process that exits on that takes the tasks'
+// goroutines with it, and with them the timer that SIGKILLs an agent which
+// ignores SIGTERM, so that agent outlived its runner.
+func (r *TaskRegistry) EndTasks(d time.Duration) (left int) {
+	if r == nil {
+		return 0
+	}
+	r.disarm()
+	r.mu.Lock()
+	r.ending = true // so nothing is registered after the snapshot below
+	r.mu.Unlock()
+	for _, e := range r.snapshot() {
+		if e != nil {
+			r.endNow(e)
+		}
+	}
+	r.mu.Lock()
+	if r.running == 0 {
+		r.mu.Unlock()
+		return 0
+	}
+	if r.idle == nil {
+		r.idle = make(chan struct{})
+	}
+	idle := r.idle
+	r.mu.Unlock()
+	select {
+	case <-idle:
+		return 0
+	case <-time.After(d):
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.running
+}
+
 // ptyCancelGrace is how long a cancelled PTY session gets to end through its
 // hangup ladder (objtrsf: SIGHUP, SIGTERM after 1 s, SIGKILL after 2 s) before
 // its context is cancelled as a backstop. A var so a test can shorten it.
 var ptyCancelGrace = 5 * time.Second
+
+// setRelay publishes a registered task's relay to cancelTask and EndTasks.
+func (r *TaskRegistry) setRelay(e *taskEntry, rl *sessionRelay) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e.relay = rl
+}
+
+// endNow cancels a task's context and wakes its relay. One that a hold detached
+// is parked until a rebind or endInput; neither disarming the hold nor the
+// cancel wakes it, and the task's goroutine then never returned.
+//
+// Not under r.mu: the relay asks holdArmed while holding its own lock.
+func (r *TaskRegistry) endNow(e *taskEntry) {
+	r.mu.Lock()
+	rl := e.relay
+	r.mu.Unlock()
+	if rl != nil {
+		rl.endInput()
+	}
+	e.cancel()
+}
 
 // cancelTask cancels a registered task and reports true. Otherwise it reports
 // false, and if the task is pending it marks it so putUnlessCancelled refuses
@@ -342,6 +436,7 @@ func (r *TaskRegistry) cancelTask(taskIDHex string) bool {
 
 	r.mu.Lock()
 	if e, ok := r.tasks[taskIDHex]; ok && e != nil {
+		rl := e.relay
 		r.mu.Unlock()
 		// An interactive session is ended through its input, so the child is
 		// hung up rather than SIGKILLed (relay.endInput); the context cancel
@@ -349,7 +444,7 @@ func (r *TaskRegistry) cancelTask(taskIDHex string) bool {
 		// up: its input ends too, and its context is cancelled at once, which
 		// TERMs its process group and KILLs it after a grace, as the stream
 		// kind's (A-D33, A-D16). Everything else is cancelled at once.
-		if rl := e.relay; rl != nil {
+		if rl != nil {
 			rl.endInput()
 			if e.noPTY {
 				e.cancel()
@@ -525,7 +620,7 @@ func (r *TaskRegistry) killHeldExcept(accepted map[string]bool, log *slog.Logger
 			continue
 		}
 		log.Info("hold: killing a child the server did not re-adopt", "task", id)
-		e.cancel()
+		r.endNow(e)
 		r.remove(id)
 	}
 }
@@ -553,7 +648,7 @@ func (r *TaskRegistry) killHeldTask(taskIDHex, why string, log *slog.Logger) {
 		return
 	}
 	log.Warn("hold: killing the child of a rebind that failed", "task", taskIDHex, "reason", why)
-	e.cancel()
+	r.endNow(e)
 	r.remove(taskIDHex)
 }
 
@@ -570,7 +665,7 @@ func (r *TaskRegistry) killAllHeld(log *slog.Logger) {
 			continue
 		}
 		log.Warn("hold: window expired, killing the child", "task", id)
-		e.cancel()
+		r.endNow(e)
 		r.remove(id)
 	}
 }

@@ -112,22 +112,18 @@ func TestOneshotFakeClaudeE2E(t *testing.T) {
 		Addr:    addr,
 		DataDir: t.TempDir(),
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 
 	// Give the server a moment to start listening.
 	time.Sleep(300 * time.Millisecond)
 
 	// Start runner.
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 
 	// Give the runner time to connect, hello, and become Idle.
 	time.Sleep(500 * time.Millisecond)
@@ -211,20 +207,16 @@ func TestOneshotFakeClaudeE2E_NoWorktree(t *testing.T) {
 		Addr:    addr,
 		DataDir: t.TempDir(),
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-			NoWorktree:       true,
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+		NoWorktree:       true,
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "nw-e2e")

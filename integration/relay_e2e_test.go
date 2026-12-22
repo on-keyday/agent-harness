@@ -60,38 +60,31 @@ func TestRelayE2E(t *testing.T) {
 		Addr:    serverAddr,
 		DataDir: t.TempDir(),
 	})
-	srvDone := make(chan error, 1)
-	go func() { srvDone <- srv.Run(ctx) }()
+	srvDone := goServer(t, ctx, srv)
 	time.Sleep(300 * time.Millisecond) // bind grace
 
 	// 2. Start proxy_runner in Listen mode.
-	proxyDone := make(chan error, 1)
-	go func() {
-		proxyDone <- runner.ListenAndServe(ctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey,
-				RunnerID:     runner.NewRunnerID(),
-				AllowedRoots: []string{t.TempDir()},
-				MaxTasks:     1,
-				Hostname:     "relay-proxy-runner",
-			},
-			WSListen: proxyListen,
-		})
-	}()
+	proxyDone := goListenRunner(t, ctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey,
+			RunnerID:     runner.NewRunnerID(),
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     "relay-proxy-runner",
+		},
+		WSListen: proxyListen,
+	})
 	time.Sleep(300 * time.Millisecond) // bind grace
 
 	// 3. Start target_runner in Listen mode.
-	targetDone := make(chan error, 1)
-	go func() {
-		targetDone <- runner.ListenAndServe(ctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey,
-				RunnerID:     runner.NewRunnerID(),
-				AllowedRoots: []string{t.TempDir()},
-				MaxTasks:     1,
-				Hostname:     "relay-target-runner",
-			},
-			WSListen: targetListen,
-		})
-	}()
+	targetDone := goListenRunner(t, ctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey,
+			RunnerID:     runner.NewRunnerID(),
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     "relay-target-runner",
+		},
+		WSListen: targetListen,
+	})
 	time.Sleep(300 * time.Millisecond) // bind grace
 
 	// Parse CIDs.
@@ -202,8 +195,7 @@ func TestRelayE2E_DialModeProxy(t *testing.T) {
 		Addr:    serverAddr,
 		DataDir: t.TempDir(),
 	})
-	srvDone := make(chan error, 1)
-	go func() { srvDone <- srv.Run(ctx) }()
+	srvDone := goServer(t, ctx, srv)
 	time.Sleep(300 * time.Millisecond)
 
 	serverCID, err := objproto.ParseConnectionID("ws:"+serverAddr+"-*",
@@ -231,18 +223,15 @@ func TestRelayE2E_DialModeProxy(t *testing.T) {
 	go func() { proxyOnConnectDone <- runner.OnConnect(ctx, proxyHandle) }()
 
 	// 3. Start target_runner in LISTEN mode (regular reverse-dial target).
-	targetDone := make(chan error, 1)
-	go func() {
-		targetDone <- runner.ListenAndServe(ctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey,
-				RunnerID:     runner.NewRunnerID(),
-				AllowedRoots: []string{t.TempDir()},
-				MaxTasks:     1,
-				Hostname:     "relay-dial-target",
-			},
-			WSListen: targetListen,
-		})
-	}()
+	targetDone := goListenRunner(t, ctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey,
+			RunnerID:     runner.NewRunnerID(),
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     "relay-dial-target",
+		},
+		WSListen: targetListen,
+	})
 	time.Sleep(300 * time.Millisecond)
 
 	// 4. Wait for proxy to register (dial mode auto-registers via Hello).

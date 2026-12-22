@@ -73,8 +73,7 @@ func TestChainedRelay_2Hop_E2E(t *testing.T) {
 		Addr:    serverAddr,
 		DataDir: t.TempDir(),
 	})
-	srvDone := make(chan error, 1)
-	go func() { srvDone <- srv.Run(ctx) }()
+	srvDone := goServer(t, ctx, srv)
 	time.Sleep(300 * time.Millisecond)
 
 	serverCID, err := objproto.ParseConnectionID("ws:"+serverAddr+"-*",
@@ -101,18 +100,15 @@ func TestChainedRelay_2Hop_E2E(t *testing.T) {
 	go func() { proxyOnConnectDone <- runner.OnConnect(ctx, proxyHandle) }()
 
 	// 3. Start target_runner in listen mode.
-	targetDone := make(chan error, 1)
-	go func() {
-		targetDone <- runner.ListenAndServe(ctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey,
-				RunnerID:     runner.NewRunnerID(),
-				AllowedRoots: []string{t.TempDir()},
-				MaxTasks:     1,
-				Hostname:     "chained-target",
-			},
-			WSListen: targetListen,
-		})
-	}()
+	targetDone := goListenRunner(t, ctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey,
+			RunnerID:     runner.NewRunnerID(),
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     "chained-target",
+		},
+		WSListen: targetListen,
+	})
 	time.Sleep(300 * time.Millisecond)
 
 	// 4. Wait for proxy_runner to register, capture its CID for --via.

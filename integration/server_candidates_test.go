@@ -49,8 +49,7 @@ func TestServerCandidateRotation(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: liveAddr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
 	cands, err := runner.ParseServerCandidates(deadCID + ",ws:" + liveAddr + "-*")
@@ -110,8 +109,7 @@ func TestServerCandidateMixedTransports(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: wsAddr, UDPAddr: udpAddr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
 	for _, spec := range []string{

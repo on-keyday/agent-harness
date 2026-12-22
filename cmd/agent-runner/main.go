@@ -712,6 +712,9 @@ func main() {
 					"next_retry", s.NextRetry, "err", s.LastError)
 			},
 		})
+	if left := tasks.EndTasks(runner.TaskEndTimeout); left > 0 {
+		slog.Warn("exiting with tasks still ending", "tasks", left, "waited", runner.TaskEndTimeout)
+	}
 	if err != nil {
 		slog.Error("runner exit", "err", err)
 		os.Exit(1)

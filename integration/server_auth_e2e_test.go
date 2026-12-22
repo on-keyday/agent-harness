@@ -32,8 +32,7 @@ func startServerWithKey(t *testing.T, key ed25519.PrivateKey) objproto.Connectio
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir(), ServerKey: key})
-	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	done := goServer(t, ctx, s)
 	t.Cleanup(func() {
 		cancel()
 		select {

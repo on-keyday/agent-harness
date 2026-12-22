@@ -80,12 +80,7 @@ func TestOpenInteractiveWakeE2E(t *testing.T) {
 	t.Setenv("WAKE_OUT", wakeOut)
 
 	// Pick a free port.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
+	addr := freePort(t)
 
 	peerCID, err := objproto.ParseConnectionID("ws:"+addr+"-*",
 		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
@@ -108,8 +103,7 @@ func TestOpenInteractiveWakeE2E(t *testing.T) {
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
 	s.SetBoard(board)
 
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	// Poll until the server is ready.
 	{
 		deadline := time.Now().Add(2 * time.Second)
@@ -123,15 +117,12 @@ func TestOpenInteractiveWakeE2E(t *testing.T) {
 		}
 	}
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fake),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fake),
+	})
 	// Give the runner time to connect and become Idle.
 	time.Sleep(400 * time.Millisecond)
 

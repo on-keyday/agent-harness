@@ -40,12 +40,7 @@ func TestActivityEventE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
+	addr := freePort(t)
 
 	peerCID, err := objproto.ParseConnectionID("ws:"+addr+"-*",
 		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
@@ -57,8 +52,7 @@ func TestActivityEventE2E(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	goServer(t, ctx, s)
 	{
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
@@ -71,15 +65,12 @@ func TestActivityEventE2E(t *testing.T) {
 		}
 	}
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fake),
-		})
-	}()
+	goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fake),
+	})
 	time.Sleep(400 * time.Millisecond)
 
 	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)

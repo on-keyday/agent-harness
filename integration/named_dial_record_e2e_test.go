@@ -102,16 +102,14 @@ func TestNamedDialRecordsBehindOneAddress(t *testing.T) {
 
 	startListen := func(addr, host string) context.CancelFunc {
 		ctx, cancel := context.WithCancel(context.Background())
-		go func() {
-			_ = runner.ListenAndServe(ctx, runner.ListenConfig{
-				Config: runner.Config{RunnerKey: testRunnerKey, RunnerID: runner.NewRunnerID(),
-					Tasks: runner.NewTaskRegistry(), ProcessCtx: ctx,
-					AllowedRoots: []string{repo}, MaxTasks: 1, Hostname: host,
-					Profiles: singleAgentProfile(fakeClaudePath(t)),
-					OnLeave:  func(string) { cancel() }}, // what agent-runner's main does on a kick
-				WSListen: addr,
-			})
-		}()
+		goListenRunner(t, ctx, runner.ListenConfig{
+			Config: runner.Config{RunnerKey: testRunnerKey, RunnerID: runner.NewRunnerID(),
+				Tasks: runner.NewTaskRegistry(), ProcessCtx: ctx,
+				AllowedRoots: []string{repo}, MaxTasks: 1, Hostname: host,
+				Profiles: singleAgentProfile(fakeClaudePath(t)),
+				OnLeave:  func(string) { cancel() }}, // what agent-runner's main does on a kick
+			WSListen: addr,
+		})
 		return cancel
 	}
 	cancelA := startListen(addrA, "named-a")
@@ -141,8 +139,7 @@ func TestNamedDialRecordsBehindOneAddress(t *testing.T) {
 		}
 		s := server.New(server.Config{RunnerKeys: testRunnerKeys(), RunnerDials: st, Addr: serverAddr, DataDir: dataDir})
 		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan error, 1)
-		go func() { done <- s.Run(ctx) }()
+		done := goServer(t, ctx, s)
 		return s, st, func() {
 			cancel()
 			select {

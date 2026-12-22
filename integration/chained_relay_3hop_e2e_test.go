@@ -70,8 +70,7 @@ func TestChainedRelay_3Hop_E2E(t *testing.T) {
 		Addr:    serverAddr,
 		DataDir: t.TempDir(),
 	})
-	srvDone := make(chan error, 1)
-	go func() { srvDone <- srv.Run(ctx) }()
+	srvDone := goServer(t, ctx, srv)
 	time.Sleep(300 * time.Millisecond)
 
 	serverCID, err := objproto.ParseConnectionID("ws:"+serverAddr+"-*",
@@ -103,18 +102,15 @@ func TestChainedRelay_3Hop_E2E(t *testing.T) {
 	qRegisteredID := qEntry.Identity
 
 	// 4. Start P via runner.ListenAndServe (listen mode at pListen).
-	pDone := make(chan error, 1)
-	go func() {
-		pDone <- runner.ListenAndServe(ctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey,
-				RunnerID:     runner.NewRunnerID(),
-				AllowedRoots: []string{t.TempDir()},
-				MaxTasks:     1,
-				Hostname:     "chained-P",
-			},
-			WSListen: pListen,
-		})
-	}()
+	pDone := goListenRunner(t, ctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey,
+			RunnerID:     runner.NewRunnerID(),
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     "chained-P",
+		},
+		WSListen: pListen,
+	})
 	time.Sleep(300 * time.Millisecond)
 
 	// 5. Register P via Q using cli.ServerDialRunner(target=P_listen_cid, via=Q).
@@ -141,18 +137,15 @@ func TestChainedRelay_3Hop_E2E(t *testing.T) {
 
 	// 7. Start L via runner.ListenAndServe (listen mode at lListen).
 	//    L is the leaf runner — the agent dials into L.
-	lDone := make(chan error, 1)
-	go func() {
-		lDone <- runner.ListenAndServe(ctx, runner.ListenConfig{
-			Config: runner.Config{RunnerKey: testRunnerKey,
-				RunnerID:     runner.NewRunnerID(),
-				AllowedRoots: []string{t.TempDir()},
-				MaxTasks:     1,
-				Hostname:     "chained-L",
-			},
-			WSListen: lListen,
-		})
-	}()
+	lDone := goListenRunner(t, ctx, runner.ListenConfig{
+		Config: runner.Config{RunnerKey: testRunnerKey,
+			RunnerID:     runner.NewRunnerID(),
+			AllowedRoots: []string{t.TempDir()},
+			MaxTasks:     1,
+			Hostname:     "chained-L",
+		},
+		WSListen: lListen,
+	})
 	time.Sleep(300 * time.Millisecond)
 
 	// 8. Register L via P using cli.ServerDialRunner(target=L_listen_cid, via=P).

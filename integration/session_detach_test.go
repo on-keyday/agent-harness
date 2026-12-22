@@ -43,8 +43,7 @@ func startServerWithRingSize(t *testing.T, ringSize int64) objproto.ConnectionID
 		DataDir:              t.TempDir(),
 		DetachRingBufferSize: ringSize,
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 
 	t.Cleanup(func() {
 		cancel()

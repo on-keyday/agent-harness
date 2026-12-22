@@ -4,7 +4,6 @@ package integration
 
 import (
 	"context"
-	"net"
 	"path/filepath"
 	"testing"
 	"time"
@@ -16,50 +15,15 @@ import (
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
-// freeUDPPort asks the OS for an available UDP port on localhost. Mirror
-// of freePort (TCP) used by other integration tests.
-func freeUDPPort(t *testing.T) string {
-	t.Helper()
-	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
-	if err != nil {
-		t.Fatalf("freeUDPPort: %v", err)
-	}
-	addr := conn.LocalAddr().String()
-	conn.Close()
-	return addr
-}
-
 // startUDPServer brings up an in-process server listening on UDP only
 // (no WS leg). Returns the peer CID a runner / client can dial against,
 // plus a cancel func.
 func startUDPServer(t *testing.T) (objproto.ConnectionID, context.CancelFunc) {
 	t.Helper()
-	addr := freeUDPPort(t)
-	peerCID, err := objproto.ParseConnectionID("udp:"+addr+"-*",
-		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
-	if err != nil {
-		t.Fatalf("parse udp cid: %v", err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	s := server.New(server.Config{RunnerKeys: testRunnerKeys(),
-		UDPAddr: addr,
-		DataDir: t.TempDir(),
+	cfg, cancel := bringUpServerOnFreePorts(t, func() server.Config {
+		return server.Config{RunnerKeys: testRunnerKeys(), UDPAddr: freeUDPPort(t), DataDir: t.TempDir()}
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
-
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-serverDone:
-		case <-time.After(3 * time.Second):
-			t.Log("udp server did not exit within 3s of cancel")
-		}
-	})
-
-	time.Sleep(300 * time.Millisecond)
-	return peerCID, cancel
+	return serverCIDAt(t, "udp", cfg.UDPAddr), cancel
 }
 
 // startDualStackServer brings up an in-process server listening on both
@@ -67,40 +31,10 @@ func startUDPServer(t *testing.T) (objproto.ConnectionID, context.CancelFunc) {
 // dialer should use) and a cancel func.
 func startDualStackServer(t *testing.T) (wsCID, udpCID objproto.ConnectionID, cancelFn context.CancelFunc) {
 	t.Helper()
-	wsAddr := freePort(t)
-	udpAddr := freeUDPPort(t)
-
-	parse := func(prefix, addr string) objproto.ConnectionID {
-		c, err := objproto.ParseConnectionID(prefix+":"+addr+"-*",
-			objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
-		if err != nil {
-			t.Fatalf("parse %s cid: %v", prefix, err)
-		}
-		return c
-	}
-	wsCID = parse("ws", wsAddr)
-	udpCID = parse("udp", udpAddr)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	s := server.New(server.Config{RunnerKeys: testRunnerKeys(),
-		Addr:    wsAddr,
-		UDPAddr: udpAddr,
-		DataDir: t.TempDir(),
+	cfg, cancel := bringUpServerOnFreePorts(t, func() server.Config {
+		return server.Config{RunnerKeys: testRunnerKeys(), Addr: freePort(t), UDPAddr: freeUDPPort(t), DataDir: t.TempDir()}
 	})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
-
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-serverDone:
-		case <-time.After(3 * time.Second):
-			t.Log("dualstack server did not exit within 3s of cancel")
-		}
-	})
-
-	time.Sleep(300 * time.Millisecond)
-	return wsCID, udpCID, cancel
+	return serverCIDAt(t, "ws", cfg.Addr), serverCIDAt(t, "udp", cfg.UDPAddr), cancel
 }
 
 // startRunnerWithCID starts a runner using the supplied serverCID; its
@@ -114,17 +48,14 @@ func startRunnerWithCID(t *testing.T, serverCID objproto.ConnectionID, repo, hos
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(serverCID),
-			AllowedRoots:     []string{repo},
-			MaxTasks:         1,
-			Hostname:         hostname,
-			Profiles:         singleAgentProfile(agentBin),
-		})
-	}()
+	done := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(serverCID),
+		AllowedRoots:     []string{repo},
+		MaxTasks:         1,
+		Hostname:         hostname,
+		Profiles:         singleAgentProfile(agentBin),
+	})
 
 	h := &runnerHandle{
 		cancel:   cancel,

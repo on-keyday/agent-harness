@@ -53,19 +53,15 @@ func TestUDPPortForwardE2E(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "udp-pf-test")
@@ -104,12 +100,7 @@ func TestUDPPortForwardE2E(t *testing.T) {
 	}()
 
 	// A free local port for the forward's own socket.
-	probe, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatalf("probe listen: %v", err)
-	}
-	localPort := probe.LocalAddr().(*net.UDPAddr).Port
-	probe.Close()
+	localPort := portNum(t, freeUDPPort(t))
 
 	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
 	if err != nil {
@@ -354,19 +345,15 @@ func TestUDPRemoteForwardE2E(t *testing.T) {
 	defer cancel()
 
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir()})
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- s.Run(ctx) }()
+	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(peerCID),
-			AllowedRoots:     []string{repo},
-			Profiles:         singleAgentProfile(fakeClaude),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(peerCID),
+		AllowedRoots:     []string{repo},
+		Profiles:         singleAgentProfile(fakeClaude),
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	taskID, err := openOneshot(ctx, peerCID, repo, "udp-rpf-test")
@@ -403,12 +390,7 @@ func TestUDPRemoteForwardE2E(t *testing.T) {
 		}
 	}()
 
-	probe, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatalf("probe listen: %v", err)
-	}
-	runnerPort := probe.LocalAddr().(*net.UDPAddr).Port
-	probe.Close()
+	runnerPort := portNum(t, freeUDPPort(t))
 
 	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
 	if err != nil {

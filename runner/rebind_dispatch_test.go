@@ -30,7 +30,7 @@ func (*noStreams) GetReceiveStream(trsf.StreamID) trsf.ReceiveStream { return ni
 func TestRebindSessionDoesNotBlockTheReceiveLoop(t *testing.T) {
 	const id = "91560a69a243764d181ed3f6bd7f76cf"
 	var killed atomic.Bool
-	e := &taskEntry{cancel: func() { killed.Store(true) }, relay: &sessionRelay{}}
+	e := &taskEntry{cancel: func() { killed.Store(true) }, relay: newSessionRelay(nil, nil)}
 	e.started.Store(true)
 	reg := NewTaskRegistry()
 	reg.put(id, e)

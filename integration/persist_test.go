@@ -65,18 +65,19 @@ func startPersistentRunnerHandle(t *testing.T, serverCID objproto.ConnectionID, 
 		maxTasks = 1
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	cfg := runner.Config{RunnerKey: testRunnerKey,
 		RunnerID:         runner.NewRunnerID(),
 		ServerCandidates: runner.CandidatesOf(serverCID),
-		AllowedRoots:     roots,
-		MaxTasks:         maxTasks,
-		Hostname:         opts.Hostname,
-		Profiles:         singleAgentProfile(agentBin),
-		PingInterval:     2 * time.Second,
+		Tasks:            runner.NewTaskRegistry(), ProcessCtx: ctx, // as agent-runner's main
+		AllowedRoots: roots,
+		MaxTasks:     maxTasks,
+		Hostname:     opts.Hostname,
+		Profiles:     singleAgentProfile(agentBin),
+		PingInterval: 2 * time.Second,
 	}
 
 	h := &persistRunnerHandle{}
-	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	doneCh := make(chan error, 1)
 	h.done = doneCh
@@ -102,7 +103,10 @@ func startPersistentRunnerHandle(t *testing.T, serverCID objproto.ConnectionID, 
 			})
 	}()
 
-	t.Cleanup(func() { h.Close(t) })
+	t.Cleanup(func() {
+		h.Close(t)
+		endTasks(t, cfg.Tasks)
+	})
 	return h
 }
 
@@ -218,17 +222,14 @@ func TestRunnerNoPersistExitsOnDisconnect(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(serverCID),
-			AllowedRoots:     []string{repo},
-			MaxTasks:         1,
-			Hostname:         "no-persist-test",
-			Profiles:         singleAgentProfile(agentBin),
-		})
-	}()
+	done := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(serverCID),
+		AllowedRoots:     []string{repo},
+		MaxTasks:         1,
+		Hostname:         "no-persist-test",
+		Profiles:         singleAgentProfile(agentBin),
+	})
 
 	if !waitForRunnerWithRoot(t, serverCID, repo, 5*time.Second) {
 		cancel()

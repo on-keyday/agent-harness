@@ -60,8 +60,7 @@ func startWSSServer(t *testing.T) objproto.ConnectionID {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(), Addr: addr, DataDir: t.TempDir(), TLS: loopbackTLSConfig(t)})
-	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	done := goServer(t, ctx, s)
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -94,17 +93,14 @@ func TestWSS_CLIRunnerAndAgentCID(t *testing.T) {
 	}
 	repo := tempRepo(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	runnerDone := make(chan error, 1)
-	go func() {
-		runnerDone <- runner.Run(ctx, runner.Config{RunnerKey: testRunnerKey,
-			RunnerID:         runner.NewRunnerID(),
-			ServerCandidates: runner.CandidatesOf(cid),
-			AllowedRoots:     []string{repo},
-			MaxTasks:         1,
-			Hostname:         "wss-runner-host",
-			Profiles:         singleAgentProfile(agent),
-		})
-	}()
+	runnerDone := goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey,
+		RunnerID:         runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(cid),
+		AllowedRoots:     []string{repo},
+		MaxTasks:         1,
+		Hostname:         "wss-runner-host",
+		Profiles:         singleAgentProfile(agent),
+	})
 	t.Cleanup(func() {
 		cancel()
 		select {
