@@ -100,7 +100,7 @@ class SandboxConfTests(unittest.TestCase):
 
     def test_every_setting_the_wrapper_reads_is_known(self):
         src = WRAPPER.read_text()
-        used = set(re.findall(r"\$\{(HARNESS_SANDBOX_[A-Z0-9_]+|SANDBOX_PROXY_ALLOW)[:}+-]", src))
+        used = set(re.findall(r"\$\{(HARNESS_SANDBOX_[A-Z0-9_]+|SANDBOX_PROXY_ALLOW(?:_NET)?)[:}+-]", src))
         known = re.search(r"sandbox_settings=\(([^)]*)\)", src).group(1).split()
         missing = sorted(used - set(known))
         self.assertEqual(missing, [], "settings the loader does not know")

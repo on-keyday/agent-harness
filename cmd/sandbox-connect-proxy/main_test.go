@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"io"
 	"net"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,12 @@ func TestLoadAllowDedupesAndKeepsDefaults(t *testing.T) {
 	}
 }
 
+// guardExcept is the address guard with one loopback listener let through, for
+// the tests whose upstream is one: the guard refuses loopback always.
+func guardExcept(upstream string) dialGuard {
+	return dialGuard{testUpstream: netip.MustParseAddrPort(upstream)}
+}
+
 // startProxy runs serve() on an ephemeral port and returns its address.
 func startProxy(t *testing.T, cfg config) string {
 	t.Helper()
@@ -128,7 +135,9 @@ func TestConnectRefusals(t *testing.T) {
 	// An allowlisted host on a port its entry does not name: refused at the
 	// CONNECT, before any dial. Loopback, so a proxy that ignored the port would
 	// answer 502 from a refused dial here instead of reaching out anywhere.
-	only := startProxy(t, config{allow: loadAllow("127.0.0.1:1"), idle: time.Second, maxTunnels: 4})
+	// The address guard is lifted for that very port, or its own 403 would hide
+	// such a proxy.
+	only := startProxy(t, config{allow: loadAllow("127.0.0.1:1"), guard: guardExcept("127.0.0.1:2"), idle: time.Second, maxTunnels: 4})
 	if _, status := connectVia(t, only, "127.0.0.1:2"); !strings.Contains(status, "403") {
 		t.Errorf("allowlisted host, other port: status = %q, want 403", status)
 	}
@@ -177,6 +186,7 @@ func TestHalfCloseKeepsResponseFlowing(t *testing.T) {
 	_, port, _ := net.SplitHostPort(upstream.Addr().String())
 	addr := startProxy(t, config{
 		allow:      loadAllow("127.0.0.1:" + port),
+		guard:      guardExcept("127.0.0.1:" + port),
 		idle:       5 * time.Second,
 		maxTunnels: 4,
 	})
@@ -228,6 +238,7 @@ func TestIdleTimeoutReclaimsSilentTunnel(t *testing.T) {
 	_, port, _ := net.SplitHostPort(upstream.Addr().String())
 	addr := startProxy(t, config{
 		allow:      loadAllow("127.0.0.1:" + port),
+		guard:      guardExcept("127.0.0.1:" + port),
 		idle:       200 * time.Millisecond,
 		maxTunnels: 4,
 	})
@@ -311,6 +322,7 @@ func TestIdleDoesNotKillStreamingResponse(t *testing.T) {
 	_, port, _ := net.SplitHostPort(upstream.Addr().String())
 	addr := startProxy(t, config{
 		allow:      loadAllow("127.0.0.1:" + port),
+		guard:      guardExcept("127.0.0.1:" + port),
 		idle:       idle,
 		maxTunnels: 4,
 	})
@@ -359,6 +371,7 @@ func TestMaxTunnelsRefusesWithoutBlocking(t *testing.T) {
 	target := "127.0.0.1:" + port
 	addr := startProxy(t, config{
 		allow:      loadAllow("127.0.0.1:" + port),
+		guard:      guardExcept("127.0.0.1:" + port),
 		idle:       10 * time.Second,
 		maxTunnels: 1,
 	})

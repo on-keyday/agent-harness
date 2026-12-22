@@ -94,6 +94,16 @@ for domain in $base_domains $agent_domains; do
     echo "WARN: could not resolve $domain — skipping" >&2
     continue
   fi
+  # Only addresses the proxy firewall would connect to (public, or in the
+  # task's --allow-net; cmd/sandbox-connect-proxy/dialguard.go): the set is
+  # address-only, so an internal address here opens every port on it. A refused
+  # one is named on stderr; a filter that fails leaves the domain out. The
+  # timeout is for a binary from before filter-ips, which would start serving.
+  ips=$(printf '%s\n' "$ips" | timeout 5 sandbox-connect-proxy filter-ips "$domain") || ips=""
+  if [ -z "$ips" ]; then
+    echo "WARN: no address of $domain may be allowlisted — skipping" >&2
+    continue
+  fi
   while read -r ip; do
     [[ "$ip" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] && ipset add allowed-domains "$ip" 2>/dev/null || true
   done < <(echo "$ips")

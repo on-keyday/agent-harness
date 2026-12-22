@@ -6,7 +6,8 @@
 // init-firewall-proxy.sh) and pointed here via HTTPS_PROXY, so every API /
 // WebFetch connection funnels through this allowlist. Injected code in the
 // agent can neither open a raw socket (L3 denies its uid) nor reach a
-// non-allowlisted host (this proxy refuses the CONNECT).
+// non-allowlisted host (this proxy refuses the CONNECT), nor use an allowlisted
+// name that resolves to an internal address (dialguard.go).
 //
 // Only CONNECT is served: HTTPS tunnelling, no MITM. TLS bodies are not
 // inspected, so the allowlist sees the requested host and nothing more — it
@@ -70,6 +71,8 @@ var defaultAllow = []string{
 
 type config struct {
 	allow []allowEntry
+	// guard checks the address an allowed name resolved to (dialguard.go).
+	guard dialGuard
 	// idle bounds a tunnel by SILENCE, not by age: any byte in either
 	// direction resets it, so a long-lived streaming response stays up while a
 	// tunnel whose peer vanished is reclaimed.
@@ -275,6 +278,14 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "inject-allow-spec" {
 		os.Exit(runInjectAllowSpec(os.Args[2:]))
 	}
+	// The wrapper's check of --allow-net, and --firewall's of the addresses it
+	// allowlists (dialguard.go).
+	if len(os.Args) > 1 && os.Args[1] == "allow-net-spec" {
+		os.Exit(runAllowNetSpec(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "filter-ips" {
+		os.Exit(runFilterIPs(os.Args[2:]))
+	}
 	// The host half of HARNESS_SANDBOX_HOST_HTTP (hostpipe_unix.go).
 	if len(os.Args) > 1 && os.Args[1] == "host-pipe" {
 		os.Exit(runHostPipe(os.Args[2:]))
@@ -291,7 +302,13 @@ func main() {
 	if os.Getenv("SANDBOX_NO_DEFAULT_DOMAINS") == "1" {
 		defaults = nil
 	}
+	guard, err := guardFromEnv()
+	if err != nil {
+		logf("FATAL %v", err)
+		os.Exit(2)
+	}
 	cfg := config{
+		guard: guard,
 		// Merged, not one-or-the-other: a per-task SANDBOX_PROXY_ALLOW must not
 		// be able to drop the agent's own API host by replacing the list.
 		allow:      loadAllowFrom(defaults, os.Getenv("SANDBOX_AGENT_DOMAINS")+","+os.Getenv("SANDBOX_PROXY_ALLOW")),
@@ -304,8 +321,8 @@ func main() {
 		logf("FATAL listen %s:%s: %v", bind, port, err)
 		os.Exit(1)
 	}
-	logf("listening on %s:%s; idle=%s max=%d; allow=%s",
-		bind, port, cfg.idle, cfg.maxTunnels, joinAllow(cfg.allow))
+	logf("listening on %s:%s; idle=%s max=%d; allow=%s; allow-net=%s",
+		bind, port, cfg.idle, cfg.maxTunnels, joinAllow(cfg.allow), joinNets(cfg.guard.allowNets))
 
 	// The credential injector (inject.go), when the wrapper configured one.
 	// Any fault in its setup is fatal: the entrypoint refuses to start the
@@ -424,7 +441,18 @@ func handle(client net.Conn, cfg config, slots chan struct{}) {
 	// dual-stack dialing tries the AAAA address first, burning the whole
 	// connect timeout before falling back (observed on registry.npmjs.org at
 	// 15s). It also skips the AAAA lookup, so cold names resolve faster.
-	upstream, err := (&net.Dialer{Timeout: dialTimeout}).Dial("tcp4", net.JoinHostPort(host, port))
+	check := &dialCheck{guard: cfg.guard, entry: entry, denied: func(ip, why string) {
+		logf("DENY  %s:%s -> %s: %s", host, port, ip, why)
+	}}
+	upstream, err := (&net.Dialer{Timeout: dialTimeout, Control: check.control}).Dial("tcp4", net.JoinHostPort(host, port))
+	if err != nil && check.onlyRefused() {
+		_, _ = client.Write([]byte("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"))
+		return
+	}
+	if errors.Is(err, errAddrRefused) {
+		// Dial reports its first error, here the refusal already logged.
+		err = errors.New("the name's other addresses did not answer")
+	}
 	if err != nil {
 		logf("FAIL  %s:%s (%v)", host, port, err)
 		_, _ = client.Write([]byte("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"))

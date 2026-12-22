@@ -89,7 +89,8 @@ Arguments: $ARGUMENTS
    setup-token, no `~/.claude` mount, no resume), `--allow-userns` (podman's
    default seccomp profile, for a task that runs bubblewrap, rootless podman
    or `unshare`), `--allow-domain=D[,D…]` (let the task reach more hosts, in
-   either firewall mode), `--default-domains` (put the shared GitHub/npm/PyPI
+   either firewall mode), `--allow-net=CIDR[,…]` (let those hosts resolve to
+   non-public addresses in these networks; refused otherwise), `--default-domains` (put the shared GitHub/npm/PyPI
    hosts back on the allowlist; `--no-default-domains` states the default),
    `--nonessential-traffic` (claude only: leave out the
    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` a firewall mode sets; Remote

@@ -263,11 +263,11 @@ func TestProxyPassEnvNotInManifest(t *testing.T) {
 		t.Fatalf("the key reached the guest's env:\n%s", env)
 	}
 	found := false
-	for _, e := range proxyEnv(c) {
+	for _, e := range proxyEnv(c, "10.0.2.2") {
 		found = found || e == "SANDBOX_INJECT_KEY=K-123"
 	}
 	if !found {
-		t.Fatalf("the proxy lacks the key: %v", proxyEnv(c))
+		t.Fatalf("the proxy lacks the key: %v", proxyEnv(c, "10.0.2.2"))
 	}
 }
 
@@ -345,13 +345,31 @@ func TestProxyEnvSetsInjectPort(t *testing.T) {
 	c := injectConfig(t)
 	c.InjectPort = 18085
 	last := ""
-	for _, e := range proxyEnv(c) {
+	for _, e := range proxyEnv(c, "10.0.2.2") {
 		if strings.HasPrefix(e, "SANDBOX_INJECT_PORT=") {
 			last = e
 		}
 	}
 	if last != "SANDBOX_INJECT_PORT=18085" {
 		t.Fatalf("the proxy's inject port is %q", last)
+	}
+}
+
+// pasta maps the namespace's gateway to the host's 127.0.0.1, so the proxy is
+// told never to dial it, whatever proxy_env says: an --allow-net of the LAN
+// covers that address.
+func TestProxyEnvNamesTheHostLoopback(t *testing.T) {
+	c := testConfig()
+	c.ProxyEnv = append(c.ProxyEnv, "SANDBOX_PROXY_ALLOW_NET=10.0.0.0/8", "SANDBOX_PROXY_HOST_LOOPBACK=192.0.2.9")
+	last, nets := "", false
+	for _, e := range proxyEnv(c, "10.0.2.2") {
+		if v, ok := strings.CutPrefix(e, "SANDBOX_PROXY_HOST_LOOPBACK="); ok {
+			last = v
+		}
+		nets = nets || e == "SANDBOX_PROXY_ALLOW_NET=10.0.0.0/8"
+	}
+	if last != "10.0.2.2" || !nets {
+		t.Fatalf("host loopback %q, allow-net passed %v", last, nets)
 	}
 }
 
@@ -365,7 +383,7 @@ func TestTakeProxyPassEnvUnsets(t *testing.T) {
 		t.Fatalf("still in the environment: %q", v)
 	}
 	found := false
-	for _, e := range proxyEnv(c) {
+	for _, e := range proxyEnv(c, "10.0.2.2") {
 		found = found || e == "SANDBOX_INJECT_KEY=K-9"
 	}
 	if !found {

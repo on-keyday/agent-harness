@@ -242,8 +242,10 @@ const relayInJail = "/run/harness-relay/sock"
 
 // proxyEnv is the proxy's environment: the wrapper's settings, the
 // by-name variables (the injector's key) read from this process's
-// environment, never from the config file, and where to listen.
-func proxyEnv(c RunConfig) []string {
+// environment, never from the config file, where to listen, and gw, the
+// namespace's gateway, which pasta maps to the host's 127.0.0.1: the proxy
+// never connects an agent there (cmd/sandbox-connect-proxy/dialguard.go).
+func proxyEnv(c RunConfig, gw string) []string {
 	env := append([]string{}, c.ProxyEnv...)
 	for _, name := range c.ProxyPassEnv {
 		v, ok := c.passVals[name]
@@ -255,6 +257,7 @@ func proxyEnv(c RunConfig) []string {
 		}
 	}
 	env = append(env, "PATH="+os.Getenv("PATH"), "SANDBOX_PROXY_BIND="+tapHost,
+		"SANDBOX_PROXY_HOST_LOOPBACK="+gw,
 		"SANDBOX_PROXY_PORT="+strconv.Itoa(c.ProxyPort), "SANDBOX_VM_TEST_MAIN="+os.Getenv("SANDBOX_VM_TEST_MAIN"))
 	if c.InjectPort > 0 {
 		// Last, so it wins: the port nft opens and the probe waits on.
@@ -339,7 +342,7 @@ func startProxy(n *netns, self string, c RunConfig) (*exec.Cmd, error) {
 	args := append([]string{"--mount", "--pid", "--fork", "--kill-child", "--propagation", "private", self, "jail", "--root", root},
 		proxyJailArgs(c, gw, ca)...)
 	cmd := n.command("unshare", append(args, "--", "/proxy")...)
-	cmd.Env = proxyEnv(c)
+	cmd.Env = proxyEnv(c, gw)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = n.groupAttr()
 	if err := cmd.Start(); err != nil {

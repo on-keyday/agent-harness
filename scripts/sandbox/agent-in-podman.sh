@@ -48,7 +48,7 @@ sandbox_settings=(HARNESS_SANDBOX_CLAUDE_TOKEN_FILE HARNESS_SANDBOX_CPUS HARNESS
   HARNESS_SANDBOX_PIDS HARNESS_SANDBOX_PI_PKG HARNESS_SANDBOX_REAPER_RM_SECONDS HARNESS_SANDBOX_RELAY_BIN
   HARNESS_SANDBOX_RELAY_SOCKET
   HARNESS_SANDBOX_RUNSC HARNESS_SANDBOX_RUN_ARCHIVE HARNESS_SANDBOX_TOOLCHAINS HARNESS_SANDBOX_VM_BIN
-  HARNESS_SANDBOX_VM_INIT SANDBOX_PROXY_ALLOW)
+  HARNESS_SANDBOX_VM_INIT SANDBOX_PROXY_ALLOW SANDBOX_PROXY_ALLOW_NET)
 sandbox_conf="$harness_config_dir/sandbox.conf"
 sandbox_conf_count=0
 if [ -e "$sandbox_conf" ]; then
@@ -163,6 +163,17 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #                       --no-firewall would not, and is ignored (with a warning)
 #                       there. A value that is not a host, *.host or either
 #                       with :port exits 2.
+#   --allow-net=CIDR[,CIDR...]  let the allowed hosts resolve into these IPv4
+#                       networks (repeatable), in both firewall modes. Without
+#                       it a host whose address is not public (a LAN, a tailnet)
+#                       is refused although its name is allowed; the DENY line
+#                       names the address and the flag. It adds no host: name
+#                       that with --allow-domain. An --allow-domain that is the
+#                       IP itself needs no --allow-net in proxy mode. Loopback
+#                       and 169.254.0.0/16 are never allowed, a value inside
+#                       them or that is not a network exits 2. A slot-wide list
+#                       is SANDBOX_PROXY_ALLOW_NET in the runner's env. Ignored
+#                       (with a warning) under --no-firewall.
 #   --nonessential-traffic  claude only: leave CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
 #                       out of the container, which a firewall mode otherwise
 #                       sets (A_FW_ENV), so claude's feature flags, telemetry
@@ -310,6 +321,7 @@ default_proxy_log="${TMPDIR:-/tmp}/sandbox-proxy-${HARNESS_TASK_ID:-$$}.log"
 proxy_log=""
 no_proxy_log=0
 declare -a ARGS=() allow_domains=()
+allow_net_flag=""
 want_agent=0
 toolchain_names=""
 # The host-side sandbox-connect-proxy: the credential relay and the host-http
@@ -353,6 +365,8 @@ for a in "$@"; do
     --hostname|--hostname=) echo "[agent-in-podman] --hostname needs a value: --hostname=sandbox-1" >&2; exit 2 ;;
     --allow-domain=?*)  IFS=, read -r -a _d <<<"${a#*=}"; allow_domains+=( "${_d[@]}" ) ;;
     --allow-domain|--allow-domain=) echo "[agent-in-podman] --allow-domain needs a value: --allow-domain=example.com" >&2; exit 2 ;;
+    --allow-net=*[![:space:]]*) allow_net_flag="${allow_net_flag:+$allow_net_flag,}${a#*=}" ;;
+    --allow-net|--allow-net=*) echo "[agent-in-podman] --allow-net needs a value: --allow-net=10.0.0.0/8" >&2; exit 2 ;;
     --toolchain=?*)     toolchain_names="${toolchain_names:+$toolchain_names,}${a#*=}" ;;
     --toolchain|--toolchain=) echo "[agent-in-podman] --toolchain needs a value: --toolchain=go" >&2; exit 2 ;;
     --runtime=?*)
@@ -545,6 +559,30 @@ done
 if [ "${#allow_domains[@]}" -gt 0 ] && [ "$fw_mode" = none ]; then
   echo "[agent-in-podman] --allow-domain ignored: --no-firewall allows every host" >&2
   allow_domains=()
+fi
+# The networks an allowed host may resolve into (--allow-net, and the slot's
+# SANDBOX_PROXY_ALLOW_NET). The grammar is the proxy binary's (allow-net-spec),
+# not restated here; the timeout is for a binary from before it, which would
+# start serving instead. $1 = value, $2 = the flag or env var to name.
+allow_net_spec=""
+add_allow_net() {
+  local out rc=0
+  [[ "$1" =~ [^[:space:]] ]] || return 0
+  [ -x "$relay_bin" ] || { echo "[agent-in-podman] $2: no host binary at $relay_bin to check it with (make helpers)" >&2; exit 2; }
+  out=$(timeout 5 "$relay_bin" allow-net-spec "$1" 2>&1 </dev/null) || rc=$?
+  if [ "$rc" = 2 ] && [[ "$out" == "allow-net-spec: "* ]]; then
+    echo "[agent-in-podman] $2: ${out#allow-net-spec: }" >&2; exit 2
+  elif [ "$rc" != 0 ]; then
+    echo "[agent-in-podman] $2: $relay_bin does not know allow-net-spec (exit $rc): built before this feature? (make helpers)" >&2; exit 2
+  fi
+  allow_net_spec="${allow_net_spec:+$allow_net_spec,}$out"
+}
+add_allow_net "$allow_net_flag" --allow-net
+if [ "$fw_mode" != none ]; then
+  add_allow_net "${SANDBOX_PROXY_ALLOW_NET:-}" SANDBOX_PROXY_ALLOW_NET
+elif [ -n "$allow_net_flag" ]; then
+  echo "[agent-in-podman] --allow-net ignored: --no-firewall allows every address" >&2
+  allow_net_spec=""
 fi
 if [ "$fw_mode" = none ]; then
   [ "$default_domains" = 1 ] && echo "[agent-in-podman] --default-domains ignored: --no-firewall allows every host" >&2
@@ -1939,8 +1977,9 @@ fi
 # server port answered, egress unchanged). That address reaches EVERY port on
 # the host's loopback (measured: an unrelated 127.0.0.1 listener answered too),
 # so the one-port limit is the firewall's carve-out — the same iptables rule
-# that limits a LAN server to its port — and the proxy refuses an IP-literal
-# CONNECT (permitted() matches domains only). Hence only with a firewall: under
+# that limits a LAN server to its port — and the proxy never connects to
+# 169.254.0.0/16 (dialguard.go), a literal or a name that resolves there; until
+# 2026-12-22 an --allow-domain naming the address did. Hence only with a firewall: under
 # --no-firewall it warns and forwards nothing. 169.254.1.2 is podman's
 # host.containers.internal, so the next address is used.
 loopback_map_addr=169.254.1.3
@@ -2050,6 +2089,7 @@ if [ "$fw_mode" != none ]; then
   # modes read instead of carrying a hard-coded provider list.
   for e in "${A_FW_ENV[@]}"; do FW+=( --env "$e" ); done
   FW+=( --env SANDBOX_AGENT_DOMAINS="$A_DOMAINS" )
+  if [ -n "$allow_net_spec" ]; then FW+=( --env SANDBOX_PROXY_ALLOW_NET="$allow_net_spec" ); fi
   # The firewall script picks its iptables backend and final rules from this.
   if [ "$runtime" = gvisor ]; then FW+=( --env SANDBOX_RUNTIME=gvisor ); fi
   [ "$default_domains" = 1 ] || FW+=( --env SANDBOX_NO_DEFAULT_DOMAINS=1 )
@@ -2250,7 +2290,7 @@ fi
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
 conf_summary=""
 [ "$sandbox_conf_count" -gt 0 ] && conf_summary=" conf=$sandbox_conf_count"
-summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${nonessential_shown:+ disable-nonessential-traffic=$nonessential_shown}${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${nonessential_shown:+ disable-nonessential-traffic=$nonessential_shown}${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${allow_net_spec:+ allow-net=$allow_net_spec}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 
@@ -2334,7 +2374,7 @@ if [ "$runtime" = firecracker ]; then
   for ((i = 0; i < ${#FW[@]}; i++)); do
     if [ "${FW[$i]}" = --env ]; then
       case "${FW[$((i + 1))]}" in
-        SANDBOX_AGENT_DOMAINS=*|SANDBOX_NO_DEFAULT_DOMAINS=*|SANDBOX_PROXY_ALLOW=*) fc_proxy_env+=( "${FW[$((i + 1))]}" ) ;;
+        SANDBOX_AGENT_DOMAINS=*|SANDBOX_NO_DEFAULT_DOMAINS=*|SANDBOX_PROXY_ALLOW=*|SANDBOX_PROXY_ALLOW_NET=*) fc_proxy_env+=( "${FW[$((i + 1))]}" ) ;;
       esac
     fi
   done

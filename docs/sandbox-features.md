@@ -4,8 +4,8 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
 
 ## Settings file (`~/.config/harness/sandbox.conf`)
 
-Every `HARNESS_SANDBOX_*` setting below (and `SANDBOX_PROXY_ALLOW`) can be
-written in `~/.config/harness/sandbox.conf` instead of the runner's
+Every `HARNESS_SANDBOX_*` setting below (and `SANDBOX_PROXY_ALLOW` and
+`SANDBOX_PROXY_ALLOW_NET`) can be written in `~/.config/harness/sandbox.conf` instead of the runner's
 environment. The wrapper reads the file on every start, so a change applies to
 the next task without restarting the runner:
 
@@ -282,7 +282,7 @@ it, and the entrypoint will not start the agent.
   (`ws:169.254.1.3:<port>-…`). It reaches **every** port on the host's
   loopback (measured: an unrelated 127.0.0.1 listener answered with no
   firewall), so the one-port limit is the firewall's server carve-out, and the
-  proxy refuses an IP-literal CONNECT. Hence only with a firewall: under
+  proxy never connects to `169.254.0.0/16`, whatever the allowlist says. Hence only with a firewall: under
   `--no-firewall` the wrapper warns and forwards nothing, and harness-cli does
   not connect; an IPv6-loopback server (`[::1]`) warns too. Measured through
   local-harness: proxy mode connected, and `169.254.1.3:8081` (a host-loopback
@@ -349,8 +349,10 @@ static guest helper `bin/sandbox-vm-init`).
   back only if they stay inside the tree; fifos and sockets are not carried.
   Up to 2 GiB per run, counting each path once at its latest size.
 - The guest reaches only the proxy (the same allowlist inputs as the other
-  runtimes; `--allow-domain` works), on the tap address. No DNS, no other
-  port, no direct egress.
+  runtimes; `--allow-domain` and `--allow-net` work), on the tap address. No
+  DNS, no other port, no direct egress. The proxy never connects to the
+  namespace's gateway address (usually the LAN router's), which pasta maps to
+  the host's loopback.
 - The proxy and firecracker are jailed: a tmpfs root holding only what they
   need, no capabilities, Landlock and a PID namespace. A compromised proxy or
   VMM cannot read the home.

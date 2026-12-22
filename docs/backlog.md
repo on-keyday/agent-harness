@@ -34,7 +34,6 @@ be wrong — a backlog that only grows stops being read.
 - **Sandbox**
   - Hooks that name files outside the per-run claude config fail under injection
   - A sandboxed agent can move any branch of its repository
-  - CONNECT through the proxy can reach the host's loopback
   - The Firecracker rescue keeps no file over 256 MiB
   - Sandbox: what the final reviews left
 
@@ -814,43 +813,6 @@ holds for them. Revisit when a sandboxed agent is to read input written
 outside the fleet — the planned triage of new issues and pull requests (run
 modes grand design, G40) is the first — and decide this together with whether
 such a task's landing builds on the host.
-
----
-
-## CONNECT through the proxy can reach the host's loopback
-
-**What.** The proxy's CONNECT handler checks the requested host name against
-the allowlist (`permitted()`, a string match) and dials whatever it resolves
-to. Under gVisor with a harness server on the host's loopback, the container
-reaches the host's loopback at `169.254.1.3`, so `--allow-domain=169.254.1.3`
-passes the check and a CONNECT then reaches every port on the host's
-loopback, not only the server's. The wrapper's comment above
-`loopback_map_addr` says the opposite ("the proxy refuses an IP-literal
-CONNECT").
-
-**Evidence.** Found while designing host HTTP services
-(`2026-12-04-sandbox-host-http-design.md` §9, "Follow-ups", with the line
-references). Re-checked 2026-12-05: `cmd/sandbox-connect-proxy/main.go` has
-no `net.Dialer.Control` and no address check on the CONNECT dial.
-
-**Shape.** The CONNECT dialer refuses `127.0.0.0/8`, `169.254.0.0/16`,
-`::1/128` and `fe80::/10` from a `net.Dialer.Control`, so the check sees the
-resolved address, and the handler answers `403` with a `DENY` log line; the
-injector and the host-http listeners do not use this dialer. Correct the
-wrapper's comment in the same change.
-
-**Why deferred.** The host-HTTP feature closed its own path structurally (a
-unix socket per port, no route to the host's loopback) and left this gap,
-which predates it, to a change of its own. Reaching it needs the operator's
-own `--allow-domain` naming the address.
-
-**Narrowed 2026-12-19.** The allowlist entry now carries a port
-(`host[:port]`, default 443; `cmd/sandbox-connect-proxy`), so
-`--allow-domain=169.254.1.3` opens only `169.254.1.3:443`, not every port on
-the host's loopback — reaching another port needs the operator to name it
-(`169.254.1.3:8090`), which is the explicit grant this entry already
-describes. The address check this entry asks for is still owed: an explicit
-`169.254.1.3:8090` still reaches the host's loopback.
 
 ---
 

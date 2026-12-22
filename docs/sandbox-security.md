@@ -376,6 +376,48 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   deletes these files, and since 2026-10-25 every proxy-mode task writes one.
   The redirect lives in `entrypoint.sh`, so it takes effect only after
   `build.sh` rebuilds the image.
+- **An allowed name reaches public addresses only (`--allow-net` adds
+  networks), both firewall modes.** The allowlist holds names, and whoever
+  answers for a name decides where it points; a `*.` entry covers names nobody
+  listed. So the address is checked too: the proxy checks the one it is about to
+  connect to (no second lookup for a rebinding name to answer differently), and
+  `--firewall` checks each one before it joins the ip allowlist.
+  - A non-public IPv4 address (private, carrier-grade NAT and tailnets,
+    documentation, benchmarking, multicast, reserved) is refused: `403` in proxy
+    mode, left out of the allowlist under `--firewall`. The `DENY` line names
+    the address and the flag that allows it:
+    `DENY  git.lan:443 -> 10.0.0.5: not a public address; --allow-net=10.0.0.5/32 allows it`.
+  - **`--agent-arg --allow-net=10.0.0.0/8[,…]`** (repeatable) lets the task's
+    allowed names resolve there; for every task of a slot, or of the host,
+    `SANDBOX_PROXY_ALLOW_NET=CIDR[,…]` in the runner's environment or the
+    [settings file](sandbox-features.md#settings-file-configharnesssandboxconf).
+    The two add up. It allows no host by itself: `--allow-domain` still names
+    it. Under `--firewall` it opens every port of the address, as any entry
+    there does. The runner log line shows `allow-net=…`. A value that is not an
+    IPv4 network exits 2; `--no-firewall` ignores the flag with a warning.
+  - An allowlist entry that is the IP itself (`--allow-domain=10.0.0.5:8443`)
+    needs no `--allow-net` in proxy mode: no name is involved. `--firewall` has
+    never resolved one.
+  - **Never allowed**, by a flag or a literal entry: `127.0.0.0/8`, `0.0.0.0/8`
+    and `169.254.0.0/16` (the cloud metadata address; the addresses the
+    sandboxes map to the host), and under `--runtime=firecracker` the
+    namespace's gateway, which is the host's loopback there. An HTTP service on
+    the host's loopback goes through `HARNESS_SANDBOX_HOST_HTTP`.
+  - Not checked: the credential injector's upstream, which the host's
+    configuration names and the agent cannot change; the harness server's own
+    carve-out; and under `--firewall` the default-route gateway, whose /32 that
+    mode opens on every port (above), so a name resolving there is logged
+    `DENY` and the address still answers.
+
+  Until 2026-12-22 nothing checked the address. Measured that day with a name
+  resolving to a private address of the host: the proxy (runc) and `--firewall`
+  both reached a listener there, and under Firecracker an entry naming the
+  gateway reached a `127.0.0.1` listener of the host; after the change all three
+  are refused, with a public host still answering in the same runs, and the
+  private address answering again with `--allow-net`. **Rebuild the image**
+  (`build.sh`): the check lives in its proxy binary and firewall script, and an
+  older image runs without it, silently (its log's `listening on` line has no
+  `allow-net=`). Firecracker uses the host's binaries (`make build`).
 
 ### Resuming keeps the args
 

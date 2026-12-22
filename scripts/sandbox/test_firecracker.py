@@ -199,6 +199,18 @@ class FirecrackerTests(unittest.TestCase):
         self.assertTrue(c["run_dir"].startswith(str(self.runs_dir()) + "/"), c["run_dir"])
         self.assertTrue(any(e.startswith("SANDBOX_AGENT_DOMAINS=") for e in c["proxy_env"]), c["proxy_env"])
 
+    def test_allow_net_reaches_the_proxy(self):
+        # The proxy runs outside the guest, from proxy_env alone: a setting left
+        # out of that list is dropped without a word.
+        self.proxy.write_text('#!/bin/sh\n[ "$1" = allow-net-spec ] && echo "$2"\nexit 0\n')
+        r = self.run_wrapper("--omit-harness-cli", "--allow-net=10.0.0.0/8",
+                             env={"SANDBOX_PROXY_ALLOW_NET": "198.51.100.0/24"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("SANDBOX_PROXY_ALLOW_NET=10.0.0.0/8,198.51.100.0/24", self.config()["proxy_env"])
+        r = self.run_wrapper("--omit-harness-cli")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse([e for e in self.config()["proxy_env"] if e.startswith("SANDBOX_PROXY_ALLOW_NET")])
+
     def test_defaults(self):
         r = self.run_wrapper("--omit-harness-cli")
         self.assertEqual(r.returncode, 0, r.stderr)
